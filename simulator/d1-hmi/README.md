@@ -41,6 +41,7 @@ CP_IDS=RH24D1-00001,RH24D1-00002 CP_PASSWORDS=pw1,pw2 node simulator/d1-hmi/serv
 | `GET /tru/<cpId>` | Trang từng trụ: "Phiên sạc trên trụ này" + hình trụ 3D/2D + HMI bấm được + nhật ký OCPP của riêng trụ đó (SSE `/events/<cpId>`) |
 | `GET /api/<cpId>/state`, `POST /api/<cpId>/<hành động>` | Snapshot / hành động HMI của một trụ (`plug`, `unplug`, `swipe`, `password`, `mode`, `stop`, `fault`, `clearfault`, `speed`, `syncclock`, `drop`, `halfopen`, `reboot`) |
 | `POST /api/<cpId>/swipeReader` | Đầu đọc RFID USB của một trụ (T146): chỉ loopback (peer + Host đúng cổng), cùng origin, `Sec-Fetch-Site` same-origin/none, `application/json`, thân ≤ 512 B, đúng `{connector, idTag}`. Không đi qua route hành động chung |
+| `POST /api/stations`, `DELETE /api/stations/<cpId>` | QA-12: thêm / gỡ trụ **đã onboard** lúc đang chạy (mục dưới). Chỉ `application/json`, Origin/`Sec-Fetch-Site` cùng origin; trụ từ env không gỡ được |
 | `GET /events`, `GET /api/state`, `POST /api/<hành động>`, `POST /api/swipeReader` | Đường cũ, trỏ vào **trụ đầu tiên** (healthcheck Dockerfile, script cũ) |
 | `GET /vendor/three/three.module.js`, `.../three.core.js` | Đúng hai file build của `three` trong `node_modules`; tên khác hoặc có `..` → 404 |
 | `GET /tru3d/tru3d.js` | Bundle hình 3D (React + react-three-fiber) trong `tru3d/dist/`; đúng một tên file cố định, chưa build → 404 |
@@ -49,6 +50,23 @@ cpId lạ, đoạn đường dẫn có `..`/gạch chéo (kể cả dạng `%2e`
 
 
 Để CSMS chấp nhận, cần có sẵn trụ `RH24D1-00001` và các `idTag` mẫu: `DEMO-CARD-0001` (thẻ hợp lệ), `DEMO-CARD-0002` (thẻ hợp lệ 2, tài xế mẫu 2; thay thẻ ví `DEMO-WALLET-0001` đã bỏ ở T110 — PowerMe không hỗ trợ thẻ RFID ví). `DEMO-UNKNOWN-999` cố tình không đăng ký. Mật khẩu HMI mẫu: `123456` (giả).
+
+## Thêm trụ đã onboard ngay trên trang tổng (QA-12)
+
+Quy trình thật (UC-OPS-01): admin khai serial ở màn 29 → người vận hành onboard trụ vào trạm ở màn 19
+→ dashboard hiện **Địa chỉ kết nối**, **Tên đăng nhập**, **Mật khẩu** một lần. Thay cho bước kỹ thuật
+viên nhập vào trụ thật: mở trang tổng (`/#them` mở sẵn form), bấm **+ Thêm trụ đã onboard**, dán ba ô
+đó và nhập **Cấu hình** khớp số súng/kW đã khai (`dc120:120/60`, `ac22:22`…) → trụ nối CSMS ngay; Boot
+được chấp nhận thì dashboard đổi "Chờ kết nối" sang hoạt động.
+
+- Trụ nối tới `CSMS_URL` của simulator (container staging: `ws://csms:9000/ocpp`); địa chỉ dán vào chỉ
+  dùng để kiểm đuôi URL = tên đăng nhập. Sai mật khẩu → CSMS trả 401, trụ hiện OFFLINE và thử lại.
+- `SIM_STATIONS_FILE` (staging: `/data/added-stations.json` trên volume `sim_data`) lưu trụ đã thêm
+  **kèm mật khẩu** (quyền 0600) để khởi động lại container vẫn tự nối. Không đặt → chỉ giữ tới khi tắt.
+- **Gỡ khỏi simulator** chỉ ngắt trụ khỏi simulator; trụ vẫn onboard trong CSMS (chưa có decommission).
+- HMI không có xác thực: chỉ dùng qua loopback / SSH tunnel như mọi route khác.
+- Staging: trụ chính của simulator đổi được bằng `SIM_CP_ID`, `SIM_CP_SPEC`, `SIM_CP_NAME`,
+  `SIM_CP_CODE`, `SIM_CP_ADDRESS` trong `.env` (xem `infra/staging/.env.example`).
 
 ## Đầu đọc RFID USB (T146, phase 1)
 
@@ -62,7 +80,7 @@ cpId lạ, đoạn đường dẫn có `..`/gạch chéo (kể cả dạng `%2e`
 
 ```bash
 node simulator/d1-hmi/smoke.mjs
-node --test simulator/d1-hmi/rfid-reader.test.mjs simulator/d1-hmi/rfid-loopback.test.mjs simulator/d1-hmi/rfid-ui.test.mjs
+node --test simulator/d1-hmi/*.test.mjs   # gồm station-spec (QA-11), station-add (QA-12)
 ```
 
 Dựng một CSMS ocpp-rpc tối thiểu trong chính script, chạy `server.mjs` trỏ vào đó, điều khiển qua HTTP như HMI thật và khẳng định chuỗi bản tin OCPP (Boot → Status ×3 → Authorize → Start → MeterValues → rớt mạng → nối lại không Boot → phát bù với timestamp cũ → RemoteStop/Stop → lỗi → half-open → reboot). Phần 10 (QA-03) chạy thêm một tiến trình `CP_IDS=SMOKE-M1,SMOKE-M2`: mỗi trụ boot riêng bằng mật khẩu riêng, `/api/tong`, trang/API/SSE theo cpId (cpId lạ → 404), RemoteStart vào trụ 2 không làm trụ 1 gửi gì, ×20 làm timestamp MeterValues chạy ≈ 20 lần giờ thật chỉ ở trụ 2, hành trình phiên đủ bước, "Về giờ thật". In PASS/FAIL từng dòng, exit code ≠ 0 nếu có FAIL. Không nằm trong CI (~1,5 phút).

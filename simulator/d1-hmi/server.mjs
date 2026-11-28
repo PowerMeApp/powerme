@@ -14,6 +14,9 @@
 //   - GET  /api/<cpId>/state      → snapshot JSON của một trụ
 //   - POST /api/<cpId>/<hành động> body JSON → station.act(<hành động>, body) → { ok, message }
 //   - POST /api/<cpId>/swipeReader → đầu đọc RFID USB (T146), route riêng có kiểm chặt (swipeReader())
+//   - POST /api/stations          → QA-12: thêm trụ ĐÃ onboard ở dashboard (dán địa chỉ kết nối, tên
+//                                    đăng nhập, mật khẩu, cấu hình) → trụ nối CSMS ngay
+//   - DELETE /api/stations/<cpId> → QA-12: gỡ trụ đã thêm (trụ từ env không gỡ được)
 //   Đường cũ (trước QA-03) vẫn chạy và trỏ vào TRỤ ĐẦU TIÊN: GET /events, GET /api/state,
 //   POST /api/<hành động>, POST /api/swipeReader (smoke, healthcheck Dockerfile, HMI cũ).
 // VÌ SAO
@@ -31,12 +34,15 @@
 //      Cấu hình phần cứng (QA-11, khớp CSMS): CP_SPEC (một trụ) / CP_SPECS=dc120:120/60,ac22:22,...
 //        (cùng thứ tự CP_IDS) — "<ac|dc><kW trụ>:<kW súng 1>[/<kW súng 2>]". Trống = D1 gốc DC 120 kW
 //        hai súng. Trụ AC không gửi SoC. CP_GUNS (cũ) chỉ còn dùng khi không có spec.
+//      SIM_STATIONS_FILE (QA-12): file JSON lưu trụ thêm từ trang tổng (kể cả mật khẩu, quyền 0600)
+//        để khởi động lại thì tự nối lại; không đặt → trụ thêm chỉ sống tới khi tắt tiến trình.
 //      OFFLINE_AUTH=normal|rejected|notsupported (T150): trụ cho CSMS tắt authorize offline, hay
 //        "cứng đầu" (key readonly → Rejected, hoặc không có key → NotSupported) và nhận mọi thẻ offline.
 
 import http from 'node:http';
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { createStation } from './station.mjs';
@@ -122,15 +128,16 @@ const send = (res, event, data) => res.write(`event: ${event}\ndata: ${JSON.stri
 const tongClients = new Set();
 
 // Mỗi trụ: station + tập client SSE riêng. Trang một trụ chỉ nhận dữ liệu của trụ đó.
+// `added` = trụ thêm lúc chạy từ trang tổng (QA-12), gỡ được; trụ từ env thì không.
 const stations = new Map();
-for (const { id, password, name, code, address, guns, spec } of list) {
+function addEntry({ id, password, name, code, address, guns, spec }, added = false) {
   const station = createStation({
     ...common,
     cpId: id,
     spec,
     ...(password ? { authPassword: password } : {}),
   });
-  const entry = { id, name, code, address, guns, station, clients: new Set() };
+  const entry = { id, name, code, address, guns, added, station, clients: new Set() };
   // Đẩy snapshot khi có thay đổi nhưng không quá ~7 lần/giây.
   let pending = false;
   station.events.on('change', () => {
@@ -151,8 +158,180 @@ for (const { id, password, name, code, address, guns, spec } of list) {
     for (const r of entry.clients) send(r, 'point', p);
   });
   stations.set(id, entry);
+  return entry;
 }
+for (const s of list) addEntry(s);
 const first = stations.values().next().value;
+
+// ── QA-12: thêm trụ đã onboard lúc đang chạy ────────────────────────────────
+// Quy trình thật (UC-OPS-01): admin khai serial (màn 29) → operator onboard vào site (màn 19) →
+// dashboard hiện địa chỉ kết nối + tên đăng nhập + mật khẩu MỘT lần → kỹ thuật viên nhập vào trụ.
+// Ở đây "nhập vào trụ" = dán vào form trên trang tổng. Trụ nối tới CSMS_URL của simulator (trong
+// container staging là ws://csms:9000/ocpp), địa chỉ dán vào chỉ dùng để kiểm tên đăng nhập.
+// SIM_STATIONS_FILE (vd. /data/added-stations.json trên volume): lưu trụ đã thêm, kể cả mật khẩu,
+// quyền 0600, để khởi động lại container thì trụ tự nối lại. Không đặt → chỉ giữ trong RAM.
+const ADDED_FILE = env.SIM_STATIONS_FILE || null;
+const PW_RE = /^[\x21-\x7e]{1,128}$/; // ASCII in được, không khoảng trắng (Basic Auth)
+const TEXT_MAX = 160;
+const cleanText = (v) =>
+  typeof v === 'string' && v.trim()
+    ? v
+        .replace(/[\x00-\x1f\x7f]/g, ' ')
+        .trim()
+        .slice(0, TEXT_MAX)
+    : null;
+
+/** Kiểm thân yêu cầu "thêm trụ" → { cfg } hoặc { error }. Không bao giờ đưa mật khẩu vào lỗi. */
+function parseAddRequest(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body))
+    return { error: 'Thân yêu cầu phải là JSON object.' };
+  const id = typeof body.username === 'string' ? body.username.trim() : '';
+  if (!ID_RE.test(id))
+    return { error: 'Tên đăng nhập của trụ không hợp lệ (chữ, số, . _ -; tối đa 48 ký tự).' };
+  if (typeof body.url === 'string' && body.url.trim()) {
+    let u;
+    try {
+      u = new URL(body.url.trim());
+    } catch {
+      return { error: 'Địa chỉ kết nối không phải URL.' };
+    }
+    if (!['ws:', 'wss:'].includes(u.protocol))
+      return { error: 'Địa chỉ kết nối phải bắt đầu bằng ws:// hoặc wss://.' };
+    let last = '';
+    try {
+      last = decodeURIComponent(u.pathname.split('/').filter(Boolean).at(-1) ?? '');
+    } catch {
+      /* để trống → báo lệch bên dưới */
+    }
+    if (last !== id)
+      return { error: `Đuôi địa chỉ kết nối ("${last}") khác tên đăng nhập ("${id}").` };
+  }
+  if (typeof body.password !== 'string' || !PW_RE.test(body.password))
+    return {
+      error: 'Mật khẩu trụ trống hoặc có ký tự lạ (chép đúng ô "Mật khẩu" trên dashboard).',
+    };
+  let spec;
+  try {
+    spec = parseSpec(typeof body.spec === 'string' ? body.spec : '');
+  } catch (e) {
+    return { error: e.message };
+  }
+  return {
+    cfg: {
+      id,
+      password: body.password,
+      name: cleanText(body.name),
+      code: cleanText(body.code),
+      address: cleanText(body.address),
+      specText: typeof body.spec === 'string' ? body.spec.trim() : '',
+      spec,
+      guns: spec.guns.length,
+    },
+  };
+}
+
+function saveAdded() {
+  if (!ADDED_FILE) return;
+  const rows = [...stations.values()]
+    .filter((e) => e.added)
+    .map((e) => ({
+      id: e.id,
+      password: e.password,
+      spec: e.specText,
+      name: e.name,
+      code: e.code,
+      address: e.address,
+    }));
+  const tmp = `${ADDED_FILE}.tmp`;
+  writeFileSync(tmp, JSON.stringify(rows, null, 2), { mode: 0o600 });
+  renameSync(tmp, ADDED_FILE);
+}
+
+function registerAdded(cfg) {
+  const entry = addEntry(cfg, true);
+  entry.password = cfg.password; // chỉ để ghi lại file; không bao giờ trả ra API
+  entry.specText = cfg.specText;
+  return entry;
+}
+
+if (ADDED_FILE) {
+  let rows = [];
+  try {
+    rows = JSON.parse(readFileSync(ADDED_FILE, 'utf8'));
+  } catch (e) {
+    if (e.code !== 'ENOENT') console.error(`Không đọc được ${ADDED_FILE}: ${e.message}`);
+  }
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const { cfg, error } = parseAddRequest({ ...row, username: row?.id, url: '' });
+    if (error) console.error(`Bỏ qua trụ đã lưu "${row?.id}": ${error}`);
+    else if (stations.has(cfg.id)) console.error(`Bỏ qua trụ đã lưu "${cfg.id}": trùng trụ từ env`);
+    else registerAdded(cfg);
+  }
+}
+
+// Route thêm/gỡ: HMI không có xác thực (chỉ tới được qua loopback / SSH tunnel), nên ít nhất chặn
+// trang web lạ gọi hộ (CSRF): bắt buộc application/json (trình duyệt phải preflight, server không
+// trả OPTIONS) + Origin/Sec-Fetch-Site cùng origin nếu có.
+function sameOriginJson(req) {
+  if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) return false;
+  if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) return false;
+  const site = req.headers['sec-fetch-site'];
+  return !site || ['same-origin', 'none'].includes(site);
+}
+async function addStationRoute(req, res) {
+  if (!sameOriginJson(req))
+    return json(res, 403, { ok: false, message: 'Chỉ nhận từ trang tổng.' });
+  let body = '';
+  for await (const chunk of req) {
+    body += chunk;
+    if (body.length > 4096) return json(res, 413, { ok: false, message: 'Thân yêu cầu quá dài.' });
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return json(res, 400, { ok: false, message: 'JSON không hợp lệ.' });
+  }
+  const { cfg, error } = parseAddRequest(parsed);
+  if (error) return json(res, 400, { ok: false, message: error });
+  if (stations.has(cfg.id))
+    return json(res, 409, { ok: false, message: `Trụ ${cfg.id} đã có trong simulator.` });
+  const entry = registerAdded(cfg);
+  try {
+    saveAdded();
+  } catch (e) {
+    console.error(`Không ghi được ${ADDED_FILE}: ${e.message}`);
+  }
+  console.log(`[QA-12] thêm trụ ${cfg.id} (${cfg.specText || 'D1 mặc định'})`);
+  entry.station.start();
+  scheduleTong();
+  return json(res, 201, {
+    ok: true,
+    cpId: cfg.id,
+    csmsUrl: common.csmsUrl,
+    persisted: !!ADDED_FILE,
+    message: `Đã thêm trụ ${cfg.id}, đang nối ${common.csmsUrl}.`,
+  });
+}
+async function removeStationRoute(req, res, id) {
+  if (!sameOriginJson(req))
+    return json(res, 403, { ok: false, message: 'Chỉ nhận từ trang tổng.' });
+  const entry = stations.get(id);
+  if (!entry) return notFound(res);
+  if (!entry.added)
+    return json(res, 409, { ok: false, message: 'Trụ cấu hình bằng env, không gỡ ở đây được.' });
+  stations.delete(id);
+  for (const r of entry.clients) r.end();
+  await entry.station.close();
+  try {
+    saveAdded();
+  } catch (e) {
+    console.error(`Không ghi được ${ADDED_FILE}: ${e.message}`);
+  }
+  console.log(`[QA-12] gỡ trụ ${id}`);
+  scheduleTong();
+  return json(res, 200, { ok: true, message: `Đã gỡ trụ ${id} khỏi simulator.` });
+}
 
 // ── Trang tổng: tóm tắt nhỏ, không có nhật ký/hành trình ───────────────────
 /** Snapshot của một trụ kèm tên hiển thị (QA-08). */
@@ -170,6 +349,7 @@ function summary(entry) {
   const s = snapOf(entry);
   return {
     cpId: s.cpId,
+    added: entry.added,
     name: s.name,
     displayCode: s.displayCode,
     address: s.address,
@@ -375,6 +555,13 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (get && url.pathname === '/api/tong') return json(res, 200, tong());
+    // QA-12: thêm / gỡ trụ đã onboard (đặt TRƯỚC route hành động /api/<cpId>/<hành động>).
+    if (parts[0] === 'api' && parts[1] === 'stations') {
+      if (req.method === 'POST' && parts.length === 2) return addStationRoute(req, res);
+      if (req.method === 'DELETE' && parts.length === 3)
+        return removeStationRoute(req, res, parts[2]);
+      return notFound(res);
+    }
     // Đường cũ → trụ đầu tiên
     if (get && url.pathname === '/events') return openStationSse(first, req, res);
     if (get && parts[0] === 'events' && parts.length === 2) {
