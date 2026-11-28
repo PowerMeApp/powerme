@@ -40,6 +40,7 @@ import type { ConnectionRegistry } from '../ocpp-gateway/connection-registry.js'
 import { matchAdminRoute, runAdminSummary } from './admin-platform.js';
 import type { ChargePointOnboardingService } from '../stations/charge-point-onboarding.service.js';
 import { matchOnboardingRoute, runOnboardingRoute } from './charge-point-onboarding.js';
+import { matchSimulatorRoute, runSimulatorRoute } from './charge-point-simulator.js';
 import { BillingExceptionsQuery } from '../billing/billing-exceptions.query.js';
 import {
   billingRouteHasBody,
@@ -156,6 +157,16 @@ export function createOperatorApiListener(
         throw new AuthError(400, 'invalid_input');
       const body = req.method === 'GET' ? undefined : await readJsonObject(req, res);
       const result = await runRfidRoute(db, rfidRoute.cardId, req.method!, url.searchParams, body);
+      return send(res, result.status, result.body);
+    }
+    // QA-13: "Nối bằng simulator" after onboarding — only where SIMULATOR_HMI_URL is set (else 404).
+    const simulatorRoute = matchSimulatorRoute(url.pathname);
+    if (simulatorRoute) {
+      const principal = await rolesGuard(req, 'operator_staff', db, config, driverConfig);
+      if (url.search) throw new AuthError(400, 'invalid_input');
+      allow(req, res, 'POST');
+      const body = await readJsonObject(req, res);
+      const result = await runSimulatorRoute(simulatorRoute.chargePointId, principal, db, body);
       return send(res, result.status, result.body);
     }
     // BE-44 (WF-05): own block, RolesGuard first, then method, body and query (contract §2.2a).

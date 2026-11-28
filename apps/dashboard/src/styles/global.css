@@ -687,6 +687,14 @@ textarea.input {
   word-break: break-all;
 }
 
+/* QA-13: "Nối bằng simulator" (staging only) under the credential */
+.simulator-connect {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
 /* ---- tariff editor ---- */
 .tariff-row {
   display: grid;

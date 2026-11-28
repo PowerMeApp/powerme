@@ -73,6 +73,9 @@ services:
       TARIFF_CLOCK_TOLERANCE_S: ${TARIFF_CLOCK_TOLERANCE_S:-300}
       METER_VALUE_SAMPLE_INTERVAL_S: ${METER_VALUE_SAMPLE_INTERVAL_S:-10}
       REMOTE_STOP_RETRY_MAX: ${REMOTE_STOP_RETRY_MAX:-3}
+      # QA-13: có giá trị (vd. http://simulator:8100, mạng compose nội bộ) → màn 19 có nút "Nối bằng
+      # simulator" sau onboarding. Trống (mặc định, như production) → route trả 404.
+      SIMULATOR_HMI_URL: ${SIMULATOR_HMI_URL:-}
       REMOTE_STOP_RETRY_INTERVAL_S: ${REMOTE_STOP_RETRY_INTERVAL_S:-30}
       RECONCILE_GAP_FACTOR: ${RECONCILE_GAP_FACTOR:-3}
       RECONCILE_ENERGY_TOLERANCE_WH: ${RECONCILE_ENERGY_TOLERANCE_WH:-1}

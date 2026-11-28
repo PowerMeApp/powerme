@@ -19,6 +19,7 @@ import {
   type ChargePointOnboardingService,
 } from '../stations/charge-point-onboarding.service.js';
 import { AuthError, type DashboardRole } from '../users/auth.js';
+import { simulatorHmiUrl } from './charge-point-simulator.js';
 import type { Principal } from '../users/roles-guard.js';
 import { DEFAULT_PAGE_SIZE, intParam, MAX_PAGE, MAX_PAGE_SIZE } from './operator-faults.js';
 
@@ -92,6 +93,8 @@ export async function runOnboardingRoute(
         ocpp_url: r.ocppUrl,
         identity: r.identity,
         password: r.password,
+        // QA-13: môi trường có simulator (staging) → dashboard hiện nút "Nối bằng simulator".
+        ...(simulatorHmiUrl() ? { simulator_available: true } : {}),
       },
     };
   } catch (error) {

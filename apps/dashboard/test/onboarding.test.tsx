@@ -159,6 +159,44 @@ describe('Onboard trụ sạc (màn 19)', () => {
     expect(screen.getByRole('dialog', { name: 'Đưa trụ vào vận hành' })).toBeInTheDocument();
   });
 
+  it('QA-13: no simulator_available → no "Nối bằng simulator" button (production)', async () => {
+    const { user, dialog } = await openSheet({ [ONBOARD]: { status: 201, body: RESULT } });
+    await user.type(dialog.getByLabelText('Số seri'), 'SIM-0005');
+    await user.click(dialog.getByRole('button', { name: 'Đưa vào vận hành' }));
+    const cred = within(
+      await screen.findByRole('dialog', { name: 'Thông tin đăng nhập của trụ sạc' }),
+    );
+    expect(cred.queryByRole('button', { name: 'Nối bằng simulator' })).toBeNull();
+  });
+
+  it('QA-13: staging hands the credential to the simulator; refusal shown in Vietnamese', async () => {
+    const SIM = 'POST /api/operator/v1/charge-points/42/simulator';
+    const { user, seen, dialog } = await openSheet({
+      [ONBOARD]: { status: 201, body: { ...RESULT, simulator_available: true } },
+      [SIM]: { status: 502, body: { error: 'simulator_unreachable', detail: 'x' } },
+    });
+    await user.type(dialog.getByLabelText('Số seri'), 'SIM-0005');
+    await user.click(dialog.getByRole('button', { name: 'Đưa vào vận hành' }));
+    const cred = within(
+      await screen.findByRole('dialog', { name: 'Thông tin đăng nhập của trụ sạc' }),
+    );
+    await user.click(cred.getByRole('button', { name: 'Nối bằng simulator' }));
+    expect(await cred.findByText(/Không gọi được simulator/)).toBeInTheDocument();
+    expect(
+      seen.find((r) => r.path === '/api/operator/v1/charge-points/42/simulator')!.body,
+    ).toEqual({ password: RESULT.password });
+
+    // Retry succeeds → confirmation; the credential stays on screen until "Đã lưu, đóng".
+    fakeCsms({
+      [LIST]: emptyList,
+      [SITES]: { status: 200, body: SITE_PAGE },
+      [SIM]: { status: 200, body: { identity: 'SIM-0005', spec: 'dc120:120/60' } },
+    });
+    await user.click(cred.getByRole('button', { name: 'Nối bằng simulator' }));
+    expect(await cred.findByText(/Simulator đã nhận trụ SIM-0005/)).toBeInTheDocument();
+    expect(cred.getByText(RESULT.password)).toBeInTheDocument();
+  });
+
   it('an Operator with no station cannot onboard; Escape cancels the form', async () => {
     fakeCsms({
       [LIST]: emptyList,
