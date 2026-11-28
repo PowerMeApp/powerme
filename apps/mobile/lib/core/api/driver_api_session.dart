@@ -258,6 +258,111 @@ class DriverApiSession {
     );
   }
 
+  Future<Map<String, dynamic>> createNavigation(
+    String principalId, {
+    required String vehicleId,
+    required String siteId,
+    required bool includeVinFastOnly,
+    required bool locationConsent,
+    required CancelToken cancel,
+  }) {
+    if (!locationConsent) {
+      throw const DriverApiException(
+        DriverApiProblem.http,
+        code: 'location_consent_required',
+      );
+    }
+    if (!isDriverApiId(vehicleId) || !isDriverApiId(siteId)) throw _malformed;
+    return _navigationRequest(
+      principalId,
+      'navigation-sessions',
+      cancel,
+      expectedStatus: 201,
+      body: {
+        'vehicle_id': vehicleId,
+        'site_id': siteId,
+        'location_consent': locationConsent,
+        'include_vinfast_only': includeVinFastOnly,
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> renewNavigation(
+    String principalId,
+    String id,
+    CancelToken cancel,
+  ) {
+    _validateNavigationId(id);
+    return _navigationRequest(
+      principalId,
+      'navigation-sessions/$id/renew',
+      cancel,
+      expectedStatus: 200,
+    );
+  }
+
+  Future<void> cancelNavigation(
+    String principalId,
+    String id,
+    CancelToken cancel,
+  ) async {
+    _validateNavigationId(id);
+    final session = _ownedSession(principalId);
+    session.reads.add(cancel);
+    try {
+      await _withProtectedSession(
+        session,
+        (token) => _send(
+          session,
+          'navigation-sessions/$id',
+          method: 'DELETE',
+          expectedStatus: 204,
+          accessToken: token,
+          cancel: cancel,
+        ),
+        cancel: cancel,
+      );
+    } finally {
+      session.reads.remove(cancel);
+    }
+  }
+
+  void _validateNavigationId(String id) {
+    if (!RegExp(
+      r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+    ).hasMatch(id)) {
+      throw _malformed;
+    }
+  }
+
+  Future<Map<String, dynamic>> _navigationRequest(
+    String principalId,
+    String path,
+    CancelToken cancel, {
+    required int expectedStatus,
+    Map<String, Object?>? body,
+  }) async {
+    final session = _ownedSession(principalId);
+    session.reads.add(cancel);
+    try {
+      return await _withProtectedSession(
+        session,
+        (token) => _request(
+          session,
+          path,
+          method: 'POST',
+          expectedStatus: expectedStatus,
+          body: body,
+          accessToken: token,
+          cancel: cancel,
+        ),
+        cancel: cancel,
+      );
+    } finally {
+      session.reads.remove(cancel);
+    }
+  }
+
   Future<Map<String, dynamic>> readOwnedSessions(
     String principalId, {
     required String view,

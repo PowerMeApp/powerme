@@ -1,16 +1,14 @@
+import '../../../core/l10n/app_copy.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/l10n/app_copy.dart';
 import '../../../core/api/driver_api_values.dart';
 import '../../../core/theme/powerme_theme.dart';
 import '../../../core/widgets/flow_page.dart';
 import '../../support/application/connector_fault_report_controller.dart';
 import '../application/station_discovery_controller.dart';
-import '../domain/map_location.dart';
 import '../domain/station_discovery.dart';
 import '../domain/station.dart';
 import 'api_discovery_components.dart';
@@ -18,6 +16,9 @@ import 'discovery_origin_panel.dart';
 import 'inline_station_road.dart';
 import 'road_format.dart';
 import 'station_copy.dart';
+import 'station_maps_button.dart';
+import '../application/navigation_controller.dart';
+import '../domain/station_navigation.dart';
 
 class ApiStationDetailScreen extends ConsumerWidget {
   const ApiStationDetailScreen({super.key, required this.id});
@@ -101,10 +102,32 @@ class ApiStationDetailScreen extends ConsumerWidget {
               !kIsWeb &&
               (defaultTargetPlatform == TargetPlatform.android ||
                   defaultTargetPlatform == TargetPlatform.iOS)) ...[
-            _StationMapsButton(
+            StationMapsButton(
               key: ValueKey((vehicle, id, destination)),
               destination: destination,
               copy: copy,
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (ref.watch(navigationAvailableProvider) &&
+              destination?.valid == true) ...[
+            FilledButton.icon(
+              key: const Key('station-navigation'),
+              onPressed: () => context.go(
+                '/navigation',
+                extra: NavigationTarget(
+                  scope: session.scope,
+                  vehicleId: vehicle,
+                  station: selected,
+                  includeVinFastOnly: ref
+                      .read(discoveryContextProvider)
+                      .includeVinFastOnly,
+                ),
+              ),
+              icon: const Icon(Icons.navigation_outlined),
+              label: Text(
+                copy.text('Dẫn đường trong ứng dụng', 'Navigate in app'),
+              ),
             ),
             const SizedBox(height: 12),
           ],
@@ -181,75 +204,6 @@ class ApiStationDetailScreen extends ConsumerWidget {
       ],
     );
   }
-}
-
-class _StationMapsButton extends StatefulWidget {
-  const _StationMapsButton({
-    super.key,
-    required this.destination,
-    required this.copy,
-  });
-
-  final MapLocation destination;
-  final AppCopy copy;
-
-  @override
-  State<_StationMapsButton> createState() => _StationMapsButtonState();
-}
-
-class _StationMapsButtonState extends State<_StationMapsButton> {
-  static const _channel = MethodChannel('powerme/station_maps');
-  bool _opening = false;
-  bool _failed = false;
-
-  Future<void> _open() async {
-    if (_opening) return;
-    setState(() {
-      _opening = true;
-      _failed = false;
-    });
-    bool opened;
-    try {
-      opened =
-          await _channel.invokeMethod<bool>('openDestination', {
-            'latitude': widget.destination.latitude,
-            'longitude': widget.destination.longitude,
-          }) ??
-          false;
-    } on PlatformException {
-      opened = false;
-    } on MissingPluginException {
-      opened = false;
-    }
-    if (!mounted) return;
-    setState(() {
-      _opening = false;
-      _failed = !opened;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      OutlinedButton.icon(
-        key: const Key('open-station-maps'),
-        onPressed: _opening ? null : _open,
-        icon: const Icon(Icons.open_in_new),
-        label: Text(widget.copy.text('Mở ứng dụng bản đồ', 'Open map app')),
-      ),
-      if (_failed)
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            widget.copy.text(
-              'Không mở được ứng dụng bản đồ.',
-              'Could not open the map app.',
-            ),
-          ),
-        ),
-    ],
-  );
 }
 
 class _StationRoutePanel extends ConsumerStatefulWidget {

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -35,6 +36,10 @@ import '../../features/support/data/api_connector_fault_report_repository.dart';
 import '../powerme_app.dart';
 import '../router.dart';
 import 'vietmap_config.dart';
+import '../../features/stations/application/navigation_controller.dart';
+import '../../features/stations/data/api_navigation_repository.dart';
+import '../../features/stations/presentation/navigation_page.dart';
+import '../../features/stations/presentation/native_navigation_surface.dart';
 
 final _apiSessionProvider = Provider<DriverApiSession>(
   (ref) => throw StateError('Configure the Driver API session in ApiApp.'),
@@ -119,6 +124,26 @@ class ApiApp extends StatelessWidget {
         ref.onDispose(repository.dispose);
         return repository;
       }),
+      navigationRepositoryProvider.overrideWith(
+        (ref) => ApiNavigationRepository(
+          ref.watch(_apiSessionProvider),
+          config.baseUrl,
+        ),
+      ),
+      navigationAvailableProvider.overrideWithValue(
+        !kIsWeb &&
+            defaultTargetPlatform == TargetPlatform.android &&
+            vietmapConfig?.configured == true,
+      ),
+      navigationSurfaceBuilderProvider.overrideWithValue(
+        (controller, {required styleUrl, required language}) =>
+            NativeNavigationSurface(
+              key: ValueKey(controller.surfaceLease!.id),
+              controller: controller,
+              styleUrl: styleUrl,
+              language: language,
+            ),
+      ),
       vietmapConfigProvider.overrideWithValue(vietmapConfig),
       mapLocationRepositoryProvider.overrideWith(
         (ref) => locationRepository ?? DeviceLocationRepository(),

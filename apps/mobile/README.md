@@ -1,5 +1,35 @@
 # @powerme/mobile — App tài xế PowerMe (WP3)
 
+
+## T96 — Navigation Android foreground, 28/11/2026
+
+Dẫn đường GPS trong app tới trạm đã chọn trên Android/API theo
+[Driver API §19](../../docs/api/DRIVER-API-HOP-DONG.md#19-t96--navigation-sdk-android-foreground),
+OpenAPI 0.19.0; BE-50 giữ §18. [Architecture](docs/architecture.md#t96--navigation-android-foreground-28112026),
+[screen acceptance](docs/screens.md#t96--navigation-trong-ứng-dụng-android-28112026),
+[task và kiểm chứng](../../docs/tasks/t96-vietmap-navigation.md#tích-hợp-mobile--28112026).
+Giữ preview/manual steps/external maps/năm tab/VI–EN/charging và brand.
+
+Consent chia sẻ GPS với PowerMe/Vietmap phải có trước fresh device GPS, lease và native view;
+không lấy GPS on mount hoặc dùng address/cache origin. Retry/external maps xử lý permission,
+offline/provider-unavailable. End/Cancel/Back chờ bounded native cleanup rồi về chi tiết trạm,
+không mở lại consent; duplicate/late/auth/vehicle guards giữ nguyên. Background/logout/đổi xe
+dừng guidance; resume cần consent/GPS/lease mới. Arrival chỉ đề nghị QR, không auto charge.
+
+Ghim `vietmap_flutter_navigation: 4.2.1-pre.8` (BSD-3-Clause), giữ GL 4.1.1/interface
+1.1.0-pre.1; không overrides/downgrade. Native dùng tile-only style, placeholder
+`powerme-navigation`, capability header; Search key/JWT không vào SDK options.
+`simulateRoute=false`, không long-press đổi đích hoặc background navigation.
+Nguồn/commit/license và kết quả chạy lại được ghi ở task; không copy vendor scaffold.
+
+Giới hạn native: public rendered-feature readiness là heuristic, có thể timeout 20s trên
+style rỗng; SDK private EventChannel không có public cancel ngoài arrival, Android factory
+có static disposed guard. Bounded mute/finish/onDispose (mỗi call tối đa 2s) không chứng minh
+GC/resource-clean qua số chuyến không giới hạn. Không hứa traffic colors thiếu congestion,
+faster-traffic alternatives liên tục, audible playback hoặc mọi style race đã được loại bỏ.
+Lượt chuẩn bị PR này không chạy native/provider/staging/full journey. API/tunnel giữ cấu hình
+hiện có; backend Navigation cần triển khai riêng. GPS replay ở dưới là công cụ emulator riêng.
+
 ## Đổi Việt / Anh — 28/11/2026
 
 Tài khoản → Ngôn ngữ gần Đăng xuất → English/Tiếng Việt; copy và nhãn tab đổi ngay.
@@ -553,3 +583,51 @@ Official protocol: [Maps URLs](https://developers.google.com/maps/documentation/
 and [Android Maps intents](https://developer.android.com/guide/components/google-maps-intents).
 No external code copied. Sanitized native evidence remains outside Git under
 `E:/Project/PowerMe/.review/t96-external-destination-20261126`.
+
+## GPS replay NVHSV → Metro — tool riêng, 28/11/2026
+
+Node 24 tool riêng cho **Android emulator**, không spoof điện thoại thật; không build/install/deploy, đổi SDK/TTS/phone clock/API config, QR hoặc lệnh sạc. Điểm công khai từ `apps/csms/demo/seed-app.sql`: NVHSV `10.8752,106.8009` → Metro Làng Đại học `10.866,106.801`. Live chỉ lấy road geometry polyline6/maneuvers Vietmap trong RAM, không nối thẳng giả hoặc lưu raw route/key/URL/payload.
+
+Chạy từ **repo root**, với Node 24 trên PATH:
+
+```sh
+node apps/mobile/tool/replay-nvhsv-metro.mjs --dry-run
+node --test apps/mobile/tool/gps-replay.test.mjs
+node --env-file=infra/.env apps/mobile/tool/replay-nvhsv-metro.mjs --speed 2
+# Khi cần chọn rõ emulator:
+node --env-file=infra/.env apps/mobile/tool/replay-nvhsv-metro.mjs --speed 2 --device emulator-5554
+```
+
+Dry-run là **tool test** với fixture synthetic inline, không phải app runtime; không cần credentials, ADB, runtime discovery, compiled adapter hoặc quota. Live cần `VIETMAP_SEARCH_API_KEY` trong env tiến trình và current `apps/csms/dist/driver/vietmap-navigation.js`/existing dependencies (`jose`, TypeScript cho so emitted bytes trong RAM). Thiếu/stale/import lỗi thì báo prerequisite, không tự build CSMS/cài dependencies.
+
+ADB discovery dùng `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `apps/mobile/android/local.properties`, rồi PATH. Phải có đúng một emulator online hoặc `--device` chọn rõ emulator online; physical/offline/ambiguous bị chặn trước provider call. Sau đó **bắt buộc authenticated loopback gRPC preflight `getGps`** trước fetch: tìm `avd/running/pid_*.ini` trong process temp/XDG runtime/Windows local temp, chọn đúng `port.serial` của emulator đã qua ADB; reject missing/ambiguous/invalid discovery. Chỉ dùng `127.0.0.1`, port có giới hạn; `grpc.token` chỉ ở RAM/header riêng, không log hoặc copy vào repo. Chỉ hai fixed RPC paths `EmulatorController/getGps` và `setGps`, không JWT/new package/service. Frame không nén, payload ≤1024 bytes, command timeout 4 giây, không concurrent writes; đóng HTTP/2 session trong cleanup. Auth/network/framing lỗi không silent fallback về bearing 0°.
+
+**Unit/version constraint:** tool giới hạn emulator **35.6.11.x** trước paid fetch, theo khảo sát WIP trên 35.6.11.0 / build 13610412. Proto comment ghi speed m/s nhưng server version này forward nguyên `request.speed` vào `gpsSendLoc`, nơi nhận **knots**. Tool gửi knots theo source server đã ghim; lượt chuẩn bị PR chỉ kiểm wire bằng fixture. `setGps` cập nhật host state để passive updater tiếp tục phát đúng position/speed/bearing, không raw NMEA/GnssRpcV1 injection dễ lệch host state. Passive updates phải đang bật; tool kiểm qua `getGps`, giữ nguyên setting, không tắt global flag hoặc thay emulator config. Schema gửi `passiveUpdate=true`; source server version này không đổi flag từ field đó.
+
+Mỗi invocation live có **tối đa một helper Vietmap request**, fixed route/no retry, dùng adapter có timeout/size/schema/host/redirect validation hiện có. Initial Navigation/reroute requests **của app** là quota riêng, không được giới hạn bởi helper. Normal API vẫn **chưa deploy Navigation**; GPS injection không làm endpoint mới xuất hiện hoặc repoint APK. Backend Navigation cần được triển khai/cấu hình riêng trước khi kiểm app guidance; tool không mở CSMS/harness.
+
+Sau fetch, tool giữ road origin bằng zero-speed fixes. Bắt đầu Navigation trong app rồi nhấn **Enter** ở terminal; Enter tiếp theo pause/resume, vẫn phát vị trí đứng yên fresh. Ctrl+C/EOF hủy, gửi stop zero-speed cuối chỉ khi đã thử ghi GPS, rồi đóng session. Hủy trước/trong preflight hoặc provider response không đặt emulator về origin. Đang chờ write thì hủy chờ command hiện tại và stop write, tối đa khoảng 8,5 giây; endpoint giữ zero-speed khoảng 3 giây, không auto QR/charge.
+
+`--speed` 1–5, mặc định 2. Baseline distance/duration từng step, fallback bounded khi timing bằng 0; baseline 1–13,89 m/s, playback tối đa 22,22 m/s. Nội suy trên polyline mỗi 500 ms, **1x trong 80 m trước maneuver/arrival** kể cả requested speed cao hơn; không catch-up jump sau pause/ADB/gRPC chậm. `--speed 1` dùng baseline không tăng tốc để nghe hướng dẫn, không hứa perfect voice sync. SDK giữ local Android TextToSpeech/rate và queue hiện có; audible VI engine/volume vẫn cần người dùng nghe nghiệm thu. RMC nội bộ vẫn có UTC thực/knots/bearing/checksum, được chuyển thành fixed GpsState protobuf trong RAM; live transport không gửi RMC qua console hoặc đổi phone clock.
+
+### Nguồn và lựa chọn
+
+| Nguồn đã đọc / pin | Fit, tradeoff và phần áp dụng |
+| --- | --- |
+| [Android console](https://developer.android.com/studio/run/emulator-console#geo), installed `help geo fix`/`help geo nmea`; [AOSP protocol sample f284d49](https://android.googlesource.com/platform/frameworks/base/+/f284d49/docs/html/guide/topics/location/strategies.jd) | ADB portable, không dependency mới. Raw RMC ACK nhưng không cập nhật active receiver; geo fix position/knots hoạt động nhưng hardcode heading 0°, không đủ cho navigation arrow. Không dùng làm live fallback. Protocol only, không copy C/GPL source. |
+| [Google gateway handle_gps](https://github.com/google/android-emulator-container-scripts/blob/0aa7b0dc0556a8fa1827bf5c8a2f2a04e5301fb6/gateway/src/videobridge_gateway/gateway_server.py) và [test_handle_gps_success](https://github.com/google/android-emulator-container-scripts/blob/0aa7b0dc0556a8fa1827bf5c8a2f2a04e5301fb6/gateway/tests/test_gateway_server.py), SHA `0aa7b0dc0556a8fa1827bf5c8a2f2a04e5301fb6`, Apache-2.0 | Actual code/test chỉ set physical POSITION `[lon,lat,alt]`, không speed/heading. Docker/gateway/gRPC library thêm dependencies/service/auth surface, quá mức; không cài/chạy/copy. Chọn Node built-in HTTP/2 + fixed schema hẹp. |
+| [QEMU source/proto pin](https://android.googlesource.com/platform/external/qemu/+/ae9d18d2b6261179fbd57fffec720a04f7bfb053/), [EmulatorService.cpp](https://android.googlesource.com/platform/external/qemu/+/ae9d18d2b6261179fbd57fffec720a04f7bfb053/android/android-grpc/services/emulator-controller/server/src/android/emulation/control/EmulatorService.cpp), [gps.cpp](https://android.googlesource.com/platform/external/qemu/+/ae9d18d2b6261179fbd57fffec720a04f7bfb053/android/emu/gps/src/android/gps.cpp) | Source SHA `ae9d18d2b6261179fbd57fffec720a04f7bfb053`: GpsState fields passiveUpdate=1, latitude=2, longitude=3, speed=4, bearing=5, altitude=6, satellites=7; setGps/getGps host semantics và unit quirk. Dùng protocol schema/semantics, không copy C++; version guard giữ giới hạn tương thích; không suy unit từ comment speed m/s. |
+| [AIDL FixLocationParser.cpp](https://android.googlesource.com/platform/hardware/interfaces/+/1a56e38edc2f2f6189ef405ee1edce554e15cbc0/gnss/common/utils/default/FixLocationParser.cpp), SHA `1a56e38edc2f2f6189ef405ee1edce554e15cbc0`; [Goldfish parser](https://android.googlesource.com/device/generic/goldfish/+/33a10687b382110682cf65c0cdb375df954e5227/gnss/gnss_hw_listener.cpp), Apache-2.0 | Đối chiếu structured GNSS versus legacy NMEA/whole-second UTC/variation. Chỉ protocol reference, không copy C++ hoặc thêm raw GnssRpcV1 fallback. |
+| Installed Vietmap 4.2.1-pre.8 `lib/embedded/controller.dart:417`, BSD-3-Clause | Dart setSpeedMultiplier không có Android handler tương ứng; không dựa vào API đó, không đổi simulateRoute=false, TTS, SDK cache/vendor/app code. |
+
+### Kiểm chứng chuẩn bị PR — 28/11/2026
+
+Node **24.22.1**: **30/30 fixture tests PASS**; dry-run PASS, không API/credentials/ADB.
+Repository Prettier kiểm cả ba file .mjs; không đổi dependencies hoặc SDK pin.
+Tests bao phủ geometry/projection/knots/bearing/UTC, pacing trước turn, pause/cancel/arrival,
+serialized writes/no catch-up, discovery serial/version/port/ambiguity, gRPC auth/framing/size,
+timeout/concurrency/cleanup và preflight bắt buộc trước provider fetch.
+
+Không gọi paid provider, inject GPS, mở native receiver hoặc kiểm nghe voice trong lượt này.
+Fixture không chứng minh full native journey/arrival, audible TTS hay staging account E2E.
+Live command ở trên cần quyền gọi provider và điều khiển emulator được cấp riêng.
