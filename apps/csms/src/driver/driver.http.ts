@@ -1,3 +1,12 @@
+import { NavigationSessions, NAVIGATION_BASE } from './navigation-sessions.js';
+import { VietmapNavigation } from './vietmap-navigation.js';
+import {
+  isNavigationSdk,
+  navigationAllow,
+  navigationNoBody,
+  navigationOwner,
+  navigationSdk,
+} from './navigation.http.js';
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 import type { LoyaltyService } from '../billing/loyalty.service.js';
 import type { TopUpService } from '../billing/top-up.service.js';
@@ -46,6 +55,7 @@ export interface DriverFaultReports {
  * thì route của nó trả 503 riêng.
  */
 export interface DriverServices {
+  navigation?: NavigationSessions;
   /** T32 Phần 5: route top-up; không có → 503 payment_unconfigured. */
   topUps?: TopUpService;
   /** FE-17: báo lỗi súng; không có → 503 faults_unavailable. */
@@ -77,7 +87,12 @@ export function createDriverListener(
   config: DriverApiConfig,
   road = new RoadDiscovery(db, new VietmapAdapter(config.searchKey), undefined),
   accounts = new DriverAccounts(db, config),
-  { topUps, faults, loyalty }: DriverServices = {},
+  {
+    topUps,
+    faults,
+    loyalty,
+    navigation = new NavigationSessions(db, new VietmapNavigation(config.searchKey)),
+  }: DriverServices = {},
 ): RequestListener {
   return (req, res) => {
     void handle(req, res).catch(() => {
@@ -117,23 +132,68 @@ export function createDriverListener(
           preflightPath === PROFILE_PATH ? 'GET, PATCH, OPTIONS' : vehicleRouteAllow(preflightPath);
         res.setHeader(
           'Access-Control-Allow-Methods',
-          vehicleAllow ?? (write ? 'POST, OPTIONS' : 'GET, OPTIONS'),
+          navigationAllow(preflightPath) ??
+            vehicleAllow ??
+            (write ? 'POST, OPTIONS' : 'GET, OPTIONS'),
         );
         const headers = config.devAuth ? 'Authorization, X-Driver-Id' : 'Authorization';
         res.setHeader(
           'Access-Control-Allow-Headers',
-          write
-            ? `${headers}, Content-Type, Idempotency-Key`
-            : vehicleAllow && vehicleAllow !== 'GET, OPTIONS'
-              ? `${headers}, Content-Type`
-              : headers,
+          navigationAllow(preflightPath)
+            ? `${headers}, Content-Type, X-PowerMe-Navigation`
+            : write
+              ? `${headers}, Content-Type, Idempotency-Key`
+              : vehicleAllow && vehicleAllow !== 'GET, OPTIONS'
+                ? `${headers}, Content-Type`
+                : headers,
         );
         res.writeHead(204);
         res.end();
         return;
       }
-      const driverId = await authenticateDriver(req, db, config);
       const url = new URL(req.url ?? '', 'http://driver.local');
+      if (isNavigationSdk(url.pathname)) {
+        res.setHeader('Allow', 'GET, OPTIONS');
+        const controller = new AbortController();
+        const cancel = () => {
+          if (!res.writableEnded) controller.abort();
+        };
+        res.once('close', cancel);
+        if (res.destroyed) cancel();
+        try {
+          send(res, 200, await navigationSdk(req, url, navigation, controller.signal));
+        } finally {
+          res.off('close', cancel);
+        }
+        return;
+      }
+      let driverId: string;
+      try {
+        driverId = await authenticateDriver(req, db, config);
+      } catch (error) {
+        const owner = navigationOwner(url.pathname);
+        if (req.method === 'POST' && owner?.[2]) await navigation.revokeIneligible(owner[1]!);
+        throw error;
+      }
+      const owner = navigationOwner(url.pathname);
+      if (url.pathname === NAVIGATION_BASE || owner) {
+        const allowed = navigationAllow(url.pathname)!;
+        res.setHeader('Allow', allowed);
+        if (req.method !== allowed.split(',')[0])
+          throw new DriverApiError(405, 'method_not_allowed');
+        if (url.search) throw new DriverApiError(400, 'invalid_input');
+        if (url.pathname === NAVIGATION_BASE)
+          send(res, 201, await navigation.create(driverId, await readJsonObject(req, res)));
+        else {
+          navigationNoBody(req);
+          if (owner![2]) send(res, 200, await navigation.renew(driverId, owner![1]!));
+          else {
+            navigation.cancel(driverId, owner![1]!);
+            send(res, 204, null);
+          }
+        }
+        return;
+      }
       const q = url.searchParams;
       const path = url.pathname;
       const reportPath = FAULT_REPORT_PATH.exec(path);
