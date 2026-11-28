@@ -47,4 +47,13 @@ export interface OnboardResult {
   ocpp_url: string;
   identity: string;
   password: string;
+  /** QA-13: chỉ có khi môi trường có simulator (staging) — dashboard hiện nút "Nối bằng simulator". */
+  simulator_available?: true;
+}
+
+/** QA-13: POST /operator/v1/charge-points/{id}/simulator — 200. */
+export interface SimulatorConnectResult {
+  identity: string;
+  /** Cấu hình gửi simulator, vd. "dc120:120/60". */
+  spec: string;
 }

@@ -18,6 +18,7 @@ import type { ConnectorType, OnboardResult } from '@powerme/shared';
 import { Field, FieldError } from '../../components/Field';
 import {
   errorMessage,
+  useConnectSimulatorMutation,
   useOnboardChargePointMutation,
   useOperatorSitesQuery,
   type ApiError,
@@ -69,6 +70,55 @@ function serverField(err: unknown): 'serial_number' | 'site_id' | null {
   return null;
 }
 
+/** QA-13: Vietnamese text for the "connect with simulator" refusals; never the raw error. */
+export function simulatorError(err: unknown): string {
+  switch ((err as Partial<ApiError> | undefined)?.code) {
+    case 'already_in_simulator':
+      return 'Trụ đã chạy trong simulator';
+    case 'wrong_password':
+      return 'Mật khẩu không khớp — nhập tay vào simulator';
+    case 'simulator_unreachable':
+      return 'Không gọi được simulator — kiểm tra simulator trên staging có đang chạy';
+    case 'simulator_error':
+      return 'Simulator từ chối — xem trang tổng HMI';
+    case 'invalid_lifecycle':
+      return 'Trụ chưa ở trạng thái chờ kết nối';
+  }
+  return errorMessage(err);
+}
+
+/**
+ * QA-13 (staging only, shown when the onboard response has simulator_available): instead of a
+ * technician typing the credential into a real charge point, the CSMS hands it to the simulator HMI.
+ */
+function SimulatorConnect({ result }: { result: OnboardResult }) {
+  const [connect, { data, error, isLoading }] = useConnectSimulatorMutation();
+  if (data)
+    return (
+      <Notice tone="ok">
+        Simulator đã nhận trụ {data.identity} (cấu hình {data.spec}) và đang kết nối — trụ chuyển
+        sang hoạt động sau vài giây.
+      </Notice>
+    );
+  return (
+    <div className="simulator-connect">
+      <Button
+        type="button"
+        variant="light"
+        loading={isLoading}
+        onClick={() => void connect({ id: result.charge_point_id, password: result.password })}
+      >
+        Nối bằng simulator
+      </Button>
+      <span className="muted small">
+        Môi trường thử nghiệm: gửi thông tin đăng nhập sang trụ giả lập thay cho bước nhập vào trụ
+        thật.
+      </span>
+      {error && <FieldError message={simulatorError(error)} />}
+    </div>
+  );
+}
+
 function Credential({ result, onClose }: { result: OnboardResult; onClose: () => void }) {
   const [copied, setCopied] = useState<string | null>(null);
   const copy = (label: string, value: string) =>
@@ -106,6 +156,7 @@ function Credential({ result, onClose }: { result: OnboardResult; onClose: () =>
           </div>
         ))}
       </dl>
+      {result.simulator_available && <SimulatorConnect result={result} />}
       <Group justify="flex-end" gap="sm">
         <Button
           component={Link}

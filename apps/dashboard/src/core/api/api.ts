@@ -37,6 +37,7 @@ import type {
   NetworkQuery,
   OnboardRequest,
   OnboardResult,
+  SimulatorConnectResult,
   OperatorFaultList,
   PlatformOperatorPage,
   Promotion,
@@ -283,6 +284,16 @@ export const api = createApi({
     operatorSites: b.query<SitePage, void>({ query: () => 'operator/v1/sites?page_size=100' }),
     onboardChargePoint: b.mutation<OnboardResult, OnboardRequest>({
       query: (body) => ({ url: 'operator/v1/charge-points/onboard', method: 'POST', body }),
+      invalidatesTags: ['ChargePoint', 'Summary'],
+    }),
+    // QA-13 (staging only): hand the just-shown credential to the simulator HMI so the charge point
+    // connects without copying. Only offered when the onboard response has simulator_available.
+    connectSimulator: b.mutation<SimulatorConnectResult, { id: string; password: string }>({
+      query: ({ id, password }) => ({
+        url: `operator/v1/charge-points/${id}/simulator`,
+        method: 'POST',
+        body: { password },
+      }),
       invalidatesTags: ['ChargePoint', 'Summary'],
     }),
     // Screen 24 (FE-06, UC-OPS-06/07): the Operator's tariff schedule and promotions.
@@ -551,6 +562,7 @@ export const {
   useOperatorChargePointQuery,
   useOperatorSitesQuery,
   useOnboardChargePointMutation,
+  useConnectSimulatorMutation,
   useOperatorTariffsQuery,
   usePutTariffsMutation,
   useOperatorPromotionsQuery,
