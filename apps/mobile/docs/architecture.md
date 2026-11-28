@@ -1,5 +1,23 @@
 # Coding reference 2 — class, package và ranh giới WP3
 
+## T96 — Navigation Android foreground, 28/11/2026
+
+Mở rộng Stations theo [Driver API §19](../../../docs/api/DRIVER-API-HOP-DONG.md#19-t96--navigation-sdk-android-foreground), OpenAPI **0.19.0**; BE-50 vẫn ở §18. Không thêm package nghiệp vụ thứ chín. Nguồn, commit, BSD-3-Clause/MIT và lựa chọn SDK đã ghim trong [task T96](../../../docs/tasks/t96-vietmap-navigation.md).
+
+| Thành phần | Contract và ranh giới |
+| --- | --- |
+| `NavigationTarget` / `NavigationLease` / `NavigationProgress` | Domain Dart thuần: captured AuthScope/vehicle/selected Station/override; lease ID/capability/server destination/proxy URI/UTC metadata; GPS/instruction/distance/ETA/maneuver quan sát từ SDK. Không dùng Route v4 DTO hoặc tính ranking/charging. |
+| `NavigationRepository.create(target, {required locationConsent})` / `renew(target, lease)` / `cancel(target, lease)` | Operation có Future + cancel; consent false bị chặn ở controller, adapter và transport trước HTTP. Renew không body/query, giữ capability; DELETE dùng 204 không decode JSON. |
+| `ApiNavigationRepository` / `DriverApiSession` | Adapter dùng `_ownedSession`/`_withProtectedSession`, cancellation và refresh một lần hiện có; exact UUID/path root-relative, không foreign host/query/token path. `DriverMapAvailability` giữ category unconfigured/credentials cho external fallback, không retry vô hạn hay raw SDK errors. |
+| `NavigationController` | ChangeNotifier do page sở hữu; duplicate start, generation/scope/vehicle/selected-station guards, fresh device GPS, monotonic 180s budget và renew 60s. Build/renew watchdog; background/logout/selection invalidation; late create cleanup. `surfaceLease` giữ view đến khi bounded native cleanup xong; start/Back/End/external handoff chờ cleanup. Arrival chỉ mở CTA QR, không charge write. |
+| `VietmapNavigationBridge` / `NativeNavigationSurface` | Platform boundary dùng SDK 4.2.1-pre.8. `onMapCreated` chỉ attach; `onMapReady` bắt đầu guard, public `queryRenderedFeatures` phải có feature trước buildRoute vì SDK mapReady xảy ra trước style load. Guard tối đa 20s, cancel/late-safe; không fallback fake. Đây là heuristic tại pixel giữa view: style hợp lệ nhưng không có queryable feature ở điểm đó có thể bị từ chối; SDK onMapRendered không có cờ style-loaded đáng tin cậy. onRouteBuilt gọi start một lần, SDK tự reroute. `mute(true) → finishNavigation → onDispose`, mỗi call tối đa 2s, idempotent. |
+| Composition / router / page | API composition inject repository + Android native surface. `/navigation` ngoài ShellRoute, DriverPrivatePage; không query/missing/stale extra. Chỉ route navigation refresh theo discoverySession/selected station/override; không tạo lại shell/router trên đổi xe. Entry từ selected station; consent trước GPS/lease/view, không GPS on mount. HUD opaque, map dominant, giữ attribution, 48dp controls và VI/EN 320px/200%; ETA ceiling. |
+
+SDK native map dùng tile-only `VietmapConfig.styleUrl` cho day/night; dummy routing key `powerme-navigation`, chỉ capability header, không JWT/Search key. `simulateRoute=false`, long-press đổi đích tắt. Không hứa faster-traffic alternatives liên tục hoặc tô congestion khi live payload thiếu annotations.
+
+Giới hạn vendor: NavigationView không dispose subscription Dart riêng; public controller chỉ cancel subscription khi arrival. Factory Android có static disposed guard. Explicit bounded mute/finish/onDispose và callback guards không chứng minh GC/resource-clean cho số chuyến không giới hạn. Không fork/vendor/cache patch hoặc synthetic arrival. Bằng chứng native và giới hạn cập nhật ở README/task, không suy từ widget fixture.
+
+
 ## Local language trong ApiApp — 28/11/2026
 
 `ProfileRepository.selectLanguage(AppLanguage) → DriverProfile` giữ đồng bộ; API adapter cache theo account identity,

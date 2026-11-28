@@ -613,6 +613,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.0.2-pre.1"
+  vietmap_flutter_navigation:
+    dependency: "direct main"
+    description:
+      name: vietmap_flutter_navigation
+      sha256: "5cd3cf174a797f93524362ebf665f9d6f17c3e492dbadf6067be5e32cda1a6cd"
+      url: "https://pub.dev"
+    source: hosted
+    version: "4.2.1-pre.8"
   vietmap_gl_platform_interface:
     dependency: transitive
     description:

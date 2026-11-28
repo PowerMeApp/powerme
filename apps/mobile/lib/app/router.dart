@@ -1,3 +1,7 @@
+import '../features/stations/application/navigation_controller.dart';
+import '../features/stations/application/station_discovery_controller.dart';
+import '../features/stations/domain/station_navigation.dart';
+import '../features/stations/presentation/navigation_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -55,6 +59,14 @@ final routerProvider = Provider<GoRouter>((ref) {
               ? '/scan'
               : null;
         }
+        if (path == '/navigation') {
+          final target = state.extra;
+          return !state.uri.hasQuery &&
+                  target is NavigationTarget &&
+                  ref.read(navigationTargetAllowedProvider(target))
+              ? null
+              : '/discover';
+        }
         if (path == '/connector-report') {
           final target = state.extra;
           return !state.uri.hasQuery &&
@@ -110,6 +122,12 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const OnboardingScreen(),
       ),
       if (apiMode) ...[
+        GoRoute(
+          path: '/navigation',
+          builder: (context, state) => DriverPrivatePage(
+            child: NavigationPage(target: state.extra! as NavigationTarget),
+          ),
+        ),
         ShellRoute(
           builder: (context, state, child) => DriverPrivatePage(
             child: DriverAppShell(
@@ -221,6 +239,20 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ),
   );
+  void refreshNavigation() {
+    if (router.routeInformationProvider.value.uri.path == '/navigation') {
+      refresh.changed();
+    }
+  }
+
+  if (apiMode) {
+    ref.listen(discoverySessionProvider, (_, _) => refreshNavigation());
+    ref.listen(selectedDiscoveryStationProvider, (_, _) => refreshNavigation());
+    ref.listen(
+      discoveryContextProvider.select((v) => v.includeVinFastOnly),
+      (_, _) => refreshNavigation(),
+    );
+  }
   ref.onDispose(router.dispose);
   ref.onDispose(refresh.dispose);
   return router;

@@ -1,5 +1,21 @@
 # Coding reference 1 — màn hình và chức năng WP3
 
+## T96 — Navigation trong ứng dụng Android, 28/11/2026
+
+View 4 → FR-03/21, UC-CHG-01/07, BR-P03/33/41, NFR-SEC-01/US-01 → PKG-3 Stations; extension được user duyệt, [Driver API §19](../../../docs/api/DRIVER-API-HOP-DONG.md#19-t96--navigation-sdk-android-foreground), OpenAPI 0.19.0, ADR 0021. Giữ nguyên preview/manual steps/external maps/search/suggest/năm tab/charging và VI/EN.
+
+Selected station có nút **Dẫn đường trong ứng dụng** trên Android đã cấu hình map. Màn riêng ngoài shell hiển thị consent chia sẻ GPS với PowerMe/Vietmap; chưa consent không GPS, lease, native view hay request route. Bắt đầu lấy GPS mới, không dùng địa chỉ hoặc origin cache. GPS off/denied/provider unavailable có hướng dẫn và external maps. Map chiếm vùng chính, HUD bước rẽ/distance, ETA và nút recenter/mute/End ≥48dp; 320px/200% dùng End full width, không giảm text scale. Idle không có End CTA. Arrival giữ trạng thái và chỉ đề nghị quét QR, không tự sạc.
+
+Acceptance local: consent xuyên adapter/transport; malformed/foreign lease, refresh và 204; duplicate/late/scope/vehicle guards; renew >15 phút/expiry/hung renewal; cleanup race, background/resume, route guard, off-route/arrival; VI/EN normal/narrow, 60.1s → 2 phút và external handoff chờ native cleanup. Focused tests và capture fixture đã kiểm, không gọi đó là GPS/native integration. Cần phân biệt SDK build, emulator và staging/physical driving; trạng thái/evidence cuối ghi ở README và task T96.
+
+
+T96 End/Cancel follow-up (28/11): cùng trace View 4/FR-03/21/UC-CHG-01/07 →
+PKG-3 Stations, `NavigationPage._exit` và `NavigationController.stop`. End/Cancel
+chia sẻ handler Back: chờ native cleanup rồi về `/station/:id` của target; giữ
+chống bấm lặp, mounted/scope và consent/GPS guards. Widget regression kiểm VI/EN,
+cleanup trì hoãn, End/Back lặp và Cancel khi GPS/lease còn chờ; evidence ở README.
+
+
 ## Đổi ngôn ngữ API Account — 28/11/2026
 
 View 10 → FR-02, UC-ACC-02/03, BR-P05/16/17, NFR-SEC-01 → PKG-3 Profile.
