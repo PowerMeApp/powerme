@@ -51,6 +51,203 @@ security:
   - bearerAuth: []
 
 paths:
+  /navigation-sessions:
+    post:
+      tags:
+        - navigation
+      operationId: createDriverNavigationSession
+      summary: T96 — tạo lease Android foreground tới trạm tương thích
+      description: >-
+        Bearer thường; không query, JSON tối đa 16 KiB. Một active lease/driver, tối đa 512; RAM 180
+        giây, renew mỗi 60 giây. Token chỉ trả khi create. Restart mất lease. Không origin/token
+        persistence; native SDK pending.
+      responses:
+        '201':
+          description: Metadata + token; Cache-Control no-store
+          content: {application/json: {schema: {$ref: '#/components/schemas/CreatedNavigationSession'}}}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/PostOnly'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/NavigationBusy'
+        '503':
+          $ref: '#/components/responses/RoadUnavailable'
+      requestBody:
+        required: true
+        content:
+          application/json: {schema: {$ref: '#/components/schemas/CreateNavigationSession'}}
+  '/navigation-sessions/{navigationSessionId}/renew':
+    parameters:
+      - name: navigationSessionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags:
+        - navigation
+      operationId: renewDriverNavigationSession
+      summary: 'Gia hạn 180 giây bằng Bearer owner, giữ token'
+      description: >-
+        Không body/query. Recheck account/vehicle/station, eligibility thất bại thu hồi. Expired không
+        hồi sinh. Dùng Dio/refresh thường.
+      responses:
+        '200':
+          description: Metadata mới không token; Cache-Control no-store
+          content: {application/json: {schema: {$ref: '#/components/schemas/NavigationLease'}}}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/PostOnly'
+        '409':
+          description: navigation_destination_changed; lease đã thu hồi
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '429':
+          $ref: '#/components/responses/NavigationBusy'
+        '503':
+          $ref: '#/components/responses/RoadUnavailable'
+  '/navigation-sessions/{navigationSessionId}':
+    parameters:
+      - name: navigationSessionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags:
+        - navigation
+      operationId: cancelDriverNavigationSession
+      summary: 'Thu hồi lease owner, idempotent khi ID không còn'
+      description: 'Không body/query, Bearer owner. Cancel abort provider work.'
+      responses:
+        '204':
+          description: Đã thu hồi hoặc ID không còn; Cache-Control no-store
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          description: 'method_not_allowed; Allow DELETE, OPTIONS'
+  '/navigation-sessions/{navigationSessionId}/sdk/route/directions/v5/mapbox/driving-traffic/{coordinates}':
+    parameters:
+      - name: navigationSessionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags:
+        - navigation
+      operationId: proxyDriverNavigationDirections
+      summary: Proxy Directions v5 giới hạn scope cho SDK
+      description: >-
+        GET không body; query lạ/trùng bị từ chối. Fixed maps.vietmap.vn/profile, hai tọa độ, đích
+        khớp server trong 2 m, origin di chuyển cho reroute. Header không forward. Defaults
+        polyline6/full/steps/voice/banner. Redirect:error, timeout 8 giây, JSON 1 MiB. Budget riêng 12
+        route/phút/driver, 120 global; concurrency 1/driver, 8 global; budget map 1024 entry. Quota
+        Vietmap thực vẫn chung. Success/error no-store, không raw provider body/key/URL.
+      responses:
+        '200':
+          description: 'Validated Mapbox v5 JSON, preserve SDK extensions'
+          content: {application/json: {schema: {$ref: '#/components/schemas/MapboxNavigationResponse'}}}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: navigation_unauthorized — missing/duplicate/wrong/expired/revoked capability
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '405':
+          $ref: '#/components/responses/MethodNotAllowed'
+        '409':
+          description: navigation_destination_changed; lease đã thu hồi
+          content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+        '429':
+          $ref: '#/components/responses/NavigationBusy'
+        '503':
+          $ref: '#/components/responses/RoadUnavailable'
+      security:
+        - navigationCapability: []
+      parameters:
+        - name: coordinates
+          in: path
+          required: true
+          description: 'Hai lon,lat ngăn bằng dấu chấm phẩy, có thể kết thúc .json; không intermediate waypoint'
+          schema: {type: string, maxLength: 160}
+        - name: alternatives
+          in: query
+          schema: {type: boolean}
+        - name: geometries
+          in: query
+          schema: {type: string, const: polyline6}
+        - name: overview
+          in: query
+          schema: {type: string, const: full}
+        - name: steps
+          in: query
+          schema: {type: boolean, const: true}
+        - name: voice_instructions
+          in: query
+          schema: {type: boolean, const: true}
+        - name: banner_instructions
+          in: query
+          schema: {type: boolean, const: true}
+        - name: language
+          in: query
+          schema: {type: string, enum: [vi, en, en-US, vi-VN]}
+        - name: voice_units
+          in: query
+          schema: {type: string, enum: [metric, imperial]}
+        - name: continue_straight
+          in: query
+          schema: {type: boolean}
+        - name: roundabout_exits
+          in: query
+          schema: {type: boolean}
+        - name: enable_refresh
+          in: query
+          schema: {type: boolean}
+        - name: annotations
+          in: query
+          schema: {type: string, maxLength: 256, pattern: '^(distance|duration|speed|congestion|congestion_numeric|maxspeed)(,(distance|duration|speed|congestion|congestion_numeric|maxspeed))*$'}
+        - name: exclude
+          in: query
+          schema: {type: string, maxLength: 256, pattern: '^(toll|motorway|ferry|unpaved)(,(toll|motorway|ferry|unpaved))*$'}
+        - name: bearings
+          in: query
+          schema: {type: string, maxLength: 256, description: 'Two semicolon-separated slots, empty or angle 0-360 and tolerance 0-180 separated by comma'}
+        - name: apikey
+          in: query
+          schema: {type: string, const: powerme-navigation, description: Public placeholder; stripped before server key injection}
+        - name: access_token
+          in: query
+          schema: {type: string, const: powerme-navigation, description: Public placeholder; stripped before server key injection}
   /auth/register:
     post:
       tags: [auth]
@@ -1375,6 +1572,13 @@ components:
         refund_status: requested
 
   securitySchemes:
+    navigationCapability:
+      type: apiKey
+      in: header
+      name: X-PowerMe-Navigation
+      description: >-
+        Opaque random 256-bit capability from create; hash-only RAM; 180-second renewable lease; never
+        URL/query
     bearerAuth:
       type: http
       scheme: bearer
@@ -1428,6 +1632,17 @@ components:
       schema: { $ref: '#/components/schemas/IdempotencyKey' }
 
   responses:
+    NavigationBusy:
+      description: navigation_busy or navigation_rate_limited; separate navigation lane
+      headers:
+        Retry-After:
+          schema:
+            type: string
+            const: '60'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
     RoadBadRequest:
       description: |
         Invalid, duplicate or unknown query; location_consent_required, origin_coordinates_required,
@@ -1555,6 +1770,175 @@ components:
               value: { error: payment_unconfigured, detail: 'Cổng thanh toán chưa được cấu hình' }
 
   schemas:
+    CreateNavigationSession:
+      type: object
+      additionalProperties: false
+      required:
+        - vehicle_id
+        - site_id
+        - location_consent
+        - include_vinfast_only
+      properties:
+        vehicle_id:
+          $ref: '#/components/schemas/Id'
+        site_id:
+          $ref: '#/components/schemas/Id'
+        location_consent:
+          type: boolean
+          const: true
+        include_vinfast_only:
+          type: boolean
+    NavigationLease:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - destination
+        - expires_at
+        - renew_after_seconds
+        - proxy_base_url
+      properties:
+        id:
+          type: string
+          format: uuid
+        destination:
+          type: object
+          additionalProperties: false
+          required:
+            - latitude
+            - longitude
+          properties:
+            latitude: {type: number, minimum: -90, maximum: 90}
+            longitude: {type: number, minimum: -180, maximum: 180}
+        expires_at:
+          type: string
+          format: date-time
+        renew_after_seconds:
+          type: integer
+          const: 60
+        proxy_base_url:
+          type: string
+          description: >-
+            Token-free root-relative API path ending /navigation-sessions/{id}/sdk/route/; resolve from
+            configured API URL
+    CreatedNavigationSession:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - destination
+        - expires_at
+        - renew_after_seconds
+        - proxy_base_url
+        - token
+      properties:
+        id:
+          type: string
+          format: uuid
+        destination:
+          type: object
+          additionalProperties: false
+          required:
+            - latitude
+            - longitude
+          properties:
+            latitude: {type: number, minimum: -90, maximum: 90}
+            longitude: {type: number, minimum: -180, maximum: 180}
+        expires_at:
+          type: string
+          format: date-time
+        renew_after_seconds:
+          type: integer
+          const: 60
+        proxy_base_url:
+          type: string
+          description: >-
+            Token-free root-relative API path ending /navigation-sessions/{id}/sdk/route/; resolve from
+            configured API URL
+        token:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{43}$'
+          description: 'Create-only stable token; SDK header only, never persist/log'
+    NavigationPosition:
+      type: array
+      minItems: 2
+      maxItems: 2
+      prefixItems:
+        - type: number
+          minimum: -180
+          maximum: 180
+        - type: number
+          minimum: -90
+          maximum: 90
+    NavigationStep:
+      type: object
+      required:
+        - distance
+        - duration
+        - geometry
+        - maneuver
+      properties:
+        distance:
+          type: number
+          minimum: 0
+        duration:
+          type: number
+          minimum: 0
+        geometry:
+          type: string
+          minLength: 2
+          maxLength: 240000
+          description: Validated polyline6; arrival may have one point
+        maneuver:
+          type: object
+          required:
+            - type
+            - location
+          properties:
+            type: {type: string, maxLength: 8192}
+            location: {$ref: '#/components/schemas/NavigationPosition'}
+        voiceInstructions:
+          type: array
+          minItems: 0
+          maxItems: 100
+          items:
+            type: object
+            required: [distanceAlongGeometry, announcement, ssmlAnnouncement]
+            properties: {distanceAlongGeometry: {type: number, minimum: 0}, announcement: {type: string, maxLength: 8192}, ssmlAnnouncement: {type: string, maxLength: 8192}}
+        bannerInstructions:
+          type: array
+          minItems: 0
+          maxItems: 100
+          items:
+            type: object
+            required: [distanceAlongGeometry, primary]
+            properties: {distanceAlongGeometry: {type: number, minimum: 0}, primary: {type: object, required: [text], properties: {text: {type: string, maxLength: 8192}}}}
+    MapboxNavigationResponse:
+      type: object
+      required:
+        - code
+        - waypoints
+        - routes
+      properties:
+        code:
+          type: string
+          const: Ok
+        waypoints:
+          type: array
+          minItems: 2
+          maxItems: 2
+          items:
+            type: object
+            required: [location]
+            properties: {location: {$ref: '#/components/schemas/NavigationPosition'}}
+        routes:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items:
+            type: object
+            required: [distance, duration, geometry, legs]
+            properties: {distance: {type: number, minimum: 0}, duration: {type: number, minimum: 0}, geometry: {type: string, minLength: 4, maxLength: 240000, description: Validated polyline6 with at least two points}, legs: {type: array, minItems: 1, maxItems: 1, items: {type: object, required: [distance, duration, steps], properties: {distance: {type: number, minimum: 0}, duration: {type: number, minimum: 0}, steps: {type: array, minItems: 1, maxItems: 2000, items: {$ref: '#/components/schemas/NavigationStep'}}}}}}
     AddressCandidate:
       type: object
       additionalProperties: false

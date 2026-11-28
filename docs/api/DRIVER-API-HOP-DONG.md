@@ -667,3 +667,65 @@ route mới; client cũ bỏ qua trường lạ nên không vỡ.
   `reconciliation/tariff-clock.ts`); khuyến mãi chưa áp vào quyết toán (K6) nên không hiện ở đây. Giá hiện
   trên màn hình trụ (HMI) không có giá trị: OCPP 1.6 không gửi giá xuống trụ, CSMS là nguồn sự thật.
 - VAT: câu chữ "đã gồm VAT" chờ WP5 (Khang) chốt; trước đó app ghi "Giá do đơn vị vận hành niêm yết".
+
+## 19. T96 — Navigation SDK Android foreground
+
+Mở rộng được người dùng duyệt 28/11/2026; backend local, chưa nghiệm thu native SDK.
+[ADR 0021](../adr/0021-vietmap-navigation-capability.md) và [task/evidence](../tasks/t96-vietmap-navigation.md).
+Giữ Route v4 preview và external maps; không tự bắt đầu sạc khi đến nơi, không iOS/background.
+
+| Request tương đối `/api/driver/v1` | Auth | Thành công |
+| --- | --- | --- |
+| POST `/navigation-sessions` | Bearer driver thường | 201, metadata + token |
+| POST `/navigation-sessions/{id}/renew` | Bearer owner thường | 200, metadata, không trả lại token |
+| DELETE `/navigation-sessions/{id}` | Bearer owner thường | 204, idempotent; owner khác khi ID còn sống → 404 |
+| GET `/navigation-sessions/{id}/sdk/route/directions/v5/mapbox/driving-traffic/{coordinates}` | X-PowerMe-Navigation | 200, Mapbox Directions v5 JSON cho SDK |
+
+Create chỉ nhận object JSON ≤16 KiB, đúng các field sau (tất cả bắt buộc):
+
+```json
+{"vehicle_id":"2","site_id":"3","location_consent":true,"include_vinfast_only":false}
+```
+
+Destination do server resolve bằng cùng lookup sở hữu xe/connector compatibility/operator active
+của selected Route; không nhận origin/destination của client, không gọi paid Route để validate.
+Metadata gồm `id` UUID v4, `destination:{latitude,longitude}`, `expires_at` UTC ISO,
+`renew_after_seconds:60`, `proxy_base_url:/api/driver/v1/navigation-sessions/{id}/sdk/route/`.
+Create thêm `token` random 256 bit base64url 43 ký tự. Renew/DELETE không body và không query;
+renew giữ nguyên token. App dùng Dio/Bearer refresh thường cho quản lý lease, không đặt JWT
+trong header SDK. Resolve proxy_base_url bằng configured API URL (leading slash trỏ root origin),
+không chứa token và không hardcode host. Retrofit nối `directions/v5/...` vào base có trailing slash.
+
+SDK gửi `X-PowerMe-Navigation: <token>`; không Bearer bắt buộc trên đúng route này, mọi API khác
+vẫn Bearer như cũ. Header lặp bị từ chối. GET chỉ có đúng hai tọa độ `lon,lat;lon,lat`, có thể có
+đuôi `.json`; không intermediate waypoint/profile khác. Đích phải cách tọa độ server ≤2 m;
+origin được di chuyển khi reroute. Sai method 405; body/chunked body, query trùng/lạ, tọa độ sai
+hoặc đích thay thế 400. Không generic host/path/query proxy. Header capability không forward.
+
+Query allowlist (mỗi tên tối đa một lần): `alternatives` boolean, `geometries=polyline6`,
+`overview=full`, `steps=true`, `voice_instructions=true`, `banner_instructions=true`,
+`language=vi|en|en-US|vi-VN`, `voice_units=metric|imperial`, `continue_straight`, `roundabout_exits`,
+`enable_refresh` boolean; `annotations` là danh sách distance/duration/speed/congestion/
+congestion_numeric/maxspeed, `exclude` là toll/motorway/ferry/unpaved; `bearings` hai slot
+`angle,tolerance` hoặc rỗng, angle 0–360/tolerance 0–180. `apikey`/`access_token` chỉ chấp nhận
+placeholder công khai `powerme-navigation`; server bỏ cả hai rồi chèn Search key riêng.
+Geometries/overview/steps/voice/banner mặc định server như trên khi SDK bỏ qua. Không nhận
+radiuses, approaches, URL/credential tùy ý; actual native build sẽ xác nhận allowlist.
+
+Lease chỉ RAM 180 giây, renew khuyến nghị 60 giây; một active lease/driver, tối đa 512.
+Create mới thu hồi cũ; restart mất lease. Expired/absent/wrong token → 401
+`navigation_unauthorized`; owner renew expired/không sở hữu → 404. Renew sau expiry không hồi sinh.
+Create/renew/SDK recheck active driver/xe còn sở hữu/trạm tương thích; eligibility thất bại thu hồi,
+đích server đã đổi → 409 `navigation_destination_changed`. Auth Bearer hỏng không được thu hồi
+lease hợp lệ của người khác. Cancel/HTTP close abort provider; kiểm lại lease sau DB await ngăn
+forward sau cancel. Chỉ lưu token hash, scope và destination trong store; không persist origin/token.
+
+Budget riêng không dùng search/ranking cache: 12 route/phút/driver, 120/phút global,
+concurrency 1/driver, 8 global; budget map tối đa 1024 entry. 429
+`navigation_busy`/`navigation_rate_limited`, Retry-After 60. Quota upstream tài khoản vẫn chung.
+Upstream cố định `https://maps.vietmap.vn/api/navigations/route/directions/v5/mapbox/driving-traffic/...`,
+GET, redirect:error, timeout 8 giây, response JSON tối đa 1 MiB. Giữ nguyên payload Mapbox v5
+hợp lệ (route/leg/step, voiceInstructions/bannerInstructions, polyline6; arrival step có thể một điểm).
+Không trả v4 DTO hoặc tự sinh traffic/voice/geometry. Provider lỗi → 503
+`provider_unavailable`, detail reason hữu hạn như §MB03; không raw body/key/URL.
+`Cache-Control:no-store` cho thành công/lỗi. Thiếu key → 503 `provider_unavailable/unconfigured`.

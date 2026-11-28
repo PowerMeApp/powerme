@@ -911,4 +911,6 @@ All screens follow the report template’s common conventions: English-language 
 
 ### 5.4 Other Requirements
 
+T96 approved scope extension (28/11/2026): Android foreground in-app Vietmap Navigation to the selected compatible station is permitted, backed by a restricted CSMS proxy with explicit location consent and renewable owner-scoped leases. Existing route preview and external maps remain; arrival never starts charging automatically. iOS and background navigation remain excluded. See [ADR 0021](../adr/0021-vietmap-navigation-capability.md) and [Driver API §19](../api/DRIVER-API-HOP-DONG.md#19-t96--navigation-sdk-android-foreground). Native integration acceptance is pending. The following exclusions record the earlier baseline.
+
 No additional non-functional or regulatory requirements beyond §4–§5.3 are identified at this stage. Items explicitly excluded from PowerMe's scope (RFID wallet cards, withdrawal or transfer of Charging Credit, VinFast-network integration, OCPP 2.0.1, advance reservation and queueing, turn-by-turn navigation, vehicle telematics) are tracked as Limitations & Exclusions in Report 1 §6.2, not repeated here.

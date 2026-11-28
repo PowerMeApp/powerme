@@ -8,6 +8,8 @@ preserved with its SHA-256; implemented/deferred scope and test evidence are lin
 The T96 decision adds Route-based ranking with explicit location consent. The 07/11 brief remains
 the fallback. See [the current Driver API contract](../api/DRIVER-API-HOP-DONG.md#16-t96--xếp-hạng-gợi-ý-theo-đường-bộ-vietmap).
 
+Approved T96 extension (28/11/2026): Android foreground in-app Vietmap Navigation to the selected compatible station overrides the earlier navigation exclusion. The backend is implemented locally; native integration acceptance is pending. See [ADR 0021](../adr/0021-vietmap-navigation-capability.md) and [Driver API §19](../api/DRIVER-API-HOP-DONG.md#19-t96--navigation-sdk-android-foreground). iOS/background navigation remain excluded; arrival never starts charging automatically.
+
 Markdown copies of the requirement documents, so code reviews, the BM02 self-review and the Review 2 council can check the code against what was promised. The Word files on the team Google Drive (Main Doc) stay the masters; these copies are refreshed when a master changes.
 
 | File | Source | Date |
