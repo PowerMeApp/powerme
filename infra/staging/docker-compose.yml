@@ -214,13 +214,23 @@ services:
       # Mặc định đi qua Caddy thật (TLS + Basic Auth). Nếu VPS không tự nối được tới IP công khai
       # của nó (hairpin NAT), đặt SIM_CSMS_URL=ws://csms:9000/ocpp trong .env (README.md).
       CSMS_URL: ${SIM_CSMS_URL:-wss://${DOMAIN}/ocpp}
-      CP_ID: RH24D1-00001
+      # QA-12: trụ của simulator đổi được qua .env (vd. trụ Metro PMAPP-TD-04A thay demo-station);
+      # mặc định vẫn là trụ demo D1. Mật khẩu: cùng DEMO_CHARGE_POINT_PASSWORD (seed đặt chung hai trụ).
+      CP_ID: ${SIM_CP_ID:-RH24D1-00001}
+      CP_SPEC: ${SIM_CP_SPEC:-}
+      CP_NAME: ${SIM_CP_NAME:-}
+      CP_CODE: ${SIM_CP_CODE:-}
+      CP_ADDRESS: ${SIM_CP_ADDRESS:-}
       # Tên cũ DEMO_PILLAR_PASSWORD (trước T92) vẫn dùng được khi tên mới trống.
       CP_PASSWORD: ${DEMO_CHARGE_POINT_PASSWORD:-${DEMO_PILLAR_PASSWORD:-}}
       # HMI chưa có xác thực — cùng nguyên tắc với console: bind 0.0.0.0 trong container,
       # chỉ publish ra 127.0.0.1 của máy chủ, truy cập bằng SSH tunnel.
       HMI_HOST: 0.0.0.0
       HMI_PORT: '8100'
+      # QA-12: trụ onboard thêm từ trang tổng HMI (kèm mật khẩu trụ) lưu ở volume để restart vẫn nối.
+      SIM_STATIONS_FILE: /data/added-stations.json
+    volumes:
+      - sim_data:/data
     ports:
       - '127.0.0.1:8100:8100'
     depends_on:
@@ -229,6 +239,7 @@ services:
     logging: *default-logging
 
 volumes:
+  sim_data:
   pgdata:
   caddy_data:
   caddy_config:

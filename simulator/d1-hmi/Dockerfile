@@ -21,6 +21,8 @@ ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=deps --chown=node:node /app/node_modules ./node_modules
 COPY --chown=node:node simulator/d1-hmi ./simulator/d1-hmi
+# QA-12: /data giữ trụ thêm từ trang tổng (SIM_STATIONS_FILE) — volume có tên nhận quyền node từ đây.
+RUN mkdir -p /data && chown node:node /data && chmod 700 /data
 USER node
 # Biến: CSMS_URL, CP_ID, CP_PASSWORD (Basic Auth), HMI_PORT, HMI_HOST — xem simulator/d1-hmi/README.md.
 # HMI_HOST=0.0.0.0 để cổng publish của Docker tới được tiến trình; compose chỉ publish ra
