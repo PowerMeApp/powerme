@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Driver API
-  version: 0.19.0
+  version: 0.20.0
   summary: Hợp đồng REST cho app tài xế (T77, phiếu v1.3 §3.2g)
   description: |
     Hợp đồng giữa CSMS (WP2) và app tài xế Flutter (WP3) cho trạng thái súng sạc, thời gian còn lại,
@@ -19,7 +19,7 @@ info:
       đường `sessions/*` trả cả phiên đó nếu `driver_id` khớp; `charges/*` chỉ có với phiên bắt đầu
       từ app.
   x-owner: Trí (WP2) — hợp đồng; Sơn (WP3) — route và client Dart
-  x-status: MB03 — brief 07/11 smart station search, address search and canonical road routes implemented locally; BE-21 email/password register, login and refresh implemented; BE-30 login by email or phone number (E.164); BE-22 charges, sessions (progress/stop/statement) and credit implemented; T146 owned-session list and origin/payment/capabilities implemented; Flutter discovery/history locally integrated and fixture-verified, pending deployment/device proof; T148 deferred; BE-34 vehicle models and add/set-default/remove vehicles (soft delete) implemented; T32 Phần 5 billing/top-ups implemented but not for app use until T32 Phần 8 merges (IPN and return page since T32 Phần 6); T149 loyalty summary and points history implemented; time-left remains planned
+  x-status: MB03 — brief 07/11 smart station search, address search and canonical road routes implemented locally; BE-21 email/password register, login and refresh implemented; BE-30 login by email or phone number (E.164); BE-22 charges, sessions (progress/stop/statement) and credit implemented; T146 owned-session list and origin/payment/capabilities implemented; Flutter discovery/history locally integrated and fixture-verified, pending deployment/device proof; T148 deferred; BE-34 vehicle models and add/set-default/remove vehicles (soft delete) implemented; T32 Phần 5 billing/top-ups implemented but not for app use until T32 Phần 8 merges (IPN and return page since T32 Phần 6); T149 loyalty summary and points history implemented; time-left remains planned; T32 Phần 14 driver e-invoice PDF view (invoice field, invoice-link, e-invoices/file) implemented
 servers:
   - url: http://localhost:3000/api/driver/v1
     description: CSMS cục bộ (cùng tiến trình với console /api/admin)
@@ -1508,6 +1508,10 @@ paths:
         refund `kind = top_up`, không có key = chưa có. `status = refunded` mà `refund_status` khác
         `done` → app hiện "Đang hoàn tiền".
 
+        Từ T32 Phần 14 có thêm `invoice` (hoá đơn điện tử của top-up, `null` = chưa có; chỉ ở route
+        này). Chỉ hiện nút "Xem hoá đơn" khi `invoice.status = issued` và `invoice.file_available`;
+        bấm → `POST /billing/top-ups/{id}/invoice-link`.
+
         **Dùng được cho app từ T32 Phần 8.** Từ T32 Phần 6 IPN cộng tiền (`credited`) / báo lỗi
         (`failed`); từ Phần 8 querydr của vòng quét cũng cộng / báo lỗi / chuyển `expired`. Trang
         return `/billing/vnpay/return` chỉ báo "đang xác nhận", app poll route này.
@@ -1526,12 +1530,99 @@ paths:
                 pending: { $ref: '#/components/examples/TopUpPending' }
                 expired: { $ref: '#/components/examples/TopUpExpired' }
                 dang_hoan_tien: { $ref: '#/components/examples/TopUpRefunding' }
+                co_hoa_don: { $ref: '#/components/examples/TopUpInvoiced' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '503': { $ref: '#/components/responses/PaymentUnconfigured' }
+
+  /billing/top-ups/{topUpId}/invoice-link:
+    post:
+      tags: [top-ups]
+      operationId: createInvoiceLink
+      x-status: implemented — T32 Phần 14 (WF-02 D5)
+      summary: Link ngắn hạn để mở PDF hoá đơn điện tử bằng trình duyệt
+      description: |
+        UC-PAY-02. Không có body. Trả `url` tuyệt đối tới `GET /billing/e-invoices/file?t=…` và
+        `expires_at` (5 phút). App mở `url` bằng **trình duyệt ngoài** như `payment_url` (Chrome tự
+        hiện PDF, không cần thư viện xem PDF). Link dùng lại được trong hạn; **mỗi lần bấm gọi lại
+        route này, không lưu link**. Phát link không gọi nhà cung cấp hoá đơn.
+
+        Lỗi: top-up không có / không thuộc tài xế / chưa có hoá đơn → 404 `not_found`; hoá đơn chưa
+        phát hành → 409 `invoice_not_issued` (+ `status`; app báo "Hoá đơn đang được phát hành, thử
+        lại sau"); nhà cung cấp không cho tải file → 404 `invoice_file_unavailable`.
+      parameters:
+        - name: topUpId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200':
+          description: Link xem hoá đơn
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InvoiceLink' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`not_found` (không có / không thuộc tài xế / chưa có hoá đơn) hoặc `invoice_file_unavailable` (nhà cung cấp không cho tải file)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '409':
+          description: '`invoice_not_issued` — hoá đơn còn `requested` / `failed` / `needs_review`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InvoiceNotIssued' }
+        '503':
+          description: '`invoice_unavailable` (server không kèm billing) hoặc `auth_unavailable` (thiếu khoá JWT)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /billing/e-invoices/file:
+    get:
+      tags: [top-ups]
+      operationId: getInvoiceFile
+      x-status: implemented — T32 Phần 14 (WF-02 D5)
+      summary: PDF hoá đơn điện tử (trình duyệt mở từ link, không JWT)
+      description: |
+        **Không dùng JWT**: quyền nằm ở token `t` (HMAC, 5 phút) do `invoice-link` phát. Server kiểm
+        token, kiểm lại trong DB rằng hoá đơn vẫn thuộc tài xế và vẫn `issued`, rồi tải PDF từ nhà cung
+        cấp (SePay) **mỗi lần mở**; không lưu PDF. App không gọi route này trực tiếp, chỉ mở `url`.
+        **Chậm:** SePay mất ~20–25 s mỗi lần tải (không cache), server chờ tối đa 45 s; app nên báo
+        tài xế "Đang tải hoá đơn, có thể mất khoảng 20 giây" trước khi mở trình duyệt.
+
+        Lỗi trả `text/plain; charset=utf-8` (một câu tiếng Việt cho người đọc trên trình duyệt, mã
+        lỗi ở dòng hai), không phải JSON: 401 `invalid_invoice_link` (token sai / thiếu), 410
+        `invoice_link_expired` (quay lại app bấm "Xem hoá đơn" lần nữa), 404 `not_found` /
+        `invoice_file_unavailable`, 405 (khác GET), 502 `provider_error` (nhà cung cấp lỗi / hết giờ /
+        không trả PDF), 503 `invoice_unavailable`.
+      security: []
+      parameters:
+        - name: t
+          in: query
+          required: true
+          description: Token của `invoice-link`; chỉ nhận đúng một tham số này
+          schema: { type: string, maxLength: 512 }
+      responses:
+        '200':
+          description: |
+            PDF. Header: `Content-Disposition: inline; filename="hoa-don-<invoice_no>.pdf"`,
+            `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/InvoiceFileError' }
+        '404': { $ref: '#/components/responses/InvoiceFileError' }
+        '405': { $ref: '#/components/responses/InvoiceFileError' }
+        '410': { $ref: '#/components/responses/InvoiceFileError' }
+        '502': { $ref: '#/components/responses/InvoiceFileError' }
+        '503': { $ref: '#/components/responses/InvoiceFileError' }
 
 components:
   examples:
@@ -1570,6 +1661,23 @@ components:
         expires_at: '2026-11-10T08:15:00.000Z'
         payment_url: null
         refund_status: requested
+    TopUpInvoiced:
+      summary: Đã cộng tiền, hoá đơn đã phát hành (T32 Phần 14, chỉ ở GET)
+      value:
+        top_up_id: '38'
+        status: credited
+        amount_vnd: 200000
+        points_redeemed: 0
+        points_discount_vnd: 0
+        amount_paid_vnd: 200000
+        created_at: '2026-11-28T08:00:00.000Z'
+        expires_at: '2026-11-28T08:15:00.000Z'
+        payment_url: null
+        invoice:
+          status: issued
+          invoice_no: C26TSE-358973
+          issued_at: '2026-11-28T08:02:11.000Z'
+          file_available: true
 
   securitySchemes:
     navigationCapability:
@@ -1742,6 +1850,12 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
+    InvoiceFileError:
+      description: Lỗi của route file (T32 Phần 14) — văn bản cho người đọc trên trình duyệt, mã lỗi ở dòng hai
+      content:
+        text/plain:
+          schema: { type: string }
+          example: "Link xem hoá đơn đã hết hạn. Quay lại ứng dụng và bấm Xem hoá đơn lần nữa.\ninvoice_link_expired\n"
     NotFound:
       description: '`not_found` — không có, hoặc không thuộc tài xế này (không phân biệt để tránh dò)'
       content:
@@ -2846,6 +2960,13 @@ components:
             yêu cầu hoàn (chưa chắc tiền đã về tài khoản tài xế); `failed` = gửi không được, chờ
             Admin xử lý. `status = refunded` mà `refund_status` khác `done` thì app hiện "Đang hoàn
             tiền", không hiện "Đã hoàn tiền".
+        invoice:
+          oneOf:
+            - { $ref: '#/components/schemas/TopUpInvoice' }
+            - { type: 'null' }
+          description: |
+            T32 Phần 14. Hoá đơn điện tử của top-up; `null` = chưa có (top-up chưa `credited`, hoặc
+            vừa cộng tiền). **Chỉ trả ở `GET /billing/top-ups/{id}`**, không có trong response POST.
 
     TopUpQuote:
       type: object
@@ -2867,3 +2988,44 @@ components:
         detail: { type: string }
         top_up_id: { $ref: '#/components/schemas/Id' }
         payment_url: { type: string, format: uri }
+
+    TopUpInvoice:
+      description: T32 Phần 14 — hoá đơn điện tử của một top-up (WF-02 D5, STM-7)
+      type: object
+      additionalProperties: false
+      required: [status, invoice_no, issued_at, file_available]
+      properties:
+        status:
+          type: string
+          enum: [requested, issued, failed, needs_review]
+          description: STM-7. Chỉ `issued` mới xem được
+        invoice_no: { type: [string, 'null'], description: 'Ký hiệu-số hoá đơn (vd. C26TSE-358973); null khi chưa issued' }
+        issued_at:
+          oneOf:
+            - { $ref: '#/components/schemas/Timestamp' }
+            - { type: 'null' }
+        file_available:
+          type: boolean
+          description: '`status = issued` và nhà cung cấp hiện tại cho tải PDF. Chỉ hiện nút "Xem hoá đơn" khi true'
+
+    InvoiceLink:
+      type: object
+      additionalProperties: false
+      required: [url, expires_at]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: URL tuyệt đối tới `GET /billing/e-invoices/file?t=…`; mở bằng trình duyệt ngoài, không lưu
+        expires_at:
+          allOf: [{ $ref: '#/components/schemas/Timestamp' }]
+          description: Lúc tạo + 5 phút
+
+    InvoiceNotIssued:
+      description: Error `invoice_not_issued`, thêm `status` hiện tại của hoá đơn
+      type: object
+      required: [error, detail, status]
+      properties:
+        error: { type: string, enum: [invoice_not_issued] }
+        detail: { type: string }
+        status: { type: string, enum: [requested, failed, needs_review] }

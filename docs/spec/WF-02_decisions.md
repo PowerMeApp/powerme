@@ -1,6 +1,6 @@
 # WF-02 – Quyết định thiết kế
 
-> Đặt tại `docs/spec/WF-02_decisions.md`. Cập nhật: 27/11/2026 (D1, D10, "Còn mở" theo hoàn thủ công D-AC, review #212 của Ân; D1, D5, "Còn mở": điều chỉnh hoá đơn theo hoàn thủ công, SePay chưa điều chỉnh (#213)); 25/11/2026 (D5, "Còn mở" theo T144: nhà cung cấp SePay eInvoice; D1 thứ tự kiểm, D10 hợp đồng thật, "Còn mở" theo T32 Phần 10a; D1, D5, D7, "Còn mở" theo T32 Phần 9b: hoá đơn điều chỉnh khi hoàn tiền); 24/11/2026 (D1 nghĩa `done`; "Còn mở": điều kiện của Ân, kết quả querydr sandbox, Phần 10 dự kiến 25/11); 23/11/2026 (D1, D7, "Còn mở" theo T32 Phần 9a; "Còn mở": VNPay trả lời 18/11, giả định vnp_Amount khi khuyến mãi); 17/11/2026 (D3, D5, D7, "Còn mở" theo T32 Phần 7); 14/11/2026 (D2, D3, D4, D7, "Còn mở" theo T32 Phần 8; D3, D4, D7, D8 theo T32 Phần 6 13/11; D2 theo T32 Phần 5, 12/11).
+> Đặt tại `docs/spec/WF-02_decisions.md`. Cập nhật: 29/11/2026 (D5, "Còn mở" theo T32 Phần 14: tài xế xem hoá đơn PDF, người mua = họ tên tài xế); 27/11/2026 (D1, D10, "Còn mở" theo hoàn thủ công D-AC, review #212 của Ân; D1, D5, "Còn mở": điều chỉnh hoá đơn theo hoàn thủ công, SePay chưa điều chỉnh (#213)); 25/11/2026 (D5, "Còn mở" theo T144: nhà cung cấp SePay eInvoice; D1 thứ tự kiểm, D10 hợp đồng thật, "Còn mở" theo T32 Phần 10a; D1, D5, D7, "Còn mở" theo T32 Phần 9b: hoá đơn điều chỉnh khi hoàn tiền); 24/11/2026 (D1 nghĩa `done`; "Còn mở": điều kiện của Ân, kết quả querydr sandbox, Phần 10 dự kiến 25/11); 23/11/2026 (D1, D7, "Còn mở" theo T32 Phần 9a; "Còn mở": VNPay trả lời 18/11, giả định vnp_Amount khi khuyến mãi); 17/11/2026 (D3, D5, D7, "Còn mở" theo T32 Phần 7); 14/11/2026 (D2, D3, D4, D7, "Còn mở" theo T32 Phần 8; D3, D4, D7, D8 theo T32 Phần 6 13/11; D2 theo T32 Phần 5, 12/11).
 > **Nguồn chính là diagram trong `diagrams/report4/class/CD-2/` + `diagrams/report4/sequence/SD-2a…2f/`** (CD-2, SD-2a…2f v2.0, 01/11/2026, bản đã chia sẻ vào tài liệu chung của nhóm). File này chỉ ghi lại:
 > (1) những điểm trong diagram mà code phải bám, viết ra cho dễ tra;
 > (2) cách khớp diagram với repo hiện tại;
@@ -344,7 +344,7 @@ Cộng tiền, dòng sổ cái và điểm nằm trong **một** DB transaction,
 
     Hoá đơn đã tạo giữ `vat_rate` đã lưu, không bị ảnh hưởng.
 - **Nhà cung cấp:** `EInvoiceProviderAdapter.createInvoice(input, signal)` trả `{issued, invoiceNo}` hoặc lỗi `transient` / `data` kèm message.
-  - Input: khoá idempotent = `e_invoices.id`, mô tả "Trả trước dịch vụ sạc xe điện", `amountVnd`, `vatRate`, `vatAmountVnd`, `paidAt`. **Không có người mua** (người tiêu dùng cá nhân, SRS §3.4.1).
+  - Input: khoá idempotent = `e_invoices.id`, mô tả "Trả trước dịch vụ sạc xe điện", `amountVnd`, `vatRate`, `vatAmountVnd`, `paidAt`. ~~**Không có người mua** (người tiêu dùng cá nhân, SRS §3.4.1).~~ → thay bởi T32 Phần 14 (29/11): thêm `buyerName` (họ tên tài xế), xem mục Phần 14 bên dưới.
   - **Idempotent theo khoá**: gọi lại cùng khoá trả cùng `invoiceNo`. Nhà cung cấp đã cấp số mà tx2 mất lease (hoặc sập) thì lượt sau gọi lại; nhà cung cấp thật không được cấp hai hoá đơn.
   - Timeout 10 s bọc ngoài adapter (`callProvider`) → `transient`; adapter ném → `transient`; số hoá đơn rỗng / quá 20 ký tự → `data` (không ghi được `varchar(20)`).
   - Thông tin người bán thuộc cấu hình adapter thật (xem "Còn mở").
@@ -362,7 +362,7 @@ Cộng tiền, dòng sổ cái và điểm nằm trong **một** DB transaction,
 
   `last_error_message` cắt còn 500 ký tự. Thành công không xoá `last_error_*`.
 - **Admin retry** `EInvoiceService.adminRetry(invoiceId, adminId)` (route Phần 10): chỉ `needs_review` → `requested` (`ADMIN_RETRY`, #7), `next_attempt_at = now()`, giữ `attempt_count`, sau commit `kickIssue`. Không có hoá đơn → `EInvoiceNotFound` (404); trạng thái khác → `InvalidTransition('STM-7', …)` (409). Repo chưa có bảng audit nên `adminId` chỉ ghi vào log `e_invoice_admin_retry`.
-- Gửi hoá đơn cho tài xế (STM-7 #2 "/ send invoice to Driver"): chưa có kênh, không làm.
+- Gửi hoá đơn cho tài xế (STM-7 #2 "/ send invoice to Driver"): chưa có kênh, không làm. ⊕ T32 Phần 14: tài xế **tự xem** PDF trên app (route bên dưới); vẫn không gửi email.
 
 ⊕ **T144 (25/11): nhà cung cấp thật là SePay eInvoice** (nhà cung cấp gốc của tài khoản là Mắt Bão; tài liệu https://developer.sepay.vn/vi/einvoice-api/v1/tong-quan). Code: `billing/sepay-einvoice.provider.ts`, `sepay-einvoice.config.ts`.
 - **Chọn bằng `EINVOICE_PROVIDER`** = `stub` (mặc định, kể cả rỗng) | `sepay`; giá trị khác → `invalid_einvoice_config` lúc khởi động. `sepay` bắt buộc `SEPAY_EINVOICE_USERNAME`, `_PASSWORD`, `_PROVIDER_ACCOUNT_ID`, `_TEMPLATE_CODE`, `_INVOICE_SERIES`, `_REF_PREFIX`; tuỳ chọn `_API_URL` (mặc định sandbox, chỉ `https:`), `_ITEM_CODE` (`TOPUP`), `_UNIT` (`Lần`), `_BUYER_NAME` (`Khách hàng cá nhân`). Thiếu / sai → không khởi động; message chỉ nêu tên biến. `_TEMPLATE_CODE` phải là mẫu hoá đơn GTGT: mẫu "2" (bán hàng) bỏ qua thuế suất.
@@ -388,13 +388,34 @@ Cộng tiền, dòng sổ cái và điểm nằm trong **một** DB transaction,
   Message gồm mã lỗi SePay + HTTP status + message SePay cắt 200 ký tự; không bao giờ có token, mật khẩu, header hay URL.
 - **Lệch so với trước:**
   - ngày trên hoá đơn (`issued_date`) là **lúc phát hành** theo giờ Việt Nam, không phải `paidAt`: SePay chỉ nhận ngày hiện tại, nên retry vắt qua ngày thì ngày hoá đơn khác ngày thu. Thuế suất vẫn theo `completed_at` như cũ;
-  - người mua chỉ có tên (`{type: 'personal', name: <cấu hình>}`): adapter không nhận thông tin người mua (lệch CD-2 đã ghi ở trên).
+  - ~~người mua chỉ có tên (`{type: 'personal', name: <cấu hình>}`): adapter không nhận thông tin người mua (lệch CD-2 đã ghi ở trên).~~ → thay bởi T32 Phần 14 (29/11): `{type: 'personal', name: <họ tên tài xế>}`, rơi về tên cấu hình khi họ tên không dùng được; người mua vẫn chỉ có tên (không email, MST, địa chỉ). Lệch CD-2 về người mua còn lại: chỉ có tên.
 - **Thử sandbox thật 25/11** (Khang, live test `test/sepay-einvoice.live.test.ts`, ref `PM-DEV-live1795605092338`):
   - `is_draft: false` tạo và phát hành **một bước**;
   - người mua chỉ có `name` (không email) được chấp nhận;
   - phát hành xong trong khoảng 5 s: lượt 1 ra `issued`, `C26TSE-358973`;
   - tra chi tiết ngay sau đó → HTTP 200, `status` `issued`, `invoice_number` 358973;
   - gọi lại cùng khoá → cùng `C26TSE-358973`, không tạo hoá đơn thứ hai.
+
+⊕ **T32 Phần 14 (Khang chốt 28–29/11, nhánh `wp5/t32-hoa-don-tai-xe`): tài xế xem hoá đơn PDF, người mua = họ tên tài xế.** Không migration, không biến môi trường mới.
+- **Cách A (chốt với nhóm):** app xin link ngắn hạn rồi mở bằng trình duyệt ngoài, như `payment_url`.
+  - `GET /api/driver/v1/billing/top-ups/{id}` thêm `invoice`: `null` (chưa có dòng `e_invoices`) hoặc `{status, invoice_no, issued_at, file_available}`; `file_available` = `issued` và nhà cung cấp hiện tại cho tải file (`downloadPdf` có cài; stub → false). Không có route danh sách top-up cho tài xế nên không thêm ở đâu khác.
+  - `POST …/top-ups/{id}/invoice-link` (JWT): top-up không thuộc tài xế / không có hoá đơn → 404 `not_found`; chưa `issued` → 409 `invoice_not_issued` + `status`; stub → 404 `invoice_file_unavailable`; được thì `{url, expires_at}`. Phát link không gọi nhà cung cấp.
+  - `GET /api/driver/v1/billing/e-invoices/file?t=…` **không JWT**, xử lý trước `authenticateDriver` (cùng kiểu navigation SDK), nằm dưới `/api/driver/v1/*` nên Caddy không đổi. Kiểm token → kiểm lại trong DB rằng hoá đơn vẫn thuộc tài xế và vẫn `issued` (không → 404) → tải PDF (timeout riêng 45 s, xem dưới; huỷ khi client đóng kết nối). 200 `application/pdf`, `Content-Disposition: inline; filename="hoa-don-<invoice_no>.pdf"`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`. Lỗi trả `text/plain` (một câu tiếng Việt + mã ở dòng hai, vì tài xế đọc trên trình duyệt): 401 `invalid_invoice_link`, 410 `invoice_link_expired`, 404 `not_found` / `invoice_file_unavailable`, 502 `provider_error` (nhà cung cấp lỗi / hết giờ / 404 dù đã `issued` / không phải PDF / quá 5 MB).
+- **Token:** `base64url(JSON {v: 1, inv: <e_invoices.id>, drv: <users.id>, exp}) + "." + base64url(HMAC-SHA256)`, hạn 5 phút, so chữ ký bằng `timingSafeEqual`, hạn chỉ xét sau khi chữ ký đúng; dùng lại được trong hạn (`billing/e-invoice-link.ts`).
+  - Khoá ký **dẫn xuất** = HMAC-SHA256(khoá `DRIVER_API_JWT_SECRET_BASE64`, `"powerme/e-invoice-link/v1"`): staging không cần biến mới; khoá khác khoá JWT nên token link không dùng được như JWT. Đổi khoá JWT thì link đang sống chết (≤ 5 phút), chấp nhận được.
+  - **Token nằm trên query string**, sống 5 phút; server không ghi URL có token (hay header `Authorization`, họ tên tài xế) vào log, chỉ ghi `e_invoice_id` + kết quả (`e_invoice_pdf_download`). **Nếu sau này bật access log của Caddy thì phải lọc tham số `t`.**
+  - `url` tuyệt đối dựng từ request: repo chưa có biến URL công khai chung (`OCPP_PUBLIC_URL` là `wss` cho OCPP, `VNPAY_RETURN_URL` riêng VNPay). `Host` (Caddy giữ nguyên, chỉ nhận `{$DOMAIN}`) + `X-Forwarded-Proto` khi `DRIVER_API_TRUST_PROXY=true` (Caddy tự đặt), còn lại `http`; `Host` sai dạng → 400.
+- **Không lưu PDF / `pdf_url` / `tracking_code`:** mỗi lần mở đều tải lại từ SePay. `pdf_url` (cổng Mắt Bão) mở ẩn danh bị bắt đăng nhập nên không dùng.
+- **SePay tải file:** `downloadPdf(idempotencyKey, signal)` (tuỳ chọn trên `EInvoiceProviderAdapter`, gọi qua `callDownloadProvider`) → `GET /v1/invoices/<prefix>-<e_invoices.id>/download?type=pdf`, cùng `ref` và cùng token Bearer + cache với `createInvoice` (401 → xin token mới một lần), giải base64 `data.content`, kiểm `%PDF-` và ≤ 5 MB (kiểm cỡ trước khi giải). **Tài liệu SePay tự mâu thuẫn:** trang "Tải hoá đơn" ghi đường dẫn `{tracking_code}` (404 "không tìm thấy theo tracking_code"), trang "Chi tiết hoá đơn" ghi "dùng `reference_code` để tải PDF hoặc XML". Khang thử sandbox 28/11 bằng `reference_code` (`PM-TEST-0001`) → `success: true`, nên dùng `reference_code`; live test trên staging (PM-STG-3) xác nhận trước khi merge.
+- **Người mua = họ tên tài xế** (Ân đồng ý 28/11, Ân sửa SRS UC-PAY-02 / CD-2): worker `e-invoice-issue` đọc `users.full_name` của chủ top-up (`top_ups → credit_accounts → users`) **mỗi lượt gọi** (đổi tên giữa hai lượt retry → lượt sau dùng tên mới) và truyền `EInvoiceInput.buyerName`. Stub bỏ qua.
+  - SePay không công bố giới hạn độ dài / ký tự của `buyer.name`. Họ tên sau trim mà rỗng, quá **100 ký tự** (bằng giới hạn API đăng ký / hồ sơ) hoặc có ký tự điều khiển → **không cắt**, dùng `SEPAY_EINVOICE_BUYER_NAME` như cũ, log warn `e_invoice_buyer_name_fallback` (không chứa tên). Lý do không cắt: hoá đơn ghi họ tên cụt là sai người mua.
+  - Không áp dụng ngược cho hoá đơn đã phát hành.
+  - Khi cài `adjustInvoice` của SePay (đang trả `sepay_adjustment_not_supported`): hoá đơn điều chỉnh dùng **cùng người mua với hoá đơn gốc**.
+- **Không làm:** gửi hoá đơn qua email (`buyer.email`; Khang chốt 28/11 loại — nếu làm lại sau Defense thì kiểm `GET /v1/email-logs` của SePay trước); xem hoá đơn điều chỉnh; lưu file.
+- **Timeout tải PDF = 45 s** (`EINVOICE_PDF_TIMEOUT_MS`, riêng với 10 s của `createInvoice`). Khang đo 29/11 bằng `Invoke-RestMethod`: PM-STG-3 lần 1 = 20,5 s, lần 2 = 20,9 s (**SePay không cache**, lần sau không nhanh hơn), PM-DEV-live1795913868525b = 21,8 s; cả ba `success: true`, base64 ~477.600 ký tự (**~350 KB**). 45 s chừa khoảng gấp đôi số đo mà vẫn dưới mọi timeout trên đường đi: Node 24 `server.timeout = 0` (`requestTimeout` / `headersTimeout` chỉ tính lúc nhận request), Caddyfile staging không đặt timeout cho `reverse_proxy`. App nên báo tài xế chờ (~20–25 s).
+- **Live test** (`test/sepay-einvoice.live.test.ts`, `SEPAY_EINVOICE_LIVE=1`; bước tải dùng `SEPAY_EINVOICE_LIVE_PDF_KEY` + `SEPAY_EINVOICE_LIVE_PDF_PREFIX`, jest chờ 90 s), Khang chạy 29/11:
+  - người mua: **PASS**, `C26TSE-359123`, chi tiết SePay trả `buyer.name` = "Nguyễn Văn Thử" (giữ dấu);
+  - tải PDF lượt đầu (timeout 10 s): **FAIL** `provider_timeout` — không phải 404 / 401, nên `reference_code` đúng, chỉ SePay chậm → đổi sang 45 s; chạy lại 29/11 (timeout 45 s): **PASS**, PM-STG-3 → `invoice_PM-STG-3.pdf`, 358.165 byte, bắt đầu `%PDF-`, 22,3 s.
 
 - `EInvoiceService.issue(invoiceId)` chạy nền; `EInvoiceProviderAdapter.createInvoice(...)` timeout 10 s.
   - Có `invoiceNo` → `requested → issued`.
@@ -643,7 +664,8 @@ Chốt 09/11: WP5 làm job hết hạn điểm.
 - **Top-up `credited` trước khi deploy Phần 7** (sandbox trên staging) không có hoá đơn và không tạo bù (T32 Phần 7).
 - ~~**Thông tin người bán** (MST, mẫu số, ký hiệu hoá đơn) và biến môi trường của nhà cung cấp thật (MISA): chốt khi làm provider thật; stub không dùng (T32 Phần 7).~~ Đã chốt ở T144 (25/11): SePay eInvoice, cấu hình `SEPAY_EINVOICE_*` (D5). SRS còn ghi "MISA meInvoice": Ân sửa, PR T144 không sửa SRS.
 - **SePay eInvoice — còn mở (T144):**
-  - `pdf_url`, `tracking_code` chưa lưu (không migration trong T144); chưa có route cho tài xế xem hoá đơn.
+  - **Cache PDF trong bộ nhớ** (T32 Phần 14): mỗi lần mở mất ~21 s vì SePay không cache; nếu cần thì cache ngắn hạn theo `e_invoices.id` trong RAM (một instance CSMS), **sau Defense**.
+  - `pdf_url`, `tracking_code` chưa lưu (không migration trong T144); ~~chưa có route cho tài xế xem hoá đơn.~~ → T32 Phần 14 (29/11): có route xem PDF, tải bằng `reference_code`, vẫn không lưu hai cột này (D5).
   - Ký hiệu hoá đơn theo năm: `SEPAY_EINVOICE_INVOICE_SERIES` (vd. `C26TSE`) phải đổi cấu hình trên mọi môi trường **trước 01/01/2027**, nếu không SePay trả `VALIDATION_ERROR` → `needs_review`.
   - Chưa rõ một `reference_code` đang chờ / `Failed` thì tra chi tiết trả 404 hay trả bản ghi. Nếu 404 thì lượt sau POST lại và dựa vào 409 `EINVOICE_DOCUMENT_EXISTED` để không tạo trùng (sau 409 mà tra vẫn 404 → `transient`, không gửi thêm). Thử 25/11 chưa quan sát được: lúc tra chi tiết thì hoá đơn đã `issued`, chưa gặp trạng thái đang chờ.
   - **Phát hành lại sau `Failed` có thể cần mã mới:** nếu SePay đã giữ `reference_code` của hoá đơn `Failed` thì Admin retry sẽ POST → 409 → tra mãi không ra, lặp tới `needs_review`. Hướng xử lý: thêm hậu tố (vd. `-R1`) cho lần phát hành lại; làm khi gặp thật.

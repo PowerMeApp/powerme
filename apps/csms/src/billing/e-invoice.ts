@@ -123,3 +123,27 @@ export function stubAdjustmentNo(idempotencyKey: string): string {
     );
   return `STUBADJ-${BigInt(idempotencyKey).toString(36).toUpperCase()}`;
 }
+
+// -------------------------------------------------------------------------------------------------
+// Người mua (T32 Phần 14, D5)
+// -------------------------------------------------------------------------------------------------
+
+/** Độ dài tối đa (code point) của họ tên gửi làm người mua: bằng giới hạn của API đăng ký / hồ sơ. */
+export const BUYER_NAME_MAX_CHARS = 100;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/;
+
+/**
+ * Họ tên tài xế (`users.full_name`) dùng làm `buyer.name`. SePay không công bố giới hạn trường này;
+ * API đăng ký / sửa hồ sơ đã chặn ở 100 ký tự và cấm ký tự điều khiển (`driver-account.ts`), nên chỉ
+ * dữ liệu ghi ngoài API mới vượt. Khi đó KHÔNG cắt (hoá đơn ghi họ tên cụt là sai người mua) mà trả
+ * `fallback` để adapter dùng tên người mua cấu hình.
+ */
+export function buyerNameFor(
+  raw: string | null | undefined,
+): { name: string } | { fallback: 'empty' | 'too_long' | 'control' } {
+  const name = typeof raw === 'string' ? raw.trim() : '';
+  if (name === '') return { fallback: 'empty' };
+  if (CONTROL_CHARS.test(name)) return { fallback: 'control' };
+  if ([...name].length > BUYER_NAME_MAX_CHARS) return { fallback: 'too_long' };
+  return { name };
+}
