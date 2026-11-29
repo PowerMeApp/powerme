@@ -2,6 +2,7 @@
  * BE-44 — WF-05 behind RolesGuard (UC-ADM-03, UC-OPS-01; ADR-0018) on real Postgres and real HTTP:
  *   POST/GET /api/admin/v1/charge-points  (admin)           → ChargePointOnboardingService.registerDevice
  *   POST /api/operator/v1/charge-points/onboard  (operator_staff) → ChargePointOnboardingService.onboard
+ *   GET  /api/operator/v1/charge-points/unassigned, POST …/{id}/credential  (operator_staff)
  *
  * Proves: 401 without a token, 403 for a token of another surface (staff / driver on admin, admin /
  * driver on operator), 201 on success with the JWT principal as actor (not CONSOLE_ACTOR_*, which is
@@ -23,7 +24,10 @@ import { ConsoleQueries } from '../src/console/console.queries.js';
 import { ConsoleServer } from '../src/console/console.server.js';
 import { createDb, type Db } from '../src/db/db.module.js';
 import { ConnectionRegistry } from '../src/ocpp-gateway/connection-registry.js';
-import { hashChargePointPassword } from '../src/stations/charge-point-credential.js';
+import {
+  hashChargePointPassword,
+  verifyChargePointPassword,
+} from '../src/stations/charge-point-credential.js';
 import { ChargePointOnboardingService } from '../src/stations/charge-point-onboarding.service.js';
 import { resetAndMigrate } from './helpers/apply-migrations.js';
 
@@ -35,6 +39,8 @@ const DRIVER = { secret: new Uint8Array(randomBytes(32)), issuer: 'be44d', audie
 const SERIAL = 'BE44-0001';
 const REGISTER = '/api/admin/v1/charge-points';
 const ONBOARD = '/api/operator/v1/charge-points/onboard';
+const UNASSIGNED = '/api/operator/v1/charge-points/unassigned';
+const credentialPath = (id: string) => `/api/operator/v1/charge-points/${id}/credential`;
 
 describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
   let db: Db;
@@ -44,6 +50,8 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
   const tokens: Record<string, string> = {};
   const logs: string[] = [];
   let password = '';
+  let reissued = '';
+  let cpId = '';
   const q = async (sql: string, params: unknown[] = []) =>
     (await db.$client.query(sql, params)).rows;
 
@@ -203,7 +211,13 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
       body: '{}',
     });
     expect(r.status).toBe(415);
-    for (const query of ['page=0', 'page_size=101', 'lifecycle=nope', 'q=x'])
+    for (const query of [
+      'page=0',
+      'page_size=101',
+      'lifecycle=nope',
+      `q=${'x'.repeat(49)}`,
+      'q=%20',
+    ])
       expect((await call('GET', `${REGISTER}?${query}`, tokens['admin'])).status).toBe(400);
   });
 
@@ -293,6 +307,7 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
     });
     expect(r.body.charge_point_id).toMatch(/^[1-9][0-9]*$/);
     password = r.body.password;
+    cpId = r.body.charge_point_id;
     expect(password).toHaveLength(24);
     expect(logs.some((l) => l.includes(`by staff ${ids['techa']}`))).toBe(true);
     const [cp] = await q(
@@ -329,8 +344,82 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
     expect(reg.body.items[0].serial_number).toBe('BE44-0002');
   });
 
+  it('GET registry ?q=: case-insensitive prefix of serial or display code; wildcards are literal', async () => {
+    const serials = async (query: string) =>
+      (
+        await call('GET', `${REGISTER}?q=${encodeURIComponent(query)}`, tokens['admin'])
+      ).body.items.map((i: any) => i.serial_number);
+    expect(await serials('be44-000')).toEqual(['BE44-0002', SERIAL]);
+    expect(await serials('BE44-0002')).toEqual(['BE44-0002']);
+    expect(await serials('pm-d1-hcm')).toEqual([SERIAL]);
+    expect(await serials('d1-1')).toEqual([SERIAL]); // model D1-120
+    expect(await serials('0001')).toEqual([]); // prefix, not substring
+    expect(await serials('BE44%')).toEqual([]);
+    expect(await serials('BE44_0001')).toEqual([]);
+  });
+
+  it('GET unassigned: only registered serials without a site, for operator staff', async () => {
+    expect((await call('GET', UNASSIGNED)).status).toBe(401);
+    expect((await call('GET', UNASSIGNED, tokens['admin'])).status).toBe(403);
+    expect((await call('POST', UNASSIGNED, tokens['staffa'], {})).status).toBe(405);
+    for (const query of ['lifecycle=in_service', 'page=0', `q=${'x'.repeat(49)}`])
+      expect((await call('GET', `${UNASSIGNED}?${query}`, tokens['staffa'])).status).toBe(400);
+    const r = await call('GET', UNASSIGNED, tokens['techa']);
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ total: 1, page: 1, page_size: 50 });
+    expect(r.body.items[0]).toMatchObject({
+      serial_number: 'BE44-0002',
+      lifecycle: 'registered',
+      site: null,
+    });
+    expect((await call('GET', `${UNASSIGNED}?q=be44-0002`, tokens['staffb'])).body.total).toBe(1);
+    expect((await call('GET', `${UNASSIGNED}?q=${SERIAL}`, tokens['staffb'])).body.total).toBe(0);
+  });
+
+  it('[TC-F09-13] POST credential: a new password for our awaiting charge point; the old one stops working', async () => {
+    expect((await call('POST', credentialPath(cpId))).status).toBe(401);
+    expect((await call('POST', credentialPath(cpId), tokens['admin'], {})).status).toBe(403);
+    const other = await call('POST', credentialPath(cpId), tokens['staffb'], {});
+    expect([other.status, other.body.error]).toEqual([404, 'charge_point_not_found']);
+    const missing = await call('POST', credentialPath('999999'), tokens['staffa'], {});
+    expect([missing.status, missing.body.error]).toEqual([404, 'charge_point_not_found']);
+    expect((await call('POST', credentialPath(cpId), tokens['staffa'], { x: 1 })).status).toBe(400);
+    expect((await call('POST', `${credentialPath(cpId)}?x=1`, tokens['staffa'], {})).status).toBe(
+      400,
+    );
+
+    const r = await call('POST', credentialPath(cpId), tokens['techa'], {});
+    expect(r.status).toBe(200);
+    expect(r.headers.get('cache-control')).toBe('no-store');
+    expect(r.body).toMatchObject({
+      charge_point_id: cpId,
+      display_code: 'PM-D1-HCM-0001',
+      lifecycle: 'awaiting_connection',
+      ocpp_url: `ws://127.0.0.1:19644/ocpp/${SERIAL}`,
+      identity: SERIAL,
+    });
+    reissued = r.body.password;
+    expect(reissued).toHaveLength(24);
+    expect(reissued).not.toBe(password);
+    const [cp] = await q('SELECT basic_auth_password_hash AS h FROM charge_points WHERE id=$1', [
+      cpId,
+    ]);
+    expect(await verifyChargePointPassword(reissued, cp.h)).toBe(true);
+    expect(await verifyChargePointPassword(password, cp.h)).toBe(false);
+
+    // In service: the credential is kept.
+    await q(`UPDATE charge_points SET lifecycle='in_service', updated_at=now() WHERE id=$1`, [
+      cpId,
+    ]);
+    const busy = await call('POST', credentialPath(cpId), tokens['staffa'], {});
+    expect([busy.status, busy.body.error]).toEqual([409, 'not_awaiting_connection']);
+    expect(busy.text).not.toContain(reissued);
+  });
+
   it('the password never reaches the log', () => {
     expect(password).not.toBe('');
+    expect(reissued).not.toBe('');
     expect(logs.join('\n')).not.toContain(password);
+    expect(logs.join('\n')).not.toContain(reissued);
   });
 });

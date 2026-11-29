@@ -153,9 +153,7 @@ describe('Doanh thu (màn 25, Operator)', () => {
       'href',
       '/operator/revenue',
     );
-    const crumbs = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
-    expect(crumbs.getByRole('link', { name: 'Tổng quan' })).toHaveAttribute('href', '/operator');
-    expect(crumbs.getByText('Doanh thu')).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
   });
 
   it('by day: every day of the period is listed, empty ones as 0', async () => {
@@ -340,10 +338,6 @@ describe('Giao dịch & doanh thu (màn 35, Admin)', () => {
       'href',
       '/admin/revenue',
     );
-    expect(
-      within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', {
-        name: 'Tổng quan',
-      }),
-    ).toHaveAttribute('href', '/admin');
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
   });
 });

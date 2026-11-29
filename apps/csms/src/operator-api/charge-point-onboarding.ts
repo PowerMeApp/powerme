@@ -4,6 +4,11 @@
  *   GET  /api/admin/v1/charge-points?lifecycle=&page=&page_size=  admin  UC-ADM-03 → RegistryChargePointPage
  *   POST /api/operator/v1/charge-points/onboard    operator_staff  UC-OPS-01, STM-3 #2 → 201 OnboardResult
  *   GET  /api/admin/v1/charge-point-models         admin           QA-17 danh mục model → {items}
+ *   GET  /api/operator/v1/charge-points/unassigned?q=&page=&page_size=  operator_staff
+ *        registered serials not yet onboarded (they belong to no Operator yet; any operator staff may claim one) → RegistryChargePointPage
+ *   POST /api/operator/v1/charge-points/{id}/credential  operator_staff  new password for an
+ *        awaiting_connection charge point of the caller's Operator → 200 OnboardResult
+ * Both lists take `q`: a case-insensitive prefix of the serial, display code or model.
  *
  * Same bodies, checks and error codes as the console routes (T119): the body parsers come from
  * console.router.ts, the rules (role, 1–2 connectors, the site must belong to the caller's Operator,
@@ -33,7 +38,9 @@ const LIFECYCLES: readonly string[] = [
 ];
 
 export interface OnboardingRoute {
-  kind: 'register' | 'registry' | 'onboard' | 'models';
+  kind: 'register' | 'registry' | 'onboard' | 'models' | 'unassigned' | 'credential';
+  /** `credential` only: the charge point id from the path. */
+  chargePointId?: string;
   /** RolesGuard surface. */
   role: DashboardRole;
   /** Methods served on this path (405 with this `Allow` otherwise). */
@@ -46,6 +53,18 @@ export function matchOnboardingRoute(pathname: string, method?: string): Onboard
     return { kind: 'onboard', role: 'operator_staff', methods: ['POST'] };
   if (pathname === '/api/admin/v1/charge-point-models')
     return { kind: 'models', role: 'admin', methods: ['GET'] };
+  if (pathname === '/api/operator/v1/charge-points/unassigned')
+    return { kind: 'unassigned', role: 'operator_staff', methods: ['GET'] };
+  const credential = /^\/api\/operator\/v1\/charge-points\/([1-9][0-9]{0,18})\/credential$/.exec(
+    pathname,
+  );
+  if (credential)
+    return {
+      kind: 'credential',
+      role: 'operator_staff',
+      methods: ['POST'],
+      chargePointId: credential[1]!,
+    };
   if (pathname !== '/api/admin/v1/charge-points') return null;
   return {
     kind: method === 'GET' ? 'registry' : 'register',
@@ -74,6 +93,8 @@ export async function runOnboardingRoute(
     if ([...query.keys()].length) throw new AuthError(400, 'invalid_input');
     return { status: 200, body: { items: await listModels(db) } };
   }
+  if (route.kind === 'unassigned')
+    return { status: 200, body: await listRegistry(db, query, 'registered') };
   if ([...query.keys()].length) throw new AuthError(400, 'invalid_input');
   if (!service)
     return {
@@ -82,6 +103,13 @@ export async function runOnboardingRoute(
     };
   const actor = Number(principal.userId);
   try {
+    if (route.kind === 'credential') {
+      if (body && Object.keys(body).length) throw new AuthError(400, 'invalid_input');
+      return {
+        status: 200,
+        body: onboardBody(await service.reissueCredential(actor, Number(route.chargePointId))),
+      };
+    }
     if (route.kind === 'register') {
       const input = parseRegisterBody(body);
       if (!input.ok) return { status: 400, body: { error: input.error, detail: input.detail } };
@@ -99,14 +127,9 @@ export async function runOnboardingRoute(
     return {
       status: 201,
       body: {
-        charge_point_id: String(r.chargePointId),
-        display_code: r.displayCode,
-        lifecycle: r.lifecycle,
-        ocpp_url: r.ocppUrl,
-        identity: r.identity,
-        password: r.password,
-        // QA-13: môi trường có simulator (staging) → dashboard hiện nút "Nối bằng simulator".
-        // QA-16: simulator_pending = simulator đã nhận trụ ở "Chờ kích hoạt".
+        ...onboardBody(r),
+        // QA-13: route /simulator còn tồn tại; QA-16: simulator_pending = simulator đã nhận trụ ở
+        // "Chờ kích hoạt" (dashboard hiện câu nhắc nhập mật khẩu ở trang trụ).
         ...(simulator ? { simulator_available: true, simulator_pending: pending } : {}),
       },
     };
@@ -139,14 +162,34 @@ async function listModels(db: Db) {
   return rows.map((r) => ({ ...r, rated_power_kw: Number(r.rated_power_kw) }));
 }
 
-async function listRegistry(db: Db, query: URLSearchParams) {
+/** OnboardResult on the wire; the password is in it once and is never logged. */
+function onboardBody(r: Awaited<ReturnType<ChargePointOnboardingService['onboard']>>) {
+  return {
+    charge_point_id: String(r.chargePointId),
+    display_code: r.displayCode,
+    lifecycle: r.lifecycle,
+    ocpp_url: r.ocppUrl,
+    identity: r.identity,
+    password: r.password,
+  };
+}
+
+/** `q` → a case-insensitive prefix pattern with LIKE wildcards escaped; null when absent. */
+function prefixPattern(q: string | null): string | null {
+  if (q === null) return null;
+  const t = q.trim();
+  if (!t || t.length > 48) throw new AuthError(400, 'invalid_input');
+  return `${t.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
+
+/** Admin registry, or (`fixed` = 'registered') the operator's "not yet onboarded" list. */
+async function listRegistry(db: Db, query: URLSearchParams, fixed?: 'registered') {
   const keys = [...query.keys()];
-  if (
-    keys.some((k) => !['lifecycle', 'page', 'page_size'].includes(k)) ||
-    new Set(keys).size !== keys.length
-  )
+  const allowed = fixed ? ['q', 'page', 'page_size'] : ['lifecycle', 'q', 'page', 'page_size'];
+  if (keys.some((k) => !allowed.includes(k)) || new Set(keys).size !== keys.length)
     throw new AuthError(400, 'invalid_input');
-  const lifecycle = query.get('lifecycle');
+  const lifecycle = fixed ?? query.get('lifecycle');
+  const q = prefixPattern(query.get('q'));
   const page = intParam(query.get('page'), 1);
   const pageSize = intParam(query.get('page_size'), DEFAULT_PAGE_SIZE);
   if (
@@ -155,12 +198,12 @@ async function listRegistry(db: Db, query: URLSearchParams) {
     !(pageSize >= 1 && pageSize <= MAX_PAGE_SIZE)
   )
     throw new AuthError(400, 'invalid_input');
-  const filter = { lifecycle };
+  const filter = { lifecycle, q, unassigned: !!fixed };
   const total = Number(
     (
       await db.$client.query<{ n: string }>(
-        `SELECT count(*)::text AS n FROM charge_points cp WHERE ($1::charge_point_lifecycle IS NULL OR cp.lifecycle=$1)`,
-        [lifecycle],
+        `SELECT count(*)::text AS n FROM charge_points cp WHERE ${REGISTRY_WHERE}`,
+        [null, lifecycle, q, !!fixed],
       )
     ).rows[0]!.n,
   );
@@ -187,10 +230,16 @@ interface RegistryRow {
   created_at: Date;
 }
 
+/** $1 id, $2 lifecycle, $3 serial / display code / model prefix pattern, $4 only charge points without a site. */
+const REGISTRY_WHERE = `($1::bigint IS NULL OR cp.id=$1)
+  AND ($2::charge_point_lifecycle IS NULL OR cp.lifecycle=$2)
+  AND ($3::text IS NULL OR cp.serial_number ILIKE $3 OR cp.display_code ILIKE $3 OR cp.model ILIKE $3)
+  AND (NOT $4::boolean OR cp.site_id IS NULL)`;
+
 /** RegistryChargePoint rows, newest first; `id` picks one row (after register). */
 async function registryRows(
   db: Db,
-  filter: { id?: string; lifecycle?: string | null },
+  filter: { id?: string; lifecycle?: string | null; q?: string | null; unassigned?: boolean },
   limit: number,
   offset: number,
 ) {
@@ -203,9 +252,16 @@ async function registryRows(
          s.id::text AS site_id,s.site_code,s.site_name,cp.created_at
        FROM charge_points cp LEFT JOIN sites s ON s.id=cp.site_id
        LEFT JOIN operators o ON o.id=s.operator_id
-       WHERE ($1::bigint IS NULL OR cp.id=$1) AND ($2::charge_point_lifecycle IS NULL OR cp.lifecycle=$2)
-       ORDER BY cp.id DESC LIMIT $3 OFFSET $4`,
-      [filter.id ?? null, filter.lifecycle ?? null, limit, offset],
+       WHERE ${REGISTRY_WHERE}
+       ORDER BY cp.id DESC LIMIT $5 OFFSET $6`,
+      [
+        filter.id ?? null,
+        filter.lifecycle ?? null,
+        filter.q ?? null,
+        filter.unassigned ?? false,
+        limit,
+        offset,
+      ],
     )
   ).rows;
   return rows.map((r) => ({

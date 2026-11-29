@@ -46,7 +46,9 @@ export type OnboardingErrorCode =
   | 'serial_already_registered'
   | 'serial_not_registered'
   | 'already_onboarded'
-  | 'unknown_model';
+  | 'unknown_model'
+  | 'charge_point_not_found'
+  | 'not_awaiting_connection';
 
 /** HTTP status for each error (SD-5a: 403 / 409); used by the console routes (T119). */
 export const ONBOARDING_ERROR_STATUS: Record<OnboardingErrorCode, 400 | 403 | 404 | 409> = {
@@ -58,6 +60,8 @@ export const ONBOARDING_ERROR_STATUS: Record<OnboardingErrorCode, 400 | 403 | 40
   serial_not_registered: 409,
   already_onboarded: 409,
   unknown_model: 400,
+  charge_point_not_found: 404,
+  not_awaiting_connection: 409,
 };
 
 export class OnboardingError extends Error {
@@ -279,6 +283,59 @@ export class ChargePointOnboardingService {
       ...result,
       ocppUrl: `${this.ocppBaseUrl()}/${serialNumber}`,
       identity: serialNumber,
+      password,
+    };
+  }
+
+  /**
+   * A new Basic-auth password for an onboarded charge point that has not connected yet (the one
+   * shown at onboarding was lost, or the demo needs to start it again). Only the caller's own
+   * Operator, only `awaiting_connection`: a charge point in service keeps its credential.
+   */
+  async reissueCredential(staffUserId: number, chargePointId: number): Promise<OnboardResult> {
+    const operatorId = await this.operatorOf(staffUserId);
+    const password = generateChargePointPassword();
+    const passwordHash = await hashChargePointPassword(password);
+    const cp = await this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select({
+          id: chargePoints.id,
+          serialNumber: chargePoints.serialNumber,
+          displayCode: chargePoints.displayCode,
+          lifecycle: chargePoints.lifecycle,
+          operatorId: sites.operatorId,
+        })
+        .from(chargePoints)
+        .innerJoin(sites, eq(sites.id, chargePoints.siteId))
+        .where(eq(chargePoints.id, chargePointId))
+        .for('update', { of: chargePoints })
+        .limit(1);
+      // Another Operator's charge point looks the same as a missing one.
+      if (!row || row.operatorId !== operatorId)
+        throw new OnboardingError(
+          'charge_point_not_found',
+          `charge point ${chargePointId} not found`,
+        );
+      if (row.lifecycle !== 'awaiting_connection')
+        throw new OnboardingError(
+          'not_awaiting_connection',
+          `charge point ${chargePointId} is ${row.lifecycle}, not awaiting_connection`,
+        );
+      await tx
+        .update(chargePoints)
+        .set({ basicAuthPasswordHash: passwordHash, updatedAt: new Date() })
+        .where(eq(chargePoints.id, row.id));
+      return row;
+    });
+    this.logger.log(
+      `credential reissued: ${cp.serialNumber} (charge point ${cp.id}) by staff ${staffUserId}`,
+    );
+    return {
+      chargePointId: cp.id,
+      displayCode: cp.displayCode ?? cp.serialNumber,
+      lifecycle: cp.lifecycle,
+      ocppUrl: `${this.ocppBaseUrl()}/${cp.serialNumber}`,
+      identity: cp.serialNumber,
       password,
     };
   }

@@ -2,15 +2,17 @@
  * Screen 18 — Charge Point List (UC-OPS-02, FE-03). The Operator's charge points from
  * GET /api/operator/v1/charge-points, one row each, with every connector's raw OCPP status (D21),
  * Offline overriding it (D20) and a "possibly out of date" mark when stale (D22, BR-P39). Filters:
- * online / offline and lifecycle; decommissioned is hidden unless chosen (D24). Polled every 5 s
- * (D5). "Đưa trụ vào vận hành" opens screen 19 (FE-02, OnboardingSheet).
+ * station, online / offline and lifecycle; decommissioned is hidden unless chosen. Polled every 5 s.
+ * Charge points with a fault come first. "Đưa trụ vào vận hành" opens the onboarding page; above
+ * the list, "Chờ đưa vào vận hành" lists registered serials not onboarded yet, and a charge point
+ * that is onboarded but has never connected has "Cấp lại mật khẩu" (the technician enters it).
  *
  * Map (FE-03c, D23): "Danh sách / Bản đồ" switch kept in `?view=map`. The map shows one pin per
  * Charging Station on a Vietmap base map (up to 100 charge points, same filters); the selected
  * station's charge points are listed beside it with links to screen 20.
  */
 import { Button, Card, Loader, Table } from '@mantine/core';
-import { IconChevronLeft, IconPlus } from '@tabler/icons-react';
+import { IconChevronLeft, IconKey, IconPlus } from '@tabler/icons-react';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import type { ChargePointLifecycle, OperatorChargePoint } from '@powerme/shared';
@@ -19,9 +21,11 @@ import {
   CHARGE_POINT_PAGE_SIZE,
   errorMessage,
   useOperatorChargePointsQuery,
+  useOperatorSitesQuery,
 } from '../../core/api/api';
+import { ActivateDialog } from '../../features/chargePoints/ActivateDialog';
 import { ConnectorList, isOffline, OnlineCell } from '../../features/chargePoints/ConnectorList';
-import { OnboardingSheet } from '../../features/chargePoints/OnboardingSheet';
+import { UnassignedList } from '../../features/chargePoints/UnassignedList';
 import { ago, LIFECYCLE, OFFLINE_CARD_RISK, useNow } from '../../features/chargePoints/format';
 import {
   groupBySite,
@@ -58,7 +62,15 @@ export const LIFECYCLE_FILTERS: readonly (readonly [ChargePointLifecycle | '', s
   ...(Object.keys(LIFECYCLE) as ChargePointLifecycle[]).map((l) => [l, LIFECYCLE[l]] as const),
 ];
 
-function Row({ cp, now }: { cp: OperatorChargePoint; now: number }) {
+function Row({
+  cp,
+  now,
+  onActivate,
+}: {
+  cp: OperatorChargePoint;
+  now: number;
+  onActivate: (cp: OperatorChargePoint) => void;
+}) {
   const offline = isOffline(cp);
   return (
     <Table.Tr
@@ -91,6 +103,20 @@ function Row({ cp, now }: { cp: OperatorChargePoint; now: number }) {
       </Table.Td>
       <Table.Td>
         <StatusBadge>{LIFECYCLE[cp.lifecycle]}</StatusBadge>
+        {cp.lifecycle === 'awaiting_connection' && (
+          <div>
+            <Button
+              size="compact-sm"
+              variant="light"
+              mt={6}
+              leftSection={<IconKey size={14} aria-hidden="true" />}
+              aria-label={`Cấp lại mật khẩu ${cp.display_code ?? cp.serial_number}`}
+              onClick={() => onActivate(cp)}
+            >
+              Cấp lại mật khẩu
+            </Button>
+          </div>
+        )}
       </Table.Td>
       <Table.Td className="nowrap">
         <OnlineCell cp={cp} now={now} />
@@ -267,18 +293,29 @@ export function ChargePointListPage() {
   const [online, setOnline] = useState<OnlineFilter>('all');
   const [lifecycle, setLifecycle] = useState<ChargePointLifecycle | ''>('');
   const [page, setPage] = useState(1);
-  const [onboarding, setOnboarding] = useState(false);
+  const [siteId, setSiteId] = useState('');
+  const [activating, setActivating] = useState<OperatorChargePoint | null>(null);
+  const sites = useOperatorSitesQuery();
+  const siteOptions = useMemo(
+    () =>
+      [
+        ['', 'Tất cả trạm'] as const,
+        ...(sites.data?.items ?? []).map((s) => [s.id, `${s.site_code} · ${s.site_name}`] as const),
+      ] as readonly (readonly [string, string])[],
+    [sites.data],
+  );
   const [cpSearch, setCpSearch] = useState('');
   const [siteSearch, setSiteSearch] = useState('');
   const chargePointQ = useDebounced(cpSearch.trim());
   const siteQ = useDebounced(siteSearch.trim());
-  const searching = chargePointQ || siteQ;
+  const searching = chargePointQ || siteQ || siteId;
   const now = useNow();
   const { data, error, isLoading } = useOperatorChargePointsQuery(
     {
       ...(view === 'map' ? { page: 1, pageSize: CHARGE_POINT_MAP_SIZE } : { page }),
       ...(chargePointQ ? { chargePointQ } : {}),
       ...(siteQ ? { siteQ } : {}),
+      ...(siteId ? { siteId } : {}),
       ...(lifecycle ? { lifecycle } : {}),
       ...(online === 'all' ? {} : { online: online === 'online' }),
     },
@@ -297,13 +334,15 @@ export function ChargePointListPage() {
         title="Trụ sạc"
         actions={
           <Button
+            component={Link}
+            to="/operator/charge-points/onboard"
             leftSection={<IconPlus size={16} aria-hidden="true" />}
-            onClick={() => setOnboarding(true)}
           >
             Đưa trụ vào vận hành
           </Button>
         }
       />
+      <UnassignedList />
       <FilterBar>
         <QueueSwitch label="Cách xem" value={view} onChange={setView} items={VIEWS} />
         <SearchInput
@@ -321,6 +360,15 @@ export function ChargePointListPage() {
           placeholder="Mã, tên hoặc ID trạm"
           onChange={(v) => {
             setSiteSearch(v);
+            setPage(1);
+          }}
+        />
+        <SelectFilter
+          label="Trạm sạc"
+          value={siteId}
+          options={siteOptions}
+          onChange={(v) => {
+            setSiteId(v);
             setPage(1);
           }}
         />
@@ -379,12 +427,18 @@ export function ChargePointListPage() {
           </Table.Thead>
           <Table.Tbody>
             {items.map((cp) => (
-              <Row key={cp.id} cp={cp} now={now} />
+              <Row key={cp.id} cp={cp} now={now} onActivate={setActivating} />
             ))}
           </Table.Tbody>
         </DataTable>
       )}
-      {onboarding && <OnboardingSheet onClose={() => setOnboarding(false)} />}
+      {activating && (
+        <ActivateDialog
+          chargePointId={activating.id}
+          label={activating.display_code ?? activating.serial_number}
+          onClose={() => setActivating(null)}
+        />
+      )}
     </>
   );
 }

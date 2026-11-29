@@ -196,14 +196,15 @@ describeDb('FE-03 operator monitoring (screens 17, 18; BR-P16, D19–D25)', () =
   it('lists only the Operator’s charge points with raw status, quality, error code and session', async () => {
     const a = (await get('/charge-points', tokens['a'])).body;
     expect(a).toMatchObject({ total: 4, page: 1, page_size: 50 });
+    // Trouble first: open fault + Faulted connector, open fault, offline; then station, serial.
     expect(a.items.map((c: any) => c.serial_number)).toEqual([
-      'A-FRESH',
-      'A-NEW',
-      'A-OFF',
       'A-STALE',
+      'A-OFF',
+      'A-NEW',
+      'A-FRESH',
     ]);
-    const [fresh, fresh2] = a.items[0].connectors;
-    expect(a.items[0]).toMatchObject({
+    const [fresh, fresh2] = a.items[3].connectors;
+    expect(a.items[3]).toMatchObject({
       id: ids['A-FRESH'],
       lifecycle: 'in_service',
       connected: false,
@@ -228,16 +229,16 @@ describeDb('FE-03 operator monitoring (screens 17, 18; BR-P16, D19–D25)', () =
     });
     expect(fresh2).toMatchObject({ status: 'Charging', active_session_id: expect.any(String) });
     expect(typeof fresh.status_updated_at).toBe('string');
-    const stale = a.items[3].connectors;
+    const stale = a.items[0].connectors;
     expect(stale.map((c: any) => [c.status, c.status_quality, c.error_code])).toEqual([
       ['Faulted', 'stale', 'GroundFailure'],
       ['Finishing', 'stale', null],
     ]);
-    expect(a.items[2].connectors.map((c: any) => [c.status, c.status_quality])).toEqual([
+    expect(a.items[1].connectors.map((c: any) => [c.status, c.status_quality])).toEqual([
       ['Available', 'offline'],
       ['Available', 'offline'],
     ]);
-    expect(a.items[1].connectors[0].status_quality).toBe('offline');
+    expect(a.items[2].connectors[0].status_quality).toBe('offline');
     const b = (await get('/charge-points', tokens['b'])).body;
     expect(b.items.map((c: any) => c.serial_number)).toEqual(['B-FRESH']);
     expect(b.items[0].site).toMatchObject({ latitude: null, longitude: null });
@@ -247,14 +248,14 @@ describeDb('FE-03 operator monitoring (screens 17, 18; BR-P16, D19–D25)', () =
     const t = tokens['a'];
     const names = async (qs: string) =>
       (await get(`/charge-points?${qs}`, t)).body.items.map((c: any) => c.serial_number);
-    expect(await names('online=true')).toEqual(['A-FRESH', 'A-STALE']);
-    expect(await names('online=false')).toEqual(['A-NEW', 'A-OFF']);
+    expect(await names('online=true')).toEqual(['A-STALE', 'A-FRESH']);
+    expect(await names('online=false')).toEqual(['A-OFF', 'A-NEW']);
     expect(await names('lifecycle=decommissioned')).toEqual(['A-OLD']);
     expect(await names('lifecycle=awaiting_connection')).toEqual(['A-NEW']);
     expect(await names(`site_id=${ids['siteB']}`)).toEqual([]);
     const page2 = (await get('/charge-points?page=2&page_size=3', t)).body;
     expect(page2).toMatchObject({ total: 4, page: 2, page_size: 3 });
-    expect(page2.items.map((c: any) => c.serial_number)).toEqual(['A-STALE']);
+    expect(page2.items.map((c: any) => c.serial_number)).toEqual(['A-FRESH']);
     expect((await get('/charge-points?page=9&page_size=3', t)).body).toEqual({
       items: [],
       total: 4,
@@ -267,7 +268,7 @@ describeDb('FE-03 operator monitoring (screens 17, 18; BR-P16, D19–D25)', () =
     const t = tokens['a'];
     const names = async (qs: string) =>
       (await get(`/charge-points?${qs}`, t)).body.items.map((c: any) => c.serial_number);
-    const all = ['A-FRESH', 'A-NEW', 'A-OFF', 'A-STALE'];
+    const all = ['A-STALE', 'A-OFF', 'A-NEW', 'A-FRESH'];
     // Charge point: code / serial or exact id — not the station.
     expect(await names('charge_point_q=a-fresh')).toEqual(['A-FRESH']);
     expect(await names('charge_point_q=%20A-STALE%20')).toEqual(['A-STALE']);
@@ -280,7 +281,7 @@ describeDb('FE-03 operator monitoring (screens 17, 18; BR-P16, D19–D25)', () =
     expect(await names('site_q=a-fresh')).toEqual([]);
     // Both must match; with the other filters; scoped to the token's Operator.
     expect(await names('charge_point_q=a-o&site_q=tram%20a')).toEqual(['A-OFF']);
-    expect(await names('site_q=fe03-a&online=false')).toEqual(['A-NEW', 'A-OFF']);
+    expect(await names('site_q=fe03-a&online=false')).toEqual(['A-OFF', 'A-NEW']);
     expect(await names('charge_point_q=b-fresh')).toEqual([]);
     expect(await names('site_q=fe03-b')).toEqual([]);
     expect(await names('charge_point_q=&site_q=')).toEqual(all); // blank = no search

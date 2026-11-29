@@ -42,7 +42,7 @@ type Rows<K extends string> = readonly (readonly [K, string, string])[];
 
 const USER_GROUPS: Rows<keyof AdminSummary['users']> = [
   ['driver', 'Tài xế', ''],
-  ['operator_staff', 'Nhân viên đơn vị vận hành', ''],
+  ['operator_staff', 'Nhân viên vận hành', ''],
   ['admin', 'Quản trị viên', ''],
   ['suspended', 'Đang bị khoá', 'major'],
 ];

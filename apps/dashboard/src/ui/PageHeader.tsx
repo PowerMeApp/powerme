@@ -1,6 +1,7 @@
 /**
  * Top of every screen: breadcrumbs, the title, a dimmed subtitle and the screen's actions on the
- * right (they wrap under the title on narrow screens).
+ * right (they wrap under the title on narrow screens). A one-level trail ("Tổng quan › <title>")
+ * only repeats the title and the side menu, so breadcrumbs show from two levels down.
  */
 import { Group, Text, Title } from '@mantine/core';
 import type { ReactNode } from 'react';
@@ -22,7 +23,7 @@ export function PageHeader({
 }) {
   return (
     <header className="page-header">
-      {crumbs && <Breadcrumbs items={crumbs} />}
+      {crumbs && crumbs.length > 1 && <Breadcrumbs items={crumbs} />}
       <div className="page-head">
         <div className="page-head-text">
           <Group gap="sm" align="center" wrap="wrap">

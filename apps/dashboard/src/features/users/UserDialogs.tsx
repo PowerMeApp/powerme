@@ -14,7 +14,7 @@ import {
   useSetUserRoleMutation,
   useUpdateUserMutation,
 } from '../../core/api/api';
-import { STAFF_ROLE, userError, userErrorField } from './format';
+import { ROLE, STAFF_ROLE, userError, userErrorField } from './format';
 import {
   createUserSchema,
   editUserSchema,
@@ -130,8 +130,8 @@ export function CreateUserDialog({
       <Field label="Vai trò">
         {(a11y) => (
           <select {...a11y} {...register('role')} className="input">
-            <option value="operator_staff">Nhân viên đơn vị vận hành</option>
-            <option value="admin">Quản trị viên</option>
+            <option value="operator_staff">{ROLE.operator_staff}</option>
+            <option value="admin">{ROLE.admin}</option>
           </select>
         )}
       </Field>
@@ -289,8 +289,8 @@ export function RoleDialog({
       <Field label="Vai trò">
         {(a11y) => (
           <select {...a11y} {...register('role')} className="input">
-            <option value="operator_staff">Nhân viên đơn vị vận hành</option>
-            <option value="admin">Quản trị viên</option>
+            <option value="operator_staff">{ROLE.operator_staff}</option>
+            <option value="admin">{ROLE.admin}</option>
           </select>
         )}
       </Field>

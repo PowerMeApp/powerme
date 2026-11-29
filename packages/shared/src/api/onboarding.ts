@@ -49,6 +49,8 @@ export interface OnboardResult {
   password: string;
   /** QA-13: chỉ có khi môi trường có simulator (staging) — dashboard hiện nút "Nối bằng simulator". */
   simulator_available?: true;
+  /** QA-16: có simulator → true khi simulator đã nhận trụ ở "Chờ kích hoạt" (không gửi mật khẩu). */
+  simulator_pending?: boolean;
 }
 
 /** QA-13: POST /operator/v1/charge-points/{id}/simulator — 200. */

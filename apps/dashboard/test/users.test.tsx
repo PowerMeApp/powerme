@@ -27,7 +27,7 @@ const USERS = {
   ],
   total: 4,
   page: 1,
-  page_size: 20,
+  page_size: 10,
 };
 const OPS: PlatformOperatorPage = {
   items: [{ id: '1', tax_code: '0400000181', legal_name: 'An Phát EV', status: 'active' }],
@@ -53,14 +53,14 @@ describe('Tài khoản & vai trò (màn 28)', () => {
     const seen = fakeCsms(routes());
     renderApp('/admin/users', session(ADMIN)); // ADMIN.user_id = '1'
     const staff = within(await screen.findByRole('row', { name: 'Tài khoản user5@powerme.test' }));
-    expect(staff.getByText('Nhân viên đơn vị vận hành')).toBeInTheDocument();
+    expect(staff.getByText('Nhân viên vận hành')).toBeInTheDocument();
     expect(staff.getByText('Kỹ thuật viên · An Phát EV')).toBeInTheDocument();
     expect(staff.getByText('Đang hoạt động')).toBeInTheDocument();
     expect(buttons('user5@powerme.test')).toEqual(['Sửa', 'Đổi vai trò', 'Khoá']);
     expect(buttons('user6@powerme.test')).toEqual(['Sửa', 'Đổi vai trò', 'Mở khoá']);
     expect(buttons('user7@powerme.test')).toEqual(['Sửa', 'Khoá']); // driver: no role change
     expect(buttons('admin@powerme.test')).toEqual(['Sửa']); // yourself
-    expect(seen.find((r) => r.path === '/api/admin/v1/users')!.search).toBe('?page=1&page_size=20');
+    expect(seen.find((r) => r.path === '/api/admin/v1/users')!.search).toBe('?page=1&page_size=10');
     expect(screen.getByRole('link', { name: 'Tài khoản & vai trò' })).toHaveAttribute(
       'href',
       '/admin/users',
@@ -80,7 +80,7 @@ describe('Tài khoản & vai trò (màn 28)', () => {
     await u.type(screen.getByLabelText('Tìm tài khoản'), 'ng');
     await waitFor(() =>
       expect(seen.filter((r) => r.path === '/api/admin/v1/users').at(-1)!.search).toBe(
-        '?role=operator_staff&account_status=suspended&operator_id=1&q=ng&page=1&page_size=20',
+        '?role=operator_staff&account_status=suspended&operator_id=1&q=ng&page=1&page_size=10',
       ),
     );
   });

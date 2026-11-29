@@ -37,7 +37,7 @@ const cp = (id: string, over: Partial<NetworkChargePoint> = {}): NetworkChargePo
 });
 const page = (items: NetworkChargePoint[]) => ({
   status: 200,
-  body: { items, total: items.length, page: 1, page_size: 20 },
+  body: { items, total: items.length, page: 1, page_size: 10 },
 });
 const OPS: PlatformOperatorPage = {
   items: [
@@ -80,7 +80,7 @@ describe('Giám sát mạng lưới (màn 31)', () => {
     // Read-only: no links into the Operator-only screens.
     expect(a.queryByRole('link')).toBeNull();
     expect(seen.find((r) => r.path === '/api/admin/v1/network/charge-points')!.search).toBe(
-      '?page=1&page_size=20',
+      '?page=1&page_size=10',
     );
     expect(screen.getByRole('link', { name: 'Giám sát mạng lưới' })).toHaveAttribute(
       'href',
@@ -101,7 +101,7 @@ describe('Giám sát mạng lưới (màn 31)', () => {
     await waitFor(() =>
       expect(
         seen.filter((r) => r.path === '/api/admin/v1/network/charge-points').at(-1)!.search,
-      ).toBe('?operator_id=2&lifecycle=in_service&online=false&page=1&page_size=20'),
+      ).toBe('?operator_id=2&lifecycle=in_service&online=false&page=1&page_size=10'),
     );
   });
 

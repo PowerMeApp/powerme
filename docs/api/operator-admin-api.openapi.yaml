@@ -373,7 +373,7 @@ paths:
         sang `awaiting_connection`, sinh mật khẩu Basic Auth 24 ký tự, chỉ lưu băm scrypt và
         **trả mật khẩu đúng một lần** trong response này. Response có `Cache-Control: no-store`.
         Không idempotent theo kiểu phát lại: gọi lại cùng serial → 409 `already_onboarded`, mật
-        khẩu không hiện lại (luồng cấp lại credential chưa có — câu hỏi mở cho Ân).
+        khẩu không hiện lại; cấp mật khẩu mới qua `POST /operator/v1/charge-points/{id}/credential`.
       requestBody:
         required: true
         content:
@@ -402,6 +402,71 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '409':
           description: '`serial_not_registered`, `already_onboarded`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /operator/v1/charge-points/unassigned:
+    get:
+      tags: [onboarding]
+      operationId: listUnassignedChargePoints
+      x-roles: [operator_staff]
+      x-status: implemented
+      x-source: 'operator-api/charge-point-onboarding.ts'
+      x-refs: [UC-OPS-01]
+      summary: Số seri đã đăng ký nhưng chưa đưa vào vận hành
+      description: |
+        Trụ `registered` chưa gắn trạm: chưa thuộc đơn vị vận hành nào, nên mọi nhân viên vận hành đều
+        thấy để nhận (như gõ số seri vốn đã làm được). Mới nhất trước. Key query khác `q`, `page`, `page_size` → 400.
+      parameters:
+        - name: q
+          in: query
+          description: Tiền tố serial, display_code hoặc model, không phân biệt hoa thường
+          schema: { type: string, minLength: 1, maxLength: 48 }
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: Trụ chờ đưa vào vận hành
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RegistryChargePointPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /operator/v1/charge-points/{chargePointId}/credential:
+    post:
+      tags: [onboarding]
+      operationId: reissueChargePointCredential
+      x-roles: [operator_staff]
+      x-status: implemented
+      x-source: 'operator-api/charge-point-onboarding.ts → ChargePointOnboardingService.reissueCredential'
+      x-refs: [UC-OPS-01, BR-P49, TC-F09-13]
+      summary: Cấp mật khẩu mới cho trụ đang chờ kết nối
+      description: |
+        Trụ của operator trong token, đang `awaiting_connection`. Sinh mật khẩu Basic Auth mới, chỉ
+        lưu băm, mật khẩu cũ hết hiệu lực; trả mật khẩu **một lần** (`Cache-Control: no-store`).
+        Body rỗng hoặc `{}`; query string → 400.
+      parameters:
+        - { name: chargePointId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: Credential mới, hiện một lần
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OnboardResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: '`charge_point_not_found` (không có hoặc của operator khác)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: '`not_awaiting_connection`'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -636,8 +701,8 @@ paths:
       x-refs: [UC-ADM-03, UC-ADM-07, FR-15, 'Table 5 #29']
       summary: Sổ đăng ký trụ toàn nền tảng
       description: |
-        **Đã làm (BE-44):** `lifecycle`, `page`, `page_size`; mới nhất trước (id giảm dần). Không bao
-        giờ trả băm hay mật khẩu Basic Auth. **Chưa làm:** `operator_id`, `q` → 400 `invalid_input`.
+        **Đã làm (BE-44):** `lifecycle`, `q`, `page`, `page_size`; mới nhất trước (id giảm dần). Không bao
+        giờ trả băm hay mật khẩu Basic Auth. **Chưa làm:** `operator_id` → 400 `invalid_input`.
       parameters:
         - name: lifecycle
           in: query
@@ -647,7 +712,7 @@ paths:
           schema: { $ref: '#/components/schemas/Id' }
         - name: q
           in: query
-          description: Tìm theo serial hoặc display_code (tiền tố, không phân biệt hoa thường)
+          description: Tìm theo serial, display_code hoặc model (tiền tố, không phân biệt hoa thường)
           schema: { type: string, minLength: 1, maxLength: 48 }
         - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/pageSize'

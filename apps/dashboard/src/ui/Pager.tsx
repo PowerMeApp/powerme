@@ -67,7 +67,7 @@ export function Pager({
 export const pageCount = (total: number, size: number) => Math.max(1, Math.ceil(total / size));
 
 /** Rows per page of a list paged in the browser (the API returned it whole). */
-export const CLIENT_PAGE_SIZE = 20;
+export const CLIENT_PAGE_SIZE = 10;
 
 /**
  * Pages `rows` in the browser: the rows of the current page and the props of the `<Pager>` under

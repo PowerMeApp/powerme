@@ -4,7 +4,7 @@ import { errorMessage, type ApiError } from '../../core/api/api';
 
 export const ROLE: Record<UserAccount['role'], string> = {
   driver: 'Tài xế',
-  operator_staff: 'Nhân viên đơn vị vận hành',
+  operator_staff: 'Nhân viên vận hành',
   admin: 'Quản trị viên',
 };
 export const STAFF_ROLE = { manager: 'Quản lý', technician: 'Kỹ thuật viên' } as const;

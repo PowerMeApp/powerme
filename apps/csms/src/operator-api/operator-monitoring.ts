@@ -369,7 +369,12 @@ export async function chargePoints(
      -- T150 / BR-P52: lần kiểm authorize offline mới nhất của trụ (migration 0030).
      LEFT JOIN LATERAL (SELECT * FROM charge_point_offline_auth_checks k
        WHERE k.charge_point_id=f.id ORDER BY k.id DESC LIMIT 1) oa ON true
-     ORDER BY f.site_code,f.serial_number LIMIT $10 OFFSET $11`,
+     -- Trụ có sự cố lên đầu: sự cố đang mở, rồi súng Faulted, rồi mất kết nối; sau đó theo trạm, seri.
+     ORDER BY EXISTS(SELECT 1 FROM fault_events fe
+         WHERE fe.charge_point_id=f.id AND fe.status<>'resolved') DESC,
+       EXISTS(SELECT 1 FROM connectors c WHERE c.charge_point_id=f.id AND c.status='Faulted') DESC,
+       f.offline DESC,f.site_code,f.serial_number
+     LIMIT $10 OFFSET $11`,
     [...filters, staleAfterMs, route.pageSize, (route.page - 1) * route.pageSize],
   );
   // A page past the end has no rows to carry count(*) OVER(), so count separately only then.

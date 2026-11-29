@@ -161,7 +161,7 @@ describe('Đăng nhập (màn 16 / 26) và phân quyền', () => {
         // Màn tổng quan (FE-03) cũng gọi /summary; test này không quan tâm số liệu của nó.
         if (path === '/api/operator/v1/summary')
           return json(404, { error: 'not_found', detail: 'not_found' });
-        return json(200, { items: [], total: 0, page: 1, page_size: 20 });
+        return json(200, { items: [], total: 0, page: 1, page_size: 10 });
       }) as typeof fetch;
       const { store } = renderApp('/operator', withRefresh());
       void store.dispatch(api.endpoints.operatorFaults.initiate({ status: 'open', page: 1 }));

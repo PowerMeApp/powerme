@@ -16,6 +16,7 @@ import { UsersPage } from '../pages/admin/UsersPage';
 import { LoginPage } from '../pages/LoginPage';
 import { ChargePointDetailPage } from '../pages/operator/ChargePointDetailPage';
 import { ChargePointListPage } from '../pages/operator/ChargePointListPage';
+import { OnboardingPage } from '../pages/operator/OnboardingPage';
 import { FaultAlertsPage } from '../pages/operator/FaultAlertsPage';
 import { OperatorHomePage } from '../pages/operator/OperatorHomePage';
 import { SessionQueuePage } from '../pages/operator/SessionQueuePage';
@@ -43,6 +44,7 @@ export const routes: RouteObject[] = [
     children: [
       { index: true, element: <OperatorHomePage /> }, // 17
       { path: 'charge-points', element: <ChargePointListPage /> }, // 18
+      { path: 'charge-points/onboard', element: <OnboardingPage /> }, // 19
       { path: 'charge-points/:id', element: <ChargePointDetailPage /> }, // 20
       { path: 'faults', element: <FaultAlertsPage /> }, // 21
       { path: 'sessions', element: <SessionQueuePage /> }, // 23

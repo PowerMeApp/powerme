@@ -7,13 +7,15 @@ import { RfidProtection } from '../../components/RfidProtection';
  * remote commands. Opened from screens 18 and 21 (D41). Uptime / utilisation and sending remote
  * commands come with Trí's `/metrics` and `/commands` routes; no placeholder until then (D36).
  */
-import { Anchor, Card, Group, Loader, SimpleGrid, Table, Text, Title } from '@mantine/core';
-import { IconBolt, IconInfoCircle } from '@tabler/icons-react';
+import { Anchor, Button, Card, Group, Loader, SimpleGrid, Table, Text, Title } from '@mantine/core';
+import { IconBolt, IconInfoCircle, IconKey } from '@tabler/icons-react';
+import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import type { RemoteCommandRow } from '@powerme/shared';
 import { Breadcrumbs } from '../../components/Breadcrumbs';
 import { errorMessage, useOperatorChargePointQuery, type ApiError } from '../../core/api/api';
 import { FaultTable } from '../../features/alerts/FaultTable';
+import { ActivateDialog } from '../../features/chargePoints/ActivateDialog';
 import {
   ago,
   connectorTone,
@@ -60,6 +62,7 @@ const time = (iso: string | null) =>
 export function ChargePointDetailPage() {
   const { id = '' } = useParams();
   const now = useNow();
+  const [activating, setActivating] = useState(false);
   const { data, error, isLoading } = useOperatorChargePointQuery(id, {
     pollingInterval: DETAIL_POLL_MS,
     skipPollingIfUnfocused: true,
@@ -111,7 +114,24 @@ export function ChargePointDetailPage() {
             {data.site.site_code} · Lần cuối nhận bản tin: {ago(data.last_message_at, now)}
           </>
         }
+        actions={
+          data.lifecycle === 'awaiting_connection' ? (
+            <Button
+              leftSection={<IconKey size={16} aria-hidden="true" />}
+              onClick={() => setActivating(true)}
+            >
+              Cấp lại mật khẩu
+            </Button>
+          ) : undefined
+        }
       />
+      {activating && (
+        <ActivateDialog
+          chargePointId={data.id}
+          label={data.display_code ?? data.serial_number}
+          onClose={() => setActivating(false)}
+        />
+      )}
       {data.offline_card_risk ? (
         <Notice
           tone="warn"

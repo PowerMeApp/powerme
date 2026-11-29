@@ -22,8 +22,7 @@ import { Icon } from '../components/Icon';
 import { useOperatorSummaryQuery } from '../core/api/api';
 import { loggedOut, loginPath } from '../core/auth/authSlice';
 import { useAppDispatch, useAppSelector } from '../core/store/store';
-
-const STAFF_ROLE = { manager: 'Quản lý', technician: 'Kỹ thuật viên' } as const;
+import { ROLE, STAFF_ROLE } from '../features/users/format';
 
 function Item({
   to,
@@ -115,7 +114,7 @@ export function AppShell() {
             <small>
               {admin
                 ? 'Quản trị viên · toàn nền tảng'
-                : `${user.staff_role ? STAFF_ROLE[user.staff_role] : 'Operator'} · ${user.operator_name ?? ''}`}
+                : `${user.staff_role ? STAFF_ROLE[user.staff_role] : ROLE.operator_staff} · ${user.operator_name ?? ''}`}
             </small>
           </div>
         </Group>
