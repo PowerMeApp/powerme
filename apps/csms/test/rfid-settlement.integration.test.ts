@@ -205,8 +205,8 @@ describeDb('T148 RFID settlement over OCPP and owner-scoped JWT HTTP', () => {
         [owner],
       );
       await q(
-        `INSERT INTO credit_transactions(credit_account_id,entry_no,transaction_type,amount_vnd,balance_after_vnd)
-        VALUES($1,1,'adjustment',200000,200000)`,
+        `INSERT INTO credit_transactions(credit_account_id,entry_no,transaction_type,amount_vnd,balance_after_vnd,adjustment_reason)
+        VALUES($1,1,'adjustment',200000,200000,'manual')`,
         [account],
       );
       owners.push(owner);
@@ -303,7 +303,9 @@ describeDb('T148 RFID settlement over OCPP and owner-scoped JWT HTTP', () => {
       const ledger = new CreditLedgerService(db);
       for (const a of accounts)
         if (Number(a.balance_vnd) !== 200000)
-          await ledger.post(c, Number(a.id), 'adjustment', 200000 - Number(a.balance_vnd));
+          await ledger.post(c, Number(a.id), 'adjustment', 200000 - Number(a.balance_vnd), {
+            adjustmentReason: 'manual',
+          });
     });
     card = 'T148-FIXTURE-' + ++serial;
     await q(
@@ -586,7 +588,9 @@ describeDb('T148 RFID settlement over OCPP and owner-scoped JWT HTTP', () => {
         driver,
       ])
     ).rows[0]!;
-    await ledger.post(lock, Number(account.id), 'adjustment', -Number(account.balance_vnd) - 1000);
+    await ledger.post(lock, Number(account.id), 'adjustment', -Number(account.balance_vnd) - 1000, {
+      adjustmentReason: 'manual',
+    });
     const work = Promise.all([settlement.settle(a.id), settlement.settle(b.id)]);
     try {
       await until(

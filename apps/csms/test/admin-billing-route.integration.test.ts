@@ -587,7 +587,7 @@ describeDb('T32 Phần 10a: route Admin billing qua HTTP', () => {
       const c = await post(`${B}/top-ups/${closed.id}/refund`);
       expect([c.status, c.body!['error']]).toEqual([409, 'account_closed']);
       const poor = await creditedTopUp();
-      await ledger.post(db.$client, poor.account, 'adjustment', -1);
+      await ledger.post(db.$client, poor.account, 'adjustment', -1, { adjustmentReason: 'manual' });
       const p = await post(`${B}/top-ups/${poor.id}/refund`);
       expect([p.status, p.body!['error']]).toEqual([422, 'insufficient_available_balance']);
     });
