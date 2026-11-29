@@ -121,6 +121,12 @@ export interface RefundQueueItem {
   /** VNPay transaction to refund (original, or the late payment's). */
   gateway_transaction_no: string | null;
   paid_at: string | null;
+  /**
+   * T162: this refund keeps the driver from closing the account (requested / failed, kind other
+   * than account_closure, account not closed). Derived, no column. The CSMS always sends it;
+   * optional here only so dashboard code written before T162 still type-checks.
+   */
+  blocks_account_closure?: boolean;
   driver: ExceptionDriver;
 }
 

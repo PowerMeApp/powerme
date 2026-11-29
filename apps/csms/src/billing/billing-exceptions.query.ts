@@ -94,6 +94,11 @@ export interface RefundQueueItem {
   gateway_transaction_no: string | null;
   /** Lúc trả của giao dịch đó (`completed_at` / `late_paid_at`). */
   paid_at: string | null;
+  /**
+   * T162 (suy ra, không cột): refund này đang chặn tài xế đóng tài khoản (`refund_open`, D6) —
+   * `requested` / `failed`, kind khác `account_closure`, tài khoản chưa `closed`.
+   */
+  blocks_account_closure: boolean;
   driver: ExceptionDriver;
 }
 
@@ -242,6 +247,8 @@ export class BillingExceptionsQuery {
            CASE WHEN f.kind = 'late_payment' THEN t.late_gateway_ref
                 ELSE t.gateway_transaction_no END AS gateway_transaction_no,
            CASE WHEN f.kind = 'late_payment' THEN t.late_paid_at ELSE t.completed_at END AS paid_at,
+           (f.kind <> 'account_closure' AND f.status IN ('requested', 'failed')
+             AND a.status <> 'closed') AS blocks_account_closure,
            ${DRIVER_COLS}, count(*) OVER()::int AS total
          FROM refunds f JOIN top_ups t ON t.id = f.top_up_id ${DRIVER_JOIN}
          WHERE f.status = ANY($1::refund_status[])
@@ -265,6 +272,7 @@ export class BillingExceptionsQuery {
           gateway_reference: r['gateway_reference'] as string,
           gateway_transaction_no: (r['gateway_transaction_no'] as string | null) ?? null,
           paid_at: iso(r['paid_at']),
+          blocks_account_closure: r['blocks_account_closure'] === true,
           driver: driver(r),
         })),
       };
