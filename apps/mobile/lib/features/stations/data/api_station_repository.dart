@@ -1,3 +1,4 @@
+import '../../../core/api/charging_estimate_json.dart';
 import 'driver_tariff.dart';
 import 'dart:async';
 
@@ -138,12 +139,32 @@ class ApiStationRepository
         'missing_vehicle_specs' => SmartUnavailable.missingVehicleSpecs,
         _ => null,
       },
+      selectionMode: switch (json['selection_mode']) {
+        'road_nearest' => StationSelectionMode.roadNearest,
+        'smart' => StationSelectionMode.smart,
+        _ => null,
+      },
+      nearestUnavailable: switch (json['nearest_unavailable_reason']) {
+        'no_location' => NearestUnavailable.noLocation,
+        'location_consent_required' => NearestUnavailable.consentRequired,
+        'provider_unavailable' => NearestUnavailable.providerUnavailable,
+        'no_candidates' => NearestUnavailable.noCandidates,
+        null => null,
+        _ => NearestUnavailable.unknown,
+      },
       rankingSource: switch (json['ranking_source']) {
         'vietmap_route' => StationRankingSource.vietmapRoute,
         'brief' => StationRankingSource.brief,
+        'unavailable' => StationRankingSource.unavailable,
         _ => null,
       },
     );
+    if (page.confirmedRoadNearest &&
+        (json['candidate_policy'] != 'nearest_six_by_straight_line' ||
+            total > 6 ||
+            hits.any((hit) => hit.roadEstimate == null))) {
+      throw _malformed;
+    }
     if (smart == null && request == _searchRequest) _found = hits;
     if (smart != null && request == _smartRequest) _suggested = hits;
     return page;
@@ -300,6 +321,8 @@ StationSearchHit _station(Map<String, dynamic> json, Set<String> ids) {
           _number(c['max_power_kw']) ?? _number(c['rated_power_kw']);
       return StationConnector(
         id: id,
+        timeLeft: decodeTimeLeft(c['time_left']),
+        waitAtArrival: decodeArrivalWait(c['wait_at_arrival']),
         chargePointId: _requiredText(c['charge_point_id']),
         displayCode: _text(c['display_code']),
         number: _requiredInt(c['connector_no']),
@@ -352,6 +375,8 @@ StationSearchHit _station(Map<String, dynamic> json, Set<String> ids) {
     ),
     bestConnector: best,
     waitMinutes: _number(json['est_wait_min']),
+    timeLeft: decodeTimeLeft(json['time_left']),
+    waitAtArrival: decodeArrivalWait(json['wait_at_arrival']),
     chargeMinutes: _number(json['est_charge_min']),
     maxCostVnd: _integer(json['est_cost_vnd_max']),
     roadEstimate: _roadEstimate(json['road_estimate']),

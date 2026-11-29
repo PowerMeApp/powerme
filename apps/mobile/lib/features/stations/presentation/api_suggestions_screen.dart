@@ -1,3 +1,5 @@
+import '../domain/station.dart';
+import '../../../core/widgets/charging_estimate_readout.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -82,8 +84,7 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
       soc: atEstimateTarget ? null : soc,
       target: smartSearchTargetSoc,
     );
-    final canShareOrigin =
-        valid && draft.soc != null && discovery.origin != null;
+    final canShareOrigin = valid && discovery.origin != null;
     final submitted = _submitted;
     final DiscoverySearch input = (
       session: ref.watch(discoverySessionProvider),
@@ -96,7 +97,7 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
       origin: discovery.origin,
       smart: submitted?.input,
       consentToRoute:
-          submitted?.input.soc != null &&
+          submitted != null &&
           discovery.origin != null &&
           identical(_consentedOrigin, discovery.origin) &&
           _consentedVinFastFilter == discovery.includeVinFastOnly,
@@ -259,7 +260,9 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
             ],
             data: (page) => [
               DiscoveryHeading(
-                page.rangeKm == null
+                page.confirmedRoadNearest
+                    ? copy.text('Gần theo đường đi', 'Nearby by road')
+                    : page.rangeKm == null
                     ? copy.text('Trạm phù hợp', 'Matching stations')
                     : copy.text('Kết quả gợi ý', 'Suggested stations'),
                 Icons.ev_station_outlined,
@@ -272,18 +275,71 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                     'Estimated battery range: ${range.toStringAsFixed(1)} km',
                   ),
                 ),
-              if (page.rangeKm == null)
+              if (page.confirmedRoadNearest) ...[
+                if (submitted?.atEstimateTarget == true)
+                  Text(
+                    copy.text(
+                      'Pin đã đạt mốc 80%.',
+                      'Battery is already at 80% or higher.',
+                    ),
+                  ),
+                ExpansionTile(
+                  key: const Key('road-selection-details'),
+                  tilePadding: EdgeInsets.zero,
+                  title: Text(
+                    copy.text('Cách chọn trạm', 'How stations are selected'),
+                  ),
+                  children: [
+                    Text(
+                      copy.text(
+                        'So sánh đường đi của tối đa 6 trạm phù hợp gần điểm đi. Có thể còn trạm khác ngoài nhóm này.',
+                        'Compares routes for up to 6 compatible stations near your starting point. Other stations may lie outside this group.',
+                      ),
+                    ),
+                    Text(
+                      copy.text(
+                        'Nhập mức pin để so sánh tổng thời gian lái, chờ và sạc.',
+                        'Enter your battery level to compare driving, waiting and charging time.',
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (page.rangeKm == null && !page.confirmedRoadNearest)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Text(
-                    _fallback(
-                      page.smartUnavailable,
-                      copy,
-                      atEstimateTarget: submitted?.atEstimateTarget ?? false,
+                    page.selectionMode == StationSelectionMode.roadNearest
+                        ? _nearestUnavailable(page.nearestUnavailable, copy)
+                        : submitted?.input.soc != null
+                        ? _fallback(
+                            page.smartUnavailable,
+                            copy,
+                            atEstimateTarget: false,
+                          )
+                        : copy.text(
+                            'Chưa xác nhận thứ tự theo đường bộ. Đây là danh sách trạm phù hợp.',
+                            'Road order is unconfirmed. This is a list of compatible stations.',
+                          ),
+                  ),
+                ),
+              if (page.rangeKm == null &&
+                  submitted?.input.soc == null &&
+                  !page.confirmedRoadNearest &&
+                  page.nearestUnavailable != NearestUnavailable.noCandidates)
+                OutlinedButton(
+                  key: const Key('retry-road-nearest'),
+                  onPressed: () =>
+                      ref.invalidate(discoverySearchProvider(input)),
+                  child: Text(
+                    copy.text(
+                      'Thử lại tìm theo đường bộ',
+                      'Retry road selection',
                     ),
                   ),
                 ),
-              if (page.items.isEmpty)
+              if (page.items.isEmpty &&
+                  page.selectionMode != StationSelectionMode.roadNearest)
                 Text(
                   copy.text(
                     'Không tìm thấy trạm tương thích.',
@@ -295,10 +351,14 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                   key: ValueKey(hit.station.id),
                   hit: hit,
                   copy: copy,
-                  rank: page.rangeKm == null ? null : index + 1,
+                  rank: page.rangeKm != null || page.confirmedRoadNearest
+                      ? index + 1
+                      : null,
+                  roadNearest: page.confirmedRoadNearest,
                   showRoadEstimate:
                       input.consentToRoute &&
-                      page.rankingSource == StationRankingSource.vietmapRoute,
+                      page.rankingSource == StationRankingSource.vietmapRoute &&
+                      (page.rangeKm != null || page.confirmedRoadNearest),
                   onTap: () => openStation(context, ref, hit.station),
                 ),
             ],
@@ -316,6 +376,7 @@ class _SuggestionResult extends StatelessWidget {
     required this.rank,
     required this.onTap,
     required this.showRoadEstimate,
+    required this.roadNearest,
   });
 
   final StationSearchHit hit;
@@ -323,6 +384,7 @@ class _SuggestionResult extends StatelessWidget {
   final int? rank;
   final VoidCallback onTap;
   final bool showRoadEstimate;
+  final bool roadNearest;
 
   @override
   Widget build(BuildContext context) {
@@ -332,11 +394,6 @@ class _SuggestionResult extends StatelessWidget {
     final actionKey = ValueKey('suggestion-result-${station.id}');
     final actionLabel = Text(copy.text('Xem trạm', 'View station'));
     final metrics = [
-      MetricItem(
-        copy.text('Chờ ước tính', 'Estimated wait'),
-        estimatedMinutes(hit.waitMinutes, copy),
-        Icons.schedule,
-      ),
       MetricItem(
         copy.text('Sạc ước tính', 'Estimated charging'),
         estimatedMinutes(hit.chargeMinutes, copy),
@@ -353,7 +410,9 @@ class _SuggestionResult extends StatelessWidget {
     final children = <Widget>[
       if (top)
         StatusBadge(
-          copy.text('Gợi ý hàng đầu', 'Top suggestion'),
+          roadNearest
+              ? copy.text('Gần theo đường bộ', 'Nearby by road')
+              : copy.text('Gợi ý hàng đầu', 'Top suggestion'),
           color: PowerMeColors.gold,
         ),
       DiscoveryStationTitle(
@@ -370,7 +429,7 @@ class _SuggestionResult extends StatelessWidget {
         copy: copy,
         estimate: showRoadEstimate ? hit.roadEstimate : null,
       ),
-      if (rank != null) ...[
+      if (rank != null && !roadNearest) ...[
         if (connector != null) ...[
           Text(
             '${connectorLabel(connector, copy)} · ${connectorStatus(connector, copy)}',
@@ -383,6 +442,19 @@ class _SuggestionResult extends StatelessWidget {
               'Chưa xác định được cổng phù hợp để ước tính.',
               'No connector could be selected for the estimate.',
             ),
+          ),
+        ArrivalWaitReadout(
+          estimate: hit.waitAtArrival,
+          copy: copy,
+          legacyMinutes: hit.waitMinutes,
+        ),
+        if (connector != null && connector.status != StationStatus.available)
+          TimeLeftReadout(
+            estimate: hit.timeLeft ?? connector.timeLeft,
+            copy: copy,
+            usable:
+                connector.quality == DataQuality.observed &&
+                connector.status == StationStatus.inUse,
           ),
         if (top)
           MetricGrid(items: metrics)
@@ -452,3 +524,23 @@ String _fallback(
     ),
   };
 }
+
+String _nearestUnavailable(NearestUnavailable? reason, AppCopy copy) =>
+    switch (reason) {
+      NearestUnavailable.noLocation => copy.text(
+        'Chọn điểm đi để tìm trạm theo đường bộ.',
+        'Choose a starting point for road-based station selection.',
+      ),
+      NearestUnavailable.consentRequired => copy.text(
+        'Xác nhận chia sẻ điểm đi để tìm trạm theo đường bộ.',
+        'Confirm sharing your starting point for road-based selection.',
+      ),
+      NearestUnavailable.noCandidates => copy.text(
+        'Chưa có trạm phù hợp với dữ liệu mới trong khu vực tìm kiếm.',
+        'No compatible stations with fresh data in the searched area.',
+      ),
+      _ => copy.text(
+        'Chưa xác nhận được trạm gần nhất theo đường bộ. Hãy thử lại.',
+        'Could not confirm the nearest stations by road. Please retry.',
+      ),
+    };

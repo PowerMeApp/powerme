@@ -1,5 +1,28 @@
 # @powerme/mobile — App tài xế PowerMe (WP3)
 
+## Road-nearest without battery level — 29/11/2026
+
+Blank/≥80% battery now supports explicit consented road selection. Supplied SoC keeps intelligent ranking. “Nearby by road” requires server selection_mode and Vietmap provenance; a collapsed selection explanation describes the examined candidate group. No global closest guarantee or invented radius, road metric, battery estimate, auto-sharing or runtime fake. Legacy/provider-failure states remain distinct. Scope, changed files, pinned research and targeted evidence: [task report](../../docs/tasks/mb-road-nearest.md).
+
+## Time-left — mobile extension, 29/11/2026
+
+Discovery list (một cổng busy có nhãn), station detail (từng cổng), suggestions và hai active-progress layouts hiện typed range/source/as-of từ server. Giữ Main UI, auth/consent/selected-vehicle/cancellation/dispose guards, Stop eligibility và 5-second progress polling. Mặc định chỉ một summary ngắn + chevron ≥48dp; chạm mở chi tiết nguồn/as-of/occupancy, Semantics expanded state; 80% luôn ở summary. No per-card HTTP/timer. Detail dùng selected snapshot; tải lại search/reselect để cập nhật. Missing/invalid optional estimate không chặn status/billing. Old-server est_wait_min được ghi là estimated wait, source unknown; brief sources không nhận là history. Mốc 80% tách khỏi kết thúc sạc/cổng trống. Bounds round outward; domain vẫn là range khi UI hiện “Khoảng 0 phút”. Không runtime mock fallback/new dependencies, technical warning, local countdown/money/rank.
+
+Local evidence: full Flutter **508 passed** trên final product UI; test-helper-only follow-up **21 T146/RFID passed** (visible vertical scroll, giữ nguyên assertions); focused time-left/discovery/UI **56 passed**. Captures **8 cases/64 PNG**, collapsed/expanded VI/EN 320/390px × 100/200%, representative frames đã xem. Analyzer sạch, format **241 files/0 changes**, kiểm lần cuối sau helper correction. OpenAPI 0.24.0 parse và resolve **491 local references**. Không chạy lại full chỉ vì helper-only follow-up.
+
+[Task/report](../../docs/tasks/mb-time-left-phase3.md) ghi checks và evidence limits. Từ apps/mobile:
+
+```sh
+flutter pub get --offline --enforce-lockfile
+flutter test --no-pub test/time_left_test.dart test/time_left_api_test.dart test/driver_discovery_widget_test.dart test/ui_consistency_test.dart
+flutter test --no-pub --reporter expanded
+flutter analyze --no-pub
+dart format --output=none --set-exit-if-changed lib test tool
+flutter test --no-pub --concurrency=1 --dart-define=POWERME_TIME_LEFT_CAPTURE=<output-directory> --dart-define=POWERME_PREVIEW_FONTS=<existing-flutter-sdk-material-fonts> tool/capture_time_left_test.dart
+```
+
+Fixture capture chạy API composition qua in-memory HTTP transport, SDK fonts/brand assets; không chứng minh emulator/iOS/staging, real Vietmap, manufacturer accuracy hoặc NFR coverage/p95. Cần ignored local asset configs theo setup; không ghi server keys/URL vào code. Không chạy CSMS/staging/financial writes để chụp UI.
+
 ## Phase 3 — điểm thưởng và biểu giá, 29/11/2026
 
 Loyalty nối GET `/loyalty` + `/loyalty/transactions` (§14a), hiển thị summary/30-day expiry/as-of và signed history phân trang. Số dư luôn từ summary, không từ quote probe hoặc cộng lịch sử; refresh đầu màn tải cả hai phần, history retry giữ summary. Minimum 500/help, quote/redemption nạp và guards giữ nguyên. Legacy snapshot chỉ ở test/support.

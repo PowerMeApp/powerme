@@ -1,5 +1,17 @@
 # Coding reference 1 — màn hình và chức năng WP3
 
+## Road-nearest khi không nhập pin — 29/11/2026
+
+View 15 → FR-03/21, UC-CHG-01/07, BR-P03/33/38–41, NFR-SEC-01/US-01 → PKG-3 Stations/CD-1/SD-1a. Blank/≥80% pin dùng consented road-nearest; có SoC giữ smart. Header ngắn “Gần theo đường đi”, “Cách chọn trạm” mặc định thu gọn; không hứa gần nhất toàn mạng. Chỉ mode+Vietmap provenance mới có nhãn này; old server là compatible list/thứ tự đường bộ chưa xác nhận. Thiếu điểm đi mở picker trước request; lỗi provider có retry riêng. Không đổi time-left UI, rank/money trên widget hoặc tự gửi tọa độ. Local checks/limits và research ở [task](../../../docs/tasks/mb-road-nearest.md); pending staging/NFR.
+
+## Time-left — discovery/detail/suggestions/progress, 29/11/2026
+
+Views 3/4/6/15 → FR-03/05/21, UC-CHG-01/04/07, BR-P32/P38–41, NFR-RES-02/03, NFR-SEC-01/US-01 → PKG-3 Stations/Charging/Shared UI; CD-1/SD-1a/b giữ direction, [architecture extension](architecture.md#time-left--shared-typed-payload-29112026), Driver API §3/20 và ADR-0023.
+
+Local implementation: typed nullable range/source/as-of từ station payload và existing progress poll. List compact, tối đa một labelled busy connector; detail mỗi connector độc lập, stale/offline không hứa thời gian trống. Suggestions giữ order/upper-bound ranking server và phân biệt brief status assumption với measured-limit/history/SoC source. Active ring và detailed readout đều giữ trạng thái/Stop/money guards cũ. 80% bulk milestone không phải đầy pin, hết sạc hay Available. Không per-card request/poll, countdown, tính tiền/rank/ETA trên widget hoặc raw fallback codes. Detail là selected snapshot với timestamp; refresh search/reselect để cập nhật.
+
+Acceptance: finite/nonnegative/ordered time-left bounds bội 5; fractional arrival bounds round outward chỉ khi format. Equal bounds hiển thị một giá trị “Khoảng”; missing/null/future/invalid optional estimate giữ status/API response hợp lệ và hiển thị unknown. Old-server scalar wait có nhãn nguồn unknown riêng, không giả history. Theo UX user duyệt, mọi readout mặc định một summary ngắn + mũi tên ≥48dp, chạm mở/thu gọn provenance/as-of/occupancy với Semantics expanded state. 80% luôn visible, unknown vẫn ngắn; source/timestamp accessible qua mở chi tiết, VI/EN và 320/390px × 100/200% text. `withStartContext` giữ estimate; poll/hidden/dispose guards dùng lại. Calibration/coverage chỉ ghi docs, không technical banner sản phẩm. Kết quả thực: [task phase 3](../../../docs/tasks/mb-time-left-phase3.md); pending integration/NFR, không đánh Done từ fixture.
+
 ## Phase 3 — điểm thưởng T149 và biểu giá BE-50, 29/11/2026
 
 Views 5/8/15 → FR-03/04/17, UC-CHG-01/02, UC-PAY-03/04, BR-P02/P18/P19/P34–37, NFR-SEC-01/US-01 → PKG-3 Stations/Charging/Loyalty, [Driver API §14a/18](../../../docs/api/DRIVER-API-HOP-DONG.md). Loyalty đọc GET `/loyalty` và lịch sử phân trang riêng: số khả dụng, status none = 0, tổng tích/đổi ròng, lô hết hạn trong 30 ngày và as-of đều từ server. Không cộng lịch sử suy số dư hoặc dùng quote dò số dư. Hiện đủ earn/redeem/restore/expire/adjust 0 có dấu; refresh đầu màn tải lại cả hai phần, retry lịch sử giữ balance. Giữ trợ giúp minimum 500, quote nạp/đổi điểm và refresh sau top-up.

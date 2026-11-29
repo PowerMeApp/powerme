@@ -253,7 +253,30 @@ void main() {
           await tester.tap(submit);
           await tester.pumpAndSettle();
           await reveal(find.byType(MetricGrid));
-          expect(find.text(copy.text('6 phút', '6 min')), findsOneWidget);
+          expect(
+            find.text(
+              copy.text(
+                'Chờ lúc đến: Khoảng 5–10 phút',
+                'Wait on arrival: About 5–10 min',
+              ),
+            ),
+            findsOneWidget,
+          );
+          final waitSummary = find.text(
+            copy.text(
+              'Chờ lúc đến: Khoảng 5–10 phút',
+              'Wait on arrival: About 5–10 min',
+            ),
+          );
+          await reveal(waitSummary);
+          await tester.tap(waitSummary);
+          await tester.pumpAndSettle();
+          expect(
+            find.text(
+              copy.text('Theo lịch sử sạc', 'Based on charging history'),
+            ),
+            findsOneWidget,
+          );
           expect(find.text(copy.text('17 phút', '17 min')), findsOneWidget);
           expect(find.textContaining('16.123456789'), findsNothing);
           container.read(routerProvider).go('/scan');

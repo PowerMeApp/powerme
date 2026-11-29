@@ -1,3 +1,4 @@
+import '../../../core/domain/charging_estimate.dart';
 import 'map_location.dart';
 import 'station.dart';
 
@@ -48,13 +49,25 @@ const initialStationSearch = (
 
 enum SmartUnavailable { noSoc, noLocation, missingVehicleSpecs }
 
-enum StationRankingSource { vietmapRoute, brief }
+enum StationRankingSource { vietmapRoute, brief, unavailable }
+
+enum StationSelectionMode { smart, roadNearest }
+
+enum NearestUnavailable {
+  noLocation,
+  consentRequired,
+  providerUnavailable,
+  noCandidates,
+  unknown,
+}
 
 class StationSearchHit {
   const StationSearchHit({
     required this.station,
     this.bestConnector,
     this.waitMinutes,
+    this.timeLeft,
+    this.waitAtArrival,
     this.chargeMinutes,
     this.maxCostVnd,
     this.roadEstimate,
@@ -63,6 +76,8 @@ class StationSearchHit {
   final Station station;
   final StationConnector? bestConnector;
   final double? waitMinutes;
+  final TimeLeftEstimate? timeLeft;
+  final ArrivalWaitEstimate? waitAtArrival;
   final double? chargeMinutes;
   final int? maxCostVnd;
   final StationRoadEstimate? roadEstimate;
@@ -84,6 +99,8 @@ class StationSearchPage {
     this.rangeKm,
     this.smartUnavailable,
     this.rankingSource,
+    this.selectionMode,
+    this.nearestUnavailable,
   });
 
   final List<StationSearchHit> items;
@@ -93,6 +110,12 @@ class StationSearchPage {
   final double? rangeKm;
   final SmartUnavailable? smartUnavailable;
   final StationRankingSource? rankingSource;
+  final StationSelectionMode? selectionMode;
+  final NearestUnavailable? nearestUnavailable;
+
+  bool get confirmedRoadNearest =>
+      selectionMode == StationSelectionMode.roadNearest &&
+      rankingSource == StationRankingSource.vietmapRoute;
 
   int get pageCount => (total + pageSize - 1) ~/ pageSize;
   bool get hasNext => page < pageCount && page < 100000;

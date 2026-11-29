@@ -538,16 +538,23 @@ Future<void> tick(
 
 Future<void> reveal(WidgetTester tester, Finder finder) async {
   if (finder.evaluate().isEmpty) {
-    tester
-        .state<ScrollableState>(find.byType(Scrollable).last)
-        .position
-        .jumpTo(0);
+    final vertical = find
+        .byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              (widget.axisDirection == AxisDirection.down ||
+                  widget.axisDirection == AxisDirection.up),
+          description: 'visible vertical page scrollable',
+        )
+        .hitTestable();
+    expect(vertical, findsOneWidget);
+    tester.state<ScrollableState>(vertical).position.jumpTo(0);
     await tester.pump();
     if (finder.evaluate().isEmpty) {
       await tester.scrollUntilVisible(
         finder,
         250,
-        scrollable: find.byType(Scrollable).last,
+        scrollable: vertical,
         maxScrolls: 100,
       );
     }

@@ -1,3 +1,5 @@
+import type { TimeLeftEstimate } from './time-left.js';
+import type { WaitAtArrival } from './station-wait.js';
 export interface SmartSearchConfig {
   range_factor: number;
   road_factor: number;
@@ -54,6 +56,8 @@ export function loadSmartSearchConfig(env: NodeJS.ProcessEnv): SmartSearchConfig
 }
 
 export interface SmartFields {
+  time_left?: TimeLeftEstimate | null;
+  wait_at_arrival?: WaitAtArrival | null;
   reach: 'ok' | 'tight' | 'risky' | null;
   best_connector_id: string | null;
   est_drive_min: number | null;
@@ -65,6 +69,8 @@ export interface SmartFields {
 }
 
 export const EMPTY_SMART_FIELDS: Readonly<SmartFields> = Object.freeze({
+  time_left: null,
+  wait_at_arrival: null,
   reach: null,
   best_connector_id: null,
   est_drive_min: null,

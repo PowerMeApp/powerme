@@ -20,6 +20,21 @@ const url = process.env['MB03_TEST_DATABASE_URL'];
 const endpoints = ['me', 'stations', 'connector', 'autocomplete', 'place', 'route'] as const;
 type Endpoint = (typeof endpoints)[number];
 
+// Prediction clocks refresh independently of the cached road result.
+function withoutEstimateClocks(value: unknown): any {
+  return JSON.parse(
+    JSON.stringify(value, (key, item) =>
+      (key === 'time_left' || key === 'wait_at_arrival') && item
+        ? (() => {
+            expect(typeof item.computed_at).toBe('string');
+            expect(Number.isFinite(Date.parse(item.computed_at))).toBe(true);
+            expect(Date.parse(item.computed_at)).toBeGreaterThanOrEqual(Date.now() - 60000);
+            return { ...item, computed_at: undefined };
+          })()
+        : item,
+    ),
+  );
+}
 (url ? describe : describe.skip)('MB03 brief smart search and per-endpoint risk matrix', () => {
   let db: Db, server: Server, base: string, token: string;
   let fixture: Awaited<ReturnType<typeof seedRoadFixture>>;
@@ -298,16 +313,14 @@ type Endpoint = (typeof endpoints)[number];
     expect(first.est_total_min).toBeCloseTo(481 / 60 + 5 + first.est_charge_min);
     expect(last.reach).toBe('risky');
     const next = await get(search(smartRoad + consent + '&page_size=1&page=2'));
-    expect(next.body.items[0]).toEqual(response.body.items[1]);
+    expect(withoutEstimateClocks(next.body.items[0])).toEqual(
+      withoutEstimateClocks(response.body.items[1]),
+    );
     expect(calls).toBe(3);
   });
 
   it('requires consent, explicit smart, prerequisites and ownership before sending a request', async () => {
-    for (const args of [
-      smartRoad,
-      smartRoad + '&location_consent=false',
-      '&sort=smart' + consent,
-    ]) {
+    for (const args of [smartRoad, smartRoad + '&location_consent=false']) {
       expect((await get(search(args))).body.ranking_source).toBe('brief');
     }
     expect((await get(search(smartRoad + consent), null)).status).toBe(401);
@@ -367,7 +380,10 @@ type Endpoint = (typeof endpoints)[number];
     routeSummary = async () => (await routeResponse).clone();
     try {
       const result = await get(path + consent);
-      expect(result).toMatchObject({ status: 200, body: brief.body });
+      expect(withoutEstimateClocks(result)).toMatchObject({
+        status: 200,
+        body: withoutEstimateClocks(brief.body),
+      });
       expect(calls).toBe(2);
     } finally {
       finishRoute(summary(1000, 5000));
@@ -386,7 +402,10 @@ type Endpoint = (typeof endpoints)[number];
       }
       const result = await get(search(smartRoad + consent));
       expect(calls).toBeGreaterThan(0);
-      expect(result).toMatchObject({ status: 200, body: brief.body });
+      expect(withoutEstimateClocks(result)).toMatchObject({
+        status: 200,
+        body: withoutEstimateClocks(brief.body),
+      });
       expect(result.body.items.every((site: any) => !('road_estimate' in site))).toBe(true);
     },
   );
@@ -419,7 +438,9 @@ type Endpoint = (typeof endpoints)[number];
       expect(full.items.filter((site: any) => 'road_estimate' in site)).toHaveLength(6);
       expect(full.total).toBe(10);
       expect(new Set(full.items.map((site: any) => site.site_id)).size).toBe(10);
-      expect((await get(path + '&page_size=3&page=3')).body.items).toEqual(full.items.slice(6, 9));
+      expect(withoutEstimateClocks((await get(path + '&page_size=3&page=3')).body.items)).toEqual(
+        withoutEstimateClocks(full.items.slice(6, 9)),
+      );
       expect(maxActive).toBe(2);
       expect(calls).toBe(6);
     } finally {
@@ -445,6 +466,129 @@ type Endpoint = (typeof endpoints)[number];
       status: 200,
       body: { distance_m: 1234 },
     });
+    expect(calls).toBe(25);
+  });
+
+  it('road-nearest without SoC routes six before pagination and caches the same shortlist', async () => {
+    const extras = [];
+    for (let i = 20; i < 24; i++) extras.push(await addRoadSite(db, i));
+    try {
+      for (let i = 0; i < extras.length; i++) {
+        await q('UPDATE sites SET latitude=0,longitude=$2 WHERE id=$1', [
+          extras[i]!.id,
+          0.15 + i * 0.01,
+        ]);
+        await q(
+          "UPDATE connectors SET connector_type='ccs2',status='Available',status_changed_at=now() WHERE id=$1",
+          [extras[i]!.connector],
+        );
+      }
+      let active = 0,
+        maxActive = 0;
+      routeSummary = async (input) => {
+        maxActive = Math.max(maxActive, ++active);
+        const to = new URL(String(input)).searchParams.getAll('point')[1]!.split(',').map(Number);
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        active--;
+        return summary(100000 - to[1]! * 100000, 30000);
+      };
+      const path = search('&sort=smart&location_consent=true');
+      const first = await get(path);
+      expect(first.body.page_size).toBe(3);
+      expect(first.body).toMatchObject({
+        selection_mode: 'road_nearest',
+        ranking_source: 'vietmap_route',
+        candidate_policy: 'nearest_six_by_straight_line',
+        total: 6,
+        estimate: null,
+      });
+      const second = await get(path + '&page_size=3&page=2');
+      const all = [...first.body.items, ...second.body.items];
+      expect(first.body.items).toHaveLength(3);
+      expect(second.body.items).toHaveLength(3);
+      expect(new Set(all.map((x: any) => x.site_id)).size).toBe(6);
+      expect(all.map((x: any) => x.road_estimate.distance_m)).toEqual(
+        all.map((x: any) => x.road_estimate.distance_m).sort((a: number, b: number) => a - b),
+      );
+      expect(first.body.items[0].site_id).not.toBe(fixture.sites[0]!.id);
+      expect(all.every((x: any) => x.est_total_min === null && x.reach === null)).toBe(true);
+      expect(calls).toBe(6);
+      expect(maxActive).toBe(2);
+    } finally {
+      for (const site of extras)
+        await q("UPDATE charge_points SET lifecycle='disabled' WHERE id=$1", [site.cp]);
+    }
+  });
+  it('road-nearest requires origin and explicit route consent, not battery data', async () => {
+    expect((await get(paths('stations') + '&sort=smart&location_consent=true')).body).toMatchObject(
+      { items: [], nearest_unavailable_reason: 'no_location', ranking_source: 'unavailable' },
+    );
+    expect((await get(search('&sort=smart'))).body).toMatchObject({
+      items: [],
+      nearest_unavailable_reason: 'location_consent_required',
+      selection_mode: 'road_nearest',
+    });
+    expect(calls).toBe(0);
+    const got = await get(search('&sort=smart&location_consent=true&page_size=3'));
+    expect(got.body.items).toHaveLength(3);
+    expect(got.body.ranking_source).toBe('vietmap_route');
+    expect(calls).toBe(3);
+    expect(got.body.items.map((x: any) => x.site_id)).toEqual(
+      [...fixture.sites].map((x) => x.id).sort((a, b) => Number(a) - Number(b)),
+    );
+  });
+  it.each(['partial', 'timeout', '429', 'no_route'])(
+    'road-nearest exposes unavailable on %s instead of a brief nearest list',
+    async (failure) => {
+      if (failure === 'partial')
+        routeSummary = async () =>
+          calls === 1 ? summary(1000, 10000) : Response.json({ code: 'ZERO_RESULTS' });
+      else fault = failure;
+      const got = await get(search('&sort=smart&location_consent=true'));
+      expect(got.status).toBe(200);
+      expect(got.body).toMatchObject({
+        items: [],
+        total: 0,
+        ranking_source: 'unavailable',
+        nearest_unavailable_reason: 'provider_unavailable',
+      });
+      expect(calls).toBeGreaterThan(0);
+      expect(calls).toBeLessThanOrEqual(3);
+    },
+  );
+  it('road-nearest deadline returns explicit unavailable while shared route work may finish', async () => {
+    resetListener({}, 10000);
+    let finish!: (value: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      finish = resolve;
+    });
+    routeSummary = async () => (await pending).clone();
+    try {
+      const got = await get(search('&sort=smart&location_consent=true'));
+      expect(got.body).toMatchObject({
+        items: [],
+        ranking_source: 'unavailable',
+        nearest_unavailable_reason: 'provider_unavailable',
+      });
+      expect(calls).toBe(2);
+    } finally {
+      finish(summary(1000, 30000));
+    }
+  });
+  it('road-nearest preserves ranking budget and serves cached routes after exhaustion', async () => {
+    const path = search('&sort=smart&location_consent=true');
+    for (let i = 0; i < 8; i++)
+      expect((await get(path.replace('latitude=0', `latitude=0.00${i}`))).body.ranking_source).toBe(
+        'vietmap_route',
+      );
+    expect(calls).toBe(24);
+    expect((await get(path.replace('latitude=0', 'latitude=0.012'))).body).toMatchObject({
+      items: [],
+      nearest_unavailable_reason: 'provider_unavailable',
+    });
+    expect((await get(path)).body.ranking_source).toBe('vietmap_route');
+    expect(calls).toBe(24);
+    expect((await get(paths('route'))).status).toBe(200);
     expect(calls).toBe(25);
   });
 
@@ -893,5 +1037,47 @@ type Endpoint = (typeof endpoints)[number];
     expect(a.status).toBe(429);
     expect(a.headers.get('retry-after')).toBe('60');
     expect((await get(paths('autocomplete') + '0')).body.cached).toBe(true);
+  });
+  it('returns charging-end wait ranges and reselects the connector after Route ETA', async () => {
+    const site = fixture.sites[0]!;
+    await distance(0, 0);
+    await q("UPDATE connectors SET status='Charging',max_power_kw=120 WHERE id=$1", [
+      site.connector,
+    ]);
+    const second = (
+      await q(
+        "INSERT INTO connectors(charge_point_id,connector_no,connector_type,max_power_kw,status,status_changed_at) VALUES($1,2,'ccs2',100,'Available',now()) RETURNING id",
+        [site.cp],
+      )
+    )[0].id;
+    const session = (
+      await q(
+        "INSERT INTO sessions(connector_id,charge_point_id,connector_no,id_tag,origin,payment_mode,status,billing_mode,limit_value,cp_started_at,received_started_at,meter_start_wh) VALUES($1,$2,1,'WAIT','free_vend','unattributed','active','timed',20,now(),now(),0) RETURNING id",
+        [site.connector, site.cp],
+      )
+    )[0].id;
+    try {
+      const brief = (await get(search(smartRoad))).body.items.find(
+        (s: any) => s.site_id === site.id,
+      );
+      expect(brief.best_connector_id).toBe(String(second));
+      routeSummary = async () => summary(1000, 1800000);
+      const actual = (await get(search(smartRoad + consent))).body.items.find(
+        (s: any) => s.site_id === site.id,
+      );
+      expect(actual).toMatchObject({
+        best_connector_id: site.connector,
+        est_wait_min: 0,
+        wait_at_arrival: { min_minutes: 0, max_minutes: 0, source: 'time_left_limit' },
+        time_left: { kind: 'limit', target: 'charging_end' },
+      });
+      expect(
+        actual.connectors.find((c: any) => c.connector_id === site.connector).available_now,
+      ).toBe(false);
+      expect(JSON.stringify(actual.time_left)).not.toMatch(/driver_id|session_id/);
+    } finally {
+      await q('DELETE FROM sessions WHERE id=$1', [session]);
+      await q('DELETE FROM connectors WHERE id=$1', [second]);
+    }
   });
 });

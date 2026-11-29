@@ -1,3 +1,4 @@
+export '../../../core/l10n/update_time.dart' show updatedLabel;
 import '../../../core/l10n/app_copy.dart';
 import '../domain/station.dart';
 
@@ -9,14 +10,6 @@ String statusLabel(StationStatus status, AppCopy copy) => switch (status) {
   StationStatus.offline => copy.text('Mất kết nối', 'Offline'),
   StationStatus.unknown => copy.text('Chưa rõ trạng thái', 'Status unknown'),
 };
-String updatedLabel(DateTime? time, AppCopy copy) {
-  if (time == null) {
-    return copy.text('Chưa rõ thời điểm cập nhật', 'Update time unknown');
-  }
-  final ict = time.toUtc().add(const Duration(hours: 7));
-  String two(int n) => n.toString().padLeft(2, '0');
-  return '${copy.text('Cập nhật', 'Updated')} ${two(ict.hour)}:${two(ict.minute)} · ${two(ict.day)}/${two(ict.month)}/${ict.year} ICT';
-}
 
 String stationAddress(Station station, AppCopy copy) =>
     station.address ?? copy.text('Chưa rõ địa chỉ', 'Address unknown');

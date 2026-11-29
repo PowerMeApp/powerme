@@ -1,3 +1,7 @@
+import { readTimeLeftBatch } from './time-left-batch.js';
+import { chooseArrivalConnector } from './station-wait.js';
+import type { TimeLeftEstimate } from './time-left.js';
+import type { WaitAtArrival } from './station-wait.js';
 import type { PoolClient } from 'pg';
 import { ChargingError } from './charging-error.js';
 import {
@@ -35,6 +39,9 @@ export interface StationSearchInput {
 export type DriverConnectorStatus =
   'available' | 'in_use' | 'freeing_soon' | 'unavailable' | 'offline' | 'unknown';
 export interface SearchConnector {
+  time_left?: TimeLeftEstimate | null;
+  wait_at_arrival?: WaitAtArrival | null;
+  est_charge_min?: number | null;
   connector_id: string;
   connector_no: number;
   charge_point_id: string;
@@ -85,7 +92,11 @@ export interface StationSearchResult {
   total: number;
   page: number;
   pageSize: number;
-  ranking_source?: 'vietmap_route' | 'brief';
+  ranking_source?: 'vietmap_route' | 'brief' | 'unavailable';
+  selection_mode?: 'smart' | 'road_nearest';
+  candidate_policy?: 'nearest_six_by_straight_line';
+  nearest_unavailable_reason?:
+    'no_location' | 'location_consent_required' | 'provider_unavailable' | 'no_candidates';
 }
 
 export type EstimateStationRoads = (
@@ -116,7 +127,7 @@ export async function searchStations(
         ? 'name'
         : 'distance',
     page = 1,
-    pageSize = 20,
+    pageSize = input.sort === 'smart' && input.socPercent === undefined ? 3 : 20,
     includeVinfastOnly = false,
     socPercent,
     targetSocPercent = 80,
@@ -182,6 +193,7 @@ export async function searchStations(
         est_range_km: ((vehicle.rated_range_km * socPercent!) / 100) * settings.range_factor,
         assumptions: { ...settings },
       };
+  const roadNearest = sort === 'smart' && socPercent === undefined;
   const smart = sort === 'smart' && estimate !== null;
   const effectiveSort = sort === 'smart' ? (located ? 'distance' : 'name') : sort;
   const implicitRadius = smart && radiusKm === undefined;
@@ -244,7 +256,10 @@ export async function searchStations(
       HAVING bool_or(strpos(powerme_search_text(concat_ws(' ',site_code,site_name,address,display_code)),$3)>0)
         AND ($6='all' OR bool_or(driver_status=$6))
     ), matched AS (
-      SELECT * FROM grouped WHERE $7::double precision IS NULL OR distance_m<=$7*1000
+      SELECT * FROM grouped WHERE ($7::double precision IS NULL OR distance_m<=$7*1000)
+        AND (NOT $15::boolean OR (distance_m IS NOT NULL AND EXISTS(
+          SELECT 1 FROM jsonb_array_elements(connectors) c WHERE c->>'status_quality'='fresh'
+            AND (c->>'is_online')::boolean AND c->>'driver_status' IN ('available','in_use','freeing_soon'))))
     ), selected AS (
       SELECT * FROM matched
       UNION ALL
@@ -257,6 +272,7 @@ export async function searchStations(
     ), page AS (
       SELECT * FROM selected ORDER BY
         CASE WHEN $10='distance' THEN distance_m END ASC NULLS LAST,
+        CASE WHEN $15 THEN site_id END,
         powerme_search_text(site_name) COLLATE "C",site_id LIMIT $11 OFFSET $12
     )
     SELECT (SELECT count(*)::integer FROM selected) AS total,
@@ -267,6 +283,7 @@ export async function searchStations(
         'max_tariff_vnd',(SELECT max(t.price_per_kwh_vnd)::text FROM tariff_periods t
           WHERE t.operator_id=page.operator_id AND ${CURRENT_TARIFF_WHERE})) ORDER BY
           CASE WHEN $10='distance' THEN distance_m END ASC NULLS LAST,
+        CASE WHEN $15 THEN site_id END,
           powerme_search_text(site_name) COLLATE "C",site_id) FROM page),'[]'::jsonb) AS items
     `,
       [
@@ -285,10 +302,11 @@ export async function searchStations(
         staleAfterMs,
         offlineAfterMs,
         effectiveSort,
-        smart ? null : pageSize,
-        smart ? 0 : (page - 1) * pageSize,
+        smart ? null : roadNearest ? ROAD_CANDIDATE_LIMIT : pageSize,
+        smart || roadNearest ? 0 : (page - 1) * pageSize,
         implicitRadius,
         settings.fallback_limit,
+        roadNearest,
       ],
     )
   ).rows[0]!;
@@ -297,61 +315,64 @@ export async function searchStations(
     c,
     row.items.map((s) => s.operator_id),
   );
+  const timeLeft = await readTimeLeftBatch(
+    c,
+    row.items.flatMap((st) => st.connectors.map((c) => c.connector_id)),
+    staleAfterMs,
+  );
+  const computedAt = timeLeft.values().next().value?.computed_at ?? new Date().toISOString();
   const items = row.items.map(({ max_tariff_vnd, ...rest }) => {
-    // QA-17: công suất thực tế từng súng với xe đang chọn.
-    for (const connector of rest.connectors)
+    for (const connector of rest.connectors) {
       connector.vehicle_fit = vehicleFit(
         connector.max_power_kw ?? connector.rated_power_kw,
         vehicle.max_dc_kw,
       );
-    const station = { ...rest, tariff: tariffs.get(String(rest.operator_id)) ?? null };
-    const fields = { ...EMPTY_SMART_FIELDS };
-    if (!estimate || station.distance_m === null) return { ...station, ...fields };
+      connector.time_left = timeLeft.get(connector.connector_id) ?? null;
+      connector.wait_at_arrival = null;
+      connector.est_charge_min = null;
+    }
+    const station = {
+      ...rest,
+      tariff: tariffs.get(String(rest.operator_id)) ?? null,
+      ...EMPTY_SMART_FIELDS,
+    };
+    if (!estimate || station.distance_m === null) return station;
     const roadKm = (station.distance_m / 1000) * settings.road_factor;
-    fields.reach = classifyReach(roadKm, estimate.est_range_km, settings.reserve_km);
-    const options = station.connectors.flatMap((connector) => {
-      const wait =
-        connector.driver_status === 'available'
-          ? settings.available_wait_min
-          : connector.driver_status === 'freeing_soon'
-            ? settings.freeing_soon_wait_min
-            : connector.driver_status === 'in_use'
-              ? settings.in_use_wait_min
-              : null;
-      if (wait === null) return [];
+    const drive = (roadKm / settings.avg_speed_kmh) * 60;
+    const energy = (vehicle.battery_capacity_kwh * (targetSocPercent - socPercent!)) / 100;
+    for (const connector of station.connectors) {
       const power = Math.min(
         Number(connector.max_power_kw ?? connector.rated_power_kw),
         vehicle.max_dc_kw ?? Infinity,
       );
-      const energy = (vehicle.battery_capacity_kwh * (targetSocPercent - socPercent!)) / 100;
-      const drive = (roadKm / settings.avg_speed_kmh) * 60;
-      const charge =
+      connector.est_charge_min =
         power > 0 && Number.isFinite(power)
           ? (energy / (power * settings.charge_efficiency)) * 60
           : null;
-      return [
-        {
-          best_connector_id: connector.connector_id,
-          est_drive_min: drive,
-          est_wait_min: wait,
-          est_charge_min: charge,
-          est_total_min: charge === null ? null : drive + wait + charge,
-          est_energy_kwh: energy,
-          est_cost_vnd_max:
-            max_tariff_vnd === null ||
-            !Number.isSafeInteger(Number(max_tariff_vnd)) ||
-            !Number.isSafeInteger(Math.ceil(energy * Number(max_tariff_vnd)))
-              ? null
-              : Math.ceil(energy * Number(max_tariff_vnd)),
-        },
-      ];
-    });
-    options.sort(
-      (a, b) =>
-        compareNullable(a.est_total_min, b.est_total_min) ||
-        compareIds(a.best_connector_id, b.best_connector_id),
-    );
-    return { ...station, ...fields, ...options[0] };
+    }
+    const best = chooseArrivalConnector(station.connectors, drive, settings, computedAt);
+    return {
+      ...station,
+      reach: classifyReach(roadKm, estimate.est_range_km, settings.reserve_km),
+      ...(best
+        ? {
+            best_connector_id: best.connector_id,
+            est_drive_min: drive,
+            est_wait_min: best.wait_at_arrival!.max_minutes,
+            est_charge_min: best.est_charge_min!,
+            est_total_min: drive + best.wait_at_arrival!.max_minutes! + best.est_charge_min!,
+            est_energy_kwh: energy,
+            time_left: best.time_left ?? null,
+            wait_at_arrival: best.wait_at_arrival!,
+            est_cost_vnd_max:
+              max_tariff_vnd === null ||
+              !Number.isSafeInteger(Number(max_tariff_vnd)) ||
+              !Number.isSafeInteger(Math.ceil(energy * Number(max_tariff_vnd)))
+                ? null
+                : Math.ceil(energy * Number(max_tariff_vnd)),
+          }
+        : {}),
+    };
   });
   const result: StationSearchResult = {
     items,
@@ -359,7 +380,18 @@ export async function searchStations(
     page,
     pageSize,
     estimate,
-    ...(sort === 'smart' ? { ranking_source: 'brief' as const } : {}),
+    ...(sort === 'smart'
+      ? {
+          ranking_source: roadNearest ? ('unavailable' as const) : ('brief' as const),
+          selection_mode: roadNearest ? ('road_nearest' as const) : ('smart' as const),
+        }
+      : {}),
+    ...(roadNearest
+      ? {
+          candidate_policy: 'nearest_six_by_straight_line' as const,
+          ...(!located ? { nearest_unavailable_reason: 'no_location' as const } : {}),
+        }
+      : {}),
     ...(reason ? { smart_unavailable_reason: reason } : {}),
   };
   return deferRanking ? result : rankStationResults(result);
@@ -373,6 +405,55 @@ export async function rankStationResults(
   estimateRoads?: EstimateStationRoads,
 ): Promise<StationSearchResult> {
   const { estimate, page, pageSize } = result;
+  if (result.selection_mode === 'road_nearest') {
+    const unavailable = (
+      reason: StationSearchResult['nearest_unavailable_reason'],
+    ): StationSearchResult => ({
+      ...result,
+      items: [],
+      total: 0,
+      ranking_source: 'unavailable',
+      nearest_unavailable_reason: reason,
+    });
+    if (result.nearest_unavailable_reason) return unavailable(result.nearest_unavailable_reason);
+    if (!estimateRoads) return unavailable('location_consent_required');
+    const candidates = result.items
+      .filter((s) => s.distance_m !== null)
+      .sort((a, b) => a.distance_m! - b.distance_m! || compareIds(a.site_id, b.site_id))
+      .slice(0, ROAD_CANDIDATE_LIMIT);
+    if (!candidates.length) return unavailable('no_candidates');
+    const roads = await estimateRoads(candidates);
+    if (
+      !roads ||
+      roads.length !== candidates.length ||
+      roads.some(
+        (r) =>
+          !r ||
+          !Number.isFinite(r.distance_m) ||
+          r.distance_m < 0 ||
+          !Number.isFinite(r.duration_s) ||
+          r.duration_s < 0,
+      )
+    )
+      return unavailable('provider_unavailable');
+    const ranked = candidates.map((station, index) => ({
+      ...station,
+      road_estimate: roads[index]!,
+    }));
+    ranked.sort(
+      (a, b) =>
+        a.road_estimate.distance_m - b.road_estimate.distance_m ||
+        a.road_estimate.duration_s - b.road_estimate.duration_s ||
+        compareIds(a.site_id, b.site_id),
+    );
+    return {
+      ...result,
+      ranking_source: 'vietmap_route',
+      nearest_unavailable_reason: undefined,
+      total: ranked.length,
+      items: ranked.slice((page - 1) * pageSize, page * pageSize),
+    };
+  }
   if (!result.ranking_source || !estimate) return result;
   let items = result.items.sort(compareRank);
   let ranking_source = result.ranking_source;
@@ -399,12 +480,25 @@ export async function rankStationResults(
         const road_estimate = roads[index]!;
         const roadKm = road_estimate.distance_m / 1000;
         const drive = road_estimate.duration_s / 60;
+        const best = chooseArrivalConnector(
+          station.connectors,
+          drive,
+          estimate.assumptions,
+          road_estimate.computed_at,
+        );
         return {
           ...station,
           road_estimate,
           reach: classifyReach(roadKm, estimate.est_range_km, estimate.assumptions.reserve_km),
           est_drive_min: drive,
-          est_total_min: drive + station.est_wait_min! + station.est_charge_min!,
+          best_connector_id: best?.connector_id ?? null,
+          est_wait_min: best?.wait_at_arrival?.max_minutes ?? null,
+          est_charge_min: best?.est_charge_min ?? null,
+          time_left: best?.time_left ?? null,
+          wait_at_arrival: best?.wait_at_arrival ?? null,
+          est_total_min: best
+            ? drive + best.wait_at_arrival!.max_minutes! + best.est_charge_min!
+            : null,
         };
       });
       const compareTraffic = roads.every((road) => road.congested_distance_m !== undefined);

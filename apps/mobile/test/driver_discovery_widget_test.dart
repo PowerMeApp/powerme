@@ -708,7 +708,7 @@ void main() {
   );
 
   testWidgets(
-    'suggestions use compatible stations for blank or high battery without Vietmap consent',
+    'blank and already-at-goal battery use consented road selection',
     (tester) async {
       final location = _DeviceLocation(
         () async => const MapLocation(10.77, 106.66),
@@ -719,11 +719,25 @@ void main() {
           'me' => reply(200, account(vehicles: [leafVehicle()])),
           'stations' when r.uri.queryParameters['sort'] == 'smart' => reply(
             200,
-            page(
-              [station('31', 'Trạm dự phòng')],
-              pageSize: 3,
-              reason: 'no_soc',
-            ),
+            {
+              ...page(
+                [
+                  {
+                    ...station('31', 'Trạm dự phòng'),
+                    'road_estimate': {
+                      'distance_m': 1000,
+                      'duration_s': 60,
+                      'computed_at': '2026-11-29T02:00:00Z',
+                    },
+                  },
+                ],
+                pageSize: 3,
+                reason: 'no_soc',
+                rankingSource: 'vietmap_route',
+              ),
+              'selection_mode': 'road_nearest',
+              'candidate_policy': 'nearest_six_by_straight_line',
+            },
           ),
           'stations' => reply(200, page([])),
           _ => throw StateError('Unexpected route'),
@@ -736,8 +750,8 @@ void main() {
       final field = _key('suggestion-soc');
       final submit = _key('submit-smart-search');
       final disclosure = find.textContaining('PowerMe gửi điểm đi tới Vietmap');
-      final missing = find.text('Chưa nhập mức pin.');
-      final atTarget = find.textContaining('Pin đã đạt 80% trở lên');
+      final missing = find.text('Gần theo đường đi');
+      final atTarget = find.textContaining('Pin đã đạt mốc 80%');
       final fallbackStation = find.text('Trạm dự phòng');
       final origin = _key('open-discovery-origin');
       final useLocation = _key('discovery-use-location');
@@ -765,7 +779,7 @@ void main() {
       await reveal(useLocation, 160);
       await _tap(tester, useLocation);
       await reveal(submit, 160);
-      expect(disclosure, findsNothing);
+      expect(disclosure, findsOneWidget);
       expect(smartRequests, isEmpty);
 
       await _tap(tester, submit);
@@ -780,10 +794,10 @@ void main() {
         expect(smartRequests, hasLength(index + 1));
         await _tap(tester, submit);
         expect(tester.widget<TextField>(field).controller?.text, value);
-        expect(disclosure, findsNothing);
+        expect(disclosure, findsOneWidget);
         await reveal(atTarget, 160);
         expect(atTarget, findsOneWidget);
-        expect(missing, findsNothing);
+        expect(missing, findsOneWidget);
         await reveal(fallbackStation, 160);
         expect(fallbackStation, findsOneWidget);
       }
@@ -793,14 +807,14 @@ void main() {
         expect(query, containsPair('target_soc_percent', '80.0'));
         expect(query, containsPair('latitude', '10.77'));
         expect(query, isNot(contains('soc_percent')));
-        expect(query, isNot(contains('location_consent')));
+        expect(query, containsPair('location_consent', 'true'));
       }
 
       await reveal(field, -160);
       await _text(tester, 'suggestion-soc', '');
       await reveal(atTarget, 160);
       expect(atTarget, findsOneWidget);
-      expect(missing, findsNothing);
+      expect(missing, findsOneWidget);
       await reveal(field, -160);
       for (final value in ['-1', '101', 'NaN', 'Infinity', 'abc']) {
         await _text(tester, 'suggestion-soc', value);
@@ -910,7 +924,12 @@ void main() {
       expect(find.text('650 m ùn tắc nặng trở lên'), findsOneWidget);
       expect(find.textContaining('Trụ TRU-12 · Cổng 1'), findsOneWidget);
       expect(find.text('24.5 phút'), findsNothing);
-      expect(find.text('0 phút'), findsOneWidget);
+      expect(find.text('Chờ lúc đến: Khoảng 0 phút'), findsOneWidget);
+      await _tap(tester, find.text('Chờ lúc đến: Khoảng 0 phút'));
+      expect(
+        find.text('Giả định theo trạng thái, không bảo đảm cổng trống.'),
+        findsOneWidget,
+      );
       expect(find.text('16 phút'), findsOneWidget);
       await tester.scrollUntilVisible(
         _key('suggestion-result-31').hitTestable(),
