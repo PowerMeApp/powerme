@@ -1,6 +1,7 @@
 import type { Db } from '../db/db.module.js';
 import { hashChargePointPassword } from '../stations/charge-point-credential.js';
 import {
+  announcePendingToSimulator,
   matchSimulatorRoute,
   runSimulatorRoute,
   simulatorHmiUrl,
@@ -155,5 +156,42 @@ describe('QA-13 runSimulatorRoute', () => {
     expect(
       (await runSimulatorRoute('21', principal, db, { password: PW }, BASE, bad)).body,
     ).toEqual({ error: 'simulator_error', detail: 'Simulator trả HTTP 400' });
+  });
+});
+
+describe('QA-16 announcePendingToSimulator', () => {
+  const BASE = 'http://simulator:8100';
+  const reply = (status: number) =>
+    jest.fn(async () => new Response('{"ok":true}', { status })) as unknown as typeof fetch;
+
+  it('gửi /api/stations/pending thông tin trụ + spec từ DB, KHÔNG có mật khẩu; 201/200 → true', async () => {
+    const { db } = fakeDb(await cpRow(), DC2);
+    const f = reply(201);
+    expect(await announcePendingToSimulator(db, '21', BASE, f)).toBe(true);
+    const [url, init] = (f as unknown as jest.Mock).mock.calls[0];
+    expect(url).toBe('http://simulator:8100/api/stations/pending');
+    expect(JSON.parse(init.body)).toEqual({
+      username: 'DEMO1',
+      spec: 'dc120:120/60',
+      code: 'PM-DEMO-HCM-1105',
+      name: 'PowerMe Metro Lang Dai hoc · DC 120 kW',
+      address: 'Ga Dai hoc Quoc gia',
+    });
+    expect(init.body).not.toContain('password');
+    expect(await announcePendingToSimulator(db, '21', BASE, reply(200))).toBe(true);
+  });
+
+  it('không có simulator → false, không gọi gì; simulator lỗi / không tới được → false, không ném', async () => {
+    const { db, query } = fakeDb(await cpRow(), DC2);
+    const f = reply(201);
+    expect(await announcePendingToSimulator(db, '21', null, f)).toBe(false);
+    expect(f).not.toHaveBeenCalled();
+    expect(query).not.toHaveBeenCalled();
+    expect(await announcePendingToSimulator(db, '21', BASE, reply(409))).toBe(false);
+    const down = jest.fn(async () => {
+      throw new TypeError('fetch failed');
+    }) as unknown as typeof fetch;
+    expect(await announcePendingToSimulator(db, '21', BASE, down)).toBe(false);
+    expect(await announcePendingToSimulator(fakeDb(undefined, []).db, '21', BASE, f)).toBe(false);
   });
 });

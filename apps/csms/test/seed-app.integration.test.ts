@@ -115,6 +115,38 @@ describeDb('demo/seed-app.sql — dữ liệu mẫu cho app tài xế (BE-27)', 
     });
   });
 
+  it('QA-15: ba trạm FPT trống không hiện trên bản đồ; có trụ in_service ccs2 thì hiện cho DS-01', async () => {
+    await seedAll();
+    const sites = await q<{ site_code: string; cps: number }>(
+      `SELECT s.site_code,(SELECT count(*) FROM charge_points cp WHERE cp.site_id=s.id)::int AS cps
+         FROM sites s WHERE s.site_code LIKE '%-ONB-FPT-01' ORDER BY s.site_code`,
+    );
+    expect(sites).toEqual([
+      { site_code: 'CT-ONB-FPT-01', cps: 0 },
+      { site_code: 'DN-ONB-FPT-01', cps: 0 },
+      { site_code: 'HCM-ONB-FPT-01', cps: 0 },
+    ]);
+    const fpt = { latitude: 10.8411, longitude: 106.8098, radiusKm: 1 };
+    const before = await search(DS01, '51K-901.01', fpt);
+    expect(before.items.map((s) => s.site_code)).toEqual([]);
+
+    // Như kết quả onboard + lần nối đầu (STM-3 #2, #3): trụ in_service, một súng ccs2.
+    await db.$client.query(
+      `WITH cp AS (
+         INSERT INTO charge_points (serial_number, display_code, site_id, model, rated_power_kw, lifecycle)
+         SELECT 'QA15-FPT-TEST', 'PM-D1-HCM-9901', s.id, 'D1-120', 120, 'in_service'
+           FROM sites s WHERE s.site_code='HCM-ONB-FPT-01' RETURNING id)
+       INSERT INTO connectors (charge_point_id, connector_no, connector_type, max_power_kw)
+       SELECT id, 1, 'ccs2', 120 FROM cp`,
+    );
+    const after = await search(DS01, '51K-901.01', fpt);
+    expect(after.items.map((s) => s.site_code)).toEqual(['HCM-ONB-FPT-01']);
+    await db.$client.query(
+      `DELETE FROM connectors WHERE charge_point_id=(SELECT id FROM charge_points WHERE serial_number='QA15-FPT-TEST');
+       DELETE FROM charge_points WHERE serial_number='QA15-FPT-TEST'`,
+    );
+  });
+
   it('số dư = sổ cái: DS-01 200.000, DS-02 30.000, DS-03 100.000 + 600 điểm (lô earn có hạn)', async () => {
     const rows = await q(
       `SELECT u.email, ca.balance_vnd::int AS balance,

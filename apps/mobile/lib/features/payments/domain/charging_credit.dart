@@ -12,12 +12,16 @@ class ChargingCredit {
     required this.heldVnd,
     required this.availableVnd,
     required this.status,
+    required this.unresolvedRfidSessions,
+    required this.blockingRfidSessions,
   });
 
   final int balanceVnd;
   final int heldVnd;
   final int availableVnd;
   final CreditStatus status;
+  final int unresolvedRfidSessions;
+  final int blockingRfidSessions;
 }
 
 class LedgerEntry {

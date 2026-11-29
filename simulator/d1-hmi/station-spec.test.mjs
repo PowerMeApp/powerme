@@ -175,3 +175,38 @@ test('trụ DC 150 kW, súng 2 tối đa 75 kW: hai súng cùng sạc thì súng
     .some((m) => m.params.meterValue[0].sampledValue.some((v) => v.measurand === 'SoC'));
   assert.equal(soc, true);
 });
+
+test('QA-14 kéo pin xe khi demo: chỉ khi đã cắm súng, 0–99 %, không cộng kWh, MeterValues gửi SoC mới', async (t) => {
+  const csms = await fakeCsms();
+  const station = createStation({
+    csmsUrl: csms.url,
+    cpId: 'QA14-DC',
+    spec: 'dc60:60/60',
+    meterInterval: 1,
+  });
+  t.after(async () => {
+    await station.close();
+    await csms.server.close({ force: true });
+  });
+  await station.start();
+  await sleep(300);
+  assert.equal((await station.act('soc', { connector: 1, value: 90 })).ok, false); // chưa cắm
+  await station.act('plug', { connector: 1 });
+  for (const value of [-1, 100, 'x'])
+    assert.equal((await station.act('soc', { connector: 1, value })).ok, false, String(value));
+  const before = station.snapshot().connectors[0].kwh;
+  assert.equal((await station.act('soc', { connector: 1, value: 95 })).ok, true);
+  const c = station.snapshot().connectors[0];
+  assert.equal(c.soc, 95);
+  assert.equal(c.kwh, before);
+  await station.act('password', { connector: 1, password: '123456' });
+  await sleep(1300);
+  const socs = csms.rx
+    .filter((m) => m.action === 'MeterValues')
+    .flatMap((m) => m.params.meterValue[0].sampledValue)
+    .filter((v) => v.measurand === 'SoC')
+    .map((v) => Number(v.value));
+  assert.ok(socs.length > 0 && socs.every((v) => v >= 95), `SoC ${socs}`);
+  // Trên 80 % công suất DC giảm theo SoC (taper): dưới 60 kW định mức.
+  assert.ok(station.snapshot().connectors[0].kw < 60);
+});

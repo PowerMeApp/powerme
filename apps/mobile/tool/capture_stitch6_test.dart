@@ -79,6 +79,8 @@ void main() {
                       'balance_vnd': 74000,
                       'held_vnd': 0,
                       'available_vnd': 74000,
+                      'unresolved_rfid_sessions': 0,
+                      'blocking_rfid_sessions': 0,
                       'status': 'active',
                     });
             case loyaltyQuotePath:

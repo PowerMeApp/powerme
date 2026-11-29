@@ -42,6 +42,8 @@ DriverApiFixture languageFixture() {
         'balance_vnd': 125000,
         'held_vnd': 0,
         'available_vnd': 125000,
+        'unresolved_rfid_sessions': 0,
+        'blocking_rfid_sessions': 0,
         'status': 'active',
       }),
       ('PATCH', 'vehicles/10') => () {

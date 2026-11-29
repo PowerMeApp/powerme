@@ -1,5 +1,24 @@
 # @powerme/mobile — App tài xế PowerMe (WP3)
 
+## Phase 1 — trạng thái hoàn tiền và credit RFID, 29/11/2026
+
+Top-up đọc `refund_status` tùy chọn từ GET: chưa có/requested → đang hoàn, failed → cần hỗ trợ, done → Admin đã ghi nhận kết quả hoàn thủ công; chưa bảo đảm tiền về ngân hàng. Kiểm tra lại chỉ GET, không tự hoàn/mở checkout. Wording theo backend manual RefundService và SRS BR-P51, thay mô tả auto-VNPay cũ trong hợp đồng §14.
+
+Credit đọc đủ hai count RFID theo §12. Blocking > 0 được giải thích dù số dư khả dụng dương; unresolved có hold không tự chặn. Server giữ quyền Start/refund. Không thêm Start read, tính phí/số dư, RFID Stop, dependency hoặc cấu hình; giữ theme/Stitch và lifecycle/auth/idempotency guards.
+
+Local: 134/134 focused pass; 33/33 Phase 1 pass trên bản sửa cuối. Một lượt full suite: 434 pass, 1 lỗi khoảng cách giữa hai action hoàn tiền; đã sửa 8dp và kiểm lại 33/33 cùng một frame xác nhận, không chạy lại toàn bộ suite. Analyzer sạch, format 221 file/0 thay đổi. Web build thành công; Wasm dry-run còn cảnh báo tương thích dart:html/JS của Vietmap. Capture fixture 12/12 pass (VI 390px/100%, EN 320px/200%), dùng SDK fonts; frame done VI đã cập nhật sau sửa khoảng cách. Chưa nghiệm thu native/staging, ngân hàng hoặc hoàn tiền thật; chồng nhãn tab ở 200% là lỗi đã biết ngoài phạm vi.
+
+Chạy từ `apps/mobile` với Flutter/Dart và package cache đã có:
+
+```sh
+flutter test --no-pub --concurrency=1 --reporter expanded test/phase1_refund_rfid_test.dart test/driver_charging_credit_widget_test.dart test/driver_top_up_fault_test.dart test/driver_loyalty_test.dart
+flutter analyze --no-pub
+dart format --output=none --set-exit-if-changed lib test tool
+flutter test --no-pub --concurrency=1 --reporter expanded
+flutter build web --no-pub
+```
+
+Capture tùy chọn dùng `tool/capture_phase1_test.dart` với dart-defines `POWERME_PHASE1_CAPTURE` (thư mục ảnh) và `POWERME_PREVIEW_FONTS` (thư mục font SDK). Paths/logs thực của lượt kiểm nằm trong report ngoài Git.
 
 ## T96 — Navigation Android foreground, 28/11/2026
 

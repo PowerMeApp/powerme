@@ -28,6 +28,8 @@ DriverApiFixture loyaltyFixture({
       'balance_vnd': 0,
       'held_vnd': 0,
       'available_vnd': 0,
+      'unresolved_rfid_sessions': 0,
+      'blocking_rfid_sessions': 0,
       'status': 'active',
       'updated_at': '2026-11-19T00:00:00Z',
     }),

@@ -15,7 +15,7 @@
 // đèn studio sáng hơn, sàn trắng phản chiếu nhạt, bóng tiếp xúc nhẹ hơn; quầng màu trạng thái vẽ bằng
 // pha trộn alpha thường (premultiplied) vì cộng sáng (additive) không thấy được trên nền sáng.
 import { useFrame, useThree } from '@react-three/fiber';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -35,6 +35,7 @@ import {
   spring,
 } from './motion.js';
 import { SCREEN_H, SCREEN_SCALE, SCREEN_W, drawScreen } from './screen.js';
+import { qrMatrix, qrText } from './qr.js';
 
 const TARGET = new THREE.Vector3(0, 1.08, 0);
 const HOME = { radius: 10.6, phi: 1.33, theta: 0.14 };
@@ -490,6 +491,61 @@ function GunHead({ M, tipMat, headRef }) {
 }
 
 // ── Một khoang súng: khay + vòng đèn + LED viền + cáp + hạt năng lượng + xe ──
+/**
+ * QA-14: tem QR dán trên mặt kính trụ, bên súng tương ứng (như tem thật ở QA-09). Vẽ một lần lên
+ * canvas khi biết mã trên trụ; nền trắng không phát sáng quá ngưỡng bloom.
+ */
+function QrSticker({ store, id, sg }) {
+  const code = useSyncExternalStore(store.subscribe, () => store.get()?.displayCode ?? null);
+  const tex = useMemo(() => {
+    if (!code) return null;
+    const W = 256;
+    const H = 312;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.roundRect(0, 0, W, H, 18);
+    ctx.fill();
+    const { n, dark } = qrMatrix(qrText(code, id));
+    const cell = Math.floor(216 / n);
+    const off = (W - cell * n) / 2;
+    ctx.fillStyle = '#0a0a0a';
+    for (let r = 0; r < n; r++)
+      for (let c = 0; c < n; c++)
+        if (dark(r, c)) ctx.fillRect(off + c * cell, off + r * cell, cell, cell);
+    ctx.font = '600 26px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`Súng ${id === 1 ? 'A' : 'B'}`, W / 2, H - 46);
+    ctx.font = '500 17px ui-monospace, monospace';
+    ctx.fillText(`${code}/${id}`, W / 2, H - 18);
+    const t = new THREE.CanvasTexture(canvas);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 8;
+    return t;
+  }, [code, id]);
+  const mat = useMemo(
+    () =>
+      tex ? new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(0.8, 0.8, 0.8) }) : null,
+    [tex],
+  );
+  useEffect(
+    () => () => {
+      mat?.dispose();
+      tex?.dispose();
+    },
+    [mat, tex],
+  );
+  if (!mat) return null;
+  return (
+    <mesh position={[sg * 0.42, 1.08, 0.3835]} material={mat}>
+      <planeGeometry args={[0.2, 0.24375]} />
+    </mesh>
+  );
+}
+
 function Bay({ id, store, M }) {
   const sg = id === 1 ? -1 : 1;
   const bayRef = useRef(); // QA-11: trụ một súng ẩn cả khoang súng B
@@ -715,6 +771,7 @@ function Bay({ id, store, M }) {
         material={mats.strip}
         position={[sg * 0.622, 1.24, 0.3835]}
       />
+      <QrSticker store={store} id={id} sg={sg} />
       <GunHead M={M} tipMat={mats.tip} headRef={headRef} />
       <mesh ref={cable} material={M.rubber}>
         <bufferGeometry />
