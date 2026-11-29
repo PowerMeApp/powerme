@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.4.0
+  version: 0.5.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -3473,6 +3473,7 @@ components:
         identity: { type: string, description: 'Tên Basic Auth = serial' }
         password: { type: string, minLength: 24, maxLength: 24, description: 'Hiện một lần; chỉ băm được lưu' }
         simulator_available: { type: boolean, const: true, description: 'QA-13: chỉ có khi CSMS có SIMULATOR_HMI_URL (staging) — dashboard hiện nút "Nối bằng simulator"' }
+        simulator_pending: { type: boolean, description: 'QA-16: chỉ có khi có simulator_available — true nếu simulator đã nhận trụ ở "Chờ kích hoạt" (CSMS gửi thông tin trụ, KHÔNG gửi mật khẩu); false nếu simulator lỗi / không trả lời trong 3 s (onboard vẫn 201)' }
     LifecycleResult:
       type: object
       required: [charge_point_id, lifecycle]

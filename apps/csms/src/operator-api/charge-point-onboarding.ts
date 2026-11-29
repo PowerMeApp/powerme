@@ -19,7 +19,7 @@ import {
   type ChargePointOnboardingService,
 } from '../stations/charge-point-onboarding.service.js';
 import { AuthError, type DashboardRole } from '../users/auth.js';
-import { simulatorHmiUrl } from './charge-point-simulator.js';
+import { announcePendingToSimulator, simulatorHmiUrl } from './charge-point-simulator.js';
 import type { Principal } from '../users/roles-guard.js';
 import { DEFAULT_PAGE_SIZE, intParam, MAX_PAGE, MAX_PAGE_SIZE } from './operator-faults.js';
 
@@ -64,6 +64,7 @@ export async function runOnboardingRoute(
   query: URLSearchParams,
   service: ChargePointOnboardingService | undefined,
   body?: Record<string, unknown>,
+  announce: typeof announcePendingToSimulator = announcePendingToSimulator,
 ): Promise<OnboardingRouteResult> {
   if (route.kind === 'registry') return { status: 200, body: await listRegistry(db, query) };
   if ([...query.keys()].length) throw new AuthError(400, 'invalid_input');
@@ -84,6 +85,10 @@ export async function runOnboardingRoute(
     const input = parseOnboardBody(body);
     if (!input.ok) return { status: 400, body: { error: input.error, detail: input.detail } };
     const r = await service.onboard(actor, input.value);
+    // QA-16: trụ đã ghi DB (transaction xong) → simulator hiện trụ "Chờ kích hoạt". Không gửi mật
+    // khẩu; simulator lỗi / không có thì onboard vẫn 201 bình thường (announce không ném lỗi).
+    const simulator = simulatorHmiUrl();
+    const pending = simulator ? await announce(db, String(r.chargePointId), simulator) : false;
     return {
       status: 201,
       body: {
@@ -94,7 +99,8 @@ export async function runOnboardingRoute(
         identity: r.identity,
         password: r.password,
         // QA-13: môi trường có simulator (staging) → dashboard hiện nút "Nối bằng simulator".
-        ...(simulatorHmiUrl() ? { simulator_available: true } : {}),
+        // QA-16: simulator_pending = simulator đã nhận trụ ở "Chờ kích hoạt".
+        ...(simulator ? { simulator_available: true, simulator_pending: pending } : {}),
       },
     };
   } catch (error) {

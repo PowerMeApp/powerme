@@ -226,6 +226,23 @@
       }
 
       /* ── Cảnh báo đồng hồ + banner trong thẻ ───────────────────────────── */
+      .activate {
+        margin-bottom: 8px;
+        padding: 16px;
+        border-radius: 16px;
+        background: var(--pm-well);
+        box-shadow: inset 0 0 0 2px var(--pm-warning);
+      }
+      .activate h2 {
+        margin: 0;
+      }
+      .activate p {
+        margin: 0.3rem 0 0.6rem;
+      }
+      .activate input {
+        flex: 1;
+        min-width: 0;
+      }
       .banner {
         display: flex;
         gap: 12px;
@@ -927,6 +944,22 @@
     <div class="wrap">
       <div class="banner" id="clockWarn" hidden></div>
 
+      <!-- QA-16: trụ vừa onboard ở màn 19, chưa nối CSMS. Người demo đóng vai kỹ thuật viên nhập
+           mật khẩu dashboard vừa cấp vào trụ. Mật khẩu chỉ đi trong thân POST, xoá khỏi ô sau khi gửi. -->
+      <form class="card activate" id="activate" hidden autocomplete="off">
+        <h2>Chờ kích hoạt</h2>
+        <p>
+          Trụ đã được onboard nhưng chưa nối CSMS. Nhập <b>mật khẩu</b> mà dashboard vừa hiện ở màn
+          19 (chỉ hiện một lần), rồi bấm Kích hoạt.
+        </p>
+        <div class="row">
+          <label for="actPw">Mật khẩu trụ</label>
+          <input id="actPw" type="password" required maxlength="128" autocomplete="off" />
+          <button id="actBtn" type="submit">Kích hoạt</button>
+        </div>
+        <div class="msg" id="actMsg" role="status"></div>
+      </form>
+
       <!-- Khối "Trụ sạc" (QA-02 → QA-10): thẻ hero — tiêu đề trụ ở trên, hình ở giữa. SVG tự
            vẽ, kiểu ở /static/tru-sac.css, logic ở /static/tru-sac.js; 3D do tru-3d.js nạp. Dùng chung
            snapshot SSE với hai panel súng bên dưới. -->
@@ -1588,14 +1621,19 @@
           offline: 'Mạng: OFFLINE',
           connecting: 'Mạng: đang nối...',
         }[n.state];
-        chip.textContent = label + (n.halfOpen ? ' (half-open: trụ chưa biết)' : '');
+        chip.textContent = s.pending
+          ? 'Chờ kích hoạt'
+          : label + (n.halfOpen ? ' (half-open: trụ chưa biết)' : '');
+        $('activate').hidden = !s.pending;
         chip.style.setProperty(
           '--c',
-          n.state === 'online' && !n.halfOpen
-            ? 'var(--net-online)'
-            : n.state === 'offline'
-              ? 'var(--net-offline)'
-              : 'var(--net-connecting)',
+          s.pending
+            ? 'var(--pm-warning)'
+            : n.state === 'online' && !n.halfOpen
+              ? 'var(--net-online)'
+              : n.state === 'offline'
+                ? 'var(--net-offline)'
+                : 'var(--net-connecting)',
         );
         $('epoch').textContent = n.epoch;
         const by = Object.entries(s.queue.byAction)
@@ -1711,6 +1749,32 @@
       // ── Nút bên phải
       const post = (p, b) =>
         fetch(API + p, { method: 'POST', body: JSON.stringify(b ?? {}) }).then((r) => r.json());
+      // QA-16: kích hoạt trụ chờ. Thành công → server thay station, SSE tự nối lại và vẽ trạng thái mới.
+      $('activate').addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const say = (text, bad) => {
+          $('actMsg').textContent = text;
+          $('actMsg').classList.toggle('bad', !!bad);
+        };
+        $('actBtn').disabled = true;
+        say('Đang nối CSMS...');
+        const password = $('actPw').value;
+        $('actPw').value = '';
+        try {
+          const r = await fetch('/api/stations/' + encodeURIComponent(CP) + '/activate', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ password }),
+          });
+          const j = await r.json().catch(() => ({ ok: false, message: `HTTP ${r.status}` }));
+          say(j.message, !j.ok);
+          if (j.ok) netMsg(j); // khối kích hoạt sẽ ẩn → để lại thông báo ở thẻ "Mạng"
+        } catch (e) {
+          say(e.message, true);
+        } finally {
+          $('actBtn').disabled = false;
+        }
+      });
       const netMsg = (j) => {
         $('netMsg').textContent = j.message;
         $('netMsg').classList.toggle('bad', !j.ok);
