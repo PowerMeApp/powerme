@@ -376,7 +376,7 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
     expect((await call('GET', `${UNASSIGNED}?q=${SERIAL}`, tokens['staffb'])).body.total).toBe(0);
   });
 
-  it('POST credential: a new password for our awaiting charge point; the old one stops working', async () => {
+  it('[TC-F09-13] POST credential: a new password for our awaiting charge point; the old one stops working', async () => {
     expect((await call('POST', credentialPath(cpId))).status).toBe(401);
     expect((await call('POST', credentialPath(cpId), tokens['admin'], {})).status).toBe(403);
     const other = await call('POST', credentialPath(cpId), tokens['staffb'], {});

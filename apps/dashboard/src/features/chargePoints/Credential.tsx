@@ -63,6 +63,12 @@ export function Credential({ result, actions }: { result: OnboardResult; actions
           </div>
         ))}
       </dl>
+      {result.simulator_pending && (
+        <Notice tone="ok">
+          Trụ đã hiện &quot;Chờ kích hoạt&quot; trên trình mô phỏng — nhập mật khẩu ở trang trụ để
+          kích hoạt.
+        </Notice>
+      )}
       <p className="muted small">
         Kỹ thuật viên nhập ba thông tin này vào trụ sạc (hoặc trụ giả lập). Trụ tự chuyển sang "Đang
         hoạt động" khi kết nối lần đầu.

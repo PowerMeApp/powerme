@@ -64,18 +64,17 @@ const ROWS = [
 ];
 
 describe('Giám sát mạng lưới (màn 31)', () => {
-  it('lists the charge points with station, connectors and open faults (no Operator: one company)', async () => {
+  it("lists every Operator's charge points with Operator, station, connectors and open faults", async () => {
     const seen = fakeCsms({ [LIST]: page(ROWS), [OPERATORS]: { status: 200, body: OPS } });
     renderApp('/admin/network', session(ADMIN));
     const a = within(await screen.findByRole('row', { name: 'Trụ sạc PM-D1-HCM-0001' }));
-    expect(a.getByText('Trạm Quận 1')).toBeInTheDocument();
-    expect(a.getByText('HCM-Q1')).toBeInTheDocument();
-    expect(a.queryByText('An Phát EV')).toBeNull();
+    expect(a.getByText('An Phát EV')).toBeInTheDocument();
+    expect(a.getByText('HCM-Q1 · Trạm Quận 1')).toBeInTheDocument();
     expect(a.getByText('Đang kết nối')).toBeInTheDocument();
     expect(a.getByText('Nghiêm trọng')).toHaveClass('pill', 'critical');
     expect(a.getByLabelText('2 sự cố đang mở')).toBeInTheDocument();
     const b = within(screen.getByRole('row', { name: 'Trụ sạc PM-D1-HCM-0002' }));
-    expect(b.getByText('Trạm Hà Nội')).toBeInTheDocument();
+    expect(b.getByText('Bình Minh Charging')).toBeInTheDocument();
     expect(b.getByText('Mất kết nối')).toBeInTheDocument();
     expect(b.getByText('—')).toBeInTheDocument();
     // Read-only: no links into the Operator-only screens.
@@ -89,17 +88,20 @@ describe('Giám sát mạng lưới (màn 31)', () => {
     );
   });
 
-  it('filters by connection and lifecycle; no Operator filter', async () => {
+  it('filters by Operator, connection and lifecycle', async () => {
     const seen = fakeCsms({ [LIST]: page(ROWS), [OPERATORS]: { status: 200, body: OPS } });
     const { user } = renderApp('/admin/network', session(ADMIN));
     await screen.findByRole('row', { name: 'Trụ sạc PM-D1-HCM-0001' });
-    expect(screen.queryByRole('combobox', { name: 'Đơn vị vận hành' })).toBeNull();
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: 'Đơn vị vận hành' }),
+      await screen.findByRole('option', { name: 'Bình Minh Charging' }),
+    );
     await user.selectOptions(screen.getByLabelText('Kết nối'), 'offline');
     await user.selectOptions(screen.getByLabelText('Vòng đời'), 'in_service');
     await waitFor(() =>
       expect(
         seen.filter((r) => r.path === '/api/admin/v1/network/charge-points').at(-1)!.search,
-      ).toBe('?lifecycle=in_service&online=false&page=1&page_size=10'),
+      ).toBe('?operator_id=2&lifecycle=in_service&online=false&page=1&page_size=10'),
     );
   });
 

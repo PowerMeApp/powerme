@@ -90,7 +90,7 @@ export function AppShell() {
           <UnstyledButton
             className="brand"
             onClick={() => navigate(home)}
-            aria-label={`PowerMe, ${admin ? 'Trang quản trị' : 'Trang vận hành'}`}
+            aria-label={`PowerMe, ${admin ? 'Trang quản trị' : 'Trang đơn vị vận hành'}`}
           >
             <img
               className="brand-mark"
@@ -103,7 +103,9 @@ export function AppShell() {
               <span className="brand-name">
                 Power<b>Me</b>
               </span>
-              <span className="brand-sub">{admin ? 'Trang quản trị' : 'Trang vận hành'}</span>
+              <span className="brand-sub">
+                {admin ? 'Trang quản trị' : 'Trang đơn vị vận hành'}
+              </span>
             </span>
           </UnstyledButton>
           <div className="spacer" />
@@ -111,8 +113,8 @@ export function AppShell() {
             {user.full_name}
             <small>
               {admin
-                ? ROLE.admin
-                : `${ROLE.operator_staff}${user.staff_role ? ` · ${STAFF_ROLE[user.staff_role]}` : ''}`}
+                ? 'Quản trị viên · toàn nền tảng'
+                : `${user.staff_role ? STAFF_ROLE[user.staff_role] : ROLE.operator_staff} · ${user.operator_name ?? ''}`}
             </small>
           </div>
         </Group>

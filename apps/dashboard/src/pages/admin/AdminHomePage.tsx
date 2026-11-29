@@ -42,7 +42,7 @@ type Rows<K extends string> = readonly (readonly [K, string, string])[];
 
 const USER_GROUPS: Rows<keyof AdminSummary['users']> = [
   ['driver', 'Tài xế', ''],
-  ['operator_staff', 'Đơn vị vận hành', ''],
+  ['operator_staff', 'Nhân viên vận hành', ''],
   ['admin', 'Quản trị viên', ''],
   ['suspended', 'Đang bị khoá', 'major'],
 ];
@@ -204,13 +204,24 @@ export function AdminHomePage() {
                   </p>
                 </StatCard>
               )}
-              {s.sites > 0 && (
+              {s.operators.total > 0 && (
                 <StatCard
-                  label="Trạm sạc"
-                  title="Trạm sạc"
+                  label="Đơn vị vận hành và trạm sạc"
+                  title="Đơn vị vận hành & trạm sạc"
                   icon={<IconBuildingCommunity size={18} />}
                 >
-                  <Figure value={formatCount(s.sites)} note="trạm sạc" />
+                  <Figure value={formatCount(s.operators.total)} note="đơn vị vận hành" />
+                  <ul className="count-list">
+                    {s.operators.total > s.operators.active && (
+                      <li>
+                        <StatusBadge tone="major">Ngừng hoạt động</StatusBadge>{' '}
+                        <b>{formatCount(s.operators.total - s.operators.active)}</b>
+                      </li>
+                    )}
+                    <li>
+                      <StatusBadge>Trạm sạc</StatusBadge> <b>{formatCount(s.sites)}</b>
+                    </li>
+                  </ul>
                 </StatCard>
               )}
             </div>

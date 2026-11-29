@@ -132,10 +132,14 @@ function RegistryRow({ cp }: { cp: RegistryChargePoint }) {
         <StatusBadge tone={LIFECYCLE_TONE[cp.lifecycle]}>{LIFECYCLE[cp.lifecycle]}</StatusBadge>
       </Table.Td>
       <Table.Td>
-        {cp.site ? (
+        {cp.operator ? (
           <>
-            {cp.site.site_name}
-            <div className="muted small">{cp.site.site_code}</div>
+            {cp.operator.legal_name}
+            {cp.site && (
+              <div className="muted small">
+                {cp.site.site_code} · {cp.site.site_name}
+              </div>
+            )}
           </>
         ) : (
           dash
@@ -266,7 +270,7 @@ export function DeviceRegistryPage() {
               <Table.Th scope="col">Công suất (kW)</Table.Th>
               <Table.Th scope="col">Bảo hành đến</Table.Th>
               <Table.Th scope="col">Vòng đời</Table.Th>
-              <Table.Th scope="col">Trạm sạc</Table.Th>
+              <Table.Th scope="col">Đơn vị vận hành / trạm</Table.Th>
               <Table.Th scope="col">Ngày đăng ký</Table.Th>
             </Table.Tr>
           </Table.Thead>

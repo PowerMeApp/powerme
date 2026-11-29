@@ -44,11 +44,7 @@ export type CreateStaffUserRequest = {
   full_name: string;
   phone_number?: string | null;
   initial_password: string;
-} & (
-  | { role: 'admin' }
-  /** `operator_id` left out: the company's own Operator (single company). */
-  | { role: 'operator_staff'; operator_id?: string; staff_role: StaffRole }
-);
+} & ({ role: 'admin' } | { role: 'operator_staff'; operator_id: string; staff_role: StaffRole });
 
 /** PATCH /api/admin/v1/users/{id} — at least one field; `phone_number: null` clears it. */
 export interface UpdateUserRequest {
@@ -58,7 +54,7 @@ export interface UpdateUserRequest {
 
 /** PUT /api/admin/v1/users/{id}/role */
 export type SetRoleRequest =
-  { role: 'admin' } | { role: 'operator_staff'; operator_id?: string; staff_role: StaffRole };
+  { role: 'admin' } | { role: 'operator_staff'; operator_id: string; staff_role: StaffRole };
 
 /** POST /api/admin/v1/users/{id}/lock | unlock */
 export interface NoteRequest {

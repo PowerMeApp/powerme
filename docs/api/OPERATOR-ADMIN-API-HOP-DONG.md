@@ -503,9 +503,7 @@ Làm cho màn 28 (Users & Roles), đúng OpenAPI. Admin chỉ tạo `operator_st
 
 - `POST /users`: email hạ chữ thường, trùng (không phân biệt hoa thường) → 409 `email_taken`;
   `phone_number` chuẩn hoá BE-30, trùng → 409 `phone_taken`; `operator_id` không có → 404
-  `operator_not_found`; bỏ trống `operator_id` (role `operator_staff`) → gắn vào đơn vị vận hành của công ty
-  (operator `active` đầu tiên theo id, trừ dữ liệu lab; không có → 404 `operator_not_found`) — hệ thống chạy
-  cho một công ty nên dashboard không còn hỏi đơn vị vận hành; `PUT /users/{id}/role` cũng vậy; `initial_password` 8–128 ký tự, băm scrypt như mật khẩu đăng nhập; ghi
+  `operator_not_found`; `initial_password` 8–128 ký tự, băm scrypt như mật khẩu đăng nhập; ghi
   `users` + `admins` hoặc `operator_staff` trong một transaction. 201 `UserAccount`.
 - `PUT /users/{id}/role`: đổi chính mình → 409 `cannot_change_own_role`; xoá dòng role cũ, thêm dòng
   role mới. Token cũ hết dùng được ở request kế tiếp (RolesGuard đọc lại DB; refresh trả 401).

@@ -48,7 +48,7 @@ const errorUnder = (input: HTMLElement) =>
   document.getElementById(input.getAttribute('aria-describedby') ?? '');
 
 describe('Sổ đăng ký trụ', () => {
-  it('lists registered charge points with model, warranty, lifecycle and station', async () => {
+  it('lists registered charge points with model, warranty, lifecycle and operator', async () => {
     const seen = fakeCsms({ [LIST]: { status: 200, body: ROWS } });
     renderApp('/admin/charge-points', session(ADMIN));
     const full = within(await screen.findByRole('row', { name: 'Trụ SIM-0001' }));
@@ -58,9 +58,8 @@ describe('Sổ đăng ký trụ', () => {
     expect(full.getByText('120')).toBeInTheDocument();
     expect(full.getByText('31/03/2028')).toBeInTheDocument();
     expect(full.getByText('Đang hoạt động')).toBeInTheDocument();
-    expect(full.getByText('Trạm Quận 1')).toBeInTheDocument();
-    expect(full.getByText('HCM-Q1')).toBeInTheDocument();
-    expect(full.queryByText('SaiGon EV Partners')).toBeNull();
+    expect(full.getByText('SaiGon EV Partners')).toBeInTheDocument();
+    expect(full.getByText('HCM-Q1 · Trạm Quận 1')).toBeInTheDocument();
     expect(full.getByText('20/11/2026')).toBeInTheDocument();
     const bare = within(screen.getByRole('row', { name: 'Trụ SIM-0002' }));
     expect(bare.getByText('Đã đăng ký')).toBeInTheDocument();

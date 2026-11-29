@@ -4,7 +4,7 @@ import { errorMessage, type ApiError } from '../../core/api/api';
 
 export const ROLE: Record<UserAccount['role'], string> = {
   driver: 'Tài xế',
-  operator_staff: 'Đơn vị vận hành',
+  operator_staff: 'Nhân viên vận hành',
   admin: 'Quản trị viên',
 };
 export const STAFF_ROLE = { manager: 'Quản lý', technician: 'Kỹ thuật viên' } as const;
@@ -15,12 +15,14 @@ export const STATUS: Record<UserAccount['account_status'], [string, string]> = {
 };
 
 /** The form field a server refusal is about (shown under it); null = form-level. */
-export function userErrorField(err: unknown): 'email' | 'phone_number' | null {
+export function userErrorField(err: unknown): 'email' | 'phone_number' | 'operator_id' | null {
   switch ((err as Partial<ApiError> | undefined)?.code) {
     case 'email_taken':
       return 'email';
     case 'phone_taken':
       return 'phone_number';
+    case 'operator_not_found':
+      return 'operator_id';
   }
   return null;
 }
@@ -32,7 +34,7 @@ export function userError(err: unknown): string {
     case 'phone_taken':
       return 'Số điện thoại đã được dùng cho tài khoản khác';
     case 'operator_not_found':
-      return 'Hệ thống chưa có đơn vị vận hành đang hoạt động';
+      return 'Không tìm thấy đơn vị vận hành này';
     case 'role_change_not_allowed':
       return 'Không đổi được vai trò của tài xế';
     case 'cannot_change_own_role':

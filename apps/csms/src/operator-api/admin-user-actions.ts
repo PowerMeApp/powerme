@@ -19,7 +19,6 @@ import { normalizePhoneNumber } from '../driver/phone-number.js';
 import { chargeTransaction } from '../sessions/charge-sql.js';
 import { hashChargePointPassword } from '../stations/charge-point-credential.js';
 import { AuthError } from '../users/auth.js';
-import { TEST_OPERATOR_TAX_CODE } from './operator-monitoring.js';
 import { presentUser, USER_COLUMNS, USER_FROM, type UserRow } from './admin-users.js';
 
 const logger = new Logger('AdminUsers');
@@ -81,11 +80,9 @@ function roleFields(body: Record<string, unknown>) {
   if (role !== 'operator_staff') return invalid();
   const operatorId = body['operator_id'];
   const staffRole = body['staff_role'];
-  // Optional: the platform runs one company, so an omitted operator_id means that one.
-  if (operatorId !== undefined && (typeof operatorId !== 'string' || !ID_RE.test(operatorId)))
-    invalid();
+  if (typeof operatorId !== 'string' || !ID_RE.test(operatorId)) invalid();
   if (typeof staffRole !== 'string' || !STAFF_ROLES.includes(staffRole)) invalid();
-  return { role, operatorId: (operatorId as string | undefined) ?? null, staffRole } as const;
+  return { role, operatorId, staffRole } as const;
 }
 
 async function readUser(client: Pick<PoolClient, 'query'>, id: string) {
@@ -105,29 +102,10 @@ function uniqueError(error: unknown): never {
   throw error;
 }
 
-/**
- * The Operator a staff account joins: the given one (must exist), or, when the request leaves it
- * out, the company's own Operator (the first active one, never the load-test one). Admin → null.
- */
-async function requireOperator(
-  client: PoolClient,
-  f: ReturnType<typeof roleFields>,
-): Promise<ReturnType<typeof roleFields>> {
-  if (f.role === 'admin') return f;
-  if (f.operatorId !== null) {
-    const r = await client.query('SELECT 1 FROM operators WHERE id=$1 FOR KEY SHARE', [
-      f.operatorId,
-    ]);
-    if (!r.rowCount) throw new AuthError(404, 'operator_not_found');
-    return f;
-  }
-  const own = await client.query<{ id: string }>(
-    `SELECT id::text AS id FROM operators WHERE status='active' AND tax_code<>$1
-     ORDER BY id LIMIT 1 FOR KEY SHARE`,
-    [TEST_OPERATOR_TAX_CODE],
-  );
-  if (!own.rows[0]) throw new AuthError(404, 'operator_not_found');
-  return { ...f, operatorId: own.rows[0].id };
+async function requireOperator(client: PoolClient, operatorId: string | null) {
+  if (operatorId === null) return;
+  const r = await client.query('SELECT 1 FROM operators WHERE id=$1 FOR KEY SHARE', [operatorId]);
+  if (!r.rowCount) throw new AuthError(404, 'operator_not_found');
 }
 
 /** Puts the user's role rows in line with `role` (BR-P16: exactly one role). */
@@ -181,13 +159,13 @@ async function createUser(db: Db, body: Record<string, unknown>) {
   if (!EMAIL_RE.test(email)) invalid();
   const fullName = text(body['full_name'], 1, 100);
   const phoneNumber = body['phone_number'] === undefined ? null : phone(body['phone_number']);
-  const fields = roleFields(body);
+  const f = roleFields(body);
   const password = body['initial_password'];
   if (typeof password !== 'string' || password.length < 8 || password.length > 128) invalid();
   const hash = await hashChargePointPassword(password);
   try {
     return await chargeTransaction(db, async (client) => {
-      const f = await requireOperator(client, fields);
+      await requireOperator(client, f.operatorId);
       const taken = await client.query('SELECT 1 FROM users WHERE lower(email)=$1 LIMIT 1', [
         email,
       ]);
@@ -231,12 +209,12 @@ async function patchUser(db: Db, id: string, body: Record<string, unknown>) {
 
 async function setRole(db: Db, adminId: string, id: string, body: Record<string, unknown>) {
   onlyKeys(body, ['role', 'operator_id', 'staff_role']);
-  const fields = roleFields(body);
+  const f = roleFields(body);
   return chargeTransaction(db, async (client) => {
     const current = await readUser(client, id);
     if (current.role === 'driver') throw new AuthError(409, 'role_change_not_allowed');
     if (id === adminId) throw new AuthError(409, 'cannot_change_own_role');
-    const f = await requireOperator(client, fields);
+    await requireOperator(client, f.operatorId);
     await client.query('UPDATE users SET role=$2, updated_at=now() WHERE id=$1', [id, f.role]);
     await setRoleRows(client, id, f);
     logger.log(`role: user ${id} → ${f.role} by admin ${adminId}`);

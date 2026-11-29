@@ -239,6 +239,33 @@ describe('Đưa trụ vào vận hành (trang riêng)', () => {
     expect(seen.some((r) => r.path.endsWith('/simulator'))).toBe(false);
   });
 
+  it('simulator_pending: says the charge point waits for its password on the simulator', async () => {
+    const { user } = await openPage({
+      [ONBOARD]: {
+        status: 201,
+        body: { ...RESULT, simulator_available: true, simulator_pending: true },
+      },
+    });
+    await user.type(serialBox(), 'SIM-0005');
+    await user.click(screen.getByRole('button', { name: 'Đưa vào vận hành' }));
+    expect(
+      await screen.findByText(/Trụ đã hiện "Chờ kích hoạt" trên trình mô phỏng/),
+    ).toBeInTheDocument();
+  });
+
+  it('simulator_pending false or absent: no such line', async () => {
+    const { user } = await openPage({
+      [ONBOARD]: {
+        status: 201,
+        body: { ...RESULT, simulator_available: true, simulator_pending: false },
+      },
+    });
+    await user.type(serialBox(), 'SIM-0005');
+    await user.click(screen.getByRole('button', { name: 'Đưa vào vận hành' }));
+    await screen.findByRole('heading', { name: 'Thông tin đăng nhập của trụ sạc' });
+    expect(screen.queryByText(/Chờ kích hoạt/)).toBeNull();
+  });
+
   it('no station → cannot onboard', async () => {
     fakeCsms({
       [LIST]: emptyList,

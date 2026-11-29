@@ -317,24 +317,23 @@ describe('Doanh thu (màn 25, Operator)', () => {
 });
 
 describe('Giao dịch & doanh thu (màn 35, Admin)', () => {
-  it('groups by station by default (one company: no "by Operator"); names are plain text; nav link', async () => {
+  it('groups by Operator; names are plain text (Admin has no Operator pages); nav link', async () => {
     const seen = fakeCsms({
       [AD]: ok(
         report({
-          group_by: 'site',
-          rows: [row({ key: '5', site_id: '5', site_name: 'Trạm Demo Q1' })],
+          group_by: 'operator',
+          rows: [row({ key: '3', operator_id: '3', operator_name: 'SaiGon EV' })],
         }),
       ),
     });
     renderApp(`/admin/revenue${PERIOD}`, session(ADMIN));
-    const r = within(await screen.findByRole('row', { name: 'Trạm Demo Q1' }));
+    const r = within(await screen.findByRole('row', { name: 'SaiGon EV' }));
     expect(r.queryByRole('link')).toBeNull();
     expect(r.queryByRole('button')).toBeNull();
     expect(seen[0]).toMatchObject({
       path: '/api/admin/v1/revenue',
-      search: `${PERIOD}&group_by=site`,
+      search: `${PERIOD}&group_by=operator`,
     });
-    expect(screen.queryByRole('option', { name: 'Đơn vị vận hành' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Giao dịch & doanh thu' })).toHaveAttribute(
       'href',
       '/admin/revenue',

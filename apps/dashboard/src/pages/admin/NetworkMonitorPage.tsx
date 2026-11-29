@@ -14,6 +14,7 @@ import {
   errorMessage,
   NETWORK_PAGE_SIZE,
   useAdminNetworkQuery,
+  useAdminOperatorsQuery,
   useAdminSummaryQuery,
 } from '../../core/api/api';
 import { useDebounced } from '../../core/search/search';
@@ -60,8 +61,10 @@ function Row({ cp, now }: { cp: NetworkChargePoint; now: number }) {
         </div>
       </Table.Td>
       <Table.Td>
-        {cp.site.site_name}
-        <div className="muted small">{cp.site.site_code}</div>
+        {cp.operator.legal_name}
+        <div className="muted small">
+          {cp.site.site_code} · {cp.site.site_name}
+        </div>
       </Table.Td>
       <Table.Td>
         <StatusBadge>{LIFECYCLE[cp.lifecycle]}</StatusBadge>
@@ -133,6 +136,7 @@ function Totals() {
 }
 
 export function NetworkMonitorPage() {
+  const [operatorId, setOperatorId] = useState('');
   const [online, setOnline] = useState<OnlineFilter>('all');
   const [lifecycle, setLifecycle] = useState<ChargePointLifecycle | ''>('');
   const [cpSearch, setCpSearch] = useState('');
@@ -141,9 +145,11 @@ export function NetworkMonitorPage() {
   const now = useNow();
   const cpQ = useDebounced(cpSearch);
   const siteQ = useDebounced(siteSearch);
+  const operators = useAdminOperatorsQuery();
   const { data, error, isLoading } = useAdminNetworkQuery(
     {
       page,
+      ...(operatorId ? { operator_id: operatorId } : {}),
       ...(online !== 'all' ? { online: online === 'online' } : {}),
       ...(lifecycle ? { lifecycle } : {}),
       ...(cpQ.trim() ? { charge_point_q: cpQ } : {}),
@@ -154,7 +160,7 @@ export function NetworkMonitorPage() {
   const total = data?.total ?? 0;
   const pages = pageCount(total, NETWORK_PAGE_SIZE);
   if (data && page > pages) setPage(pages);
-  const filtered = !!(online !== 'all' || lifecycle || cpQ.trim() || siteQ.trim());
+  const filtered = !!(operatorId || online !== 'all' || lifecycle || cpQ.trim() || siteQ.trim());
   const reset = () => setPage(1);
   const first = ((data?.page ?? 1) - 1) * (data?.page_size ?? NETWORK_PAGE_SIZE) + 1;
 
@@ -163,6 +169,18 @@ export function NetworkMonitorPage() {
       <PageHeader crumbs={[{ label: 'Giám sát mạng lưới' }]} title="Giám sát mạng lưới" />
       <Totals />
       <FilterBar>
+        <SelectFilter
+          label="Đơn vị vận hành"
+          value={operatorId}
+          options={[
+            ['', 'Tất cả'],
+            ...(operators.data?.items ?? []).map((o) => [o.id, o.legal_name] as const),
+          ]}
+          onChange={(v) => {
+            setOperatorId(v);
+            reset();
+          }}
+        />
         <SearchInput
           label="Tìm trụ sạc"
           value={cpSearch}
@@ -225,7 +243,7 @@ export function NetworkMonitorPage() {
           <Table.Thead>
             <Table.Tr>
               <Table.Th scope="col">Trụ sạc</Table.Th>
-              <Table.Th scope="col">Trạm sạc</Table.Th>
+              <Table.Th scope="col">Đơn vị vận hành · trạm sạc</Table.Th>
               <Table.Th scope="col">Vòng đời</Table.Th>
               <Table.Th scope="col">Kết nối</Table.Th>
               <Table.Th scope="col">Súng</Table.Th>

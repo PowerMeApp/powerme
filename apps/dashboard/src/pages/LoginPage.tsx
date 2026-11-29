@@ -13,7 +13,7 @@ import { useAppDispatch, useAppSelector } from '../core/store/store';
 import { Notice } from '../ui/Notice';
 
 const AREA: Record<DashboardRole, { name: string; other: DashboardRole; account: string }> = {
-  operator_staff: { name: 'Trang vận hành', other: 'admin', account: 'Đơn vị vận hành' },
+  operator_staff: { name: 'Trang đơn vị vận hành', other: 'admin', account: 'Đơn vị vận hành' },
   admin: { name: 'Trang quản trị', other: 'operator_staff', account: 'Quản trị viên' },
 };
 

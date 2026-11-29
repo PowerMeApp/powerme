@@ -416,8 +416,8 @@ paths:
       x-refs: [UC-OPS-01]
       summary: Số seri đã đăng ký nhưng chưa đưa vào vận hành
       description: |
-        Trụ `registered` chưa gắn trạm. Hệ thống chạy cho một đơn vị vận hành nên trả hết, mới nhất
-        trước. Key query khác `q`, `page`, `page_size` → 400.
+        Trụ `registered` chưa gắn trạm: chưa thuộc đơn vị vận hành nào, nên mọi nhân viên vận hành đều
+        thấy để nhận (như gõ số seri vốn đã làm được). Mới nhất trước. Key query khác `q`, `page`, `page_size` → 400.
       parameters:
         - name: q
           in: query
@@ -441,7 +441,7 @@ paths:
       x-roles: [operator_staff]
       x-status: implemented
       x-source: 'operator-api/charge-point-onboarding.ts → ChargePointOnboardingService.reissueCredential'
-      x-refs: [UC-OPS-01, BR-P49]
+      x-refs: [UC-OPS-01, BR-P49, TC-F09-13]
       summary: Cấp mật khẩu mới cho trụ đang chờ kết nối
       description: |
         Trụ của operator trong token, đang `awaiting_connection`. Sinh mật khẩu Basic Auth mới, chỉ
@@ -4343,7 +4343,7 @@ components:
         role: { type: string, enum: [operator_staff, admin] }
         operator_id:
           allOf: [{ $ref: '#/components/schemas/Id' }]
-          description: 'Chỉ khi role = operator_staff; bỏ trống → đơn vị vận hành của công ty (operator active đầu tiên, trừ dữ liệu lab)'
+          description: Bắt buộc khi role = operator_staff
         staff_role: { type: string, enum: [manager, technician], description: 'Bắt buộc khi role = operator_staff' }
         initial_password: { type: string, minLength: 8, maxLength: 128, writeOnly: true }
     UpdateUserRequest:
@@ -4361,7 +4361,7 @@ components:
         role: { type: string, enum: [operator_staff, admin] }
         operator_id:
           allOf: [{ $ref: '#/components/schemas/Id' }]
-          description: 'Chỉ khi role = operator_staff; bỏ trống → đơn vị vận hành của công ty (operator active đầu tiên, trừ dữ liệu lab)'
+          description: Bắt buộc khi role = operator_staff
         staff_role: { type: string, enum: [manager, technician] }
     Operator:
       type: object

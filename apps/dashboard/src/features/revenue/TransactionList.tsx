@@ -2,8 +2,8 @@
  * Transaction list of screen 35 Transactions & Revenue (Admin, UC-ADM-10), on T108b's
  * GET /api/admin/v1/transactions and transactions.csv (Khang, contract §4.1). One row is one stopped
  * session. The period is the `from` / `to` of the revenue report above it (same URL parameters), so
- * both parts always show the same period; the list's own filters (station, kind, origin) live in
- * the URL as `tx_site`, `tx_kind`, `tx_origin`. Paged by the server; the totals line covers the
+ * both parts always show the same period; the list's own filters (Operator, station, kind, origin) live in
+ * the URL as `tx_operator`, `tx_site`, `tx_kind`, `tx_origin`. Paged by the server; the totals line covers the
  * whole filtered set. Admin has no station / charge point pages yet, so names are plain text.
  */
 import { Button, Card, Group, Loader, NativeSelect, Table, Text, Title } from '@mantine/core';
@@ -84,6 +84,7 @@ export function TransactionList() {
   const from = params.get('from') ?? period.from;
   const to = params.get('to') ?? period.to;
   const valid = periodDays(from, to) !== null;
+  const operatorId = params.get('tx_operator') ?? '';
   const siteId = params.get('tx_site') ?? '';
   const kindParam = params.get('tx_kind') as TransactionKind | null;
   const kind = kindParam && KINDS.includes(kindParam) ? kindParam : undefined;
@@ -92,6 +93,7 @@ export function TransactionList() {
   const query: TransactionQuery = {
     from,
     to,
+    ...(operatorId ? { operator_id: operatorId } : {}),
     ...(siteId ? { site_id: siteId } : {}),
     ...(kind ? { kind } : {}),
     ...(origin ? { origin } : {}),
@@ -107,12 +109,20 @@ export function TransactionList() {
     { ...query, page },
     { skip: !valid },
   );
-  // Stations of the period for the filter: same request as the revenue report "by station".
+  // Operators of the period for the filter: same request as the revenue report "by Operator".
+  const { data: byOperator } = useRevenueQuery(
+    { scope: 'admin', from, to, group_by: 'operator' },
+    { skip: !valid },
+  );
+  const operators = (byOperator?.rows ?? []).filter((r) => r.operator_id);
+  // Stations of the period (of the chosen Operator), from the report "by station".
   const { data: bySite } = useRevenueQuery(
     { scope: 'admin', from, to, group_by: 'site' },
     { skip: !valid },
   );
-  const sites = (bySite?.rows ?? []).filter((r) => r.site_id);
+  const sites = (bySite?.rows ?? []).filter(
+    (r) => r.site_id && (!operatorId || r.operator_id === operatorId),
+  );
   const [csv, csvState] = useAdminTransactionsCsvMutation();
   const [exportError, setExportError] = useState<string | null>(null);
 
@@ -156,15 +166,26 @@ export function TransactionList() {
         <Group gap="sm" align="flex-end" wrap="wrap" className="filters">
           <NativeSelect
             className="select-field"
+            label="Đơn vị vận hành"
+            value={operatorId}
+            // A station of another Operator would match nothing: clear it.
+            onChange={(e) => update({ tx_operator: e.currentTarget.value, tx_site: '' })}
+            data={[
+              { value: '', label: 'Tất cả' },
+              ...operators.map((o) => ({
+                value: o.operator_id!,
+                label: o.operator_name ?? o.operator_id!,
+              })),
+            ]}
+          />
+          <NativeSelect
+            className="select-field"
             label="Trạm sạc"
             value={siteId}
             onChange={(e) => update({ tx_site: e.currentTarget.value })}
             data={[
               { value: '', label: 'Tất cả' },
-              ...sites.map((s) => ({
-                value: s.site_id!,
-                label: s.site_name ?? s.site_id!,
-              })),
+              ...sites.map((s) => ({ value: s.site_id!, label: s.site_name ?? s.site_id! })),
             ]}
           />
           <NativeSelect
@@ -235,6 +256,7 @@ export function TransactionList() {
               <Table.Tr>
                 <Table.Th scope="col">Phiên</Table.Th>
                 <Table.Th scope="col">Thời điểm</Table.Th>
+                <Table.Th scope="col">Đơn vị vận hành</Table.Th>
                 <Table.Th scope="col">Trạm · trụ sạc</Table.Th>
                 <Table.Th scope="col">Nguồn</Table.Th>
                 <Table.Th scope="col">Loại</Table.Th>
@@ -260,6 +282,7 @@ export function TransactionList() {
                     )}
                   </Table.Td>
                   <Table.Td>{formatGenerated(r.period_at)}</Table.Td>
+                  <Table.Td>{r.operator_name}</Table.Td>
                   <Table.Td>
                     <span className="cell-title">{r.site_name}</span>
                     <div className="muted small">

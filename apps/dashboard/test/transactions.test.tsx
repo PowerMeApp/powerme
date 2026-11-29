@@ -75,14 +75,15 @@ const txPage = (over: Partial<TransactionPage> = {}): TransactionPage => ({
 const revenue: RevenueReport = {
   from: '2026-11-01',
   to: '2026-11-05',
-  group_by: 'site',
+  group_by: 'operator',
   operator_id: null,
   currency: 'VND',
   rows: [
     {
-      key: '5',
+      key: '3',
       operator_id: '3',
       operator_name: 'SaiGon EV',
+      // The same fake answers "by station" too: one station of Operator 3.
       site_id: '5',
       site_name: 'Trạm Q1',
       charge_point_id: null,
@@ -158,10 +159,18 @@ describe('Danh sách giao dịch (màn 35, Admin)', () => {
     await waitFor(() =>
       expect(txCalls(seen)).toContain(`${PERIOD}&kind=unattributed&page=1&page_size=10`),
     );
-    expect(screen.queryByRole('combobox', { name: 'Đơn vị vận hành' })).toBeNull();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Đơn vị vận hành' }), '3');
+    await waitFor(() =>
+      expect(txCalls(seen)).toContain(
+        `${PERIOD}&operator_id=3&kind=unattributed&page=1&page_size=10`,
+      ),
+    );
+    // Station filter beside the Operator filter (the chosen Operator's stations).
     await user.selectOptions(screen.getByRole('combobox', { name: 'Trạm sạc' }), '5');
     await waitFor(() =>
-      expect(txCalls(seen)).toContain(`${PERIOD}&site_id=5&kind=unattributed&page=1&page_size=10`),
+      expect(txCalls(seen)).toContain(
+        `${PERIOD}&operator_id=3&site_id=5&kind=unattributed&page=1&page_size=10`,
+      ),
     );
   });
 
