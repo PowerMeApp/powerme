@@ -1179,6 +1179,10 @@
             <div class="note" id="readerHint${id}">Cắm súng, chờ online rồi bấm ô của súng này và quẹt thẻ: 10 chữ số + Enter.
               Chỉ nhận khi ô có focus; không tự đăng ký thẻ. Quẹt lại cần bấm ô lần nữa.</div>
             <div class="msg" data-f="readerMsg" id="readerMsg${id}" role="status" aria-live="polite"></div>
+            <div class="row" data-f="socRow" hidden><label for="soc${id}">Pin xe (demo) · <b data-f="socVal">—</b></label>
+              <input id="soc${id}" data-f="socIn" type="range" min="0" max="99" step="1" value="50" style="flex:1" />
+              <button data-f="soc80" type="button" title="Gần ngưỡng giảm công suất">80 %</button>
+              <button data-f="soc95" type="button" title="Sắp đầy: trụ tự dừng khi 100 %">95 %</button></div>
             <div class="row"><label>Thẻ RFID mẫu</label>
               <select data-f="card"><option value="valid">Thẻ hợp lệ (đã đăng ký)</option>
                 <option value="valid2">Thẻ hợp lệ 2 (tài xế mẫu 2)</option><option value="unknown">Thẻ lạ</option></select>
@@ -1232,6 +1236,11 @@
         f('mode').onchange();
         f('modeBtn').onclick = () =>
           call('mode', { type: f('mode').value, value: f('modeVal').value });
+        // QA-14: kéo pin xe — gửi khi thả thanh trượt (không gửi liên tục khi đang kéo).
+        f('socIn').oninput = () => (f('socVal').textContent = f('socIn').value + ' %');
+        f('socIn').onchange = () => call('soc', { value: Number(f('socIn').value) });
+        f('soc80').onclick = () => call('soc', { value: 80 });
+        f('soc95').onclick = () => call('soc', { value: 95 });
         f('faultBtn').onclick = () => call('fault', { errorCode: f('err').value });
         f('clearBtn').onclick = () => call('clearfault');
         return f;
@@ -1671,6 +1680,12 @@
         const fl = f('fault');
         fl.hidden = c.errorCode === 'NoError';
         fl.textContent = `Lỗi súng: ${c.errorCode}`;
+        // QA-14: thanh kéo pin chỉ khi đã cắm súng và trụ DC (AC không biết SoC); không giật khi đang kéo.
+        f('socRow').hidden = !c.plugged || c.soc == null;
+        if (c.soc != null && document.activeElement !== f('socIn')) {
+          f('socIn').value = Math.round(c.soc);
+          f('socVal').textContent = Math.round(c.soc) + ' %';
+        }
         f('plugBtn').textContent = c.plugged ? 'Rút súng' : 'Cắm súng';
         f('plugBtn').classList.toggle('primary', !c.plugged);
         f('stopBtn').disabled = !c.txActive;

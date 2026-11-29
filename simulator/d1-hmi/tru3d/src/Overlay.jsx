@@ -3,8 +3,29 @@
 // QA-06: viên nhãn là capsule nổi (trắng mờ + blur ở cảnh sáng, Charcoal mờ ở cảnh tối — tru3d.css);
 // màu trạng thái chỉ ở chấm và thanh SoC, chữ luôn Ink/Gray để đọc rõ.
 // Chỉ animate transform/opacity (CSS trong tru3d.css). Số liệu dùng tabular-nums.
-import { useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import { VI, knownStatus } from './motion.js';
+import { qrPath, qrText } from './qr.js';
+
+/**
+ * QA-14: tem QR ngay cạnh súng trong cảnh 3D (đủ nét để điện thoại quét trên màn hình). Chỉ hiện
+ * khi súng chưa sạc — lúc sạc nhãn dành chỗ cho kW/kWh/SoC.
+ */
+function QrBadge({ code, gun, label }) {
+  const { n, d } = useMemo(() => qrPath(qrText(code, gun)), [code, gun]);
+  const q = 2; // vùng trắng quanh mã (quiet zone), tính theo ô
+  return (
+    <figure className="t3-qr" aria-label={`Mã QR súng ${label}: ${code}/${gun}`}>
+      <svg viewBox={`${-q} ${-q} ${n + 2 * q} ${n + 2 * q}`} shapeRendering="crispEdges">
+        <rect x={-q} y={-q} width={n + 2 * q} height={n + 2 * q} fill="#fff" />
+        <path d={d} fill="#0a0a0a" />
+      </svg>
+      <figcaption>
+        {code}/{gun}
+      </figcaption>
+    </figure>
+  );
+}
 
 const SOURCE = { remote: 'Từ app', rfid: 'Thẻ RFID', password: 'Mật khẩu HMI' };
 const READER_MASK = '[reader identifier]';
@@ -28,7 +49,7 @@ function Metric({ v, u }) {
   );
 }
 
-function GunPill({ c, side }) {
+function GunPill({ c, side, code }) {
   const st = knownStatus(c.status);
   const src =
     c.txActive && c.source
@@ -60,6 +81,7 @@ function GunPill({ c, side }) {
           </div>
         )}
         {n && !metrics && <div className="t3-note">{n}</div>}
+        {code && !metrics && <QrBadge code={code} gun={c.id} label={c.label} />}
       </div>
     </div>
   );
@@ -96,8 +118,8 @@ export default function Overlay({ store, lite }) {
   const [a, b] = s.connectors;
   return (
     <div className="t3-ov" aria-live="off">
-      {a && <GunPill c={a} side="a" />}
-      {b && <GunPill c={b} side="b" />}
+      {a && <GunPill c={a} side="a" code={s.displayCode} />}
+      {b && <GunPill c={b} side="b" code={s.displayCode} />}
       <NetPill s={s} />
       <div className="t3-hint">
         Kéo để xoay · nhấp đúp để về góc ban đầu{lite ? ' · chế độ nhẹ' : ''}

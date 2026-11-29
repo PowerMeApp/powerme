@@ -227,6 +227,19 @@ export function makeHmiActions(s) {
       await setStatus(c, idleStatus(c));
       return done('Đã xoá lỗi');
     },
+    // QA-14: kéo mức pin xe khi demo (vd. lên 95 % để thấy giảm công suất / tự dừng khi đầy mà không
+    // chờ lâu). Chỉ đổi SoC xe báo về — KHÔNG cộng kWh (tiền tính theo kWh đồng hồ, không theo SoC).
+    async soc(a) {
+      const c = conn(a);
+      if (!c) return fail('Súng không tồn tại');
+      if (!c.plugged) return fail('Cắm súng trước — chưa có xe để chỉnh pin');
+      const v = Number(a.value);
+      if (!Number.isFinite(v) || v < 0 || v > 99) return fail('Mức pin phải từ 0 đến 99 %');
+      c.vehicleSoc = v;
+      tl('info', `Súng ${c.id}: kéo pin xe về ${Math.round(v)} % (demo, không cộng kWh)`);
+      changed();
+      return done(`Pin xe ${Math.round(v)} %`);
+    },
     // Tốc độ đồng hồ mô phỏng của RIÊNG trụ này (QA-03): ×1, ×10, ×20.
     async speed(a) {
       const v = Number(a.value);
