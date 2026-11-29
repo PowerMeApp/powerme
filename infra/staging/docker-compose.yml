@@ -28,6 +28,10 @@ services:
       - caddy_config:/config
     environment:
       DOMAIN: ${DOMAIN:?DOMAIN chưa đặt trong .env}
+      # QA-17: Basic Auth cho /sim/ (HMI simulator). Mặc định = hash của mật khẩu ngẫu nhiên đã bỏ
+      # (không ai biết) → /sim/ đóng cho tới khi .env đặt SIM_HMI_HASH.
+      SIM_HMI_USER: ${SIM_HMI_USER:-sim}
+      SIM_HMI_HASH: ${SIM_HMI_HASH:-JDJhJDE0JFQ0b2JVbXZCV000dFlqOW5CSG5KVE8vM1NqUXJkeTJiSUJjRVE3Qm9FQ1IxTWt4Vk5NOENt}
     depends_on:
       csms:
         condition: service_healthy

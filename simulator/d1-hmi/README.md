@@ -162,6 +162,10 @@ Mở `http://127.0.0.1:8141/` (trang tổng) hoặc `/tru/<serial>` (từng tr�
 - **Tên hiển thị (QA-08):** script truyền `CP_NAMES` (tên trạm + công suất, theo `seed-app.sql`), nên trang tổng và trang trụ hiện "PowerMe Ben Thanh · DC 120 kW" làm tiêu đề, identity OCPP (`PMAPP-Q1-01A`) là dòng nhỏ bên dưới để đối chiếu log/CSMS. `server.mjs` nhận `CP_NAMES=tên1,tên2,…` cùng thứ tự `CP_IDS` (hoặc `CP_NAME` khi một trụ); trống thì chỉ hiện identity như trước.
 - Hai trụ 1 súng (`PMAPP-PN-01A`, `PMAPP-Q1-01B`): simulator vẫn giả 2 súng; CSMS bỏ qua súng không có trong DB.
 
+## Chạy dưới đường dẫn con (QA-17)
+
+Mọi URL trong `tong.html`, `tru.html`, `tru-3d.js` và bundle 3D (`three` → `../vendor/three/three.module.js`) là **tương đối**, nên HMI chạy được cả ở gốc (`http://127.0.0.1:8100/`, tunnel) lẫn sau một proxy bỏ tiền tố (staging: Caddy `handle_path /sim/*` + Basic Auth → `https://<DOMAIN>/sim/`). Lớp chặn CSRF nhận Origin `http://<Host>` hoặc `https://<Host>` (proxy giữ nguyên Host). Thêm URL mới vào trang thì giữ dạng tương đối; `base-path.test.mjs` chạy HMI sau một proxy `/sim/` giả và bắt đường dẫn tuyệt đối.
+
 ## Trang từng trụ — cho người test app tài xế (QA-03)
 
 Khối đầu trang **"Phiên sạc trên trụ này"** có một thẻ cho mỗi súng:

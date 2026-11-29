@@ -37,7 +37,7 @@ internet ──443/80──▶ Caddy ──/ocpp/*──▶ csms:9000 (OCPP-J, B
                        │──/api… khác──▶ 404 tại Caddy             (console chưa xác thực KHÔNG ra)
                        └── còn lại──▶ dashboard:8080              (BE-46: trang dashboard, file tĩnh)
 VPS 127.0.0.1:3000 ──▶ console vận hành (KHÔNG ra internet; xem bằng SSH tunnel)
-VPS 127.0.0.1:8100 ──▶ HMI simulator   (profile sim; cũng chỉ qua SSH tunnel)
+VPS 127.0.0.1:8100 ──▶ HMI simulator   (profile sim; SSH tunnel, hoặc từ QA-17 https://DOMAIN/sim/ có Basic Auth)
 VPS 127.0.0.1:3000/api/driver/v1 ──▶ Driver API cho app tài xế (cùng listener console; từ BE-45 cũng ra internet qua Caddy)
 VPS 127.0.0.1:3000/api/{auth,operator,admin}/v1 ──▶ Operator/Admin API (cùng listener; từ BE-46 cũng ra internet qua Caddy)
 VPS 127.0.0.1:5432 ──▶ postgres     (BE-27; chỉ loopback, dev vào bằng tunnel với role app_dev)
@@ -147,6 +147,8 @@ ssh -L 8100:127.0.0.1:8100 <user>@<DOMAIN>        # rồi mở http://127.0.0.1:
 ```
 
 Yêu cầu: đã `--seed` (để trụ tồn tại và có credential), `DEMO_CHARGE_POINT_PASSWORD` đúng. Nếu VPS không tự nối được IP công khai của chính nó (hairpin NAT), đặt `SIM_CSMS_URL=ws://csms:9000/ocpp` trong `.env` (đường trong mạng compose, không qua TLS — chỉ để demo). HMI cũng chưa có xác thực nên chỉ publish ra loopback như console.
+
+**QA-17 — mở HMI không cần tunnel:** Caddy proxy `https://<DOMAIN>/sim/` → `simulator:8100` sau Basic Auth (`SIM_HMI_USER` + `SIM_HMI_HASH` trong `.env`, cách tạo hash xem `.env.example`). Chưa đặt `SIM_HMI_HASH` thì compose dùng hash của một mật khẩu ngẫu nhiên đã bỏ → `/sim/` coi như đóng. Đổi mật khẩu: sửa `.env` rồi `docker compose up -d caddy`. Trang HMI dùng URL tương đối nên chạy được cả ở gốc (tunnel) lẫn dưới `/sim/`. Tắt hẳn: xoá khối `/sim` trong `Caddyfile`.
 
 ## Rollback
 

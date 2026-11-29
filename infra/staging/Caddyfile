@@ -48,6 +48,19 @@
 		reverse_proxy csms:3000
 	}
 
+	# QA-17: HMI simulator (profile `sim`) ở /sim/ cho buổi demo, KHÔNG cần SSH tunnel. HMI tự nó không
+	# có đăng nhập (ai vào được là cắm súng / gây lỗi được) nên BẮT BUỘC Basic Auth ở đây. Mật khẩu chỉ
+	# nằm trên VM: .env SIM_HMI_USER + SIM_HMI_HASH (bcrypt từ `caddy hash-password`, mã base64 để
+	# không có ký tự `$`). Thiếu SIM_HMI_HASH → compose đặt hash của một mật khẩu ngẫu nhiên đã bỏ
+	# → /sim/ coi như đóng. Tắt hẳn: xoá khối này. Simulator không chạy → 502.
+	redir /sim /sim/ 308
+	handle_path /sim/* {
+		basic_auth {
+			{$SIM_HMI_USER} {$SIM_HMI_HASH}
+		}
+		reverse_proxy simulator:8100
+	}
+
 	# Mọi /api… khác (gồm console /api/admin/* chưa xác thực): 404 ngay tại Caddy, không tới CSMS.
 	# KHÔNG đổi thành proxy cả /api.
 	handle /api* {

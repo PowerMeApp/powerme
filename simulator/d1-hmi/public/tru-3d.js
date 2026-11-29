@@ -33,7 +33,7 @@ function webglOk() {
 let mod = null;
 if (root && box && btn && !reduced && qs.get('3d') !== 'off' && webglOk()) {
   try {
-    mod = await import('/tru3d/tru3d.js');
+    mod = await import('../tru3d/tru3d.js');
   } catch {
     // Chưa build (`npm run sim:tru3d:build`) hoặc thiếu three → hình 2D, không coi là lỗi.
     console.info('Hình 3D chưa có (chưa build bundle hoặc thiếu three) — dùng hình 2D');
