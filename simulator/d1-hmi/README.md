@@ -42,6 +42,7 @@ CP_IDS=RH24D1-00001,RH24D1-00002 CP_PASSWORDS=pw1,pw2 node simulator/d1-hmi/serv
 | `GET /api/<cpId>/state`, `POST /api/<cpId>/<hành động>` | Snapshot / hành động HMI của một trụ (`plug`, `unplug`, `swipe`, `password`, `mode`, `stop`, `fault`, `clearfault`, `speed`, `syncclock`, `drop`, `halfopen`, `reboot`) |
 | `POST /api/<cpId>/swipeReader` | Đầu đọc RFID USB của một trụ (T146): chỉ loopback (peer + Host đúng cổng), cùng origin, `Sec-Fetch-Site` same-origin/none, `application/json`, thân ≤ 512 B, đúng `{connector, idTag}`. Không đi qua route hành động chung |
 | `POST /api/stations`, `DELETE /api/stations/<cpId>` | QA-12: thêm / gỡ trụ **đã onboard** lúc đang chạy (mục dưới). Chỉ `application/json`, Origin/`Sec-Fetch-Site` cùng origin; trụ từ env không gỡ được |
+| `POST /api/stations/pending`, `POST /api/stations/<cpId>/activate` | QA-16: CSMS báo trụ vừa onboard (**không có mật khẩu**) → "Chờ kích hoạt"; trang trụ gửi `{password}` để nối (mục dưới) |
 | `GET /events`, `GET /api/state`, `POST /api/<hành động>`, `POST /api/swipeReader` | Đường cũ, trỏ vào **trụ đầu tiên** (healthcheck Dockerfile, script cũ) |
 | `GET /vendor/three/three.module.js`, `.../three.core.js` | Đúng hai file build của `three` trong `node_modules`; tên khác hoặc có `..` → 404 |
 | `GET /tru3d/tru3d.js` | Bundle hình 3D (React + react-three-fiber) trong `tru3d/dist/`; đúng một tên file cố định, chưa build → 404 |
@@ -50,6 +51,26 @@ cpId lạ, đoạn đường dẫn có `..`/gạch chéo (kể cả dạng `%2e`
 
 
 Để CSMS chấp nhận, cần có sẵn trụ `RH24D1-00001` và các `idTag` mẫu: `DEMO-CARD-0001` (thẻ hợp lệ), `DEMO-CARD-0002` (thẻ hợp lệ 2, tài xế mẫu 2; thay thẻ ví `DEMO-WALLET-0001` đã bỏ ở T110 — PowerMe không hỗ trợ thẻ RFID ví). `DEMO-UNKNOWN-999` cố tình không đăng ký. Mật khẩu HMI mẫu: `123456` (giả).
+
+## Trụ "Chờ kích hoạt" ngay sau onboard (QA-16)
+
+Khi CSMS có `SIMULATOR_HMI_URL` (staging), onboard xong ở màn 19 thì CSMS tự gọi
+`POST /api/stations/pending` với identity, cấu hình (`dc120:120/60`…), mã trên trụ, tên và địa chỉ
+trạm — **không có mật khẩu**. Trụ hiện ngay trên trang tổng với nhãn **Chờ kích hoạt**, chưa nối CSMS.
+
+Người demo (vai kỹ thuật viên lắp trụ) mở trang trụ, nhập **mật khẩu** mà dashboard vừa hiện (một
+lần), bấm **Kích hoạt** → `POST /api/stations/<cpId>/activate {password}` → trụ nối CSMS, Boot, rồi
+dashboard đổi "Chờ kết nối" sang hoạt động và trạm hiện trên bản đồ tài xế.
+
+- CSMS từ chối lúc bắt tay (401 sai mật khẩu, 4xx khác) → trả lỗi, trụ **quay lại chờ kích hoạt**,
+  không tự thử lại và không lưu mật khẩu sai. CSMS không tới được → giữ mật khẩu, tự thử lại như trụ thật.
+- Khi còn chờ, mọi nút HMI (cắm súng, khởi động lại…) bị chặn 409: không nút nào làm trụ tự nối mà
+  không có mật khẩu.
+- `SIM_STATIONS_FILE` lưu trụ chờ **không có mật khẩu** (`"pending": true`); restart vẫn ở chờ. Kích
+  hoạt xong mới lưu mật khẩu như QA-12.
+- Nút cũ "Nối bằng simulator" (QA-13, gửi `POST /api/stations` kèm mật khẩu) gặp trụ đang chờ thì
+  được coi là kích hoạt bằng mật khẩu đó, nên dashboard trên `main` vẫn chạy.
+- Simulator lỗi hay tắt thì onboard vẫn 201 bình thường (`simulator_pending: false`).
 
 ## Thêm trụ đã onboard ngay trên trang tổng (QA-12)
 
@@ -93,7 +114,7 @@ viên nhập vào trụ thật: mở trang tổng (`/#them` mở sẵn form), b�
 
 ```bash
 node simulator/d1-hmi/smoke.mjs
-node --test simulator/d1-hmi/*.test.mjs   # gồm station-spec (QA-11), station-add (QA-12)
+node --test simulator/d1-hmi/*.test.mjs   # gồm station-spec (QA-11), station-add (QA-12), station-pending (QA-16)
 ```
 
 Dựng một CSMS ocpp-rpc tối thiểu trong chính script, chạy `server.mjs` trỏ vào đó, điều khiển qua HTTP như HMI thật và khẳng định chuỗi bản tin OCPP (Boot → Status ×3 → Authorize → Start → MeterValues → rớt mạng → nối lại không Boot → phát bù với timestamp cũ → RemoteStop/Stop → lỗi → half-open → reboot). Phần 10 (QA-03) chạy thêm một tiến trình `CP_IDS=SMOKE-M1,SMOKE-M2`: mỗi trụ boot riêng bằng mật khẩu riêng, `/api/tong`, trang/API/SSE theo cpId (cpId lạ → 404), RemoteStart vào trụ 2 không làm trụ 1 gửi gì, ×20 làm timestamp MeterValues chạy ≈ 20 lần giờ thật chỉ ở trụ 2, hành trình phiên đủ bước, "Về giờ thật". In PASS/FAIL từng dòng, exit code ≠ 0 nếu có FAIL. Không nằm trong CI (~1,5 phút).
