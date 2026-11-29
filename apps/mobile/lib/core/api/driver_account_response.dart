@@ -4,15 +4,59 @@ class DriverAccountResponse {
   DriverAccountResponse.fromJson(Map<String, dynamic> json)
     : id = _id(json, 'user_id'),
       fullName = _text(json, 'full_name'),
-      vehicles = _vehicles(json['vehicles']) {
+      vehicles = _vehicles(json['vehicles']),
+      email = '',
+      phoneNumber = null {
     if (json['role'] != 'driver' || json['account_status'] != 'active') {
       throw _malformed;
     }
   }
 
+  DriverAccountResponse._({
+    required this.id,
+    required this.fullName,
+    required this.vehicles,
+    required this.email,
+    required this.phoneNumber,
+  });
+
   final String id;
   final String fullName;
   final List<DriverVehicleResponse> vehicles;
+  final String email;
+  final String? phoneNumber;
+
+  DriverAccountResponse withProfile(DriverPersonalProfileResponse profile) =>
+      DriverAccountResponse._(
+        id: id,
+        fullName: profile.fullName,
+        vehicles: vehicles,
+        email: profile.email,
+        phoneNumber: profile.phoneNumber,
+      );
+
+  DriverAccountResponse retainingContacts(DriverAccountResponse previous) =>
+      DriverAccountResponse._(
+        id: id,
+        fullName: fullName,
+        vehicles: vehicles,
+        email: previous.email,
+        phoneNumber: previous.phoneNumber,
+      );
+}
+
+class DriverPersonalProfileResponse {
+  DriverPersonalProfileResponse.fromJson(Map<String, dynamic> json)
+    : id = _id(json, 'user_id'),
+      fullName = _text(json, 'full_name'),
+      email = _text(json, 'email'),
+      phoneNumber = _optionalText(json, 'phone_number') {
+    if (!json.containsKey('phone_number')) throw _malformed;
+  }
+  final String id;
+  final String fullName;
+  final String email;
+  final String? phoneNumber;
 }
 
 class DriverVehicleModelResponse {

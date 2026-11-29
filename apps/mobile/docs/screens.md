@@ -1,5 +1,13 @@
 # Coding reference 1 — màn hình và chức năng WP3
 
+## Phase 2 — hồ sơ và đăng xuất BE-49, 29/11/2026
+
+View 10 mobile / SRS view 13 → FR-02, UC-ACC-02/03/05, BR-P03/16/17, NFR-SEC-01/US-02 → Profile/Auth/Shared UI theo PKG-3; extension signature/provenance ở [architecture](architecture.md#phase-2--hồ-sơ-và-đăng-xuất-be-49-29112026). Giữ năm tab, brand và VI/EN; dùng form/route sẵn có, không app/fallback mới.
+
+Acceptance: account mở GET contact riêng; email selectable/chỉ đọc; tên trim 1–100/control, phone VN/E.164/blank removal; PATCH chỉ field đổi. 409 không partial update, draft còn, Back không mang lỗi form sang account/garage. Chỉ server response cập nhật tên, xe/language giữ. Loading/error/retry và keyboard submit có guard duplicate/scope. Logout thiết bị này luôn local clear sau request, không đổi internal cleanup thành network. Logout-all xác nhận rõ mọi thiết bị kể cả máy này, cancel không request, failure không báo thu hồi thành công, 204 clear scope. Late profile/logout không tác động login mới; giữ 401 refresh/cancel/generation.
+
+Local đã triển khai; `phase2_profile_api_test.dart`, `phase2_profile_widget_test.dart` và bounded capture kiểm contract/form/scopes. [README](../README.md#phase-2--hồ-sơ-và-đăng-xuất-be-49-29112026) ghi actual checks/evidence limits; staging/native vẫn pending.
+
 ## Phase 1 — hoàn tiền và nghĩa vụ RFID, 29/11/2026
 
 Views 8/9 → FR-07/08/17, UC-PAY-01/02/03, BR-P13/18/20/22/51, NFR-SEC-01 → PKG-3 Payments; Driver API §12/§14 và SRS BR-P51. PKG-3/CD-1/SD-1a/b giữ ranh giới adapter/domain/presentation và server sở hữu tiền; footer planned/mock cũ không thay hợp đồng hiện tại.

@@ -2,7 +2,8 @@ import '../../../core/api/driver_api_exception.dart';
 import '../../../core/api/driver_api_session.dart';
 import '../domain/auth_repository.dart';
 
-class ApiAuthRepository implements AuthRepository, AuthSessionEvents {
+class ApiAuthRepository
+    implements AuthRepository, AuthSessionEvents, UserLogoutRepository {
   ApiAuthRepository(this._session, {required this._consentVersion});
 
   final DriverApiSession _session;
@@ -80,6 +81,12 @@ class ApiAuthRepository implements AuthRepository, AuthSessionEvents {
       throw AuthException(failure);
     }
   }
+
+  @override
+  Future<void> logout() => _session.logout();
+
+  @override
+  Future<void> logoutAll() => _session.logoutAll();
 
   @override
   void signOut() => _session.signOut();

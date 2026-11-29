@@ -10,6 +10,7 @@ import 'driver_tab_bar.dart';
 import '../core/theme/powerme_theme.dart';
 import '../features/profile/application/profile_controller.dart';
 import '../features/profile/presentation/profile_screen.dart';
+import '../features/profile/presentation/profile_edit_screen.dart';
 import '../features/profile/presentation/vehicle_add_screen.dart';
 import '../features/profile/presentation/api_vehicle_screens.dart';
 import '../features/auth/application/auth_controller.dart';
@@ -76,6 +77,7 @@ final routerProvider = Provider<GoRouter>((ref) {
               : '/discover';
         }
         return path == '/profile' ||
+                path == '/profile/edit' ||
                 path == '/credit' ||
                 path == '/credit/top-up' ||
                 path == '/loyalty' ||
@@ -122,6 +124,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const OnboardingScreen(),
       ),
       if (apiMode) ...[
+        GoRoute(
+          path: '/profile/edit',
+          builder: (context, state) =>
+              const DriverPrivatePage(child: ProfileEditScreen(apiMode: true)),
+        ),
         GoRoute(
           path: '/navigation',
           builder: (context, state) => DriverPrivatePage(

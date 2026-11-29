@@ -10,6 +10,7 @@ import '../application/profile_controller.dart';
 import '../domain/driver_profile.dart';
 import 'api_vehicle_screens.dart';
 import '../../auth/application/auth_controller.dart';
+import '../../auth/domain/auth_repository.dart';
 import '../../payments/application/charging_credit_controller.dart';
 import '../../payments/application/payments_controller.dart';
 import '../../payments/domain/charging_credit.dart';
@@ -215,6 +216,23 @@ class ProfileScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
           const VehicleProfileFeedback(showReload: true),
+          const SizedBox(height: 24),
+          _AccountGroup(
+            title: copy.text('Tài khoản và bảo mật', 'Account and security'),
+            children: [
+              _AccountMenu(
+                key: const Key('edit-profile'),
+                label: copy.text('Sửa hồ sơ', 'Edit profile'),
+                description: copy.text(
+                  'Họ tên và số điện thoại',
+                  'Name and phone number',
+                ),
+                icon: Icons.person_outline_rounded,
+                onTap: () => context.push('/profile/edit'),
+              ),
+              _SignOutButton(copy: copy, allDevices: true),
+            ],
+          ),
           const SizedBox(height: 24),
           const _LanguageSelector(),
           const SizedBox(height: 20),
@@ -867,54 +885,98 @@ class _AccountMenu extends StatelessWidget {
   }
 }
 
-class _SignOutButton extends ConsumerWidget {
-  const _SignOutButton({required this.copy});
+class _SignOutButton extends ConsumerStatefulWidget {
+  const _SignOutButton({required this.copy, this.allDevices = false});
   final AppCopy copy;
-
+  final bool allDevices;
   @override
-  Widget build(BuildContext context, WidgetRef ref) => OutlinedButton.icon(
-    key: const Key('logout'),
-    style: OutlinedButton.styleFrom(
-      foregroundColor: Theme.of(context).colorScheme.error,
-      backgroundColor: Theme.of(
-        context,
-      ).colorScheme.error.withValues(alpha: .05),
-      side: BorderSide(
-        color: Theme.of(context).colorScheme.error.withValues(alpha: .5),
-      ),
-    ),
-    onPressed: () async {
-      final scope = ref.read(authControllerProvider).scope;
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: Text(copy.text('Đăng xuất?', 'Sign out?')),
-          content: Text(
+  ConsumerState<_SignOutButton> createState() => _SignOutButtonState();
+}
+
+class _SignOutButtonState extends ConsumerState<_SignOutButton> {
+  bool _confirming = false;
+  @override
+  Widget build(BuildContext context) {
+    final copy = widget.copy;
+    final all = widget.allDevices;
+    final auth = ref.watch(authControllerProvider);
+    final label = all
+        ? copy.text('Đăng xuất mọi thiết bị', 'Sign out all devices')
+        : copy.text('Đăng xuất', 'Sign out');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (all && auth.failure == AuthFailure.logoutAllFailed)
+          FailureNotice(
             copy.text(
-              'Bạn có thể đăng nhập lại để tiếp tục.',
-              'You can sign in again to continue.',
+              'Chưa xác nhận đăng xuất mọi thiết bị. Vui lòng thử lại.',
+              'Signing out all devices could not be confirmed. Please retry.',
             ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: Text(copy.text('Ở lại', 'Stay')),
+        OutlinedButton.icon(
+          key: Key(all ? 'logout-all' : 'logout'),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: Theme.of(context).colorScheme.error,
+            backgroundColor: Theme.of(
+              context,
+            ).colorScheme.error.withValues(alpha: .05),
+            side: BorderSide(
+              color: Theme.of(context).colorScheme.error.withValues(alpha: .5),
             ),
-            TextButton(
-              key: const Key('confirm-logout'),
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: Text(copy.text('Đăng xuất', 'Sign out')),
-            ),
-          ],
+          ),
+          onPressed: _confirming || auth.busy
+              ? null
+              : () async {
+                  final scope = ref.read(authControllerProvider).scope;
+                  if (scope == null) return;
+                  setState(() => _confirming = true);
+                  final confirmed = await showDialog<bool>(
+                    context: context,
+                    builder: (dialogContext) => AlertDialog(
+                      scrollable: true,
+                      title: Text('$label?'),
+                      content: Text(
+                        all
+                            ? copy.text(
+                                'Bạn sẽ bị đăng xuất khỏi mọi thiết bị, kể cả máy này.',
+                                'You will be signed out of all devices, including this one.',
+                              )
+                            : copy.text(
+                                'Bạn có thể đăng nhập lại để tiếp tục.',
+                                'You can sign in again to continue.',
+                              ),
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(dialogContext, false),
+                          child: Text(copy.text('Ở lại', 'Stay')),
+                        ),
+                        TextButton(
+                          key: Key(
+                            all ? 'confirm-logout-all' : 'confirm-logout',
+                          ),
+                          onPressed: () => Navigator.pop(dialogContext, true),
+                          child: Text(label),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (!mounted) return;
+                  setState(() => _confirming = false);
+                  if (confirmed == true &&
+                      identical(
+                        scope,
+                        ref.read(authControllerProvider).scope,
+                      )) {
+                    await ref
+                        .read(authControllerProvider.notifier)
+                        .logout(scope, allDevices: all);
+                  }
+                },
+          icon: const Icon(Icons.logout),
+          label: Text(label),
         ),
-      );
-      if (confirmed == true &&
-          context.mounted &&
-          identical(scope, ref.read(authControllerProvider).scope)) {
-        ref.read(authControllerProvider.notifier).signOut();
-      }
-    },
-    icon: const Icon(Icons.logout),
-    label: Text(copy.text('Đăng xuất', 'Sign out')),
-  );
+      ],
+    );
+  }
 }

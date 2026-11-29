@@ -105,6 +105,35 @@ class AuthController extends Notifier<AuthState> {
     }
   }
 
+  Future<bool> logout(AuthScope scope, {bool allDevices = false}) async {
+    if (!identical(state.scope, scope) || state.busy) return false;
+    final repository = ref.read(authRepositoryProvider);
+    state = AuthState(scope: scope, busy: true);
+    try {
+      if (repository case UserLogoutRepository logoutRepository) {
+        if (allDevices) {
+          await logoutRepository.logoutAll();
+        } else {
+          await logoutRepository.logout();
+        }
+      } else if (allDevices) {
+        throw const AuthException(AuthFailure.logoutAllFailed);
+      }
+      if (!ref.mounted || !identical(state.scope, scope)) return false;
+      signOut();
+      return true;
+    } catch (_) {
+      if (ref.mounted && identical(state.scope, scope)) {
+        if (allDevices) {
+          state = AuthState(scope: scope, failure: AuthFailure.logoutAllFailed);
+        } else {
+          signOut();
+        }
+      }
+      return false;
+    }
+  }
+
   void signOut() {
     ++_generation;
     ref.read(authRepositoryProvider).signOut();

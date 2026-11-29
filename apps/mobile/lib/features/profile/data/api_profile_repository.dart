@@ -3,10 +3,12 @@ import '../../../core/api/driver_api_exception.dart';
 import '../../../core/api/driver_api_session.dart';
 import '../domain/driver_profile.dart';
 import '../domain/profile_repository.dart';
+import '../domain/profile_input.dart';
 
 class ApiProfileRepository
     implements
         ProfileRepository,
+        PersonalProfileRepository,
         RefreshableProfileRepository,
         VehicleManagementRepository {
   ApiProfileRepository(this._session);
@@ -33,6 +35,8 @@ class ApiProfileRepository
 
   DriverProfile _map(DriverAccountResponse account) => DriverProfile(
     displayName: account.fullName,
+    email: account.email,
+    phoneNumber: account.phoneNumber,
     language: _snapshot.language,
     vehicles: List.unmodifiable(
       account.vehicles.map(
@@ -66,8 +70,34 @@ class ApiProfileRepository
   }
 
   @override
-  Future<DriverProfile> updateName(String name, int revision) async =>
-      _unavailable();
+  Future<DriverProfile> loadPersonalProfile() async {
+    try {
+      return _profile(await _session.readProfile());
+    } on DriverApiException {
+      throw const ProfileException(ProfileFailure.unavailable);
+    }
+  }
+
+  @override
+  Future<DriverProfile> updatePersonalProfile(String name, String phone) {
+    final normalizedPhone = profilePhoneNumber(phone);
+    if (!isProfileNameInput(name) ||
+        (phone.trim().isNotEmpty && normalizedPhone == null)) {
+      throw const ProfileException(ProfileFailure.invalid);
+    }
+    final current = read();
+    final fields = <String, Object?>{
+      if (name.trim() != current.displayName) 'full_name': name.trim(),
+      if (normalizedPhone != current.phoneNumber)
+        'phone_number': normalizedPhone,
+    };
+    if (fields.isEmpty) return Future.value(current);
+    return _change(() => _session.updateProfile(fields));
+  }
+
+  @override
+  Future<DriverProfile> updateName(String name, int revision) =>
+      updatePersonalProfile(name, read().phoneNumber ?? '');
 
   @override
   Future<DriverProfile> saveVehicle(
@@ -126,6 +156,10 @@ class ApiProfileRepository
       throw ProfileException(switch (error) {
         DriverApiException(problem: DriverApiProblem.accountRefreshRequired) =>
           ProfileFailure.mutationNeedsRefresh,
+        DriverApiException(status: 409, code: 'phone_taken') =>
+          ProfileFailure.phoneTaken,
+        DriverApiException(status: 400, code: 'invalid_input') =>
+          ProfileFailure.invalid,
         DriverApiException(status: 400, code: 'invalid_plate_number') =>
           ProfileFailure.invalidPlate,
         DriverApiException(status: 400, code: 'unknown_vehicle_model') =>

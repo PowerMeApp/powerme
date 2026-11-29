@@ -1,5 +1,17 @@
 # Coding reference 2 — class, package và ranh giới WP3
 
+## Phase 2 — hồ sơ và đăng xuất BE-49, 29/11/2026
+
+Theo [Driver API §6b](../../../docs/api/DRIVER-API-HOP-DONG.md#6b-sửa-hồ-sơ-và-đăng-xuất-be-49-cho-sơn--màn-hình-13-và-nút-đăng-xuất), API router mở private `/profile/edit` từ menu Tài khoản; dùng lại `ProfileEditScreen`. `PersonalProfileRepository.loadPersonalProfile/updatePersonalProfile` là extension của Profile theo PKG-3, không phải class mới trong WF01. Controller tuần tự hóa read/write và giữ auth scope/request guard. GET/PATCH trả contact details riêng; session đối chiếu user_id rồi merge vào account hiện tại, giữ xe/mặc định và local language. `/me` refresh giữ email/phone đã tải; phiên mới không kế thừa contact cũ.
+
+Tên trim 1–100 code point, không control; số theo BE-30/VN/E.164, blank → null. PATCH chỉ có field hỗ trợ đã đổi, không email. 409 phone_taken giữ cả snapshot và draft, lỗi recoverable ở form không lan sang garage/account. Mất phản hồi không được coi là lưu; khóa ghi tới authoritative reload, giữ draft. Nếu đã có mutation bất định, tải `/me` trước contact để không xóa guard của thao tác xe.
+
+`UserLogoutRepository.logout/logoutAll` tách khỏi pure `signOut`: `_authenticate`, `_end`, dispose vẫn chỉ cleanup. Device logout POST refresh_token không Bearer; finally chỉ xóa token của captured session còn hiện hành, kể cả 401/lỗi mạng. Logout-all POST Bearer không body, xác nhận mọi thiết bị kể cả máy này; chỉ 204 mới xác nhận thu hồi, lỗi recoverable giữ scope/retry. 401 dùng shared single-flight refresh cũ; lỗi refresh vẫn kết thúc phiên theo auth guard. AuthController kiểm lại captured AuthScope trước clear; old response không cập nhật/xóa phiên đăng nhập mới. Không log credentials/draft, không dependency/fallback mới.
+
+Research source/tests đã đối chiếu: [Flutter Form source](https://github.com/flutter/flutter/blob/c9a6c484230f8b5e408ec57be1ef71dee1e77020/examples/api/lib/widgets/form/form.0.dart), [test](https://github.com/flutter/flutter/blob/c9a6c484230f8b5e408ec57be1ef71dee1e77020/examples/api/test/widgets/form/form.0_test.dart) (BSD-3-Clause) và [Riverpod cancel source](https://github.com/rrousselGit/riverpod/blob/a16873f97a1eefd07e14506cb96fcd350c9e62e8/website/docs/how_to/cancel/detail_screen_cancel/raw.dart), [listen test](https://github.com/rrousselGit/riverpod/blob/a16873f97a1eefd07e14506cb96fcd350c9e62e8/packages/flutter_riverpod/test/consumer_listen_test.dart) (MIT). Form validation/owned controllers phù hợp form sẵn có; Riverpod ownership/cancellation bổ sung lifecycle. Cả hai dùng kiến trúc/dependency đã có, maintained upstream tại commit ghim; riêng chúng không bảo vệ token hoặc atomic update, nên PowerMe giữ session/scope/server guards. Chỉ áp dụng ý tưởng, không copy code/thêm package; không phát sinh source notice mới. Native form giữ validation rõ ràng nhưng cần API checks; cancellation không đảo ngược PATCH đã gửi.
+
+Local implementation; kết quả và giới hạn kiểm tra nằm ở README. Diagram footer planned/mock là lịch sử, không phủ định API path hiện tại. Không đổi backend/DB/provider hoặc auth staging.
+
 ## Phase 1 — refund status và RFID credit, 29/11/2026
 
 Payments mở rộng `CreditTopUp.refundStatus: TopUpRefundStatus?` với requested/failed/done. Adapter GET đọc key tùy chọn, không có → null; present null/sai kiểu/giá trị lạ → malformed. Decoder dùng chung vẫn cho POST create thiếu key. Wording theo manual `RefundService`/BR-P51, thay mô tả auto-VNPay đã cũ ở §14; không sửa backend/contract ngoài mobile.

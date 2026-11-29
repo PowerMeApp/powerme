@@ -13,6 +13,11 @@ abstract interface class ProfileRepository {
   Future<DriverProfile> selectVehicle(String id, int revision);
 }
 
+abstract interface class PersonalProfileRepository {
+  Future<DriverProfile> loadPersonalProfile();
+  Future<DriverProfile> updatePersonalProfile(String name, String phone);
+}
+
 abstract interface class RefreshableProfileRepository {
   Future<DriverProfile> refresh();
 }
@@ -24,6 +29,7 @@ abstract interface class VehicleManagementRepository {
 
 enum ProfileFailure {
   invalid,
+  phoneTaken,
   conflict,
   missing,
   unavailable,

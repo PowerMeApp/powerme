@@ -68,6 +68,10 @@ String authFailureText(
       'Đăng ký hiện chưa khả dụng.',
       'Registration is currently unavailable.',
     ),
+    AuthFailure.logoutAllFailed => (
+      'Chưa xác nhận đăng xuất mọi thiết bị. Vui lòng thử lại.',
+      'Signing out all devices could not be confirmed. Please retry.',
+    ),
     AuthFailure.registrationUnconfirmed => (
       'Chưa xác nhận được kết quả đăng ký. Hãy thử đăng nhập trước khi đăng ký lại.',
       'Registration is unconfirmed. Try signing in before registering again.',
