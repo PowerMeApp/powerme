@@ -11,7 +11,7 @@
  * rồi seed lại là xoay được mật khẩu. Lifecycle giữ như seed.sql đặt (`awaiting_connection`, STM-3
  * #3 sang `in_service` khi kết nối đầu tiên được nhận) và KHÔNG bị đụng khi seed lại.
  *
- * BE-27: sau đó nạp demo/seed-app.sql (11 trạm quanh TP.HCM, mẫu xe, ba tài xế mẫu app.ds0x@powerme.test
+ * BE-27: sau đó nạp demo/seed-app.sql (11 trạm quanh TP.HCM + 3 trạm trống QA-15, mẫu xe, ba tài xế mẫu app.ds0x@powerme.test
  * theo BM04 DS-01..DS-03) và đặt mật khẩu đăng nhập cho ba tài xế đó từ DEMO_DRIVER_PASSWORD — băm
  * bằng đúng hàm mà BE-21 dùng cho mật khẩu tài xế (driver-account.ts dùng lại
  * hashChargePointPassword). Mật khẩu không bao giờ nằm trong repo (repo public). Thiếu biến thì bỏ
