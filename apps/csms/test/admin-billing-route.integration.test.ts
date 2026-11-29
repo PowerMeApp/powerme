@@ -667,6 +667,43 @@ describeDb('T32 Phần 10a: route Admin billing qua HTTP', () => {
     });
   });
 
+  describe('GET /refunds — blocks_account_closure (T162)', () => {
+    it('true khi requested / failed, kind khác account_closure, tài khoản chưa closed', async () => {
+      const cases = [
+        ['top_up', 'requested', false, true],
+        ['top_up', 'failed', false, true],
+        ['late_payment', 'requested', false, true],
+        ['late_payment', 'failed', false, true],
+        ['account_closure', 'requested', false, false],
+        ['account_closure', 'failed', false, false],
+        ['top_up', 'requested', true, false],
+        ['late_payment', 'failed', true, false],
+        ['account_closure', 'requested', true, false],
+      ] as const;
+      const made: { refundId: number; expected: boolean }[] = [];
+      for (const [kind, status, closed, expected] of cases) {
+        const f = await failedRefund(kind, status);
+        if (closed)
+          await q(
+            `UPDATE credit_accounts SET status = 'closed', closed_at = now(), updated_at = now()
+             WHERE id = (SELECT credit_account_id FROM top_ups WHERE id = $1)`,
+            [f.topUpId],
+          );
+        made.push({ refundId: f.refundId, expected });
+      }
+      const r = await call('GET', `${B}/refunds`);
+      expect(r.status).toBe(200);
+      const byId = new Map(
+        (r.body!['items'] as Record<string, any>[]).map((i) => [
+          Number(i['refund_id']),
+          i['blocks_account_closure'],
+        ]),
+      );
+      for (const m of made)
+        expect([m.refundId, byId.get(m.refundId)]).toEqual([m.refundId, m.expected]);
+    });
+  });
+
   describe('POST /refunds/{id}/confirm | fail | redo', () => {
     async function requestedRefund() {
       const t = await creditedTopUp();

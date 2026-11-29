@@ -35,6 +35,8 @@ quá hạn + querydr); chưa có e-invoice (Phần 7), chưa thử sandbox VNPay
 `GET /billing/top-ups/{id}` có thêm `invoice` (`null` hoặc `{status, invoice_no, issued_at,
 file_available}`, chỉ ở GET {id}); thêm `POST /billing/top-ups/{id}/invoice-link` (link 5 phút) và
 `GET /billing/e-invoices/file?t=…` (trình duyệt mở, không JWT) — xem §2, §7 và §14 bước 7.
+**T162 (29/11/2026, OpenAPI 0.23.0, WP5 — Khang):** đóng tài khoản (UC-ACC-02, WF-02 D6):
+`GET /me/account/close-preview`, `POST /me/account/close {waive_balance?}` — xem §6 (cuối) và §7.
 
 **T148 sync main (25/11/2026, chuẩn bị PR; chưa staging):** quyết toán RFID online có chủ và
 `csms_billed` dùng chung ledger/loyalty sau đối soát; không cần intent/xe mặc định.
@@ -247,9 +249,38 @@ body. Dùng khi mất điện thoại hoặc nghi lộ mật khẩu: đăng nh�
 3. Máy khác nhận 401 ở request kế tiếp; refresh cũng 401 → về màn đăng nhập như khi refresh hết hạn
    (app đã xử lý ca này).
 
-**Đóng tài khoản** (UC-ACC-02, `GET /me/account/close-preview` + `POST /me/account/close`) **chưa có**:
-Khang làm theo SD-2f / D6 (`docs/spec/WF-02_decisions.md`, T32 Phần 11) sau khi PR hoàn tiền thủ công
-merge.
+**Đóng tài khoản (UC-ACC-02, màn 13; T162, WF-02 D6)** — Bearer như các route `/me/*`, JSON snake_case,
+id dạng chuỗi.
+
+1. **Xem trước — `GET /api/driver/v1/me/account/close-preview`** (không query). Gọi lúc mở màn xác nhận.
+   200 `{balance_vnd, refundable_vnd, non_refundable_vnd, waived_vnd, points_forfeited, blockers[]}`:
+   - phương án hoàn (mặc định): `refundable_vnd` hoàn về nguồn thanh toán của các top-up gần nhất;
+     `non_refundable_vnd` là phần dư không hoàn được (vd. phần giảm giá bằng điểm, BR-P21);
+   - phương án từ bỏ (`waive_balance: true`): `waived_vnd` = toàn bộ số dư, không hoàn;
+   - `points_forfeited`: điểm bị huỷ (BR-P36);
+   - `blockers` rỗng = đóng được. Không rỗng → hiện MSG23 và liệt kê từng mục (bảng dưới), tắt nút
+     xác nhận.
+2. **Đóng — `POST /api/driver/v1/me/account/close`**, body tuỳ chọn `{"waive_balance": false}` (không body
+   = `{}` = hoàn tiền; có body thì phải `Content-Type: application/json`, trường lạ → 400). 200
+   `{closed: true, closure_ref, refund_ids[], refund_total_vnd, non_refundable_vnd, waived_vnd,
+   points_forfeited}`. Hiện MSG22 với `refund_total_vnd` và `closure_ref` (mã để tài xế báo CSKH khi
+   không vào app được nữa), rồi xoá token cục bộ và về màn đăng nhập.
+3. **Còn lý do chặn** → 409 `{error: "account_closure_blocked", detail, blockers[]}`, cùng shape với
+   preview. Trạng thái có thể đổi giữa preview và POST nên luôn đọc `blockers` của 409.
+4. **Sau khi đóng:** access token cũ → 401 `unauthorized` (tài khoản tăng `token_version` như đăng xuất mọi
+   thiết bị); refresh → 401 `invalid_refresh_token`; đăng nhập lại bằng email hoặc SĐT → 403
+   `account_locked`. Gọi `close` lần nữa bằng token cũ cũng 401. Chỉ request đã qua xác thực trước lúc
+   lệnh đóng đầu commit mới nhận 200 kết quả cũ (cùng `closure_ref`, `refund_ids`).
+
+| `blockers[].code` | Nghĩa (MSG23) | Trường thêm |
+|---|---|---|
+| `negative_balance` | số dư âm; nạp bù (top-up vẫn nhận khi âm) rồi đóng | `balance_vnd` |
+| `top_up_pending` | có lần nạp đang chờ thanh toán | `top_up_id` |
+| `session_unsettled` | phiên sạc đang chạy hoặc chưa tất toán (app hoặc thẻ RFID), hoặc lệnh sạc chưa kết thúc | `session_id` hoặc `intent_id` |
+| `refund_open` | yêu cầu hoàn tiền chưa xong (`requested` / `failed`) | `refund_id`, `kind` |
+| `rfid_hold` | thẻ RFID đang giữ tiền cho một phiên, hoặc đang gửi lệnh dừng | `session_id` |
+
+Khi đóng, thẻ RFID đang dùng của tài xế bị khoá (D-AF), điểm bị huỷ, số dư về 0.
 
 ## 7. Lỗi: từ `ChargingError.code` sang HTTP
 
@@ -270,6 +301,8 @@ merge.
 | 404 / 409 / 503 (`invoice-link`, §14 bước 7) | `not_found` (top-up không có / không của bạn / chưa có hoá đơn), `invoice_file_unavailable` (nhà cung cấp không cho tải file); `invoice_not_issued` (+ `status`); `invoice_unavailable`, `auth_unavailable` |
 | 401 / 404 / 405 / 410 / 502 / 503 (route file, §14 bước 7) | **`text/plain`, không phải JSON** (trình duyệt hiển thị): `invalid_invoice_link`; `not_found`, `invoice_file_unavailable`; `method_not_allowed`; `invoice_link_expired`; `provider_error`; `invoice_unavailable` — mã ở dòng hai của nội dung |
 | 500 / 503 (điểm thưởng, §14a) | `internal_error` (sổ điểm sai dạng, CSMS log error, không trả số đoán); `loyalty_unavailable` (server không kèm billing) |
+| 409 (đóng tài khoản, §6) | `account_closure_blocked` + `blockers[]` cùng cấp với `error`, `detail` |
+| 400 / 405 / 413 / 415 / 503 (đóng tài khoản, §6) | `invalid_input` (query, trường lạ, `waive_balance` không phải boolean); `method_not_allowed` (+ `Allow`); `payload_too_large`; `unsupported_media_type` (body không phải JSON, hoặc có body mà không `Content-Type`); `account_closure_unavailable` (server không kèm billing) |
 
 Các mã `recovery_*`, `start_not_recoverable`, `stop_attempt_not_current` thuộc đường operator (T72), không có trong API tài xế; nếu lọt ra thì route trả 500 `internal_error` đã làm sạch. Ánh xạ nằm ở `chargingErrorStatus` (`driver/charges.http.ts`).
 

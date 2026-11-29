@@ -16,6 +16,7 @@
  */
 import { Module } from '@nestjs/common';
 import { DbModule } from '../db/db.module.js';
+import { AccountClosureService } from './account-closure.service.js';
 import { BackgroundWorkRunner } from './background-work.js';
 import { BACKGROUND_WORK_CONFIG, loadBackgroundWorkConfig } from './background-work.config.js';
 import { CreditLedgerService } from './credit-ledger.service.js';
@@ -46,6 +47,7 @@ import {
     EInvoiceService,
     InvoiceAdjustmentService,
     RefundService,
+    AccountClosureService,
     { provide: E_INVOICE_PROVIDER, useFactory: () => createEInvoiceProvider() },
     { provide: LOYALTY_POLICY, useFactory: () => loadLoyaltyPolicy() },
     { provide: BACKGROUND_WORK_CONFIG, useFactory: () => loadBackgroundWorkConfig() },
@@ -65,6 +67,8 @@ import {
     RefundService,
     // Phần 9b: Admin retry điều chỉnh hoá đơn (route ở PR sau).
     InvoiceAdjustmentService,
+    // T162: route tài xế close-preview / close (driver/account-closure.http.ts).
+    AccountClosureService,
   ],
 })
 export class BillingModule {}

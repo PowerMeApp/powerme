@@ -44,6 +44,12 @@ import {
   isInvoiceFilePath,
 } from './e-invoice-file.http.js';
 import { handleLoyaltyRoute, isLoyaltyPath } from './loyalty.http.js';
+import {
+  CLOSE_PATH,
+  handleAccountClosureRoute,
+  isAccountClosurePath,
+} from './account-closure.http.js';
+import type { AccountClosureService } from '../billing/account-closure.service.js';
 import { RoadDiscovery } from './road-discovery.js';
 import { ProviderUnavailable, VietmapAdapter } from './vietmap.js';
 import { DriverReportError, type DriverReportResult } from '../stations/faults/fault.service.js';
@@ -74,6 +80,8 @@ export interface DriverServices {
    * không có → không có `invoice`, hai route kia 503.
    */
   eInvoices?: EInvoiceService;
+  /** T162: đóng tài khoản (`/me/account/close-preview`, `/me/account/close`); không có → 503. */
+  accountClosure?: AccountClosureService;
 }
 
 const FAULT_REPORT_PATH = /^\/api\/driver\/v1\/connectors\/([^/]+)\/fault-reports$/;
@@ -104,6 +112,7 @@ export function createDriverListener(
     faults,
     loyalty,
     eInvoices,
+    accountClosure,
     navigation = new NavigationSessions(db, new VietmapNavigation(config.searchKey)),
   }: DriverServices = {},
 ): RequestListener {
@@ -141,7 +150,8 @@ export function createDriverListener(
           chargeRouteMethod(preflightPath) === 'POST' ||
           topUpRouteMethod(preflightPath) === 'POST' ||
           FAULT_REPORT_PATH.test(preflightPath) ||
-          preflightPath === LOGOUT_ALL_PATH;
+          preflightPath === LOGOUT_ALL_PATH ||
+          preflightPath === CLOSE_PATH;
         // BE-49: PATCH /me/profile cần Content-Type như route xe.
         const vehicleAllow =
           preflightPath === PROFILE_PATH ? 'GET, PATCH, OPTIONS' : vehicleRouteAllow(preflightPath);
@@ -346,6 +356,19 @@ export function createDriverListener(
         await drainBody(req, res);
         await accounts.logoutAll(driverId);
         send(res, 204, null);
+        return;
+      }
+      if (isAccountClosurePath(path)) {
+        const result = await handleAccountClosureRoute({
+          req,
+          res,
+          path,
+          search: url.search,
+          driverId: Number(driverId),
+          closure: accountClosure,
+          readJson: () => readJsonObject(req, res),
+        });
+        send(res, result.status, result.body);
         return;
       }
       if (path === PROFILE_PATH) {

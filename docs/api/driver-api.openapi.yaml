@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Driver API
-  version: 0.22.0
+  version: 0.23.0
   summary: Hợp đồng REST cho app tài xế (T77, phiếu v1.3 §3.2g)
   description: |
     Hợp đồng giữa CSMS (WP2) và app tài xế Flutter (WP3) cho trạng thái súng sạc, thời gian còn lại,
@@ -568,6 +568,71 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '503': { $ref: '#/components/responses/AuthUnavailable' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /me/account/close-preview:
+    get:
+      tags: [auth]
+      operationId: previewAccountClosure
+      x-status: implemented — T162 (0.23.0)
+      summary: Xem trước đóng tài khoản (UC-ACC-02, WF-02 D6)
+      description: |
+        Chỉ đọc. Số được hoàn / không hoàn được (phương án hoàn), số bị bỏ (phương án từ bỏ), điểm bị
+        huỷ và danh sách lý do chặn (MSG23). Không nhận query (có → 400).
+      responses:
+        '200':
+          description: Xem trước
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountClosurePreview' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '503':
+          description: account_closure_unavailable hoặc auth_unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /me/account/close:
+    post:
+      tags: [auth]
+      operationId: closeAccount
+      x-status: implemented — T162 (0.23.0)
+      summary: Đóng tài khoản (UC-ACC-02, WF-02 D6, SD-2f)
+      description: |
+        Một transaction: hoàn số dư về các top-up gần nhất (refund `account_closure`, CSKH hoàn trên
+        cổng) hoặc từ bỏ số dư (`waive_balance: true`), huỷ điểm, khoá thẻ RFID, khoá đăng nhập.
+        Body tuỳ chọn; không body = `{}`. Sau 200: token cũ → 401 `unauthorized`, refresh → 401
+        `invalid_refresh_token`, đăng nhập → 403 `account_locked`. Request song song đã qua xác thực
+        trước lúc commit nhận 200 cùng kết quả.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AccountCloseRequest' }
+      responses:
+        '200':
+          description: Đã đóng (hoặc kết quả cũ cho request song song)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountClosureResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '409':
+          description: account_closure_blocked — còn lý do chặn (đủ danh sách)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountClosureBlocked' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '503':
+          description: account_closure_unavailable hoặc auth_unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '500': { $ref: '#/components/responses/InternalError' }
   /me/profile:
     get:
@@ -2258,6 +2323,71 @@ components:
           type: array
           items: { $ref: '#/components/schemas/OwnVehicle' }
 
+    AccountCloseRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        waive_balance:
+          type: boolean
+          default: false
+          description: true = từ bỏ số dư (D-AG), không hoàn; false = hoàn về nguồn thanh toán
+    AccountClosureBlocker:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          enum: [negative_balance, top_up_pending, session_unsettled, refund_open, rfid_hold]
+        balance_vnd: { type: integer, description: 'negative_balance: số dư (âm)' }
+        top_up_id: { type: string, description: top_up_pending }
+        session_id: { type: string, description: 'session_unsettled / rfid_hold' }
+        intent_id: { type: string, description: 'session_unsettled: lệnh sạc chưa có phiên' }
+        refund_id: { type: string, description: refund_open }
+        kind:
+          type: string
+          enum: [top_up, late_payment, account_closure]
+          description: 'refund_open: loại refund'
+      examples:
+        - { code: refund_open, refund_id: '41', kind: top_up }
+    AccountClosurePreview:
+      type: object
+      required:
+        [balance_vnd, refundable_vnd, non_refundable_vnd, waived_vnd, points_forfeited, blockers]
+      properties:
+        balance_vnd: { type: integer }
+        refundable_vnd: { type: integer, description: 'Phương án hoàn: số hoàn về nguồn' }
+        non_refundable_vnd: { type: integer, description: 'Phương án hoàn: phần dư không hoàn được' }
+        waived_vnd: { type: integer, description: 'Phương án từ bỏ: số bị bỏ' }
+        points_forfeited: { type: integer }
+        blockers:
+          type: array
+          items: { $ref: '#/components/schemas/AccountClosureBlocker' }
+    AccountClosureResult:
+      type: object
+      required:
+        [closed, closure_ref, refund_ids, refund_total_vnd, non_refundable_vnd, waived_vnd, points_forfeited]
+      properties:
+        closed: { type: boolean, const: true }
+        closure_ref:
+          type: string
+          pattern: '^DC-[0-9]+-[0-9]{14}$'
+          description: 'DC-{driver_id}-{giờ đóng theo giờ VN yyyyMMddHHmmss}; tài xế báo mã này cho CSKH'
+        refund_ids: { type: array, items: { type: string } }
+        refund_total_vnd: { type: integer }
+        non_refundable_vnd: { type: integer }
+        waived_vnd: { type: integer }
+        points_forfeited: { type: integer }
+    AccountClosureBlocked:
+      allOf:
+        - $ref: '#/components/schemas/Error'
+        - type: object
+          required: [blockers]
+          properties:
+            error: { const: account_closure_blocked }
+            blockers:
+              type: array
+              minItems: 1
+              items: { $ref: '#/components/schemas/AccountClosureBlocker' }
     DriverProfile:
       type: object
       additionalProperties: false

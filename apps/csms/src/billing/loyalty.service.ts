@@ -257,7 +257,8 @@ export class LoyaltyService implements BackgroundWork, OnModuleInit {
    *
    * @param points số nguyên ≥ 0 (0 vẫn ghi dòng, như WP3: `charging_statements.loyalty_entry_id`
    *   bắt buộc).
-   * @throws LedgerPostRejected `invalid_amount` | `reference_mismatch` (phiên không thuộc tài xế).
+   * @throws LedgerPostRejected `invalid_amount` | `reference_mismatch` (phiên không thuộc tài xế) |
+   *   `account_closed` (ví đã đóng, D6: tài khoản đóng không nhận điểm; settlement bắt lỗi này).
    * @throws LedgerEntryExists dòng earn của phiên nằm ở tài khoản khác (dữ liệu lệch).
    */
   async earnForSession(
@@ -274,6 +275,12 @@ export class LoyaltyService implements BackgroundWork, OnModuleInit {
       driverId,
     ]);
     if (!owned.rowCount) throw new LedgerPostRejected('reference_mismatch');
+    // T162 (D6): chỉ đọc `credit_accounts` (bên gọi — settlement — đã khoá ví trước).
+    const closed = await tx.query(
+      "SELECT 1 FROM credit_accounts WHERE driver_id=$1 AND status='closed'",
+      [driverId],
+    );
+    if (closed.rowCount) throw new LedgerPostRejected('account_closed');
 
     await tx.query(
       'INSERT INTO loyalty_accounts(driver_id) VALUES($1) ON CONFLICT (driver_id) DO NOTHING',
@@ -574,6 +581,23 @@ export class LoyaltyService implements BackgroundWork, OnModuleInit {
     const at = asOf ?? (await this.dbNow(tx));
     this.replayChecked(locked, at);
     return this.writeExpiry(tx, locked, at);
+  }
+
+  /**
+   * Huỷ toàn bộ điểm khi đóng tài khoản (D6 g, D11; BR-P36): một dòng `expire` = −`points_balance`,
+   * `expires_at` NULL (dòng duy nhất loại `expire` để NULL — `replayLots` trừ FIFO mọi lô), snapshot
+   * về 0. Đọc `points_balance` **dưới khoá**, không phát lại lô: sổ điểm hỏng không chặn đóng tài
+   * khoản. Bên gọi đã khoá `credit_accounts` (thứ tự `credit_accounts` → `loyalty_accounts`).
+   *
+   * @returns số điểm đã huỷ (0 = không ghi dòng nào).
+   */
+  async forfeitOnClosure(tx: LedgerClient, driverId: number): Promise<number> {
+    const locked = await this.lockOrCreate(tx, driverId);
+    if (locked.balance <= 0) return 0;
+    await this.write(tx, locked, [
+      { type: 'expire', points: -locked.balance, lotId: null, topUpId: null },
+    ]);
+    return locked.balance;
   }
 
   // ---------------------------------------------------------------------------------------------
