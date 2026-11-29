@@ -692,6 +692,46 @@ route mới; client cũ bỏ qua trường lạ nên không vỡ.
   trên màn hình trụ (HMI) không có giá trị: OCPP 1.6 không gửi giá xuống trụ, CSMS là nguồn sự thật.
 - VAT: câu chữ "đã gồm VAT" chờ WP5 (Khang) chốt; trước đó app ghi "Giá do đơn vị vận hành niêm yết".
 
+## 18a. QA-17 — model trụ và xe nào phù hợp (cho Sơn, Screen 5 và Screen 8)
+
+OpenAPI 0.21.0. Mỗi súng trong `GET /stations`, và response `GET /connectors/by-code/{code}/{no}`, có
+thêm hai trường. Không có route mới. Client cũ gặp trường lạ thì bỏ qua, nên không vỡ.
+
+```json
+"charger_model": {
+  "code": "RHDC120K-YJ-EU", "vendor": "Ruihua", "series": "YJ-EU",
+  "min_voltage_v": 200, "max_voltage_v": 1000, "max_current_a": 200
+},
+"vehicle_fit": { "compatible": true, "effective_kw": 50, "limited_by": "vehicle" }
+```
+
+- **`charger_model`** lấy từ danh mục model trụ: bảng `charge_point_models`, migration 0034, dựng theo
+  tài liệu nhà sản xuất.
+  - Có hai dòng máy:
+    - D1: 150–1000 V;
+    - YJ-EU: 200–1000 V.
+
+    Cả hai đều có 2 súng CCS2.
+  - Trường này là `null` khi trụ khai model tự do (các trụ mẫu cũ `DC-120`, `AC-22`). Khi đó app chỉ
+    hiện công suất như trước.
+- **`vehicle_fit`** cho biết súng này hợp với xe đang chọn (`vehicle_id`) đến đâu.
+  - `/stations` và `/connectors/by-code` vốn chỉ trả súng cùng đầu nối với xe, nên ở hai route này
+    `compatible` luôn là `true`.
+  - `effective_kw` = min(công suất súng, `max_dc_kw` của xe).
+  - Câu gợi ý trên app theo `limited_by`:
+
+    | `limited_by` | Câu gợi ý | Ví dụ |
+    |---|---|---|
+    | `vehicle` | "Xe của bạn sạc tối đa X kW ở súng này" | VF e34 50 kW ở trụ 120 kW |
+    | `charger` | "Súng tối đa X kW" | |
+    | `null` | Chỉ hiện X kW | |
+
+  - App **không** tự tính lại con số này.
+- **Điện áp và dòng chỉ để hiển thị.** Danh mục xe chưa có điện áp pin, nên CSMS chưa kết luận theo điện
+  áp.
+- **Tính năng chạy khi nào.** Trụ phải được admin đăng ký theo model ở màn 29 (`model_code`) thì mới
+  có `charger_model`. Simulator vẽ đúng hình D1 hoặc YJ-EU theo `series`.
+
 ## 19. T96 — Navigation SDK Android foreground
 
 Mở rộng được người dùng duyệt 28/11/2026; backend local, chưa nghiệm thu native SDK.

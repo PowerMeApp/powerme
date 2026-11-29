@@ -130,6 +130,7 @@ test('chờ kích hoạt → sai mật khẩu quay lại chờ → đúng mật 
       id: ID,
       pending: true,
       spec: 'dc120:120/60',
+      series: 'D1',
       name: PENDING.name,
       code: PENDING.code,
       address: PENDING.address,

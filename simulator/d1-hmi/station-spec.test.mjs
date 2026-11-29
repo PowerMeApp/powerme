@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import ocpp from 'ocpp-rpc';
-import { parseSpec } from './model.mjs';
+import { parseSpec, withModel } from './model.mjs';
 import { createStation } from './station.mjs';
 
 const { RPCServer } = ocpp;
@@ -13,6 +13,7 @@ test('parseSpec: D1 mặc định, DC hai súng có trần riêng, AC một sún
     kind: 'dc',
     ratedKw: 120,
     model: 'D1-120',
+    series: 'D1',
     reportsSoc: true,
     guns: [
       { id: 1, maxKw: Infinity },
@@ -27,11 +28,23 @@ test('parseSpec: D1 mặc định, DC hai súng có trần riêng, AC một sún
     kind: 'ac',
     ratedKw: 22,
     model: 'AC-22',
+    series: 'D1',
     reportsSoc: false,
     guns: [{ id: 1, maxKw: 22 }],
   });
   for (const bad of ['x', 'dc120', 'dc120:', 'dc0:10', 'dc10:0', 'dc10:1/2/3', 'hv10:10'])
     assert.throws(() => parseSpec(bad), /cấu hình trụ|công suất/, bad);
+});
+
+test('QA-17 withModel: mã model Boot + dòng máy; thiếu → D1; sai dạng → lỗi', () => {
+  const yj = withModel(parseSpec('dc120:120/120'), 'RHDC120K-YJ-EU', 'YJ-EU');
+  assert.equal(yj.model, 'RHDC120K-YJ-EU');
+  assert.equal(yj.series, 'YJ-EU');
+  assert.equal(yj.ratedKw, 120);
+  assert.equal(withModel(parseSpec(''), undefined, undefined).series, 'D1');
+  assert.equal(withModel(parseSpec(''), null, null).model, 'D1-120');
+  assert.throws(() => withModel(parseSpec(''), 'có dấu', 'D1'), /mã model/);
+  assert.throws(() => withModel(parseSpec(''), 'RHDC60K-D1', 'ZZ'), /dòng máy/);
 });
 
 async function fakeCsms() {
@@ -81,6 +94,27 @@ async function fakeCsms() {
   };
 }
 
+test('QA-17 trụ YJ-EU: Boot gửi đúng mã model trong danh mục, snapshot mang dòng máy', async (t) => {
+  const csms = await fakeCsms();
+  const station = createStation({
+    csmsUrl: csms.url,
+    cpId: 'QA17-YJ',
+    spec: withModel(parseSpec('dc120:120/120'), 'RHDC120K-YJ-EU', 'YJ-EU'),
+    meterInterval: 1,
+    speed: 20,
+  });
+  t.after(async () => {
+    await station.close();
+    await csms.server.close({ force: true });
+  });
+  await station.start();
+  await sleep(300);
+  const boot = csms.rx.find((m) => m.action === 'BootNotification');
+  assert.equal(boot.params.chargePointVendor, 'Ruihua');
+  assert.equal(boot.params.chargePointModel, 'RHDC120K-YJ-EU');
+  assert.equal(station.snapshot().spec.series, 'YJ-EU');
+});
+
 test('trụ AC 22 kW một súng: Boot AC-22, chỉ súng 1, kW ≤ 22, không SoC, không giá', async (t) => {
   const csms = await fakeCsms();
   const station = createStation({
@@ -112,6 +146,7 @@ test('trụ AC 22 kW một súng: Boot AC-22, chỉ súng 1, kW ≤ 22, không S
     kind: 'ac',
     ratedKw: 22,
     model: 'AC-22',
+    series: 'D1',
     reportsSoc: false,
     guns: 1,
   });

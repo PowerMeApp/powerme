@@ -160,6 +160,9 @@ type StationRow = Pick<
 interface StationInfo {
   username: string;
   spec: string;
+  /** QA-17: mã model trong danh mục (BootNotification.chargePointModel) và dòng máy để vẽ (D1 / YJ-EU). */
+  model?: string;
+  series?: string;
   code?: string;
   name?: string;
   address?: string;
@@ -180,9 +183,17 @@ async function stationInfo(db: Db, chargePointId: string, row: StationRow): Prom
   );
   const kind = spec.startsWith('ac') ? 'AC' : 'DC';
   const rated = /^(?:ac|dc)([\d.]+):/.exec(spec)![1];
+  const model = (
+    await db.$client.query<{ code: string; series: string }>(
+      `SELECT m.code,m.series FROM charge_points cp JOIN charge_point_models m ON m.id=cp.model_id
+        WHERE cp.id=$1`,
+      [chargePointId],
+    )
+  ).rows[0];
   return {
     username: row.serial_number,
     spec,
+    ...(model ? { model: model.code, series: model.series } : {}),
     ...(row.display_code ? { code: row.display_code } : {}),
     ...(row.site_name ? { name: `${row.site_name} · ${kind} ${rated} kW` } : {}),
     ...(row.address ? { address: row.address } : {}),

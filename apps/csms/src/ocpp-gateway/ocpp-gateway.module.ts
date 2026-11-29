@@ -22,6 +22,7 @@ import { InboundSerializer } from './inbound-serializer.js';
 import { OcppHandlers } from './ocpp-handlers.js';
 import { OcppMessageLogger } from './ocpp-message-logger.js';
 import { OcppServer } from './ocpp-server.js';
+import { BootModelCheckService } from './boot-model-check.service.js';
 import { OfflineAuthCheckService } from './offline-auth-check.service.js';
 import { OfflineGraceService } from './offline-grace.service.js';
 
@@ -39,6 +40,7 @@ import { OfflineGraceService } from './offline-grace.service.js';
     SessionReviewService,
     UnattributedSessionService,
     OfflineAuthCheckService,
+    BootModelCheckService,
     OcppHandlers,
     OfflineGraceService,
     OcppServer,

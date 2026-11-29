@@ -24,6 +24,7 @@ import { SessionStateMachine, SessionStatus } from './session-state-machine.js';
 
 import { ChargingError } from './charging-error.js';
 import { CURRENT_TARIFF_WHERE, driverTariffPreviews } from './tariff-preview.js';
+import { CHARGER_MODEL_COLUMNS, vehicleFit } from './vehicle-fit.js';
 import {
   type EstimateStationRoads,
   rankStationResults,
@@ -1393,6 +1394,8 @@ export class DriverChargingService {
       const row = (
         await c.query(
           `SELECT c.id AS connector_id,c.connector_no,c.status,cp.display_code,
+        c.max_power_kw::float8 AS charger_kw,cp.rated_power_kw::float8 AS rated_kw,m.max_dc_kw::float8 AS vehicle_kw,
+        ${CHARGER_MODEL_COLUMNS},
         cp.serial_number,cp.lifecycle,cp.is_online,cp.online_changed_at,cp.last_message_at,st.site_name,st.vinfast_only,
         st.operator_id::text AS operator_id,
         EXISTS(SELECT 1 FROM fault_reports r JOIN fault_events f ON f.id=r.fault_event_id
@@ -1401,15 +1404,45 @@ export class DriverChargingService {
         JOIN sites st ON st.id=cp.site_id JOIN operators o ON o.id=st.operator_id AND o.status='active'
         JOIN vehicles v ON v.id=$1 AND v.driver_id=$2 AND v.removed_at IS NULL
         JOIN vehicle_models m ON m.id=v.vehicle_model_id
+        LEFT JOIN charge_point_models pm ON pm.id=cp.model_id
         WHERE m.connector_type=c.connector_type AND cp.lifecycle='in_service' AND cp.display_code=$3 AND c.connector_no=$4`,
           [vehicleId, driverId, displayCode, connectorNo],
         )
       ).rows[0];
       if (!row) throw new ChargingError('not_found');
-      const { operator_id: operatorId, ...connector } = row;
+      const {
+        operator_id: operatorId,
+        charger_kw: chargerKw,
+        rated_kw: ratedKw,
+        vehicle_kw: vehicleKw,
+        model_code: modelCode,
+        model_vendor: modelVendor,
+        model_series: modelSeries,
+        model_min_voltage_v: minV,
+        model_max_voltage_v: maxV,
+        model_max_current_a: maxA,
+        ...connector
+      } = row;
       // BE-50: biểu giá hôm nay của Operator sở hữu trụ, để sheet Start hiện giá trước khi bấm.
       const tariff = (await driverTariffPreviews(c, [String(operatorId)])).get(String(operatorId));
-      return { ...connector, tariff: tariff ?? null };
+      // QA-17: thông số trụ + công suất thực tế với xe đang chọn.
+      const chargerModel =
+        modelCode === null
+          ? null
+          : {
+              code: modelCode,
+              vendor: modelVendor,
+              series: modelSeries,
+              min_voltage_v: minV,
+              max_voltage_v: maxV,
+              max_current_a: maxA,
+            };
+      return {
+        ...connector,
+        tariff: tariff ?? null,
+        charger_model: chargerModel,
+        vehicle_fit: vehicleFit(chargerKw ?? ratedKw, vehicleKw),
+      };
     });
   }
 

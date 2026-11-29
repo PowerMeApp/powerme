@@ -258,6 +258,29 @@ describe('parseRegisterBody / parseOnboardBody — snake_case bodies of the T98 
     }
   });
 
+  it('register QA-17: model_code alone; never together with model / rated_power_kw', () => {
+    expect(parseRegisterBody({ serial_number: 'SIM-1', model_code: 'RHDC120K-YJ-EU' })).toEqual({
+      ok: true,
+      value: { serialNumber: 'SIM-1', modelCode: 'RHDC120K-YJ-EU' },
+    });
+    for (const bad of [
+      { serial_number: 'SIM-1', model_code: 'RHDC120K-YJ-EU', model: 'D1-120' },
+      { serial_number: 'SIM-1', model_code: 'RHDC120K-YJ-EU', rated_power_kw: 120 },
+      { serial_number: 'SIM-1', model_code: 120 },
+      { serial_number: 'SIM-1', model_code: 'x' },
+      { serial_number: 'SIM-1', model_code: 'x'.repeat(21) },
+      { serial_number: 'SIM-1', model_code: 'có dấu' },
+    ])
+      expect(parseRegisterBody(bad)).toMatchObject({ ok: false, error: 'invalid_input' });
+  });
+
+  it('onboard QA-17: connectors may be omitted (the service builds them from the model)', () => {
+    expect(parseOnboardBody({ serial_number: 'SIM-0005', site_id: 3 })).toEqual({
+      ok: true,
+      value: { serialNumber: 'SIM-0005', siteId: 3, connectors: [] },
+    });
+  });
+
   it('onboard: a valid body becomes the service input; the connector count is left to the service', () => {
     expect(
       parseOnboardBody({

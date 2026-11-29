@@ -19,6 +19,7 @@
   --tru-car: #8b908e;
   --tru-glass: #2a2d2c;
   --tru-cable: #b9bcba;
+  --tru-d1-body: #3b4046;
 }
 :root[data-theme='light'] {
   --tru-body: #ffffff;
@@ -26,6 +27,7 @@
   --tru-car: #d3d6d4;
   --tru-glass: #f1f2f0;
   --tru-cable: #2b2d2c;
+  --tru-d1-body: #c4c9ce;
 }
 
 /* ── Khung khối: thẻ hero Graphite + hairline, ánh teal/gold rất nhạt ở hai góc (QA-10) ── */
@@ -111,6 +113,71 @@
   fill: var(--muted);
   font-size: 16px;
 }
+/* ── QA-17: hai dòng máy (catalogue Ruihua). Mặc định (chưa có snapshot) coi như D1. ── */
+#tru .yj-only {
+  display: none;
+}
+#tru[data-series='YJ-EU'] .yj-only {
+  display: inline;
+}
+#tru[data-series='YJ-EU'] .d1-only {
+  display: none;
+}
+/* D1: tủ nhôm xám, vòng bầu dục xanh lá quanh màn hình, nút dừng khẩn đỏ */
+#tru:not([data-series='YJ-EU']) .body {
+  fill: var(--tru-d1-body);
+}
+#tru .d1-ring {
+  fill: none;
+  stroke: #3fbf4f;
+  stroke-width: 5;
+}
+#tru .d1-estop {
+  fill: #d93a2b;
+  stroke: #f2c6c0;
+  stroke-width: 2;
+}
+/* YJ-EU: vỏ trắng (cả ở giao diện tối — trụ thật màu trắng), mái có vạch xanh, đế đen, khung màn dọc */
+#tru[data-series='YJ-EU'] .body {
+  fill: #eef1f3;
+  stroke: #9aa3a8;
+}
+#tru[data-series='YJ-EU'] .brand {
+  fill: #1d2b33;
+}
+#tru[data-series='YJ-EU'] .plate {
+  fill: #4b5960;
+}
+#tru[data-series='YJ-EU'] .vent {
+  stroke: #9aa3a8;
+}
+#tru .yj-canopy {
+  fill: #f7f9fa;
+  stroke: #9aa3a8;
+  stroke-width: 3;
+}
+#tru .yj-strip {
+  stroke: #49c35a;
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+#tru .yj-plinth {
+  fill: #1b1d1f;
+}
+#tru .yj-panel {
+  fill: #111a22;
+  stroke: #2c3a44;
+  stroke-width: 3;
+}
+#tru .yj-tag {
+  fill: #2f8fe0;
+}
+#tru .yj-tag-txt {
+  fill: #ffffff;
+  font-size: 15px;
+  font-weight: 700;
+}
+
 /* LCD luôn tối như màn hình thật, chữ sáng cố định (không đổi theo giao diện) */
 #tru .lcd-bg {
   fill: #0b1620;

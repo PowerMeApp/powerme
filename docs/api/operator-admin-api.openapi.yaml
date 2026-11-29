@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.5.0
+  version: 0.6.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -672,6 +672,11 @@ paths:
       description: |
         Body, kiểm tra và mã lỗi như console `POST /api/admin/charge-points` (T119); phản hồi 201 là
         dòng sổ đăng ký đầy đủ (`RegistryChargePoint`), có `Cache-Control: no-store`.
+
+        **QA-17:** gửi `model_code` (một `code` của `GET /admin/v1/charge-point-models`) thay cho
+        `model` + `rated_power_kw`: `model` = mã đó, công suất lấy từ danh mục, và onboard sẽ tự sinh súng.
+        Mã không có trong danh mục → 400 `unknown_model`; gửi kèm `model` / `rated_power_kw` → 400
+        `invalid_input`.
       requestBody:
         required: true
         content:
@@ -691,6 +696,34 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/v1/charge-point-models:
+    get:
+      tags: [onboarding]
+      operationId: listChargePointModels
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/charge-point-onboarding.ts (QA-17): đọc bảng charge_point_models (migration 0034)'
+      x-owner: Trí
+      x-refs: [UC-ADM-03, FR-15, 'Table 5 #29']
+      summary: Danh mục model trụ để chọn khi đăng ký
+      description: |
+        **QA-17.** 8 model Ruihua (D1, YJ-EU × 60/80/120/160 kW) lấy từ tài liệu nhà sản xuất. Sắp theo
+        `series`, rồi công suất. Không nhận query (400 `invalid_input`). Màn 29 dùng `code` làm giá trị
+        `model_code` của `POST /admin/v1/charge-points`.
+      responses:
+        '200':
+          description: Danh mục
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ChargePointModel' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   /admin/v1/charge-points/{chargePointId}:
     get:
@@ -3450,7 +3483,12 @@ components:
     OnboardRequest:
       type: object
       additionalProperties: false
-      required: [serial_number, site_id, connectors]
+      required: [serial_number, site_id]
+      description: |
+        QA-17: trụ đăng ký theo model (`model_code`) thì bỏ `connectors` được: CSMS sinh `connector_count`
+        súng `connector_type`, mỗi súng tối đa `rated_power_kw` của model. Nếu gửi thì phải khớp model
+        (đúng số súng, đúng loại đầu nối, kW không vượt công suất trụ), sai → 400 `invalid_input`. Trụ
+        khai model tự do (trước QA-17) vẫn bắt buộc 1–2 súng.
       properties:
         serial_number: { type: string, pattern: '^[A-Za-z0-9._-]{3,25}$' }
         site_id:
@@ -3459,7 +3497,6 @@ components:
           description: 'Code hiện tại (parseOnboardBody) chỉ nhận số nguyên, không nhận Id dạng chuỗi (FE-02)'
         connectors:
           type: array
-          minItems: 1
           maxItems: 2
           items: { $ref: '#/components/schemas/ConnectorInput' }
     OnboardResult:
@@ -3518,6 +3555,23 @@ components:
         serial_number: { type: string, pattern: '^[A-Za-z0-9._-]{3,25}$' }
         model: { type: [string, 'null'], maxLength: 20 }
         rated_power_kw: { type: [number, 'null'], exclusiveMinimum: 0 }
+        model_code:
+          type: string
+          pattern: '^[A-Za-z0-9._-]{2,20}$'
+          description: 'QA-17: mã model trong danh mục; không gửi kèm model / rated_power_kw'
+    ChargePointModel:
+      type: object
+      required: [code, vendor, series, rated_power_kw, connector_type, connector_count, min_voltage_v, max_voltage_v, max_current_a]
+      properties:
+        code: { type: string, examples: [RHDC120K-YJ-EU], description: 'Mã nhà sản xuất = BootNotification.chargePointModel' }
+        vendor: { type: string, examples: [Ruihua] }
+        series: { type: string, examples: [D1, YJ-EU] }
+        rated_power_kw: { type: number }
+        connector_type: { type: string, enum: [ccs2, chademo, gbt, type2] }
+        connector_count: { type: integer, enum: [1, 2] }
+        min_voltage_v: { type: integer }
+        max_voltage_v: { type: integer }
+        max_current_a: { type: integer }
     RegistryChargePointPatch:
       type: object
       additionalProperties: false

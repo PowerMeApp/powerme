@@ -16,6 +16,7 @@ import { SessionsService } from '../sessions/sessions.service.js';
 import { DriverChargingService } from '../sessions/driver-charging.service.js';
 import { FaultService } from '../stations/faults/fault.service.js';
 import type { InboundContext } from './inbound-context.js';
+import { BootModelCheckService } from './boot-model-check.service.js';
 import { OfflineAuthCheckService } from './offline-auth-check.service.js';
 import type {
   AuthorizeRequest,
@@ -38,6 +39,8 @@ export class OcppHandlers {
     @Optional() private readonly faults?: FaultService,
     /** T150 / BR-P52. Optional: test cũ dựng handler không có nó → không kiểm, hành vi như trước. */
     @Optional() private readonly offlineAuth?: OfflineAuthCheckService,
+    /** QA-17. Optional: không có → không đối chiếu model, hành vi như trước. */
+    @Optional() private readonly bootModel?: BootModelCheckService,
   ) {}
 
   /** Trả payload CALLRESULT; ném lỗi (RPCError) để ocpp-rpc gửi CALLERROR. */
@@ -150,6 +153,9 @@ export class OcppHandlers {
     this.logger.log(
       `BootNotification ${ctx.identity}: ${req.chargePointVendor} ${req.chargePointModel} fw=${req.firmwareVersion ?? '?'}`,
     );
+    // QA-17: đối chiếu model trụ báo với model đã đăng ký; chỉ cảnh báo, không chặn Boot.
+    if (typeof req.chargePointModel === 'string')
+      void this.bootModel?.check(ctx.identity, req.chargePointModel.slice(0, 50));
     // T150 / BR-P52: kiểm cấu hình authorize offline SAU phản hồi Boot, không chặn nó.
     this.offlineAuth?.scheduleAfterBoot(ctx.identity, ctx.epoch);
     return {

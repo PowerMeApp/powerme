@@ -269,6 +269,8 @@ export interface RegisterBody {
   serialNumber: string;
   model?: string | null;
   ratedPowerKw?: number | null;
+  /** QA-17: mã model trong danh mục; có thì không có model / ratedPowerKw. */
+  modelCode?: string;
 }
 
 function serialField(v: Record<string, unknown>): BodyResult<string> {
@@ -282,10 +284,20 @@ function serialField(v: Record<string, unknown>): BodyResult<string> {
 /** `POST /api/admin/charge-points` body: `{serial_number, model?, rated_power_kw?}`. */
 export function parseRegisterBody(v: unknown): BodyResult<RegisterBody> {
   if (!isPlainObject(v)) return badBody('body must be a JSON object');
-  const extra = unknownKey(v, ['serial_number', 'model', 'rated_power_kw']);
+  const extra = unknownKey(v, ['serial_number', 'model', 'model_code', 'rated_power_kw']);
   if (extra) return badBody(`unknown field ${extra}`);
   const serial = serialField(v);
   if (!serial.ok) return serial;
+  // QA-17: model_code chọn model trong danh mục (charge_point_models); khi đó model và công suất lấy
+  // từ danh mục, nên không nhận kèm model / rated_power_kw tự khai.
+  const modelCode = v['model_code'];
+  if (modelCode !== undefined) {
+    if (typeof modelCode !== 'string' || !/^[A-Za-z0-9._-]{2,20}$/.test(modelCode))
+      return badBody('model_code must be a model code of 2–20 characters');
+    if (v['model'] !== undefined || v['rated_power_kw'] !== undefined)
+      return badBody('model_code replaces model and rated_power_kw');
+    return { ok: true, value: { serialNumber: serial.value, modelCode } };
+  }
   const model = v['model'];
   if (model !== undefined && model !== null && (typeof model !== 'string' || model.length > 20)) {
     return badBody('model must be a string of at most 20 characters');
@@ -326,7 +338,8 @@ export function parseOnboardBody(v: unknown): BodyResult<OnboardBody> {
   if (typeof siteId !== 'number' || !Number.isSafeInteger(siteId) || siteId < 1) {
     return badBody('site_id must be a positive integer');
   }
-  const list = v['connectors'];
+  // QA-17: trụ đăng ký theo model thì được bỏ connectors (service sinh súng theo model).
+  const list = v['connectors'] === undefined ? [] : v['connectors'];
   // Upper bound only to keep the work bounded; the 1–2 rule is the service's (invalid_input).
   if (!Array.isArray(list) || list.length > 8) return badBody('connectors must be an array');
   const connectors: OnboardBody['connectors'] = [];
