@@ -21,6 +21,7 @@ import { CONFIG, CsmsConfig } from '../config.js';
 import { ConsoleCommands } from './console.commands.js';
 import { ConsoleError, createConsoleListener } from './console.http.js';
 import { ConsoleQueries } from './console.queries.js';
+import { AccountClosureService } from '../billing/account-closure.service.js';
 import { LoyaltyService } from '../billing/loyalty.service.js';
 import { EInvoiceService } from '../billing/e-invoice.service.js';
 import { RefundService } from '../billing/refund.service.js';
@@ -56,6 +57,8 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly eInvoices?: EInvoiceService,
     /** T32 hoàn tiền thủ công: route Admin ghi nhận hoàn (confirm / fail / redo). */
     @Optional() private readonly refunds?: RefundService,
+    /** T162: tài xế đóng tài khoản (BillingModule). */
+    @Optional() private readonly accountClosure?: AccountClosureService,
   ) {}
 
   /** WF-05 (T119): the onboarding service, or 503 when this server was built without it (tests). */
@@ -152,6 +155,7 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
               faults: this.faults,
               loyalty: this.loyalty,
               eInvoices: this.eInvoices,
+              accountClosure: this.accountClosure,
             },
           )
         : null;

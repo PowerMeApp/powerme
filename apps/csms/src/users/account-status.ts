@@ -2,9 +2,10 @@
  * Khoá đăng nhập tài xế khi đóng tài khoản (T162, WF-02 D6 h; `UserAccountService.disableLogin` của
  * CD-2). Ân (chủ WF-05) đồng ý dùng `users.account_status = 'closed'` (enum đã có).
  *
- * - Access token cũ: `authenticateDriver` đọc `account_status` mỗi request → 403 `forbidden` ngay.
- * - Refresh token cũ: `token_version` tăng → `DriverAccounts.refresh` trả 401 `invalid_refresh_token`
- *   (so version trước khi xét `account_status`), như "đăng xuất mọi thiết bị".
+ * - Access token cũ: `token_version` tăng → `authenticateDriver` trả 401 `unauthorized` ngay (so `ver`
+ *   trước `account_status`); token không có claim `ver` (phát trước 0033) → 403 `forbidden` vì status.
+ * - Refresh token cũ: `DriverAccounts.refresh` trả 401 `invalid_refresh_token` (cùng thứ tự kiểm),
+ *   như "đăng xuất mọi thiết bị".
  * - Đăng nhập lại (email / SĐT): `DriverAccounts.login` trả 403 `account_locked`.
  * - Admin `unlock` không mở lại tài khoản `closed`.
  *
