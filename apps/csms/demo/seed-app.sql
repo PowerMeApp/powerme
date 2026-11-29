@@ -52,6 +52,25 @@ CROSS JOIN (VALUES
 WHERE o.tax_code = '0312345678'
 ON CONFLICT ON CONSTRAINT sites_site_code_key DO NOTHING;
 
+-- QA-15: trạm TRỐNG (chưa có trụ) cho kịch bản demo "lắp trụ ở khu vực chưa có trụ" -----------
+--   Admin khai serial (màn 29) → operator onboard trụ vào trạm này (màn 19) → "Nối bằng simulator"
+--   (QA-13) → trụ hiện trên trang tổng HMI và nối OCPP (awaiting_connection → in_service) → tài xế
+--   tải lại bản đồ thì thấy trạm mới. Trạm không có trụ in_service thì station-search không trả,
+--   nên trước khi onboard bản đồ không có gì ở đây.
+--   Chưa có chức năng gỡ trụ, nên mỗi lần diễn tập trên staging "dùng hết" một trạm: ĐH FPT TP.HCM
+--   để dành cho buổi hội đồng; Đà Nẵng và Cần Thơ cho các lần diễn tập. Không có trụ / súng nào ở đây.
+--   Mã site mở đầu bằng tỉnh (HCM/DN/CT) vì mã in trên trụ lấy tỉnh từ đó (PM-<model>-<tỉnh>-<nnnn>).
+INSERT INTO sites (site_code, operator_id, site_name, vinfast_only, address, latitude, longitude)
+SELECT v.code, o.id, v.name, false, v.address, v.lat, v.lng
+FROM operators o
+CROSS JOIN (VALUES
+  ('HCM-ONB-FPT-01', 'PowerMe Dai hoc FPT TP.HCM', 'Lo E2a-7, Duong D1, Khu Cong nghe cao, Phuong Long Thanh My, TP Thu Duc, TP.HCM', 10.841100, 106.809800),
+  ('DN-ONB-FPT-01',  'PowerMe Dai hoc FPT Da Nang', 'Khu do thi FPT City, Phuong Hoa Hai, Quan Ngu Hanh Son, Da Nang',               15.968600, 108.260800),
+  ('CT-ONB-FPT-01',  'PowerMe Dai hoc FPT Can Tho', '600 Nguyen Van Cu noi dai, Phuong An Binh, Quan Ninh Kieu, Can Tho',          10.012500, 105.732400)
+) AS v(code, name, address, lat, lng)
+WHERE o.tax_code = '0312345678'
+ON CONFLICT ON CONSTRAINT sites_site_code_key DO NOTHING;
+
 -- Trụ: in_service, không credential, chưa từng kết nối (xem đầu file) -----------------------
 INSERT INTO charge_points (
   serial_number, display_code, site_id, model, firmware_version, rated_power_kw,
