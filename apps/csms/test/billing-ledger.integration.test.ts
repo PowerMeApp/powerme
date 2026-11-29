@@ -319,6 +319,54 @@ describeDb('billing: sổ cái credit và loyalty earn (T32 Phần 3)', () => {
       expect(err).toBeInstanceOf(CreditAccountNotFound);
     });
 
+    it.each([
+      ['adjustment', 1000, {}],
+      ['top_up', 1000, { adjustmentReason: 'manual' }],
+      ['refund', -1000, { adjustmentReason: 'closure_waiver' }],
+      ['session_debit', 0, { adjustmentReason: 'closure_non_refundable' }],
+      ['adjustment', 1000, { adjustmentReason: 'khac' }],
+    ] as const)(
+      'T162: %s %p với %j → missing_reference (lý do có ⇔ adjustment), DB không đổi',
+      async (type, amount, ref) => {
+        const err = await rejection(
+          inTx((c) =>
+            ledger.post(c, accountA, type, amount, ref as Parameters<typeof ledger.post>[4]),
+          ),
+        );
+        expect(err).toBeInstanceOf(LedgerPostRejected);
+        expect((err as LedgerPostRejected).reason).toBe('missing_reference');
+        expect(await ledgerRows(accountA)).toEqual([]);
+      },
+    );
+
+    it('T162: adjustment ghi đúng adjustment_reason; loại khác để NULL', async () => {
+      await inTx((c) =>
+        ledger.post(c, accountA, 'adjustment', 9000, { adjustmentReason: 'manual' }),
+      );
+      await inTx((c) =>
+        ledger.post(c, accountA, 'adjustment', -4000, { adjustmentReason: 'closure_waiver' }),
+      );
+      await inTx((c) =>
+        ledger.post(c, accountA, 'adjustment', -1000, {
+          adjustmentReason: 'closure_non_refundable',
+        }),
+      );
+      await inTx((c) => ledger.post(c, accountA, 'refund', -2000, {}));
+      expect(
+        await q(
+          `SELECT transaction_type::text AS type, adjustment_reason::text AS reason, amount_vnd::int AS amount
+           FROM credit_transactions WHERE credit_account_id=$1 ORDER BY entry_no`,
+          [accountA],
+        ),
+      ).toEqual([
+        { type: 'adjustment', reason: 'manual', amount: 9000 },
+        { type: 'adjustment', reason: 'closure_waiver', amount: -4000 },
+        { type: 'adjustment', reason: 'closure_non_refundable', amount: -1000 },
+        { type: 'refund', reason: null, amount: -2000 },
+      ]);
+      await expectInvariant(accountA);
+    });
+
     it('reference_mismatch: top-up của tài khoản khác, top-up không có, phiên của tài xế khác', async () => {
       const tB = await newTopUp(accountB);
       const sB = await newSession(driverB);

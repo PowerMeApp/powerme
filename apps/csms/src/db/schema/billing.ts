@@ -27,6 +27,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import {
   creditAccountStatusEnum,
+  creditAdjustmentReasonEnum,
   creditTransactionTypeEnum,
   eInvoiceErrorKindEnum,
   eInvoiceStatusEnum,
@@ -236,6 +237,11 @@ export const creditTransactions = pgTable(
      * transaction_type = 'reservation_fee'; UNIQUE ⇒ mỗi reservation tối đa một khoản phí.
      */
     reservationId: bigint('reservation_id', { mode: 'number' }).references(() => reservations.id),
+    /**
+     * Lý do của dòng `adjustment` (migration 0036, T162): bắt buộc ⇔ transaction_type = 'adjustment'.
+     * `manual` = ghi tay / test / dòng có trước 0036; `closure_*` = ghi lúc đóng tài khoản (D6).
+     */
+    adjustmentReason: creditAdjustmentReasonEnum('adjustment_reason'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -261,6 +267,11 @@ export const creditTransactions = pgTable(
     check(
       'credit_transactions_reservation_fee_check',
       sql`(${t.transactionType} = 'reservation_fee') = (${t.reservationId} IS NOT NULL)`,
+    ),
+    // T162 (0036): adjustment luôn có lý do, loại khác không có.
+    check(
+      'credit_transactions_adjustment_reason_check',
+      sql`(${t.transactionType} = 'adjustment') = (${t.adjustmentReason} IS NOT NULL)`,
     ),
   ],
 );

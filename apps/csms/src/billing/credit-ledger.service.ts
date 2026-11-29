@@ -32,11 +32,21 @@ export type CreditTransactionType =
 
 export type CreditAccountStatus = 'active' | 'in_shortfall' | 'closed';
 
+/**
+ * Lý do của dòng `adjustment` (enum `credit_adjustment_reason`, migration 0036, T162).
+ * - `manual`: dòng ghi tay / dữ liệu test / dòng có trước 0036; không code nghiệp vụ nào ghi.
+ * - `closure_non_refundable`: phần dư không hoàn được lúc đóng tài khoản (D6 d).
+ * - `closure_waiver`: tài xế chọn từ bỏ số dư lúc đóng (D-AG).
+ */
+export type CreditAdjustmentReason = 'manual' | 'closure_non_refundable' | 'closure_waiver';
+
 export interface LedgerRef {
   topUpId?: number;
   sessionId?: number;
   /** Bắt buộc khi và chỉ khi `reservation_fee` (CHECK `credit_transactions_reservation_fee_check`). */
   reservationId?: number;
+  /** Bắt buộc khi và chỉ khi `adjustment` (CHECK `credit_transactions_adjustment_reason_check`, 0036). */
+  adjustmentReason?: CreditAdjustmentReason;
 }
 
 export interface PostedEntry extends LedgerEntry {
@@ -71,6 +81,12 @@ const SIGN_OK: Record<CreditTransactionType, (amount: number) => boolean> = {
 /** Tài khoản closed chỉ nhận các loại này (D6). */
 const CLOSED_ALLOWED: ReadonlySet<CreditTransactionType> = new Set(['refund', 'adjustment']);
 
+const ADJUSTMENT_REASONS: ReadonlySet<string> = new Set<CreditAdjustmentReason>([
+  'manual',
+  'closure_non_refundable',
+  'closure_waiver',
+]);
+
 const nullableNumber = (v: string | null) => (v === null ? null : Number(v));
 
 function toEntry(r: LedgerRow): LedgerEntry {
@@ -95,8 +111,8 @@ export class CreditLedgerService {
   /**
    * Ghi một dòng sổ cái và cập nhật snapshot, trong transaction của bên gọi.
    *
-   * @throws LedgerPostRejected sai dấu / thiếu tham chiếu / tham chiếu không thuộc tài khoản /
-   *   tài khoản closed nhận loại không cho phép hoặc bị âm.
+   * @throws LedgerPostRejected sai dấu / thiếu tham chiếu (gồm `adjustmentReason` có ↔ `adjustment`) /
+   *   tham chiếu không thuộc tài khoản / tài khoản closed nhận loại không cho phép hoặc bị âm.
    * @throws CreditAccountNotFound
    * @throws LedgerEntryExists đã có dòng cùng (top-up, loại), session_debit cùng phiên, hoặc
    *   reservation_fee cùng reservation.
@@ -115,7 +131,9 @@ export class CreditLedgerService {
     if (
       (type === 'top_up' && !isId(ref.topUpId)) ||
       (type === 'session_debit' && !isId(ref.sessionId)) ||
-      (type === 'reservation_fee') !== isId(ref.reservationId)
+      (type === 'reservation_fee') !== isId(ref.reservationId) ||
+      (type === 'adjustment') !== (ref.adjustmentReason !== undefined) ||
+      (ref.adjustmentReason !== undefined && !ADJUSTMENT_REASONS.has(ref.adjustmentReason))
     ) {
       throw new LedgerPostRejected('missing_reference');
     }
@@ -196,8 +214,8 @@ export class CreditLedgerService {
     const row = (
       await tx.query<LedgerRow>(
         `INSERT INTO credit_transactions(credit_account_id,entry_no,transaction_type,amount_vnd,
-           balance_after_vnd,top_up_id,session_id,reservation_id)
-         SELECT $1,coalesce(max(entry_no),0)+1,$2,$3,$4,$5,$6,$7 FROM credit_transactions
+           balance_after_vnd,top_up_id,session_id,reservation_id,adjustment_reason)
+         SELECT $1,coalesce(max(entry_no),0)+1,$2,$3,$4,$5,$6,$7,$8 FROM credit_transactions
          WHERE credit_account_id=$1 RETURNING ${LEDGER_COLUMNS}`,
         [
           accountId,
@@ -207,6 +225,7 @@ export class CreditLedgerService {
           ref.topUpId ?? null,
           ref.sessionId ?? null,
           ref.reservationId ?? null,
+          ref.adjustmentReason ?? null,
         ],
       )
     ).rows[0]!;
