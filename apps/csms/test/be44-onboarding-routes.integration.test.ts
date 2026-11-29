@@ -13,6 +13,8 @@
  * Needs DATABASE_URL (own test DB — the schema is dropped); otherwise skipped.
  */
 import { randomBytes } from 'node:crypto';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { Logger } from '@nestjs/common';
 import { SignJWT } from 'jose';
 import { loadConfig, type CsmsConfig } from '../src/config.js';
@@ -250,8 +252,38 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
   });
 
   it('201 staff onboards onto its own site; the credential is returned once and only hashed', async () => {
-    const r = await call('POST', ONBOARD, tokens['techa'], onboardBody('siteA'));
+    // QA-16: môi trường có simulator → onboard xong CSMS báo trụ "chờ kích hoạt", KHÔNG kèm mật khẩu.
+    const seen: { url?: string; body: string }[] = [];
+    const sim = http.createServer((req, res) => {
+      let b = '';
+      req.on('data', (c) => (b += c));
+      req.on('end', () => {
+        seen.push({ url: req.url, body: b });
+        res.writeHead(201, { 'content-type': 'application/json' }).end('{"ok":true}');
+      });
+    });
+    await new Promise<void>((ok) => sim.listen(0, '127.0.0.1', ok));
+    const prev = process.env['SIMULATOR_HMI_URL'];
+    process.env['SIMULATOR_HMI_URL'] = `http://127.0.0.1:${(sim.address() as AddressInfo).port}`;
+    let r;
+    try {
+      r = await call('POST', ONBOARD, tokens['techa'], onboardBody('siteA'));
+    } finally {
+      if (prev === undefined) delete process.env['SIMULATOR_HMI_URL'];
+      else process.env['SIMULATOR_HMI_URL'] = prev;
+      await new Promise((ok) => sim.close(ok));
+    }
     expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ simulator_available: true, simulator_pending: true });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.url).toBe('/api/stations/pending');
+    expect(JSON.parse(seen[0]!.body)).toMatchObject({
+      username: SERIAL,
+      spec: 'dc120:120/60',
+      code: 'PM-D1-HCM-0001',
+    });
+    expect(seen[0]!.body).not.toContain('password');
+    expect(seen[0]!.body).not.toContain(r.body.password);
     expect(r.headers.get('cache-control')).toBe('no-store');
     expect(r.body).toMatchObject({
       display_code: 'PM-D1-HCM-0001',
