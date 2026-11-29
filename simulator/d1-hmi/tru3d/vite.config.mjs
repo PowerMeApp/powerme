@@ -39,7 +39,8 @@ export default defineConfig({
         format: 'es',
         entryFileNames: 'tru3d.js',
         inlineDynamicImports: true,
-        paths: { three: '/vendor/three/three.module.js' },
+        // Tương đối với /tru3d/tru3d.js (QA-17: chạy được dưới /sim/).
+        paths: { three: '../vendor/three/three.module.js' },
       },
     },
   },
