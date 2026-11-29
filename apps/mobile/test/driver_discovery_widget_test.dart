@@ -52,11 +52,21 @@ Future<void> _tap(
   bool settle = true,
 }) async {
   await tester.pump();
-  if (finder.evaluate().isEmpty) {
+  if (finder.hitTestable().evaluate().isEmpty) {
+    final scrollable = find
+        .byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        )
+        .hitTestable()
+        .last;
+    tester.state<ScrollableState>(scrollable).position.jumpTo(0);
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
-      finder,
+      finder.hitTestable(),
       200,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: scrollable,
     );
   }
   await Scrollable.ensureVisible(tester.element(finder), alignment: .5);
@@ -918,6 +928,11 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       await _tap(tester, _key('suggestion-result-31'));
+      await tester.scrollUntilVisible(
+        find.text('Cổng tương thích'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Cổng tương thích'), findsOneWidget);
       expect(fixture.requests.any((r) => r.path.endsWith('/route')), false);
     },
@@ -1003,7 +1018,7 @@ void main() {
       expect(newest.uri.queryParameters, containsPair('q', ''));
       expect(newest.uri.queryParameters, isNot(contains('latitude')));
       await _tap(tester, _key('station-result-31'));
-      final router = GoRouter.of(tester.element(find.text('Cổng tương thích')));
+      final router = GoRouter.of(tester.element(find.byType(Scaffold).last));
       container.read(authControllerProvider.notifier).signOut();
       await tester.pumpAndSettle();
       accountId = '82';

@@ -87,6 +87,7 @@ void main() {
       router.go('/profile');
       await tester.pumpAndSettle();
       await tap(tester, find.byKey(const Key('logout')));
+      await tap(tester, find.byKey(const Key('logout-device-option')));
       await tap(tester, find.byKey(const Key('confirm-logout')));
       expect(find.byKey(const Key('auth-email')), findsOneWidget);
       expect(find.text('Minh Nguyễn'), findsNothing);
