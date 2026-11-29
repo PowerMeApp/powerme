@@ -8,6 +8,7 @@ class DriverProfile {
     required this.displayName,
     required this.language,
     this.email = '',
+    this.phoneNumber,
     this.vehicles = const [],
     this.selectedVehicleId,
     this.revision = 0,
@@ -19,6 +20,7 @@ class DriverProfile {
     language: AppLanguage.vietnamese,
   );
   final String email;
+  final String? phoneNumber;
   final AppLanguage language;
   final List<Vehicle> vehicles;
   final String? selectedVehicleId;
@@ -47,6 +49,7 @@ class DriverProfile {
   }) => DriverProfile(
     displayName: displayName ?? this.displayName,
     email: email,
+    phoneNumber: phoneNumber,
     language: language ?? this.language,
     vehicles: List.unmodifiable(vehicles ?? this.vehicles),
     selectedVehicleId: selectedVehicleId ?? this.selectedVehicleId,

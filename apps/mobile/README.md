@@ -1,5 +1,20 @@
 # @powerme/mobile — App tài xế PowerMe (WP3)
 
+## Phase 2 — hồ sơ và đăng xuất BE-49, 29/11/2026
+
+Tài khoản → Sửa hồ sơ dùng GET/PATCH `/me/profile`: email chỉ đọc, họ tên/số điện thoại theo §6b, blank gỡ số, chỉ gửi field đã đổi. Xung đột số không lưu một phần hoặc mất draft; chỉ phản hồi server cập nhật tên. Giữ xe, ngôn ngữ và năm tab. Đăng xuất thiết bị này gọi `/auth/logout` không Bearer rồi luôn local clear; Đăng xuất mọi thiết bị có xác nhận và `/me/logout-all` Bearer, chỉ 204 xác nhận thu hồi. Internal cleanup giữ thuần local, late response/scope/refresh guards còn nguyên.
+
+Kiểm tra từ `apps/mobile` bằng SDK/cache hiện có; không resolve dependency:
+
+```sh
+flutter test --no-pub --concurrency=1 --reporter expanded test/phase2_profile_api_test.dart test/phase2_profile_widget_test.dart test/driver_api_session_test.dart test/profile_controller_test.dart test/auth_profile_test.dart test/auth_profile_widget_test.dart test/phone_auth_test.dart test/phone_auth_widget_test.dart test/driver_language_test.dart test/driver_vehicle_api_test.dart test/driver_vehicle_widget_test.dart
+flutter analyze --no-pub
+dart format --output=none --set-exit-if-changed lib test tool
+flutter test --no-pub --concurrency=1 --reporter expanded test/phase2_profile_api_test.dart test/phase2_profile_widget_test.dart test/phase1_refund_rfid_test.dart
+```
+
+Capture tùy chọn: `tool/capture_phase2_test.dart`, dart-defines `POWERME_PHASE2_CAPTURE` (output directory), `POWERME_PREVIEW_FONTS` (SDK fonts). Bounded 390px VI/100%, 320px EN/200% và simulated keyboard; offscreen API fixtures, không native keyboard/device/staging. Local: **117/117 focused** và **61/61 Phase 2 + Phase 1 confirmation** pass, gồm 28 ca mới; analyzer sạch, format 225 files/0 thay đổi. Capture **2/2 pass**, bốn frame đã xem. Single-line editable fields ở 200% cuộn ngang; email wrap, Save ≥48dp và hit-testable với keyboard inset. Chồng nhãn năm tab ở 200% là giới hạn cũ ngoài slice. Full suite/web build không chạy lại trong phạm vi này; CI/native/staging và live auth/backend/DB/financial/provider chưa nghiệm thu.
+
 ## Phase 1 — trạng thái hoàn tiền và credit RFID, 29/11/2026
 
 Top-up đọc `refund_status` tùy chọn từ GET: chưa có/requested → đang hoàn, failed → cần hỗ trợ, done → Admin đã ghi nhận kết quả hoàn thủ công; chưa bảo đảm tiền về ngân hàng. Kiểm tra lại chỉ GET, không tự hoàn/mở checkout. Wording theo backend manual RefundService và SRS BR-P51, thay mô tả auto-VNPay cũ trong hợp đồng §14.

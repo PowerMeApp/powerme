@@ -88,6 +88,67 @@ class DriverApiSession {
     return _refreshAccount(_activeSession());
   }
 
+  Future<DriverAccountResponse> readProfile() => _personalProfile();
+
+  Future<DriverAccountResponse> updateProfile(Map<String, Object?> fields) =>
+      _personalProfile(fields);
+
+  Future<DriverAccountResponse> _personalProfile([
+    Map<String, Object?>? fields,
+  ]) async {
+    final session = _activeSession();
+    final json = await _withProtectedSession(
+      session,
+      (token) => _request(
+        session,
+        'me/profile',
+        method: fields == null ? 'GET' : 'PATCH',
+        expectedStatus: 200,
+        accessToken: token,
+        body: fields,
+      ),
+    );
+    _requireCurrent(session);
+    final profile = DriverPersonalProfileResponse.fromJson(json);
+    if (profile.id != session.account!.id) {
+      _end(session, DriverSessionEnd.expired);
+      throw _sessionEnded;
+    }
+    return session.account = session.account!.withProfile(profile);
+  }
+
+  Future<void> logout() async {
+    final session = _activeSession();
+    try {
+      await _send(
+        session,
+        'auth/logout',
+        method: 'POST',
+        expectedStatus: 204,
+        body: {'refresh_token': session.refreshToken},
+      );
+    } on DriverApiException {
+      // Local logout completes even if revocation cannot be confirmed.
+    } finally {
+      if (identical(_session, session)) signOut();
+    }
+  }
+
+  Future<void> logoutAll() async {
+    final session = _activeSession();
+    await _withProtectedSession(
+      session,
+      (token) => _send(
+        session,
+        'me/logout-all',
+        method: 'POST',
+        expectedStatus: 204,
+        accessToken: token,
+      ),
+    );
+    if (identical(_session, session)) signOut();
+  }
+
   _Session _activeSession() {
     final session = _session;
     if (session == null || session.account == null) throw _sessionEnded;
@@ -102,8 +163,9 @@ class DriverApiSession {
       _end(session, DriverSessionEnd.expired);
       throw _sessionEnded;
     }
-    session.account = account;
-    return account;
+    final merged = account.retainingContacts(session.account!);
+    session.account = merged;
+    return merged;
   }
 
   Future<DriverAccountResponse> _readMe(_Session session) async =>

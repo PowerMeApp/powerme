@@ -15,6 +15,7 @@ enum AuthFailure {
   profileUnavailable,
   registrationUnavailable,
   registrationUnconfirmed,
+  logoutAllFailed,
 }
 
 class AuthException implements Exception {
@@ -44,6 +45,11 @@ abstract interface class AuthRepository {
   Future<String> signIn(String identifier, String password);
   Future<String> register(Registration registration);
   void signOut();
+}
+
+abstract interface class UserLogoutRepository {
+  Future<void> logout();
+  Future<void> logoutAll();
 }
 
 abstract interface class AuthSessionEvents {

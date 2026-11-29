@@ -49,6 +49,35 @@ class ProfileController extends Notifier<ProfileState> {
     );
   }
 
+  Future<bool> loadPersonalProfile({
+    void Function(ProfileFailure)? onFailure,
+  }) => _change(
+    (repo, _) async {
+      if (repo case PersonalProfileRepository personal) {
+        if (state.failure?.needsRefresh == true) {
+          if (repo case RefreshableProfileRepository refreshable) {
+            await refreshable.refresh();
+          }
+        }
+        return personal.loadPersonalProfile();
+      }
+      throw const ProfileException(ProfileFailure.unavailable);
+    },
+    reading: true,
+    onFailure: onFailure,
+  );
+
+  Future<bool> updatePersonalProfile(
+    String name,
+    String phone, {
+    void Function(ProfileFailure)? onFailure,
+  }) => _change((repo, _) {
+    if (repo case PersonalProfileRepository personal) {
+      return personal.updatePersonalProfile(name, phone);
+    }
+    throw const ProfileException(ProfileFailure.unavailable);
+  }, onFailure: onFailure);
+
   Future<bool> updateName(String name) =>
       _change((repo, revision) => repo.updateName(name, revision));
   Future<bool> saveVehicle(VehicleDraft draft, String? id) =>
