@@ -1,3 +1,4 @@
+import 'station_tariff.dart';
 import 'map_location.dart';
 import 'station_route.dart';
 
@@ -52,6 +53,7 @@ class Station {
     this.vinfastOnly = false,
     this.operatorName = 'PowerMe',
     this.tariffVndPerKwh,
+    this.tariff,
     this.reportedIssue = false,
     this.location,
     this.mapX = 0.5,
@@ -68,6 +70,7 @@ class Station {
   final bool vinfastOnly;
   final String operatorName;
   final int? tariffVndPerKwh;
+  final StationTariff? tariff;
   final bool reportedIssue;
   final MapLocation? location;
   final double mapX;

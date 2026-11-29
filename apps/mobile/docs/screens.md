@@ -1,5 +1,13 @@
 # Coding reference 1 — màn hình và chức năng WP3
 
+## Phase 3 — điểm thưởng T149 và biểu giá BE-50, 29/11/2026
+
+Views 5/8/15 → FR-03/04/17, UC-CHG-01/02, UC-PAY-03/04, BR-P02/P18/P19/P34–37, NFR-SEC-01/US-01 → PKG-3 Stations/Charging/Loyalty, [Driver API §14a/18](../../../docs/api/DRIVER-API-HOP-DONG.md). Loyalty đọc GET `/loyalty` và lịch sử phân trang riêng: số khả dụng, status none = 0, tổng tích/đổi ròng, lô hết hạn trong 30 ngày và as-of đều từ server. Không cộng lịch sử suy số dư hoặc dùng quote dò số dư. Hiện đủ earn/redeem/restore/expire/adjust 0 có dấu; refresh đầu màn tải lại cả hai phần, retry lịch sử giữ balance. Giữ trợ giúp minimum 500, quote nạp/đổi điểm và refresh sau top-up.
+
+Station list và QR lookup decode cùng nullable tariff typed; màn chi tiết API và xác nhận đầu sạc hiện current/unknown, ngày ICT, mọi khoảng giờ kể cả band lặp, giá giữ tạm tối đa và giá operator niêm yết, không khẳng định VAT. Null/thiếu tariff, lookup đang tải hoặc lỗi chặn Start ở UI/controller. Đến boundary server hoặc mở lại màn yêu cầu đọc mới; chi tiết chỉ lookup connector, không lặp Search/Route có phí. Refresh giá giữ mode/limit draft theo connector ID; auth/selection/cancel/late-response guards còn nguyên. Loading/error không nhận là operator chưa cấu hình; lỗi chỉ retry khi người dùng yêu cầu.
+
+Local acceptance: các nhóm focused đã chọn đều xanh sau sửa hai scroll helper của discovery cho card cao hơn; 210 ca riêng biệt qua các lượt bounded, 25/25 confirmation cuối. Analyzer sạch, format 234/0; 2 capture cases/8 PNG (VI 390/100%, EN 320/200%) đã xem. Đây là fixture/offscreen, pending staging/native/CI và nghiệm thu FR/NFR; full local suite/web không chạy lại. README ghi lệnh và giới hạn; diagram footer planned/mock là lịch sử, không thay contract hiện tại.
+
 ## Phase 2 — hồ sơ và đăng xuất BE-49, 29/11/2026
 
 View 10 mobile / SRS view 13 → FR-02, UC-ACC-02/03/05, BR-P03/16/17, NFR-SEC-01/US-02 → Profile/Auth/Shared UI theo PKG-3; extension signature/provenance ở [architecture](architecture.md#phase-2--hồ-sơ-và-đăng-xuất-be-49-29112026). Giữ năm tab, brand và VI/EN; dùng form/route sẵn có, không app/fallback mới.

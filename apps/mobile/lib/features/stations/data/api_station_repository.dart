@@ -1,3 +1,4 @@
+import 'driver_tariff.dart';
 import 'dart:async';
 
 import 'package:dio/dio.dart';
@@ -346,6 +347,7 @@ StationSearchHit _station(Map<String, dynamic> json, Set<String> ids) {
       availableCount: available,
       connectors: connectors,
       vinfastOnly: json['vinfast_only'] == true,
+      tariff: driverTariff(json['tariff']),
       location: _location(json['latitude'], json['longitude']),
     ),
     bestConnector: best,

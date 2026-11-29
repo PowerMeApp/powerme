@@ -52,6 +52,13 @@ Future<void> _tap(
   bool settle = true,
 }) async {
   await tester.pump();
+  if (finder.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      finder,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+  }
   await Scrollable.ensureVisible(tester.element(finder), alignment: .5);
   await tester.pump();
   await tester.tap(finder);
@@ -609,6 +616,11 @@ void main() {
       );
       expect(_requests(fixture, 'stations/31/route'), isEmpty);
       await _tap(tester, _key('station-result-31'));
+      await tester.scrollUntilVisible(
+        find.text('Trụ TRU-12 · Cổng 1'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Trụ TRU-11 · Cổng 1'), findsOneWidget);
       expect(find.text('Trụ TRU-12 · Cổng 1'), findsOneWidget);
       expect(find.textContaining('Dữ liệu có thể đã cũ'), findsOneWidget);

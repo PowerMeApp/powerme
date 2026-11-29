@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/l10n/app_copy.dart';
+import '../domain/loyalty.dart';
 import '../../../core/theme/powerme_theme.dart';
 import '../../../core/widgets/driver_task_page.dart';
 import '../../../core/widgets/flow_page.dart';
@@ -123,7 +124,9 @@ class _LoyaltyScreenState extends ConsumerState<LoyaltyScreen>
                       tooltip: view.unavailable
                           ? copy.text('Thử lại', 'Try again')
                           : copy.text('Cập nhật điểm', 'Refresh points'),
-                      onPressed: view.loading ? null : _controller.refresh,
+                      onPressed: view.loading || view.historyLoading
+                          ? null
+                          : _controller.refresh,
                       icon: const Icon(Icons.refresh_rounded),
                     );
                     if (box.maxWidth < 280 ||
@@ -232,6 +235,50 @@ class _LoyaltyScreenState extends ConsumerState<LoyaltyScreen>
               ],
             ),
           ),
+          if (view.balance case final balance?) ...[
+            const SizedBox(height: 16),
+            InfoCard(
+              children: [
+                ValueLine(
+                  copy.text('Tổng đã tích', 'Total earned'),
+                  '${balance.earnedTotal}',
+                ),
+                ValueLine(
+                  copy.text('Đã dùng (ròng)', 'Redeemed (net)'),
+                  '${balance.redeemedTotal}',
+                ),
+                Text(
+                  copy.text(
+                    'Hết hạn trong ${balance.expiringWithinDays} ngày',
+                    'Expiring within ${balance.expiringWithinDays} days',
+                  ),
+                  style: text.titleMedium,
+                ),
+                Text(
+                  '${balance.expiringSoonPoints} ${copy.text('điểm', 'points')}',
+                  key: const Key('loyalty-expiring'),
+                ),
+                if (balance.expiringSoon.isEmpty)
+                  Text(
+                    copy.text(
+                      'Không có điểm sắp hết hạn.',
+                      'No points expiring soon.',
+                    ),
+                  ),
+                for (final lot in balance.expiringSoon)
+                  Text(
+                    '${lot.points} ${copy.text('điểm', 'points')} · ${ictDateTime(lot.expiresAt)}',
+                  ),
+                Text(
+                  copy.text(
+                    'Tính đến ${ictDateTime(balance.asOf)}',
+                    'As of ${ictDateTime(balance.asOf)}',
+                  ),
+                  style: text.bodySmall,
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 20),
           FilledButton.icon(
             key: const Key('redeem-points'),
@@ -242,6 +289,8 @@ class _LoyaltyScreenState extends ConsumerState<LoyaltyScreen>
               textAlign: TextAlign.center,
             ),
           ),
+          const SizedBox(height: 24),
+          _LoyaltyHistory(copy: copy, view: view, controller: _controller),
           const SizedBox(height: 24),
           InfoCard(
             spacing: 16,
@@ -284,6 +333,114 @@ class _LoyaltyScreenState extends ConsumerState<LoyaltyScreen>
           ),
         ],
       ),
+    );
+  }
+}
+
+class _LoyaltyHistory extends StatelessWidget {
+  const _LoyaltyHistory({
+    required this.copy,
+    required this.view,
+    required this.controller,
+  });
+  final AppCopy copy;
+  final LoyaltyView view;
+  final LoyaltyController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final history = view.history;
+    return InfoCard(
+      children: [
+        Semantics(
+          header: true,
+          child: Text(
+            copy.text('Lịch sử điểm', 'Points history'),
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+        ),
+        if (view.historyLoading)
+          LinearProgressIndicator(
+            semanticsLabel: copy.text(
+              'Đang tải lịch sử điểm',
+              'Loading points history',
+            ),
+          ),
+        if (view.historyUnavailable) ...[
+          FailureNotice(
+            copy.text(
+              'Chưa tải được lịch sử điểm.',
+              'Could not load points history.',
+            ),
+          ),
+          OutlinedButton(
+            key: const Key('loyalty-history-retry'),
+            onPressed: view.historyLoading ? null : controller.retryHistory,
+            child: Text(copy.text('Thử lại lịch sử', 'Retry history')),
+          ),
+        ],
+        if (history != null) ...[
+          if (history.items.isEmpty)
+            Text(
+              copy.text(
+                'Chưa có giao dịch điểm trên trang này.',
+                'No points transactions on this page.',
+              ),
+            ),
+          for (final entry in history.items) ...[
+            const Divider(),
+            Text(switch (entry.kind) {
+              LoyaltyTransactionKind.earn => copy.text('Tích điểm', 'Earned'),
+              LoyaltyTransactionKind.redeem => copy.text(
+                'Đổi điểm',
+                'Redeemed',
+              ),
+              LoyaltyTransactionKind.restore => copy.text(
+                'Trả lại điểm',
+                'Restored',
+              ),
+              LoyaltyTransactionKind.expire => copy.text('Hết hạn', 'Expired'),
+              LoyaltyTransactionKind.adjust => copy.text(
+                'Điều chỉnh (không đổi điểm)',
+                'Adjustment (no points change)',
+              ),
+            }, style: Theme.of(context).textTheme.titleMedium),
+            Text(
+              '${entry.points > 0 ? '+' : ''}${entry.points} ${copy.text('điểm', 'points')}',
+              key: ValueKey(('loyalty-entry', entry.id)),
+            ),
+            Text(ictDateTime(entry.createdAt)),
+            if (entry.expiresAt case final expires?)
+              Text(
+                copy.text(
+                  'Hạn điểm: ${ictDateTime(expires)}',
+                  'Points expiry: ${ictDateTime(expires)}',
+                ),
+              ),
+          ],
+          Text(copy.text('Trang ${history.page}', 'Page ${history.page}')),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton(
+                key: const Key('loyalty-history-previous'),
+                onPressed: view.historyLoading || history.page <= 1
+                    ? null
+                    : () => controller.historyPage(history.page - 1),
+                child: Text(copy.text('Trang trước', 'Previous page')),
+              ),
+              OutlinedButton(
+                key: const Key('loyalty-history-next'),
+                onPressed: view.historyLoading || !history.hasNext
+                    ? null
+                    : () => controller.historyPage(history.page + 1),
+                child: Text(copy.text('Trang sau', 'Next page')),
+              ),
+            ],
+          ),
+        ],
+      ],
     );
   }
 }

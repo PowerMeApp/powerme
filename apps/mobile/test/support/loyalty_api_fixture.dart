@@ -1,3 +1,4 @@
+import 'phase3_fixture.dart';
 import 'package:dio/dio.dart';
 import '../driver_api_fixture.dart';
 
@@ -13,7 +14,9 @@ Map<String, Object?> loyaltyQuote({
 };
 
 DriverApiFixture loyaltyFixture({
-  required Future<ResponseBody> Function(RequestOptions) quote,
+  Future<ResponseBody> Function(RequestOptions)? quote,
+  Future<ResponseBody> Function(RequestOptions)? summary,
+  Future<ResponseBody> Function(RequestOptions)? history,
   String Function()? principal,
   Future<ResponseBody> Function(RequestOptions)? other,
 }) => DriverApiFixture(
@@ -33,7 +36,19 @@ DriverApiFixture loyaltyFixture({
       'status': 'active',
       'updated_at': '2026-11-19T00:00:00Z',
     }),
-    loyaltyQuotePath => quote(request),
+    loyaltyQuotePath =>
+      quote != null ? quote(request) : reply(200, loyaltyQuote()),
+    'loyalty' =>
+      summary != null ? summary(request) : reply(200, loyaltySummary()),
+    'loyalty/transactions' =>
+      history != null
+          ? history(request)
+          : reply(200, {
+              'items': [],
+              'total': 0,
+              'page': request.queryParameters['page'],
+              'page_size': 20,
+            }),
     _ =>
       other != null
           ? other(request)

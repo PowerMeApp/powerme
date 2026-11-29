@@ -1,3 +1,4 @@
+import 'support/phase3_fixture.dart';
 import 'dart:async';
 
 import 'package:dio/dio.dart';
@@ -457,7 +458,7 @@ void main() {
   });
 }
 
-Map<String, Object> _connector({
+Map<String, Object?> _connector({
   String name = 'Trạm PowerMe T96',
   String code = 'PM-T96',
 }) => {
@@ -465,6 +466,7 @@ Map<String, Object> _connector({
   'display_code': code,
   'connector_no': 2,
   'site_name': name,
+  'tariff': tariffFixture(),
   'is_online': true,
   'status': 'Available',
   'serial_number': 'fixture-serial',

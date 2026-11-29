@@ -1,3 +1,4 @@
+import 'support/phase3_fixture.dart';
 import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:driver_app/app/composition/api_app.dart';
@@ -306,6 +307,7 @@ void main() {
         'display_code': 'PM-T146',
         'connector_no': 2,
         'site_name': 'Trạm QR',
+        'tariff': tariffFixture(),
         'is_online': true,
         'status': 'Preparing',
         'reported_issue': false,

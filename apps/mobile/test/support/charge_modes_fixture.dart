@@ -1,3 +1,4 @@
+import 'phase3_fixture.dart';
 import 'package:dio/dio.dart';
 import 'package:driver_app/features/charging/domain/charging.dart';
 
@@ -83,6 +84,8 @@ class ChargeModesFixture {
   Future<ResponseBody>? pendingPost;
   Future<ResponseBody>? pendingRead;
   Map<String, Object?>? progress;
+  Object? tariff = tariffFixture();
+  Future<ResponseBody>? pendingLookup;
 
   Future<ResponseBody> _handle(RequestOptions request) async {
     switch ((request.method, request.path)) {
@@ -99,11 +102,13 @@ class ChargeModesFixture {
       case ('GET', 'stations'):
         return reply(200, page([]));
       case ('GET', 'connectors/by-code/PM-T96/2'):
+        if (pendingLookup != null) return pendingLookup!;
         return reply(200, {
           'connector_id': '31',
           'display_code': 'PM-T96',
           'connector_no': 2,
           'site_name': 'Trạm PowerMe T96',
+          'tariff': tariff,
           'status': 'Preparing',
           'is_online': true,
           'reported_issue': false,

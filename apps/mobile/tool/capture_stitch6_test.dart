@@ -22,7 +22,6 @@ import 'package:driver_app/features/payments/application/charging_credit_control
 import 'package:driver_app/features/payments/application/credit_top_up_controller.dart';
 import 'package:driver_app/features/payments/data/api_charging_credit_repository.dart';
 import 'package:driver_app/features/payments/data/api_credit_top_up_repository.dart';
-import 'package:driver_app/features/payments/domain/credit_top_up.dart';
 import 'package:driver_app/features/profile/application/profile_controller.dart';
 import 'package:driver_app/features/profile/data/api_profile_repository.dart';
 import 'package:driver_app/features/profile/domain/driver_profile.dart';
@@ -169,7 +168,7 @@ void main() {
               ApiCreditTopUpRepository(session),
             ),
             loyaltyBalanceRepositoryProvider.overrideWithValue(
-              ApiLoyaltyRepository(session, probeAmountVnd: minTopUpVnd),
+              ApiLoyaltyRepository(session),
             ),
             chargeStartRepositoryProvider.overrideWithValue(
               ApiChargeStartRepository(session),

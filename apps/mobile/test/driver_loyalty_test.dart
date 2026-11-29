@@ -25,55 +25,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'driver_api_fixture.dart';
 import 'driver_api_widget_test.dart' show enterAccount;
 import 'support/loyalty_api_fixture.dart';
+import 'support/phase3_fixture.dart';
 
 final loyaltyApi = ApiConfig.parse('https://fixture.invalid/api/driver/v1');
 
 void main() {
   test(
-    'quote-backed balance accepts zero, below-minimum and dynamic policy',
-    () async {
-      Map<String, Object?> json = loyaltyQuote(
-        available: 0,
-        maximum: 0,
-        discount: 0,
-      );
-      final fixture = loyaltyFixture(
-        quote: (request) async {
-          expect(request.method, 'GET');
-          expect(request.queryParameters, {'amount_vnd': minTopUpVnd});
-          expect(request.headers['Authorization'], 'Bearer $accessA');
-          return reply(200, json);
-        },
-      );
-      final session = DriverApiSession(loyaltyApi, adapter: fixture);
-      addTearDown(session.dispose);
-      final principal = await session.signIn(
-        'test@example.invalid',
-        'fixture password',
-      );
-      final scope = AuthScope(principalId: principal, generation: 1);
-      final repo = ApiLoyaltyRepository(session, probeAmountVnd: minTopUpVnd);
-      for (final points in [0, 499, 9007199254740991]) {
-        json = loyaltyQuote(available: points, maximum: 0, discount: 0);
-        final balance = await repo.read(scope).result;
-        expect(balance.availablePoints, points);
-        expect(balance.scope, scope);
-      }
-      json = loyaltyQuote(available: 6000, maximum: 2500, discount: 25000);
-      expect((await repo.read(scope).result).availablePoints, 6000);
-      json = loyaltyQuote(available: 30, maximum: 30, discount: 30001);
-      expect(
-        (await ApiCreditTopUpRepository(
-          session,
-        ).quote(scope, minTopUpVnd).result).maxPoints,
-        30,
-      );
-      expect((await repo.read(scope).result).availablePoints, 30);
-    },
-  );
-
-  test(
-    'both adapters reject missing/null/negative/unsafe and inconsistent quote fields',
+    'top-up quote still rejects missing, unsafe and inconsistent fields',
     () async {
       Map<String, Object?> json = loyaltyQuote();
       final session = DriverApiSession(
@@ -88,7 +46,6 @@ void main() {
         ),
         generation: 1,
       );
-      final repo = ApiLoyaltyRepository(session, probeAmountVnd: minTopUpVnd);
       final topUp = ApiCreditTopUpRepository(session);
       for (final field in [
         'points_available',
@@ -98,17 +55,13 @@ void main() {
         for (final value in [null, -1, 9007199254740992, '600', 1.5, true]) {
           json = {...loyaltyQuote(), field: value};
           await expectLater(
-            repo.read(scope).result,
-            throwsA(isA<DriverApiException>()),
-          );
-          await expectLater(
             topUp.quote(scope, minTopUpVnd).result,
             throwsA(isA<DriverApiException>()),
           );
         }
         json = loyaltyQuote()..remove(field);
         await expectLater(
-          repo.read(scope).result,
+          topUp.quote(scope, minTopUpVnd).result,
           throwsA(isA<DriverApiException>()),
         );
       }
@@ -120,7 +73,7 @@ void main() {
       ]) {
         json = invalid;
         await expectLater(
-          repo.read(scope).result,
+          topUp.quote(scope, minTopUpVnd).result,
           throwsA(isA<DriverApiException>()),
         );
       }
@@ -138,9 +91,10 @@ void main() {
           (++renewals == 1
               ? refresh.future
               : throw StateError('duplicate refresh')),
-        loyaltyQuotePath
+        'loyalty' || loyaltyQuotePath
             when request.headers['Authorization'] == 'Bearer $accessA' =>
           reply(401, {'error': 'unauthorized'}),
+        'loyalty' => reply(200, loyaltySummary(available: 600)),
         loyaltyQuotePath => reply(200, loyaltyQuote()),
         _ => throw StateError('Unexpected path'),
       },
@@ -154,10 +108,7 @@ void main() {
       ),
       generation: 1,
     );
-    final balance = ApiLoyaltyRepository(
-      session,
-      probeAmountVnd: minTopUpVnd,
-    ).read(scope).result;
+    final balance = ApiLoyaltyRepository(session).read(scope).result;
     final quote = ApiCreditTopUpRepository(session).quote(scope, 200000).result;
     while (renewals == 0) {
       await Future<void>.delayed(Duration.zero);
@@ -166,7 +117,8 @@ void main() {
     expect((await balance).availablePoints, 600);
     expect((await quote).maxPoints, 600);
     expect(renewals, 1);
-    expect(fixture.requests.where((r) => r.path == loyaltyQuotePath).length, 4);
+    expect(fixture.requests.where((r) => r.path == loyaltyQuotePath).length, 2);
+    expect(fixture.requests.where((r) => r.path == 'loyalty').length, 2);
   });
 
   test(
@@ -242,7 +194,7 @@ void main() {
     final session = DriverApiSession(
       loyaltyApi,
       adapter: loyaltyFixture(
-        quote: (_) {
+        summary: (_) {
           started.complete();
           return delayed.future;
         },
@@ -256,10 +208,7 @@ void main() {
       ),
       generation: 1,
     );
-    final read = ApiLoyaltyRepository(
-      session,
-      probeAmountVnd: minTopUpVnd,
-    ).read(scope);
+    final read = ApiLoyaltyRepository(session).read(scope);
     final rejected = expectLater(
       read.result,
       throwsA(isA<DriverApiException>()),
@@ -267,7 +216,7 @@ void main() {
     await started.future;
     read.cancel();
     await rejected;
-    delayed.complete(reply(200, loyaltyQuote()));
+    delayed.complete(reply(200, loyaltySummary()));
     await Future<void>.delayed(Duration.zero);
   });
 
@@ -308,7 +257,7 @@ void main() {
       var reads = 0;
       var fail = true;
       final fixture = loyaltyFixture(
-        quote: (request) async {
+        summary: (request) async {
           reads++;
           if (fail) {
             throw DioException(
@@ -316,14 +265,7 @@ void main() {
               type: DioExceptionType.connectionError,
             );
           }
-          return reply(
-            200,
-            loyaltyQuote(
-              available: reads == 2 ? 0 : 499,
-              maximum: 0,
-              discount: 0,
-            ),
-          );
+          return reply(200, loyaltySummary(available: reads == 2 ? 0 : 499));
         },
       );
       await openLoyalty(tester, fixture);
@@ -333,8 +275,8 @@ void main() {
       await tapLoyalty(tester, 'loyalty-refresh');
       expect(find.text('0'), findsOneWidget);
       expect(find.text('Bạn chưa có điểm khả dụng.'), findsOneWidget);
-      expect(find.text('Lịch sử điểm'), findsNothing);
-      expect(find.text('Hết hạn trong 30 ngày'), findsNothing);
+      expect(find.text('Lịch sử điểm'), findsOneWidget);
+      expect(find.text('Hết hạn trong 30 ngày'), findsOneWidget);
       expect(find.text('Điểm đang giữ cho lần nạp'), findsNothing);
       await tapLoyalty(tester, 'redeem-points');
       expect(find.byKey(const Key('top-up-amount')), findsOneWidget);
@@ -357,14 +299,14 @@ void main() {
       final late = Completer<ResponseBody>();
       var reads = 0;
       final fixture = loyaltyFixture(
-        quote: (_) async => ++reads == 1
+        summary: (_) async => ++reads == 1
             ? late.future
-            : reply(200, loyaltyQuote(available: 125, maximum: 0, discount: 0)),
+            : reply(200, loyaltySummary(available: 125)),
       );
       await openLoyalty(tester, fixture, direct: true, wait: false);
       expect(find.text('Đang tải điểm…'), findsOneWidget);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-      late.complete(reply(200, loyaltyQuote(available: 999)));
+      late.complete(reply(200, loyaltySummary(available: 999)));
       await tester.pump();
       expect(find.text('999'), findsNothing);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -378,7 +320,7 @@ void main() {
     },
   );
 
-  testWidgets('logout A to B drops an in-flight quote and displays only B', (
+  testWidgets('logout A to B drops an in-flight summary and displays only B', (
     tester,
   ) async {
     final late = Completer<ResponseBody>();
@@ -386,9 +328,9 @@ void main() {
     var reads = 0;
     final fixture = loyaltyFixture(
       principal: () => principal,
-      quote: (_) async => ++reads == 1
+      summary: (_) async => ++reads == 1
           ? late.future
-          : reply(200, loyaltyQuote(available: 125, maximum: 0, discount: 0)),
+          : reply(200, loyaltySummary(available: 125)),
     );
     await openLoyalty(tester, fixture, wait: false);
     final container = loyaltyContainer(tester);
@@ -398,7 +340,7 @@ void main() {
     await enterAccount(tester);
     await tapLoyalty(tester, 'nav-account');
     await tapLoyalty(tester, 'open-loyalty');
-    late.complete(reply(200, loyaltyQuote(available: 999)));
+    late.complete(reply(200, loyaltySummary(available: 999)));
     await tester.pumpAndSettle();
     expect(find.text('125'), findsOneWidget);
     expect(find.text('999'), findsNothing);
@@ -412,14 +354,8 @@ void main() {
         var available = 6000;
         final now = DateTime.now().toUtc();
         final fixture = loyaltyFixture(
-          quote: (_) async => reply(
-            200,
-            loyaltyQuote(
-              available: available,
-              maximum: available >= 2500 ? 2500 : 0,
-              discount: available >= 2500 ? 25000 : 0,
-            ),
-          ),
+          summary: (_) async =>
+              reply(200, loyaltySummary(available: available)),
           other: (request) async {
             if (request.path == 'billing/top-ups') {
               expect(request.data, {
@@ -484,7 +420,7 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
         final fixture = loyaltyFixture(
-          quote: (_) async => reply(200, loyaltyQuote()),
+          summary: (_) async => reply(200, loyaltySummary()),
         );
         await openLocalizedLoyalty(tester, fixture, language: language);
         final english = language == AppLanguage.english;
@@ -549,8 +485,8 @@ void main() {
       await openLocalizedLoyalty(
         tester,
         loyaltyFixture(
-          quote: (_) async =>
-              reply(200, loyaltyQuote(available: 9007199254740991)),
+          summary: (_) async =>
+              reply(200, loyaltySummary(available: 9007199254740991)),
         ),
         language: language,
       );
@@ -631,8 +567,36 @@ class _ControlledLoyalty implements LoyaltyBalanceRepository {
     return (result: completer.future, cancel: () => cancelled.add(index));
   }
 
-  void complete(int index, AuthScope scope, int points) => pending[index]
-      .complete(LoyaltyBalance(scope: scope, availablePoints: points));
+  @override
+  LoyaltyRequest<LoyaltyTransactionPage> transactions(
+    AuthScope scope,
+    int page,
+  ) => (
+    result: Future.value(
+      LoyaltyTransactionPage(
+        items: const [],
+        page: page,
+        pageSize: 20,
+        total: 0,
+      ),
+    ),
+    cancel: () {},
+  );
+
+  void complete(int index, AuthScope scope, int points) =>
+      pending[index].complete(
+        LoyaltyBalance(
+          scope: scope,
+          availablePoints: points,
+          status: LoyaltyStatus.active,
+          earnedTotal: points,
+          redeemedTotal: 0,
+          expiringSoonPoints: 0,
+          expiringWithinDays: 30,
+          expiringSoon: const [],
+          asOf: DateTime.utc(2026, 11, 29),
+        ),
+      );
 }
 
 Future<void> openLocalizedLoyalty(
@@ -653,7 +617,7 @@ Future<void> openLocalizedLoyalty(
         AuthScope(principalId: principal, generation: 1),
       ),
       loyaltyBalanceRepositoryProvider.overrideWithValue(
-        ApiLoyaltyRepository(session, probeAmountVnd: minTopUpVnd),
+        ApiLoyaltyRepository(session),
       ),
       profileControllerProvider.overrideWith(() => _LocalizedProfile(language)),
     ],

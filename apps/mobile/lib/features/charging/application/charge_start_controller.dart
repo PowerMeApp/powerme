@@ -28,7 +28,17 @@ class ChargeStartDraftController extends Notifier<ChargeStartDraft> {
   @override
   ChargeStartDraft build() {
     ref.watch(discoverySessionProvider);
-    ref.watch(connectorLookupProvider.select((value) => value.connector));
+    ref.watch(
+      connectorLookupProvider.select(
+        (value) => value.connector == null
+            ? null
+            : (
+                value.connector!.id,
+                value.connector!.displayCode,
+                value.connector!.number,
+              ),
+      ),
+    );
     return (mode: ChargingMode.energy, input: '');
   }
 
@@ -108,6 +118,9 @@ class ChargeStartController extends Notifier<ChargeStartState?> {
         selection != ref.read(discoverySessionProvider) ||
         connector != ref.read(connectorLookupProvider).connector ||
         !connector.canRequestStart ||
+        connector.tariff == null ||
+        ref.read(connectorLookupProvider).busy ||
+        ref.read(connectorLookupProvider).failure != null ||
         !validChargeLimit(mode, limit)) {
       return;
     }

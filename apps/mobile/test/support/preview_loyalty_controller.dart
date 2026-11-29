@@ -1,6 +1,6 @@
+import 'legacy_loyalty.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:driver_app/features/auth/application/auth_controller.dart';
-import 'package:driver_app/features/loyalty/domain/loyalty.dart';
 
 final loyaltyRepositoryProvider = Provider<LoyaltyRepository>(
   (ref) => throw StateError('Select loyalty adapter.'),

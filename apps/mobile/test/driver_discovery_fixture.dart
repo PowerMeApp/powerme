@@ -1,3 +1,4 @@
+import 'support/phase3_fixture.dart';
 import 'driver_api_fixture.dart';
 
 const firstConnector = '9007199254740998';
@@ -12,6 +13,7 @@ Map<String, Object?> station(
   'site_id': id,
   'site_code': 'S$id',
   'site_name': name,
+  'tariff': tariffFixture(),
   'operator_id': '41',
   'operator_name': 'PowerMe',
   'address': null,

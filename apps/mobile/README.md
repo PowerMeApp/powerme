@@ -1,5 +1,24 @@
 # @powerme/mobile — App tài xế PowerMe (WP3)
 
+## Phase 3 — điểm thưởng và biểu giá, 29/11/2026
+
+Loyalty nối GET `/loyalty` + `/loyalty/transactions` (§14a), hiển thị summary/30-day expiry/as-of và signed history phân trang. Số dư luôn từ summary, không từ quote probe hoặc cộng lịch sử; refresh đầu màn tải cả hai phần, history retry giữ summary. Minimum 500/help, quote/redemption nạp và guards giữ nguyên. Legacy snapshot chỉ ở test/support.
+
+Biểu giá typed nullable từ cả station list/QR (§18) vào chi tiết trạm API và xác nhận đầu sạc: current/unknown, ngày ICT, đủ khung lặp, max hold và operator-listed price, chưa nói VAT. Null/thiếu tariff hoặc lookup busy/error chặn Start cả UI/controller. Boundary/reopen đọc lại bằng connector lookup; không tự chọn band hoặc gọi Search/Route có phí để refresh giá; mode/limit draft giữ theo connector ID. Không đổi dependency/backend/config/brand.
+
+Local: 210 ca focused riêng biệt qua các lượt bounded; regression đầu 157 pass/2 fail do scroll helper cũ, đã sửa không bỏ assertion; confirmation cuối 25/25 gồm discovery 12/12 và Phase 3 13/13. Analyzer sạch; format 234 file/0 đổi. Capture offline 2/2, 8 PNG tại 390px VI/100% và 320px EN/200%, SDK fonts/brand assets đã tải và xem ảnh. Body wrap/Start ≥48dp được kiểm; nhãn năm tab EN/200% vẫn chồng như giới hạn cũ, header logo có thể bị cắt trong frame cuộn. Screenshot chỉ chụp viewport, không chứng minh mọi đoạn dài đều trong một ảnh. Không kiểm native/iOS/staging/live effects; full suite/web để CI, không nhận Done/FR/NFR từ fixture.
+
+Từ `apps/mobile`, dùng SDK/cache hiện có và TEMP/TMP process-local theo hướng dẫn dự án:
+
+```sh
+flutter test --no-pub --concurrency=1 --reporter expanded test/phase3_loyalty_tariff_test.dart test/phase3_widget_test.dart test/phase3_lifecycle_test.dart test/driver_loyalty_test.dart test/driver_top_up_fault_test.dart
+flutter analyze --no-pub
+dart format --output=none --set-exit-if-changed lib test tool
+flutter test --no-pub --concurrency=1 --reporter expanded --dart-define=POWERME_PHASE3_CAPTURE=<output-directory> --dart-define=POWERME_PREVIEW_FONTS=<existing-flutter-sdk-material-fonts> tool/capture_phase3_test.dart
+```
+
+Các nhóm charging 4 modes/start/stop, credit, discovery/search/Route, auth/refresh, navigation và owned sessions cũng đã chạy focused. Log/lệnh thực và manifest diff ở report review ngoài Git; không chứa đường dẫn máy riêng trong tài liệu mới.
+
 ## Phase 2 — hồ sơ và đăng xuất BE-49, 29/11/2026
 
 Tài khoản → Sửa hồ sơ dùng GET/PATCH `/me/profile`: email chỉ đọc, họ tên/số điện thoại theo §6b, blank gỡ số, chỉ gửi field đã đổi. Xung đột số không lưu một phần hoặc mất draft; chỉ phản hồi server cập nhật tên. Giữ xe, ngôn ngữ và năm tab. Đăng xuất thiết bị này gọi `/auth/logout` không Bearer rồi luôn local clear; Đăng xuất mọi thiết bị có xác nhận và `/me/logout-all` Bearer, chỉ 204 xác nhận thu hồi. Internal cleanup giữ thuần local, late response/scope/refresh guards còn nguyên.
