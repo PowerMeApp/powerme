@@ -68,16 +68,8 @@ class _LoyaltyScreenState extends ConsumerState<LoyaltyScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(
-            header: true,
-            child: Text(
-              copy.text('Điểm PowerMe', 'PowerMe points'),
-              style: text.headlineMedium,
-            ),
-          ),
-          const SizedBox(height: 20),
           Container(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(12),
               gradient: LinearGradient(
@@ -99,61 +91,28 @@ class _LoyaltyScreenState extends ConsumerState<LoyaltyScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                LayoutBuilder(
-                  builder: (context, box) {
-                    final badge = Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
+                Row(
+                  children: [
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          copy.text('Điểm thưởng', 'Rewards'),
+                          style: text.titleMedium,
+                        ),
                       ),
-                      decoration: BoxDecoration(
-                        color: PowerMeColors.gold.withValues(alpha: .10),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: DriverTaskHeading(
-                        copy.text('Điểm thưởng PowerMe', 'PowerMe rewards'),
-                        icon: Icons.workspace_premium_outlined,
-                      ),
-                    );
-                    final refresh = IconButton(
+                    ),
+                    IconButton(
                       key: const Key('loyalty-refresh'),
-                      constraints: const BoxConstraints(
-                        minWidth: 48,
-                        minHeight: 48,
-                      ),
-                      tooltip: view.unavailable
-                          ? copy.text('Thử lại', 'Try again')
-                          : copy.text('Cập nhật điểm', 'Refresh points'),
+                      tooltip: copy.text('Cập nhật điểm', 'Refresh points'),
                       onPressed: view.loading || view.historyLoading
                           ? null
                           : _controller.refresh,
                       icon: const Icon(Icons.refresh_rounded),
-                    );
-                    if (box.maxWidth < 280 ||
-                        MediaQuery.textScalerOf(context).scale(14) > 19) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          badge,
-                          const SizedBox(height: 8),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: refresh,
-                          ),
-                        ],
-                      );
-                    }
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(child: badge),
-                        const SizedBox(width: 8),
-                        refresh,
-                      ],
-                    );
-                  },
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 8),
                 Text(
                   copy.text('Điểm khả dụng', 'Available points'),
                   style: text.bodyMedium?.copyWith(color: PowerMeColors.muted),
@@ -183,8 +142,7 @@ class _LoyaltyScreenState extends ConsumerState<LoyaltyScreen>
                             Text(
                               '${balance.availablePoints}',
                               key: const Key('loyalty-available'),
-                              style: text.displaySmall?.copyWith(
-                                fontSize: 48,
+                              style: text.headlineMedium?.copyWith(
                                 height: 1.15,
                                 fontWeight: FontWeight.w700,
                                 color: PowerMeColors.gold,
@@ -235,6 +193,16 @@ class _LoyaltyScreenState extends ConsumerState<LoyaltyScreen>
               ],
             ),
           ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            key: const Key('redeem-points'),
+            onPressed: () => context.push('/credit/top-up'),
+            icon: const Icon(Icons.add_card_rounded),
+            label: Text(
+              copy.text('Đổi điểm khi nạp', 'Redeem points on top-up'),
+              textAlign: TextAlign.center,
+            ),
+          ),
           if (view.balance case final balance?) ...[
             const SizedBox(height: 16),
             InfoCard(
@@ -279,16 +247,6 @@ class _LoyaltyScreenState extends ConsumerState<LoyaltyScreen>
               ],
             ),
           ],
-          const SizedBox(height: 20),
-          FilledButton.icon(
-            key: const Key('redeem-points'),
-            onPressed: () => context.push('/credit/top-up'),
-            icon: const Icon(Icons.add_card_rounded),
-            label: Text(
-              copy.text('Đổi điểm khi nạp', 'Redeem points on top-up'),
-              textAlign: TextAlign.center,
-            ),
-          ),
           const SizedBox(height: 24),
           _LoyaltyHistory(copy: copy, view: view, controller: _controller),
           const SizedBox(height: 24),

@@ -8,6 +8,7 @@ import 'package:driver_app/features/auth/application/auth_controller.dart';
 import 'package:driver_app/features/charging/application/charge_session_controller.dart';
 import 'package:driver_app/features/charging/application/charge_start_controller.dart';
 import 'package:driver_app/features/charging/presentation/owned_session_card.dart';
+import 'package:driver_app/features/charging/presentation/charge_session_readout.dart';
 import 'package:driver_app/features/profile/application/profile_controller.dart';
 import 'package:driver_app/features/profile/domain/driver_profile.dart';
 import 'package:driver_app/features/stations/application/connector_lookup_controller.dart';
@@ -89,8 +90,11 @@ void main() {
           await tick(tester);
           await reveal(
             tester,
-            find.text(
-              language == AppLanguage.vietnamese ? '2,5 kWh' : '2.5 kWh',
+            find.descendant(
+              of: find.byType(ChargeSessionReadout),
+              matching: find.text(
+                language == AppLanguage.vietnamese ? '2,5 kWh' : '2.5 kWh',
+              ),
             ),
           );
           snapshot = externalProgress(
@@ -458,7 +462,9 @@ void main() {
         overrideMe: true,
       );
       await login(tester, fixture);
-      await tap(tester, find.byKey(const Key('nav-history')));
+      await tester.tap(find.byKey(const Key('nav-history')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       final request = fixture.requests.lastWhere((r) => r.path == 'sessions');
       container(tester).read(authControllerProvider.notifier).signOut();
       await tester.pumpAndSettle();

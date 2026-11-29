@@ -59,7 +59,11 @@ class ChargeSessionReadout extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 4),
-        if (!waitingForStop) ChargeModeChoices(copy: copy, selected: mode),
+        if (!waitingForStop)
+          Text(
+            '${copy.text('Chế độ', 'Mode')}: ${chargeModeLabel(mode, copy)}',
+            textAlign: TextAlign.center,
+          ),
         ChargeRing(
           icon: waitingForStop
               ? Icons.ev_station_outlined
@@ -95,7 +99,7 @@ class ChargeSessionReadout extends StatelessWidget {
         ),
         if (!waitingForStop) ...[
           Text(
-            chargeTargetLabel(mode, limit, copy),
+            '${copy.text('Mục tiêu', 'Target')}: ${chargeTargetLabel(mode, limit, copy)}',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.titleMedium,
           ),

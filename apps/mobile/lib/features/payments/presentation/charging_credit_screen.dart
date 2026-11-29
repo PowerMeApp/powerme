@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/l10n/app_copy.dart';
+import '../../../core/widgets/visible_rows.dart';
 import '../../../core/theme/powerme_theme.dart';
 import '../../../core/widgets/flow_page.dart';
 import '../../auth/application/auth_controller.dart';
@@ -24,159 +25,158 @@ class ChargingCreditScreen extends ConsumerStatefulWidget {
 }
 
 class _ChargingCreditScreenState extends ConsumerState<ChargingCreditScreen> {
-  int _page = 1;
-
   @override
   Widget build(BuildContext context) {
     final copy = AppCopy(ref.watch(profileControllerProvider).profile.language);
     final history = widget.historyOnly;
     final scope = ref.watch(authScopeProvider);
     final credit = history ? null : ref.watch(chargingCreditProvider);
-    final ledgerProvider = creditLedgerProvider(_page);
-    final ledger = ref.watch(ledgerProvider);
-    final next = !ledger.isLoading && ledger.asData?.value.hasNext == true;
-    return FlowPage(
-      key: ValueKey(_page),
-      title: history
-          ? copy.text('Lịch sử sạc', 'Charging history')
-          : copy.text('Tín dụng sạc', 'Charging credit'),
-      showBack: context.canPop(),
-      backLocation: '/profile',
-      backTooltip: copy.back,
-      children: [
-        if (history) ...[
-          Semantics(
-            header: true,
-            child: Text(
-              copy.text('Phiên đã quyết toán', 'Settled charging sessions'),
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            copy.text(
-              'Xem số tiền đã trừ và bảng kê từng phiên.',
-              'See the amount debited and the statement for each session.',
-            ),
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          const SizedBox(height: 16),
-        ],
-        if (credit != null) ...[
-          _BalanceCard(
-            credit: credit,
-            copy: copy,
-            onRefresh: () => ref.invalidate(chargingCreditProvider),
-          ),
-          const SizedBox(height: 24),
-          Semantics(
-            header: true,
-            child: Text(
-              copy.text('Giao dịch tín dụng', 'Credit transactions'),
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-          ),
-          const SizedBox(height: 12),
-        ],
-        ...ledger.when<List<Widget>>(
-          skipLoadingOnRefresh: false,
-          data: (page) {
-            final items = history ? page.sessionDebits.toList() : page.items;
-            return [
-              if (items.isEmpty)
-                InfoCard(
-                  children: [
-                    Text(
-                      history
-                          ? (page.total == 0
-                                ? copy.text(
-                                    'Chưa có phiên đã quyết toán.',
-                                    'No settled charging sessions yet.',
-                                  )
-                                : copy.text(
-                                    'Trang này không có phiên đã quyết toán.',
-                                    'This page has no settled charging sessions.',
-                                  ))
-                          : _page == 1
-                          ? copy.text(
-                              'Chưa có giao dịch.',
-                              'No transactions yet.',
-                            )
-                          : copy.text(
-                              'Trang này không còn giao dịch.',
-                              'This page has no transactions.',
-                            ),
-                    ),
-                  ],
+    final controller = ref.watch(creditTransactionsControllerProvider);
+    final filter = history
+        ? CreditLedgerFilter.all
+        : ref.watch(creditLedgerFilterProvider);
+    return VisibleRows(
+      controller: controller,
+      builder: (context, ledger) {
+        final items = history
+            ? ledger.items.sessionDebits.toList()
+            : ledger.items.forFilter(filter).toList();
+        return FlowPage(
+          title: history
+              ? copy.text('Lịch sử sạc', 'Charging history')
+              : copy.text('Tín dụng sạc', 'Charging credit'),
+          showBack: context.canPop(),
+          backLocation: '/profile',
+          backTooltip: copy.back,
+          children: [
+            if (history) ...[
+              Semantics(
+                header: true,
+                child: Text(
+                  copy.text('Phiên đã quyết toán', 'Settled charging sessions'),
+                  style: Theme.of(context).textTheme.headlineSmall,
                 ),
-              for (final (index, item) in items.indexed)
-                if (history)
-                  _HistoryCard(
-                    item: item,
-                    copy: copy,
-                    latest: _page == 1 && index == 0,
-                    onStatement: switch (item.sessionId) {
-                      final id? => () => _openStatement((
-                        scope: scope,
-                        id: id,
-                      ), copy),
-                      null => null,
-                    },
-                  )
-                else
-                  _TransactionCard(item: item, copy: copy),
-            ];
-          },
-          loading: () => [
-            LinearProgressIndicator(
-              semanticsLabel: copy.text(
-                'Đang tải giao dịch',
-                'Loading transactions',
               ),
-            ),
-          ],
-          error: (_, _) => [
-            FailureNotice(
-              copy.text(
-                history
-                    ? 'Chưa tải được các phiên đã quyết toán.'
-                    : 'Chưa tải được giao dịch tín dụng.',
-                history
-                    ? 'Settled charging sessions are unavailable.'
-                    : 'Credit transactions are unavailable.',
+              const SizedBox(height: 4),
+              Text(
+                copy.text(
+                  'Xem số tiền đã trừ và bảng kê từng phiên.',
+                  'See the amount debited and the statement for each session.',
+                ),
+                style: Theme.of(context).textTheme.bodySmall,
               ),
-            ),
-          ],
-        ),
-        if (ledger.hasError && !ledger.isLoading)
-          OutlinedButton(
-            key: const Key('retry-credit-ledger'),
-            onPressed: () => ref.invalidate(ledgerProvider),
-            child: Text(
-              copy.text('Thử tải lại giao dịch', 'Retry transactions'),
-            ),
-          ),
-        if (_page > 1 || next)
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              TextButton(
-                onPressed: _page > 1 && !ledger.isLoading
-                    ? () => setState(() => _page--)
-                    : null,
-                child: Text(copy.text('Trang trước', 'Previous page')),
+              const SizedBox(height: 16),
+            ],
+            if (credit != null) ...[
+              _BalanceCard(
+                credit: credit,
+                copy: copy,
+                onRefresh: () => ref.invalidate(chargingCreditProvider),
               ),
-              Text(copy.text('Trang $_page', 'Page $_page')),
-              TextButton(
-                onPressed: next ? () => setState(() => _page++) : null,
-                child: Text(copy.text('Trang sau', 'Next page')),
+              const SizedBox(height: 24),
+              Semantics(
+                header: true,
+                child: Text(
+                  copy.text('Giao dịch tín dụng', 'Credit transactions'),
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (!history) ...[
+              _LedgerFilterChoices(
+                filter: filter,
+                copy: copy,
+                onSelect: ref.read(creditLedgerFilterProvider.notifier).select,
+              ),
+              const SizedBox(height: 12),
+              if (filter != CreditLedgerFilter.all &&
+                  ledger.hasNext &&
+                  items.isNotEmpty) ...[
+                Text(
+                  copy.text(
+                    'Trong các giao dịch đã tải. Tải thêm để xem giao dịch cũ hơn.',
+                    'Among loaded transactions. Load more to see older ones.',
+                  ),
+                  key: const Key('credit-filter-partial'),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 12),
+              ],
+            ],
+            if (ledger.loaded && items.isEmpty)
+              InfoCard(
+                children: [
+                  Text(
+                    history
+                        ? copy.text(
+                            'Chưa có phiên đã quyết toán.',
+                            'No settled charging sessions yet.',
+                          )
+                        : _ledgerEmptyCopy(filter, ledger.hasNext, copy),
+                  ),
+                ],
+              ),
+            for (final (index, item) in items.indexed)
+              if (history)
+                _HistoryCard(
+                  item: item,
+                  copy: copy,
+                  latest: index == 0,
+                  onStatement: switch (item.sessionId) {
+                    final id? => () => _openStatement((
+                      scope: scope,
+                      id: id,
+                    ), copy),
+                    null => null,
+                  },
+                )
+              else
+                _TransactionCard(
+                  key: ValueKey('credit-transaction-${item.transactionId}'),
+                  item: item,
+                  copy: copy,
+                ),
+            if (ledger.loading)
+              LinearProgressIndicator(
+                semanticsLabel: copy.text(
+                  'Đang tải giao dịch',
+                  'Loading transactions',
+                ),
+              ),
+            if (ledger.failed) ...[
+              FailureNotice(
+                copy.text(
+                  'Chưa tải được giao dịch tín dụng.',
+                  'Credit transactions are unavailable.',
+                ),
+              ),
+              OutlinedButton(
+                key: const Key('retry-credit-ledger'),
+                onPressed: ledger.retry,
+                child: Text(
+                  copy.text('Thử tải lại giao dịch', 'Retry transactions'),
+                ),
               ),
             ],
-          ),
-      ],
+            if (ledger.hasNext)
+              OutlinedButton(
+                key: const Key('load-more-credit'),
+                onPressed: ledger.loading || ledger.failed
+                    ? null
+                    : ledger.loadMore,
+                child: Text(copy.text('Tải thêm', 'Load more')),
+              ),
+            OutlinedButton(
+              key: const Key('refresh-credit-ledger'),
+              onPressed: ledger.refresh,
+              child: Text(
+                copy.text('Tải lại giao dịch', 'Refresh transactions'),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -219,6 +219,51 @@ class _ChargingCreditScreenState extends ConsumerState<ChargingCreditScreen> {
       ),
     );
   }
+}
+
+class _LedgerFilterChoices extends StatelessWidget {
+  const _LedgerFilterChoices({
+    required this.filter,
+    required this.copy,
+    required this.onSelect,
+  });
+  final CreditLedgerFilter filter;
+  final AppCopy copy;
+  final ValueChanged<CreditLedgerFilter> onSelect;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final choice in CreditLedgerFilter.values)
+        ChoiceChip(
+          key: Key('credit-filter-${choice.name}'),
+          label: Text(switch (choice) {
+            CreditLedgerFilter.all => copy.text('Tất cả', 'All'),
+            CreditLedgerFilter.topUps => copy.text('Nạp tiền', 'Top-ups'),
+            CreditLedgerFilter.debits => copy.text('Trừ tiền', 'Debits'),
+          }),
+          selected: filter == choice,
+          showCheckmark: true,
+          materialTapTargetSize: MaterialTapTargetSize.padded,
+          visualDensity: VisualDensity.standard,
+          onSelected: (_) => onSelect(choice),
+        ),
+    ],
+  );
+}
+
+String _ledgerEmptyCopy(CreditLedgerFilter filter, bool hasNext, AppCopy copy) {
+  if (filter == CreditLedgerFilter.all) {
+    return copy.text('Chưa có giao dịch.', 'No transactions yet.');
+  }
+  return hasNext
+      ? copy.text(
+          'Chưa có giao dịch phù hợp trong các giao dịch đã tải. Tải thêm để xem giao dịch cũ hơn.',
+          'No matching transactions among those loaded. Load more to see older ones.',
+        )
+      : copy.text('Không có giao dịch phù hợp.', 'No matching transactions.');
 }
 
 class _BalanceCard extends StatelessWidget {
@@ -359,7 +404,7 @@ class _BalanceReadout extends StatelessWidget {
 }
 
 class _TransactionCard extends StatelessWidget {
-  const _TransactionCard({required this.item, required this.copy});
+  const _TransactionCard({super.key, required this.item, required this.copy});
 
   final LedgerEntry item;
   final AppCopy copy;
@@ -405,6 +450,15 @@ class _TransactionCard extends StatelessWidget {
             ),
           ],
         ),
+        if (item.topUpId case final id?)
+          OutlinedButton(
+            key: Key('open-top-up-$id'),
+            onPressed: () => context.push('/credit/top-ups/$id'),
+            child: Text(
+              copy.text('Xem chi tiết nạp', 'View top-up details'),
+              textAlign: TextAlign.center,
+            ),
+          ),
       ],
     );
   }

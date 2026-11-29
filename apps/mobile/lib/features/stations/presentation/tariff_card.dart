@@ -111,6 +111,11 @@ class _TariffCardState extends State<TariffCard> with WidgetsBindingObserver {
               'Could not refresh the tariff. Please try again.',
             ),
           ),
+        if (tariff == null)
+          Text(
+            copy.text('Chưa xác định giá hiện tại', 'Current price unknown'),
+            key: const Key('tariff-current'),
+          ),
         if (tariff == null && !widget.loading && !widget.failed)
           Text(
             copy.text(
@@ -118,6 +123,20 @@ class _TariffCardState extends State<TariffCard> with WidgetsBindingObserver {
               'The operator has no tariff available. Charging cannot start yet.',
             ),
           ),
+        if (tariff == null) ...[
+          Text(
+            copy.text(
+              'Ngày áp dụng chưa xác định · Giá do đơn vị vận hành niêm yết',
+              'Effective date unknown · Prices listed by the operator',
+            ),
+          ),
+          Text(
+            copy.text(
+              'Giữ tạm theo giá cao nhất trong ngày; mức giữ chưa xác định khi chưa có biểu giá. Tiền thực tế xem ở bảng kê.',
+              'Credit is held using the day’s highest price; the hold is unknown until a tariff is available. See your statement for actual charges.',
+            ),
+          ),
+        ],
         if (tariff != null) ...[
           Text(copy.text('Giá hiện tại', 'Current price')),
           Text(
@@ -136,13 +155,6 @@ class _TariffCardState extends State<TariffCard> with WidgetsBindingObserver {
               'Effective ${tariff.effectiveDate} · Vietnam time (ICT)',
             ),
           ),
-          for (final period in tariff.periods) ...[
-            const Divider(),
-            Text(
-              '${period.timeStart}–${period.timeEnd} · ${_band(period.band, copy)}',
-            ),
-            Text('${vnd(period.pricePerKwhVnd, copy: copy)}/${tariff.unit}'),
-          ],
           const SizedBox(height: 8),
           Text(
             copy.text(
@@ -157,6 +169,30 @@ class _TariffCardState extends State<TariffCard> with WidgetsBindingObserver {
             ),
           ),
         ],
+        if (tariff != null)
+          ExpansionTile(
+            key: const Key('tariff-periods'),
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: EdgeInsets.zero,
+            title: Text(copy.text('Tất cả khung giờ', 'All time bands')),
+            children: [
+              for (final period in tariff.periods)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        '${period.timeStart}–${period.timeEnd} · ${_band(period.band, copy)}',
+                      ),
+                      Text(
+                        '${vnd(period.pricePerKwhVnd, copy: copy)}/${tariff.unit}',
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
         OutlinedButton.icon(
           key: const Key('tariff-refresh'),
           onPressed: widget.loading ? null : widget.onRefresh,

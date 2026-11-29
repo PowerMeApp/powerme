@@ -31,7 +31,7 @@ class ApiCreditTopUpRepository implements CreditTopUpRepository {
         request.amountVnd,
         request.points,
       );
-      final order = _order(response.json);
+      final order = decodeCreditTopUp(response.json);
       if (order.amountVnd != request.amountVnd ||
           order.points != request.points) {
         throw _malformed;
@@ -65,7 +65,7 @@ class ApiCreditTopUpRepository implements CreditTopUpRepository {
     final result = _session.readTopUp(scope.principalId, id, cancel).then((
       json,
     ) {
-      final order = _order(json);
+      final order = decodeCreditTopUp(json);
       if (order.id != id) throw _malformed;
       return order;
     });
@@ -80,7 +80,7 @@ int _integer(Object? value) {
   return value;
 }
 
-CreditTopUp _order(Map<String, dynamic> json) {
+CreditTopUp decodeCreditTopUp(Map<String, dynamic> json) {
   final id = json['top_up_id'];
   final status = switch (json['status']) {
     'pending' => TopUpStatus.pending,

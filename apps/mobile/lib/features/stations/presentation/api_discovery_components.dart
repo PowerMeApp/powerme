@@ -43,7 +43,7 @@ class DiscoveryPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      toolbarHeight: 64,
+      toolbarHeight: branded ? 56 : 64,
       automaticallyImplyLeading: backLocation != null,
       leading: backLocation == null && !context.canPop()
           ? null

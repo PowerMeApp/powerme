@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../../core/application/load_more_controller.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../auth/application/auth_controller.dart';
@@ -98,3 +99,36 @@ class ActiveSessionsController extends ChangeNotifier {
     super.dispose();
   }
 }
+
+final sessionHistoryControllerProvider =
+    Provider.autoDispose<LoadMoreController<OwnedSessionSummary>>((ref) {
+      final scope = ref.watch(authScopeProvider);
+      final repository = ref.watch(ownedSessionRepositoryProvider);
+      final controller = LoadMoreController<OwnedSessionSummary>(
+        identity: (item) => item.id,
+        read: (page) {
+          if (scope == signedOutScope) {
+            throw StateError('Authentication required');
+          }
+          final request = repository.list(
+            scope,
+            view: OwnedSessionView.all,
+            page: page,
+            pageSize: 20,
+          );
+          return (
+            cancel: request.cancel,
+            result: request.result.then((result) {
+              if (!ref.mounted ||
+                  !identical(ref.read(authScopeProvider), scope) ||
+                  result.items.any((item) => !identical(item.scope, scope))) {
+                throw StateError('Session changed');
+              }
+              return (items: result.items, hasNext: result.hasNext);
+            }),
+          );
+        },
+      );
+      ref.onDispose(controller.dispose);
+      return controller;
+    });

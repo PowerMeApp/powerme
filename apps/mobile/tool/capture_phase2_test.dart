@@ -83,7 +83,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.arrow_back_rounded));
       await tester.pumpAndSettle();
-      await phase.tap(tester, 'logout-all');
+      await phase.tap(tester, 'logout');
+      await phase.tap(tester, 'logout-all-option');
       expect(
         find.textContaining(
           language == AppLanguage.english

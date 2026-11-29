@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../core/l10n/app_copy.dart';
+import '../core/api/driver_api_values.dart';
+import '../features/payments/presentation/top_up_detail_screen.dart';
 import 'driver_tab_bar.dart';
 import '../core/theme/powerme_theme.dart';
 import '../features/profile/application/profile_controller.dart';
@@ -53,6 +55,12 @@ final routerProvider = Provider<GoRouter>((ref) {
                   (path == '/register' && registrationEnabled)
               ? null
               : '/login';
+        }
+        if (path.startsWith('/credit/top-ups/')) {
+          final id = path.substring('/credit/top-ups/'.length);
+          return isDriverApiId(id) && state.uri.toString() == path
+              ? null
+              : '/credit';
         }
         if (path == '/charge-session') {
           return state.uri.hasQuery ||
@@ -187,6 +195,12 @@ final routerProvider = Provider<GoRouter>((ref) {
           path: '/loyalty',
           builder: (context, state) =>
               const DriverPrivatePage(child: LoyaltyScreen()),
+        ),
+        GoRoute(
+          path: '/credit/top-ups/:id',
+          builder: (context, state) => DriverPrivatePage(
+            child: TopUpDetailScreen(id: state.pathParameters['id']!),
+          ),
         ),
         GoRoute(
           path: '/credit/top-up',

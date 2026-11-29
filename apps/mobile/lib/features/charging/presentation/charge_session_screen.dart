@@ -262,6 +262,26 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
             (waitingForStop ||
                 progress.status == SessionState.active ||
                 progress.status == SessionState.paused);
+        final secondarySummary = attempt == null && summary != null
+            ? InfoCard(
+                children: [
+                  Text(
+                    summary.siteName ??
+                        copy.text('Chưa rõ trạm', 'Unknown station'),
+                  ),
+                  StatusBadge(sessionOriginLabel(summary.origin, copy)),
+                  ValueLine(
+                    copy.text('Xe', 'Vehicle'),
+                    summary.vehicleLabel ??
+                        copy.text('Chưa rõ xe', 'Unknown vehicle'),
+                  ),
+                  ValueLine(
+                    copy.text('Mã phiên sạc', 'Session ID'),
+                    summary.id,
+                  ),
+                ],
+              )
+            : null;
         return ChargeFlowPage(
           key: ValueKey(waitingForStop),
           title: copy.charging,
@@ -305,25 +325,8 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
                   key: const Key('charge-session-msg30'),
                 ),
               ),
-            if (attempt == null && summary != null)
-              InfoCard(
-                children: [
-                  Text(
-                    summary.siteName ??
-                        copy.text('Chưa rõ trạm', 'Unknown station'),
-                  ),
-                  StatusBadge(sessionOriginLabel(summary.origin, copy)),
-                  ValueLine(
-                    copy.text('Xe', 'Vehicle'),
-                    summary.vehicleLabel ??
-                        copy.text('Chưa rõ xe', 'Unknown vehicle'),
-                  ),
-                  ValueLine(
-                    copy.text('Mã phiên sạc', 'Session ID'),
-                    summary.id,
-                  ),
-                ],
-              ),
+            if ((!showRing || waitingForStop) && secondarySummary != null)
+              secondarySummary,
             if (progress != null &&
                 progress.origin != null &&
                 progress.origin != SessionOrigin.appQr)
@@ -400,6 +403,7 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
                 includeEnergy: false,
               ),
               const SizedBox(height: 16),
+              ?secondarySummary,
               if (attempt != null)
                 ChargeContextCard(
                   copy: copy,

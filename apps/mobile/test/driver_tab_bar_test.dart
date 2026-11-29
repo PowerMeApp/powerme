@@ -51,8 +51,8 @@ void main() {
     expect(node.flagsCollection.isSelected, Tristate.isTrue);
     expect(node.hasAction(SemanticsAction.tap), isTrue);
     await tester.tap(highlight);
-    await tester.tap(find.text('Sạc'));
-    expect(selected, [DriverTab.charging, DriverTab.charging]);
+    expect(find.byKey(const Key('nav-selected-label')), findsOneWidget);
+    expect(selected, [DriverTab.charging]);
     semantics.dispose();
     expect(tester.takeException(), isNull);
   });

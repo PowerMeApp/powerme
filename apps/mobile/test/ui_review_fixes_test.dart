@@ -121,12 +121,14 @@ void uiReviewCases({
               return reply(200, {
                 'items': [
                   {
+                    'transaction_id': '2',
                     'transaction_type': 'top_up',
                     'amount_vnd': 32000,
                     'created_at': '2026-11-19T01:00:00Z',
                     'session_id': null,
                   },
                   {
+                    'transaction_id': '1',
                     'transaction_type': 'session_debit',
                     'amount_vnd': -32000,
                     'created_at': '2026-11-19T01:00:00Z',

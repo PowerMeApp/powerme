@@ -33,6 +33,8 @@ enum ProfileFailure {
   conflict,
   missing,
   unavailable,
+  loadFailed,
+  invalidData,
   invalidPlate,
   unknownModel,
   plateTaken,

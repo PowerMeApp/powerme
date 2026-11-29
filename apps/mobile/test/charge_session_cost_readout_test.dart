@@ -8,6 +8,52 @@ import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets(
+    'large energy readout precedes circle; transition phases keep order',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      for (final phase in ChargeRingPhase.values) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+              child: Scaffold(
+                body: SingleChildScrollView(
+                  child: SizedBox(
+                    width: 280,
+                    child: ChargeRing(
+                      icon: Icons.bolt,
+                      label: 'Energy delivered',
+                      energy: '10.23 kWh',
+                      fraction: .5,
+                      phase: phase,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final value = find.text('10.23 kWh');
+        final circleIcon = find.byIcon(Icons.bolt);
+        expect(value, findsOneWidget);
+        if (phase == ChargeRingPhase.energy) {
+          expect(
+            tester.getRect(value).bottom,
+            lessThan(tester.getRect(circleIcon).top),
+          );
+        } else {
+          expect(
+            tester.getRect(value).top,
+            greaterThan(tester.getRect(circleIcon).bottom),
+          );
+        }
+        expect(tester.widget<ChargeRing>(find.byType(ChargeRing)).fraction, .5);
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
   for (final origin in [
     SessionOrigin.appQr,
     SessionOrigin.rfid,

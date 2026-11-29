@@ -30,47 +30,89 @@ class DriverTabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final largeLabels = MediaQuery.textScalerOf(context).scale(11.5) > 17;
+    final labelStyle = Theme.of(context).textTheme.labelMedium?.copyWith(
+      fontSize: 11.5,
+      height: 1.12,
+      fontWeight: FontWeight.w700,
+    );
     return Material(
       color: PowerMeColors.graphite,
       shape: const Border(top: BorderSide(color: PowerMeColors.hairline)),
       child: SafeArea(
         top: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(child: _destination(context, DriverTab.discover)),
-              Expanded(child: _destination(context, DriverTab.history)),
-              SizedBox(
-                width: 64,
-                child: _destination(context, DriverTab.charging),
-              ),
-              Expanded(
-                flex: 2,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Expanded(
-                      flex: largeLabels ? 7 : 1,
-                      child: _destination(context, DriverTab.credit),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final sideWidth = (box.maxWidth - 64) / 4;
+            final fits = DriverTab.values.every((tab) {
+              final painter = TextPainter(
+                text: TextSpan(text: _label(tab), style: labelStyle),
+                textDirection: Directionality.of(context),
+                textScaler: MediaQuery.textScalerOf(context),
+                maxLines: 1,
+              )..layout();
+              final fits =
+                  painter.width <=
+                  (tab == DriverTab.charging ? 64 : sideWidth) - 4;
+              painter.dispose();
+              return fits;
+            });
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!fits)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: ExcludeSemantics(
+                          child: Text(
+                            _label(selected),
+                            key: const Key('nav-selected-label'),
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                        ),
+                      ),
                     ),
-                    Expanded(
-                      flex: largeLabels ? 9 : 1,
-                      child: _destination(context, DriverTab.account),
-                    ),
-                  ],
-                ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      for (final tab in DriverTab.values)
+                        if (tab == DriverTab.charging)
+                          SizedBox(
+                            width: 64,
+                            child: _destination(context, tab, showLabel: fits),
+                          )
+                        else
+                          Expanded(
+                            child: _destination(context, tab, showLabel: fits),
+                          ),
+                    ],
+                  ),
+                ],
               ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
   }
 
-  Widget _destination(BuildContext context, DriverTab tab) {
+  String _label(DriverTab tab) => switch (tab) {
+    DriverTab.discover => copy.home,
+    DriverTab.history => copy.text('Lịch sử', 'History'),
+    DriverTab.charging => copy.text('Sạc', 'Charge'),
+    DriverTab.credit => copy.text('Tín dụng', 'Credit'),
+    DriverTab.account => copy.profile,
+  };
+
+  Widget _destination(
+    BuildContext context,
+    DriverTab tab, {
+    required bool showLabel,
+  }) {
     final active = selected == tab;
     final primary = tab == DriverTab.charging;
     final (label, icon) = switch (tab) {
@@ -108,49 +150,54 @@ class DriverTabBar extends StatelessWidget {
       selected: active,
       onTap: select,
       excludeSemantics: true,
-      child: InkWell(
-        onTap: select,
-        borderRadius: BorderRadius.circular(16),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
-          child: Center(
-            heightFactor: 1,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  key: primary ? const Key('nav-charging-highlight') : null,
-                  width: primary ? 64 : 44,
-                  height: primary ? 60 : 28,
-                  decoration: BoxDecoration(
-                    color: primary
-                        ? (active ? PowerMeColors.gold : PowerMeColors.teal)
-                        : (active
-                              ? PowerMeColors.teal.withValues(alpha: .14)
-                              : null),
-                    borderRadius: BorderRadius.circular(primary ? 16 : 14),
+      child: Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: InkWell(
+          onTap: select,
+          borderRadius: BorderRadius.circular(16),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Center(
+              heightFactor: 1,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    key: primary ? const Key('nav-charging-highlight') : null,
+                    width: primary ? 64 : 44,
+                    height: primary ? 60 : 28,
+                    decoration: BoxDecoration(
+                      color: primary
+                          ? (active ? PowerMeColors.gold : PowerMeColors.teal)
+                          : (active
+                                ? PowerMeColors.teal.withValues(alpha: .14)
+                                : null),
+                      borderRadius: BorderRadius.circular(primary ? 16 : 14),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      icon,
+                      size: primary ? 29 : 22,
+                      color: primary ? PowerMeColors.black : foreground,
+                    ),
                   ),
-                  alignment: Alignment.center,
-                  child: Icon(
-                    icon,
-                    size: primary ? 29 : 22,
-                    color: primary ? PowerMeColors.black : foreground,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: foreground,
-                    fontSize: 11.5,
-                    height: 1.12,
-                    fontWeight: active || primary
-                        ? FontWeight.w700
-                        : FontWeight.w500,
-                  ),
-                ),
-              ],
+                  if (showLabel) const SizedBox(height: 4),
+                  if (showLabel)
+                    Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: foreground,
+                        fontSize: 11.5,
+                        height: 1.12,
+                        fontWeight: active || primary
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

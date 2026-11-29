@@ -290,6 +290,7 @@ class ChargeRing extends StatelessWidget {
     final largeText =
         MediaQuery.textScalerOf(context).scale(14) > 18 ||
         (energy?.length ?? 0) > 12;
+    final readoutFirst = largeText && phase == ChargeRingPhase.energy;
     final readout = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -317,6 +318,10 @@ class ChargeRing extends StatelessWidget {
         );
         return Column(
           children: [
+            if (readoutFirst && label != null) ...[
+              readout,
+              const SizedBox(height: 8),
+            ],
             SizedBox.square(
               dimension: diameter,
               child: CustomPaint(
@@ -350,7 +355,7 @@ class ChargeRing extends StatelessWidget {
                 ),
               ),
             ),
-            if (largeText && label != null) ...[
+            if (largeText && !readoutFirst && label != null) ...[
               const SizedBox(height: 8),
               readout,
             ],

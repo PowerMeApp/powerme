@@ -137,6 +137,14 @@ void main() {
         container.read(profileControllerProvider).failure?.needsRefresh,
         isTrue,
       );
+      readingFailed = true;
+      await phase.tap(tester, 'profile-reload');
+      expect(
+        container.read(profileControllerProvider).failure?.needsRefresh,
+        isTrue,
+      );
+      expect(container.read(profileControllerProvider).canChange, isFalse);
+      readingFailed = false;
       await phase.tap(tester, 'profile-reload');
       expect(
         tester
@@ -205,6 +213,7 @@ void main() {
         final container = phase.container(tester);
         await phase.tap(tester, 'nav-account');
         await phase.tap(tester, 'logout');
+        await phase.tap(tester, 'logout-device-option');
         await phase.tap(tester, 'confirm-logout');
         expect(container.read(authControllerProvider).scope, isNull);
         expect(
@@ -234,7 +243,8 @@ void main() {
       final container = phase.container(tester);
       final scope = container.read(authControllerProvider).scope;
       await phase.tap(tester, 'nav-account');
-      await phase.tap(tester, 'logout-all');
+      await phase.tap(tester, 'logout');
+      await phase.tap(tester, 'logout-all-option');
       expect(
         find.textContaining('mọi thiết bị, kể cả máy này'),
         findsOneWidget,
@@ -242,7 +252,8 @@ void main() {
       await tester.tap(find.text('Ở lại'));
       await tester.pumpAndSettle();
       expect(api.requests.where((r) => r.path == 'me/logout-all'), isEmpty);
-      await phase.tap(tester, 'logout-all');
+      await phase.tap(tester, 'logout');
+      await phase.tap(tester, 'logout-all-option');
       await phase.tap(tester, 'confirm-logout-all');
       expect(container.read(authControllerProvider).scope, same(scope));
       expect(
@@ -250,7 +261,8 @@ void main() {
         findsOneWidget,
       );
       succeed = true;
-      await phase.tap(tester, 'logout-all');
+      await phase.tap(tester, 'logout');
+      await phase.tap(tester, 'logout-all-option');
       await phase.tap(tester, 'confirm-logout-all');
       expect(container.read(authControllerProvider).scope, isNull);
       expect(
@@ -270,7 +282,8 @@ void main() {
     await phase.signIn(tester, api, AppLanguage.vietnamese);
     final container = phase.container(tester);
     await phase.tap(tester, 'nav-account');
-    await phase.tap(tester, 'logout-all');
+    await phase.tap(tester, 'logout');
+    await phase.tap(tester, 'logout-all-option');
     final auth = container.read(authControllerProvider.notifier);
     auth.signOut();
     unawaited(auth.signIn('test@example.invalid', 'password'));
