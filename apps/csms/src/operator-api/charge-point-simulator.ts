@@ -1,6 +1,8 @@
 /**
  * QA-13 — "Nối bằng simulator" ngay sau onboarding (màn 19), CHỈ khi môi trường có simulator:
  *   POST /api/operator/v1/charge-points/{id}/simulator   operator_staff   body {password}
+ * QA-16 — announcePendingToSimulator(): onboard xong thì simulator tự hiện trụ "Chờ kích hoạt" (không
+ * gửi mật khẩu). Route QA-13 vẫn giữ vì dashboard trên main còn dùng; simulator coi nó là kích hoạt.
  *
  * VÌ SAO: trên staging không có trụ thật. Sau onboard, dashboard hiện mật khẩu trụ MỘT lần; trước
  * đây người demo phải chép ba ô sang trang tổng HMI (QA-12). Route này làm thay bước "kỹ thuật viên
@@ -21,6 +23,8 @@ import type { Principal } from '../users/roles-guard.js';
 
 const ROUTE = /^\/api\/operator\/v1\/charge-points\/([1-9][0-9]{0,18})\/simulator$/;
 const TIMEOUT_MS = 5000;
+// QA-16: báo "chờ kích hoạt" nằm trên đường trả kết quả onboard → chờ ngắn hơn.
+const PENDING_TIMEOUT_MS = 3000;
 
 /** Simulator HMI base URL (http/https, không có đường dẫn) hoặc null khi môi trường không có. */
 export function simulatorHmiUrl(env: NodeJS.ProcessEnv = process.env): string | null {
@@ -120,33 +124,14 @@ export async function runSimulatorRoute(
   if (!row.hash || !(await verifyChargePointPassword(password, row.hash)))
     return { status: 403, body: { error: 'wrong_password', detail: 'Mật khẩu trụ không khớp' } };
 
-  const connectors = (
-    await db.$client.query<ConnectorRow>(
-      `SELECT connector_no,connector_type::text AS connector_type,max_power_kw::text AS max_power_kw
-         FROM connectors WHERE charge_point_id=$1 ORDER BY connector_no`,
-      [chargePointId],
-    )
-  ).rows;
-  const spec = simulatorSpec(
-    row.rated_power_kw === null ? null : Number(row.rated_power_kw),
-    connectors,
-  );
-  const kind = spec.startsWith('ac') ? 'AC' : 'DC';
-  const rated = /^(?:ac|dc)([\d.]+):/.exec(spec)![1];
+  const station = await stationInfo(db, chargePointId, row);
 
   let res: Response;
   try {
     res = await fetchImpl(`${base}/api/stations`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        username: row.serial_number,
-        password,
-        spec,
-        code: row.display_code ?? undefined,
-        name: row.site_name ? `${row.site_name} · ${kind} ${rated} kW` : undefined,
-        address: row.address ?? undefined,
-      }),
+      body: JSON.stringify({ ...station, password }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch {
@@ -165,5 +150,79 @@ export async function runSimulatorRoute(
       status: 502,
       body: { error: 'simulator_error', detail: `Simulator trả HTTP ${res.status}` },
     };
-  return { status: 200, body: { identity: row.serial_number, spec } };
+  return { status: 200, body: { identity: row.serial_number, spec: station.spec } };
+}
+
+type StationRow = Pick<
+  Row,
+  'serial_number' | 'display_code' | 'rated_power_kw' | 'site_name' | 'address'
+>;
+interface StationInfo {
+  username: string;
+  spec: string;
+  code?: string;
+  name?: string;
+  address?: string;
+}
+
+/** Thông tin trụ gửi simulator (KHÔNG có mật khẩu): identity, cấu hình phần cứng từ DB, tên, mã, địa chỉ. */
+async function stationInfo(db: Db, chargePointId: string, row: StationRow): Promise<StationInfo> {
+  const connectors = (
+    await db.$client.query<ConnectorRow>(
+      `SELECT connector_no,connector_type::text AS connector_type,max_power_kw::text AS max_power_kw
+         FROM connectors WHERE charge_point_id=$1 ORDER BY connector_no`,
+      [chargePointId],
+    )
+  ).rows;
+  const spec = simulatorSpec(
+    row.rated_power_kw === null ? null : Number(row.rated_power_kw),
+    connectors,
+  );
+  const kind = spec.startsWith('ac') ? 'AC' : 'DC';
+  const rated = /^(?:ac|dc)([\d.]+):/.exec(spec)![1];
+  return {
+    username: row.serial_number,
+    spec,
+    ...(row.display_code ? { code: row.display_code } : {}),
+    ...(row.site_name ? { name: `${row.site_name} · ${kind} ${rated} kW` } : {}),
+    ...(row.address ? { address: row.address } : {}),
+  };
+}
+
+/**
+ * QA-16 — onboard xong (màn 19) thì báo simulator có trụ "chờ kích hoạt": simulator hiện trụ nhưng
+ * CHƯA nối; người demo nhập mật khẩu ở trang trụ rồi bấm Kích hoạt (vai kỹ thuật viên nhập vào trụ
+ * thật). CSMS KHÔNG gửi mật khẩu — mật khẩu chỉ đi từ dashboard → người → trụ, như ngoài đời.
+ *
+ * Không bao giờ ném lỗi và không làm hỏng onboarding: không có SIMULATOR_HMI_URL (production) → false
+ * mà không gọi gì; simulator không trả lời trong 3 s / trả lỗi → false (onboard vẫn 201).
+ */
+export async function announcePendingToSimulator(
+  db: Db,
+  chargePointId: string,
+  base: string | null = simulatorHmiUrl(),
+  fetchImpl: typeof fetch = fetch,
+): Promise<boolean> {
+  if (!base) return false;
+  try {
+    const row = (
+      await db.$client.query<StationRow>(
+        `SELECT cp.serial_number,cp.display_code,cp.rated_power_kw::text AS rated_power_kw,
+                st.site_name,st.address
+           FROM charge_points cp LEFT JOIN sites st ON st.id=cp.site_id
+          WHERE cp.id=$1`,
+        [chargePointId],
+      )
+    ).rows[0];
+    if (!row) return false;
+    const res = await fetchImpl(`${base}/api/stations/pending`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(await stationInfo(db, chargePointId, row)),
+      signal: AbortSignal.timeout(PENDING_TIMEOUT_MS),
+    });
+    return res.status === 200 || res.status === 201;
+  } catch {
+    return false;
+  }
 }

@@ -438,7 +438,10 @@
         connecting: ['Đang nối...', 'var(--net-connecting)'],
         offline: ['OFFLINE', 'var(--net-offline)'],
       };
+      // QA-16: trụ CSMS vừa onboard, chưa nhập mật khẩu → chưa nối CSMS.
+      const PENDING = ['Chờ kích hoạt', 'var(--pm-warning)'];
       function gunHint(st, c) {
+        if (st.pending) return 'chờ kích hoạt — nhập mật khẩu ở trang trụ';
         if (st.net.state !== 'online') return 'trụ offline — lệnh từ app không tới trụ';
         if (c.remoteWaitSec != null)
           return `đã nhận RemoteStart, chờ cắm súng (còn ${c.remoteWaitSec} s)`;
@@ -455,12 +458,16 @@
         $('count').textContent = `${d.stations.length} trụ`;
         $('list').innerHTML = d.stations
           .map((st) => {
-            const [nl, nc] = NET[st.net.state] ?? NET.offline;
-            const net = nl + (st.net.halfOpen ? ' (half-open)' : '');
+            const [nl, nc] = st.pending ? PENDING : (NET[st.net.state] ?? NET.offline);
+            const net = nl + (!st.pending && st.net.halfOpen ? ' (half-open)' : '');
             const guns = st.connectors
               .map(
                 (c) => `<div class="gun">
-                  <div class="name"><span>Súng ${esc(c.label)}</span><span class="bv-badge" style="--c:var(--st-${esc(c.status)})">${esc(c.status)}</span></div>
+                  <div class="name"><span>Súng ${esc(c.label)}</span>${
+                    st.pending
+                      ? '<span class="bv-badge" style="--c:var(--pm-warning)">Chưa nối</span>'
+                      : `<span class="bv-badge" style="--c:var(--st-${esc(c.status)})">${esc(c.status)}</span>`
+                  }</div>
                   <div class="big">${c.kw.toFixed(1)}<small>kW</small></div>
                   <div class="nums"><b>${c.kwh.toFixed(2)}</b> kWh · SoC <b>${c.soc == null ? '—' : c.soc.toFixed(1) + ' %'}</b></div>
                   <div class="bar" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, c.soc ?? 0))}%"></i></div>
@@ -483,7 +490,11 @@
               }</div>
               <div class="guns">${guns}</div>
               <div class="cp-actions">
-                <a class="open" href="/tru/${encodeURIComponent(st.cpId)}">Mở trang trụ ${esc(st.name || st.cpId)} →</a>
+                <a class="open" href="/tru/${encodeURIComponent(st.cpId)}">${
+                  st.pending
+                    ? 'Mở trang trụ để kích hoạt'
+                    : `Mở trang trụ ${esc(st.name || st.cpId)}`
+                } →</a>
                 ${st.added ? `<button class="btn ghost" type="button" data-remove="${esc(st.cpId)}" style="margin-top:var(--s3)">Gỡ khỏi simulator</button>` : ''}
               </div>
             </section>`;
