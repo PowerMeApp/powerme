@@ -147,7 +147,12 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
             this.config.driverApi ?? { devAuth: false },
             undefined,
             undefined,
-            { topUps: this.topUps, faults: this.faults, loyalty: this.loyalty },
+            {
+              topUps: this.topUps,
+              faults: this.faults,
+              loyalty: this.loyalty,
+              eInvoices: this.eInvoices,
+            },
           )
         : null;
     // FE-01a: /api/{auth,operator,admin}/v1 → operator-api (JWT, ADR-0018). Matched before the

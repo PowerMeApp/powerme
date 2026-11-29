@@ -16,15 +16,22 @@
  * header hay URL: lỗi gốc của fetch không đưa ra ngoài.
  *
  * `adjustInvoice` (T32 Phần 9b) chưa cài: trả `data` `sepay_adjustment_not_supported`, không gọi HTTP.
+ *
+ * T32 Phần 14: `buyer.name` = họ tên tài xế (`input.buyerName`) khi có, không thì tên cấu hình;
+ * `downloadPdf` tải PDF bằng `GET /v1/invoices/{ref}/download?type=pdf`, cùng `ref` với lúc tạo (anh
+ * Khang thử sandbox 28/11: nhận `reference_code`, dù trang "Tải hoá đơn" ghi `tracking_code`), giải
+ * base64 `data.content`, không lưu gì.
  */
 import { Logger } from '@nestjs/common';
 import { setTimeout as delay } from 'node:timers/promises';
-import type {
-  EInvoiceAdjustmentInput,
-  EInvoiceAdjustmentResult,
-  EInvoiceInput,
-  EInvoiceProviderAdapter,
-  EInvoiceResult,
+import {
+  EINVOICE_PDF_MAX_BYTES,
+  type EInvoiceAdjustmentInput,
+  type EInvoiceAdjustmentResult,
+  type EInvoiceInput,
+  type EInvoicePdfResult,
+  type EInvoiceProviderAdapter,
+  type EInvoiceResult,
 } from './e-invoice-provider.js';
 import type { SepayEInvoiceConfig } from './sepay-einvoice.config.js';
 
@@ -107,7 +114,7 @@ export function buildCreateInvoiceBody(
     reference_code: referenceCode,
     payment_method: 'CK',
     total_amount: input.amountVnd,
-    buyer: { type: 'personal', name: config.buyerName },
+    buyer: { type: 'personal', name: input.buyerName?.trim() || config.buyerName },
     items: [
       {
         line_number: 1,
@@ -169,6 +176,26 @@ export function classifyErrorResponse(status: number, json: unknown): EInvoiceFa
     : { kind: 'data', message: `sepay_rejected ${detail}` };
 }
 
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+const PDF_MAGIC = Buffer.from('%PDF-');
+
+/**
+ * `data.content` (base64) → PDF. Kiểm cỡ TRƯỚC khi giải (không cấp phát cho file quá 5 MB); sai
+ * dạng / quá cỡ / không bắt đầu bằng `%PDF-` → `data`.
+ */
+export function decodePdfContent(content: string, fileName?: string): EInvoicePdfResult {
+  const b64 = content.replace(/\s+/g, '');
+  if (b64 === '' || b64.length % 4 !== 0 || !BASE64.test(b64))
+    return { kind: 'data', message: 'sepay_pdf_invalid_base64' };
+  const padding = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
+  if ((b64.length / 4) * 3 - padding > EINVOICE_PDF_MAX_BYTES)
+    return { kind: 'data', message: 'sepay_pdf_too_large' };
+  const bytes = Buffer.from(b64, 'base64');
+  if (!bytes.subarray(0, PDF_MAGIC.length).equals(PDF_MAGIC))
+    return { kind: 'data', message: 'sepay_pdf_not_pdf' };
+  return fileName ? { kind: 'file', bytes, fileName } : { kind: 'file', bytes };
+}
+
 // ---------------------------------------------------------------------------------------------------
 // Adapter
 // ---------------------------------------------------------------------------------------------------
@@ -183,6 +210,10 @@ type HttpReply = { status: number; json: unknown; malformed: boolean };
 const PENDING: EInvoiceResult = { kind: 'transient', message: 'sepay_pending' };
 const MALFORMED: EInvoiceResult = { kind: 'transient', message: 'sepay_malformed_response' };
 const UNAUTHORIZED: EInvoiceResult = { kind: 'transient', message: 'sepay_unauthorized' };
+const MALFORMED_FAILURE: EInvoiceFailure = {
+  kind: 'transient',
+  message: 'sepay_malformed_response',
+};
 
 export class SepayEInvoiceProvider implements EInvoiceProviderAdapter {
   private readonly request: typeof fetch;
@@ -252,6 +283,33 @@ export class SepayEInvoiceProvider implements EInvoiceProviderAdapter {
     return { kind: 'data', message: 'sepay_adjustment_not_supported' };
   }
 
+  /**
+   * T32 Phần 14: tải PDF của hoá đơn đã phát hành theo `reference_code` (cùng `ref` với
+   * `createInvoice`). 404 → `data` `sepay_pdf_not_found` (hoá đơn của ta đã `issued` mà SePay không
+   * thấy: không tự hết); lỗi khác theo `classifyErrorResponse`; mạng / huỷ → `transient`. Dùng chung
+   * token Bearer + cache, 401 → xin token mới một lần. Không lưu file.
+   */
+  async downloadPdf(idempotencyKey: string, signal: AbortSignal): Promise<EInvoicePdfResult> {
+    const ref = sepayReferenceCode(this.config.refPrefix, idempotencyKey);
+    try {
+      const r = await this.api(
+        'GET',
+        `/v1/invoices/${encodeURIComponent(ref)}/download?type=pdf`,
+        signal,
+      );
+      if (r.status === 404) return { kind: 'data', message: 'sepay_pdf_not_found' };
+      if (r.status < 200 || r.status >= 300) return classifyErrorResponse(r.status, r.json);
+      const data = isObject(r.json) ? r.json['data'] : undefined;
+      const content = isObject(data) ? data['content'] : undefined;
+      if (r.malformed || typeof content !== 'string' || content === '') return MALFORMED_FAILURE;
+      const name = isObject(data) ? clip(data['file_name']) : '';
+      return decodePdfContent(content, name || undefined);
+    } catch (error) {
+      if (error instanceof Stop) return error.result as EInvoiceFailure;
+      return { kind: 'transient', message: signal.aborted ? 'sepay_aborted' : 'sepay_network' };
+    }
+  }
+
   private toResult(state: InvoiceState): EInvoiceResult {
     switch (state.state) {
       case 'issued':
@@ -301,7 +359,13 @@ export class SepayEInvoiceProvider implements EInvoiceProviderAdapter {
       if (r.status !== 401) return r;
       this.token = null;
       if (attempt >= 1) {
-        this.logUnauthorized(path === '/v1/invoices/create' ? 'create' : 'read');
+        this.logUnauthorized(
+          path === '/v1/invoices/create'
+            ? 'create'
+            : path.includes('/download')
+              ? 'download'
+              : 'read',
+        );
         throw new Stop(UNAUTHORIZED);
       }
     }

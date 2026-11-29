@@ -15,6 +15,10 @@
  * T32 Phần 9b: `adjustInvoice` (hoá đơn điều chỉnh giảm khi hoàn tiền), cùng yêu cầu idempotent,
  * cùng timeout 10 s qua `callAdjustProvider`. Viết chung để adapter thật (SePay eInvoice, task riêng)
  * cài sau; chưa kiểm SePay hỗ trợ điều chỉnh giảm thế nào (decisions "Còn mở").
+ *
+ * T32 Phần 14: `EInvoiceInput.buyerName` (họ tên tài xế làm người mua, sửa lệch CD-2 về người mua) và
+ * `downloadPdf` **tuỳ chọn** (không cài = nhà cung cấp không cho tải file; stub không cài), gọi qua
+ * `callDownloadProvider` (timeout riêng 45 s, kiểm bytes là PDF ≤ 5 MB).
  */
 import { setTimeout as sleep } from 'node:timers/promises';
 import { stubAdjustmentNo, stubInvoiceNo } from './e-invoice.js';
@@ -52,6 +56,11 @@ export interface EInvoiceInput {
   vatAmountVnd: number;
   /** Thời điểm thu tiền (`top_ups.completed_at`), cũng là thời điểm lập hoá đơn (BR-P04). */
   paidAt: Date;
+  /**
+   * T32 Phần 14: họ tên tài xế chủ top-up (`users.full_name`, đọc lúc gọi, đã kiểm bằng
+   * `buyerNameFor`). Không có → adapter dùng tên người mua cấu hình. Stub bỏ qua.
+   */
+  buyerName?: string;
 }
 
 export type EInvoiceResult =
@@ -90,6 +99,23 @@ export type EInvoiceAdjustmentResult =
   | { kind: 'data'; message: string };
 
 /**
+ * Timeout của một lần tải PDF (T32 Phần 14): 45 s, riêng với 10 s của `createInvoice`. SePay đo 29/11
+ * mất ~21 s cho mỗi lần tải (không cache phía SePay, file ~350 KB); 45 s chừa gấp đôi.
+ */
+export const EINVOICE_PDF_TIMEOUT_MS = 45_000;
+
+/** Trần cỡ file PDF hoá đơn tải về (T32 Phần 14). */
+export const EINVOICE_PDF_MAX_BYTES = 5 * 1024 * 1024;
+
+/** Kết quả tải PDF của một hoá đơn đã phát hành (T32 Phần 14). */
+export type EInvoicePdfResult =
+  | { kind: 'file'; bytes: Buffer; fileName?: string }
+  /** Nhà cung cấp không cho tải file (stub). */
+  | { kind: 'unsupported' }
+  | { kind: 'transient'; message: string }
+  | { kind: 'data'; message: string };
+
+/**
  * Cổng nhà cung cấp hoá đơn điện tử.
  *
  * YÊU CẦU với mọi bản cài (kể cả provider thật): **idempotent theo `idempotencyKey`**. Nhà cung cấp đã
@@ -109,6 +135,16 @@ export interface EInvoiceProviderAdapter {
     input: EInvoiceAdjustmentInput,
     signal: AbortSignal,
   ): Promise<EInvoiceAdjustmentResult>;
+  /**
+   * T32 Phần 14, tuỳ chọn: tải PDF của hoá đơn đã phát hành theo khoá idempotent
+   * (`e_invoices.id`). Không cài = không hỗ trợ (`unsupported`). Không ném cho lỗi nghiệp vụ.
+   */
+  downloadPdf?(idempotencyKey: string, signal: AbortSignal): Promise<EInvoicePdfResult>;
+}
+
+/** Nhà cung cấp có cho tải PDF không (để báo `file_available` mà không gọi mạng). */
+export function supportsPdfDownload(adapter: EInvoiceProviderAdapter): boolean {
+  return typeof adapter.downloadPdf === 'function';
 }
 
 /**
@@ -139,6 +175,27 @@ export function callAdjustProvider(
   return callWithTimeout(
     (s) => adapter.adjustInvoice(input, s),
     normalizeAdjustment,
+    signal,
+    timeoutMs,
+  );
+}
+
+/**
+ * T32 Phần 14: tải PDF với timeout riêng `EINVOICE_PDF_TIMEOUT_MS` (45 s; SePay mất ~21 s). Adapter không có `downloadPdf` →
+ * `unsupported`; ném → `transient`; bytes không bắt đầu bằng `%PDF-` hoặc quá 5 MB → `data`.
+ * Không bao giờ ném.
+ */
+export function callDownloadProvider(
+  adapter: EInvoiceProviderAdapter,
+  idempotencyKey: string,
+  signal?: AbortSignal,
+  timeoutMs: number = EINVOICE_PDF_TIMEOUT_MS,
+): Promise<EInvoicePdfResult> {
+  const download = adapter.downloadPdf;
+  if (typeof download !== 'function') return Promise.resolve({ kind: 'unsupported' });
+  return callWithTimeout(
+    (s) => download.call(adapter, idempotencyKey, s),
+    normalizePdf,
     signal,
     timeoutMs,
   );
@@ -198,6 +255,21 @@ function normalizeAdjustment(r: EInvoiceAdjustmentResult): EInvoiceAdjustmentRes
     return { kind: 'issued', adjustmentNo: no };
   }
   return normalizeFailure(r);
+}
+
+const PDF_MAGIC = Buffer.from('%PDF-');
+
+function normalizePdf(r: EInvoicePdfResult): EInvoicePdfResult {
+  if (r?.kind === 'unsupported') return r;
+  if (r?.kind !== 'file') return normalizeFailure(r);
+  const bytes: unknown = r.bytes;
+  if (!Buffer.isBuffer(bytes)) return { kind: 'data', message: 'pdf_invalid_result' };
+  if (bytes.length > EINVOICE_PDF_MAX_BYTES) return { kind: 'data', message: 'pdf_too_large' };
+  if (!bytes.subarray(0, PDF_MAGIC.length).equals(PDF_MAGIC))
+    return { kind: 'data', message: 'pdf_not_pdf' };
+  return typeof r.fileName === 'string'
+    ? { kind: 'file', bytes, fileName: r.fileName }
+    : { kind: 'file', bytes };
 }
 
 /** Lỗi đã phân loại giữ nguyên; kết quả không đúng dạng → `transient` `provider_invalid_result`. */

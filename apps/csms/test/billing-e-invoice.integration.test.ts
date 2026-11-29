@@ -190,6 +190,8 @@ describeDb('billing: việc nền e-invoice-issue + Admin retry (T32 Phần 7, S
           vatRate: 8,
           vatAmountVnd: 14_815,
           paidAt: new Date('2026-11-17T09:00:00+07:00'),
+          // T32 Phần 14: họ tên chủ top-up (`users.full_name` của fixture = 'X').
+          buyerName: 'X',
         },
       ]);
       expect(logged(logSpy, 'e_invoice_issued')).toEqual([
@@ -350,6 +352,61 @@ describeDb('billing: việc nền e-invoice-issue + Admin retry (T32 Phần 7, S
   });
 
   // ---------------------------------------------------------------------------------------------
+  describe('người mua = họ tên tài xế (T32 Phần 14, D5)', () => {
+    const userOf = async (topUpId: number) =>
+      (
+        await one(
+          `SELECT a.driver_id FROM top_ups t JOIN credit_accounts a ON a.id = t.credit_account_id
+           WHERE t.id = $1`,
+          [topUpId],
+        )
+      )['driver_id'];
+    const rename = async (topUpId: number, name: string) =>
+      q('UPDATE users SET full_name = $1, updated_at = now() WHERE id = $2', [
+        name,
+        await userOf(topUpId),
+      ]);
+
+    it('worker truyền buyerName = users.full_name của chủ top-up (tiếng Việt giữ nguyên, đã trim)', async () => {
+      const inv = await invoiceFor();
+      await rename(inv.topUpId, '  Nguyễn Văn Thử ');
+      await run();
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.buyerName).toBe('Nguyễn Văn Thử');
+    });
+
+    it('đổi tên giữa hai lượt retry → lượt sau dùng tên mới (đọc lúc gọi)', async () => {
+      steps = [TRANSIENT];
+      const inv = await invoiceFor();
+      await rename(inv.topUpId, 'Tên Cũ');
+      await run();
+      await rename(inv.topUpId, 'Tên Mới');
+      await makeDue(inv.id);
+      await run();
+      expect(calls.map((c) => c.buyerName)).toEqual(['Tên Cũ', 'Tên Mới']);
+      expect((await row(inv.id))['status']).toBe('issued');
+    });
+
+    it.each([
+      ['chỉ khoảng trắng', '   ', 'empty'],
+      ['quá 100 ký tự', 'a'.repeat(101), 'too_long'],
+      ['có ký tự điều khiển', 'Nguyễn\nVăn', 'control'],
+    ])(
+      'tên %s → không có buyerName (adapter dùng tên cấu hình), log warn không chứa tên',
+      async (_n, name, reason) => {
+        const inv = await invoiceFor();
+        await rename(inv.topUpId, name);
+        await run();
+        expect(calls).toHaveLength(1);
+        expect('buyerName' in calls[0]!).toBe(false);
+        const warned = logged(warnSpy, 'e_invoice_buyer_name_fallback');
+        expect(warned).toEqual([
+          { event: 'e_invoice_buyer_name_fallback', e_invoice_id: inv.id, reason },
+        ]);
+      },
+    );
+  });
+
   describe('lease và chạy song song', () => {
     it('mất lease ở tx2 (runner khác đã lấy lại) → bỏ kết quả, log e_invoice_lease_lost; lượt sau gọi lại cùng khoá → một invoice_no', async () => {
       const inv = await invoiceFor();

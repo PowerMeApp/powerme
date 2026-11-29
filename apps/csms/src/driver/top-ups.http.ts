@@ -8,20 +8,35 @@
  * Luật nghiệp vụ (BR-P22, BR-P35, một pending, idempotency) nằm hết trong service.
  *
  * CHƯA DÙNG CHO APP tới khi Phần 6 (IPN cộng tiền, trang return) và Phần 8 (quét timeout) merge.
+ *
+ * T32 Phần 14: `GET {id}` có `invoice` (khi listener có `EInvoiceService`), `POST {id}/invoice-link`
+ * phát link xem PDF sống 5 phút tới `GET /billing/e-invoices/file` (`e-invoice-file.http.ts`).
  */
 import type { IncomingMessage } from 'node:http';
 import { TopUpRejected, type TopUpRejectCode } from '../billing/billing-errors.js';
+import { signInvoiceLink } from '../billing/e-invoice-link.js';
+import type { DriverInvoiceView, EInvoiceService } from '../billing/e-invoice.service.js';
 import type { TopUpQuote, TopUpService, TopUpView } from '../billing/top-up.service.js';
 import { clientIp } from '../billing/vnpay.adapter.js';
 import { headerKey, safeId } from './charges.http.js';
 import { databaseId, DriverApiError } from './driver-auth.js';
+import { INVOICE_FILE_PATH } from './e-invoice-file.http.js';
 
 const BASE = '/api/driver/v1/billing/top-ups';
 const CREATE_FIELDS = ['amount_vnd', 'points_to_redeem'];
 
-type Route = { name: 'create' } | { name: 'quote' } | { name: 'get'; topUpId: string };
+type Route =
+  | { name: 'create' }
+  | { name: 'quote' }
+  | { name: 'get'; topUpId: string }
+  | { name: 'invoiceLink'; topUpId: string };
 
-const METHOD: Record<Route['name'], 'GET' | 'POST'> = { create: 'POST', quote: 'GET', get: 'GET' };
+const METHOD: Record<Route['name'], 'GET' | 'POST'> = {
+  create: 'POST',
+  quote: 'GET',
+  get: 'GET',
+  invoiceLink: 'POST',
+};
 
 export function isTopUpPath(path: string): boolean {
   return path === BASE || path.startsWith(`${BASE}/`);
@@ -41,6 +56,8 @@ function matchRoute(path: string): Route {
   if (path === `${BASE}/quote`) return { name: 'quote' };
   const one = /^\/api\/driver\/v1\/billing\/top-ups\/([^/]+)$/.exec(path);
   if (one) return { name: 'get', topUpId: databaseId(one[1]) };
+  const link = /^\/api\/driver\/v1\/billing\/top-ups\/([^/]+)\/invoice-link$/.exec(path);
+  if (link) return { name: 'invoiceLink', topUpId: databaseId(link[1]) };
   throw new DriverApiError(404, 'not_found');
 }
 
@@ -78,6 +95,17 @@ export function topUpJson(t: TopUpView) {
     expires_at: t.expiresAt.toISOString(),
     payment_url: t.paymentUrl,
   };
+}
+
+function invoiceJson(v: DriverInvoiceView | null) {
+  return (
+    v && {
+      status: v.status,
+      invoice_no: v.invoiceNo,
+      issued_at: v.issuedAt?.toISOString() ?? null,
+      file_available: v.fileAvailable,
+    }
+  );
 }
 
 function quoteJson(q: TopUpQuote) {
@@ -141,6 +169,13 @@ export interface TopUpRouteContext {
   /** Đọc body JSON object (415/413/400 theo mẫu /auth/*). */
   readBody: () => Promise<Record<string, unknown>>;
   setAllow: (methods: string) => void;
+  /** T32 Phần 14: có → `GET {id}` thêm `invoice`, `invoice-link` dùng được; không có → 503. */
+  eInvoices?: EInvoiceService;
+  /** Khoá ký link (dẫn xuất từ khoá JWT tài xế); không có → 503 auth_unavailable. */
+  linkKey?: Buffer;
+  /** Gốc URL công khai (`invoicePublicOrigin`); null = Host sai dạng → 400. */
+  publicOrigin?: () => string | null;
+  now?: () => number;
 }
 
 export async function handleTopUpRoute(
@@ -178,19 +213,61 @@ export async function handleTopUpRoute(
         // chỉ khi có refund `kind = top_up`: không có key = chưa có refund (Khang chốt 25/11).
         // Đọc sau `get` (đã kiểm chủ sở hữu); app hiện "Đang hoàn tiền" khi refunded mà chưa done.
         const refundStatus = await service.refundStatus(id);
+        // Phần 14: `invoice` luôn có khi listener có EInvoiceService (production), null = chưa có.
+        const invoice = ctx.eInvoices && invoiceJson(await ctx.eInvoices.driverInvoice(id));
         return {
           status: 200,
           body: {
             ...topUpJson(topUp),
             ...(refundStatus !== null && { refund_status: refundStatus }),
+            ...(ctx.eInvoices && { invoice }),
           },
         };
       }
+      case 'invoiceLink':
+        return await invoiceLink(ctx, driver, safeId(route.topUpId));
     }
   } catch (error) {
     if (error instanceof TopUpRejected) return topUpErrorJson(error);
     throw error;
   }
+}
+
+/** T32 Phần 14: phát link xem PDF (5 phút) cho hoá đơn `issued` của top-up thuộc tài xế. */
+async function invoiceLink(
+  ctx: TopUpRouteContext,
+  driver: number,
+  topUpId: number,
+): Promise<{ status: number; body: unknown }> {
+  if (!ctx.eInvoices) throw new DriverApiError(503, 'invoice_unavailable');
+  if (!ctx.linkKey) throw new DriverApiError(503, 'auth_unavailable');
+  const target = await ctx.eInvoices.invoiceForDriverTopUp(driver, topUpId);
+  switch (target.kind) {
+    case 'not_found':
+      throw new DriverApiError(404, 'not_found');
+    case 'unsupported':
+      throw new DriverApiError(404, 'invoice_file_unavailable');
+    case 'not_issued':
+      return {
+        status: 409,
+        body: {
+          error: 'invoice_not_issued',
+          detail: 'Hoá đơn đang được phát hành, thử lại sau',
+          status: target.status,
+        },
+      };
+  }
+  const origin = ctx.publicOrigin?.() ?? null;
+  if (origin === null) throw new DriverApiError(400, 'invalid_input');
+  const { token, expiresAt } = signInvoiceLink(
+    ctx.linkKey,
+    { inv: String(target.invoiceId), drv: String(driver) },
+    (ctx.now ?? Date.now)(),
+  );
+  return {
+    status: 200,
+    body: { url: `${origin}${INVOICE_FILE_PATH}?t=${token}`, expires_at: expiresAt.toISOString() },
+  };
 }
 
 function need(service: TopUpService | undefined): TopUpService {

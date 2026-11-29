@@ -28,6 +28,11 @@
  * Hết lượt giữ chỗ (T32 Phần 8c, D7): dòng bị giữ chỗ quá `UNFINISHED_CLAIM_LIMIT` lần liên tiếp mà
  * không ra kết quả (sập, lỗi lặp ở tx2) → `needs_review` qua STM-7 #3→#5 (`onClaimsExhausted`);
  * Admin retry đặt `unfinished_claims = 0`.
+ *
+ * T32 Phần 14 (D5): người mua = họ tên tài xế chủ top-up, đọc mỗi lượt gọi (`buyerNameFor`; không dùng
+ * được thì adapter dùng tên cấu hình); tài xế xem PDF: `driverInvoice` (trường `invoice` của
+ * `GET …/top-ups/{id}`), `invoiceForDriverTopUp` (phát link), `downloadForDriver` (route file, kiểm
+ * lại chủ + `issued` rồi tải từ nhà cung cấp, không lưu).
  */
 import { Inject, Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import type { PoolClient } from 'pg';
@@ -38,13 +43,16 @@ import { EInvoiceNotFound } from './billing-errors.js';
 import type { LedgerClient } from './credit-ledger.service.js';
 import { LeasedRow, lockLeased, runLeasedBatch } from './due-rows.js';
 import {
+  callDownloadProvider,
   callProvider,
   E_INVOICE_DESCRIPTION,
   E_INVOICE_PROVIDER,
   E_INVOICE_PROVIDER_TIMEOUT,
   EINVOICE_PROVIDER_TIMEOUT_MS,
+  EInvoicePdfResult,
   EInvoiceProviderAdapter,
   EInvoiceResult,
+  supportsPdfDownload,
 } from './e-invoice-provider.js';
 import {
   adminRetryIssueRow,
@@ -55,7 +63,7 @@ import {
   IssueLog,
 } from './e-invoice-rows.js';
 import { EInvoiceStateMachine, EInvoiceStatus } from './e-invoice-state-machine.js';
-import { splitVat, vatRateAt } from './e-invoice.js';
+import { buyerNameFor, splitVat, vatRateAt } from './e-invoice.js';
 
 // Hằng chuyển sang e-invoice-rows.ts (T32 Phần 9b); export lại để nơi đang import từ đây giữ nguyên.
 export { E_INVOICE_ISSUE_WORK, LAST_ERROR_MESSAGE_MAX } from './e-invoice-rows.js';
@@ -74,7 +82,30 @@ type IssueRow = {
   vat_rate: number;
   vat_amount_vnd: string;
   paid_at: Date;
+  full_name: string | null;
 };
+
+/** Hoá đơn của một top-up cho app tài xế (T32 Phần 14). */
+export interface DriverInvoiceView {
+  status: EInvoiceStatus;
+  invoiceNo: string | null;
+  issuedAt: Date | null;
+  /** `issued` và nhà cung cấp hiện tại cho tải PDF (stub → false). */
+  fileAvailable: boolean;
+}
+
+/** Kết quả `invoiceForDriverTopUp` (route phát link). */
+export type DriverInvoiceTarget =
+  | { kind: 'not_found' }
+  | { kind: 'not_issued'; status: EInvoiceStatus }
+  | { kind: 'unsupported' }
+  | { kind: 'ok'; invoiceId: number };
+
+/** Kết quả `downloadForDriver` (route file). */
+export type DriverInvoiceFile =
+  | { kind: 'not_found' }
+  | { kind: 'file'; bytes: Buffer; invoiceNo: string }
+  | Exclude<EInvoicePdfResult, { kind: 'file' }>;
 
 type LockedInvoice = {
   id: string;
@@ -257,13 +288,25 @@ export class EInvoiceService implements BackgroundWork, OnModuleInit {
     const inv = (
       await this.db.$client.query<IssueRow>(
         `SELECT e.id, e.top_up_id, e.amount_vnd, e.vat_rate, e.vat_amount_vnd,
-                COALESCE(t.completed_at, e.created_at) AS paid_at
+                COALESCE(t.completed_at, e.created_at) AS paid_at, u.full_name
          FROM e_invoices e JOIN top_ups t ON t.id = e.top_up_id
+         LEFT JOIN credit_accounts a ON a.id = t.credit_account_id
+         LEFT JOIN users u ON u.id = a.driver_id
          WHERE e.id = $1`,
         [row.id],
       )
     ).rows[0];
     if (!inv) return;
+    // Phần 14: họ tên đọc mỗi lượt gọi (đổi tên giữa hai lượt retry → lượt sau dùng tên mới).
+    const buyer = buyerNameFor(inv.full_name);
+    if ('fallback' in buyer)
+      this.logger.warn(
+        JSON.stringify({
+          event: 'e_invoice_buyer_name_fallback',
+          e_invoice_id: Number(inv.id),
+          reason: buyer.fallback,
+        }),
+      );
     // Gửi đúng số đã lưu trên dòng (thuế suất chốt lúc thu tiền), không tính lại lúc gọi.
     const result = await callProvider(
       this.provider,
@@ -274,6 +317,7 @@ export class EInvoiceService implements BackgroundWork, OnModuleInit {
         vatRate: Number(inv.vat_rate),
         vatAmountVnd: Number(inv.vat_amount_vnd),
         paidAt: inv.paid_at,
+        ...('name' in buyer && { buyerName: buyer.name }),
       },
       signal,
       this.timeoutMs,
@@ -342,6 +386,89 @@ export class EInvoiceService implements BackgroundWork, OnModuleInit {
       );
     }
     return { eInvoiceId: out.eInvoiceId, status: out.status, attemptCount: out.attemptCount };
+  }
+
+  /**
+   * T32 Phần 14: hoá đơn của top-up cho `GET …/top-ups/{id}` (bên gọi đã kiểm top-up thuộc tài xế).
+   * `null` = chưa có dòng `e_invoices`. Không gọi nhà cung cấp.
+   */
+  async driverInvoice(topUpId: number): Promise<DriverInvoiceView | null> {
+    const inv = (
+      await this.db.$client.query<{
+        status: EInvoiceStatus;
+        invoice_no: string | null;
+        issued_at: Date | null;
+      }>(
+        'SELECT status::text AS status, invoice_no, issued_at FROM e_invoices WHERE top_up_id = $1',
+        [topUpId],
+      )
+    ).rows[0];
+    if (!inv) return null;
+    return {
+      status: inv.status,
+      invoiceNo: inv.invoice_no,
+      issuedAt: inv.issued_at,
+      fileAvailable: inv.status === 'issued' && supportsPdfDownload(this.provider),
+    };
+  }
+
+  /**
+   * T32 Phần 14: hoá đơn để phát link xem cho tài xế. Top-up không thuộc tài xế / không có hoá đơn →
+   * `not_found`; chưa `issued` → `not_issued`; nhà cung cấp không cho tải → `unsupported`.
+   */
+  async invoiceForDriverTopUp(driverId: number, topUpId: number): Promise<DriverInvoiceTarget> {
+    const inv = (
+      await this.db.$client.query<{ id: string; status: EInvoiceStatus }>(
+        `SELECT e.id, e.status::text AS status
+         FROM top_ups t JOIN credit_accounts a ON a.id = t.credit_account_id
+         JOIN e_invoices e ON e.top_up_id = t.id
+         WHERE t.id = $1 AND a.driver_id = $2`,
+        [topUpId, driverId],
+      )
+    ).rows[0];
+    if (!inv) return { kind: 'not_found' };
+    if (inv.status !== 'issued') return { kind: 'not_issued', status: inv.status };
+    if (!supportsPdfDownload(this.provider)) return { kind: 'unsupported' };
+    return { kind: 'ok', invoiceId: Number(inv.id) };
+  }
+
+  /**
+   * T32 Phần 14: route file. Kiểm lại trong DB (token đã kiểm ở route) rằng hoá đơn vẫn thuộc
+   * `driverId` và vẫn `issued`, rồi tải PDF từ nhà cung cấp (timeout 45 s, huỷ khi client đóng). Không lưu file. Log id
+   * hoá đơn + kết quả, không log token / tên.
+   */
+  async downloadForDriver(
+    invoiceId: number,
+    driverId: number,
+    signal?: AbortSignal,
+  ): Promise<DriverInvoiceFile> {
+    const inv = (
+      await this.db.$client.query<{ invoice_no: string }>(
+        `SELECT e.invoice_no
+         FROM e_invoices e JOIN top_ups t ON t.id = e.top_up_id
+         JOIN credit_accounts a ON a.id = t.credit_account_id
+         WHERE e.id = $1 AND a.driver_id = $2 AND e.status = 'issued'`,
+        [invoiceId, driverId],
+      )
+    ).rows[0];
+    const result: DriverInvoiceFile = !inv
+      ? { kind: 'not_found' }
+      : // Timeout riêng 45 s (SePay ~21 s mỗi lần tải), không dùng 10 s của createInvoice.
+        await callDownloadProvider(this.provider, String(invoiceId), signal).then(
+          (r): DriverInvoiceFile =>
+            r.kind === 'file' ? { kind: 'file', bytes: r.bytes, invoiceNo: inv.invoice_no } : r,
+        );
+    const failed = result.kind === 'transient' || result.kind === 'data';
+    this.logger[failed ? 'warn' : 'log'](
+      JSON.stringify({
+        event: 'e_invoice_pdf_download',
+        e_invoice_id: invoiceId,
+        result: result.kind,
+        ...(result.kind === 'file' && { bytes: result.bytes.length }),
+        ...(failed && { message: result.message }),
+      }),
+    );
+    return result;
   }
 
   /**

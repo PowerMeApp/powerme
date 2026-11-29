@@ -8,6 +8,8 @@ import {
   navigationSdk,
 } from './navigation.http.js';
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
+import { invoiceLinkKey } from '../billing/e-invoice-link.js';
+import type { EInvoiceService } from '../billing/e-invoice.service.js';
 import type { LoyaltyService } from '../billing/loyalty.service.js';
 import type { TopUpService } from '../billing/top-up.service.js';
 import type { Db } from '../db/db.module.js';
@@ -36,6 +38,11 @@ import {
   vehicleRouteAllow,
 } from './vehicles.http.js';
 import { handleTopUpRoute, isTopUpPath, topUpRouteMethod } from './top-ups.http.js';
+import {
+  handleInvoiceFile,
+  invoicePublicOrigin,
+  isInvoiceFilePath,
+} from './e-invoice-file.http.js';
 import { handleLoyaltyRoute, isLoyaltyPath } from './loyalty.http.js';
 import { RoadDiscovery } from './road-discovery.js';
 import { ProviderUnavailable, VietmapAdapter } from './vietmap.js';
@@ -62,6 +69,11 @@ export interface DriverServices {
   faults?: DriverFaultReports;
   /** T149: điểm thưởng; không có → 503 loyalty_unavailable. */
   loyalty?: LoyaltyService;
+  /**
+   * T32 Phần 14: tài xế xem hoá đơn PDF (`invoice` của GET top-up, `invoice-link`, route file);
+   * không có → không có `invoice`, hai route kia 503.
+   */
+  eInvoices?: EInvoiceService;
 }
 
 const FAULT_REPORT_PATH = /^\/api\/driver\/v1\/connectors\/([^/]+)\/fault-reports$/;
@@ -91,9 +103,12 @@ export function createDriverListener(
     topUps,
     faults,
     loyalty,
+    eInvoices,
     navigation = new NavigationSessions(db, new VietmapNavigation(config.searchKey)),
   }: DriverServices = {},
 ): RequestListener {
+  // T32 Phần 14: khoá ký link xem hoá đơn, dẫn xuất từ khoá JWT (không cần biến môi trường mới).
+  const linkKey = config.secret ? invoiceLinkKey(config.secret) : undefined;
   return (req, res) => {
     void handle(req, res).catch(() => {
       if (!res.headersSent)
@@ -152,6 +167,21 @@ export function createDriverListener(
         return;
       }
       const url = new URL(req.url ?? '', 'http://driver.local');
+      if (isInvoiceFilePath(url.pathname)) {
+        // T32 Phần 14: trình duyệt mở link, không có JWT; token HMAC 5 phút thay cho xác thực.
+        const controller = new AbortController();
+        const cancel = () => {
+          if (!res.writableEnded) controller.abort();
+        };
+        res.once('close', cancel);
+        if (res.destroyed) cancel();
+        try {
+          await handleInvoiceFile(req, res, url, { eInvoices, linkKey }, controller.signal);
+        } finally {
+          res.off('close', cancel);
+        }
+        return;
+      }
       if (isNavigationSdk(url.pathname)) {
         res.setHeader('Allow', 'GET, OPTIONS');
         const controller = new AbortController();
@@ -287,6 +317,9 @@ export function createDriverListener(
           clientAddress: driverClientIp(req, config),
           readBody: () => readJsonObject(req, res),
           setAllow: (methods) => res.setHeader('Allow', methods),
+          eInvoices,
+          linkKey,
+          publicOrigin: () => invoicePublicOrigin(req, config.trustProxy === true),
         });
         send(res, result.status, result.body);
         return;
