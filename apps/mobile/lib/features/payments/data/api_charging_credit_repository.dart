@@ -17,6 +17,14 @@ class ApiChargingCreditRepository implements ChargingCreditRepository {
       balanceVnd: _integer(json['balance_vnd']),
       heldVnd: _integer(json['held_vnd'], minimum: 0),
       availableVnd: _integer(json['available_vnd']),
+      unresolvedRfidSessions: _integer(
+        json['unresolved_rfid_sessions'],
+        minimum: 0,
+      ),
+      blockingRfidSessions: _integer(
+        json['blocking_rfid_sessions'],
+        minimum: 0,
+      ),
       status: switch (json['status']) {
         'active' => CreditStatus.active,
         'in_shortfall' => CreditStatus.inShortfall,

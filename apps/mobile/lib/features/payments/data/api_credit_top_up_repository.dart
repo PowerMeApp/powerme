@@ -113,6 +113,14 @@ CreditTopUp _order(Map<String, dynamic> json) {
   return (
     id: id as String,
     status: status,
+    refundStatus: !json.containsKey('refund_status')
+        ? null
+        : switch (json['refund_status']) {
+            'requested' => TopUpRefundStatus.requested,
+            'failed' => TopUpRefundStatus.failed,
+            'done' => TopUpRefundStatus.done,
+            _ => throw _malformed,
+          },
     amountVnd: amount,
     points: points,
     discountVnd: discount,

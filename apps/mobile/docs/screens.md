@@ -1,5 +1,13 @@
 # Coding reference 1 — màn hình và chức năng WP3
 
+## Phase 1 — hoàn tiền và nghĩa vụ RFID, 29/11/2026
+
+Views 8/9 → FR-07/08/17, UC-PAY-01/02/03, BR-P13/18/20/22/51, NFR-SEC-01 → PKG-3 Payments; Driver API §12/§14 và SRS BR-P51. PKG-3/CD-1/SD-1a/b giữ ranh giới adapter/domain/presentation và server sở hữu tiền; footer planned/mock cũ không thay hợp đồng hiện tại.
+
+GET top-up phân biệt thiếu kết quả/requested, failed và done bằng VI/EN. Done chỉ ghi nhận Admin đã nhập kết quả hoàn thủ công, chưa xác nhận tiền về ngân hàng. Có nút kiểm tra lại; không mở VNPay hoặc tự tạo hiệu ứng hoàn từ trạng thái này. Credit hiển thị số phiên RFID chưa quyết toán; chỉ blocking > 0 giải thích chặn bắt đầu sạc/hoàn dù số dư khả dụng dương. Unresolved có hold không tự chặn. Start không đọc credit locally; server tiếp tục quyết định.
+
+Local fixture đã kiểm trạng thái, payload sai, số đếm 0/không âm/an toàn, cập nhật về 0 và logout/late response; VI 390px/100%, EN 320px/200%, giữ brand và action ≥48dp. `phase1_refund_rfid_test.dart` và regression credit/charging/RFID hiện có; bằng chứng/checks thực ở README. Chưa nghiệm thu native/staging hoặc hoàn tiền thật.
+
 ## T96 — Navigation trong ứng dụng Android, 28/11/2026
 
 View 4 → FR-03/21, UC-CHG-01/07, BR-P03/33/41, NFR-SEC-01/US-01 → PKG-3 Stations; extension được user duyệt, [Driver API §19](../../../docs/api/DRIVER-API-HOP-DONG.md#19-t96--navigation-sdk-android-foreground), OpenAPI 0.19.0, ADR 0021. Giữ nguyên preview/manual steps/external maps/search/suggest/năm tab/charging và VI/EN.
