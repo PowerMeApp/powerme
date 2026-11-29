@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Driver API
-  version: 0.21.0
+  version: 0.22.0
   summary: Hợp đồng REST cho app tài xế (T77, phiếu v1.3 §3.2g)
   description: |
     Hợp đồng giữa CSMS (WP2) và app tài xế Flutter (WP3) cho trạng thái súng sạc, thời gian còn lại,
@@ -2754,6 +2754,29 @@ components:
         page: { type: integer, minimum: 1, maximum: 100000 }
         page_size: { type: integer, minimum: 1, maximum: 100 }
 
+    EvInfo:
+      type: object
+      required: [max_voltage_v, max_current_a, max_power_kw, battery_capacity_kwh, energy_needed_kwh, soc_at_report, soc_now, full_soc, bulk_soc, reported_at]
+      properties:
+        max_voltage_v: { type: integer, description: 'EVMaximumVoltageLimit (bắt buộc ở DIN 70121 / ISO 15118-2)' }
+        max_current_a: { type: integer, description: EVMaximumCurrentLimit (bắt buộc) }
+        max_power_kw: { type: [number, 'null'] }
+        battery_capacity_kwh: { type: [number, 'null'] }
+        energy_needed_kwh: { type: [number, 'null'], description: Năng lượng xe yêu cầu lúc báo (EVEnergyRequest) }
+        soc_at_report: { type: [integer, 'null'], minimum: 0, maximum: 100 }
+        soc_now: { type: [integer, 'null'], minimum: 0, maximum: 100, description: 'SoC mới nhất từ MeterValues (measurand SoC); không có thì = soc_at_report' }
+        full_soc: { type: [integer, 'null'], minimum: 0, maximum: 100 }
+        bulk_soc: { type: [integer, 'null'], minimum: 0, maximum: 100, description: 'Mốc "sạc nhanh xong" (thường 80 %)' }
+        reported_at: { $ref: '#/components/schemas/Timestamp' }
+    EvFit:
+      type: object
+      required: [voltage_ok, effective_kw, limited_by, est_minutes_to_bulk, est_minutes_to_full]
+      properties:
+        voltage_ok: { type: [boolean, 'null'], description: 'max_voltage_v ≥ điện áp tối thiểu của trụ (danh mục QA-17); null = trụ ngoài danh mục' }
+        effective_kw: { type: [number, 'null'], description: 'min(súng, công suất xe, max_voltage_v × min(dòng xe, dòng trụ)) — cận trên' }
+        limited_by: { type: [string, 'null'], enum: [vehicle, charger, null] }
+        est_minutes_to_bulk: { type: [integer, 'null'], description: 'Phút tới bulk_soc ở effective_kw (không tính giảm công suất cuối pin); 0 = đã qua' }
+        est_minutes_to_full: { type: [integer, 'null'] }
     SessionProgress:
       type: object
       required: [session_id, status, origin, payment_mode, can_stop, statement_available, updated_at, meter_start_wh, consumed_wh, telemetry_quality, charge_point, billing_mode, limit_value, elapsed_seconds]
@@ -2803,6 +2826,12 @@ components:
         time_left:
           description: BE-22 luôn null (hàm ước tính chưa có)
           oneOf: [{ $ref: '#/components/schemas/TimeLeftEstimate' }, { type: 'null' }]
+        ev_info:
+          description: QA-18 / ADR-0022 (0.22.0) — thông số pin xe trụ DC báo qua DataTransfer; null khi trụ chưa / không báo (trụ AC, trụ thật chưa hỗ trợ)
+          oneOf: [{ $ref: '#/components/schemas/EvInfo' }, { type: 'null' }]
+        ev_fit:
+          description: QA-18 — xe này ở súng này; null khi ev_info null
+          oneOf: [{ $ref: '#/components/schemas/EvFit' }, { type: 'null' }]
         charge_point:
           type: object
           required: [lifecycle, is_online]

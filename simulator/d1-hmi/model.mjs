@@ -39,6 +39,41 @@ export const CARDS = {
 };
 export const FREE_VEND_TAG = 'HMI-FREEVEND';
 export const BATTERY_KWH = 75;
+
+/**
+ * QA-18 — thông số pin xe mà trụ DC CCS2 thật nhận qua DIN 70121 / ISO 15118-2 (DC_EVChargeParameter,
+ * DC_EVStatus). OCPP 1.6J không có chỗ cho chúng (chỉ có measurand SoC), nên trụ gửi lên CSMS bằng
+ * DataTransfer riêng của PowerMe, payload chép theo NotifyEVChargingNeeds / DCChargingParameters của
+ * OCPP 2.0.1 (ADR-0022). Xe mô phỏng: pin 75 kWh (= BATTERY_KWH), kiến trúc ~400 V (điện áp pin của
+ * simulator chạy 350–420 V theo SoC), nhận DC tối đa 450 V / 300 A / 150 kW.
+ */
+export const EV_INFO_VENDOR = 'vn.powerme.evinfo';
+export const EV_INFO_MESSAGE = 'NotifyEVChargingNeeds';
+export const DEFAULT_EV = {
+  evMaxVoltage: 450,
+  evMaxCurrent: 300,
+  evMaxPower: 150_000,
+  evEnergyCapacity: BATTERY_KWH * 1000,
+  fullSoC: 100,
+  bulkSoC: 80,
+};
+
+/** Chuỗi `data` của DataTransfer (OCPP 1.6: data là chuỗi tự do) — JSON, transactionId gắn lúc gửi. */
+export function evChargingNeeds(connectorId, soc, timestamp, ev = DEFAULT_EV) {
+  const s = Math.round(soc);
+  return {
+    connectorId,
+    timestamp,
+    chargingNeeds: {
+      requestedEnergyTransfer: 'DC',
+      dcChargingParameters: {
+        ...ev,
+        stateOfCharge: s,
+        energyAmount: Math.max(0, Math.round(((ev.fullSoC - s) / 100) * ev.evEnergyCapacity)),
+      },
+    },
+  };
+}
 export const STATION_KW = 120;
 
 /**

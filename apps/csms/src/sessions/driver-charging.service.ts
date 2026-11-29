@@ -25,6 +25,7 @@ import { SessionStateMachine, SessionStatus } from './session-state-machine.js';
 import { ChargingError } from './charging-error.js';
 import { CURRENT_TARIFF_WHERE, driverTariffPreviews } from './tariff-preview.js';
 import { CHARGER_MODEL_COLUMNS, vehicleFit } from './vehicle-fit.js';
+import { evFit } from './ev-charging-needs.js';
 import {
   type EstimateStationRoads,
   rankStationResults,
@@ -1487,8 +1488,11 @@ export class DriverChargingService {
         exactConsumed !== null && row.price_per_kwh_vnd !== null
           ? (exactConsumed * BigInt(row.price_per_kwh_vnd) + 999999n) / 1000000n
           : null;
+      // QA-18 / ADR-0022: thông số pin xe trụ DC báo qua DataTransfer + mức phù hợp với súng này.
+      const ev = await this.evProgress(c, sessionId);
       return {
         ...row,
+        ...ev,
         consumed_wh: consumed,
         estimated_cost_vnd:
           upper !== null && upper <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(upper) : null,
@@ -1500,6 +1504,75 @@ export class DriverChargingService {
         metered_cost_clock: meter?.pricingClock ?? null,
       };
     });
+  }
+
+  /** QA-18: `ev_info` / `ev_fit` của phiên; null khi trụ chưa (hoặc không) báo thông số pin. */
+  private async evProgress(c: PoolClient, sessionId: number) {
+    const r = (
+      await c.query<{
+        ev_max_voltage_v: number;
+        ev_max_current_a: number;
+        ev_max_power_w: number | null;
+        ev_energy_capacity_wh: number | null;
+        energy_amount_wh: number | null;
+        state_of_charge: number | null;
+        full_soc: number | null;
+        bulk_soc: number | null;
+        received_at: Date;
+        gun_kw: number | null;
+        min_voltage_v: number | null;
+        max_voltage_v: number | null;
+        max_current_a: number | null;
+        soc_now: number | null;
+      }>(
+        `SELECT n.ev_max_voltage_v,n.ev_max_current_a,n.ev_max_power_w,n.ev_energy_capacity_wh,n.energy_amount_wh,
+           n.state_of_charge,n.full_soc,n.bulk_soc,n.received_at,
+           coalesce(c.max_power_kw,cp.rated_power_kw)::float8 AS gun_kw,
+           pm.min_voltage_v,pm.max_voltage_v,pm.max_current_a,
+           (SELECT mv.value::float8 FROM meter_values mv WHERE mv.session_id=s.id AND mv.measurand='SoC'
+             ORDER BY mv.cp_timestamp DESC NULLS LAST,mv.received_at DESC LIMIT 1) AS soc_now
+         FROM sessions s JOIN session_ev_charging_needs n ON n.session_id=s.id
+         JOIN connectors c ON c.id=s.connector_id JOIN charge_points cp ON cp.id=s.charge_point_id
+         LEFT JOIN charge_point_models pm ON pm.id=cp.model_id
+         WHERE s.id=$1`,
+        [sessionId],
+      )
+    ).rows[0];
+    if (!r) return { ev_info: null, ev_fit: null };
+    const needs = {
+      evMaxVoltageV: r.ev_max_voltage_v,
+      evMaxCurrentA: r.ev_max_current_a,
+      evMaxPowerW: r.ev_max_power_w,
+      evEnergyCapacityWh: r.ev_energy_capacity_wh,
+      fullSoc: r.full_soc,
+      bulkSoc: r.bulk_soc,
+    };
+    const socNow = r.soc_now ?? r.state_of_charge;
+    return {
+      ev_info: {
+        max_voltage_v: r.ev_max_voltage_v,
+        max_current_a: r.ev_max_current_a,
+        max_power_kw: r.ev_max_power_w === null ? null : r.ev_max_power_w / 1000,
+        battery_capacity_kwh:
+          r.ev_energy_capacity_wh === null ? null : r.ev_energy_capacity_wh / 1000,
+        energy_needed_kwh: r.energy_amount_wh === null ? null : r.energy_amount_wh / 1000,
+        soc_at_report: r.state_of_charge,
+        soc_now: socNow === null ? null : Math.round(socNow),
+        full_soc: r.full_soc,
+        bulk_soc: r.bulk_soc,
+        reported_at: r.received_at.toISOString(),
+      },
+      ev_fit: evFit(
+        needs,
+        {
+          gunKw: r.gun_kw,
+          minVoltageV: r.min_voltage_v,
+          maxVoltageV: r.max_voltage_v,
+          maxCurrentA: r.max_current_a,
+        },
+        socNow === null ? null : Math.round(socNow),
+      ),
+    };
   }
 
   private async dispatch(

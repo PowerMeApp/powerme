@@ -317,3 +317,47 @@ export const meterValues = pgTable(
     index('meter_values_session_id_cp_timestamp_idx').on(t.sessionId, t.cpTimestamp, t.measurand),
   ],
 );
+
+/**
+ * QA-18 / ADR-0022 (migration 0035): thông số pin xe mà trụ DC báo qua DataTransfer
+ * `vn.powerme.evinfo` / `NotifyEVChargingNeeds` (payload theo DCChargingParameters của OCPP 2.0.1).
+ * Một dòng mỗi phiên, bản tin sau ghi đè; ngoài điện áp / dòng tối đa, mọi trường đều tuỳ chọn.
+ */
+export const sessionEvChargingNeeds = pgTable(
+  'session_ev_charging_needs',
+  {
+    sessionId: bigint('session_id', { mode: 'number' })
+      .primaryKey()
+      .references(() => sessions.id),
+    evMaxVoltageV: integer('ev_max_voltage_v').notNull(),
+    evMaxCurrentA: integer('ev_max_current_a').notNull(),
+    evMaxPowerW: integer('ev_max_power_w'),
+    evEnergyCapacityWh: integer('ev_energy_capacity_wh'),
+    energyAmountWh: integer('energy_amount_wh'),
+    stateOfCharge: smallint('state_of_charge'),
+    fullSoc: smallint('full_soc'),
+    bulkSoc: smallint('bulk_soc'),
+    cpTimestamp: timestamp('cp_timestamp', { withTimezone: true }),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check(
+      'session_ev_charging_needs_max_check',
+      sql`${t.evMaxVoltageV} BETWEEN 1 AND 1500 AND ${t.evMaxCurrentA} BETWEEN 1 AND 1000`,
+    ),
+    check(
+      'session_ev_charging_needs_power_check',
+      sql`${t.evMaxPowerW} IS NULL OR ${t.evMaxPowerW} BETWEEN 1 AND 1000000`,
+    ),
+    check(
+      'session_ev_charging_needs_energy_check',
+      sql`(${t.evEnergyCapacityWh} IS NULL OR ${t.evEnergyCapacityWh} BETWEEN 1 AND 500000) AND (${t.energyAmountWh} IS NULL OR ${t.energyAmountWh} BETWEEN 0 AND 500000)`,
+    ),
+    check(
+      'session_ev_charging_needs_soc_check',
+      sql`(${t.stateOfCharge} IS NULL OR ${t.stateOfCharge} BETWEEN 0 AND 100) AND (${t.fullSoc} IS NULL OR ${t.fullSoc} BETWEEN 0 AND 100) AND (${t.bulkSoc} IS NULL OR ${t.bulkSoc} BETWEEN 0 AND 100)`,
+    ),
+  ],
+);

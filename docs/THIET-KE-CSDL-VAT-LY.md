@@ -126,6 +126,7 @@ Trả lời T10 §2: tên bảng thật, module chủ theo `PACKAGE-DIAGRAM-CSMS
 | `charge_point_offline_auth_checks` | stations (ghi bởi ocpp-gateway) | kết quả kiểm authorize offline sau mỗi BootNotification, append-only, migration 0030 (T150, BR-P52) |
 | `driver_refresh_revocations` | users (ghi bởi Driver API) | refresh token đã thu hồi khi tài xế "đăng xuất thiết bị này", append-only, migration 0033 (BE-49, UC-ACC-05) |
 | `charge_point_models` | stations | danh mục model trụ theo tài liệu nhà sản xuất (Ruihua D1, YJ-EU); admin chọn khi đăng ký, onboard sinh súng theo model, migration 0034 (QA-17) |
+| `session_ev_charging_needs` | sessions (ghi bởi ocpp-gateway) | thông số pin xe trụ DC báo qua DataTransfer `vn.powerme.evinfo` (DCChargingParameters của OCPP 2.0.1), một dòng mỗi phiên, bản sau ghi đè; Driver API dùng cho `ev_info` / `ev_fit`, migration 0035 (QA-18, ADR-0022) |
 
 ---
 
