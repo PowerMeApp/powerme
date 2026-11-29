@@ -464,6 +464,16 @@
       .jr .metric .v {
         font-size: clamp(1.375rem, 2vw, 2rem);
       }
+      /* Ô "Giá · tiền" là chữ, không phải số: cỡ nhỏ hơn và được xuống dòng, không tràn sang ô bên. */
+      .metric .v.v-note,
+      .jr .metric .v.v-note {
+        font-size: 1rem;
+        font-weight: 600;
+        letter-spacing: 0;
+        line-height: 1.25;
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
       /* Biểu đồ: nền lõm, lưới hairline, kWh teal (nét liền), kW gold (nét đứt) */
       .jr .chart {
         display: block;
