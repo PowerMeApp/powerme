@@ -313,7 +313,11 @@ if (ADDED_FILE) {
 // trả OPTIONS) + Origin/Sec-Fetch-Site cùng origin nếu có.
 function sameOriginJson(req) {
   if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) return false;
-  if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) return false;
+  // QA-17: qua Caddy (/sim/, TLS) trình duyệt gửi Origin https://<domain>; Caddy giữ nguyên Host nên
+  // vẫn so được với Host. Trang lạ không làm trình duyệt gửi Origin trùng Host → vẫn chặn CSRF.
+  const host = req.headers.host;
+  if (req.headers.origin && ![`http://${host}`, `https://${host}`].includes(req.headers.origin))
+    return false;
   const site = req.headers['sec-fetch-site'];
   return !site || ['same-origin', 'none'].includes(site);
 }

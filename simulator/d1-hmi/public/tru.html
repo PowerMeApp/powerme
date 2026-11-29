@@ -22,8 +22,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Trụ D1</title>
-    <link rel="stylesheet" href="/static/bevel-tokens.css" />
-    <link rel="stylesheet" href="/static/tru-sac.css" />
+    <link rel="stylesheet" href="../static/bevel-tokens.css" />
+    <link rel="stylesheet" href="../static/tru-sac.css" />
     <style>
       /* QA-10: bộ màu PowerMe tối như dashboard — token ở /static/bevel-tokens.css. Ở đây chỉ bố cục
          và thành phần riêng của trang trụ. Không đổi id/class/data-f mà JS và test dùng. */
@@ -921,7 +921,7 @@
   </head>
   <body>
     <header class="bv-nav">
-      <a class="back" href="/">← Tất cả trụ</a>
+      <a class="back" href="../">← Tất cả trụ</a>
       <span class="bv-brand"><span class="bv-mark" aria-hidden="true"></span>PowerMe</span>
       <span class="bv-spacer"></span>
       <span id="netChip" class="chip">...</span>
@@ -1125,14 +1125,15 @@
 
     <footer class="bv-foot">Mô phỏng — hành vi chưa xác nhận bằng firmware Ruihua</footer>
 
-    <script src="/static/tru-sac.js"></script>
-    <script type="module" src="/static/tru-3d.js"></script>
-    <script src="/static/rfid-reader.js"></script>
+    <script src="../static/tru-sac.js"></script>
+    <script type="module" src="../static/tru-3d.js"></script>
+    <script src="../static/rfid-reader.js"></script>
     <script>
       const $ = (id) => document.getElementById(id);
-      // cpId lấy từ đường dẫn /tru/<cpId>; mọi API của trang đều mang định danh trụ.
-      const CP = decodeURIComponent(location.pathname.split('/')[2] ?? '');
-      const API = '/api/' + encodeURIComponent(CP) + '/';
+      // cpId lấy từ đoạn cuối đường dẫn …/tru/<cpId>; mọi URL đều TƯƠNG ĐỐI (QA-17) để trang chạy được cả ở
+      // gốc (tunnel 8100) lẫn dưới /sim/ (Caddy, có mật khẩu).
+      const CP = decodeURIComponent(location.pathname.split('/').filter(Boolean).at(-1) ?? '');
+      const API = '../api/' + encodeURIComponent(CP) + '/';
       document.title = 'Trụ ' + CP;
       // QA-09: dựng tem QR một lần cho mỗi trụ (mã cố định). Thư viện thiếu → chỉ hiện mã chữ.
       let qrDone = false;
@@ -1141,7 +1142,7 @@
         qrDone = true;
         let qr = null;
         try {
-          qr = (await import('/vendor/qrcode.mjs')).default;
+          qr = (await import('../vendor/qrcode.mjs')).default;
         } catch {
           /* không có thư viện QR */
         }
@@ -1761,7 +1762,7 @@
         const password = $('actPw').value;
         $('actPw').value = '';
         try {
-          const r = await fetch('/api/stations/' + encodeURIComponent(CP) + '/activate', {
+          const r = await fetch('../api/stations/' + encodeURIComponent(CP) + '/activate', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ password }),
@@ -1793,7 +1794,7 @@
       $('bigBtn').onclick = () => document.documentElement.classList.toggle('big');
 
       // ── SSE
-      const es = new EventSource('/events/' + encodeURIComponent(CP));
+      const es = new EventSource('../events/' + encodeURIComponent(CP));
       es.addEventListener('hello', (ev) => {
         const d = JSON.parse(ev.data);
         logEl.innerHTML = '';

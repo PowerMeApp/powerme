@@ -139,7 +139,8 @@ test('per-station page posts to its own reader route (QA-03)', async () => {
     { url: '/api/RH24D1-00002/swipeReader', body: { connector: 2, idTag: TAG } },
   ]);
   const page = await readFile(new URL('./public/tru.html', import.meta.url), 'utf8');
-  assert.match(page, /<script src="\/static\/rfid-reader\.js"><\/script>/);
+  // QA-17: URL tương đối để trang chạy được cả dưới /sim/.
+  assert.match(page, /<script src="\.\.\/static\/rfid-reader\.js"><\/script>/);
   assert.match(page, /bindRfidReader\([\s\S]{0,120}API \+ 'swipeReader'/);
   assert.doesNotMatch(page, /localStorage|sessionStorage/);
 });

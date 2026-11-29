@@ -15,7 +15,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Trụ giả lập D1</title>
-    <link rel="stylesheet" href="/static/bevel-tokens.css" />
+    <link rel="stylesheet" href="static/bevel-tokens.css" />
     <style>
       body {
         padding-bottom: 96px;
@@ -490,7 +490,7 @@
               }</div>
               <div class="guns">${guns}</div>
               <div class="cp-actions">
-                <a class="open" href="/tru/${encodeURIComponent(st.cpId)}">${
+                <a class="open" href="tru/${encodeURIComponent(st.cpId)}">${
                   st.pending
                     ? 'Mở trang trụ để kích hoạt'
                     : `Mở trang trụ ${esc(st.name || st.cpId)}`
@@ -528,7 +528,7 @@
         ev.preventDefault();
         $('addBtn').disabled = true;
         msg('Đang thêm...');
-        const res = await postJson('POST', '/api/stations', {
+        const res = await postJson('POST', 'api/stations', {
           url: $('fUrl').value,
           username: $('fUser').value,
           password: $('fPw').value,
@@ -551,12 +551,12 @@
           !confirm(`Gỡ trụ ${id} khỏi simulator? Trụ sẽ mất kết nối CSMS (onboarding giữ nguyên).`)
         )
           return;
-        const res = await postJson('DELETE', `/api/stations/${encodeURIComponent(id)}`).catch(
+        const res = await postJson('DELETE', `api/stations/${encodeURIComponent(id)}`).catch(
           (e) => ({ ok: false, message: e.message }),
         );
         if (!res.ok) alert(res.message);
       });
-      const es = new EventSource('/tong/events');
+      const es = new EventSource('tong/events');
       es.addEventListener('tong', (ev) => render(JSON.parse(ev.data)));
       es.onerror = () => {
         $('err').hidden = false;
