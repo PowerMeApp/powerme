@@ -31,6 +31,10 @@ quá hạn + querydr); chưa có e-invoice (Phần 7), chưa thử sandbox VNPay
 **T32 Phần 10a (25/11/2026, WP5 — Khang):** `GET /billing/top-ups/{id}` có thêm trường tuỳ chọn
 `refund_status` (`requested` / `done` / `failed`). **Chỉ ở GET {id}**, không có trong response
 `POST /billing/top-ups`; **không có key = chưa có refund kind top_up** — xem §14 bước 6.
+**T32 Phần 14 (29/11/2026, OpenAPI 0.20.0, WP5 — Khang):** tài xế xem hoá đơn điện tử PDF.
+`GET /billing/top-ups/{id}` có thêm `invoice` (`null` hoặc `{status, invoice_no, issued_at,
+file_available}`, chỉ ở GET {id}); thêm `POST /billing/top-ups/{id}/invoice-link` (link 5 phút) và
+`GET /billing/e-invoices/file?t=…` (trình duyệt mở, không JWT) — xem §2, §7 và §14 bước 7.
 
 **T148 sync main (25/11/2026, chuẩn bị PR; chưa staging):** quyết toán RFID online có chủ và
 `csms_billed` dùng chung ledger/loyalty sau đối soát; không cần intent/xe mặc định.
@@ -72,7 +76,9 @@ Tình huống chuỗi phải chạy được ở Review 3: HMI trụ đổi sún
 | `GET /vehicle-models`, `POST /vehicles`, `PATCH`/`DELETE /vehicles/{id}` | — (`driver/vehicles.http.ts`) | UC-ACC-03; BR-P03, BR-P17 | có (BE-34), §13 |
 | `GET /billing/top-ups/quote` | `TopUpService.quote` (billing) | UC-PAY-01; BR-P35 | có (T32 Phần 5), dùng được cho app từ T32 Phần 8 (§14) |
 | `POST /billing/top-ups` | `TopUpService.create` (billing) | UC-PAY-01; BR-P22, P35; WF-02 D2 | có (T32 Phần 5), dùng được cho app từ T32 Phần 8 (§14) |
-| `GET /billing/top-ups/{id}` | `TopUpService.get` (billing) | UC-PAY-01 | có (T32 Phần 5), dùng được cho app từ T32 Phần 8 (§14); `refund_status` tuỳ chọn từ T32 Phần 10a, chỉ ở route này |
+| `GET /billing/top-ups/{id}` | `TopUpService.get` (billing) | UC-PAY-01 | có (T32 Phần 5), dùng được cho app từ T32 Phần 8 (§14); `refund_status` tuỳ chọn từ T32 Phần 10a, `invoice` từ T32 Phần 14, chỉ ở route này |
+| `POST /billing/top-ups/{id}/invoice-link` | `EInvoiceService.invoiceForDriverTopUp` (billing) | UC-PAY-02; WF-02 D5 | có (T32 Phần 14), §14 bước 7 |
+| `GET /billing/e-invoices/file?t=…` | `EInvoiceService.downloadForDriver` (billing; `driver/e-invoice-file.http.ts`) | UC-PAY-02; WF-02 D5 | có (T32 Phần 14), **không JWT** (token trong link), §14 bước 7 |
 | `POST /connectors/{id}/fault-reports` | `FaultService.reportFromDriver` | UC-CHG-05; BR-P42 | có (FE-17) — xem §15 |
 
 Route tài xế nằm **cùng tiến trình/cổng HTTP** với console `/api/admin/*` (mặc định 3000),
@@ -261,6 +267,8 @@ merge.
 | 409 (top-up, §14) | `idempotency_conflict`, `account_closed`, `top_up_pending` (+ `top_up_id`, `payment_url`), `pending_top_up_confirming` (+ `top_up_id`) — trường thêm đặt cùng cấp với `error`, `detail` |
 | 422 (top-up, §14) | **lỗi luật nghiệp vụ**: BR-P22 `amount_out_of_range`, `balance_limit_exceeded`; BR-P35 `points_below_minimum`, `points_unavailable`, `points_exceed_cap` |
 | 503 (top-up, §14) | `payment_unconfigured` (CSMS chưa có mã VNPay, không ghi dòng nào; hoặc server không kèm billing) |
+| 404 / 409 / 503 (`invoice-link`, §14 bước 7) | `not_found` (top-up không có / không của bạn / chưa có hoá đơn), `invoice_file_unavailable` (nhà cung cấp không cho tải file); `invoice_not_issued` (+ `status`); `invoice_unavailable`, `auth_unavailable` |
+| 401 / 404 / 405 / 410 / 502 / 503 (route file, §14 bước 7) | **`text/plain`, không phải JSON** (trình duyệt hiển thị): `invalid_invoice_link`; `not_found`, `invoice_file_unavailable`; `method_not_allowed`; `invoice_link_expired`; `provider_error`; `invoice_unavailable` — mã ở dòng hai của nội dung |
 | 500 / 503 (điểm thưởng, §14a) | `internal_error` (sổ điểm sai dạng, CSMS log error, không trả số đoán); `loyalty_unavailable` (server không kèm billing) |
 
 Các mã `recovery_*`, `start_not_recoverable`, `stop_attempt_not_current` thuộc đường operator (T72), không có trong API tài xế; nếu lọt ra thì route trả 500 `internal_error` đã làm sạch. Ánh xạ nằm ở `chargingErrorStatus` (`driver/charges.http.ts`).
@@ -449,6 +457,22 @@ Luật: WF-02 decisions D2, BR-P22 theo ADR-0013, BR-P35.
    - `failed`: gửi không được, đang chờ Admin xử lý.
    `status = refunded` mà `refund_status` khác `done` → hiện **"Đang hoàn tiền"**, không hiện "Đã
    hoàn tiền". Hoàn khoản trễ (`late_payment`) không làm đổi trường này.
+7. **Xem hoá đơn điện tử (T32 Phần 14, UC-PAY-02).** `GET /billing/top-ups/{top_up_id}` có
+   `invoice`: `null` khi chưa có hoá đơn, hoặc `{status, invoice_no, issued_at, file_available}`
+   (`status`: `requested` / `issued` / `failed` / `needs_review`). Chỉ có ở GET {id}.
+   - **Chỉ hiện nút "Xem hoá đơn" khi `invoice.status = issued` và `invoice.file_available = true`**
+     (`false` khi CSMS chạy nhà cung cấp giả).
+   - Bấm nút → `POST /billing/top-ups/{top_up_id}/invoice-link` (JWT, không body) →
+     `{url, expires_at}` → mở `url` bằng **trình duyệt ngoài**, như `payment_url`. Không cần thư
+     viện xem PDF: Chrome tự mở.
+   - **Trang PDF mở chậm, ~20–25 s** (nhà cung cấp hoá đơn mất ~21 s mỗi lần tải, không cache;
+     server chờ tối đa 45 s). App nên báo trước, vd. "Đang tải hoá đơn, có thể mất khoảng 20 giây".
+   - Link sống **5 phút**, dùng lại được trong hạn. **Mỗi lần bấm gọi lại `invoice-link`, đừng lưu
+     link.** Quá hạn thì trang báo "Link xem hoá đơn đã hết hạn…", tài xế quay lại app bấm lần nữa.
+   - Lỗi của `invoice-link` (JSON): 404 `not_found` (không có hoá đơn); 409 `invoice_not_issued` +
+     `status` (báo "Hoá đơn đang được phát hành, thử lại sau"); 404 `invoice_file_unavailable`.
+     Route file trả lỗi dạng văn bản cho trình duyệt; 502 `provider_error` = nhà cung cấp hoá đơn
+     lỗi, cho thử lại.
 
 ## 14a. T149 — điểm thưởng (cho Sơn, màn hình Loyalty, UC-PAY-04)
 
