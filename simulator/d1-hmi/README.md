@@ -68,6 +68,19 @@ viên nhập vào trụ thật: mở trang tổng (`/#them` mở sẵn form), b�
 - Staging: trụ chính của simulator đổi được bằng `SIM_CP_ID`, `SIM_CP_SPEC`, `SIM_CP_NAME`,
   `SIM_CP_CODE`, `SIM_CP_ADDRESS` trong `.env` (xem `infra/staging/.env.example`).
 
+## Kéo pin xe và tem QR trong hình trụ (QA-14) — cho demo
+
+- **Pin xe (demo):** khi đã cắm súng ở trụ DC, bảng điều khiển súng có thanh kéo 0–99 % và hai nút
+  nhanh **80 %** (ngưỡng bắt đầu giảm công suất) và **95 %** (sắp đầy — trụ tự dừng khi 100 %, reason
+  `Other`). Hành động `POST /api/<cpId>/soc {connector, value}`. Chỉ đổi SoC xe báo về, **không cộng
+  kWh** — tiền vẫn tính theo kWh đồng hồ. Kết hợp ×20 để demo trọn phiên trong vài phút. Trụ AC không
+  đọc được SoC nên không có thanh kéo.
+- **Tem QR trong hình 3D:** mỗi nhãn súng (góc trên cảnh 3D) có QR `powerme:connector:<mã>/<súng>` khi
+  súng chưa sạc — quét thẳng trên màn hình bằng app; mặt kính trụ 3D cũng có tem dán bên súng tương
+  ứng. Tem lớn hơn vẫn ở mục "Tem QR trên trụ" ngay dưới hình.
+- **Docker/staging:** image simulator build sẵn bundle 3D và chép three.js + qrcode-generator (trước
+  QA-14 staging chỉ có hình 2D, không có tem QR vì image cài `--omit=dev`).
+
 ## Đầu đọc RFID USB (T146, phase 1)
 
 Đầu đọc USB dạng bàn phím đã được người dùng xác nhận xuất 10 chữ số + Enter trong Notepad. Cắm súng, chờ online, bấm ô **Đầu đọc RFID USB** của đúng súng rồi quẹt. HMI giữ nguyên chuỗi (kể cả số 0 đầu), gửi OCPP Authorize thật và chỉ yêu cầu Start khi được Accepted và súng/kết nối vẫn hợp lệ. Thẻ lạ/offline không dùng danh sách thẻ mẫu. Thẻ mẫu vẫn có lối riêng.
