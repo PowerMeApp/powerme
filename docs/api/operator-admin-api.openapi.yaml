@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.6.0
+  version: 0.7.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -4518,6 +4518,7 @@ components:
           gateway_reference,
           gateway_transaction_no,
           paid_at,
+          blocks_account_closure,
           driver,
         ]
       properties:
@@ -4539,6 +4540,11 @@ components:
           type: [string, 'null']
           description: Mã giao dịch VNPay cần hoàn (gốc, hoặc của khoản trễ với `late_payment`)
         paid_at: { type: [string, 'null'], format: date-time }
+        blocks_account_closure:
+          type: boolean
+          description: |
+            T162 (0.7.0), suy ra, không cột: refund `requested` / `failed`, kind khác `account_closure`,
+            tài khoản chưa `closed` — đang chặn tài xế đóng tài khoản (lý do `refund_open`, WF-02 D6).
         driver:
           type: object
           required: [driver_id, full_name, phone_number]

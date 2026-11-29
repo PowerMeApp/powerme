@@ -443,41 +443,92 @@ Cộng tiền, dòng sổ cái và điểm nằm trong **một** DB transaction,
 
 ## D6. Đóng tài khoản (SD-2f; SRS UC-ACC-02)
 
-**Chốt 09/11 (Khang + Ân), thay bản 06/11 (PR #90, hai bước tài xế đóng / Admin hoàn):** làm theo SD-2f. **Hệ thống tự hoàn ngay khi tài xế đóng**, Admin không bấm hoàn. SD-2f, AD-9, STM-5, STM-10, CD-2 và CHECK `refunds_requested_by_check` của 0015 (`requested_by` NULL cho `account_closure`) vốn đã theo hướng này. SRS (UC-ADM-08, §3.4.1, màn hình 31) sửa theo (mục "Còn mở"). Các ý ⊕ dưới đây SD-2f chưa vẽ.
+**Chốt 09/11 (Khang + Ân), thay bản 06/11 (PR #90, hai bước tài xế đóng / Admin hoàn):** làm theo SD-2f. ⊕ **Bổ sung 29/11 (Khang + Ân, T162):** thêm hai lý do chặn (refund mở, hold RFID), lý do chặn trả thành danh sách có mã, tài xế có thể từ bỏ số dư (waive, D-AG), cột `credit_transactions.adjustment_reason` (migration 0036, PR #292), `closureRef`, khoá thẻ RFID (D-AF), khoá đăng nhập thật. Định nghĩa "phiên đã xong về tiền" chốt theo review Khang 29/11. Đã làm ở T162 (`billing/account-closure.service.ts`). **Hệ thống tự hoàn ngay khi tài xế đóng**, Admin không bấm hoàn. SD-2f, AD-9, STM-5, STM-10, CD-2 và CHECK `refunds_requested_by_check` của 0015 (`requested_by` NULL cho `account_closure`) vốn đã theo hướng này. SRS (UC-ADM-08, §3.4.1, màn hình 31) sửa theo (mục "Còn mở"). Các ý ⊕ dưới đây SD-2f chưa vẽ.
 
-`POST /api/driver/v1/me/account/close` → `AccountClosureService.requestClosure(driverId)`, **một** DB transaction:
+`POST /api/driver/v1/me/account/close` ~~→ `AccountClosureService.requestClosure(driverId)`~~ → thay bởi (29/11) body tuỳ chọn `{waive_balance?: boolean}` → `AccountClosureService.requestClosure(driverId, {waiveBalance})`, **một** DB transaction. Thứ tự khoá: `credit_accounts` → `loyalty_accounts` → (INSERT `refunds`) → `rfid_cards` → `users`. `top_ups`, `refunds`, phiên, intent, hold, stop job chỉ đọc. Mọi đường tạo lý do chặn đều khoá ví trước, nên phải chờ:
+- `TopUpService.create`;
+- `DriverChargingService.start`;
+- StartTransaction RFID;
+- Admin tạo refund (`top_ups` → `credit_accounts`).
+
+Các bước:
 
 a. Khoá `credit_accounts … FOR UPDATE` **trước mọi kiểm tra**. `DriverChargingService.start` cũng khoá dòng này, nên đóng tài khoản và bắt đầu sạc tự xếp hàng.
 b. ⊕ Tài khoản đã `closed` → trả **200 với kết quả cũ**, dựng lại từ dữ liệu đã ghi (không thêm bảng / cột):
    - `refundIds`, `refundTotalVnd`: các `refunds` `kind = account_closure` của tài khoản;
-   - `nonRefundableVnd`: dòng credit `adjustment` ghi lúc đóng;
-   - `pointsForfeited`: dòng loyalty `expire` ghi lúc đóng.
-   - "Ghi lúc đóng" nhận ra bằng `created_at = closed_at`: dòng credit `adjustment` và dòng loyalty `expire` ghi cùng transaction đóng nên `now()` bằng nhau. Refunds lấy theo `kind = account_closure`.
+   - `nonRefundableVnd`: ~~dòng credit `adjustment` ghi lúc đóng~~ → thay bởi (29/11) −Σ dòng `adjustment` có `adjustment_reason = 'closure_non_refundable'`;
+   - ⊕ `waivedVnd`: −Σ dòng `adjustment` có `adjustment_reason = 'closure_waiver'`. Dòng `manual` (ghi tay / test / có trước 0036) **không bao giờ** được đếm;
+   - `pointsForfeited`: ~~dòng loyalty `expire` ghi lúc đóng~~ → thay bởi (29/11) −Σ dòng loyalty `expire` có `expires_at IS NULL`. Chỉ đóng tài khoản ghi `expire` để NULL. Đã kiểm mọi đường ghi: `earn` luôn có hạn; `write()` copy hạn từ lô, mà lô chỉ dựng từ `earn` có hạn; ghi với `lotId` null chỉ có `adjust` 0;
+   - ⊕ `closureRef` = `DC-{driverId}-{closed_at giờ VN yyyyMMddHHmmss}`, dựng lại từ `credit_accounts.driver_id + closed_at`, không thêm bảng. CSKH tra tài xế bằng `GET /api/admin/v1/users/{driverId}`. `GET …/billing/refunds` cũng trả `driver_id`.
+   - ~~"Ghi lúc đóng" nhận ra bằng `created_at = closed_at`: dòng credit `adjustment` và dòng loyalty `expire` ghi cùng transaction đóng nên `now()` bằng nhau.~~ → thay bởi lọc theo lý do / `expires_at`, như trên (không phụ thuộc thời điểm). Refunds lấy theo `kind = account_closure`.
+   - Qua HTTP: sau khi đóng, token cũ bị `authenticateDriver` chặn 401 `unauthorized`, vì `token_version` tăng ở bước h. Vậy "200 kết quả cũ" chỉ xảy ra với request đã qua xác thực trước khi lệnh đóng đầu commit: request đó chờ khoá ví, thấy `closed` và trả cùng kết quả.
    - Header `Idempotency-Key` không bắt buộc.
-c. Điều kiện (sai → `ClosureNotAllowed(reason)` → 409 / 422, MSG23):
+c. Điều kiện ~~(sai → `ClosureNotAllowed(reason)` → 409 / 422, MSG23)~~ → thay bởi (29/11): sai → `ClosureNotAllowed(blockers)` với **đủ danh sách** lý do → 409 `account_closure_blocked` + `blockers[]` (MSG23). `close-preview` trả cùng bộ mã. Mỗi mục kèm id liên quan:
+
+   | Mã | Điều kiện | Mục |
+   |---|---|---|
+   | `negative_balance` | `status = in_shortfall` (ví trả trước: số dư âm, không có "hoá đơn chưa thanh toán"; vẫn nạp được, nạp đủ → `active` → đóng được) | `balance_vnd` |
+   | `top_up_pending` | top-up `pending` | `top_up_id` |
+   | `session_unsettled` | `hasUnsettledSession` (dưới) | `session_id` hoặc `intent_id` |
+   | `refund_open` | refund `requested` / `failed` của tài khoản, mọi kind | `refund_id`, `kind` |
+   | `rfid_hold` | `rfid_credit_holds.state = 'held'` của phiên chưa xong, hoặc `rfid_stop_jobs.state IN ('pending','inflight','awaiting_stop','retry')` bất kể phiên | `session_id` |
+
+   `rfid_hold` trùng `session_unsettled` ở phần hold (hold chỉ nhả khi có bảng kê). Vẫn giữ làm mã riêng để MSG23 nói đúng lý do. Stop job đang chạy có thể vẫn gửi lệnh dừng tới trụ; job tự kết thúc ở `completed` / `exhausted` nên không chặn mãi.
+
+   Các điều kiện gốc (09/11), giữ nguyên:
    - `status = active` (`in_shortfall` bị chặn);
    - không có top-up `pending` (D2 ⊕). ⊕ T32 Phần 8b (Ân điểm 5): theo BR-P21 / MSG23, ca "tài khoản `closed` khi còn top-up `pending`" **không được xảy ra**; chặn ở Phần 11 (khoá `credit_accounts` rồi kiểm `pending` trong cùng transaction; `create` cũng khoá `credit_accounts` trước khi INSERT `top_ups`, nên hai đường tuần tự). Billing vẫn xử lý phòng thủ: kết quả thanh toán tới cho top-up `pending` của tài khoản `closed` → STM-4 #8 (`failed` + khoản trễ, D4), không rollback / 99;
-   - ⊕ `SessionQuery.hasUnsettledSession(driverId) = false`. "Chưa xong" là **bất kỳ** trường hợp nào sau:
-     - intent chưa kết thúc (`driver_charge_intents.state NOT IN ('rejected','settled','released')`, gồm `pending` của BE-18);
+   - ⊕ `SessionQuery.hasUnsettledSession(driverId) = false`. Cài ở `sessions/unsettled-sessions.ts`: hàm thuần nhận client, không phải provider Nest, chỉ đọc. "Chưa xong" là **bất kỳ** trường hợp nào sau:
+     - intent chưa kết thúc (`driver_charge_intents.state NOT IN ('rejected','settled','released')`, gồm `pending` của BE-18) ⊕ mà chưa có phiên, hoặc phiên của nó chưa xong;
      - phiên của tài xế (kể cả phiên thẻ RFID) chưa ở trạng thái cuối về tiền (kể cả `review` do hard cap);
      - `charge_settlement_jobs.state = 'pending'`.
+   - ⊕ **Phiên `csms_billed` đã xong về tiền** (review Khang 29/11) khi thoả một trong ba điều kiện:
+     - F1: có `charging_statements`;
+     - F2: `status = 'failed'`;
+     - F3: `status = 'reconciled'` và chưa có StopTransaction. `session-review.service.ts` không gọi settle(): "không có gì để trừ".
+
+     Intent / hold của phiên đã xong không chặn. Phiên F3 không qua settlement nên intent kẹt `accepted` / `effect`, hold kẹt `held`.
+
+     Job `ineligible` **không** tính là xong:
+     - reason `ineligible` còn chạy lại được: settle() nhận lại job `ineligible ≠ account_closed`; trigger 0005 xếp lại khi status / `received_stopped_at` đổi; operator gán tài xế thì mở lại. Nếu ví đã đóng, khoản trừ sinh ra sẽ bị từ chối `account_closed`;
+     - reason `account_closed` chỉ có sau khi ví đã đóng.
 d. Chia số dư về các top-up `credited` chưa hoàn, **mới nhất trước**, mỗi phần ≤ `amountPaidVnd` của top-up đó (tiền thật đã trả qua VNPay). Hàm thuần, dùng chung với preview. ⊕ Phần vượt tổng `amountPaidVnd` (vd. phần giảm giá bằng điểm, bút toán `adjustment` cũ) là **phần dư không hoàn được**.
 e. Ghi sổ khi tài khoản **còn `active`** (trước bước h), đưa số dư về 0:
    - `CreditLedgerService.post(accountId, refund, −tổng các phần)` nếu > 0: một dòng, `top_up_id` NULL;
-   - ⊕ `CreditLedgerService.post(accountId, adjustment, −phần dư)` nếu > 0.
+   - ⊕ `CreditLedgerService.post(accountId, adjustment, −phần dư)` nếu > 0 ⊕ (29/11) với `adjustmentReason: 'closure_non_refundable'`;
+   - ⊕ **Waive (D-AG, 29/11):** `waive_balance = true` → không chia, không refund; một dòng `post(adjustment, −số dư, {adjustmentReason: 'closure_waiver'})` nếu số dư > 0; `closure_refunded_at = closed_at`. Không bao giờ có cả `closure_waiver` lẫn `closure_non_refundable` trong một lần đóng. Preview trả cả hai phương án (`refundable_vnd` / `non_refundable_vnd` nếu hoàn, `waived_vnd` nếu bỏ).
 f. Mỗi phần: `RefundService.create(topUpId, kind = account_closure, shareVnd, requestedBy = null)` → refund `requested`.
-g. ⊕ Điểm (BR-P36): nếu `points_balance > 0` thì ghi một dòng loyalty `expire` = −`points_balance` (`top_up_id`, `session_id` NULL), snapshot về 0 (`LoyaltyService.forfeitOnClosure(driverId)`). Thứ tự khoá `credit_accounts` → `loyalty_accounts`.
-h. `active → closed`, ghi `closed_at`; khoá đăng nhập qua `UserAccountService.disableLogin`. Đề xuất cài bằng `users.account_status = 'closed'` (enum đã có), chờ Ân (chủ WF-05) đồng ý; tới lúc đó giữ stub.
-i. Không tạo refund nào → `closure_refunded_at = closed_at` (D1).
-j. Trả **200 `{closed: true, refundIds, refundTotalVnd, nonRefundableVnd, pointsForfeited}`**.
+g. ⊕ Điểm (BR-P36): nếu `points_balance > 0` thì ghi một dòng loyalty `expire` = −`points_balance` (`top_up_id`, `session_id`, ⊕ `expires_at` NULL), snapshot về 0 (`LoyaltyService.forfeitOnClosure(tx, driverId)`, đọc `points_balance` dưới khoá, không phát lại lô). Thứ tự khoá `credit_accounts` → `loyalty_accounts`.
+   ⊕ **D-AF (29/11):** cùng transaction, thẻ RFID `active` của tài xế → `blocked`, giữ `driver_id`. Module thẻ (UC-ADM-04, `operator-api/admin-rfid-cards.ts`) không có service, chỉ có SQL trong route, nên `AccountClosureService` tự UPDATE.
+h. `active → closed`, ghi `closed_at`; khoá đăng nhập ~~qua `UserAccountService.disableLogin`. Đề xuất cài bằng `users.account_status = 'closed'` (enum đã có), chờ Ân (chủ WF-05) đồng ý; tới lúc đó giữ stub.~~ → thay bởi (29/11, Ân đồng ý): `closeDriverLogin` (`users/account-status.ts`) đặt `users.account_status = 'closed'` và `token_version + 1` (như đăng xuất mọi thiết bị). Thứ tự kiểm trong code cho ba kết quả sau:
+   - access token cũ → 401 `unauthorized` (`authenticateDriver` so `ver` trước status). Token không có `ver` → 403 `forbidden`;
+   - refresh → 401 `invalid_refresh_token`;
+   - đăng nhập email / SĐT → 403 `account_locked`.
 
-⊕ **Xem trước:** `GET /api/driver/v1/me/account/close-preview` → `AccountClosureService.previewClosure(driverId)` → `{balanceVnd, refundableVnd, nonRefundableVnd, pointsForfeited, blockers[]}`. Chỉ đọc, không khoá, dùng cùng hàm chia ở (d). App gọi trước để tài xế thấy phần dư không hoàn được trước khi xác nhận. Số liệu thật là response của POST.
+   Không route nào cần cho tài khoản `closed` gọi. Admin `unlock` không mở lại `closed`.
+i. Không tạo refund nào → `closure_refunded_at = closed_at` (D1).
+j. Trả **200 `{closed: true, refundIds, refundTotalVnd, nonRefundableVnd, pointsForfeited}`** ⊕ (29/11) thêm `closureRef`, `waivedVnd`; trên dây snake_case, id chuỗi (`closure_ref`, `refund_ids`, …, DRIVER-API-HOP-DONG §8). Log có cấu trúc `account_closed` (`driver_id`, `closure_ref`, `refund_ids`, số tiền, `waive`, `cards_blocked`).
+
+⊕ **Xem trước:** `GET /api/driver/v1/me/account/close-preview` → `AccountClosureService.previewClosure(driverId)` → `{balanceVnd, refundableVnd, nonRefundableVnd, ⊕ waivedVnd, pointsForfeited, blockers[]}` (một snapshot REPEATABLE READ READ ONLY). Chỉ đọc, không khoá, dùng cùng hàm chia ở (d). App gọi trước để tài xế thấy phần dư không hoàn được trước khi xác nhận. Số liệu thật là response của POST.
 
 Sau commit: mỗi refund `account_closure` được gửi như SD-2e phần 2: `done` thì điều chỉnh hoá đơn và báo tài xế (MSG25); `failed` thì hiện ở Billing Exceptions, Admin retry như mọi refund. Khi refund `account_closure` cuối cùng `done` thì ghi `closure_refunded_at` (D1).
 
-Tài khoản `closed`: `CreditLedgerService.post` chỉ nhận `refund` / `adjustment` (lưới an toàn của Phần 3, giữ nguyên). ⊕ `LoyaltyService.earnForSession` nên từ chối tài khoản `closed` (làm ở Phần 11).
+Tài khoản `closed`: `CreditLedgerService.post` chỉ nhận `refund` / `adjustment` (lưới an toàn của Phần 3, giữ nguyên). ⊕ `LoyaltyService.earnForSession` ~~nên từ chối~~ → thay bởi (T162) từ chối tài khoản `closed` (`LedgerPostRejected('account_closed')`; settlement đã chặn ví đóng trước bước này).
 
-Repo: `UserAccountService.disableLogin` và `SessionQuery.hasUnsettledSession` là stub trong billing tới khi WF-05 / WF-01/03 có bản thật (định nghĩa ở (c), thống nhất với Sơn / Trí).
+~~Repo: `UserAccountService.disableLogin` và `SessionQuery.hasUnsettledSession` là stub trong billing tới khi WF-05 / WF-01/03 có bản thật (định nghĩa ở (c), thống nhất với Sơn / Trí).~~ → thay bởi (T162): cả hai đã làm thật (`users/account-status.ts`, `sessions/unsettled-sessions.ts`), không còn stub.
+
+⊕ **Còn mở của D6 (29/11):**
+- SLA CSKH cho refund `account_closure` chưa có.
+- MSG25 (báo tài xế khi hoàn xong) chưa có kênh.
+- Admin chưa đóng tay được phiên treo. Hệ quả:
+  - phiên `orphaned` chặn đóng tới khi trụ nối lại;
+  - hold RFID kẹt theo phiên;
+  - job settlement `pending` kẹt (`promotion_unsupported`, `missing_meter`) chặn mãi;
+  - job `ineligible` chặn vì còn có thể chạy lại.
+- Phiên F3 mà StopTransaction tới sau khi đóng: trigger 0005 xếp lại job, settlement bị từ chối `account_closed`. Doanh thu hiện ở revenue report dạng `account_closed`.
+- Chưa ẩn danh profile khi đóng (Luật 91/2025).
+- Chưa có route Admin tra theo nguyên mã `closureRef`; hiện tách lấy `driverId` rồi tra `GET /api/admin/v1/users/{id}`.
+- SRS BR-P21 chưa ghi waive (D-AG) và hai lý do chặn mới (Ân).
 
 ## D7. Việc nền chạy bằng quét DB ⊕
 
