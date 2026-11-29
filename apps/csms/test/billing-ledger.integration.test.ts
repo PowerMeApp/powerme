@@ -208,7 +208,9 @@ describeDb('billing: sổ cái credit và loyalty earn (T32 Phần 3)', () => {
         expect(e).toMatchObject({ entryNo: 1, amountVnd: 500000, balanceAfterVnd: 500000 });
       });
       await inTx((c) => ledger.post(c, accountA, 'session_debit', -700000, { sessionId: s1 }));
-      await inTx((c) => ledger.post(c, accountA, 'adjustment', 50000, {}));
+      await inTx((c) =>
+        ledger.post(c, accountA, 'adjustment', 50000, { adjustmentReason: 'manual' }),
+      );
       await inTx((c) => ledger.post(c, accountA, 'refund', -30000, {}));
       const dup = await rejection(
         inTx((c) => ledger.post(c, accountA, 'session_debit', -1000, { sessionId: s1 })),
@@ -220,8 +222,8 @@ describeDb('billing: sổ cái credit và loyalty earn (T32 Phần 3)', () => {
 
     it('hai post chồng nhau trên cùng tài khoản: B chờ khoá, entry_no không trùng, số dư đúng', async () => {
       const { a, b } = await overlap(
-        (c) => ledger.post(c, accountA, 'adjustment', 1000, {}),
-        (c) => ledger.post(c, accountA, 'adjustment', 2000, {}),
+        (c) => ledger.post(c, accountA, 'adjustment', 1000, { adjustmentReason: 'manual' }),
+        (c) => ledger.post(c, accountA, 'adjustment', 2000, { adjustmentReason: 'manual' }),
       );
       expect(a).toMatchObject({ entryNo: 1, balanceAfterVnd: 1000 });
       expect(b.status).toBe('fulfilled');
@@ -242,7 +244,9 @@ describeDb('billing: sổ cái credit và loyalty earn (T32 Phần 3)', () => {
       );
       expect(e.status).toBe('in_shortfall');
       expect((await account(accountA))['status']).toBe('in_shortfall');
-      await inTx((c) => ledger.post(c, accountA, 'adjustment', 5000, {}));
+      await inTx((c) =>
+        ledger.post(c, accountA, 'adjustment', 5000, { adjustmentReason: 'manual' }),
+      );
       expect((await account(accountA))['status']).toBe('in_shortfall');
       const t = await newTopUp(accountA, 50000);
       await inTx((c) => ledger.post(c, accountA, 'top_up', 5000, { topUpId: t }));
@@ -251,7 +255,9 @@ describeDb('billing: sổ cái credit và loyalty earn (T32 Phần 3)', () => {
     });
 
     it('closed: từ chối top_up / session_debit, nhận refund / adjustment âm, giữ closed', async () => {
-      await inTx((c) => ledger.post(c, accountA, 'adjustment', 100000, {}));
+      await inTx((c) =>
+        ledger.post(c, accountA, 'adjustment', 100000, { adjustmentReason: 'manual' }),
+      );
       await closeAccount(accountA);
       const t = await newTopUp(accountA);
       const s = await newSession(driverA);
@@ -266,16 +272,22 @@ describeDb('billing: sổ cái credit và loyalty earn (T32 Phần 3)', () => {
       expect((r2 as LedgerPostRejected).reason).toBe('account_closed');
 
       await inTx((c) => ledger.post(c, accountA, 'refund', -60000, {}));
-      const e = await inTx((c) => ledger.post(c, accountA, 'adjustment', -40000, {}));
+      const e = await inTx((c) =>
+        ledger.post(c, accountA, 'adjustment', -40000, { adjustmentReason: 'manual' }),
+      );
       expect(e).toMatchObject({ balanceAfterVnd: 0, status: 'closed' });
       expect(await account(accountA)).toMatchObject({ status: 'closed', balance_vnd: '0' });
       await expectInvariant(accountA);
     });
 
     it('closed: adjustment dương → invalid_amount; refund làm âm → closed_account_overdraw', async () => {
-      await inTx((c) => ledger.post(c, accountA, 'adjustment', 10000, {}));
+      await inTx((c) =>
+        ledger.post(c, accountA, 'adjustment', 10000, { adjustmentReason: 'manual' }),
+      );
       await closeAccount(accountA);
-      const r1 = await rejection(inTx((c) => ledger.post(c, accountA, 'adjustment', 1, {})));
+      const r1 = await rejection(
+        inTx((c) => ledger.post(c, accountA, 'adjustment', 1, { adjustmentReason: 'manual' })),
+      );
       expect((r1 as LedgerPostRejected).reason).toBe('invalid_amount');
       const r2 = await rejection(inTx((c) => ledger.post(c, accountA, 'refund', -10001, {})));
       expect((r2 as LedgerPostRejected).reason).toBe('closed_account_overdraw');
@@ -309,14 +321,69 @@ describeDb('billing: sổ cái credit và loyalty earn (T32 Phần 3)', () => {
 
     it('reservationId trên loại khác reservation_fee → missing_reference', async () => {
       const err = await rejection(
-        inTx((c) => ledger.post(c, accountA, 'adjustment', 1000, { reservationId: 1 })),
+        inTx((c) =>
+          ledger.post(c, accountA, 'adjustment', 1000, {
+            reservationId: 1,
+            adjustmentReason: 'manual',
+          }),
+        ),
       );
       expect((err as LedgerPostRejected).reason).toBe('missing_reference');
     });
 
     it('tài khoản không tồn tại → CreditAccountNotFound', async () => {
-      const err = await rejection(inTx((c) => ledger.post(c, 999999, 'adjustment', 1000, {})));
+      const err = await rejection(
+        inTx((c) => ledger.post(c, 999999, 'adjustment', 1000, { adjustmentReason: 'manual' })),
+      );
       expect(err).toBeInstanceOf(CreditAccountNotFound);
+    });
+
+    it.each([
+      ['adjustment', 1000, {}],
+      ['top_up', 1000, { adjustmentReason: 'manual' }],
+      ['refund', -1000, { adjustmentReason: 'closure_waiver' }],
+      ['session_debit', 0, { adjustmentReason: 'closure_non_refundable' }],
+      ['adjustment', 1000, { adjustmentReason: 'khac' }],
+    ] as const)(
+      'T162: %s %p với %j → missing_reference (lý do có ⇔ adjustment), DB không đổi',
+      async (type, amount, ref) => {
+        const err = await rejection(
+          inTx((c) =>
+            ledger.post(c, accountA, type, amount, ref as Parameters<typeof ledger.post>[4]),
+          ),
+        );
+        expect(err).toBeInstanceOf(LedgerPostRejected);
+        expect((err as LedgerPostRejected).reason).toBe('missing_reference');
+        expect(await ledgerRows(accountA)).toEqual([]);
+      },
+    );
+
+    it('T162: adjustment ghi đúng adjustment_reason; loại khác để NULL', async () => {
+      await inTx((c) =>
+        ledger.post(c, accountA, 'adjustment', 9000, { adjustmentReason: 'manual' }),
+      );
+      await inTx((c) =>
+        ledger.post(c, accountA, 'adjustment', -4000, { adjustmentReason: 'closure_waiver' }),
+      );
+      await inTx((c) =>
+        ledger.post(c, accountA, 'adjustment', -1000, {
+          adjustmentReason: 'closure_non_refundable',
+        }),
+      );
+      await inTx((c) => ledger.post(c, accountA, 'refund', -2000, {}));
+      expect(
+        await q(
+          `SELECT transaction_type::text AS type, adjustment_reason::text AS reason, amount_vnd::int AS amount
+           FROM credit_transactions WHERE credit_account_id=$1 ORDER BY entry_no`,
+          [accountA],
+        ),
+      ).toEqual([
+        { type: 'adjustment', reason: 'manual', amount: 9000 },
+        { type: 'adjustment', reason: 'closure_waiver', amount: -4000 },
+        { type: 'adjustment', reason: 'closure_non_refundable', amount: -1000 },
+        { type: 'refund', reason: null, amount: -2000 },
+      ]);
+      await expectInvariant(accountA);
     });
 
     it('reference_mismatch: top-up của tài khoản khác, top-up không có, phiên của tài xế khác', async () => {
@@ -409,7 +476,9 @@ describeDb('billing: sổ cái credit và loyalty earn (T32 Phần 3)', () => {
     });
 
     it('hai dòng refund top_up_id NULL được phép (guard bấm đúp ở AccountClosureService, D6)', async () => {
-      await inTx((c) => ledger.post(c, accountA, 'adjustment', 10000, {}));
+      await inTx((c) =>
+        ledger.post(c, accountA, 'adjustment', 10000, { adjustmentReason: 'manual' }),
+      );
       await inTx((c) => ledger.post(c, accountA, 'refund', -1000, {}));
       await inTx((c) => ledger.post(c, accountA, 'refund', -1000, {}));
       expect(await ledgerRows(accountA)).toHaveLength(3);
@@ -419,7 +488,9 @@ describeDb('billing: sổ cái credit và loyalty earn (T32 Phần 3)', () => {
 
   describe('getBalance', () => {
     it('đọc snapshot, không cộng lại sổ', async () => {
-      await inTx((c) => ledger.post(c, accountA, 'adjustment', 7000, {}));
+      await inTx((c) =>
+        ledger.post(c, accountA, 'adjustment', 7000, { adjustmentReason: 'manual' }),
+      );
       expect(await ledger.getBalance(accountA)).toBe(7000);
       // Làm lệch snapshot so với sổ: getBalance phải trả snapshot.
       await q('UPDATE credit_accounts SET balance_vnd=123,updated_at=now() WHERE id=$1', [

@@ -110,6 +110,12 @@ export const creditTransactionTypeEnum = pgEnum('credit_transaction_type', [
   // Migration 0010 (ERD alignment, BR-P27): phí no-show của đặt chỗ là một dòng sổ cái.
   'reservation_fee',
 ]);
+/** Migration 0036 (T162): lý do của dòng credit `adjustment` (bắt buộc ⇔ adjustment). */
+export const creditAdjustmentReasonEnum = pgEnum('credit_adjustment_reason', [
+  'manual',
+  'closure_non_refundable',
+  'closure_waiver',
+]);
 export const topUpStatusEnum = pgEnum('top_up_status', [
   'pending',
   'credited',

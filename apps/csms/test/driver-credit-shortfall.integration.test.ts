@@ -175,7 +175,9 @@ describeDb('T104 BR-P20 trên đường app: ví âm, nạp bù phần thiếu, 
     const c = await db.$client.connect();
     try {
       await c.query('BEGIN');
-      await ledger.post(c, creditAccountId, 'adjustment', openingVnd);
+      await ledger.post(c, creditAccountId, 'adjustment', openingVnd, {
+        adjustmentReason: 'manual',
+      });
       await c.query('COMMIT');
     } finally {
       c.release();

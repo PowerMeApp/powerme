@@ -342,8 +342,10 @@ describeDb('migration 0010–0012 — ERD alignment (Physical ERD v1.0)', () => 
       const ins = (accountId: number, entry: number, type: string, reservationId: number | null) =>
         q(
           `INSERT INTO credit_transactions
-             (credit_account_id, entry_no, transaction_type, amount_vnd, balance_after_vnd, reservation_id)
-           VALUES ($1,$2,$3,-1000,0,$4)`,
+             (credit_account_id, entry_no, transaction_type, amount_vnd, balance_after_vnd, reservation_id,
+              adjustment_reason)
+           VALUES ($1,$2,$3,-1000,0,$4,
+             CASE WHEN $3::credit_transaction_type = 'adjustment' THEN 'manual'::credit_adjustment_reason END)`,
           [accountId, entry, type, reservationId],
         );
 
@@ -558,8 +560,8 @@ describeDb('migration 0010–0012 — ERD alignment (Physical ERD v1.0)', () => 
       it('credit_accounts có credit_transactions: không xoá được', async () => {
         const w = await world();
         await q(
-          `INSERT INTO credit_transactions (credit_account_id, entry_no, transaction_type, amount_vnd, balance_after_vnd)
-           VALUES ($1,1,'adjustment',1000,1000)`,
+          `INSERT INTO credit_transactions (credit_account_id, entry_no, transaction_type, amount_vnd, balance_after_vnd, adjustment_reason)
+           VALUES ($1,1,'adjustment',1000,1000,'manual')`,
           [w.accountId],
         );
         const err = await rejection(q('DELETE FROM credit_accounts WHERE id = $1', [w.accountId]));

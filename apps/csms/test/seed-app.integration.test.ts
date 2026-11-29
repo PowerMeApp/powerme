@@ -207,8 +207,8 @@ describeDb('demo/seed-app.sql — dữ liệu mẫu cho app tài xế (BE-27)', 
     );
     // Giả lập app đã phát sinh: một điều chỉnh -50.000, đổi xe mặc định, một StatusNotification.
     await q(
-      `INSERT INTO credit_transactions (credit_account_id, entry_no, transaction_type, amount_vnd, balance_after_vnd)
-       VALUES ($1, 2, 'adjustment', -50000, 150000)`,
+      `INSERT INTO credit_transactions (credit_account_id, entry_no, transaction_type, amount_vnd, balance_after_vnd, adjustment_reason)
+       VALUES ($1, 2, 'adjustment', -50000, 150000, 'manual')`,
       [acc!.id],
     );
     await q(`UPDATE credit_accounts SET balance_vnd=150000 WHERE id=$1`, [acc!.id]);

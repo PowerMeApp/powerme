@@ -354,7 +354,9 @@ describeDb('billing: IPN VNPay — TopUpService.applyPaymentResult (T32 Phần 6
       const c = await db.$client.connect();
       try {
         await c.query('BEGIN');
-        await new CreditLedgerService(db).post(c, acc, 'adjustment', -30_000);
+        await new CreditLedgerService(db).post(c, acc, 'adjustment', -30_000, {
+          adjustmentReason: 'manual',
+        });
         await c.query('COMMIT');
       } finally {
         c.release();

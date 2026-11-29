@@ -154,8 +154,8 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
         )
       )[0]!.id;
       await q(
-        `INSERT INTO credit_transactions(credit_account_id,entry_no,transaction_type,amount_vnd,balance_after_vnd)
-        VALUES($1,1,'adjustment',200000,200000)`,
+        `INSERT INTO credit_transactions(credit_account_id,entry_no,transaction_type,amount_vnd,balance_after_vnd,adjustment_reason)
+        VALUES($1,1,'adjustment',200000,200000,'manual')`,
         [account],
       );
       if (name === 'driver') driver = id;

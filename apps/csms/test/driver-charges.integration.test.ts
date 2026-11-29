@@ -254,8 +254,8 @@ describeDb('BE-22 driver charges and credit over HTTP, real OCPP and dedicated P
         ])
       )[0]!.id;
       await q(
-        `INSERT INTO credit_transactions(credit_account_id,entry_no,transaction_type,amount_vnd,balance_after_vnd)
-         VALUES($1,1,'adjustment',$2,$2)`,
+        `INSERT INTO credit_transactions(credit_account_id,entry_no,transaction_type,amount_vnd,balance_after_vnd,adjustment_reason)
+         VALUES($1,1,'adjustment',$2,$2,'manual')`,
         [account, balance],
       );
     }
@@ -982,8 +982,8 @@ describeDb('BE-22 driver charges and credit over HTTP, real OCPP and dedicated P
       driver,
     ]);
     await q(
-      `INSERT INTO credit_transactions(credit_account_id,entry_no,transaction_type,amount_vnd,balance_after_vnd)
-      SELECT $1,coalesce(max(entry_no),0)+1,'adjustment',$2,10000 FROM credit_transactions WHERE credit_account_id=$1`,
+      `INSERT INTO credit_transactions(credit_account_id,entry_no,transaction_type,amount_vnd,balance_after_vnd,adjustment_reason)
+      SELECT $1,coalesce(max(entry_no),0)+1,'adjustment',$2,10000,'manual' FROM credit_transactions WHERE credit_account_id=$1`,
       [account!.id, 10000 - Number(account!.balance_vnd)],
     );
     await q('UPDATE credit_accounts SET balance_vnd=10000 WHERE id=$1', [account!.id]);
@@ -1010,8 +1010,8 @@ describeDb('BE-22 driver charges and credit over HTTP, real OCPP and dedicated P
     ).toHaveLength(0);
     const [after] = await q('SELECT balance_vnd FROM credit_accounts WHERE id=$1', [account!.id]);
     await q(
-      `INSERT INTO credit_transactions(credit_account_id,entry_no,transaction_type,amount_vnd,balance_after_vnd)
-      SELECT $1,coalesce(max(entry_no),0)+1,'adjustment',$2,200000 FROM credit_transactions WHERE credit_account_id=$1`,
+      `INSERT INTO credit_transactions(credit_account_id,entry_no,transaction_type,amount_vnd,balance_after_vnd,adjustment_reason)
+      SELECT $1,coalesce(max(entry_no),0)+1,'adjustment',$2,200000,'manual' FROM credit_transactions WHERE credit_account_id=$1`,
       [account!.id, 200000 - Number(after!.balance_vnd)],
     );
     await q('UPDATE credit_accounts SET balance_vnd=200000 WHERE id=$1', [account!.id]);
@@ -1132,8 +1132,8 @@ describeDb('BE-22 driver charges and credit over HTTP, real OCPP and dedicated P
       driver,
     ]);
     await q(
-      `INSERT INTO credit_transactions(credit_account_id,entry_no,transaction_type,amount_vnd,balance_after_vnd)
-      SELECT $1,coalesce(max(entry_no),0)+1,'adjustment',$2,500000 FROM credit_transactions WHERE credit_account_id=$1`,
+      `INSERT INTO credit_transactions(credit_account_id,entry_no,transaction_type,amount_vnd,balance_after_vnd,adjustment_reason)
+      SELECT $1,coalesce(max(entry_no),0)+1,'adjustment',$2,500000,'manual' FROM credit_transactions WHERE credit_account_id=$1`,
       [account!.id, 500000 - Number(account!.balance_vnd)],
     );
     await q("UPDATE credit_accounts SET balance_vnd=500000,status='active' WHERE id=$1", [
@@ -1153,8 +1153,8 @@ describeDb('BE-22 driver charges and credit over HTTP, real OCPP and dedicated P
       driver,
     ]);
     await q(
-      `INSERT INTO credit_transactions(credit_account_id,entry_no,transaction_type,amount_vnd,balance_after_vnd)
-      SELECT $1,coalesce(max(entry_no),0)+1,'adjustment',$2,200000 FROM credit_transactions WHERE credit_account_id=$1`,
+      `INSERT INTO credit_transactions(credit_account_id,entry_no,transaction_type,amount_vnd,balance_after_vnd,adjustment_reason)
+      SELECT $1,coalesce(max(entry_no),0)+1,'adjustment',$2,200000,'manual' FROM credit_transactions WHERE credit_account_id=$1`,
       [account!.id, 200000 - Number(account!.balance_vnd)],
     );
     await q("UPDATE credit_accounts SET balance_vnd=200000,status='active' WHERE id=$1", [

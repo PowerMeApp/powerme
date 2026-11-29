@@ -141,7 +141,8 @@ export async function buildRevenueFixture(db: Db, passwordHash: string) {
   const ledger = (type: string, amount: number, sessionId: string | null, topUp?: string) =>
     q(
       `INSERT INTO credit_transactions(credit_account_id,entry_no,transaction_type,amount_vnd,
-         balance_after_vnd,session_id,top_up_id) VALUES($1,$2,$3,$4,0,$5,$6)`,
+         balance_after_vnd,session_id,top_up_id,adjustment_reason) VALUES($1,$2,$3,$4,0,$5,$6,
+         CASE WHEN $3::credit_transaction_type = 'adjustment' THEN 'manual'::credit_adjustment_reason END)`,
       [ids['account'], ++entry, type, amount, sessionId, topUp ?? null],
     );
 
