@@ -4,6 +4,7 @@
  * Mọi lỗi ở đây ném ra **trước** khi có câu SQL nào thất bại, nên transaction của bên gọi vẫn dùng
  * được (không bị Postgres đánh dấu aborted như khi gặp 23505).
  */
+import type { ClosureBlocker } from './account-closure.js';
 
 /** Dòng sổ cái credit trả về cho bên gọi (`post`, hoặc dòng cũ trong `LedgerEntryExists`). */
 export interface LedgerEntry {
@@ -235,5 +236,25 @@ export class InvoiceAdjustmentNotFound extends Error {
   constructor(readonly invoiceAdjustmentId: number) {
     super(`invoice_adjustment_not_found: ${invoiceAdjustmentId}`);
     this.name = 'InvoiceAdjustmentNotFound';
+  }
+}
+
+/**
+ * Đóng tài khoản bị chặn (T162, D6 c, MSG23). `blockers` = đủ danh sách lý do (cùng bộ mã với
+ * `previewClosure`); route trả 409 `account_closure_blocked` kèm danh sách. Ném trong transaction
+ * đóng → bên gọi rollback, không ghi gì.
+ */
+export class ClosureNotAllowed extends Error {
+  constructor(readonly blockers: readonly ClosureBlocker[]) {
+    super(`closure_not_allowed: ${blockers.map((b) => b.code).join(',')}`);
+    this.name = 'ClosureNotAllowed';
+  }
+}
+
+/** Xem trước / đóng tài khoản đã `closed` qua service (route không tới được: auth chặn trước). */
+export class AccountAlreadyClosed extends Error {
+  constructor(readonly driverId: number) {
+    super(`account_already_closed: ${driverId}`);
+    this.name = 'AccountAlreadyClosed';
   }
 }
