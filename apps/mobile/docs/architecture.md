@@ -1,5 +1,13 @@
 # Coding reference 2 — class, package và ranh giới WP3
 
+## Phase 1 — refund status và RFID credit, 29/11/2026
+
+Payments mở rộng `CreditTopUp.refundStatus: TopUpRefundStatus?` với requested/failed/done. Adapter GET đọc key tùy chọn, không có → null; present null/sai kiểu/giá trị lạ → malformed. Decoder dùng chung vẫn cho POST create thiếu key. Wording theo manual `RefundService`/BR-P51, thay mô tả auto-VNPay đã cũ ở §14; không sửa backend/contract ngoài mobile.
+
+`ChargingCredit.unresolvedRfidSessions/blockingRfidSessions: int` là hai field required từ §12/OpenAPI, decode số nguyên không âm ≤ 9007199254740991; thiếu/sai không đổi thành 0. UI chỉ render số server và phân biệt blocking với unresolved có hold, không tính phí hoặc sửa số dư. Không thêm Start credit read/guard hay RFID Stop.
+
+`CreditTopUpController._canReadStatus` cho manual GET của refunded; `_needsStatus` vẫn giới hạn auto-poll cho pending và giữ budget/foreground/cancellation/auth-generation/idempotency guards. GET có thể xóa kết quả refund cũ khi key vắng. Credit refresh/provider disposal tiếp tục loại dữ liệu scope cũ. Không dependency/composition/router/theme mới; fixture chỉ ở test/tool. Kết quả và giới hạn ở README.
+
 ## T96 — Navigation Android foreground, 28/11/2026
 
 Mở rộng Stations theo [Driver API §19](../../../docs/api/DRIVER-API-HOP-DONG.md#19-t96--navigation-sdk-android-foreground), OpenAPI **0.19.0**; BE-50 vẫn ở §18. Không thêm package nghiệp vụ thứ chín. Nguồn, commit, BSD-3-Clause/MIT và lựa chọn SDK đã ghim trong [task T96](../../../docs/tasks/t96-vietmap-navigation.md).

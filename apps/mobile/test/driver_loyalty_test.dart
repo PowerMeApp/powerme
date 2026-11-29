@@ -698,6 +698,7 @@ class _SettledTopUp implements CreditTopUpRepository {
       result: Future.value((
         id: id,
         status: outcome,
+        refundStatus: null,
         amountVnd: 50000,
         points: 0,
         discountVnd: 0,

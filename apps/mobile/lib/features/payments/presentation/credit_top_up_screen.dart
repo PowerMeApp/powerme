@@ -554,7 +554,17 @@ class _CreditTopUpScreenState extends ConsumerState<CreditTopUpScreen>
       TopUpStatus.refunded => (
         Icons.currency_exchange_rounded,
         PowerMeColors.gold,
-        copy.text('Giao dịch đã hoàn tiền', 'Top-up refunded'),
+        switch (order?.refundStatus) {
+          TopUpRefundStatus.done => copy.text(
+            'Đã ghi nhận hoàn tiền',
+            'Refund recorded',
+          ),
+          TopUpRefundStatus.failed => copy.text(
+            'Hoàn tiền cần xử lý',
+            'Refund needs attention',
+          ),
+          _ => copy.text('Đang hoàn tiền', 'Refund pending'),
+        },
       ),
     };
     final message = switch (status) {
@@ -579,10 +589,24 @@ class _CreditTopUpScreenState extends ConsumerState<CreditTopUpScreen>
         'Giao dịch nạp đã hết hạn.',
         'The top-up expired.',
       ),
-      TopUpStatus.refunded => copy.text(
-        'Giao dịch đã được hoàn tiền.',
-        'This top-up was refunded.',
-      ),
+      TopUpStatus.refunded => switch (order?.refundStatus) {
+        TopUpRefundStatus.done => copy.text(
+          'Quản trị viên đã ghi nhận kết quả hoàn tiền thủ công trên cổng thanh toán. Thông tin này chưa xác nhận tiền đã về tài khoản ngân hàng của bạn.',
+          'Admin has recorded the manual refund result from the payment gateway. This does not confirm that the money has reached your bank account.',
+        ),
+        TopUpRefundStatus.failed => copy.text(
+          'Lần hoàn tiền thất bại, đang chờ bộ phận hỗ trợ xử lý. Chưa xác nhận tiền đã được hoàn.',
+          'The refund attempt failed and is awaiting customer service. A completed refund has not been confirmed.',
+        ),
+        TopUpRefundStatus.requested => copy.text(
+          'Yêu cầu hoàn tiền đang chờ bộ phận hỗ trợ xử lý thủ công.',
+          'Your refund request is awaiting manual processing by customer service.',
+        ),
+        null => copy.text(
+          'Chưa có kết quả hoàn tiền được xác nhận. Bạn có thể kiểm tra lại trạng thái.',
+          'No refund result has been confirmed. You can check the status again.',
+        ),
+      },
     };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -656,7 +680,7 @@ class _CreditTopUpScreenState extends ConsumerState<CreditTopUpScreen>
         if (view.checking) const LinearProgressIndicator(),
         if (view.issue case final issue?)
           FailureNotice(_issueCopy(issue, copy)),
-        if (pending) ...[
+        if (pending || status == TopUpStatus.refunded)
           FilledButton.icon(
             key: const Key('top-up-check'),
             onPressed: view.checking ? null : _controller.checkStatus,
@@ -666,6 +690,8 @@ class _CreditTopUpScreenState extends ConsumerState<CreditTopUpScreen>
               textAlign: TextAlign.center,
             ),
           ),
+        if (status == TopUpStatus.refunded) const SizedBox(height: 8),
+        if (pending) ...[
           if (view.canPay || view.opening)
             Padding(
               padding: const EdgeInsets.only(top: 8),

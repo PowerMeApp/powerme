@@ -124,6 +124,9 @@ class CreditTopUpController extends Notifier<TopUpView> {
   bool get _needsStatus =>
       _id != null && (_order == null || _order?.status == TopUpStatus.pending);
 
+  bool get _canReadStatus =>
+      _needsStatus || _order?.status == TopUpStatus.refunded;
+
   TopUpView get _view => (
     amountText: _amountText,
     pointsText: _pointsText,
@@ -311,7 +314,7 @@ class CreditTopUpController extends Notifier<TopUpView> {
   }
 
   Future<CreditTopUp?>? _checkStatus() {
-    if (_visibleRoute == null || !_needsStatus) return null;
+    if (_visibleRoute == null || !_canReadStatus) return null;
     _poll?.cancel();
     _poll = null;
     _checksLeft = 12;
@@ -323,7 +326,7 @@ class CreditTopUpController extends Notifier<TopUpView> {
     final id = _id;
     if (_visibleRoute == null ||
         id == null ||
-        !_needsStatus ||
+        !_canReadStatus ||
         !_owned(scope)) {
       return null;
     }

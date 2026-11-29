@@ -331,6 +331,29 @@ class _BalanceReadout extends StatelessWidget {
             ? PowerMeColors.teal
             : PowerMeColors.gold,
       ),
+      if (summary.unresolvedRfidSessions > 0 ||
+          summary.blockingRfidSessions > 0) ...[
+        const SizedBox(height: 12),
+        Text(
+          copy.text(
+            'Phiên RFID chưa quyết toán: ${summary.unresolvedRfidSessions}',
+            'RFID sessions awaiting settlement: ${summary.unresolvedRfidSessions}',
+          ),
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          summary.blockingRfidSessions > 0
+              ? copy.text(
+                  'Có ${summary.blockingRfidSessions} phiên RFID chưa quyết toán và chưa có tín dụng được giữ để bảo đảm thanh toán. Bạn chưa thể bắt đầu sạc hoặc hoàn tiền, kể cả khi số dư khả dụng còn dương. Vui lòng chờ quyết toán hoặc liên hệ hỗ trợ.',
+                  '${summary.blockingRfidSessions} RFID session(s) are awaiting settlement without credit reserved to cover them. You cannot start charging or request a refund, even with a positive available balance. Please wait for settlement or contact support.',
+                )
+              : copy.text(
+                  'Các phiên RFID này đang được giữ tín dụng và không tự chặn bắt đầu sạc hoặc hoàn tiền. Hệ thống vẫn kiểm tra các điều kiện khác khi xử lý yêu cầu.',
+                  'These RFID sessions have credit held and do not by themselves block charging or refunds. The server still checks all other conditions when processing a request.',
+                ),
+        ),
+      ],
     ],
   );
 }

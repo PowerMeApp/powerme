@@ -227,7 +227,15 @@ void main() {
           return reply(200, page([]));
         case 'credit' when bearer == 'Bearer $accessA':
           return switch (++firstSummaryReads) {
-            1 => reply(200, _credit(balance: 999999, available: 999999)),
+            1 => reply(
+              200,
+              _credit(
+                balance: 999999,
+                available: 999999,
+                unresolved: 2,
+                blocking: 1,
+              ),
+            ),
             2 => reply(401, {'error': 'token_expired'}),
             _ => lateBalance.future,
           };
@@ -245,9 +253,11 @@ void main() {
     await _signIn(tester, fixture);
     await _openCredit(tester, settle: false);
     expect(find.text('999.999 đ'), findsNWidgets(3));
+    expect(find.text('Phiên RFID chưa quyết toán: 2'), findsOneWidget);
     await _tap(tester, find.text('Cập nhật số dư'), settle: false);
     expect(firstSummaryReads, 3);
     expect(find.text('999.999 đ'), findsNothing);
+    expect(find.textContaining('Phiên RFID chưa quyết toán'), findsNothing);
 
     final ref = ProviderScope.containerOf(
       tester.element(find.byType(Scaffold).last),
@@ -259,11 +269,19 @@ void main() {
     expect(find.text('Chưa có tài khoản tín dụng'), findsOneWidget);
     expect(find.text('Chưa có giao dịch.'), findsOneWidget);
     lateBalance.complete(
-      reply(200, _credit(balance: 888888, available: 888888)),
+      reply(
+        200,
+        _credit(balance: 888888, available: 888888, unresolved: 3, blocking: 2),
+      ),
     );
     lateLedger.complete(reply(200, _ledger(1, 1, [_entry(1, -777777)])));
     await tester.pumpAndSettle();
     expect(find.text('888.888 đ'), findsNothing);
+    expect(find.textContaining('Phiên RFID chưa quyết toán'), findsNothing);
+    expect(
+      find.textContaining('chưa thể bắt đầu sạc hoặc hoàn tiền'),
+      findsNothing,
+    );
     expect(find.text('−777.777 đ'), findsNothing);
     expect(find.text('Chưa có giao dịch.'), findsOneWidget);
     expect(
@@ -278,10 +296,14 @@ Map<String, Object?> _credit({
   int held = 0,
   int available = 0,
   String status = 'active',
+  int unresolved = 0,
+  int blocking = 0,
 }) => {
   'balance_vnd': balance,
   'held_vnd': held,
   'available_vnd': available,
+  'unresolved_rfid_sessions': unresolved,
+  'blocking_rfid_sessions': blocking,
   'status': status,
   'updated_at': status == 'none' ? null : '2026-11-17T00:00:00Z',
 };

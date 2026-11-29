@@ -36,9 +36,12 @@ typedef TopUpRequest = ({String key, int amountVnd, int points});
 
 enum TopUpStatus { pending, credited, failed, expired, refunded }
 
+enum TopUpRefundStatus { requested, failed, done }
+
 typedef CreditTopUp = ({
   String id,
   TopUpStatus status,
+  TopUpRefundStatus? refundStatus,
   int amountVnd,
   int points,
   int discountVnd,

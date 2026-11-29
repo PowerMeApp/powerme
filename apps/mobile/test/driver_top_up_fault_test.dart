@@ -914,6 +914,8 @@ Map<String, Object?> _credit(int amount) => {
   'balance_vnd': amount,
   'held_vnd': 0,
   'available_vnd': amount,
+  'unresolved_rfid_sessions': 0,
+  'blocking_rfid_sessions': 0,
   'status': 'active',
   'updated_at': '2026-11-17T00:00:00Z',
 };
