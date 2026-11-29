@@ -515,6 +515,7 @@ ChargeStartAttempt attempt() => (
     status: StationStatus.available,
     reportedIssue: false,
     canRequestStart: true,
+    tariff: null,
   ),
   vehicleLabel: 'Xe',
   draftInput: '1',

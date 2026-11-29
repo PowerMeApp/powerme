@@ -1,3 +1,4 @@
+import 'support/phase3_fixture.dart';
 import 'dart:async';
 
 import 'package:dio/dio.dart';
@@ -465,11 +466,12 @@ DriverApiFixture _fixture(
   };
 });
 
-Map<String, Object> _connector([String status = 'Available']) => {
+Map<String, Object?> _connector([String status = 'Available']) => {
   'connector_id': '31',
   'display_code': 'PM-T96',
   'connector_no': 2,
   'site_name': 'Trạm PowerMe T96',
+  'tariff': tariffFixture(),
   'is_online': true,
   'status': status,
   'reported_issue': true,

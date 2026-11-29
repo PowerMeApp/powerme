@@ -230,6 +230,21 @@ class DriverApiSession {
     'page_size': pageSize,
   });
 
+  Future<Map<String, dynamic>> readLoyalty(
+    String principalId,
+    CancelToken cancel,
+  ) => _readForPrincipal(principalId, 'loyalty', cancel);
+
+  Future<Map<String, dynamic>> readLoyaltyTransactions(
+    String principalId,
+    int page,
+    int pageSize,
+    CancelToken cancel,
+  ) => _readForPrincipal(principalId, 'loyalty/transactions', cancel, {
+    'page': page,
+    'page_size': pageSize,
+  });
+
   Future<Map<String, dynamic>> quoteTopUp(
     String principalId,
     int amountVnd,

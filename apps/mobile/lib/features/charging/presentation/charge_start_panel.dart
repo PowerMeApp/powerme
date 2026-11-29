@@ -1,3 +1,4 @@
+import '../../stations/presentation/tariff_card.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -26,6 +27,8 @@ class ChargeConnectorPanel extends StatelessWidget {
     required this.vehicle,
     required this.onRecheck,
     required this.onRescan,
+    this.refreshing = false,
+    this.refreshFailed = false,
   });
 
   final AppCopy copy;
@@ -34,6 +37,8 @@ class ChargeConnectorPanel extends StatelessWidget {
   final Vehicle? vehicle;
   final VoidCallback onRecheck;
   final VoidCallback onRescan;
+  final bool refreshing;
+  final bool refreshFailed;
 
   @override
   Widget build(BuildContext context) {
@@ -105,12 +110,20 @@ class ChargeConnectorPanel extends StatelessWidget {
               ),
             ],
           ),
+        TariffCard(
+          copy: copy,
+          tariff: connector.tariff,
+          loading: refreshing,
+          failed: refreshFailed,
+          onRefresh: onRecheck,
+        ),
         if (selected != null && connector.canRequestStart)
           _ChargeStartForm(
-            key: ValueKey((selection, connector)),
+            key: ValueKey((selection, connector.id)),
             copy: copy,
             selection: selection,
             connector: connector,
+            canStart: connector.tariff != null && !refreshing && !refreshFailed,
           )
         else
           OutlinedButton(
@@ -136,11 +149,13 @@ class _ChargeStartForm extends ConsumerStatefulWidget {
     required this.copy,
     required this.selection,
     required this.connector,
+    required this.canStart,
   });
 
   final AppCopy copy;
   final DiscoverySession selection;
   final ResolvedConnector connector;
+  final bool canStart;
 
   @override
   ConsumerState<_ChargeStartForm> createState() => _ChargeStartFormState();
@@ -324,20 +339,22 @@ class _ChargeStartFormState extends ConsumerState<_ChargeStartForm> {
           FilledButton.icon(
             key: const Key('qr-submit-start'),
             icon: const Icon(Icons.bolt_rounded),
-            onPressed: () {
-              if (!_form.currentState!.validate()) return;
-              FocusScope.of(context).unfocus();
-              unawaited(
-                ref
-                    .read(chargeStartProvider.notifier)
-                    .start(
-                      widget.selection,
-                      widget.connector,
-                      parseChargeLimit(_mode, _energy.text),
-                      mode: _mode,
-                    ),
-              );
-            },
+            onPressed: !widget.canStart
+                ? null
+                : () {
+                    if (!_form.currentState!.validate()) return;
+                    FocusScope.of(context).unfocus();
+                    unawaited(
+                      ref
+                          .read(chargeStartProvider.notifier)
+                          .start(
+                            widget.selection,
+                            widget.connector,
+                            parseChargeLimit(_mode, _energy.text),
+                            mode: _mode,
+                          ),
+                    );
+                  },
             label: Text(
               copy.text('Bắt đầu sạc', 'Start charging'),
               textAlign: TextAlign.center,

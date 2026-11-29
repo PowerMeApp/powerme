@@ -1,3 +1,5 @@
+import 'dart:async';
+import '../domain/station_tariff.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/driver_api_exception.dart';
@@ -30,10 +32,29 @@ class ConnectorLookupController extends Notifier<ConnectorLookupState> {
   ConnectorLookupState build() {
     ref.watch(discoverySessionProvider);
     ref.watch(connectorLookupRepositoryProvider);
+    ref.onDispose(_cancel);
     return const ConnectorLookupState();
   }
 
-  void clear() => state = const ConnectorLookupState();
+  Completer<void>? _cancellation;
+  void _cancel() {
+    _cancellation?.complete();
+    _cancellation = null;
+  }
+
+  void clear() {
+    _cancel();
+    state = const ConnectorLookupState();
+  }
+
+  Future<void> refresh() async {
+    final connector = state.connector;
+    if (connector == null || state.busy) return;
+    await _resolve((
+      displayCode: connector.displayCode,
+      number: connector.number,
+    ), retain: true);
+  }
 
   void markReportedIssue(String id) {
     final connector = state.connector;
@@ -49,6 +70,7 @@ class ConnectorLookupController extends Notifier<ConnectorLookupState> {
         status: connector.status,
         reportedIssue: true,
         canRequestStart: connector.canRequestStart,
+        tariff: connector.tariff,
       ),
     );
   }
@@ -64,7 +86,16 @@ class ConnectorLookupController extends Notifier<ConnectorLookupState> {
       return;
     }
 
-    final pending = ConnectorLookupState(busy: true);
+    await _resolve(code);
+  }
+
+  Future<void> _resolve(ConnectorReference code, {bool retain = false}) async {
+    final session = ref.read(discoverySessionProvider);
+    _cancel();
+    final cancellation = Completer<void>();
+    _cancellation = cancellation;
+    final previous = retain ? state.connector : null;
+    final pending = ConnectorLookupState(busy: true, connector: previous);
     state = pending;
     bool current() =>
         ref.mounted &&
@@ -73,15 +104,43 @@ class ConnectorLookupController extends Notifier<ConnectorLookupState> {
     try {
       final connector = await ref
           .read(connectorLookupRepositoryProvider)
-          .resolve(session.vehicleId, code);
+          .resolve(session.vehicleId, code, cancelled: cancellation.future);
       if (current()) state = ConnectorLookupState(connector: connector);
     } catch (error) {
       if (!current()) return;
       state = ConnectorLookupState(
+        connector: previous,
         failure: error is DriverApiException && error.status == 404
             ? ConnectorLookupFailure.notFound
             : ConnectorLookupFailure.unavailable,
       );
+    } finally {
+      if (identical(_cancellation, cancellation)) _cancellation = null;
     }
   }
 }
+
+// Reopening details reads one connector, never repeats provider-backed search.
+final stationTariffProvider = FutureProvider.autoDispose
+    .family<StationTariff?, String>((ref, id) async {
+      final session = ref.watch(discoverySessionProvider);
+      final station = ref.watch(selectedDiscoveryStationProvider);
+      if (station == null || station.id != id || session.vehicleId.isEmpty) {
+        return null;
+      }
+      final connector = station.connectors
+          .where((c) => c.displayCode != null)
+          .firstOrNull;
+      if (connector == null) return station.tariff;
+      final cancelled = Completer<void>();
+      ref.onDispose(() => cancelled.complete());
+      final result = await ref.watch(connectorLookupRepositoryProvider).resolve(
+        session.vehicleId,
+        (displayCode: connector.displayCode!, number: connector.number),
+        cancelled: cancelled.future,
+      );
+      if (result.id != connector.id) {
+        throw StateError('Connector selection changed.');
+      }
+      return result.tariff;
+    }, retry: (_, _) => null);

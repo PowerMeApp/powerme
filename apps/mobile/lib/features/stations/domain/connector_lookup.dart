@@ -1,3 +1,4 @@
+import 'station_tariff.dart';
 import 'station.dart';
 
 typedef ConnectorReference = ({String displayCode, int number});
@@ -23,8 +24,13 @@ typedef ResolvedConnector = ({
   StationStatus status,
   bool reportedIssue,
   bool canRequestStart,
+  StationTariff? tariff,
 });
 
 abstract interface class ConnectorLookupRepository {
-  Future<ResolvedConnector> resolve(String vehicleId, ConnectorReference code);
+  Future<ResolvedConnector> resolve(
+    String vehicleId,
+    ConnectorReference code, {
+    Future<void>? cancelled,
+  });
 }

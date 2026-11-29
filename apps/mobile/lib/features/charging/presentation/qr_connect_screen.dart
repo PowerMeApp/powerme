@@ -277,8 +277,10 @@ class _QrConnectScreenState extends ConsumerState<QrConnectScreen>
             selection: selection,
             connector: connector,
             vehicle: profile.selectedVehicle,
+            refreshing: lookup!.busy,
+            refreshFailed: lookup.failure != null,
             onRecheck: () =>
-                _connect('${connector.displayCode}/${connector.number}'),
+                unawaited(ref.read(connectorLookupProvider.notifier).refresh()),
             onRescan: _retryCamera,
           ),
           OutlinedButton(

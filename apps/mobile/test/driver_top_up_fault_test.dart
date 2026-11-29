@@ -1,3 +1,4 @@
+import 'support/phase3_fixture.dart';
 import 'dart:async';
 
 import 'package:dio/dio.dart';
@@ -830,6 +831,7 @@ void main() {
             return reply(200, {
               'connector_id': firstConnector,
               'site_name': 'Trạm QR',
+              'tariff': tariffFixture(),
               'display_code': 'TRU-12',
               'connector_no': 1,
               'is_online': true,

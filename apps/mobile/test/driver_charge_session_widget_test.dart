@@ -1,3 +1,4 @@
+import 'support/phase3_fixture.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -997,6 +998,7 @@ DriverApiFixture _fixture(
       'display_code': 'PM-T96',
       'connector_no': 2,
       'site_name': 'Trạm PowerMe T96',
+      'tariff': tariffFixture(),
       'is_online': true,
       'status': 'Preparing',
       'reported_issue': true,

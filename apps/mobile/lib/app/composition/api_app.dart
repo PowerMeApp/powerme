@@ -15,7 +15,6 @@ import '../../features/charging/data/api_charge_session_repository.dart';
 import '../../features/charging/data/api_charge_start_repository.dart';
 import '../../features/loyalty/application/loyalty_controller.dart';
 import '../../features/loyalty/data/api_loyalty_repository.dart';
-import '../../features/payments/domain/credit_top_up.dart';
 import '../../features/payments/application/charging_credit_controller.dart';
 import '../../features/payments/application/credit_top_up_controller.dart';
 import '../../features/payments/data/api_charging_credit_repository.dart';
@@ -88,10 +87,7 @@ class ApiApp extends StatelessWidget {
         (ref) => ApiCreditTopUpRepository(ref.watch(_apiSessionProvider)),
       ),
       loyaltyBalanceRepositoryProvider.overrideWith(
-        (ref) => ApiLoyaltyRepository(
-          ref.watch(_apiSessionProvider),
-          probeAmountVnd: minTopUpVnd,
-        ),
+        (ref) => ApiLoyaltyRepository(ref.watch(_apiSessionProvider)),
       ),
       openVnpayCheckoutProvider.overrideWithValue(openVnpayCheckout),
       connectorFaultReportRepositoryProvider.overrideWith(

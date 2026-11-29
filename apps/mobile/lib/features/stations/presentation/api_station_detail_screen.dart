@@ -1,3 +1,5 @@
+import '../application/connector_lookup_controller.dart';
+import 'tariff_card.dart';
 import '../../../core/l10n/app_copy.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -86,6 +88,8 @@ class ApiStationDetailScreen extends ConsumerWidget {
               ],
             ),
           ),
+          const SizedBox(height: 16),
+          _StationTariff(id: id, copy: copy),
           const SizedBox(height: 16),
           FilledButton.icon(
             key: const Key('station-scan-qr'),
@@ -339,4 +343,21 @@ class _RouteSummary extends StatelessWidget {
       Text(updatedLabel(route.computedAt, copy)),
     ],
   );
+}
+
+class _StationTariff extends ConsumerWidget {
+  const _StationTariff({required this.id, required this.copy});
+  final String id;
+  final AppCopy copy;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final value = ref.watch(stationTariffProvider(id));
+    return TariffCard(
+      copy: copy,
+      tariff: value.value,
+      loading: value.isLoading,
+      failed: value.hasError,
+      onRefresh: () => ref.invalidate(stationTariffProvider(id)),
+    );
+  }
 }
