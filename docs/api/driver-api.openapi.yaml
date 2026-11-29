@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Driver API
-  version: 0.20.0
+  version: 0.21.0
   summary: Hợp đồng REST cho app tài xế (T77, phiếu v1.3 §3.2g)
   description: |
     Hợp đồng giữa CSMS (WP2) và app tài xế Flutter (WP3) cho trạng thái súng sạc, thời gian còn lại,
@@ -2400,6 +2400,36 @@ components:
         time_left:
           description: Có khi `driver_status` là `in_use` hoặc `freeing_soon`; Tuần 9
           oneOf: [{ $ref: '#/components/schemas/TimeLeftEstimate' }, { type: 'null' }]
+        charger_model:
+          description: QA-17 (0.21.0) — thông số trụ theo danh mục nhà sản xuất; null = trụ khai model tự do
+          oneOf: [{ $ref: '#/components/schemas/ChargerModel' }, { type: 'null' }]
+        vehicle_fit: { $ref: '#/components/schemas/VehicleFit' }
+
+    ChargerModel:
+      type: object
+      required: [code, vendor, series, min_voltage_v, max_voltage_v, max_current_a]
+      properties:
+        code: { type: string, examples: [RHDC120K-YJ-EU] }
+        vendor: { type: string, examples: [Ruihua] }
+        series: { type: string, examples: [D1, YJ-EU] }
+        min_voltage_v: { type: integer, examples: [200] }
+        max_voltage_v: { type: integer, examples: [1000] }
+        max_current_a: { type: integer, examples: [200] }
+
+    VehicleFit:
+      type: object
+      description: |
+        QA-17 — súng này với xe `vehicle_id` đang chọn. `/stations` và `/connectors/by-code` chỉ trả súng
+        cùng đầu nối với xe nên `compatible` luôn true ở hai route này. `effective_kw` = min(công suất súng
+        — `max_power_kw`, thiếu thì `rated_power_kw` —, `max_dc_kw` của xe).
+      required: [compatible, effective_kw, limited_by]
+      properties:
+        compatible: { type: boolean }
+        effective_kw: { type: [number, 'null'], description: 'null khi không biết công suất súng' }
+        limited_by:
+          type: [string, 'null']
+          enum: [vehicle, charger, null]
+          description: '`vehicle` = xe nhận chậm hơn súng; `charger` = súng chậm hơn xe; null = bằng nhau / xe không có max_dc_kw / không rõ'
 
     Station:
       type: object
@@ -2519,7 +2549,7 @@ components:
 
     ResolvedConnector:
       type: object
-      required: [connector_id, connector_no, status, serial_number, lifecycle, is_online, site_name, vinfast_only, tariff]
+      required: [connector_id, connector_no, status, serial_number, lifecycle, is_online, site_name, vinfast_only, tariff, charger_model, vehicle_fit]
       properties:
         connector_id: { $ref: '#/components/schemas/Id' }
         connector_no: { type: integer, enum: [1, 2] }
@@ -2540,6 +2570,10 @@ components:
         tariff:
           description: BE-50 — biểu giá hôm nay của operator sở hữu trụ, cho sheet Start (Screen 8); null → app tắt nút Start (sẽ gặp `tariff_unavailable`).
           oneOf: [{ $ref: '#/components/schemas/DriverTariffPreview' }, { type: 'null' }]
+        charger_model:
+          description: QA-17 — như `Connector.charger_model`
+          oneOf: [{ $ref: '#/components/schemas/ChargerModel' }, { type: 'null' }]
+        vehicle_fit: { $ref: '#/components/schemas/VehicleFit' }
 
     FaultReportRequest:
       type: object

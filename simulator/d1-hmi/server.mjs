@@ -51,7 +51,7 @@ import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { createStation } from './station.mjs';
-import { parseSpec } from './model.mjs';
+import { parseSpec, withModel } from './model.mjs';
 
 const num = (v, d) => (v === undefined || v === '' ? d : Number(v));
 const env = process.env;
@@ -241,7 +241,12 @@ function parseAddRequest(body, { pending = false } = {}) {
     };
   let spec;
   try {
-    spec = parseSpec(typeof body.spec === 'string' ? body.spec : '');
+    // QA-17: CSMS gửi kèm mã model (Boot) và dòng máy (D1 / YJ-EU) để vẽ đúng hình.
+    spec = withModel(
+      parseSpec(typeof body.spec === 'string' ? body.spec : ''),
+      body.model,
+      body.series,
+    );
   } catch (e) {
     return { error: e.message };
   }
@@ -253,6 +258,8 @@ function parseAddRequest(body, { pending = false } = {}) {
       code: cleanText(body.code),
       address: cleanText(body.address),
       specText: typeof body.spec === 'string' ? body.spec.trim() : '',
+      model: typeof body.model === 'string' ? body.model : null,
+      series: spec.series,
       spec,
       guns: spec.guns.length,
     },
@@ -268,6 +275,8 @@ function saveAdded() {
       // QA-16: trụ chờ kích hoạt lưu KHÔNG có mật khẩu (chưa ai nhập).
       ...(e.pending ? { pending: true } : { password: e.password }),
       spec: e.specText,
+      ...(e.model ? { model: e.model } : {}),
+      series: e.spec.series,
       name: e.name,
       code: e.code,
       address: e.address,
@@ -281,6 +290,7 @@ function registerAdded(cfg, pending = false) {
   const entry = addEntry(cfg, true, pending);
   entry.password = cfg.password; // chỉ để ghi lại file; không bao giờ trả ra API
   entry.specText = cfg.specText;
+  entry.model = cfg.model;
   return entry;
 }
 function persist() {
@@ -391,6 +401,7 @@ async function pendingStationRoute(req, res) {
       guns: cfg.guns,
       spec: cfg.spec,
       specText: cfg.specText,
+      model: cfg.model,
     });
     bindStation(existing, makeStation(cfg.id, cfg.spec));
   } else registerAdded(cfg, true);
@@ -502,6 +513,8 @@ function summary(entry) {
     cpId: s.cpId,
     added: entry.added,
     pending: s.pending,
+    model: s.spec.model,
+    series: s.spec.series,
     name: s.name,
     displayCode: s.displayCode,
     address: s.address,

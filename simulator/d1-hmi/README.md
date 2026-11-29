@@ -72,6 +72,30 @@ dashboard đổi "Chờ kết nối" sang hoạt động và trạm hiện trên
   được coi là kích hoạt bằng mật khẩu đó, nên dashboard trên `main` vẫn chạy.
 - Simulator lỗi hay tắt thì onboard vẫn 201 bình thường (`simulator_pending: false`).
 
+## Hai dòng máy Ruihua: D1 và YJ-EU (QA-17)
+
+CSMS giữ danh mục model trụ (bảng `charge_point_models`, migration 0034) lấy từ tài liệu nhà sản
+xuất: `RHDC{60,80,120,160}K-D1` và `RHDC{60,80,120,160}K-YJ-EU`.
+
+Nếu admin đăng ký trụ theo model (`model_code`), CSMS báo trụ chờ (`/api/stations/pending`) kèm hai
+trường:
+
+- `model`: mã model, ví dụ `RHDC120K-YJ-EU`. Trụ gửi đúng chuỗi này trong
+  `BootNotification.chargePointModel`, và CSMS đối chiếu nó với model đã đăng ký.
+- `series`: dòng máy, `D1` hoặc `YJ-EU`. Trang trụ dựa vào trường này để vẽ hình 3D và hình 2D:
+
+  | Dòng máy | Vỏ | Chi tiết nhận dạng |
+  |---|---|---|
+  | YJ-EU | trắng | mái rộng có vạch xanh lá, đế đen, khung màn dọc, nhãn súng A/B xanh dương |
+  | D1 | xám | vòng bầu dục xanh lá quanh màn hình, nút dừng khẩn đỏ trên vai |
+
+Trường hợp đặc biệt:
+
+- Trụ không thuộc danh mục (trụ từ env, model tự do, trụ AC) vẽ như D1.
+- `model` sai dạng hoặc `series` lạ thì bị từ chối 400.
+- Trang tổng ghi "Dòng máy … · model …" cho mỗi trụ.
+- `SIM_STATIONS_FILE` lưu cả `model` và `series`.
+
 ## Thêm trụ đã onboard ngay trên trang tổng (QA-12)
 
 Quy trình thật (UC-OPS-01): admin khai serial ở màn 29 → người vận hành onboard trụ vào trạm ở màn 19
