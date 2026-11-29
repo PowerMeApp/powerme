@@ -3,6 +3,7 @@
  *   POST /api/admin/v1/charge-points               admin           UC-ADM-03, STM-3 #1 → 201 RegistryChargePoint
  *   GET  /api/admin/v1/charge-points?lifecycle=&page=&page_size=  admin  UC-ADM-03 → RegistryChargePointPage
  *   POST /api/operator/v1/charge-points/onboard    operator_staff  UC-OPS-01, STM-3 #2 → 201 OnboardResult
+ *   GET  /api/admin/v1/charge-point-models         admin           QA-17 danh mục model → {items}
  *
  * Same bodies, checks and error codes as the console routes (T119): the body parsers come from
  * console.router.ts, the rules (role, 1–2 connectors, the site must belong to the caller's Operator,
@@ -32,7 +33,7 @@ const LIFECYCLES: readonly string[] = [
 ];
 
 export interface OnboardingRoute {
-  kind: 'register' | 'registry' | 'onboard';
+  kind: 'register' | 'registry' | 'onboard' | 'models';
   /** RolesGuard surface. */
   role: DashboardRole;
   /** Methods served on this path (405 with this `Allow` otherwise). */
@@ -43,6 +44,8 @@ export interface OnboardingRoute {
 export function matchOnboardingRoute(pathname: string, method?: string): OnboardingRoute | null {
   if (pathname === '/api/operator/v1/charge-points/onboard')
     return { kind: 'onboard', role: 'operator_staff', methods: ['POST'] };
+  if (pathname === '/api/admin/v1/charge-point-models')
+    return { kind: 'models', role: 'admin', methods: ['GET'] };
   if (pathname !== '/api/admin/v1/charge-points') return null;
   return {
     kind: method === 'GET' ? 'registry' : 'register',
@@ -67,6 +70,10 @@ export async function runOnboardingRoute(
   announce: typeof announcePendingToSimulator = announcePendingToSimulator,
 ): Promise<OnboardingRouteResult> {
   if (route.kind === 'registry') return { status: 200, body: await listRegistry(db, query) };
+  if (route.kind === 'models') {
+    if ([...query.keys()].length) throw new AuthError(400, 'invalid_input');
+    return { status: 200, body: { items: await listModels(db) } };
+  }
   if ([...query.keys()].length) throw new AuthError(400, 'invalid_input');
   if (!service)
     return {
@@ -108,6 +115,28 @@ export async function runOnboardingRoute(
       return { status: error.status, body: { error: error.code, detail: error.message } };
     throw error;
   }
+}
+
+/** QA-17: danh mục model trụ cho ô chọn model ở màn đăng ký trụ (màn 29). */
+async function listModels(db: Db) {
+  const rows = (
+    await db.$client.query<{
+      code: string;
+      vendor: string;
+      series: string;
+      rated_power_kw: string;
+      connector_type: string;
+      connector_count: number;
+      min_voltage_v: number;
+      max_voltage_v: number;
+      max_current_a: number;
+    }>(
+      `SELECT code,vendor,series,rated_power_kw::text AS rated_power_kw,connector_type::text AS connector_type,
+         connector_count,min_voltage_v,max_voltage_v,max_current_a
+       FROM charge_point_models m ORDER BY m.series,m.rated_power_kw,m.code`,
+    )
+  ).rows;
+  return rows.map((r) => ({ ...r, rated_power_kw: Number(r.rated_power_kw) }));
 }
 
 async function listRegistry(db: Db, query: URLSearchParams) {

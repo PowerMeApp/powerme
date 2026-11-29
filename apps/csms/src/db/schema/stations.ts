@@ -1,6 +1,7 @@
 /**
  * Module chủ: `stations`.
- * operators, sites, charge_points, connectors, connector_status_events, charge_point_connections.
+ * operators, sites, charge_point_models, charge_points, connectors, connector_status_events,
+ * charge_point_connections.
  */
 import { sql } from 'drizzle-orm';
 import {
@@ -69,6 +70,42 @@ export const sites = pgTable(
 );
 
 /**
+ * Danh mục model trụ (QA-17, migration 0034) theo tài liệu nhà sản xuất. Admin chọn model khi đăng ký
+ * trụ; onboard sinh súng theo `connector_count` / `connector_type` / `rated_power_kw`; `code` là chuỗi
+ * trụ gửi trong BootNotification.chargePointModel; `series` quyết định hình simulator vẽ.
+ */
+export const chargePointModels = pgTable(
+  'charge_point_models',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    code: varchar('code', { length: 20 }).notNull(),
+    vendor: varchar('vendor', { length: 20 }).notNull(),
+    series: varchar('series', { length: 10 }).notNull(),
+    displayPrefix: varchar('display_prefix', { length: 6 }).notNull(),
+    ratedPowerKw: numeric('rated_power_kw', { precision: 7, scale: 2 }).notNull(),
+    connectorType: connectorTypeEnum('connector_type').notNull(),
+    connectorCount: smallint('connector_count').notNull(),
+    minVoltageV: integer('min_voltage_v').notNull(),
+    maxVoltageV: integer('max_voltage_v').notNull(),
+    maxCurrentA: integer('max_current_a').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('charge_point_models_code_key').on(t.code),
+    check('charge_point_models_code_check', sql`${t.code} ~ '^[A-Za-z0-9._-]{2,20}$'`),
+    check('charge_point_models_display_prefix_check', sql`${t.displayPrefix} ~ '^[A-Z0-9]{1,6}$'`),
+    check('charge_point_models_rated_power_kw_check', sql`${t.ratedPowerKw} > 0`),
+    check('charge_point_models_connector_count_check', sql`${t.connectorCount} BETWEEN 1 AND 2`),
+    check(
+      'charge_point_models_voltage_check',
+      sql`${t.minVoltageV} > 0 AND ${t.maxVoltageV} > ${t.minVoltageV}`,
+    ),
+    check('charge_point_models_max_current_a_check', sql`${t.maxCurrentA} > 0`),
+  ],
+);
+
+/**
  * Trụ sạc (ChargePoint trong ERD). Định danh kỹ thuật = serial_number (ADR-0009),
  * xuất hiện ở cuối URL `/ocpp/{serialNumber}`. `display_code` là mã người vận hành đọc.
  */
@@ -82,6 +119,8 @@ export const chargePoints = pgTable(
     /** Null cho tới khi trụ được gắn vào site (onboarding). */
     siteId: bigint('site_id', { mode: 'number' }).references(() => sites.id),
     model: varchar('model', { length: 20 }),
+    /** QA-17: model trong danh mục; null = model tự do (trước QA-17). Có thì `model` = code. */
+    modelId: bigint('model_id', { mode: 'number' }).references(() => chargePointModels.id),
     firmwareVersion: varchar('firmware_version', { length: 50 }),
     ratedPowerKw: numeric('rated_power_kw', { precision: 7, scale: 2 }),
     warrantyUntil: date('warranty_until'),
@@ -110,6 +149,7 @@ export const chargePoints = pgTable(
     unique('charge_points_serial_number_key').on(t.serialNumber),
     unique('charge_points_display_code_key').on(t.displayCode),
     index('charge_points_site_id_idx').on(t.siteId),
+    index('charge_points_model_id_idx').on(t.modelId),
   ],
 );
 

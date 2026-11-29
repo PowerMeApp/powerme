@@ -24,7 +24,14 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, eq, like, sql } from 'drizzle-orm';
 import { CONFIG, CsmsConfig } from '../config.js';
 import { DB, Db } from '../db/db.module.js';
-import { chargePoints, connectors, operatorStaff, sites, users } from '../db/schema/index.js';
+import {
+  chargePointModels,
+  chargePoints,
+  connectors,
+  operatorStaff,
+  sites,
+  users,
+} from '../db/schema/index.js';
 import { generateChargePointPassword, hashChargePointPassword } from './charge-point-credential.js';
 import {
   ChargePointLifecycle,
@@ -38,7 +45,8 @@ export type OnboardingErrorCode =
   | 'site_of_other_operator'
   | 'serial_already_registered'
   | 'serial_not_registered'
-  | 'already_onboarded';
+  | 'already_onboarded'
+  | 'unknown_model';
 
 /** HTTP status for each error (SD-5a: 403 / 409); used by the console routes (T119). */
 export const ONBOARDING_ERROR_STATUS: Record<OnboardingErrorCode, 400 | 403 | 404 | 409> = {
@@ -49,6 +57,7 @@ export const ONBOARDING_ERROR_STATUS: Record<OnboardingErrorCode, 400 | 403 | 40
   serial_already_registered: 409,
   serial_not_registered: 409,
   already_onboarded: 409,
+  unknown_model: 400,
 };
 
 export class OnboardingError extends Error {
@@ -67,6 +76,21 @@ export interface RegisterDeviceInput {
   serialNumber: string;
   model?: string | null;
   ratedPowerKw?: number | null;
+  /**
+   * QA-17: mã model trong `charge_point_models`. Có thì `model` = mã này, công suất lấy từ danh mục,
+   * và onboard sinh súng theo model.
+   */
+  modelCode?: string;
+}
+
+/** Một dòng danh mục model (QA-17) — phần onboard cần. */
+interface CatalogModel {
+  id: number;
+  code: string;
+  displayPrefix: string;
+  ratedPowerKw: string;
+  connectorType: 'ccs2' | 'chademo' | 'gbt' | 'type2';
+  connectorCount: number;
 }
 
 export interface ConnectorInput {
@@ -114,14 +138,41 @@ export class ChargePointOnboardingService {
       throw new OnboardingError('invalid_input', 'serialNumber must be 3–25 chars [A-Za-z0-9._-]');
     }
     const lifecycle = this.policy.transition(null, 'REGISTER');
+    let catalog: { id: number; code: string; ratedPowerKw: string } | undefined;
+    if (input.modelCode !== undefined) {
+      [catalog] = await this.db
+        .select({
+          id: chargePointModels.id,
+          code: chargePointModels.code,
+          ratedPowerKw: chargePointModels.ratedPowerKw,
+        })
+        .from(chargePointModels)
+        .where(eq(chargePointModels.code, input.modelCode))
+        .limit(1);
+      if (!catalog)
+        throw new OnboardingError(
+          'unknown_model',
+          `model ${input.modelCode} is not in the catalog`,
+        );
+    }
     const [row] = await this.db
       .insert(chargePoints)
-      .values({
-        serialNumber,
-        model: input.model ?? null,
-        ratedPowerKw: input.ratedPowerKw == null ? null : String(input.ratedPowerKw),
-        lifecycle,
-      })
+      .values(
+        catalog
+          ? {
+              serialNumber,
+              model: catalog.code,
+              modelId: catalog.id,
+              ratedPowerKw: catalog.ratedPowerKw,
+              lifecycle,
+            }
+          : {
+              serialNumber,
+              model: input.model ?? null,
+              ratedPowerKw: input.ratedPowerKw == null ? null : String(input.ratedPowerKw),
+              lifecycle,
+            },
+      )
       .onConflictDoNothing({ target: chargePoints.serialNumber })
       .returning({ id: chargePoints.id, lifecycle: chargePoints.lifecycle });
     if (!row) {
@@ -138,7 +189,9 @@ export class ChargePointOnboardingService {
   async onboard(staffUserId: number, input: OnboardInput): Promise<OnboardResult> {
     const operatorId = await this.operatorOf(staffUserId);
     const serialNumber = input.serialNumber?.trim() ?? '';
-    this.validateConnectors(input.connectors);
+    // QA-17: danh sách rỗng chỉ hợp lệ với trụ đăng ký theo model (kiểm trong transaction).
+    if (!Array.isArray(input.connectors)) this.validateConnectors(input.connectors);
+    else if (input.connectors.length > 0) this.validateConnectors(input.connectors);
 
     const [site] = await this.db
       .select({ id: sites.id, operatorId: sites.operatorId, siteCode: sites.siteCode })
@@ -165,6 +218,7 @@ export class ChargePointOnboardingService {
             id: chargePoints.id,
             lifecycle: chargePoints.lifecycle,
             model: chargePoints.model,
+            modelId: chargePoints.modelId,
           })
           .from(chargePoints)
           .where(eq(chargePoints.serialNumber, serialNumber))
@@ -182,8 +236,16 @@ export class ChargePointOnboardingService {
             `${serialNumber} is ${cp.lifecycle}, only a registered charge point can be onboarded`,
           );
         }
+        const catalog = cp.modelId === null ? null : await this.catalogModel(tx, cp.modelId);
+        const list = catalog
+          ? this.connectorsFromModel(catalog, input.connectors)
+          : (this.validateConnectors(input.connectors), input.connectors);
         const lifecycle = this.policy.transition(cp.lifecycle, 'ONBOARD');
-        const displayCode = await this.nextDisplayCode(tx, cp.model, site.siteCode);
+        const displayCode = await this.nextDisplayCode(
+          tx,
+          catalog ? catalog.displayPrefix : cp.model,
+          site.siteCode,
+        );
         await tx
           .update(chargePoints)
           .set({
@@ -195,7 +257,7 @@ export class ChargePointOnboardingService {
           })
           .where(eq(chargePoints.id, cp.id));
         await tx.insert(connectors).values(
-          input.connectors.map((c) => ({
+          list.map((c) => ({
             chargePointId: cp.id,
             connectorNo: c.connectorNo,
             connectorType: c.connectorType ?? 'ccs2',
@@ -226,6 +288,59 @@ export class ChargePointOnboardingService {
     return base.replace(/\/+$/, '');
   }
 
+  private async catalogModel(
+    tx: Parameters<Parameters<Db['transaction']>[0]>[0],
+    modelId: number,
+  ): Promise<CatalogModel> {
+    const [m] = await tx
+      .select({
+        id: chargePointModels.id,
+        code: chargePointModels.code,
+        displayPrefix: chargePointModels.displayPrefix,
+        ratedPowerKw: chargePointModels.ratedPowerKw,
+        connectorType: chargePointModels.connectorType,
+        connectorCount: chargePointModels.connectorCount,
+      })
+      .from(chargePointModels)
+      .where(eq(chargePointModels.id, modelId))
+      .limit(1);
+    if (!m) throw new Error(`charge_point_models ${modelId} missing`);
+    return m;
+  }
+
+  /**
+   * QA-17: súng của trụ có model = theo danh mục. Không gửi `connectors` → sinh đủ `connector_count`
+   * súng, mỗi súng tối đa `rated_power_kw` (hai súng dùng chung công suất trụ). Có gửi thì phải khớp
+   * model: đúng số súng, đúng loại đầu nối, kW không vượt công suất trụ (để màn 19 cũ vẫn chạy).
+   */
+  private connectorsFromModel(m: CatalogModel, list: ConnectorInput[]): ConnectorInput[] {
+    const rated = Number(m.ratedPowerKw);
+    if (list.length === 0)
+      return Array.from({ length: m.connectorCount }, (_, i) => ({
+        connectorNo: i + 1,
+        connectorType: m.connectorType,
+        maxPowerKw: rated,
+      }));
+    this.validateConnectors(list);
+    const mismatch =
+      list.length !== m.connectorCount ||
+      list.some(
+        (c) =>
+          (c.connectorType !== undefined && c.connectorType !== m.connectorType) ||
+          (c.maxPowerKw != null && c.maxPowerKw > rated),
+      );
+    if (mismatch)
+      throw new OnboardingError(
+        'invalid_input',
+        `model ${m.code} has ${m.connectorCount} ${m.connectorType} connector(s) up to ${rated} kW`,
+      );
+    return list.map((c) => ({
+      connectorNo: c.connectorNo,
+      connectorType: m.connectorType,
+      maxPowerKw: c.maxPowerKw ?? rated,
+    }));
+  }
+
   private validateConnectors(list: ConnectorInput[] | undefined): void {
     if (!Array.isArray(list) || list.length < 1 || list.length > 2) {
       throw new OnboardingError('invalid_input', 'a charge point has 1 or 2 connectors');
@@ -238,7 +353,8 @@ export class ChargePointOnboardingService {
 
   /**
    * `PM-{model}-{province}-{nnnn}` (ADR-0009). Model = text before the first '-' of the model
-   * (D1-120 → D1); province = text before the first '-' of the site code (HCM-DEMO-01 → HCM).
+   * (D1-120 → D1), or the catalog `display_prefix` when registered by model (QA-17: RHDC120K-YJ-EU →
+   * YJ); province = text before the first '-' of the site code (HCM-DEMO-01 → HCM).
    *
    * The sequence is per province and `display_code` is UNIQUE, so two onboardings in the same
    * province would otherwise read the same number. A transaction-scoped advisory lock keyed on the

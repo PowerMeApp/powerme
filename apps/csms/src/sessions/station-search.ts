@@ -6,6 +6,13 @@ import {
   driverTariffPreviews,
 } from './tariff-preview.js';
 import {
+  CHARGER_MODEL_COLUMNS,
+  CHARGER_MODEL_JSON,
+  type ChargerModel,
+  type VehicleFit,
+  vehicleFit,
+} from './vehicle-fit.js';
+import {
   DEFAULT_SMART_SEARCH,
   EMPTY_SMART_FIELDS,
   SmartFields,
@@ -44,6 +51,10 @@ export interface SearchConnector {
   online_changed_at: string | null;
   lifecycle: string;
   available_now: boolean;
+  /** QA-17: thông số trụ theo danh mục; null = trụ khai model tự do. */
+  charger_model: ChargerModel | null;
+  /** QA-17: mức phù hợp với xe đang chọn (công suất thực tế = min(súng, xe)). */
+  vehicle_fit: VehicleFit;
 }
 export interface SearchStation extends SmartFields {
   site_id: string;
@@ -184,7 +195,7 @@ export async function searchStations(
       SELECT st.id AS site_id,st.site_code,st.site_name,st.address,st.latitude,st.longitude,st.vinfast_only,
         o.id AS operator_id,o.legal_name AS operator_name,c.id AS connector_id,c.connector_no,c.connector_type,
         c.max_power_kw,cp.rated_power_kw,c.status,c.status_changed_at AS status_updated_at,cp.id AS charge_point_id,
-        cp.display_code,cp.is_online,cp.online_changed_at,cp.last_message_at,cp.lifecycle,
+        cp.display_code,cp.is_online,cp.online_changed_at,cp.last_message_at,cp.lifecycle,${CHARGER_MODEL_COLUMNS},
         CASE WHEN NOT cp.is_online OR cp.last_message_at IS NULL OR
           cp.last_message_at < now()-($9::bigint*interval '1 millisecond') THEN true ELSE false END AS offline,
         CASE WHEN c.status_changed_at IS NULL THEN 'unknown'
@@ -200,6 +211,7 @@ export async function searchStations(
       FROM sites st JOIN operators o ON o.id=st.operator_id AND o.status='active'
       JOIN charge_points cp ON cp.site_id=st.id AND cp.lifecycle='in_service'
       JOIN connectors c ON c.charge_point_id=cp.id AND c.connector_type=$1
+      LEFT JOIN charge_point_models pm ON pm.id=cp.model_id
       WHERE ($2 OR NOT st.vinfast_only)
         -- WF-04/AD-7: an open FaultEvent hides its connector; a whole-charge-point one (connector_id
         -- NULL, e.g. Offline) hides all of them. Driver-report events hide too (STM-6 Fig 14, AD-7).
@@ -226,7 +238,8 @@ export async function searchStations(
           'max_power_kw',max_power_kw::text,'rated_power_kw',rated_power_kw::text,'status',status,'driver_status',driver_status,
           'status_quality',status_quality,'status_updated_at',status_updated_at,'last_message_at',last_message_at,
           'is_online',is_online,'online_changed_at',online_changed_at,'lifecycle',lifecycle,
-          'available_now',available_now) ORDER BY charge_point_id,connector_no) AS connectors
+          'available_now',available_now,'charger_model',${CHARGER_MODEL_JSON})
+          ORDER BY charge_point_id,connector_no) AS connectors
       FROM classified GROUP BY site_id,site_code,site_name,address,latitude,longitude,vinfast_only,operator_id,operator_name
       HAVING bool_or(strpos(powerme_search_text(concat_ws(' ',site_code,site_name,address,display_code)),$3)>0)
         AND ($6='all' OR bool_or(driver_status=$6))
@@ -285,6 +298,12 @@ export async function searchStations(
     row.items.map((s) => s.operator_id),
   );
   const items = row.items.map(({ max_tariff_vnd, ...rest }) => {
+    // QA-17: công suất thực tế từng súng với xe đang chọn.
+    for (const connector of rest.connectors)
+      connector.vehicle_fit = vehicleFit(
+        connector.max_power_kw ?? connector.rated_power_kw,
+        vehicle.max_dc_kw,
+      );
     const station = { ...rest, tariff: tariffs.get(String(rest.operator_id)) ?? null };
     const fields = { ...EMPTY_SMART_FIELDS };
     if (!estimate || station.distance_m === null) return { ...station, ...fields };

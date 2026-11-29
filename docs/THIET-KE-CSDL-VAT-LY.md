@@ -125,6 +125,7 @@ Trả lời T10 §2: tên bảng thật, module chủ theo `PACKAGE-DIAGRAM-CSMS
 | `session_status_history` | sessions | lịch sử chuyển trạng thái phiên, append-only, migration 0001 (BM02 F13) |
 | `charge_point_offline_auth_checks` | stations (ghi bởi ocpp-gateway) | kết quả kiểm authorize offline sau mỗi BootNotification, append-only, migration 0030 (T150, BR-P52) |
 | `driver_refresh_revocations` | users (ghi bởi Driver API) | refresh token đã thu hồi khi tài xế "đăng xuất thiết bị này", append-only, migration 0033 (BE-49, UC-ACC-05) |
+| `charge_point_models` | stations | danh mục model trụ theo tài liệu nhà sản xuất (Ruihua D1, YJ-EU); admin chọn khi đăng ký, onboard sinh súng theo model, migration 0034 (QA-17) |
 
 ---
 
@@ -159,9 +160,13 @@ Khoá: PK `jti`; index `driver_refresh_revocations_user_id_idx` cho FK. Chỉ gh
 
 **`sites`** — trạm/địa điểm của operator. Cột: `site_code` (BK), `operator_id` (FK), `site_name`, `address`, `latitude`/`longitude` `numeric(9,6)`. UNIQUE `site_code`.
 
+**`charge_point_models`** (0034 / QA-17) — danh mục model trụ, lấy từ tài liệu nhà sản xuất (catalogue Ruihua 2026 tr.15 cho YJ-EU, manual D1 V1.1 mục 1.4 cho D1); seed 8 dòng `RHDC{60,80,120,160}K-D1` và `RHDC{60,80,120,160}K-YJ-EU`.
+Cột: `code` (BK, mã nhà sản xuất = chuỗi trụ gửi trong `BootNotification.chargePointModel`), `vendor`, `series` (`D1` · `YJ-EU`; simulator vẽ hình theo cột này), `display_prefix` (tiền tố mã in trên trụ: `D1`, `YJ`), `rated_power_kw numeric(7,2)`, `connector_type`, `connector_count smallint`, `min_voltage_v` / `max_voltage_v` / `max_current_a integer`.
+Khoá: UNIQUE `code`; CHECK `code` (2–20 ký tự `[A-Za-z0-9._-]`), `display_prefix` (1–6 chữ in hoa / số), `rated_power_kw > 0`, `connector_count` 1–2, `0 < min_voltage_v < max_voltage_v`, `max_current_a > 0`.
+
 **`charge_points`** — trụ sạc (ChargePoint).
-Cột: `serial_number` (BK, định danh kỹ thuật, đuôi URL `/ocpp/{serialNumber}` — ADR-0009), `display_code` (mã người vận hành đọc, `PM-D1-HCM-0001`, null tới khi onboard — ADR-0009), `site_id` (FK, null tới khi gắn trạm), `model`, `firmware_version`, `rated_power_kw numeric(7,2)`, `warranty_until date`, `lifecycle` (vòng đời **hành chính**, STM-3 v0.3: `registered` → `awaiting_connection` → `in_service` ⇄ `disabled` → `decommissioned`; giá trị `offline` còn trong enum nhưng là **legacy**, không còn được ghi — T61), `free_vend_tag` (idTag của chế độ free vend, ADR-0012), `reports_soc`, `supports_reservation`, `current_epoch` (lần kết nối hiện tại), `basic_auth_password_hash` (scrypt, dạng `scrypt$N$r$p$salt$hash`, Security Profile 2 — ADR-0011 sửa 25/10), `last_message_at` (lần cuối nhận tin, CSMS clock = `last_seen_at` của ADR-0016), `is_online` (socket OCPP đang mở; **độc lập với `lifecycle`**: trụ `disabled` vẫn có thể online, `in_service` có thể offline; do `ocpp-gateway` đặt khi mở/đóng socket và khi quét khởi động lại), `online_changed_at` (lần cuối `is_online` đổi; null nếu chưa từng kết nối).
-Khoá: UNIQUE `serial_number`, UNIQUE `display_code`; index `site_id`.
+Cột: `serial_number` (BK, định danh kỹ thuật, đuôi URL `/ocpp/{serialNumber}` — ADR-0009), `display_code` (mã người vận hành đọc, `PM-D1-HCM-0001`, null tới khi onboard — ADR-0009), `site_id` (FK, null tới khi gắn trạm), `model`, `model_id` (0034 / QA-17: FK → `charge_point_models`, null = model tự do trước QA-17; có thì `model` = `code` của model, onboard sinh súng theo model và mã in dùng `display_prefix`), `firmware_version`, `rated_power_kw numeric(7,2)`, `warranty_until date`, `lifecycle` (vòng đời **hành chính**, STM-3 v0.3: `registered` → `awaiting_connection` → `in_service` ⇄ `disabled` → `decommissioned`; giá trị `offline` còn trong enum nhưng là **legacy**, không còn được ghi — T61), `free_vend_tag` (idTag của chế độ free vend, ADR-0012), `reports_soc`, `supports_reservation`, `current_epoch` (lần kết nối hiện tại), `basic_auth_password_hash` (scrypt, dạng `scrypt$N$r$p$salt$hash`, Security Profile 2 — ADR-0011 sửa 25/10), `last_message_at` (lần cuối nhận tin, CSMS clock = `last_seen_at` của ADR-0016), `is_online` (socket OCPP đang mở; **độc lập với `lifecycle`**: trụ `disabled` vẫn có thể online, `in_service` có thể offline; do `ocpp-gateway` đặt khi mở/đóng socket và khi quét khởi động lại), `online_changed_at` (lần cuối `is_online` đổi; null nếu chưa từng kết nối).
+Khoá: UNIQUE `serial_number`, UNIQUE `display_code`; index `site_id`, `model_id`.
 
 **`connectors`** — súng sạc, tối đa 2 mỗi trụ.
 Cột: `charge_point_id` (FK), `connector_no smallint` (1 súng A · 2 súng B), `connector_type` (`ccs2` mặc định), `max_power_kw`, `status` (9 giá trị OCPP nguyên văn, mặc định `Unavailable`), `status_changed_at`.
