@@ -847,6 +847,7 @@ export function createStation(options = {}) {
         kind: spec.kind,
         ratedKw: spec.ratedKw,
         model: spec.model,
+        series: spec.series ?? 'D1', // QA-17: hình trụ vẽ theo dòng máy
         reportsSoc: spec.reportsSoc,
         guns: spec.guns.length,
       },

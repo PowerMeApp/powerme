@@ -55,6 +55,7 @@ export function parseSpec(raw) {
       kind: 'dc',
       ratedKw: STATION_KW,
       model: 'D1-120',
+      series: 'D1',
       reportsSoc: true,
       guns: [
         { id: 1, maxKw: Infinity },
@@ -77,9 +78,29 @@ export function parseSpec(raw) {
     kind,
     ratedKw,
     model: `${kind.toUpperCase()}-${m[2]}`,
+    series: 'D1',
     reportsSoc: kind === 'dc',
     guns,
   };
+}
+
+/**
+ * QA-17 — hai dòng máy Ruihua trong danh mục CSMS (`charge_point_models.series`). Simulator vẽ hình
+ * theo dòng máy; trụ không thuộc danh mục (model tự do, AC) vẽ như D1.
+ */
+export const SERIES = ['D1', 'YJ-EU'];
+const MODEL_RE = /^[A-Za-z0-9._-]{2,20}$/;
+
+/**
+ * Gắn model (chuỗi gửi trong BootNotification.chargePointModel, vd. RHDC120K-YJ-EU) và dòng máy vào
+ * spec. Thiếu → giữ model tính từ spec và dòng D1. Sai dạng → ném lỗi (thông điệp tiếng Việt).
+ */
+export function withModel(spec, model, series) {
+  if (model !== undefined && model !== null && !(typeof model === 'string' && MODEL_RE.test(model)))
+    throw new Error('mã model không hợp lệ (2–20 ký tự chữ, số, . _ -)');
+  if (series !== undefined && series !== null && !SERIES.includes(series))
+    throw new Error(`dòng máy phải là một trong ${SERIES.join(', ')}`);
+  return { ...spec, ...(model ? { model } : {}), series: series ?? 'D1' };
 }
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

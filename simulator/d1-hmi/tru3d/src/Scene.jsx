@@ -323,12 +323,34 @@ function Station({ store, M }) {
   const topMat = useMemo(() => M.glow('#7d8da3'), [M]);
   const kissMat = useMemo(() => M.glow('#7d8da3'), [M]);
   const padMat = useMemo(() => M.glow('#4aa3ff'), [M]);
+  // QA-17: dòng máy theo danh mục CSMS (snapshot.spec.series) — D1 (tủ xám, vòng bầu dục xanh, nút
+  // dừng khẩn đỏ) hoặc YJ-EU (vỏ trắng, mái có vạch xanh, đế đen, nhãn súng A/B xanh dương).
+  const series = useSyncExternalStore(store.subscribe, () =>
+    store.get()?.spec?.series === 'YJ-EU' ? 'YJ-EU' : 'D1',
+  );
+  const yj = series === 'YJ-EU';
+  const look = useMemo(
+    () => ({
+      white: new THREE.MeshPhysicalMaterial({
+        color: '#e9edf0',
+        metalness: 0.05,
+        roughness: 0.32,
+        clearcoat: 0.8,
+        clearcoatRoughness: 0.18,
+      }),
+      greenRing: M.glow(new THREE.Color('#3fbf4f').multiplyScalar(GLOW * 0.55)),
+      greenStrip: M.glow(new THREE.Color('#49c35a').multiplyScalar(GLOW * 0.7)),
+      blueTag: M.glow(new THREE.Color('#2f8fe0').multiplyScalar(GLOW * 0.45)),
+      red: new THREE.MeshPhysicalMaterial({ color: '#c8281c', roughness: 0.35, clearcoat: 0.8 }),
+    }),
+    [M],
+  );
   useEffect(
     () => () => {
-      for (const m of [screenMat, topMat, kissMat, padMat]) m.dispose();
+      for (const m of [screenMat, topMat, kissMat, padMat, ...Object.values(look)]) m.dispose();
       scr.tex.dispose();
     },
-    [screenMat, topMat, kissMat, padMat, scr],
+    [screenMat, topMat, kissMat, padMat, look, scr],
   );
   const c = useMemo(() => new THREE.Color(), []);
   const padLvl = useRef(0.3);
@@ -360,8 +382,14 @@ function Station({ store, M }) {
       <mesh position={[0, 0.012, 0.495]} material={kissMat}>
         <boxGeometry args={[1.5, 0.008, 0.006]} />
       </mesh>
-      {/* thân nhôm anodized + mặt kính đen */}
-      <RBox args={[1.5, 2.3, 0.72]} r={0.14} seg={8} material={M.anodized} position-y={1.23} />
+      {/* thân: D1 nhôm anodized xám, YJ-EU vỏ trắng + mặt kính đen */}
+      <RBox
+        args={[1.5, 2.3, 0.72]}
+        r={0.14}
+        seg={8}
+        material={yj ? look.white : M.anodized}
+        position-y={1.23}
+      />
       <RBox
         args={[1.34, 2.1, 0.03]}
         r={0.06}
@@ -394,6 +422,38 @@ function Station({ store, M }) {
       <mesh position={[0, 0.72, 0.3825]} material={M.trim}>
         <boxGeometry args={[1.1, 0.004, 0.002]} />
       </mesh>
+      {yj ? (
+        <group>
+          {/* YJ-EU: đế đen, mái rộng có vạch xanh lá, nhãn súng A (trái) / B (phải) xanh dương */}
+          <RBox args={[1.62, 0.12, 0.84]} r={0.02} material={M.darkMetal} position-y={0.14} />
+          <RBox args={[1.9, 0.1, 0.96]} r={0.04} seg={4} material={look.white} position-y={2.47} />
+          <mesh position={[0, 2.47, 0.482]} material={look.greenStrip}>
+            <boxGeometry args={[1.3, 0.03, 0.006]} />
+          </mesh>
+          {[-1, 1].map((sg) => (
+            <group key={sg} position={[sg * 0.77, 1.62, 0.12]}>
+              <mesh material={look.blueTag}>
+                <boxGeometry args={[0.012, 0.16, 0.16]} />
+              </mesh>
+            </group>
+          ))}
+        </group>
+      ) : (
+        <group>
+          {/* D1: vòng bầu dục xanh lá ôm màn hình + đầu đọc thẻ, nút dừng khẩn đỏ trên vai phải */}
+          <mesh position={[0, 1.44, 0.394]} scale={[0.72, 1.05, 1]} material={look.greenRing}>
+            <torusGeometry args={[0.84, 0.014, 10, 96]} />
+          </mesh>
+          <group position={[0.62, 2.14, 0.37]} rotation-x={Math.PI / 2}>
+            <mesh material={M.darkMetal}>
+              <cylinderGeometry args={[0.085, 0.085, 0.03, 32]} />
+            </mesh>
+            <mesh position-y={0.035} material={look.red}>
+              <cylinderGeometry args={[0.06, 0.068, 0.05, 32]} />
+            </mesh>
+          </group>
+        </group>
+      )}
       <Antenna store={store} M={M} />
     </group>
   );

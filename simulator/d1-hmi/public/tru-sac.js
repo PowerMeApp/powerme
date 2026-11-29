@@ -259,6 +259,10 @@
     // QA-11: nhãn và số súng theo phần cứng thật (snapshot.spec); trụ một súng ẩn súng B + nửa LCD B.
     const hw = s.spec ? `${s.spec.ratedKw} kW ${s.spec.kind.toUpperCase()}` : '120 kW DC';
     $('trSerial').textContent = `${hw} · ${s.cpId}`;
+    // QA-17: dòng máy theo danh mục CSMS (D1 / YJ-EU) quyết định hình thân trụ; tên dòng máy ở nhãn.
+    const series = s.spec?.series === 'YJ-EU' ? 'YJ-EU' : 'D1';
+    root.dataset.series = series;
+    $('trBrand').textContent = series === 'YJ-EU' ? 'YJ-EU · DC' : 'D1 · DC';
     const two = s.connectors.some((c) => c.id === 2);
     $('trg2').style.display = two ? '' : 'none';
     $('lcd2').style.display = two ? '' : 'none';
