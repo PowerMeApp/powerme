@@ -16,6 +16,11 @@
 //   - POST /api/<cpId>/swipeReader → đầu đọc RFID USB (T146), route riêng có kiểm chặt (swipeReader())
 //   - POST /api/stations          → QA-12: thêm trụ ĐÃ onboard ở dashboard (dán địa chỉ kết nối, tên
 //                                    đăng nhập, mật khẩu, cấu hình) → trụ nối CSMS ngay
+//                                    (trụ đang "chờ kích hoạt" → coi như kích hoạt bằng mật khẩu đó)
+//   - POST /api/stations/pending  → QA-16: CSMS báo trụ VỪA onboard (không có mật khẩu) → trụ hiện ở
+//                                    "Chờ kích hoạt", chưa nối CSMS
+//   - POST /api/stations/<cpId>/activate {password} → QA-16: người demo nhập mật khẩu dashboard vừa
+//                                    cấp → trụ nối CSMS; CSMS từ chối (401…) → quay lại chờ kích hoạt
 //   - DELETE /api/stations/<cpId> → QA-12: gỡ trụ đã thêm (trụ từ env không gỡ được)
 //   Đường cũ (trước QA-03) vẫn chạy và trỏ vào TRỤ ĐẦU TIÊN: GET /events, GET /api/state,
 //   POST /api/<hành động>, POST /api/swipeReader (smoke, healthcheck Dockerfile, HMI cũ).
@@ -129,34 +134,51 @@ const tongClients = new Set();
 
 // Mỗi trụ: station + tập client SSE riêng. Trang một trụ chỉ nhận dữ liệu của trụ đó.
 // `added` = trụ thêm lúc chạy từ trang tổng (QA-12), gỡ được; trụ từ env thì không.
+// `pending` (QA-16) = trụ CSMS vừa báo onboard: có thông tin, CHƯA có mật khẩu, chưa start().
 const stations = new Map();
-function addEntry({ id, password, name, code, address, guns, spec }, added = false) {
-  const station = createStation({
-    ...common,
-    cpId: id,
-    spec,
-    ...(password ? { authPassword: password } : {}),
-  });
-  const entry = { id, name, code, address, guns, added, station, clients: new Set() };
+const makeStation = (id, spec, password) =>
+  createStation({ ...common, cpId: id, spec, ...(password ? { authPassword: password } : {}) });
+/**
+ * Gắn station (mới) vào entry. Kích hoạt (QA-16) thay station không mật khẩu bằng station có mật
+ * khẩu → đóng station cũ và cắt SSE của trang trụ; EventSource tự nối lại và nhận "hello" mới.
+ */
+function bindStation(entry, station) {
+  const old = entry.station;
+  entry.station = station;
+  if (old) {
+    old.close().catch(() => {});
+    for (const r of entry.clients) r.end();
+    entry.clients.clear();
+  }
+  const live = () => entry.station === station;
   // Đẩy snapshot khi có thay đổi nhưng không quá ~7 lần/giây.
-  let pending = false;
+  let queued = false;
   station.events.on('change', () => {
+    if (!live()) return;
     scheduleTong();
-    if (pending) return;
-    pending = true;
+    if (queued) return;
+    queued = true;
     setTimeout(() => {
-      pending = false;
-      if (!entry.clients.size) return;
+      queued = false;
+      if (!live() || !entry.clients.size) return;
       const snap = snapOf(entry);
       for (const r of entry.clients) send(r, 'state', snap);
     }, 150);
   });
   station.events.on('log', (e) => {
-    for (const r of entry.clients) send(r, 'log', e);
+    if (live()) for (const r of entry.clients) send(r, 'log', e);
   });
   station.events.on('point', (p) => {
-    for (const r of entry.clients) send(r, 'point', p);
+    if (live()) for (const r of entry.clients) send(r, 'point', p);
   });
+}
+function addEntry(
+  { id, password, name, code, address, guns, spec },
+  added = false,
+  pending = false,
+) {
+  const entry = { id, name, code, address, guns, spec, added, pending, clients: new Set() };
+  bindStation(entry, makeStation(id, spec, password));
   stations.set(id, entry);
   return entry;
 }
@@ -172,6 +194,7 @@ const first = stations.values().next().value;
 // quyền 0600, để khởi động lại container thì trụ tự nối lại. Không đặt → chỉ giữ trong RAM.
 const ADDED_FILE = env.SIM_STATIONS_FILE || null;
 const PW_RE = /^[\x21-\x7e]{1,128}$/; // ASCII in được, không khoảng trắng (Basic Auth)
+const validPassword = (v) => typeof v === 'string' && PW_RE.test(v);
 const TEXT_MAX = 160;
 const cleanText = (v) =>
   typeof v === 'string' && v.trim()
@@ -181,8 +204,11 @@ const cleanText = (v) =>
         .slice(0, TEXT_MAX)
     : null;
 
-/** Kiểm thân yêu cầu "thêm trụ" → { cfg } hoặc { error }. Không bao giờ đưa mật khẩu vào lỗi. */
-function parseAddRequest(body) {
+/**
+ * Kiểm thân yêu cầu "thêm trụ" → { cfg } hoặc { error }. Không bao giờ đưa mật khẩu vào lỗi.
+ * `pending` (QA-16): thân từ CSMS, KHÔNG được có mật khẩu — CSMS không bao giờ gửi mật khẩu trụ.
+ */
+function parseAddRequest(body, { pending = false } = {}) {
   if (!body || typeof body !== 'object' || Array.isArray(body))
     return { error: 'Thân yêu cầu phải là JSON object.' };
   const id = typeof body.username === 'string' ? body.username.trim() : '';
@@ -206,7 +232,10 @@ function parseAddRequest(body) {
     if (last !== id)
       return { error: `Đuôi địa chỉ kết nối ("${last}") khác tên đăng nhập ("${id}").` };
   }
-  if (typeof body.password !== 'string' || !PW_RE.test(body.password))
+  if (pending) {
+    if (body.password !== undefined)
+      return { error: 'Trụ chờ kích hoạt không nhận mật khẩu (nhập ở trang trụ khi kích hoạt).' };
+  } else if (!validPassword(body.password))
     return {
       error: 'Mật khẩu trụ trống hoặc có ký tự lạ (chép đúng ô "Mật khẩu" trên dashboard).',
     };
@@ -219,7 +248,7 @@ function parseAddRequest(body) {
   return {
     cfg: {
       id,
-      password: body.password,
+      password: pending ? undefined : body.password,
       name: cleanText(body.name),
       code: cleanText(body.code),
       address: cleanText(body.address),
@@ -236,7 +265,8 @@ function saveAdded() {
     .filter((e) => e.added)
     .map((e) => ({
       id: e.id,
-      password: e.password,
+      // QA-16: trụ chờ kích hoạt lưu KHÔNG có mật khẩu (chưa ai nhập).
+      ...(e.pending ? { pending: true } : { password: e.password }),
       spec: e.specText,
       name: e.name,
       code: e.code,
@@ -247,11 +277,18 @@ function saveAdded() {
   renameSync(tmp, ADDED_FILE);
 }
 
-function registerAdded(cfg) {
-  const entry = addEntry(cfg, true);
+function registerAdded(cfg, pending = false) {
+  const entry = addEntry(cfg, true, pending);
   entry.password = cfg.password; // chỉ để ghi lại file; không bao giờ trả ra API
   entry.specText = cfg.specText;
   return entry;
+}
+function persist() {
+  try {
+    saveAdded();
+  } catch (e) {
+    console.error(`Không ghi được ${ADDED_FILE}: ${e.message}`);
+  }
 }
 
 if (ADDED_FILE) {
@@ -262,10 +299,12 @@ if (ADDED_FILE) {
     if (e.code !== 'ENOENT') console.error(`Không đọc được ${ADDED_FILE}: ${e.message}`);
   }
   for (const row of Array.isArray(rows) ? rows : []) {
-    const { cfg, error } = parseAddRequest({ ...row, username: row?.id, url: '' });
+    const pending = row?.pending === true;
+    const { pending: _p, ...fields } = row ?? {};
+    const { cfg, error } = parseAddRequest({ ...fields, username: row?.id, url: '' }, { pending });
     if (error) console.error(`Bỏ qua trụ đã lưu "${row?.id}": ${error}`);
     else if (stations.has(cfg.id)) console.error(`Bỏ qua trụ đã lưu "${cfg.id}": trùng trụ từ env`);
-    else registerAdded(cfg);
+    else registerAdded(cfg, pending);
   }
 }
 
@@ -278,30 +317,43 @@ function sameOriginJson(req) {
   const site = req.headers['sec-fetch-site'];
   return !site || ['same-origin', 'none'].includes(site);
 }
-async function addStationRoute(req, res) {
-  if (!sameOriginJson(req))
-    return json(res, 403, { ok: false, message: 'Chỉ nhận từ trang tổng.' });
+/** Đọc thân JSON (≤ 4 KB) → { body } hoặc đã trả lỗi (→ null). */
+async function readJson(req, res) {
+  if (!sameOriginJson(req)) {
+    json(res, 403, { ok: false, message: 'Chỉ nhận từ trang tổng.' });
+    return null;
+  }
   let body = '';
   for await (const chunk of req) {
     body += chunk;
-    if (body.length > 4096) return json(res, 413, { ok: false, message: 'Thân yêu cầu quá dài.' });
+    if (body.length > 4096) {
+      json(res, 413, { ok: false, message: 'Thân yêu cầu quá dài.' });
+      return null;
+    }
   }
-  let parsed;
   try {
-    parsed = JSON.parse(body);
+    return { body: JSON.parse(body) };
   } catch {
-    return json(res, 400, { ok: false, message: 'JSON không hợp lệ.' });
+    json(res, 400, { ok: false, message: 'JSON không hợp lệ.' });
+    return null;
   }
-  const { cfg, error } = parseAddRequest(parsed);
+}
+async function addStationRoute(req, res) {
+  const read = await readJson(req, res);
+  if (!read) return;
+  const { cfg, error } = parseAddRequest(read.body);
   if (error) return json(res, 400, { ok: false, message: error });
-  if (stations.has(cfg.id))
+  const existing = stations.get(cfg.id);
+  // QA-16: trụ đã chờ kích hoạt (CSMS báo lúc onboard) → dán / nút "Nối bằng simulator" cũ (QA-13)
+  // chính là kích hoạt bằng mật khẩu đó, thay vì báo trùng.
+  if (existing?.pending) {
+    const r = await activateEntry(existing, cfg.password);
+    return json(res, r.status === 200 ? 201 : r.status, r.body);
+  }
+  if (existing)
     return json(res, 409, { ok: false, message: `Trụ ${cfg.id} đã có trong simulator.` });
   const entry = registerAdded(cfg);
-  try {
-    saveAdded();
-  } catch (e) {
-    console.error(`Không ghi được ${ADDED_FILE}: ${e.message}`);
-  }
+  persist();
   console.log(`[QA-12] thêm trụ ${cfg.id} (${cfg.specText || 'D1 mặc định'})`);
   entry.station.start();
   scheduleTong();
@@ -313,6 +365,104 @@ async function addStationRoute(req, res) {
     message: `Đã thêm trụ ${cfg.id}, đang nối ${common.csmsUrl}.`,
   });
 }
+
+// ── QA-16: trụ "chờ kích hoạt" ─────────────────────────────────────────────
+// CSMS onboard xong (màn 19) thì báo trụ sang đây KHÔNG kèm mật khẩu. Trụ hiện trên trang tổng ở
+// "Chờ kích hoạt" và chưa nối CSMS. Người demo vào trang trụ, nhập mật khẩu dashboard vừa cấp (vai kỹ
+// thuật viên nhập vào trụ thật) → bấm Kích hoạt → trụ nối. Mật khẩu chỉ đi từ người → trụ.
+async function pendingStationRoute(req, res) {
+  const read = await readJson(req, res);
+  if (!read) return;
+  const { cfg, error } = parseAddRequest(read.body, { pending: true });
+  if (error) return json(res, 400, { ok: false, message: error });
+  const existing = stations.get(cfg.id);
+  if (existing && !existing.pending)
+    return json(res, 409, { ok: false, message: `Trụ ${cfg.id} đã chạy trong simulator.` });
+  if (existing) {
+    // CSMS báo lại (vd. onboard lại) → cập nhật thông tin, vẫn chờ kích hoạt.
+    Object.assign(existing, {
+      name: cfg.name,
+      code: cfg.code,
+      address: cfg.address,
+      guns: cfg.guns,
+      spec: cfg.spec,
+      specText: cfg.specText,
+    });
+    bindStation(existing, makeStation(cfg.id, cfg.spec));
+  } else registerAdded(cfg, true);
+  persist();
+  console.log(`[QA-16] trụ ${cfg.id} chờ kích hoạt (${cfg.specText || 'D1 mặc định'})`);
+  scheduleTong();
+  return json(res, existing ? 200 : 201, {
+    ok: true,
+    cpId: cfg.id,
+    pending: true,
+    message: `Trụ ${cfg.id} đang chờ kích hoạt.`,
+  });
+}
+
+/** Kích hoạt trụ chờ: station mới có mật khẩu, nối một lần. Trả { status, body } (không có mật khẩu). */
+async function activateEntry(entry, password) {
+  if (!entry.pending)
+    return { status: 409, body: { ok: false, message: `Trụ ${entry.id} đã được kích hoạt.` } };
+  if (entry.activating)
+    return { status: 409, body: { ok: false, message: 'Đang kích hoạt, chờ một chút.' } };
+  entry.activating = true;
+  try {
+    const station = makeStation(entry.id, entry.spec, password);
+    bindStation(entry, station);
+    entry.pending = false; // trang tổng thấy "Đang nối..." trong lúc bắt tay
+    scheduleTong();
+    const r = await station.activate();
+    if (r.rejected) {
+      // Sai mật khẩu (401) / bị chặn: bỏ mật khẩu, về lại chờ kích hoạt với station sạch.
+      entry.pending = true;
+      bindStation(entry, makeStation(entry.id, entry.spec));
+      scheduleTong();
+      console.log(`[QA-16] kích hoạt ${entry.id} bị CSMS từ chối (HTTP ${r.status})`);
+      const wrong = r.status === 401 || r.status === 403;
+      return {
+        status: wrong ? 401 : 409,
+        body: {
+          ok: false,
+          message: wrong
+            ? 'CSMS từ chối mật khẩu. Chép lại đúng ô "Mật khẩu" trên dashboard rồi thử lại.'
+            : `CSMS từ chối kết nối (HTTP ${r.status}). Thử lại sau.`,
+        },
+      };
+    }
+    entry.password = password;
+    persist();
+    console.log(`[QA-16] kích hoạt ${entry.id}${r.ok ? '' : ' (CSMS chưa tới được, tự thử lại)'}`);
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        cpId: entry.id,
+        connected: r.ok,
+        message: r.ok
+          ? `Đã kích hoạt, trụ ${entry.id} đã nối CSMS.`
+          : `Đã lưu mật khẩu nhưng chưa tới được CSMS (${r.message}); trụ tự thử lại.`,
+      },
+    };
+  } finally {
+    entry.activating = false;
+  }
+}
+async function activateRoute(req, res, id) {
+  const entry = stations.get(id);
+  if (!entry) return notFound(res);
+  const read = await readJson(req, res);
+  if (!read) return;
+  const body = read.body;
+  if (!body || typeof body !== 'object' || !validPassword(body.password))
+    return json(res, 400, {
+      ok: false,
+      message: 'Mật khẩu trống hoặc có ký tự lạ (chép đúng ô "Mật khẩu" trên dashboard).',
+    });
+  const r = await activateEntry(entry, body.password);
+  return json(res, r.status, r.body);
+}
 async function removeStationRoute(req, res, id) {
   if (!sameOriginJson(req))
     return json(res, 403, { ok: false, message: 'Chỉ nhận từ trang tổng.' });
@@ -323,11 +473,7 @@ async function removeStationRoute(req, res, id) {
   stations.delete(id);
   for (const r of entry.clients) r.end();
   await entry.station.close();
-  try {
-    saveAdded();
-  } catch (e) {
-    console.error(`Không ghi được ${ADDED_FILE}: ${e.message}`);
-  }
+  persist();
   console.log(`[QA-12] gỡ trụ ${id}`);
   scheduleTong();
   return json(res, 200, { ok: true, message: `Đã gỡ trụ ${id} khỏi simulator.` });
@@ -342,6 +488,7 @@ function snapOf(entry) {
     displayCode: entry.code,
     address: entry.address,
     guns: entry.guns,
+    pending: !!entry.pending, // QA-16: chờ kích hoạt
   };
 }
 
@@ -350,6 +497,7 @@ function summary(entry) {
   return {
     cpId: s.cpId,
     added: entry.added,
+    pending: s.pending,
     name: s.name,
     displayCode: s.displayCode,
     address: s.address,
@@ -433,6 +581,8 @@ const json = (res, code, body) => {
 };
 const notFound = (res) => res.writeHead(404).end('not found');
 async function act(entry, action, req, res) {
+  if (entry.pending)
+    return json(res, 409, { ok: false, message: 'Trụ chờ kích hoạt: nhập mật khẩu trước.' });
   let body = '';
   for await (const chunk of req) body += chunk;
   const args = body ? JSON.parse(body) : {};
@@ -558,6 +708,10 @@ const server = http.createServer(async (req, res) => {
     // QA-12: thêm / gỡ trụ đã onboard (đặt TRƯỚC route hành động /api/<cpId>/<hành động>).
     if (parts[0] === 'api' && parts[1] === 'stations') {
       if (req.method === 'POST' && parts.length === 2) return addStationRoute(req, res);
+      if (req.method === 'POST' && parts.length === 3 && parts[2] === 'pending')
+        return pendingStationRoute(req, res);
+      if (req.method === 'POST' && parts.length === 4 && parts[3] === 'activate')
+        return activateRoute(req, res, parts[2]);
       if (req.method === 'DELETE' && parts.length === 3)
         return removeStationRoute(req, res, parts[2]);
       return notFound(res);
@@ -603,7 +757,7 @@ server.listen(PORT, HOST, () => {
   console.log(
     `HMI trụ D1 tại http://${HOST}:${server.address().port}  (${ids.length} trụ: ${ids.join(', ')}; CSMS ${common.csmsUrl})`,
   );
-  for (const e of stations.values()) e.station.start();
+  for (const e of stations.values()) if (!e.pending) e.station.start();
 });
 
 for (const sig of ['SIGINT', 'SIGTERM']) {

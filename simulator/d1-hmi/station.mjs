@@ -904,6 +904,31 @@ export function createStation(options = {}) {
         goOffline('khởi động');
       }
     },
+    /**
+     * QA-16: lần nối ĐẦU của trụ "chờ kích hoạt" — như start() nhưng trả kết quả cho người bấm.
+     * CSMS từ chối lúc bắt tay (HTTP 4xx, vd. 401 sai mật khẩu) → { ok:false, rejected:true, status }
+     * và KHÔNG tự thử lại (người gọi đưa trụ về chờ kích hoạt). Lỗi mạng (CSMS không tới được) →
+     * vào vòng thử lại như start() và trả { ok:false, rejected:false }.
+     */
+    async activate() {
+      net.offlineSince = Date.now();
+      try {
+        await connectOnce({ boot: true });
+        return { ok: true };
+      } catch (e) {
+        // Đã nối rồi mới lỗi (vd. Boot) → vẫn là đã kích hoạt; phần còn lại do vòng thường lo.
+        if (net.state === 'online') return { ok: true };
+        const status = typeof e?.code === 'number' ? e.code : null;
+        if (status !== null && status >= 400 && status < 500) {
+          tl('net', `CSMS từ chối kết nối (HTTP ${status})`);
+          changed();
+          return { ok: false, rejected: true, status };
+        }
+        tl('net', `chưa nối được CSMS (${e.message})`);
+        goOffline('kích hoạt');
+        return { ok: false, rejected: false, message: e.message };
+      }
+    },
     async close() {
       stopped = true;
       clearInterval(ticker);
