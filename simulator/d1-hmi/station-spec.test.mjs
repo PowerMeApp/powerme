@@ -82,6 +82,10 @@ async function fakeCsms() {
       'StopTransaction',
       rec('StopTransaction', () => ({})),
     );
+    c.handle(
+      'DataTransfer',
+      rec('DataTransfer', () => ({ status: 'Accepted' })),
+    );
   });
   const http = await server.listen(0, '127.0.0.1');
   return {
@@ -209,6 +213,60 @@ test('trụ DC 150 kW, súng 2 tối đa 75 kW: hai súng cùng sạc thì súng
     .filter((m) => m.action === 'MeterValues')
     .some((m) => m.params.meterValue[0].sampledValue.some((v) => v.measurand === 'SoC'));
   assert.equal(soc, true);
+});
+
+test('QA-18 trụ DC gửi thông số pin xe bằng DataTransfer (transactionId trong data); trụ AC thì không', async (t) => {
+  const csms = await fakeCsms();
+  const station = createStation({
+    csmsUrl: csms.url,
+    cpId: 'QA18-DC',
+    spec: 'dc120:120/120',
+    meterInterval: 1,
+  });
+  t.after(async () => {
+    await station.close();
+    await csms.server.close({ force: true });
+  });
+  await station.start();
+  await sleep(300);
+  await station.act('plug', { connector: 1 });
+  await station.act('password', { connector: 1, password: '123456' });
+  await sleep(600);
+  const dt = csms.rx.filter((m) => m.action === 'DataTransfer');
+  assert.equal(dt.length, 1);
+  assert.equal(dt[0].params.vendorId, 'vn.powerme.evinfo');
+  assert.equal(dt[0].params.messageId, 'NotifyEVChargingNeeds');
+  assert.deepEqual(Object.keys(dt[0].params).sort(), ['data', 'messageId', 'vendorId']);
+  const data = JSON.parse(dt[0].params.data);
+  assert.equal(data.connectorId, 1);
+  assert.equal(data.transactionId, 7); // transactionId fakeCsms cấp
+  const p = data.chargingNeeds.dcChargingParameters;
+  assert.equal(data.chargingNeeds.requestedEnergyTransfer, 'DC');
+  assert.equal(p.evMaxVoltage, 450);
+  assert.equal(p.evMaxCurrent, 300);
+  assert.equal(p.evEnergyCapacity, 75000);
+  assert.ok(p.stateOfCharge >= 20 && p.stateOfCharge <= 60, `SoC ${p.stateOfCharge}`);
+  assert.equal(p.energyAmount, Math.round(((100 - p.stateOfCharge) / 100) * 75000));
+});
+
+test('QA-18 trụ AC không gửi thông số pin xe', async (t) => {
+  const csms = await fakeCsms();
+  const station = createStation({
+    csmsUrl: csms.url,
+    cpId: 'QA18-AC',
+    spec: 'ac22:22',
+    meterInterval: 1,
+  });
+  t.after(async () => {
+    await station.close();
+    await csms.server.close({ force: true });
+  });
+  await station.start();
+  await sleep(300);
+  await station.act('plug', { connector: 1 });
+  await station.act('password', { connector: 1, password: '123456' });
+  await sleep(600);
+  assert.equal(csms.rx.filter((m) => m.action === 'DataTransfer').length, 0);
 });
 
 test('QA-14 kéo pin xe khi demo: chỉ khi đã cắm súng, 0–99 %, không cộng kWh, MeterValues gửi SoC mới', async (t) => {

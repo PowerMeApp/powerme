@@ -23,6 +23,7 @@ import { OcppHandlers } from './ocpp-handlers.js';
 import { OcppMessageLogger } from './ocpp-message-logger.js';
 import { OcppServer } from './ocpp-server.js';
 import { BootModelCheckService } from './boot-model-check.service.js';
+import { EvChargingNeedsService } from '../sessions/ev-charging-needs.js';
 import { OfflineAuthCheckService } from './offline-auth-check.service.js';
 import { OfflineGraceService } from './offline-grace.service.js';
 
@@ -41,6 +42,7 @@ import { OfflineGraceService } from './offline-grace.service.js';
     UnattributedSessionService,
     OfflineAuthCheckService,
     BootModelCheckService,
+    EvChargingNeedsService,
     OcppHandlers,
     OfflineGraceService,
     OcppServer,

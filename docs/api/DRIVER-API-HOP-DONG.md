@@ -732,6 +732,58 @@ thêm hai trường. Không có route mới. Client cũ gặp trường lạ th�
 - **Tính năng chạy khi nào.** Trụ phải được admin đăng ký theo model ở màn 29 (`model_code`) thì mới
   có `charger_model`. Simulator vẽ đúng hình D1 hoặc YJ-EU theo `series`.
 
+## 18b. QA-18 — thông số pin xe trong phiên (cho Sơn, Screen 9 — đang sạc)
+
+Thay đổi:
+
+- OpenAPI 0.22.0, ADR-0022.
+- `GET` tiến trình phiên (`getSessionProgress`) có thêm hai trường `ev_info` và `ev_fit`.
+- Không có route mới. Client cũ gặp trường lạ thì bỏ qua.
+
+```json
+"ev_info": {
+  "max_voltage_v": 450, "max_current_a": 300, "max_power_kw": 150, "battery_capacity_kwh": 75,
+  "energy_needed_kwh": 52.5, "soc_at_report": 30, "soc_now": 42, "full_soc": 100, "bulk_soc": 80,
+  "reported_at": "2026-11-29T08:00:01Z"
+},
+"ev_fit": {
+  "voltage_ok": true, "effective_kw": 90, "limited_by": "charger",
+  "est_minutes_to_bulk": 19, "est_minutes_to_full": 29
+}
+```
+
+**Nguồn dữ liệu.**
+
+- Trụ DC biết các thông số này nhờ xe báo khi cắm súng, qua chuẩn CCS2 (DIN 70121 / ISO 15118-2).
+- OCPP 1.6J chỉ có measurand SoC, nên trụ gửi phần còn lại bằng `DataTransfer` riêng của PowerMe
+  (`vn.powerme.evinfo`, ADR-0022).
+- Hiện chỉ **simulator** gửi bản tin này. Trụ thật và trụ AC thì `ev_info` / `ev_fit` = `null`, app hiện
+  như trước.
+
+**Câu gợi ý trên app.**
+
+| Trường hợp | App hiển thị |
+|---|---|
+| `effective_kw` có giá trị | "Xe đang nhận tối đa ~X kW" |
+| `limited_by = charger` | Thêm "(giới hạn bởi trụ)" |
+| `limited_by = vehicle` | Thêm "(giới hạn bởi xe)" |
+| `est_minutes_to_bulk` | "Khoảng Y phút nữa tới {bulk_soc} %" |
+| `est_minutes_to_bulk = 0` | "Đã qua {bulk_soc} %" |
+| `voltage_ok = false` | "Xe không tương thích điện áp với trụ này" (hiếm) |
+
+**Hai con số đều là cận trên / lạc quan.**
+
+- Dùng điện áp **tối đa** của xe.
+- Không tính việc công suất giảm dần khi pin gần đầy.
+- Không tính hai súng dùng chung công suất trụ.
+
+Vì vậy app luôn ghi "khoảng". Thời gian còn lại chính thức (`time_left`) vẫn chờ hàm của §3.
+
+**`soc_now`** là SoC mới nhất từ `MeterValues`, cập nhật theo nhịp mẫu. `soc_at_report` là SoC lúc trụ báo
+(đầu phiên).
+
+**Riêng tư.** Bản tin không có VIN hay EVCCID. CSMS không lưu định danh xe từ trụ.
+
 ## 19. T96 — Navigation SDK Android foreground
 
 Mở rộng được người dùng duyệt 28/11/2026; backend local, chưa nghiệm thu native SDK.

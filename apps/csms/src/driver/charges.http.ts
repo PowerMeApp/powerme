@@ -173,6 +173,9 @@ function progressJson(row: Record<string, any>) {
     settlement_retry_at: row['settlement_retry_at'] ?? null,
     // Hàm ước tính thời gian còn lại chưa có (hợp đồng §3, Tuần 9) → luôn null ở BE-22.
     time_left: null,
+    // QA-18 / ADR-0022: thông số pin xe trụ DC báo (DataTransfer) + mức phù hợp; null = chưa có.
+    ev_info: row['ev_info'] ?? null,
+    ev_fit: row['ev_fit'] ?? null,
     charge_point: {
       lifecycle: row['lifecycle'],
       is_online: row['is_online'],

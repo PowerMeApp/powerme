@@ -17,6 +17,7 @@ import { DriverChargingService } from '../sessions/driver-charging.service.js';
 import { FaultService } from '../stations/faults/fault.service.js';
 import type { InboundContext } from './inbound-context.js';
 import { BootModelCheckService } from './boot-model-check.service.js';
+import { EV_INFO_VENDOR, EvChargingNeedsService } from '../sessions/ev-charging-needs.js';
 import { OfflineAuthCheckService } from './offline-auth-check.service.js';
 import type {
   AuthorizeRequest,
@@ -41,6 +42,8 @@ export class OcppHandlers {
     @Optional() private readonly offlineAuth?: OfflineAuthCheckService,
     /** QA-17. Optional: không có → không đối chiếu model, hành vi như trước. */
     @Optional() private readonly bootModel?: BootModelCheckService,
+    /** QA-18. Optional: không có → DataTransfer thông số pin chỉ được log như vendor khác. */
+    @Optional() private readonly evNeeds?: EvChargingNeedsService,
   ) {}
 
   /** Trả payload CALLRESULT; ném lỗi (RPCError) để ocpp-rpc gửi CALLERROR. */
@@ -135,10 +138,22 @@ export class OcppHandlers {
           this.logger.error('WP3/T72 stop persisted; settlement recovery will retry');
         }
         return { idTagInfo: { status: 'Accepted' } };
-      case 'DataTransfer':
-        // Chỉ log (đã nằm trong ocpp_message_log); chưa có nghiệp vụ vendor-specific.
+      case 'DataTransfer': {
+        const dt = params as { vendorId?: unknown; messageId?: unknown; data?: unknown };
+        // QA-18 / ADR-0022: thông số pin xe của trụ DC (vendorId vn.powerme.evinfo) → lưu theo phiên.
+        if (dt.vendorId === EV_INFO_VENDOR && this.evNeeds)
+          return {
+            status: await this.evNeeds.record(
+              ctx.chargePointId,
+              dt.messageId,
+              dt.data,
+              ctx.receivedAt,
+            ),
+          };
+        // Vendor khác: chỉ log (đã nằm trong ocpp_message_log); chưa có nghiệp vụ.
         this.logger.log(`DataTransfer từ ${ctx.identity}: ${JSON.stringify(params)}`);
         return { status: 'Accepted' };
+      }
       default:
         throw createRPCError('NotImplemented', `${action} chua duoc ho tro`);
     }

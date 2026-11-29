@@ -39,6 +39,9 @@ import {
   ERROR_CODES,
   CARDS,
   BATTERY_KWH,
+  EV_INFO_MESSAGE,
+  EV_INFO_VENDOR,
+  evChargingNeeds,
   parseSpec,
   sleep,
   taper,
@@ -71,6 +74,9 @@ export function createStation(options = {}) {
     // 'rejected' (key readonly = true → ChangeConfiguration Rejected), 'notsupported' (trụ không có
     // key → unknownKey + NotSupported). Hai chế độ "cứng đầu" nhận MỌI thẻ khi offline.
     offlineAuth: 'normal',
+    // QA-18: gửi thông số pin xe (DataTransfer vn.powerme.evinfo) sau StartTransaction của trụ DC.
+    evInfo: true,
+    ev: undefined, // thông số xe; bỏ trống = DEFAULT_EV
     ...options,
   };
   if (!['normal', 'rejected', 'notsupported'].includes(opt.offlineAuth))
@@ -312,7 +318,10 @@ export function createStation(options = {}) {
       changed();
       return null;
     }
-    if (tx && action !== 'StartTransaction') payload.transactionId = tx.id;
+    // QA-18: DataTransfer (schema 1.6 strict, không có transactionId) → gắn transactionId VÀO data.
+    if (tx && action === 'DataTransfer')
+      payload.data = JSON.stringify({ ...JSON.parse(payload.data), transactionId: tx.id });
+    else if (tx && action !== 'StartTransaction') payload.transactionId = tx.id;
     try {
       return await client.call(action, payload);
     } catch (e) {
@@ -612,6 +621,25 @@ export function createStation(options = {}) {
     }
   }
 
+  /**
+   * QA-18: trụ DC báo thông số pin xe (DIN 70121 / ISO 15118-2 ở trụ thật) cho CSMS ngay sau khi phiên
+   * bắt đầu. Offline / chưa có transactionId → nằm trong hàng đợi như MeterValues. CSMS từ chối hay
+   * không hỗ trợ (CSMS khác) → bỏ qua, không ảnh hưởng phiên.
+   */
+  function sendEvInfo(c, tx) {
+    if (!opt.evInfo || spec.kind !== 'dc' || c.vehicleSoc == null) return;
+    const data = evChargingNeeds(c.id, c.vehicleSoc, simIso(), opt.ev);
+    emit(
+      'DataTransfer',
+      { vendorId: EV_INFO_VENDOR, messageId: EV_INFO_MESSAGE, data: JSON.stringify(data) },
+      { tx },
+    )
+      .then((res) => {
+        if (res) tl('info', `thông số pin xe → CSMS: ${res.status}`);
+      })
+      .catch(() => {});
+  }
+
   async function startTx(c, idTag, source) {
     // RemoteStart may have been scheduled before another caller claimed this connector.
     if (c.tx) return false;
@@ -649,6 +677,7 @@ export function createStation(options = {}) {
     );
     if (!res && online) jAdd(tx.journey, 'queued', { action: 'StartTransaction' });
     onStartResult(tx, res);
+    sendEvInfo(c, tx);
     await setStatus(c, 'Charging');
     jAdd(tx.journey, 'charging');
     if (res) flushQueue();

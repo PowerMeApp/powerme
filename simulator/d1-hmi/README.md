@@ -96,6 +96,31 @@ Trường hợp đặc biệt:
 - Trang tổng ghi "Dòng máy … · model …" cho mỗi trụ.
 - `SIM_STATIONS_FILE` lưu cả `model` và `series`.
 
+## Thông số pin xe gửi CSMS (QA-18, ADR-0022)
+
+Trụ DC thật nhận thông số pin từ xe khi cắm súng, qua DIN 70121 / ISO 15118-2. OCPP 1.6J chỉ có
+measurand `SoC`, nên ngay sau khi `StartTransaction` có `transactionId`, simulator gửi thêm một
+`DataTransfer`:
+
+| Trường | Giá trị |
+|---|---|
+| `vendorId` | `vn.powerme.evinfo` |
+| `messageId` | `NotifyEVChargingNeeds` |
+| `data` | chuỗi JSON `{connectorId, transactionId, timestamp, chargingNeeds:{requestedEnergyTransfer:"DC", dcChargingParameters:{…}}}` |
+
+Tên trường giữ nguyên như OCPP 2.0.1. Xe mô phỏng (`DEFAULT_EV` trong `model.mjs`):
+
+- 450 V, 300 A, 150 kW;
+- pin 75 kWh;
+- FullSOC 100 %, BulkSOC 80 %;
+- SoC lấy theo pin xe lúc cắm.
+
+Trụ AC không gửi. Lúc offline, bản tin nằm trong hàng đợi như `MeterValues` và được phát bù khi nối lại.
+`transactionId` được gắn **vào trong `data`**, vì schema 1.6 không cho thêm trường.
+
+Nếu CSMS không hỗ trợ (`UnknownVendorId`, `Rejected`) thì simulator bỏ qua; phiên sạc không bị ảnh hưởng.
+Tắt bằng tuỳ chọn `evInfo: false` của `createStation`.
+
 ## Thêm trụ đã onboard ngay trên trang tổng (QA-12)
 
 Quy trình thật (UC-OPS-01): admin khai serial ở màn 29 → người vận hành onboard trụ vào trạm ở màn 19
