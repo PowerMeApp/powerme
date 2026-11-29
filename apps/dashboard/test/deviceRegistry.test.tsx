@@ -26,7 +26,7 @@ const page = (items: RegistryChargePoint[]): RegistryChargePointPage => ({
   items,
   total: items.length,
   page: 1,
-  page_size: 20,
+  page_size: 10,
 });
 const ROWS = page([
   cp('2'),
@@ -48,7 +48,7 @@ const errorUnder = (input: HTMLElement) =>
   document.getElementById(input.getAttribute('aria-describedby') ?? '');
 
 describe('Sổ đăng ký trụ', () => {
-  it('lists registered charge points with model, warranty, lifecycle and operator', async () => {
+  it('lists registered charge points with model, warranty, lifecycle and station', async () => {
     const seen = fakeCsms({ [LIST]: { status: 200, body: ROWS } });
     renderApp('/admin/charge-points', session(ADMIN));
     const full = within(await screen.findByRole('row', { name: 'Trụ SIM-0001' }));
@@ -58,13 +58,14 @@ describe('Sổ đăng ký trụ', () => {
     expect(full.getByText('120')).toBeInTheDocument();
     expect(full.getByText('31/03/2028')).toBeInTheDocument();
     expect(full.getByText('Đang hoạt động')).toBeInTheDocument();
-    expect(full.getByText('SaiGon EV Partners')).toBeInTheDocument();
-    expect(full.getByText('HCM-Q1 · Trạm Quận 1')).toBeInTheDocument();
+    expect(full.getByText('Trạm Quận 1')).toBeInTheDocument();
+    expect(full.getByText('HCM-Q1')).toBeInTheDocument();
+    expect(full.queryByText('SaiGon EV Partners')).toBeNull();
     expect(full.getByText('20/11/2026')).toBeInTheDocument();
     const bare = within(screen.getByRole('row', { name: 'Trụ SIM-0002' }));
     expect(bare.getByText('Đã đăng ký')).toBeInTheDocument();
     expect(bare.getAllByText('—')).toHaveLength(5);
-    expect(seen[0]).toMatchObject({ search: '?page=1&page_size=20' });
+    expect(seen[0]).toMatchObject({ search: '?page=1&page_size=10' });
     expect(screen.getByRole('link', { name: 'Sổ đăng ký trụ' })).toHaveAttribute(
       'href',
       '/admin/charge-points',
@@ -77,8 +78,30 @@ describe('Sổ đăng ký trụ', () => {
     await screen.findByRole('row', { name: 'Trụ SIM-0001' });
     await user.selectOptions(screen.getByLabelText('Vòng đời'), 'registered');
     await waitFor(() =>
-      expect(seen.at(-1)!.search).toBe('?lifecycle=registered&page=1&page_size=20'),
+      expect(seen.at(-1)!.search).toBe('?lifecycle=registered&page=1&page_size=10'),
     );
+  });
+
+  it('"Chờ đưa vào vận hành" shows only serials not onboarded, with their count', async () => {
+    const seen = fakeCsms({ [LIST]: { status: 200, body: ROWS } });
+    const { user } = renderApp('/admin/charge-points', session(ADMIN));
+    await screen.findByRole('row', { name: 'Trụ SIM-0001' });
+    const pending = screen.getByRole('button', { name: /Chờ đưa vào vận hành/ });
+    expect(pending).toHaveAttribute('aria-pressed', 'false');
+    await user.click(pending);
+    expect(pending).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByLabelText('Vòng đời')).toBeNull();
+    await waitFor(() =>
+      expect(seen.at(-1)!.search).toBe('?lifecycle=registered&page=1&page_size=10'),
+    );
+  });
+
+  it('searches by serial, code or model (debounced) from page 1', async () => {
+    const seen = fakeCsms({ [LIST]: { status: 200, body: ROWS } });
+    const { user } = renderApp('/admin/charge-points', session(ADMIN));
+    await screen.findByRole('row', { name: 'Trụ SIM-0001' });
+    await user.type(screen.getByRole('searchbox', { name: 'Tìm trụ' }), 'sim-00');
+    await waitFor(() => expect(seen.at(-1)!.search).toBe('?q=sim-00&page=1&page_size=10'));
   });
 
   it('checks the serial before sending, then registers and reloads the list', async () => {
@@ -97,7 +120,8 @@ describe('Sổ đăng ký trụ', () => {
     await user.clear(dialog.getByLabelText('Số seri'));
     await user.type(dialog.getByLabelText('Số seri'), ' SIM-0099 ');
     await user.type(dialog.getByLabelText('Dòng máy (tuỳ chọn)'), 'D1-60');
-    await user.type(dialog.getByLabelText('Công suất định mức, kW (tuỳ chọn)'), '60');
+    // Rated power starts at 60 kW.
+    expect(dialog.getByLabelText('Công suất định mức (kW)')).toHaveValue('60');
     const lists = seen.filter((r) => r.method === 'GET').length;
     await user.click(dialog.getByRole('button', { name: 'Đăng ký' }));
     expect(
@@ -125,8 +149,9 @@ describe('Sổ đăng ký trụ', () => {
     const dialog = within(screen.getByRole('dialog', { name: 'Đăng ký trụ sạc' }));
     const serial = dialog.getByLabelText('Số seri');
     const model = dialog.getByLabelText('Dòng máy (tuỳ chọn)');
-    const kw = dialog.getByLabelText('Công suất định mức, kW (tuỳ chọn)');
+    const kw = dialog.getByLabelText('Công suất định mức (kW)');
     await user.type(model, 'M'.repeat(21));
+    await user.clear(kw);
     await user.type(kw, '0');
     await user.click(dialog.getByRole('button', { name: 'Đăng ký' }));
     for (const [input, text] of [

@@ -95,7 +95,7 @@ const DETAIL: OperatorChargePointDetail = {
 };
 const DETAIL_URL = 'GET /api/operator/v1/charge-points/5';
 const FAULTS_URL = 'GET /api/operator/v1/faults';
-const faults = { status: 200, body: { items: [fault], total: 1, page: 1, page_size: 20 } };
+const faults = { status: 200, body: { items: [fault], total: 1, page: 1, page_size: 10 } };
 
 describe('Chi tiết trụ sạc (màn 20)', () => {
   it('shows header, capabilities, connectors, its fault history and recent commands', async () => {
@@ -127,7 +127,7 @@ describe('Chi tiết trụ sạc (màn 20)', () => {
     // Fault history: the screen 21 table filtered to this charge point, all statuses.
     expect(await screen.findByRole('row', { name: 'Sự cố #1007' })).toBeInTheDocument();
     expect(seen.find((r) => r.path === '/api/operator/v1/faults')?.search).toBe(
-      '?status=all&page=1&page_size=20&charge_point_id=5',
+      '?status=all&page=1&page_size=10&charge_point_id=5',
     );
     const cmds = within(screen.getByRole('table', { name: 'Lệnh gần đây' }));
     expect(cmds.getByText('Khởi động lại')).toHaveAttribute('title', 'Reset');
@@ -205,7 +205,7 @@ describe('Chi tiết trụ sạc (màn 20)', () => {
     fakeCsms({
       'GET /api/operator/v1/charge-points': {
         status: 200,
-        body: { items: [DETAIL], total: 1, page: 1, page_size: 20 },
+        body: { items: [DETAIL], total: 1, page: 1, page_size: 10 },
       },
     });
     renderApp('/operator/charge-points', session(STAFF));

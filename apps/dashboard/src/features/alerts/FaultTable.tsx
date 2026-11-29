@@ -1,13 +1,19 @@
 /**
  * The fault table of screen 21, also the fault history of screen 20 (FE-05, filtered by charge
  * point). One table in the server's order (open → severity → newest, D39), filtered by status and
- * paged on the server (FAULT_PAGE_SIZE rows). Polling (D5): 3 s, 1 s while a fault on the page is
+ * (on screen 21) by charge point, paged on the server (FAULT_PAGE_SIZE rows). Polling (D5): 3 s, 1 s while a fault on the page is
  * resetting so t5 / t6 show quickly. Realtime push is a known gap (W2).
  */
 import { Loader, Table } from '@mantine/core';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { FaultListStatus } from '@powerme/shared';
-import { errorMessage, FAULT_PAGE_SIZE, useOperatorFaultsQuery } from '../../core/api/api';
+import {
+  CHARGE_POINT_MAP_SIZE,
+  errorMessage,
+  FAULT_PAGE_SIZE,
+  useOperatorChargePointsQuery,
+  useOperatorFaultsQuery,
+} from '../../core/api/api';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { FilterBar, SelectFilter } from '../../ui/FilterBar';
 import { Notice } from '../../ui/Notice';
@@ -35,10 +41,27 @@ export function FaultTable({
   defaultStatus?: FaultListStatus;
 }) {
   const [status, setStatus] = useState<FaultListStatus>(defaultStatus);
+  const [picked, setPicked] = useState('');
   const [page, setPage] = useState(1);
   const [fast, setFast] = useState(false);
+  // Screen 21 only: the charge points to filter by (up to the contract maximum, one request).
+  const cps = useOperatorChargePointsQuery(
+    { page: 1, pageSize: CHARGE_POINT_MAP_SIZE },
+    { skip: !!chargePointId },
+  );
+  const cpOptions = useMemo(
+    () =>
+      [
+        ['', 'Tất cả'] as const,
+        ...(cps.data?.items ?? []).map(
+          (cp) => [cp.id, cp.display_code ?? cp.serial_number] as const,
+        ),
+      ] as readonly (readonly [string, string])[],
+    [cps.data],
+  );
+  const cpFilter = chargePointId ?? picked;
   const { data, error, isLoading } = useOperatorFaultsQuery(
-    { status, page, ...(chargePointId ? { chargePointId } : {}) },
+    { status, page, ...(cpFilter ? { chargePointId: cpFilter } : {}) },
     { pollingInterval: fast ? FAST_POLL_MS : POLL_MS, skipPollingIfUnfocused: true },
   );
   const faults = data?.items ?? [];
@@ -65,6 +88,17 @@ export function FaultTable({
             setPage(1);
           }}
         />
+        {!chargePointId && (
+          <SelectFilter
+            label="Trụ sạc"
+            value={picked}
+            options={cpOptions}
+            onChange={(v) => {
+              setPicked(v);
+              setPage(1);
+            }}
+          />
+        )}
       </FilterBar>
       {isLoading ? (
         <Loader size="sm" aria-label="Đang tải…" />
@@ -72,11 +106,13 @@ export function FaultTable({
         <Notice tone="error">{errorMessage(error)}</Notice>
       ) : faults.length === 0 ? (
         <EmptyState>
-          {status === 'open'
-            ? chargePointId
-              ? 'Trụ sạc này không có sự cố đang mở.'
-              : 'Không có cảnh báo. Mọi súng đang hoạt động bình thường.'
-            : 'Không có sự cố ở trạng thái này.'}
+          {picked
+            ? 'Trụ sạc này không có sự cố ở trạng thái này.'
+            : status === 'open'
+              ? chargePointId
+                ? 'Trụ sạc này không có sự cố đang mở.'
+                : 'Không có cảnh báo. Mọi súng đang hoạt động bình thường.'
+              : 'Không có sự cố ở trạng thái này.'}
         </EmptyState>
       ) : (
         <DataTable

@@ -69,22 +69,22 @@ const txPage = (over: Partial<TransactionPage> = {}): TransactionPage => ({
   unsettled: { session_count: 1, by_reason: { ineligible: 1 } },
   generated_at: '2026-11-20T02:15:00Z',
   page: 1,
-  page_size: 20,
+  page_size: 10,
   ...over,
 });
 const revenue: RevenueReport = {
   from: '2026-11-01',
   to: '2026-11-05',
-  group_by: 'operator',
+  group_by: 'site',
   operator_id: null,
   currency: 'VND',
   rows: [
     {
-      key: '3',
+      key: '5',
       operator_id: '3',
       operator_name: 'SaiGon EV',
-      site_id: null,
-      site_name: null,
+      site_id: '5',
+      site_name: 'Trạm Q1',
       charge_point_id: null,
       serial_number: null,
       day: null,
@@ -125,7 +125,7 @@ describe('Danh sách giao dịch (màn 35, Admin)', () => {
     expect(screen.queryByText(/bản cập nhật sau/)).toBeNull();
 
     expect(screen.getByLabelText('Tổng giao dịch')).toHaveTextContent('120.000 ₫');
-    expect(txCalls(seen)).toEqual([`${PERIOD}&page=1&page_size=20`]);
+    expect(txCalls(seen)).toEqual([`${PERIOD}&page=1&page_size=10`]);
   });
 
   it('T158 labels a closed account as stopped automatic settlement', async () => {
@@ -148,21 +148,20 @@ describe('Danh sách giao dịch (màn 35, Admin)', () => {
     const seen = fakeCsms({ [REV]: ok(revenue), [TX]: ok(txPage({ total: 120 })) });
     const { user } = renderApp(`/admin/revenue${PERIOD}`, session(ADMIN));
     await screen.findByRole('row', { name: 'Phiên #101' });
-    expect(screen.getByText(/Trang 1 \/ 6/)).toBeInTheDocument();
+    expect(screen.getByText(/Trang 1 \/ 12/)).toBeInTheDocument();
 
     const pager = within(screen.getByRole('navigation', { name: 'Phân trang giao dịch' }));
     await user.click(pager.getByRole('button', { name: 'Sau ›' }));
-    await waitFor(() => expect(txCalls(seen)).toContain(`${PERIOD}&page=2&page_size=20`));
+    await waitFor(() => expect(txCalls(seen)).toContain(`${PERIOD}&page=2&page_size=10`));
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Loại' }), 'unattributed');
     await waitFor(() =>
-      expect(txCalls(seen)).toContain(`${PERIOD}&kind=unattributed&page=1&page_size=20`),
+      expect(txCalls(seen)).toContain(`${PERIOD}&kind=unattributed&page=1&page_size=10`),
     );
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Đơn vị vận hành' }), '3');
+    expect(screen.queryByRole('combobox', { name: 'Đơn vị vận hành' })).toBeNull();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Trạm sạc' }), '5');
     await waitFor(() =>
-      expect(txCalls(seen)).toContain(
-        `${PERIOD}&operator_id=3&kind=unattributed&page=1&page_size=20`,
-      ),
+      expect(txCalls(seen)).toContain(`${PERIOD}&site_id=5&kind=unattributed&page=1&page_size=10`),
     );
   });
 

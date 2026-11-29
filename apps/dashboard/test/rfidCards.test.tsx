@@ -20,7 +20,7 @@ const page = (items: RfidCard[], total = items.length): RfidCardPage => ({
   items,
   total,
   page: 1,
-  page_size: 20,
+  page_size: 10,
 });
 const CARDS = page([
   card('1'),
@@ -68,7 +68,7 @@ describe('Thẻ RFID (màn 30)', () => {
     expect(buttons('04A1B2C4')).toEqual(['Mở khoá']);
     expect(buttons('FREE-01')).toEqual(['Khoá']);
     expect(screen.queryByRole('button', { name: /Xoá/ })).toBeNull();
-    expect(seen[0]).toMatchObject({ search: '?page=1&page_size=20' });
+    expect(seen[0]).toMatchObject({ search: '?page=1&page_size=10' });
     expect(screen.getByRole('link', { name: 'Thẻ RFID' })).toHaveAttribute(
       'href',
       '/admin/rfid-cards',
@@ -84,7 +84,7 @@ describe('Thẻ RFID (màn 30)', () => {
     await user.type(screen.getByLabelText('Tìm thẻ'), '04A');
     await waitFor(() =>
       expect(seen.at(-1)!.search).toBe(
-        '?status=blocked&card_kind=online&q=04A&page=1&page_size=20',
+        '?status=blocked&card_kind=online&q=04A&page=1&page_size=10',
       ),
     );
   });

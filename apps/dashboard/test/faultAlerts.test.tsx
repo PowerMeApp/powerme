@@ -52,7 +52,7 @@ const LIST = 'GET /api/operator/v1/faults';
 const RESET = 'POST /api/operator/v1/faults/7/reset';
 const list = (...faults: OperatorFault[]) => ({
   status: 200,
-  body: { items: faults, total: faults.length, page: 1, page_size: 20 },
+  body: { items: faults, total: faults.length, page: 1, page_size: 10 },
 });
 /** Fake list endpoint that answers whatever page was asked (`total` read on every call). */
 function pagedCsms(items: OperatorFault[], total: () => number) {
@@ -64,7 +64,7 @@ function pagedCsms(items: OperatorFault[], total: () => number) {
     if (!new URL(r.url).pathname.endsWith('/operator/v1/faults'))
       return new Response(JSON.stringify({ error: 'not_found' }), { status: 404 });
     const page = Number(new URL(r.url).searchParams.get('page') ?? 1);
-    return new Response(JSON.stringify({ items, total: total(), page, page_size: 20 }), {
+    return new Response(JSON.stringify({ items, total: total(), page, page_size: 10 }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
     });
@@ -80,9 +80,7 @@ describe('Cảnh báo sự cố (màn 21)', () => {
     open();
     expect(await screen.findByText('Trụ báo lỗi · GroundFailure · Súng 1')).toBeInTheDocument();
     expect(screen.getByText('Mất kết nối · toàn trụ sạc')).toBeInTheDocument();
-    expect(
-      within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByText('Cảnh báo sự cố'),
-    ).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
     expect(screen.getByText('Tài xế báo lỗi · Súng 2')).toBeInTheDocument();
     expect(kindLabel({ ...report, error_code: 'GroundFailure' })).toBe(
       'Tài xế báo lỗi · GroundFailure · Súng 2',
@@ -101,8 +99,8 @@ describe('Cảnh báo sự cố (màn 21)', () => {
       'href',
       '/operator/charge-points/1',
     );
-    expect(seen[0]).toMatchObject({
-      search: '?status=open&page=1&page_size=20',
+    expect(seen.find((r) => r.path === '/api/operator/v1/faults')).toMatchObject({
+      search: '?status=open&page=1&page_size=10',
       authorization: 'Bearer token-10',
     });
   });
@@ -118,11 +116,12 @@ describe('Cảnh báo sự cố (màn 21)', () => {
     ] as const) {
       await user.selectOptions(screen.getByRole('combobox', { name: 'Trạng thái' }), label);
       await waitFor(() =>
-        expect(seen.some((r) => r.search === `?status=${status}&page=1&page_size=20`)).toBe(true),
+        expect(seen.some((r) => r.search === `?status=${status}&page=1&page_size=10`)).toBe(true),
       );
     }
     expect(screen.getByRole('combobox', { name: 'Trạng thái' })).toHaveValue('all');
-    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
+    const statusBox = within(screen.getByRole('combobox', { name: 'Trạng thái' }));
+    expect(statusBox.getAllByRole('option').map((o) => o.textContent)).toEqual([
       'Đang mở',
       'Mới',
       'Đã xác nhận',
@@ -133,34 +132,62 @@ describe('Cảnh báo sự cố (màn 21)', () => {
     expect(await screen.findByText('Không có sự cố ở trạng thái này.')).toBeInTheDocument();
   });
 
+  it('the charge point filter sends charge_point_id from page 1', async () => {
+    const seen = fakeCsms({
+      [LIST]: list(),
+      'GET /api/operator/v1/charge-points': {
+        status: 200,
+        body: {
+          items: [{ id: '3', serial_number: 'RH-3', display_code: 'PM-D1-HCM-0003' }],
+          total: 1,
+          page: 1,
+          page_size: 100,
+        },
+      },
+    });
+    const { user } = open();
+    await user.selectOptions(
+      await screen.findByRole('combobox', { name: 'Trụ sạc' }),
+      await screen.findByRole('option', { name: 'PM-D1-HCM-0003' }),
+    );
+    await waitFor(() =>
+      expect(
+        seen.some((r) => r.search === '?status=open&page=1&page_size=10&charge_point_id=3'),
+      ).toBe(true),
+    );
+    expect(seen.find((r) => r.path === '/api/operator/v1/charge-points')!.search).toBe(
+      '?page=1&page_size=100',
+    );
+  });
+
   it('table with pager: range, next page sends page=2, ends disabled', async () => {
-    const seen = pagedCsms([base, offline], () => 22);
+    const seen = pagedCsms([base, offline], () => 12);
     const { user } = open();
     expect(await screen.findByRole('columnheader', { name: 'Trạng thái' })).toBeInTheDocument();
-    expect(screen.getByText('Hiển thị 1–2 / 22')).toBeInTheDocument();
+    expect(screen.getByText('Hiển thị 1–2 / 12')).toBeInTheDocument();
     expect(screen.getByText('Trang 1 / 2')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '‹ Trước' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Sau ›' }));
     await waitFor(() =>
-      expect(seen.some((r) => r.search === '?status=open&page=2&page_size=20')).toBe(true),
+      expect(seen.some((r) => r.search === '?status=open&page=2&page_size=10')).toBe(true),
     );
     expect(await screen.findByText('Trang 2 / 2')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sau ›' })).toBeDisabled();
-    expect(await screen.findByText('Hiển thị 21–22 / 22')).toBeInTheDocument();
+    expect(await screen.findByText('Hiển thị 11–12 / 12')).toBeInTheDocument();
   });
 
   it('a page past the end (rows left the filter) falls back to the last page', async () => {
-    let total = 22;
+    let total = 12;
     const seen = pagedCsms([base], () => total);
     const { user } = open();
     await user.click(await screen.findByRole('button', { name: 'Sau ›' }));
     expect(await screen.findByText('Trang 2 / 2')).toBeInTheDocument();
     // Closing the last row of page 2 refetches; the list now fits on one page.
-    total = 20;
+    total = 10;
     await user.click(within(await alert(1007)).getByRole('button', { name: 'Đóng' }));
     await user.click(screen.getByRole('button', { name: 'Đóng sự cố' }));
     expect(await screen.findByText('Trang 1 / 1')).toBeInTheDocument();
-    expect(seen.at(-1)?.search).toBe('?status=open&page=1&page_size=20');
+    expect(seen.at(-1)?.search).toBe('?status=open&page=1&page_size=10');
   });
 
   it('Reset sends Soft by default', async () => {

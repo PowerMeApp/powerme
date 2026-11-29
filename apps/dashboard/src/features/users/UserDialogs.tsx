@@ -1,11 +1,12 @@
 /**
  * Screen 28 dialogs (FE-19, UC-ADM-01/02): create, edit, change role, lock / unlock. React Hook
  * Form + Zod (D43): each error in red under its field; a server refusal about one field (email or
- * phone taken, unknown Operator) goes under that field, others above the buttons.
+ * phone taken) goes under that field, others above the buttons. The platform runs one company, so
+ * an operator account only needs its position; the server attaches it to the company.
  */
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
-import type { PlatformOperator, UserAccount } from '@powerme/shared';
+import type { UserAccount } from '@powerme/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Field, FieldError } from '../../components/Field';
 import {
@@ -14,7 +15,7 @@ import {
   useSetUserRoleMutation,
   useUpdateUserMutation,
 } from '../../core/api/api';
-import { STAFF_ROLE, userError, userErrorField } from './format';
+import { ROLE, STAFF_ROLE, userError, userErrorField } from './format';
 import {
   createUserSchema,
   editUserSchema,
@@ -30,29 +31,24 @@ import {
 
 type Done = (text: string) => void;
 
-function OperatorFields({
-  operators,
-  register,
-  error,
-}: {
-  operators: PlatformOperator[];
-  register: (name: 'operator_id' | 'staff_role') => object;
-  error: string | undefined;
-}) {
+/** Vai trò: what part of the dashboard the account uses. */
+function RoleSelect({ register }: { register: (name: 'role') => object }) {
+  return (
+    <Field label="Vai trò">
+      {(a11y) => (
+        <select {...a11y} {...register('role')} className="input">
+          <option value="operator_staff">{ROLE.operator_staff}</option>
+          <option value="admin">{ROLE.admin}</option>
+        </select>
+      )}
+    </Field>
+  );
+}
+
+/** Chức vụ: only for operator accounts. */
+function StaffRoleField({ register }: { register: (name: 'staff_role') => object }) {
   return (
     <>
-      <Field label="Đơn vị vận hành" error={error}>
-        {(a11y) => (
-          <select {...a11y} {...register('operator_id')} className="input">
-            <option value="">— Chọn đơn vị vận hành —</option>
-            {operators.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.legal_name}
-              </option>
-            ))}
-          </select>
-        )}
-      </Field>
       <Field label="Chức vụ">
         {(a11y) => (
           <select {...a11y} {...register('staff_role')} className="input">
@@ -68,15 +64,7 @@ function OperatorFields({
   );
 }
 
-export function CreateUserDialog({
-  operators,
-  onDone,
-  onCancel,
-}: {
-  operators: PlatformOperator[];
-  onDone: Done;
-  onCancel: () => void;
-}) {
+export function CreateUserDialog({ onDone, onCancel }: { onDone: Done; onCancel: () => void }) {
   const [create, { isLoading }] = useCreateUserMutation();
   const {
     register,
@@ -93,7 +81,6 @@ export function CreateUserDialog({
       phone_number: '',
       initial_password: '',
       role: 'operator_staff',
-      operator_id: '',
       staff_role: 'technician',
     },
   });
@@ -109,7 +96,7 @@ export function CreateUserDialog({
     const res = await create(
       v.role === 'admin'
         ? { ...base, role: 'admin' }
-        : { ...base, role: 'operator_staff', operator_id: v.operator_id, staff_role: v.staff_role },
+        : { ...base, role: 'operator_staff', staff_role: v.staff_role },
     );
     if ('error' in res)
       return setError(userErrorField(res.error) ?? 'root.server', {
@@ -127,21 +114,8 @@ export function CreateUserDialog({
       onCancel={onCancel}
       onConfirm={() => void handleSubmit(onValid)()}
     >
-      <Field label="Vai trò">
-        {(a11y) => (
-          <select {...a11y} {...register('role')} className="input">
-            <option value="operator_staff">Nhân viên đơn vị vận hành</option>
-            <option value="admin">Quản trị viên</option>
-          </select>
-        )}
-      </Field>
-      {staff && (
-        <OperatorFields
-          operators={operators}
-          register={register as never}
-          error={errors.operator_id?.message}
-        />
-      )}
+      <RoleSelect register={register as never} />
+      {staff && <StaffRoleField register={register as never} />}
       <Field label="Email" error={errors.email?.message}>
         {(a11y) => <input {...a11y} {...register('email')} className="input" type="email" />}
       </Field>
@@ -232,12 +206,10 @@ export function EditUserDialog({
 
 export function RoleDialog({
   user,
-  operators,
   onDone,
   onCancel,
 }: {
   user: UserAccount;
-  operators: PlatformOperator[];
   onDone: Done;
   onCancel: () => void;
 }) {
@@ -253,7 +225,6 @@ export function RoleDialog({
     mode: 'onTouched',
     defaultValues: {
       role: user.role === 'admin' ? 'admin' : 'operator_staff',
-      operator_id: user.operator?.id ?? '',
       staff_role: user.staff_role ?? 'technician',
     },
   });
@@ -265,10 +236,10 @@ export function RoleDialog({
       body:
         v.role === 'admin'
           ? { role: 'admin' }
-          : { role: 'operator_staff', operator_id: v.operator_id, staff_role: v.staff_role },
+          : { role: 'operator_staff', staff_role: v.staff_role },
     });
     if ('error' in res)
-      return setError(userErrorField(res.error) === 'operator_id' ? 'operator_id' : 'root.server', {
+      return setError('root.server', {
         type: 'server',
         message: userError(res.error),
       });
@@ -286,21 +257,8 @@ export function RoleDialog({
       <p>
         Mỗi tài khoản chỉ có một vai trò. Phiên đăng nhập hiện tại của người này sẽ hết hiệu lực.
       </p>
-      <Field label="Vai trò">
-        {(a11y) => (
-          <select {...a11y} {...register('role')} className="input">
-            <option value="operator_staff">Nhân viên đơn vị vận hành</option>
-            <option value="admin">Quản trị viên</option>
-          </select>
-        )}
-      </Field>
-      {staff && (
-        <OperatorFields
-          operators={operators}
-          register={register as never}
-          error={errors.operator_id?.message}
-        />
-      )}
+      <RoleSelect register={register as never} />
+      {staff && <StaffRoleField register={register as never} />}
       <FieldError message={errors.root?.server?.message} />
     </ConfirmDialog>
   );

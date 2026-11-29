@@ -1,6 +1,7 @@
 /**
  * Device registry (admin only): every registered charge point of the platform with its model,
- * firmware, rated power, warranty and lifecycle, filtered by lifecycle and paged. "Đăng ký trụ"
+ * firmware, rated power, warranty and lifecycle; searched by serial, code or model, filtered by
+ * lifecycle and paged. "Chờ đưa vào vận hành" shows only serials not onboarded yet. "Đăng ký trụ"
  * adds a serial, after which an operator can onboard it. Registered rows cannot be edited here.
  */
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -10,6 +11,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import type { ChargePointLifecycle, RegistryChargePoint } from '@powerme/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { useDebounced } from '../../core/search/search';
 import { Field, FieldError } from '../../components/Field';
 import {
   REGISTRY_PAGE_SIZE,
@@ -25,10 +27,11 @@ import {
   type RegisterValues,
 } from '../../features/registry/schema';
 import { DataTable, EmptyState } from '../../ui/DataTable';
-import { FilterBar, SelectFilter } from '../../ui/FilterBar';
+import { FilterBar, SearchInput, SelectFilter } from '../../ui/FilterBar';
 import { Notice, type Note } from '../../ui/Notice';
 import { PageHeader } from '../../ui/PageHeader';
 import { Pager, pageCount } from '../../ui/Pager';
+import { QueueSwitch } from '../../ui/QueueSwitch';
 import { StatusBadge } from '../../ui/StatusBadge';
 
 const LIFECYCLE_TONE: Record<ChargePointLifecycle, string> = {
@@ -59,7 +62,7 @@ function RegisterDialog({
   } = useForm<RegisterForm, unknown, RegisterValues>({
     resolver: zodResolver(registerSchema),
     mode: 'onTouched',
-    defaultValues: { serial_number: '', model: '', rated_power_kw: '' },
+    defaultValues: { serial_number: '', model: '', rated_power_kw: '60' },
   });
 
   async function onValid(v: RegisterValues) {
@@ -102,7 +105,7 @@ function RegisterDialog({
           <input {...a11y} {...register('model')} className="input" maxLength={MAX_MODEL + 10} />
         )}
       </Field>
-      <Field label="Công suất định mức, kW (tuỳ chọn)" error={errors.rated_power_kw?.message}>
+      <Field label="Công suất định mức (kW)" error={errors.rated_power_kw?.message}>
         {(a11y) => (
           <input {...a11y} {...register('rated_power_kw')} className="input" inputMode="decimal" />
         )}
@@ -129,14 +132,10 @@ function RegistryRow({ cp }: { cp: RegistryChargePoint }) {
         <StatusBadge tone={LIFECYCLE_TONE[cp.lifecycle]}>{LIFECYCLE[cp.lifecycle]}</StatusBadge>
       </Table.Td>
       <Table.Td>
-        {cp.operator ? (
+        {cp.site ? (
           <>
-            {cp.operator.legal_name}
-            {cp.site && (
-              <div className="muted small">
-                {cp.site.site_code} · {cp.site.site_name}
-              </div>
-            )}
+            {cp.site.site_name}
+            <div className="muted small">{cp.site.site_code}</div>
           </>
         ) : (
           dash
@@ -147,15 +146,23 @@ function RegistryRow({ cp }: { cp: RegistryChargePoint }) {
   );
 }
 
+type View = 'all' | 'pending';
+
 export function DeviceRegistryPage() {
+  const [view, setView] = useState<View>('all');
   const [lifecycle, setLifecycle] = useState<ChargePointLifecycle | ''>('');
+  const [search, setSearch] = useState('');
+  const q = useDebounced(search.trim());
   const [page, setPage] = useState(1);
   const [dialog, setDialog] = useState(false);
   const [note, setNote] = useState<Note>(null);
+  const shown = view === 'pending' ? 'registered' : lifecycle;
   const { data, error, isLoading } = useAdminRegistryQuery({
     page,
-    ...(lifecycle ? { lifecycle } : {}),
+    ...(shown ? { lifecycle: shown } : {}),
+    ...(q ? { q } : {}),
   });
+  const pending = useAdminRegistryQuery({ page: 1, lifecycle: 'registered' }).data?.total;
   const total = data?.total ?? 0;
   const pages = pageCount(total, REGISTRY_PAGE_SIZE);
   if (data && page > pages) setPage(pages);
@@ -180,20 +187,49 @@ export function DeviceRegistryPage() {
         }
       />
       <FilterBar>
-        <SelectFilter
-          label="Vòng đời"
-          value={lifecycle}
-          options={[
-            ['', 'Tất cả'],
-            ...(Object.keys(LIFECYCLE) as ChargePointLifecycle[]).map(
-              (l) => [l, LIFECYCLE[l]] as const,
-            ),
-          ]}
+        <QueueSwitch
+          label="Nhóm trụ"
+          value={view}
           onChange={(v) => {
-            setLifecycle(v);
+            setView(v);
+            setPage(1);
+          }}
+          items={[
+            { key: 'all', label: 'Tất cả' },
+            {
+              key: 'pending',
+              label: 'Chờ đưa vào vận hành',
+              count: pending,
+              countLabel: 'trụ chờ đưa vào vận hành',
+            },
+          ]}
+        />
+        <SearchInput
+          label="Tìm trụ"
+          value={search}
+          maxLength={48}
+          placeholder="Số seri, mã hiển thị hoặc dòng máy"
+          onChange={(v) => {
+            setSearch(v);
             setPage(1);
           }}
         />
+        {view === 'all' && (
+          <SelectFilter
+            label="Vòng đời"
+            value={lifecycle}
+            options={[
+              ['', 'Tất cả'],
+              ...(Object.keys(LIFECYCLE) as ChargePointLifecycle[]).map(
+                (l) => [l, LIFECYCLE[l]] as const,
+              ),
+            ]}
+            onChange={(v) => {
+              setLifecycle(v);
+              setPage(1);
+            }}
+          />
+        )}
       </FilterBar>
       {note && <Notice tone={note.tone}>{note.text}</Notice>}
       {isLoading ? (
@@ -202,7 +238,11 @@ export function DeviceRegistryPage() {
         <Notice tone="error">{registryError(error)}</Notice>
       ) : !data || data.items.length === 0 ? (
         <EmptyState>
-          {lifecycle ? 'Không có trụ nào khớp bộ lọc.' : 'Chưa có trụ nào được đăng ký.'}
+          {q || lifecycle
+            ? 'Không có trụ nào khớp ô tìm kiếm và bộ lọc.'
+            : view === 'pending'
+              ? 'Không có trụ nào chờ đưa vào vận hành.'
+              : 'Chưa có trụ nào được đăng ký.'}
         </EmptyState>
       ) : (
         <DataTable
@@ -226,7 +266,7 @@ export function DeviceRegistryPage() {
               <Table.Th scope="col">Công suất (kW)</Table.Th>
               <Table.Th scope="col">Bảo hành đến</Table.Th>
               <Table.Th scope="col">Vòng đời</Table.Th>
-              <Table.Th scope="col">Đơn vị vận hành / trạm</Table.Th>
+              <Table.Th scope="col">Trạm sạc</Table.Th>
               <Table.Th scope="col">Ngày đăng ký</Table.Th>
             </Table.Tr>
           </Table.Thead>

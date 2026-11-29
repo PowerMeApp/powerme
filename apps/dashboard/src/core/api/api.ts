@@ -37,7 +37,6 @@ import type {
   NetworkQuery,
   OnboardRequest,
   OnboardResult,
-  SimulatorConnectResult,
   OperatorFaultList,
   PlatformOperatorPage,
   Promotion,
@@ -80,21 +79,25 @@ import { loggedOut, tokenRefreshed, type AuthState } from '../auth/authSlice';
 import { env } from '../config/env';
 
 /** Rows per page on screen 21. */
-export const FAULT_PAGE_SIZE = 20;
+export const FAULT_PAGE_SIZE = 10;
 /** Rows per page on screen 23. */
-export const SESSION_PAGE_SIZE = 20;
+export const SESSION_PAGE_SIZE = 10;
 /** Rows per page on screen 18. */
-export const CHARGE_POINT_PAGE_SIZE = 20;
+export const CHARGE_POINT_PAGE_SIZE = 10;
 /** Rows per page of the transaction list on screen 35. */
-export const TRANSACTION_PAGE_SIZE = 20;
+export const TRANSACTION_PAGE_SIZE = 10;
 /** Rows per page on screen 30. */
-export const RFID_PAGE_SIZE = 20;
+export const RFID_PAGE_SIZE = 10;
 /** Rows per page on screen 28. */
-export const USER_PAGE_SIZE = 20;
+export const USER_PAGE_SIZE = 10;
 /** Rows per page on screen 31. */
-export const NETWORK_PAGE_SIZE = 20;
+export const NETWORK_PAGE_SIZE = 10;
 /** Rows per page of the device registry. */
-export const REGISTRY_PAGE_SIZE = 20;
+export const REGISTRY_PAGE_SIZE = 10;
+/** Rows per page of "Chờ đưa vào vận hành" on the charge point list. */
+export const UNASSIGNED_PAGE_SIZE = 5;
+/** Serial suggestions shown under the serial field of the onboarding page. */
+export const SERIAL_SUGGESTION_SIZE = 10;
 /** Matches shown by the driver picker of screen 30. */
 export const DRIVER_SEARCH_SIZE = 10;
 
@@ -211,6 +214,7 @@ export const api = createApi({
     'Promotion',
     'User',
     'Billing',
+    'Unassigned',
   ],
   endpoints: (b) => ({
     login: b.mutation<LoginResponse, LoginRequest>({
@@ -284,17 +288,30 @@ export const api = createApi({
     operatorSites: b.query<SitePage, void>({ query: () => 'operator/v1/sites?page_size=100' }),
     onboardChargePoint: b.mutation<OnboardResult, OnboardRequest>({
       query: (body) => ({ url: 'operator/v1/charge-points/onboard', method: 'POST', body }),
-      invalidatesTags: ['ChargePoint', 'Summary'],
+      invalidatesTags: ['ChargePoint', 'Summary', 'Unassigned', 'Registry'],
     }),
-    // QA-13 (staging only): hand the just-shown credential to the simulator HMI so the charge point
-    // connects without copying. Only offered when the onboard response has simulator_available.
-    connectSimulator: b.mutation<SimulatorConnectResult, { id: string; password: string }>({
-      query: ({ id, password }) => ({
-        url: `operator/v1/charge-points/${id}/simulator`,
+    // Serials the admin registered that are not onboarded yet ("Chờ đưa vào vận hành").
+    // Also the serial suggestions of the onboarding page (`q` = what was typed, prefix match).
+    unassignedChargePoints: b.query<
+      RegistryChargePointPage,
+      { page: number; q?: string; pageSize?: number }
+    >({
+      query: ({ page, q, pageSize = UNASSIGNED_PAGE_SIZE }) => {
+        const p = new URLSearchParams();
+        if (q?.trim()) p.set('q', q.trim());
+        p.set('page', String(page));
+        p.set('page_size', String(pageSize));
+        return `operator/v1/charge-points/unassigned?${p}`;
+      },
+      providesTags: ['Unassigned'],
+    }),
+    // A new password for a charge point still waiting for its first connection ("Cấp lại mật khẩu").
+    reissueCredential: b.mutation<OnboardResult, string>({
+      query: (id) => ({
+        url: `operator/v1/charge-points/${id}/credential`,
         method: 'POST',
-        body: { password },
+        body: {},
       }),
-      invalidatesTags: ['ChargePoint', 'Summary'],
     }),
     // Screen 24 (FE-06, UC-OPS-06/07): the Operator's tariff schedule and promotions.
     operatorTariffs: b.query<TariffScheduleView, void>({
@@ -410,11 +427,12 @@ export const api = createApi({
     // one also changes the charge point counts of the admin home page.
     adminRegistry: b.query<
       RegistryChargePointPage,
-      { page: number; lifecycle?: ChargePointLifecycle }
+      { page: number; lifecycle?: ChargePointLifecycle; q?: string }
     >({
-      query: ({ page, lifecycle }) => {
+      query: ({ page, lifecycle, q }) => {
         const p = new URLSearchParams();
         if (lifecycle) p.set('lifecycle', lifecycle);
+        if (q?.trim()) p.set('q', q.trim());
         p.set('page', String(page));
         p.set('page_size', String(REGISTRY_PAGE_SIZE));
         return `admin/v1/charge-points?${p}`;
@@ -562,7 +580,8 @@ export const {
   useOperatorChargePointQuery,
   useOperatorSitesQuery,
   useOnboardChargePointMutation,
-  useConnectSimulatorMutation,
+  useUnassignedChargePointsQuery,
+  useReissueCredentialMutation,
   useOperatorTariffsQuery,
   usePutTariffsMutation,
   useOperatorPromotionsQuery,

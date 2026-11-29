@@ -153,9 +153,7 @@ describe('Doanh thu (màn 25, Operator)', () => {
       'href',
       '/operator/revenue',
     );
-    const crumbs = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
-    expect(crumbs.getByRole('link', { name: 'Tổng quan' })).toHaveAttribute('href', '/operator');
-    expect(crumbs.getByText('Doanh thu')).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
   });
 
   it('by day: every day of the period is listed, empty ones as 0', async () => {
@@ -319,31 +317,28 @@ describe('Doanh thu (màn 25, Operator)', () => {
 });
 
 describe('Giao dịch & doanh thu (màn 35, Admin)', () => {
-  it('groups by Operator; names are plain text (Admin has no Operator pages); nav link', async () => {
+  it('groups by station by default (one company: no "by Operator"); names are plain text; nav link', async () => {
     const seen = fakeCsms({
       [AD]: ok(
         report({
-          group_by: 'operator',
-          rows: [row({ key: '3', operator_id: '3', operator_name: 'SaiGon EV' })],
+          group_by: 'site',
+          rows: [row({ key: '5', site_id: '5', site_name: 'Trạm Demo Q1' })],
         }),
       ),
     });
     renderApp(`/admin/revenue${PERIOD}`, session(ADMIN));
-    const r = within(await screen.findByRole('row', { name: 'SaiGon EV' }));
+    const r = within(await screen.findByRole('row', { name: 'Trạm Demo Q1' }));
     expect(r.queryByRole('link')).toBeNull();
     expect(r.queryByRole('button')).toBeNull();
     expect(seen[0]).toMatchObject({
       path: '/api/admin/v1/revenue',
-      search: `${PERIOD}&group_by=operator`,
+      search: `${PERIOD}&group_by=site`,
     });
+    expect(screen.queryByRole('option', { name: 'Đơn vị vận hành' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Giao dịch & doanh thu' })).toHaveAttribute(
       'href',
       '/admin/revenue',
     );
-    expect(
-      within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', {
-        name: 'Tổng quan',
-      }),
-    ).toHaveAttribute('href', '/admin');
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
   });
 });

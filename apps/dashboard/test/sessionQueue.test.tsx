@@ -51,12 +51,12 @@ const unattributedPage = {
     ],
     total: 2,
     page: 1,
-    page_size: 20,
+    page_size: 10,
   },
 };
 const reviewPage = {
   status: 200,
-  body: { queue: 'review', items: [review], total: 1, page: 1, page_size: 20 },
+  body: { queue: 'review', items: [review], total: 1, page: 1, page_size: 10 },
 };
 
 describe('Phiên cần xử lý (màn 23)', () => {
@@ -82,11 +82,9 @@ describe('Phiên cần xử lý (màn 23)', () => {
     expect(free.getByRole('button', { name: 'Gán tài xế' })).toBeDisabled();
     expect(free.getByText(/Sạc miễn phí — không bao giờ tính tiền/)).toBeInTheDocument();
     expect(free.getByRole('button', { name: 'Đóng' })).toBeEnabled();
-    expect(seen[0]).toMatchObject({ search: '?queue=unattributed&page=1&page_size=20' });
-    // FE-07 look: breadcrumb and Vietnamese names.
-    const crumbs = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
-    expect(crumbs.getByRole('link', { name: 'Tổng quan' })).toHaveAttribute('href', '/operator');
-    expect(crumbs.getByText('Phiên cần xử lý')).toHaveAttribute('aria-current', 'page');
+    expect(seen[0]).toMatchObject({ search: '?queue=unattributed&page=1&page_size=10' });
+    // Top-level page: no breadcrumb; Vietnamese names.
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
     expect(screen.getByRole('columnheader', { name: 'Trụ sạc · trạm sạc' })).toBeInTheDocument();
     expect(row.getByText(/Súng 1/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Phiên cần xử lý' })).toHaveAttribute(
@@ -171,7 +169,7 @@ describe('Phiên cần xử lý (màn 23)', () => {
     );
     expect(row.getByText(/Tính tiền/)).toBeInTheDocument(); // not the raw csms_billed
     expect(row.queryByText(/csms_billed/)).toBeNull();
-    expect(seen[0]).toMatchObject({ search: '?queue=review&page=1&page_size=20' });
+    expect(seen[0]).toMatchObject({ search: '?queue=review&page=1&page_size=10' });
     await user.click(row.getByRole('button', { name: 'Chốt đối soát' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Chốt đối soát phiên #107' }));
     await user.type(dialog.getByLabelText('Ghi chú (bắt buộc)'), 'Đã xem ảnh công tơ');
@@ -188,14 +186,14 @@ describe('Phiên cần xử lý (màn 23)', () => {
     const seen = fakeCsms({
       [LIST]: {
         status: 200,
-        body: { queue: 'review', items: [], total: 0, page: 1, page_size: 20 },
+        body: { queue: 'review', items: [], total: 0, page: 1, page_size: 10 },
       },
     });
     const { user } = renderApp('/operator/sessions?queue=review', session(STAFF));
     expect(await screen.findByText('Không có phiên nào cần xem lại.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Chưa gắn tài xế' }));
     await waitFor(() =>
-      expect(seen.some((r) => r.search === '?queue=unattributed&page=1&page_size=20')).toBe(true),
+      expect(seen.some((r) => r.search === '?queue=unattributed&page=1&page_size=10')).toBe(true),
     );
   });
 

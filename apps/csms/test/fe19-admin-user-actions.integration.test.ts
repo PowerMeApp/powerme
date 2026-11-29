@@ -146,6 +146,28 @@ describeDb('FE-19 admin user actions (screen 28, UC-ADM-01/02)', () => {
     expect((await call('GET', '/admin/v1/me', token)).status).toBe(200);
   });
 
+  it('POST without operator_id: the staff account joins the company Operator (single company)', async () => {
+    // A load-test Operator inserted first must never be picked.
+    await q(
+      "INSERT INTO operators(tax_code,legal_name) VALUES('LOADTEST01','Lab') ON CONFLICT DO NOTHING",
+    );
+    const r = await call(
+      'POST',
+      '/admin/v1/users',
+      adminToken,
+      staffBody({ email: 'auto.op@fe19.test', phone_number: null, operator_id: undefined }),
+    );
+    expect(r.status).toBe(201);
+    expect(r.body.operator).toEqual({ id: operatorId, legal_name: 'FE19 Operator' });
+    const bad = await call(
+      'POST',
+      '/admin/v1/users',
+      adminToken,
+      staffBody({ email: 'auto.op2@fe19.test', phone_number: null, operator_id: 7 }),
+    );
+    expect([bad.status, bad.body.error]).toEqual([400, 'invalid_input']);
+  });
+
   it('POST errors: email / phone taken, unknown Operator, bad role fields or password', async () => {
     for (const [body, status, code] of [
       [staffBody({ email: 'TECH.NEW@fe19.test', phone_number: null }), 409, 'email_taken'],

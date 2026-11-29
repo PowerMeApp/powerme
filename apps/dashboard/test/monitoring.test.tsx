@@ -78,7 +78,7 @@ const SUMMARY_URL = 'GET /api/operator/v1/summary';
 const LIST_URL = 'GET /api/operator/v1/charge-points';
 const page = (items: OperatorChargePoint[], total = items.length, p = 1) => ({
   status: 200,
-  body: { items, total, page: p, page_size: 20 },
+  body: { items, total, page: p, page_size: 10 },
 });
 
 describe('Tổng quan vận hành (màn 17)', () => {
@@ -156,15 +156,16 @@ describe('Danh sách trụ sạc (màn 18)', () => {
       'href',
       '/operator/charge-points',
     );
-    // FE-07: breadcrumb, and the station name opens the station page.
-    const crumbs = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
-    expect(crumbs.getByRole('link', { name: 'Tổng quan' })).toHaveAttribute('href', '/operator');
-    expect(crumbs.getByText('Trụ sạc')).toHaveAttribute('aria-current', 'page');
+    // A top-level page has no breadcrumb (it would only repeat the title); the station name opens
+    // the station page.
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
     expect(row.getByRole('link', { name: 'Trạm sạc demo Quận 1' })).toHaveAttribute(
       'href',
       '/operator/stations/1',
     );
-    expect(seen[0]).toMatchObject({ search: '?page=1&page_size=20' });
+    expect(seen.find((r) => r.path === '/api/operator/v1/charge-points')).toMatchObject({
+      search: '?page=1&page_size=10',
+    });
   });
 
   it('[TC-BRP52-05] T150: a charge point whose offline card authorisation is not confirmed off shows a warning badge', async () => {
@@ -189,21 +190,54 @@ describe('Danh sách trụ sạc (màn 18)', () => {
     expect(safe.queryByText('Rủi ro thẻ khi mất kết nối')).toBeNull();
   });
 
+  it('the station filter sends site_id from page 1', async () => {
+    const station = (id: string, code: string, name: string) => ({
+      id,
+      site_code: code,
+      site_name: name,
+      address: null,
+      vinfast_only: false,
+      latitude: null,
+      longitude: null,
+    });
+    const seen = fakeCsms({
+      [LIST_URL]: page([cp()]),
+      'GET /api/operator/v1/sites': {
+        status: 200,
+        body: {
+          items: [station('1', 'Q1', 'Trạm Q1'), station('2', 'Q7', 'Trạm Q7')],
+          total: 2,
+          page: 1,
+          page_size: 100,
+        },
+      },
+    });
+    const { user } = renderApp('/operator/charge-points', session(STAFF));
+    await screen.findByRole('row', { name: 'Trụ sạc PM-D1-HCM-0001' });
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Trạm sạc' }),
+      await screen.findByRole('option', { name: 'Q7 · Trạm Q7' }),
+    );
+    await waitFor(() =>
+      expect(seen.some((r) => r.search === '?site_id=2&page=1&page_size=10')).toBe(true),
+    );
+  });
+
   it('filters send online / lifecycle from page 1; the pager asks for page 2', async () => {
     const seen = fakeCsms({ [LIST_URL]: page([cp()], 25) });
     const { user } = renderApp('/operator/charge-points', session(STAFF));
     await screen.findByRole('row', { name: 'Trụ sạc PM-D1-HCM-0001' });
-    expect(screen.getByText('Trang 1 / 2')).toBeInTheDocument();
+    expect(screen.getByText('Trang 1 / 3')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Sau ›' }));
-    await waitFor(() => expect(seen.some((r) => r.search === '?page=2&page_size=20')).toBe(true));
+    await waitFor(() => expect(seen.some((r) => r.search === '?page=2&page_size=10')).toBe(true));
     await user.selectOptions(screen.getByRole('combobox', { name: 'Kết nối' }), 'Mất kết nối');
     await waitFor(() =>
-      expect(seen.some((r) => r.search === '?online=false&page=1&page_size=20')).toBe(true),
+      expect(seen.some((r) => r.search === '?online=false&page=1&page_size=10')).toBe(true),
     );
     await user.selectOptions(screen.getByRole('combobox', { name: 'Vòng đời' }), 'Đã gỡ');
     await waitFor(() =>
       expect(
-        seen.some((r) => r.search === '?lifecycle=decommissioned&online=false&page=1&page_size=20'),
+        seen.some((r) => r.search === '?lifecycle=decommissioned&online=false&page=1&page_size=10'),
       ).toBe(true),
     );
   });
@@ -214,7 +248,7 @@ describe('Danh sách trụ sạc (màn 18)', () => {
     await screen.findByText('Không có trụ sạc nào khớp bộ lọc.');
     await user.type(screen.getByRole('searchbox', { name: 'Tìm trạm sạc' }), 'Trạm Q1');
     await waitFor(() =>
-      expect(seen.some((r) => r.search === '?site_q=Tr%E1%BA%A1m+Q1&page=1&page_size=20')).toBe(
+      expect(seen.some((r) => r.search === '?site_q=Tr%E1%BA%A1m+Q1&page=1&page_size=10')).toBe(
         true,
       ),
     );
@@ -224,7 +258,7 @@ describe('Danh sách trụ sạc (màn 18)', () => {
     await waitFor(() =>
       expect(
         seen.some(
-          (r) => r.search === '?charge_point_q=0001&site_q=Tr%E1%BA%A1m+Q1&page=1&page_size=20',
+          (r) => r.search === '?charge_point_q=0001&site_q=Tr%E1%BA%A1m+Q1&page=1&page_size=10',
         ),
       ).toBe(true),
     );

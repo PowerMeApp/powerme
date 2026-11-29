@@ -30,7 +30,7 @@ async function submit(user: ReturnType<typeof renderApp>['user'], email: string)
 
 describe('Đăng nhập (màn 16 / 26) và phân quyền', () => {
   it.each([
-    ['/operator', '/operator/login', 'Đăng nhập Trang đơn vị vận hành'],
+    ['/operator', '/operator/login', 'Đăng nhập Trang vận hành'],
     ['/admin/anything', '/admin/login', 'Đăng nhập Trang quản trị'],
   ])('chưa đăng nhập: %s → %s', async (from, to, heading) => {
     fakeCsms({});
@@ -49,7 +49,7 @@ describe('Đăng nhập (màn 16 / 26) và phân quyền', () => {
     expect(await screen.findByRole('heading', { name: 'Tổng quan vận hành' })).toBeInTheDocument();
     expect(currentPath()).toBe('/operator');
     expect(await screen.findByText(/Xin chào Trần Trọng Nghĩa/)).toBeInTheDocument();
-    expect(screen.getByText('Quản lý · SaiGon EV Partners')).toBeInTheDocument();
+    expect(screen.getByText('Đơn vị vận hành · Quản lý')).toBeInTheDocument();
     expect(seen[0]).toMatchObject({
       method: 'POST',
       path: '/api/auth/v1/login',
@@ -161,7 +161,7 @@ describe('Đăng nhập (màn 16 / 26) và phân quyền', () => {
         // Màn tổng quan (FE-03) cũng gọi /summary; test này không quan tâm số liệu của nó.
         if (path === '/api/operator/v1/summary')
           return json(404, { error: 'not_found', detail: 'not_found' });
-        return json(200, { items: [], total: 0, page: 1, page_size: 20 });
+        return json(200, { items: [], total: 0, page: 1, page_size: 10 });
       }) as typeof fetch;
       const { store } = renderApp('/operator', withRefresh());
       void store.dispatch(api.endpoints.operatorFaults.initiate({ status: 'open', page: 1 }));

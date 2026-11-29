@@ -95,7 +95,8 @@ function searchFields(groupBy: RevenueGroupBy, inStation: boolean): SearchField[
 
 const GROUPS: Record<RevenueScope, readonly RevenueGroupBy[]> = {
   operator: ['charge_point', 'site', 'day'],
-  admin: ['operator', 'site', 'charge_point', 'day'],
+  // One company: no "by Operator" grouping.
+  admin: ['site', 'charge_point', 'day'],
 };
 
 function Totals({ report }: { report: RevenueReport }) {
@@ -153,9 +154,6 @@ function NameCell({
         <span className="cell-title">{label}</span>
       )}
       {groupBy === 'charge_point' && station && <div className="muted small">{station}</div>}
-      {scope === 'admin' && groupBy !== 'operator' && row.operator_name && (
-        <div className="muted small">{row.operator_name}</div>
-      )}
     </Table.Td>
   );
 }

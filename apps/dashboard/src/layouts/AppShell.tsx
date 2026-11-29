@@ -22,8 +22,7 @@ import { Icon } from '../components/Icon';
 import { useOperatorSummaryQuery } from '../core/api/api';
 import { loggedOut, loginPath } from '../core/auth/authSlice';
 import { useAppDispatch, useAppSelector } from '../core/store/store';
-
-const STAFF_ROLE = { manager: 'Quản lý', technician: 'Kỹ thuật viên' } as const;
+import { ROLE, STAFF_ROLE } from '../features/users/format';
 
 function Item({
   to,
@@ -91,7 +90,7 @@ export function AppShell() {
           <UnstyledButton
             className="brand"
             onClick={() => navigate(home)}
-            aria-label={`PowerMe, ${admin ? 'Trang quản trị' : 'Trang đơn vị vận hành'}`}
+            aria-label={`PowerMe, ${admin ? 'Trang quản trị' : 'Trang vận hành'}`}
           >
             <img
               className="brand-mark"
@@ -104,9 +103,7 @@ export function AppShell() {
               <span className="brand-name">
                 Power<b>Me</b>
               </span>
-              <span className="brand-sub">
-                {admin ? 'Trang quản trị' : 'Trang đơn vị vận hành'}
-              </span>
+              <span className="brand-sub">{admin ? 'Trang quản trị' : 'Trang vận hành'}</span>
             </span>
           </UnstyledButton>
           <div className="spacer" />
@@ -114,8 +111,8 @@ export function AppShell() {
             {user.full_name}
             <small>
               {admin
-                ? 'Quản trị viên · toàn nền tảng'
-                : `${user.staff_role ? STAFF_ROLE[user.staff_role] : 'Operator'} · ${user.operator_name ?? ''}`}
+                ? ROLE.admin
+                : `${ROLE.operator_staff}${user.staff_role ? ` · ${STAFF_ROLE[user.staff_role]}` : ''}`}
             </small>
           </div>
         </Group>

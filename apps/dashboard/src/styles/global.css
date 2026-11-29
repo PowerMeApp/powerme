@@ -637,7 +637,19 @@ textarea.input {
   margin: 2px 0 0;
 }
 
-/* ---- onboarding sheet ---- */
+/* ---- onboarding page ---- */
+.onboarding-card {
+  max-width: 760px;
+}
+.onboarding-form,
+.credential-block {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.onboarding-form fieldset legend {
+  padding: 0 8px;
+}
 .connectors,
 .tariff-rows {
   display: flex;
@@ -685,14 +697,6 @@ textarea.input {
   background: var(--teal-soft);
   font-family: var(--font-mono);
   word-break: break-all;
-}
-
-/* QA-13: "Nối bằng simulator" (staging only) under the credential */
-.simulator-connect {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
 }
 
 /* ---- tariff editor ---- */
