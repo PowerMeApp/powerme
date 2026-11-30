@@ -124,6 +124,9 @@ export async function searchStations(
 ): Promise<StationSearchResult> {
   if (!input || typeof input !== 'object' || Array.isArray(input))
     throw new ChargingError('invalid_search');
+  // Old APKs send smart/target80 without SoC or route consent; keep ordinary discovery.
+  if (input.sort === 'smart' && input.socPercent === undefined && !deferRanking)
+    input = { ...input, sort: input.latitude === undefined ? 'name' : 'distance' };
   const {
     query = '',
     latitude,
@@ -139,8 +142,8 @@ export async function searchStations(
     pageSize = input.sort === 'smart' && input.socPercent === undefined ? 3 : 20,
     includeVinfastOnly = false,
     socPercent,
-    targetSocPercent,
   } = input;
+  const targetSocPercent = socPercent === undefined ? undefined : input.targetSocPercent;
   const located = latitude !== undefined || longitude !== undefined;
   if (
     typeof query !== 'string' ||
@@ -159,8 +162,7 @@ export async function searchStations(
     typeof includeVinfastOnly !== 'boolean' ||
     (targetSocPercent !== undefined &&
       (!Number.isFinite(targetSocPercent) ||
-        socPercent === undefined ||
-        targetSocPercent <= socPercent ||
+        targetSocPercent <= socPercent! ||
         targetSocPercent > 100)) ||
     (socPercent !== undefined &&
       (!Number.isFinite(socPercent) || socPercent < 0 || socPercent > 100)) ||
@@ -331,11 +333,14 @@ export async function searchStations(
     c,
     row.items.map((s) => s.operator_id),
   );
-  const timeLeft = await readTimeLeftBatch(
-    c,
-    row.items.flatMap((st) => st.connectors.map((c) => c.connector_id)),
-    staleAfterMs,
-  );
+  const timeLeft =
+    smart || availability === 'freeing_soon'
+      ? await readTimeLeftBatch(
+          c,
+          row.items.flatMap((st) => st.connectors.map((c) => c.connector_id)),
+          staleAfterMs,
+        )
+      : new Map<string, TimeLeftEstimate>();
   const items = row.items.map(({ max_tariff_vnd: _maxTariff, ...rest }) => {
     for (const connector of rest.connectors) {
       connector.vehicle_fit = vehicleFit(

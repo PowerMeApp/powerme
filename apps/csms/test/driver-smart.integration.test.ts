@@ -520,15 +520,20 @@ function withoutEstimateClocks(value: unknown): any {
         await q("UPDATE charge_points SET lifecycle='disabled' WHERE id=$1", [site.cp]);
     }
   });
-  it('road-nearest requires origin and explicit route consent, not battery data', async () => {
-    expect((await get(paths('stations') + '&sort=smart&location_consent=true')).body).toMatchObject(
-      { items: [], nearest_unavailable_reason: 'no_location', ranking_source: 'unavailable' },
-    );
-    expect((await get(search('&sort=smart'))).body).toMatchObject({
-      items: [],
-      nearest_unavailable_reason: 'location_consent_required',
-      selection_mode: 'road_nearest',
-    });
+  it('keeps ordinary discovery without origin or route consent for old clients', async () => {
+    const unlocated = await get(paths('stations') + '&sort=smart&location_consent=true');
+    expect(unlocated.body.items.length).toBeGreaterThan(0);
+    expect(unlocated.body.selection_mode).toBeUndefined();
+    for (const consent of ['', '&location_consent=false']) {
+      const legacy = await get(search('&sort=smart&target_soc_percent=80' + consent));
+      const ordinary = await get(search('&sort=distance'));
+      expect(legacy.status).toBe(200);
+      expect(legacy.body).toEqual(ordinary.body);
+      expect(legacy.body.items.length).toBeGreaterThan(0);
+      expect(legacy.body.selection_mode).toBeUndefined();
+      expect(legacy.body.ranking_source).toBeUndefined();
+      expect(legacy.body.items.every((s: any) => s.road_estimate === undefined)).toBe(true);
+    }
     expect(calls).toBe(0);
     const got = await get(search('&sort=smart&location_consent=true&page_size=3'));
     expect(got.body.items).toHaveLength(3);
@@ -593,13 +598,28 @@ function withoutEstimateClocks(value: unknown): any {
     expect(calls).toBe(25);
   });
 
+  it.each(['suspended', 'closed'])(
+    'rejects a still-valid JWT for %s account on time-left',
+    async (status) => {
+      const path = `/connectors/${fixture.sites[0]!.connector}/time-left`;
+      expect((await get(path)).status).toBe(200);
+      await q('UPDATE users SET account_status=$1 WHERE id=$2', [status, fixture.driver]);
+      try {
+        expect((await get(path)).status).toBe(403);
+        expect(calls).toBe(0);
+      } finally {
+        await q("UPDATE users SET account_status='active' WHERE id=$1", [fixture.driver]);
+      }
+    },
+  );
+
   const arrivalSearch = (extra = '') =>
     search('&sort=smart&soc_percent=50&location_consent=true' + extra);
-  it('no SoC preserves normal search; legacy target is no longer supported', async () => {
+  it('no SoC ignores legacy target while current-SoC targets stay validated', async () => {
     const a = await get(search());
     expect(a.status).toBe(200);
     expect(a.body.estimate).toBeNull();
-    expect((await get(search('&target_soc_percent=70'))).status).toBe(400);
+    expect((await get(search('&target_soc_percent=80'))).status).toBe(200);
     for (const target of ['49', '50', '100.01', 'NaN', 'Infinity', '']) {
       expect((await get(arrivalSearch('&target_soc_percent=' + target))).status).toBe(400);
     }
@@ -1074,7 +1094,7 @@ function withoutEstimateClocks(value: unknown): any {
   it('arrival-energy contract keeps request intent, exact SoC, cost and unknown forecasts', async () => {
     for (const soc of [0, 80, 90, 100])
       expect((await get(search(`&sort=smart&soc_percent=${soc}`))).status).toBe(200);
-    expect((await get(search('&sort=smart&target_soc_percent=1'))).status).toBe(400);
+    expect((await get(search('&sort=smart&target_soc_percent=1'))).status).toBe(200);
     expect((await get(search('&soc_percent=50&target_soc_percent=50.001'))).status).toBe(200);
     expect((await get(search('&soc_percent=50&target_soc_percent=50'))).status).toBe(400);
     const noRoad = (await get(search('&sort=smart&soc_percent=50&target_soc_percent=80'))).body;

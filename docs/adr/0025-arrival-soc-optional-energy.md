@@ -18,3 +18,7 @@ Mobile shows a collapsed optional Muốn sạc tới (%) / Target battery (%) fi
 Research, tradeoffs and verification: [implementation record](../tasks/mb-arrival-energy-progress.md). No dependency/migration or upstream code copy.
 
 Client/server compatibility requires the matching target-SoC contract. Do not invent a default target or silently discard user intent. Active-session time-left bulk80 remains independent. Local disposable PostgreSQL evidence is not device/staging acceptance; runtime rebuild/install/restart remains with primary after review.
+
+## Review compatibility amendment — 30/11/2026
+
+The PR298 review supersedes the strict missing-SoC/consent behavior above: ignore target_soc_percent when soc_percent is absent (old APKs send 80). Without route consent or origin, preserve the ordinary paginated discovery list; do not set road selection/provenance or call the provider. With consent and origin, incomplete routes still produce explicit unavailable. No default target is introduced for current-SoC requests.

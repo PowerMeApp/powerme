@@ -36,3 +36,5 @@ Dùng [_template.md](_template.md) làm khuôn.
 | [0023](0023-time-left-arrival-wait.md) | Structured time-left and arrival wait | Accepted for local implementation | 29/11/2026 | Shared estimator, four-query station batch, explicit brief fallback and connector reselection after ETA |
 
 | [0024](0024-road-nearest-without-soc.md) | Bounded road-nearest suggestions without SoC | Accepted for local implementation | 29/11/2026 | Six straight-line candidates, actual Route distance order, explicit unavailable state and consent |
+
+| [0025](0025-arrival-soc-optional-energy.md) | Arrival SoC and optional target SoC | Accepted for local implementation | 30/11/2026 | Actual-route arrival forecasts, optional target and legacy-client compatibility |

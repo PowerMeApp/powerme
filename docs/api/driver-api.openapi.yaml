@@ -869,7 +869,7 @@ paths:
         `stale`, mặc định 600 s; quá ngưỡng offline 900 s là `offline`).
         Khi truyền sort=smart và location_consent=true, CSMS dùng Vietmap Route v4
         cho tối đa 6 ứng viên operational/fresh; không cần có charging duration.
-        SoC 0..100 inclusive; no default target. Optional target_soc_percent requires current SoC < target <=100, no default.
+        SoC 0..100 inclusive; no default target. Optional target_soc_percent requires current SoC < target <=100, no default; ignored when current SoC is absent for legacy APK compatibility.
         No target ranks drive+arrival wait; an explicit target adds supported charging duration.
         Battery need = capacity * (target - actual-route arrival SoC) /100; metered need divides
         by charge_efficiency. est_energy_kwh is computed metered need. Target >80 accepts intent
@@ -881,7 +881,7 @@ paths:
         Reach ok>=10%, tight>=5%, risky>0, unknown distinct; exclude unreachable<=0.
         Within class known total precedes incomplete duration, then congestion with full batch
         coverage, road distance and numeric ID. No-SoC road_nearest still returns explicit
-        unavailable/items=[] if routing fails. Existing privacy/cache/quota/deadline unchanged.
+        unavailable/items=[] if consented routing fails. Without origin or consent retain the ordinary paginated list without road provenance. Existing privacy/cache/quota/deadline unchanged.
         Missing capacity/range/power and unsupported near-full duration remain null with reasons.
         desired_energy_kwh is retired. Active-session time-left bulk80 remains independent.
         Súng đang có sự cố mở (`fault_events.status` khác `resolved`) bị ẩn khỏi kết quả (WF-04,

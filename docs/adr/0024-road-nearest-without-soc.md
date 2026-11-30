@@ -19,3 +19,7 @@ No global nearest-road guarantee: a road-shorter station can lie outside the six
 Pinned official source/test comparison and actual verification: [task report](../tasks/mb-road-nearest.md).
 
 Current suggestion authority: [ADR-0025](0025-arrival-soc-optional-energy.md), replacing default target80/brief-road fallback with optional target_soc_percent (requires current SoC < target <=100, no default); active-session bulk80 remains unchanged.
+
+## Review compatibility amendment — 30/11/2026
+
+The PR298 review supersedes the strict missing-SoC/consent behavior above: ignore target_soc_percent when soc_percent is absent (old APKs send 80). Without route consent or origin, preserve the ordinary paginated discovery list; do not set road selection/provenance or call the provider. With consent and origin, incomplete routes still produce explicit unavailable. No default target is introduced for current-SoC requests.
