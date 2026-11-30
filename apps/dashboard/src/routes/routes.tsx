@@ -14,6 +14,7 @@ import { DeviceRegistryPage } from '../pages/admin/DeviceRegistryPage';
 import { NetworkMonitorPage } from '../pages/admin/NetworkMonitorPage';
 import { RfidCardsPage } from '../pages/admin/RfidCardsPage';
 import { UsersPage } from '../pages/admin/UsersPage';
+import { VehicleModelsPage } from '../pages/admin/VehicleModelsPage';
 import { LoginPage } from '../pages/LoginPage';
 import { ChargePointDetailPage } from '../pages/operator/ChargePointDetailPage';
 import { ChargePointListPage } from '../pages/operator/ChargePointListPage';
@@ -69,6 +70,7 @@ export const routes: RouteObject[] = [
       { path: 'charge-points', element: <DeviceRegistryPage /> }, // 29
       { path: 'sites', element: <AdminSitesPage /> }, // QA-25 Trạm & trụ
       { path: 'rfid-cards', element: <RfidCardsPage /> }, // 30
+      { path: 'vehicle-models', element: <VehicleModelsPage /> }, // QA-24
       { path: 'network', element: <NetworkMonitorPage /> }, // 31
       { path: 'billing', element: <BillingExceptionsPage /> }, // 32 (+ 33 sheets)
       { path: 'revenue', element: <AdminRevenuePage /> }, // 35

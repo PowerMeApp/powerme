@@ -575,6 +575,40 @@ Các route khác của §3.8 (tạo, sửa, đổi role, khoá / mở khoá) v�
 - Không lọc dữ liệu lab (NFR-03 / RQ1) như `GET /admin/v1/summary`; tìm theo `q` nên ít gặp.
 - Test: `test/t161-admin-users.integration.test.ts` (8 ca HTTP / Postgres).
 
+### 3.8d QA-24 — danh mục mẫu xe và nguồn thông số (30/11/2026)
+
+Admin quản lý mẫu xe mà tài xế chọn trong app. Mỗi mẫu xe có nguồn thông số, và CSMS tính mức tin cậy từ
+nguồn đó (migration 0037, `docs/NHAT-KY-MIGRATION-0037.md`). Màn dashboard tương ứng là "Mẫu xe" (`/admin/vehicle-models`).
+
+| Endpoint | Role | Trạng thái | Ghi chú |
+|---|---|---|---|
+| `GET /admin/v1/vehicle-models` | admin | **done** QA-24 · `admin-vehicle-models.ts` | trả `{items: AdminVehicleModel[]}`, gồm cả mẫu đã ẩn, mẫu đang hiện xếp trước. Mỗi dòng có `vehicles_in_use`, `spec_confidence` và người/thời điểm sửa gần nhất. Không nhận query |
+| `POST /admin/v1/vehicle-models` | admin | **done** QA-24 | xem body và lỗi bên dưới |
+| `PATCH /admin/v1/vehicle-models/{id}` | admin | **done** QA-24 | sửa bất kỳ tập con nào của các trường; `{}` → 400; id không có → 404 `vehicle_model_not_found` |
+
+**Body của POST.** Bắt buộc `brand` (1–60 ký tự), `model_name` (1–80), `connector_type`, `spec_source`.
+Các trường tuỳ chọn:
+
+- `battery_capacity_kwh`: (0, 1000];
+- `rated_range_km`: số nguyên trong (0, 2000];
+- `max_dc_kw`: (0, 1000];
+- `is_vinfast`, `is_active`;
+- `spec_source_url`: https, tối đa 500 ký tự;
+- `spec_source_note`: tối đa 300 ký tự.
+
+**Lỗi.**
+
+- Trường lạ, kể cả `specs_updated_by` → 400 `invalid_input`.
+- `manufacturer` hoặc `third_party` mà không có link → 400 `source_url_required`.
+- Trùng (`brand`, `model_name`) → 409 `vehicle_model_exists`.
+- Thành công: POST trả 201, PATCH trả 200, cả hai kèm `AdminVehicleModel`.
+
+**Không có DELETE.** Muốn bỏ mẫu xe thì đặt `is_active=false`: mẫu biến khỏi danh sách chọn xe của
+tài xế, còn xe tài xế đã thêm vẫn giữ.
+
+**Ghi nhận.** Mỗi lần ghi đặt `specs_updated_at=now()` và `specs_updated_by` = Admin của token, không
+lấy từ body. Trường mới phía tài xế xem `DRIVER-API-HOP-DONG.md` §18c.
+
 ### 3.9 Tổng quan nền tảng (5) và ngoại lệ thanh toán (10)
 
 | Endpoint | Role | UC / FR / BR | Trạng thái · người làm | Ghi chú |

@@ -50,3 +50,17 @@ export function vehicleFit(chargerKw: unknown, vehicleKw: unknown): VehicleFit {
     ? { compatible: true, effective_kw: vehicle, limited_by: 'vehicle' }
     : { compatible: true, effective_kw: charger, limited_by: 'charger' };
 }
+
+/**
+ * QA-24: mức tin cậy thông số mẫu xe `m` (hàm SQL của migration 0037) — {level, reasons}. Một chỗ tính
+ * cho danh sách mẫu xe, xe của tài xế và gợi ý trạm.
+ */
+export const SPEC_CONFIDENCE_SQL = `vehicle_spec_confidence(m.spec_source,m.battery_capacity_kwh,
+  m.rated_range_km,m.max_dc_kw,m.connector_type)`;
+
+/** QA-24: kết quả của `SPEC_CONFIDENCE_SQL`. */
+export interface SpecConfidence {
+  level: 'high' | 'medium' | 'low';
+  /** source_third_party | source_estimate | source_unverified | missing_battery | missing_range | missing_dc_power */
+  reasons: string[];
+}

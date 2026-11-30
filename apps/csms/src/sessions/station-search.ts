@@ -16,6 +16,8 @@ import {
   type ChargerModel,
   type VehicleFit,
   vehicleFit,
+  SPEC_CONFIDENCE_SQL,
+  type SpecConfidence,
 } from './vehicle-fit.js';
 import {
   DEFAULT_SMART_SEARCH,
@@ -97,6 +99,8 @@ export interface StationSearchResult {
     target_soc_percent?: number;
   } | null;
   smart_unavailable_reason?: 'no_soc' | 'no_location' | 'missing_vehicle_specs';
+  /** QA-24: mức tin cậy thông số mẫu xe đang chọn — mọi ước tính của trang dựa trên các số này. */
+  vehicle_spec_confidence: SpecConfidence;
   items: SearchStation[];
   total: number;
   page: number;
@@ -180,7 +184,8 @@ export async function searchStations(
     throw new ChargingError('invalid_search');
   const vehicle = (
     await c.query(
-      `SELECT m.connector_type,m.is_vinfast,m.battery_capacity_kwh::float8,m.rated_range_km,m.max_dc_kw::float8 FROM vehicles v
+      `SELECT m.connector_type,m.is_vinfast,m.battery_capacity_kwh::float8,m.rated_range_km,m.max_dc_kw::float8,
+        ${SPEC_CONFIDENCE_SQL} AS spec_confidence FROM vehicles v
     JOIN vehicle_models m ON m.id=v.vehicle_model_id WHERE v.id=$1 AND v.driver_id=$2 AND v.removed_at IS NULL`,
       [vehicleId, driverId],
     )
@@ -364,6 +369,7 @@ export async function searchStations(
     page,
     pageSize,
     estimate,
+    vehicle_spec_confidence: vehicle.spec_confidence,
     ...(sort === 'smart'
       ? {
           ranking_source: 'unavailable' as const,

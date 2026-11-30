@@ -145,10 +145,13 @@ describeDb('migration 0022 — ảnh mẫu xe (BE-38)', () => {
     const cols = Object.fromEntries(cfg.columns.map((c) => [c.name, c]));
     expect(cols['image_url']?.notNull).toBe(false);
     expect(cols['image_credit']?.notNull).toBe(false);
-    expect(cfg.checks.map((c) => c.name).sort()).toEqual([
-      'vehicle_models_image_credit_check',
-      'vehicle_models_image_url_check',
-    ]);
+    // Chỉ hai CHECK ảnh của 0022; migration sau (0037) thêm CHECK khác cho bảng này.
+    expect(
+      cfg.checks
+        .map((c) => c.name)
+        .filter((n) => n.startsWith('vehicle_models_image'))
+        .sort(),
+    ).toEqual(['vehicle_models_image_credit_check', 'vehicle_models_image_url_check']);
     const dbCols = await q(
       `SELECT column_name, data_type, is_nullable FROM information_schema.columns
        WHERE table_name = 'vehicle_models' AND column_name IN ('image_url', 'image_credit') ORDER BY 1`,

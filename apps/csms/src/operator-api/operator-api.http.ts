@@ -66,6 +66,7 @@ import {
 } from './admin-transactions.js';
 import { matchRfidRoute, runRfidRoute } from './admin-rfid-cards.js';
 import { matchUsersRoute, searchUsers } from './admin-users.js';
+import { matchVehicleModelsRoute, runVehicleModelsRoute } from './admin-vehicle-models.js';
 import { matchUserAction, runUserAction } from './admin-user-actions.js';
 import { listNetwork, matchNetworkRoute } from './admin-network.js';
 import { listOperators, matchOperatorsRoute } from './admin-operators.js';
@@ -362,6 +363,19 @@ export function createOperatorApiListener(
         monitoring.onboarding,
         body,
       );
+      return send(res, result.status, result.body);
+    }
+    // QA-24: danh mục mẫu xe và nguồn thông số (Admin).
+    const vehicleModels =
+      surface === 'admin' ? matchVehicleModelsRoute(rest ?? '', req.method) : null;
+    if (vehicleModels) {
+      if (!vehicleModels.methods.includes(req.method ?? '')) {
+        res.setHeader('Allow', `${vehicleModels.methods.join(', ')}, OPTIONS`);
+        throw new AuthError(405, 'method_not_allowed');
+      }
+      if (url.search) throw new AuthError(400, 'invalid_input');
+      const body = req.method === 'GET' ? undefined : await readJsonObject(req, res);
+      const result = await runVehicleModelsRoute(db, principal.userId, vehicleModels, body);
       return send(res, result.status, result.body);
     }
     const userAction = surface === 'admin' ? matchUserAction(rest ?? '', req.method) : null;

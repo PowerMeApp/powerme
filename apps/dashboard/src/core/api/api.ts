@@ -80,6 +80,8 @@ import type {
   UpdateRfidCardRequest,
   UserAccountPage,
   FaultStats,
+  AdminVehicleModel,
+  VehicleModelInput,
 } from '@powerme/shared';
 import { loggedOut, tokenRefreshed, type AuthState } from '../auth/authSlice';
 import { env } from '../config/env';
@@ -235,6 +237,7 @@ export const api = createApi({
     'Billing',
     'Unassigned',
     'AdminSite',
+    'VehicleModel',
   ],
   endpoints: (b) => ({
     login: b.mutation<LoginResponse, LoginRequest>({
@@ -614,6 +617,23 @@ export const api = createApi({
       query: (id) => ({ url: `admin/v1/billing/refunds/${id}/redo`, method: 'POST' }),
       invalidatesTags: ['Billing', 'AdminSummary'],
     }),
+    // QA-24: vehicle model catalog and where each spec comes from (all models, hidden ones too).
+    adminVehicleModels: b.query<{ items: AdminVehicleModel[] }, void>({
+      query: () => 'admin/v1/vehicle-models',
+      providesTags: ['VehicleModel'],
+    }),
+    createVehicleModel: b.mutation<AdminVehicleModel, VehicleModelInput>({
+      query: (body) => ({ url: 'admin/v1/vehicle-models', method: 'POST', body }),
+      invalidatesTags: ['VehicleModel'],
+    }),
+    updateVehicleModel: b.mutation<AdminVehicleModel, { id: string } & Partial<VehicleModelInput>>({
+      query: ({ id, ...body }) => ({
+        url: `admin/v1/vehicle-models/${id}`,
+        method: 'PATCH',
+        body,
+      }),
+      invalidatesTags: ['VehicleModel'],
+    }),
     // Driver picker of screen 30: active drivers by name, email or phone (T161, admin-users.ts).
     driverSearch: b.query<UserAccountPage, string>({
       query: (q) => {
@@ -685,6 +705,9 @@ export const {
   useCreateAdminSiteMutation,
   useAddSiteChargePointsMutation,
   useListChargePointModelsQuery,
+  useAdminVehicleModelsQuery,
+  useCreateVehicleModelMutation,
+  useUpdateVehicleModelMutation,
 } = api;
 
 export type RevenueScope = 'operator' | 'admin';

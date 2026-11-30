@@ -532,6 +532,13 @@ p {
 }
 
 /* ---- form fields inside dialogs and sheets (Field) ---- */
+.field-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+  color: var(--text);
+}
 .field {
   display: flex;
   flex-direction: column;

@@ -2,6 +2,7 @@
 import {
   IconAlertTriangle,
   IconChargingPile,
+  IconCar,
   IconCreditCard,
   IconLayoutDashboard,
   IconListCheck,
@@ -24,6 +25,7 @@ const ICONS = {
   sessions: IconListCheck,
   revenue: IconReportMoney,
   card: IconCreditCard,
+  car: IconCar,
   tag: IconTag,
   receipt: IconReceipt,
   users: IconUsers,
