@@ -8,6 +8,7 @@ import { useAppSelector } from '../core/store/store';
 import { AppShell } from '../layouts/AppShell';
 import { AdminHomePage } from '../pages/admin/AdminHomePage';
 import { AdminRevenuePage } from '../pages/admin/AdminRevenuePage';
+import { AdminSitesPage } from '../pages/admin/AdminSitesPage';
 import { BillingExceptionsPage } from '../pages/admin/BillingExceptionsPage';
 import { DeviceRegistryPage } from '../pages/admin/DeviceRegistryPage';
 import { NetworkMonitorPage } from '../pages/admin/NetworkMonitorPage';
@@ -66,6 +67,7 @@ export const routes: RouteObject[] = [
       { index: true, element: <AdminHomePage /> }, // 27
       { path: 'users', element: <UsersPage /> }, // 28
       { path: 'charge-points', element: <DeviceRegistryPage /> }, // 29
+      { path: 'sites', element: <AdminSitesPage /> }, // QA-25 Trạm & trụ
       { path: 'rfid-cards', element: <RfidCardsPage /> }, // 30
       { path: 'network', element: <NetworkMonitorPage /> }, // 31
       { path: 'billing', element: <BillingExceptionsPage /> }, // 32 (+ 33 sheets)

@@ -12,6 +12,10 @@ import {
   type FetchArgs,
 } from '@reduxjs/toolkit/query/react';
 import type {
+  AddSiteChargePointsRequest,
+  AdminSiteList,
+  CreateSiteRequest,
+  ProvisionSiteResult,
   AdminSummary,
   BillingExceptions,
   InvoiceRetryResult,
@@ -118,6 +122,19 @@ export interface ChargePointFilter {
   siteQ?: string;
 }
 
+/** One catalog model of GET admin/v1/charge-point-models (QA-17). */
+export interface ChargePointModel {
+  code: string;
+  vendor: string;
+  series: string;
+  rated_power_kw: number;
+  connector_type: string;
+  connector_count: number;
+  min_voltage_v: number;
+  max_voltage_v: number;
+  max_current_a: number;
+}
+
 export interface ApiError {
   /** HTTP status, or 'network' when the CSMS could not be reached. */
   status: number | 'network';
@@ -215,6 +232,7 @@ export const api = createApi({
     'User',
     'Billing',
     'Unassigned',
+    'AdminSite',
   ],
   endpoints: (b) => ({
     login: b.mutation<LoginResponse, LoginRequest>({
@@ -461,6 +479,33 @@ export const api = createApi({
     adminOperators: b.query<PlatformOperatorPage, void>({
       query: () => 'admin/v1/operators?page_size=100',
     }),
+    // "Trạm & trụ" (QA-25): sites with charge point counts, and provisioning N charge points by
+    // catalog model. New charge points also show on the registry, network and home counts.
+    listAdminSites: b.query<AdminSiteList, { operatorId?: string } | void>({
+      query: (f) =>
+        f?.operatorId
+          ? `admin/v1/sites?${new URLSearchParams({ operator_id: f.operatorId })}`
+          : 'admin/v1/sites',
+      providesTags: ['AdminSite'],
+    }),
+    createAdminSite: b.mutation<ProvisionSiteResult, CreateSiteRequest>({
+      query: (body) => ({ url: 'admin/v1/sites', method: 'POST', body }),
+      invalidatesTags: ['AdminSite', 'Registry', 'Network', 'AdminSummary'],
+    }),
+    addSiteChargePoints: b.mutation<
+      ProvisionSiteResult,
+      { siteId: string } & AddSiteChargePointsRequest
+    >({
+      query: ({ siteId, ...body }) => ({
+        url: `admin/v1/sites/${siteId}/charge-points`,
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['AdminSite', 'Registry', 'Network', 'AdminSummary'],
+    }),
+    listChargePointModels: b.query<{ items: ChargePointModel[] }, void>({
+      query: () => 'admin/v1/charge-point-models',
+    }),
     // Screen 28 (FE-19, UC-ADM-01/02): accounts and roles. Changes also move the screen-27 counts.
     adminUsers: b.query<UserAccountPage, UserQuery & { page: number }>({
       query: ({ page, ...f }) => {
@@ -621,6 +666,10 @@ export const {
   useAdminNetworkQuery,
   useAdminOperatorsQuery,
   useRegisterDeviceMutation,
+  useListAdminSitesQuery,
+  useCreateAdminSiteMutation,
+  useAddSiteChargePointsMutation,
+  useListChargePointModelsQuery,
 } = api;
 
 export type RevenueScope = 'operator' | 'admin';

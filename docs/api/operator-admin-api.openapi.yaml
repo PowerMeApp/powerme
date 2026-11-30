@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.7.0
+  version: 0.10.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -789,6 +789,104 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/v1/sites:
+    get:
+      tags: [onboarding]
+      operationId: listAdminSites
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-sites.ts (QA-25)'
+      summary: Trạm của mọi đơn vị kèm số trụ theo model
+      parameters:
+        - { name: operator_id, in: query, required: false, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: Mới nhất trước, tối đa 500
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/AdminSite' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [onboarding]
+      operationId: createAdminSite
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-sites.ts → ChargePointOnboardingService.provisionSite (QA-25)'
+      summary: Tạo trạm cho một đơn vị, kèm N trụ theo model
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateSiteRequest' }
+      responses:
+        '201':
+          description: Trạm sau khi ghi + các trụ vừa tạo (mật khẩu hiện một lần)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProvisionSiteResult' }
+        '400':
+          description: '`invalid_input` hoặc `unknown_model`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`operator_not_found`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: '`site_code_exists` hoặc `operator_not_active`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/v1/sites/{siteId}/charge-points:
+    post:
+      tags: [onboarding]
+      operationId: addSiteChargePoints
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-sites.ts (QA-25)'
+      summary: Thêm N trụ theo model vào trạm có sẵn
+      parameters:
+        - { name: siteId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [charge_points]
+              properties:
+                charge_points: { type: array, minItems: 1, maxItems: 8, items: { $ref: '#/components/schemas/ProvisionItem' } }
+      responses:
+        '201':
+          description: Trạm sau khi ghi + các trụ vừa tạo (mật khẩu hiện một lần)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProvisionSiteResult' }
+        '400':
+          description: '`invalid_input` hoặc `unknown_model`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`site_not_found`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /admin/v1/charge-points/{chargePointId}:
     get:
@@ -3576,6 +3674,73 @@ components:
         password: { type: string, minLength: 24, maxLength: 24, description: 'Hiện một lần; chỉ băm được lưu' }
         simulator_available: { type: boolean, const: true, description: 'QA-13: chỉ có khi CSMS có SIMULATOR_HMI_URL (staging) — dashboard hiện nút "Nối bằng simulator"' }
         simulator_pending: { type: boolean, description: 'QA-16: chỉ có khi có simulator_available — true nếu simulator đã nhận trụ ở "Chờ kích hoạt" (CSMS gửi thông tin trụ, KHÔNG gửi mật khẩu); false nếu simulator lỗi / không trả lời trong 3 s (onboard vẫn 201)' }
+    ProvisionItem:
+      type: object
+      additionalProperties: false
+      required: [model_code, count]
+      properties:
+        model_code: { type: string, pattern: '^[A-Za-z0-9._-]{2,20}$' }
+        count: { type: integer, minimum: 1, maximum: 20 }
+    CreateSiteRequest:
+      type: object
+      additionalProperties: false
+      required: [operator_id, site_code, site_name]
+      properties:
+        operator_id: { type: integer, minimum: 1 }
+        site_code: { type: string, maxLength: 20, pattern: '^[A-Z]{2,4}(?:-[A-Z0-9]{1,8}){1,3}$', description: 'Tỉnh đứng đầu (phần tỉnh của mã in), vd. HCM-TD-03' }
+        site_name: { type: string, minLength: 1, maxLength: 120 }
+        address: { type: [string, 'null'], maxLength: 300 }
+        latitude: { type: [number, 'null'], minimum: -90, maximum: 90, description: 'Đi cùng longitude' }
+        longitude: { type: [number, 'null'], minimum: -180, maximum: 180 }
+        vinfast_only: { type: boolean, default: false }
+        charge_points: { type: array, maxItems: 8, items: { $ref: '#/components/schemas/ProvisionItem' }, description: 'Mỗi model một dòng; tổng 0–20 trụ' }
+    AdminSite:
+      type: object
+      required: [site_id, site_code, site_name, operator_id, operator_name, address, latitude, longitude, vinfast_only, charge_points, in_service, awaiting_connection, models, created_at]
+      properties:
+        site_id: { $ref: '#/components/schemas/Id' }
+        site_code: { type: string }
+        site_name: { type: string }
+        operator_id: { $ref: '#/components/schemas/Id' }
+        operator_name: { type: string }
+        address: { type: [string, 'null'] }
+        latitude: { type: [number, 'null'] }
+        longitude: { type: [number, 'null'] }
+        vinfast_only: { type: boolean }
+        charge_points: { type: integer, minimum: 0, description: 'Không tính trụ decommissioned' }
+        in_service: { type: integer, minimum: 0 }
+        awaiting_connection: { type: integer, minimum: 0 }
+        models:
+          type: array
+          items:
+            type: object
+            required: [model_code, count]
+            properties:
+              model_code: { type: string }
+              count: { type: integer, minimum: 1 }
+        created_at: { type: string, format: date-time }
+    ProvisionSiteResult:
+      type: object
+      required: [site, created, charge_points]
+      properties:
+        site: { $ref: '#/components/schemas/AdminSite' }
+        created: { type: boolean, description: 'true = POST /admin/v1/sites vừa tạo trạm' }
+        simulator_available: { type: boolean, const: true }
+        charge_points:
+          type: array
+          items:
+            type: object
+            required: [charge_point_id, serial_number, model_code, display_code, lifecycle, ocpp_url, identity, password]
+            properties:
+              charge_point_id: { $ref: '#/components/schemas/Id' }
+              serial_number: { type: string, description: '{mã model}-{nnnnn}' }
+              model_code: { type: string }
+              display_code: { type: string }
+              lifecycle: { type: string, const: awaiting_connection }
+              ocpp_url: { type: string }
+              identity: { type: string }
+              password: { type: string, minLength: 24, maxLength: 24, description: 'Hiện một lần; chỉ băm được lưu' }
+              simulator_pending: { type: boolean }
     LifecycleResult:
       type: object
       required: [charge_point_id, lifecycle]

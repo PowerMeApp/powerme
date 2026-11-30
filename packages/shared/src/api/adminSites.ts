@@ -1,0 +1,73 @@
+/**
+ * QA-25 — Admin dựng trạm và trụ theo model cho đơn vị vận hành. Types only, snake_case as on the wire.
+ * Source: apps/csms/src/operator-api/admin-sites.ts (contract §3.2b).
+ */
+import type { ChargePointLifecycle } from './monitoring.js';
+
+/** One site in GET /api/admin/v1/sites (decommissioned charge points not counted). */
+export interface AdminSite {
+  site_id: string;
+  site_code: string;
+  site_name: string;
+  operator_id: string;
+  operator_name: string;
+  address: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  vinfast_only: boolean;
+  charge_points: number;
+  in_service: number;
+  awaiting_connection: number;
+  models: { model_code: string; count: number }[];
+  created_at: string;
+}
+
+export interface AdminSiteList {
+  items: AdminSite[];
+}
+
+/** One line of the order: a catalog model and how many charge points of it (total ≤ 20). */
+export interface ProvisionItem {
+  model_code: string;
+  count: number;
+}
+
+/** POST /api/admin/v1/sites */
+export interface CreateSiteRequest {
+  operator_id: number;
+  /** Province first, upper case, e.g. HCM-TD-03 (≤ 20 characters). */
+  site_code: string;
+  site_name: string;
+  address?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  vinfast_only?: boolean;
+  charge_points?: ProvisionItem[];
+}
+
+/** POST /api/admin/v1/sites/{id}/charge-points */
+export interface AddSiteChargePointsRequest {
+  charge_points: ProvisionItem[];
+}
+
+/** A charge point just created; `password` is shown ONCE. */
+export interface ProvisionedChargePoint {
+  charge_point_id: string;
+  serial_number: string;
+  model_code: string;
+  display_code: string;
+  lifecycle: ChargePointLifecycle;
+  ocpp_url: string;
+  identity: string;
+  password: string;
+  /** Only where a simulator is wired: it shows the charge point as "Chờ kích hoạt". */
+  simulator_pending?: boolean;
+}
+
+/** 201 of both POST routes. */
+export interface ProvisionSiteResult {
+  site: AdminSite;
+  created: boolean;
+  simulator_available?: boolean;
+  charge_points: ProvisionedChargePoint[];
+}

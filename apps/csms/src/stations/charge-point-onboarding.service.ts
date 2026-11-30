@@ -28,6 +28,7 @@ import {
   chargePointModels,
   chargePoints,
   connectors,
+  operators,
   operatorStaff,
   sites,
   users,
@@ -48,7 +49,10 @@ export type OnboardingErrorCode =
   | 'already_onboarded'
   | 'unknown_model'
   | 'charge_point_not_found'
-  | 'not_awaiting_connection';
+  | 'not_awaiting_connection'
+  | 'operator_not_found'
+  | 'operator_not_active'
+  | 'site_code_exists';
 
 /** HTTP status for each error (SD-5a: 403 / 409); used by the console routes (T119). */
 export const ONBOARDING_ERROR_STATUS: Record<OnboardingErrorCode, 400 | 403 | 404 | 409> = {
@@ -62,7 +66,46 @@ export const ONBOARDING_ERROR_STATUS: Record<OnboardingErrorCode, 400 | 403 | 40
   unknown_model: 400,
   charge_point_not_found: 404,
   not_awaiting_connection: 409,
+  operator_not_found: 404,
+  operator_not_active: 409,
+  site_code_exists: 409,
 };
+
+/** QA-25: site Admin tạo mới cho một đơn vị vận hành. */
+export interface NewSiteInput {
+  operatorId: number;
+  siteCode: string;
+  siteName: string;
+  address?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  vinfastOnly?: boolean;
+}
+
+/** QA-25: tạo site mới (`newSite`) hoặc thêm trụ vào site có sẵn (`siteId`). */
+export interface ProvisionSiteInput {
+  siteId?: number;
+  newSite?: NewSiteInput;
+  /** Model trong danh mục + số trụ; tổng 0–20 khi tạo site, 1–20 khi thêm vào site có sẵn. */
+  chargePoints: { modelCode: string; count: number }[];
+}
+
+export interface ProvisionedChargePoint extends OnboardResult {
+  serialNumber: string;
+  modelCode: string;
+}
+
+export interface ProvisionSiteResult {
+  siteId: number;
+  siteCode: string;
+  siteName: string;
+  operatorId: number;
+  created: boolean;
+  chargePoints: ProvisionedChargePoint[];
+}
+
+/** QA-25: tối đa số trụ một lần tạo (giới hạn số lần băm scrypt trong một request). */
+export const MAX_PROVISION_CHARGE_POINTS = 20;
 
 export class OnboardingError extends Error {
   readonly status: 400 | 403 | 404 | 409;
@@ -120,6 +163,8 @@ export interface OnboardResult {
   /** Basic-auth password, shown ONCE (only the hash is stored). */
   password: string;
 }
+
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
 /** OCPP identity rules: printable ASCII without ':' (it is also the Basic-auth user name). */
 const SERIAL_RE = /^[A-Za-z0-9._-]{3,25}$/;
@@ -338,6 +383,185 @@ export class ChargePointOnboardingService {
       identity: cp.serialNumber,
       password,
     };
+  }
+
+  /**
+   * QA-25 — Admin (bên nhập trụ Ruihua về bán) dựng trạm cho đơn vị khách: tạo site (hoặc chọn site
+   * có sẵn) và thêm N trụ theo model trong danh mục, trong MỘT transaction. Mỗi trụ đi luôn
+   * `registered → awaiting_connection` (STM-3 #1 + #2 như đăng ký + onboard), serial sinh theo model
+   * (`{model}-{nnnnn}`, vd. RHDC120K-D1-00003), mã in `PM-{prefix}-{tỉnh}-{nnnn}`, súng theo model.
+   * Mật khẩu từng trụ trả về MỘT lần; quên thì đơn vị cấp lại ở trang trụ (route credential).
+   * Lỗi ở bất kỳ trụ nào → không tạo gì cả.
+   */
+  async provisionSite(
+    adminUserId: number,
+    input: ProvisionSiteInput,
+  ): Promise<ProvisionSiteResult> {
+    await this.requireRole(adminUserId, 'admin');
+    const items = input.chargePoints ?? [];
+    const total = items.reduce((n, i) => n + i.count, 0);
+    if (
+      (input.siteId === undefined) === (input.newSite === undefined) ||
+      items.some((i) => !Number.isSafeInteger(i.count) || i.count < 1) ||
+      new Set(items.map((i) => i.modelCode)).size !== items.length ||
+      total > MAX_PROVISION_CHARGE_POINTS ||
+      (input.siteId !== undefined && total < 1)
+    )
+      throw new OnboardingError(
+        'invalid_input',
+        `pick one site and 1–${MAX_PROVISION_CHARGE_POINTS} charge points`,
+      );
+    // scrypt ngoài transaction: không giữ khoá trong lúc băm.
+    const credentials = await Promise.all(
+      Array.from({ length: total }, async () => {
+        const password = generateChargePointPassword();
+        return { password, hash: await hashChargePointPassword(password) };
+      }),
+    );
+
+    const result = await this.db.transaction(async (tx) => {
+      const site = input.newSite
+        ? await this.insertSite(tx, input.newSite)
+        : await this.lockSite(tx, input.siteId!);
+      const out: ProvisionedChargePoint[] = [];
+      for (const item of items) {
+        const [m] = await tx
+          .select({ id: chargePointModels.id })
+          .from(chargePointModels)
+          .where(eq(chargePointModels.code, item.modelCode))
+          .limit(1);
+        if (!m)
+          throw new OnboardingError(
+            'unknown_model',
+            `model ${item.modelCode} is not in the catalog`,
+          );
+        const catalog = await this.catalogModel(tx, m.id);
+        const guns = this.connectorsFromModel(catalog, []);
+        for (let k = 0; k < item.count; k++) {
+          const cred = credentials[out.length]!;
+          const serialNumber = await this.nextSerial(tx, catalog.code);
+          const lifecycle = this.policy.transition(
+            this.policy.transition(null, 'REGISTER'),
+            'ONBOARD',
+          );
+          const displayCode = await this.nextDisplayCode(tx, catalog.displayPrefix, site.siteCode);
+          const [cp] = await tx
+            .insert(chargePoints)
+            .values({
+              serialNumber,
+              model: catalog.code,
+              modelId: catalog.id,
+              ratedPowerKw: catalog.ratedPowerKw,
+              lifecycle,
+              siteId: site.id,
+              displayCode,
+              basicAuthPasswordHash: cred.hash,
+            })
+            .returning({ id: chargePoints.id });
+          await tx.insert(connectors).values(
+            guns.map((c) => ({
+              chargePointId: cp!.id,
+              connectorNo: c.connectorNo,
+              connectorType: c.connectorType ?? catalog.connectorType,
+              maxPowerKw: c.maxPowerKw == null ? null : String(c.maxPowerKw),
+              status: 'Unavailable' as const,
+            })),
+          );
+          out.push({
+            chargePointId: cp!.id,
+            displayCode,
+            lifecycle,
+            ocppUrl: `${this.ocppBaseUrl()}/${serialNumber}`,
+            identity: serialNumber,
+            password: cred.password,
+            serialNumber,
+            modelCode: catalog.code,
+          });
+        }
+      }
+      return {
+        siteId: site.id,
+        siteCode: site.siteCode,
+        siteName: site.siteName,
+        operatorId: site.operatorId,
+        created: input.newSite !== undefined,
+        chargePoints: out,
+      };
+    });
+    this.logger.log(
+      `provision: site ${result.siteCode} (${result.created ? 'new' : 'existing'}) +${result.chargePoints.length} charge point(s) by admin ${adminUserId}`,
+    );
+    return result;
+  }
+
+  private async insertSite(tx: Tx, s: NewSiteInput) {
+    const [op] = await tx
+      .select({ id: operators.id, status: operators.status })
+      .from(operators)
+      .where(eq(operators.id, s.operatorId))
+      .limit(1);
+    if (!op) throw new OnboardingError('operator_not_found', `operator ${s.operatorId} not found`);
+    if (op.status !== 'active')
+      throw new OnboardingError('operator_not_active', `operator ${s.operatorId} is ${op.status}`);
+    const [row] = await tx
+      .insert(sites)
+      .values({
+        operatorId: s.operatorId,
+        siteCode: s.siteCode,
+        siteName: s.siteName,
+        address: s.address ?? null,
+        latitude: s.latitude == null ? null : String(s.latitude),
+        longitude: s.longitude == null ? null : String(s.longitude),
+        vinfastOnly: s.vinfastOnly ?? false,
+      })
+      .onConflictDoNothing({ target: sites.siteCode })
+      .returning({
+        id: sites.id,
+        siteCode: sites.siteCode,
+        siteName: sites.siteName,
+        operatorId: sites.operatorId,
+      });
+    if (!row) throw new OnboardingError('site_code_exists', `site code ${s.siteCode} is taken`);
+    return row;
+  }
+
+  private async lockSite(tx: Tx, siteId: number) {
+    const [row] = await tx
+      .select({
+        id: sites.id,
+        siteCode: sites.siteCode,
+        siteName: sites.siteName,
+        operatorId: sites.operatorId,
+      })
+      .from(sites)
+      .where(eq(sites.id, siteId))
+      .for('update')
+      .limit(1);
+    if (!row) throw new OnboardingError('site_not_found', `site ${siteId} does not exist`);
+    return row;
+  }
+
+  /**
+   * QA-25: serial cho trụ Admin tạo theo lô = `{mã model}-{nnnnn}`. Trên trụ thật serial in sẵn từ
+   * nhà máy; ở đồ án trụ là simulator nên CSMS cấp. Khoá advisory theo model như mã in (hai lô cùng
+   * model không đọc trùng số); số tiếp theo = số lớn nhất + 1, bỏ qua serial nào đã có.
+   */
+  private async nextSerial(tx: Tx, modelCode: string): Promise<string> {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`serial:${modelCode}`}))`);
+    const escaped = modelCode.replace(/[\\%_]/g, (c) => `\\${c}`);
+    const [agg] = await tx
+      .select({
+        n: sql<number>`coalesce(max(substring(${chargePoints.serialNumber} from '-([0-9]{5})$')::int), 0)`,
+      })
+      .from(chargePoints)
+      .where(like(chargePoints.serialNumber, `${escaped}-%`));
+    const serial = `${modelCode}-${String(Number(agg?.n ?? 0) + 1).padStart(5, '0')}`;
+    if (!SERIAL_RE.test(serial))
+      throw new OnboardingError(
+        'invalid_input',
+        `model code ${modelCode} is too long for a serial`,
+      );
+    return serial;
   }
 
   private ocppBaseUrl(): string {
