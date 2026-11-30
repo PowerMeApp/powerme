@@ -1,0 +1,105 @@
+import { RoadDiscovery } from './road-discovery.js';
+import { ProviderUnavailable, type VietmapAdapter } from './vietmap.js';
+import { DriverApiError } from './driver-auth.js';
+import type { Db } from '../db/db.module.js';
+import type { SearchStation } from '../sessions/station-search.js';
+const stations = [1, 2, 3].map((id) => ({
+  site_id: String(id),
+  latitude: String(id),
+  longitude: '1',
+})) as SearchStation[];
+const origin = { latitude: 0, longitude: 0 };
+const road = (n: number) => ({ distance_m: n, duration_s: n });
+const make = (route: jest.Mock) =>
+  new RoadDiscovery({} as Db, { route } as unknown as VietmapAdapter);
+beforeEach(() => jest.spyOn(console, 'info').mockImplementation(() => {}));
+afterEach(() => {
+  jest.restoreAllMocks();
+  jest.useRealTimers();
+});
+it.each([new ProviderUnavailable('no_route'), new DriverApiError(429, 'provider_rate_limited')])(
+  'keeps successful routes when one candidate fails',
+  async (error) => {
+    const route = jest.fn().mockRejectedValueOnce(error).mockResolvedValue(road(42));
+    const got = await make(route).estimateStationRoads(
+      '1',
+      origin,
+      stations,
+      new AbortController().signal,
+    );
+    expect(got).toEqual([
+      null,
+      expect.objectContaining(road(42)),
+      expect.objectContaining(road(42)),
+    ]);
+    expect(console.info).toHaveBeenCalledWith(expect.stringContaining('"succeeded":2'));
+    expect(console.info).toHaveBeenCalledWith(expect.not.stringContaining('latitude'));
+  },
+);
+it('deadline retains completed routes, and late shared work can populate cache', async () => {
+  jest.useFakeTimers();
+  let finish!: (v: ReturnType<typeof road>) => void;
+  const route = jest
+    .fn()
+    .mockResolvedValueOnce(road(1))
+    .mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          finish = r;
+        }),
+    )
+    .mockResolvedValue(road(3));
+  const d = make(route);
+  const pending = d.estimateStationRoads('1', origin, stations, new AbortController().signal);
+  await jest.advanceTimersByTimeAsync(4001);
+  expect(await pending).toEqual([
+    expect.objectContaining(road(1)),
+    null,
+    expect.objectContaining(road(3)),
+  ]);
+  expect(console.info).toHaveBeenCalledWith(expect.stringContaining('"deadline_reached":true'));
+  finish(road(2));
+  await jest.advanceTimersByTimeAsync(0);
+  expect(await d.estimateStationRoads('1', origin, stations, new AbortController().signal)).toEqual(
+    [1, 2, 3].map((n) => expect.objectContaining(road(n))),
+  );
+  expect(route).toHaveBeenCalledTimes(3);
+});
+it('out-of-order completion preserves candidate association and two-worker bound', async () => {
+  let finish!: (v: ReturnType<typeof road>) => void;
+  let active = 0,
+    peak = 0;
+  const route = jest.fn(async (_from, destination: { latitude: number }) => {
+    active++;
+    peak = Math.max(peak, active);
+    try {
+      return destination.latitude === 1
+        ? await new Promise<ReturnType<typeof road>>((r) => {
+            finish = r;
+          })
+        : road(destination.latitude);
+    } finally {
+      active--;
+    }
+  });
+  const pending = make(route).estimateStationRoads(
+    '1',
+    origin,
+    stations,
+    new AbortController().signal,
+  );
+  await new Promise((r) => setImmediate(r));
+  finish(road(1));
+  expect(await pending).toEqual([1, 2, 3].map((n) => expect.objectContaining(road(n))));
+  expect(peak).toBe(2);
+  expect(active).toBe(0);
+});
+it('all failures and zero candidates remain distinct without invented roads', async () => {
+  const route = jest.fn().mockRejectedValue(new ProviderUnavailable('network'));
+  const d = make(route);
+  expect(await d.estimateStationRoads('1', origin, stations, new AbortController().signal)).toEqual(
+    [null, null, null],
+  );
+  expect(await d.estimateStationRoads('1', origin, [], new AbortController().signal)).toEqual([]);
+  expect(route).toHaveBeenCalledTimes(3);
+});

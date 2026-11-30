@@ -22,6 +22,51 @@ Future<DriverApiSession> _session(DriverApiFixture transport) async {
 
 void main() {
   test(
+    'optional route coverage is parsed; inconsistent counts fail closed',
+    () async {
+      var coverage = <String, Object>{
+        'candidates': 6,
+        'succeeded': 2,
+        'unavailable': 4,
+        'partial': true,
+      };
+      final transport = DriverApiFixture(
+        (r) async => switch (r.path) {
+          'auth/login' => reply(200, tokens(accessA)),
+          'me' => reply(200, account()),
+          'stations' => reply(200, {
+            ...page([], pageSize: 3),
+            'route_coverage': coverage,
+          }),
+          _ => throw StateError('Unexpected route'),
+        },
+      );
+      final repo = ApiStationRepository(await _session(transport), '9');
+      final got = await repo.search(
+        '9',
+        initialStationSearch,
+        smart: (soc: 30, targetSoc: null),
+      );
+      expect(got.routeCoverage?.partial, true);
+      expect(got.routeCoverage?.succeeded, 2);
+      coverage = {
+        'candidates': 6,
+        'succeeded': 2,
+        'unavailable': 3,
+        'partial': true,
+      };
+      await expectLater(
+        repo.search(
+          '9',
+          initialStationSearch,
+          smart: (soc: 30, targetSoc: null),
+        ),
+        throwsA(isA<DriverApiException>()),
+      );
+    },
+  );
+
+  test(
     'denied provider consent never sends text, references or coordinates',
     () async {
       final transport = DriverApiFixture(
