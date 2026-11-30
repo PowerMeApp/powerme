@@ -201,8 +201,9 @@ flutter analyze --no-pub
 
 Local bounded bugfix in the user-run checkout, branch `wp3/t96-diem-di-goi-y`,
 from fetched `origin/main` **20fa134324804336232d4297a0b3d00ba15792d3**.
-Discover/Suggestions now expose the existing shared starting point (GPS/address)
-and the non-VinFast “Hiện thêm trạm VinFast” override without a fold. Missing-origin
+Discover/Suggestions retain the existing shared starting point (GPS/address)
+through the compact selector. The VinFast override added in this historical slice
+is removed by the current arrival-target contract. Missing-origin
 submission opens the existing consent panel and sends no smart request. Selection
 alone does not authorize Route ranking; the explicit suggestion button/disclosure
 still controls that consent. Origin/filter changes clear submitted results. Panel
@@ -242,7 +243,8 @@ write without pumping; that test now uses the existing unawaited/pump pattern.
 Blank/≥80% SoC fallback still has an accepted origin and no Route consent; 0/decimal
 values preserve valid payloads. New cases cover GPS without places calls, every location
 failure → manual address/name search, cancellation/late effects, clear → no stale
-recommendations/no coordinate-free smart requests, shared override toggles and scope reset.
+recommendations/no coordinate-free smart requests and scope reset. Override-toggle
+coverage belongs to the historical slice; the current UI has no override control.
 
 Captures and hashes are outside git: `captures/manifest.json`,
 `captures/discover-review.png`, `captures/suggestions-review.png` under the review folder.
@@ -259,8 +261,8 @@ Manual device acceptance, once the primary authorizes the separate local runtime
 choose a starting point on Discover after reading the disclosure; deny GPS and use
 Choose address as an alternative. Open Suggestions, enter a valid battery level and
 read the Route disclosure before submitting. Confirm GPS/address persists, clear it
-and verify results disappear and submission prompts again. Toggle VinFast off/on/off
-with a non-VinFast vehicle, then change default vehicle/logout to verify scope reset.
+and verify results disappear and submission prompts again. Change the default
+vehicle/logout to verify scope reset; the current UI has no VinFast override toggle.
 
 
 ## T148 — đồng bộ main 25/11/2026
@@ -590,7 +592,7 @@ Git preflight fetched origin successfully; HEAD/origin/main both `50a2010dfb217c
 
 All 15 source views now have local implementations and connected routes: login, three-step onboarding, discovery/list/schematic, station detail, start, active session, statement, checkout, charging credit/top-up, profile/vehicles, history/invoices, fault report, loyalty, reservation and suggestions. Supporting screens include vehicle/profile edit, invoice detail and QR/manual connector resolution. This is screen coverage with mock adapters, **not completed backend integration or production acceptance**. The historical group-1/baseline sections below are superseded by this section.
 
-The app uses the original supplied logo and gold/teal/black/graphite palette. Default vehicles are Hyundai IONIQ 5 and Nissan Leaf. VinFast-only stations remain hidden by default for non-VinFast vehicles, with an explicit override. The list icon beside the station heading scrolls to the list. Fault reporting displays the station name and connector number.
+The app uses the original supplied logo and gold/teal/black/graphite palette. Default vehicles are Hyundai IONIQ 5 and Nissan Leaf. This historical fixture included an explicit VinFast override; the current arrival-target UI removes that control and retains the server compatibility policy. The list icon beside the station heading scrolls to the list. Fault reporting displays the station name and connector number.
 
 Charging supports four modes, credit checks/caps, accepted-before-start, stable-key unknown recovery, stop/limit/cutoff, stale/orphaned/review/failed states and once-only settlement. Pending/active sessions do not announce reconciliation; closed sessions can show settlement pending before a statement is posted. Repository reads do not advance simulation time. Composition runs separate local charging/payment engines with an injectable clock; these engines are fixtures, not Unity/OCPP or a real server.
 
@@ -760,3 +762,9 @@ Live command ở trên cần quyền gọi provider và điều khiển emulator
 Station suggestions: [ADR-0025](../../docs/adr/0025-arrival-soc-optional-energy.md) replaces default target80 with optional target SoC and actual-road arrival reserve. Local fixture evidence does not establish device/staging accuracy.
 
 Client/server compatibility requires the matching target-SoC contract. Do not invent a default target or silently discard user intent. Active-session time-left bulk80 remains independent. Local disposable PostgreSQL evidence is not device/staging acceptance; runtime rebuild/install/restart remains with primary after review.
+
+## PR299 review verification — 30/11/2026
+
+Rebased only the mobile consumer commit onto updated PR298 after main #291. Kept compact DiscoveryOriginSelector, removed the superseded VinFast override class/control and stale architecture instructions, preserved both sides of documentation conflicts, and renamed the target adapter variable to targetSoc.
+
+Using E:/MobileDev/Flutter and PUB_CACHE E:/MobileDev/PubCache after all code conflicts: flutter analyze --no-pub passed (no issues); dart format --output=none --set-exit-if-changed lib test tool passed (259 files, zero changes); full flutter test --no-pub --concurrency=1 passed 617/617 in 4m14s. Final follow-up edits are documentation only. No dependencies/SRS, native build, device/staging or real-provider checks. Independent Astra review reported no concrete code blockers; CI remains separate evidence.

@@ -120,8 +120,9 @@ auth/target/attempt identity và khóa gửi lặp giữ nguyên. Không đổi 
 
 ## T96 — shared starting-point guard, 26/11/2026
 
-`DiscoveryOriginSelector` and the removed VinFast override control render the existing shared
-`discoveryContextProvider` on Discover/Suggestions. The selector opens the existing
+`DiscoveryOriginSelector(compact: true)` renders the existing shared
+`discoveryContextProvider` on Discover/Suggestions. The separate VinFast override
+control is removed under the arrival-target contract. The selector opens the existing
 `DiscoveryOriginPanel` in a scrollable keyboard-aware sheet; selection still passes
 through `DiscoveryContext.locate/selectAddress` with explicit transmission consent.
 The panel retains its notifier while busy and calls `cancelOriginUpdate()` on dispose,
