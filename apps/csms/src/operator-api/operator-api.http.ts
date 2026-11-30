@@ -41,6 +41,7 @@ import { matchAdminRoute, runAdminSummary } from './admin-platform.js';
 import type { ChargePointOnboardingService } from '../stations/charge-point-onboarding.service.js';
 import { matchOnboardingRoute, runOnboardingRoute } from './charge-point-onboarding.js';
 import { matchSimulatorRoute, runSimulatorRoute } from './charge-point-simulator.js';
+import { matchSpecsRoute, runSpecsRoute } from './charge-point-specs.js';
 import { BillingExceptionsQuery } from '../billing/billing-exceptions.query.js';
 import {
   billingRouteHasBody,
@@ -167,6 +168,16 @@ export function createOperatorApiListener(
       allow(req, res, 'POST');
       const body = await readJsonObject(req, res);
       const result = await runSimulatorRoute(simulatorRoute.chargePointId, principal, db, body);
+      return send(res, result.status, result.body);
+    }
+    // QA-23: manager sửa thông số trụ của Operator mình (chỉ DB CSMS, không gửi lệnh xuống trụ).
+    const specsRoute = matchSpecsRoute(url.pathname);
+    if (specsRoute) {
+      const principal = await rolesGuard(req, 'operator_staff', db, config, driverConfig);
+      if (url.search) throw new AuthError(400, 'invalid_input');
+      allow(req, res, 'PUT');
+      const body = await readJsonObject(req, res);
+      const result = await runSpecsRoute(specsRoute.chargePointId, principal, db, body);
       return send(res, result.status, result.body);
     }
     // BE-44 (WF-05): own block, RolesGuard first, then method, body and query (contract §2.2a).

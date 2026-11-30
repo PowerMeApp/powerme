@@ -8,14 +8,16 @@ import { RfidProtection } from '../../components/RfidProtection';
  * commands come with Trí's `/metrics` and `/commands` routes; no placeholder until then (D36).
  */
 import { Anchor, Button, Card, Group, Loader, SimpleGrid, Table, Text, Title } from '@mantine/core';
-import { IconBolt, IconInfoCircle, IconKey } from '@tabler/icons-react';
+import { IconAdjustments, IconBolt, IconInfoCircle, IconKey } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import type { RemoteCommandRow } from '@powerme/shared';
 import { Breadcrumbs } from '../../components/Breadcrumbs';
 import { errorMessage, useOperatorChargePointQuery, type ApiError } from '../../core/api/api';
+import { useAppSelector } from '../../core/store/store';
 import { FaultTable } from '../../features/alerts/FaultTable';
 import { ActivateDialog } from '../../features/chargePoints/ActivateDialog';
+import { SpecsDialog } from '../../features/chargePoints/SpecsDialog';
 import {
   ago,
   connectorTone,
@@ -63,6 +65,9 @@ export function ChargePointDetailPage() {
   const { id = '' } = useParams();
   const now = useNow();
   const [activating, setActivating] = useState(false);
+  const [editing, setEditing] = useState(false);
+  // QA-23: chỉ quản lý của đơn vị sửa thông số trụ (CSMS kiểm lại, kỹ thuật viên nhận 403).
+  const manager = useAppSelector((s) => s.auth.user?.staff_role === 'manager');
   const { data, error, isLoading } = useOperatorChargePointQuery(id, {
     pollingInterval: DETAIL_POLL_MS,
     skipPollingIfUnfocused: true,
@@ -82,6 +87,7 @@ export function ChargePointDetailPage() {
     );
   }
 
+  const canEdit = manager && data.lifecycle !== 'decommissioned';
   const offline = !data.is_online || data.connectors.some((c) => c.status_quality === 'offline');
   const [onlineLabel, onlineTone] = onlineBadge(offline);
   const info: [string, string][] = [
@@ -115,16 +121,30 @@ export function ChargePointDetailPage() {
           </>
         }
         actions={
-          data.lifecycle === 'awaiting_connection' ? (
-            <Button
-              leftSection={<IconKey size={16} aria-hidden="true" />}
-              onClick={() => setActivating(true)}
-            >
-              Cấp lại mật khẩu
-            </Button>
+          canEdit || data.lifecycle === 'awaiting_connection' ? (
+            <>
+              {canEdit && (
+                <Button
+                  variant="default"
+                  leftSection={<IconAdjustments size={16} aria-hidden="true" />}
+                  onClick={() => setEditing(true)}
+                >
+                  Sửa thông số
+                </Button>
+              )}
+              {data.lifecycle === 'awaiting_connection' && (
+                <Button
+                  leftSection={<IconKey size={16} aria-hidden="true" />}
+                  onClick={() => setActivating(true)}
+                >
+                  Cấp lại mật khẩu
+                </Button>
+              )}
+            </>
           ) : undefined
         }
       />
+      {editing && <SpecsDialog cp={data} onClose={() => setEditing(false)} />}
       {activating && (
         <ActivateDialog
           chargePointId={data.id}
