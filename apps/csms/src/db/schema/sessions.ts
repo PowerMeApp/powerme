@@ -37,7 +37,7 @@ import {
 import { reservations } from './ops.js';
 import { connectors } from './stations.js';
 import { promotions } from './tariffs.js';
-import { drivers } from './users.js';
+import { drivers, users } from './users.js';
 
 /** Sổ đăng ký thẻ (ADR-0012 gọi là `id_tags`; T11 chốt tên `rfid_cards`). */
 export const rfidCards = pgTable(
@@ -74,6 +74,13 @@ export const vehicleModels = pgTable(
     isVinfast: boolean('is_vinfast').notNull().default(false),
     imageUrl: text('image_url'),
     imageCredit: text('image_credit'),
+    // QA-24 (migration 0037): nguồn thông số và trạng thái trong danh sách chọn xe.
+    specSource: text('spec_source').notNull().default('unverified'),
+    specSourceUrl: text('spec_source_url'),
+    specSourceNote: text('spec_source_note'),
+    specsUpdatedAt: timestamp('specs_updated_at', { withTimezone: true }),
+    specsUpdatedBy: bigint('specs_updated_by', { mode: 'number' }).references(() => users.id),
+    isActive: boolean('is_active').notNull().default(true),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
@@ -82,9 +89,26 @@ export const vehicleModels = pgTable(
   },
   (t) => [
     unique('vehicle_models_brand_model_name_key').on(t.brand, t.modelName),
+    index('vehicle_models_specs_updated_by_idx').on(t.specsUpdatedBy),
     check(
       'vehicle_models_image_url_check',
       sql`${t.imageUrl} IS NULL OR (${t.imageUrl} ~ '^https://[^[:space:]]+$' AND char_length(${t.imageUrl}) <= 500)`,
+    ),
+    check(
+      'vehicle_models_spec_source_check',
+      sql`${t.specSource} IN ('manufacturer', 'third_party', 'estimate', 'unverified')`,
+    ),
+    check(
+      'vehicle_models_spec_source_url_check',
+      sql`${t.specSourceUrl} IS NULL OR (${t.specSourceUrl} ~ '^https://[^[:space:]]+$' AND char_length(${t.specSourceUrl}) <= 500)`,
+    ),
+    check(
+      'vehicle_models_spec_source_url_required_check',
+      sql`${t.specSource} NOT IN ('manufacturer', 'third_party') OR ${t.specSourceUrl} IS NOT NULL`,
+    ),
+    check(
+      'vehicle_models_spec_source_note_check',
+      sql`${t.specSourceNote} IS NULL OR char_length(${t.specSourceNote}) BETWEEN 1 AND 300`,
     ),
     check(
       'vehicle_models_image_credit_check',

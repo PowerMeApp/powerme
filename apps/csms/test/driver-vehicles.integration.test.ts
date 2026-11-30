@@ -244,6 +244,13 @@ describeDb('BE-34 driver vehicles over HTTP and dedicated Postgres', () => {
         max_dc_kw: null,
         image_url: null,
         image_credit: null,
+        // QA-24: mẫu có trước 0037 chưa xác minh nguồn; Leaf còn thiếu cả ba thông số lõi.
+        spec_source: 'unverified',
+        spec_source_url: null,
+        spec_confidence: {
+          level: 'low',
+          reasons: ['source_unverified', 'missing_battery', 'missing_range', 'missing_dc_power'],
+        },
       },
       {
         vehicle_model_id: vf8,
@@ -256,6 +263,9 @@ describeDb('BE-34 driver vehicles over HTTP and dedicated Postgres', () => {
         max_dc_kw: 150,
         image_url: VF8_IMAGE,
         image_credit: VF8_CREDIT,
+        spec_source: 'unverified',
+        spec_source_url: null,
+        spec_confidence: { level: 'low', reasons: ['source_unverified'] },
       },
     ]);
     expect((await call('GET', '/vehicle-models?brand=VinFast')).status).toBe(400);
@@ -286,6 +296,8 @@ describeDb('BE-34 driver vehicles over HTTP and dedicated Postgres', () => {
       max_dc_kw: 150,
       image_url: VF8_IMAGE,
       image_credit: VF8_CREDIT,
+      spec_source: 'unverified',
+      spec_confidence: { level: 'low', reasons: ['source_unverified'] },
     });
     // Cùng hình dạng phần tử /me.
     expect(await me()).toEqual([res.body]);

@@ -170,6 +170,7 @@ export function AppShell() {
                   onNavigate={close}
                 />
                 <Item to="/admin/rfid-cards" icon="card" label="Thẻ RFID" onNavigate={close} />
+                <Item to="/admin/vehicle-models" icon="car" label="Mẫu xe" onNavigate={close} />
                 <Item
                   to="/admin/billing"
                   icon="receipt"

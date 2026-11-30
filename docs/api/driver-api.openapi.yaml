@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Driver API
-  version: 0.25.0
+  version: 0.26.0
   summary: Hợp đồng REST cho app tài xế (T77, phiếu v1.3 §3.2g)
   description: |
     Hợp đồng giữa CSMS (WP2) và app tài xế Flutter (WP3) cho trạng thái súng sạc, thời gian còn lại,
@@ -2415,8 +2415,12 @@ components:
 
     VehicleModel:
       type: object
-      required: [vehicle_model_id, brand, model_name, connector_type, is_vinfast, battery_capacity_kwh, rated_range_km, max_dc_kw, image_url, image_credit]
+      required: [vehicle_model_id, brand, model_name, connector_type, is_vinfast, battery_capacity_kwh, rated_range_km, max_dc_kw, image_url, image_credit, spec_source, spec_source_url, spec_confidence]
+      description: QA-24 (0.26.0) — chỉ mẫu còn hiệu lực (Admin ẩn được); tài xế chọn thẳng một mẫu, không có cấp phiên bản.
       properties:
+        spec_source: { $ref: '#/components/schemas/SpecSource' }
+        spec_source_url: { type: [string, 'null'], format: uri, description: 'Link nguồn thông số (https)' }
+        spec_confidence: { $ref: '#/components/schemas/SpecConfidence' }
         vehicle_model_id: { $ref: '#/components/schemas/Id' }
         brand: { type: string }
         model_name: { type: string }
@@ -2461,8 +2465,10 @@ components:
 
     OwnVehicle:
       type: object
-      required: [vehicle_id, plate_number, is_default, vehicle_model_id, brand, model_name, connector_type, is_vinfast, battery_capacity_kwh, rated_range_km, max_dc_kw, image_url, image_credit]
+      required: [vehicle_id, plate_number, is_default, vehicle_model_id, brand, model_name, connector_type, is_vinfast, battery_capacity_kwh, rated_range_km, max_dc_kw, image_url, image_credit, spec_source, spec_confidence]
       properties:
+        spec_source: { $ref: '#/components/schemas/SpecSource' }
+        spec_confidence: { $ref: '#/components/schemas/SpecConfidence' }
         vehicle_id: { $ref: '#/components/schemas/Id' }
         plate_number: { type: string }
         is_default: { type: boolean }
@@ -2695,10 +2701,31 @@ components:
         vehicle_max_dc_kw: {type: [number, 'null'], exclusiveMinimum: 0}
         target_soc_percent: {type: number, exclusiveMinimum: 0, maximum: 100}
         assumptions: { $ref: '#/components/schemas/SmartSearchAssumptions' }
+    SpecSource:
+      type: string
+      enum: [manufacturer, third_party, estimate, unverified]
+      description: 'QA-24 — manufacturer = hãng công bố; third_party = báo / diễn đàn / trang so sánh; estimate = ước lượng; unverified = chưa xác minh'
+    SpecConfidence:
+      type: object
+      required: [level, reasons]
+      description: |
+        QA-24 — mức tin cậy thông số mẫu xe, CSMS tính (hàm vehicle_spec_confidence, migration 0037):
+        điểm gốc theo nguồn (manufacturer 2, third_party 1, còn lại 0) trừ 1 cho mỗi thông số lõi thiếu;
+        ≥ 2 high, 1 medium, ≤ 0 low. App hiện "Tin cậy cao / trung bình / thấp" cạnh ước tính.
+      properties:
+        level: { type: string, enum: [high, medium, low] }
+        reasons:
+          type: array
+          items:
+            type: string
+            enum: [source_third_party, source_estimate, source_unverified, missing_battery, missing_range, missing_dc_power]
     StationSearchResult:
       type: object
-      required: [items, total, page, page_size, estimate]
+      required: [items, total, page, page_size, estimate, vehicle_spec_confidence]
       properties:
+        vehicle_spec_confidence:
+          $ref: '#/components/schemas/SpecConfidence'
+          description: 'QA-24 — mức tin cậy thông số mẫu xe đang chọn; mọi ước tính của trang (tầm đi, thời gian sạc, chi phí) dựa trên các số này'
         estimate: { oneOf: [{ $ref: '#/components/schemas/SmartSearchEstimate' }, { type: 'null' }] }
         smart_unavailable_reason: { type: string, enum: [no_soc, no_location, missing_vehicle_specs] }
         selection_mode: { type: string, enum: [smart, road_nearest] }
