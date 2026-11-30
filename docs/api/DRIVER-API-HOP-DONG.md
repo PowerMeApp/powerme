@@ -9,7 +9,7 @@
 [Brief 07/11](../requirements/smart-station-search-brief-20261107.md) được người dùng ưu tiên cho search/gợi ý:
 `/stations` thêm SoC/target/smart, tính reach và tổng phút trước phân trang; `/stations/suggestions`
 thử nghiệm cũ đã bỏ (404). OpenAPI 0.4 có consent/ownership, GeoJSON lon/lat, nullable estimates và lỗi provider.
-Charge/session/credit HTTP có từ BE-22 (dưới); time-left vẫn chỉ là hợp đồng.
+Charge/session/credit HTTP có từ BE-22 (dưới); time-left phase 1 đã triển khai local (29/11/2026), chưa nghiệm thu staging.
 **T96 (OpenAPI 0.13.0):** gợi ý dùng Vietmap khi tài xế đồng ý chia sẻ điểm đi. Bổ sung bước chỉ đường và giao thông từng đoạn. Xem §16.
 Xem [hướng dẫn MB03](MB03-BACKEND-DISCOVERY.md) cho trạng thái, token local, checks và giới hạn;
 không suy ra OTP/login đã hoàn thành. Thay đổi chưa merge/commit/push khi bàn giao review.
@@ -17,7 +17,7 @@ không suy ra OTP/login đã hoàn thành. Thay đổi chưa merge/commit/push k
 (email + mật khẩu, không cần bearer) — xem §6. OTP/Google/Firebase vẫn chưa làm.
 **BE-22 (10/11/2026, OpenAPI 0.6.0, T95):** nối HTTP cho `POST /charges`, `GET /charges/{key}`,
 `GET /sessions/{id}/progress`, `POST /sessions/{id}/stop`, `GET /sessions/{id}/statement` và thêm
-`GET /credit`, `GET /credit/transactions` — xem §2, §7 và §12 (cách app gọi). Còn lại: `time-left`.
+`GET /credit`, `GET /credit/transactions` — xem §2, §7 và §12 (cách app gọi). Time-left phase 1 dùng chung service cho endpoint súng và progress.
 **BE-30 (12/11/2026, OpenAPI 0.7.0):** đăng nhập bằng email **hoặc** số điện thoại + mật khẩu;
 `phone_number` khi đăng ký được chuẩn hoá về E.164 và duy nhất (409 `phone_taken`, migration 0017)
 — xem §6 và §6a. OTP/SMS và Google/Firebase vẫn ngoài phạm vi.
@@ -66,11 +66,11 @@ Tình huống chuỗi phải chạy được ở Review 3: HMI trụ đổi sún
 |---|---|---|---|
 | `GET /stations` | `findStations` → `searchStations` | UC-CHG-01; BR-P03, P38, P39 | có (MB03) |
 | `GET /connectors/by-code/{code}/{no}` | `resolveConnector` | UC-CHG-02 bước quét QR; BR-P10 | có (MB03) |
-| `GET /connectors/{id}/time-left` | **chưa có** | FR-03; BR-P32, P40 | chưa — hình dạng chốt ở đây |
+| `GET /connectors/{id}/time-left` | `connectorTimeLeft` | FR-03; BR-P32, P40 | có local, phase 1 |
 | `POST /charges` | `start` | UC-CHG-02; D4; BR-P18, P19 | có (BE-22) |
 | `GET /charges/{key}` | `getStart` | UC-CHG-02 (mất mạng giữa chừng) | có (BE-22) |
 | `GET /sessions` | — (`driver/driver-sessions.ts`) | UC-CHG-04; UC-PAY-02 | có (T146), xem §5; không phụ thuộc ledger |
-| `GET /sessions/{id}/progress` | `progress` | UC-CHG-04 | có (BE-22); `estimated_cost_vnd` cận trên, `time_left` luôn null |
+| `GET /sessions/{id}/progress` | `progress` | UC-CHG-04 | có (BE-22); `estimated_cost_vnd` cận trên, `time_left` dùng cùng service với endpoint súng |
 | `POST /sessions/{id}/stop` | `stop` → `commandSnapshot` | UC-CHG-03; BR-P01 | có (BE-22) |
 | `GET /sessions/{id}/statement` | `statement` | BR-P45, P34 | có (BE-22) |
 | `GET /credit` | — (đọc `credit_accounts`, `driver/driver-credit.ts`) | UC-PAY-02; BR-P18 | có (BE-22) |
@@ -97,16 +97,46 @@ auth nên shared listener bắt buộc loopback.
 
 **Súng đang lỗi bị ẩn** (WF-04, AD-7): `GET /stations` không trả súng có sự cố mở (`fault_events.status` khác `resolved`); sự cố cả trụ (`connector_id` null, vd. `Offline` sau 900 s) ẩn mọi súng của trụ. Trạm hết súng thì biến khỏi kết quả và `total`. Sự cố `resolved` → súng hiện lại, không cần app làm gì. Sự cố do tài xế báo (`driver_report`, khi đủ điều kiện BR-P42) cũng ẩn súng như vậy (STM-6, AD-7); nhãn "reported issue" hiện ở tra mã QR (`reported_issue: true`, §15). Tra mã QR (`/connectors/by-code`) không ẩn súng; bắt đầu sạc vẫn bị chặn khi súng lỗi không `Available`.
 
-**Thời gian còn lại** (BR-P32, BR-P40): luôn là **khoảng** `[min_minutes, max_minutes]` hoặc `kind = unknown`, không bao giờ là một mốc. `kind` nói ước tính dựa vào gì, theo thứ tự có dữ liệu:
+**Thời gian còn lại — extension được user duyệt 29/11/2026, backend đã triển khai local; Flutter follows in stacked PR3.**
+GET /connectors/{id}/time-left cần Driver JWT hợp lệ; không cần sở hữu phiên đang chiếm súng.
+Response không có session/driver/vehicle ID hoặc hạn mức riêng. ID sai → 400, không tồn tại → 404,
+method khác GET → 405, query lạ/trùng → 400. Progress vẫn chỉ đọc phiên của chính tài xế, dùng
+cùng service và cùng transaction client (không mở pool connection lồng nhau).
 
-| `kind` | Dữ liệu | Có trong CSMS? |
-|---|---|---|
-| `limit` | hạn mức gốc theo `billing_mode` (phút/Wh/VND/null), `sessions.limit_value`, và công suất hiện tại | có |
-| `soc_curve` | SoC từ MeterValues (`measurand = SoC`) + đường cong sạc DC theo mẫu xe | SoC được lưu nếu trụ gửi; đường cong chưa có |
-| `history` | thời lượng phiên gần đây trên cùng trụ | dữ liệu có (`sessions`), hàm chưa |
-| `unknown` | không đủ dữ liệu, kèm `reason` | — |
+Thứ tự: limit → soc_curve → history → unknown. Mỗi response có kind, target, min_minutes,
+max_minutes, computed_at (CSMS UTC), quality, sample_count, fallback_reasons, reason, basis và
+connector_available=false. Range làm tròn ra ngoài bội 5 phút; unknown có hai đầu null.
+quality=uncalibrated cho mọi dự báo có số: chưa đo coverage NFR-RES-03, không phải khoảng tin cậy.
+estimate_minutes là giá trị trung tâm để kiểm chứng, UI chỉ dùng range và nhãn “khoảng”. Không
+nới ±20% hoặc gán coverage giả. Timed/energy/cost/SoC chỉ làm tròn điểm; history dùng min/max
+residual quan sát được và trung vị làm điểm giữa.
 
-Tình huống thật cho từng mức: tài xế đặt hạn mức 20 kWh và trụ đang 60 kW → `limit`, 18–22 phút. Trụ gửi SoC 42 % và xe là VF 8 → `soc_curve`. Trụ không gửi SoC (BR-P40 ghi "CSMS ghi nhận trụ có gửi SoC không") → `history` từ 30 phiên gần nhất. Trụ mới lắp, chưa có phiên → `unknown`, `reason = no_history`.
+| kind | Dữ liệu và giới hạn phase 1 |
+|---|---|
+| limit / timed | limit_value phút trừ elapsed từ received_started_at; không dùng đồng hồ trụ. Công suất 0 không làm mất deadline. |
+| limit / energy | Wh còn lại từ meteredProgress đáng tin, chia công suất trung bình 5 phút. |
+| limit / amount | Budget còn lại trừ canonical metered cost exact; tích phân công suất quan sát qua tariffWindows thật. Không chia tiền cho giá phẳng. Canonical clock=csms dùng đúng một giá lúc nhận start theo chính sách T134; cp/cp_offset dùng các cửa sổ giờ VN tương lai. Thiếu/overlap/không đủ biểu giá, cost không exact hoặc >24 h → history/unknown với cost_projection_unavailable. Không ghi tiền. |
+| soc_curve | Full mode, SoC live <80%, capability qua QA-18 evFit (voltage hợp lệ), công suất quan sát, pin EV report → vehicle profile → default 60 kWh theo SRS. capacity_source ghi rõ nguồn. Generic DC model uncalibrated; nhánh công suất gần hằng tới 80% trả target=bulk_soc,target_soc=80. Không giả đường cong hãng; không dự báo nhánh taper tới 100% khi thiếu hình dạng đáng tin. Các mode có hạn mức nhưng thiếu target SoC an toàn tiếp tục history/unknown với soc_limit_target_unavailable. |
+| history | 30 phiên hoàn tất gần nhất trên cùng charge point; closed/reconciled, received_stopped_at hợp lệ, meterStop>=meterStart, energy>0. Chỉ duration>=elapsed hiện tại được giữ: median(duration-elapsed), sample_count là số survivors, tối thiểu 3. Đây là phân phối có điều kiện còn tồn tại ở elapsed, có thiên lệch do loại phiên ngắn; không gồm unfinished/orphaned/review. Không dự báo thời gian rút súng. |
+| unknown | not_in_use, charge_point_offline, stale_status, paused, finishing, session_ended, ambiguous_session, invalid_session_clock, zero_power, insufficient_history; fallback_reasons giải thích tier thiếu dữ liệu. |
+
+Power dùng phase NULL, W/kW (hoặc delta tích luỹ Wh/kWh nếu không có stream power), epoch hiện tại,
+connection còn mở, non-replayed, receipt sau start/online/epoch. Latest receipt và độ lệch CP–receipt
+phải ≤60 s. Window đủ 5 phút, cadence tối đa 120 s; đầu window có thể dư tối đa 120 s để cắt biên.
+Time-weighted hold power; cumulative deltas loại reset, timestamp inversion. Multi-sample cùng receipt
+được tính bằng span CP neo vào receipt live cuối. Khoảng nhận liên tiếp phải tương thích span CP;
+không ngoại suy stream partial/đơn mẫu. Thiếu power vẫn có thể dùng history; zero power live không
+bị history che (trừ timed). Station freshness dùng nguyên stationStaleAfterMs hiện có.
+SoC chỉ từ live MeterValues current epoch hoặc QA-18 report có timestamp/receipt live; SoC cũ
+trong frame vừa nhận không thành SoC mới. Capability report cũng phải fresh 60 s; capacity có thể giữ
+vì là thuộc tính pin, nhưng không làm SoC stale thành live.
+
+**Charging end khác connector available.** target=charging_end chỉ là kết thúc sạc dự báo; 0 phút
+không đổi OCPP status, không hứa rút súng. target=bulk_soc chỉ là mốc 80% và **không được dùng giảm
+wait** khi phase 2 nối suggestion; giữ brief wait/source. Finishing không có bằng chứng unplug →
+unknown; phase 2 giữ brief 5 phút, source rõ ràng. Phase 2 nối station ranking theo ADR-0023 và SRS §3.7 extension 29/11.
+
+Bằng chứng/source research và gap: [task time-left phase 1](../tasks/mb-time-left-phase1.md).
 
 ## 4. Bắt đầu và dừng: vì sao là 202 và vì sao có Idempotency-Key
 
@@ -810,7 +840,7 @@ Thay đổi:
 - Không tính việc công suất giảm dần khi pin gần đầy.
 - Không tính hai súng dùng chung công suất trụ.
 
-Vì vậy app luôn ghi "khoảng". Thời gian còn lại chính thức (`time_left`) vẫn chờ hàm của §3.
+Vì vậy app luôn ghi "khoảng". Thời gian còn lại có cấu trúc (`time_left`) dùng service §3; ev_fit vẫn là thông tin khả năng riêng.
 
 **`soc_now`** là SoC mới nhất từ `MeterValues`, cập nhật theo nhịp mẫu. `soc_at_report` là SoC lúc trụ báo
 (đầu phiên).
@@ -878,3 +908,7 @@ hợp lệ (route/leg/step, voiceInstructions/bannerInstructions, polyline6; arr
 Không trả v4 DTO hoặc tự sinh traffic/voice/geometry. Provider lỗi → 503
 `provider_unavailable`, detail reason hữu hạn như §MB03; không raw body/key/URL.
 `Cache-Control:no-store` cho thành công/lỗi. Thiếu key → 503 `provider_unavailable/unconfigured`.
+
+## Split integration boundary
+
+The four-query batch reader and arrival-wait helpers are implemented and tested in this backend slice. Discovery consumes them in stacked PR2; Flutter adapters and presentation follow in PR3. This PR does not change discovery ranking. API/ADR implementation evidence does not approve SRS; docs/requirements remains unchanged pending An.

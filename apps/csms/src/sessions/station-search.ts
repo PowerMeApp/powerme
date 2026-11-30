@@ -1,3 +1,5 @@
+import type { TimeLeftEstimate } from './time-left.js';
+import type { WaitAtArrival } from './station-wait.js';
 import type { PoolClient } from 'pg';
 import { ChargingError } from './charging-error.js';
 import {
@@ -35,6 +37,9 @@ export interface StationSearchInput {
 export type DriverConnectorStatus =
   'available' | 'in_use' | 'freeing_soon' | 'unavailable' | 'offline' | 'unknown';
 export interface SearchConnector {
+  time_left?: TimeLeftEstimate | null;
+  wait_at_arrival?: WaitAtArrival | null;
+  est_charge_min?: number | null;
   connector_id: string;
   connector_no: number;
   charge_point_id: string;

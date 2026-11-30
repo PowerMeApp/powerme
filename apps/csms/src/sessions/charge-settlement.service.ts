@@ -734,7 +734,7 @@ export class ChargeSettlementService {
       return undefined;
     return { segments: result, interpolated, maxGapMs };
   }
-  private async tariffWindows(
+  async tariffWindows(
     c: PoolClient,
     operatorId: string,
     start: Date,

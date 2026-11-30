@@ -19,6 +19,7 @@ import {
   type ChargeMode,
 } from './charge-mode-policy.js';
 export type { ChargeStartInput, EnergyStartInput } from './charge-mode-policy.js';
+import { readTimeLeft } from './time-left-query.js';
 import { chargeTransaction } from './charge-sql.js';
 import { SessionStateMachine, SessionStatus } from './session-state-machine.js';
 
@@ -1450,13 +1451,25 @@ export class DriverChargingService {
   // BE-22: phiên của tài xế bất kể origin (thẻ RFID online, HMI) — hợp đồng §5; phiên không do app
   // tạo thì không có intent nên reserved_vnd null. price_per_kwh_vnd = giá cao nhất hiện hành của
   // operator, cùng giá dùng để giữ trước (BR-P18), để route tính tiền tạm tính dạng cận trên.
+  async connectorTimeLeft(connectorId: number) {
+    if (!Number.isSafeInteger(connectorId) || connectorId < 1) throw new ChargingError('not_found');
+    return chargeTransaction(this.db, (c) =>
+      readTimeLeft(
+        c,
+        String(connectorId),
+        this.settlement,
+        this.requirePolicy().stationStaleAfterMs,
+      ),
+    );
+  }
+
   async progress(driverId: number, sessionId: number) {
     this.validateIds(driverId, sessionId);
     return chargeTransaction(this.db, async (c) => {
       await this.driver(c, driverId);
       const row = (
         await c.query(
-          `SELECT s.id,s.status,s.origin,s.payment_mode,${SESSION_CAPABILITIES_SQL},s.updated_at,s.energy_wh,s.meter_start_wh,s.meter_stop_wh,
+          `SELECT s.id,s.connector_id,s.status,s.origin,s.payment_mode,${SESSION_CAPABILITIES_SQL},s.updated_at,s.energy_wh,s.meter_start_wh,s.meter_stop_wh,
         s.billing_mode,s.limit_value,greatest(0,floor(extract(epoch FROM (coalesce(s.received_stopped_at,now())-s.received_started_at))))::bigint AS elapsed_seconds,coalesce(i.billing_review_required,false) AS billing_review_required,j.state AS settlement_state,j.reason AS settlement_reason,j.next_attempt_at AS settlement_retry_at,i.reserved_vnd,cp.lifecycle,cp.is_online,cp.online_changed_at,cp.last_message_at,
         (SELECT max(t.price_per_kwh_vnd) FROM tariff_periods t WHERE t.operator_id=st.operator_id
           AND t.effective_from<=(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
@@ -1493,6 +1506,14 @@ export class DriverChargingService {
       return {
         ...row,
         ...ev,
+        time_left: await readTimeLeft(
+          c,
+          String(row.connector_id),
+          this.settlement,
+          this.requirePolicy().stationStaleAfterMs,
+          sessionId,
+          meter,
+        ),
         consumed_wh: consumed,
         estimated_cost_vnd:
           upper !== null && upper <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(upper) : null,
