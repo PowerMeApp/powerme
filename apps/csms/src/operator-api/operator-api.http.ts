@@ -25,6 +25,7 @@
  *        admin  (FE-19, screen 28, admin-user-actions.ts)
  *   GET  /api/admin/v1/network/charge-points, GET /api/admin/v1/operators  admin  (FE-18, screen 31,
  *        admin-network.ts, admin-operators.ts)
+ *   GET|POST /api/admin/v1/sites, POST /api/admin/v1/sites/{id}/charge-points  admin  (QA-25, admin-sites.ts)
  *   POST /api/operator/v1/charge-points/onboard, GET|POST /api/admin/v1/charge-points  (BE-44, WF-05,
  *        charge-point-onboarding.ts → ChargePointOnboardingService)
  * RolesGuard runs before route matching, so an unknown path without a valid token is 401, not 404.
@@ -69,6 +70,7 @@ import { matchVehicleModelsRoute, runVehicleModelsRoute } from './admin-vehicle-
 import { matchUserAction, runUserAction } from './admin-user-actions.js';
 import { listNetwork, matchNetworkRoute } from './admin-network.js';
 import { listOperators, matchOperatorsRoute } from './admin-operators.js';
+import { listAdminSites, matchAdminSitesRoute, runAdminSitesRoute } from './admin-sites.js';
 import { listSites, matchSitesRoute } from './operator-sites.js';
 import { matchPricingRoute, runPricingRoute } from './operator-pricing.js';
 import { toRevenueCsv } from './revenue-csv.js';
@@ -95,7 +97,7 @@ export const OPERATOR_API_PATH = /^\/api\/(auth|operator|admin)\/v1(?:\/|\?|$)/;
 
 /** Paths that take a query string (contract §2.2a: RolesGuard runs first, then the parameters). */
 const QUERY_PATHS =
-  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|charge-points|sessions|sites|tariffs|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults\/stats|users|operators|network\/charge-points|billing\/refunds))$/;
+  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|charge-points|sessions|sites|tariffs|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults\/stats|users|operators|network\/charge-points|billing\/refunds|sites))$/;
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const BODY_LIMIT = 16 * 1024;
 
@@ -342,6 +344,26 @@ export function createOperatorApiListener(
     if (operatorsRoute) {
       allow(req, res, 'GET');
       return send(res, 200, await listOperators(db, operatorsRoute));
+    }
+    // QA-25: Admin dựng trạm + trụ theo model cho đơn vị (admin-sites.ts).
+    const adminSites = surface === 'admin' ? matchAdminSitesRoute(rest ?? '', req.method) : null;
+    if (adminSites) {
+      if (!(adminSites.methods as readonly string[]).includes(req.method ?? '')) {
+        res.setHeader('Allow', `${adminSites.methods.join(', ')}, OPTIONS`);
+        throw new AuthError(405, 'method_not_allowed');
+      }
+      if (adminSites.kind === 'list')
+        return send(res, 200, { items: await listAdminSites(db, url.searchParams) });
+      if (url.search) throw new AuthError(400, 'invalid_input');
+      const body = await readJsonObject(req, res);
+      const result = await runAdminSitesRoute(
+        adminSites,
+        Number(principal.userId),
+        db,
+        monitoring.onboarding,
+        body,
+      );
+      return send(res, result.status, result.body);
     }
     // QA-24: danh mục mẫu xe và nguồn thông số (Admin).
     const vehicleModels =

@@ -345,6 +345,49 @@ tách theo bề mặt — refresh token không mang `role`, role đọc lại t�
 | `PUT /admin/v1/charge-points/{id}/free-vend-tag` | admin | UC-ADM-05, BR-P09, ADR-0012 | planned · Ân | null = tắt; chỉ áp cho phiên bắt đầu sau đó (BR-P08) |
 | `POST /admin/v1/charge-points/{id}/decommission` | admin | STM-3 #6 | planned · Ân | |
 
+### 3.2b QA-25 — Admin dựng trạm và trụ theo model (30/11/2026)
+
+Bên vận hành nền tảng là bên nhập trụ Ruihua về bán. Khi một đơn vị mua trụ (ví dụ 3 trụ `RHDC120K-D1`
+cho trạm Thủ Đức), Admin tạo trạm cho đơn vị đó và chọn **model + số lượng**. CSMS tự sinh phần còn lại
+cho từng trụ:
+
+- serial `{mã model}-{nnnnn}`, ví dụ `RHDC120K-D1-00003`;
+- mã in `PM-{tiền tố}-{tỉnh}-{nnnn}`;
+- súng theo danh mục model (QA-17);
+- mật khẩu Basic Auth.
+
+Trụ vào thẳng `awaiting_connection`. Màn dashboard là "Trạm & trụ" (`/admin/sites`). Màn 19 (đơn vị tự
+đưa serial lẻ vào vận hành) vẫn giữ.
+
+| Endpoint | Role | Trạng thái | Ghi chú |
+|---|---|---|---|
+| `GET /admin/v1/sites` | admin | **done** QA-25 · `admin-sites.ts` | `{items: AdminSite[]}`, mới nhất trước, tối đa 500 dòng. Mỗi trạm có số trụ (tổng, `in_service`, `awaiting_connection`) và `models` (`[{model_code, count}]`); trụ `decommissioned` không tính. Chỉ nhận `operator_id`; key khác → 400 |
+| `POST /admin/v1/sites` | admin | **done** QA-25 · `ChargePointOnboardingService.provisionSite` | tạo trạm cho đơn vị, có thể kèm trụ. 201 `ProvisionSiteResult` |
+| `POST /admin/v1/sites/{id}/charge-points` | admin | **done** QA-25 | thêm trụ vào trạm có sẵn, body `{charge_points}` (1–20 trụ). 201 `ProvisionSiteResult`; trạm không có → 404 `site_not_found` |
+
+**Body tạo trạm:**
+
+- bắt buộc `operator_id`, `site_code`, `site_name` (1–120 ký tự);
+- `site_code` viết hoa, tối đa 20 ký tự, tỉnh đứng đầu (ví dụ `HCM-TD-03`): phần trước dấu `-` đầu tiên
+  là phần tỉnh của mã in;
+- tuỳ chọn `address` (tối đa 300 ký tự), `latitude` + `longitude` (đi cùng nhau), `vinfast_only`;
+- `charge_points`: `[{model_code, count}]`, mỗi model một dòng, tổng 0–20 trụ.
+
+Công suất, loại súng và số súng **khoá theo model**, không có trường để khai tay; gửi trường lạ → 400
+`invalid_input`. Sau khi tạo, quản lý của đơn vị chỉnh thông số ở trang trụ (QA-23).
+
+**Lỗi.** Mọi lỗi đều không để lại dòng nào (một transaction):
+
+- trùng mã trạm → 409 `site_code_exists`;
+- model không có trong danh mục → 400 `unknown_model`;
+- đơn vị không có → 404 `operator_not_found`;
+- đơn vị bị khoá hoặc đã đóng → 409 `operator_not_active`.
+
+**Mật khẩu.** Mỗi trụ trong `charge_points` của response có `password`, chỉ hiện **một lần** (`no-store`,
+không log). Đơn vị quên thì cấp lại bằng `POST /operator/v1/charge-points/{id}/credential`. Có
+simulator (`SIMULATOR_HMI_URL`) thì như QA-16: từng trụ hiện "Chờ kích hoạt" ở /sim/, response có
+`simulator_available` và `simulator_pending` cho từng trụ.
+
 ### 3.3 Giám sát trụ và lệnh từ xa (7)
 
 | Endpoint | Role | UC / FR / BR | Trạng thái · người làm | Ghi chú |

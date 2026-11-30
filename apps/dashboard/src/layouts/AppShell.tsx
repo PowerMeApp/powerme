@@ -163,6 +163,7 @@ export function AppShell() {
                   label="Giám sát mạng lưới"
                   onNavigate={close}
                 />
+                <Item to="/admin/sites" icon="station" label="Trạm & trụ" onNavigate={close} />
                 <Item
                   to="/admin/charge-points"
                   icon="plug"

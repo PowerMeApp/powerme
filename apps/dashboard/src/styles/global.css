@@ -706,6 +706,23 @@ textarea.input {
   word-break: break-all;
 }
 
+/* ---- "Trạm & trụ" order rows (QA-25) ---- */
+.order-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+  gap: 8px 12px;
+  align-items: end;
+}
+.order-row .order-spec {
+  grid-column: 1 / -1;
+  margin: -4px 0 0;
+}
+.order-coords {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
 /* ---- tariff editor ---- */
 .tariff-row {
   display: grid;
