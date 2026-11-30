@@ -395,7 +395,7 @@ simulator (`SIMULATOR_HMI_URL`) thì như QA-16: từng trụ hiện "Chờ kíc
 | `GET /operator/v1/summary` | operator_staff | UC-OPS-02/03, Table 5 #17 | **done** FE-03 · `operator-monitoring.ts` · Nghĩa | số trụ theo trạng thái, súng theo nhóm BR-P38, sự cố mở theo mức, hàng việc review / unattributed (cùng luật `listPending`) / T72 (`driver_charge_intents.state='unknown'` chưa gắn phiên) |
 | `GET /operator/v1/charge-points` | operator_staff | UC-OPS-02, FR-10, BR-P10, BR-P38/39 | **done** FE-03 · `operator-monitoring.ts` · Nghĩa | lọc `site_id`, `lifecycle` (mặc định ẩn `decommissioned`), `online`, tìm riêng `charge_point_q` (mã / serial / ID trụ) và `site_q` (mã / tên / ID trạm) — FE-07, không phân biệt hoa thường và dấu, ≤ 100 ký tự, cả hai thì phải khớp cả hai; page/page_size; trạng thái OCPP nguyên văn từng súng + `status_quality` (offline 900 s / stale 2 × heartbeat, cùng ngưỡng Driver API); `site.latitude` / `site.longitude` (null nếu trạm chưa có toạ độ) cho bản đồ màn 18 (FE-03c); **thứ tự**: trụ có sự cố đang mở trước, rồi trụ có súng `Faulted`, rồi trụ mất kết nối, sau đó `site_code`, `serial_number` (màn 18 và màn 31 dùng chung) |
 | `GET /operator/v1/charge-points/{id}` | operator_staff | UC-OPS-02/04, Table 5 #20 | **done** FE-05 · `operator-monitoring.ts` · Nghĩa | súng, sự cố mở (cùng DTO màn 21, có `allowed_actions`), 20 lệnh gần nhất; trụ của Operator khác hoặc không có → 404; trụ `decommissioned` vẫn xem được theo id |
-| `GET /operator/v1/charge-points/{id}/metrics` | operator_staff | UC-OPS-02, FR-10, BR-P43 | planned · Trí | `window=7d\|30d`; từ `connector_status_events` |
+| `GET /operator/v1/charge-points/{id}/metrics` | operator_staff | UC-OPS-02, FR-10, BR-P43 | đã có | Hai cửa sổ 7 và 30 ngày trong `items`; `connector_no=null` là toàn trụ |
 | `POST /operator/v1/charge-points/{id}/commands` | operator_staff | UC-OPS-04, FR-11, BR-P01/P06/P07 | **console** (chỉ remote_stop) · Trí | `action` ∈ `remote_start`, `remote_stop`, `reset`; 202; Idempotency-Key |
 | `GET /operator/v1/commands/{id}` | operator_staff | UC-OPS-04 | planned · Trí | đọc `remote_commands` |
 | `GET /operator/v1/ocpp-messages` | operator_staff | FE-08, PKG-2 | **console** `messages` · Nghĩa | chỉ trụ của operator; Table 6 chưa có màn hình này (câu hỏi N3) |
@@ -1055,3 +1055,17 @@ trạng thái (2xx/4xx nghiệp vụ khác với 401/403). Ba điều kiện c�
 ## RFID credit protection — 27/11/2026
 
 Operator CP detail và Admin summary có `rfid_credit_protection` độc lập recent_commands: total, exhausted_stops, held_vnd chuỗi bigint, limit=50 và items. Items chứa session/connector, hold/state/reason, stop reason/state/attempts/limit/last command/due/exhausted/error, account và settlement reason. Exhausted ưu tiên, không bị mất sau 20 lệnh mới; Operator scope qua site, trụ khác 404. Phiên active không đưa vào revenue/unsettled. [Luồng và giới hạn](../tasks/rfid-credit-protection.md), schema `RfidCreditProtection` trong OpenAPI.
+
+
+### Điều khiển trụ khi nhân viên hỗ trợ tài xế (FR-10/11)
+
+Từ màn 20, staff gọi POST dưới `/operator/v1/charge-points/{id}/commands/`. CSMS xác định đơn vị và nhân viên qua phiên đăng nhập.
+
+| Đường dẫn con | Dữ liệu | Kết quả |
+| --- | --- | --- |
+| `driver` | Email chính xác | Danh sách xe đang dùng, tên và biển số để xác nhận |
+| `start` | ID tài xế, xe, súng, mục tiêu Wh, request_id | Kết quả yêu cầu bắt đầu. Dùng luồng giữ tín dụng và quyết toán của tài xế |
+| `stop` | session_id, request_id | Mã lệnh và phản hồi của trụ. Phiên kết thúc khi có chỉ số chốt |
+| `reset` | request_id | Phản hồi Reset mềm. Trụ mất kết nối hoặc còn phiên mở trả 409 |
+
+Giữ nguyên request_id khi gửi lại một thao tác. Doanh thu theo trạm và kỳ lấy từ bảng kê đã quyết toán.

@@ -47,7 +47,7 @@ import { onlineBadge } from '../../ui/tones';
 const ChargePointMap = lazy(() => import('../../features/chargePoints/ChargePointMap'));
 type MapFailure = import('../../features/chargePoints/ChargePointMap').MapFailure;
 
-export const LIST_POLL_MS = 5000;
+export const LIST_POLL_MS = 2000;
 
 export const ONLINE_FILTERS = [
   ['all', 'Tất cả'],

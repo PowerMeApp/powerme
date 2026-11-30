@@ -1,3 +1,4 @@
+import { StationControls } from './StationControls';
 import { RfidProtection } from '../../components/RfidProtection';
 /**
  * Screen 20 — Charge Point Detail (FE-05, UC-OPS-02 / UC-OPS-04), from GET
@@ -13,7 +14,12 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import type { RemoteCommandRow } from '@powerme/shared';
 import { Breadcrumbs } from '../../components/Breadcrumbs';
-import { errorMessage, useOperatorChargePointQuery, type ApiError } from '../../core/api/api';
+import {
+  errorMessage,
+  useOperatorMetricsQuery,
+  useOperatorChargePointQuery,
+  type ApiError,
+} from '../../core/api/api';
 import { useAppSelector } from '../../core/store/store';
 import { FaultTable } from '../../features/alerts/FaultTable';
 import { ActivateDialog } from '../../features/chargePoints/ActivateDialog';
@@ -32,7 +38,7 @@ import { PageHeader, Section } from '../../ui/PageHeader';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { onlineBadge } from '../../ui/tones';
 
-export const DETAIL_POLL_MS = 5000;
+export const DETAIL_POLL_MS = 2000;
 
 /** Remote command names in Vietnamese; the OCPP action name stays in the tooltip. */
 const COMMAND_ACTION: Record<string, string> = {
@@ -58,12 +64,16 @@ const COMMAND_STATUS: Record<RemoteCommandRow['status'], [string, string]> = {
   failed: ['Lỗi', 'critical'],
 };
 
+const pct = (value: number | null) => (value === null ? '—' : `${value.toLocaleString('vi-VN')} %`);
+
 const time = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'medium' }) : '—';
 
 export function ChargePointDetailPage() {
   const { id = '' } = useParams();
   const now = useNow();
+  const metrics = useOperatorMetricsQuery(id);
+  const [days, setDays] = useState(7);
   const [activating, setActivating] = useState(false);
   const [editing, setEditing] = useState(false);
   // QA-23: chỉ quản lý của đơn vị sửa thông số trụ (CSMS kiểm lại, kỹ thuật viên nhận 403).
@@ -238,6 +248,55 @@ export function ChargePointDetailPage() {
         </SimpleGrid>
       </SimpleGrid>
 
+      <StationControls key={id} id={id} online={!offline} guns={data.connectors} />
+      <Section label="Hiệu suất trụ">
+        <Group>
+          {[7, 30].map((n) => (
+            <Button
+              key={n}
+              aria-pressed={days === n}
+              variant={days === n ? 'filled' : 'light'}
+              onClick={() => setDays(n)}
+            >
+              {n} ngày
+            </Button>
+          ))}
+        </Group>
+        {metrics.isLoading ? (
+          <Loader size="sm" />
+        ) : metrics.isError ? (
+          <Notice tone="error">Chưa tải được hiệu suất trụ.</Notice>
+        ) : (
+          <Table.ScrollContainer minWidth={540}>
+            <Table>
+              <Table.Thead>
+                <Table.Tr>
+                  {['Phạm vi', 'Uptime', 'Thời gian sử dụng', 'Số sự cố', 'Khởi động thất bại'].map(
+                    (h) => (
+                      <Table.Th key={h}>{h}</Table.Th>
+                    ),
+                  )}
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {metrics.data?.items
+                  .filter((r) => r.days === days)
+                  .map((r) => (
+                    <Table.Tr key={r.connector_no ?? 'all'}>
+                      <Table.Td>
+                        {r.connector_no === null ? 'Toàn trụ' : `Súng ${r.connector_no}`}
+                      </Table.Td>
+                      <Table.Td>{pct(r.uptime_pct)}</Table.Td>
+                      <Table.Td>{pct(r.utilisation_pct)}</Table.Td>
+                      <Table.Td>{r.fault_count}</Table.Td>
+                      <Table.Td>{pct(r.failed_start_pct)}</Table.Td>
+                    </Table.Tr>
+                  ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        )}
+      </Section>
       <Section label="Sự cố của trụ sạc">
         <FaultTable chargePointId={data.id} defaultStatus="all" />
       </Section>
