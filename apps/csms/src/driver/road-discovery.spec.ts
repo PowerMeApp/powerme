@@ -1,3 +1,4 @@
+import { performance } from 'node:perf_hooks';
 import { RoadDiscovery } from './road-discovery.js';
 import { ProviderUnavailable, type VietmapAdapter } from './vietmap.js';
 import { DriverApiError } from './driver-auth.js';
@@ -36,8 +37,7 @@ it.each([new ProviderUnavailable('no_route'), new DriverApiError(429, 'provider_
     expect(console.info).toHaveBeenCalledWith(expect.not.stringContaining('latitude'));
   },
 );
-it('deadline retains completed routes, and late shared work can populate cache', async () => {
-  jest.useFakeTimers();
+it('real 4-second deadline retains completed routes before shared work finishes safely into cache', async () => {
   let finish!: (v: ReturnType<typeof road>) => void;
   const route = jest
     .fn()
@@ -50,21 +50,26 @@ it('deadline retains completed routes, and late shared work can populate cache',
     )
     .mockResolvedValue(road(3));
   const d = make(route);
+  const started = performance.now();
   const pending = d.estimateStationRoads('1', origin, stations, new AbortController().signal);
-  await jest.advanceTimersByTimeAsync(4001);
-  expect(await pending).toEqual([
+  const result = await pending;
+  const elapsed = performance.now() - started;
+  expect(elapsed).toBeGreaterThanOrEqual(3900);
+  expect(elapsed).toBeLessThan(6000);
+  expect(result).toEqual([
     expect.objectContaining(road(1)),
     null,
     expect.objectContaining(road(3)),
   ]);
   expect(console.info).toHaveBeenCalledWith(expect.stringContaining('"deadline_reached":true'));
   finish(road(2));
-  await jest.advanceTimersByTimeAsync(0);
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(result?.[1]).toBeNull();
   expect(await d.estimateStationRoads('1', origin, stations, new AbortController().signal)).toEqual(
     [1, 2, 3].map((n) => expect.objectContaining(road(n))),
   );
   expect(route).toHaveBeenCalledTimes(3);
-});
+}, 8000);
 it('out-of-order completion preserves candidate association and two-worker bound', async () => {
   let finish!: (v: ReturnType<typeof road>) => void;
   let active = 0,
