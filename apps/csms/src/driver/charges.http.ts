@@ -20,12 +20,14 @@ const BASE = '/api/driver/v1';
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9._:-]{8,100}$/;
 
 type Route =
+  | { name: 'time_left'; connectorId: string }
   | { name: 'start' }
   | { name: 'start_status'; key: string }
   | { name: 'progress' | 'stop' | 'statement'; sessionId: string }
   | { name: 'credit' | 'credit_transactions' | 'sessions' };
 
 const METHOD: Record<Route['name'], 'GET' | 'POST'> = {
+  time_left: 'GET',
   start: 'POST',
   start_status: 'GET',
   progress: 'GET',
@@ -39,6 +41,7 @@ const METHOD: Record<Route['name'], 'GET' | 'POST'> = {
 /** Đường dẫn thuộc nhóm charges/sessions/credit (kể cả dạng sai để trả 400 thay vì 404 chung). */
 export function isChargePath(path: string): boolean {
   return (
+    new RegExp(`^${BASE}/connectors/[^/]+/time-left$`).test(path) ||
     path === `${BASE}/charges` ||
     path.startsWith(`${BASE}/charges/`) ||
     path === `${BASE}/sessions` ||
@@ -58,6 +61,8 @@ export function chargeRouteMethod(path: string): 'GET' | 'POST' | null {
 }
 
 function matchRoute(path: string): Route {
+  const estimate = new RegExp(`^${BASE}/connectors/([^/]+)/time-left$`).exec(path);
+  if (estimate) return { name: 'time_left', connectorId: databaseId(estimate[1]) };
   if (path === `${BASE}/charges`) return { name: 'start' };
   if (path === `${BASE}/sessions`) return { name: 'sessions' };
   if (path === `${BASE}/credit`) return { name: 'credit' };
@@ -171,8 +176,7 @@ function progressJson(row: Record<string, any>) {
     settlement_state: row['settlement_state'] ?? null,
     settlement_reason: row['settlement_reason'] ?? null,
     settlement_retry_at: row['settlement_retry_at'] ?? null,
-    // Hàm ước tính thời gian còn lại chưa có (hợp đồng §3, Tuần 9) → luôn null ở BE-22.
-    time_left: null,
+    time_left: row['time_left'] ?? null,
     // QA-18 / ADR-0022: thông số pin xe trụ DC báo (DataTransfer) + mức phù hợp; null = chưa có.
     ev_info: row['ev_info'] ?? null,
     ev_fit: row['ev_fit'] ?? null,
@@ -263,6 +267,8 @@ export async function handleChargeRoute(
   noQuery(ctx.q, route.name === 'credit_transactions' ? ['page', 'page_size'] : []);
   const driver = safeId(ctx.driverId);
   switch (route.name) {
+    case 'time_left':
+      return { status: 200, body: await ctx.service.connectorTimeLeft(safeId(route.connectorId)) };
     case 'start': {
       const key = headerKey(ctx.req);
       const input = startInput(await ctx.readBody());

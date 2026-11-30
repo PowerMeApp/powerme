@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Driver API
-  version: 0.23.0
+  version: 0.25.0
   summary: Hợp đồng REST cho app tài xế (T77, phiếu v1.3 §3.2g)
   description: |
     Hợp đồng giữa CSMS (WP2) và app tài xế Flutter (WP3) cho trạng thái súng sạc, thời gian còn lại,
@@ -19,7 +19,7 @@ info:
       đường `sessions/*` trả cả phiên đó nếu `driver_id` khớp; `charges/*` chỉ có với phiên bắt đầu
       từ app.
   x-owner: Trí (WP2) — hợp đồng; Sơn (WP3) — route và client Dart
-  x-status: MB03 — brief 07/11 smart station search, address search and canonical road routes implemented locally; BE-21 email/password register, login and refresh implemented; BE-30 login by email or phone number (E.164); BE-22 charges, sessions (progress/stop/statement) and credit implemented; T146 owned-session list and origin/payment/capabilities implemented; Flutter discovery/history locally integrated and fixture-verified, pending deployment/device proof; T148 deferred; BE-34 vehicle models and add/set-default/remove vehicles (soft delete) implemented; T32 Phần 5 billing/top-ups implemented but not for app use until T32 Phần 8 merges (IPN and return page since T32 Phần 6); T149 loyalty summary and points history implemented; time-left remains planned; T32 Phần 14 driver e-invoice PDF view (invoice field, invoice-link, e-invoices/file) implemented
+  x-status: MB03 — brief 07/11 smart station search, address search and canonical road routes implemented locally; BE-21 email/password register, login and refresh implemented; BE-30 login by email or phone number (E.164); BE-22 charges, sessions (progress/stop/statement) and credit implemented; T146 owned-session list and origin/payment/capabilities implemented; Flutter discovery/history locally integrated and fixture-verified, pending deployment/device proof; T148 deferred; BE-34 vehicle models and add/set-default/remove vehicles (soft delete) implemented; T32 Phần 5 billing/top-ups implemented but not for app use until T32 Phần 8 merges (IPN and return page since T32 Phần 6); T149 loyalty summary and points history implemented; time-left phase 1 implemented locally, uncalibrated; station arrival-wait batch helpers implemented locally; discovery integration follows in stacked PR2; T32 Phần 14 driver e-invoice PDF view (invoice field, invoice-link, e-invoices/file) implemented
 servers:
   - url: http://localhost:3000/api/driver/v1
     description: CSMS cục bộ (cùng tiến trình với console /api/admin)
@@ -1046,7 +1046,9 @@ paths:
         không bao giờ là một mốc hứa. Mức ước tính lấy theo thứ tự có dữ liệu: hạn mức của phiên
         (`limit`), SoC với đường cong sạc DC (`soc_curve`), lịch sử trụ (`history`), còn lại
         `unknown`. Súng đang `available` trả `kind: unknown` với `reason: not_in_use`.
-      x-status: Tuần 9 — hàm ước tính chưa có trên `main`; hình dạng trả về chốt ở đây để WP3 làm UI trước
+        SoC full mode chỉ trả target=bulk_soc (80%), không dùng cho wait. Charging-end không phải
+        connector available. Xem Driver API §3 cho freshness, canonical tariff và history censoring.
+      x-status: implemented locally — phase 1 backend, 29/11/2026; uncalibrated
       parameters:
         - name: connectorId
           in: path
@@ -1206,7 +1208,7 @@ paths:
     get:
       tags: [sessions]
       operationId: getSessionProgress
-      x-status: implemented — BE-22 (`time_left` luôn null cho đến khi có hàm ước tính)
+      x-status: implemented — BE-22 + time-left phase 1, shared estimator
       summary: Tiến trình phiên đang chạy hoặc vừa dừng
       description: |
         Ánh xạ `DriverChargingService.progress`. Trả cho mọi phiên có `driver_id` là tài xế gọi,
@@ -2725,28 +2727,66 @@ components:
           description: null = chưa đủ điều kiện BR-P42, báo cáo chờ gộp (AD-7)
         reported_issue: { type: boolean }
 
+    WaitAtArrival:
+      type: object
+      additionalProperties: false
+      required: [min_minutes, max_minutes, source, computed_at]
+      description: |
+        Range minus actual server ETA only for usable charging_end estimates; recomputed across
+        all connectors after road ETA. Bulk_soc, Finishing or unusable estimates retain explicit
+        brief sources (configured 0/5/30). Zero wait never changes connector availability.
+        Values can be fractional after ETA subtraction; UI rounds labels outward to 5 minutes.
+        Mobile preserves source and as-of; older scalar est_wait_min is labelled unknown-source.
+        Optional invalid/future forecast fields degrade independently of authoritative status/billing.
+      properties:
+        min_minutes: { type: [number, 'null'], minimum: 0 }
+        max_minutes: { type: [number, 'null'], minimum: 0 }
+        source:
+          type: string
+          enum: [time_left_limit, time_left_history, time_left_soc_curve, brief_available, brief_freeing_soon, brief_in_use, unknown]
+        computed_at: { $ref: '#/components/schemas/Timestamp' }
+
     TimeLeftEstimate:
       type: object
       description: |
-        BR-P32: luôn là khoảng hoặc `unknown`, không bao giờ là một mốc. BR-P40: `kind` cho biết
-        ước tính dựa vào gì, app hiển thị kèm.
-      required: [kind, computed_at]
+        Khoảng làm tròn ra ngoài bội 5 phút, uncalibrated; không có cam kết coverage NFR-RES-03.
+        Chỉ target=charging_end đủ nghĩa để phase 2 cân nhắc giảm wait; bulk_soc là mốc 80%,
+        tuyệt đối không suy ra hết sạc hoặc súng trống. 0 phút không đổi status/availability.
+        Finishing trả unknown; phase 2 vẫn dùng brief5 với source rõ ràng.
+        History là min/max residual của >=3 survivors duration>=elapsed từ 30 phiên hoàn tất gần nhất
+        cùng charge point, median residual làm trung tâm; sample_count đếm survivors, có censoring bias.
+        Timed/energy/cost/SoC chỉ round point, không nới phần trăm tuỳ ý.
+        Flutter defaults to a concise summary with accessible details disclosure for source/as-of.
+        Bulk 80% stays visible while collapsed; equal bounds may use one readable approximate value.
+        No client countdown or availability inference; malformed optional extensions render unknown.
+      required: [kind, min_minutes, max_minutes, computed_at, quality, sample_count, fallback_reasons, target, connector_available, reason, basis, estimate_minutes]
       properties:
-        kind:
-          type: string
-          enum: [limit, soc_curve, history, unknown]
-        min_minutes: { type: [integer, 'null'], minimum: 0 }
-        max_minutes: { type: [integer, 'null'], minimum: 0 }
+        kind: { type: string, enum: [limit, soc_curve, history, unknown] }
+        min_minutes: { type: [integer, 'null'], minimum: 0, multipleOf: 5 }
+        max_minutes: { type: [integer, 'null'], minimum: 0, multipleOf: 5 }
+        estimate_minutes:
+          type: [number, 'null']
+          minimum: 0
+          description: Trung tâm để kiểm chứng; UI hiện range, không hứa mốc này.
         computed_at: { $ref: '#/components/schemas/Timestamp' }
+        quality: { type: string, enum: [uncalibrated, unknown] }
+        sample_count: { type: integer, minimum: 0, description: Số history survivors; 0 cho tier khác. }
+        fallback_reasons:
+          type: array
+          items: { type: string }
+        target: { type: string, enum: [charging_end, bulk_soc] }
+        target_soc: { type: integer, const: 80 }
+        capacity_source:
+          type: string
+          enum: [ev_report, vehicle_profile, default_60kwh, unspecified]
+          description: Chỉ SoC tier; default 60 kWh là giả định SRS, không phải pin đã đo.
+        connector_available: { type: boolean, const: false }
         reason:
           type: [string, 'null']
-          description: Khi `unknown` — `not_in_use`, `no_soc`, `no_history`, `charge_point_offline`
+          description: Lý do unknown, xem Driver API §3; không lộ ID chủ/phiên/hạn mức.
         basis:
           type: [string, 'null']
-          description: Dữ liệu dùng để tính, ví dụ "SoC 42 % → 80 %, đường cong 60 kW"
-      examples:
-        - { kind: soc_curve, min_minutes: 18, max_minutes: 26, computed_at: '2026-10-28T14:20:27Z', reason: null, basis: 'SoC 42 % → 80 %, 60 kW' }
-        - { kind: unknown, min_minutes: null, max_minutes: null, computed_at: '2026-10-28T14:20:27Z', reason: no_soc, basis: null }
+          description: Nguồn/công thức, không bao gồm ID hoặc dữ liệu riêng của chủ phiên.
 
     ChargeMode:
       type: string
