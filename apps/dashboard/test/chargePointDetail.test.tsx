@@ -232,3 +232,80 @@ it('WP3 shows persistent RFID stop reason and held amount beyond recent commands
   expect(region.getByText('200.000 ₫')).toBeInTheDocument();
   expect(region.getByText('881')).toBeInTheDocument();
 });
+
+describe('QA-23 sửa thông số trụ (chỉ quản lý)', () => {
+  const IDLE: OperatorChargePointDetail = {
+    ...DETAIL,
+    connectors: DETAIL.connectors.map((c) => ({ ...c, active_session_id: null })),
+  };
+  const PUT_URL = 'PUT /api/operator/v1/charge-points/5/specs';
+
+  it('quản lý đổi súng 2 sang CHAdeMO 40 kW: gửi đúng thân PUT rồi đóng hộp thoại', async () => {
+    const seen = fakeCsms({
+      [DETAIL_URL]: { status: 200, body: IDLE },
+      [FAULTS_URL]: faults,
+      [PUT_URL]: {
+        status: 200,
+        body: { charge_point_id: '5', rated_power_kw: 120, model_code: null, connectors: [] },
+      },
+    });
+    const { user } = renderApp('/operator/charge-points/5', session(STAFF));
+    await user.click(await screen.findByRole('button', { name: 'Sửa thông số' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.selectOptions(dialog.getByLabelText('Loại súng 2'), 'chademo');
+    const kw = dialog.getByLabelText('Công suất súng 2 (kW)');
+    await user.clear(kw);
+    await user.type(kw, '40');
+    await user.click(dialog.getByRole('button', { name: 'Lưu thông số' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(seen.find((r) => r.method === 'PUT')?.body).toEqual({
+      rated_power_kw: 120,
+      connectors: [
+        { connector_no: 1, connector_type: 'ccs2', max_power_kw: 60 },
+        { connector_no: 2, connector_type: 'chademo', max_power_kw: 40 },
+      ],
+    });
+  });
+
+  it('kW súng vượt kW trụ: báo lỗi ngay, không gửi', async () => {
+    const seen = fakeCsms({ [DETAIL_URL]: { status: 200, body: IDLE }, [FAULTS_URL]: faults });
+    const { user } = renderApp('/operator/charge-points/5', session(STAFF));
+    await user.click(await screen.findByRole('button', { name: 'Sửa thông số' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const kw = dialog.getByLabelText('Công suất súng 1 (kW)');
+    await user.clear(kw);
+    await user.type(kw, '150');
+    await user.click(dialog.getByRole('button', { name: 'Lưu thông số' }));
+    expect(await dialog.findByText('Không vượt công suất trụ (120 kW)')).toBeInTheDocument();
+    expect(seen.some((r) => r.method === 'PUT')).toBe(false);
+  });
+
+  it('kỹ thuật viên không thấy nút; trụ theo model khoá loại đầu nối; đang sạc thì không lưu được', async () => {
+    fakeCsms({ [DETAIL_URL]: { status: 200, body: IDLE }, [FAULTS_URL]: faults });
+    const tech = renderApp(
+      '/operator/charge-points/5',
+      session({ ...STAFF, staff_role: 'technician' }),
+    );
+    expect(await screen.findByRole('heading', { name: 'PM-D1-HCM-0001' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sửa thông số' })).not.toBeInTheDocument();
+    tech.unmount();
+
+    fakeCsms({
+      [DETAIL_URL]: {
+        status: 200,
+        body: { ...DETAIL, catalog_model_code: 'RHDC120K-D1' },
+      },
+      [FAULTS_URL]: faults,
+    });
+    const { user } = renderApp('/operator/charge-points/5', session(STAFF));
+    await user.click(await screen.findByRole('button', { name: 'Sửa thông số' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText(/Trụ theo model RHDC120K-D1/)).toBeInTheDocument();
+    expect(dialog.getByLabelText('Loại súng 1')).toBeDisabled();
+    expect(dialog.getByLabelText('Công suất trụ (kW)')).toBeDisabled();
+    expect(dialog.getByLabelText('Công suất súng 1 (kW)')).toBeEnabled();
+    // DETAIL có phiên 88 ở súng 2.
+    expect(dialog.getByText(/Trụ đang có phiên sạc/)).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Lưu thông số' })).toBeDisabled();
+  });
+});

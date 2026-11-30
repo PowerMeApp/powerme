@@ -1,3 +1,4 @@
+import '../../../core/api/charging_estimate_json.dart';
 import 'package:dio/dio.dart';
 
 import '../../../core/api/driver_api_exception.dart';
@@ -151,6 +152,7 @@ class ApiChargeSessionRepository implements ChargeSessionRepository {
       billingModeMissing: !json.containsKey('billing_mode'),
       limitValue: limit,
       elapsedSeconds: _integerOrNull(json['elapsed_seconds']),
+      timeLeft: decodeTimeLeft(json['time_left']),
       costEstimateVnd: costQuality == ChargeCostQuality.unknown ? null : cost,
       costQuality: cost == null ? ChargeCostQuality.unknown : costQuality,
       costClock: switch (json['metered_cost_clock']) {

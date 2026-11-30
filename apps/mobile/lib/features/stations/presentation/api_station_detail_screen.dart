@@ -1,3 +1,4 @@
+import '../../../core/widgets/charging_estimate_readout.dart';
 import '../application/connector_lookup_controller.dart';
 import 'tariff_card.dart';
 import '../../../core/l10n/app_copy.dart';
@@ -180,6 +181,19 @@ class ApiStationDetailScreen extends ConsumerWidget {
                   updatedLabel(connector.updatedAt, copy),
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
+                if (connector.status != StationStatus.available)
+                  TimeLeftReadout(
+                    estimate: connector.timeLeft,
+                    copy: copy,
+                    usable:
+                        connector.quality == DataQuality.observed &&
+                        connector.status == StationStatus.inUse,
+                  ),
+                if (connector.waitAtArrival != null)
+                  ArrivalWaitReadout(
+                    estimate: connector.waitAtArrival,
+                    copy: copy,
+                  ),
                 if (reported.contains(connector.id))
                   Text(copy.text('Cổng đã được báo lỗi', 'Reported issue')),
                 if (isDriverApiId(connector.id))

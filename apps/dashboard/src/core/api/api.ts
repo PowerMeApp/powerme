@@ -28,6 +28,8 @@ import type {
   ApiErrorBody,
   ChargePointLifecycle,
   ChargePointPage,
+  ChargePointSpecs,
+  ChargePointSpecsInput,
   CreateStaffUserRequest,
   CreateRfidCardRequest,
   OperatorChargePointDetail,
@@ -331,6 +333,18 @@ export const api = createApi({
         body: {},
       }),
     }),
+    // QA-23: manager sửa thông số trụ (kW trụ, loại và kW từng súng) — chỉ DB CSMS.
+    updateChargePointSpecs: b.mutation<
+      ChargePointSpecs,
+      { id: string; body: ChargePointSpecsInput }
+    >({
+      query: ({ id, body }) => ({
+        url: `operator/v1/charge-points/${id}/specs`,
+        method: 'PUT',
+        body,
+      }),
+      invalidatesTags: ['ChargePoint'],
+    }),
     // Screen 24 (FE-06, UC-OPS-06/07): the Operator's tariff schedule and promotions.
     operatorTariffs: b.query<TariffScheduleView, void>({
       query: () => 'operator/v1/tariffs',
@@ -627,6 +641,7 @@ export const {
   useOnboardChargePointMutation,
   useUnassignedChargePointsQuery,
   useReissueCredentialMutation,
+  useUpdateChargePointSpecsMutation,
   useOperatorTariffsQuery,
   usePutTariffsMutation,
   useOperatorPromotionsQuery,

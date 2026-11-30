@@ -1,4 +1,5 @@
 import type { RfidCreditProtection } from './rfid-protection.js';
+import type { ConnectorType } from './onboarding.js';
 /**
  * Operator charge point monitoring (FE-03, screens 17 and 18) — types only, snake_case as on the
  * wire. Source: apps/csms/src/operator-api/operator-monitoring.ts.
@@ -102,6 +103,8 @@ export interface OperatorChargePointDetail extends OperatorChargePoint {
   rfid_credit_protection?: RfidCreditProtection;
   firmware_version: string | null;
   rated_power_kw: number | null;
+  /** QA-23: mã model trong danh mục; có thì kW trụ và loại đầu nối khoá theo model. */
+  catalog_model_code?: string | null;
   /** BR-P40: the charge point sends SoC. */
   reports_soc: boolean;
   supports_reservation: boolean;
@@ -151,4 +154,24 @@ export interface OperatorSummary {
   unattributed_sessions: number;
   /** T72: driver starts with an unknown outcome, waiting for the Operator. */
   uncertain_starts: number;
+}
+
+/** QA-23 — PUT /api/operator/v1/charge-points/{id}/specs (operator_staff, staff_role = manager). */
+export interface ChargePointSpecsConnector {
+  connector_no: 1 | 2;
+  connector_type: ConnectorType;
+  /** null = không rõ (dùng kW trụ). */
+  max_power_kw: number | null;
+}
+export interface ChargePointSpecsInput {
+  /** Bỏ trống = giữ nguyên; trụ theo danh mục model không đổi được. */
+  rated_power_kw?: number | null;
+  /** Đúng các súng hiện có của trụ (không thêm / bớt súng). */
+  connectors: ChargePointSpecsConnector[];
+}
+export interface ChargePointSpecs {
+  charge_point_id: string;
+  rated_power_kw: number | null;
+  model_code: string | null;
+  connectors: ChargePointSpecsConnector[];
 }

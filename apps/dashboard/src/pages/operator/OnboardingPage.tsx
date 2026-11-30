@@ -26,6 +26,7 @@ import {
 import { useDebounced } from '../../core/search/search';
 import { Credential } from '../../features/chargePoints/Credential';
 import {
+  CONNECTOR_LABEL,
   onboardSchema,
   type OnboardForm,
   type OnboardValues,
@@ -36,13 +37,6 @@ export { SERIAL_RE } from '../../features/chargePoints/onboardSchema';
 
 /** Power a new connector starts with; still editable. */
 export const DEFAULT_CONNECTOR_KW = '60';
-
-const CONNECTOR_LABEL: Record<ConnectorType, string> = {
-  ccs2: 'CCS2',
-  chademo: 'CHAdeMO',
-  gbt: 'GB/T',
-  type2: 'Loại 2 (châu Âu)',
-};
 
 /** Vietnamese text for each onboarding refusal; never the raw error. */
 export function onboardError(err: unknown): string {
