@@ -25,6 +25,14 @@ Map<String, Object?> station(
   'reach': smart ? 'risky' : null,
   'est_drive_min': smart ? 8.5 : null,
   'est_wait_min': smart ? 0 : null,
+  'wait_at_arrival': smart
+      ? {
+          'min_minutes': 0,
+          'max_minutes': 0,
+          'source': 'brief_available',
+          'computed_at': '2026-11-13T01:30:00Z',
+        }
+      : null,
   'est_charge_min': smart ? 16.0 : null,
   'est_total_min': smart ? 24.5 : null,
   'est_cost_vnd_max': smart ? 0 : null,

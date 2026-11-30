@@ -1,3 +1,5 @@
+> Historical snapshot: suggestion input/target80 policy below is superseded by ADR-0025 and its target-SoC correction (30/11/2026). No default target remains.
+
 # T96 — Driver API
 
 ## Phone login — BE-30, 21/11

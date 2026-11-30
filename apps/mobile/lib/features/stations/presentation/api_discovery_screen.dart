@@ -1,3 +1,6 @@
+import 'station_copy.dart';
+import '../domain/station.dart';
+import '../../../core/widgets/charging_estimate_readout.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -135,7 +138,6 @@ class _StationSearchState extends ConsumerState<_StationSearch> {
         ),
         const SizedBox(height: 8),
         const DiscoveryOriginSelector(compact: true),
-        const DiscoveryVinFastOverride(compact: true),
         const SizedBox(height: 8),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
@@ -333,6 +335,15 @@ class _StationResult extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final station = hit.station;
+    final busy =
+        hit.bestConnector ??
+        station.connectors
+            .where(
+              (c) =>
+                  c.status == StationStatus.inUse ||
+                  c.status == StationStatus.freeingSoon,
+            )
+            .firstOrNull;
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: Card(
@@ -357,6 +368,25 @@ class _StationResult extends StatelessWidget {
                 ),
               ),
             ),
+            if (busy != null &&
+                (busy.status == StationStatus.inUse ||
+                    busy.status == StationStatus.freeingSoon))
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(connectorLabel(busy, copy)),
+                    TimeLeftReadout(
+                      estimate: busy.timeLeft,
+                      copy: copy,
+                      usable:
+                          busy.quality == DataQuality.observed &&
+                          busy.status == StationStatus.inUse,
+                    ),
+                  ],
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
               child: InlineStationRoad(station: station, copy: copy),
