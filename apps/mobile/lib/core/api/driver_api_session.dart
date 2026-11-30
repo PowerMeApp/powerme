@@ -262,6 +262,32 @@ class DriverApiSession {
     return _readForPrincipal(principalId, 'billing/top-ups/$id', cancel);
   }
 
+  Future<Map<String, dynamic>> createInvoiceLink(
+    String principalId,
+    String id,
+    CancelToken cancel,
+  ) async {
+    if (!isDriverApiId(id)) throw _malformed;
+    final session = _ownedSession(principalId);
+    session.reads.add(cancel);
+    try {
+      return await _withProtectedSession(
+        session,
+        (token) => _request(
+          session,
+          'billing/top-ups/$id/invoice-link',
+          method: 'POST',
+          expectedStatus: 200,
+          accessToken: token,
+          cancel: cancel,
+        ),
+        cancel: cancel,
+      );
+    } finally {
+      session.reads.remove(cancel);
+    }
+  }
+
   Future<({Map<String, dynamic> json, bool created})> createTopUp(
     String principalId,
     String key,
@@ -736,6 +762,10 @@ class DriverApiSession {
         code: switch (json?['error']) {
           'unauthorized' => 'unauthorized',
           'not_found' => 'not_found',
+          'invoice_file_unavailable' => 'invoice_file_unavailable',
+          'invoice_not_issued' => 'invoice_not_issued',
+          'invoice_unavailable' => 'invoice_unavailable',
+          'auth_unavailable' => 'auth_unavailable',
           'invalid_credentials' => 'invalid_credentials',
           'invalid_email' => 'invalid_email',
           'invalid_password' => 'invalid_password',

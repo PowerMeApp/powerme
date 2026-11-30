@@ -73,8 +73,12 @@ class ApiProfileRepository
   Future<DriverProfile> loadPersonalProfile() async {
     try {
       return _profile(await _session.readProfile());
-    } on DriverApiException {
-      throw const ProfileException(ProfileFailure.unavailable);
+    } on DriverApiException catch (error) {
+      throw ProfileException(
+        error.problem == DriverApiProblem.malformed
+            ? ProfileFailure.invalidData
+            : ProfileFailure.loadFailed,
+      );
     }
   }
 

@@ -356,6 +356,7 @@ class CreditTopUpController extends Notifier<TopUpView> {
         }
         ref.invalidate(chargingCreditProvider);
         ref.invalidate(creditLedgerProvider);
+        ref.invalidate(creditTransactionsControllerProvider);
       }
       return order;
     } on DriverApiException catch (error) {

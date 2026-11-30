@@ -38,6 +38,27 @@ import UIKit
         MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDriving
       ]))
     }
+    let invoice = FlutterMethodChannel(
+      name: "powerme/invoice_pdf",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    invoice.setMethodCallHandler { call, result in
+      guard call.method == "openInvoice" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      guard let args = call.arguments as? [String: Any],
+        let raw = args["url"] as? String,
+        let origin = args["expectedOrigin"] as? String,
+        let expiresAt = args["expiresAt"] as? NSNumber,
+        expiresAt.doubleValue > Date().timeIntervalSince1970 * 1000,
+        UIApplication.shared.applicationState == .active,
+        let url = Self.validInvoiceURL(raw, origin: origin)
+      else {
+        result(false)
+        return
+      }
+      UIApplication.shared.open(url, options: [:]) { opened in result(opened) }
+    }
     let checkout = FlutterMethodChannel(
       name: "powerme/vnpay_checkout",
       binaryMessenger: engineBridge.applicationRegistrar.messenger())
@@ -57,5 +78,33 @@ import UIKit
       }
       UIApplication.shared.open(url, options: [:]) { opened in result(opened) }
     }
+  }
+
+  private static func validInvoiceURL(_ raw: String, origin: String) -> URL? {
+    func matches(_ value: String, _ pattern: String) -> Bool {
+      guard let expression = try? NSRegularExpression(pattern: pattern) else { return false }
+      let range = NSRange(value.startIndex..<value.endIndex, in: value)
+      return expression.firstMatch(in: value, range: range)?.range == range
+    }
+    guard raw.utf8.count <= 1024,
+      matches(origin, #"https?://(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?"#),
+      matches(raw, #"https?://(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?/api/driver/v1/billing/e-invoices/file\?t=[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}"#),
+      let base = URLComponents(string: origin),
+      let parts = URLComponents(string: raw),
+      let host = parts.host, !host.isEmpty,
+      base.host?.lowercased() == host.lowercased(), base.scheme == parts.scheme,
+      (base.port ?? (base.scheme == "https" ? 443 : 80)) == (parts.port ?? (parts.scheme == "https" ? 443 : 80)),
+      (1...65535).contains(parts.port ?? (parts.scheme == "https" ? 443 : 80)),
+      base.user == nil, base.password == nil, base.path.isEmpty,
+      base.query == nil, base.fragment == nil,
+      parts.user == nil, parts.password == nil, parts.fragment == nil,
+      parts.percentEncodedPath == "/api/driver/v1/billing/e-invoices/file",
+      let query = parts.percentEncodedQuery, query.count <= 514
+    else { return nil }
+    var allowed = parts.scheme == "https"
+    #if DEBUG
+    allowed = allowed || (parts.scheme == "http" && ["localhost", "127.0.0.1", "10.0.2.2"].contains(host))
+    #endif
+    return allowed ? URL(string: raw) : nil
   }
 }

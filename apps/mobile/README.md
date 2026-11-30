@@ -1,5 +1,55 @@
 # @powerme/mobile — App tài xế PowerMe (WP3)
 
+## Lọc giao dịch tín dụng — 29/11/2026
+
+Tất cả / Nạp tiền / Trừ tiền chỉ lọc các dòng đã tải: Nạp tiền là loại top_up; Trừ tiền là mọi số tiền âm. Giữ thứ tự, trang đã tải, chọn lọc khi Back/resume/refresh và nút Tải thêm thủ công; đổi chủ tài khoản về Tất cả. Khi còn trang cũ, màn nói rõ phạm vi đã tải, kể cả chưa có dòng phù hợp. Lịch sử phiên và chi tiết/hóa đơn giữ nguyên.
+
+Local: 11 ca mới + 69 regression riêng biệt = 80 ca, analyzer sạch; capture 4/4, 16 frame VI/EN 390px/100% và 320px/200% đã xem, SDK fonts/assets có sẵn, chip ≥48dp và selected semantics. Đây là fixture/offscreen, chưa native/staging/screen reader; không chạy full suite hoặc native build cho slice Dart này.
+
+Kiểm focused: `flutter test --no-pub --concurrency=1 --reporter expanded test/credit_ledger_filter_test.dart test/driver_charging_credit_widget_test.dart`; `flutter analyze --no-pub`; `dart format --output=none --set-exit-if-changed lib test tool`. Capture: `tool/capture_credit_filter_test.dart`, defines `POWERME_FILTER_CAPTURE=<output-directory>` và `POWERME_PREVIEW_FONTS=<existing-sdk-material-fonts>`; trace/provenance ở architecture/screens.
+
+## Chi tiết nạp tín dụng và hóa đơn PDF — 29/11/2026
+
+Tín dụng → **Xem chi tiết nạp** trên dòng có `top_up_id` mở giao dịch sở hữu chỉ đọc. Back giữ các trang/scroll đã tải. Số tiền, điểm, giảm giá và thời gian lấy từ GET; thanh toán, hoàn tiền và hóa đơn có trạng thái riêng. Không có API danh sách top-up đang chờ/thất bại. Không tự tạo giao dịch hoặc mở VNPay từ lịch sử.
+
+Chỉ `issued` + `file_available=true` có **Xem hóa đơn PDF**, kể cả số/ngày hóa đơn null. Mỗi lần bấm lấy link mới bằng POST không body rồi mở trình duyệt ngoài; không lưu link/JWT trong cầu nối. PDF có thể tải 20–25 giây; hết hạn/lỗi trong trình duyệt thì quay lại bấm lần nữa. Thiếu/null/sai dữ liệu hóa đơn không che biên nhận thanh toán hợp lệ. Hủy/đổi tài khoản/Back/background bỏ phản hồi muộn; resume chỉ đọc GET. Hoàn tiền `done` vẫn chỉ là Admin ghi nhận kết quả thủ công, chưa xác nhận tiền về ngân hàng.
+
+Hợp đồng: Driver API §14 bước 7/OpenAPI 0.20.0, PR #280 trên main `73750a6012ff837caf84b38fe01d54836bb2cb9f`; backend được triển khai riêng. Trace, chữ ký lớp và nguồn nghiên cứu ở [architecture](docs/architecture.md#chi-tiết-nạp-và-hóa-đơn-pdf--29112026), acceptance ở [screens](docs/screens.md#chi-tiết-nạp-và-hóa-đơn-pdf--29112026).
+
+Kiểm local: **56/56** ca mới (**33 API/parser + 23 flow/UI**), **123/123** regression hiện có, analyzer sạch. Capture **4/4**, **15 PNG** đã xem: VI/EN 390px/100%, 320px/200%, SDK fonts/assets đã tải, actions ≥48dp; nội dung dài cần cuộn, ID/VND có thể xuống dòng ở 200%. Màn chỉ đọc không cần kiểm bàn phím. Đây là fixture/offscreen, chưa chứng minh trình duyệt/PDF trên thiết bị, iOS, screen reader hoặc staging/financial effects. Không chạy full suite.
+
+Android debug offline **BUILD SUCCESSFUL (1m 3s)**, gồm `:app:compileDebugKotlin` và `assembleDebug`; chưa cài/chạy trên thiết bị. Hai thư viện đã ghim `geolocator_android 5.2.1` và `vietmap_flutter_gl 4.1.1` bỏ qua namespace do `project.android.hasProperty('namespace')` dưới AGP 9. `android/build.gradle.kts` chỉ điền namespace gốc của đúng hai module khi còn trống, qua `pluginManager.withPlugin`/`LibraryExtension` trước variant creation. Không sửa package cache, SDK, phiên bản/dependency hoặc cấu hình môi trường; xem nguồn/giới hạn ở architecture.
+
+Chạy từ thư mục mobile bằng SDK/cache hiện có, không resolve dependency:
+
+```sh
+flutter test --no-pub --concurrency=1 --reporter expanded test/top_up_invoice_api_test.dart test/top_up_invoice_flow_test.dart
+flutter test --no-pub --concurrency=1 --reporter expanded test/driver_top_up_fault_test.dart test/driver_charging_credit_widget_test.dart test/driver_api_session_test.dart test/auth_profile_test.dart test/driver_tab_bar_test.dart test/ui_polish_pagination_test.dart test/load_more_controller_test.dart test/ui_polish_behavior_test.dart test/driver_garage_navigation_test.dart test/driver_loyalty_test.dart test/phase1_refund_rfid_test.dart
+flutter analyze --no-pub
+dart format --output=none --set-exit-if-changed lib test tool
+flutter test --no-pub --concurrency=1 --reporter expanded --dart-define=POWERME_INVOICE_CAPTURE=<output-directory> --dart-define=POWERME_PREVIEW_FONTS=<existing-sdk-material-fonts> tool/capture_top_up_invoice_test.dart
+```
+
+Build tại `android` bằng Java/SDK/cache hiện có: `./gradlew.bat --offline --no-daemon '-Pandroid.builder.sdkDownload=false' '-Ptarget=lib/main.dart' assembleDebug`. PowerShell cần giữ từng property có dấu chấm trong một literal argument. Không thay thế hướng dẫn API/tunnel hiện hành.
+
+## UI polish — 29/11/2026
+
+Biểu giá gập mặc định bằng chevron, giữ current/max hold/error/retry ngoài disclosure. Một Đăng xuất mở lựa chọn thiết bị này/mọi thiết bị rồi xác nhận. Lịch sử và giao dịch credit dùng Tải thêm, giữ rows/page/scroll qua append, bảng kê và app resume; retry đúng trang lỗi, refresh rõ ràng/owner mới/top-up posting đọc mới. Credit dùng transaction_id server. Năm tab giữ thứ tự/Sạc giữa; thiếu chỗ dùng icon ≥48dp, full semantics/tooltips và selected label phía trên. Phiên active/paused đặt readout/metrics trước metadata, Mode chỉ đọc/Target rõ; ở large text, giá trị nằm trước vòng tròn, Stop cố định. Discover dùng controls gọn/map 200dp; Rewards đưa CTA đổi điểm lên sớm. Lỗi GET hồ sơ là form-local loadFailed/invalidData; uncertain PATCH vẫn giữ authoritative-read guard/draft.
+
+Local: **89/89 focused**, kiểm lại readout/T146 **20/20**, controller/lifecycle **6/6**; analyzer sạch, format **240 file/0 đổi**, diff check sạch. Capture **4/4**, **17 PNG**: VI/EN 390px/100% và 320px/200%, tariff gập/mở, active/target, simulated keyboard inset. Font SDK/brand assets đã precache; 320px/200% hiện số năng lượng trước vòng tròn và trên Stop. Năm tab không chồng ở các case đã kiểm, thay giới hạn tab cũ trong các mục lịch sử bên dưới.
+
+Chạy tại `apps/mobile` với SDK/cache hiện có và TEMP/TMP process-local theo hướng dẫn dự án:
+
+```sh
+flutter test --no-pub --concurrency=1 --reporter expanded test/ui_polish_behavior_test.dart test/load_more_controller_test.dart test/ui_polish_pagination_test.dart
+flutter test --no-pub --concurrency=1 --reporter expanded test/charge_session_cost_readout_test.dart test/t146_session_widget_test.dart
+flutter test --no-pub --concurrency=1 --reporter expanded --dart-define=POWERME_POLISH_CAPTURE=<output-directory> --dart-define=POWERME_PREVIEW_FONTS=<existing-flutter-sdk-material-fonts> tool/capture_ui_polish_test.dart
+dart format --output=none --set-exit-if-changed lib test tool
+flutter analyze --no-pub
+```
+
+Evidence là fixture/offscreen; keyboard inset giả lập, map không native tiles. Discover first-result viewport chỉ kiểm tại 390px; nội dung dài cần cuộn. Native Android/iOS, screen reader và staging/live effects còn pending; full suite/web để CI.
+
 ## Phase 3 — điểm thưởng và biểu giá, 29/11/2026
 
 Loyalty nối GET `/loyalty` + `/loyalty/transactions` (§14a), hiển thị summary/30-day expiry/as-of và signed history phân trang. Số dư luôn từ summary, không từ quote probe hoặc cộng lịch sử; refresh đầu màn tải cả hai phần, history retry giữ summary. Minimum 500/help, quote/redemption nạp và guards giữ nguyên. Legacy snapshot chỉ ở test/support.

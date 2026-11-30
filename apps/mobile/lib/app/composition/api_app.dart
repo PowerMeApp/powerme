@@ -20,6 +20,9 @@ import '../../features/payments/application/credit_top_up_controller.dart';
 import '../../features/payments/data/api_charging_credit_repository.dart';
 import '../../features/payments/data/api_credit_top_up_repository.dart';
 import '../../features/payments/data/vnpay_checkout_launcher.dart';
+import '../../features/payments/application/top_up_detail_controller.dart';
+import '../../features/payments/data/api_top_up_detail_repository.dart';
+import '../../features/payments/data/invoice_pdf_launcher.dart';
 import '../../features/profile/application/profile_controller.dart';
 import '../../features/profile/data/api_profile_repository.dart';
 import '../../features/stations/application/connector_lookup_controller.dart';
@@ -85,6 +88,18 @@ class ApiApp extends StatelessWidget {
       ),
       creditTopUpRepositoryProvider.overrideWith(
         (ref) => ApiCreditTopUpRepository(ref.watch(_apiSessionProvider)),
+      ),
+      topUpDetailRepositoryProvider.overrideWith(
+        (ref) => ApiTopUpDetailRepository(
+          ref.watch(_apiSessionProvider),
+          InvoiceLinkPolicy(config, allowTunnelHttp: kDebugMode),
+        ),
+      ),
+      invoicePdfOpenerProvider.overrideWithValue(
+        (link) => openInvoicePdf(
+          link,
+          InvoiceLinkPolicy(config, allowTunnelHttp: kDebugMode),
+        ),
       ),
       loyaltyBalanceRepositoryProvider.overrideWith(
         (ref) => ApiLoyaltyRepository(ref.watch(_apiSessionProvider)),

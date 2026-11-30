@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/l10n/app_copy.dart';
+import '../../../core/widgets/visible_rows.dart';
 import '../../../core/widgets/flow_page.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../charging/application/charge_session_controller.dart';
@@ -26,64 +27,39 @@ class _HistoryBody extends ConsumerStatefulWidget {
 }
 
 class _HistoryBodyState extends ConsumerState<_HistoryBody> {
-  int _page = 1;
   @override
   Widget build(BuildContext context) {
     final copy = AppCopy(ref.watch(profileControllerProvider).profile.language);
     final scope = ref.watch(authScopeProvider);
     ref.watch(chargeStopProvider);
     ref.watch(chargeStartProvider);
-    final provider = ownedSessionPageProvider(_page);
-    final sessions = ref.watch(provider);
-    final page = sessions.asData?.value;
-    return FlowPage(
-      title: copy.text('Lịch sử sạc', 'Charging history'),
-      showBack: context.canPop(),
-      backLocation: '/profile',
-      backTooltip: copy.back,
-      children: [
-        Text(
-          copy.text('Các phiên sạc của bạn', 'Your charging sessions'),
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
-        const SizedBox(height: 16),
-        ...sessions.when<List<Widget>>(
-          skipLoadingOnRefresh: false,
-          loading: () => [
+    final controller = ref.watch(sessionHistoryControllerProvider);
+    return VisibleRows(
+      controller: controller,
+      builder: (context, sessions) {
+        return FlowPage(
+          title: copy.text('Lịch sử sạc', 'Charging history'),
+          showBack: context.canPop(),
+          backLocation: '/profile',
+          backTooltip: copy.back,
+          children: [
             Text(
-              copy.text('Đang tải phiên sạc…', 'Loading charging sessions…'),
+              copy.text('Các phiên sạc của bạn', 'Your charging sessions'),
+              style: Theme.of(context).textTheme.headlineSmall,
             ),
-          ],
-          error: (_, _) => [
-            FailureNotice(
-              copy.text(
-                'Chưa tải được lịch sử sạc.',
-                'Charging history unavailable.',
-              ),
-            ),
-            OutlinedButton(
-              onPressed: () => ref.invalidate(provider),
-              child: Text(copy.text('Thử lại', 'Retry')),
-            ),
-          ],
-          data: (page) => [
-            if (page.items.isEmpty)
+            const SizedBox(height: 16),
+            if (sessions.loaded && sessions.items.isEmpty)
               InfoCard(
                 children: [
                   Text(
-                    page.total == 0
-                        ? copy.text(
-                            'Chưa có phiên sạc.',
-                            'No charging sessions yet.',
-                          )
-                        : copy.text(
-                            'Trang này không có phiên sạc.',
-                            'No charging sessions on this page.',
-                          ),
+                    copy.text(
+                      'Chưa có phiên sạc.',
+                      'No charging sessions yet.',
+                    ),
                   ),
                 ],
               ),
-            for (final item in page.items)
+            for (final item in sessions.items)
               OwnedSessionCard(
                 item: item,
                 compact: true,
@@ -117,38 +93,42 @@ class _HistoryBodyState extends ConsumerState<_HistoryBody> {
                 onStatement: () =>
                     _openStatement((scope: scope, id: item.id), copy),
               ),
-          ],
-        ),
-        if (page != null)
-          Text(
-            '${copy.text('Trang', 'Page')} $_page · ${page.total} ${copy.text('phiên', 'sessions')}',
-          ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 12,
-          runSpacing: 8,
-          children: [
+            if (sessions.loading)
+              LinearProgressIndicator(
+                semanticsLabel: copy.text(
+                  'Đang tải phiên sạc',
+                  'Loading charging sessions',
+                ),
+              ),
+            if (sessions.failed) ...[
+              FailureNotice(
+                copy.text(
+                  'Chưa tải được lịch sử sạc.',
+                  'Charging history unavailable.',
+                ),
+              ),
+              OutlinedButton(
+                key: const Key('retry-session-history'),
+                onPressed: sessions.retry,
+                child: Text(copy.text('Thử lại', 'Retry')),
+              ),
+            ],
+            if (sessions.hasNext)
+              OutlinedButton(
+                key: const Key('load-more-sessions'),
+                onPressed: sessions.loading || sessions.failed
+                    ? null
+                    : sessions.loadMore,
+                child: Text(copy.text('Tải thêm', 'Load more')),
+              ),
             OutlinedButton(
-              onPressed: !sessions.isLoading && _page > 1
-                  ? () => setState(() => _page--)
-                  : null,
-              child: Text(copy.text('Trang trước', 'Previous page')),
-            ),
-            OutlinedButton(
-              onPressed: !sessions.isLoading && page?.hasNext == true
-                  ? () => setState(() => _page++)
-                  : null,
-              child: Text(copy.text('Trang sau', 'Next page')),
-            ),
-            OutlinedButton(
-              onPressed: sessions.isLoading
-                  ? null
-                  : () => ref.invalidate(provider),
+              key: const Key('refresh-session-history'),
+              onPressed: sessions.refresh,
               child: Text(copy.text('Tải lại lịch sử', 'Refresh history')),
             ),
           ],
-        ),
-      ],
+        );
+      },
     );
   }
 

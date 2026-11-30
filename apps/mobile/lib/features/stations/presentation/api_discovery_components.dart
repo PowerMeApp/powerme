@@ -43,7 +43,7 @@ class DiscoveryPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      toolbarHeight: 64,
+      toolbarHeight: branded ? 56 : 64,
       automaticallyImplyLeading: backLocation != null,
       leading: backLocation == null && !context.canPop()
           ? null
@@ -322,19 +322,30 @@ class RouteMapPreview extends StatefulWidget {
   State<RouteMapPreview> createState() => _RouteMapPreviewState();
 }
 
-class _RouteMapPreviewState extends State<RouteMapPreview> {
+class _RouteMapPreviewState extends State<RouteMapPreview>
+    with AutomaticKeepAliveClientMixin<RouteMapPreview> {
   int? _stepIndex;
+
+  @override
+  bool get wantKeepAlive => _stepIndex != null;
+
+  void _setStep(int? index) {
+    setState(() => _stepIndex = index);
+    updateKeepAlive();
+  }
 
   @override
   void didUpdateWidget(covariant RouteMapPreview oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.route != widget.route || oldWidget.origin != widget.origin) {
       _stepIndex = null;
+      updateKeepAlive();
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final route = widget.route;
     final copy = widget.copy;
     final steps = route.instructions;
@@ -396,21 +407,19 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
                     children: [
                       OutlinedButton(
                         key: const Key('route-preview-previous'),
-                        onPressed: index > 0
-                            ? () => setState(() => _stepIndex = index - 1)
-                            : null,
+                        onPressed: index > 0 ? () => _setStep(index - 1) : null,
                         child: Text(copy.text('Chặng trước', 'Previous step')),
                       ),
                       OutlinedButton(
                         key: const Key('route-preview-next'),
                         onPressed: index + 1 < steps.length
-                            ? () => setState(() => _stepIndex = index + 1)
+                            ? () => _setStep(index + 1)
                             : null,
                         child: Text(copy.text('Chặng tiếp', 'Next step')),
                       ),
                       TextButton(
                         key: const Key('route-preview-end'),
-                        onPressed: () => setState(() => _stepIndex = null),
+                        onPressed: () => _setStep(null),
                         child: Text(copy.text('Kết thúc', 'End preview')),
                       ),
                     ],
@@ -418,7 +427,7 @@ class _RouteMapPreviewState extends State<RouteMapPreview> {
                 else if (steps.isNotEmpty)
                   FilledButton(
                     key: const Key('route-preview-start'),
-                    onPressed: () => setState(() => _stepIndex = 0),
+                    onPressed: () => _setStep(0),
                     child: Text(
                       copy.text('Bắt đầu xem trước', 'Start route preview'),
                       textAlign: TextAlign.center,

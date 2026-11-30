@@ -1,3 +1,4 @@
+import 'package:driver_app/features/charging/application/owned_sessions_controller.dart';
 import 't146_session_fixture.dart';
 import 'dart:async';
 
@@ -72,17 +73,14 @@ void main() {
       expect(find.text('−6.000 đ'), findsOneWidget);
       await _scrollTo(tester, find.text('−123.456 đ').first);
       expect(find.text('−123.456 đ'), findsWidgets);
-      await _tap(tester, find.text('Trang sau'));
+      await _tap(tester, find.text('Tải thêm'));
       await _scrollTo(tester, find.text('Chưa tải được giao dịch tín dụng.'));
       expect(find.text('Chưa có giao dịch.'), findsNothing);
       await _tap(tester, find.text('Thử tải lại giao dịch'));
       await _scrollTo(tester, find.text('+200.000 đ'));
       expect(find.text('+200.000 đ'), findsOneWidget);
-      await _scrollTo(tester, find.text('Trang 2'));
-      final next = tester.widget<TextButton>(
-        find.widgetWithText(TextButton, 'Trang sau'),
-      );
-      expect(next.onPressed, isNull);
+      expect(find.byKey(const Key('load-more-credit')), findsNothing);
+      expect(find.text('Trang 2'), findsNothing);
       expect(queries, [
         {'page': 1, 'page_size': 20},
         {'page': 2, 'page_size': 20},
@@ -154,17 +152,25 @@ void main() {
       await _signIn(tester, fixture);
       await _tap(tester, find.byKey(const Key('nav-history')));
       expect(find.text('Các phiên sạc của bạn'), findsOneWidget);
-      expect(find.text('Trang này không có phiên sạc.'), findsOneWidget);
+      expect(find.text('Chưa có phiên sạc.'), findsOneWidget);
       expect(find.text('Nạp tín dụng'), findsNothing);
       expect(fixture.requests.where((r) => r.path == 'credit'), isEmpty);
-      await _tap(tester, find.text('Trang sau'));
+      await _tap(tester, find.text('Tải thêm'));
       await _scrollTo(tester, find.text('RFID'));
       expect(find.text('RFID'), findsOneWidget);
       await tester.drag(find.byType(Scrollable).last, const Offset(0, 1500));
       await tester.pumpAndSettle();
       expect(find.text('Nạp tín dụng'), findsNothing);
       expect(find.text('Xem bảng kê'), findsOneWidget);
+      final historyScroll = tester.state<ScrollableState>(
+        find.byType(Scrollable).first,
+      );
+      final historyController = ProviderScope.containerOf(
+        tester.element(find.byType(MaterialApp)),
+      ).read(sessionHistoryControllerProvider);
+      final loadedRows = historyController.items;
       await _tap(tester, find.text('Xem bảng kê'));
+      final historyOffset = historyScroll.position.pixels;
       expect(
         find.text('Bảng kê chưa có. Bạn có thể thử tải lại.'),
         findsOneWidget,
@@ -186,6 +192,16 @@ void main() {
       );
       expect(find.text('Điểm nhận được'), findsOneWidget);
       expect(find.text('45'), findsOneWidget);
+      await _tap(tester, find.byTooltip('Đóng bảng kê'));
+      await tester.pumpAndSettle();
+      expect(historyController.items, same(loadedRows));
+      expect(historyScroll.position.pixels, historyOffset);
+      expect(
+        fixture.requests
+            .where((r) => r.path == 'sessions')
+            .map((r) => r.queryParameters['page']),
+        [1, 2],
+      );
       expect(
         fixture.requests.where((r) => r.path.endsWith('/progress')),
         isEmpty,
@@ -195,7 +211,6 @@ void main() {
         ['auth/login'],
       );
 
-      await _tap(tester, find.byTooltip('Đóng bảng kê'));
       expect(sheet, findsNothing);
       await _tap(tester, find.byKey(const Key('nav-credit')));
       expect(find.text('Giao dịch tín dụng'), findsOneWidget);
@@ -267,6 +282,7 @@ void main() {
     await enterAccount(tester);
     await _openCredit(tester);
     expect(find.text('Chưa có tài khoản tín dụng'), findsOneWidget);
+    await _scrollTo(tester, find.text('Chưa có giao dịch.'));
     expect(find.text('Chưa có giao dịch.'), findsOneWidget);
     lateBalance.complete(
       reply(
@@ -276,6 +292,12 @@ void main() {
     );
     lateLedger.complete(reply(200, _ledger(1, 1, [_entry(1, -777777)])));
     await tester.pumpAndSettle();
+    tester
+        .state<ScrollableState>(find.byType(Scrollable).last)
+        .position
+        .jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(find.text('Chưa có tài khoản tín dụng'), findsOneWidget);
     expect(find.text('888.888 đ'), findsNothing);
     expect(find.textContaining('Phiên RFID chưa quyết toán'), findsNothing);
     expect(
@@ -283,6 +305,7 @@ void main() {
       findsNothing,
     );
     expect(find.text('−777.777 đ'), findsNothing);
+    await _scrollTo(tester, find.text('Chưa có giao dịch.'));
     expect(find.text('Chưa có giao dịch.'), findsOneWidget);
     expect(
       fixture.requests.where((r) => r.path == 'auth/refresh'),

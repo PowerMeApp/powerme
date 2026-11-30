@@ -11,6 +11,7 @@ import java.math.BigDecimal
 class MainActivity : FlutterActivity() {
     private var stationMapsChannel: MethodChannel? = null
     private var vnpayCheckoutChannel: MethodChannel? = null
+    private var invoicePdfChannel: MethodChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -29,6 +30,18 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        invoicePdfChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "powerme/invoice_pdf",
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                if (call.method == "openInvoice") {
+                    result.success(openInvoicePdf(call.arguments as? Map<*, *>))
+                } else {
+                    result.notImplemented()
+                }
+            }
+        }
         vnpayCheckoutChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "powerme/vnpay_checkout",
@@ -43,11 +56,50 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun openInvoicePdf(args: Map<*, *>?): Boolean {
+        val arguments = args ?: return false
+        val raw = arguments["url"] as? String ?: return false
+        val origin = arguments["expectedOrigin"] as? String ?: return false
+        val expiresAt = (arguments["expiresAt"] as? Number)?.toLong() ?: return false
+        if (expiresAt <= System.currentTimeMillis() || raw.length > 1024 ||
+            !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        ) return false
+        val originPattern = Regex("https?://(?:[A-Za-z0-9.-]+|\\[[0-9A-Fa-f:.]+\\])(?::[0-9]{1,5})?")
+        val linkPattern = Regex("https?://(?:[A-Za-z0-9.-]+|\\[[0-9A-Fa-f:.]+\\])(?::[0-9]{1,5})?/api/driver/v1/billing/e-invoices/file\\?t=[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]{43}")
+        if (!originPattern.matches(origin) || !linkPattern.matches(raw)) return false
+        val base = Uri.parse(origin)
+        val uri = Uri.parse(raw)
+        fun port(value: Uri): Int = if (value.port == -1) {
+            if (value.scheme == "https") 443 else 80
+        } else value.port
+        if (base.host.isNullOrEmpty() || base.userInfo != null ||
+            !base.encodedPath.isNullOrEmpty() || base.query != null || base.fragment != null ||
+            uri.scheme != base.scheme || !uri.host.equals(base.host, ignoreCase = true) ||
+            port(uri) != port(base) || port(uri) !in 1..65535 || uri.userInfo != null ||
+            uri.fragment != null || uri.encodedPath != "/api/driver/v1/billing/e-invoices/file" ||
+            (uri.encodedQuery?.length ?: 0) > 514
+        ) return false
+        val debug = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+        if (uri.scheme != "https" && !(uri.scheme == "http" && debug &&
+            uri.host in setOf("localhost", "127.0.0.1", "10.0.2.2"))
+        ) return false
+        return try {
+            startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         stationMapsChannel?.setMethodCallHandler(null)
         stationMapsChannel = null
         vnpayCheckoutChannel?.setMethodCallHandler(null)
         vnpayCheckoutChannel = null
+        invoicePdfChannel?.setMethodCallHandler(null)
+        invoicePdfChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

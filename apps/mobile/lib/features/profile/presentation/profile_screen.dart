@@ -230,7 +230,6 @@ class ProfileScreen extends ConsumerWidget {
                 icon: Icons.person_outline_rounded,
                 onTap: () => context.push('/profile/edit'),
               ),
-              _SignOutButton(copy: copy, allDevices: true),
             ],
           ),
           const SizedBox(height: 24),
@@ -886,9 +885,8 @@ class _AccountMenu extends StatelessWidget {
 }
 
 class _SignOutButton extends ConsumerStatefulWidget {
-  const _SignOutButton({required this.copy, this.allDevices = false});
+  const _SignOutButton({required this.copy});
   final AppCopy copy;
-  final bool allDevices;
   @override
   ConsumerState<_SignOutButton> createState() => _SignOutButtonState();
 }
@@ -898,15 +896,12 @@ class _SignOutButtonState extends ConsumerState<_SignOutButton> {
   @override
   Widget build(BuildContext context) {
     final copy = widget.copy;
-    final all = widget.allDevices;
     final auth = ref.watch(authControllerProvider);
-    final label = all
-        ? copy.text('Đăng xuất mọi thiết bị', 'Sign out all devices')
-        : copy.text('Đăng xuất', 'Sign out');
+    final label = copy.text('Đăng xuất', 'Sign out');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (all && auth.failure == AuthFailure.logoutAllFailed)
+        if (auth.failure == AuthFailure.logoutAllFailed)
           FailureNotice(
             copy.text(
               'Chưa xác nhận đăng xuất mọi thiết bị. Vui lòng thử lại.',
@@ -914,7 +909,7 @@ class _SignOutButtonState extends ConsumerState<_SignOutButton> {
             ),
           ),
         OutlinedButton.icon(
-          key: Key(all ? 'logout-all' : 'logout'),
+          key: const Key('logout'),
           style: OutlinedButton.styleFrom(
             foregroundColor: Theme.of(context).colorScheme.error,
             backgroundColor: Theme.of(
@@ -930,11 +925,57 @@ class _SignOutButtonState extends ConsumerState<_SignOutButton> {
                   final scope = ref.read(authControllerProvider).scope;
                   if (scope == null) return;
                   setState(() => _confirming = true);
-                  final confirmed = await showDialog<bool>(
+                  final all = await showModalBottomSheet<bool>(
                     context: context,
+                    useSafeArea: true,
+                    isScrollControlled: true,
+                    showDragHandle: true,
+                    builder: (sheetContext) => SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ListTile(
+                            key: const Key('logout-device-option'),
+                            minVerticalPadding: 12,
+                            leading: const Icon(Icons.logout),
+                            title: Text(
+                              copy.text('Thiết bị này', 'This device'),
+                            ),
+                            onTap: () => Navigator.pop(sheetContext, false),
+                          ),
+                          ListTile(
+                            key: const Key('logout-all-option'),
+                            minVerticalPadding: 12,
+                            leading: const Icon(Icons.devices),
+                            title: Text(
+                              copy.text('Mọi thiết bị', 'All devices'),
+                            ),
+                            onTap: () => Navigator.pop(sheetContext, true),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                  if (!mounted) return;
+                  if (all == null ||
+                      !identical(
+                        scope,
+                        ref.read(authControllerProvider).scope,
+                      )) {
+                    setState(() => _confirming = false);
+                    return;
+                  }
+                  final confirmationLabel = all
+                      ? copy.text(
+                          'Đăng xuất mọi thiết bị',
+                          'Sign out all devices',
+                        )
+                      : label;
+                  final confirmed = await showDialog<bool>(
+                    context: this.context,
                     builder: (dialogContext) => AlertDialog(
                       scrollable: true,
-                      title: Text('$label?'),
+                      title: Text('$confirmationLabel?'),
                       content: Text(
                         all
                             ? copy.text(
@@ -956,7 +997,7 @@ class _SignOutButtonState extends ConsumerState<_SignOutButton> {
                             all ? 'confirm-logout-all' : 'confirm-logout',
                           ),
                           onPressed: () => Navigator.pop(dialogContext, true),
-                          child: Text(label),
+                          child: Text(confirmationLabel),
                         ),
                       ],
                     ),

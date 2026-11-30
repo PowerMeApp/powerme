@@ -35,6 +35,45 @@ DriverApiFixture fixture(
 );
 
 void main() {
+  for (final malformed in [false, true]) {
+    test(
+      'profile read failure is retryable, write remains uncertain malformed=$malformed',
+      () async {
+        final api = fixture((r) async {
+          if (malformed) return reply(200, {'full_name': 12});
+          throw DioException(
+            requestOptions: r,
+            type: DioExceptionType.connectionError,
+          );
+        });
+        final session = sessionWith(api);
+        await session.signIn('test@example.invalid', 'password');
+        final repo = ApiProfileRepository(session);
+        await expectLater(
+          repo.loadPersonalProfile(),
+          throwsA(
+            isA<ProfileException>().having(
+              (e) => e.failure,
+              'failure',
+              malformed
+                  ? ProfileFailure.invalidData
+                  : ProfileFailure.loadFailed,
+            ),
+          ),
+        );
+        await expectLater(
+          repo.updatePersonalProfile('Changed', ''),
+          throwsA(
+            isA<ProfileException>().having(
+              (e) => e.failure,
+              'failure',
+              ProfileFailure.mutationUnconfirmed,
+            ),
+          ),
+        );
+      },
+    );
+  }
   test('name bounds count code points and reject controls', () {
     for (final value in [
       '',

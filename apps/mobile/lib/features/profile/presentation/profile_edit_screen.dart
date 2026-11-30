@@ -191,7 +191,27 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
               ),
               if (failure != null)
                 FailureNotice(
-                  failure == ProfileFailure.phoneTaken
+                  failure == ProfileFailure.loadFailed
+                      ? copy.text(
+                          'Chưa tải được hồ sơ. Hãy thử tải lại.',
+                          'Could not load your profile. Please retry.',
+                        )
+                      : failure == ProfileFailure.invalidData
+                      ? copy.text(
+                          'Dữ liệu hồ sơ không hợp lệ. Hãy thử tải lại.',
+                          'Profile data is invalid. Please reload.',
+                        )
+                      : failure == ProfileFailure.invalid
+                      ? copy.text(
+                          'Kiểm tra họ tên và số điện thoại.',
+                          'Check your name and phone number.',
+                        )
+                      : failure == ProfileFailure.unavailable
+                      ? copy.text(
+                          'Chưa thể cập nhật hồ sơ. Hãy thử lại.',
+                          'Could not update your profile. Please retry.',
+                        )
+                      : failure == ProfileFailure.phoneTaken
                       ? copy.text(
                           'Số điện thoại đã được sử dụng. Chưa có thay đổi nào được lưu.',
                           'This phone number is already in use. No changes were saved.',

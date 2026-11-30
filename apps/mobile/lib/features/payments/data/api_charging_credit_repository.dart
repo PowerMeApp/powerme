@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../../../core/api/driver_api_session.dart';
+import '../../../core/api/driver_api_values.dart';
 import '../../auth/domain/auth_scope.dart';
 import '../domain/charging_credit.dart';
 
@@ -70,7 +71,12 @@ class ApiChargingCreditRepository implements ChargingCreditRepository {
     if (createdAt == null || !createdAt.isUtc) {
       throw const FormatException('Invalid ledger timestamp');
     }
+    final transactionId = _sessionId(raw['transaction_id']);
+    if (transactionId == null) {
+      throw const FormatException('Missing transaction ID');
+    }
     return LedgerEntry(
+      transactionId: transactionId,
       kind: switch (raw['transaction_type']) {
         'top_up' => LedgerKind.topUp,
         'session_debit' => LedgerKind.sessionDebit,
@@ -82,6 +88,7 @@ class ApiChargingCreditRepository implements ChargingCreditRepository {
       amountVnd: _integer(raw['amount_vnd']),
       createdAt: createdAt,
       sessionId: _sessionId(raw['session_id']),
+      topUpId: _topUpId(raw['top_up_id']),
     );
   }
 
@@ -104,4 +111,10 @@ String? _sessionId(Object? value) {
   if (value == null) return null;
   if (value is String && _id.hasMatch(value)) return value;
   throw const FormatException('Invalid ledger session ID');
+}
+
+String? _topUpId(Object? value) {
+  if (value == null) return null;
+  if (isDriverApiId(value)) return value as String;
+  throw const FormatException('Invalid ledger top-up ID');
 }

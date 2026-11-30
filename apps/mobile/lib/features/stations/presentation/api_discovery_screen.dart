@@ -134,8 +134,8 @@ class _StationSearchState extends ConsumerState<_StationSearch> {
           ],
         ),
         const SizedBox(height: 8),
-        const DiscoveryOriginSelector(),
-        const DiscoveryVinFastOverride(),
+        const DiscoveryOriginSelector(compact: true),
+        const DiscoveryVinFastOverride(compact: true),
         const SizedBox(height: 8),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
@@ -184,7 +184,7 @@ class _StationSearchState extends ConsumerState<_StationSearch> {
               key: const Key('toggle-station-map'),
               onPressed: () => setState(() => _showMap = !_showMap),
               style: OutlinedButton.styleFrom(
-                minimumSize: const Size(48, 52),
+                minimumSize: const Size(48, 48),
                 visualDensity: VisualDensity.standard,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
               ),
@@ -213,9 +213,10 @@ class _StationSearchState extends ConsumerState<_StationSearch> {
             );
           },
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         if (_showMap) ...[
           DiscoveryMap(
+            height: 200,
             stations: hits.map((hit) => hit.station).toList(growable: false),
             origin: discovery.origin?.location,
             onSelect: (id) {
@@ -225,7 +226,6 @@ class _StationSearchState extends ConsumerState<_StationSearch> {
           ),
           const SizedBox(height: 8),
         ],
-        const SizedBox(height: 16),
         ...results.when(
           skipLoadingOnRefresh: false,
           skipLoadingOnReload: false,

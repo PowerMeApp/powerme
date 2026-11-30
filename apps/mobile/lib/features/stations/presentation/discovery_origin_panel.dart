@@ -25,7 +25,8 @@ Future<void> showDiscoveryOriginPicker(BuildContext context) =>
     );
 
 class DiscoveryOriginSelector extends ConsumerWidget {
-  const DiscoveryOriginSelector({super.key});
+  const DiscoveryOriginSelector({super.key, this.compact = false});
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -43,7 +44,7 @@ class DiscoveryOriginSelector extends ConsumerWidget {
                   : Icons.place_outlined,
             ),
             label: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
+              padding: EdgeInsets.symmetric(vertical: compact ? 0 : 8),
               child: Text(
                 origin == null
                     ? copy.text('Chọn điểm đi', 'Choose starting point')
@@ -70,7 +71,8 @@ class DiscoveryOriginSelector extends ConsumerWidget {
 }
 
 class DiscoveryVinFastOverride extends ConsumerWidget {
-  const DiscoveryVinFastOverride({super.key});
+  const DiscoveryVinFastOverride({super.key, this.compact = false});
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -81,6 +83,8 @@ class DiscoveryVinFastOverride extends ConsumerWidget {
     return SwitchListTile(
       key: const Key('include-vinfast-only'),
       contentPadding: EdgeInsets.zero,
+      visualDensity: compact ? VisualDensity.compact : VisualDensity.standard,
+      minTileHeight: 48,
       title: Text(
         copy.text('Hiện thêm trạm VinFast', 'Show VinFast stations too'),
       ),

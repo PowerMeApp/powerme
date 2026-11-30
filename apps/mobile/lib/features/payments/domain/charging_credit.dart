@@ -6,6 +6,8 @@ enum CreditStatus { active, inShortfall, closed, none }
 
 enum LedgerKind { topUp, sessionDebit, refund, adjustment, reservationFee }
 
+enum CreditLedgerFilter { all, topUps, debits }
+
 class ChargingCredit {
   const ChargingCredit({
     required this.balanceVnd,
@@ -26,16 +28,34 @@ class ChargingCredit {
 
 class LedgerEntry {
   const LedgerEntry({
+    required this.transactionId,
     required this.kind,
     required this.amountVnd,
     required this.createdAt,
     this.sessionId,
+    this.topUpId,
   });
 
+  final String transactionId;
   final LedgerKind kind;
   final int amountVnd;
   final DateTime createdAt;
   final String? sessionId;
+  final String? topUpId;
+}
+
+extension CreditLedgerRows on Iterable<LedgerEntry> {
+  Iterable<LedgerEntry> forFilter(CreditLedgerFilter filter) =>
+      switch (filter) {
+        CreditLedgerFilter.all => this,
+        CreditLedgerFilter.topUps => where(
+          (entry) => entry.kind == LedgerKind.topUp,
+        ),
+        CreditLedgerFilter.debits => where((entry) => entry.amountVnd < 0),
+      };
+
+  Iterable<LedgerEntry> get sessionDebits =>
+      where((entry) => entry.kind == LedgerKind.sessionDebit);
 }
 
 class CreditLedgerPage {
@@ -51,8 +71,7 @@ class CreditLedgerPage {
   final int pageSize;
   final int total;
 
-  Iterable<LedgerEntry> get sessionDebits =>
-      items.where((entry) => entry.kind == LedgerKind.sessionDebit);
+  Iterable<LedgerEntry> get sessionDebits => items.sessionDebits;
 
   bool get hasNext => page < 100000 && page * pageSize < total;
 }
