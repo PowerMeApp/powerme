@@ -139,6 +139,19 @@ const url = process.env['DATABASE_URL'];
       commandTimeoutMs: 30000,
       stationStaleAfterMs: 600000,
     });
+    expect(await service.connectorTimeLeft(Number(driver), Number(connector))).toMatchObject({
+      kind: 'limit',
+    });
+    for (const status of ['suspended', 'closed']) {
+      await q('UPDATE users SET account_status=$1 WHERE id=$2', [status, driver]);
+      await expect(service.connectorTimeLeft(Number(driver), Number(connector))).rejects.toThrow(
+        'forbidden',
+      );
+    }
+    await q("UPDATE users SET account_status='active' WHERE id=$1", [driver]);
+    await expect(
+      service.connectorTimeLeft(Number(driver) + 99999, Number(connector)),
+    ).rejects.toThrow('forbidden');
     const progress = await service.progress(Number(driver), Number(session));
     expect(progress.time_left).toMatchObject({ kind: 'limit', min_minutes: 20, max_minutes: 25 });
     await expect(service.progress(Number(driver), Number(session) + 99999)).rejects.toThrow(
@@ -234,6 +247,39 @@ const url = process.env['DATABASE_URL'];
       c.release();
     }
   });
+
+  it.each([
+    [null, 'now()', 'limit'],
+    ["now()-interval '1 hour'", 'now()', 'limit'],
+    ['now()', "now()-interval '1 minute'", 'unknown'],
+    [null, 'NULL', 'unknown'],
+    [null, "now()+interval '1 minute'", 'unknown'],
+  ])(
+    'batch and connector agree on online boundary %s / status %s',
+    async (online, status, kind) => {
+      await q("UPDATE sessions SET billing_mode='timed',limit_value=32 WHERE id=$1", [session]);
+      await q(
+        `UPDATE charge_points SET is_online=true,last_message_at=now(),online_changed_at=${online ?? 'NULL'} WHERE id=$1`,
+        [cp],
+      );
+      await q(`UPDATE connectors SET status='Charging',status_changed_at=${status} WHERE id=$1`, [
+        connector,
+      ]);
+      const c = await db.$client.connect();
+      try {
+        const one = await readTimeLeft(c, connector, settlement, 600000);
+        const batch = (await readTimeLeftBatch(c, [connector], 600000)).get(String(connector));
+        expect(one.kind).toBe(kind);
+        expect(batch).toMatchObject({ kind: one.kind, reason: one.reason });
+      } finally {
+        c.release();
+        await q("UPDATE charge_points SET online_changed_at=now()-interval '1 hour' WHERE id=$1", [
+          cp,
+        ]);
+        await q('UPDATE connectors SET status_changed_at=now() WHERE id=$1', [connector]);
+      }
+    },
+  );
 
   it('batch energy rejects resets and stale/offline forecasts', async () => {
     await q(

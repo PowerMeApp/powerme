@@ -1,4 +1,8 @@
+import type { TimeLeftEstimate } from './time-left.js';
+import type { WaitAtArrival } from './station-wait.js';
 export interface SmartSearchConfig {
+  arrival_ok_soc: number;
+  arrival_tight_soc: number;
   range_factor: number;
   road_factor: number;
   reserve_km: number;
@@ -12,6 +16,8 @@ export interface SmartSearchConfig {
 }
 
 export const DEFAULT_SMART_SEARCH: Readonly<SmartSearchConfig> = Object.freeze({
+  arrival_ok_soc: 10,
+  arrival_tight_soc: 5,
   range_factor: 0.75,
   road_factor: 1.3,
   reserve_km: 10,
@@ -27,6 +33,8 @@ export const DEFAULT_SMART_SEARCH: Readonly<SmartSearchConfig> = Object.freeze({
 export function loadSmartSearchConfig(env: NodeJS.ProcessEnv): SmartSearchConfig {
   const result = { ...DEFAULT_SMART_SEARCH };
   const bounds: Record<keyof SmartSearchConfig, [number, number]> = {
+    arrival_ok_soc: [0.001, 100],
+    arrival_tight_soc: [0.001, 100],
     range_factor: [0.001, 1],
     road_factor: [1, 10],
     reserve_km: [0, 20040],
@@ -50,11 +58,17 @@ export function loadSmartSearchConfig(env: NodeJS.ProcessEnv): SmartSearchConfig
       throw new Error(`Invalid ${name}`);
     result[key] = value;
   }
+  if (result.arrival_tight_soc > result.arrival_ok_soc)
+    throw new Error('Invalid arrival thresholds');
   return result;
 }
 
 export interface SmartFields {
-  reach: 'ok' | 'tight' | 'risky' | null;
+  time_left?: TimeLeftEstimate | null;
+  wait_at_arrival?: WaitAtArrival | null;
+  reach: import('./arrival-energy.js').Reach | null;
+  arrival_forecast?: import('./arrival-energy.js').ArrivalForecast;
+  charge_forecast?: ReturnType<typeof import('./arrival-energy.js').chargeForecast>;
   best_connector_id: string | null;
   est_drive_min: number | null;
   est_wait_min: number | null;
@@ -65,6 +79,8 @@ export interface SmartFields {
 }
 
 export const EMPTY_SMART_FIELDS: Readonly<SmartFields> = Object.freeze({
+  time_left: null,
+  wait_at_arrival: null,
   reach: null,
   best_connector_id: null,
   est_drive_min: null,
