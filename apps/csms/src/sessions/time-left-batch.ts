@@ -21,7 +21,8 @@ export async function readTimeLeftBatch(
       `SELECT c.id::text AS connector_id,c.status AS connector_status,cp.id AS cp_id,cp.is_online,
       now() AS now,cp.current_epoch,cp.online_changed_at,e.opened_at,
       cp.lifecycle='in_service' AND cp.last_message_at BETWEEN now()-$2*interval '1 millisecond' AND now()
-        AND c.status_changed_at BETWEEN cp.online_changed_at AND now() AS fresh,
+        AND c.status_changed_at<=now()
+        AND (cp.online_changed_at IS NULL OR c.status_changed_at>=cp.online_changed_at) AS fresh,
       s.id::text AS session_id,s.status,s.billing_mode,s.limit_value,s.received_started_at,s.cp_started_at,s.meter_start_wh,s.active_count,
       NOT EXISTS(SELECT 1 FROM session_status_history h WHERE h.session_id=s.id AND h.event='METER_EVIDENCE_CONFLICT') AS energy_valid,
       n.received_at AS battery_at,n.cp_timestamp AS battery_cp_at,n.state_of_charge,n.ev_energy_capacity_wh,

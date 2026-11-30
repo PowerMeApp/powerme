@@ -328,6 +328,7 @@ export async function chargePoints(
     connectors: Record<string, unknown>[];
     firmware_version: string | null;
     rated_power_kw: number | null;
+    catalog_model_code: string | null;
     reports_soc: boolean;
     supports_reservation: boolean;
     oa_id: string | null;
@@ -348,6 +349,7 @@ export async function chargePoints(
          WHERE fe.charge_point_id=f.id AND fe.status<>'resolved'),'[]'::jsonb) AS open_fault_codes,
        f.site_latitude::float8,f.site_longitude::float8,
        f.firmware_version,f.rated_power_kw::float8,f.reports_soc,f.supports_reservation,
+       (SELECT m.code FROM charge_point_models m WHERE m.id=f.model_id) AS catalog_model_code,
        oa.id::text AS oa_id,oa.epoch AS oa_epoch,oa.completed_at AS oa_completed_at,
        oa.offline_card_risk AS oa_risk,oa.risk_reason AS oa_reason,oa.config_values AS oa_values,
        oa.change_results AS oa_changes,oa.supported_feature_profiles AS oa_profiles,
@@ -422,6 +424,8 @@ export async function chargePoints(
       extra: {
         firmware_version: r.firmware_version,
         rated_power_kw: r.rated_power_kw,
+        // QA-23: trụ theo danh mục model → kW trụ và loại đầu nối khoá theo model khi sửa thông số.
+        catalog_model_code: r.catalog_model_code,
         reports_soc: r.reports_soc,
         supports_reservation: r.supports_reservation,
         offline_auth_check:

@@ -97,7 +97,7 @@ auth nên shared listener bắt buộc loopback.
 
 **Súng đang lỗi bị ẩn** (WF-04, AD-7): `GET /stations` không trả súng có sự cố mở (`fault_events.status` khác `resolved`); sự cố cả trụ (`connector_id` null, vd. `Offline` sau 900 s) ẩn mọi súng của trụ. Trạm hết súng thì biến khỏi kết quả và `total`. Sự cố `resolved` → súng hiện lại, không cần app làm gì. Sự cố do tài xế báo (`driver_report`, khi đủ điều kiện BR-P42) cũng ẩn súng như vậy (STM-6, AD-7); nhãn "reported issue" hiện ở tra mã QR (`reported_issue: true`, §15). Tra mã QR (`/connectors/by-code`) không ẩn súng; bắt đầu sạc vẫn bị chặn khi súng lỗi không `Available`.
 
-**Thời gian còn lại — extension được user duyệt 29/11/2026, backend đã triển khai local; Flutter follows in stacked PR3.**
+**Thời gian còn lại — extension được user duyệt 29/11/2026, backend và Flutter đã triển khai local.**
 GET /connectors/{id}/time-left cần Driver JWT hợp lệ; không cần sở hữu phiên đang chiếm súng.
 Response không có session/driver/vehicle ID hoặc hạn mức riêng. ID sai → 400, không tồn tại → 404,
 method khác GET → 405, query lạ/trùng → 400. Progress vẫn chỉ đọc phiên của chính tài xế, dùng
@@ -585,31 +585,45 @@ Luật (WF-04-PLAN Q75–Q81, 11/11/2026):
 
 ## 16. T96 — xếp hạng gợi ý theo đường bộ Vietmap
 
-Xếp hạng tự động ngừng gọi mới khi tổng lượt gọi trong cửa sổ một phút đạt 24/30 theo tài xế, 108/120 toàn hệ thống hoặc đã có 3/4 yêu cầu đang chạy. Khi chạm ngưỡng, gợi ý về `ranking_source=brief`. Tra địa chỉ, lấy tọa độ địa chỉ và xem tuyến do tài xế yêu cầu vẫn dùng phần hạn mức còn lại. Cache hit, yêu cầu gộp và yêu cầu bị từ chối trước khi gọi Vietmap không trừ lượt. Giới hạn trong CSMS không thay quota của Vietmap.
+## Arrival SoC and optional target SoC — accepted 30/11/2026
 
+Supersedes the suggestion target80/brief-road/range-reserve policy only; active-session time-left bulk80 remains unchanged (ADR-0023).
+`sort=smart` accepts optional finite `soc_percent` 0..100 inclusive. Optional finite `target_soc_percent` has no default, requires current SoC and must satisfy current SoC < target <= 100; absent current SoC ignores the target for old APK compatibility; with current SoC, target <= current is invalid_search. Current SoC 80..100 without target remains valid. The erroneous uncommitted desired_energy_kwh input is retired and rejected. SoC alone ranks drive + arrival wait; an explicit target adds supported charging duration. Neither input means road_nearest. Target 80 is only an explicit user choice.
 
-`GET /api/driver/v1/stations?vehicle_id=…&sort=smart&latitude=…&longitude=…&soc_percent=…&location_consent=true&page_size=3`.
-Chỉ chuyển tọa độ khi tài xế gửi `sort=smart` và `location_consent=true` rõ ràng, có điểm đi và
-pin hợp lệ, dùng xe sở hữu đủ thông số. Thiếu hoặc gửi `false` dùng brief, kể cả client cũ.
-`sort=name`, `sort=distance` và chế độ tự chọn smart vẫn giữ hành vi tìm kiếm trước đó.
+Filter ownership, connector type, existing VinFast policy, operational/fresh state, faults and lifecycle first. For both suggestion modes select at most six coordinate-bearing candidates by straight-line distance/numeric ID before routing and pagination; retain explicit radius only, no SoC-derived radius or implicit expansion. Existing DB release, bounded concurrency/cache/quota/deadline/cancellation guards remain. On complete real Vietmap routes calculate arrival, wait and charging; incomplete routing is ranking_source=unavailable with unknown reach and durations, never aerial road claims. SoC-mode unknown candidates remain distinct; no-SoC unavailable behavior remains items=[] with reason. `total` counts the bounded post-feasibility candidates.
 
-1. CSMS kiểm tra chủ xe, chuẩn cổng, trạng thái và bộ lọc. Haversine xác định bán kính và nhóm
-   gần nhất dự phòng khi bán kính mặc định rỗng. Giữ nguyên bán kính nhập tay.
-2. Sau khi trả kết nối DB, chọn tối đa 6 trạm có thể tính tổng và súng tốt nhất có trạng thái fresh,
-   theo chờ + sạc, rồi `site_id`. Danh sách ứng viên không phụ thuộc số trang.
-3. CSMS gọi Route v4 tối đa 2 lượt đồng thời, ngân sách chờ của cả lượt 4 giây, cache 2 phút theo
-   tài xế. Có đủ tuyến thì xếp nhóm theo reach dựa trên mét đường bộ, tổng phút di chuyển + chờ +
-   sạc, mét ùn tắc tăng dần nếu cả nhóm có dữ liệu đầy đủ, mét đường bộ, cuối cùng `site_id`.
-   Phút di chuyển là `duration_s / 60` từ Vietmap và chỉ cộng một lần vào tổng. Phần ngoài nhóm nối
-   phía sau theo thứ tự brief, rồi mới cắt trang. API trả `ranking_source: vietmap_route`.
-4. Thiếu consent/điều kiện/ứng viên hợp lệ, thiếu tuyến, lỗi hoặc hết quota/thời gian → toàn bộ
-   lượt dùng thứ tự brief và trả `ranking_source: brief`. Không trả `road_estimate` khi fallback.
+Catalog capacity is nominal, not verified usable. Low-confidence baseline: consumption = catalog capacity / (rated range × range_factor); default range_factor=.75 once. Road energy = actual road km × baseline consumption; arrival SoC = current SoC − road energy / nominal capacity ×100. Missing/invalid capacity, range or route means unknown, never a default battery/zero consumption. Provenance is catalog_nominal_proxy/catalog_capacity_range_conservative, quality=uncalibrated. No measured/manufacturer accuracy claim. No separate road_factor, reserve_km, traffic or accessory energy multiplier is applied. Legacy config keys remain accepted for compatibility but do not drive forecasts. Configurable SMART_SEARCH_ARRIVAL_OK_SOC=10 and SMART_SEARCH_ARRIVAL_TIGHT_SOC=5 define >=10 ok, >=5 tight, >0 risky, <=0 unreachable; classify unrounded. These are uncalibrated policy thresholds, not an optimal Vietnam policy. Unreachable is excluded. Order reach first, then known total before incomplete duration, total, congestion only with batch-wide coverage, distance, numeric ID. Unknown is its own class, never zero.
 
-Mỗi mục có tuyến thật trả `road_estimate: { distance_m, duration_s, computed_at }` với mét,
-giây nguyên và mốc ISO 8601. Giữ `distance_m` cấp trạm cho client cũ và lọc bán kính. Khi thiếu
-`road_estimate`, app bỏ số km và thời gian di chuyển theo đường bộ. `est_drive_min`/reach trong
-brief là giả định xếp hạng. Tải hình học từ `GET /stations/{site_id}/route` khi tài xế chọn xem
-đường. CSMS không dùng Matrix.
+For each actual Vietmap route, battery need = nominal capacity * (target - arrival SoC) / 100; metered need = battery need / configured charge_efficiency (.85 policy assumption). est_energy_kwh is this computed metered need, never the target input. Duration = metered need / min(known vehicle max DC kW, connector kW or pillar fallback) * 60. Upper cost uses computed metered need and the canonical tariff maximum. Missing arrival/capacity means null energy/cost/duration; missing power means null duration. Target >80 is accepted, with null duration/total and taper_model_unavailable; no invented full curve. No target means null energy/cost/charge duration, with drive+wait ranking. Rank/classify unrounded. Voltage compatibility remains unknown.
+
+Mobile shows a collapsed optional Muốn sạc tới (%) / Target battery (%) field, initially blank. Current SoC is optional 0..100. Target requires current SoC, must exceed it and be <=100; validation explains this. Display the requested target even when energy is unknown. Editing either field invalidates results; auth/vehicle/origin/request guards remain. No VinFast override control is shown. Target is forecast intent only: no provider/router/lookup/charging-form prefill, stop mode or automatic limit. All four charging modes remain independently selected and validated.
+
+Existing provider ranking budgets: 24/30 per driver, 108/120 global per minute; concurrency admission 3/4, two route workers, four-second batch deadline, two-minute cache. Cache/coalesced hits do not spend calls. Selected routes retain reserved budget. No new provider call or database mutation in local tests.
+
+### Không nhập SoC — selection_mode=road_nearest (29/11/2026)
+
+Vẫn `sort=smart`, bỏ soc_percent; chỉ để trống được Flutter gửi như vậy; 80..100 vẫn gửi SoC. Response mới tách
+selection_mode=smart/road_nearest khỏi ranking_source. No-SoC không còn dùng brief list như nearest.
+
+Candidate policy `nearest_six_by_straight_line`: giữ ownership/compatibility/VinFast/text/status/fault/lifecycle
+filters và radius_km nếu nhập; lấy tối đa 6 trạm có tọa độ + ít nhất một súng online fresh available/in_use/
+freeing_soon, theo Haversine rồi numeric site ID, trước pagination. Không có SoC/radius thì không có bán kính
+suy diễn: shortlist có thể lấy từ toàn bộ DB matching. Đây không phải bảo đảm 3 trạm gần nhất toàn mạng.
+
+Route đầy đủ nhóm dùng cùng guard/cache/quota hiện có. Sort actual distance_m, duration_s, numeric ID;
+page mặc định 3 cho no-SoC sort=smart, Flutter gửi page_size=3. total là số routed candidates≤6, không
+phải tổng match DB; page 2 dùng cùng nhóm/cache. Chỉ road_estimate là mét/giây đường bộ. estimate=null,
+smart_unavailable_reason=no_soc chỉ giải thích không có charging model; reach/total/wait/charge/cost vẫn null.
+
+Success: selection_mode=road_nearest,candidate_policy=nearest_six_by_straight_line,ranking_source=vietmap_route.
+Missing origin/consent/eligible candidates: nearest_unavailable_reason=no_location/location_consent_required/
+no_candidates. Bất kỳ route thiếu/partial, timeout/deadline/provider 429/quota: provider_unavailable.
+Các trường hợp không thành công trả ranking_source=unavailable,items=[],total=0, không road_nearest giả.
+Caller cancel vẫn bỏ late response, không hủy shared cache work của caller khác. SoC smart theo ADR-0025, không dùng brief làm đường bộ. `sort=name/distance` giữ hành vi cũ, không tự gọi provider.
+
+Flutter chỉ dùng “Gần theo đường đi” khi mode+source xác nhận; “Cách chọn trạm” thu gọn giải thích nhóm
+ứng viên. Old server thiếu selection_mode là compatible list/thứ tự đường bộ chưa xác nhận; không gọi
+Haversine là road distance. Explicit disclosure/submit vẫn cần cho blank battery. [Task](../tasks/mb-road-nearest.md).
 
 ### Chỉ đường và giao thông theo đoạn
 
@@ -962,6 +976,45 @@ Không trả v4 DTO hoặc tự sinh traffic/voice/geometry. Provider lỗi → 
 `provider_unavailable`, detail reason hữu hạn như §MB03; không raw body/key/URL.
 `Cache-Control:no-store` cho thành công/lỗi. Thiếu key → 503 `provider_unavailable/unconfigured`.
 
-## Split integration boundary
+## 20. Time-left và thời gian chờ lúc đến — extension 29/11/2026
 
-The four-query batch reader and arrival-wait helpers are implemented and tested in this backend slice. Discovery consumes them in stacked PR2; Flutter adapters and presentation follow in PR3. This PR does not change discovery ranking. API/ADR implementation evidence does not approve SRS; docs/requirements remains unchanged pending An.
+GET /stations trả time_left trên từng connector và trên station (súng được chọn), cùng
+wait_at_arrival={min_minutes,max_minutes,source,computed_at}. Khi thiếu SoC/location hoặc không chọn năng lượng để
+ước lượng hành trình, wait_at_arrival của station/cổng là null; không gán ETA giả trên app.
+
+Với target=charging_end, connector Charging fresh/online và range usable, wait tại ETA =
+[max(0,min-ETA),max(0,max-ETA)], source=time_left_limit/history/soc_curve. ETA ban đầu dùng
+brief backend hiện có; sau Route thật, mọi connector được xét lại và súng tốt nhất có thể đổi.
+est_wait_min cũ bằng upper bound; est_total_min=drive+upper wait+charge. Không tính lại ranking,
+giá hay chờ trên Flutter. Khoảng sau trừ ETA có thể là số lẻ; UI làm tròn nhãn ra ngoài bội 5 phút.
+
+Available thật dùng brief_available; Finishing dùng brief_freeing_soon (mặc định 5); In use không
+có charging-end usable (kể cả bulk_soc, unknown, ambiguous, stale/paused) dùng brief_in_use
+(mặc định 30). Giá trị đến từ config brief hiện có, không phải một history giả. Offline/unavailable/
+unknown status không có upper bound và source=unknown. Một dự báo 0 không làm available_now=true.
+Source brief là giả định theo status, không phải thời gian rút súng đo được.
+
+Batch reader dùng 4 set queries cho toàn bộ cổng ứng viên, không canonical billing loop mỗi cổng.
+Timed/history và SoC milestone dùng cùng pure estimator với endpoint; energy chỉ nhận single live
+epoch, start clock aligned, cumulative monotonic nonreplay current epoch và không conflict evidence.
+Epoch/replay/clock phức tạp rơi về history/unknown. Cost batch có canonical_cost_batch_unavailable
+và dùng history có thật hoặc brief; endpoint/progress vẫn hỗ trợ canonical cost §3. Không khẳng
+định mọi tier batch có độ phủ ngang endpoint. Source/target/quality đi nguyên tới app.
+
+Consent trước Route, shortlist <=6, concurrency, quota/cache/deadline giữ nguyên; reach/radius và unknown Route theo ADR-0025. Không gọi Vietmap thật trong kiểm thử local. EXPLAIN trên fixture 50 cổng và
+số query cố định không chứng minh p95 hay chi phí với lịch sử lớn; xem task phase 2.
+
+
+Flutter extension: các trường estimate là optional khi giao tiếp server cũ. Omitted/null/invalid/future
+kind/target/source không làm mất status/progress/billing hợp lệ; phần estimate hiện unknown. App giữ
+range/source/as-of; mặc định summary ngắn + chevron ≥48dp, source/as-of/occupancy mở theo tap với
+Semantics expanded state; 80% luôn visible. App nhận fractional arrival bounds và chỉ round outward lúc format. Old est_wait_min
+chỉ hiện với nhãn nguồn unknown, không suy history/arrival evidence. List compact một labelled busy
+connector; detail giữ selected snapshot theo từng connector, tải lại search/reselect để cập nhật.
+Không per-card polling/HTTP; progress dùng existing auth-scoped refresh/poll. 80% milestone khác
+charging end/Available; source/status không đổi vì range về 0. Mobile checks là local fixture evidence,
+không staging/NFR acceptance; xem task phase 3.
+
+Client/server compatibility requires the matching target-SoC contract. Do not invent a default target or silently discard user intent. Active-session time-left bulk80 remains independent. Local disposable PostgreSQL evidence is not device/staging acceptance; runtime rebuild/install/restart remains with primary after review.
+
+PR298 compatibility: without origin/route consent, no-SoC smart requests retain the ordinary paginated list, without road selection/provenance or provider I/O. Non-smart name/distance lists leave time_left nullable and skip the four-query batch, except the explicit freeing_soon filter. Smart SoC ranking retains batch estimates. This saves meter/history reads at the cost of optional list estimates; connector time-left remains available on demand.

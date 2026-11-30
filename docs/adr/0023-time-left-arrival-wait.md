@@ -53,5 +53,3 @@ in core; shared widgets do not import feature presentation. Calibration limits s
 Mobile fixture evidence and pending native/staging/NFR checks are recorded in the phase 3 report.
 
 Current suggestion authority: [ADR-0025](0025-arrival-soc-optional-energy.md), replacing default target80/brief-road fallback with optional target_soc_percent (requires current SoC < target <=100, no default); active-session bulk80 remains unchanged.
-
-Split boundary: this slice supplies tested batch/wait helpers. Discovery wiring and ranking land in stacked PR2; mobile consumers land in PR3. Historical validation below describes the aggregate source PR, not fresh checks of this intermediate slice. Requirements approval remains pending An.

@@ -1448,21 +1448,21 @@ export class DriverChargingService {
     });
   }
 
-  // BE-22: phiên của tài xế bất kể origin (thẻ RFID online, HMI) — hợp đồng §5; phiên không do app
-  // tạo thì không có intent nên reserved_vnd null. price_per_kwh_vnd = giá cao nhất hiện hành của
-  // operator, cùng giá dùng để giữ trước (BR-P18), để route tính tiền tạm tính dạng cận trên.
-  async connectorTimeLeft(connectorId: number) {
-    if (!Number.isSafeInteger(connectorId) || connectorId < 1) throw new ChargingError('not_found');
-    return chargeTransaction(this.db, (c) =>
-      readTimeLeft(
+  async connectorTimeLeft(driverId: number, connectorId: number) {
+    this.validateIds(driverId, connectorId);
+    return chargeTransaction(this.db, async (c) => {
+      await this.driver(c, driverId);
+      return readTimeLeft(
         c,
         String(connectorId),
         this.settlement,
         this.requirePolicy().stationStaleAfterMs,
-      ),
-    );
+      );
+    });
   }
 
+  // BE-22: mọi origin của tài xế; phiên ngoài app có reserved_vnd null.
+  // Giá cao nhất hiện hành của operator giữ cận trên BR-P18 (hợp đồng §5).
   async progress(driverId: number, sessionId: number) {
     this.validateIds(driverId, sessionId);
     return chargeTransaction(this.db, async (c) => {

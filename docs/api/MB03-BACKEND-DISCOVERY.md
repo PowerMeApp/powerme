@@ -1,3 +1,5 @@
+> Historical snapshot: suggestion input/target80 policy below is superseded by ADR-0025 and its target-SoC correction (30/11/2026). No default target remains.
+
 # MB03 backend search/gợi ý — chạy local và bàn giao review
 
 Mốc bàn giao 09/11/2026 trên `wp3/mb-03-vietmap-search-suggest`, base main `6fd720d`.

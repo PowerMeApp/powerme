@@ -38,7 +38,8 @@ beforeEach(async () => {
     },
   } as unknown as Db;
   const service = {
-    connectorTimeLeft: async (id: number) => {
+    connectorTimeLeft: async (driver: number, id: number) => {
+      expect(driver).toBe(1);
       calls++;
       if (id === 9) throw new ChargingError('not_found');
       return { kind: 'unknown', reason: 'not_in_use', computed_at: new Date().toISOString() };

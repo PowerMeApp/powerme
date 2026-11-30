@@ -10,7 +10,6 @@ import '../../../core/widgets/flow_page.dart';
 import '../../profile/application/profile_controller.dart';
 import '../../profile/domain/driver_profile.dart';
 import '../application/stations_controller.dart';
-import '../application/station_actions_controller.dart';
 import '../application/station_route_controller.dart';
 import '../domain/station.dart';
 import '../domain/station_route.dart';
@@ -119,25 +118,6 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      copy.text(
-                        'Hiện cả trạm chỉ dành cho VinFast',
-                        'Include VinFast-only stations',
-                      ),
-                    ),
-                    subtitle: Text(
-                      copy.text(
-                        'Các trạm này vẫn không hỗ trợ xe đang chọn.',
-                        'These stations still do not support the selected vehicle.',
-                      ),
-                    ),
-                    value: sheetRef.watch(showRestrictedProvider),
-                    onChanged: (v) => sheetRef
-                        .read(showRestrictedProvider.notifier)
-                        .select(v!),
-                  ),
                   const SizedBox(height: 12),
                   FilledButton(
                     onPressed: () => Navigator.pop(context),

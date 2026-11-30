@@ -69,7 +69,7 @@ void main() {
         '9',
         initialStationSearch,
         origin: origin,
-        smart: (soc: 15, target: 80),
+        smart: (soc: 15, targetSoc: null),
         consentToRoute: true,
       );
       final query = transport.requests.last.uri.queryParameters;
@@ -172,10 +172,10 @@ void main() {
       );
       final repo = ApiStationRepository(await _session(transport), '9');
       for (final smart in <SmartSearchInput>[
-        (soc: -1, target: 80),
-        (soc: 80, target: 80),
-        (soc: null, target: 81),
-        (soc: double.nan, target: 80),
+        (soc: -1, targetSoc: null),
+        (soc: 101, targetSoc: null),
+        (soc: null, targetSoc: 81),
+        (soc: double.nan, targetSoc: null),
       ]) {
         await expectLater(
           repo.search('9', initialStationSearch, smart: smart),
@@ -188,7 +188,7 @@ void main() {
         initialStationSearch,
         origin: const DiscoveryOrigin.device(MapLocation(10.77, 106.66)),
         shareOriginWithPowerMe: true,
-        smart: (soc: 0, target: 80),
+        smart: (soc: 0, targetSoc: null),
       );
       expect(
         transport.requests.last.uri.queryParameters,

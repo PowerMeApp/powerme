@@ -268,7 +268,10 @@ export async function handleChargeRoute(
   const driver = safeId(ctx.driverId);
   switch (route.name) {
     case 'time_left':
-      return { status: 200, body: await ctx.service.connectorTimeLeft(safeId(route.connectorId)) };
+      return {
+        status: 200,
+        body: await ctx.service.connectorTimeLeft(driver, safeId(route.connectorId)),
+      };
     case 'start': {
       const key = headerKey(ctx.req);
       const input = startInput(await ctx.readBody());

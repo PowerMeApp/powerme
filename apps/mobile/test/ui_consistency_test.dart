@@ -249,11 +249,47 @@ void main() {
           final submit = find.byKey(const Key('submit-smart-search'));
           await reveal(find.byKey(const Key('suggestion-soc')));
           await tester.enterText(find.byKey(const Key('suggestion-soc')), '30');
+          final need = find.byKey(const Key('charging-need-details'));
+          await reveal(need);
+          await tester.tap(need);
+          await tester.pumpAndSettle();
+          final target = find.byKey(const Key('suggestion-target'));
+          await reveal(target);
+          await tester.enterText(target, '70');
           await reveal(submit);
           await tester.tap(submit);
           await tester.pumpAndSettle();
+          final details = find.text(
+            copy.text('Chi tiết ước tính', 'Estimate details'),
+          );
+          await reveal(details);
+          await tester.tap(details);
+          await tester.pumpAndSettle();
           await reveal(find.byType(MetricGrid));
-          expect(find.text(copy.text('6 phút', '6 min')), findsOneWidget);
+          expect(
+            find.text(
+              copy.text(
+                'Chờ lúc đến: Khoảng 5–10 phút',
+                'Wait on arrival: About 5–10 min',
+              ),
+            ),
+            findsOneWidget,
+          );
+          final waitSummary = find.text(
+            copy.text(
+              'Chờ lúc đến: Khoảng 5–10 phút',
+              'Wait on arrival: About 5–10 min',
+            ),
+          );
+          await reveal(waitSummary);
+          await tester.tap(waitSummary);
+          await tester.pumpAndSettle();
+          expect(
+            find.text(
+              copy.text('Theo lịch sử sạc', 'Based on charging history'),
+            ),
+            findsOneWidget,
+          );
           expect(find.text(copy.text('17 phút', '17 min')), findsOneWidget);
           expect(find.textContaining('16.123456789'), findsNothing);
           container.read(routerProvider).go('/scan');

@@ -19,7 +19,7 @@ info:
       đường `sessions/*` trả cả phiên đó nếu `driver_id` khớp; `charges/*` chỉ có với phiên bắt đầu
       từ app.
   x-owner: Trí (WP2) — hợp đồng; Sơn (WP3) — route và client Dart
-  x-status: MB03 — brief 07/11 smart station search, address search and canonical road routes implemented locally; BE-21 email/password register, login and refresh implemented; BE-30 login by email or phone number (E.164); BE-22 charges, sessions (progress/stop/statement) and credit implemented; T146 owned-session list and origin/payment/capabilities implemented; Flutter discovery/history locally integrated and fixture-verified, pending deployment/device proof; T148 deferred; BE-34 vehicle models and add/set-default/remove vehicles (soft delete) implemented; T32 Phần 5 billing/top-ups implemented but not for app use until T32 Phần 8 merges (IPN and return page since T32 Phần 6); T149 loyalty summary and points history implemented; time-left phase 1 implemented locally, uncalibrated; station arrival-wait batch helpers implemented locally; discovery integration follows in stacked PR2; T32 Phần 14 driver e-invoice PDF view (invoice field, invoice-link, e-invoices/file) implemented
+  x-status: MB03 — brief 07/11 smart station search, address search and canonical road routes implemented locally; BE-21 email/password register, login and refresh implemented; BE-30 login by email or phone number (E.164); BE-22 charges, sessions (progress/stop/statement) and credit implemented; T146 owned-session list and origin/payment/capabilities implemented; Flutter discovery/history locally integrated and fixture-verified, pending deployment/device proof; T148 deferred; BE-34 vehicle models and add/set-default/remove vehicles (soft delete) implemented; T32 Phần 5 billing/top-ups implemented but not for app use until T32 Phần 8 merges (IPN and return page since T32 Phần 6); T149 loyalty summary and points history implemented; time-left phase 1 implemented locally, uncalibrated; station arrival-wait batch integration implemented locally with explicit canonical-cost batch fallback; T32 Phần 14 driver e-invoice PDF view (invoice field, invoice-link, e-invoices/file) implemented
 servers:
   - url: http://localhost:3000/api/driver/v1
     description: CSMS cục bộ (cùng tiến trình với console /api/admin)
@@ -867,21 +867,23 @@ paths:
         xe không phải VinFast, trừ khi `include_vinfast_only=true` (BR-P03).
         `driver_status` theo BR-P38; `status_quality` theo BR-P39 (quá 2 chu kỳ heartbeat là
         `stale`, mặc định 600 s; quá ngưỡng offline 900 s là `offline`).
-        Brief 07/11 là thuật toán dự phòng. Khi truyền sort=smart và location_consent=true,
-        CSMS dùng Vietmap Route v4 cho tối đa 6 ứng viên có ước tính sạc/chờ và trạng thái súng fresh.
-        Sau lọc bán kính, chọn theo tổng phút chờ + sạc, rồi site_id. Khi đủ tuyến trong 4 giây,
-        xếp nhóm này theo reach → tổng phút → mét đường bộ → site_id; giữ phần còn lại theo brief.
-        Nếu thiếu một tuyến, mỗi kết quả giữ cùng cách xếp theo brief và không có road_estimate.
-        Có SoC và vị trí thì mặc định smart: reach ok → tight → risky, tổng phút, khoảng cách,
-        site_id. Chọn súng tương thích có tổng phút thấp nhất, tính toàn bộ ứng viên trong bán kính
-        trước khi cắt trang. Không có SoC/vị trí/thông số xe thì estimate=null và nêu lý do fallback.
-        distance_m là haversine để lọc bán kính và tương thích client cũ. Ứng dụng dùng road_estimate
-        để hiển thị quãng đường bộ và thời gian di chuyển. Hình học nằm ở /stations/{site_id}/route.
-        Bán kính rõ ràng giữ nguyên; smart không truyền bán kính dùng est_range_km × radius_factor.
-        Nếu bán kính ngầm không có trạm, lấy tối đa fallback_limit trạm gần nhất (ưu tiên có thể
-        tính thời gian); không mở rộng bán kính người dùng đã nhập. Smart không bảo đảm top ba
-        toàn mạng ngoài bán kính. UI lấy page_size=3 nếu muốn ba gợi ý.
-        Tham số lạ/trùng, chuỗi điều khiển, SoC không hữu hạn hoặc không thỏa 0≤soc<target≤80 trả 400.
+        Khi truyền sort=smart và location_consent=true, CSMS dùng Vietmap Route v4
+        cho tối đa 6 ứng viên operational/fresh; không cần có charging duration.
+        SoC 0..100 inclusive; no default target. Optional target_soc_percent requires current SoC < target <=100, no default; ignored when current SoC is absent for legacy APK compatibility.
+        No target ranks drive+arrival wait; an explicit target adds supported charging duration.
+        Battery need = capacity * (target - actual-route arrival SoC) /100; metered need divides
+        by charge_efficiency. est_energy_kwh is computed metered need. Target >80 accepts intent
+        but duration/total remain null (taper_model_unavailable). Actual-road arrival SoC uses nominal catalog
+        capacity/rated-range conservative baseline (.75 once), explicitly uncalibrated.
+        Select at most six operational compatible coordinate-bearing candidates by straight-line
+        distance and ID, explicit radius only. Complete Vietmap routes establish arrival/wait.
+        Missing routes leave reach and total unknown (ranking_source unavailable), never aerial road.
+        Reach ok>=10%, tight>=5%, risky>0, unknown distinct; exclude unreachable<=0.
+        Within class known total precedes incomplete duration, then congestion with full batch
+        coverage, road distance and numeric ID. No-SoC road_nearest still returns explicit
+        unavailable/items=[] if consented routing fails. Without origin or consent retain the ordinary paginated list without road provenance. Existing privacy/cache/quota/deadline unchanged.
+        Missing capacity/range/power and unsupported near-full duration remain null with reasons.
+        desired_energy_kwh is retired. Active-session time-left bulk80 remains independent.
         Súng đang có sự cố mở (`fault_events.status` khác `resolved`) bị ẩn khỏi kết quả (WF-04,
         AD-7); sự cố cả trụ (`connector_id` null, vd. `Offline`) ẩn mọi súng của trụ đó. Trạm không
         còn súng nào thì không xuất hiện và không tính vào `total`. Áp dụng cho mọi kiểu sắp xếp,
@@ -916,16 +918,16 @@ paths:
           schema: { type: string, enum: [name, distance, smart] }
         - name: location_consent
           in: query
-          description: Cho phép gửi điểm đi tới Vietmap cho yêu cầu có sort=smart tường minh, SoC và toạ độ hợp lệ.
+          description: Cho phép gửi điểm đi tới Vietmap cho sort=smart tường minh và tọa độ hợp lệ; SoC tùy chọn cho road_nearest.
           schema: { type: boolean, default: false }
         - name: soc_percent
           in: query
-          description: Pin do tài xế nhập; hữu hạn, 0 ≤ soc < target. Không tự đọc SoC phiên cũ.
-          schema: { type: number, minimum: 0, exclusiveMaximum: 80 }
+          description: Pin do tài xế nhập; hữu hạn 0..100; khi chọn target thì soc < target. Không tự đọc SoC phiên cũ.
+          schema: { type: number, minimum: 0, maximum: 100 }
         - name: target_soc_percent
           in: query
-          description: Hữu hạn, phải lớn hơn soc_percent nếu có; tối đa 80 ở MVP.
-          schema: { type: number, exclusiveMinimum: 0, maximum: 80, default: 80 }
+          description: Optional target battery percentage; requires soc_percent and soc_percent < target <=100. No default; forecast only, no charging stop limit.
+          schema: { type: number, exclusiveMinimum: 0, maximum: 100 }
         - name: page
           in: query
           schema: { type: integer, minimum: 1, maximum: 100000, default: 1 }
@@ -2536,8 +2538,11 @@ components:
           type: boolean
           description: '`driver_status = available`, fresh, online, in_service và không có bằng chứng đang bị chiếm; không bảo đảm lệnh Start sẽ thành công'
         time_left:
-          description: Có khi `driver_status` là `in_use` hoặc `freeing_soon`; Tuần 9
+          description: Structured estimate per candidate connector; bulk_soc never reduces wait.
           oneOf: [{ $ref: '#/components/schemas/TimeLeftEstimate' }, { type: 'null' }]
+        wait_at_arrival:
+          oneOf: [{ $ref: '#/components/schemas/WaitAtArrival' }, { type: 'null' }]
+        est_charge_min: { type: [number, 'null'], minimum: 0 }
         charger_model:
           description: QA-17 (0.21.0) — thông số trụ theo danh mục nhà sản xuất; null = trụ khai model tự do
           oneOf: [{ $ref: '#/components/schemas/ChargerModel' }, { type: 'null' }]
@@ -2592,10 +2597,32 @@ components:
             duration_s: { type: integer, minimum: 0 }
             computed_at: { $ref: '#/components/schemas/Timestamp' }
             congested_distance_m: { $ref: '#/components/schemas/CongestedDistance' }
-        reach: { type: [string, 'null'], enum: [ok, tight, risky, null] }
+        arrival_forecast:
+          type: object
+          properties:
+            reach: {type: string, enum: [ok, tight, risky, unreachable, unknown]}
+            arrival_soc_percent: {type: [number, 'null'], maximum: 100}
+            route_energy_kwh: {type: [number, 'null'], minimum: 0}
+            capacity_source: {type: string, enum: [catalog_nominal_proxy, unknown]}
+            consumption_source: {type: string, enum: [catalog_capacity_range_conservative, unknown]}
+            quality: {type: string, const: uncalibrated}
+            voltage_compatibility: {type: string, const: unknown}
+        charge_forecast:
+          type: object
+          properties:
+            minutes: {type: [number, 'null'], minimum: 0}
+            battery_gain_kwh: {type: [number, 'null'], minimum: 0}
+            metered_need_kwh: {type: [number, 'null'], minimum: 0}
+            end_soc_percent: {type: [number, 'null']}
+            reason: {type: [string, 'null'], enum: [not_requested, arrival_unknown, taper_model_unavailable, power_unknown, null]}
+        reach: { type: [string, 'null'], enum: [ok, tight, risky, unknown, unreachable, null] }
+        time_left:
+          oneOf: [{ $ref: '#/components/schemas/TimeLeftEstimate' }, { type: 'null' }]
+        wait_at_arrival:
+          oneOf: [{ $ref: '#/components/schemas/WaitAtArrival' }, { type: 'null' }]
         best_connector_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
         est_drive_min: { type: [number, 'null'], minimum: 0, description: 'Số phút Vietmap khi có road_estimate. Nếu thiếu thì là giả định brief phục vụ xếp hạng.' }
-        est_wait_min: { type: [number, 'null'], minimum: 0 }
+        est_wait_min: { type: [number, 'null'], minimum: 0, description: Legacy upper bound of wait_at_arrival used in ranking. }
         est_charge_min: { type: [number, 'null'], minimum: 0 }
         est_total_min: { type: [number, 'null'], minimum: 0 }
         est_energy_kwh: { type: [number, 'null'], minimum: 0 }
@@ -2650,6 +2677,8 @@ components:
       additionalProperties: false
       required: [range_factor, road_factor, reserve_km, avg_speed_kmh, charge_efficiency, available_wait_min, freeing_soon_wait_min, in_use_wait_min, radius_factor, fallback_limit]
       properties:
+        arrival_ok_soc: {type: number, exclusiveMinimum: 0, maximum: 100, default: 10}
+        arrival_tight_soc: {type: number, exclusiveMinimum: 0, maximum: 100, default: 5}
         range_factor: { type: number, minimum: 0.001, maximum: 1, default: 0.75 }
         road_factor: { type: number, minimum: 1, maximum: 10, default: 1.3 }
         reserve_km: { type: number, minimum: 0, maximum: 20040, default: 10 }
@@ -2665,8 +2694,12 @@ components:
       additionalProperties: false
       required: [soc_percent, est_range_km, assumptions]
       properties:
-        soc_percent: { type: number, minimum: 0, exclusiveMaximum: 80 }
-        est_range_km: { type: number, minimum: 0 }
+        soc_percent: { type: number, minimum: 0, maximum: 100 }
+        est_range_km: { type: [number, 'null'], minimum: 0 }
+        capacity_kwh: {type: [number, 'null'], exclusiveMinimum: 0}
+        rated_range_km: {type: [number, 'null'], exclusiveMinimum: 0}
+        vehicle_max_dc_kw: {type: [number, 'null'], exclusiveMinimum: 0}
+        target_soc_percent: {type: number, exclusiveMinimum: 0, maximum: 100}
         assumptions: { $ref: '#/components/schemas/SmartSearchAssumptions' }
     SpecSource:
       type: string
@@ -2695,10 +2728,15 @@ components:
           description: 'QA-24 — mức tin cậy thông số mẫu xe đang chọn; mọi ước tính của trang (tầm đi, thời gian sạc, chi phí) dựa trên các số này'
         estimate: { oneOf: [{ $ref: '#/components/schemas/SmartSearchEstimate' }, { type: 'null' }] }
         smart_unavailable_reason: { type: string, enum: [no_soc, no_location, missing_vehicle_specs] }
+        selection_mode: { type: string, enum: [smart, road_nearest] }
+        candidate_policy: { type: string, enum: [nearest_six_by_straight_line] }
+        nearest_unavailable_reason:
+          type: string
+          enum: [no_location, location_consent_required, provider_unavailable, no_candidates]
         ranking_source:
           type: string
-          enum: [vietmap_route, brief]
-          description: 'Chỉ có ở sort smart (gồm mặc định). vietmap_route xác nhận nhóm có road_estimate đã được xếp theo Vietmap trước phần còn lại. brief áp dụng cho toàn bộ lượt.'
+          enum: [vietmap_route, brief, unavailable]
+          description: 'smart giữ Vietmap/brief semantics cũ. road_nearest chỉ trả Vietmap khi đủ toàn bộ shortlist; mọi failure trả unavailable, không brief nearest.'
         items:
           type: array
           items: { $ref: '#/components/schemas/Station' }

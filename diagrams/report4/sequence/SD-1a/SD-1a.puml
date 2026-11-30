@@ -10,7 +10,7 @@ participant "«port»\n<u>:ChargingRepository</u>" as CR
 
 [-> SC ++ : find(vehicleId, query)
 SC -> SR ++ : find(vehicleId, query) : List<StationOption>
-SR ->] : GET /stations?vehicle_id&latitude&longitude&soc_percent\n&target_soc_percent&sort=smart [HTTPS, JWT]
+SR ->] : GET /stations?vehicle_id&latitude&longitude&soc_percent\n&target_soc_percent? [current < target <=100; no default]&sort=smart [HTTPS, JWT]
 SR <--] : 200 stations ranked by reach and total time (estimate),\nwith live connector status
 SR --> SC -- : options
 [<-- SC -- : show ranked stations

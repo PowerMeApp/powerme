@@ -53,7 +53,18 @@ Future<ProviderContainer> mountConsistencyApp(
             [
               {
                 ...station('31', 'PowerMe Võ Văn Tần', smart: true),
-                'est_wait_min': 5.0000001,
+                'est_wait_min': 9.2,
+                'wait_at_arrival': {
+                  'min_minutes': 5.0000001,
+                  'max_minutes': 9.2,
+                  'source': 'time_left_history',
+                  'computed_at': '2026-11-13T01:30:00Z',
+                },
+                'charge_forecast': {
+                  'end_soc_percent': double.tryParse(
+                    request.queryParameters['target_soc_percent'] ?? '',
+                  ),
+                },
                 'est_charge_min': 16.123456789,
                 'est_total_min': 29.623456889,
               },

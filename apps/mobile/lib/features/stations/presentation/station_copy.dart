@@ -1,3 +1,4 @@
+export '../../../core/l10n/update_time.dart' show updatedLabel;
 import '../../../core/l10n/app_copy.dart';
 import '../domain/station.dart';
 
@@ -9,14 +10,6 @@ String statusLabel(StationStatus status, AppCopy copy) => switch (status) {
   StationStatus.offline => copy.text('Mất kết nối', 'Offline'),
   StationStatus.unknown => copy.text('Chưa rõ trạng thái', 'Status unknown'),
 };
-String updatedLabel(DateTime? time, AppCopy copy) {
-  if (time == null) {
-    return copy.text('Chưa rõ thời điểm cập nhật', 'Update time unknown');
-  }
-  final ict = time.toUtc().add(const Duration(hours: 7));
-  String two(int n) => n.toString().padLeft(2, '0');
-  return '${copy.text('Cập nhật', 'Updated')} ${two(ict.hour)}:${two(ict.minute)} · ${two(ict.day)}/${two(ict.month)}/${ict.year} ICT';
-}
 
 String stationAddress(Station station, AppCopy copy) =>
     station.address ?? copy.text('Chưa rõ địa chỉ', 'Address unknown');
@@ -46,4 +39,13 @@ String connectorStatus(StationConnector connector, AppCopy copy) {
     DataQuality.unknown => copy.text('Chưa rõ độ mới', 'Freshness unknown'),
   };
   return quality == null ? status : '$status · $quality';
+}
+
+String arrivalBatteryLabel(double? soc, AppCopy copy) {
+  if (soc == null || !soc.isFinite) {
+    return copy.text('Chưa xác định', 'Unknown');
+  }
+  if (soc > 0 && soc < .1) return copy.text('Khoảng <0,1%', 'Approx. <0.1%');
+  final value = ((soc * 10).floor() / 10).toStringAsFixed(1);
+  return copy.text('Khoảng ${value.replaceAll('.', ',')}%', 'Approx. $value%');
 }
