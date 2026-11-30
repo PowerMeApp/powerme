@@ -1,3 +1,4 @@
+import '../../../core/api/charging_estimate_json.dart';
 import 'driver_tariff.dart';
 import 'dart:async';
 
@@ -47,7 +48,7 @@ class ApiStationRepository
     final page = await search(
       vehicleId,
       initialStationSearch,
-      smart: (soc: null, target: smartSearchTargetSoc),
+      smart: (soc: null, targetSoc: null),
     );
     return [
       for (final hit in page.items)
@@ -102,7 +103,8 @@ class ApiStationRepository
         if (sharedOrigin != null && consentToRoute)
           'location_consent': consentToRoute,
         if (smart.soc case final soc?) 'soc_percent': _decimal(soc),
-        'target_soc_percent': _decimal(smart.target),
+        if (smart.targetSoc case final targetSoc?)
+          'target_soc_percent': _decimal(targetSoc),
       },
     }, cancelled: cancelled);
     final raw = json['items'];
@@ -131,19 +133,39 @@ class ApiStationRepository
       pageSize: pageSize,
       rangeKm: estimate == null
           ? null
-          : _number(_object(estimate)['est_range_km']) ?? (throw _malformed),
+          : _number(_object(estimate)['est_range_km']),
       smartUnavailable: switch (json['smart_unavailable_reason']) {
         'no_soc' => SmartUnavailable.noSoc,
         'no_location' => SmartUnavailable.noLocation,
         'missing_vehicle_specs' => SmartUnavailable.missingVehicleSpecs,
         _ => null,
       },
+      selectionMode: switch (json['selection_mode']) {
+        'road_nearest' => StationSelectionMode.roadNearest,
+        'smart' => StationSelectionMode.smart,
+        _ => null,
+      },
+      nearestUnavailable: switch (json['nearest_unavailable_reason']) {
+        'no_location' => NearestUnavailable.noLocation,
+        'location_consent_required' => NearestUnavailable.consentRequired,
+        'provider_unavailable' => NearestUnavailable.providerUnavailable,
+        'no_candidates' => NearestUnavailable.noCandidates,
+        null => null,
+        _ => NearestUnavailable.unknown,
+      },
       rankingSource: switch (json['ranking_source']) {
         'vietmap_route' => StationRankingSource.vietmapRoute,
         'brief' => StationRankingSource.brief,
+        'unavailable' => StationRankingSource.unavailable,
         _ => null,
       },
     );
+    if (page.confirmedRoadNearest &&
+        (json['candidate_policy'] != 'nearest_six_by_straight_line' ||
+            total > 6 ||
+            hits.any((hit) => hit.roadEstimate == null))) {
+      throw _malformed;
+    }
     if (smart == null && request == _searchRequest) _found = hits;
     if (smart != null && request == _smartRequest) _suggested = hits;
     return page;
@@ -300,6 +322,8 @@ StationSearchHit _station(Map<String, dynamic> json, Set<String> ids) {
           _number(c['max_power_kw']) ?? _number(c['rated_power_kw']);
       return StationConnector(
         id: id,
+        timeLeft: decodeTimeLeft(c['time_left']),
+        waitAtArrival: decodeArrivalWait(c['wait_at_arrival']),
         chargePointId: _requiredText(c['charge_point_id']),
         displayCode: _text(c['display_code']),
         number: _requiredInt(c['connector_no']),
@@ -350,8 +374,28 @@ StationSearchHit _station(Map<String, dynamic> json, Set<String> ids) {
       tariff: driverTariff(json['tariff']),
       location: _location(json['latitude'], json['longitude']),
     ),
+    reach: switch (json['reach']) {
+      'ok' => ArrivalReach.ok,
+      'tight' => ArrivalReach.tight,
+      'risky' => ArrivalReach.risky,
+      _ => ArrivalReach.unknown,
+    },
+    arrivalSoc: json['arrival_forecast'] is Map<String, dynamic>
+        ? _signedNumber(json['arrival_forecast']['arrival_soc_percent'])
+        : null,
+    totalMinutes: _number(json['est_total_min']),
+    targetSoc: _number(
+      json['charge_forecast'] is Map
+          ? _object(json['charge_forecast'])['end_soc_percent']
+          : null,
+    ),
+    chargeReason: json['charge_forecast'] is Map<String, dynamic>
+        ? _text(json['charge_forecast']['reason'])
+        : null,
     bestConnector: best,
     waitMinutes: _number(json['est_wait_min']),
+    timeLeft: decodeTimeLeft(json['time_left']),
+    waitAtArrival: decodeArrivalWait(json['wait_at_arrival']),
     chargeMinutes: _number(json['est_charge_min']),
     maxCostVnd: _integer(json['est_cost_vnd_max']),
     roadEstimate: _roadEstimate(json['road_estimate']),
@@ -471,3 +515,8 @@ DateTime? _time(Object? value) =>
 final _placeReference = RegExp(r'^(auto|geocode):[A-Za-z0-9_-]{1,2048}$');
 const _malformed = DriverApiException(DriverApiProblem.malformed);
 const _invalid = DriverApiException(DriverApiProblem.http, status: 400);
+
+double? _signedNumber(Object? value) =>
+    value is num && value.isFinite && value >= -100000 && value <= 100
+    ? value.toDouble()
+    : null;

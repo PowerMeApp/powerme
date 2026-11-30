@@ -1,3 +1,4 @@
+import '../../../core/domain/charging_estimate.dart';
 import 'map_location.dart';
 import 'station.dart';
 
@@ -21,16 +22,17 @@ class DiscoveryOrigin {
   final String? address;
 }
 
-typedef SmartSearchInput = ({double? soc, double target});
-
-const double smartSearchTargetSoc = 80;
-
+typedef SmartSearchInput = ({double? soc, double? targetSoc});
 bool validSmartSearch(SmartSearchInput input) =>
-    input.target.isFinite &&
-    input.target > 0 &&
-    input.target <= smartSearchTargetSoc &&
     (input.soc == null ||
-        (input.soc!.isFinite && input.soc! >= 0 && input.soc! < input.target));
+        (input.soc!.isFinite && input.soc! >= 0 && input.soc! <= 100)) &&
+    (input.targetSoc == null ||
+        (input.soc != null &&
+            input.targetSoc!.isFinite &&
+            input.targetSoc! > input.soc! &&
+            input.targetSoc! <= 100));
+
+enum ArrivalReach { ok, tight, risky, unknown }
 
 typedef StationSearchQuery = ({
   String text,
@@ -48,21 +50,45 @@ const initialStationSearch = (
 
 enum SmartUnavailable { noSoc, noLocation, missingVehicleSpecs }
 
-enum StationRankingSource { vietmapRoute, brief }
+enum StationRankingSource { vietmapRoute, brief, unavailable }
+
+enum StationSelectionMode { smart, roadNearest }
+
+enum NearestUnavailable {
+  noLocation,
+  consentRequired,
+  providerUnavailable,
+  noCandidates,
+  unknown,
+}
 
 class StationSearchHit {
   const StationSearchHit({
     required this.station,
     this.bestConnector,
     this.waitMinutes,
+    this.timeLeft,
+    this.waitAtArrival,
     this.chargeMinutes,
     this.maxCostVnd,
     this.roadEstimate,
+    this.reach = ArrivalReach.unknown,
+    this.arrivalSoc,
+    this.totalMinutes,
+    this.targetSoc,
+    this.chargeReason,
   });
 
+  final ArrivalReach reach;
+  final double? arrivalSoc;
+  final double? totalMinutes;
+  final double? targetSoc;
+  final String? chargeReason;
   final Station station;
   final StationConnector? bestConnector;
   final double? waitMinutes;
+  final TimeLeftEstimate? timeLeft;
+  final ArrivalWaitEstimate? waitAtArrival;
   final double? chargeMinutes;
   final int? maxCostVnd;
   final StationRoadEstimate? roadEstimate;
@@ -84,6 +110,8 @@ class StationSearchPage {
     this.rangeKm,
     this.smartUnavailable,
     this.rankingSource,
+    this.selectionMode,
+    this.nearestUnavailable,
   });
 
   final List<StationSearchHit> items;
@@ -93,6 +121,12 @@ class StationSearchPage {
   final double? rangeKm;
   final SmartUnavailable? smartUnavailable;
   final StationRankingSource? rankingSource;
+  final StationSelectionMode? selectionMode;
+  final NearestUnavailable? nearestUnavailable;
+
+  bool get confirmedRoadNearest =>
+      selectionMode == StationSelectionMode.roadNearest &&
+      rankingSource == StationRankingSource.vietmapRoute;
 
   int get pageCount => (total + pageSize - 1) ~/ pageSize;
   bool get hasNext => page < pageCount && page < 100000;

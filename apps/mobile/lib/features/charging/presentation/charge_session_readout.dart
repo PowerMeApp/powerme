@@ -1,3 +1,4 @@
+import '../../../core/widgets/charging_estimate_readout.dart';
 import 'package:flutter/material.dart' hide ConnectionState;
 
 import '../../../core/l10n/app_copy.dart';
@@ -96,6 +97,15 @@ class ChargeSessionReadout extends StatelessWidget {
                   _ => _observedEnergy(progress, copy),
                 },
           fraction: waitingForStop ? null : fraction,
+        ),
+        TimeLeftReadout(
+          estimate: progress.timeLeft,
+          copy: copy,
+          usable:
+              !waitingForStop &&
+              progress.meterStopWh == null &&
+              progress.status == SessionState.active &&
+              progress.connection == ConnectionState.online,
         ),
         if (!waitingForStop) ...[
           Text(
@@ -303,6 +313,14 @@ class ChargeProgressCard extends StatelessWidget {
         ValueLine(
           copy.text('Thời gian đã sạc', 'Elapsed time'),
           chargeElapsedLabel(progress.elapsedSeconds),
+        ),
+        TimeLeftReadout(
+          estimate: progress.timeLeft,
+          copy: copy,
+          usable:
+              !stopped &&
+              progress.status == SessionState.active &&
+              progress.connection == ConnectionState.online,
         ),
         ValueLine(
           copy.text('Chi phí tạm tính', 'Estimated cost'),

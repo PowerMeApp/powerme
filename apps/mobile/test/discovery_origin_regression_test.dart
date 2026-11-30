@@ -109,29 +109,30 @@ void main() {
     expect(gps.calls, 0);
   });
 
-  testWidgets('non VinFast override is visible without opening a fold', (
-    tester,
-  ) async {
-    final http = fixture();
-    await login(
-      tester,
-      http,
-      TestLocation(() async => const MapLocation(10.77, 106.66)),
-    );
-    expect(key('include-vinfast-only').hitTestable(), findsOneWidget);
-    expect(find.text('Hiện thêm trạm VinFast'), findsOneWidget);
-    expect(
-      searches(http).single.uri.queryParameters,
-      containsPair('include_vinfast_only', 'false'),
-    );
-  });
+  testWidgets(
+    'VinFast override is absent and backend default remains unchanged',
+    (tester) async {
+      final http = fixture();
+      await login(
+        tester,
+        http,
+        TestLocation(() async => const MapLocation(10.77, 106.66)),
+      );
+      expect(key('include-vinfast-only'), findsNothing);
+      expect(find.text('Hiện thêm trạm VinFast'), findsNothing);
+      expect(
+        searches(http).single.uri.queryParameters,
+        containsPair('include_vinfast_only', 'false'),
+      );
+    },
+  );
 
   testWidgets(
     'explicit GPS is shared through search, toggle and suggestions without places',
     (tester) async {
       final http = fixture();
       final gps = TestLocation(() async => const MapLocation(10.77, 106.66));
-      await login(tester, http, gps);
+      final container = await login(tester, http, gps);
       expect(gps.calls, 0);
       await tap(tester, 'open-discovery-origin');
       expect(find.textContaining('PowerMe nhận tọa độ'), findsOneWidget);
@@ -143,7 +144,12 @@ void main() {
       await tester.enterText(key('station-search-query'), 'Đông Hòa');
       await tap(tester, 'submit-station-search');
       for (final enabled in [true, false]) {
-        await tap(tester, 'include-vinfast-only');
+        container
+            .read(discoveryContextProvider.notifier)
+            .includeVinFastOnly(
+              !container.read(discoveryContextProvider).includeVinFastOnly,
+            );
+        await tester.pumpAndSettle();
         expect(
           searches(http).last.uri.queryParameters,
           containsPair('include_vinfast_only', '$enabled'),
@@ -185,7 +191,12 @@ void main() {
       expect(http.requests.where((r) => r.path.startsWith('places/')), isEmpty);
       expect(find.textContaining('km đường bộ'), findsNothing);
       for (final enabled in [true, false]) {
-        await tap(tester, 'include-vinfast-only');
+        container
+            .read(discoveryContextProvider.notifier)
+            .includeVinFastOnly(
+              !container.read(discoveryContextProvider).includeVinFastOnly,
+            );
+        await tester.pumpAndSettle();
         final before = smart(http).length;
         expect(key('suggestion-result-31'), findsNothing);
         await tap(tester, 'submit-smart-search');
@@ -409,7 +420,12 @@ void main() {
         http,
         TestLocation(() async => const MapLocation(10.77, 106.66)),
       );
-      await tap(tester, 'include-vinfast-only');
+      container
+          .read(discoveryContextProvider.notifier)
+          .includeVinFastOnly(
+            !container.read(discoveryContextProvider).includeVinFastOnly,
+          );
+      await tester.pumpAndSettle();
       await tap(tester, 'open-discovery-origin');
       await tap(tester, 'discovery-use-location');
       expect(container.read(discoveryContextProvider).origin, isNotNull);
@@ -431,7 +447,12 @@ void main() {
         searches(http).last.uri.queryParameters,
         isNot(contains('latitude')),
       );
-      await tap(tester, 'include-vinfast-only');
+      container
+          .read(discoveryContextProvider.notifier)
+          .includeVinFastOnly(
+            !container.read(discoveryContextProvider).includeVinFastOnly,
+          );
+      await tester.pumpAndSettle();
       await tap(tester, 'open-discovery-origin');
       await tap(tester, 'discovery-use-location');
       container.read(authControllerProvider.notifier).signOut();

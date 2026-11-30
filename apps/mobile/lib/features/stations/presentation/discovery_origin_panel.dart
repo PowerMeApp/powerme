@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/l10n/app_copy.dart';
 import '../../../core/widgets/flow_page.dart';
-import '../../profile/application/profile_controller.dart';
 import '../application/station_discovery_controller.dart';
 import '../domain/station_discovery.dart';
 import 'api_discovery_components.dart';
@@ -66,30 +65,6 @@ class DiscoveryOriginSelector extends ConsumerWidget {
             icon: const Icon(Icons.close_rounded),
           ),
       ],
-    );
-  }
-}
-
-class DiscoveryVinFastOverride extends ConsumerWidget {
-  const DiscoveryVinFastOverride({super.key, this.compact = false});
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (ref.watch(profileControllerProvider).profile.isVinFast) {
-      return const SizedBox.shrink();
-    }
-    final copy = ref.watch(discoveryCopyProvider);
-    return SwitchListTile(
-      key: const Key('include-vinfast-only'),
-      contentPadding: EdgeInsets.zero,
-      visualDensity: compact ? VisualDensity.compact : VisualDensity.standard,
-      minTileHeight: 48,
-      title: Text(
-        copy.text('Hiện thêm trạm VinFast', 'Show VinFast stations too'),
-      ),
-      value: ref.watch(discoveryContextProvider).includeVinFastOnly,
-      onChanged: ref.read(discoveryContextProvider.notifier).includeVinFastOnly,
     );
   }
 }

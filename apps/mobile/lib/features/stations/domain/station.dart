@@ -1,3 +1,4 @@
+import '../../../core/domain/charging_estimate.dart';
 import 'station_tariff.dart';
 import 'map_location.dart';
 import 'station_route.dart';
@@ -27,11 +28,15 @@ class StationConnector {
     this.chargePointId,
     this.displayCode,
     this.availableNow,
+    this.timeLeft,
+    this.waitAtArrival,
   });
   final String? id;
   final String? chargePointId;
   final String? displayCode;
   final bool? availableNow;
+  final TimeLeftEstimate? timeLeft;
+  final ArrivalWaitEstimate? waitAtArrival;
   final DateTime? updatedAt;
   final DataQuality quality;
   final int number;

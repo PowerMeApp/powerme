@@ -1,3 +1,4 @@
+import '../../../core/domain/charging_estimate.dart';
 import '../../auth/domain/auth_scope.dart';
 import 'charging.dart';
 
@@ -41,6 +42,7 @@ class ChargeProgress {
     this.billingMode,
     this.billingModeMissing = false,
     this.elapsedSeconds,
+    this.timeLeft,
     this.costEstimateVnd,
     this.costQuality = ChargeCostQuality.unknown,
     this.costClock,
@@ -64,6 +66,7 @@ class ChargeProgress {
   final bool billingModeMissing;
   final int? limitValue;
   final int? elapsedSeconds;
+  final TimeLeftEstimate? timeLeft;
   final int? costEstimateVnd;
   final ChargeCostQuality costQuality;
   final ChargeCostClock? costClock;
@@ -92,6 +95,7 @@ class ChargeProgress {
       billingMode: request.mode,
       limitValue: request.limitValue,
       elapsedSeconds: elapsedSeconds,
+      timeLeft: timeLeft,
       costEstimateVnd: costEstimateVnd,
       costQuality: costQuality,
       costClock: costClock,

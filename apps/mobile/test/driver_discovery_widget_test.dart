@@ -589,7 +589,7 @@ void main() {
         _requests(fixture, 'stations').last.uri.queryParameters,
         containsPair('page', '1'),
       );
-      await _tap(tester, _key('include-vinfast-only'));
+      expect(_key('include-vinfast-only'), findsNothing);
       await _tap(tester, _key('open-discovery-origin'));
       await _tap(tester, _key('discovery-use-location'));
       expect(location.calls, 1);
@@ -603,7 +603,7 @@ void main() {
       );
       expect(
         _requests(fixture, 'stations').last.uri.queryParameters,
-        containsPair('include_vinfast_only', 'true'),
+        containsPair('include_vinfast_only', 'false'),
       );
       await _tap(tester, _key('discovery-address-consent'));
       await _text(tester, 'discovery-address-query', 'Võ Văn Tần');
@@ -661,7 +661,7 @@ void main() {
         'latitude': '10.77',
         'longitude': '106.66',
         'location_consent': 'true',
-        'include_vinfast_only': 'true',
+        'include_vinfast_only': 'false',
       });
     },
     variant: const TargetPlatformVariant({TargetPlatform.android}),
@@ -718,7 +718,7 @@ void main() {
   );
 
   testWidgets(
-    'suggestions use compatible stations for blank or high battery without Vietmap consent',
+    'blank uses road selection and full-range battery is sent without a target',
     (tester) async {
       final location = _DeviceLocation(
         () async => const MapLocation(10.77, 106.66),
@@ -729,11 +729,25 @@ void main() {
           'me' => reply(200, account(vehicles: [leafVehicle()])),
           'stations' when r.uri.queryParameters['sort'] == 'smart' => reply(
             200,
-            page(
-              [station('31', 'Trạm dự phòng')],
-              pageSize: 3,
-              reason: 'no_soc',
-            ),
+            {
+              ...page(
+                [
+                  {
+                    ...station('31', 'Trạm dự phòng'),
+                    'road_estimate': {
+                      'distance_m': 1000,
+                      'duration_s': 60,
+                      'computed_at': '2026-11-29T02:00:00Z',
+                    },
+                  },
+                ],
+                pageSize: 3,
+                reason: 'no_soc',
+                rankingSource: 'vietmap_route',
+              ),
+              'selection_mode': 'road_nearest',
+              'candidate_policy': 'nearest_six_by_straight_line',
+            },
           ),
           'stations' => reply(200, page([])),
           _ => throw StateError('Unexpected route'),
@@ -746,8 +760,8 @@ void main() {
       final field = _key('suggestion-soc');
       final submit = _key('submit-smart-search');
       final disclosure = find.textContaining('PowerMe gửi điểm đi tới Vietmap');
-      final missing = find.text('Chưa nhập mức pin.');
-      final atTarget = find.textContaining('Pin đã đạt 80% trở lên');
+      final missing = find.text('Gần theo đường đi');
+      final atTarget = find.textContaining('Pin đã đạt mốc 80%');
       final fallbackStation = find.text('Trạm dự phòng');
       final origin = _key('open-discovery-origin');
       final useLocation = _key('discovery-use-location');
@@ -768,14 +782,14 @@ void main() {
       await _tap(tester, _key('open-suggestions'));
       await reveal(field, 160);
       expect(find.byType(TextField), findsOneWidget);
-      expect(find.textContaining('Không bắt buộc'), findsOneWidget);
+      expect(find.textContaining('Không bắt buộc'), findsNWidgets(2));
       expect(smartRequests, isEmpty);
       await reveal(origin, -160);
       await _tap(tester, origin);
       await reveal(useLocation, 160);
       await _tap(tester, useLocation);
       await reveal(submit, 160);
-      expect(disclosure, findsNothing);
+      expect(disclosure, findsOneWidget);
       expect(smartRequests, isEmpty);
 
       await _tap(tester, submit);
@@ -790,26 +804,31 @@ void main() {
         expect(smartRequests, hasLength(index + 1));
         await _tap(tester, submit);
         expect(tester.widget<TextField>(field).controller?.text, value);
-        expect(disclosure, findsNothing);
-        await reveal(atTarget, 160);
-        expect(atTarget, findsOneWidget);
-        expect(missing, findsNothing);
+        expect(disclosure, findsOneWidget);
+        expect(atTarget, findsNothing);
+        expect(missing, findsOneWidget);
         await reveal(fallbackStation, 160);
         expect(fallbackStation, findsOneWidget);
       }
       expect(smartRequests, hasLength(3));
       for (final request in smartRequests) {
         final query = request.uri.queryParameters;
-        expect(query, containsPair('target_soc_percent', '80.0'));
+        expect(query, isNot(contains('target_soc_percent')));
         expect(query, containsPair('latitude', '10.77'));
-        expect(query, isNot(contains('soc_percent')));
-        expect(query, isNot(contains('location_consent')));
+        expect(
+          query['soc_percent'],
+          request == smartRequests.first
+              ? null
+              : request == smartRequests.elementAt(1)
+              ? '80.0'
+              : '100.0',
+        );
+        expect(query, containsPair('location_consent', 'true'));
       }
 
       await reveal(field, -160);
       await _text(tester, 'suggestion-soc', '');
-      await reveal(atTarget, 160);
-      expect(atTarget, findsOneWidget);
+      expect(atTarget, findsNothing);
       expect(missing, findsNothing);
       await reveal(field, -160);
       for (final value in ['-1', '101', 'NaN', 'Infinity', 'abc']) {
@@ -892,7 +911,7 @@ void main() {
       await _tap(tester, _key('submit-smart-search'));
       final zero = _requests(fixture, 'stations').last.uri.queryParameters;
       expect(zero, containsPair('soc_percent', '0.0'));
-      expect(zero, containsPair('target_soc_percent', '80.0'));
+      expect(zero, isNot(contains('target_soc_percent')));
       expect(zero, containsPair('latitude', '10.77'));
       expect(zero, containsPair('location_consent', 'true'));
       final requestCount = _requests(fixture, 'stations').length;
@@ -905,23 +924,29 @@ void main() {
       await _tap(tester, _key('submit-smart-search'));
       final decimal = _requests(fixture, 'stations').last.uri.queryParameters;
       expect(decimal, containsPair('soc_percent', '25.5'));
-      expect(decimal, containsPair('target_soc_percent', '80.0'));
+      expect(decimal, isNot(contains('target_soc_percent')));
       expect(decimal, containsPair('latitude', '10.77'));
       expect(decimal, containsPair('location_consent', 'true'));
       await tester.scrollUntilVisible(
-        _key('top-station-suggestion'),
+        _key('suggestion-result-31'),
         220,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
-      expect(find.text('Trạm gợi ý'), findsOneWidget);
-      expect(find.text('Gợi ý hàng đầu'), findsOneWidget);
+      expect(find.textContaining('Trạm gợi ý'), findsOneWidget);
+      expect(find.text('Gợi ý hàng đầu'), findsNothing);
       expect(find.text('4,2 km đường bộ · 12 phút ước tính'), findsOneWidget);
       expect(find.text('650 m ùn tắc nặng trở lên'), findsOneWidget);
+      await _tap(tester, find.text('Chi tiết ước tính'));
       expect(find.textContaining('Trụ TRU-12 · Cổng 1'), findsOneWidget);
       expect(find.text('24.5 phút'), findsNothing);
-      expect(find.text('0 phút'), findsOneWidget);
-      expect(find.text('16 phút'), findsOneWidget);
+      expect(find.text('Chờ lúc đến: Khoảng 0 phút'), findsOneWidget);
+      await _tap(tester, find.text('Chờ lúc đến: Khoảng 0 phút'));
+      expect(
+        find.text('Giả định theo trạng thái, không bảo đảm cổng trống.'),
+        findsOneWidget,
+      );
+      expect(find.text('16 phút'), findsNothing);
       await tester.scrollUntilVisible(
         _key('suggestion-result-31').hitTestable(),
         320,

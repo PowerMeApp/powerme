@@ -49,6 +49,28 @@ flutter analyze --no-pub
 ```
 
 Evidence là fixture/offscreen; keyboard inset giả lập, map không native tiles. Discover first-result viewport chỉ kiểm tại 390px; nội dung dài cần cuộn. Native Android/iOS, screen reader và staging/live effects còn pending; full suite/web để CI.
+## Road-nearest without battery level — 29/11/2026
+
+Blank/≥80% battery now supports explicit consented road selection. Supplied SoC keeps intelligent ranking. “Nearby by road” requires server selection_mode and Vietmap provenance; a collapsed selection explanation describes the examined candidate group. No global closest guarantee or invented radius, road metric, battery estimate, auto-sharing or runtime fake. Legacy/provider-failure states remain distinct. Scope, changed files, pinned research and targeted evidence: [task report](../../docs/tasks/mb-road-nearest.md).
+
+## Time-left — mobile extension, 29/11/2026
+
+Discovery list (một cổng busy có nhãn), station detail (từng cổng), suggestions và hai active-progress layouts hiện typed range/source/as-of từ server. Giữ Main UI, auth/consent/selected-vehicle/cancellation/dispose guards, Stop eligibility và 5-second progress polling. Mặc định chỉ một summary ngắn + chevron ≥48dp; chạm mở chi tiết nguồn/as-of/occupancy, Semantics expanded state; 80% luôn ở summary. No per-card HTTP/timer. Detail dùng selected snapshot; tải lại search/reselect để cập nhật. Missing/invalid optional estimate không chặn status/billing. Old-server est_wait_min được ghi là estimated wait, source unknown; brief sources không nhận là history. Mốc 80% tách khỏi kết thúc sạc/cổng trống. Bounds round outward; domain vẫn là range khi UI hiện “Khoảng 0 phút”. Không runtime mock fallback/new dependencies, technical warning, local countdown/money/rank.
+
+Local evidence: full Flutter **508 passed** trên final product UI; test-helper-only follow-up **21 T146/RFID passed** (visible vertical scroll, giữ nguyên assertions); focused time-left/discovery/UI **56 passed**. Captures **8 cases/64 PNG**, collapsed/expanded VI/EN 320/390px × 100/200%, representative frames đã xem. Analyzer sạch, format **241 files/0 changes**, kiểm lần cuối sau helper correction. OpenAPI 0.24.0 parse và resolve **491 local references**. Không chạy lại full chỉ vì helper-only follow-up.
+
+[Task/report](../../docs/tasks/mb-time-left-phase3.md) ghi checks và evidence limits. Từ apps/mobile:
+
+```sh
+flutter pub get --offline --enforce-lockfile
+flutter test --no-pub test/time_left_test.dart test/time_left_api_test.dart test/driver_discovery_widget_test.dart test/ui_consistency_test.dart
+flutter test --no-pub --reporter expanded
+flutter analyze --no-pub
+dart format --output=none --set-exit-if-changed lib test tool
+flutter test --no-pub --concurrency=1 --dart-define=POWERME_TIME_LEFT_CAPTURE=<output-directory> --dart-define=POWERME_PREVIEW_FONTS=<existing-flutter-sdk-material-fonts> tool/capture_time_left_test.dart
+```
+
+Fixture capture chạy API composition qua in-memory HTTP transport, SDK fonts/brand assets; không chứng minh emulator/iOS/staging, real Vietmap, manufacturer accuracy hoặc NFR coverage/p95. Cần ignored local asset configs theo setup; không ghi server keys/URL vào code. Không chạy CSMS/staging/financial writes để chụp UI.
 
 ## Phase 3 — điểm thưởng và biểu giá, 29/11/2026
 
@@ -179,8 +201,9 @@ flutter analyze --no-pub
 
 Local bounded bugfix in the user-run checkout, branch `wp3/t96-diem-di-goi-y`,
 from fetched `origin/main` **20fa134324804336232d4297a0b3d00ba15792d3**.
-Discover/Suggestions now expose the existing shared starting point (GPS/address)
-and the non-VinFast “Hiện thêm trạm VinFast” override without a fold. Missing-origin
+Discover/Suggestions retain the existing shared starting point (GPS/address)
+through the compact selector. The VinFast override added in this historical slice
+is removed by the current arrival-target contract. Missing-origin
 submission opens the existing consent panel and sends no smart request. Selection
 alone does not authorize Route ranking; the explicit suggestion button/disclosure
 still controls that consent. Origin/filter changes clear submitted results. Panel
@@ -220,7 +243,8 @@ write without pumping; that test now uses the existing unawaited/pump pattern.
 Blank/≥80% SoC fallback still has an accepted origin and no Route consent; 0/decimal
 values preserve valid payloads. New cases cover GPS without places calls, every location
 failure → manual address/name search, cancellation/late effects, clear → no stale
-recommendations/no coordinate-free smart requests, shared override toggles and scope reset.
+recommendations/no coordinate-free smart requests and scope reset. Override-toggle
+coverage belongs to the historical slice; the current UI has no override control.
 
 Captures and hashes are outside git: `captures/manifest.json`,
 `captures/discover-review.png`, `captures/suggestions-review.png` under the review folder.
@@ -237,8 +261,8 @@ Manual device acceptance, once the primary authorizes the separate local runtime
 choose a starting point on Discover after reading the disclosure; deny GPS and use
 Choose address as an alternative. Open Suggestions, enter a valid battery level and
 read the Route disclosure before submitting. Confirm GPS/address persists, clear it
-and verify results disappear and submission prompts again. Toggle VinFast off/on/off
-with a non-VinFast vehicle, then change default vehicle/logout to verify scope reset.
+and verify results disappear and submission prompts again. Change the default
+vehicle/logout to verify scope reset; the current UI has no VinFast override toggle.
 
 
 ## T148 — đồng bộ main 25/11/2026
@@ -568,7 +592,7 @@ Git preflight fetched origin successfully; HEAD/origin/main both `50a2010dfb217c
 
 All 15 source views now have local implementations and connected routes: login, three-step onboarding, discovery/list/schematic, station detail, start, active session, statement, checkout, charging credit/top-up, profile/vehicles, history/invoices, fault report, loyalty, reservation and suggestions. Supporting screens include vehicle/profile edit, invoice detail and QR/manual connector resolution. This is screen coverage with mock adapters, **not completed backend integration or production acceptance**. The historical group-1/baseline sections below are superseded by this section.
 
-The app uses the original supplied logo and gold/teal/black/graphite palette. Default vehicles are Hyundai IONIQ 5 and Nissan Leaf. VinFast-only stations remain hidden by default for non-VinFast vehicles, with an explicit override. The list icon beside the station heading scrolls to the list. Fault reporting displays the station name and connector number.
+The app uses the original supplied logo and gold/teal/black/graphite palette. Default vehicles are Hyundai IONIQ 5 and Nissan Leaf. This historical fixture included an explicit VinFast override; the current arrival-target UI removes that control and retains the server compatibility policy. The list icon beside the station heading scrolls to the list. Fault reporting displays the station name and connector number.
 
 Charging supports four modes, credit checks/caps, accepted-before-start, stable-key unknown recovery, stop/limit/cutoff, stale/orphaned/review/failed states and once-only settlement. Pending/active sessions do not announce reconciliation; closed sessions can show settlement pending before a statement is posted. Repository reads do not advance simulation time. Composition runs separate local charging/payment engines with an injectable clock; these engines are fixtures, not Unity/OCPP or a real server.
 
@@ -734,3 +758,13 @@ timeout/concurrency/cleanup và preflight bắt buộc trước provider fetch.
 Không gọi paid provider, inject GPS, mở native receiver hoặc kiểm nghe voice trong lượt này.
 Fixture không chứng minh full native journey/arrival, audible TTS hay staging account E2E.
 Live command ở trên cần quyền gọi provider và điều khiển emulator được cấp riêng.
+
+Station suggestions: [ADR-0025](../../docs/adr/0025-arrival-soc-optional-energy.md) replaces default target80 with optional target SoC and actual-road arrival reserve. Local fixture evidence does not establish device/staging accuracy.
+
+Client/server compatibility requires the matching target-SoC contract. Do not invent a default target or silently discard user intent. Active-session time-left bulk80 remains independent. Local disposable PostgreSQL evidence is not device/staging acceptance; runtime rebuild/install/restart remains with primary after review.
+
+## PR299 review verification — 30/11/2026
+
+Rebased only the mobile consumer commit onto updated PR298 after main #291. Kept compact DiscoveryOriginSelector, removed the superseded VinFast override class/control and stale architecture instructions, preserved both sides of documentation conflicts, and renamed the target adapter variable to targetSoc.
+
+Using E:/MobileDev/Flutter and PUB_CACHE E:/MobileDev/PubCache after all code conflicts: flutter analyze --no-pub passed (no issues); dart format --output=none --set-exit-if-changed lib test tool passed (259 files, zero changes); full flutter test --no-pub --concurrency=1 passed 617/617 in 4m14s. Final follow-up edits are documentation only. No dependencies/SRS, native build, device/staging or real-provider checks. Independent Astra review reported no concrete code blockers; CI remains separate evidence.
