@@ -72,6 +72,14 @@ dashboard đổi "Chờ kết nối" sang hoạt động và trạm hiện trên
   được coi là kích hoạt bằng mật khẩu đó, nên dashboard trên `main` vẫn chạy.
 - Simulator lỗi hay tắt thì onboard vẫn 201 bình thường (`simulator_pending: false`).
 
+**Trang tổng nhóm theo trạm (QA-20).** Trang tổng gom trụ theo trạm. Tên trạm là phần trước `" · "`
+trong tên trụ mà CSMS gửi; trụ không có tên nằm trong nhóm "Chưa gắn trạm". Trạm có trụ đang chờ được
+xếp lên đầu, và trong mỗi trạm thì trụ đang chờ đứng trước. Thẻ trụ đang chờ có nhãn **Đang chờ kết
+nối** và ô mật khẩu ngay trên thẻ: nhập mật khẩu, bấm **Kết nối** là xong, không cần mở trang trụ. Nút
+này gọi cùng API `activate` như trang trụ. Mỗi lần có sự kiện SSE, trang chỉ vẽ lại thẻ nào đổi nội
+dung, nhờ vậy chữ đang gõ trong ô mật khẩu không bị xoá. Form "Thêm trụ thủ công" chỉ dùng khi trụ
+không tự hiện sau màn 19.
+
 ## Hai dòng máy Ruihua: D1 và YJ-EU (QA-17)
 
 CSMS giữ danh mục model trụ (bảng `charge_point_models`, migration 0034) lấy từ tài liệu nhà sản

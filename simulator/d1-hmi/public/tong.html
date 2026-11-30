@@ -75,7 +75,40 @@
         line-height: 1.2;
         letter-spacing: -0.02em;
       }
+      /* QA-20: trụ nhóm theo trạm (tên trạm = phần trước " · " trong tên trụ CSMS gửi) */
       main {
+        display: grid;
+        gap: var(--s6);
+      }
+      .site-head {
+        display: flex;
+        align-items: baseline;
+        gap: var(--s2);
+        flex-wrap: wrap;
+        margin: 0 7px var(--s2);
+      }
+      .site-head h3 {
+        margin: 0;
+        font-size: 1.25rem;
+        line-height: 1.2;
+        letter-spacing: -0.02em;
+        overflow-wrap: anywhere;
+      }
+      .site-head .count {
+        color: var(--gray);
+        font-size: 0.875rem;
+      }
+      .site-head .count b {
+        color: var(--pm-warning);
+        font-weight: 600;
+      }
+      .site-head .addr {
+        flex-basis: 100%;
+        margin: 0;
+        color: var(--gray);
+        font-size: 0.875rem;
+      }
+      .site-cps {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(min(100%, 34rem), 1fr));
         gap: var(--s4);
@@ -323,6 +356,61 @@
       #addMsg.bad {
         color: var(--alert);
       }
+      /* QA-20: trụ vừa onboard — "đang chờ kết nối", nhập mật khẩu ngay trên thẻ */
+      .cp.pending {
+        box-shadow:
+          var(--inset-hi),
+          0 0 0 1px var(--pm-warning),
+          0 0 0 6px var(--shell),
+          0 0 0 7px var(--hairline),
+          var(--shadow-soft);
+      }
+      .cp .wait {
+        margin: var(--s2) 0 var(--s3);
+        color: var(--gray);
+        font-size: 0.9375rem;
+        line-height: 1.5;
+      }
+      .act {
+        display: flex;
+        gap: var(--s2);
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      .act input {
+        flex: 1 1 14rem;
+        font: inherit;
+        font-family: var(--mono);
+        font-size: 0.9375rem;
+        color: var(--ink);
+        background: var(--pm-well);
+        border: 0;
+        border-radius: var(--r-input);
+        box-shadow: inset 0 0 0 1px var(--hairline-strong);
+        padding: 11px 14px;
+        min-width: 0;
+      }
+      .act input:focus-visible {
+        outline: none;
+        box-shadow: var(--focus-ring);
+      }
+      .act-msg {
+        flex-basis: 100%;
+        font-size: 0.875rem;
+        color: var(--gray);
+      }
+      .act-msg.bad {
+        color: var(--alert);
+      }
+      .act-msg:empty {
+        display: none;
+      }
+      a.link {
+        display: inline-block;
+        margin-top: var(--s3);
+        color: var(--gray);
+        font-size: 0.875rem;
+      }
       .cp-actions {
         display: flex;
         gap: var(--s2);
@@ -368,13 +456,14 @@
         <p class="kicker">Công cụ kiểm thử · OCPP 1.6J</p>
         <h1>Trụ sạc giả lập D1</h1>
         <p>
-          CSMS <span id="csms">...</span> · bấm "Mở trang trụ" để xem phiên sạc, kWh, nhật ký OCPP
-          và bảng điều khiển của từng trụ
+          CSMS <span id="csms">...</span> · onboard trụ ở màn 19 thì trụ hiện ngay dưới trạm của nó,
+          "đang chờ kết nối": chỉ cần nhập mật khẩu trụ rồi bấm Kết nối. Bấm "Mở trang trụ" để xem
+          phiên sạc, kWh, nhật ký OCPP và bảng điều khiển của từng trụ
         </p>
       </header>
       <div id="err" hidden></div>
       <details class="add" id="add">
-        <summary>+ Thêm trụ đã onboard</summary>
+        <summary>+ Thêm trụ thủ công (khi trụ không tự hiện sau màn 19)</summary>
         <p class="lead">
           Admin khai serial (màn 29) → người vận hành onboard trụ vào trạm (màn 19). Dashboard hiện
           <b>Địa chỉ kết nối</b>, <b>Tên đăng nhập</b>, <b>Mật khẩu</b> một lần — dán vào đây, trụ
@@ -420,7 +509,7 @@
           </div>
         </form>
       </details>
-      <h2 class="sec-label">Các trụ đang chạy</h2>
+      <h2 class="sec-label">Trụ theo trạm</h2>
       <main id="list"></main>
     </div>
     <footer class="bv-foot">Mô phỏng — hành vi chưa xác nhận bằng firmware Ruihua</footer>
@@ -451,57 +540,132 @@
         if (c.status === 'Faulted') return `lỗi ${c.errorCode}`;
         return c.plugged ? 'đã cắm súng, chờ lệnh' : 'chờ RemoteStart';
       }
+      // QA-20: tên trụ CSMS gửi có dạng "<tên trạm> · DC 120 kW" → phần trước " · " là trạm.
+      function siteOf(st) {
+        const name = String(st.name ?? '').trim();
+        return name ? name.split(' · ')[0].trim() || name : 'Chưa gắn trạm';
+      }
+      const kindOf = (st) =>
+        String(st.name ?? '')
+          .split(' · ')
+          .slice(1)
+          .join(' · ');
+      // Thông báo kích hoạt theo trụ: giữ qua các lần vẽ lại (sai mật khẩu → trụ về lại "chờ").
+      const actMsg = new Map();
+      function pendingCard(st) {
+        const m = actMsg.get(st.cpId);
+        const kind = kindOf(st);
+        return `<section class="cp pending" aria-label="Trụ ${esc(st.cpId)} đang chờ kết nối">
+          <div class="cp-head"><h2>${esc(st.displayCode || st.cpId)}<span class="cp-serial">OCPP ${esc(
+            st.cpId,
+          )}${kind ? ` · ${esc(kind)}` : ''}</span></h2>
+            <span class="bv-badge" style="--c:var(--pm-warning)">Đang chờ kết nối</span></div>
+          <div class="meta">Dòng máy <b>${esc(st.series || 'D1')}</b>${
+            st.model ? ` · model ${esc(st.model)}` : ''
+          } · ${st.connectors.length} súng</div>
+          <p class="wait">Trụ đã onboard ở màn 19 nhưng chưa nối CSMS. Nhập mật khẩu trụ mà dashboard
+            vừa hiện (một lần) rồi bấm Kết nối.</p>
+          <form class="act" data-activate="${esc(st.cpId)}" autocomplete="off">
+            <input type="password" name="pw" required maxlength="128" autocomplete="new-password"
+              placeholder="Mật khẩu trụ" aria-label="Mật khẩu trụ ${esc(st.cpId)}" />
+            <button class="btn" type="submit">Kết nối</button>
+            <span class="act-msg${m?.bad ? ' bad' : ''}" role="status">${esc(m?.text ?? '')}</span>
+          </form>
+          <a class="link" href="tru/${encodeURIComponent(st.cpId)}">Mở trang trụ →</a>
+        </section>`;
+      }
+      function card(st) {
+        if (st.pending) return pendingCard(st);
+        const [nl, nc] = NET[st.net.state] ?? NET.offline;
+        const net = nl + (st.net.halfOpen ? ' (half-open)' : '');
+        const kind = kindOf(st);
+        const guns = st.connectors
+          .map(
+            (c) => `<div class="gun">
+              <div class="name"><span>Súng ${esc(c.label)}</span><span class="bv-badge" style="--c:var(--st-${esc(c.status)})">${esc(c.status)}</span></div>
+              <div class="big">${c.kw.toFixed(1)}<small>kW</small></div>
+              <div class="nums"><b>${c.kwh.toFixed(2)}</b> kWh · SoC <b>${c.soc == null ? '—' : c.soc.toFixed(1) + ' %'}</b></div>
+              <div class="bar" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, c.soc ?? 0))}%"></i></div>
+              <div class="hint">${esc(gunHint(st, c))}</div></div>`,
+          )
+          .join('');
+        return `<section class="cp" aria-label="Trụ ${esc(st.cpId)}">
+          <div class="cp-head"><h2>${esc(st.displayCode || st.cpId)}<span class="cp-serial">OCPP ${esc(
+            st.cpId,
+          )}${kind ? ` · ${esc(kind)}` : ''}</span></h2>
+            <span class="bv-badge" style="--c:${nc}">${esc(net)}</span></div>
+          <div class="meta">Dòng máy <b>${esc(st.series || 'D1')}</b>${
+            st.model ? ` · model ${esc(st.model)}` : ''
+          }</div><div class="meta">Tốc độ mô phỏng ×${esc(st.speed)} · hàng đợi buffer ${esc(st.queue)}${
+            Math.abs(st.clockAheadSec) > 300 ? ' · <b>đồng hồ trụ lệch giờ thật &gt; 300 s</b>' : ''
+          }</div>
+          <div class="guns">${guns}</div>
+          <div class="cp-actions">
+            <a class="open" href="tru/${encodeURIComponent(st.cpId)}">Mở trang trụ ${esc(st.displayCode || st.cpId)} →</a>
+            ${st.added ? `<button class="btn ghost" type="button" data-remove="${esc(st.cpId)}" style="margin-top:var(--s3)">Gỡ khỏi simulator</button>` : ''}
+          </div>
+        </section>`;
+      }
+      /**
+       * QA-20: vẽ theo trạm và CHỈ thay thẻ nào đổi nội dung. SSE đẩy trạng thái liên tục; vẽ lại
+       * cả danh sách sẽ xoá mật khẩu đang gõ trong thẻ "đang chờ kết nối" và làm mất focus.
+       * Trạm có trụ đang chờ nằm trên cùng; trong một trạm, trụ đang chờ đứng đầu.
+       */
+      function place(parent, el, i) {
+        if (parent.children[i] !== el) parent.insertBefore(el, parent.children[i] ?? null);
+      }
+      function trimTo(parent, n) {
+        while (parent.children.length > n) parent.lastElementChild.remove();
+      }
       function render(d) {
         $('err').hidden = true;
         $('csms').textContent = d.csmsUrl;
         for (const el of document.querySelectorAll('.csms-inline')) el.textContent = d.csmsUrl;
         $('count').textContent = `${d.stations.length} trụ`;
-        $('list').innerHTML = d.stations
-          .map((st) => {
-            const [nl, nc] = st.pending ? PENDING : (NET[st.net.state] ?? NET.offline);
-            const net = nl + (!st.pending && st.net.halfOpen ? ' (half-open)' : '');
-            const guns = st.connectors
-              .map(
-                (c) => `<div class="gun">
-                  <div class="name"><span>Súng ${esc(c.label)}</span>${
-                    st.pending
-                      ? '<span class="bv-badge" style="--c:var(--pm-warning)">Chưa nối</span>'
-                      : `<span class="bv-badge" style="--c:var(--st-${esc(c.status)})">${esc(c.status)}</span>`
-                  }</div>
-                  <div class="big">${c.kw.toFixed(1)}<small>kW</small></div>
-                  <div class="nums"><b>${c.kwh.toFixed(2)}</b> kWh · SoC <b>${c.soc == null ? '—' : c.soc.toFixed(1) + ' %'}</b></div>
-                  <div class="bar" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, c.soc ?? 0))}%"></i></div>
-                  <div class="hint">${esc(gunHint(st, c))}</div></div>`,
-              )
-              .join('');
-            return `<section class="cp" aria-label="Trụ ${esc(st.cpId)}">
-              <div class="cp-head"><h2>${esc(st.name || st.cpId)}${
-                st.name
-                  ? `<span class="cp-serial">${
-                      st.displayCode ? `Mã trên trụ: <b>${esc(st.displayCode)}</b> · ` : ''
-                    }OCPP ${esc(st.cpId)}</span>`
-                  : ''
-              }</h2>
-                <span class="bv-badge" style="--c:${nc}">${esc(net)}</span></div>
-              ${st.address ? `<div class="meta">${esc(st.address)}</div>` : ''}<div class="meta">Dòng máy <b>${esc(
-                st.series || 'D1',
-              )}</b>${st.model ? ` · model ${esc(st.model)}` : ''}</div><div class="meta">Tốc độ mô phỏng ×${esc(st.speed)} · hàng đợi buffer ${esc(st.queue)}${
-                Math.abs(st.clockAheadSec) > 300
-                  ? ' · <b>đồng hồ trụ lệch giờ thật &gt; 300 s</b>'
-                  : ''
-              }</div>
-              <div class="guns">${guns}</div>
-              <div class="cp-actions">
-                <a class="open" href="tru/${encodeURIComponent(st.cpId)}">${
-                  st.pending
-                    ? 'Mở trang trụ để kích hoạt'
-                    : `Mở trang trụ ${esc(st.name || st.cpId)}`
-                } →</a>
-                ${st.added ? `<button class="btn ghost" type="button" data-remove="${esc(st.cpId)}" style="margin-top:var(--s3)">Gỡ khỏi simulator</button>` : ''}
-              </div>
-            </section>`;
-          })
-          .join('');
+        const groups = new Map();
+        for (const st of d.stations) {
+          const key = siteOf(st);
+          if (!groups.has(key)) groups.set(key, { name: key, address: '', list: [] });
+          const g = groups.get(key);
+          g.address ||= st.address ?? '';
+          g.list.push(st);
+        }
+        const waiting = (g) => g.list.filter((s) => s.pending).length;
+        const ordered = [...groups.values()]
+          .map((g) => ({ ...g, list: [...g.list].sort((a, b) => b.pending - a.pending) }))
+          .sort((a, b) => (waiting(b) > 0) - (waiting(a) > 0));
+        for (const id of actMsg.keys())
+          if (!d.stations.some((s) => s.cpId === id && s.pending)) actMsg.delete(id);
+        const list = $('list');
+        ordered.forEach((g, gi) => {
+          let sec = [...list.children].find((el) => el.dataset.site === g.name);
+          if (!sec) {
+            sec = document.createElement('section');
+            sec.className = 'site';
+            sec.dataset.site = g.name;
+            sec.innerHTML = '<header class="site-head"></header><div class="site-cps"></div>';
+          }
+          place(list, sec, gi);
+          const n = waiting(g);
+          const head = `<h3>${esc(g.name)}</h3><span class="count">${g.list.length} trụ${
+            n ? ` · <b>${n} đang chờ kết nối</b>` : ''
+          }</span>${g.address ? `<p class="addr">${esc(g.address)}</p>` : ''}`;
+          const headEl = sec.firstElementChild;
+          if (headEl._html !== head) headEl.innerHTML = headEl._html = head;
+          const box = sec.lastElementChild;
+          g.list.forEach((st, i) => {
+            let el = [...box.children].find((c) => c.dataset.cp === st.cpId);
+            if (!el) {
+              el = document.createElement('div');
+              el.dataset.cp = st.cpId;
+            }
+            place(box, el, i);
+            const html = card(st);
+            if (el._html !== html) el.innerHTML = el._html = html;
+          });
+          trimTo(box, g.list.length);
+        });
+        trimTo(list, ordered.length);
       }
       // QA-12: thêm / gỡ trụ đã onboard. Mật khẩu chỉ đi trong thân POST, xoá khỏi ô sau khi gửi.
       async function postJson(method, url, body) {
@@ -557,6 +721,34 @@
           (e) => ({ ok: false, message: e.message }),
         );
         if (!res.ok) alert(res.message);
+      });
+      // QA-20: kích hoạt ngay trên thẻ — cùng API với trang trụ (QA-16). Mật khẩu chỉ đi trong thân
+      // POST, xoá khỏi ô ngay khi gửi. Thành công → SSE vẽ thẻ thường; sai → trụ về lại "chờ" kèm lời báo.
+      $('list').addEventListener('submit', async (ev) => {
+        const form = ev.target.closest('form[data-activate]');
+        if (!form) return;
+        ev.preventDefault();
+        const id = form.dataset.activate;
+        const input = form.elements.pw;
+        const btn = form.querySelector('button');
+        const msgEl = form.querySelector('.act-msg');
+        const password = input.value;
+        input.value = '';
+        btn.disabled = true;
+        msgEl.className = 'act-msg';
+        msgEl.textContent = 'Đang nối CSMS...';
+        const res = await postJson('POST', `api/stations/${encodeURIComponent(id)}/activate`, {
+          password,
+        }).catch((e) => ({ ok: false, message: e.message }));
+        if (!res.ok) actMsg.set(id, { text: res.message, bad: true });
+        // Thẻ có thể đã được vẽ lại trong lúc chờ; cập nhật bản đang hiện (nếu trụ vẫn đang chờ).
+        const live = $('list').querySelector(`[data-cp="${CSS.escape(id)}"] form[data-activate]`);
+        if (live) {
+          live.querySelector('button').disabled = false;
+          const m = live.querySelector('.act-msg');
+          m.className = 'act-msg' + (res.ok ? '' : ' bad');
+          m.textContent = res.message;
+        }
       });
       const es = new EventSource('tong/events');
       es.addEventListener('tong', (ev) => render(JSON.parse(ev.data)));
