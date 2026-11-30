@@ -38,7 +38,8 @@ class ProfileScreen extends ConsumerWidget {
               const BrandMark(),
               Semantics(
                 header: true,
-                child: Text(copy.profile, style: text.titleLarge),
+                label: copy.profile,
+                child: const SizedBox.shrink(),
               ),
             ],
           ),

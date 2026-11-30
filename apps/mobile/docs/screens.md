@@ -507,3 +507,9 @@ Local checks: 7 RoadDiscovery unit tests (real 4/6-second deadlines), 82 HTTP in
 tests against a dedicated embedded Postgres lab, 31 Flutter tests and the final one-shot
 retry regression passed. TypeScript and Flutter analyzer passed. Vietmap responses were
 controlled fixtures; no live provider, staging DB mutation or deployment in this slice.
+
+## Approved UI review — 30/11/2026
+
+Mobile presentation only: compact stop disclosure with vertical API-backed lifecycle/settlement details (no synthetic local command); neutral pending vehicle image keyed by URL, null/error illustration; catalog image credits accessible through an adjacent labelled dialog; compact default confirmation; 50/100/150/200k presets with selected semantics and custom input. Vehicle/charging headings use existing sans/offwhite, brand assets/reward gold retained. Suggestions origin separated by 16dp; root credit/history headers hidden while nested Back headers and root semantics remain. Account root uses semantic title without repeated visible label.
+
+Trace: views 6–10/13 → FR-02/04/05/08, UC-CHG-02/04, NFR-US-01/02 → existing Profile/Charging/History/Payments/Stations presentation and shared FlowPage; contracts, repositories, financial guards unchanged. No dependencies, backend or live transactions. Focused fixture tests and render evidence are local verification, not staging/native/TalkBack acceptance. No eager catalog image downloads.
