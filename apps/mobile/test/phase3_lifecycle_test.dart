@@ -312,6 +312,8 @@ class _Lookup implements ConnectorLookupRepository {
     status: StationStatus.available,
     reportedIssue: false,
     canRequestStart: true,
+    chargerModel: null,
+    vehicleFit: null,
     tariff: driverTariff(tariffFixture(unknownCurrent: unknown)),
   ));
 }

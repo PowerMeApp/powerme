@@ -1,3 +1,4 @@
+import '../../../core/widgets/charging_capability_readout.dart';
 import '../../stations/presentation/tariff_card.dart';
 import 'dart:async';
 
@@ -110,6 +111,11 @@ class ChargeConnectorPanel extends StatelessWidget {
               ),
             ],
           ),
+        ConnectorCapabilityReadout(
+          copy: copy,
+          model: connector.chargerModel,
+          fit: connector.vehicleFit,
+        ),
         TariffCard(
           copy: copy,
           tariff: connector.tariff,

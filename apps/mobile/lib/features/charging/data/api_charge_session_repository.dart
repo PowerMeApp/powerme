@@ -1,3 +1,4 @@
+import '../../../core/api/charging_capability_json.dart';
 import '../../../core/api/charging_estimate_json.dart';
 import 'package:dio/dio.dart';
 
@@ -153,6 +154,8 @@ class ApiChargeSessionRepository implements ChargeSessionRepository {
       limitValue: limit,
       elapsedSeconds: _integerOrNull(json['elapsed_seconds']),
       timeLeft: decodeTimeLeft(json['time_left']),
+      evInfo: decodeEvInfo(json['ev_info']),
+      evFit: decodeEvFit(json['ev_fit']),
       costEstimateVnd: costQuality == ChargeCostQuality.unknown ? null : cost,
       costQuality: cost == null ? ChargeCostQuality.unknown : costQuality,
       costClock: switch (json['metered_cost_clock']) {

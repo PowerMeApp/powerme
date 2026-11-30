@@ -1,3 +1,4 @@
+import '../../../core/domain/charging_capability.dart';
 import 'station_tariff.dart';
 import 'station.dart';
 
@@ -25,6 +26,8 @@ typedef ResolvedConnector = ({
   bool reportedIssue,
   bool canRequestStart,
   StationTariff? tariff,
+  ChargerModel? chargerModel,
+  VehicleFit? vehicleFit,
 });
 
 abstract interface class ConnectorLookupRepository {

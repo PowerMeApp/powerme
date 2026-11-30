@@ -71,6 +71,8 @@ class ConnectorLookupController extends Notifier<ConnectorLookupState> {
         reportedIssue: true,
         canRequestStart: connector.canRequestStart,
         tariff: connector.tariff,
+        chargerModel: connector.chargerModel,
+        vehicleFit: connector.vehicleFit,
       ),
     );
   }
