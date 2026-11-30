@@ -12,6 +12,8 @@ import 'driver_tab_bar.dart';
 import '../core/theme/powerme_theme.dart';
 import '../features/profile/application/profile_controller.dart';
 import '../features/profile/presentation/profile_screen.dart';
+import '../features/profile/presentation/account_closure_screen.dart';
+import '../features/profile/application/account_closure_controller.dart';
 import '../features/profile/presentation/profile_edit_screen.dart';
 import '../features/profile/presentation/vehicle_add_screen.dart';
 import '../features/profile/presentation/api_vehicle_screens.dart';
@@ -42,6 +44,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   final registrationEnabled = ref.watch(registrationOptionsProvider).enabled;
   final refresh = _RouterRefresh();
   ref.listen(authControllerProvider, (_, _) => refresh.changed());
+  ref.listen(closureOutcomeProvider, (_, _) => refresh.changed());
   String? pendingStation;
   final router = GoRouter(
     refreshListenable: refresh,
@@ -51,10 +54,18 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (apiMode) {
         if (auth.restoring) return path == '/loading' ? null : '/loading';
         if (auth.scope == null) {
+          if (ref.read(closureOutcomeProvider) != null) {
+            return path == '/account-closure-outcome'
+                ? null
+                : '/account-closure-outcome';
+          }
           return path == '/login' ||
                   (path == '/register' && registrationEnabled)
               ? null
               : '/login';
+        }
+        if (path == '/profile/close') {
+          return state.uri.toString() == path ? null : '/profile';
         }
         if (path.startsWith('/credit/top-ups/')) {
           final id = path.substring('/credit/top-ups/'.length);
@@ -132,6 +143,15 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const OnboardingScreen(),
       ),
       if (apiMode) ...[
+        GoRoute(
+          path: '/account-closure-outcome',
+          builder: (context, state) => const AccountClosureOutcomeScreen(),
+        ),
+        GoRoute(
+          path: '/profile/close',
+          builder: (context, state) =>
+              const DriverPrivatePage(child: AccountClosureScreen()),
+        ),
         GoRoute(
           path: '/profile/edit',
           builder: (context, state) =>

@@ -220,6 +220,47 @@ class DriverApiSession {
     CancelToken cancel,
   ) => _readForPrincipal(principalId, 'credit', cancel);
 
+  Future<Map<String, dynamic>> readClosurePreview(
+    String principalId,
+    CancelToken cancel,
+  ) => _readForPrincipal(principalId, 'me/account/close-preview', cancel);
+
+  Future<Map<String, dynamic>> closeAccount(
+    String principalId,
+    bool waiveBalance,
+    CancelToken cancel,
+  ) async {
+    final session = _ownedSession(principalId);
+    session.reads.add(cancel);
+    try {
+      final rejectedToken = session.accessToken;
+      Future<Map<String, dynamic>> send(String token) => _request(
+        session,
+        'me/account/close',
+        method: 'POST',
+        expectedStatus: 200,
+        accessToken: token,
+        body: {'waive_balance': waiveBalance},
+        cancel: cancel,
+      );
+      try {
+        return await send(rejectedToken);
+      } on DriverApiException catch (error) {
+        // Only this response proves authentication rejected before the handler.
+        if (error.status != 401 || error.code != 'unauthorized') rethrow;
+        if (cancel.isCancelled) throw _sessionEnded;
+        await _renewAccessToken(session, rejectedToken);
+        if (cancel.isCancelled) throw _sessionEnded;
+        return await send(session.accessToken);
+      }
+    } on DriverApiException catch (error) {
+      _endOnAuthFailure(session, error);
+      rethrow;
+    } finally {
+      session.reads.remove(cancel);
+    }
+  }
+
   Future<Map<String, dynamic>> readCreditTransactions(
     String principalId,
     int page,
@@ -804,6 +845,12 @@ class DriverApiSession {
           _ => null,
         },
         topUpConflict: conflict,
+        closureBlockers:
+            path == 'me/account/close' &&
+                status == 409 &&
+                json?['error'] == 'account_closure_blocked'
+            ? _closureBlockerCodes(json?['blockers'])
+            : null,
         mapAvailability: switch ((status, json?['error'], json?['detail'])) {
           (503, 'provider_unavailable', 'unconfigured') =>
             DriverMapAvailability.unconfigured,
@@ -881,6 +928,20 @@ DriverTopUpConflict? _topUpConflict(Map<String, dynamic>? json) {
 
 final _chargeSessionId = RegExp(r'^[1-9][0-9]{0,15}$');
 final _statementSessionId = RegExp(r'^[1-9][0-9]{0,18}$');
+
+List<String> _closureBlockerCodes(Object? value) {
+  if (value is! List || value.isEmpty) return const ['unknown'];
+  return List.unmodifiable(
+    value.map(
+      (item) =>
+          item is Map &&
+              item['code'] is String &&
+              (item['code'] as String).isNotEmpty
+          ? item['code'] as String
+          : 'unknown',
+    ),
+  );
+}
 
 Map<String, dynamic>? _decodeObject(Object? body) {
   if (body is! String || body.isEmpty) return null;
