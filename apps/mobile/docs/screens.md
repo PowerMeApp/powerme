@@ -472,3 +472,31 @@ Views 3/4/15 → FR-03/21, UC-CHG-01/07 → PKG-3 Stations: rebase the mobile es
 
 
 Partial routing follow-up (local): Stations adapter reads optional route_coverage from Driver API 0.26.1; presentation reports missing routes and provider failure independently. Existing DiscoverySearch family keys scope retry results to the same session/vehicle/origin/inputs. No new package/dependency; targeted API/widget checks only, staging/native pending.
+
+
+### Route cache and explicit retry — 30/11/2026 (API 0.26.2)
+
+Views 3/15, FR-03/21, BR-P41: changing current/target SoC reuses the existing
+principal-scoped two-minute route cache for the exact same origin and station destination.
+Vehicle ownership, compatibility and fresh connector status are rechecked on every request;
+only route geometry/duration is cached, not ranking, arrival energy, wait or charging estimates.
+No coordinate rounding or cross-origin fallback. Cache expiry fetches again.
+Normal submit uses the existing four-second batch deadline. Explicit Retry routes sends
+`retry_routes=true` with `sort=smart` for a six-second batch deadline. Cached successes and
+shared in-flight requests are reused; only cache misses spend the unchanged ranking budget.
+The provider retains its five-second timeout, two workers and cancellation isolation.
+The client cannot supply an arbitrary timeout. A retry may still return partial coverage.
+No staging/power-data changes or new dependencies. Local verification only.
+Research: Node v24.11.1 `lib/internal/abort_controller.js`
+(https://github.com/nodejs/node/blob/v24.11.1/lib/internal/abort_controller.js), MIT;
+reuse native timeout/any and existing ProviderCache, no copied implementation or new cache.
+
+
+## Suggestions result visibility — 30/11/2026
+
+Views 3/15 → FR-03/21, UC-CHG-01/07, NFR-US-01/02: explicit submit/retry reveals the result region once after completion (including error/empty). Localized count reflects returned stations, never pads to three; partial routing shows unavailable route count and existing retry. Loading/count use live-region semantics. Editing inputs or origin cancels pending scrolling; rebuild/language changes do not arm it. Backend ranking, consent and request scope unchanged. Launcher/display names are PowerMe on Android/iOS/web; application/package/bundle identifiers unchanged. Focused fixture verification only, native/staging pending.
+
+Local checks: 7 RoadDiscovery unit tests (real 4/6-second deadlines), 82 HTTP integration
+tests against a dedicated embedded Postgres lab, 31 Flutter tests and the final one-shot
+retry regression passed. TypeScript and Flutter analyzer passed. Vietmap responses were
+controlled fixtures; no live provider, staging DB mutation or deployment in this slice.

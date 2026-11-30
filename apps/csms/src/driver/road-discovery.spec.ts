@@ -108,3 +108,52 @@ it('all failures and zero candidates remain distinct without invented roads', as
   expect(await d.estimateStationRoads('1', origin, [], new AbortController().signal)).toEqual([]);
   expect(route).toHaveBeenCalledTimes(3);
 });
+
+it('explicit retry waits six seconds, reuses successful roads and fetches only misses', async () => {
+  const route = jest
+    .fn()
+    .mockRejectedValueOnce(new ProviderUnavailable('network'))
+    .mockResolvedValue(road(7));
+  const d = make(route);
+  await d.estimateStationRoads('1', origin, stations, new AbortController().signal);
+  expect(route).toHaveBeenCalledTimes(3);
+  route.mockImplementationOnce(() => new Promise(() => {}));
+  const started = performance.now();
+  const result = await d.estimateStationRoads(
+    '1',
+    origin,
+    stations,
+    new AbortController().signal,
+    true,
+  );
+  expect(performance.now() - started).toBeGreaterThanOrEqual(5900);
+  expect(performance.now() - started).toBeLessThan(8000);
+  expect(result).toEqual([
+    null,
+    expect.objectContaining(road(7)),
+    expect.objectContaining(road(7)),
+  ]);
+  expect(route).toHaveBeenCalledTimes(4);
+}, 10000);
+
+it('route cache expires and isolates exact origin and principal', async () => {
+  const { ProviderCache } = await import('./provider-cache.js');
+  let now = Date.now();
+  const route = jest.fn().mockResolvedValue(road(1));
+  const d = new RoadDiscovery(
+    {} as Db,
+    { route } as unknown as VietmapAdapter,
+    new ProviderCache(() => now),
+  );
+  const run = (who = '1', from = origin) =>
+    d.estimateStationRoads(who, from, stations, new AbortController().signal);
+  await run();
+  await run();
+  expect(route).toHaveBeenCalledTimes(3);
+  await run('2');
+  await run('1', { latitude: 0.001, longitude: 0 });
+  expect(route).toHaveBeenCalledTimes(9);
+  now += 120001;
+  await run();
+  expect(route).toHaveBeenCalledTimes(12);
+});

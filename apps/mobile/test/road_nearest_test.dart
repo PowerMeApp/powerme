@@ -61,6 +61,82 @@ Future<void> centeredTap(WidgetTester tester, Finder finder) async {
 
 void main() {
   for (final english in [false, true]) {
+    testWidgets(
+      'submit reveals count once and retry reveals partial results english=$english',
+      (tester) async {
+        final http = origin.fixture(
+          intercept: (r) async =>
+              r.path == 'stations' && r.uri.queryParameters['sort'] == 'smart'
+              ? reply(200, {
+                  ...nearestPage(),
+                  'route_coverage': {
+                    'candidates': 2,
+                    'succeeded': 1,
+                    'unavailable': 1,
+                    'partial': true,
+                  },
+                })
+              : null,
+        );
+        final c = await origin.login(
+          tester,
+          http,
+          origin.TestLocation(() async => originLocation),
+        );
+        if (english) {
+          c
+              .read(profileControllerProvider.notifier)
+              .selectLanguage(AppLanguage.english);
+        }
+        await tester.pumpAndSettle();
+        await origin.tap(tester, 'open-discovery-origin');
+        await origin.tap(tester, 'discovery-use-location');
+        await origin.tap(tester, 'open-suggestions');
+        await centeredTap(tester, find.byKey(const Key('submit-smart-search')));
+        final count = find.byKey(const Key('suggestion-result-count'));
+        expect(
+          find.text(
+            english ? 'Found 1 matching station' : 'Tìm thấy 1 trạm phù hợp',
+          ),
+          findsOneWidget,
+        );
+        expect(count.hitTestable(), findsOneWidget);
+        expect(
+          find.textContaining(
+            english
+                ? '1 station route unavailable.'
+                : '1 trạm chưa lấy được đường đi.',
+          ),
+          findsOneWidget,
+        );
+        final scroll = tester
+            .state<ScrollableState>(find.byType(Scrollable).first)
+            .position;
+        scroll.jumpTo(0);
+        await tester.pumpAndSettle();
+        c
+            .read(profileControllerProvider.notifier)
+            .selectLanguage(
+              english ? AppLanguage.vietnamese : AppLanguage.english,
+            );
+        await tester.pumpAndSettle();
+        expect(scroll.pixels, 0);
+        await centeredTap(
+          tester,
+          find.text(english ? 'Thử lại các tuyến' : 'Retry routes'),
+        );
+        expect(origin.smart(http), hasLength(2));
+        expect(count.hitTestable(), findsOneWidget);
+        await tester.ensureVisible(find.byKey(const Key('suggestion-soc')));
+        await tester.enterText(find.byKey(const Key('suggestion-soc')), '30');
+        await tester.pumpAndSettle();
+        expect(count, findsNothing);
+        expect(origin.smart(http), hasLength(2));
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+  for (final english in [false, true]) {
     for (final width in [320.0, 390.0]) {
       for (final scale in [1.0, 2.0]) {
         testWidgets('expanded target label clears clip with value and error '
@@ -498,9 +574,22 @@ void main() {
       );
       expect(unavailable, findsOneWidget);
       expect(find.text('Không tìm thấy trạm tương thích.'), findsNothing);
+      expect(
+        origin.smart(http).last.uri.queryParameters['retry_routes'],
+        isNull,
+      );
       final beforeRetry = origin.smart(http).length;
       await centeredTap(tester, find.widgetWithText(OutlinedButton, 'Thử lại'));
       expect(origin.smart(http), hasLength(beforeRetry + 1));
+      expect(
+        origin.smart(http).last.uri.queryParameters['retry_routes'],
+        'true',
+      );
+      await centeredTap(tester, find.byKey(const Key('submit-smart-search')));
+      expect(
+        origin.smart(http).last.uri.queryParameters['retry_routes'],
+        isNull,
+      );
       expect(unavailable, findsOneWidget);
       expect(find.text('Không tìm thấy trạm tương thích.'), findsNothing);
     },
@@ -530,7 +619,7 @@ void main() {
       await origin.tap(tester, 'discovery-use-location');
       await origin.tap(tester, 'open-suggestions');
       await centeredTap(tester, find.byKey(const Key('submit-smart-search')));
-      final heading = find.text('Nearby by road');
+      final heading = find.text('Nearby by road').first;
       await tester.scrollUntilVisible(
         heading,
         160,

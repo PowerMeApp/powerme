@@ -159,6 +159,26 @@ typedef DiscoverySearch = ({
   SmartSearchInput? smart,
 });
 
+// Consumed once by an explicit retry; normal searches retain the initial deadline.
+class DiscoveryRouteRetry {
+  bool requested = false;
+  bool take() {
+    final value = requested;
+    requested = false;
+    return value;
+  }
+}
+
+final discoveryRouteRetryProvider = Provider.autoDispose
+    .family<DiscoveryRouteRetry, DiscoverySearch>(
+      (ref, search) => DiscoveryRouteRetry(),
+    );
+
+void retryDiscoveryRoutes(WidgetRef ref, DiscoverySearch search) {
+  ref.read(discoveryRouteRetryProvider(search)).requested = true;
+  ref.invalidate(discoverySearchProvider(search));
+}
+
 final discoverySearchProvider = FutureProvider.autoDispose
     .family<StationSearchPage, DiscoverySearch>((ref, search) {
       final repository = _readRepository(ref, search.session);
@@ -174,6 +194,7 @@ final discoverySearchProvider = FutureProvider.autoDispose
         shareOriginWithPowerMe: shareOrigin,
         smart: search.smart,
         consentToRoute: shareOrigin && search.consentToRoute,
+        retryRoutes: ref.watch(discoveryRouteRetryProvider(search)).take(),
         cancelled: shareOrigin ? cancel.future : null,
       );
     }, retry: (_, _) => null);

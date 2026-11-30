@@ -80,6 +80,7 @@ class ApiStationRepository
     bool shareOriginWithPowerMe = false,
     SmartSearchInput? smart,
     bool consentToRoute = false,
+    bool retryRoutes = false,
     Future<void>? cancelled,
   }) async {
     _requireVehicle(vehicleId);
@@ -101,6 +102,7 @@ class ApiStationRepository
       if (sharedOrigin != null) ..._coordinates(sharedOrigin.location),
       if (smart != null) ...{
         'sort': 'smart',
+        if (retryRoutes) 'retry_routes': true,
         if (sharedOrigin != null && consentToRoute)
           'location_consent': consentToRoute,
         if (smart.soc case final soc?) 'soc_percent': _decimal(soc),
