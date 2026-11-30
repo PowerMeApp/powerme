@@ -97,6 +97,119 @@ class _DeviceLocation implements MapLocationRepository {
 }
 
 void main() {
+  testWidgets('no eligible candidates is distinct from unavailable routes', (
+    tester,
+  ) async {
+    final fixture = DriverApiFixture(
+      (r) async => switch (r.path) {
+        'auth/login' => reply(200, tokens(accessA)),
+        'me' => reply(200, account(vehicles: [leafVehicle()])),
+        'stations' when r.uri.queryParameters['sort'] == 'smart' => reply(200, {
+          ...page([], pageSize: 3),
+          'selection_mode': 'road_nearest',
+          'ranking_source': 'unavailable',
+          'nearest_unavailable_reason': 'no_candidates',
+          'route_coverage': {
+            'candidates': 0,
+            'succeeded': 0,
+            'unavailable': 0,
+            'partial': false,
+          },
+        }),
+        'stations' => reply(200, page([])),
+        _ => throw StateError('Unexpected route'),
+      },
+    );
+    await _login(
+      tester,
+      fixture,
+      location: _DeviceLocation(() async => const MapLocation(10.77, 106.66)),
+    );
+    await _tap(tester, _key('open-suggestions'));
+    await _tap(tester, _key('submit-smart-search'));
+    await _tap(tester, _key('discovery-use-location'));
+    await _tap(tester, _key('submit-smart-search'));
+    expect(
+      find.textContaining('Chưa có trạm phù hợp với dữ liệu mới'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Chưa lấy được đường đi'), findsNothing);
+    expect(_key('retry-road-nearest'), findsNothing);
+  });
+
+  testWidgets('partial retry keeps old results only until input changes', (
+    tester,
+  ) async {
+    var calls = 0;
+    final delayed = Completer<ResponseBody>();
+    final fixture = DriverApiFixture((r) async {
+      if (r.path == 'auth/login') return reply(200, tokens(accessA));
+      if (r.path == 'me') return reply(200, account(vehicles: [leafVehicle()]));
+      if (r.path == 'stations' && r.uri.queryParameters['sort'] != 'smart') {
+        return reply(200, page([]));
+      }
+      if (r.path == 'stations') {
+        calls++;
+        if (calls == 3) return delayed.future;
+        return reply(200, {
+          ...page(
+            calls == 1
+                ? []
+                : [
+                    {
+                      ...station('31', 'Trạm có tuyến'),
+                      'road_estimate': {
+                        'distance_m': 1000,
+                        'duration_s': 60,
+                        'computed_at': '2026-11-30T00:00:00Z',
+                      },
+                    },
+                  ],
+            pageSize: 3,
+          ),
+          'selection_mode': 'road_nearest',
+          'candidate_policy': 'nearest_six_by_straight_line',
+          'ranking_source': calls == 1 ? 'unavailable' : 'vietmap_route',
+          if (calls == 1) 'nearest_unavailable_reason': 'provider_unavailable',
+          'route_coverage': {
+            'candidates': 6,
+            'succeeded': calls == 1 ? 0 : 1,
+            'unavailable': calls == 1 ? 6 : 5,
+            'partial': calls != 1,
+          },
+        });
+      }
+      throw StateError('Unexpected route');
+    });
+    await _login(
+      tester,
+      fixture,
+      location: _DeviceLocation(() async => const MapLocation(10.77, 106.66)),
+    );
+    await _tap(tester, _key('open-suggestions'));
+    await _tap(tester, _key('submit-smart-search'));
+    await _tap(tester, _key('discovery-use-location'));
+    await _tap(tester, _key('submit-smart-search'));
+    expect(find.textContaining('Chưa lấy được đường đi'), findsOneWidget);
+    expect(find.text('Không tìm thấy trạm tương thích.'), findsNothing);
+    await _tap(tester, find.text('Thử lại'));
+    expect(
+      find.textContaining('Một số trạm chưa có dữ liệu đường đi'),
+      findsOneWidget,
+    );
+    expect(_key('suggestion-result-31'), findsOneWidget);
+    await _tap(tester, _key('submit-smart-search'), settle: false);
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(calls, 3);
+    expect(_key('suggestion-result-31'), findsOneWidget);
+    expect(find.textContaining('Đang cập nhật;'), findsOneWidget);
+    await _text(tester, 'suggestion-soc', '30');
+    expect(_key('suggestion-result-31'), findsNothing);
+    delayed.complete(reply(200, page([], pageSize: 3)));
+    await tester.pumpAndSettle();
+    expect(_key('suggestion-result-31'), findsNothing);
+  });
+
   testWidgets('Discover and suggestions guide edits for invalid_search', (
     tester,
   ) async {
@@ -870,9 +983,8 @@ void main() {
               reason: 'no_location',
             ),
           ),
-          'stations' => reply(
-            200,
-            page(
+          'stations' => reply(200, {
+            ...page(
               [
                 {
                   ...station('31', 'Trạm gợi ý', smart: true),
@@ -891,7 +1003,13 @@ void main() {
                   ? 'vietmap_route'
                   : 'brief',
             ),
-          ),
+            'route_coverage': {
+              'candidates': 6,
+              'succeeded': 1,
+              'unavailable': 5,
+              'partial': true,
+            },
+          }),
           _ => throw StateError('Unexpected route'),
         };
       });
@@ -934,6 +1052,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.textContaining('Trạm gợi ý'), findsOneWidget);
+      expect(
+        find.textContaining('Một số trạm chưa có dữ liệu đường đi'),
+        findsOneWidget,
+      );
       expect(find.text('Gợi ý hàng đầu'), findsNothing);
       expect(find.text('4,2 km đường bộ · 12 phút ước tính'), findsOneWidget);
       expect(find.text('650 m ùn tắc nặng trở lên'), findsOneWidget);

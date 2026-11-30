@@ -590,7 +590,7 @@ Luật (WF-04-PLAN Q75–Q81, 11/11/2026):
 Supersedes the suggestion target80/brief-road/range-reserve policy only; active-session time-left bulk80 remains unchanged (ADR-0023).
 `sort=smart` accepts optional finite `soc_percent` 0..100 inclusive. Optional finite `target_soc_percent` has no default, requires current SoC and must satisfy current SoC < target <= 100; absent current SoC ignores the target for old APK compatibility; with current SoC, target <= current is invalid_search. Current SoC 80..100 without target remains valid. The erroneous uncommitted desired_energy_kwh input is retired and rejected. SoC alone ranks drive + arrival wait; an explicit target adds supported charging duration. Neither input means road_nearest. Target 80 is only an explicit user choice.
 
-Filter ownership, connector type, existing VinFast policy, operational/fresh state, faults and lifecycle first. For both suggestion modes select at most six coordinate-bearing candidates by straight-line distance/numeric ID before routing and pagination; retain explicit radius only, no SoC-derived radius or implicit expansion. Existing DB release, bounded concurrency/cache/quota/deadline/cancellation guards remain. On complete real Vietmap routes calculate arrival, wait and charging; incomplete routing is ranking_source=unavailable with unknown reach and durations, never aerial road claims. SoC-mode unknown candidates remain distinct; no-SoC unavailable behavior remains items=[] with reason. `total` counts the bounded post-feasibility candidates.
+Filter ownership, connector type, existing VinFast policy, operational/fresh state, faults and lifecycle first. For both suggestion modes select at most six coordinate-bearing candidates by straight-line distance/numeric ID before routing and pagination; retain explicit radius only, no SoC-derived radius or implicit expansion. Existing DB release, bounded concurrency/cache/quota/deadline/cancellation guards remain. Each successful real Vietmap route independently calculates arrival, wait and charging. Missing routes are excluded, never replaced with aerial distance or zero wait. route_coverage reports candidates/succeeded/unavailable/partial before reach filtering and pagination. Any valid route sets ranking_source=vietmap_route; all routes unavailable returns items=[] and provider_unavailable. Valid routes that are all unreachable return an empty list without a provider error. `total` counts the bounded post-feasibility candidates.
 
 Catalog capacity is nominal, not verified usable. Low-confidence baseline: consumption = catalog capacity / (rated range × range_factor); default range_factor=.75 once. Road energy = actual road km × baseline consumption; arrival SoC = current SoC − road energy / nominal capacity ×100. Missing/invalid capacity, range or route means unknown, never a default battery/zero consumption. Provenance is catalog_nominal_proxy/catalog_capacity_range_conservative, quality=uncalibrated. No measured/manufacturer accuracy claim. No separate road_factor, reserve_km, traffic or accessory energy multiplier is applied. Legacy config keys remain accepted for compatibility but do not drive forecasts. Configurable SMART_SEARCH_ARRIVAL_OK_SOC=10 and SMART_SEARCH_ARRIVAL_TIGHT_SOC=5 define >=10 ok, >=5 tight, >0 risky, <=0 unreachable; classify unrounded. These are uncalibrated policy thresholds, not an optimal Vietnam policy. Unreachable is excluded. Order reach first, then known total before incomplete duration, total, congestion only with batch-wide coverage, distance, numeric ID. Unknown is its own class, never zero.
 
@@ -610,14 +610,14 @@ filters và radius_km nếu nhập; lấy tối đa 6 trạm có tọa độ + �
 freeing_soon, theo Haversine rồi numeric site ID, trước pagination. Không có SoC/radius thì không có bán kính
 suy diễn: shortlist có thể lấy từ toàn bộ DB matching. Đây không phải bảo đảm 3 trạm gần nhất toàn mạng.
 
-Route đầy đủ nhóm dùng cùng guard/cache/quota hiện có. Sort actual distance_m, duration_s, numeric ID;
+Các tuyến thành công dùng cùng guard/cache/quota hiện có; route thiếu bị loại riêng, coverage báo phần thiếu. Sort actual distance_m, duration_s, numeric ID;
 page mặc định 3 cho no-SoC sort=smart, Flutter gửi page_size=3. total là số routed candidates≤6, không
 phải tổng match DB; page 2 dùng cùng nhóm/cache. Chỉ road_estimate là mét/giây đường bộ. estimate=null,
 smart_unavailable_reason=no_soc chỉ giải thích không có charging model; reach/total/wait/charge/cost vẫn null.
 
 Success: selection_mode=road_nearest,candidate_policy=nearest_six_by_straight_line,ranking_source=vietmap_route.
 Missing origin/consent/eligible candidates: nearest_unavailable_reason=no_location/location_consent_required/
-no_candidates. Bất kỳ route thiếu/partial, timeout/deadline/provider 429/quota: provider_unavailable.
+no_candidates. Chỉ khi mọi tuyến đều thiếu/lỗi/deadline/quota mới trả provider_unavailable.
 Các trường hợp không thành công trả ranking_source=unavailable,items=[],total=0, không road_nearest giả.
 Caller cancel vẫn bỏ late response, không hủy shared cache work của caller khác. SoC smart theo ADR-0025, không dùng brief làm đường bộ. `sort=name/distance` giữ hành vi cũ, không tự gọi provider.
 
@@ -1018,3 +1018,23 @@ không staging/NFR acceptance; xem task phase 3.
 Client/server compatibility requires the matching target-SoC contract. Do not invent a default target or silently discard user intent. Active-session time-left bulk80 remains independent. Local disposable PostgreSQL evidence is not device/staging acceptance; runtime rebuild/install/restart remains with primary after review.
 
 PR298 compatibility: without origin/route consent, no-SoC smart requests retain the ordinary paginated list, without road selection/provenance or provider I/O. Non-smart name/distance lists leave time_left nullable and skip the four-query batch, except the explicit freeing_soon filter. Smart SoC ranking retains batch estimates. This saves meter/history reads at the cost of optional list estimates; connector time-left remains available on demand.
+
+
+### Partial Vietmap ranking — local fix 30/11/2026 (OpenAPI 0.26.1)
+
+Supersedes the complete-shortlist routing requirement above. At most six candidates, two workers,
+4,000 ms deadline and existing shared cache/quota budgets remain. Route slots retain candidate
+association even when completion is out of order. Completed valid routes survive another route's
+failure, quota rejection or deadline; unresolved routes are excluded in both modes.
+`route_coverage` is additive/optional: `{candidates,succeeded,unavailable,partial}` before reach
+filtering/pagination; succeeded + unavailable = candidates, partial means both counts are positive.
+No-SoC ranks successful routes by road distance/duration/numeric ID; SoC retains reach priority,
+then drive + known wait, with charging duration only for an explicit target. Unknown wait stays null.
+Nearest means only within successful routes of the bounded shortlist, never globally nearest.
+All routing failure returns empty items/provider_unavailable; no eligible candidates returns
+no_candidates; routes valid but all unreachable returns empty items without provider_unavailable.
+Structured station_routing logs contain only site IDs, durations, cache outcomes, safe error enums/status,
+counts and deadline/cancellation flags. No keys, URLs, coordinates, identity or raw error text.
+Flutter accepts absent coverage, reports partial results, distinguishes provider failure and empty
+feasible results. Same-input refresh retains prior results with an updating notice; changes in battery,
+target, session, vehicle or origin do not reuse that list. Local tests do not establish staging p95.

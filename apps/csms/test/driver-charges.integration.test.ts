@@ -592,8 +592,13 @@ describeDb('BE-22 driver charges and credit over HTTP, real OCPP and dedicated P
     expect([conflict.status, conflict.body.error]).toEqual([409, 'idempotency_conflict']);
     expect(startCount).toBe(1);
     // Súng đang sạc (trụ báo Charging): key mới → 409, không gửi lệnh.
+    await until(
+      () => q('SELECT status FROM connectors WHERE id=$1', [connector]),
+      (r) => r[0]?.status === 'Charging',
+    );
     const busy = await call('POST', '/charges', { key: 'start-main-0002', body: startBody() });
     expect([busy.status, busy.body.error]).toEqual([409, 'connector_unavailable']);
+    expect(startCount).toBe(1);
 
     // Giữ trước BR-P18: 10 kWh × 5.000 ₫ = 50.000 ₫.
     expect((await call('GET', '/credit')).body).toMatchObject({

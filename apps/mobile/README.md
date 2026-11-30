@@ -768,3 +768,26 @@ Client/server compatibility requires the matching target-SoC contract. Do not in
 Rebased only the mobile consumer commit onto updated PR298 after main #291. Kept compact DiscoveryOriginSelector, removed the superseded VinFast override class/control and stale architecture instructions, preserved both sides of documentation conflicts, and renamed the target adapter variable to targetSoc.
 
 Using E:/MobileDev/Flutter and PUB_CACHE E:/MobileDev/PubCache after all code conflicts: flutter analyze --no-pub passed (no issues); dart format --output=none --set-exit-if-changed lib test tool passed (259 files, zero changes); full flutter test --no-pub --concurrency=1 passed 617/617 in 4m14s. Final follow-up edits are documentation only. No dependencies/SRS, native build, device/staging or real-provider checks. Independent Astra review reported no concrete code blockers; CI remains separate evidence.
+
+
+### Partial Vietmap routes — local verification 30/11/2026
+
+Driver API 0.26.1 adds optional route_coverage; old responses remain accepted. Successful
+candidate routes survive individual provider failures/deadline/quota. Flutter shows partial
+coverage with Retry routes; all-provider-failure differs from no candidates/unreachable.
+Same-input refresh keeps the previous list with an updating label; edits discard it.
+
+Local verification: 35/35 backend tests in road-discovery.spec.ts, provider-cache.spec.ts,
+road-nearest.spec.ts and arrival-energy.spec.ts; TypeScript --noEmit passed. Flutter
+36/36 cases across driver_discovery_api_test.dart, driver_discovery_widget_test.dart and
+ discovery_origin_regression_test.dart; analyzer/format clean. OpenAPI parsed via installed
+js-yaml. Coverage includes partial failure, deadline, out-of-order association, concurrency=2,
+shared cancellation/cache reuse, 429, all-fail, no candidates, reach priority, unknown wait,
+coverage parsing, retry retention and input/auth/vehicle/origin isolation.
+
+Example structured log shape (illustrative, not a staging measurement):
+`{"event":"station_routing","candidates":3,"succeeded":2,"unavailable":1,"attempted":3,"duration_ms":4001,"cancelled":false,"deadline_reached":true,"completed":[{"site_id":"1","duration_ms":100,"cached":false},{"site_id":"3","duration_ms":50,"cached":true}],"failures":[{"site_id":"2","reason":"timeout","duration_ms":4000}],"not_attempted_site_ids":[]}`
+
+Deadline remains 4,000 ms; provider/cache budgets and shared-work lifetime are unchanged.
+No native/staging verification, live Vietmap quota consumption or p95 measurement in this fix.
+Requires a separately approved staging deployment to diagnose the original live timeout.

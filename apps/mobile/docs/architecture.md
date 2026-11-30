@@ -564,3 +564,6 @@ For each actual Vietmap route, battery need = nominal capacity * (target - arriv
 Mobile shows a collapsed optional Muốn sạc tới (%) / Target battery (%) field, initially blank. Current SoC is optional 0..100. Target requires current SoC, must exceed it and be <=100; validation explains this. Display the requested target even when energy is unknown. Editing either field invalidates results; auth/vehicle/origin/request guards remain. No VinFast override control is shown. Target is forecast intent only: no provider/router/lookup/charging-form prefill, stop mode or automatic limit. All four charging modes remain independently selected and validated.
 
 Trace: Views 3/4/15 → FR-03/21, UC-CHG-01/07, BR-P33/41 → existing PKG-3 Stations domain/data/application/presentation and Charging confirmation. No new business package, route, dependency or migration. Local verification details: [implementation record](../../../docs/tasks/mb-arrival-energy-progress.md). Native/staging/NFR acceptance pending.
+
+
+Partial routing follow-up (local): Stations adapter reads optional route_coverage from Driver API 0.26.1; presentation reports missing routes and provider failure independently. Existing DiscoverySearch family keys scope retry results to the same session/vehicle/origin/inputs. No new package/dependency; targeted API/widget checks only, staging/native pending.

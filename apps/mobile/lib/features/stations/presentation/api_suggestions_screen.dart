@@ -270,7 +270,7 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
         const SizedBox(height: 12),
         if (results != null)
           ...results.when(
-            skipLoadingOnRefresh: false,
+            skipLoadingOnRefresh: true,
             skipLoadingOnReload: false,
             loading: () => const <Widget>[LinearProgressIndicator()],
             error: (error, _) => <Widget>[
@@ -298,6 +298,38 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
               ),
             ],
             data: (page) => [
+              if (results.isRefreshing) ...[
+                const LinearProgressIndicator(),
+                Text(
+                  copy.text(
+                    'Đang cập nhật; đang hiển thị kết quả trước.',
+                    'Updating; showing previous results.',
+                  ),
+                ),
+              ],
+              if (page.routeCoverage?.partial == true) ...[
+                Text(
+                  copy.text(
+                    'Một số trạm chưa có dữ liệu đường đi. Chỉ so sánh các tuyến đã lấy được.',
+                    'Some station routes are unavailable. Comparing only the routes received.',
+                  ),
+                ),
+                TextButton(
+                  onPressed: () =>
+                      ref.invalidate(discoverySearchProvider(input)),
+                  child: Text(copy.text('Thử lại các tuyến', 'Retry routes')),
+                ),
+              ],
+              if (page.nearestUnavailable ==
+                  NearestUnavailable.providerUnavailable)
+                DiscoveryRetry(
+                  message: copy.text(
+                    'Chưa lấy được đường đi đến các trạm. Hãy thử lại.',
+                    'Could not retrieve station routes. Please retry.',
+                  ),
+                  copy: copy,
+                  retry: () => ref.invalidate(discoverySearchProvider(input)),
+                ),
               DiscoveryHeading(
                 page.confirmedRoadNearest
                     ? copy.text('Gần theo đường đi', 'Nearby by road')
@@ -337,7 +369,10 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                   ],
                 ),
               ],
-              if (page.rangeKm == null && !page.confirmedRoadNearest)
+              if (page.rangeKm == null &&
+                  !page.confirmedRoadNearest &&
+                  page.nearestUnavailable !=
+                      NearestUnavailable.providerUnavailable)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Text(
@@ -354,7 +389,9 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
               if (page.rangeKm == null &&
                   submitted?.soc == null &&
                   !page.confirmedRoadNearest &&
-                  page.nearestUnavailable != NearestUnavailable.noCandidates)
+                  page.nearestUnavailable != NearestUnavailable.noCandidates &&
+                  page.nearestUnavailable !=
+                      NearestUnavailable.providerUnavailable)
                 OutlinedButton(
                   key: const Key('retry-road-nearest'),
                   onPressed: () =>
@@ -367,11 +404,19 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                   ),
                 ),
               if (page.items.isEmpty &&
+                  page.nearestUnavailable !=
+                      NearestUnavailable.providerUnavailable &&
                   page.selectionMode != StationSelectionMode.roadNearest)
                 Text(
                   copy.text(
-                    'Không tìm thấy trạm tương thích.',
-                    'No compatible stations found.',
+                    page.routeCoverage != null &&
+                            page.routeCoverage!.succeeded > 0
+                        ? 'Không có trạm trong nhóm tuyến đã lấy được phù hợp với mức pin hiện tại.'
+                        : 'Không tìm thấy trạm tương thích.',
+                    page.routeCoverage != null &&
+                            page.routeCoverage!.succeeded > 0
+                        ? 'No stations among the retrieved routes are reachable with this battery level.'
+                        : 'No compatible stations found.',
                   ),
                 ),
               for (final (index, hit) in page.items.indexed)
