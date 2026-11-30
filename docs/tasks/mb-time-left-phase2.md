@@ -30,5 +30,3 @@ test/driver-discovery.integration.test.ts and test/driver-charges.integration.te
 npm run typecheck -w @powerme/csms and npm run build -w @powerme/csms. Results recorded after final run.
 
 Checkpoint: 72 smart-search integration tests, 36 discovery integration tests, 11 read-model integration tests passed; typecheck/build passed. OpenAPI 0.24.0 parsed with 491 local references resolved. Unit arrival/road-selection regression: 4 passed. Range/HTTP tests: 26 passed. No staging p95 or NFR-RES-03 coverage measured.
-
-Split boundary: this slice supplies tested batch/wait helpers. Discovery wiring and ranking land in stacked PR2; mobile consumers land in PR3. Historical validation below describes the aggregate source PR, not fresh checks of this intermediate slice. Requirements approval remains pending An.

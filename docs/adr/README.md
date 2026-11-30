@@ -34,3 +34,5 @@ Dùng [_template.md](_template.md) làm khuôn.
 | [0022](0022-thong-so-pin-xe-qua-datatransfer.md) | Thông số pin xe qua DataTransfer `vn.powerme.evinfo` trong OCPP 1.6J | Đề xuất | 29/11/2026 | Trụ DC gửi DCChargingParameters (tên trường OCPP 2.0.1) sau StartTransaction; CSMS lưu theo phiên (0035), Driver API trả `ev_info` / `ev_fit`; lệch chuẩn có chủ ý |
 
 | [0023](0023-time-left-arrival-wait.md) | Structured time-left and arrival wait | Accepted for local implementation | 29/11/2026 | Shared estimator, four-query station batch, explicit brief fallback and connector reselection after ETA |
+
+| [0024](0024-road-nearest-without-soc.md) | Bounded road-nearest suggestions without SoC | Accepted for local implementation | 29/11/2026 | Six straight-line candidates, actual Route distance order, explicit unavailable state and consent |

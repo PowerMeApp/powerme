@@ -518,6 +518,11 @@ export function createDriverListener(
             })),
           })),
           estimate: result.estimate,
+          ...(result.selection_mode ? { selection_mode: result.selection_mode } : {}),
+          ...(result.candidate_policy ? { candidate_policy: result.candidate_policy } : {}),
+          ...(result.nearest_unavailable_reason
+            ? { nearest_unavailable_reason: result.nearest_unavailable_reason }
+            : {}),
           ...(result.ranking_source ? { ranking_source: result.ranking_source } : {}),
           ...(result.smart_unavailable_reason
             ? { smart_unavailable_reason: result.smart_unavailable_reason }

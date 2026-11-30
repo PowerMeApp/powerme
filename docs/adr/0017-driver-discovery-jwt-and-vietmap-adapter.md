@@ -140,7 +140,7 @@ The prior advanced `/stations/suggestions` experiment and its schemas were retir
 alongside a second policy. Existing GitHub source/license research above remains applicable;
 no external ranking code was copied. Full source brief and narrow SRS differences are linked above.
 
-The original MB03 smart search uses a haversine-based estimate, now the T96 fallback.
+Historical policy, superseded for suggestions by ADR-0025: the original MB03 smart search used a haversine-based estimate.
 No hard range exclusion: an empty implicit radius gets a bounded nearest-risky fallback,
 prioritizing usable candidates. An explicitly requested radius is never expanded. Sort name/
 distance keeps its legacy order; missing inputs return null and a reason. Target >80 is invalid
@@ -160,3 +160,5 @@ docs were rechecked for units and coordinate order. [Named test matrix](../api/M
 records actual results. The runner/CI create a new DB per suite and never reset existing databases.
 OTP/revocation, sessions, charge commands, mobile integration, staging and deployment
 are also outside this slice (email/password login and refresh: see the BE-21 update above). No migrations, real payments or charge commands were added.
+
+Current suggestion authority: [ADR-0025](0025-arrival-soc-optional-energy.md), replacing default target80/brief-road fallback with optional target_soc_percent (requires current SoC < target <=100, no default); active-session bulk80 remains unchanged.
