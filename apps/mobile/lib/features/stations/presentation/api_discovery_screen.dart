@@ -138,7 +138,6 @@ class _StationSearchState extends ConsumerState<_StationSearch> {
         ),
         const SizedBox(height: 8),
         const DiscoveryOriginSelector(),
-        const DiscoveryVinFastOverride(),
         const SizedBox(height: 8),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,

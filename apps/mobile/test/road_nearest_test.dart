@@ -4,6 +4,7 @@ import 'package:driver_app/features/stations/data/api_station_repository.dart';
 import 'package:driver_app/features/stations/domain/station_discovery.dart';
 import 'package:driver_app/app/router.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'driver_api_fixture.dart';
 import 'driver_api_session_test.dart' show sessionWith;
@@ -42,7 +43,334 @@ Map<String, Object?> nearestPage({bool legacy = false, bool failed = false}) =>
       },
       if (failed) 'nearest_unavailable_reason': 'provider_unavailable',
     };
+Future<void> centeredTap(WidgetTester tester, Finder finder) async {
+  if (finder.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      finder,
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+  }
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await Scrollable.ensureVisible(tester.element(finder), alignment: .5);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
 void main() {
+  for (final english in [false, true]) {
+    for (final width in [320.0, 390.0]) {
+      for (final scale in [1.0, 2.0]) {
+        testWidgets('expanded target label clears clip with value and error '
+            'english=$english width=$width scale=$scale', (tester) async {
+          final http = origin.fixture();
+          final container = await origin.login(
+            tester,
+            http,
+            origin.TestLocation(() async => originLocation),
+          );
+          await tester.binding.setSurfaceSize(Size(width, 844));
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          if (english) {
+            container
+                .read(profileControllerProvider.notifier)
+                .selectLanguage(AppLanguage.english);
+          }
+          await tester.pumpAndSettle();
+          await origin.tap(tester, 'open-suggestions');
+          final target = find.byKey(const Key('suggestion-target'));
+          expect(target, findsNothing);
+          await origin.tap(tester, 'charging-need-details');
+          expect(tester.widget<TextField>(target).controller!.text, isEmpty);
+          final tile = find
+              .descendant(
+                of: find.byKey(const Key('charging-need-details')),
+                matching: find.byType(ListTile),
+              )
+              .first;
+          expect(tester.getSize(tile).height, greaterThanOrEqualTo(48));
+          await tester.enterText(target, '80');
+          await centeredTap(
+            tester,
+            find.byKey(const Key('submit-smart-search')),
+          );
+          expect(origin.smart(http), isEmpty);
+          expect(
+            find.text(
+              english
+                  ? 'Enter current battery from 0% to 100%. Target needs current battery, must be higher than it and at most 100%.'
+                  : 'Nhập pin hiện tại từ 0% đến 100%. Mức muốn sạc tới cần pin hiện tại, phải cao hơn pin hiện tại và không quá 100%.',
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.text(
+              english
+                  ? 'For suggestions only; does not set a charging limit.'
+                  : 'Chỉ dùng để gợi ý, không đặt giới hạn sạc.',
+            ),
+            findsOneWidget,
+          );
+          await Scrollable.ensureVisible(tester.element(target), alignment: .5);
+          await tester.pumpAndSettle();
+          final label = find.descendant(
+            of: target,
+            matching: find.text(
+              english ? 'Target battery (%)' : 'Muốn sạc tới (%)',
+            ),
+          );
+          final box = tester.renderObject<RenderBox>(label);
+          final bounds = MatrixUtils.transformRect(
+            box.getTransformTo(null),
+            Offset.zero & box.size,
+          );
+          var clips = 0;
+          for (
+            RenderObject? ancestor = box.parent;
+            ancestor != null;
+            ancestor = ancestor.parent
+          ) {
+            if (ancestor is RenderClipRect) {
+              clips++;
+              final clip = MatrixUtils.transformRect(
+                ancestor.getTransformTo(null),
+                Offset.zero & ancestor.size,
+              );
+              expect(bounds.top, greaterThanOrEqualTo(clip.top));
+              expect(bounds.bottom, lessThanOrEqualTo(clip.bottom));
+              expect(bounds.left, greaterThanOrEqualTo(clip.left));
+              expect(bounds.right, lessThanOrEqualTo(clip.right));
+            }
+          }
+          expect(clips, greaterThan(0));
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
+  }
+  for (final english in [false, true]) {
+    testWidgets(
+      'optional target validates SoC and keeps exact arrival reserve compact english=$english',
+      (tester) async {
+        final http = origin.fixture(
+          intercept: (r) async =>
+              r.path == 'stations' && r.uri.queryParameters['sort'] == 'smart'
+              ? reply(200, {
+                  ...page(
+                    [
+                      {
+                        ...station('31', 'Arrival station', smart: true),
+                        'reach': 'tight',
+                        'arrival_forecast': {'arrival_soc_percent': 9.96},
+                        'est_energy_kwh': null,
+                        'charge_forecast': {
+                          'end_soc_percent':
+                              r.uri.queryParameters.containsKey(
+                                'target_soc_percent',
+                              )
+                              ? 95
+                              : null,
+                        },
+                        'est_total_min': 25,
+                        'road_estimate': {
+                          'distance_m': 1000,
+                          'duration_s': 60,
+                          'computed_at': '2026-11-30T00:00:00Z',
+                        },
+                      },
+                    ],
+                    pageSize: 3,
+                    rangeKm: 20,
+                    rankingSource: 'vietmap_route',
+                  ),
+                  'selection_mode': 'smart',
+                })
+              : null,
+        );
+        final c = await origin.login(
+          tester,
+          http,
+          origin.TestLocation(() async => originLocation),
+        );
+        await tester.binding.setSurfaceSize(const Size(320, 844));
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        if (english) {
+          c
+              .read(profileControllerProvider.notifier)
+              .selectLanguage(AppLanguage.english);
+        }
+        await tester.pumpAndSettle();
+        await origin.tap(tester, 'open-discovery-origin');
+        await origin.tap(tester, 'discovery-use-location');
+        await origin.tap(tester, 'open-suggestions');
+        expect(find.byKey(const Key('suggestion-target')), findsNothing);
+        await origin.tap(tester, 'charging-need-details');
+        await tester.enterText(
+          find.byKey(const Key('suggestion-target')),
+          '95',
+        );
+        await centeredTap(tester, find.byKey(const Key('submit-smart-search')));
+        expect(origin.smart(http), isEmpty);
+        await tester.ensureVisible(find.byKey(const Key('suggestion-soc')));
+        await tester.enterText(find.byKey(const Key('suggestion-soc')), '90');
+        await tester.pump();
+        for (final invalid in ['90', '89', '100.1']) {
+          await tester.ensureVisible(
+            find.byKey(const Key('suggestion-target')),
+          );
+          await tester.enterText(
+            find.byKey(const Key('suggestion-target')),
+            invalid,
+          );
+          await centeredTap(
+            tester,
+            find.byKey(const Key('submit-smart-search')),
+          );
+          expect(origin.smart(http), isEmpty);
+        }
+        await tester.ensureVisible(find.byKey(const Key('suggestion-target')));
+        await tester.enterText(
+          find.byKey(const Key('suggestion-target')),
+          '95',
+        );
+        await centeredTap(tester, find.byKey(const Key('submit-smart-search')));
+        expect(
+          origin.smart(http).last.uri.queryParameters,
+          containsPair('target_soc_percent', '95.0'),
+        );
+        expect(
+          origin.smart(http).last.uri.queryParameters,
+          containsPair('soc_percent', '90.0'),
+        );
+        await tester.scrollUntilVisible(
+          find.textContaining(english ? 'Approx. 9.9%' : 'Khoảng 9,9%'),
+          180,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(
+          find.textContaining(english ? 'Approx. 9.9%' : 'Khoảng 9,9%'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('10.0%'), findsNothing);
+        expect(
+          find.text(english ? 'Target battery: 95.0%' : 'Muốn sạc tới: 95.0%'),
+          findsOneWidget,
+        );
+        expect(
+          find.text(english ? 'Estimate details' : 'Chi tiết ước tính'),
+          findsOneWidget,
+        );
+        expect(
+          find.text(english ? 'Estimated charging' : 'Sạc ước tính'),
+          findsNothing,
+        );
+        await centeredTap(
+          tester,
+          find.text(english ? 'Estimate details' : 'Chi tiết ước tính'),
+        );
+        final shortCopy = find.text(
+          english
+              ? 'Estimated for your vehicle model; actual results may vary.'
+              : 'Ước tính theo mẫu xe; thực tế có thể khác.',
+        );
+        expect(shortCopy, findsOneWidget);
+        expect(
+          find.textContaining(
+            english
+                ? 'Estimated from catalog capacity'
+                : 'Ước tính từ dung lượng',
+          ),
+          findsNothing,
+        );
+        expect(
+          find.textContaining(
+            english
+                ? 'Battery voltage compatibility is unknown.'
+                : 'Chưa xác định tương thích điện áp pin.',
+          ),
+          findsNothing,
+        );
+        final details = find
+            .ancestor(of: shortCopy, matching: find.byType(ExpansionTile))
+            .first;
+        expect(
+          tester.widget<ExpansionTile>(details).expandedCrossAxisAlignment,
+          CrossAxisAlignment.stretch,
+        );
+        expect(
+          find.descendant(
+            of: details,
+            matching: find.textContaining(
+              english ? 'Charger TRU-12 · Connector 1' : 'Trụ TRU-12 · Cổng 1',
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: details,
+            matching: find.textContaining(
+              english ? 'Wait on arrival' : 'Chờ lúc đến',
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text(english ? 'Estimated charging' : 'Sạc ước tính'),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            english ? 'Estimated upper cost' : 'Chi phí tối đa ước tính',
+          ),
+          findsOneWidget,
+        );
+        await centeredTap(
+          tester,
+          find.text(english ? 'Estimate details' : 'Chi tiết ước tính'),
+        );
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('charging-need-details')),
+          -180,
+          scrollable: find.byType(Scrollable).first,
+        );
+        if (find.byKey(const Key('suggestion-target')).evaluate().isEmpty) {
+          await origin.tap(tester, 'charging-need-details');
+        }
+        await tester.enterText(find.byKey(const Key('suggestion-target')), '');
+        await tester.pump();
+        expect(
+          find.byKey(const ValueKey('suggestion-result-31')),
+          findsNothing,
+        );
+        await centeredTap(tester, find.byKey(const Key('submit-smart-search')));
+        expect(
+          origin.smart(http).last.uri.queryParameters,
+          isNot(contains('target_soc_percent')),
+        );
+        await tester.scrollUntilVisible(
+          find.text(english ? 'Estimate details' : 'Chi tiết ước tính'),
+          180,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await centeredTap(
+          tester,
+          find.text(english ? 'Estimate details' : 'Chi tiết ước tính'),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.text(english ? 'Estimated charging' : 'Sạc ước tính'),
+          findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
   test(
     'blank battery sends consent but no SoC and decodes road selection provenance',
     () async {
@@ -60,7 +388,7 @@ void main() {
       final result = await repo.search(
         '9',
         initialStationSearch,
-        smart: (soc: null, target: 80),
+        smart: (soc: null, targetSoc: null),
         origin: const DiscoveryOrigin.device(originLocation),
         shareOriginWithPowerMe: true,
         consentToRoute: true,
@@ -93,7 +421,7 @@ void main() {
           find.textContaining('PowerMe gửi điểm đi tới Vietmap'),
           findsOneWidget,
         );
-        await origin.tap(tester, 'submit-smart-search');
+        await centeredTap(tester, find.byKey(const Key('submit-smart-search')));
         expect(
           origin.smart(http).single.uri.queryParameters,
           containsPair('location_consent', 'true'),
@@ -159,7 +487,7 @@ void main() {
       await origin.tap(tester, 'open-discovery-origin');
       await origin.tap(tester, 'discovery-use-location');
       await origin.tap(tester, 'open-suggestions');
-      await origin.tap(tester, 'submit-smart-search');
+      await centeredTap(tester, find.byKey(const Key('submit-smart-search')));
       final unavailable = find.textContaining(
         'Chưa xác nhận được trạm gần nhất theo đường bộ',
       );
@@ -202,7 +530,7 @@ void main() {
       await origin.tap(tester, 'open-discovery-origin');
       await origin.tap(tester, 'discovery-use-location');
       await origin.tap(tester, 'open-suggestions');
-      await origin.tap(tester, 'submit-smart-search');
+      await centeredTap(tester, find.byKey(const Key('submit-smart-search')));
       final heading = find.text('Nearby by road');
       await tester.scrollUntilVisible(
         heading,

@@ -618,7 +618,7 @@ describeDb('BE-22 driver charges and credit over HTTP, real OCPP and dedicated P
       estimated_cost_vnd: 15000,
       billing_review_required: false,
       settlement_state: null,
-      time_left: expect.objectContaining({kind:'unknown',quality:'unknown'}),
+      time_left: expect.objectContaining({ kind: 'unknown', quality: 'unknown' }),
       charge_point: { lifecycle: 'in_service', is_online: true },
     });
 

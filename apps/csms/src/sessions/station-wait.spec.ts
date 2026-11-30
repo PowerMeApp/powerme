@@ -64,9 +64,10 @@ it('retains explicit brief source for bulk milestone, unknown, ambiguous or stal
   ).toMatchObject({ max_minutes: null, source: 'unknown' });
 });
 it('reselects across connectors after ETA and breaks ties numerically', () => {
-  const fast = { ...connector('2', 20, 20), est_charge_min: 5 };
+  const fast = { ...connector('2', 20, 20), max_power_kw: '60', est_charge_min: 5 };
   const free = {
     ...connector('10'),
+    max_power_kw: '30',
     available_now: true,
     driver_status: 'available' as const,
     status: 'Available',
@@ -86,16 +87,26 @@ it('reselects across connectors after ETA and breaks ties numerically', () => {
 
 import { rankStationResults, type StationSearchResult } from './station-search.js';
 it('road rerank replaces the old best connector after actual ETA', async () => {
-  const fast = { ...connector('2', 20, 20), est_charge_min: 5 };
+  const fast = { ...connector('2', 20, 20), max_power_kw: '60', est_charge_min: 5 };
   const free = {
     ...connector('10'),
+    max_power_kw: '30',
     available_now: true,
     driver_status: 'available' as const,
     status: 'Available',
     est_charge_min: 10,
   };
   const result = {
-    estimate: { est_range_km: 100, assumptions: DEFAULT_SMART_SEARCH, soc_percent: 50 },
+    selection_mode: 'smart',
+    estimate: {
+      est_range_km: 100,
+      assumptions: DEFAULT_SMART_SEARCH,
+      soc_percent: 50,
+      capacity_kwh: 60,
+      rated_range_km: 300,
+      vehicle_max_dc_kw: 100,
+      target_soc_percent: 80,
+    },
     page: 1,
     pageSize: 20,
     total: 1,
@@ -119,8 +130,13 @@ it('road rerank replaces the old best connector after actual ETA', async () => {
   expect(ranked.items[0]).toMatchObject({
     best_connector_id: '2',
     est_wait_min: 0,
-    est_charge_min: 5,
-    est_total_min: 25,
+    est_charge_min: (ranked.items[0]!.est_energy_kwh! / 60) * 60,
+    est_total_min: 20 + ranked.items[0]!.est_charge_min!,
     wait_at_arrival: { source: 'time_left_limit' },
   });
+});
+
+it('no-energy mode retains a best connector when charging duration is unknown', () => {
+  const c = { ...connector('3'), est_charge_min: null };
+  expect(chooseArrivalConnector([c], 20, DEFAULT_SMART_SEARCH, at, false)?.connector_id).toBe('3');
 });

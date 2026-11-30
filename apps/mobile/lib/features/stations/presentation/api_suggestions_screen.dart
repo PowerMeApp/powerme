@@ -41,8 +41,9 @@ class _Suggestions extends ConsumerStatefulWidget {
 
 class _SuggestionsState extends ConsumerState<_Suggestions> {
   final _soc = TextEditingController();
+  final _target = TextEditingController();
   final _editFocus = FocusNode();
-  ({SmartSearchInput input, bool atEstimateTarget})? _submitted;
+  SmartSearchInput? _submitted;
   DiscoveryOrigin? _consentedOrigin;
   bool _consentedVinFastFilter = false;
   bool _invalid = false;
@@ -50,6 +51,7 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
   @override
   void dispose() {
     _soc.dispose();
+    _target.dispose();
     _editFocus.dispose();
     super.dispose();
   }
@@ -75,15 +77,12 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
     );
     final rawSoc = _soc.text.trim().replaceAll(',', '.');
     final soc = double.tryParse(rawSoc);
+    final rawTarget = _target.text.trim().replaceAll(',', '.');
+    final draft = (soc: soc, targetSoc: double.tryParse(rawTarget));
     final valid =
-        rawSoc.isEmpty ||
-        (soc != null && soc.isFinite && soc >= 0 && soc <= 100);
-    final atEstimateTarget =
-        valid && soc != null && soc >= smartSearchTargetSoc;
-    final SmartSearchInput draft = (
-      soc: atEstimateTarget ? null : soc,
-      target: smartSearchTargetSoc,
-    );
+        (rawSoc.isEmpty || soc != null) &&
+        (rawTarget.isEmpty || draft.targetSoc != null) &&
+        validSmartSearch(draft);
     final canShareOrigin = valid && discovery.origin != null;
     final submitted = _submitted;
     final DiscoverySearch input = (
@@ -95,7 +94,7 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
         includeVinFastOnly: discovery.includeVinFastOnly,
       ),
       origin: discovery.origin,
-      smart: submitted?.input,
+      smart: submitted,
       consentToRoute:
           submitted != null &&
           discovery.origin != null &&
@@ -172,7 +171,6 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
               'No starting point selected. Choose one before viewing suggestions.',
             ),
           ),
-        const DiscoveryVinFastOverride(),
         InfoCard(
           spacing: 8,
           children: [
@@ -186,14 +184,57 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
-                onChanged: (_) => setState(() => _invalid = false),
+                onChanged: (_) => setState(() {
+                  _invalid = false;
+                  _submitted = null;
+                }),
               ),
+            ),
+            ExpansionTile(
+              key: const Key('charging-need-details'),
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(top: 16),
+              title: Text(
+                copy.text(
+                  'Nhu cầu sạc · Không bắt buộc',
+                  'Charging need · Optional',
+                ),
+              ),
+              children: [
+                TextField(
+                  key: const Key('suggestion-target'),
+                  controller: _target,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: InputDecoration(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 16,
+                    ),
+                    labelText: copy.text(
+                      'Muốn sạc tới (%)',
+                      'Target battery (%)',
+                    ),
+                  ),
+                  onChanged: (_) => setState(() {
+                    _invalid = false;
+                    _submitted = null;
+                  }),
+                ),
+                Text(
+                  copy.text(
+                    'Chỉ dùng để gợi ý, không đặt giới hạn sạc.',
+                    'For suggestions only; does not set a charging limit.',
+                  ),
+                ),
+              ],
             ),
             if (_invalid)
               FailureNotice(
                 copy.text(
-                  'Nhập mức pin từ 0% đến 100% hoặc để trống.',
-                  'Enter a battery level from 0% to 100% or leave it blank.',
+                  'Nhập pin hiện tại từ 0% đến 100%. Mức muốn sạc tới cần pin hiện tại, phải cao hơn pin hiện tại và không quá 100%.',
+                  'Enter current battery from 0% to 100%. Target needs current battery, must be higher than it and at most 100%.',
                 ),
               ),
             if (canShareOrigin)
@@ -216,9 +257,7 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                 }
                 setState(() {
                   _invalid = !valid;
-                  _submitted = valid
-                      ? (input: draft, atEstimateTarget: atEstimateTarget)
-                      : null;
+                  _submitted = valid ? draft : null;
                   _consentedOrigin = canShareOrigin ? discovery.origin : null;
                   _consentedVinFastFilter = discovery.includeVinFastOnly;
                 });
@@ -276,13 +315,6 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                   ),
                 ),
               if (page.confirmedRoadNearest) ...[
-                if (submitted?.atEstimateTarget == true)
-                  Text(
-                    copy.text(
-                      'Pin đã đạt mốc 80%.',
-                      'Battery is already at 80% or higher.',
-                    ),
-                  ),
                 ExpansionTile(
                   key: const Key('road-selection-details'),
                   tilePadding: EdgeInsets.zero,
@@ -298,8 +330,8 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                     ),
                     Text(
                       copy.text(
-                        'Nhập mức pin để so sánh tổng thời gian lái, chờ và sạc.',
-                        'Enter your battery level to compare driving, waiting and charging time.',
+                        'Nhập mức pin để so sánh lái và chờ; chọn mức pin muốn sạc tới nếu muốn tính cả sạc.',
+                        'Enter battery level to compare driving and waiting; choose a target battery level to include charging.',
                       ),
                     ),
                   ],
@@ -311,12 +343,8 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                   child: Text(
                     page.selectionMode == StationSelectionMode.roadNearest
                         ? _nearestUnavailable(page.nearestUnavailable, copy)
-                        : submitted?.input.soc != null
-                        ? _fallback(
-                            page.smartUnavailable,
-                            copy,
-                            atEstimateTarget: false,
-                          )
+                        : submitted?.soc != null
+                        ? _fallback(page.smartUnavailable, copy)
                         : copy.text(
                             'Chưa xác nhận thứ tự theo đường bộ. Đây là danh sách trạm phù hợp.',
                             'Road order is unconfirmed. This is a list of compatible stations.',
@@ -324,7 +352,7 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                   ),
                 ),
               if (page.rangeKm == null &&
-                  submitted?.input.soc == null &&
+                  submitted?.soc == null &&
                   !page.confirmedRoadNearest &&
                   page.nearestUnavailable != NearestUnavailable.noCandidates)
                 OutlinedButton(
@@ -390,7 +418,11 @@ class _SuggestionResult extends StatelessWidget {
   Widget build(BuildContext context) {
     final station = hit.station;
     final connector = hit.bestConnector;
-    final top = rank == 1;
+    final top =
+        rank == 1 &&
+        (roadNearest ||
+            hit.reach == ArrivalReach.ok ||
+            hit.reach == ArrivalReach.tight);
     final actionKey = ValueKey('suggestion-result-${station.id}');
     final actionLabel = Text(copy.text('Xem trạm', 'View station'));
     final metrics = [
@@ -429,41 +461,83 @@ class _SuggestionResult extends StatelessWidget {
         copy: copy,
         estimate: showRoadEstimate ? hit.roadEstimate : null,
       ),
-      if (rank != null && !roadNearest) ...[
-        if (connector != null) ...[
-          Text(
-            '${connectorLabel(connector, copy)} · ${connectorStatus(connector, copy)}',
+      if (!roadNearest) ...[
+        StatusBadge(switch (hit.reach) {
+          ArrivalReach.ok => copy.text('Đủ dự phòng', 'Reserve OK'),
+          ArrivalReach.tight => copy.text('Sát ngưỡng', 'Tight reserve'),
+          ArrivalReach.risky => copy.text('Rủi ro', 'Risky'),
+          ArrivalReach.unknown => copy.text(
+            'Chưa rõ dự phòng',
+            'Reserve unknown',
           ),
-          if (availabilityUnconfirmed(connector))
-            Text(unconfirmedAvailabilityLabel(connector.availableNow, copy)),
-        ] else
-          Text(
-            copy.text(
-              'Chưa xác định được cổng phù hợp để ước tính.',
-              'No connector could be selected for the estimate.',
-            ),
-          ),
-        ArrivalWaitReadout(
-          estimate: hit.waitAtArrival,
-          copy: copy,
-          legacyMinutes: hit.waitMinutes,
+        }),
+        Text(
+          '${copy.text("Pin khi đến", "Arrival battery")}: ${arrivalBatteryLabel(hit.arrivalSoc, copy)}',
         ),
-        if (connector != null && connector.status != StationStatus.available)
-          TimeLeftReadout(
-            estimate: hit.timeLeft ?? connector.timeLeft,
-            copy: copy,
-            usable:
-                connector.quality == DataQuality.observed &&
-                connector.status == StationStatus.inUse,
+        Text(
+          '${copy.text("Lái + chờ", "Drive + wait")}${hit.targetSoc == null ? "" : copy.text(" + sạc", " + charge")}: ${estimatedMinutes(hit.totalMinutes, copy)}',
+        ),
+        if (hit.targetSoc case final target?)
+          Text(
+            '${copy.text("Muốn sạc tới", "Target battery")}: ${target.toString()}%',
           ),
-        if (top)
-          MetricGrid(items: metrics)
-        else
-          ExpansionTile(
-            tilePadding: EdgeInsets.zero,
-            title: Text(copy.text('Các ước tính', 'Estimates')),
-            children: [MetricGrid(items: metrics)],
-          ),
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          title: Text(copy.text('Chi tiết ước tính', 'Estimate details')),
+          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+          childrenPadding: const EdgeInsets.symmetric(vertical: 8),
+          children: [
+            Text(
+              copy.text(
+                'Ước tính theo mẫu xe; thực tế có thể khác.',
+                'Estimated for your vehicle model; actual results may vary.',
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (hit.chargeReason == 'taper_model_unavailable')
+              Text(
+                copy.text(
+                  'Chưa ước tính được thời gian sạc gần đầy.',
+                  'Near-full charging duration is unknown.',
+                ),
+              ),
+
+            if (connector != null) ...[
+              Text(
+                '${connectorLabel(connector, copy)} · ${connectorStatus(connector, copy)}',
+              ),
+              if (availabilityUnconfirmed(connector))
+                Text(
+                  unconfirmedAvailabilityLabel(connector.availableNow, copy),
+                ),
+            ] else
+              Text(
+                copy.text(
+                  'Chưa xác định được cổng phù hợp để ước tính.',
+                  'No connector could be selected for the estimate.',
+                ),
+              ),
+            const SizedBox(height: 8),
+            ArrivalWaitReadout(
+              estimate: hit.waitAtArrival,
+              copy: copy,
+              legacyMinutes: hit.waitMinutes,
+            ),
+            if (connector != null &&
+                connector.status != StationStatus.available)
+              TimeLeftReadout(
+                estimate: hit.timeLeft ?? connector.timeLeft,
+                copy: copy,
+                usable:
+                    connector.quality == DataQuality.observed &&
+                    connector.status == StationStatus.inUse,
+              ),
+            if (hit.targetSoc != null) ...[
+              const SizedBox(height: 8),
+              MetricGrid(items: metrics),
+            ],
+          ],
+        ),
       ],
       if (top)
         FilledButton(key: actionKey, onPressed: onTap, child: actionLabel)
@@ -493,18 +567,7 @@ class _SuggestionResult extends StatelessWidget {
 
 String _unknown(AppCopy copy) => copy.text('Chưa xác định', 'Unknown');
 
-String _fallback(
-  SmartUnavailable? reason,
-  AppCopy copy, {
-  required bool atEstimateTarget,
-}) {
-  if (atEstimateTarget) {
-    final target = smartSearchTargetSoc.toStringAsFixed(0);
-    return copy.text(
-      'Pin đã đạt $target% trở lên. Không có ước tính sạc.',
-      'Battery is already at $target% or higher. Charging estimates are unavailable.',
-    );
-  }
+String _fallback(SmartUnavailable? reason, AppCopy copy) {
   return switch (reason) {
     SmartUnavailable.noSoc => copy.text(
       'Chưa nhập mức pin.',

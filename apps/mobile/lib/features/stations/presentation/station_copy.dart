@@ -40,3 +40,12 @@ String connectorStatus(StationConnector connector, AppCopy copy) {
   };
   return quality == null ? status : '$status · $quality';
 }
+
+String arrivalBatteryLabel(double? soc, AppCopy copy) {
+  if (soc == null || !soc.isFinite) {
+    return copy.text('Chưa xác định', 'Unknown');
+  }
+  if (soc > 0 && soc < .1) return copy.text('Khoảng <0,1%', 'Approx. <0.1%');
+  final value = ((soc * 10).floor() / 10).toStringAsFixed(1);
+  return copy.text('Khoảng ${value.replaceAll('.', ',')}%', 'Approx. $value%');
+}

@@ -51,3 +51,5 @@ uses the selected timestamped snapshot, and both progress layouts use existing s
 No per-card network/timer, client countdown or rank/money calculation. Generic date formatting lives
 in core; shared widgets do not import feature presentation. Calibration limits stay in docs.
 Mobile fixture evidence and pending native/staging/NFR checks are recorded in the phase 3 report.
+
+Current suggestion authority: [ADR-0025](0025-arrival-soc-optional-energy.md), replacing default target80/brief-road fallback with optional target_soc_percent (requires current SoC < target <=100, no default); active-session bulk80 remains unchanged.

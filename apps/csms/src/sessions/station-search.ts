@@ -1,3 +1,4 @@
+import { arrivalForecast, chargeForecast } from './arrival-energy.js';
 import { readTimeLeftBatch } from './time-left-batch.js';
 import { chooseArrivalConnector } from './station-wait.js';
 import type { TimeLeftEstimate } from './time-left.js';
@@ -86,7 +87,15 @@ export interface RoadEstimate {
   congested_distance_m?: number;
 }
 export interface StationSearchResult {
-  estimate: { soc_percent: number; est_range_km: number; assumptions: SmartSearchConfig } | null;
+  estimate: {
+    soc_percent: number;
+    est_range_km: number | null;
+    assumptions: SmartSearchConfig;
+    capacity_kwh?: number | null;
+    rated_range_km?: number | null;
+    vehicle_max_dc_kw?: number | null;
+    target_soc_percent?: number;
+  } | null;
   smart_unavailable_reason?: 'no_soc' | 'no_location' | 'missing_vehicle_specs';
   items: SearchStation[];
   total: number;
@@ -130,7 +139,7 @@ export async function searchStations(
     pageSize = input.sort === 'smart' && input.socPercent === undefined ? 3 : 20,
     includeVinfastOnly = false,
     socPercent,
-    targetSocPercent = 80,
+    targetSocPercent,
   } = input;
   const located = latitude !== undefined || longitude !== undefined;
   if (
@@ -148,11 +157,13 @@ export async function searchStations(
     ) ||
     !['name', 'distance', 'smart'].includes(sort) ||
     typeof includeVinfastOnly !== 'boolean' ||
-    !Number.isFinite(targetSocPercent) ||
-    targetSocPercent <= 0 ||
-    targetSocPercent > 80 ||
+    (targetSocPercent !== undefined &&
+      (!Number.isFinite(targetSocPercent) ||
+        socPercent === undefined ||
+        targetSocPercent <= socPercent ||
+        targetSocPercent > 100)) ||
     (socPercent !== undefined &&
-      (!Number.isFinite(socPercent) || socPercent < 0 || socPercent >= targetSocPercent)) ||
+      (!Number.isFinite(socPercent) || socPercent < 0 || socPercent > 100)) ||
     (located &&
       (typeof latitude !== 'number' ||
         typeof longitude !== 'number' ||
@@ -186,19 +197,24 @@ export async function searchStations(
             )
           ? 'missing_vehicle_specs'
           : undefined;
-  const estimate = reason
-    ? null
-    : {
-        soc_percent: socPercent!,
-        est_range_km: ((vehicle.rated_range_km * socPercent!) / 100) * settings.range_factor,
-        assumptions: { ...settings },
-      };
+  const estimate =
+    socPercent === undefined || !located
+      ? null
+      : {
+          soc_percent: socPercent!,
+          est_range_km: reason
+            ? null
+            : ((vehicle.rated_range_km * socPercent!) / 100) * settings.range_factor,
+          assumptions: { ...settings },
+          capacity_kwh: vehicle.battery_capacity_kwh,
+          rated_range_km: vehicle.rated_range_km,
+          vehicle_max_dc_kw: vehicle.max_dc_kw,
+          target_soc_percent: targetSocPercent,
+        };
   const roadNearest = sort === 'smart' && socPercent === undefined;
-  const smart = sort === 'smart' && estimate !== null;
+  const smart = sort === 'smart' && socPercent !== undefined;
   const effectiveSort = sort === 'smart' ? (located ? 'distance' : 'name') : sort;
-  const implicitRadius = smart && radiusKm === undefined;
-  const radius =
-    radiusKm ?? (implicitRadius ? estimate!.est_range_km * settings.radius_factor : null);
+  const radius = radiusKm ?? null;
   // Smart reads every matching candidate before ranking and slicing the requested page.
   const row = (
     await c.query<{ items: (SearchStation & { max_tariff_vnd: string | null })[]; total: number }>(
@@ -302,11 +318,11 @@ export async function searchStations(
         staleAfterMs,
         offlineAfterMs,
         effectiveSort,
-        smart ? null : roadNearest ? ROAD_CANDIDATE_LIMIT : pageSize,
+        smart || roadNearest ? ROAD_CANDIDATE_LIMIT : pageSize,
         smart || roadNearest ? 0 : (page - 1) * pageSize,
-        implicitRadius,
+        false,
         settings.fallback_limit,
-        roadNearest,
+        smart || roadNearest,
       ],
     )
   ).rows[0]!;
@@ -320,8 +336,7 @@ export async function searchStations(
     row.items.flatMap((st) => st.connectors.map((c) => c.connector_id)),
     staleAfterMs,
   );
-  const computedAt = timeLeft.values().next().value?.computed_at ?? new Date().toISOString();
-  const items = row.items.map(({ max_tariff_vnd, ...rest }) => {
+  const items = row.items.map(({ max_tariff_vnd: _maxTariff, ...rest }) => {
     for (const connector of rest.connectors) {
       connector.vehicle_fit = vehicleFit(
         connector.max_power_kw ?? connector.rated_power_kw,
@@ -336,43 +351,7 @@ export async function searchStations(
       tariff: tariffs.get(String(rest.operator_id)) ?? null,
       ...EMPTY_SMART_FIELDS,
     };
-    if (!estimate || station.distance_m === null) return station;
-    const roadKm = (station.distance_m / 1000) * settings.road_factor;
-    const drive = (roadKm / settings.avg_speed_kmh) * 60;
-    const energy = (vehicle.battery_capacity_kwh * (targetSocPercent - socPercent!)) / 100;
-    for (const connector of station.connectors) {
-      const power = Math.min(
-        Number(connector.max_power_kw ?? connector.rated_power_kw),
-        vehicle.max_dc_kw ?? Infinity,
-      );
-      connector.est_charge_min =
-        power > 0 && Number.isFinite(power)
-          ? (energy / (power * settings.charge_efficiency)) * 60
-          : null;
-    }
-    const best = chooseArrivalConnector(station.connectors, drive, settings, computedAt);
-    return {
-      ...station,
-      reach: classifyReach(roadKm, estimate.est_range_km, settings.reserve_km),
-      ...(best
-        ? {
-            best_connector_id: best.connector_id,
-            est_drive_min: drive,
-            est_wait_min: best.wait_at_arrival!.max_minutes,
-            est_charge_min: best.est_charge_min!,
-            est_total_min: drive + best.wait_at_arrival!.max_minutes! + best.est_charge_min!,
-            est_energy_kwh: energy,
-            time_left: best.time_left ?? null,
-            wait_at_arrival: best.wait_at_arrival!,
-            est_cost_vnd_max:
-              max_tariff_vnd === null ||
-              !Number.isSafeInteger(Number(max_tariff_vnd)) ||
-              !Number.isSafeInteger(Math.ceil(energy * Number(max_tariff_vnd)))
-                ? null
-                : Math.ceil(energy * Number(max_tariff_vnd)),
-          }
-        : {}),
-    };
+    return station;
   });
   const result: StationSearchResult = {
     items,
@@ -382,11 +361,11 @@ export async function searchStations(
     estimate,
     ...(sort === 'smart'
       ? {
-          ranking_source: roadNearest ? ('unavailable' as const) : ('brief' as const),
+          ranking_source: 'unavailable' as const,
           selection_mode: roadNearest ? ('road_nearest' as const) : ('smart' as const),
         }
       : {}),
-    ...(roadNearest
+    ...(sort === 'smart'
       ? {
           candidate_policy: 'nearest_six_by_straight_line' as const,
           ...(!located ? { nearest_unavailable_reason: 'no_location' as const } : {}),
@@ -398,7 +377,7 @@ export async function searchStations(
 }
 
 const ROAD_CANDIDATE_LIMIT = 6;
-const reachOrder = { ok: 0, tight: 1, risky: 2 };
+const reachOrder = { ok: 0, tight: 1, risky: 2, unknown: 3, unreachable: 4 };
 
 export async function rankStationResults(
   result: StationSearchResult,
@@ -454,72 +433,114 @@ export async function rankStationResults(
       items: ranked.slice((page - 1) * pageSize, page * pageSize),
     };
   }
-  if (!result.ranking_source || !estimate) return result;
-  let items = result.items.sort(compareRank);
-  let ranking_source = result.ranking_source;
-  if (estimateRoads) {
-    const candidates = items
-      .filter(
-        (station) =>
-          station.est_total_min !== null &&
-          station.connectors.some(
-            (connector) =>
-              connector.connector_id === station.best_connector_id &&
-              connector.status_quality === 'fresh',
-          ),
-      )
-      .sort(
-        (a, b) =>
-          a.est_wait_min! + a.est_charge_min! - (b.est_wait_min! + b.est_charge_min!) ||
-          compareIds(a.site_id, b.site_id),
-      )
-      .slice(0, ROAD_CANDIDATE_LIMIT);
-    const roads = candidates.length ? await estimateRoads(candidates) : undefined;
-    if (roads?.length === candidates.length) {
-      const ranked = candidates.map((station, index): SearchStation => {
-        const road_estimate = roads[index]!;
-        const roadKm = road_estimate.distance_m / 1000;
-        const drive = road_estimate.duration_s / 60;
-        const best = chooseArrivalConnector(
-          station.connectors,
-          drive,
-          estimate.assumptions,
-          road_estimate.computed_at,
-        );
-        return {
-          ...station,
-          road_estimate,
-          reach: classifyReach(roadKm, estimate.est_range_km, estimate.assumptions.reserve_km),
-          est_drive_min: drive,
-          best_connector_id: best?.connector_id ?? null,
-          est_wait_min: best?.wait_at_arrival?.max_minutes ?? null,
-          est_charge_min: best?.est_charge_min ?? null,
-          time_left: best?.time_left ?? null,
-          wait_at_arrival: best?.wait_at_arrival ?? null,
-          est_total_min: best
-            ? drive + best.wait_at_arrival!.max_minutes! + best.est_charge_min!
+  if (result.selection_mode !== 'smart') return result;
+  const candidates = result.items
+    .filter(
+      (s) =>
+        s.distance_m !== null &&
+        s.connectors.some(
+          (c) =>
+            c.is_online &&
+            c.status_quality === 'fresh' &&
+            ['available', 'in_use', 'freeing_soon'].includes(c.driver_status),
+        ),
+    )
+    .sort((a, b) => a.distance_m! - b.distance_m! || compareIds(a.site_id, b.site_id))
+    .slice(0, ROAD_CANDIDATE_LIMIT);
+  const roads = estimateRoads && candidates.length ? await estimateRoads(candidates) : undefined;
+  const usable =
+    roads?.length === candidates.length &&
+    roads.every(
+      (r) =>
+        r &&
+        Number.isFinite(r.distance_m) &&
+        r.distance_m >= 0 &&
+        Number.isFinite(r.duration_s) &&
+        r.duration_s >= 0,
+    );
+  const items = candidates
+    .map((s, i): SearchStation => {
+      const road = usable ? roads![i]! : undefined;
+      const cfg = estimate?.assumptions ?? DEFAULT_SMART_SEARCH;
+      const forecast = arrivalForecast(
+        estimate?.soc_percent ?? NaN,
+        road?.distance_m ?? null,
+        estimate?.capacity_kwh ?? null,
+        estimate?.rated_range_km ?? null,
+        cfg,
+      );
+      const target = estimate?.target_soc_percent;
+      for (const c of s.connectors)
+        c.est_charge_min = chargeForecast(
+          target,
+          forecast.arrival_soc_percent,
+          estimate?.capacity_kwh ?? null,
+          Number(c.max_power_kw ?? c.rated_power_kw) || null,
+          estimate?.vehicle_max_dc_kw ?? null,
+          cfg,
+        ).minutes;
+      const drive = road ? road.duration_s / 60 : null;
+      const best =
+        drive === null
+          ? undefined
+          : chooseArrivalConnector(
+              s.connectors,
+              drive,
+              cfg,
+              road!.computed_at,
+              target !== undefined,
+            );
+      const charge = chargeForecast(
+        target,
+        forecast.arrival_soc_percent,
+        estimate?.capacity_kwh ?? null,
+        best ? Number(best.max_power_kw ?? best.rated_power_kw) || null : null,
+        estimate?.vehicle_max_dc_kw ?? null,
+        cfg,
+      );
+      const wait = best?.wait_at_arrival?.max_minutes ?? null;
+      return {
+        ...s,
+        road_estimate: road,
+        reach: forecast.reach,
+        arrival_forecast: forecast,
+        charge_forecast: charge,
+        best_connector_id: best?.connector_id ?? null,
+        est_drive_min: drive,
+        est_wait_min: wait,
+        wait_at_arrival: best?.wait_at_arrival ?? null,
+        time_left: best?.time_left ?? null,
+        est_energy_kwh: charge.metered_need_kwh,
+        est_cost_vnd_max:
+          target !== undefined &&
+          Number.isSafeInteger(s.tariff?.max_price_per_kwh_vnd) &&
+          charge.metered_need_kwh !== null &&
+          Number.isSafeInteger(
+            Math.ceil(charge.metered_need_kwh * s.tariff?.max_price_per_kwh_vnd!),
+          )
+            ? Math.ceil(charge.metered_need_kwh! * s.tariff?.max_price_per_kwh_vnd!)
             : null,
-        };
-      });
-      const compareTraffic = roads.every((road) => road.congested_distance_m !== undefined);
-      const shortlisted = new Set(candidates.map((station) => station.site_id));
-      items = [
-        ...ranked.sort((a, b) => compareRank(a, b, compareTraffic)),
-        ...items.filter((station) => !shortlisted.has(station.site_id)),
-      ];
-      ranking_source = 'vietmap_route';
-    }
-  }
-  return { ...result, ranking_source, items: items.slice((page - 1) * pageSize, page * pageSize) };
-}
-
-function classifyReach(km: number, range: number, reserve: number): SmartFields['reach'] {
-  return km <= range - reserve ? 'ok' : km <= range ? 'tight' : 'risky';
+        est_charge_min: charge.minutes,
+        est_total_min:
+          drive !== null && wait !== null && (target === undefined || charge.minutes !== null)
+            ? drive + wait + (target === undefined ? 0 : charge.minutes!)
+            : null,
+      };
+    })
+    .filter((s) => s.reach !== 'unreachable');
+  items.sort((a, b) =>
+    compareRank(a, b, !!usable && roads!.every((r) => r.congested_distance_m !== undefined)),
+  );
+  return {
+    ...result,
+    ranking_source: usable ? 'vietmap_route' : 'unavailable',
+    total: items.length,
+    items: items.slice((page - 1) * pageSize, page * pageSize),
+  };
 }
 
 function compareRank(a: SearchStation, b: SearchStation, compareTraffic = false): number {
   return (
-    Number(a.est_total_min === null) - Number(b.est_total_min === null) ||
     (a.reach === null ? 3 : reachOrder[a.reach]) - (b.reach === null ? 3 : reachOrder[b.reach]) ||
     compareNullable(a.est_total_min, b.est_total_min) ||
     (compareTraffic

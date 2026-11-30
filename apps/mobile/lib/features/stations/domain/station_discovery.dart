@@ -22,16 +22,17 @@ class DiscoveryOrigin {
   final String? address;
 }
 
-typedef SmartSearchInput = ({double? soc, double target});
-
-const double smartSearchTargetSoc = 80;
-
+typedef SmartSearchInput = ({double? soc, double? targetSoc});
 bool validSmartSearch(SmartSearchInput input) =>
-    input.target.isFinite &&
-    input.target > 0 &&
-    input.target <= smartSearchTargetSoc &&
     (input.soc == null ||
-        (input.soc!.isFinite && input.soc! >= 0 && input.soc! < input.target));
+        (input.soc!.isFinite && input.soc! >= 0 && input.soc! <= 100)) &&
+    (input.targetSoc == null ||
+        (input.soc != null &&
+            input.targetSoc!.isFinite &&
+            input.targetSoc! > input.soc! &&
+            input.targetSoc! <= 100));
+
+enum ArrivalReach { ok, tight, risky, unknown }
 
 typedef StationSearchQuery = ({
   String text,
@@ -71,8 +72,18 @@ class StationSearchHit {
     this.chargeMinutes,
     this.maxCostVnd,
     this.roadEstimate,
+    this.reach = ArrivalReach.unknown,
+    this.arrivalSoc,
+    this.totalMinutes,
+    this.targetSoc,
+    this.chargeReason,
   });
 
+  final ArrivalReach reach;
+  final double? arrivalSoc;
+  final double? totalMinutes;
+  final double? targetSoc;
+  final String? chargeReason;
   final Station station;
   final StationConnector? bestConnector;
   final double? waitMinutes;

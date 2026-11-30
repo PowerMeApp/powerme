@@ -6,7 +6,7 @@ SRS §3.7/AD-5 algorithm. Other requirements still use the repo baseline. The or
 preserved with its SHA-256; implemented/deferred scope and test evidence are linked there.
 
 The T96 decision adds Route-based ranking with explicit location consent. The 07/11 brief remains
-the fallback for SoC smart ranking. The authorized 29/11 no-SoC road-nearest extension instead returns explicit unavailability on incomplete routing; see [ADR-0024](../adr/0024-road-nearest-without-soc.md). See [the current Driver API contract](../api/DRIVER-API-HOP-DONG.md#16-t96--xếp-hạng-gợi-ý-theo-đường-bộ-vietmap).
+the fallback. See [the current Driver API contract](../api/DRIVER-API-HOP-DONG.md#16-t96--xếp-hạng-gợi-ý-theo-đường-bộ-vietmap).
 
 Approved T96 extension (28/11/2026): Android foreground in-app Vietmap Navigation to the selected compatible station overrides the earlier navigation exclusion. The backend is implemented locally; native integration acceptance is pending. See [ADR 0021](../adr/0021-vietmap-navigation-capability.md) and [Driver API §19](../api/DRIVER-API-HOP-DONG.md#19-t96--navigation-sdk-android-foreground). iOS/background navigation remain excluded; arrival never starts charging automatically.
 

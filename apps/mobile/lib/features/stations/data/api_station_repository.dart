@@ -48,7 +48,7 @@ class ApiStationRepository
     final page = await search(
       vehicleId,
       initialStationSearch,
-      smart: (soc: null, target: smartSearchTargetSoc),
+      smart: (soc: null, targetSoc: null),
     );
     return [
       for (final hit in page.items)
@@ -103,7 +103,8 @@ class ApiStationRepository
         if (sharedOrigin != null && consentToRoute)
           'location_consent': consentToRoute,
         if (smart.soc case final soc?) 'soc_percent': _decimal(soc),
-        'target_soc_percent': _decimal(smart.target),
+        if (smart.targetSoc case final energy?)
+          'target_soc_percent': _decimal(energy),
       },
     }, cancelled: cancelled);
     final raw = json['items'];
@@ -132,7 +133,7 @@ class ApiStationRepository
       pageSize: pageSize,
       rangeKm: estimate == null
           ? null
-          : _number(_object(estimate)['est_range_km']) ?? (throw _malformed),
+          : _number(_object(estimate)['est_range_km']),
       smartUnavailable: switch (json['smart_unavailable_reason']) {
         'no_soc' => SmartUnavailable.noSoc,
         'no_location' => SmartUnavailable.noLocation,
@@ -373,6 +374,24 @@ StationSearchHit _station(Map<String, dynamic> json, Set<String> ids) {
       tariff: driverTariff(json['tariff']),
       location: _location(json['latitude'], json['longitude']),
     ),
+    reach: switch (json['reach']) {
+      'ok' => ArrivalReach.ok,
+      'tight' => ArrivalReach.tight,
+      'risky' => ArrivalReach.risky,
+      _ => ArrivalReach.unknown,
+    },
+    arrivalSoc: json['arrival_forecast'] is Map<String, dynamic>
+        ? _signedNumber(json['arrival_forecast']['arrival_soc_percent'])
+        : null,
+    totalMinutes: _number(json['est_total_min']),
+    targetSoc: _number(
+      json['charge_forecast'] is Map
+          ? _object(json['charge_forecast'])['end_soc_percent']
+          : null,
+    ),
+    chargeReason: json['charge_forecast'] is Map<String, dynamic>
+        ? _text(json['charge_forecast']['reason'])
+        : null,
     bestConnector: best,
     waitMinutes: _number(json['est_wait_min']),
     timeLeft: decodeTimeLeft(json['time_left']),
@@ -496,3 +515,8 @@ DateTime? _time(Object? value) =>
 final _placeReference = RegExp(r'^(auto|geocode):[A-Za-z0-9_-]{1,2048}$');
 const _malformed = DriverApiException(DriverApiProblem.malformed);
 const _invalid = DriverApiException(DriverApiProblem.http, status: 400);
+
+double? _signedNumber(Object? value) =>
+    value is num && value.isFinite && value >= -100000 && value <= 100
+    ? value.toDouble()
+    : null;

@@ -60,6 +60,11 @@ Future<ProviderContainer> mountConsistencyApp(
                   'source': 'time_left_history',
                   'computed_at': '2026-11-13T01:30:00Z',
                 },
+                'charge_forecast': {
+                  'end_soc_percent': double.tryParse(
+                    request.queryParameters['target_soc_percent'] ?? '',
+                  ),
+                },
                 'est_charge_min': 16.123456789,
                 'est_total_min': 29.623456889,
               },

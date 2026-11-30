@@ -63,20 +63,19 @@ export function chooseArrivalConnector(
   eta: number,
   settings: SmartSearchConfig,
   at: string,
+  includeCharge = true,
 ): SearchConnector | undefined {
   for (const c of connectors) c.wait_at_arrival = waitAtArrival(c, eta, settings, at);
   return connectors
     .filter(
-      (c) =>
-        c.wait_at_arrival?.max_minutes != null &&
-        c.est_charge_min != null &&
-        Number.isFinite(c.est_charge_min),
+      (c) => c.status_quality === 'fresh' && c.is_online && c.wait_at_arrival?.max_minutes != null,
     )
     .sort(
       (a, b) =>
+        (includeCharge ? Number(a.est_charge_min == null) - Number(b.est_charge_min == null) : 0) ||
         a.wait_at_arrival!.max_minutes! +
-          a.est_charge_min! -
-          (b.wait_at_arrival!.max_minutes! + b.est_charge_min!) ||
+          (includeCharge ? (a.est_charge_min ?? 0) : 0) -
+          (b.wait_at_arrival!.max_minutes! + (includeCharge ? (b.est_charge_min ?? 0) : 0)) ||
         (BigInt(a.connector_id) < BigInt(b.connector_id)
           ? -1
           : BigInt(a.connector_id) > BigInt(b.connector_id)

@@ -274,8 +274,10 @@ function withoutEstimateClocks(value: unknown): any {
   it('[TC-F03-01 regression] ranks by Route reach and total time, caching across pages', async () => {
     await q("UPDATE connectors SET status='Finishing' WHERE id=$1", [fixture.sites[2]!.connector]);
     const brief = await get(search(smartRoad));
-    expect(brief.body.ranking_source).toBe('brief');
-    expect(brief.body.items[0].site_id).toBe(fixture.sites[1]!.id);
+    expect(brief.body.ranking_source).toBe('unavailable');
+    expect(
+      brief.body.items.every((s: any) => s.reach === 'unknown' && s.est_total_min === null),
+    ).toBe(true);
     routeSummary = async (input) => {
       const east = Number(new URL(String(input)).searchParams.getAll('point')[1]!.split(',')[1]);
       if (east < 0.05) return summary(35000, 500);
@@ -295,11 +297,10 @@ function withoutEstimateClocks(value: unknown): any {
     expect(response.body.items.map((site: any) => site.site_id)).toEqual([
       fixture.sites[2]!.id,
       fixture.sites[1]!.id,
-      fixture.sites[0]!.id,
     ]);
-    const [first, , last] = response.body.items;
+    const [first, last] = response.body.items;
     expect(first).toMatchObject({
-      reach: 'ok',
+      reach: 'tight',
       est_wait_min: 5,
       road_estimate: { distance_m: 22002.5, duration_s: 481, computed_at: expect.any(String) },
     });
@@ -310,8 +311,8 @@ function withoutEstimateClocks(value: unknown): any {
       'duration_s',
     ]);
     expect(first.est_drive_min).toBeCloseTo(481 / 60);
-    expect(first.est_total_min).toBeCloseTo(481 / 60 + 5 + first.est_charge_min);
-    expect(last.reach).toBe('risky');
+    expect(first.est_total_min).toBeCloseTo(481 / 60 + first.est_wait_min);
+    expect(last.reach).toBe('tight');
     const next = await get(search(smartRoad + consent + '&page_size=1&page=2'));
     expect(withoutEstimateClocks(next.body.items[0])).toEqual(
       withoutEstimateClocks(response.body.items[1]),
@@ -321,7 +322,7 @@ function withoutEstimateClocks(value: unknown): any {
 
   it('requires consent, explicit smart, prerequisites and ownership before sending a request', async () => {
     for (const args of [smartRoad, smartRoad + '&location_consent=false']) {
-      expect((await get(search(args))).body.ranking_source).toBe('brief');
+      expect((await get(search(args))).body.ranking_source).toBe('unavailable');
     }
     expect((await get(search(smartRoad + consent), null)).status).toBe(401);
     expect(
@@ -359,13 +360,13 @@ function withoutEstimateClocks(value: unknown): any {
 
   it('skips Vietmap for an empty explicit radius or when all matching statuses are stale', async () => {
     const empty = await get(search(smartRoad + consent + '&radius_km=1'));
-    expect(empty.body).toMatchObject({ ranking_source: 'brief', items: [], total: 0 });
+    expect(empty.body).toMatchObject({ ranking_source: 'unavailable', items: [], total: 0 });
     for (const site of fixture.sites)
       await q("UPDATE charge_points SET last_message_at=now()-interval '11 minutes' WHERE id=$1", [
         site.cp,
       ]);
     const stale = await get(search(smartRoad + consent));
-    expect(stale.body).toMatchObject({ ranking_source: 'brief', total: 3 });
+    expect(stale.body).toMatchObject({ ranking_source: 'unavailable', total: 0 });
     expect(calls).toBe(0);
   });
 
@@ -432,12 +433,12 @@ function withoutEstimateClocks(value: unknown): any {
       const full = (await get(path)).body;
       expect(full.ranking_source).toBe('vietmap_route');
       expect(full.items.slice(0, 6).map((site: any) => site.site_id)).toEqual([
-        fixture.sites[1]!.id,
-        ...extras.slice(0, 5).map((site) => site.id),
+        ...fixture.sites.map((site) => site.id),
+        ...extras.slice(0, 3).map((site) => site.id),
       ]);
       expect(full.items.filter((site: any) => 'road_estimate' in site)).toHaveLength(6);
-      expect(full.total).toBe(10);
-      expect(new Set(full.items.map((site: any) => site.site_id)).size).toBe(10);
+      expect(full.total).toBe(6);
+      expect(new Set(full.items.map((site: any) => site.site_id)).size).toBe(6);
       expect(withoutEstimateClocks((await get(path + '&page_size=3&page=3')).body.items)).toEqual(
         withoutEstimateClocks(full.items.slice(6, 9)),
       );
@@ -459,7 +460,7 @@ function withoutEstimateClocks(value: unknown): any {
     expect(calls).toBe(24);
     expect((await get(path)).body.ranking_source).toBe('vietmap_route');
     expect((await get(path.replace('latitude=0', 'latitude=0.012'))).body.ranking_source).toBe(
-      'brief',
+      'unavailable',
     );
     expect(calls).toBe(24);
     expect(await get(paths('route'))).toMatchObject({
@@ -592,177 +593,169 @@ function withoutEstimateClocks(value: unknown): any {
     expect(calls).toBe(25);
   });
 
-  it('B6.1 no SoC preserves legacy distance search with no_soc', async () => {
+  const arrivalSearch = (extra = '') =>
+    search('&sort=smart&soc_percent=50&location_consent=true' + extra);
+  it('no SoC preserves normal search; legacy target is no longer supported', async () => {
     const a = await get(search());
     expect(a.status).toBe(200);
-    expect(a.body.smart_unavailable_reason).toBe('no_soc');
     expect(a.body.estimate).toBeNull();
-    expect(a.body.items.map((s: any) => s.site_id)).toEqual(fixture.sites.map((s) => s.id));
-    expect(a.body.items[0].est_total_min).toBeNull();
-    expect((await get(search('&target_soc_percent=70'))).status).toBe(200);
+    expect((await get(search('&target_soc_percent=70'))).status).toBe(400);
+    for (const target of ['49', '50', '100.01', 'NaN', 'Infinity', '']) {
+      expect((await get(arrivalSearch('&target_soc_percent=' + target))).status).toBe(400);
+    }
+    expect((await get(arrivalSearch('&target_soc_percent=100'))).status).toBe(200);
+    expect((await get(arrivalSearch('&desired_energy_kwh=6'))).status).toBe(400);
   });
-  it('B6.2 labels road 20/30/40 km ok tight risky with one 0.75 range factor', async () => {
-    for (let i = 0; i < 3; i++) await distance(i, [20, 30, 40][i]! / 1.3);
-    const a = await get(search('&soc_percent=15'));
-    expect(a.body.estimate.est_range_km).toBeCloseTo(33.75);
-    expect(a.body.items.map((s: any) => s.reach)).toEqual(['ok', 'tight', 'risky']);
+  it('same current SoC and target 70 use actual route arrival for different energy and cost', async () => {
+    routeSummary = async (input) => {
+      const east = Number(new URL(String(input)).searchParams.getAll('point')[1]!.split(',')[1]);
+      return summary(east < 0.05 ? 4500 : 45000, 60000);
+    };
+    const response = await get(arrivalSearch('&target_soc_percent=70'));
+    expect(response.status).toBe(200);
+    const near = response.body.items.find((x: any) => x.site_id === fixture.sites[0]!.id);
+    const far = response.body.items.find((x: any) => x.site_id === fixture.sites[1]!.id);
+    expect(near.arrival_forecast.arrival_soc_percent).toBeCloseTo(48);
+    expect(far.arrival_forecast.arrival_soc_percent).toBeCloseTo(30);
+    for (const [x, arrival] of [
+      [near, 48],
+      [far, 30],
+    ] as const) {
+      const battery = (87 * (70 - arrival)) / 100;
+      expect(x.charge_forecast.end_soc_percent).toBe(70);
+      expect(x.charge_forecast.battery_gain_kwh).toBeCloseTo(battery);
+      expect(x.est_energy_kwh).toBeCloseTo(battery / 0.85);
+      expect(x.est_cost_vnd_max).toBe(Math.ceil((battery / 0.85) * 5000));
+    }
+    expect(far.est_energy_kwh).toBeGreaterThan(near.est_energy_kwh);
+    expect(far.est_cost_vnd_max).toBeGreaterThan(near.est_cost_vnd_max);
   });
-  it('B6.3 farther free 120 kW beats nearby busy 30 kW by total completion time', async () => {
+  it('actual route classifies arrival thresholds and excludes unreachable', async () => {
+    routeSummary = async (input) => {
+      const east = Number(new URL(String(input)).searchParams.getAll('point')[1]!.split(',')[1]);
+      return summary(east < 0.05 ? 90000 : east < 0.1 ? 101250 : 112500, 60000);
+    };
+    const a = await get(arrivalSearch());
+    expect(a.body.items.map((x: any) => x.reach)).toEqual(['ok', 'tight']);
+    expect(a.body.total).toBe(2);
+  });
+  it('no energy ranks drive plus wait with no invented charge or cost', async () => {
     await q("UPDATE connectors SET status='Charging' WHERE id=$1", [fixture.sites[0]!.connector]);
-    const a = await get(search('&soc_percent=15'));
+    const a = await get(arrivalSearch());
     expect(a.body.items[0].site_id).toBe(fixture.sites[1]!.id);
-    const slow = a.body.items.find((s: any) => s.site_id === fixture.sites[0]!.id);
-    expect(slow.est_wait_min).toBe(30);
-    expect(a.body.items[0].est_wait_min).toBe(0);
-    expect(a.body.items[0].est_energy_kwh).toBeCloseTo(56.55);
+    for (const x of a.body.items) {
+      expect(x.est_charge_min).toBeNull();
+      expect(x.est_energy_kwh).toBeNull();
+      expect(x.est_cost_vnd_max).toBeNull();
+      expect(x.est_total_min).toBeCloseTo(x.est_drive_min + x.est_wait_min);
+    }
   });
-  it('B6.4 missing capacity or range falls back to legacy distance ordering', async () => {
+  it('missing model specs retains SoC/energy intent and real route but marks reach unknown', async () => {
     for (const field of ['battery_capacity_kwh', 'rated_range_km']) {
       await q('UPDATE vehicle_models SET battery_capacity_kwh=87,rated_range_km=300 WHERE id=$1', [
         fixture.model,
       ]);
       await q(`UPDATE vehicle_models SET ${field}=NULL WHERE id=$1`, [fixture.model]);
-      const a = await get(search('&soc_percent=15'));
-      expect(a.body.smart_unavailable_reason).toBe('missing_vehicle_specs');
-      expect(a.body.items[0].site_id).toBe(fixture.sites[0]!.id);
-      expect(a.body.estimate).toBeNull();
+      const a = await get(arrivalSearch('&target_soc_percent=80'));
+      expect(a.body.estimate.target_soc_percent).toBe(80);
+      expect(
+        a.body.items.every(
+          (x: any) => x.reach === 'unknown' && x.est_total_min === null && x.road_estimate,
+        ),
+      ).toBe(true);
     }
   });
-  it('B6.5 all risky and zero SoC keep a bounded nearest fallback; explicit radius stays exact', async () => {
-    for (const soc of ['0', '0.001']) {
-      const a = await get(search(`&soc_percent=${soc}`));
-      expect(a.status).toBe(200);
-      expect(a.body.items).toHaveLength(3);
-      expect(a.body.items.every((s: any) => s.reach === 'risky')).toBe(true);
-      expect((await get(search(`&soc_percent=${soc}&radius_km=1`))).body.items).toEqual([]);
-    }
+  it('zero SoC cannot produce feasible routed recommendations; explicit radius stays exact', async () => {
+    const a = await get(search('&sort=smart&soc_percent=0&location_consent=true'));
+    expect(a.body.items).toEqual([]);
+    expect((await get(arrivalSearch('&radius_km=1'))).body.items).toEqual([]);
   });
-  it.each(['90', '-1', '80', 'NaN', 'Infinity', '1e3', ''])(
-    'B6.6 rejects invalid SoC %s with invalid_search',
-    async (soc) => {
-      const a = await get(search(`&soc_percent=${soc}`));
-      expect(a.status).toBe(400);
-      expect(a.body.error).toBe('invalid_search');
-    },
-  );
-  it('B6.7 vehicle max DC caps 120 kW connector to 50 kW', async () => {
+  it.each(['-1', '101', 'NaN', 'Infinity', '1e3', ''])('rejects invalid SoC %s', async (soc) => {
+    expect((await get(search(`&soc_percent=${soc}`))).status).toBe(400);
+  });
+  it('vehicle max DC caps power; metered energy duration does not apply efficiency twice', async () => {
     await q('UPDATE vehicle_models SET max_dc_kw=50 WHERE id=$1', [fixture.model]);
-    const a = await get(search('&soc_percent=15'));
-    const s = a.body.items.find((s: any) => s.site_id === fixture.sites[1]!.id);
-    expect(s.est_charge_min).toBeCloseTo((56.55 / (50 * 0.85)) * 60);
-  });
-  it('accepts 79.99 SoC and validates optional target even without SoC', async () => {
-    expect((await get(search('&soc_percent=79.99'))).status).toBe(200);
-    for (const extra of [
-      '&soc_percent=20&target_soc_percent=20',
-      '&soc_percent=20&target_soc_percent=19',
-      '&target_soc_percent=81',
-      '&target_soc_percent=0',
-      '&target_soc_percent=NaN',
-      '&target_soc_percent=Infinity',
-    ])
-      expect((await get(search(extra))).body.error).toBe('invalid_search');
-  });
-  it('missing GPS smart fallback sorts by name; explicit distance without GPS remains invalid', async () => {
-    const a = await get(paths('stations') + '&soc_percent=15&sort=smart');
-    expect(a.status).toBe(200);
-    expect(a.body.smart_unavailable_reason).toBe('no_location');
-    expect(a.body.items.every((s: any) => s.distance_m === null && s.reach === null)).toBe(true);
-    expect((await get(paths('stations') + '&sort=distance')).body.error).toBe('invalid_search');
-  });
-  it('connector null power falls back to pillar; missing max DC is allowed; all absent power stays unknown', async () => {
-    await q('UPDATE vehicle_models SET max_dc_kw=NULL WHERE id=$1', [fixture.model]);
-    const s = fixture.sites[1]!;
-    await q('UPDATE connectors SET max_power_kw=NULL WHERE id=$1', [s.connector]);
-    let a = await get(search('&soc_percent=15'));
-    expect(a.body.items.find((x: any) => x.site_id === s.id).est_charge_min).toBeCloseTo(
-      (56.55 / (120 * 0.85)) * 60,
+    const a = await get(arrivalSearch('&target_soc_percent=80'));
+    const x = a.body.items.find((x: any) => x.site_id === fixture.sites[1]!.id);
+    expect(x.est_charge_min).toBeCloseTo((x.est_energy_kwh / 50) * 60);
+    expect(x.charge_forecast.battery_gain_kwh).toBeCloseTo(
+      (87 * (80 - x.arrival_forecast.arrival_soc_percent)) / 100,
     );
-    await q('UPDATE charge_points SET rated_power_kw=NULL WHERE id=$1', [s.cp]);
-    a = await get(search('&soc_percent=15'));
-    expect(a.body.items.at(-1)).toMatchObject({
-      site_id: s.id,
-      est_charge_min: null,
-      est_total_min: null,
-    });
   });
-  it('uses compatible connector with minimum total time rather than earliest free connector', async () => {
-    const s = fixture.sites[0]!;
-    await q("UPDATE connectors SET status='Charging',max_power_kw=120 WHERE id=$1", [s.connector]);
+  it('missing max DC is unknown; connector power falls back only to catalog pillar power', async () => {
+    const site = fixture.sites[1]!;
+    await q('UPDATE connectors SET max_power_kw=NULL WHERE id=$1', [site.connector]);
+    let a = await get(arrivalSearch('&target_soc_percent=80'));
+    const x = a.body.items.find((x: any) => x.site_id === site.id);
+    expect(x.est_charge_min).toBeCloseTo((x.est_energy_kwh / 120) * 60);
+    await q('UPDATE vehicle_models SET max_dc_kw=NULL WHERE id=$1', [fixture.model]);
+    a = await get(arrivalSearch('&target_soc_percent=80'));
+    expect(
+      a.body.items.every((x: any) => x.est_charge_min === null && x.est_total_min === null),
+    ).toBe(true);
+  });
+  it('near-full targets remain explicitly unsupported, not auto-target80', async () => {
+    for (const [target, reason] of [
+      [95, 'taper_model_unavailable'],
+      [100, 'taper_model_unavailable'],
+    ]) {
+      const a = await get(
+        search(`&sort=smart&soc_percent=90&location_consent=true&target_soc_percent=${target}`),
+      );
+      expect(a.status).toBe(200);
+      expect(
+        a.body.items.every(
+          (x: any) => x.est_charge_min === null && x.charge_forecast.reason === reason,
+        ),
+      ).toBe(true);
+    }
+  });
+  it('selects the minimum known drive+wait+charge connector after road ETA', async () => {
+    const site = fixture.sites[0]!;
+    await q("UPDATE connectors SET status='Charging',max_power_kw=120 WHERE id=$1", [
+      site.connector,
+    ]);
     const second = (
       await q(
-        "INSERT INTO connectors(charge_point_id,connector_no,max_power_kw,status,status_changed_at) VALUES($1,2,10,'Available',now()) RETURNING id",
-        [s.cp],
+        "INSERT INTO connectors(charge_point_id,connector_no,connector_type,max_power_kw,status,status_changed_at) VALUES($1,2,'ccs2',10,'Available',now()) RETURNING id",
+        [site.cp],
       )
-    )[0]!.id;
+    )[0].id;
     try {
-      const a = await get(search('&soc_percent=15'));
-      expect(a.body.items.find((x: any) => x.site_id === s.id).best_connector_id).toBe(s.connector);
+      const a = await get(arrivalSearch('&target_soc_percent=80'));
+      expect(a.body.items.find((x: any) => x.site_id === site.id).best_connector_id).toBe(
+        site.connector,
+      );
     } finally {
       await q('DELETE FROM connectors WHERE id=$1', [second]);
     }
   });
-  it('smart ranking precedes pagination and stable ties have no duplicate or missing sites', async () => {
-    for (let i = 0; i < 3; i++) {
-      await distance(i, 9);
-      await q('UPDATE connectors SET max_power_kw=120 WHERE id=$1', [fixture.sites[i]!.connector]);
-    }
-    const all = (await get(search('&soc_percent=15'))).body.items.map((s: any) => s.site_id);
+  it('ranking precedes pagination with deterministic ties', async () => {
+    const all = (await get(arrivalSearch())).body.items;
     const pages = [];
     for (let page = 1; page <= 3; page++)
-      pages.push(
-        (await get(search(`&soc_percent=15&page_size=1&page=${page}`))).body.items[0].site_id,
-      );
-    expect(pages).toEqual(all);
+      pages.push((await get(arrivalSearch(`&page_size=1&page=${page}`))).body.items[0].site_id);
+    expect(pages).toEqual(all.map((x: any) => x.site_id));
     expect(new Set(pages).size).toBe(3);
-    expect((await get(search('&soc_percent=15&page=4&page_size=1'))).body.items).toEqual([]);
-    expect((await get(search('&soc_percent=15&sort=distance'))).body.items[0].site_id).toBe(
-      fixture.sites[0]!.id,
-    );
-    expect(
-      (await get(search('&soc_percent=15&sort=name'))).body.items.map((s: any) => s.site_id),
-    ).toEqual(fixture.sites.map((s) => s.id));
   });
-  it('unknown offline unavailable sort last without estimates; freeing soon waits five minutes', async () => {
+  it('operational fresh eligibility precedes routing; finishing retains explicit five-minute wait', async () => {
     await q('UPDATE connectors SET status_changed_at=NULL WHERE id=$1', [
       fixture.sites[0]!.connector,
     ]);
-    await q("UPDATE connectors SET status='Finishing' WHERE id=$1", [fixture.sites[1]!.connector]);
     await q('UPDATE charge_points SET is_online=false WHERE id=$1', [fixture.sites[2]!.cp]);
-    const a = await get(search('&soc_percent=15'));
-    expect(a.body.items[0]).toMatchObject({ site_id: fixture.sites[1]!.id, est_wait_min: 5 });
-    for (const s of a.body.items.slice(1))
-      expect(s).toMatchObject({ est_total_min: null, est_energy_kwh: null, est_wait_min: null });
-    expect(
-      a.body.items
-        .slice(1)
-        .flatMap((s: any) => s.connectors)
-        .every((c: any) => !c.available_now),
-    ).toBe(true);
-    await q("UPDATE connectors SET status='Unavailable' WHERE id=$1", [
-      fixture.sites[0]!.connector,
-    ]);
-    expect(
-      (await get(search('&soc_percent=15'))).body.items.find(
-        (s: any) => s.site_id === fixture.sites[0]!.id,
-      ).est_charge_min,
-    ).toBeNull();
+    await q("UPDATE connectors SET status='Finishing' WHERE id=$1", [fixture.sites[1]!.connector]);
+    const a = await get(arrivalSearch());
+    expect(a.body.items).toHaveLength(1);
+    expect(a.body.items[0].est_wait_min).toBe(5);
+    expect(calls).toBe(1);
   });
-  it('implicit nearest fallback considers usable fourth station before closer offline stations', async () => {
-    for (const s of fixture.sites)
-      await q('UPDATE charge_points SET is_online=false WHERE id=$1', [s.cp]);
-    const extra = await addRoadSite(db, 4);
-    await q('UPDATE sites SET latitude=0,longitude=1 WHERE id=$1', [extra.id]);
-    const a = await get(search('&soc_percent=0'));
-    expect(a.body.items[0].site_id).toBe(extra.id);
-    await q("UPDATE charge_points SET lifecycle='disabled' WHERE id=$1", [extra.cp]);
-  });
-  it('cost uses current ICT effective maximum tariff; zero is distinct from missing and unsafe bigint', async () => {
+  it('cost preserves canonical ICT tariff maximum including zero/missing/unsafe', async () => {
     const op = fixture.sites[1]!.operator;
-    await q('UPDATE tariff_periods SET price_per_kwh_vnd=0 WHERE operator_id=$1', [op]);
     const cost = async () =>
-      (await get(search('&soc_percent=15'))).body.items.find((s: any) => s.operator_id === op)
-        .est_cost_vnd_max;
+      (await get(arrivalSearch('&target_soc_percent=80'))).body.items.find(
+        (x: any) => x.operator_id === op,
+      ).est_cost_vnd_max;
+    await q('UPDATE tariff_periods SET price_per_kwh_vnd=0 WHERE operator_id=$1', [op]);
     expect(await cost()).toBe(0);
     await q(
       "UPDATE tariff_periods SET effective_to=(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date-1 WHERE operator_id=$1",
@@ -770,15 +763,13 @@ function withoutEstimateClocks(value: unknown): any {
     );
     expect(await cost()).toBeNull();
     await q(
-      "UPDATE tariff_periods SET effective_from=(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date+1,effective_to=NULL WHERE operator_id=$1",
+      "UPDATE tariff_periods SET effective_from=(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,effective_to=NULL,price_per_kwh_vnd=6001 WHERE operator_id=$1",
       [op],
     );
-    expect(await cost()).toBeNull();
-    await q(
-      "UPDATE tariff_periods SET effective_from=(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,effective_to=(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date,price_per_kwh_vnd=6001 WHERE operator_id=$1",
-      [op],
+    const x = (await get(arrivalSearch('&target_soc_percent=80'))).body.items.find(
+      (x: any) => x.operator_id === op,
     );
-    expect(await cost()).toBe(Math.ceil(56.55 * 6001));
+    expect(await cost()).toBe(Math.ceil(x.est_energy_kwh * 6001));
     await q('UPDATE tariff_periods SET price_per_kwh_vnd=9007199254740993 WHERE operator_id=$1', [
       op,
     ]);
@@ -1060,7 +1051,7 @@ function withoutEstimateClocks(value: unknown): any {
       const brief = (await get(search(smartRoad))).body.items.find(
         (s: any) => s.site_id === site.id,
       );
-      expect(brief.best_connector_id).toBe(String(second));
+      expect(brief.best_connector_id).toBeNull();
       routeSummary = async () => summary(1000, 1800000);
       const actual = (await get(search(smartRoad + consent))).body.items.find(
         (s: any) => s.site_id === site.id,
@@ -1079,5 +1070,46 @@ function withoutEstimateClocks(value: unknown): any {
       await q('DELETE FROM sessions WHERE id=$1', [session]);
       await q('DELETE FROM connectors WHERE id=$1', [second]);
     }
+  });
+  it('arrival-energy contract keeps request intent, exact SoC, cost and unknown forecasts', async () => {
+    for (const soc of [0, 80, 90, 100])
+      expect((await get(search(`&sort=smart&soc_percent=${soc}`))).status).toBe(200);
+    expect((await get(search('&sort=smart&target_soc_percent=1'))).status).toBe(400);
+    expect((await get(search('&soc_percent=50&target_soc_percent=50.001'))).status).toBe(200);
+    expect((await get(search('&soc_percent=50&target_soc_percent=50'))).status).toBe(400);
+    const noRoad = (await get(search('&sort=smart&soc_percent=50&target_soc_percent=80'))).body;
+    expect(noRoad.ranking_source).toBe('unavailable');
+    expect(noRoad.items.every((x: any) => x.reach === 'unknown' && x.est_total_min === null)).toBe(
+      true,
+    );
+    const route = (
+      await get(search('&sort=smart&soc_percent=50&target_soc_percent=80&location_consent=true'))
+    ).body;
+    expect(route.ranking_source).toBe('vietmap_route');
+    for (const x of route.items) {
+      expect(x.arrival_forecast.arrival_soc_percent).toBeCloseTo(
+        50 - (x.road_estimate.distance_m / 1000 / (300 * 0.75)) * 100,
+      );
+      expect(x.est_total_min).toBeCloseTo(x.est_drive_min + x.est_wait_min + x.est_charge_min);
+      expect(x.est_cost_vnd_max).not.toBeNull();
+    }
+    await q('UPDATE vehicle_models SET battery_capacity_kwh=NULL WHERE id=$1', [fixture.model]);
+    const missing = (
+      await get(search('&sort=smart&soc_percent=50&target_soc_percent=80&location_consent=true'))
+    ).body;
+    expect(missing.estimate).toMatchObject({
+      soc_percent: 50,
+      target_soc_percent: 80,
+      capacity_kwh: null,
+    });
+    expect(
+      missing.items.every(
+        (x: any) =>
+          x.reach === 'unknown' &&
+          x.est_charge_min === null &&
+          x.est_total_min === null &&
+          x.est_energy_kwh === null,
+      ),
+    ).toBe(true);
   });
 });

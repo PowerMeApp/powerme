@@ -707,3 +707,7 @@ timeout/concurrency/cleanup và preflight bắt buộc trước provider fetch.
 Không gọi paid provider, inject GPS, mở native receiver hoặc kiểm nghe voice trong lượt này.
 Fixture không chứng minh full native journey/arrival, audible TTS hay staging account E2E.
 Live command ở trên cần quyền gọi provider và điều khiển emulator được cấp riêng.
+
+Station suggestions: [ADR-0025](../../docs/adr/0025-arrival-soc-optional-energy.md) replaces default target80 with optional target SoC and actual-road arrival reserve. Local fixture evidence does not establish device/staging accuracy.
+
+Client/server compatibility requires the matching target-SoC contract. Do not invent a default target or silently discard user intent. Active-session time-left bulk80 remains independent. Local disposable PostgreSQL evidence is not device/staging acceptance; runtime rebuild/install/restart remains with primary after review.
