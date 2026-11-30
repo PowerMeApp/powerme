@@ -34,6 +34,7 @@ import type { PoolClient } from 'pg';
 import type { Db } from '../db/db.module.js';
 import { chargeTransaction } from '../sessions/charge-sql.js';
 import { databaseId, DriverApiError } from './driver-auth.js';
+import { SPEC_CONFIDENCE_SQL } from '../sessions/vehicle-fit.js';
 
 const BASE = '/api/driver/v1';
 /** Cột `vehicles.plate_number` là varchar(12). */
@@ -52,7 +53,8 @@ export const VEHICLE_JSON = `jsonb_build_object('vehicle_id',v.id::text,'plate_n
   'is_default',v.is_default,'vehicle_model_id',m.id::text,'brand',m.brand,'model_name',m.model_name,
   'connector_type',m.connector_type,'is_vinfast',m.is_vinfast,
   'battery_capacity_kwh',m.battery_capacity_kwh::float8,'rated_range_km',m.rated_range_km,
-  'max_dc_kw',m.max_dc_kw::float8,'image_url',m.image_url,'image_credit',m.image_credit)`;
+  'max_dc_kw',m.max_dc_kw::float8,'image_url',m.image_url,'image_credit',m.image_credit,
+  'spec_source',m.spec_source,'spec_confidence',${SPEC_CONFIDENCE_SQL})`;
 
 export interface NormalizedPlate {
   /** Dạng lưu và hiển thị: in hoa, không khoảng trắng, giữ `-` `.`. */
@@ -146,10 +148,12 @@ export async function handleVehicleRoute(
 async function listModels(db: Db) {
   return (
     await db.$client.query(
-      `SELECT id::text AS vehicle_model_id,brand,model_name,connector_type,is_vinfast,
-         battery_capacity_kwh::float8 AS battery_capacity_kwh,rated_range_km,max_dc_kw::float8 AS max_dc_kw,
-         image_url,image_credit
-       FROM vehicle_models ORDER BY brand,model_name,id`,
+      // QA-24: chỉ mẫu còn hiệu lực; kèm nguồn thông số và mức tin cậy.
+      `SELECT m.id::text AS vehicle_model_id,m.brand,m.model_name,m.connector_type,m.is_vinfast,
+         m.battery_capacity_kwh::float8 AS battery_capacity_kwh,m.rated_range_km,m.max_dc_kw::float8 AS max_dc_kw,
+         m.image_url,m.image_credit,m.spec_source,m.spec_source_url,
+         ${SPEC_CONFIDENCE_SQL} AS spec_confidence
+       FROM vehicle_models m WHERE m.is_active ORDER BY m.brand,m.model_name,m.id`,
     )
   ).rows;
 }
@@ -181,7 +185,10 @@ async function addVehicle(db: Db, driverId: string, body: Record<string, unknown
   try {
     return await chargeTransaction(db, async (c) => {
       await lockDriver(c, driverId);
-      if (!(await c.query('SELECT 1 FROM vehicle_models WHERE id=$1', [modelId])).rowCount)
+      if (
+        !(await c.query('SELECT 1 FROM vehicle_models WHERE id=$1 AND is_active', [modelId]))
+          .rowCount
+      )
         throw new DriverApiError(400, 'unknown_vehicle_model');
       if (
         (

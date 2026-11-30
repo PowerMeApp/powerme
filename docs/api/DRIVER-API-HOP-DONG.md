@@ -847,6 +847,59 @@ Vì vậy app luôn ghi "khoảng". Thời gian còn lại có cấu trúc (`tim
 
 **Riêng tư.** Bản tin không có VIN hay EVCCID. CSMS không lưu định danh xe từ trụ.
 
+## 18c. QA-24 — thông số mẫu xe có nguồn và mức tin cậy (cho Sơn, màn thêm xe và màn gợi ý trạm)
+
+**Thay đổi** (OpenAPI 0.26.0, migration 0037). Không có route mới cho tài xế; client cũ gặp trường lạ thì bỏ qua.
+
+- `GET /vehicle-models`:
+  - chỉ trả mẫu **còn hiệu lực** (Admin ẩn được mẫu cũ);
+  - mỗi mẫu có thêm `spec_source`, `spec_source_url`, `spec_confidence`;
+  - tài xế **chọn thẳng một mẫu** trong danh sách (Sơn chốt 30/11), không có cấp hãng → mẫu → phiên bản.
+- Xe của tài xế (`/me`, `POST /vehicles`, `PATCH /vehicles/{id}`) có thêm `spec_source` và `spec_confidence`.
+- Gợi ý / tìm trạm: kết quả có thêm `vehicle_spec_confidence`. Mọi ước tính của trang (tầm đi, thời gian
+  sạc, chi phí tối đa) đều dựa trên thông số của mẫu xe đang chọn.
+- `POST /vehicles` với mẫu đã bị ẩn → 400 `unknown_vehicle_model`, như mẫu không tồn tại. Xe đã thêm
+  từ trước vẫn giữ nguyên.
+
+```json
+"spec_source": "manufacturer",
+"spec_source_url": "https://vinfastauto.com/vn_vi/vf-8",
+"spec_confidence": { "level": "high", "reasons": [] }
+```
+
+**Mức tin cậy.** CSMS tính bằng hàm `vehicle_spec_confidence`, app không tự tính:
+
+1. Điểm gốc theo nguồn: hãng công bố 2, bên thứ ba 1, ước lượng hoặc chưa xác minh 0.
+2. Trừ 1 điểm cho mỗi thông số lõi bị thiếu: pin, tầm đi, công suất DC (xe AC `type2` không cần công suất DC).
+3. Quy ra mức: ≥ 2 là `high`, 1 là `medium`, ≤ 0 là `low`.
+
+**Câu gợi ý trên app.**
+
+| `level` | App hiển thị (cạnh ước tính) |
+|---|---|
+| `high` | "Tin cậy cao" |
+| `medium` | "Tin cậy trung bình" |
+| `low` | "Tham khảo" (thông số chưa được xác minh) |
+
+Muốn giải thích thêm thì dịch `reasons`:
+
+| Mã | Câu |
+|---|---|
+| `source_third_party` | nguồn bên thứ ba |
+| `source_estimate` | chỉ là ước lượng |
+| `source_unverified` | chưa xác minh nguồn |
+| `missing_battery` | thiếu dung lượng pin |
+| `missing_range` | thiếu tầm đi |
+| `missing_dc_power` | thiếu công suất DC |
+
+Nếu có `spec_source_url`, màn chọn xe có thể hiện link "Nguồn".
+
+**Dữ liệu sau deploy.** Mọi mẫu có sẵn đều ở `unverified` (mức thấp) cho tới khi Admin điền nguồn ở màn
+"Mẫu xe" trên dashboard. Migration không tự gán nguồn cho dữ liệu seed.
+
+**Trạm chỉ dành cho VinFast.** Staging đã ẩn 3 trạm loại này (30/11), nên nút "Hiện thêm trạm VinFast" trên
+app không còn tác dụng và có thể bỏ.
+
 ## 19. T96 — Navigation SDK Android foreground
 
 Mở rộng được người dùng duyệt 28/11/2026; backend local, chưa nghiệm thu native SDK.
