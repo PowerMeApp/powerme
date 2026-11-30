@@ -28,6 +28,14 @@ export const optionalKw = (message: string) =>
 
 export const CONNECTOR_TYPES = ['ccs2', 'chademo', 'gbt', 'type2'] as const;
 
+/** Tên loại đầu nối trên màn 19 và hộp thoại sửa thông số (QA-23). */
+export const CONNECTOR_LABEL: Record<(typeof CONNECTOR_TYPES)[number], string> = {
+  ccs2: 'CCS2',
+  chademo: 'CHAdeMO',
+  gbt: 'GB/T',
+  type2: 'Loại 2 (châu Âu)',
+};
+
 export const onboardSchema = z.object({
   serial_number: serialField,
   site_id: z.string().min(1, 'Chọn một trạm sạc'),
