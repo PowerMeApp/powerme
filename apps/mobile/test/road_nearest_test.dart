@@ -489,7 +489,7 @@ void main() {
       await origin.tap(tester, 'open-suggestions');
       await centeredTap(tester, find.byKey(const Key('submit-smart-search')));
       final unavailable = find.textContaining(
-        'Chưa xác nhận được trạm gần nhất theo đường bộ',
+        'Chưa lấy được đường đi đến các trạm. Hãy thử lại.',
       );
       await tester.scrollUntilVisible(
         unavailable,
@@ -498,12 +498,11 @@ void main() {
       );
       expect(unavailable, findsOneWidget);
       expect(find.text('Không tìm thấy trạm tương thích.'), findsNothing);
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('retry-road-nearest')),
-        120,
-        scrollable: find.byType(Scrollable).first,
-      );
-      expect(find.byKey(const Key('retry-road-nearest')), findsOneWidget);
+      final beforeRetry = origin.smart(http).length;
+      await centeredTap(tester, find.widgetWithText(OutlinedButton, 'Thử lại'));
+      expect(origin.smart(http), hasLength(beforeRetry + 1));
+      expect(unavailable, findsOneWidget);
+      expect(find.text('Không tìm thấy trạm tương thích.'), findsNothing);
     },
   );
   testWidgets(

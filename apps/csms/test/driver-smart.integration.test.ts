@@ -370,10 +370,9 @@ function withoutEstimateClocks(value: unknown): any {
     expect(calls).toBe(0);
   });
 
-  it('[TC-F03-02 regression] returns brief on the deadline while shared Route work is pending', async () => {
+  it('[TC-F03-02 regression] returns unavailable at the deadline while all shared Routes are pending', async () => {
     resetListener({}, 10000);
     const path = search(smartRoad);
-    const brief = await get(path);
     let finishRoute!: (value: Response) => void;
     const routeResponse = new Promise<Response>((resolve) => {
       finishRoute = resolve;
@@ -381,9 +380,13 @@ function withoutEstimateClocks(value: unknown): any {
     routeSummary = async () => (await routeResponse).clone();
     try {
       const result = await get(path + consent);
-      expect(withoutEstimateClocks(result)).toMatchObject({
+      expect(result).toMatchObject({
         status: 200,
-        body: withoutEstimateClocks(brief.body),
+        body: {
+          ranking_source: 'unavailable',
+          items: [],
+          route_coverage: { candidates: 3, succeeded: 0, unavailable: 3, partial: false },
+        },
       });
       expect(calls).toBe(2);
     } finally {
@@ -391,23 +394,43 @@ function withoutEstimateClocks(value: unknown): any {
     }
   });
 
-  it.each(['no_route', 'network', '429', 'partial'])(
-    '[TC-F03-02 regression] returns complete brief fallback on %s',
+  it('[TC-F03-02 regression] retains the successful smart route when other candidates fail', async () => {
+    routeSummary = async (input) => {
+      const east = Number(new URL(String(input)).searchParams.getAll('point')[1]!.split(',')[1]);
+      return east > 0.1 ? summary(1000, 120000) : Response.json({ code: 'ZERO_RESULTS' });
+    };
+    const result = await get(search(smartRoad + consent));
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      ranking_source: 'vietmap_route',
+      total: 1,
+      route_coverage: { candidates: 3, succeeded: 1, unavailable: 2, partial: true },
+    });
+    expect(result.body.items).toHaveLength(1);
+    expect(result.body.items[0]).toMatchObject({
+      site_id: fixture.sites[2]!.id,
+      road_estimate: { distance_m: 1000, duration_s: 120, computed_at: expect.any(String) },
+      est_drive_min: 2,
+      est_wait_min: 0,
+      est_total_min: 2,
+    });
+    expect(calls).toBe(3);
+  });
+  it.each(['no_route', 'network', '429'])(
+    '[TC-F03-02 regression] exposes unavailable when all smart routes fail with %s',
     async (failure) => {
-      const brief = await get(search(smartRoad));
-      if (failure === 'partial') {
-        routeSummary = async () =>
-          calls === 1 ? summary(1000, 5000) : Response.json({ code: 'ZERO_RESULTS' });
-      } else {
-        fault = failure;
-      }
+      fault = failure;
       const result = await get(search(smartRoad + consent));
-      expect(calls).toBeGreaterThan(0);
-      expect(withoutEstimateClocks(result)).toMatchObject({
+      expect(result).toMatchObject({
         status: 200,
-        body: withoutEstimateClocks(brief.body),
+        body: {
+          ranking_source: 'unavailable',
+          items: [],
+          total: 0,
+          route_coverage: { candidates: 3, succeeded: 0, unavailable: 3, partial: false },
+        },
       });
-      expect(result.body.items.every((site: any) => !('road_estimate' in site))).toBe(true);
+      expect(calls).toBe(3);
     },
   );
 
@@ -543,13 +566,34 @@ function withoutEstimateClocks(value: unknown): any {
       [...fixture.sites].map((x) => x.id).sort((a, b) => Number(a) - Number(b)),
     );
   });
-  it.each(['partial', 'timeout', '429', 'no_route'])(
+  it('road-nearest without SoC retains a successful route when other candidates fail', async () => {
+    routeSummary = async (input) => {
+      const east = Number(new URL(String(input)).searchParams.getAll('point')[1]!.split(',')[1]);
+      return east > 0.1 ? summary(1000, 120000) : Response.json({ code: 'ZERO_RESULTS' });
+    };
+    const got = await get(search('&sort=smart&location_consent=true'));
+    expect(got.status).toBe(200);
+    expect(got.body).toMatchObject({
+      selection_mode: 'road_nearest',
+      ranking_source: 'vietmap_route',
+      total: 1,
+      route_coverage: { candidates: 3, succeeded: 1, unavailable: 2, partial: true },
+    });
+    expect(got.body.nearest_unavailable_reason).toBeUndefined();
+    expect(got.body.items).toHaveLength(1);
+    expect(got.body.items[0]).toMatchObject({
+      site_id: fixture.sites[2]!.id,
+      road_estimate: { distance_m: 1000, duration_s: 120, computed_at: expect.any(String) },
+      est_drive_min: null,
+      est_total_min: null,
+      reach: null,
+    });
+    expect(calls).toBe(3);
+  });
+  it.each(['timeout', '429', 'no_route'])(
     'road-nearest exposes unavailable on %s instead of a brief nearest list',
     async (failure) => {
-      if (failure === 'partial')
-        routeSummary = async () =>
-          calls === 1 ? summary(1000, 10000) : Response.json({ code: 'ZERO_RESULTS' });
-      else fault = failure;
+      fault = failure;
       const got = await get(search('&sort=smart&location_consent=true'));
       expect(got.status).toBe(200);
       expect(got.body).toMatchObject({
@@ -557,6 +601,7 @@ function withoutEstimateClocks(value: unknown): any {
         total: 0,
         ranking_source: 'unavailable',
         nearest_unavailable_reason: 'provider_unavailable',
+        route_coverage: { candidates: 3, succeeded: 0, unavailable: 3, partial: false },
       });
       expect(calls).toBeGreaterThan(0);
       expect(calls).toBeLessThanOrEqual(3);
@@ -1068,10 +1113,12 @@ function withoutEstimateClocks(value: unknown): any {
       )
     )[0].id;
     try {
-      const brief = (await get(search(smartRoad))).body.items.find(
-        (s: any) => s.site_id === site.id,
-      );
-      expect(brief.best_connector_id).toBeNull();
+      const withoutConsent = await get(search(smartRoad));
+      expect(withoutConsent).toMatchObject({
+        status: 200,
+        body: { ranking_source: 'unavailable', items: [], total: 0 },
+      });
+      expect(calls).toBe(0);
       routeSummary = async () => summary(1000, 1800000);
       const actual = (await get(search(smartRoad + consent))).body.items.find(
         (s: any) => s.site_id === site.id,

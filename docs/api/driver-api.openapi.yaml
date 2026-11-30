@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Driver API
-  version: 0.26.0
+  version: 0.26.1
   summary: Hợp đồng REST cho app tài xế (T77, phiếu v1.3 §3.2g)
   description: |
     Hợp đồng giữa CSMS (WP2) và app tài xế Flutter (WP3) cho trạng thái súng sạc, thời gian còn lại,
@@ -876,8 +876,8 @@ paths:
         but duration/total remain null (taper_model_unavailable). Actual-road arrival SoC uses nominal catalog
         capacity/rated-range conservative baseline (.75 once), explicitly uncalibrated.
         Select at most six operational compatible coordinate-bearing candidates by straight-line
-        distance and ID, explicit radius only. Complete Vietmap routes establish arrival/wait.
-        Missing routes leave reach and total unknown (ranking_source unavailable), never aerial road.
+        distance and ID, explicit radius only. Successful individual Vietmap routes establish arrival/wait.
+        Missing routes are excluded individually; route_coverage reports partial success. Never substitute aerial distance.
         Reach ok>=10%, tight>=5%, risky>0, unknown distinct; exclude unreachable<=0.
         Within class known total precedes incomplete duration, then congestion with full batch
         coverage, road distance and numeric ID. No-SoC road_nearest still returns explicit
@@ -2733,10 +2733,19 @@ components:
         nearest_unavailable_reason:
           type: string
           enum: [no_location, location_consent_required, provider_unavailable, no_candidates]
+        route_coverage:
+          type: object
+          description: Optional routing coverage before reach filtering and pagination; nearest only within successful routes of the bounded shortlist.
+          required: [candidates, succeeded, unavailable, partial]
+          properties:
+            candidates: { type: integer, minimum: 0, maximum: 6 }
+            succeeded: { type: integer, minimum: 0, maximum: 6 }
+            unavailable: { type: integer, minimum: 0, maximum: 6 }
+            partial: { type: boolean }
         ranking_source:
           type: string
           enum: [vietmap_route, brief, unavailable]
-          description: 'smart giữ Vietmap/brief semantics cũ. road_nearest chỉ trả Vietmap khi đủ toàn bộ shortlist; mọi failure trả unavailable, không brief nearest.'
+          description: 'vietmap_route means at least one valid candidate route; partial coverage is explicit. All routes unavailable returns unavailable and empty items; never brief nearest.'
         items:
           type: array
           items: { $ref: '#/components/schemas/Station' }

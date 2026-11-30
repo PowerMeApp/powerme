@@ -125,6 +125,6 @@ it('partial or invalid road batch cannot create a valid arrival forecast', async
     { distance_m: NaN, duration_s: 1, computed_at: '2026-11-30T00:00:00Z' },
   ]);
   expect(out.ranking_source).toBe('unavailable');
-  expect(out.items[0]).toMatchObject({ reach: 'unknown', est_total_min: null });
-  expect(out.items[0]!.road_estimate).toBeUndefined();
+  expect(out.items).toEqual([]);
+  expect(out.nearest_unavailable_reason).toBe('provider_unavailable');
 });

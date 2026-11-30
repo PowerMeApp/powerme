@@ -13,6 +13,7 @@ import { LoyaltyService } from '../src/billing/loyalty.service.js';
  * Needs DATABASE_URL (skipped without it); resets the schema of that database.
  */
 import { Logger } from '@nestjs/common';
+import { VietmapAdapter } from '../src/driver/vietmap.js';
 import { loadConfig, type CsmsConfig } from '../src/config.js';
 import { ConsoleCommands } from '../src/console/console.commands.js';
 import { ConsoleQueries } from '../src/console/console.queries.js';
@@ -219,9 +220,20 @@ describeDb('FE-17 driver fault report (UC-CHG-05, BR-P42, STM-6 t8)', () => {
     await report(drivers[0]!);
     await report(drivers[1]!);
     expect(await listedConnectors()).toEqual([2]);
-    expect(
-      await listedConnectors('&sort=smart&soc_percent=40&latitude=10.77&longitude=106.69'),
-    ).toEqual([2]);
+    const route = jest.spyOn(VietmapAdapter.prototype, 'route').mockResolvedValue({
+      distance_m: 1500,
+      duration_s: 180,
+    });
+    try {
+      expect(
+        await listedConnectors(
+          '&sort=smart&soc_percent=40&latitude=10.77&longitude=106.69&location_consent=true',
+        ),
+      ).toEqual([2]);
+      expect(route).toHaveBeenCalledTimes(1);
+    } finally {
+      route.mockRestore();
+    }
     const qr = await http(
       'GET',
       `/connectors/by-code/FE17-CP/1?vehicle_id=${vehicles[0]}`,

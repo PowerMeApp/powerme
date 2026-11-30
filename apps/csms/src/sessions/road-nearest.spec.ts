@@ -3,7 +3,7 @@ import {
   type StationSearchResult,
   type SearchStation,
 } from './station-search.js';
-import { EMPTY_SMART_FIELDS } from './smart-search.js';
+import { DEFAULT_SMART_SEARCH, EMPTY_SMART_FIELDS } from './smart-search.js';
 const at = '2026-11-29T08:00:00.000Z';
 const station = (id: number): SearchStation =>
   ({
@@ -50,18 +50,15 @@ it('ties use duration then numeric ID, never wait or charge', async () => {
   );
   expect(got.items.map((s) => s.site_id)).toEqual(['3', '2', '10']);
 });
-it.each([undefined, [], [{ distance_m: 1, duration_s: 1, computed_at: at }]])(
-  'failed/partial routes cannot become a nearest list',
-  async (roads) => {
-    const got = await rankStationResults(result(), async () => roads);
-    expect(got).toMatchObject({
-      items: [],
-      total: 0,
-      ranking_source: 'unavailable',
-      nearest_unavailable_reason: 'provider_unavailable',
-    });
-  },
-);
+it.each([undefined, []])('all failed routes cannot become a nearest list', async (roads) => {
+  const got = await rankStationResults(result(), async () => roads);
+  expect(got).toMatchObject({
+    items: [],
+    total: 0,
+    ranking_source: 'unavailable',
+    nearest_unavailable_reason: 'provider_unavailable',
+  });
+});
 it('missing consent never invokes routing or exposes straight-line nearest', async () => {
   expect(await rankStationResults(result())).toMatchObject({
     items: [],
@@ -108,4 +105,58 @@ it('cancelling one nearest caller leaves shared work/cache usable by another', a
     distance_m: 1000,
   });
   expect(route).toHaveBeenCalledTimes(1);
+});
+
+it('keeps route slots associated with stations and reports partial coverage', async () => {
+  const got = await rankStationResults(result(), async () => [
+    null,
+    { distance_m: 900, duration_s: 90, computed_at: at },
+    null,
+    { distance_m: 200, duration_s: 60, computed_at: at },
+  ]);
+  expect(got.items.map((s) => s.site_id)).toEqual(['4', '2']);
+  expect(got.route_coverage).toEqual({
+    candidates: 6,
+    succeeded: 2,
+    unavailable: 4,
+    partial: true,
+  });
+  expect(got.ranking_source).toBe('vietmap_route');
+});
+it('no candidates makes no provider request', async () => {
+  const route = jest.fn();
+  expect(await rankStationResults({ ...result(), items: [] }, route)).toMatchObject({
+    nearest_unavailable_reason: 'no_candidates',
+  });
+  expect(route).not.toHaveBeenCalled();
+});
+
+it('smart partial routes preserve reach priority and unknown wait, and distinguish all unreachable', async () => {
+  const r = result();
+  r.selection_mode = 'smart';
+  r.items = [station(1), station(2), station(3)];
+  r.estimate = {
+    soc_percent: 50,
+    capacity_kwh: 60,
+    rated_range_km: 300,
+    est_range_km: 112.5,
+    assumptions: { ...DEFAULT_SMART_SEARCH },
+  };
+  const ranked = await rankStationResults(r, async () => [
+    { distance_m: 100000, duration_s: 1, computed_at: at },
+    null,
+    { distance_m: 1000, duration_s: 120, computed_at: at },
+  ]);
+  expect(ranked.items.map((s) => s.site_id)).toEqual(['3', '1']);
+  expect(ranked.items[0]!.est_wait_min).toBeNull();
+  expect(ranked.items[0]!.est_total_min).toBeNull();
+  expect(ranked.route_coverage?.partial).toBe(true);
+  r.estimate.soc_percent = 0;
+  const empty = await rankStationResults(r, async (c) =>
+    c.map(() => ({ distance_m: 1000, duration_s: 60, computed_at: at })),
+  );
+  expect(empty.items).toEqual([]);
+  expect(empty.ranking_source).toBe('vietmap_route');
+  expect(empty.nearest_unavailable_reason).toBeUndefined();
+  expect(empty.route_coverage?.succeeded).toBe(3);
 });

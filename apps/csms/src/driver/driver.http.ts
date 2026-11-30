@@ -518,6 +518,7 @@ export function createDriverListener(
             })),
           })),
           estimate: result.estimate,
+          ...(result.route_coverage ? { route_coverage: result.route_coverage } : {}),
           ...(result.selection_mode ? { selection_mode: result.selection_mode } : {}),
           ...(result.candidate_policy ? { candidate_policy: result.candidate_policy } : {}),
           ...(result.nearest_unavailable_reason

@@ -112,6 +112,7 @@ class StationSearchPage {
     this.rankingSource,
     this.selectionMode,
     this.nearestUnavailable,
+    this.routeCoverage,
   });
 
   final List<StationSearchHit> items;
@@ -123,6 +124,8 @@ class StationSearchPage {
   final StationRankingSource? rankingSource;
   final StationSelectionMode? selectionMode;
   final NearestUnavailable? nearestUnavailable;
+  final ({int candidates, int succeeded, int unavailable, bool partial})?
+  routeCoverage;
 
   bool get confirmedRoadNearest =>
       selectionMode == StationSelectionMode.roadNearest &&

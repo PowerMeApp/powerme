@@ -31,54 +31,80 @@ export class RoadDiscovery {
     from: Coordinate,
     candidates: readonly SearchStation[],
     caller: AbortSignal,
-  ): Promise<RoadEstimate[] | undefined> {
-    const controller = new AbortController();
-    const signal = AbortSignal.any([
-      caller,
-      controller.signal,
-      AbortSignal.timeout(RANKING_DEADLINE_MS),
-    ]);
-    const roads: RoadEstimate[] = [];
+  ): Promise<(RoadEstimate | null)[] | undefined> {
+    const started = Date.now();
+    const signal = AbortSignal.any([caller, AbortSignal.timeout(RANKING_DEADLINE_MS)]);
+    const roads: (RoadEstimate | null)[] = candidates.map(() => null);
+    const failures: { site_id: string; reason: string; status?: number; duration_ms: number }[] =
+      [];
+    const completed: { site_id: string; duration_ms: number; cached: boolean }[] = [];
     let next = 0;
     const worker = async () => {
       while (!signal.aborted && next < candidates.length) {
         const index = next++;
         const station = candidates[index]!;
-        const destination = {
-          latitude: Number(station.latitude),
-          longitude: Number(station.longitude),
-        };
-        if (
-          station.latitude === null ||
-          station.longitude === null ||
-          !Number.isFinite(destination.latitude) ||
-          !Number.isFinite(destination.longitude) ||
-          Math.abs(destination.latitude) > 90 ||
-          Math.abs(destination.longitude) > 180
-        )
-          throw new ProviderUnavailable('no_route');
-        const { value, computed_at } = await this.cache.run(
-          driver,
-          JSON.stringify(['ranking-road', station.site_id, from, destination]),
-          () => this.provider.route(from, destination),
-          signal,
-          'ranking',
-        );
-        roads[index] = { ...value, computed_at };
+        const attempt = Date.now();
+        try {
+          const destination = {
+            latitude: Number(station.latitude),
+            longitude: Number(station.longitude),
+          };
+          if (
+            station.latitude === null ||
+            station.longitude === null ||
+            !Number.isFinite(destination.latitude) ||
+            !Number.isFinite(destination.longitude) ||
+            Math.abs(destination.latitude) > 90 ||
+            Math.abs(destination.longitude) > 180
+          )
+            throw new ProviderUnavailable('no_route');
+          const { value, computed_at, cached } = await this.cache.run(
+            driver,
+            JSON.stringify(['ranking-road', station.site_id, from, destination]),
+            () => this.provider.route(from, destination),
+            signal,
+            'ranking',
+          );
+          roads[index] = { ...value, computed_at };
+          completed.push({ site_id: station.site_id, duration_ms: Date.now() - attempt, cached });
+        } catch (error) {
+          if (
+            !(error instanceof ProviderUnavailable) &&
+            !(error instanceof DriverApiError && error.status === 429)
+          )
+            throw error;
+          failures.push({
+            site_id: station.site_id,
+            reason: caller.aborted
+              ? 'cancelled'
+              : error instanceof ProviderUnavailable
+                ? error.reason
+                : error.code,
+            status: error instanceof ProviderUnavailable ? error.httpStatus : error.status,
+            duration_ms: Date.now() - attempt,
+          });
+        }
       }
     };
-    try {
-      await Promise.all(Array.from({ length: RANKING_CONCURRENCY }, () => worker()));
-      return signal.aborted ? undefined : roads;
-    } catch (error) {
-      controller.abort();
-      if (
-        error instanceof ProviderUnavailable ||
-        (error instanceof DriverApiError && error.status === 429)
-      )
-        return undefined;
-      throw error;
-    }
+    await Promise.all(Array.from({ length: RANKING_CONCURRENCY }, () => worker()));
+    // Keep index association, including slots not attempted before the deadline.
+    const succeeded = roads.filter((road) => road !== null).length;
+    console.info(
+      JSON.stringify({
+        event: 'station_routing',
+        candidates: candidates.length,
+        succeeded,
+        unavailable: candidates.length - succeeded,
+        attempted: next,
+        duration_ms: Date.now() - started,
+        cancelled: caller.aborted,
+        deadline_reached: signal.aborted && !caller.aborted,
+        completed,
+        failures,
+        not_attempted_site_ids: candidates.slice(next).map((s) => s.site_id),
+      }),
+    );
+    return caller.aborted ? undefined : roads;
   }
 
   async route(

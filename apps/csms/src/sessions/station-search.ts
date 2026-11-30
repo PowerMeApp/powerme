@@ -89,6 +89,7 @@ export interface RoadEstimate {
   congested_distance_m?: number;
 }
 export interface StationSearchResult {
+  route_coverage?: { candidates: number; succeeded: number; unavailable: number; partial: boolean };
   estimate: {
     soc_percent: number;
     est_range_km: number | null;
@@ -114,7 +115,7 @@ export interface StationSearchResult {
 
 export type EstimateStationRoads = (
   candidates: readonly SearchStation[],
-) => Promise<readonly RoadEstimate[] | undefined>;
+) => Promise<readonly (RoadEstimate | null)[] | undefined>;
 
 export async function searchStations(
   c: PoolClient,
@@ -411,25 +412,18 @@ export async function rankStationResults(
       .filter((s) => s.distance_m !== null)
       .sort((a, b) => a.distance_m! - b.distance_m! || compareIds(a.site_id, b.site_id))
       .slice(0, ROAD_CANDIDATE_LIMIT);
-    if (!candidates.length) return unavailable('no_candidates');
+    if (!candidates.length)
+      return {
+        ...unavailable('no_candidates'),
+        route_coverage: routeCoverage(candidates, undefined),
+      };
     const roads = await estimateRoads(candidates);
-    if (
-      !roads ||
-      roads.length !== candidates.length ||
-      roads.some(
-        (r) =>
-          !r ||
-          !Number.isFinite(r.distance_m) ||
-          r.distance_m < 0 ||
-          !Number.isFinite(r.duration_s) ||
-          r.duration_s < 0,
-      )
-    )
-      return unavailable('provider_unavailable');
-    const ranked = candidates.map((station, index) => ({
-      ...station,
-      road_estimate: roads[index]!,
-    }));
+    const coverage = routeCoverage(candidates, roads);
+    if (!coverage.succeeded)
+      return { ...unavailable('provider_unavailable'), route_coverage: coverage };
+    const ranked = candidates.flatMap((station, index) =>
+      validRoad(roads?.[index]) ? [{ ...station, road_estimate: roads![index]! }] : [],
+    );
     ranked.sort(
       (a, b) =>
         a.road_estimate.distance_m - b.road_estimate.distance_m ||
@@ -439,6 +433,7 @@ export async function rankStationResults(
     return {
       ...result,
       ranking_source: 'vietmap_route',
+      route_coverage: coverage,
       nearest_unavailable_reason: undefined,
       total: ranked.length,
       items: ranked.slice((page - 1) * pageSize, page * pageSize),
@@ -459,19 +454,12 @@ export async function rankStationResults(
     .sort((a, b) => a.distance_m! - b.distance_m! || compareIds(a.site_id, b.site_id))
     .slice(0, ROAD_CANDIDATE_LIMIT);
   const roads = estimateRoads && candidates.length ? await estimateRoads(candidates) : undefined;
-  const usable =
-    roads?.length === candidates.length &&
-    roads.every(
-      (r) =>
-        r &&
-        Number.isFinite(r.distance_m) &&
-        r.distance_m >= 0 &&
-        Number.isFinite(r.duration_s) &&
-        r.duration_s >= 0,
-    );
+  const coverage = routeCoverage(candidates, roads);
+  const usable = coverage.succeeded > 0;
   const items = candidates
-    .map((s, i): SearchStation => {
-      const road = usable ? roads![i]! : undefined;
+    .map((s, i): SearchStation | undefined => {
+      const road = validRoad(roads?.[i]) ? roads![i]! : undefined;
+      if (!road) return undefined;
       const cfg = estimate?.assumptions ?? DEFAULT_SMART_SEARCH;
       const forecast = arrivalForecast(
         estimate?.soc_percent ?? NaN,
@@ -538,13 +526,25 @@ export async function rankStationResults(
             : null,
       };
     })
-    .filter((s) => s.reach !== 'unreachable');
+    .filter((s): s is SearchStation => s !== undefined && s.reach !== 'unreachable');
   items.sort((a, b) =>
-    compareRank(a, b, !!usable && roads!.every((r) => r.congested_distance_m !== undefined)),
+    compareRank(
+      a,
+      b,
+      usable && items.every((s) => s.road_estimate?.congested_distance_m !== undefined),
+    ),
   );
   return {
     ...result,
     ranking_source: usable ? 'vietmap_route' : 'unavailable',
+    route_coverage: coverage,
+    nearest_unavailable_reason: !candidates.length
+      ? 'no_candidates'
+      : !estimateRoads
+        ? 'location_consent_required'
+        : !usable
+          ? 'provider_unavailable'
+          : undefined,
     total: items.length,
     items: items.slice((page - 1) * pageSize, page * pageSize),
   };
@@ -573,4 +573,27 @@ function compareNullable(a: number | null, b: number | null): number {
 }
 function compareIds(a: string, b: string): number {
   return BigInt(a) < BigInt(b) ? -1 : BigInt(a) > BigInt(b) ? 1 : 0;
+}
+
+function validRoad(road: RoadEstimate | null | undefined): road is RoadEstimate {
+  return (
+    !!road &&
+    Number.isFinite(road.distance_m) &&
+    road.distance_m >= 0 &&
+    Number.isFinite(road.duration_s) &&
+    road.duration_s >= 0 &&
+    Number.isFinite(Date.parse(road.computed_at))
+  );
+}
+function routeCoverage(
+  candidates: readonly SearchStation[],
+  roads: readonly (RoadEstimate | null)[] | undefined,
+) {
+  const succeeded = candidates.reduce((n, _, i) => n + Number(validRoad(roads?.[i])), 0);
+  return {
+    candidates: candidates.length,
+    succeeded,
+    unavailable: candidates.length - succeeded,
+    partial: succeeded > 0 && succeeded < candidates.length,
+  };
 }

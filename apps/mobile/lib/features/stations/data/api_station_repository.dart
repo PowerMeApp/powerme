@@ -126,7 +126,32 @@ class ApiStationRepository
       }),
     );
     final estimate = json['estimate'];
+    final coverage = json['route_coverage'];
+    final coverageMap = coverage == null ? null : _object(coverage);
+    final candidates = coverageMap == null
+        ? null
+        : _requiredInt(coverageMap['candidates']);
+    final succeeded = coverageMap == null
+        ? null
+        : _requiredInt(coverageMap['succeeded']);
+    final unavailable = coverageMap == null
+        ? null
+        : _requiredInt(coverageMap['unavailable']);
+    if (coverageMap != null &&
+        (candidates! > 6 ||
+            succeeded! + unavailable! != candidates ||
+            coverageMap['partial'] != (succeeded > 0 && unavailable > 0))) {
+      throw _malformed;
+    }
     final page = StationSearchPage(
+      routeCoverage: coverageMap == null
+          ? null
+          : (
+              candidates: candidates!,
+              succeeded: succeeded!,
+              unavailable: unavailable!,
+              partial: coverageMap['partial'] as bool,
+            ),
       items: hits,
       total: total,
       page: query.page,
