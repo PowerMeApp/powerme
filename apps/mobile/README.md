@@ -1,5 +1,26 @@
 # @powerme/mobile — App tài xế PowerMe (WP3)
 
+## T205 — charging capability, 30/11/2026
+
+Mobile-only implementation from freshly fetched main `3728b6a` on `wp3/t205-thong-so-xe-tru`. Station and QR confirmation share optional charger model/voltage/current/effective capability; both progress layouts show current SoC, approximate receiving capability, server limiter and optional bulk-target timing. Capability is not measured power; a passed bulk milestone does not end charging. Missing fields keep old UI, malformed children degrade independently, schema integer fields reject fractions, zero is preserved and future limiters are neutral. Server est_minutes_to_full is retained in domain only. No §18c confidence/backend/dependency/guard/time-left authority changes.
+
+Research/source comparison and architecture trace: docs/architecture.md T205; view/acceptance trace: docs/screens.md T205. Public config examples copied only to ignored local test assets; no secrets copied. Existing locked packages resolved with `flutter pub get --offline --enforce-lockfile`, PUB_CACHE `E:/MobileDev/PubCache`, SDK `E:/MobileDev/Flutter`, process-local TEMP/TMP `E:/Project/PowerMe/.review`. No staging/provider/live charging calls, commit, push or deployment. Tests use fixtures only.
+
+Local verification: **14 new T205 tests** plus **104 focused regressions** passed across the focused batch and corrected screen-test rerun (118 distinct checks). Early test-only failures were an untyped empty-map fixture, nullable fixture response, offscreen lookup and incorrect test route `/charging`; fixed to typed JSON fixtures, existing reveal helper and `/scan`. No product regression fixes were needed. Final `flutter analyze --no-pub` clean; `dart format --output=none --set-exit-if-changed lib test tool` 265 files/0 changes; git diff --check clean. Full suite run once: **631 passed, 0 failed**, 4m24s. Product code was unchanged during the run; the final optional capture-helper test addition was verified separately (11/11), followed by clean analyzer/format checks.
+
+Bounded offscreen render: reused existing `tool/capture_phase2_test.dart` capture helper from the new readout tests, no new harness/app launch. All 11 parser/readout tests passed in capture mode. **8 PNGs actually opened and inspected** (4 VI/EN profiles at 390px/100%, 320px/200%, top/bottom expanded readouts), SDK Roboto/MaterialIcons loaded. Narrow English wraps and scrolls to the milestone disclaimer; Vietnamese wraps voltage units normally. These are isolated themed readouts with the Flutter debug ribbon, not whole-screen/device/font/Start/Stop visual acceptance. 48dp disclosure checked in all eight VI/EN 320/390px × 100/200% widget profiles; existing start/stop regression tests retain their assertions. Frames: `.dart_tool/t205-frames/`; suite log: `.dart_tool/t205-full-test.log` (ignored). No native/emulator/iOS/staging/screen-reader or real charging evidence claimed.
+
+Commands (mobile directory):
+
+```sh
+flutter test --no-pub --concurrency=1 --reporter expanded test/charging_capability_test.dart test/charging_capability_api_test.dart test/charging_capability_screen_test.dart test/time_left_test.dart test/time_left_api_test.dart test/driver_discovery_widget_test.dart test/driver_charge_start_widget_test.dart test/driver_charge_session_widget_test.dart test/charge_session_cost_readout_test.dart test/t146_owned_sessions_test.dart test/phase3_lifecycle_test.dart
+flutter test --no-pub --concurrency=1 --reporter expanded
+flutter analyze --no-pub
+dart format --output=none --set-exit-if-changed lib test tool
+flutter test --no-pub --concurrency=1 --dart-define=POWERME_T205_CAPTURE=<output-directory> --dart-define=POWERME_PREVIEW_FONTS=<sdk-material-fonts-directory> test/charging_capability_test.dart
+```
+
+
 ## Lọc giao dịch tín dụng — 29/11/2026
 
 Tất cả / Nạp tiền / Trừ tiền chỉ lọc các dòng đã tải: Nạp tiền là loại top_up; Trừ tiền là mọi số tiền âm. Giữ thứ tự, trang đã tải, chọn lọc khi Back/resume/refresh và nút Tải thêm thủ công; đổi chủ tài khoản về Tất cả. Khi còn trang cũ, màn nói rõ phạm vi đã tải, kể cả chưa có dòng phù hợp. Lịch sử phiên và chi tiết/hóa đơn giữ nguyên.

@@ -1,3 +1,4 @@
+import '../../../core/api/charging_capability_json.dart';
 import 'dart:async';
 import 'driver_tariff.dart';
 import 'package:dio/dio.dart';
@@ -72,6 +73,8 @@ class ApiConnectorLookupRepository implements ConnectorLookupRepository {
         status: status,
         reportedIssue: issue == true,
         tariff: driverTariff(json['tariff']),
+        chargerModel: decodeChargerModel(json['charger_model']),
+        vehicleFit: decodeVehicleFit(json['vehicle_fit']),
         canRequestStart:
             online &&
             blocked != true &&

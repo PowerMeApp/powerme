@@ -1,3 +1,4 @@
+import '../../../core/widgets/charging_capability_readout.dart';
 import '../../../core/widgets/charging_estimate_readout.dart';
 import 'package:flutter/material.dart' hide ConnectionState;
 
@@ -97,6 +98,15 @@ class ChargeSessionReadout extends StatelessWidget {
                   _ => _observedEnergy(progress, copy),
                 },
           fraction: waitingForStop ? null : fraction,
+        ),
+        EvCapabilityReadout(
+          copy: copy,
+          info: progress.evInfo,
+          fit: progress.evFit,
+          live:
+              progress.status == SessionState.active &&
+              progress.meterStopWh == null &&
+              progress.connection == ConnectionState.online,
         ),
         TimeLeftReadout(
           estimate: progress.timeLeft,
@@ -313,6 +323,15 @@ class ChargeProgressCard extends StatelessWidget {
         ValueLine(
           copy.text('Thời gian đã sạc', 'Elapsed time'),
           chargeElapsedLabel(progress.elapsedSeconds),
+        ),
+        EvCapabilityReadout(
+          copy: copy,
+          info: progress.evInfo,
+          fit: progress.evFit,
+          live:
+              progress.status == SessionState.active &&
+              progress.meterStopWh == null &&
+              progress.connection == ConnectionState.online,
         ),
         TimeLeftReadout(
           estimate: progress.timeLeft,
