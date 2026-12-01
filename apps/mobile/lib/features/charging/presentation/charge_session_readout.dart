@@ -1,5 +1,6 @@
 import '../../../core/widgets/charging_capability_readout.dart';
 import '../../../core/widgets/charging_estimate_readout.dart';
+import '../../../core/domain/charging_estimate.dart';
 import 'package:flutter/material.dart' hide ConnectionState;
 
 import '../../../core/l10n/app_copy.dart';
@@ -10,6 +11,15 @@ import '../domain/charging.dart';
 import 'charge_energy_label.dart';
 import 'charge_flow_visuals.dart';
 import 'charge_mode_widgets.dart';
+
+bool _showTimeLeft(ChargeProgress progress) =>
+    progress.status == SessionState.active &&
+    progress.connection == ConnectionState.online &&
+    progress.meterStopWh == null &&
+    (progress.elapsedSeconds ?? 0) >= 300 &&
+    progress.timeLeft?.hasRange == true &&
+    (progress.timeLeft!.kind == EstimateKind.limit ||
+        progress.timeLeft!.kind == EstimateKind.socCurve);
 
 class ChargeSessionReadout extends StatelessWidget {
   const ChargeSessionReadout({
@@ -108,16 +118,8 @@ class ChargeSessionReadout extends StatelessWidget {
               progress.meterStopWh == null &&
               progress.connection == ConnectionState.online,
         ),
-        if (!progress.confirmsEnd)
-          TimeLeftReadout(
-            estimate: progress.timeLeft,
-            copy: copy,
-            usable:
-                !waitingForStop &&
-                progress.meterStopWh == null &&
-                progress.status == SessionState.active &&
-                progress.connection == ConnectionState.online,
-          ),
+        if (!waitingForStop && _showTimeLeft(progress))
+          TimeLeftReadout(estimate: progress.timeLeft, copy: copy),
         if (!waitingForStop) ...[
           Text(
             '${copy.text('Mục tiêu', 'Target')}: ${chargeTargetLabel(mode, limit, copy)}',
@@ -360,15 +362,8 @@ class ChargeProgressCard extends StatelessWidget {
               progress.meterStopWh == null &&
               progress.connection == ConnectionState.online,
         ),
-        if (!progress.confirmsEnd)
-          TimeLeftReadout(
-            estimate: progress.timeLeft,
-            copy: copy,
-            usable:
-                !stopped &&
-                progress.status == SessionState.active &&
-                progress.connection == ConnectionState.online,
-          ),
+        if (_showTimeLeft(progress))
+          TimeLeftReadout(estimate: progress.timeLeft, copy: copy),
         ValueLine(
           copy.text('Tạm tính theo số đo', 'Metered cost estimate'),
           _estimateLabel(progress, copy),
