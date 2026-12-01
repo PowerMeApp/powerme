@@ -2,16 +2,18 @@
  * Screen 21, "Báo cáo chờ xác minh" view (WF-04): connectors with driver reports that are not a fault
  * yet. BR-P42 needs a second driver within 2 h, or the connector already Faulted / Unavailable /
  * offline; until then a report is only stored, so without this view the Operator would see nothing.
- * No actions: the row moves to the "Sự cố" view once BR-P42 is met. Polling 3 s (D5).
+ * Operators may reject the latest report in each group. Polling 3 s (D5).
  */
-import { Loader, Table, Text } from '@mantine/core';
+import { Button, Loader, Table, Text } from '@mantine/core';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import {
   errorMessage,
   useWaitingFaultReportsQuery,
+  useRejectFaultReportMutation,
   WAITING_REPORT_PAGE_SIZE,
 } from '../../core/api/api';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { Notice } from '../../ui/Notice';
 import { Pager, pageCount } from '../../ui/Pager';
@@ -24,6 +26,8 @@ const time = (iso: string) =>
 
 export function WaitingReports() {
   const [page, setPage] = useState(1);
+  const [pending, setPending] = useState<{ id: string; description: string } | null>(null);
+  const [reject, rejection] = useRejectFaultReportMutation();
   const { data, error, isLoading } = useWaitingFaultReportsQuery(
     { page },
     { pollingInterval: POLL_MS, skipPollingIfUnfocused: true },
@@ -68,6 +72,7 @@ export function WaitingReports() {
               <Table.Th scope="col">Tài xế</Table.Th>
               <Table.Th scope="col">Báo lúc</Table.Th>
               <Table.Th scope="col">Hết chờ lúc</Table.Th>
+              <Table.Th scope="col">Thao tác</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -102,10 +107,45 @@ export function WaitingReports() {
                 </Table.Td>
                 <Table.Td className="nowrap">{time(r.last_reported_at)}</Table.Td>
                 <Table.Td className="nowrap">{time(r.expires_at)}</Table.Td>
+                <Table.Td>
+                  {r.latest_report_id && (
+                    <Button
+                      variant="default"
+                      size="compact-sm"
+                      onClick={() => {
+                        rejection.reset();
+                        setPending({ id: r.latest_report_id!, description: r.latest_description });
+                      }}
+                    >
+                      Từ chối
+                    </Button>
+                  )}
+                </Table.Td>
               </Table.Tr>
             ))}
           </Table.Tbody>
         </DataTable>
+      )}
+      {pending && (
+        <ConfirmDialog
+          title="Từ chối báo cáo này?"
+          confirmLabel="Từ chối"
+          busy={rejection.isLoading}
+          onCancel={() => setPending(null)}
+          onConfirm={async () => {
+            if ('data' in (await reject(pending.id))) setPending(null);
+          }}
+        >
+          <p style={{ overflowWrap: 'anywhere' }}>{pending.description}</p>
+          <p>Báo cáo này sẽ không được tính khi hệ thống xác định sự cố.</p>
+          {rejection.error && (
+            <Notice tone="error">
+              {(rejection.error as { code?: string }).code === 'report_not_waiting'
+                ? 'Báo cáo không còn chờ xác minh. Hãy kiểm tra lại danh sách sự cố.'
+                : errorMessage(rejection.error)}
+            </Notice>
+          )}
+        </ConfirmDialog>
       )}
     </>
   );

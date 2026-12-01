@@ -1,3 +1,4 @@
+import { tariffScope } from './tariff-scope.js';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { LedgerPostRejected } from '../billing/billing-errors.js';
@@ -51,6 +52,7 @@ interface BillableSession {
   cp_stopped_at: Date | null;
   promotion_id: string | null;
   operator_id: string;
+  site_id: string;
 }
 
 type StoppedSession = BillableSession & { received_stopped_at: Date; meter_stop_wh: string };
@@ -78,6 +80,10 @@ interface PricedSession {
   maxGapMs: number;
 }
 
+function settlementGross(segments: PricedSegment[]): bigint {
+  return (segments.reduce((sum, segment) => sum + segment.numerator, 0n) + 500n) / 1000n;
+}
+
 @Injectable()
 export class ChargeSettlementService {
   private readonly logger = new Logger(ChargeSettlementService.name);
@@ -98,7 +104,7 @@ export class ChargeSettlementService {
   } | null> {
     const session = (
       await c.query<BillableSession>(
-        `SELECT s.*,st.operator_id FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id
+        `SELECT s.*,st.operator_id,st.id AS site_id FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id
        JOIN sites st ON st.id=cp.site_id WHERE s.id=$1`,
         [sessionId],
       )
@@ -178,7 +184,13 @@ export class ChargeSettlementService {
       pricingClock,
     };
     if (end < start || end.getTime() - start.getTime() > 366 * 86400000) return unknown;
-    const tariffs = await this.tariffWindows(c, session.operator_id, start, fallback ? start : end);
+    const tariffs = await this.tariffWindows(
+      c,
+      session.operator_id,
+      start,
+      fallback ? start : end,
+      session.site_id,
+    );
     if (fallback) {
       if (tariffs.length !== 1 || !/^\d+$/.test(tariffs[0]!.price)) return unknown;
       const amount = (consumedMilliWh * BigInt(tariffs[0]!.price) + 500000n) / 1000000n;
@@ -231,6 +243,38 @@ export class ChargeSettlementService {
   }
 
   // WP3/T72: stop evidence already owns a durable job; a billing failure must not reject its ACK.
+  async previewUnattributedAmount(c: PoolClient, sessionId: number): Promise<number | null> {
+    const session = (
+      await c.query<BillableSession>(
+        `SELECT s.*, st.operator_id,st.id AS site_id FROM sessions s
+       JOIN charge_points cp ON cp.id=s.charge_point_id JOIN sites st ON st.id=cp.site_id
+       WHERE s.id=$1`,
+        [sessionId],
+      )
+    ).rows[0];
+    if (
+      !session ||
+      session.status !== 'reconciled' ||
+      !session.received_stopped_at ||
+      session.meter_stop_wh === null ||
+      session.energy_wh === null ||
+      session.promotion_id ||
+      !this.policy
+    )
+      return null;
+    const energy = BigInt(session.meter_stop_wh) - BigInt(session.meter_start_wh);
+    if (energy < 0n || energy !== BigInt(session.energy_wh)) return null;
+    const timeline = await this.pricingTimeline(c, {
+      ...session,
+      received_stopped_at: session.received_stopped_at,
+      meter_stop_wh: session.meter_stop_wh,
+    });
+    const priced = await this.pricedSegments(c, session, timeline);
+    if (!priced) return null;
+    const amount = settlementGross(priced.segments);
+    return amount <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(amount) : null;
+  }
+
   async settle(sessionId: number): Promise<'posted' | 'already_posted' | 'pending' | 'ineligible'> {
     if (!Number.isSafeInteger(sessionId) || sessionId < 1) throw new Error('invalid_session_id');
     try {
@@ -303,7 +347,7 @@ export class ChargeSettlementService {
     await chargeTransaction(this.db, async (c) => {
       const row = (
         await c.query<BillableSession>(
-          `SELECT s.*,st.operator_id FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id
+          `SELECT s.*,st.operator_id,st.id AS site_id FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id
         JOIN sites st ON st.id=cp.site_id JOIN operator_staff staff ON staff.operator_id=st.operator_id
         JOIN users u ON u.id=staff.user_id AND u.role='operator_staff' AND u.account_status='active'
         JOIN operators o ON o.id=st.operator_id AND o.status='active'
@@ -393,7 +437,7 @@ export class ChargeSettlementService {
       const session = (
         await c.query<BillableSession>(
           `
-        SELECT s.*, st.operator_id FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id
+        SELECT s.*, st.operator_id,st.id AS site_id FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id
         JOIN sites st ON st.id=cp.site_id WHERE s.id=$1 AND (
           (s.origin='app_qr'
             AND EXISTS(SELECT 1 FROM driver_charge_intents i WHERE i.session_id=s.id AND i.driver_id=s.driver_id))
@@ -464,9 +508,7 @@ export class ChargeSettlementService {
       const priced = await this.pricedSegments(c, session, timeline);
       if (!priced) return pending('tariff_coverage_or_boundary_meter_required');
       const { segments } = priced;
-      const numerator = segments.reduce((sum, segment) => sum + segment.numerator, 0n);
-      // WP3/T72: BR-P45 rounds the exact total once, never each tariff portion independently.
-      const gross = (numerator + 500n) / 1000n;
+      const gross = settlementGross(segments);
       if (gross > BigInt(Number.MAX_SAFE_INTEGER)) return pending('amount_out_of_range');
       if (!account) return pending('credit_account_missing');
       if (
@@ -623,12 +665,11 @@ export class ChargeSettlementService {
       `SELECT t.id,t.price_per_kwh_vnd AS price
        FROM tariff_periods t
        CROSS JOIN (SELECT ($2::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day) d
-       WHERE t.operator_id=$1 AND t.effective_from<=d.day
-         AND (t.effective_to IS NULL OR t.effective_to>=d.day)
+       WHERE t.operator_id=$1 AND ${tariffScope('$3::bigint', 'd.day')}
          AND ((d.day+t.time_start) AT TIME ZONE 'Asia/Ho_Chi_Minh') <= $2
          AND ((d.day+t.time_end) AT TIME ZONE 'Asia/Ho_Chi_Minh') > $2
        LIMIT 2`,
-      [session.operator_id, timeline.start],
+      [session.operator_id, timeline.start, session.site_id],
     );
     // Không có hoặc có hai khung giá cùng lúc là lỗi cấu hình giá, không phải lỗi đồng hồ.
     if (rows.length !== 1) return undefined;
@@ -687,7 +728,7 @@ export class ChargeSettlementService {
       return undefined;
     if (timeline.clock === 'csms') return this.receiptSegment(c, session, timeline);
     const offsetMs = timeline.clock === 'cp_offset' ? timeline.offsetMs : 0;
-    const rows = await this.tariffWindows(c, session.operator_id, start, end);
+    const rows = await this.tariffWindows(c, session.operator_id, start, end, session.site_id);
     let cursor = start.getTime();
     let previous = BigInt(session.meter_start_wh);
     const stop = BigInt(session.meter_stop_wh!);
@@ -752,6 +793,7 @@ export class ChargeSettlementService {
     operatorId: string,
     start: Date,
     end: Date,
+    siteId: string | null = null,
   ): Promise<TariffWindow[]> {
     const { rows } = await c.query<TariffWindow>(
       `
@@ -761,12 +803,11 @@ export class ChargeSettlementService {
       FROM tariff_periods t CROSS JOIN generate_series(
         ($2::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh')::date::timestamp,
         ($3::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh')::date::timestamp,interval '1 day') d(day)
-      WHERE t.operator_id=$1 AND t.effective_from<=d.day::date
-        AND (t.effective_to IS NULL OR t.effective_to>=d.day::date)
+      WHERE t.operator_id=$1 AND ${tariffScope('$4::bigint', 'd.day::date')}
         AND ((d.day::date+t.time_start) AT TIME ZONE 'Asia/Ho_Chi_Minh') <= $3
         AND ((d.day::date+t.time_end) AT TIME ZONE 'Asia/Ho_Chi_Minh') > $2
       ORDER BY starts,t.id`,
-      [operatorId, start, end],
+      [operatorId, start, end, siteId],
     );
     return rows;
   }

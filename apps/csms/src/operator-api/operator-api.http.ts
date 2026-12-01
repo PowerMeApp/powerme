@@ -64,6 +64,7 @@ import {
 import { faultStats, matchFaultStatsRoute } from './fault-stats.js';
 import {
   matchFaultReportRoute,
+  rejectWaitingFaultReport,
   matchFaultRoute,
   runFaultReportRoute,
   runFaultRoute,
@@ -347,6 +348,14 @@ export function createOperatorApiListener(
           realOnly: surface === 'admin',
         }),
       );
+    }
+    const rejection =
+      surface === 'operator'
+        ? /^\/fault-reports\/([1-9][0-9]{0,14})\/reject$/.exec(rest ?? '')
+        : null;
+    if (rejection) {
+      allow(req, res, 'POST');
+      return send(res, 200, await rejectWaitingFaultReport(db, principal, rejection[1]!));
     }
     const faultReportRoute =
       surface === 'operator' ? matchFaultReportRoute(rest ?? '', url.searchParams) : null;

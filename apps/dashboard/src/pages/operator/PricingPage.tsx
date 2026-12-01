@@ -7,7 +7,17 @@
  *     not apply them yet (decision K6), which the screen says.
  * The reservation hold window / no-show fee of Table 5 #24 wait for reservation (Should).
  */
-import { Button, Card, Group, Loader, SimpleGrid, Table, Text, Title } from '@mantine/core';
+import {
+  Button,
+  Card,
+  Group,
+  Loader,
+  NativeSelect,
+  SimpleGrid,
+  Table,
+  Text,
+  Title,
+} from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -17,6 +27,7 @@ import {
   useDeactivatePromotionMutation,
   useOperatorPromotionsQuery,
   useOperatorTariffsQuery,
+  useOperatorPricingSitesQuery,
 } from '../../core/api/api';
 import {
   BAND,
@@ -73,11 +84,29 @@ function ScheduleTable({ schedule, label }: { schedule: TariffSchedule; label: s
 }
 
 function TariffTab({ onNote }: { onNote: (n: Note) => void }) {
-  const { data, error, isLoading } = useOperatorTariffsQuery();
+  const [siteId, setSiteId] = useState('');
+  const sites = useOperatorPricingSitesQuery();
+  const { currentData: data, error, isFetching } = useOperatorTariffsQuery(siteId || undefined);
   const [editing, setEditing] = useState(false);
   return (
     <>
-      <Group justify="flex-end">
+      <Group justify="space-between" align="end">
+        <NativeSelect
+          label="Phạm vi biểu giá"
+          value={siteId}
+          data={[
+            { value: '', label: 'Biểu giá chung của đơn vị' },
+            ...(sites.data ?? []).map((site) => ({
+              value: site.id,
+              label: `${site.site_name} (${site.site_code})`,
+            })),
+          ]}
+          onChange={(event) => {
+            setSiteId(event.currentTarget.value);
+            setEditing(false);
+            onNote(null);
+          }}
+        />
         <Button
           type="button"
           leftSection={<IconPlus size={16} aria-hidden="true" />}
@@ -90,7 +119,8 @@ function TariffTab({ onNote }: { onNote: (n: Note) => void }) {
           Lập biểu giá mới
         </Button>
       </Group>
-      {isLoading ? (
+      {sites.error && <Notice tone="error">Không tải được danh sách trạm.</Notice>}
+      {isFetching && !data ? (
         <Loader size="sm" aria-label="Đang tải…" />
       ) : error && !data ? (
         <Notice tone="error">{pricingError(error)}</Notice>
@@ -100,7 +130,14 @@ function TariffTab({ onNote }: { onNote: (n: Note) => void }) {
         </Notice>
       ) : (
         <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="md">
-          {data.current && <ScheduleTable schedule={data.current} label="Đang áp dụng" />}
+          {data.current && (
+            <ScheduleTable
+              schedule={data.current}
+              label={
+                siteId && data.source === 'operator' ? 'Đang dùng biểu giá chung' : 'Đang áp dụng'
+              }
+            />
+          )}
           {data.upcoming.map((s) => (
             <ScheduleTable key={s.effective_from} schedule={s} label="Sắp áp dụng" />
           ))}
@@ -108,6 +145,7 @@ function TariffTab({ onNote }: { onNote: (n: Note) => void }) {
       )}
       {editing && data && (
         <TariffEditor
+          siteId={siteId || undefined}
           current={data.upcoming.at(-1) ?? data.current}
           onCancel={() => setEditing(false)}
           onDone={(text) => {

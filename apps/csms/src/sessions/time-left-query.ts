@@ -22,7 +22,7 @@ export async function readTimeLeft(
 ): Promise<TimeLeftEstimate> {
   const r = (
     await c.query(
-      `SELECT now() AS now,c.status AS connector_status,cp.is_online,st.operator_id,
+      `SELECT now() AS now,c.status AS connector_status,cp.is_online,st.operator_id,st.id::text AS site_id,
       cp.lifecycle='in_service' AND cp.last_message_at BETWEEN now()-$2*interval '1 millisecond' AND now()
         AND c.status_changed_at<=now()
         AND (cp.online_changed_at IS NULL OR c.status_changed_at>=cp.online_changed_at) AS fresh,cp.current_epoch,cp.id AS cp_id,
@@ -172,6 +172,7 @@ export async function readTimeLeft(
             r.operator_id,
             r.received_started_at,
             r.received_started_at,
+            r.site_id,
           );
           if (windows.length === 1)
             input.costMinutes = budgetMinutes(remaining, input.powerW, input.now, [
@@ -183,6 +184,7 @@ export async function readTimeLeft(
             r.operator_id,
             input.now,
             new Date(input.now.getTime() + 86400000),
+            r.site_id,
           );
           input.costMinutes = budgetMinutes(remaining, input.powerW, input.now, windows);
         }

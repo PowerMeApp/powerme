@@ -19,7 +19,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { discountTypeEnum, tariffBandEnum } from './enums.js';
 import { sessions } from './sessions.js';
-import { operators } from './stations.js';
+import { operators, sites } from './stations.js';
 
 /** Khung giá theo giờ trong ngày của một operator. Giá VND/kWh integer (ADR-0009). */
 export const tariffPeriods = pgTable(
@@ -29,6 +29,7 @@ export const tariffPeriods = pgTable(
     operatorId: bigint('operator_id', { mode: 'number' })
       .notNull()
       .references(() => operators.id, { onDelete: 'cascade' }),
+    siteId: bigint('site_id', { mode: 'number' }).references(() => sites.id),
     band: tariffBandEnum('band').notNull(),
     /** Giờ địa phương Asia/Ho_Chi_Minh; khung qua nửa đêm thì tách thành hai dòng. */
     timeStart: time('time_start').notNull(),
@@ -43,13 +44,10 @@ export const tariffPeriods = pgTable(
       .$onUpdate(() => new Date()),
   },
   (t) => [
-    unique('tariff_periods_operator_band_range_key').on(
-      t.operatorId,
-      t.band,
-      t.timeStart,
-      t.timeEnd,
-      t.effectiveFrom,
-    ),
+    index('tariff_periods_site_id_idx').on(t.siteId),
+    unique('tariff_periods_operator_band_range_key')
+      .on(t.operatorId, t.siteId, t.band, t.timeStart, t.timeEnd, t.effectiveFrom)
+      .nullsNotDistinct(),
     check('tariff_periods_price_check', sql`${t.pricePerKwhVnd} >= 0`),
     check(
       'tariff_periods_effective_check',

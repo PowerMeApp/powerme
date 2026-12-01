@@ -70,14 +70,22 @@ export async function runPricingRoute(
   body?: Record<string, unknown>,
 ): Promise<{ status: number; body: unknown }> {
   if (route.kind === 'tariffs') {
+    onlyKeys(query, method === 'GET' ? ['at', 'site_id'] : ['site_id']);
+    const siteId = query.get('site_id');
+    if (siteId !== null) {
+      if (!ID_RE.test(siteId)) invalid();
+      const site = await db.$client.query('SELECT 1 FROM sites WHERE id=$1 AND operator_id=$2', [
+        siteId,
+        operatorId,
+      ]);
+      if (!site.rowCount) throw new AuthError(404, 'not_found');
+    }
     if (method === 'GET') {
-      onlyKeys(query, ['at']);
       const at = query.get('at');
       if (at !== null && !validDate(at)) invalid();
-      return { status: 200, body: await tariffView(db, operatorId, at) };
+      return { status: 200, body: await tariffView(db, operatorId, at, siteId) };
     }
-    onlyKeys(query, []);
-    return { status: 200, body: await putSchedule(db, operatorId, body!) };
+    return { status: 200, body: await putSchedule(db, operatorId, body!, siteId) };
   }
   if (route.kind === 'promotions') {
     if (method === 'GET') return { status: 200, body: await listPromotions(db, operatorId, query) };
@@ -112,7 +120,7 @@ const PERIODS_SQL = `SELECT to_char(effective_from,'YYYY-MM-DD') AS effective_fr
     to_char(time_start,'HH24:MI') AS time_start,
     CASE WHEN time_end='24:00:00' THEN '24:00' ELSE to_char(time_end,'HH24:MI') END AS time_end,
     price_per_kwh_vnd::text AS price_per_kwh_vnd
-  FROM tariff_periods WHERE operator_id=$1`;
+  FROM tariff_periods WHERE operator_id=$1 AND site_id IS NOT DISTINCT FROM $3::bigint`;
 
 /** Rows grouped into schedules, one per `effective_from`, periods by start time. */
 function schedules(rows: PeriodRow[]) {
@@ -137,17 +145,29 @@ function schedules(rows: PeriodRow[]) {
 }
 
 /** The schedule in force on `at` (default today) and the ones that start later. */
-async function tariffView(db: Db, operatorId: string, at: string | null) {
+async function tariffView(
+  db: Db,
+  operatorId: string,
+  at: string | null,
+  siteId: string | null,
+): Promise<{
+  current: ReturnType<typeof schedules>[number] | null;
+  upcoming: ReturnType<typeof schedules>;
+  source?: 'site' | 'operator';
+}> {
   const { rows } = await db.$client.query<PeriodRow & { on_date: string }>(
     `${PERIODS_SQL} AND (effective_to IS NULL OR effective_to >= coalesce($2::date, ${TODAY_SQL}))
      ORDER BY effective_from, time_start`,
-    [operatorId, at],
+    [operatorId, at, siteId],
   );
   const day = at ?? (await today(db.$client));
   const all = schedules(rows);
   const started = all.filter((s) => s.effective_from <= day);
+  const current = started.at(-1);
+  const fallback = siteId && !current ? await tariffView(db, operatorId, at, null) : null;
   return {
-    current: started.at(-1) ?? null,
+    ...(siteId ? { source: current ? 'site' : 'operator' } : {}),
+    current: current ?? fallback?.current ?? null,
     upcoming: all.filter((s) => s.effective_from > day),
   };
 }
@@ -215,41 +235,55 @@ export function coversDay(periods: { time_start: string; time_end: string }[]) {
   return at === 24 * 60;
 }
 
-async function putSchedule(db: Db, operatorId: string, body: Record<string, unknown>) {
+async function putSchedule(
+  db: Db,
+  operatorId: string,
+  body: Record<string, unknown>,
+  siteId: string | null,
+) {
   const input = parseSchedule(body);
   if (!coversDay(input.periods)) throw new AuthError(400, 'tariff_gap_or_overlap');
   await chargeTransaction(db, async (client) => {
     // One schedule change per Operator at a time.
     await client.query('SELECT id FROM operators WHERE id=$1 FOR UPDATE', [operatorId]);
     const day = await today(client);
-    if (input.effective_from < day) throw new AuthError(400, 'effective_from_in_past');
+    if (input.effective_from < day || (siteId && input.effective_from === day))
+      throw new AuthError(400, 'effective_from_in_past');
     // Schedules starting on or after the new date are replaced, unless a session already used one
     // (only possible for a schedule that started today).
     const used = await client.query(
       `SELECT 1 FROM tariff_periods tp JOIN session_tariff_segments sts ON sts.tariff_period_id=tp.id
-       WHERE tp.operator_id=$1 AND tp.effective_from >= $2::date LIMIT 1`,
-      [operatorId, input.effective_from],
+       WHERE tp.operator_id=$1 AND tp.site_id IS NOT DISTINCT FROM $3::bigint AND tp.effective_from >= $2::date LIMIT 1`,
+      [operatorId, input.effective_from, siteId],
     );
     if (used.rowCount) throw new AuthError(409, 'schedule_in_use');
     await client.query(
-      'DELETE FROM tariff_periods WHERE operator_id=$1 AND effective_from >= $2::date',
-      [operatorId, input.effective_from],
+      'DELETE FROM tariff_periods WHERE operator_id=$1 AND site_id IS NOT DISTINCT FROM $3::bigint AND effective_from >= $2::date',
+      [operatorId, input.effective_from, siteId],
     );
     // The schedule still in force on the new date ends the day before.
     await client.query(
       `UPDATE tariff_periods SET effective_to = $2::date - 1, updated_at = now()
-       WHERE operator_id=$1 AND effective_from < $2::date
+       WHERE operator_id=$1 AND site_id IS NOT DISTINCT FROM $3::bigint AND effective_from < $2::date
          AND (effective_to IS NULL OR effective_to >= $2::date)`,
-      [operatorId, input.effective_from],
+      [operatorId, input.effective_from, siteId],
     );
     for (const p of input.periods)
       await client.query(
-        `INSERT INTO tariff_periods(operator_id,band,time_start,time_end,price_per_kwh_vnd,effective_from)
-         VALUES($1,$2,$3::time,$4::time,$5,$6::date)`,
-        [operatorId, p.band, p.time_start, p.time_end, p.price_per_kwh_vnd, input.effective_from],
+        `INSERT INTO tariff_periods(operator_id,band,time_start,time_end,price_per_kwh_vnd,effective_from,site_id)
+         VALUES($1,$2,$3::time,$4::time,$5,$6::date,$7)`,
+        [
+          operatorId,
+          p.band,
+          p.time_start,
+          p.time_end,
+          p.price_per_kwh_vnd,
+          input.effective_from,
+          siteId,
+        ],
       );
   });
-  return tariffView(db, operatorId, null);
+  return tariffView(db, operatorId, null, siteId);
 }
 
 // ---- Promotions --------------------------------------------------------------------------

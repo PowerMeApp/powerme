@@ -1125,6 +1125,21 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     ).toHaveLength(2);
     expect((await service.statement(driver, sid)).amount_vnd).toBe('1');
   });
+  it('settles at the site tariff even when the operator schedule has a different rate', async () => {
+    await q('UPDATE tariff_periods SET price_per_kwh_vnd=9000');
+    await q(`INSERT INTO tariff_periods(operator_id,site_id,band,time_start,time_end,price_per_kwh_vnd,effective_from)
+      SELECT s.operator_id,s.id,'normal','00:00','24:00',4500,DATE '2026-01-01'
+      FROM sites s JOIN charge_points cp ON cp.site_id=s.id WHERE cp.serial_number='T31-CP'`);
+    const connectorView = await service.resolveConnector(driver, vehicle, 'PM-D1-HCM-0031', 1);
+    expect(connectorView.tariff?.max_price_per_kwh_vnd).toBe(4500);
+    const sid = await pricingFixture(utcTime(4, 0), utcTime(4, 30), 2000);
+    expect(
+      await q('SELECT reserved_vnd FROM driver_charge_intents WHERE session_id=$1', [sid]),
+    ).toEqual([{ reserved_vnd: '45000' }]);
+    expect(await settlement.settle(sid)).toBe('posted');
+    expect((await service.statement(driver, sid)).amount_vnd).toBe('9000');
+  });
+
   it('caps a replayed offline stop at the confirmed hold and leaves the wallet nonnegative', async () => {
     await q('UPDATE tariff_periods SET price_per_kwh_vnd=5000');
     await q('UPDATE credit_accounts SET balance_vnd=50000 WHERE driver_id=$1', [driver]);

@@ -71,6 +71,8 @@ export async function listFaults(
       resetRequestedAt: remoteCommands.requestedAt,
       isOnline: chargePoints.isOnline,
       reportCount: sql<number>`(SELECT count(*)::int FROM fault_reports r WHERE r.fault_event_id = ${faultEvents.id})`,
+      reportDescriptions: sql<string[]>`ARRAY(SELECT r.description FROM fault_reports r
+        WHERE r.fault_event_id = ${faultEvents.id} ORDER BY r.reported_at DESC, r.id DESC LIMIT 10)`,
       siteName: sites.siteName,
     })
     .from(faultEvents)
@@ -190,6 +192,7 @@ export interface WaitingReportGroup {
   firstReportedAt: Date;
   lastReportedAt: Date;
   latestDescription: string;
+  latestReportId: string;
 }
 
 /**
@@ -226,12 +229,14 @@ export async function listWaitingReports(
       first_reported_at: Date | string;
       last_reported_at: Date | string;
       latest_description: string;
+      latest_report_id: string;
     }>(sql`SELECT c.id::text AS connector_id, cp.id::text AS charge_point_id,
         cp.serial_number AS serial, cp.display_code, st.site_name, c.connector_no,
         c.status AS connector_status,
         count(DISTINCT r.driver_id)::int AS driver_count, count(*)::int AS report_count,
         min(r.reported_at) AS first_reported_at, max(r.reported_at) AS last_reported_at,
-        (array_agg(r.description ORDER BY r.reported_at DESC, r.id DESC))[1] AS latest_description
+        (array_agg(r.description ORDER BY r.reported_at DESC, r.id DESC))[1] AS latest_description,
+        (array_agg(r.id ORDER BY r.reported_at DESC, r.id DESC))[1]::text AS latest_report_id
       ${scope}
       GROUP BY c.id, cp.id, st.site_name
       ORDER BY max(r.reported_at) DESC, c.id DESC
@@ -253,6 +258,7 @@ export async function listWaitingReports(
       firstReportedAt: new Date(r.first_reported_at),
       lastReportedAt: new Date(r.last_reported_at),
       latestDescription: r.latest_description,
+      latestReportId: r.latest_report_id,
     })),
   };
 }

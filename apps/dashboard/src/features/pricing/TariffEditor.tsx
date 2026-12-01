@@ -24,10 +24,12 @@ const dayLabel = (ymd: string) => ymd.split('-').reverse().join('/');
 
 export function TariffEditor({
   current,
+  siteId,
   onDone,
   onCancel,
 }: {
   current: TariffSchedule | null;
+  siteId?: string | undefined;
   onDone: (text: string) => void;
   onCancel: () => void;
 }) {
@@ -55,6 +57,7 @@ export function TariffEditor({
 
   async function apply(v: TariffValues) {
     const res = await put({
+      ...(siteId ? { siteId } : {}),
       effective_from: v.effective_from,
       periods: [...v.periods]
         .sort((a, b) => minutes(a.time_start) - minutes(b.time_start))
@@ -78,8 +81,11 @@ export function TariffEditor({
         <>
           <p>
             Áp dụng biểu giá {confirm.periods.length} khung giờ từ ngày{' '}
-            <b>{dayLabel(confirm.effective_from)}</b>? Biểu giá đang áp dụng kết thúc vào ngày trước
-            đó. Phiên đã quyết toán không đổi.
+            <b>{dayLabel(confirm.effective_from)}</b>?
+            {siteId
+              ? ' Trạm sẽ dùng biểu giá riêng kể từ ngày này.'
+              : ' Biểu giá chung đang áp dụng kết thúc vào ngày trước đó.'}{' '}
+            Phiên đã quyết toán không đổi.
           </p>
           <Group justify="flex-end" gap="sm">
             <Button
@@ -115,7 +121,7 @@ export function TariffEditor({
                 {...register('effective_from')}
                 className="input"
                 type="date"
-                min={localDate(0)}
+                min={localDate(siteId ? 1 : 0)}
               />
             )}
           </Field>

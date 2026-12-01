@@ -256,6 +256,25 @@ describeDb('FE-12 operator session queues (screen 23; UC-OPS-05, F-12, STM-1 #17
     expect(r.status).toBe(415);
   });
 
+  it('assignment options expose eligible matches only for the owning operator', async () => {
+    const path = `/sessions/${ids['A1']}/assignment-options`;
+    expect((await post(path, tokens['b'], { query: 'driver' })).status).toBe(404);
+    expect((await post(path, tokens['a'], { query: 'd' })).status).toBe(400);
+    const result = await post(path, tokens['a'], { query: '@FE12.TEST' });
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({
+      items: [{ id: ids['driver'], full_name: 'driver', email: 'driver@fe12.test' }],
+      amount_vnd: null,
+    });
+    const stale = await post(`/sessions/${ids['A1']}/assign`, tokens['a'], {
+      driver_id: ids['driver'],
+      note: 'driver confirmed',
+      expected_amount_vnd: 935,
+    });
+    expect(stale.status).toBe(409);
+    expect(stale.body.error).toBe('assignment_amount_changed');
+  });
+
   it('assign: actor is the token’s staff user; another Operator’s session is 404; idempotent', async () => {
     expect(
       (

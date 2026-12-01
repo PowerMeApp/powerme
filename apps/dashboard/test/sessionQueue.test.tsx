@@ -93,9 +93,16 @@ describe('Phiên cần xử lý (màn 23)', () => {
     );
   });
 
-  it('assign: needs a driver id and a note, posts them, shows the result and refreshes', async () => {
+  it('assign: shows the selected driver and price before submitting, shows the result and refreshes', async () => {
     const seen = fakeCsms({
       [LIST]: unattributedPage,
+      'POST /api/operator/v1/sessions/1/assignment-options': {
+        status: 200,
+        body: {
+          items: [{ id: '5', full_name: 'Tài xế Demo', email: 'demo@example.test' }],
+          amount_vnd: 935,
+        },
+      },
       'POST /api/operator/v1/sessions/1/assign': {
         status: 200,
         body: { session_id: '1', decision: 'assigned', records_reviewed: 1, settlement: 'posted' },
@@ -105,22 +112,24 @@ describe('Phiên cần xử lý (màn 23)', () => {
     const row = within(await screen.findByRole('row', { name: 'Phiên #101' }));
     await user.click(row.getByRole('button', { name: 'Gán tài xế' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Gán phiên #101 cho tài xế' }));
-    await user.click(dialog.getByRole('button', { name: 'Gán và tính tiền' }));
-    expect(dialog.getByRole('alert')).toHaveTextContent('Nhập ID tài xế');
-    await user.type(dialog.getByLabelText('ID tài xế'), '5');
+    expect(dialog.getByRole('button', { name: 'Gán và tính tiền' })).toBeDisabled();
+    await user.type(dialog.getByLabelText('Tài xế'), 'demo@example.test');
+    await user.click(await dialog.findByRole('button', { name: /Tài xế Demo.*demo@example.test/ }));
+    expect(dialog.getByText('935 ₫')).toBeInTheDocument();
+    expect(dialog.getByText(/demo@example.test/)).toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: 'Gán và tính tiền' }));
     expect(dialog.getByRole('alert')).toHaveTextContent('Ghi chú bắt buộc');
     await user.type(dialog.getByLabelText('Ghi chú (bắt buộc)'), 'Tài xế gọi điện xác nhận');
     const lists = seen.filter((r) => r.method === 'GET').length;
     await user.click(dialog.getByRole('button', { name: 'Gán và tính tiền' }));
     expect(
-      await screen.findByText('Đã gán phiên #101 cho tài xế 5 · quyết toán: đã trừ tiền'),
+      await screen.findByText('Đã gán phiên #101 cho tài xế Tài xế Demo · quyết toán: đã trừ tiền'),
     ).toHaveClass('queue-note', 'ok');
     expect(screen.queryByRole('dialog')).toBeNull();
-    const post = seen.find((r) => r.method === 'POST')!;
+    const post = seen.find((r) => r.path === '/api/operator/v1/sessions/1/assign')!;
     expect(post).toMatchObject({
       path: '/api/operator/v1/sessions/1/assign',
-      body: { driver_id: '5', note: 'Tài xế gọi điện xác nhận' },
+      body: { driver_id: '5', expected_amount_vnd: 935, note: 'Tài xế gọi điện xác nhận' },
     });
     expect(post.body).not.toHaveProperty('operator_user_id');
     await waitFor(() =>

@@ -1471,6 +1471,24 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /operator/v1/fault-reports/{reportId}/reject:
+    post:
+      summary: Từ chối báo cáo tài xế đang chờ xác minh.
+      x-roles: [operator_staff]
+      parameters:
+        - { name: reportId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Đã loại báo cáo khỏi ngưỡng tạo sự cố.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id: { type: string }
+        '404': { description: Báo cáo không tồn tại hoặc thuộc đơn vị khác }
+        '409': { description: Báo cáo không còn chờ xác minh }
   /operator/v1/fault-reports:
     get:
       tags: [faults]
@@ -1700,6 +1718,44 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /operator/v1/sessions/{sessionId}/assignment-options:
+    post:
+      summary: Tìm tài xế theo tên hoặc email và xem tiền dự kiến của phiên.
+      parameters:
+        - { name: sessionId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query: { type: string, minLength: 2, maxLength: 254 }
+      responses:
+        '200':
+          description: Tối đa 10 tài xế đủ điều kiện, số tiền null nếu chưa tính được.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, amount_vnd]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 10
+                    items:
+                      type: object
+                      required: [id, full_name, email]
+                      properties:
+                        id: { type: string }
+                        full_name: { type: string }
+                        email: { type: string }
+                  amount_vnd: { type: integer, minimum: 0, nullable: true }
+        '400': { description: Từ khóa không hợp lệ }
+        '403': { description: Không có quyền vận hành }
+        '404': { description: Phiên không thuộc đơn vị hoặc không tồn tại }
+        '409': { description: Phiên không còn đủ điều kiện }
   /operator/v1/sessions/{sessionId}/assign:
     post:
       tags: [sessions]
@@ -2041,6 +2097,11 @@ paths:
   # TARIFFS & PROMOTIONS (operator)
   # ============================================================================================
   /operator/v1/tariffs:
+    parameters:
+      - name: site_id
+        in: query
+        description: Trạm thuộc đơn vị. Bỏ trống để đọc hoặc đặt biểu giá chung.
+        schema: { $ref: '#/components/schemas/Id' }
     get:
       tags: [tariffs]
       operationId: getTariffSchedule
@@ -2074,6 +2135,7 @@ paths:
       x-refs: [UC-OPS-06, FR-12, BR-P02, BR-P45]
       summary: Đặt biểu giá mới từ một ngày; không sửa bản đã hiệu lực
       description: |
+        Biểu giá riêng của trạm có hiệu lực sớm nhất từ ngày mai, giờ Việt Nam.
         Các khung phải phủ kín 24 giờ, không chồng nhau; khung qua nửa đêm tách hai dòng (như bảng
         `tariff_periods`). `effective_from` ≥ hôm nay; bản cũ được đặt `effective_to` = ngày trước
         đó. Phiên đã quyết toán không đổi vì giá đã nằm trong `session_tariff_segments`.
@@ -4763,6 +4825,7 @@ components:
           format: date-time
           description: Báo cáo mới nhất + 2 giờ — lúc dòng rời danh sách nếu không có gì thêm
         latest_description: { type: string }
+        latest_report_id: { type: string }
     WaitingFaultReportPage:
       allOf:
         - $ref: '#/components/schemas/PageMeta'
@@ -5000,6 +5063,7 @@ components:
       type: object
       required: [driver_id, note]
       properties:
+        expected_amount_vnd: { type: integer, minimum: 0, description: Số tiền đã xem trước khi xác nhận }
         driver_id: { $ref: '#/components/schemas/Id' }
         note: { type: string, minLength: 1, maxLength: 500 }
     CloseSessionRequest:
@@ -5121,6 +5185,7 @@ components:
       type: object
       required: [current, upcoming]
       properties:
+        source: { type: string, enum: [site, operator], description: Nguồn của giá hiện hành khi chọn trạm }
         current:
           oneOf:
             - $ref: '#/components/schemas/TariffSchedule'

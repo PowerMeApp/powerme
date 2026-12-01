@@ -10,8 +10,10 @@
  * live in Trí's services (BE-18, BE-24); this page only collects the decision. Queue kept in
  * `?queue=review`; polled every 10 s.
  */
-import { Button, Group, Loader, NativeSelect, Table, Textarea, TextInput } from '@mantine/core';
+import { Button, Group, Loader, NativeSelect, Table, Textarea } from '@mantine/core';
 import { useState } from 'react';
+import { useDebouncedValue } from '@mantine/hooks';
+import { SearchPicker } from '../../ui/SearchPicker';
 import { Link, useSearchParams } from 'react-router';
 import type { ReviewSession, SessionQueue, UnattributedSession } from '@powerme/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -20,6 +22,7 @@ import {
   errorMessage,
   SESSION_PAGE_SIZE,
   useAssignSessionMutation,
+  useAssignmentOptionsQuery,
   useCloseSessionMutation,
   useOperatorSessionsQuery,
   useOperatorSummaryQuery,
@@ -110,6 +113,8 @@ export function sessionError(err: unknown): string {
   switch ((err as Partial<ApiError> | undefined)?.code) {
     case 'not_found':
       return 'Không tìm thấy phiên này trong các trụ sạc của đơn vị vận hành';
+    case 'assignment_amount_changed':
+      return 'Số tiền đã thay đổi. Hãy chọn lại tài xế để xem số tiền mới.';
     case 'driver_not_eligible':
       return 'Tài xế không hoạt động hoặc không có tín dụng sạc đang mở';
     case 'free_vend_not_billable':
@@ -159,7 +164,18 @@ function DecisionDialog({
   const [close, c] = useCloseSessionMutation();
   const [resolve, r] = useResolveSessionMutation();
   const busy = a.isLoading || c.isLoading || r.isLoading;
-  const [driverId, setDriverId] = useState('');
+  const [driver, setDriver] = useState<{ id: string; full_name: string; email: string } | null>(
+    null,
+  );
+  const [search, setSearch] = useState('');
+  const [query] = useDebouncedValue(search.trim(), 300);
+  const skipSearch = decision.kind !== 'assign' || query.length < 2 || query !== search.trim();
+  const options = useAssignmentOptionsQuery(
+    { id: decision.s.session_id, query },
+    { skip: skipSearch, refetchOnMountOrArgChange: true },
+  );
+  const amount =
+    options.isFetching || options.isError ? null : (options.currentData?.amount_vnd ?? null);
   const [code, setCode] = useState(
     decision.kind === 'close' ? CLOSE_REASONS[0]![0] : RESOLUTIONS[0]![0],
   );
@@ -170,24 +186,32 @@ function DecisionDialog({
 
   async function submit() {
     const text = note.trim();
-    if (decision.kind === 'assign' && !/^[1-9][0-9]{0,14}$/.test(driverId.trim()))
-      return setError('Nhập ID tài xế (số)');
+    if (decision.kind === 'assign' && (!driver || amount === null)) return;
     if (!text || text.length > 500) return setError('Ghi chú bắt buộc, tối đa 500 ký tự');
     setError(null);
     const id = s.session_id;
     const res =
       decision.kind === 'assign'
-        ? await assign({ id, driver_id: driverId.trim(), note: text })
+        ? await assign({ id, driver_id: driver!.id, expected_amount_vnd: amount!, note: text })
         : decision.kind === 'close'
           ? await close({ id, reason: code, note: text })
           : await resolve({ id, resolution: code, note: text });
-    if ('error' in res) return setError(sessionError(res.error));
+    if ('error' in res) {
+      if (
+        decision.kind === 'assign' &&
+        (res.error as Partial<ApiError>).code === 'assignment_amount_changed'
+      ) {
+        setDriver(null);
+        void options.refetch();
+      }
+      return setError(sessionError(res.error));
+    }
     const settled = res.data.settlement
       ? ` · quyết toán: ${SETTLEMENT[res.data.settlement] ?? res.data.settlement}`
       : '';
     onDone(
       decision.kind === 'assign'
-        ? `Đã gán phiên ${no} cho tài xế ${driverId.trim()}${settled}`
+        ? `Đã gán phiên ${no} cho tài xế ${driver?.full_name}${settled}`
         : decision.kind === 'close'
           ? `Đã đóng phiên ${no}, không tính tiền`
           : `Phiên ${no} đã chốt đối soát${settled}`,
@@ -211,6 +235,7 @@ function DecisionDialog({
             : 'Chốt đối soát'
       }
       busy={busy}
+      disabled={decision.kind === 'assign' && (!driver || amount === null)}
       onCancel={onCancel}
       onConfirm={() => void submit()}
     >
@@ -226,12 +251,41 @@ function DecisionDialog({
             : 'Chốt số đo dùng để tính tiền. Phiên đã kết thúc sẽ được trừ tiền vào tài khoản tài xế.'}
       </p>
       {decision.kind === 'assign' ? (
-        <TextInput
-          label="ID tài xế"
-          inputMode="numeric"
-          value={driverId}
-          onChange={(e) => setDriverId(e.currentTarget.value)}
-        />
+        <>
+          <SearchPicker
+            label="Tài xế"
+            value={driver}
+            onChange={setDriver}
+            query={search}
+            onQuery={setSearch}
+            results={{
+              items: skipSearch || options.isFetching ? undefined : options.currentData?.items,
+              loading: !skipSearch && options.isFetching,
+              error: options.isError ? sessionError(options.error) : undefined,
+            }}
+            itemKey={(item) => item.id}
+            renderItem={(item) => (
+              <>
+                <b>{item.full_name}</b> · {item.email}
+              </>
+            )}
+            placeholder="Nhập tên hoặc email (ít nhất 2 ký tự)"
+            emptyText="Không tìm thấy tài xế đủ điều kiện."
+            resultsLabel="Kết quả tìm tài xế"
+            maxLength={254}
+          />
+          {driver && (
+            <Notice tone={amount === null ? 'error' : 'ok'}>
+              {amount === null ? (
+                'Chưa xác định được số tiền. Kiểm tra đối soát và biểu giá của phiên trước khi gán.'
+              ) : (
+                <>
+                  Số tiền dự kiến trừ: <strong>{amount.toLocaleString('vi-VN')} ₫</strong>
+                </>
+              )}
+            </Notice>
+          )}
+        </>
       ) : (
         <NativeSelect
           label={decision.kind === 'close' ? 'Lý do' : 'Kết luận'}

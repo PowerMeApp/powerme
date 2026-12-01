@@ -30,13 +30,14 @@ export interface SessionQueueDeps {
 }
 
 type Queue = 'unattributed' | 'review';
-type SessionAction = 'assign' | 'close' | 'resolve';
+type SessionAction = 'assign' | 'close' | 'resolve' | 'assignment-options';
 
 export type SessionRoute =
   | { kind: 'list'; queue: Queue; page: number; pageSize: number }
   | { kind: 'action'; id: number; action: SessionAction };
 
-const SESSION_PATH = /^\/sessions(?:\/([1-9][0-9]{0,14})\/(assign|close|resolve))?$/;
+const SESSION_PATH =
+  /^\/sessions(?:\/([1-9][0-9]{0,14})\/(assign|close|resolve|assignment-options))?$/;
 /** Contract §2.4: page from 1, page_size 1–100 (default 50). */
 const DEFAULT_PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 100;
@@ -118,10 +119,28 @@ export async function runSessionRoute(
         page_size: route.pageSize,
       };
     }
+    if (route.action === 'assignment-options') {
+      const query = text(body, 'query').trim();
+      if (query.length < 2 || query.length > 254)
+        throw new FaultActionError(400, 'invalid_input', 'query');
+      return requireUnattributed(deps).assignmentOptions(route.id, staffId, query);
+    }
     const note = text(body, 'note');
     switch (route.action) {
       case 'assign': {
-        const r = await requireUnattributed(deps).assign(route.id, staffId, driverId(body), note);
+        const amount = body?.['expected_amount_vnd'];
+        if (
+          amount !== undefined &&
+          (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount < 0)
+        )
+          throw new FaultActionError(400, 'invalid_input', 'expected_amount_vnd');
+        const r = await requireUnattributed(deps).assign(
+          route.id,
+          staffId,
+          driverId(body),
+          note,
+          amount,
+        );
         return {
           session_id: String(r.sessionId),
           decision: r.decision,
