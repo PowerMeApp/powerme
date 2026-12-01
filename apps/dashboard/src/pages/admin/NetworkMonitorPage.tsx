@@ -3,7 +3,8 @@
  * points on one screen, read-only: GET /api/admin/v1/network/charge-points (same live fields as
  * screen 18: raw connector status, Offline override (D20), "possibly out of date" (BR-P39)) plus the
  * Operator and its open faults. Network totals come from GET /admin/v1/summary (screen 27).
- * Filters: Operator, online / offline, lifecycle, charge point and station search. Polled every 10 s.
+ * Filters: online / offline, lifecycle, charge point and station search (one operating company, so no
+ * Operator filter). Polled every 10 s.
  * Uptime / utilisation (BR-P43) wait for the metrics API (Trí), as on screen 20.
  */
 import { Loader, Table } from '@mantine/core';
@@ -14,7 +15,6 @@ import {
   errorMessage,
   NETWORK_PAGE_SIZE,
   useAdminNetworkQuery,
-  useAdminOperatorsQuery,
   useAdminSummaryQuery,
 } from '../../core/api/api';
 import { useDebounced } from '../../core/search/search';
@@ -43,7 +43,17 @@ const SEVERITY = {
   none: 'Không rõ',
 } as const;
 
-function Row({ cp, now }: { cp: NetworkChargePoint; now: number }) {
+/** One charge point of the network list; also the rows of the admin station page (T173). */
+export function NetworkRow({
+  cp,
+  now,
+  showSite = true,
+}: {
+  cp: NetworkChargePoint;
+  now: number;
+  /** false on a station's own page, where every row is the same station. */
+  showSite?: boolean;
+}) {
   const faults = cp.open_faults;
   const tone =
     faults.total > 0 && faults.top_severity
@@ -60,12 +70,12 @@ function Row({ cp, now }: { cp: NetworkChargePoint; now: number }) {
           {cp.model ? ` · ${cp.model}` : ''}
         </div>
       </Table.Td>
-      <Table.Td>
-        {cp.operator.legal_name}
-        <div className="muted small">
-          {cp.site.site_code} · {cp.site.site_name}
-        </div>
-      </Table.Td>
+      {showSite && (
+        <Table.Td>
+          {cp.site.site_name}
+          <div className="muted small">{cp.site.site_code}</div>
+        </Table.Td>
+      )}
       <Table.Td>
         <StatusBadge>{LIFECYCLE[cp.lifecycle]}</StatusBadge>
       </Table.Td>
@@ -136,7 +146,6 @@ function Totals() {
 }
 
 export function NetworkMonitorPage() {
-  const [operatorId, setOperatorId] = useState('');
   const [online, setOnline] = useState<OnlineFilter>('all');
   const [lifecycle, setLifecycle] = useState<ChargePointLifecycle | ''>('');
   const [cpSearch, setCpSearch] = useState('');
@@ -145,11 +154,9 @@ export function NetworkMonitorPage() {
   const now = useNow();
   const cpQ = useDebounced(cpSearch);
   const siteQ = useDebounced(siteSearch);
-  const operators = useAdminOperatorsQuery();
   const { data, error, isLoading } = useAdminNetworkQuery(
     {
       page,
-      ...(operatorId ? { operator_id: operatorId } : {}),
       ...(online !== 'all' ? { online: online === 'online' } : {}),
       ...(lifecycle ? { lifecycle } : {}),
       ...(cpQ.trim() ? { charge_point_q: cpQ } : {}),
@@ -160,7 +167,7 @@ export function NetworkMonitorPage() {
   const total = data?.total ?? 0;
   const pages = pageCount(total, NETWORK_PAGE_SIZE);
   if (data && page > pages) setPage(pages);
-  const filtered = !!(operatorId || online !== 'all' || lifecycle || cpQ.trim() || siteQ.trim());
+  const filtered = !!(online !== 'all' || lifecycle || cpQ.trim() || siteQ.trim());
   const reset = () => setPage(1);
   const first = ((data?.page ?? 1) - 1) * (data?.page_size ?? NETWORK_PAGE_SIZE) + 1;
 
@@ -169,18 +176,6 @@ export function NetworkMonitorPage() {
       <PageHeader crumbs={[{ label: 'Giám sát mạng lưới' }]} title="Giám sát mạng lưới" />
       <Totals />
       <FilterBar>
-        <SelectFilter
-          label="Đơn vị vận hành"
-          value={operatorId}
-          options={[
-            ['', 'Tất cả'],
-            ...(operators.data?.items ?? []).map((o) => [o.id, o.legal_name] as const),
-          ]}
-          onChange={(v) => {
-            setOperatorId(v);
-            reset();
-          }}
-        />
         <SearchInput
           label="Tìm trụ sạc"
           value={cpSearch}
@@ -243,7 +238,7 @@ export function NetworkMonitorPage() {
           <Table.Thead>
             <Table.Tr>
               <Table.Th scope="col">Trụ sạc</Table.Th>
-              <Table.Th scope="col">Đơn vị vận hành · trạm sạc</Table.Th>
+              <Table.Th scope="col">Trạm sạc</Table.Th>
               <Table.Th scope="col">Vòng đời</Table.Th>
               <Table.Th scope="col">Kết nối</Table.Th>
               <Table.Th scope="col">Súng</Table.Th>
@@ -252,7 +247,7 @@ export function NetworkMonitorPage() {
           </Table.Thead>
           <Table.Tbody>
             {data.items.map((cp) => (
-              <Row key={cp.id} cp={cp} now={now} />
+              <NetworkRow key={cp.id} cp={cp} now={now} />
             ))}
           </Table.Tbody>
         </DataTable>

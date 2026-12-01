@@ -3,8 +3,8 @@
  * GET /api/operator/v1/charge-points, one row each, with every connector's raw OCPP status (D21),
  * Offline overriding it (D20) and a "possibly out of date" mark when stale (D22, BR-P39). Filters:
  * station, online / offline and lifecycle; decommissioned is hidden unless chosen. Polled every 5 s.
- * Charge points with a fault come first. "Đưa trụ vào vận hành" opens the onboarding page; above
- * the list, "Chờ đưa vào vận hành" lists registered serials not onboarded yet, and a charge point
+ * Charge points with a fault come first. "Kích hoạt trụ" opens screen 19; above the list,
+ * "Chờ kích hoạt" lists charge points registered at the operator's sites, and a charge point
  * that is onboarded but has never connected has "Cấp lại mật khẩu" (the technician enters it).
  *
  * Map (FE-03c, D23): "Danh sách / Bản đồ" switch kept in `?view=map`. The map shows one pin per
@@ -338,7 +338,7 @@ export function ChargePointListPage() {
             to="/operator/charge-points/onboard"
             leftSection={<IconPlus size={16} aria-hidden="true" />}
           >
-            Đưa trụ vào vận hành
+            Kích hoạt trụ
           </Button>
         }
       />

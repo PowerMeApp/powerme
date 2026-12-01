@@ -1,6 +1,7 @@
 /**
  * Revenue report (F-16, UC-OPS-09, UC-ADM-10, BR-P46; T108a) behind RolesGuard:
  *   GET /api/operator/v1/revenue[.csv]?from=&to=&group_by=charge_point|site|day&site_id=
+ *   GET /api/admin/v1/revenue[.csv]?…&operator_id=&site_id=   (site_id: T173 admin station page)
  *   GET /api/admin/v1/revenue[.csv]?from=&to=&group_by=operator|site|charge_point|day&operator_id=
  * JSON and CSV call the same `revenueReport()`; only the formatting differs (contract §4, K9).
  *
@@ -106,7 +107,7 @@ export interface RevenueQuery {
   from: string;
   to: string;
   groupBy: RevenueGroupBy;
-  /** Operator route only. */
+  /** Both routes (admin since T173, for the station page). */
   siteId: string | null;
   /** Admin route only; the operator route takes the Operator from RolesGuard. */
   operatorId: string | null;
@@ -120,17 +121,22 @@ export function matchRevenueRoute(
 ): RevenueQuery | null {
   const m = /^\/revenue(\.csv)?$/.exec(rest);
   if (!m) return null;
-  const filter = surface === 'operator' ? 'site_id' : 'operator_id';
+  // Operator: its own stations (`site_id`). Admin: `operator_id` and, T173 station page, `site_id`.
+  const filters = surface === 'operator' ? ['site_id'] : ['operator_id', 'site_id'];
   const keys = [...query.keys()];
   if (
-    keys.some((k) => !['from', 'to', 'group_by', filter].includes(k)) ||
+    keys.some((k) => !['from', 'to', 'group_by', ...filters].includes(k)) ||
     new Set(keys).size !== keys.length
   )
     throw new AuthError(400, 'invalid_input');
   const groups = surface === 'operator' ? OPERATOR_GROUPS : ADMIN_GROUPS;
   const groupBy = query.get('group_by') ?? groups[0]!;
-  const id = query.get(filter);
-  if (!(groups as readonly string[]).includes(groupBy) || (id !== null && !ID.test(id)))
+  const siteId = query.get('site_id');
+  const operatorId = surface === 'admin' ? query.get('operator_id') : null;
+  if (
+    !(groups as readonly string[]).includes(groupBy) ||
+    [siteId, operatorId].some((v) => v !== null && !ID.test(v))
+  )
     throw new AuthError(400, 'invalid_input');
   const { from, to } = parsePeriod(query);
   return {
@@ -138,8 +144,8 @@ export function matchRevenueRoute(
     from,
     to,
     groupBy: groupBy as RevenueGroupBy,
-    siteId: surface === 'operator' ? id : null,
-    operatorId: surface === 'admin' ? id : null,
+    siteId,
+    operatorId,
   };
 }
 

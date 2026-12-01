@@ -4,11 +4,13 @@
  * xe" and "Sửa" open one dialog; there is no delete, hiding (is_active = false) keeps the vehicles
  * drivers already added.
  */
-import { Button, Loader, Table } from '@mantine/core';
-import { IconPlus } from '@tabler/icons-react';
+import { Button, Group, Loader, Table } from '@mantine/core';
+import { IconDownload, IconPlus, IconUpload } from '@tabler/icons-react';
 import { useState } from 'react';
 import type { AdminVehicleModel } from '@powerme/shared';
 import { useAdminVehicleModelsQuery } from '../../core/api/api';
+import { saveFile } from '../../core/download/saveFile';
+import { toCsv } from '../../core/import/table';
 import {
   CONFIDENCE,
   confidenceTitle,
@@ -16,13 +18,19 @@ import {
   SOURCE_LABEL,
   vehicleModelError,
 } from '../../features/vehicleModels/format';
+import {
+  VEHICLE_COLUMNS,
+  VEHICLE_IMPORT,
+  vehicleCells,
+} from '../../features/vehicleModels/importSpec';
 import { VehicleModelDialog } from '../../features/vehicleModels/VehicleModelDialog';
+import { ImportDialog } from '../../ui/ImportDialog';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { Notice, type Note } from '../../ui/Notice';
 import { PageHeader } from '../../ui/PageHeader';
 import { StatusBadge } from '../../ui/StatusBadge';
 
-type Dialog = { kind: 'create' } | { kind: 'edit'; model: AdminVehicleModel };
+type Dialog = { kind: 'create' } | { kind: 'edit'; model: AdminVehicleModel } | { kind: 'import' };
 
 const dash = <span className="muted">—</span>;
 const day = (iso: string) => new Date(iso).toLocaleDateString('vi-VN');
@@ -87,15 +95,41 @@ export function VehicleModelsPage() {
         title="Mẫu xe"
         subtitle="Tài xế chọn một mẫu xe trong danh sách; gợi ý trạm và ước tính dùng các thông số này. Mức tin cậy tính từ nguồn và độ đủ thông số."
         actions={
-          <Button
-            leftSection={<IconPlus size={16} aria-hidden="true" />}
-            onClick={() => {
-              setNote(null);
-              setDialog({ kind: 'create' });
-            }}
-          >
-            Thêm mẫu xe
-          </Button>
+          <Group gap="sm">
+            <Button
+              variant="default"
+              leftSection={<IconDownload size={16} aria-hidden="true" />}
+              disabled={!data?.items.length}
+              onClick={() =>
+                saveFile(
+                  toCsv([[...VEHICLE_COLUMNS], ...(data?.items ?? []).map(vehicleCells)]),
+                  'mau-xe.csv',
+                  'text/csv;charset=utf-8',
+                )
+              }
+            >
+              Xuất danh sách
+            </Button>
+            <Button
+              variant="default"
+              leftSection={<IconUpload size={16} aria-hidden="true" />}
+              onClick={() => {
+                setNote(null);
+                setDialog({ kind: 'import' });
+              }}
+            >
+              Nhập từ file
+            </Button>
+            <Button
+              leftSection={<IconPlus size={16} aria-hidden="true" />}
+              onClick={() => {
+                setNote(null);
+                setDialog({ kind: 'create' });
+              }}
+            >
+              Thêm mẫu xe
+            </Button>
+          </Group>
         }
       />
       {note && <Notice tone={note.tone}>{note.text}</Notice>}
@@ -135,7 +169,17 @@ export function VehicleModelsPage() {
           </Table.Tbody>
         </DataTable>
       )}
-      {dialog && (
+      {dialog?.kind === 'import' && (
+        <ImportDialog
+          spec={VEHICLE_IMPORT}
+          onDone={(text) => {
+            setDialog(null);
+            setNote({ tone: 'ok', text });
+          }}
+          onCancel={() => setDialog(null)}
+        />
+      )}
+      {(dialog?.kind === 'create' || dialog?.kind === 'edit') && (
         <VehicleModelDialog
           key={dialog.kind === 'edit' ? dialog.model.vehicle_model_id : 'create'}
           {...(dialog.kind === 'edit' ? { model: dialog.model } : {})}

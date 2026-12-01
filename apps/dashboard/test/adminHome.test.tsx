@@ -190,10 +190,10 @@ describe('Tổng quan nền tảng (màn 27)', () => {
     expect(net.queryByText('Sắp trống')).toBeNull();
     expect(net.getByLabelText('4 sự cố đang mở')).toHaveClass('count-badge');
     expect(net.getByText('1 nghiêm trọng')).toBeInTheDocument();
-    const ops = within(screen.getByRole('region', { name: 'Đơn vị vận hành và trạm sạc' }));
-    expect(ops.getByText('Ngừng hoạt động')).toBeInTheDocument();
-    expect(ops.getByText('Trạm sạc')).toBeInTheDocument();
-    expect(ops.getByText('7')).toBeInTheDocument();
+    // One operating company: the tile counts stations only and opens the station list.
+    expect(screen.queryByRole('region', { name: 'Đơn vị vận hành và trạm sạc' })).toBeNull();
+    const sites = within(screen.getByRole('region', { name: 'Trạm sạc' }));
+    expect(sites.getByText('7')).toBeInTheDocument();
   });
 });
 

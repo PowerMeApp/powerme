@@ -479,9 +479,14 @@ describeDb('BE-22 driver charges and credit over HTTP, real OCPP and dedicated P
     expect(
       (await call('GET', '/credit/transactions', { auth: await jwt(walletless) })).body,
     ).toEqual({ items: [], total: 0, page: 1, page_size: 20 });
-    for (const bad of ['?page=0', '?page_size=101', '?page=x', '?foo=1', '?page=1&page=2'])
-      expect((await call('GET', `/credit/transactions${bad}`)).body.error).toBe('invalid_input');
     expect((await call('GET', '/credit?x=1')).status).toBe(400);
+  });
+
+  it('TC-F07-08 GET /credit/transactions query sai → 400 invalid_input', async () => {
+    for (const bad of ['?page=0', '?page_size=101', '?page=x', '?foo=1', '?page=1&page=2']) {
+      const res = await call('GET', `/credit/transactions${bad}`);
+      expect([bad, res.status, res.body.error]).toEqual([bad, 400, 'invalid_input']);
+    }
   });
 
   it('validates the start request: key header, JSON body, method and media type', async () => {

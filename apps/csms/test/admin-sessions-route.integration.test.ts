@@ -239,7 +239,7 @@ describeDb('T151 route Admin sửa số tiền phiên', () => {
       .sign(DRIVER.secret);
   }
 
-  it('T151-05 không phải admin: operator_staff / driver → 403, không token → 401, không ghi gì', async () => {
+  it('TC-F06-13 T151-05 không phải admin: operator_staff / driver → 403, không token → 401, không ghi gì', async () => {
     const { driver, session } = await billedSession('rt-05@t151.test', 80_000);
     const driverJwt = await driverToken(driver);
     for (const [method, path] of [
@@ -293,7 +293,7 @@ describeDb('T151 route Admin sửa số tiền phiên', () => {
       expect((await admin('GET', `${LIST}${bad}`)).body.error).toBe('invalid_input');
   });
 
-  it('POST: 201 rồi gửi lại cùng key → 200 cùng body; chi tiết có các lần sửa; app thấy adjustment_reason', async () => {
+  it('TC-F06-09 POST: 201 rồi gửi lại cùng key → 200 cùng body; chi tiết có các lần sửa; app thấy adjustment_reason', async () => {
     const { driver, session } = await billedSession('rt-post@t151.test', 80_000);
     const before = await admin('GET', detailPath(session));
     expect(before.body).toMatchObject({
@@ -369,7 +369,7 @@ describeDb('T151 route Admin sửa số tiền phiên', () => {
     });
   });
 
-  it('POST: header / body sai → 400 không ghi gì; mã lỗi 404 / 409 theo hợp đồng; 405', async () => {
+  it('TC-F06-12 POST: header / body sai → 400 không ghi gì; mã lỗi 404 / 409 theo hợp đồng; 405', async () => {
     const { session } = await billedSession('rt-err@t151.test', 40_000);
     const unbilled = await billedSession('rt-unattr@t151.test', 0, 'unattributed');
     const ok = { amount_vnd: 1_000, note: NOTE };

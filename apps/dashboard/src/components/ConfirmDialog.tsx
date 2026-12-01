@@ -9,6 +9,7 @@ export function ConfirmDialog({
   title,
   confirmLabel,
   busy,
+  disabled,
   danger,
   size = 480,
   onConfirm,
@@ -18,6 +19,8 @@ export function ConfirmDialog({
   title: string;
   confirmLabel: string;
   busy?: boolean;
+  /** The confirm button is off (e.g. an import preview that still has errors). */
+  disabled?: boolean;
   /** Destructive action (lock, block, force reset): red confirm button. */
   danger?: boolean;
   size?: number | string;
@@ -44,7 +47,7 @@ export function ConfirmDialog({
           </Button>
           <Button
             color={danger ? 'danger' : 'teal'}
-            disabled={busy}
+            disabled={busy || disabled}
             onClick={onConfirm}
             data-autofocus
           >

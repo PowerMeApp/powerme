@@ -1,6 +1,7 @@
 /** Labels and formatting shared by screens 18 and 20 (FE-03, FE-05). */
 import { useEffect, useState } from 'react';
 import type { ChargePointLifecycle, ConnectorLive, OfflineCardRiskReason } from '@powerme/shared';
+import { errorMessage, type ApiError } from '../../core/api/api';
 
 /**
  * Vietnamese label of each raw OCPP 1.6 connector status; the raw value stays in the tooltip for
@@ -68,4 +69,23 @@ export function useNow(ms = 1000) {
     return () => clearInterval(t);
   }, [ms]);
   return now;
+}
+
+/** Screen 19 "Kích hoạt trụ" (T174): refusals of POST …/charge-points/{id}/activate in Vietnamese. */
+export function activateError(err: unknown): string {
+  switch ((err as Partial<ApiError> | undefined)?.code) {
+    case 'already_onboarded':
+    case 'already_activated':
+      return 'Trụ này đã được kích hoạt, danh sách đã được làm mới';
+    case 'charge_point_not_found':
+    case 'site_not_assigned':
+      return 'Trụ không còn chờ kích hoạt tại trạm của đơn vị, danh sách đã được làm mới';
+    case 'site_of_other_operator':
+      return 'Trụ thuộc trạm của đơn vị khác';
+    case 'site_not_found':
+      return 'Không tìm thấy trạm của trụ, hãy báo Admin kiểm tra';
+    case 'onboarding_unavailable':
+      return 'Máy chủ chưa bật chức năng kích hoạt trụ';
+  }
+  return errorMessage(err);
 }

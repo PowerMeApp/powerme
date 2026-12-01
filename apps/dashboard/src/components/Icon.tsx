@@ -1,12 +1,14 @@
 /** Navigation icons, from Tabler (outlined, stroke 1.8 like the app's Material outlined set). */
 import {
   IconAlertTriangle,
+  IconBox,
   IconChargingPile,
   IconCar,
   IconCreditCard,
   IconLayoutDashboard,
   IconListCheck,
   IconLogout,
+  IconMapPin,
   IconPlug,
   IconReceipt,
   IconReportMoney,
@@ -29,6 +31,8 @@ const ICONS = {
   tag: IconTag,
   receipt: IconReceipt,
   users: IconUsers,
+  site: IconMapPin,
+  model: IconBox,
 } as const;
 
 export function Icon({ name, size = 18 }: { name: keyof typeof ICONS; size?: number }) {
