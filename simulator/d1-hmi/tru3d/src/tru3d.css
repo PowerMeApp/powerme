@@ -186,12 +186,18 @@
   font-size: 0.8125rem;
 }
 /* QA-14: tem QR cạnh súng — nền trắng thật (kể cả cảnh tối) để camera điện thoại quét được.
-   Nhãn có pointer-events: none ở lớp phủ; tem không cần bấm. */
+   Nút QR nhận thao tác trong khi phần còn lại của lớp phủ cho phép xoay trụ. */
 #tru .t3-qr {
   display: flex;
   align-items: center;
   gap: 10px;
   margin: 10px 0 0;
+  pointer-events: auto;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
 }
 #tru .t3-qr svg {
   width: 88px;
@@ -200,7 +206,7 @@
   border-radius: 8px;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12);
 }
-#tru .t3-qr figcaption {
+#tru .t3-qr span {
   font-family: var(--mono, ui-monospace, monospace);
   font-size: 0.75rem;
   color: var(--t3-muted);

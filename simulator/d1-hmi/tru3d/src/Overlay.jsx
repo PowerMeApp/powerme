@@ -15,15 +15,18 @@ function QrBadge({ code, gun, label }) {
   const { n, d } = useMemo(() => qrPath(qrText(code, gun)), [code, gun]);
   const q = 2; // vùng trắng quanh mã (quiet zone), tính theo ô
   return (
-    <figure className="t3-qr" aria-label={`Mã QR súng ${label}: ${code}/${gun}`}>
+    <button
+      type="button"
+      className="t3-qr"
+      data-qr-gun={gun}
+      aria-label={`Mở mã QR súng ${label}: ${code}/${gun}`}
+    >
       <svg viewBox={`${-q} ${-q} ${n + 2 * q} ${n + 2 * q}`} shapeRendering="crispEdges">
         <rect x={-q} y={-q} width={n + 2 * q} height={n + 2 * q} fill="#fff" />
         <path d={d} fill="#0a0a0a" />
       </svg>
-      <figcaption>
-        {code}/{gun}
-      </figcaption>
-    </figure>
+      <span>Mở mã QR</span>
+    </button>
   );
 }
 

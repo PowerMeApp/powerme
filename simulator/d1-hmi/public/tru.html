@@ -926,6 +926,40 @@
           height: 20rem;
         }
       }
+      #gunQr {
+        width: min(88vw, 380px);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-card);
+        padding: 20px;
+        color: var(--ink);
+        background: var(--pm-graphite);
+      }
+      #gunQr::backdrop {
+        background: rgb(0 0 0 / 75%);
+      }
+      .qr-dialog-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 16px;
+      }
+      .qr-dialog-head h2 {
+        margin: 0;
+      }
+      #gunQrImage {
+        width: 100%;
+        background: #fff;
+        color: #101010;
+      }
+      #gunQrImage svg {
+        width: 100%;
+        height: auto;
+      }
+      #gunQrCode {
+        text-align: center;
+        overflow-wrap: anywhere;
+      }
     </style>
   </head>
   <body>
@@ -1086,14 +1120,14 @@
         </div>
       </section>
 
-      <!-- QA-09: tem QR như dán trên trụ thật — app PowerMe quét "powerme:connector:<mã>/<súng>". -->
-      <section id="temqr" aria-label="Tem QR trên trụ" hidden>
-        <div class="sec-head">
-          <h2>Tem QR trên trụ</h2>
-          <p>mở app PowerMe → Sạc → quét mã của súng muốn dùng</p>
-        </div>
-        <div class="qr-grid" id="qrGrid"></div>
-      </section>
+      <dialog id="gunQr" aria-labelledby="gunQrTitle">
+        <form method="dialog" class="qr-dialog-head">
+          <h2 id="gunQrTitle">Mã QR</h2>
+          <button type="submit" autofocus>Đóng</button>
+        </form>
+        <div id="gunQrImage" class="qr-img"></div>
+        <p id="gunQrCode" class="mono"></p>
+      </dialog>
 
       <!-- QA-03: hành trình phiên cho người test app tài xế. Dựng bằng JS (buildJr). -->
       <section id="phien" aria-label="Phiên sạc trên trụ này">
@@ -1172,36 +1206,43 @@
       const CP = decodeURIComponent(location.pathname.split('/').filter(Boolean).at(-1) ?? '');
       const API = '../api/' + encodeURIComponent(CP) + '/';
       document.title = 'Trụ ' + CP;
-      // QA-09: dựng tem QR một lần cho mỗi trụ (mã cố định). Thư viện thiếu → chỉ hiện mã chữ.
-      let qrDone = false;
-      async function renderQr(s) {
-        if (qrDone || !s.displayCode) return;
-        qrDone = true;
-        let qr = null;
-        try {
-          qr = (await import('../vendor/qrcode.mjs')).default;
-        } catch {
-          /* không có thư viện QR */
+      const qrDialog = $('gunQr');
+      let qrLibrary;
+      let qrOpener;
+      async function openGunQr(opener) {
+        const gun = Number(opener.dataset.qrGun);
+        if (!state?.displayCode || !state.connectors.some((c) => c.id === gun)) return;
+        const code = state.displayCode + '/' + gun;
+        qrOpener = opener;
+        $('gunQrTitle').textContent = 'Mã QR súng ' + (gun === 1 ? 'A' : 'B');
+        $('gunQrCode').textContent = code;
+        $('gunQrImage').textContent = 'Đang tải mã QR…';
+        if (!qrDialog.open) qrDialog.showModal();
+        qrLibrary ??= import('../vendor/qrcode.mjs')
+          .then((module) => module.default)
+          .catch(() => null);
+        const createQr = await qrLibrary;
+        if (!qrDialog.open || $('gunQrCode').textContent !== code) return;
+        if (!createQr) {
+          $('gunQrImage').textContent = 'Nhập mã cổng bên dưới trong app PowerMe.';
+          return;
         }
-        const guns = s.guns === 1 ? [1] : [1, 2];
-        $('qrGrid').innerHTML = guns
-          .map((n) => {
-            const text = `powerme:connector:${s.displayCode}/${n}`;
-            let svg = '';
-            if (qr) {
-              const q = qr(0, 'M');
-              q.addData(text);
-              q.make();
-              svg = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
-            }
-            return `<figure class="qr-card">
-              <div class="qr-img" aria-label="Mã QR súng ${n}">${svg || '<span class="muted">(chưa có thư viện QR — nhập mã bên dưới)</span>'}</div>
-              <figcaption><b>Súng ${n === 1 ? 'A' : 'B'}</b><span>${esc(s.displayCode)}/${n}</span></figcaption>
-            </figure>`;
-          })
-          .join('');
-        $('temqr').hidden = false;
+        const qr = createQr(0, 'M');
+        qr.addData('powerme:connector:' + code);
+        qr.make();
+        $('gunQrImage').innerHTML = qr.createSvgTag({ cellSize: 6, margin: 24, scalable: true });
       }
+      $('tru').addEventListener('click', (e) => {
+        const opener = e.target.closest('[data-qr-gun]');
+        if (opener) void openGunQr(opener);
+      });
+      $('tru').addEventListener('keydown', (e) => {
+        const opener = e.target.closest('g[data-qr-gun]');
+        if (!opener || !['Enter', ' '].includes(e.key)) return;
+        e.preventDefault();
+        void openGunQr(opener);
+      });
+      qrDialog.addEventListener('close', () => qrOpener?.focus());
       const esc = (v) =>
         String(v ?? '').replace(
           /[&<>"']/g,
@@ -1623,7 +1664,6 @@
             `<span class="cp-address">${esc(s.address)}</span>`,
           );
         document.title = title;
-        renderQr(s);
         document.documentElement.classList.toggle('one-gun', s.spec?.guns === 1);
         for (const b of $('speedSeg').querySelectorAll('button'))
           b.setAttribute('aria-pressed', String(Number(b.dataset.speed) === s.speed));
