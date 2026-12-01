@@ -546,10 +546,7 @@ p {
 }
 .fault-view .filters {
   gap: 20px;
-  padding: 16px 20px;
-  background: var(--graphite);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-card);
+  padding: 4px 0 8px;
 }
 .fault-view .filters .select-field {
   min-width: 220px;
