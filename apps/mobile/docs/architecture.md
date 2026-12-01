@@ -649,3 +649,7 @@ Cold submit 01/12/2026: ApiSuggestionsScreen awaits explicit origin selection, t
 ## Suggestion update compatibility — 01/12/2026
 
 Views 3/13, FR-03, Stations presentation/data: Update suggestions retains previous valid results for the same submitted session/vehicle/origin/inputs on transport failure or HTTP 200 provider-unavailable; loading disables duplicate updates. Changed inputs clear retained results. Partial coverage copy explains that other station routes are missing. Only an explicit retry rejected with HTTP 400 invalid_input is resent once without retry_routes, preserving all other parameters and cancellation guards. Older servers use their normal deadline; no promise of six seconds on those deployments. Other errors are propagated. Profile hides only the My vehicles shortcut; garage and detail routes remain. Local fixture checks; native verification/deployment pending.
+
+## MB-03 PR 329 CI finder repair - 01/12/2026
+
+Test-only finder scoping in ui_consistency_test.dart distinguishes the existing suggestion summary grid from the expanded estimate grid. No production class, signature, adapter, controller, dependency, PKG-3 contract or CD-1/SD-1a/b change. Existing assertion coverage is retained; screen/verification trace: screens.md and README, PR 329 CI finder repair.
