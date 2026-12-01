@@ -234,6 +234,9 @@ services:
       # chỉ publish ra 127.0.0.1 của máy chủ, truy cập bằng SSH tunnel.
       HMI_HOST: 0.0.0.0
       HMI_PORT: '8100'
+      # Đầu đọc USB qua /sim/ chỉ nhận peer Caddy và đúng HTTPS Origin của staging.
+      HMI_READER_PROXY_HOST: caddy
+      HMI_READER_PROXY_ORIGIN: https://${DOMAIN}
       # QA-12: trụ onboard thêm từ trang tổng HMI (kèm mật khẩu trụ) lưu ở volume để restart vẫn nối.
       SIM_STATIONS_FILE: /data/added-stations.json
     volumes:

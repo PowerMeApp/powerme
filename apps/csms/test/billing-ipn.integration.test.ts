@@ -588,7 +588,7 @@ describeDb('billing: IPN VNPay — TopUpService.applyPaymentResult (T32 Phần 6
       expect(await snapshot(t)).toEqual(before);
     });
 
-    it('IPN thành công sai số tiền trên pending → failed + khoản trễ (số thực trừ), 00, log error payment_not_creditable (Phần 8b, trước đây 04)', async () => {
+    it('TC-F06-17 IPN thành công sai số tiền trên pending → failed + khoản trễ (số thực trừ), 00, log error payment_not_creditable (Phần 8b, trước đây 04)', async () => {
       const t = await pendingTopUp(200_000);
       const p = ipn(t, { vnp_Amount: String(199_000 * 100) });
       expect(await service.applyPaymentResult(p)).toEqual({
@@ -696,7 +696,7 @@ describeDb('billing: IPN VNPay — TopUpService.applyPaymentResult (T32 Phần 6
         [id],
       );
 
-    it('tài khoản closed + IPN thành công → failed + khoản trễ (= amount_paid_vnd), số dư / sổ cái / điểm không đổi, 00; gửi lại → 02, khoản trễ giữ nguyên', async () => {
+    it('TC-F06-17 tài khoản closed + IPN thành công → failed + khoản trễ (= amount_paid_vnd), số dư / sổ cái / điểm không đổi, 00; gửi lại → 02, khoản trễ giữ nguyên', async () => {
       const d = await newDriver();
       await earn(d, 1000, '6 months');
       const t = await pendingTopUp(100_000, 600, d);
