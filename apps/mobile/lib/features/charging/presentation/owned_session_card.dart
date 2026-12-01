@@ -98,7 +98,7 @@ class OwnedSessionCard extends StatelessWidget {
             OutlinedButton(
               key: Key('open-owned-session-${item.id}'),
               onPressed: onProgress,
-              child: Text(copy.text('Theo dõi phiên', 'View session')),
+              child: Text(copy.text('Xem phiên', 'View session')),
             ),
             if (item.statementEligible && onStatement != null)
               FilledButton.tonal(
@@ -178,7 +178,7 @@ class OwnedSessionCard extends StatelessWidget {
           OutlinedButton(
             key: Key('open-owned-session-${item.id}'),
             onPressed: onProgress,
-            child: Text(copy.text('Theo dõi phiên', 'View session')),
+            child: Text(copy.text('Xem phiên', 'View session')),
           ),
           if (item.statementEligible && onStatement != null)
             FilledButton.tonal(

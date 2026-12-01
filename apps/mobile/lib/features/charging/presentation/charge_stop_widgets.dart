@@ -128,8 +128,8 @@ Widget chargeStopMilestones(
           ended
               ? copy.text('Đã kết thúc phiên', 'Session ended')
               : copy.text(
-                  'Đang cập nhật kết quả dừng',
-                  'Checking stop outcome',
+                  'Chờ trụ xác nhận dừng',
+                  'Waiting for charger stop confirmation',
                 ),
         ),
         subtitle: Text(

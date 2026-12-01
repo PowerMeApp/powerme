@@ -1,76 +1,92 @@
 @startuml PKG-2
 !include ../_style.iuml
 skinparam nodesep 40
-skinparam ranksep 45
+skinparam ranksep 35
 skinparam folder {
   BackgroundColor white
   BorderColor black
 }
-title PKG-2 (Software level) — Package diagram of the Operator Dashboard and Admin Console (apps/dashboard, React + Vite)\nDesign only: apps/dashboard has no source code yet at origin/main ce3902c · sub-packages listed inside each package
-footer Owner: Trần Trọng Nghĩa (WP4) · v2.0 · 01/11/2026 · layers from Nghĩa's 24/10 design · features renamed to the post-Review-2 terms (Charge Point, revenue share, Admin)
+top to bottom direction
+skinparam footerFontSize 12
+skinparam footerFontColor black
+title PKG-2 (Software level) - Package diagram of the Operator Dashboard and Admin Console\n(apps/dashboard/src, React + Vite) - From the code at GitHub main fe6dfd3
+footer \nOwner: Tran Trong Nghia (WP4) - v3.0 - 01/12/2026 - package names = folders in apps/dashboard/src\nsub-packages and files listed inside each package - <<import>> = TypeScript import
 
-package "apps/dashboard" {
+package "apps/dashboard/src" {
+  folder R [
+    <b>routes</b>
+    ----
+    routes (role-based route table)
+    RequireRole
+  ]
+  folder L [
+    <b>layouts</b>
+    ----
+    AppShell (menu by role)
+  ]
   folder P [
-    <b>presentation</b>
+    <b>pages</b>
     ----
-    routes
-    pages
-    layouts
-    components
+    LoginPage
+    operator/: home, charge point list and detail, onboarding, station,
+      fault alerts, session queue, pricing, revenue
+    admin/: home, users, sites, device registry, RFID cards, vehicle models,
+      sessions, network monitor, billing exceptions, revenue
   ]
-  folder FO [
-    <b>features (Operator)</b>
+  folder FE [
+    <b>features</b>
     ----
-    charge-points (onboard, list)
-    monitoring (live connector status)
-    faults (alerts, acknowledge)
-    remote-commands (reset, stop, unlock)
-    tariffs-promotions
-    unattributed-sessions
-    revenue-share (D3)
-    ocpp-messages (raw log viewer)
+    admin-sessions, alerts, billing,
+    chargePoints, insights, pricing,
+    registry, revenue, rfidCards,
+    sites, users, vehicleModels
   ]
-  folder FA [
-    <b>features (Admin)</b>
+  folder UI [
+    <b>ui</b>
     ----
-    users-roles
-    charge-point-registry
-    rfid-cards
-    network-monitor
-    billing-exceptions (refunds, invoices)
-    platform-fee (D3)
-    platform-revenue (D3)
+    DataTable, FilterBar, Pager, Sheet,
+    StatCard, StatusBadge, Notice, theme
+  ]
+  folder CO [
+    <b>components</b>
+    ----
+    Breadcrumbs, ConfirmDialog, Field,
+    Icon, CountBadge, RfidProtection
   ]
   folder C [
     <b>core</b>
     ----
-    api
-    auth
-    realtime
-    store
-    config
+    api (RTK Query), auth, config,
+    download, search, store
   ]
-  folder F [
-    <b>foundation</b>
+  folder ST [
+    <b>styles</b>
     ----
-    types
-    utils
-    styles
-    assets
+    tokens.css, global.css
+    (loaded by main.tsx)
   ]
 }
 folder SH [
   <b>packages/shared</b>
   ----
-  shared types
+  API request and response types
 ]
-rectangle "CSMS operator-api\n«planned»" as BE
+rectangle "CSMS Operator and Admin API\n/api/operator/v1, /api/admin/v1\n(OpenAPI 0.13.0)" as BE
 
-P ..> FO : <<import>>
-P ..> FA : <<import>>
-FO ..> C : <<import>>
-FA ..> C : <<import>>
-C ..> F : <<import>>
+R ..> L : <<import>>
+R ..> P : <<import>>
+P ..> FE : <<import>>
+P ..> UI : <<import>>
+L ..> CO : <<import>>
+FE ..> UI : <<import>>
+FE ..> CO : <<import>>
+UI ..> CO : <<import>>
+FE ..> C : <<import>>
+CO ..> C : <<import>>
+FE ..> SH : <<import>> types
+P ..> SH : <<import>> types
 C ..> SH : <<import>> types
-C ..> BE : HTTPS / JSON (api)\nSSE week 10 (realtime)
+C ..> BE : HTTPS / JSON (same origin)
+R -[hidden]right- ST
+BE -[hidden]right- SH
 @enduml

@@ -184,7 +184,7 @@ void main() {
             expect(r.data, {
               'email': 'test@example.invalid',
               'full_name': 'Tài xế kiểm thử',
-              'phone_number': _phone,
+              'phone_number': attempt == 0 ? _phone : '+84 902 345 678',
               'password': _password,
               'consent': true,
               'consent_version': 'fixture-v1',
@@ -260,6 +260,12 @@ void main() {
             'test@example.invalid',
           );
           expect(_field(tester, 'register-phone').controller!.text, _phone);
+          await _enter(tester, 'register-phone', '+84 902 345 678');
+          expect(
+            find.text(authFailureText(AuthFailure.phoneInUse, copy)),
+            findsNothing,
+          );
+          expect(fixture.requests, hasLength(1));
           expect(
             _field(tester, 'register-password').controller!.text,
             _password,

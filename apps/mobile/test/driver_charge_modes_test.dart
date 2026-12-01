@@ -403,6 +403,8 @@ void main() {
           },
         );
         expect(find.byKey(const Key('qr-accept-charge-limit')), findsNothing);
+        expect(find.text('Mục tiêu được đề xuất'), findsNothing);
+        expect(find.byKey(const Key('charge-zero-cap-top-up')), findsOneWidget);
         expect(_container(tester).read(chargeStartProvider)!.canEdit, isTrue);
         expect(tester.takeException(), isNull);
       },

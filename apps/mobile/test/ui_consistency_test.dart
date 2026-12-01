@@ -265,7 +265,15 @@ void main() {
           await reveal(details);
           await tester.tap(details);
           await tester.pumpAndSettle();
-          await reveal(find.byType(MetricGrid));
+          final estimateMetrics = find.descendant(
+            of: find.ancestor(
+              of: details,
+              matching: find.byType(ExpansionTile),
+            ),
+            matching: find.byType(MetricGrid),
+          );
+          expect(estimateMetrics, findsOneWidget);
+          await reveal(estimateMetrics);
           expect(
             find.text(
               copy.text(
