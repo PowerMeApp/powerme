@@ -1,3 +1,7 @@
+import { stationCommand } from './station-command.js';
+import type { DriverChargingService } from '../sessions/driver-charging.service.js';
+import { ChargingError } from '../sessions/charging-error.js';
+import { chargingErrorStatus } from '../driver/charges.http.js';
 /**
  * IOperatorAPI (Report 4 component 02 `operator-api`, ADR-0018) on the console port:
  *   POST /api/auth/v1/login   public, staff and admins (screens 16, 26)
@@ -79,6 +83,7 @@ import { toTransactionsCsv } from './transactions-csv.js';
 
 /** FE-03: what the monitoring routes need besides the DB. */
 export interface MonitoringDeps {
+  charging?: DriverChargingService;
   thresholds: MonitoringThresholds;
   /** `connected` is true only when this process holds the socket. */
   registry?: ConnectionRegistry;
@@ -118,6 +123,11 @@ export function createOperatorApiListener(
   return (req, res) => {
     void handle(req, res).catch((error: unknown) => {
       if (res.headersSent) return void res.end();
+      if (error instanceof ChargingError)
+        return send(res, chargingErrorStatus(error.code), {
+          error: error.code,
+          detail: error.code,
+        });
       if (error instanceof FaultActionError)
         return send(res, error.status, {
           error: error.code,
@@ -223,6 +233,58 @@ export function createOperatorApiListener(
     if (surface !== 'operator' && surface !== 'admin') throw new AuthError(404, 'not_found');
     const role = surface === 'operator' ? 'operator_staff' : 'admin';
     const principal = await rolesGuard(req, role, db, config, driverConfig);
+    const stationAction =
+      surface === 'operator' &&
+      /^\/charge-points\/([1-9][0-9]{0,17})\/commands\/(reset|stop|driver)$/.exec(rest ?? '');
+    if (stationAction) {
+      allow(req, res, 'POST');
+      return send(
+        res,
+        200,
+        await stationCommand(
+          db,
+          monitoring.registry,
+          principal,
+          stationAction[1]!,
+          stationAction[2] as 'reset' | 'stop' | 'driver',
+          await readJsonObject(req, res),
+        ),
+      );
+    }
+    const startPath =
+      surface === 'operator' &&
+      /^\/charge-points\/([1-9][0-9]{0,17})\/commands\/start$/.exec(rest ?? '');
+    if (startPath) {
+      allow(req, res, 'POST');
+      if (!monitoring.charging) throw new AuthError(503, 'charging_unavailable');
+      const body = await readJsonObject(req, res);
+      const { driver_id, vehicle_id, connector_id, energy_limit_wh, request_id } = body;
+      if (
+        Object.keys(body).length !== 5 ||
+        ![driver_id, vehicle_id, connector_id, energy_limit_wh].every(
+          (n) => typeof n === 'number' && Number.isSafeInteger(n) && n > 0,
+        ) ||
+        typeof request_id !== 'string' ||
+        !/^[a-f0-9-]{36}$/i.test(request_id)
+      )
+        throw new AuthError(400, 'invalid_input');
+      const snapshot = await monitoring.charging.start(
+        Number(driver_id),
+        `staff:${principal.userId}:${request_id}`,
+        {
+          mode: 'energy_kwh',
+          energyLimitWh: Number(energy_limit_wh),
+          vehicleId: Number(vehicle_id),
+          connectorId: Number(connector_id),
+        },
+        {
+          userId: principal.userId,
+          operatorId: principal.operatorId!,
+          chargePointId: startPath[1]!,
+        },
+      );
+      return send(res, 200, snapshot);
+    }
     // Before the fault list: `/faults/stats` is not a fault id.
     const faultStatsRoute = matchFaultStatsRoute(surface, rest ?? '', url.searchParams);
     if (faultStatsRoute) {

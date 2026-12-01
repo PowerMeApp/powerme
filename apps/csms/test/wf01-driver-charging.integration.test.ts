@@ -1,3 +1,4 @@
+import { stationCommand } from '../src/operator-api/station-command.js';
 import { CreditLedgerService } from '../src/billing/credit-ledger.service.js';
 import { LoyaltyService } from '../src/billing/loyalty.service.js';
 // WP3/T31: real Postgres and OCPP transport; seeded inputs never replace business outputs.
@@ -322,8 +323,11 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     await db?.$client.end();
   });
 
-  async function observedStart(key = 'start') {
-    await service.start(driver, key, input);
+  async function observedStart(
+    key = 'start',
+    staff?: { userId: string; operatorId: string; chargePointId: string },
+  ) {
+    await service.start(driver, key, input, staff);
     startTimestamp = new Date().toISOString();
     const result = (await client.call('StartTransaction', {
       connectorId: 1,
@@ -522,45 +526,106 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     },
   );
 
-  it('DS01 full app service journey: find/QR/start/progress/limit/statement, debit and earn once', async () => {
-    expect((await service.findStations(driver, vehicle)).items).toHaveLength(1);
-    expect(
-      (await service.resolveConnector(driver, vehicle, 'PM-D1-HCM-0031', 1)).connector_id,
-    ).toBe(String(connector));
-    const sid = await observedStart();
-    expect((await service.getStart(driver, 'start')).outcome).toBe('active');
-    await meter('6000');
-    expect((await service.progress(driver, sid)).consumed_wh).toBe('5000');
-    await meter('11000');
-    await until(
-      async () =>
-        (await q('SELECT 1 FROM charging_statements WHERE session_id=$1', [sid])).length === 1,
-    );
-    expect((await service.getStart(driver, 'start')).outcome).toBe('reconciled');
-    expect(await service.statement(driver, sid)).toMatchObject({
-      energy_wh: '10000',
-      amount_vnd: '50000',
-      earned_points: '50',
+  it('operator reset and stop are audited, scoped and idempotent over OCPP', async () => {
+    const row = (
+      await q(
+        "SELECT cp.id,s.operator_id FROM charge_points cp JOIN sites s ON s.id=cp.site_id WHERE cp.serial_number='T31-CP'",
+      )
+    )[0]!;
+    const actor = {
+      userId: String(admin),
+      role: 'operator_staff' as const,
+      operatorId: row.operator_id,
+    };
+    const request_id = 'be4de186-adb1-4a57-9ca2-cd43074579a3';
+    let resets = 0;
+    client.handle('Reset', async () => {
+      resets++;
+      return { status: 'Accepted' };
     });
-    expect(
-      (await q('SELECT balance_vnd FROM credit_accounts WHERE driver_id=$1', [driver]))[0]!
-        .balance_vnd,
-    ).toBe('150000');
-    expect(
-      (await q('SELECT points_balance FROM loyalty_accounts WHERE driver_id=$1', [driver]))[0]!
-        .points_balance,
-    ).toBe('50');
-    expect(startCount).toBe(1);
+    const reset = () => stationCommand(db, registry, actor, row.id, 'reset', { request_id });
+    expect(await reset()).toMatchObject({ status: 'accepted' });
+    expect(await reset()).toMatchObject({ status: 'accepted' });
+    expect(resets).toBe(1);
+    const sid = await observedStart();
+    await expect(
+      stationCommand(db, registry, actor, row.id, 'reset', {
+        request_id: 'fbb77ef1-f402-4951-a69d-72e3501c228e',
+      }),
+    ).rejects.toThrow();
+    const stop = () =>
+      stationCommand(db, registry, actor, row.id, 'stop', { session_id: String(sid), request_id });
+    expect(await stop()).toMatchObject({ status: 'accepted' });
+    expect(await stop()).toMatchObject({ status: 'accepted' });
     expect(stopCount).toBe(1);
-    await sendStop();
-    expect(await settlement.settle(sid)).toBe('already_posted');
-    expect(
-      await q("SELECT 1 FROM credit_transactions WHERE transaction_type='session_debit'"),
-    ).toHaveLength(1);
-    expect(
-      await q("SELECT 1 FROM loyalty_transactions WHERE transaction_type='earn'"),
-    ).toHaveLength(1);
   });
+  it.each([false, true])(
+    'DS01 full journey (staff assisted %s), debit and earn once',
+    async (assisted) => {
+      expect((await service.findStations(driver, vehicle)).items).toHaveLength(1);
+      expect(
+        (await service.resolveConnector(driver, vehicle, 'PM-D1-HCM-0031', 1)).connector_id,
+      ).toBe(String(connector));
+      const key = assisted ? 'staff:acceptance' : 'start';
+      const row = (
+        await q(
+          'SELECT cp.id,s.operator_id FROM charge_points cp JOIN sites s ON s.id=cp.site_id WHERE cp.serial_number=$1',
+          ['T31-CP'],
+        )
+      )[0]!;
+      const staffUser = assisted
+        ? (
+            await q(
+              "INSERT INTO users(email,full_name,role) VALUES('operator@t31.test','operator','operator_staff') RETURNING id",
+            )
+          )[0]!.id
+        : null;
+      const staff = assisted
+        ? { userId: staffUser, operatorId: row.operator_id, chargePointId: row.id }
+        : undefined;
+      const sid = await observedStart(key, staff);
+      if (staff)
+        expect(
+          (
+            await q(
+              "SELECT requested_by FROM remote_commands WHERE action='RemoteStartTransaction'",
+            )
+          )[0]!.requested_by,
+        ).toBe(staffUser);
+      expect((await service.getStart(driver, key)).outcome).toBe('active');
+      await meter('6000');
+      expect((await service.progress(driver, sid)).consumed_wh).toBe('5000');
+      await meter('11000');
+      await until(
+        async () =>
+          (await q('SELECT 1 FROM charging_statements WHERE session_id=$1', [sid])).length === 1,
+      );
+      expect((await service.getStart(driver, key)).outcome).toBe('reconciled');
+      expect(await service.statement(driver, sid)).toMatchObject({
+        energy_wh: '10000',
+        amount_vnd: '50000',
+        earned_points: '50',
+      });
+      expect(
+        (await q('SELECT balance_vnd FROM credit_accounts WHERE driver_id=$1', [driver]))[0]!
+          .balance_vnd,
+      ).toBe('150000');
+      expect(
+        (await q('SELECT points_balance FROM loyalty_accounts WHERE driver_id=$1', [driver]))[0]!
+          .points_balance,
+      ).toBe('50');
+      expect(startCount).toBe(1);
+      expect(stopCount).toBe(1);
+      await sendStop();
+      expect(await settlement.settle(sid)).toBe('already_posted');
+      expect(
+        await q("SELECT 1 FROM credit_transactions WHERE transaction_type='session_debit'"),
+      ).toHaveLength(1);
+      expect(
+        await q("SELECT 1 FROM loyalty_transactions WHERE transaction_type='earn'"),
+      ).toHaveLength(1);
+    },
+  );
   it('T72 persists retry work and ACKs stop despite a real ledger write failure', async () => {
     const sid = await observedStart();
     await q(`CREATE FUNCTION test_billing_failure() RETURNS trigger LANGUAGE plpgsql AS $$

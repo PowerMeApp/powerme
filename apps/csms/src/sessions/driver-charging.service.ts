@@ -161,8 +161,14 @@ export class DriverChargingService {
   }
 
   // WP3: mode-specific caps require explicit consent through a new key and payload.
-  async start(driverId: number, key: string, input: ChargeStartInput): Promise<ChargeSnapshot> {
+  async start(
+    driverId: number,
+    key: string,
+    input: ChargeStartInput,
+    staff?: { userId: string; operatorId: string; chargePointId: string },
+  ): Promise<ChargeSnapshot> {
     this.validateKey(key);
+    if (!staff && key.startsWith('staff:')) throw new ChargingError('reserved_idempotency_key');
     validateChargeStart(input);
     this.validateIds(driverId);
     const policy = this.requirePolicy();
@@ -170,6 +176,13 @@ export class DriverChargingService {
       .update(JSON.stringify([input.connectorId, input.vehicleId, input.mode, chargeLimit(input)]))
       .digest('hex');
     const prepared = await chargeTransaction(this.db, async (c) => {
+      if (staff) {
+        const owned = await c.query(
+          `SELECT 1 FROM connectors co JOIN charge_points cp ON cp.id=co.charge_point_id JOIN sites st ON st.id=cp.site_id WHERE co.id=$1 AND cp.id=$2 AND st.operator_id=$3 FOR SHARE OF cp,st`,
+          [input.connectorId, staff.chargePointId, staff.operatorId],
+        );
+        if (!owned.rowCount) throw new ChargingError('not_found');
+      }
       await this.driver(c, driverId);
       const prior = (
         await c.query<Intent>(
@@ -288,8 +301,10 @@ export class DriverChargingService {
               connector.charge_point_id,
               connector.connector_no,
               JSON.stringify({ connectorId: connector.connector_no, idTag: tag }),
-              driverId,
-              `wp3:start:${driverId}:${key}`,
+              staff?.userId ?? driverId,
+              staff
+                ? createHash('sha256').update(`staff-start:${driverId}:${key}`).digest('hex')
+                : `wp3:start:${driverId}:${key}`,
             ],
           )
         ).rows[0]!.id;

@@ -1,3 +1,4 @@
+import { operatorMetrics } from './operator-metrics.js';
 import { rfidProtectionOverview } from './rfid-protection-overview.js';
 /**
  * Operator charge point monitoring (FE-03, UC-OPS-02, screens 17 and 18; OPERATOR-DASHBOARD-PLAN
@@ -69,6 +70,7 @@ export type MonitoringRoute =
       /** FE-18 admin network list only: `operator_id` filter; null = every Operator. */
       operatorId?: string | null;
     }
+  | { kind: 'metrics'; id: string }
   | { kind: 'detail'; id: string }
   | { kind: 'summary' };
 
@@ -78,6 +80,11 @@ export function matchMonitoringRoute(rest: string, query: URLSearchParams): Moni
   if (rest === '/summary') {
     if (keys.length) throw new AuthError(400, 'invalid_input');
     return { kind: 'summary' };
+  }
+  const metrics = /^\/charge-points\/([1-9][0-9]{0,17})\/metrics$/.exec(rest);
+  if (metrics) {
+    if (keys.length) throw new AuthError(400, 'invalid_input');
+    return { kind: 'metrics', id: metrics[1]! };
   }
   const detail = /^\/charge-points\/([^/]+)$/.exec(rest);
   if (detail) {
@@ -208,6 +215,8 @@ export async function runMonitoringRoute(
     const page = await chargePoints(db, operatorId, route, thresholds, registry);
     return { ...page, items: page.items.map(({ extra: _extra, admin: _admin, ...cp }) => cp) };
   }
+  if (route.kind === 'metrics')
+    return operatorMetrics(db, operatorId, route.id, thresholds.offlineAfterMs);
   return detail(db, principal, route.id, thresholds, registry, faults);
 }
 
