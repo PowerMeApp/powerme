@@ -1,5 +1,17 @@
 import { useState } from 'react';
-import { Button, Card, Group, Select, TextInput, NumberInput, Text, Title } from '@mantine/core';
+import {
+  Button,
+  Card,
+  Divider,
+  Group,
+  NumberInput,
+  Select,
+  SimpleGrid,
+  Stack,
+  Text,
+  TextInput,
+  Title,
+} from '@mantine/core';
 import { useOperatorCommandMutation, useOperatorDriverLookupMutation } from '../../core/api/api';
 
 const commandLabels: Record<string, string> = {
@@ -69,111 +81,133 @@ export function StationControls({
   };
   return (
     <Card component="section">
-      <Title order={2}>Điều khiển từ xa</Title>
-      {pending ? (
-        <>
-          <Text>{pending.label}</Text>
-          <Group>
-            <Button disabled={!online} loading={request.isLoading} onClick={send}>
-              Xác nhận
-            </Button>
-            <Button disabled={request.isLoading} variant="default" onClick={() => setPending(null)}>
-              Hủy
-            </Button>
-          </Group>
-        </>
-      ) : (
-        <>
-          <TextInput
-            label="Email tài xế"
-            value={email}
-            onChange={(e) => {
-              setEmail(e.currentTarget.value);
-              found.reset();
-              selectVehicle(null);
-            }}
-          />
-          <Button
-            disabled={!email.trim()}
-            loading={found.isLoading}
-            onClick={() => {
-              selectVehicle(null);
-              void lookup({ id, email: email.trim() });
-            }}
-          >
-            Tìm tài xế
-          </Button>
-          {found.isError && <Text>Chưa tra cứu được tài xế.</Text>}
-          {found.data && !found.data.vehicles.length && (
-            <Text>Không tìm thấy tài xế có xe đang sử dụng.</Text>
-          )}
-          <Select
-            label="Tài xế và xe"
-            value={vehicleId}
-            onChange={selectVehicle}
-            data={(found.data?.vehicles ?? []).map((v) => ({
-              value: v.vehicle_id,
-              label: v.full_name + ' · ' + v.model_name + ' · ' + v.plate_number,
-            }))}
-          />
-          <Select
-            label="Chọn súng"
-            value={gunId}
-            onChange={selectGun}
-            data={guns.map((c) => ({ value: c.connector_id, label: 'Súng ' + c.connector_no }))}
-          />
-          <NumberInput
-            label="Điện năng mục tiêu (kWh)"
-            value={energy}
-            onChange={setEnergy}
-            min={0.001}
-            decimalScale={3}
-          />
-          <Group>
-            <Button
-              disabled={
-                !online || !vehicle || !gun || gun.status !== 'Available' || Number(energy) <= 0
-              }
-              onClick={() => {
-                if (vehicle && gun)
+      <Stack gap="md">
+        <Title order={2} className="section-title">
+          Điều khiển từ xa
+        </Title>
+        {pending ? (
+          <Stack gap="sm">
+            <Text>{pending.label}</Text>
+            <Group gap="sm">
+              <Button disabled={!online} loading={request.isLoading} onClick={send}>
+                Xác nhận
+              </Button>
+              <Button
+                disabled={request.isLoading}
+                variant="default"
+                onClick={() => setPending(null)}
+              >
+                Hủy
+              </Button>
+            </Group>
+          </Stack>
+        ) : (
+          <>
+            <Stack gap="xs">
+              <Group gap="sm" align="flex-end" wrap="wrap">
+                <TextInput
+                  label="Email tài xế"
+                  value={email}
+                  style={{ flex: '1 1 260px', maxWidth: 420 }}
+                  onChange={(e) => {
+                    setEmail(e.currentTarget.value);
+                    found.reset();
+                    selectVehicle(null);
+                  }}
+                />
+                <Button
+                  disabled={!email.trim()}
+                  loading={found.isLoading}
+                  onClick={() => {
+                    selectVehicle(null);
+                    void lookup({ id, email: email.trim() });
+                  }}
+                >
+                  Tìm tài xế
+                </Button>
+              </Group>
+              {found.isError && (
+                <Text size="sm" c="dimmed">
+                  Chưa tra cứu được tài xế.
+                </Text>
+              )}
+              {found.data && !found.data.vehicles.length && (
+                <Text size="sm" c="dimmed">
+                  Không tìm thấy tài xế có xe đang sử dụng.
+                </Text>
+              )}
+            </Stack>
+            <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md" verticalSpacing="md">
+              <Select
+                label="Tài xế và xe"
+                value={vehicleId}
+                onChange={selectVehicle}
+                data={(found.data?.vehicles ?? []).map((v) => ({
+                  value: v.vehicle_id,
+                  label: v.full_name + ' · ' + v.model_name + ' · ' + v.plate_number,
+                }))}
+              />
+              <Select
+                label="Chọn súng"
+                value={gunId}
+                onChange={selectGun}
+                data={guns.map((c) => ({ value: c.connector_id, label: 'Súng ' + c.connector_no }))}
+              />
+              <NumberInput
+                label="Điện năng mục tiêu (kWh)"
+                value={energy}
+                onChange={setEnergy}
+                min={0.001}
+                decimalScale={3}
+              />
+            </SimpleGrid>
+            <Divider />
+            <Group gap="sm" wrap="wrap">
+              <Button
+                disabled={
+                  !online || !vehicle || !gun || gun.status !== 'Available' || Number(energy) <= 0
+                }
+                onClick={() => {
+                  if (vehicle && gun)
+                    prepare(
+                      'start',
+                      {
+                        driver_id: Number(vehicle.driver_id),
+                        vehicle_id: Number(vehicle.vehicle_id),
+                        connector_id: Number(gun.connector_id),
+                        energy_limit_wh: Math.round(Number(energy) * 1000),
+                      },
+                      `Bắt đầu sạc ${energy} kWh ở súng ${gun.connector_no} cho ${vehicle.full_name} · ${vehicle.plate_number}? Hệ thống sẽ giữ tín dụng của tài xế.`,
+                    );
+                }}
+              >
+                Bắt đầu sạc hộ
+              </Button>
+              <Button
+                disabled={!online || !gun?.active_session_id}
+                onClick={() =>
+                  gun &&
                   prepare(
-                    'start',
-                    {
-                      driver_id: Number(vehicle.driver_id),
-                      vehicle_id: Number(vehicle.vehicle_id),
-                      connector_id: Number(gun.connector_id),
-                      energy_limit_wh: Math.round(Number(energy) * 1000),
-                    },
-                    `Bắt đầu sạc ${energy} kWh ở súng ${gun.connector_no} cho ${vehicle.full_name} · ${vehicle.plate_number}? Hệ thống sẽ giữ tín dụng của tài xế.`,
-                  );
-              }}
-            >
-              Bắt đầu sạc hộ
-            </Button>
-            <Button
-              disabled={!online || !gun?.active_session_id}
-              onClick={() =>
-                gun &&
-                prepare(
-                  'stop',
-                  { session_id: gun.active_session_id },
-                  'Dừng phiên ' + gun.active_session_id + ' ở súng ' + gun.connector_no + '?',
-                )
-              }
-            >
-              Dừng sạc
-            </Button>
-            <Button
-              variant="default"
-              disabled={!online || guns.some((c) => c.active_session_id)}
-              onClick={() => prepare('reset', {}, 'Khởi động lại toàn bộ trụ?')}
-            >
-              Khởi động lại trụ
-            </Button>
-          </Group>
-        </>
-      )}
-      <Text role="status">{notice}</Text>
+                    'stop',
+                    { session_id: gun.active_session_id },
+                    'Dừng phiên ' + gun.active_session_id + ' ở súng ' + gun.connector_no + '?',
+                  )
+                }
+              >
+                Dừng sạc
+              </Button>
+              <Button
+                variant="default"
+                disabled={!online || guns.some((c) => c.active_session_id)}
+                onClick={() => prepare('reset', {}, 'Khởi động lại toàn bộ trụ?')}
+              >
+                Khởi động lại trụ
+              </Button>
+            </Group>
+          </>
+        )}
+        <Text role="status">{notice}</Text>
+      </Stack>
     </Card>
   );
 }
