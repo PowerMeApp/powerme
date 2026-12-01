@@ -504,7 +504,7 @@ describe('T151-09a — pointsToReverse (BR-P37, cộng dồn)', () => {
   });
 });
 
-describe('planReversal (T151)', () => {
+describe('TC-F06-14 planReversal (T151)', () => {
   const lots = replayLots(
     rows(earn(40, 1, day(150)), earn(50, 2, day(300)), earn(30, 3, day(50))),
     AS_OF,
