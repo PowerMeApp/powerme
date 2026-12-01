@@ -1,3 +1,4 @@
+import '../../../core/api/charging_capability_json.dart';
 import '../../../core/api/charging_estimate_json.dart';
 import 'driver_tariff.dart';
 import 'dart:async';
@@ -348,6 +349,8 @@ StationSearchHit _station(Map<String, dynamic> json, Set<String> ids) {
       return StationConnector(
         id: id,
         timeLeft: decodeTimeLeft(c['time_left']),
+        chargerModel: decodeChargerModel(c['charger_model']),
+        vehicleFit: decodeVehicleFit(c['vehicle_fit']),
         waitAtArrival: decodeArrivalWait(c['wait_at_arrival']),
         chargePointId: _requiredText(c['charge_point_id']),
         displayCode: _text(c['display_code']),

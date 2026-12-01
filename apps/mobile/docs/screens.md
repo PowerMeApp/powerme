@@ -1,5 +1,14 @@
 # Coding reference 1 — màn hình và chức năng WP3
 
+## T205 — thông số xe/trụ, 30/11/2026
+
+Local implementation, pending integration. Station detail/QR/progress (Views 4/5/6/7; API Screen 5/8/9) → FR-03/04/05, UC-CHG-01/02/03/04, BR-P18/19/45, NFR-US-01/SEC-01 → PKG-3 Stations/Charging, CD-1/SD-1a/b and Driver API §18a/18b. Shared collapsible specifications show catalog voltage/current and server-only effective capability/limiter; both active progress layouts show valid current battery level, approximate capability and optional server bulk milestone. Voltage mismatch stays visible; missing/AC/real-charger payload keeps existing UI. Never assumes 80%, uses estMinutesToFull, declares completion/free connector or modifies Stop/start/time-left policy. Branding/theme and 48dp controls retained.
+
+Acceptance: charging_capability_test covers absent/null/partial/malformed, fractional integer fields, future enums, finite/bounds, zero, target missing and voltage false, VI/EN 320/390px × 100/200% wrapping and 48dp disclosure. charging_capability_api_test checks station/QR/progress independent degradation and withStartContext identity, status/tariff/stop/energy retention. charging_capability_screen_test checks connected station/QR parity without a charging command and both progress layouts/current SoC vs report/milestone nonterminal semantics. Research in architecture; actual checks/limits in README. No new harness, dependencies or backend calls.
+
+Local evidence: 14 new T205 tests, 104 focused regressions and full suite 631/631 passed; analyzer clean, format 265 files/0 changes, diff check clean. Eight bounded isolated readout frames inspected with SDK fonts; native/staging integration remains pending. Final review corrections (integral schema fields, typed estMinutesToFull retention without UI) included.
+
+
 ## Bộ lọc giao dịch tín dụng — 29/11/2026
 
 View 9 → FR-07/08, UC-PAY-02, BR-P18/20, NFR-SEC-01 → Payments/History PKG-3, CD-1/SD-1a/b → domain CreditLedgerFilter/forFilter, auth-scoped filter notifier và ChargingCreditScreen; dùng Driver API credit/transactions hiện có, không query mới.
