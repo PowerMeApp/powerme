@@ -1,6 +1,6 @@
 # Kịch bản test app tài xế PowerMe trên staging
 
-Dành cho cả nhóm khi test tay app Flutter (bản build trỏ vào staging), trước buổi tổng duyệt 04/12/2026 và Defense 1.1 ngày 07/12/2026.
+Dành cho cả nhóm khi test tay app Flutter (bản build trỏ vào staging), trước buổi tổng duyệt 04/12/2026 và Defense 1.1 lúc 09:00 Chủ nhật 06/12/2026.
 Mỗi ca ghi **Đạt / Lỗi / Bỏ qua**. Ca nào lỗi thì báo theo mẫu ở cuối file.
 
 > Tài liệu này **không có mật khẩu**. Tài khoản và mật khẩu xin Trí gửi riêng. Không dán mật khẩu vào
