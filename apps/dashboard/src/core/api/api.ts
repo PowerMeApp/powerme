@@ -37,6 +37,7 @@ import type {
   DashboardMe,
   FaultActionResponse,
   FaultListStatus,
+  FaultSeverity,
   LoginRequest,
   LoginResponse,
   NetworkChargePointPage,
@@ -257,11 +258,12 @@ export const api = createApi({
     // One page of the server's order (D39); `page` is 1-based.
     operatorFaults: b.query<
       OperatorFaultList,
-      { status: FaultListStatus; page: number; chargePointId?: string }
+      { status: FaultListStatus; page: number; chargePointId?: string; severity?: FaultSeverity }
     >({
-      query: ({ status, page, chargePointId }) =>
+      query: ({ status, page, chargePointId, severity }) =>
         `operator/v1/faults?status=${status}&page=${page}&page_size=${FAULT_PAGE_SIZE}` +
-        (chargePointId ? `&charge_point_id=${chargePointId}` : ''),
+        (chargePointId ? `&charge_point_id=${chargePointId}` : '') +
+        (severity ? `&severity=${severity}` : ''),
       providesTags: ['Fault'],
     }),
     // Screen 21, "Báo cáo chờ xác minh" (WF-04): driver reports still below BR-P42. Tagged Fault so

@@ -45,6 +45,8 @@ export interface OperatorFaultQuery {
   status?: FaultListStatus;
   /** FE-05: only this charge point. */
   charge_point_id?: string;
+  /** Screen 21 "Mức độ": the severity shown on the row. */
+  severity?: FaultSeverity;
   /** From 1 (contract §2.4). */
   page?: number;
   /** 1..100, default 50. */

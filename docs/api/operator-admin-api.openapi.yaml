@@ -1310,6 +1310,10 @@ paths:
         - name: charge_point_id
           in: query
           schema: { $ref: '#/components/schemas/Id' }
+        - name: severity
+          in: query
+          description: Màn 21 "Mức độ" — cùng mức độ hiện trên dòng (tính từ error_code); sai giá trị → 400
+          schema: { type: string, enum: [critical, major, minor, none] }
         - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/pageSize'
       responses:

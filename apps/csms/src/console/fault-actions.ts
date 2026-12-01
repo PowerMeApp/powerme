@@ -25,6 +25,7 @@ import {
   InvalidFaultTransitionError,
   ResetType,
 } from '../stations/faults/fault.service.js';
+import type { FaultSeverity } from '../stations/faults/error-code-guide.js';
 import type { FaultStatus, FaultTrigger } from '../stations/faults/fault-state-machine.js';
 
 /** Who acts: `operator_staff.user_id` and that staff's Operator (from the token, BR-P16). */
@@ -95,13 +96,26 @@ export class FaultActions {
     actor: FaultActor | null = null,
     offset = 0,
     chargePointId?: number,
+    severity?: FaultSeverity,
   ) {
-    return this.requireFaults().list(filter, limit, actor?.operatorId, offset, chargePointId);
+    return this.requireFaults().list(
+      filter,
+      limit,
+      actor?.operatorId,
+      offset,
+      chargePointId,
+      severity,
+    );
   }
 
   /** Total rows behind `list` for the same filter and actor (screen 21 pager). */
-  async count(filter: FaultListFilter, actor: FaultActor | null = null, chargePointId?: number) {
-    return this.requireFaults().count(filter, actor?.operatorId, chargePointId);
+  async count(
+    filter: FaultListFilter,
+    actor: FaultActor | null = null,
+    chargePointId?: number,
+    severity?: FaultSeverity,
+  ) {
+    return this.requireFaults().count(filter, actor?.operatorId, chargePointId, severity);
   }
 
   /** t2. */

@@ -12,7 +12,7 @@ import { CONFIG, CsmsConfig, DEFAULT_FAULT_RESET_TIMEOUT_S } from '../../config.
 import { DB, Db } from '../../db/db.module.js';
 import { faultEvents, remoteCommands } from '../../db/schema/index.js';
 import { reportFromDriver, sessionCompleted, type DriverReportDeps } from './driver-report.js';
-import { OFFLINE_ERROR_CODE } from './error-code-guide.js';
+import { OFFLINE_ERROR_CODE, type FaultSeverity } from './error-code-guide.js';
 import {
   FaultStateMachine,
   FaultStatus,
@@ -404,16 +404,18 @@ export class FaultService implements OnApplicationBootstrap, OnApplicationShutdo
     operatorId?: number,
     offset = 0,
     chargePointId?: number,
+    severity?: FaultSeverity,
   ): Promise<FaultListItem[]> {
-    return listFaults(this.db, filter, limit, operatorId, offset, chargePointId);
+    return listFaults(this.db, filter, limit, operatorId, offset, chargePointId, severity);
   }
 
   async count(
     filter: FaultListFilter,
     operatorId?: number,
     chargePointId?: number,
+    severity?: FaultSeverity,
   ): Promise<number> {
-    return countFaults(this.db, filter, operatorId, chargePointId);
+    return countFaults(this.db, filter, operatorId, chargePointId, severity);
   }
 
   async get(faultId: number, operatorId?: number) {

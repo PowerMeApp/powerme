@@ -19,6 +19,7 @@ import {
   OFFLINE_ERROR_CODE,
   OFFLINE_GUIDE,
   severityRank,
+  type FaultSeverity,
 } from './error-code-guide.js';
 import { FaultNotFoundError, type FaultListFilter, type FaultListItem } from './fault.types.js';
 
@@ -49,6 +50,8 @@ export async function listFaults(
   offset = 0,
   /** FE-05: only this charge point (screen 20 fault history). */
   chargePointId?: number,
+  /** Screen 21 "Mức độ" filter: the same severity the row shows (ErrorCodeGuide). */
+  severity?: FaultSeverity,
 ): Promise<FaultListItem[]> {
   const rows = await db
     .select({
@@ -75,7 +78,7 @@ export async function listFaults(
     .leftJoin(sites, eq(sites.id, chargePoints.siteId))
     .leftJoin(connectors, eq(connectors.id, faultEvents.connectorId))
     .leftJoin(remoteCommands, eq(remoteCommands.id, faultEvents.resetCommandId))
-    .where(listWhere(filter, operatorId, chargePointId))
+    .where(listWhere(filter, operatorId, chargePointId, severity))
     .orderBy(
       sql`(${faultEvents.status} = 'resolved')`,
       severityRankSql(faultEvents.errorCode),
@@ -102,17 +105,23 @@ export async function countFaults(
   filter: FaultListFilter,
   operatorId?: number,
   chargePointId?: number,
+  severity?: FaultSeverity,
 ): Promise<number> {
   const [row] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(faultEvents)
     .innerJoin(chargePoints, eq(chargePoints.id, faultEvents.chargePointId))
     .leftJoin(sites, eq(sites.id, chargePoints.siteId))
-    .where(listWhere(filter, operatorId, chargePointId));
+    .where(listWhere(filter, operatorId, chargePointId, severity));
   return row?.n ?? 0;
 }
 
-export function listWhere(filter: FaultListFilter, operatorId?: number, chargePointId?: number) {
+export function listWhere(
+  filter: FaultListFilter,
+  operatorId?: number,
+  chargePointId?: number,
+  severity?: FaultSeverity,
+) {
   return and(
     filter === 'open'
       ? ne(faultEvents.status, 'resolved')
@@ -121,6 +130,9 @@ export function listWhere(filter: FaultListFilter, operatorId?: number, chargePo
         : eq(faultEvents.status, filter),
     operatorId === undefined ? undefined : eq(sites.operatorId, operatorId),
     chargePointId === undefined ? undefined : eq(faultEvents.chargePointId, chargePointId),
+    severity === undefined
+      ? undefined
+      : sql`${severityRankSql(faultEvents.errorCode)} = ${sql.raw(String(severityRank(severity)))}`,
   );
 }
 

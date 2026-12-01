@@ -1,7 +1,8 @@
 /**
  * Operator fault API (FE-04a, UC-OPS-03, screen 21; D37–D42) behind RolesGuard `operator_staff`:
  *   GET  /api/operator/v1/faults?status=open|all|raised|acknowledged|resetting|resolved
- *        [&page=1..][&page_size=1..100][&charge_point_id=]   → { items, total, page, page_size }
+ *        [&page=1..][&page_size=1..100][&charge_point_id=][&severity=critical|major|minor|none]
+ *        → { items, total, page, page_size }
  *   POST /api/operator/v1/faults/{id}/acknowledge | close     (no body)
  *   POST /api/operator/v1/faults/{id}/reset                   { type: Soft|Hard, force?: boolean }
  *   GET  /api/operator/v1/fault-reports?status=waiting[&page=1..][&page_size=1..100]
@@ -11,7 +12,7 @@
  */
 import { FaultActionError, type FaultActions, type FaultActor } from '../console/fault-actions.js';
 import type { DbExecutor } from '../db/db.module.js';
-import { OFFLINE_ERROR_CODE } from '../stations/faults/error-code-guide.js';
+import { OFFLINE_ERROR_CODE, type FaultSeverity } from '../stations/faults/error-code-guide.js';
 import { listWaitingReports } from '../stations/faults/fault-queries.js';
 import { REPORT_WINDOW_MS } from '../stations/faults/fault.types.js';
 import type {
@@ -37,6 +38,12 @@ const STATUSES: readonly string[] = [
   'resetting',
   'resolved',
 ] satisfies FaultListFilter[];
+const SEVERITIES: readonly string[] = [
+  'critical',
+  'major',
+  'minor',
+  'none',
+] satisfies FaultSeverity[];
 
 export type FaultRoute =
   | {
@@ -46,6 +53,8 @@ export type FaultRoute =
       pageSize: number;
       /** FE-05: only this charge point (still scoped to the Operator). */
       chargePointId?: number;
+      /** Screen 21 "Mức độ": the severity shown on the row. */
+      severity?: FaultSeverity;
     }
   | { kind: 'action'; id: number; action: FaultAction };
 
@@ -59,7 +68,7 @@ export function matchFaultRoute(rest: string, query: URLSearchParams): FaultRout
   }
   const keys = [...query.keys()];
   if (
-    keys.some((k) => !['status', 'page', 'page_size', 'charge_point_id'].includes(k)) ||
+    keys.some((k) => !['status', 'page', 'page_size', 'charge_point_id', 'severity'].includes(k)) ||
     new Set(keys).size !== keys.length
   )
     throw new FaultActionError(400, 'invalid_input', 'query');
@@ -79,12 +88,16 @@ export function matchFaultRoute(rest: string, query: URLSearchParams): FaultRout
   const cp = query.get('charge_point_id');
   if (cp !== null && !/^[1-9][0-9]{0,14}$/.test(cp))
     throw new FaultActionError(400, 'invalid_input', 'charge_point_id');
+  const severity = query.get('severity');
+  if (severity !== null && !SEVERITIES.includes(severity))
+    throw new FaultActionError(400, 'invalid_input', `severity=${SEVERITIES.join('|')}`);
   return {
     kind: 'list',
     status: status as FaultListFilter,
     page,
     pageSize,
     ...(cp === null ? {} : { chargePointId: Number(cp) }),
+    ...(severity === null ? {} : { severity: severity as FaultSeverity }),
   };
 }
 
@@ -113,8 +126,9 @@ export async function runFaultRoute(
         actor,
         (route.page - 1) * route.pageSize,
         route.chargePointId,
+        route.severity,
       ),
-      actions.count(route.status, actor, route.chargePointId),
+      actions.count(route.status, actor, route.chargePointId, route.severity),
     ]);
     return {
       items: rows.map((f) => toDto(f, actions)),

@@ -49,17 +49,15 @@ export function WaitingReports() {
           label="Báo cáo chờ xác minh"
           minWidth={820}
           footer={
-            pages > 1 ? (
-              <Pager
-                label="Phân trang báo cáo chờ"
-                first={first}
-                last={last}
-                total={total}
-                page={page}
-                pages={pages}
-                onPage={setPage}
-              />
-            ) : undefined
+            <Pager
+              label="Phân trang báo cáo chờ"
+              first={first}
+              last={last}
+              total={total}
+              page={page}
+              pages={pages}
+              onPage={setPage}
+            />
           }
         >
           <Table.Thead>
