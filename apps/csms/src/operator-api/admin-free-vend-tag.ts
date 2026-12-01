@@ -73,7 +73,7 @@ export async function runFreeVendTagRoute(
   });
   if (before.free_vend_tag !== tag)
     logger.log(
-      `free vend tag ${before.serial}: ${before.free_vend_tag ?? '(off)'} -> ${tag ?? '(off)'} by admin ${adminId}`,
+      `free vend tag ${before.serial}: ${tag === null ? 'cleared' : 'configured'} by admin ${adminId}`,
     );
   const [row] = await registryRows(db, { id: rawId }, 1, 0);
   return { status: 200, body: row };
