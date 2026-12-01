@@ -391,8 +391,30 @@ async function pendingStationRoute(req, res) {
   const { cfg, error } = parseAddRequest(read.body, { pending: true });
   if (error) return json(res, 400, { ok: false, message: error });
   const existing = stations.get(cfg.id);
-  if (existing && !existing.pending)
-    return json(res, 409, { ok: false, message: `Trụ ${cfg.id} đã chạy trong simulator.` });
+  if (existing?.activating || existing?.replacing)
+    return json(res, 409, { ok: false, message: `Trụ ${cfg.id} đang được cập nhật.` });
+  if (existing && !existing.pending) {
+    const previous = existing.station.snapshot();
+    // Sau khi cấp lại serial, mã trụ mới nhận diện bản ghi CSMS mới.
+    const stale =
+      existing.added &&
+      existing.code &&
+      cfg.code &&
+      existing.code !== cfg.code &&
+      previous.net.state === 'offline' &&
+      previous.queue.total === 0 &&
+      !previous.connectors.some((connector) => connector.txActive);
+    if (!stale)
+      return json(res, 409, { ok: false, message: `Trụ ${cfg.id} đã chạy trong simulator.` });
+    existing.replacing = true;
+    try {
+      await existing.station.close();
+      existing.pending = true;
+      delete existing.password;
+    } finally {
+      existing.replacing = false;
+    }
+  }
   if (existing) {
     // CSMS báo lại (vd. onboard lại) → cập nhật thông tin, vẫn chờ kích hoạt.
     Object.assign(existing, {
@@ -419,7 +441,7 @@ async function pendingStationRoute(req, res) {
 
 /** Kích hoạt trụ chờ: station mới có mật khẩu, nối một lần. Trả { status, body } (không có mật khẩu). */
 async function activateEntry(entry, password) {
-  if (!entry.pending)
+  if (!entry.pending || entry.replacing)
     return { status: 409, body: { ok: false, message: `Trụ ${entry.id} đã được kích hoạt.` } };
   if (entry.activating)
     return { status: 409, body: { ok: false, message: 'Đang kích hoạt, chờ một chút.' } };
@@ -484,6 +506,8 @@ async function removeStationRoute(req, res, id) {
     return json(res, 403, { ok: false, message: 'Chỉ nhận từ trang tổng.' });
   const entry = stations.get(id);
   if (!entry) return notFound(res);
+  if (entry.replacing || entry.activating)
+    return json(res, 409, { ok: false, message: `Trụ ${id} đang được cập nhật.` });
   if (!entry.added)
     return json(res, 409, { ok: false, message: 'Trụ cấu hình bằng env, không gỡ ở đây được.' });
   stations.delete(id);

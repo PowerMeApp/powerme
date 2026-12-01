@@ -12,6 +12,7 @@ export function ConfirmDialog({
   disabled,
   danger,
   size = 480,
+  scrollBodyHeight,
   onConfirm,
   onCancel,
   children,
@@ -24,6 +25,7 @@ export function ConfirmDialog({
   /** Destructive action (lock, block, force reset): red confirm button. */
   danger?: boolean;
   size?: number | string;
+  scrollBodyHeight?: string;
   onConfirm: () => void;
   onCancel: () => void;
   children?: ReactNode;
@@ -40,7 +42,16 @@ export function ConfirmDialog({
       classNames={{ title: 'dialog-title', body: 'dialog-body' }}
     >
       <Stack gap="md">
-        {children}
+        {scrollBodyHeight ? (
+          <Stack
+            style={{ height: scrollBodyHeight, overflowY: 'auto', scrollbarGutter: 'stable' }}
+            gap="md"
+          >
+            {children}
+          </Stack>
+        ) : (
+          children
+        )}
         <Group justify="flex-end" gap="sm" mt="xs">
           <Button variant="subtle" color="slate" disabled={busy} onClick={onCancel}>
             Huỷ
