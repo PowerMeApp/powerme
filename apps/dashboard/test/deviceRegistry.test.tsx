@@ -63,7 +63,7 @@ describe('Sổ đăng ký trụ', () => {
     expect(full.getByText('20/11/2026')).toBeInTheDocument();
     const bare = within(screen.getByRole('row', { name: 'Trụ SIM-0002' }));
     expect(bare.getByText('Đã đăng ký')).toBeInTheDocument();
-    expect(bare.getAllByText('—')).toHaveLength(5);
+    expect(bare.getAllByText('—')).toHaveLength(6);
     expect(seen[0]).toMatchObject({ search: '?page=1&page_size=10' });
     expect(screen.getByRole('link', { name: 'Sổ đăng ký trụ' })).toHaveAttribute(
       'href',
@@ -232,11 +232,11 @@ describe('Sổ đăng ký trụ', () => {
   describe('sạc miễn phí (T196, UC-ADM-05)', () => {
     const TAG = 'PUT /api/admin/v1/charge-points/1/free-vend-tag';
 
-    it('shows the tag or "Tắt"; only an onboarded charge point can be edited', async () => {
+    it('one button only: "Đặt mã" when unset; a registered charge point has none', async () => {
       fakeCsms({ [LIST]: { status: 200, body: ROWS } });
       renderApp('/admin/charge-points', session(ADMIN));
       const live = within(await screen.findByRole('row', { name: 'Trụ SIM-0001' }));
-      expect(live.getByText('Tắt')).toBeInTheDocument();
+      expect(live.queryByText('Tắt')).not.toBeInTheDocument();
       expect(live.getByRole('button', { name: 'Sạc miễn phí trụ SIM-0001' })).toHaveTextContent(
         'Đặt mã',
       );
@@ -267,7 +267,7 @@ describe('Sổ đăng ký trụ', () => {
       });
     });
 
-    it('empty turns free vend off (null); a tag shown as "Sửa"', async () => {
+    it('"Sửa mã" hides the code in the table, shows it in the dialog; empty turns it off', async () => {
       const tagged = page([cp('1', { ...ROWS.items[1], free_vend_tag: 'HMI-FREEVEND' })]);
       const seen = fakeCsms({
         [LIST]: { status: 200, body: tagged },
@@ -275,9 +275,12 @@ describe('Sổ đăng ký trụ', () => {
       });
       const { user } = renderApp('/admin/charge-points', session(ADMIN));
       const row = within(await screen.findByRole('row', { name: 'Trụ SIM-0001' }));
-      expect(row.getByText('HMI-FREEVEND')).toBeInTheDocument();
-      await user.click(row.getByRole('button', { name: 'Sạc miễn phí trụ SIM-0001' }));
+      expect(row.queryByText('HMI-FREEVEND')).not.toBeInTheDocument();
+      const button = row.getByRole('button', { name: 'Sạc miễn phí trụ SIM-0001' });
+      expect(button).toHaveTextContent('Sửa mã');
+      await user.click(button);
       const dialog = within(screen.getByRole('dialog'));
+      expect(dialog.getByLabelText('Mã sạc miễn phí')).toHaveValue('HMI-FREEVEND');
       await user.clear(dialog.getByLabelText('Mã sạc miễn phí'));
       await user.click(dialog.getByRole('button', { name: 'Lưu' }));
       expect(await screen.findByText(/Đã tắt sạc miễn phí trên trụ SIM-0001/)).toBeInTheDocument();

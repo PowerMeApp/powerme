@@ -3,8 +3,9 @@
  * firmware, rated power, warranty and lifecycle; searched by serial, code or model, filtered by
  * lifecycle and paged. "Chờ đưa vào vận hành" shows only serials not onboarded yet. "Đăng ký trụ"
  * adds a serial, after which an operator can onboard it. Registered rows cannot be edited here.
- * T196 (UC-ADM-05): the "Sạc miễn phí" column shows each charge point's free-vend idTag; "Đặt mã" /
- * "Sửa" sets or clears it on a charge point already onboarded (not registered, not decommissioned).
+ * T196 (UC-ADM-05): the "Sạc miễn phí" column has one button per onboarded charge point (not
+ * registered, not decommissioned): "Đặt mã" when no free-vend idTag is set, "Sửa mã" when one is.
+ * The code itself is never shown in the table, only in the dialog the button opens.
  */
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button, Loader, Table } from '@mantine/core';
@@ -284,16 +285,17 @@ function RegistryRow({
         )}
       </Table.Td>
       <Table.Td className="nowrap">
-        {cp.free_vend_tag ? <code>{cp.free_vend_tag}</code> : <span className="muted">Tắt</span>}
-        {canFreeVend(cp) && (
+        {canFreeVend(cp) ? (
           <Button
             variant="subtle"
             size="compact-sm"
             aria-label={`Sạc miễn phí trụ ${cp.serial_number}`}
             onClick={onFreeVend}
           >
-            {cp.free_vend_tag ? 'Sửa' : 'Đặt mã'}
+            {cp.free_vend_tag ? 'Sửa mã' : 'Đặt mã'}
           </Button>
+        ) : (
+          dash
         )}
       </Table.Td>
       <Table.Td className="nowrap">
