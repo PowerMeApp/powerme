@@ -2,13 +2,14 @@
  * BE-50 — biểu giá cho tài xế xem TRƯỚC khi sạc (SRS Screen 5 "pricing preview", Screen 8, BR-P02,
  * BR-P18). Gắn vào `GET /stations` (từng trạm) và `GET /connectors/by-code/{code}/{no}`.
  *
- * Giá đặt theo Operator (FE-06, `tariff_periods`), 3 khung giờ, giờ Việt Nam. Hàng được lấy bằng
- * ĐÚNG điều kiện mà `POST /charges` dùng để giữ tiền (`CURRENT_TARIFF_WHERE`), nên
+ * Giá riêng của trạm hoặc giá chung của Operator, 3 khung giờ, giờ Việt Nam. Hàng được lấy bằng
+ * ĐÚNG điều kiện mà `POST /charges` dùng để giữ tiền (`tariffScope`), nên
  * `max_price_per_kwh_vnd` hiển thị luôn bằng giá dùng để giữ tạm (BR-P18/P19). Tiền thật vẫn do
  * quyết toán tính theo khung giờ lúc sạc (đồng hồ trụ, dung sai 300 s — tariff-clock.ts); preview chỉ
  * để hiển thị.
  */
 import type { PoolClient } from 'pg';
+import { TARIFF_TODAY, tariffScope } from './tariff-scope.js';
 
 type Querier = Pick<PoolClient, 'query'>;
 
@@ -35,14 +36,8 @@ export interface DriverTariffPreview {
   periods: TariffPeriodView[];
 }
 
-const TODAY = `(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date`;
-
-/** Hàng `tariff_periods` (bí danh `t`) đang hiệu lực hôm nay. Dùng chung với giữ tiền BR-P18. */
-export const CURRENT_TARIFF_WHERE = `t.effective_from<=${TODAY}
-  AND (t.effective_to IS NULL OR t.effective_to>=${TODAY})`;
-
 interface Row {
-  operator_id: string;
+  site_id: string;
   effective_from: string;
   band: TariffBand;
   time_start: string;
@@ -51,41 +46,41 @@ interface Row {
 }
 
 /**
- * Biểu giá hôm nay của từng Operator; Operator chưa có biểu giá → null (app tắt nút Start, khớp lỗi
+ * Biểu giá hôm nay của từng trạm; không có giá riêng lẫn giá chung → null (app tắt nút Start, khớp lỗi
  * `tariff_unavailable` của `POST /charges`).
  */
 export async function driverTariffPreviews(
   c: Querier,
-  operatorIds: readonly string[],
+  siteIds: readonly string[],
 ): Promise<Map<string, DriverTariffPreview | null>> {
-  const ids = [...new Set(operatorIds.map(String))];
+  const ids = [...new Set(siteIds.map(String))];
   const out = new Map<string, DriverTariffPreview | null>(ids.map((id) => [id, null]));
   if (!ids.length) return out;
   const clock = (
     await c.query<{ today: string; now_time: string }>(
-      `SELECT to_char(${TODAY},'YYYY-MM-DD') AS today,
+      `SELECT to_char(${TARIFF_TODAY},'YYYY-MM-DD') AS today,
         to_char(now() AT TIME ZONE 'Asia/Ho_Chi_Minh','HH24:MI:SS') AS now_time`,
     )
   ).rows[0]!;
   const { rows } = await c.query<Row>(
-    `SELECT t.operator_id::text AS operator_id,to_char(t.effective_from,'YYYY-MM-DD') AS effective_from,
+    `SELECT st.id::text AS site_id,to_char(t.effective_from,'YYYY-MM-DD') AS effective_from,
       t.band::text AS band,to_char(t.time_start,'HH24:MI') AS time_start,
       CASE WHEN t.time_end='24:00:00' THEN '24:00' ELSE to_char(t.time_end,'HH24:MI') END AS time_end,
       t.price_per_kwh_vnd::text AS price
-     FROM tariff_periods t WHERE t.operator_id=ANY($1::bigint[]) AND ${CURRENT_TARIFF_WHERE}
-     ORDER BY t.operator_id,t.effective_from,t.time_start`,
+     FROM sites st JOIN tariff_periods t ON t.operator_id=st.operator_id
+     WHERE st.id=ANY($1::bigint[]) AND ${tariffScope('st.id')}
+     ORDER BY st.id,t.effective_from,t.time_start`,
     [ids],
   );
-  const byOperator = new Map<string, Row[]>();
-  for (const r of rows)
-    byOperator.set(r.operator_id, [...(byOperator.get(r.operator_id) ?? []), r]);
-  for (const [operatorId, list] of byOperator) {
-    out.set(operatorId, buildPreview(list, clock.today, clock.now_time));
+  const bySite = new Map<string, Row[]>();
+  for (const r of rows) bySite.set(r.site_id, [...(bySite.get(r.site_id) ?? []), r]);
+  for (const [siteId, list] of bySite) {
+    out.set(siteId, buildPreview(list, clock.today, clock.now_time));
   }
   return out;
 }
 
-/** Thuần, để unit test: `list` là hàng hiệu lực hôm nay của MỘT Operator, `nowTime` = HH24:MI:SS. */
+/** Thuần, để unit test: `list` là hàng hiệu lực hôm nay của MỘT trạm, `nowTime` = HH24:MI:SS. */
 export function buildPreview(
   list: readonly Pick<Row, 'effective_from' | 'band' | 'time_start' | 'time_end' | 'price'>[],
   today: string,

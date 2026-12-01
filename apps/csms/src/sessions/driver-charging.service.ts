@@ -24,7 +24,8 @@ import { chargeTransaction } from './charge-sql.js';
 import { SessionStateMachine, SessionStatus } from './session-state-machine.js';
 
 import { ChargingError } from './charging-error.js';
-import { CURRENT_TARIFF_WHERE, driverTariffPreviews } from './tariff-preview.js';
+import { driverTariffPreviews } from './tariff-preview.js';
+import { tariffScope } from './tariff-scope.js';
 import { CHARGER_MODEL_COLUMNS, vehicleFit } from './vehicle-fit.js';
 import { evFit } from './ev-charging-needs.js';
 import {
@@ -117,8 +118,7 @@ export class DriverChargingService {
         CASE WHEN c.max_power_kw>0 THEN least(c.max_power_kw,m.max_dc_kw)*1000 END AS power_w,
         ${availableCreditSql('i.driver_id', 'a.balance_vnd', 'i.session_id', 'i.id')} AS available_vnd,
         (SELECT max(t.price_per_kwh_vnd) FROM tariff_periods t WHERE t.operator_id=st.operator_id
-          AND t.effective_from<=(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
-          AND (t.effective_to IS NULL OR t.effective_to>=(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)) AS price
+          AND ${tariffScope('st.id')}) AS price
       FROM driver_charge_intents i JOIN remote_commands r ON r.id=i.command_id
       JOIN connectors c ON c.id=i.connector_id JOIN charge_points cp ON cp.id=c.charge_point_id
       JOIN charge_point_connections conn ON conn.charge_point_id=cp.id AND conn.epoch=cp.current_epoch
@@ -201,6 +201,7 @@ export class DriverChargingService {
           connector_no: number;
           serial_number: string;
           operator_id: string;
+          site_id: string;
           lifecycle: string;
           operator_status: string;
           is_online: boolean;
@@ -208,7 +209,7 @@ export class DriverChargingService {
           last_message_at: Date | null;
           max_power_kw: string | null;
         }>(
-          `SELECT c.*,cp.serial_number,cp.lifecycle,cp.is_online,cp.last_message_at,st.operator_id,o.status AS operator_status FROM connectors c
+          `SELECT c.*,cp.serial_number,cp.lifecycle,cp.is_online,cp.last_message_at,st.operator_id,st.id AS site_id,o.status AS operator_status FROM connectors c
         JOIN charge_points cp ON cp.id=c.charge_point_id JOIN sites st ON st.id=cp.site_id JOIN operators o ON o.id=st.operator_id
         WHERE c.id=$1 FOR UPDATE OF c`,
           [input.connectorId],
@@ -278,8 +279,8 @@ export class DriverChargingService {
         await c.query<{ price: string | null }>(
           // BE-50: cùng điều kiện với max_price_per_kwh_vnd của preview → giá hiện = giá giữ tiền.
           `SELECT max(t.price_per_kwh_vnd) AS price FROM tariff_periods t
-        WHERE t.operator_id=$1 AND ${CURRENT_TARIFF_WHERE}`,
-          [connector.operator_id],
+        WHERE t.operator_id=$1 AND ${tariffScope('$2::bigint')}`,
+          [connector.operator_id, connector.site_id],
         )
       ).rows[0]?.price;
       if (price === null || price === undefined) throw new ChargingError('tariff_unavailable');
@@ -1236,8 +1237,7 @@ export class DriverChargingService {
         cp.serial_number,cp.current_epoch,
         ${availableCreditSql('s.driver_id', 'a.balance_vnd', 's.id', 'i.id')} AS available,
         (SELECT max(price_per_kwh_vnd) FROM tariff_periods t WHERE t.operator_id=st.operator_id
-          AND effective_from<=(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
-          AND (effective_to IS NULL OR effective_to>=(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)) AS price
+          AND ${tariffScope('st.id')}) AS price
        FROM sessions s JOIN driver_charge_intents i ON i.session_id=s.id AND i.driver_id=s.driver_id
        JOIN credit_accounts a ON a.driver_id=s.driver_id JOIN charge_points cp ON cp.id=s.charge_point_id
        JOIN sites st ON st.id=cp.site_id
@@ -1414,7 +1414,7 @@ export class DriverChargingService {
         c.max_power_kw::float8 AS charger_kw,cp.rated_power_kw::float8 AS rated_kw,m.max_dc_kw::float8 AS vehicle_kw,
         ${CHARGER_MODEL_COLUMNS},
         cp.serial_number,cp.lifecycle,cp.is_online,cp.online_changed_at,cp.last_message_at,st.site_name,st.vinfast_only,
-        st.operator_id::text AS operator_id,
+        st.id::text AS tariff_site_id,
         EXISTS(SELECT 1 FROM fault_reports r JOIN fault_events f ON f.id=r.fault_event_id
           WHERE r.connector_id=c.id AND r.cleared_at IS NULL AND f.status<>'resolved') AS reported_issue
         FROM connectors c JOIN charge_points cp ON cp.id=c.charge_point_id
@@ -1428,7 +1428,7 @@ export class DriverChargingService {
       ).rows[0];
       if (!row) throw new ChargingError('not_found');
       const {
-        operator_id: operatorId,
+        tariff_site_id: siteId,
         charger_kw: chargerKw,
         rated_kw: ratedKw,
         vehicle_kw: vehicleKw,
@@ -1441,7 +1441,7 @@ export class DriverChargingService {
         ...connector
       } = row;
       // BE-50: biểu giá hôm nay của Operator sở hữu trụ, để sheet Start hiện giá trước khi bấm.
-      const tariff = (await driverTariffPreviews(c, [String(operatorId)])).get(String(operatorId));
+      const tariff = (await driverTariffPreviews(c, [String(siteId)])).get(String(siteId));
       // QA-17: thông số trụ + công suất thực tế với xe đang chọn.
       const chargerModel =
         modelCode === null
@@ -1487,8 +1487,7 @@ export class DriverChargingService {
           `SELECT s.id,s.connector_id,s.status,s.origin,s.payment_mode,${SESSION_CAPABILITIES_SQL},s.updated_at,s.energy_wh,s.meter_start_wh,s.meter_stop_wh,
         s.billing_mode,s.limit_value,greatest(0,floor(extract(epoch FROM (coalesce(s.received_stopped_at,now())-s.received_started_at))))::bigint AS elapsed_seconds,coalesce(i.billing_review_required,false) AS billing_review_required,j.state AS settlement_state,j.reason AS settlement_reason,j.next_attempt_at AS settlement_retry_at,i.reserved_vnd,cp.lifecycle,cp.is_online,cp.online_changed_at,cp.last_message_at,
         (SELECT max(t.price_per_kwh_vnd) FROM tariff_periods t WHERE t.operator_id=st.operator_id
-          AND t.effective_from<=(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
-          AND (t.effective_to IS NULL OR t.effective_to>=(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)) AS price_per_kwh_vnd
+          AND ${tariffScope('st.id')}) AS price_per_kwh_vnd
         FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id
         JOIN sites st ON st.id=cp.site_id
         LEFT JOIN driver_charge_intents i ON i.session_id=s.id AND i.driver_id=s.driver_id

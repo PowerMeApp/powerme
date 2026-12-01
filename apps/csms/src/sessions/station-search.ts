@@ -5,11 +5,8 @@ import type { TimeLeftEstimate } from './time-left.js';
 import type { WaitAtArrival } from './station-wait.js';
 import type { PoolClient } from 'pg';
 import { ChargingError } from './charging-error.js';
-import {
-  CURRENT_TARIFF_WHERE,
-  type DriverTariffPreview,
-  driverTariffPreviews,
-} from './tariff-preview.js';
+import { type DriverTariffPreview, driverTariffPreviews } from './tariff-preview.js';
+import { tariffScope } from './tariff-scope.js';
 import {
   CHARGER_MODEL_COLUMNS,
   CHARGER_MODEL_JSON,
@@ -305,7 +302,7 @@ export async function searchStations(
         'vinfast_only',vinfast_only,'latitude',latitude::text,'longitude',longitude::text,
         'distance_m',distance_m,'connectors',connectors,
         'max_tariff_vnd',(SELECT max(t.price_per_kwh_vnd)::text FROM tariff_periods t
-          WHERE t.operator_id=page.operator_id AND ${CURRENT_TARIFF_WHERE})) ORDER BY
+          WHERE t.operator_id=page.operator_id AND ${tariffScope('page.site_id')})) ORDER BY
           CASE WHEN $10='distance' THEN distance_m END ASC NULLS LAST,
         CASE WHEN $15 THEN site_id END,
           powerme_search_text(site_name) COLLATE "C",site_id) FROM page),'[]'::jsonb) AS items
@@ -337,7 +334,7 @@ export async function searchStations(
   // BE-50: biểu giá hôm nay theo Operator (một truy vấn cho cả trang), cùng nguồn với max_tariff_vnd.
   const tariffs = await driverTariffPreviews(
     c,
-    row.items.map((s) => s.operator_id),
+    row.items.map((s) => s.site_id),
   );
   const timeLeft =
     smart || availability === 'freeing_soon'
@@ -359,7 +356,7 @@ export async function searchStations(
     }
     const station = {
       ...rest,
-      tariff: tariffs.get(String(rest.operator_id)) ?? null,
+      tariff: tariffs.get(String(rest.site_id)) ?? null,
       ...EMPTY_SMART_FIELDS,
     };
     return station;

@@ -282,6 +282,10 @@ export const api = createApi({
     }),
     // Screen 21, "Báo cáo chờ xác minh" (WF-04): driver reports still below BR-P42. Tagged Fault so
     // a fault action refetches it too.
+    rejectFaultReport: b.mutation<{ id: string }, string>({
+      query: (id) => ({ url: `operator/v1/fault-reports/${id}/reject`, method: 'POST' }),
+      invalidatesTags: ['Fault'],
+    }),
     waitingFaultReports: b.query<WaitingFaultReportList, { page: number }>({
       query: ({ page }) =>
         `operator/v1/fault-reports?status=waiting&page=${page}&page_size=${WAITING_REPORT_PAGE_SIZE}`,
@@ -379,6 +383,18 @@ export const api = createApi({
     // Screen 19 "Kích hoạt trụ" (T174): staff activate a charge point the admin registered at one
     // of their sites; the password comes back once. It then shows on 17 / 18 as awaiting connection.
     operatorSites: b.query<SitePage, void>({ query: () => 'operator/v1/sites?page_size=100' }),
+    operatorPricingSites: b.query<SitePage['items'], void>({
+      async queryFn(_arg, _api, _options, baseQuery) {
+        const sites: SitePage['items'] = [];
+        for (let page = 1; ; page++) {
+          const response = await baseQuery(`operator/v1/sites?page_size=100&page=${page}`);
+          if (response.error) return { error: response.error };
+          const data = response.data as SitePage;
+          sites.push(...data.items);
+          if (!data.items.length || sites.length >= data.total) return { data: sites };
+        }
+      },
+    }),
     activateChargePoint: b.mutation<OnboardResult, string>({
       query: (id) => ({
         url: `operator/v1/charge-points/${id}/activate`,
@@ -423,12 +439,20 @@ export const api = createApi({
       invalidatesTags: ['ChargePoint'],
     }),
     // Screen 24 (FE-06, UC-OPS-06/07): the Operator's tariff schedule and promotions.
-    operatorTariffs: b.query<TariffScheduleView, void>({
-      query: () => 'operator/v1/tariffs',
+    operatorTariffs: b.query<TariffScheduleView, string | void>({
+      query: (siteId) => ({
+        url: 'operator/v1/tariffs',
+        ...(siteId ? { params: { site_id: siteId } } : {}),
+      }),
       providesTags: ['Tariff'],
     }),
-    putTariffs: b.mutation<TariffScheduleView, TariffScheduleRequest>({
-      query: (body) => ({ url: 'operator/v1/tariffs', method: 'PUT', body }),
+    putTariffs: b.mutation<TariffScheduleView, TariffScheduleRequest & { siteId?: string }>({
+      query: ({ siteId, ...body }) => ({
+        url: 'operator/v1/tariffs',
+        method: 'PUT',
+        body,
+        ...(siteId ? { params: { site_id: siteId } } : {}),
+      }),
       invalidatesTags: ['Tariff'],
     }),
     operatorPromotions: b.query<PromotionPage, void>({
@@ -454,7 +478,21 @@ export const api = createApi({
         `operator/v1/sessions?queue=${queue}&page=${page}&page_size=${SESSION_PAGE_SIZE}`,
       providesTags: ['Session'],
     }),
-    assignSession: b.mutation<SessionDecisionResponse, { id: string } & AssignSessionRequest>({
+    assignmentOptions: b.query<
+      { items: { id: string; full_name: string; email: string }[]; amount_vnd: number | null },
+      { id: string; query: string }
+    >({
+      query: ({ id, query }) => ({
+        url: `operator/v1/sessions/${id}/assignment-options`,
+        method: 'POST',
+        body: { query },
+      }),
+      keepUnusedDataFor: 0,
+    }),
+    assignSession: b.mutation<
+      SessionDecisionResponse,
+      { id: string; expected_amount_vnd?: number } & AssignSessionRequest
+    >({
       query: ({ id, ...body }) => ({
         url: `operator/v1/sessions/${id}/assign`,
         method: 'POST',
@@ -807,6 +845,7 @@ export const {
   useAdminSummaryQuery,
   useOperatorFaultsQuery,
   useWaitingFaultReportsQuery,
+  useRejectFaultReportMutation,
   useAcknowledgeFaultMutation,
   useResetFaultMutation,
   useCloseFaultMutation,
@@ -821,6 +860,7 @@ export const {
   usePendingActivationQuery,
   useReissueCredentialMutation,
   useUpdateChargePointSpecsMutation,
+  useOperatorPricingSitesQuery,
   useOperatorTariffsQuery,
   usePutTariffsMutation,
   useOperatorPromotionsQuery,
@@ -828,6 +868,7 @@ export const {
   useUpdatePromotionMutation,
   useDeactivatePromotionMutation,
   useOperatorSessionsQuery,
+  useAssignmentOptionsQuery,
   useAssignSessionMutation,
   useCloseSessionMutation,
   useResolveSessionMutation,

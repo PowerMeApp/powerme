@@ -1135,8 +1135,13 @@
               >
                 Rớt kiểu half-open
               </button>
-              <button id="rebootBtn" style="flex: 1">Khởi động lại</button>
+              <button id="rebootBtn" style="flex: 1" aria-describedby="rebootHelp">
+                Khởi động lại
+              </button>
             </div>
+            <p id="rebootHelp" class="muted">
+              Mô phỏng trụ tự khởi động lại, dừng phiên đang chạy và kết nối lại với CSMS.
+            </p>
             <div class="msg" id="netMsg"></div>
             <ul id="timeline"></ul>
           </section>

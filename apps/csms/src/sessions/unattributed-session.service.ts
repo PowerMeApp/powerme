@@ -44,7 +44,8 @@ export type UnattributedErrorCode =
   | 'free_vend_not_billable'
   | 'wallet_card_not_billable'
   | 'driver_not_eligible'
-  | 'already_resolved';
+  | 'already_resolved'
+  | 'assignment_amount_changed';
 
 export class UnattributedSessionError extends Error {
   constructor(readonly code: UnattributedErrorCode) {
@@ -124,12 +125,35 @@ export class UnattributedSessionService {
     private readonly settlement: ChargeSettlementService,
   ) {}
 
+  async assignmentOptions(sessionId: number, staffId: number, query: string) {
+    return chargeTransaction(this.db, async (c) => {
+      const lock = await lockOperatorSession(c, sessionId, staffId);
+      if (!lock.ok) throw new UnattributedSessionError(lock.code);
+      if (await this.priorDecision(c, sessionId))
+        throw new UnattributedSessionError('already_resolved');
+      this.checkOpenDecision(lock.session);
+      await this.checkAssignable(c, sessionId);
+      const items = (
+        await c.query<{ id: string; full_name: string; email: string }>(
+          `SELECT u.id::text AS id,u.full_name,u.email FROM drivers d
+         JOIN users u ON u.id=d.user_id JOIN credit_accounts ca ON ca.driver_id=d.user_id
+         WHERE u.role='driver' AND u.account_status='active' AND ca.status<>'closed'
+           AND (strpos(lower(u.full_name),lower($1))>0 OR strpos(lower(u.email),lower($1))>0)
+         ORDER BY u.full_name,u.id LIMIT 10`,
+          [query],
+        )
+      ).rows;
+      return { items, amount_vnd: await this.settlement.previewUnattributedAmount(c, sessionId) };
+    });
+  }
+
   /** Gán phiên unattributed đã đóng cho tài xế `driverId` rồi quyết toán bằng đường có sẵn. */
   async assign(
     sessionId: number,
     operatorUserId: number,
     driverId: number,
     note: string,
+    expectedAmount?: number,
   ): Promise<AssignResult> {
     if (
       ![sessionId, operatorUserId, driverId].every((n) => Number.isSafeInteger(n) && n > 0) ||
@@ -150,14 +174,7 @@ export class UnattributedSessionService {
       }
       if (prior) throw new UnattributedSessionError('already_resolved');
       this.checkOpenDecision(session);
-      const blocker = (
-        await c.query<{ reason: UnattributedErrorCode | null }>(
-          `SELECT ${NOT_ASSIGNABLE_SQL} AS reason FROM sessions s
-           LEFT JOIN rfid_cards rc ON rc.id=s.rfid_card_id WHERE s.id=$1`,
-          [sessionId],
-        )
-      ).rows[0]!.reason;
-      if (blocker) throw new UnattributedSessionError(blocker);
+      await this.checkAssignable(c, sessionId);
       // Tài xế đang hoạt động, có Charging Credit chưa đóng (settle() trừ vào đó; ví đóng vi phạm
       // credit_accounts_closed_check — G15). Số dư thấp vẫn được: BR-P20 cho âm sau phiên.
       const driver = (
@@ -170,6 +187,11 @@ export class UnattributedSessionService {
         )
       ).rowCount;
       if (!driver) throw new UnattributedSessionError('driver_not_eligible');
+      if (
+        expectedAmount !== undefined &&
+        (await this.settlement.previewUnattributedAmount(c, sessionId)) !== expectedAmount
+      )
+        throw new UnattributedSessionError('assignment_amount_changed');
 
       await c.query(
         `UPDATE sessions SET driver_id=$2,payment_mode='csms_billed',updated_at=now() WHERE id=$1`,
@@ -352,6 +374,17 @@ export class UnattributedSessionService {
   }
 
   /** Phiên phải còn unattributed và đã có StopTransaction. */
+  private async checkAssignable(c: PoolClient, sessionId: number): Promise<void> {
+    const blocker = (
+      await c.query<{ reason: UnattributedErrorCode | null }>(
+        `SELECT ${NOT_ASSIGNABLE_SQL} AS reason FROM sessions s
+           LEFT JOIN rfid_cards rc ON rc.id=s.rfid_card_id WHERE s.id=$1`,
+        [sessionId],
+      )
+    ).rows[0]!.reason;
+    if (blocker) throw new UnattributedSessionError(blocker);
+  }
+
   private checkOpenDecision(session: {
     payment_mode: string;
     status: string;

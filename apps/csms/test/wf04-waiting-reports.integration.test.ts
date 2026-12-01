@@ -35,8 +35,9 @@ describeDb('WF-04 waiting driver reports (screen 21, BR-P42 read side)', () => {
   const q = async (sql: string, params: unknown[] = []) =>
     (await db.$client.query(sql, params)).rows;
 
-  async function get(path: string, who?: string) {
+  async function get(path: string, who?: string, method = 'GET') {
     const r = await fetch(`${base}/api/operator/v1${path}`, {
+      method,
       headers: who ? { Authorization: `Bearer ${tokens[who]}` } : {},
     });
     return { status: r.status, body: (await r.json()) as any };
@@ -188,7 +189,24 @@ describeDb('WF-04 waiting driver reports (screen 21, BR-P42 read side)', () => {
     expect(await waiting('staffA')).toMatchObject({ items: [], total: 0 });
     const open = (await get('/faults?status=open', 'staffA')).body.items;
     expect(open).toEqual([
-      expect.objectContaining({ kind: 'driver_report', connector_no: 1, report_count: 2 }),
+      expect.objectContaining({
+        kind: 'driver_report',
+        connector_no: 1,
+        report_count: 2,
+        report_descriptions: ['Cắm vào không sạc', 'Súng không nhận xe'],
+      }),
     ]);
+  });
+  it('rejects only an owned waiting report and excludes it when counting distinct drivers', async () => {
+    const first = await faults.reportFromDriver(drivers[0]!, ids['connA2']!, 'Báo cáo cần loại');
+    const path = `/fault-reports/${first.reportId}/reject`;
+    expect((await get(path, 'staffB', 'POST')).status).toBe(404);
+    expect((await waiting('staffA')).items[0].latest_report_id).toBe(String(first.reportId));
+    expect((await get(path, 'staffA', 'POST')).status).toBe(200);
+    expect((await get(path, 'staffA', 'POST')).status).toBe(409);
+    expect(await waiting('staffA')).toMatchObject({ items: [], total: 0 });
+    const second = await faults.reportFromDriver(drivers[1]!, ids['connA2']!, 'Cần kiểm tra súng');
+    expect(second.reportedIssue).toBe(false);
+    expect((await waiting('staffA')).items[0].driver_count).toBe(1);
   });
 });

@@ -753,7 +753,7 @@ không port source; attribution bằng URL/commit/license trên, không phát si
 ## 18. BE-50 — giá trước khi sạc (cho Sơn, Screen 5 và Screen 8)
 
 OpenAPI 0.18.0. Mỗi item của `GET /stations` và response `GET /connectors/by-code/{code}/{no}` có thêm
-trường `tariff` (schema `DriverTariffPreview`): biểu giá **hôm nay** của operator sở hữu trạm. Không có
+trường `tariff` (schema `DriverTariffPreview`): biểu giá **hôm nay** của trạm. CSMS ưu tiên giá riêng đang hiệu lực và dùng giá chung của operator khi trạm chưa có giá riêng. Không có
 route mới; client cũ bỏ qua trường lạ nên không vỡ.
 
 ```json

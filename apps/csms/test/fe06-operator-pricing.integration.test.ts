@@ -157,6 +157,35 @@ describeDb('FE-06 operator pricing (screen 24, UC-OPS-06/07)', () => {
       });
     });
 
+    it('scopes site schedules and uses the common tariff before their effective date', async () => {
+      const [{ id }] = await q(
+        "INSERT INTO sites(site_code,operator_id,site_name) VALUES('FE06-SITE',$1,'Site A') RETURNING id",
+        [ops['a']],
+      );
+      const path = `/tariffs?site_id=${id}`;
+      expect((await call('GET', path, tokens['b'])).status).toBe(404);
+      const body = { effective_from: tomorrow, periods: NEW };
+      expect((await call('PUT', path, tokens['b'], body)).status).toBe(404);
+      expect(
+        (await call('PUT', path, tokens['a'], { ...body, effective_from: today })).status,
+      ).toBe(400);
+      const saved = await call('PUT', path, tokens['a'], body);
+      expect(saved.status).toBe(200);
+      expect(saved.body).toMatchObject({
+        source: 'operator',
+        current: { periods: SEED },
+        upcoming: [{ effective_from: tomorrow, periods: NEW }],
+      });
+      expect((await call('GET', `${path}&at=${tomorrow}`, tokens['a'])).body).toMatchObject({
+        source: 'site',
+        current: { periods: NEW },
+      });
+      expect(
+        (await call('GET', `/tariffs?at=${tomorrow}`, tokens['a'])).body.current.periods,
+      ).toEqual(SEED);
+      await q('DELETE FROM tariff_periods WHERE site_id=$1', [id]);
+    });
+
     it('400 for a gap, an overlap, a past date or a bad shape; nothing changes', async () => {
       for (const [periods, code] of [
         [NEW.slice(0, 2), 'tariff_gap_or_overlap'], // ends at 20:00

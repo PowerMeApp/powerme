@@ -59,6 +59,32 @@ describe('Giá & khuyến mãi (màn 24)', () => {
     );
   });
 
+  it('loads the chosen site tariff and labels a common tariff fallback', async () => {
+    const seen = fakeCsms({
+      [TARIFFS]: { status: 200, body: { ...VIEW, source: 'operator' } },
+      'GET /api/operator/v1/sites': {
+        status: 200,
+        body: {
+          items: [{ id: '12', site_name: 'Metro', site_code: 'METRO' }],
+          total: 1,
+          page: 1,
+          page_size: 100,
+        },
+      },
+    });
+    const { user } = renderApp('/operator/pricing', session(STAFF));
+    const scope = screen.getByRole('combobox', { name: 'Phạm vi biểu giá' });
+    await screen.findByRole('option', { name: 'Metro (METRO)' });
+    await user.selectOptions(scope, '12');
+    expect(await screen.findByRole('region', { name: 'Đang dùng biểu giá chung' })).toBeVisible();
+    expect(seen).toContainEqual(
+      expect.objectContaining({
+        path: '/api/operator/v1/tariffs',
+        search: '?site_id=12',
+      }),
+    );
+  });
+
   it('editor: a gap shows under the row that causes it; then confirm and PUT a sorted schedule', async () => {
     const seen = fakeCsms({
       [TARIFFS]: { status: 200, body: VIEW },
