@@ -727,7 +727,7 @@ describeDb('billing: quét top-up quá hạn + querydr (T32 Phần 8, SD-2d)', (
       expect(await balance(t.driverId)).toBe(0);
     });
 
-    it('recheckTopUp nhận retry_exhausted: paid → late_payment_recorded, đánh dấu đã xem', async () => {
+    it('TC-STM4-06 recheckTopUp nhận retry_exhausted: paid → late_payment_recorded, đánh dấu đã xem', async () => {
       const t = await dueTopUp(3);
       await exhaust(t);
       script.set(t.ref, PAID);
