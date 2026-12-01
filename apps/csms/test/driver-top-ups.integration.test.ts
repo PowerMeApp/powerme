@@ -258,7 +258,7 @@ describeDb('T32 Phần 5: route top-up tài xế qua HTTP', () => {
     expect(typeof body['top_up_id']).toBe('string');
   });
 
-  it('422 lỗi luật nghiệp vụ (BR-P22 / BR-P35)', async () => {
+  it('TC-F08-09 422 lỗi luật nghiệp vụ (BR-P22 / BR-P35)', async () => {
     const res = await post({ amount_vnd: 49_999 }, { bearer: otherToken });
     expect(res.status).toBe(422);
     expect(await res.json()).toMatchObject({ error: 'amount_out_of_range' });

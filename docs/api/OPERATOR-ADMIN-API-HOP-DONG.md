@@ -1063,6 +1063,15 @@ trạng thái (2xx/4xx nghiệp vụ khác với 401/403). Ba điều kiện c�
   nhận 404 cho tới khi route có. `test/fe01-dashboard-auth.integration.test.ts` (TC-F13-01) đã kiểm
   đúng điều này cho `/me` và một đường dẫn chưa có (`/x`) ở cả hai bề mặt.
 
+**Test tự động (T195, 01/12):** `apps/csms/test/nfr05-role-matrix.integration.test.ts` (TC-NFR-05) đọc
+mọi operation trong YAML theo `x-roles` (99 operation ngày 01/12, không còn 76 như bảng dưới) và gọi
+mỗi operation × {không token, driver, operator_staff, admin} qua HTTP thật: không token → 401, sai role
+→ 403, đúng role → không 401 / 403; hai route công khai không bao giờ 403. Thêm bốn route billing đã
+chạy trên main nhưng YAML chưa có (`GET …/billing/exceptions`, `POST …/top-ups/{id}/recheck`,
+`…/top-ups/{id}/exception-reviewed`, `…/payment-conflicts/{id}/review` — T189 bổ sung), tự bỏ khỏi danh
+sách phụ khi YAML có. Kết quả 01/12: 104/104 ca đạt. Operation mới thêm vào YAML được kiểm mà không
+sửa test.
+
 | # | Endpoint | Không token | driver | operator_staff | admin | Trạng thái |
 |---|---|---|---|---|---|---|
 | 1 | `POST /api/auth/v1/login` | công khai | — | — | — | implemented (900 s + refresh, T125) |
