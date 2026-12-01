@@ -294,9 +294,7 @@ void main() {
         expect(count.hitTestable(), findsOneWidget);
         expect(
           find.textContaining(
-            english
-                ? '1 station route unavailable.'
-                : '1 trạm chưa lấy được đường đi.',
+            english ? 'Showing 1 station.' : 'Đang hiển thị 1 trạm.',
           ),
           findsOneWidget,
         );
@@ -314,7 +312,7 @@ void main() {
         expect(scroll.pixels, 0);
         await centeredTap(
           tester,
-          find.text(english ? 'Thử lại các tuyến' : 'Retry routes'),
+          find.text(english ? 'Cập nhật gợi ý' : 'Update suggestions'),
         );
         expect(origin.smart(http), hasLength(2));
         expect(count.hitTestable(), findsOneWidget);
@@ -668,6 +666,126 @@ void main() {
       repo.dispose();
     },
   );
+  for (final httpFailure in [true, false]) {
+    testWidgets(
+      'failed update keeps stations and disables duplicate update http=$httpFailure',
+      (tester) async {
+        final pending = Completer<void>();
+        var calls = 0;
+        var fail = true;
+        final http = origin.fixture(
+          intercept: (r) async {
+            if (r.path != 'stations' ||
+                r.uri.queryParameters['sort'] != 'smart') {
+              return null;
+            }
+            calls++;
+            if (calls > 1 && fail) {
+              await pending.future;
+              return httpFailure
+                  ? reply(503, {'error': 'provider_unavailable'})
+                  : reply(200, nearestPage(failed: true));
+            }
+            return reply(200, {
+              ...nearestPage(),
+              'route_coverage': {
+                'candidates': 2,
+                'succeeded': 1,
+                'unavailable': 1,
+                'partial': true,
+              },
+            });
+          },
+        );
+        await origin.login(
+          tester,
+          http,
+          origin.TestLocation(() async => originLocation),
+        );
+        await origin.tap(tester, 'open-discovery-origin');
+        await origin.tap(tester, 'discovery-use-location');
+        await origin.tap(tester, 'open-suggestions');
+        await centeredTap(tester, find.byKey(const Key('submit-smart-search')));
+        final button = find.byKey(const Key('update-suggestions'));
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pump();
+        expect(tester.widget<TextButton>(button).onPressed, isNull);
+        expect(
+          find.byKey(const Key('suggestion-result-count')),
+          findsOneWidget,
+        );
+        await tester.tap(button);
+        await tester.pump();
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(calls, 2);
+        pending.complete();
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('suggestion-update-error')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('suggestion-result-count')),
+          findsOneWidget,
+        );
+        fail = false;
+        await centeredTap(tester, button);
+        expect(calls, 3);
+        expect(find.byKey(const Key('suggestion-update-error')), findsNothing);
+        await tester.ensureVisible(find.byKey(const Key('suggestion-soc')));
+        await tester.enterText(find.byKey(const Key('suggestion-soc')), '30');
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('suggestion-result-count')), findsNothing);
+      },
+    );
+  }
+  for (final code in ['invalid_input', 'invalid_search']) {
+    test('route retry compatibility $code', () async {
+      final http = DriverApiFixture(
+        (r) async => switch (r.path) {
+          'auth/login' => reply(200, tokens(accessA)),
+          'me' => reply(200, account(vehicles: [leafVehicle()])),
+          'stations' =>
+            r.uri.queryParameters.containsKey('retry_routes')
+                ? reply(400, {'error': code})
+                : reply(200, nearestPage()),
+          _ => throw StateError('Unexpected route'),
+        },
+      );
+      final session = sessionWith(http);
+      await session.signIn('test@example.invalid', 'password');
+      final repo = ApiStationRepository(session, '9');
+      final future = repo.search(
+        '9',
+        initialStationSearch,
+        smart: (soc: null, targetSoc: null),
+        origin: const DiscoveryOrigin.device(originLocation),
+        shareOriginWithPowerMe: true,
+        consentToRoute: true,
+        retryRoutes: true,
+      );
+      if (code == 'invalid_input') {
+        expect((await future).items, hasLength(1));
+        final requests = http.requests
+            .where((r) => r.path == 'stations')
+            .toList();
+        expect(requests, hasLength(2));
+        expect(requests.first.uri.queryParameters['retry_routes'], 'true');
+        final original = Map.of(requests.first.uri.queryParameters)
+          ..remove('retry_routes');
+        expect(requests.last.uri.queryParameters, original);
+      } else {
+        await expectLater(future, throwsA(anything));
+        expect(http.requests.where((r) => r.path == 'stations'), hasLength(1));
+      }
+      repo.dispose();
+    });
+  }
   for (final legacy in [false, true]) {
     testWidgets(
       'blank battery uses explicit submit and truthful selection labels legacy=$legacy',

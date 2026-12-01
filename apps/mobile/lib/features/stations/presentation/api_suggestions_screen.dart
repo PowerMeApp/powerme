@@ -44,6 +44,8 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
   final _target = TextEditingController();
   final _editFocus = FocusNode();
   SmartSearchInput? _submitted;
+  DiscoverySearch? _lastResultInput;
+  StationSearchPage? _lastResultPage;
   DiscoveryOrigin? _consentedOrigin;
   bool _consentedVinFastFilter = false;
   bool _invalid = false;
@@ -136,6 +138,22 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
     final results = submitted == null || discovery.origin == null
         ? null
         : ref.watch(discoverySearchProvider(input));
+    if (_lastResultInput != input) {
+      _lastResultInput = input;
+      _lastResultPage = null;
+    }
+    final response = results?.value;
+    final updateUnavailable =
+        response?.nearestUnavailable ==
+            NearestUnavailable.providerUnavailable &&
+        _lastResultPage != null;
+    if (response != null &&
+        !results!.isLoading &&
+        !results.hasError &&
+        !updateUnavailable &&
+        response.items.isNotEmpty) {
+      _lastResultPage = response;
+    }
     if (results != null) {
       if (!results.isLoading) _revealResults();
       ref.listen(discoverySearchProvider(input), (_, next) {
@@ -343,6 +361,7 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
               ...results.when(
                 skipLoadingOnRefresh: true,
                 skipLoadingOnReload: false,
+                skipError: true,
                 loading: () => <Widget>[
                   Semantics(
                     liveRegion: true,
@@ -379,163 +398,191 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                     editLabel: copy.text('Sửa thông tin', 'Edit inputs'),
                   ),
                 ],
-                data: (page) => [
-                  if (page.nearestUnavailable !=
-                      NearestUnavailable.providerUnavailable)
-                    Semantics(
-                      liveRegion: true,
-                      header: true,
-                      child: Text(
-                        copy.text(
-                          'Tìm thấy ${page.items.length} trạm phù hợp',
-                          'Found ${page.items.length} matching ${page.items.length == 1 ? 'station' : 'stations'}',
-                        ),
-                        key: const Key('suggestion-result-count'),
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                    ),
-                  if (results.isRefreshing) ...[
-                    const LinearProgressIndicator(),
-                    Text(
-                      copy.text(
-                        'Đang cập nhật; đang hiển thị kết quả trước.',
-                        'Updating; showing previous results.',
-                      ),
-                    ),
-                  ],
-                  if (page.routeCoverage?.partial == true) ...[
-                    Text(
-                      copy.text(
-                        '${page.routeCoverage!.unavailable} trạm chưa lấy được đường đi. Chỉ so sánh các tuyến đã lấy được.',
-                        '${page.routeCoverage!.unavailable} station ${page.routeCoverage!.unavailable == 1 ? 'route' : 'routes'} unavailable. Comparing only the routes received.',
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () => _retry(input),
-                      child: Text(
-                        copy.text('Thử lại các tuyến', 'Retry routes'),
-                      ),
-                    ),
-                  ],
-                  if (page.nearestUnavailable ==
-                      NearestUnavailable.providerUnavailable)
-                    DiscoveryRetry(
-                      message: copy.text(
-                        'Chưa lấy được đường đi đến các trạm. Hãy thử lại.',
-                        'Could not retrieve station routes. Please retry.',
-                      ),
-                      copy: copy,
-                      retry: () => _retry(input),
-                    ),
-                  DiscoveryHeading(
-                    page.confirmedRoadNearest
-                        ? copy.text('Gần theo đường đi', 'Nearby by road')
-                        : page.rangeKm == null
-                        ? copy.text('Trạm phù hợp', 'Matching stations')
-                        : copy.text('Kết quả gợi ý', 'Suggested stations'),
-                    Icons.ev_station_outlined,
-                  ),
-                  const SizedBox(height: 8),
-                  if (page.rangeKm case final range?)
-                    Text(
-                      copy.text(
-                        'Tầm pin ước tính: ${range.toStringAsFixed(1)} km',
-                        'Estimated battery range: ${range.toStringAsFixed(1)} km',
-                      ),
-                    ),
-                  if (page.confirmedRoadNearest) ...[
-                    ExpansionTile(
-                      key: const Key('road-selection-details'),
-                      tilePadding: EdgeInsets.zero,
-                      title: Text(
-                        copy.text(
-                          'Cách chọn trạm',
-                          'How stations are selected',
+                data: (received) {
+                  final page = updateUnavailable ? _lastResultPage! : received;
+                  return [
+                    if (page.nearestUnavailable !=
+                        NearestUnavailable.providerUnavailable)
+                      Semantics(
+                        liveRegion: true,
+                        header: true,
+                        child: Text(
+                          copy.text(
+                            'Tìm thấy ${page.items.length} trạm phù hợp',
+                            'Found ${page.items.length} matching ${page.items.length == 1 ? 'station' : 'stations'}',
+                          ),
+                          key: const Key('suggestion-result-count'),
+                          style: Theme.of(context).textTheme.titleLarge,
                         ),
                       ),
-                      children: [
+                    if (results.isLoading) ...[
+                      const LinearProgressIndicator(),
+                      Text(
+                        copy.text(
+                          'Đang cập nhật; đang hiển thị kết quả trước.',
+                          'Updating; showing previous results.',
+                        ),
+                      ),
+                    ],
+                    if ((results.hasError || updateUnavailable) &&
+                        !results.isLoading)
+                      Text(
+                        copy.text(
+                          'Chưa cập nhật được. Đang giữ kết quả trước; hãy thử lại.',
+                          'Could not update. Keeping previous results; try again.',
+                        ),
+                        key: const Key('suggestion-update-error'),
+                      ),
+                    if (page.routeCoverage?.partial == true ||
+                        results.hasError ||
+                        updateUnavailable) ...[
+                      if (page.routeCoverage?.partial == true)
                         Text(
                           copy.text(
-                            'So sánh đường đi của tối đa 6 trạm phù hợp gần điểm đi. Có thể còn trạm khác ngoài nhóm này.',
-                            'Compares routes for up to 6 compatible stations near your starting point. Other stations may lie outside this group.',
+                            'Đang hiển thị ${page.items.length} trạm. Một số trạm khác chưa có thông tin đường đi.',
+                            'Showing ${page.items.length} ${page.items.length == 1 ? 'station' : 'stations'}. Routes for some other stations are not available yet.',
                           ),
                         ),
-                        Text(
+                      TextButton(
+                        key: const Key('update-suggestions'),
+                        onPressed: results.isLoading
+                            ? null
+                            : () => _retry(input),
+                        child: Text(
                           copy.text(
-                            'Nhập mức pin để so sánh lái và chờ; chọn mức pin muốn sạc tới nếu muốn tính cả sạc.',
-                            'Enter battery level to compare driving and waiting; choose a target battery level to include charging.',
+                            results.isLoading
+                                ? 'Đang cập nhật…'
+                                : 'Cập nhật gợi ý',
+                            results.isLoading
+                                ? 'Updating…'
+                                : 'Update suggestions',
                           ),
                         ),
-                      ],
-                    ),
-                  ],
-                  if (page.rangeKm == null &&
-                      !page.confirmedRoadNearest &&
-                      page.nearestUnavailable !=
-                          NearestUnavailable.providerUnavailable)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Text(
-                        page.selectionMode == StationSelectionMode.roadNearest
-                            ? _nearestUnavailable(page.nearestUnavailable, copy)
-                            : submitted?.soc != null
-                            ? _fallback(page.smartUnavailable, copy)
-                            : copy.text(
-                                'Chưa xác nhận thứ tự theo đường bộ. Đây là danh sách trạm phù hợp.',
-                                'Road order is unconfirmed. This is a list of compatible stations.',
-                              ),
                       ),
+                    ],
+                    if (page.nearestUnavailable ==
+                        NearestUnavailable.providerUnavailable)
+                      DiscoveryRetry(
+                        message: copy.text(
+                          'Chưa lấy được đường đi đến các trạm. Hãy thử lại.',
+                          'Could not retrieve station routes. Please retry.',
+                        ),
+                        copy: copy,
+                        retry: () => _retry(input),
+                      ),
+                    DiscoveryHeading(
+                      page.confirmedRoadNearest
+                          ? copy.text('Gần theo đường đi', 'Nearby by road')
+                          : page.rangeKm == null
+                          ? copy.text('Trạm phù hợp', 'Matching stations')
+                          : copy.text('Kết quả gợi ý', 'Suggested stations'),
+                      Icons.ev_station_outlined,
                     ),
-                  if (page.rangeKm == null &&
-                      submitted?.soc == null &&
-                      !page.confirmedRoadNearest &&
-                      page.nearestUnavailable !=
-                          NearestUnavailable.noCandidates &&
-                      page.nearestUnavailable !=
-                          NearestUnavailable.providerUnavailable)
-                    OutlinedButton(
-                      key: const Key('retry-road-nearest'),
-                      onPressed: () => _retry(input),
-                      child: Text(
+                    const SizedBox(height: 8),
+                    if (page.rangeKm case final range?)
+                      Text(
                         copy.text(
-                          'Thử lại tìm theo đường bộ',
-                          'Retry road selection',
+                          'Tầm pin ước tính: ${range.toStringAsFixed(1)} km',
+                          'Estimated battery range: ${range.toStringAsFixed(1)} km',
                         ),
                       ),
-                    ),
-                  if (page.items.isEmpty &&
-                      page.nearestUnavailable !=
-                          NearestUnavailable.providerUnavailable &&
-                      page.selectionMode != StationSelectionMode.roadNearest)
-                    Text(
-                      copy.text(
-                        page.routeCoverage != null &&
-                                page.routeCoverage!.succeeded > 0
-                            ? 'Không có trạm trong nhóm tuyến đã lấy được phù hợp với mức pin hiện tại.'
-                            : 'Không tìm thấy trạm tương thích.',
-                        page.routeCoverage != null &&
-                                page.routeCoverage!.succeeded > 0
-                            ? 'No stations among the retrieved routes are reachable with this battery level.'
-                            : 'No compatible stations found.',
+                    if (page.confirmedRoadNearest) ...[
+                      ExpansionTile(
+                        key: const Key('road-selection-details'),
+                        tilePadding: EdgeInsets.zero,
+                        title: Text(
+                          copy.text(
+                            'Cách chọn trạm',
+                            'How stations are selected',
+                          ),
+                        ),
+                        children: [
+                          Text(
+                            copy.text(
+                              'So sánh đường đi của tối đa 6 trạm phù hợp gần điểm đi. Có thể còn trạm khác ngoài nhóm này.',
+                              'Compares routes for up to 6 compatible stations near your starting point. Other stations may lie outside this group.',
+                            ),
+                          ),
+                          Text(
+                            copy.text(
+                              'Nhập mức pin để so sánh lái và chờ; chọn mức pin muốn sạc tới nếu muốn tính cả sạc.',
+                              'Enter battery level to compare driving and waiting; choose a target battery level to include charging.',
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                  for (final (index, hit) in page.items.indexed)
-                    _SuggestionResult(
-                      key: ValueKey(hit.station.id),
-                      hit: hit,
-                      copy: copy,
-                      rank: page.rangeKm != null || page.confirmedRoadNearest
-                          ? index + 1
-                          : null,
-                      roadNearest: page.confirmedRoadNearest,
-                      showRoadEstimate:
-                          input.consentToRoute &&
-                          page.rankingSource ==
-                              StationRankingSource.vietmapRoute &&
-                          (page.rangeKm != null || page.confirmedRoadNearest),
-                      onTap: () => openStation(context, ref, hit.station),
-                    ),
-                ],
+                    ],
+                    if (page.rangeKm == null &&
+                        !page.confirmedRoadNearest &&
+                        page.nearestUnavailable !=
+                            NearestUnavailable.providerUnavailable)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Text(
+                          page.selectionMode == StationSelectionMode.roadNearest
+                              ? _nearestUnavailable(
+                                  page.nearestUnavailable,
+                                  copy,
+                                )
+                              : submitted?.soc != null
+                              ? _fallback(page.smartUnavailable, copy)
+                              : copy.text(
+                                  'Chưa xác nhận thứ tự theo đường bộ. Đây là danh sách trạm phù hợp.',
+                                  'Road order is unconfirmed. This is a list of compatible stations.',
+                                ),
+                        ),
+                      ),
+                    if (page.rangeKm == null &&
+                        submitted?.soc == null &&
+                        !page.confirmedRoadNearest &&
+                        page.nearestUnavailable !=
+                            NearestUnavailable.noCandidates &&
+                        page.nearestUnavailable !=
+                            NearestUnavailable.providerUnavailable)
+                      OutlinedButton(
+                        key: const Key('retry-road-nearest'),
+                        onPressed: () => _retry(input),
+                        child: Text(
+                          copy.text(
+                            'Thử lại tìm theo đường bộ',
+                            'Retry road selection',
+                          ),
+                        ),
+                      ),
+                    if (page.items.isEmpty &&
+                        page.nearestUnavailable !=
+                            NearestUnavailable.providerUnavailable &&
+                        page.selectionMode != StationSelectionMode.roadNearest)
+                      Text(
+                        copy.text(
+                          page.routeCoverage != null &&
+                                  page.routeCoverage!.succeeded > 0
+                              ? 'Không có trạm trong nhóm tuyến đã lấy được phù hợp với mức pin hiện tại.'
+                              : 'Không tìm thấy trạm tương thích.',
+                          page.routeCoverage != null &&
+                                  page.routeCoverage!.succeeded > 0
+                              ? 'No stations among the retrieved routes are reachable with this battery level.'
+                              : 'No compatible stations found.',
+                        ),
+                      ),
+                    for (final (index, hit) in page.items.indexed)
+                      _SuggestionResult(
+                        key: ValueKey(hit.station.id),
+                        hit: hit,
+                        copy: copy,
+                        rank: page.rangeKm != null || page.confirmedRoadNearest
+                            ? index + 1
+                            : null,
+                        roadNearest: page.confirmedRoadNearest,
+                        showRoadEstimate:
+                            input.consentToRoute &&
+                            page.rankingSource ==
+                                StationRankingSource.vietmapRoute &&
+                            (page.rangeKm != null || page.confirmedRoadNearest),
+                        onTap: () => openStation(context, ref, hit.station),
+                      ),
+                  ];
+                },
               ),
           ],
         ),

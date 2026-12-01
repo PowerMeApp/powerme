@@ -167,20 +167,6 @@ class ProfileScreen extends ConsumerWidget {
             ),
             children: [
               _AccountMenu(
-                key: vehicle == null
-                    ? null
-                    : Key('vehicle-detail-${vehicle.id}'),
-                label: copy.text('Xe của tôi', 'My vehicles'),
-                description: copy.text(
-                  'Chi tiết và thông số sạc',
-                  'Details and charging specifications',
-                ),
-                icon: Icons.directions_car_outlined,
-                onTap: () => context.push(
-                  vehicle == null ? '/vehicles' : '/vehicles/${vehicle.id}',
-                ),
-              ),
-              _AccountMenu(
                 key: const Key('open-vehicle-garage'),
                 label: copy.text('Nhà xe của bạn', 'Your garage'),
                 description: copy.text(
