@@ -43,12 +43,14 @@ import type {
   DashboardMe,
   FaultActionResponse,
   FaultListStatus,
+  FaultSeverity,
   LoginRequest,
   LoginResponse,
   NetworkChargePointPage,
   NetworkQuery,
   OnboardResult,
   OperatorFaultList,
+  WaitingFaultReportList,
   PlatformOperatorPage,
   Promotion,
   PromotionCreate,
@@ -93,6 +95,8 @@ import { env } from '../config/env';
 
 /** Rows per page on screen 21. */
 export const FAULT_PAGE_SIZE = 10;
+/** Rows per page of the "Báo cáo chờ xác minh" section of screen 21. */
+export const WAITING_REPORT_PAGE_SIZE = 10;
 /** Rows per page on screen 23. */
 export const SESSION_PAGE_SIZE = 10;
 /** Rows per page on screen 18. */
@@ -260,11 +264,19 @@ export const api = createApi({
     // One page of the server's order (D39); `page` is 1-based.
     operatorFaults: b.query<
       OperatorFaultList,
-      { status: FaultListStatus; page: number; chargePointId?: string }
+      { status: FaultListStatus; page: number; chargePointId?: string; severity?: FaultSeverity }
     >({
-      query: ({ status, page, chargePointId }) =>
+      query: ({ status, page, chargePointId, severity }) =>
         `operator/v1/faults?status=${status}&page=${page}&page_size=${FAULT_PAGE_SIZE}` +
-        (chargePointId ? `&charge_point_id=${chargePointId}` : ''),
+        (chargePointId ? `&charge_point_id=${chargePointId}` : '') +
+        (severity ? `&severity=${severity}` : ''),
+      providesTags: ['Fault'],
+    }),
+    // Screen 21, "Báo cáo chờ xác minh" (WF-04): driver reports still below BR-P42. Tagged Fault so
+    // a fault action refetches it too.
+    waitingFaultReports: b.query<WaitingFaultReportList, { page: number }>({
+      query: ({ page }) =>
+        `operator/v1/fault-reports?status=waiting&page=${page}&page_size=${WAITING_REPORT_PAGE_SIZE}`,
       providesTags: ['Fault'],
     }),
     // Fault actions also change the open-fault tiles of screen 17.
@@ -735,6 +747,7 @@ export const {
   useAdminMeQuery,
   useAdminSummaryQuery,
   useOperatorFaultsQuery,
+  useWaitingFaultReportsQuery,
   useAcknowledgeFaultMutation,
   useResetFaultMutation,
   useCloseFaultMutation,

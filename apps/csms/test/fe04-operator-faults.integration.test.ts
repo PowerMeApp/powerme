@@ -276,6 +276,18 @@ describeDb('FE-04a operator fault API (D37–D42, BR-P16)', () => {
     });
   });
 
+  it('severity narrows the list and total (screen 21 "Mức độ"), still within the Operator', async () => {
+    const page = async (who: string, qs: string) =>
+      (await call('GET', `/faults?status=all&${qs}`, tokens[who])).body;
+    // A: GroundFailure (critical). B: Offline (major).
+    expect(await page('staffA', 'severity=critical')).toMatchObject({ total: 1 });
+    expect((await page('staffA', 'severity=critical')).items[0].error_code).toBe('GroundFailure');
+    expect(await page('staffA', 'severity=major')).toMatchObject({ items: [], total: 0 });
+    expect(await page('staffB', 'severity=major')).toMatchObject({ total: 1 });
+    expect(await page('staffB', 'severity=critical')).toMatchObject({ items: [], total: 0 });
+    expect((await call('GET', '/faults?severity=high', tokens['staffA'])).status).toBe(400);
+  });
+
   it('acting on another Operator’s FaultEvent is 404 and changes nothing', async () => {
     const [fa] = await list('staffA');
     for (const action of ['acknowledge', 'close'])
