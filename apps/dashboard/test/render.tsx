@@ -34,6 +34,8 @@ export interface Seen {
   path: string;
   search: string;
   authorization: string | null;
+  /** T151: header of POST …/credit-corrections. */
+  idempotencyKey: string | null;
   body: unknown;
 }
 
@@ -50,6 +52,7 @@ export function fakeCsms(routes: Record<string, FakeResponse | 'network'>) {
         path: url.pathname,
         search: url.search,
         authorization: input.headers.get('Authorization'),
+        idempotencyKey: input.headers.get('Idempotency-Key'),
         body: text ? JSON.parse(text) : null,
       });
       const r = routes[`${input.method} ${url.pathname}`];
