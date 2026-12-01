@@ -148,7 +148,7 @@ ssh -L 8100:127.0.0.1:8100 <user>@<DOMAIN>        # rồi mở http://127.0.0.1:
 
 Yêu cầu: đã `--seed` (để trụ tồn tại và có credential), `DEMO_CHARGE_POINT_PASSWORD` đúng. Nếu VPS không tự nối được IP công khai của chính nó (hairpin NAT), đặt `SIM_CSMS_URL=ws://csms:9000/ocpp` trong `.env` (đường trong mạng compose, không qua TLS — chỉ để demo). HMI cũng chưa có xác thực nên chỉ publish ra loopback như console.
 
-**QA-17 — mở HMI không cần tunnel:** Caddy proxy `https://<DOMAIN>/sim/` → `simulator:8100` sau Basic Auth (`SIM_HMI_USER` + `SIM_HMI_HASH` trong `.env`, cách tạo hash xem `.env.example`). Chưa đặt `SIM_HMI_HASH` thì compose dùng hash của một mật khẩu ngẫu nhiên đã bỏ → `/sim/` coi như đóng. Đổi mật khẩu: sửa `.env` rồi `docker compose up -d caddy`. Trang HMI dùng URL tương đối nên chạy được cả ở gốc (tunnel) lẫn dưới `/sim/`. Tắt hẳn: xoá khối `/sim` trong `Caddyfile`.
+**QA-17 — mở HMI không cần tunnel:** Caddy proxy `https://<DOMAIN>/sim/` → `simulator:8100` sau Basic Auth (`SIM_HMI_USER` + `SIM_HMI_HASH` trong `.env`, cách tạo hash xem `.env.example`). Chưa đặt `SIM_HMI_HASH` thì compose dùng hash của một mật khẩu ngẫu nhiên đã bỏ → `/sim/` coi như đóng. Đổi mật khẩu: sửa `.env` rồi `docker compose up -d caddy`. Trang HMI dùng URL tương đối nên chạy được cả ở gốc (tunnel) lẫn dưới `/sim/`. Tắt hẳn: xoá khối `/sim` trong `Caddyfile`. Đầu đọc RFID USB trên trang trụ cũng dùng `/sim/`. Compose chỉ cho route đọc thẻ nhận kết nối từ service Caddy với Origin `https://<DOMAIN>` chính xác.
 
 ## Rollback
 

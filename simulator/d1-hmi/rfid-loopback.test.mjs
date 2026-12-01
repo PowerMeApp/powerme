@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { request } from 'node:http';
 import ocpp from 'ocpp-rpc';
 import { createStation } from './station.mjs';
 
@@ -351,4 +352,60 @@ test('multi-station: per-station reader route keeps same-origin, JSON and size c
   assert.equal((await send('/api/NOPE/swipeReader', frame)).status, 404);
   assert.equal((await send('/api/RFID-B/x/swipeReader', frame)).status, 404);
   assert.equal(h.count('Authorize'), 0);
+});
+
+test('proxy: reader accepts only the configured HTTPS origin from the trusted peer', async (t) => {
+  const h = await setup(t);
+  const origin = 'https://sim.example';
+  const base = await spawnServer(t, {
+    CSMS_URL: h.csmsUrl,
+    CP_ID: 'RFID-PROXY',
+    HMI_READER_PROXY_HOST: '127.0.0.1',
+    HMI_READER_PROXY_ORIGIN: origin,
+  });
+  const wrongPeer = await spawnServer(t, {
+    CSMS_URL: h.csmsUrl,
+    CP_ID: 'RFID-UNTRUSTED',
+    HMI_READER_PROXY_HOST: '127.0.0.2',
+    HMI_READER_PROXY_ORIGIN: origin,
+  });
+  const frame = JSON.stringify({ connector: 1, idTag: TAG });
+  const send = (url, body, headers = {}) =>
+    new Promise((resolve, reject) => {
+      const req = request(
+        url + '/api/swipeReader',
+        {
+          method: 'POST',
+          headers: { host: 'sim.example', 'content-type': 'application/json', origin, ...headers },
+        },
+        async (res) => {
+          try {
+            let text = '';
+            for await (const chunk of res) text += chunk;
+            resolve({ status: res.statusCode, body: JSON.parse(text) });
+          } catch (error) {
+            reject(error);
+          }
+        },
+      );
+      req.on('error', reject);
+      req.end(body);
+    });
+
+  assert.equal((await send(wrongPeer, frame)).status, 403);
+  assert.equal((await send(base, frame, { origin: 'https://other.example' })).status, 403);
+  assert.equal((await send(base, frame, { origin: '' })).status, 403);
+  assert.equal((await send(base, frame, { host: 'other.example' })).status, 403);
+  assert.equal((await send(base, frame, { 'sec-fetch-site': 'cross-site' })).status, 403);
+  assert.equal((await send(base, frame, { 'content-type': 'text/plain' })).status, 415);
+  assert.equal((await send(base, 'x'.repeat(513))).status, 413);
+  assert.equal((await send(base, '{}')).status, 400);
+  assert.equal(h.count('Authorize'), 0);
+
+  await until(async () => (await (await fetch(base + '/api/state')).json()).net.booted);
+  await fetch(base + '/api/plug', { method: 'POST', body: JSON.stringify({ connector: 1 }) });
+  const result = await send(base, frame, { 'sec-fetch-site': 'same-origin' });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.code, 'started');
+  assert.equal(h.count('Authorize'), 1);
 });
