@@ -1,7 +1,7 @@
 /**
  * FE-01a — dashboard login and RolesGuard over real HTTP (ConsoleServer) and Postgres, ADR-0018.
- * Report 5 (F-13): TC-F13-01 wrong role → 403 on every surface; TC-F13-02 a locked account
- * cannot log in; TC-F13-03 locking stops a live token. T125 (contract §2.2b): access 900 s +
+ * Report 5 (F-13): TC-F13-01 wrong role → 403 on every surface; TC-F13-03 a locked account
+ * cannot log in; locking stops a live token. T125 (contract §2.2b): access 900 s +
  * refresh token. Needs DATABASE_URL; resets its schema.
  */
 import { randomBytes } from 'node:crypto';
@@ -204,7 +204,7 @@ describeDb('FE-01a dashboard login and RolesGuard (F-13, ADR-0018)', () => {
     }
   });
 
-  it('TC-F13-02: a locked account or inactive Operator cannot log in, told only after the password matched', async () => {
+  it('TC-F13-03: a locked account or inactive Operator cannot log in, told only after the password matched', async () => {
     await q("UPDATE users SET account_status='suspended' WHERE id=$1", [ids['tech']]);
     expect((await login('tech@fe01.test')).body).toMatchObject({ error: 'account_locked' });
     expect((await login('tech@fe01.test', WRONG)).status).toBe(401);
@@ -330,7 +330,7 @@ describeDb('FE-01a dashboard login and RolesGuard (F-13, ADR-0018)', () => {
     expect(me.body).toMatchObject({ role: 'operator_staff', operator_id: ids['opA'] });
   });
 
-  it('TC-F13-03: locking the account or its Operator, or moving the staff, stops a live token', async () => {
+  it('locking the account or its Operator, or moving the staff, stops a live token', async () => {
     const token = (await login('staffb@fe01.test')).body.access_token as string;
     const me = () => get('/api/operator/v1/me', token);
     expect((await me()).status).toBe(200);
@@ -425,7 +425,7 @@ describeDb('FE-01a dashboard login and RolesGuard (F-13, ADR-0018)', () => {
     });
 
     it('re-reads the DB: locked account or Operator, moved staff, or a deleted user stop the refresh', async () => {
-      // TC-F13-03 above leaves staffb moved to Operator A; start from Operator B again.
+      // The preceding case leaves staffb moved to Operator A; start from Operator B again.
       await q('UPDATE operator_staff SET operator_id=$2 WHERE user_id=$1', [
         ids['staffb'],
         ids['opB'],

@@ -5,7 +5,7 @@ import { LoyaltyService } from '../src/billing/loyalty.service.js';
  * route over HTTP (ConsoleServer, dev header auth). Rules: WF-04-PLAN Q75–Q81 (11/11/2026).
  *
  * Report 5: TC-F05-01 report visible to the owning Operator; TC-F05-02 repeated reports from
- * different drivers label the connector and hide it; TC-F05-03 one report while the connector is
+ * different drivers label the connector and hide it; one report while the connector is
  * abnormal is enough, and a report joins an open fault. T131 (review #139, D-G 14/11): no status
  * change closes a driver report, a hardware code is recorded on it, one driver opens at most one
  * fault per charge point by themselves; the OCPP path is in wf04-driver-report-ocpp.
@@ -266,7 +266,7 @@ describeDb('FE-17 driver fault report (UC-CHG-05, BR-P42, STM-6 t8)', () => {
     expect((await q('SELECT count(*)::int AS n FROM fault_reports'))[0].n).toBe(3);
   });
 
-  it('TC-F05-03: one report is enough while the connector is Unavailable or the charge point Offline, and joins an open fault', async () => {
+  it('one report is enough while the connector is Unavailable or the charge point Offline, and joins an open fault', async () => {
     await q("UPDATE connectors SET status='Unavailable' WHERE id=$1", [conn[1]]);
     expect((await report(drivers[0]!, 1)).reportedIssue).toBe(true);
     await q('DELETE FROM fault_reports');
