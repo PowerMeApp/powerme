@@ -611,7 +611,7 @@ tài xế, còn xe tài xế đã thêm vẫn giữ.
 **Ghi nhận.** Mỗi lần ghi đặt `specs_updated_at=now()` và `specs_updated_by` = Admin của token, không
 lấy từ body. Trường mới phía tài xế xem `DRIVER-API-HOP-DONG.md` §18c.
 
-### 3.9 Tổng quan nền tảng (5) và ngoại lệ thanh toán (10)
+### 3.9 Tổng quan nền tảng (5) và ngoại lệ thanh toán (12)
 
 | Endpoint | Role | UC / FR / BR | Trạng thái · người làm | Ghi chú |
 |---|---|---|---|---|
@@ -621,12 +621,14 @@ lấy từ body. Trường mới phía tài xế xem `DRIVER-API-HOP-DONG.md` §
 | `POST /admin/v1/sessions/{id}/credit-corrections` | admin | BR-P54, BR-P37, R3 Table 13 #11 | **done** T151 · Khang · `admin-sessions.ts` | bút toán bù cho phiên đã trừ sai (§3.9a) |
 | `GET /admin/v1/reconciliation-records` | admin | UC-ADM-07, FR-16 | **console** · Trí | |
 | `GET /admin/v1/ocpp-messages` | admin | UC-ADM-07, FE-08 | **console** · Nghĩa | |
+| `GET /admin/v1/billing/exceptions` | admin | UC-ADM-08, BR-P13, BR-P44, WF-02 D4 | **done** · Khang · `admin-billing.ts` | màn Billing Exceptions, chỉ đọc: `{generated_at, limit, late_payments, invoices_needs_review, top_up_exceptions, payment_conflicts}`, mỗi mục `{total, items}` (tối đa 200 dòng). Thay hai route planned `GET …/top-ups/late-payments` và `GET …/e-invoices?status=needs_review` (đã bỏ ở 0.14.0, T189) |
 | `GET /admin/v1/billing/top-ups?status=credited` | admin | UC-ADM-08, BR-P21 | planned · Khang | hình dạng phần tử: WF-02 D10 |
 | `POST /admin/v1/billing/top-ups/{id}/refund` | admin | SD-2e, BR-P21, BR-P51 | **done** · Khang · `admin-billing.ts` | 202 `{refund_id, status: requested, amount_vnd}`; 404 `not_found`; 409 `not_refundable` / `account_closed`; 422 `insufficient_available_balance` (WF-02 D10) |
-| `GET /admin/v1/billing/top-ups/late-payments` | admin | BR-P13 | planned · Khang | |
 | `POST /admin/v1/billing/top-ups/{id}/late-refund` | admin | SD-2e, BR-P13, BR-P51 | **done** · Khang · `admin-billing.ts` | 202 như trên (`amount_vnd` = khoản trễ); 404; 409 `no_late_payment` / `already_requested` |
-| `GET /admin/v1/billing/e-invoices?status=needs_review` | admin | BR-P44 | planned · Khang | |
-| `POST /admin/v1/billing/e-invoices/{id}/retry` | admin | SD-2c, BR-P44 | planned · Khang | `last_error_kind` ∈ `transient`, `data` (theo DB) |
+| `POST /admin/v1/billing/top-ups/{id}/recheck` | admin | SD-2b, STM-4, BR-P13, WF-02 D4 | **done** · Khang · `admin-billing.ts` | "Kiểm tra lại" top-up `expired` còn ngoại lệ chưa ngã ngũ (querydr một lần). 200 `{top_up_id, result}`; `still_unresolved` thêm `reason`, `response_code?`, `transaction_status?`, `retry_after_minutes: 15`, `hint` (trường body, **không** có header `Retry-After`); 404; 409 `not_eligible` + `reason`; 503 `payment_unconfigured` |
+| `POST /admin/v1/billing/top-ups/{id}/exception-reviewed` | admin | BR-P13, WF-02 D4 | **done** · Khang · `admin-billing.ts` | 200 `{top_up_id, exception_kind, exception_reviewed_at, already_reviewed}`; 404; 409 `no_exception` |
+| `POST /admin/v1/billing/payment-conflicts/{id}/review` | admin | BR-P13, WF-02 D10 | **done** · Khang · `admin-billing.ts` | body `{note}` (1–1000 ký tự) → 200 `{conflict_id, reviewed_at, reviewed_by, review_note}`; 404; 409 `already_reviewed` |
+| `POST /admin/v1/billing/e-invoices/{id}/retry` | admin | SD-2c, STM-7, BR-P44 | **done** · Khang · `admin-billing.ts` | `needs_review → requested`, giữ `attempt_count`, worker gửi ở lượt sau. 202 `{e_invoice_id, status: requested, attempt_count}`; 404; 409 `invalid_state` |
 | `GET /admin/v1/billing/refunds?status=requested\|failed` | admin | STM-10, BR-P51, WF-02 D1 | **done** · Khang · `admin-billing.ts` | danh sách chờ CSKH: mặc định `requested` + `failed` (gồm `account_closure`), cũ nhất trước, `{generated_at, limit, total, items}`; item đủ để tra giao dịch trên cổng (WF-02 D10). ⊕ T162 (29/11, OpenAPI 0.7.0): item thêm `blocks_account_closure` (boolean, suy ra, không cột) = refund `requested` / `failed`, kind khác `account_closure`, tài khoản chưa `closed` — refund này đang chặn tài xế đóng tài khoản (lý do `refund_open`, WF-02 D6). Mã `closure_ref` (`DC-{driver_id}-{giờ VN}`) tài xế báo CSKH: tra tài xế bằng `GET /admin/v1/users/{driver_id}`; chưa có route tra theo nguyên mã |
 | `POST /admin/v1/billing/refunds/{id}/confirm` | admin | SD-2e, STM-10 #2, BR-P51 | **done** · Khang · `admin-billing.ts` | body `{gateway_refund_no}` → 200 `{refund_id, status: done, gateway_refund_no, completed_at, already_done}`; 409 `refund_no_used` / `invalid_transition` |
 | `POST /admin/v1/billing/refunds/{id}/fail` | admin | SD-2e, STM-10 #3, BR-P51 | **done** · Khang · `admin-billing.ts` | body `{reason}` → 200 `{refund_id, status: failed, failure_reason}`; 409 `invalid_transition` |
@@ -730,9 +732,13 @@ thủ công (WF-02 D1, D-AC / SRS BR-P51), 76 → 75.
 28/11 (thống kê trang tổng quan): thêm `GET /operator/v1/faults/stats` và `GET /admin/v1/faults/stats`, 78 → 80,
 đã chạy 25 → 27.
 02/12 (WF-04, màn 21 "Báo cáo chờ xác minh"): thêm `GET /operator/v1/fault-reports`, 80 → 81, đã chạy 27 → 28.
+02/12 (T189, OpenAPI 0.14.0): thêm `GET /admin/v1/billing/exceptions`, `top-ups/{id}/recheck`,
+`top-ups/{id}/exception-reviewed`, `payment-conflicts/{id}/review` (đã chạy, trước chưa ghi); `e-invoices/{id}/retry`
+planned → done; bỏ hai route planned `top-ups/late-payments`, `e-invoices` (dữ liệu nằm trong `exceptions`).
+81 → 83, đã chạy 28 → 33, planned 28 → 25.
 
-**81 endpoint** (bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
-công khai — hai route công khai duy nhất), 41 dưới `/api/operator/v1`, 38 dưới `/api/admin/v1`. So
+**83 endpoint** (bản 01/12 trước T189: 81; bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
+công khai — hai route công khai duy nhất), 41 dưới `/api/operator/v1`, 40 dưới `/api/admin/v1`. So
 với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 
 | Nhóm | Tổng | đã chạy | console | service | in progress | planned |
@@ -747,8 +753,8 @@ với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 | Tài khoản & role | 8 | 0 | 0 | 0 | 0 | 8 |
 | Thẻ RFID | 3 | 3 | 0 | 0 | 0 | 0 |
 | Tổng quan nền tảng | 5 | 0 | 5 | 0 | 0 | 0 |
-| Ngoại lệ thanh toán | 10 | 6 | 0 | 0 | 0 | 4 |
-| **Cộng** | **81** | **28** | **14** | **9** | **2** | **28** |
+| Ngoại lệ thanh toán | 12 | 11 | 0 | 0 | 0 | 1 |
+| **Cộng** | **83** | **33** | **14** | **9** | **2** | **25** |
 
 ## 4. Doanh thu theo BR-P46
 
@@ -1130,10 +1136,12 @@ trạng thái (2xx/4xx nghiệp vụ khác với 401/403). Ba điều kiện c�
 | 68 | `GET /api/admin/v1/ocpp-messages` | 401 | 403 | 403 | ✓ | console |
 | 69 | `GET /api/admin/v1/billing/top-ups` | 401 | 403 | 403 | ✓ | planned |
 | 70 | `POST /api/admin/v1/billing/top-ups/{topUpId}/refund` | 401 | 403 | 403 | ✓ | implemented (hoàn thủ công) |
-| 71 | `GET /api/admin/v1/billing/top-ups/late-payments` | 401 | 403 | 403 | ✓ | planned |
+| 71 | `GET /api/admin/v1/billing/exceptions` | 401 | 403 | 403 | ✓ | implemented (T189: thay `top-ups/late-payments` planned) |
 | 72 | `POST /api/admin/v1/billing/top-ups/{topUpId}/late-refund` | 401 | 403 | 403 | ✓ | implemented (hoàn thủ công) |
-| 73 | `GET /api/admin/v1/billing/e-invoices` | 401 | 403 | 403 | ✓ | planned |
-| 74 | `POST /api/admin/v1/billing/e-invoices/{invoiceId}/retry` | 401 | 403 | 403 | ✓ | planned |
+| 73 | `POST /api/admin/v1/billing/top-ups/{topUpId}/recheck` | 401 | 403 | 403 | ✓ | implemented (T189: thay `e-invoices` planned) |
+| 73a | `POST /api/admin/v1/billing/top-ups/{topUpId}/exception-reviewed` | 401 | 403 | 403 | ✓ | implemented |
+| 73b | `POST /api/admin/v1/billing/payment-conflicts/{conflictId}/review` | 401 | 403 | 403 | ✓ | implemented |
+| 74 | `POST /api/admin/v1/billing/e-invoices/{invoiceId}/retry` | 401 | 403 | 403 | ✓ | implemented |
 | 75 | `GET /api/admin/v1/billing/refunds` | 401 | 403 | 403 | ✓ | implemented (hoàn thủ công) |
 | 76 | `POST /api/admin/v1/billing/refunds/{refundId}/confirm` | 401 | 403 | 403 | ✓ | implemented (hoàn thủ công) |
 | 77 | `POST /api/admin/v1/billing/refunds/{refundId}/fail` | 401 | 403 | 403 | ✓ | implemented (hoàn thủ công) |

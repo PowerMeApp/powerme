@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Driver API
-  version: 0.27.0
+  version: 0.28.0
   summary: Hợp đồng REST cho app tài xế (T77, phiếu v1.3 §3.2g)
   description: |
     Hợp đồng giữa CSMS (WP2) và app tài xế Flutter (WP3) cho trạng thái súng sạc, thời gian còn lại,
@@ -19,7 +19,7 @@ info:
       đường `sessions/*` trả cả phiên đó nếu `driver_id` khớp; `charges/*` chỉ có với phiên bắt đầu
       từ app.
   x-owner: Trí (WP2) — hợp đồng; Sơn (WP3) — route và client Dart
-  x-status: MB03 — brief 07/11 smart station search, address search and canonical road routes implemented locally; BE-21 email/password register, login and refresh implemented; BE-30 login by email or phone number (E.164); BE-22 charges, sessions (progress/stop/statement) and credit implemented; T146 owned-session list and origin/payment/capabilities implemented; Flutter discovery/history locally integrated and fixture-verified, pending deployment/device proof; T148 deferred; BE-34 vehicle models and add/set-default/remove vehicles (soft delete) implemented; T32 Phần 5 billing/top-ups implemented but not for app use until T32 Phần 8 merges (IPN and return page since T32 Phần 6); T149 loyalty summary and points history implemented; time-left phase 1 implemented locally, uncalibrated; station arrival-wait batch integration implemented locally with explicit canonical-cost batch fallback; T32 Phần 14 driver e-invoice PDF view (invoice field, invoice-link, e-invoices/file) implemented
+  x-status: MB03 — brief 07/11 smart station search, address search and canonical road routes implemented locally; BE-21 email/password register, login and refresh implemented; BE-30 login by email or phone number (E.164); BE-22 charges, sessions (progress/stop/statement) and credit implemented; T146 owned-session list and origin/payment/capabilities implemented; Flutter discovery/history locally integrated and fixture-verified, pending deployment/device proof; T148 deferred; BE-34 vehicle models and add/set-default/remove vehicles (soft delete) implemented; T32 Phần 5 billing/top-ups implemented, usable by the app since T32 Phần 8 (IPN and return page since T32 Phần 6, documented as paths at the CSMS root since 0.28.0); T149 loyalty summary and points history implemented; time-left phase 1 implemented locally, uncalibrated; station arrival-wait batch integration implemented locally with explicit canonical-cost batch fallback; T32 Phần 14 driver e-invoice PDF view (invoice field, invoice-link, e-invoices/file) implemented
 servers:
   - url: http://localhost:3000/api/driver/v1
     description: CSMS cục bộ (cùng tiến trình với console /api/admin)
@@ -44,7 +44,8 @@ tags:
     description: |
       UC-PAY-01 nạp Charging Credit qua VNPay (WF-02 SD-2a, T32 Phần 5). Dùng được cho app từ
       T32 Phần 8 (quét top-up quá hạn + querydr); IPN cộng tiền và trang return
-      `/billing/vnpay/return` có từ T32 Phần 6. E-invoice có từ T32 Phần 7, đang dùng stub.
+      `/billing/vnpay/return` có từ T32 Phần 6. E-invoice có từ T32 Phần 7; nhà cung cấp là stub
+      hoặc SePay theo `EINVOICE_PROVIDER` (T144).
       querydr đã thử từ máy dev (16/11); staging VM chưa gọi ra được VNPay.
 
 security:
@@ -1696,6 +1697,84 @@ paths:
         '410': { $ref: '#/components/responses/InvoiceFileError' }
         '502': { $ref: '#/components/responses/InvoiceFileError' }
         '503': { $ref: '#/components/responses/InvoiceFileError' }
+
+  /billing/vnpay/ipn:
+    servers:
+      - url: http://localhost:3000
+        description: Gốc CSMS — đường này không nằm dưới /api/driver/v1 (staging qua Caddy /billing/vnpay/*)
+    get:
+      tags: [top-ups]
+      operationId: vnpayIpn
+      x-status: implemented — T32 Phần 6 (WF-02 SD-2b, D3/D8)
+      summary: IPN của VNPay (server-to-server) — nguồn duy nhất cộng tiền cùng querydr
+      description: |
+        VNPay gọi, **không phải app**. Không JWT: chỉ tin chữ ký `vnp_SecureHash` = HMAC-SHA512 (hex,
+        128 ký tự) trên mọi tham số `vnp_*` trừ `vnp_SecureHash` và `vnp_SecureHashType` (sắp theo
+        khoá, mã hoá như URL thanh toán), so bằng `timingSafeEqual`; `vnp_TmnCode` phải đúng mã đã
+        cấu hình. Tham số lặp → 97 (không biết VNPay ký giá trị nào). Ghi kết quả vào top-up một
+        lần (lặp → 02). Thành công khi cả `vnp_ResponseCode` và `vnp_TransactionStatus` là `00`.
+
+        **Luôn HTTP 200** với JSON `{RspCode, Message}` (lỗi bất ngờ → 99 để VNPay gọi lại); chỉ
+        method khác GET mới trả 405. Code: `apps/csms/src/billing/vnpay-ipn.http.ts`,
+        `top-up.service.ts` (`applyPaymentResult`).
+      security: []
+      parameters:
+        - { name: vnp_TmnCode, in: query, required: true, schema: { type: string } }
+        - { name: vnp_TxnRef, in: query, required: true, description: '`gateway_reference` của top-up', schema: { type: string } }
+        - { name: vnp_Amount, in: query, required: true, description: Số tiền × 100, schema: { type: string } }
+        - { name: vnp_ResponseCode, in: query, required: true, schema: { type: string } }
+        - { name: vnp_TransactionStatus, in: query, required: true, schema: { type: string } }
+        - { name: vnp_TransactionNo, in: query, description: Bắt buộc khi thành công, schema: { type: string } }
+        - { name: vnp_PayDate, in: query, description: 'Giờ trả, yyyyMMddHHmmss GMT+7; lưu cho khoản trễ (thiếu → giờ nhận IPN)', schema: { type: string } }
+        - { name: vnp_SecureHashType, in: query, description: Không đưa vào chuỗi ký, schema: { type: string } }
+        - { name: vnp_SecureHash, in: query, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: |
+            `RspCode` / `Message` (Message giữ nguyên chữ của code):
+            - `00` `Confirm Success` — đã ghi kết quả (cộng tiền, failed, khoản trễ, đã trả mà không cộng được), hoặc kết quả chưa ngã ngũ (không ghi gì)
+            - `01` `Order not found` — không có top-up cho `vnp_TxnRef`
+            - `02` `Order already confirmed` — đã có kết quả, hoặc lần trả mâu thuẫn
+            - `04` `invalid amount` — IPN không thành công mà `vnp_Amount` khác số phải trả
+            - `97` `Invalid signature` — sai / thiếu chữ ký, sai `vnp_TmnCode`, tham số lặp
+            - `99` `Unknow error` — chưa cấu hình VNPay, tham số sai dạng, lỗi bất ngờ
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [RspCode, Message]
+                properties:
+                  RspCode: { type: string, enum: ['00', '01', '02', '04', '97', '99'] }
+                  Message: { type: string }
+        '405':
+          description: 'Method khác GET; header `Allow: GET`, body `{error: method_not_allowed}`'
+
+  /billing/vnpay/return:
+    servers:
+      - url: http://localhost:3000
+        description: Gốc CSMS — đường này không nằm dưới /api/driver/v1 (staging qua Caddy /billing/vnpay/*)
+    get:
+      tags: [top-ups]
+      operationId: vnpayReturn
+      x-status: implemented — T32 Phần 6 (WF-02 SD-2b, nguyên tắc 1)
+      summary: Trang return sau khi thanh toán — chỉ hiển thị
+      description: |
+        Trình duyệt của tài xế quay về đây sau khi thanh toán. CHỈ hiển thị "Đang xác nhận thanh
+        toán": không đọc tham số, không kiểm chữ ký, không chạm DB, **không đổi trạng thái top-up**.
+        App poll `GET /billing/top-ups/{topUpId}` để biết kết quả. Mọi query VNPay gắn thêm đều bị bỏ
+        qua.
+      security: []
+      responses:
+        '200':
+          description: |
+            Trang HTML tĩnh. Header: `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
+            `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'`,
+            `Referrer-Policy: no-referrer`.
+          content:
+            text/html:
+              schema: { type: string }
+        '405':
+          description: 'Method khác GET; header `Allow: GET`, body `{error: method_not_allowed}`'
 
 components:
   examples:
