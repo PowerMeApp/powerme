@@ -735,7 +735,8 @@ thủ công (WF-02 D1, D-AC / SRS BR-P51), 76 → 75.
 02/12 (T189, OpenAPI 0.14.0): thêm `GET /admin/v1/billing/exceptions`, `top-ups/{id}/recheck`,
 `top-ups/{id}/exception-reviewed`, `payment-conflicts/{id}/review` (đã chạy, trước chưa ghi); `e-invoices/{id}/retry`
 planned → done; bỏ hai route planned `top-ups/late-payments`, `e-invoices` (dữ liệu nằm trong `exceptions`).
-81 → 83, đã chạy 28 → 33, planned 28 → 25.
+81 → 83, đã chạy 28 → 33, planned 28 → 25. Kèm sửa số của T206 #323 (`PATCH /admin/v1/charge-points/{id}`
+đã chạy, trước vẫn tính planned): đã chạy 33 → 34, planned 25 → 24.
 
 **83 endpoint** (bản 01/12 trước T189: 81; bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
 công khai — hai route công khai duy nhất), 41 dưới `/api/operator/v1`, 40 dưới `/api/admin/v1`. So
@@ -744,7 +745,7 @@ với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 | Nhóm | Tổng | đã chạy | console | service | in progress | planned |
 |---|---|---|---|---|---|---|
 | Đăng nhập, refresh & `/me` | 4 | 4 | 0 | 0 | 0 | 0 |
-| Onboarding & sổ trụ | 10 | 3 | 0 | 0 | 0 | 7 |
+| Onboarding & sổ trụ | 10 | 4 | 0 | 0 | 0 | 6 |
 | Giám sát & lệnh | 7 | 3 | 2 | 0 | 0 | 2 |
 | Sự cố | 7 | 3 | 4 | 0 | 0 | 0 |
 | Phiên, đối soát, T72 | 15 | 0 | 3 | 9 | 2 | 1 |
@@ -754,7 +755,7 @@ với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 | Thẻ RFID | 3 | 3 | 0 | 0 | 0 | 0 |
 | Tổng quan nền tảng | 5 | 0 | 5 | 0 | 0 | 0 |
 | Ngoại lệ thanh toán | 12 | 11 | 0 | 0 | 0 | 1 |
-| **Cộng** | **83** | **33** | **14** | **9** | **2** | **25** |
+| **Cộng** | **83** | **34** | **14** | **9** | **2** | **24** |
 
 ## 4. Doanh thu theo BR-P46
 
