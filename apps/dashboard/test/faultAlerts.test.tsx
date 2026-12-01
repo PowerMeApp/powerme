@@ -205,10 +205,19 @@ describe('Cảnh báo sự cố (màn 21)', () => {
     expect(await screen.findByText('Trang 2 / 2')).toBeInTheDocument();
     // Closing the last row of page 2 refetches; the list now fits on one page.
     total = 10;
+    const before = seen.length;
     await user.click(within(await alert(1007)).getByRole('button', { name: 'Đóng' }));
     await user.click(screen.getByRole('button', { name: 'Đóng sự cố' }));
     expect(await screen.findByText('Trang 1 / 1')).toBeInTheDocument();
-    expect(seen.at(-1)?.search).toBe('?status=open&page=1&page_size=10');
+    // Page 1 is refetched after the close (it also feeds the open count on the view switch).
+    expect(
+      seen
+        .slice(before)
+        .some(
+          (r) =>
+            r.path === '/api/operator/v1/faults' && r.search === '?status=open&page=1&page_size=10',
+        ),
+    ).toBe(true);
   });
 
   it('Reset sends Soft by default', async () => {
@@ -313,15 +322,26 @@ describe('Cảnh báo sự cố (màn 21)', () => {
     expect(a.queryByRole('button')).toBeNull();
   });
 
-  it('Báo cáo chờ xác minh: a driver report below BR-P42, with the hint, no actions', async () => {
-    const seen = fakeCsms({ [LIST]: list(), [WAITING]: waiting(pending) });
-    open();
-    const section = within(await screen.findByRole('region', { name: 'Báo cáo chờ xác minh' }));
+  it('one table area: switch Sự cố ↔ Báo cáo chờ xác minh, counts on the switch', async () => {
+    const seen = fakeCsms({ [LIST]: list(base, offline), [WAITING]: waiting(pending) });
+    const { user } = open();
+    const views = within(await screen.findByRole('group', { name: 'Danh sách' }));
+    const faults = views.getByRole('button', { name: /Sự cố/ });
+    const reports = views.getByRole('button', { name: /Báo cáo chờ xác minh/ });
+    expect(faults).toHaveAttribute('aria-pressed', 'true');
+    expect(await views.findByRole('status', { name: '2 sự cố đang mở' })).toBeInTheDocument();
     expect(
-      await section.findByRole('heading', { name: 'Báo cáo chờ xác minh (1)' }),
+      await views.findByRole('status', { name: '1 báo cáo chờ xác minh' }),
     ).toBeInTheDocument();
-    expect(section.getByText(new RegExp(WAITING_HINT))).toBeInTheDocument();
-    const row = await section.findByRole('row', { name: /PM-D1-HCM-0001/ });
+    // Faults first; the waiting rows are not shown until switched.
+    expect(await alert(1007)).toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: /PM-D1-HCM-0001/ })).toBeNull();
+
+    await user.click(reports);
+    expect(reports).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('row', { name: 'Sự cố #1007' })).toBeNull();
+    expect(screen.getByText(new RegExp(WAITING_HINT))).toBeVisible();
+    const row = await screen.findByRole('row', { name: /PM-D1-HCM-0001/ });
     expect(row).toHaveTextContent('Súng 2');
     expect(row).toHaveTextContent('Cắm súng vào xe không nhận');
     expect(row).toHaveTextContent('1/2');
@@ -333,11 +353,16 @@ describe('Cảnh báo sự cố (màn 21)', () => {
     expect(seen.find((r) => r.path === '/api/operator/v1/fault-reports')?.search).toBe(
       '?status=waiting&page=1&page_size=10',
     );
+
+    await user.click(faults);
+    expect(await alert(1007)).toBeInTheDocument();
   });
 
-  it('Báo cáo chờ xác minh: empty state', async () => {
+  it('Báo cáo chờ xác minh: empty state, no count on the switch', async () => {
     fakeCsms({ [LIST]: list(), [WAITING]: waiting() });
-    open();
-    expect(await screen.findByText('Không có báo cáo nào đang chờ.')).toBeInTheDocument();
+    const { user } = open();
+    await user.click(await screen.findByRole('button', { name: /Báo cáo chờ xác minh/ }));
+    expect(await screen.findByText('Không có báo cáo nào đang chờ.')).toBeVisible();
+    expect(screen.queryByRole('status', { name: /báo cáo chờ xác minh/ })).toBeNull();
   });
 });

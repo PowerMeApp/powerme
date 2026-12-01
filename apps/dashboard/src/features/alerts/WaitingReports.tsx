@@ -1,8 +1,8 @@
 /**
- * Screen 21, "Báo cáo chờ xác minh" (WF-04): connectors with driver reports that are not a fault yet.
- * BR-P42 needs a second driver within 2 h, or the connector already Faulted / Unavailable / offline;
- * until then a report is only stored, so without this section the Operator would see nothing. No
- * actions here: the row becomes a fault in the table below once BR-P42 is met. Polling 3 s (D5).
+ * Screen 21, "Báo cáo chờ xác minh" view (WF-04): connectors with driver reports that are not a fault
+ * yet. BR-P42 needs a second driver within 2 h, or the connector already Faulted / Unavailable /
+ * offline; until then a report is only stored, so without this view the Operator would see nothing.
+ * No actions: the row moves to the "Sự cố" view once BR-P42 is met. Polling 3 s (D5).
  */
 import { Loader, Table, Text } from '@mantine/core';
 import { useState } from 'react';
@@ -14,7 +14,6 @@ import {
 } from '../../core/api/api';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { Notice } from '../../ui/Notice';
-import { Section } from '../../ui/PageHeader';
 import { Pager, pageCount } from '../../ui/Pager';
 import { POLL_MS } from './FaultTable';
 
@@ -37,14 +36,8 @@ export function WaitingReports() {
   const last = first + items.length - 1;
 
   return (
-    <Section
-      label="Báo cáo chờ xác minh"
-      title={`Báo cáo chờ xác minh${total > 0 ? ` (${total})` : ''}`}
-      className="waiting-reports"
-    >
-      <Text size="sm" c="dimmed">
-        {WAITING_HINT} thì báo cáo mới thành sự cố.
-      </Text>
+    <>
+      <p className="muted small">{WAITING_HINT} thì báo cáo mới thành sự cố.</p>
       {isLoading ? (
         <Loader size="sm" aria-label="Đang tải…" />
       ) : error && !data ? (
@@ -55,7 +48,6 @@ export function WaitingReports() {
         <DataTable
           label="Báo cáo chờ xác minh"
           minWidth={820}
-          maxHeight="none"
           footer={
             pages > 1 ? (
               <Pager
@@ -117,6 +109,6 @@ export function WaitingReports() {
           </Table.Tbody>
         </DataTable>
       )}
-    </Section>
+    </>
   );
 }

@@ -1063,8 +1063,3 @@ textarea.input {
   height: 12px;
   border-radius: 3px;
 }
-
-/* Screen 21: the waiting driver reports under the fault table (WF-04). */
-.waiting-reports {
-  margin-top: var(--mantine-spacing-xl);
-}
