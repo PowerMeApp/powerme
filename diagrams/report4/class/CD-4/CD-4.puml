@@ -2,8 +2,8 @@
 !include ../_style.iuml
 skinparam nodesep 40
 skinparam ranksep 50
-title CD-4 (Software level, CSMS) — Class diagram of WF-04: Charge Point fault, alert and remote reset\nFrom apps/csms/src at GitHub main 0ba20c4 · Behaviour: SD-4a, SD-4b · State: STM-6, STM-2
-footer Owner: Trần Trọng Nghĩa (WP4) · v2.1 · 10/11/2026 · names = code (StationsService / RemoteCommandService / OcppDispatchService of v1 do not exist) · «planned» = design only
+title CD-4 (Software level, CSMS) - Class diagram of WF-04: Charge Point fault, alert and remote reset\nFrom apps/csms/src at GitHub main e16713c - Behaviour: SD-4a, SD-4b - State: STM-6, STM-2
+footer \nOwner: Tran Trong Nghia (WP4) - v3.0 - 02/12/2026 - names = code; operator-api routes and the driver report are built (FE-04b, FE-17, QA-29)\nOperator routes are scoped to the caller's site (T209); MaintenanceTicket is a table only (Should, no code)
 
 package "ocpp-gateway" {
   class OcppHandlers <<component>> {
@@ -21,15 +21,17 @@ package "sessions" {
 package "stations / faults" {
   class FaultService <<component>> {
     + onConnectorStatus(input : ConnectorStatusInput) : StatusOutcome
+    + raiseOffline(chargePointId : number, at : Date) : StatusOutcome
+    + resolveOffline(faultId : number, at : Date) : resolved | noop
+    + reportFromDriver(driverId : number, connectorId : number, description : string) : DriverReportResult
+    + onSessionCompleted(transactionNo : number) : resolved | none
     + acknowledge(faultId : number, operatorId : number) : void
     + beginReset(faultId : number, opts : ResetOptions) : BeginResetResult
     + markSent(commandId : number) : void
     + onResetResult(commandId : number, result : ResetResult) : void
     + onResetTimeout(faultId : number, commandId : number) : timed_out | noop
     + close(faultId : number, operatorId : number) : void
-    + raiseOffline(chargePointId : number, at : Date) : StatusOutcome
-    + resolveOffline(faultId : number, at : Date) : resolved | noop
-    + reportFromDriver(driverId : number, connectorId : number, text : string) : FaultReport «planned»
+    + list(...) / count(...) / get(faultId, operatorId, siteId)
   }
   class OfflineAlertService <<component>> {
     + sweep(now : Date) : OfflineSweepResult
@@ -48,10 +50,31 @@ package "stations / faults" {
   }
 }
 package "console" {
+  class FaultActions <<component>> {
+    + list(status, pageSize, actor : FaultActor, ...) : FaultListItem[]
+    + count(status, actor : FaultActor, ...) : number
+    + acknowledge(id : number, actor : FaultActor) : {id, status}
+    + close(id : number, actor : FaultActor) : {id, status}
+    + reset(id : number, type : Soft | Hard, force : boolean, actor : FaultActor) : ResetResult
+    + allowedActions(status : FaultStatus) : string[]
+  }
   class ConsoleCommands <<component>> {
     + acknowledgeFault(id : number) : void
     + resetFault(id : number, type : Soft | Hard) : ResetReply
     + closeFault(id : number) : void
+  }
+}
+package "operator-api" {
+  class OperatorFaultRoutes <<component>> {
+    + runFaultRoute(route : FaultRoute, principal : Principal, actions : FaultActions) : object
+    + runFaultReportRoute(route : FaultReportRoute, principal : Principal) : object
+    + rejectWaitingFaultReport(db, principal : Principal, id : string) : object
+    + faultStats(db, q : FaultStatsQuery) : object
+  }
+}
+package "driver" {
+  class DriverApiRoutes <<component>> {
+    + POST /connectors/{id}/fault-reports(description) : 201 report
   }
 }
 package "entities (tables)" {
@@ -76,6 +99,7 @@ package "entities (tables)" {
   class FaultReport <<entity>> {
     + description : string
     + reportedAt : Date
+    + clearedAt : Date
   }
   class MaintenanceTicket <<entity>> {
     + status : open | in_progress | closed
@@ -84,8 +108,11 @@ package "entities (tables)" {
 
 OcppHandlers --> SessionsService
 OcppHandlers --> FaultService
-ConsoleCommands --> FaultService
-ConsoleCommands --> ConnectionRegistry : send Reset
+ConsoleCommands --> FaultActions
+OperatorFaultRoutes --> FaultActions
+DriverApiRoutes --> FaultService : reportFromDriver
+FaultActions --> FaultService
+FaultActions --> ConnectionRegistry : send Reset
 FaultService --> FaultStateMachine
 OfflineAlertService --> FaultService : offline 900 s
 FaultService ..> ErrorCodeGuide : <<use>>
@@ -93,6 +120,7 @@ FaultStateMachine ..> FaultStatus
 SessionsService ..> Connector : <<update>>
 SessionsService ..> ConnectorStatusEvent : <<create>>
 FaultService ..> FaultEvent : <<create / update>>
+FaultService ..> FaultReport : <<create / clear>>
 FaultService ..> RemoteCommand : <<create>>
 Connector "0..1" -- "0..*" FaultEvent : has >
 FaultEvent "0..1" -- "0..*" FaultReport : raised by >
@@ -104,9 +132,15 @@ note bottom of FaultEvent
   errorCode Offline; connector
   null = whole Charge Point
 end note
-note bottom of ConsoleCommands
-  Iteration 1 operator API; the dashboard
-  operator-api «planned» calls the same
-  FaultService operations
+note bottom of FaultActions
+  One class for both operator surfaces:
+  the console (localhost) and the dashboard
+  Operator API (/api/operator/v1/faults,
+  JWT, scoped to the caller's site)
+end note
+note bottom of DriverApiRoutes
+  One report waits; a second driver on the same
+  connector raises a driver_report fault (BR-P42);
+  a normally completed session clears it
 end note
 @enduml
