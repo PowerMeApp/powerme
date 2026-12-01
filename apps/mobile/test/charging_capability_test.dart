@@ -167,7 +167,7 @@ void main() {
       (320.0, 1.0),
       (320.0, 2.0),
     ]) {
-      testWidgets('disclosures ${language.name} $width/$scale', (tester) async {
+      testWidgets('telemetry ${language.name} $width/$scale', (tester) async {
         tester.view.physicalSize = Size(width, 1000);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
@@ -215,17 +215,13 @@ void main() {
                     padding: const EdgeInsets.all(20),
                     child: Column(
                       children: [
-                        ConnectorCapabilityReadout(
-                          copy: copy,
-                          model: decodeChargerModel(modelJson),
-                          fit: decodeVehicleFit(fitJson),
-                        ),
                         EvCapabilityReadout(
                           copy: copy,
                           info: decodeEvInfo({...evJson, 'soc_now': 0}),
                           fit: decodeEvFit({
                             ...evFitJson,
                             'est_minutes_to_bulk': 0,
+                            'voltage_ok': false,
                           }),
                         ),
                       ],
@@ -241,46 +237,28 @@ void main() {
           findsOneWidget,
         );
         expect(find.textContaining('200–1000 V'), findsNothing);
-        final tiles = find.byType(ExpansionTile);
-        expect(tiles, findsNWidgets(2));
-        for (var i = 0; i < 2; i++) {
-          final title = find.descendant(
-            of: tiles.at(i),
-            matching: find.text(
-              copy.text('Thông số sạc', 'Charging specifications'),
-            ),
-          );
-          await tester.ensureVisible(title);
-          expect(
-            tester
-                .getSize(
-                  find
-                      .descendant(
-                        of: tiles.at(i),
-                        matching: find.byType(ListTile),
-                      )
-                      .first,
-                )
-                .height,
-            greaterThanOrEqualTo(48),
-          );
-          await tester.tap(title);
-          await tester.pumpAndSettle();
-        }
-        expect(find.textContaining('200–1000 V'), findsOneWidget);
+        expect(find.byType(ExpansionTile), findsNothing);
+        expect(find.text('Thông số sạc'), findsNothing);
+        expect(find.text('Charging specifications'), findsNothing);
         expect(
-          find.text(copy.text('Đã qua 80%', 'Passed 80%')),
+          find.text(
+            copy.text(
+              'Xe không tương thích điện áp với trụ này',
+              'Vehicle voltage is incompatible with this charger',
+            ),
+          ),
           findsOneWidget,
         );
+        expect(find.text(copy.text('Đã qua 80%', 'Passed 80%')), findsNothing);
+        expect(find.textContaining('90 kW'), findsNothing);
         expect(
           find.text(copy.text('Giới hạn bởi xe', 'Limited by vehicle')),
-          findsOneWidget,
+          findsNothing,
         );
         expect(
           find.text(copy.text('Giới hạn bởi trụ', 'Limited by charger')),
-          findsOneWidget,
+          findsNothing,
         );
-        expect(find.textContaining('90 kW'), findsOneWidget);
         if (captureThis) {
           final scroll = tester
               .state<ScrollableState>(find.byType(Scrollable).first)
@@ -324,10 +302,6 @@ void main() {
           ),
         ),
       );
-      if (find.byType(ExpansionTile).evaluate().isNotEmpty) {
-        await tester.tap(find.byType(ExpansionTile));
-        await tester.pumpAndSettle();
-      }
     }
 
     await show(null, null);
@@ -348,6 +322,7 @@ void main() {
       find.text('Vehicle voltage is incompatible with this charger'),
       findsOneWidget,
     );
+    expect(find.text('Battery level: 42%'), findsOneWidget);
     expect(find.textContaining('min to'), findsNothing);
     await show(decodeEvInfo(evJson), decodeEvFit(evFitJson), live: false);
     expect(find.textContaining('Battery level'), findsNothing);
