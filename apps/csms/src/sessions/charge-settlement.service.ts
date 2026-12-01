@@ -21,6 +21,7 @@ import {
   TARIFF_CLOCK_UNTRUSTED,
 } from '../reconciliation/tariff-clock.js';
 import { ChargePolicy, validateChargePolicy } from './charge-start-policy.js';
+import { availableCreditSql } from './credit-availability.js';
 import { chargeTransaction } from './charge-sql.js';
 import {
   meteredCostBounds,
@@ -465,8 +466,8 @@ export class ChargeSettlementService {
       const { segments } = priced;
       const numerator = segments.reduce((sum, segment) => sum + segment.numerator, 0n);
       // WP3/T72: BR-P45 rounds the exact total once, never each tariff portion independently.
-      const amount = (numerator + 500n) / 1000n;
-      if (amount > BigInt(Number.MAX_SAFE_INTEGER)) return pending('amount_out_of_range');
+      const gross = (numerator + 500n) / 1000n;
+      if (gross > BigInt(Number.MAX_SAFE_INTEGER)) return pending('amount_out_of_range');
       if (!account) return pending('credit_account_missing');
       if (
         (
@@ -477,6 +478,17 @@ export class ChargeSettlementService {
         ).rowCount
       )
         return pending('ledger_inconsistent');
+      // The credit account is locked above. Protect other sessions' reservations as well.
+      const cap = (
+        await c.query<{ payable: string }>(
+          `SELECT greatest(0, least(i.reserved_vnd,
+              ${availableCreditSql('i.driver_id', 'a.balance_vnd', 'i.session_id', 'i.id')})) AS payable
+           FROM driver_charge_intents i JOIN credit_accounts a ON a.driver_id=i.driver_id
+           WHERE i.session_id=$1 AND i.driver_id=$2`,
+          [sessionId, session.driver_id],
+        )
+      ).rows[0];
+      const amount = cap && BigInt(cap.payable) < gross ? BigInt(cap.payable) : gross;
       const points = amount / 1000n;
       let debit;
       try {
@@ -499,7 +511,8 @@ export class ChargeSettlementService {
       let allocated = 0n;
       for (const segment of segments) {
         cumulative += segment.numerator;
-        const rounded = (cumulative + 500n) / 1000n;
+        const grossRounded = (cumulative + 500n) / 1000n;
+        const rounded = grossRounded > amount ? amount : grossRounded;
         await c.query(
           `INSERT INTO session_tariff_segments(session_id,tariff_period_id,segment_start,
           segment_end,energy_wh,amount_vnd,exact_amount_milli_vnd) VALUES($1,$2,$3,$4,$5,$6,$7)`,

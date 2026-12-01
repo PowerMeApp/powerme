@@ -888,7 +888,10 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
         'Confirmed original driver and meter evidence',
       );
       await settlement.retryPending();
-      expect((await service.statement(driver, sid)).amount_vnd).toBe('50000');
+      // Recovery restores the recorded reservation. A rejected start has no remaining hold.
+      expect((await service.statement(driver, sid)).amount_vnd).toBe(
+        kind === 'released' ? '50000' : '0',
+      );
       expect(
         await q(
           "SELECT 1 FROM driver_charge_intent_events WHERE event='late_start_billing_approved'",
@@ -1122,6 +1125,34 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     ).toHaveLength(2);
     expect((await service.statement(driver, sid)).amount_vnd).toBe('1');
   });
+  it('caps a replayed offline stop at the confirmed hold and leaves the wallet nonnegative', async () => {
+    await q('UPDATE tariff_periods SET price_per_kwh_vnd=5000');
+    await q('UPDATE credit_accounts SET balance_vnd=50000 WHERE driver_id=$1', [driver]);
+    const sid = await pricingFixture(utcTime(4, 0), utcTime(4, 30), 11000, {
+      receivedStop: utcTime(6, 0),
+      offline: true,
+    });
+    expect(await settlement.settle(sid)).toBe('posted');
+    expect(await settlement.settle(sid)).toBe('already_posted');
+    expect(
+      await q(
+        'SELECT energy_wh,amount_vnd,earned_points FROM charging_statements WHERE session_id=$1',
+        [sid],
+      ),
+    ).toEqual([{ energy_wh: '11000', amount_vnd: '50000', earned_points: '50' }]);
+    expect(
+      await q(
+        'SELECT sum(exact_amount_milli_vnd)/1000 - sum(amount_vnd) = 5000 AS operator_loss FROM session_tariff_segments WHERE session_id=$1',
+        [sid],
+      ),
+    ).toEqual([{ operator_loss: true }]);
+    expect(
+      await q('SELECT balance_vnd,status FROM credit_accounts WHERE driver_id=$1', [driver]),
+    ).toEqual([{ balance_vnd: '0', status: 'active' }]);
+    expect(
+      await q('SELECT reserved_vnd,state FROM driver_charge_intents WHERE session_id=$1', [sid]),
+    ).toEqual([{ reserved_vnd: '0', state: 'settled' }]);
+  });
   it('T72 offline-delivered session settles on the charge point clock, not the reconnect time (BR-P20)', async () => {
     // Trụ mất mạng: sạc 11:00–11:30 (giờ VN, khung 1 VND/kWh), StopTransaction tới lúc nối lại
     // 13:00 (khung 1000 VND/kWh). Phải trừ tiền một lần theo khung lúc điện thật sự được giao.
@@ -1323,7 +1354,7 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     ).toEqual([{ resolution: 'tariff_clock=csms_fallback reason=' + reason }]);
   }
 
-  it('T134 shifts a 10-minute-slow clock measured on live start and stop, and posts one debit even in shortfall', async () => {
+  it('T134 shifts a 10-minute-slow clock measured on live start and stop, and caps the single debit at the original reservation', async () => {
     await twoBands();
     const receivedStart = utcTime(5, 2);
     const receivedStop = utcTime(5, 4);
@@ -1335,16 +1366,16 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     await q('UPDATE charge_settlement_jobs SET next_attempt_at=now() WHERE session_id=$1', [sid]);
     await Promise.all([settlement.retryPending(), settlement.settle(sid)]);
     await expectOffset(sid, 600, receivedStop, 2);
-    expect(await service.statement(driver, sid)).toMatchObject({ amount_vnd: '240000' });
+    expect(await service.statement(driver, sid)).toMatchObject({ amount_vnd: '10' });
     expect(
       await q(
         "SELECT amount_vnd,balance_after_vnd FROM credit_transactions WHERE session_id=$1 AND transaction_type='session_debit'",
         [sid],
       ),
-    ).toEqual([{ amount_vnd: '-240000', balance_after_vnd: '-40000' }]);
+    ).toEqual([{ amount_vnd: '-10', balance_after_vnd: '199990' }]);
     expect(
       await q('SELECT balance_vnd,status FROM credit_accounts WHERE driver_id=$1', [driver]),
-    ).toEqual([{ balance_vnd: '-40000', status: 'in_shortfall' }]);
+    ).toEqual([{ balance_vnd: '199990', status: 'active' }]);
     expect(await settlement.retryPending()).toBe(0);
     const consoleQueries = new ConsoleQueries(db, config, registry);
     expect(await consoleQueries.reconciliation(20)).toEqual(
@@ -1364,14 +1395,14 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
 
   it('T134 bills each band of an offset-corrected session once the operator supplies the boundary meter on the corrected axis', async () => {
     await twoBands();
+    await q("UPDATE tariff_periods SET price_per_kwh_vnd=1000 WHERE band='normal'");
+    await q("UPDATE tariff_periods SET price_per_kwh_vnd=2000 WHERE band='peak'");
     const boundary = utcTime(5, 0);
     const receivedStop = utcTime(5, 1);
     const sid = await pricingFixture(utcTime(4, 49), utcTime(4, 51), 800, {
       receivedStart: utcTime(4, 59),
       receivedStop,
     });
-    await q("UPDATE tariff_periods SET price_per_kwh_vnd=1000 WHERE band='normal'");
-    await q("UPDATE tariff_periods SET price_per_kwh_vnd=2000 WHERE band='peak'");
     const op = await operator();
     await q(
       `INSERT INTO charge_tariff_boundary_evidence(session_id,boundary_at,meter_wh,recorded_by,evidence_note)
