@@ -3097,7 +3097,7 @@ components:
         session_id: { $ref: '#/components/schemas/Id' }
         driver_id: { $ref: '#/components/schemas/Id' }
         energy_wh: { type: integer, minimum: 0 }
-        amount_vnd: { type: integer, minimum: 0, description: 'Đã làm tròn một lần, nửa lên' }
+        amount_vnd: { type: integer, minimum: 0, description: 'Tiền thực trừ sau làm tròn. Phiên có hạn mức đã xác nhận được giới hạn theo khoản giữ và số dư khả dụng' }
         earned_points: { type: integer, minimum: 0, description: 'BR-P34, 1 điểm / 1.000 ₫' }
         debit_id: { $ref: '#/components/schemas/Id' }
         loyalty_entry_id: { $ref: '#/components/schemas/Id' }
