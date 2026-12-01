@@ -513,3 +513,13 @@ controlled fixtures; no live provider, staging DB mutation or deployment in this
 Mobile presentation only: compact stop disclosure with vertical API-backed lifecycle/settlement details (no synthetic local command); neutral pending vehicle image keyed by URL, null/error illustration; catalog image credits accessible through an adjacent labelled dialog; compact default confirmation; 50/100/150/200k presets with selected semantics and custom input. Vehicle/charging headings use existing sans/offwhite, brand assets/reward gold retained. Suggestions origin separated by 16dp; root credit/history headers hidden while nested Back headers and root semantics remain. Account root uses semantic title without repeated visible label.
 
 Trace: views 6–10/13 → FR-02/04/05/08, UC-CHG-02/04, NFR-US-01/02 → existing Profile/Charging/History/Payments/Stations presentation and shared FlowPage; contracts, repositories, financial guards unchanged. No dependencies, backend or live transactions. Focused fixture tests and render evidence are local verification, not staging/native/TalkBack acceptance. No eager catalog image downloads.
+## Cold suggestion submit — 01/12/2026
+
+Views 1/3 → FR-03, PKG-3 Stations: an explicit suggestion submit without an accepted origin resumes after successful origin selection. Cancel, changed session/inputs/filter or missing origin prevents continuation. Route sharing disclosure is visible before submit. Existing origin identity, validation and response guards remain in use.
+
+Local regression: cold submit without origin previously produced zero smart requests after GPS selection; now produces one. Cold submits with existing origin pass for immediate and delayed responses, and picker cancellation issues no smart request. This confirms the picker continuation defect only; the reported first-session failure across all input modes and cold provider timing remain unconfirmed on native/staging.
+
+
+## Suggestion update compatibility — 01/12/2026
+
+Views 3/13, FR-03, Stations presentation/data: Update suggestions retains previous valid results for the same submitted session/vehicle/origin/inputs on transport failure or HTTP 200 provider-unavailable; loading disables duplicate updates. Changed inputs clear retained results. Partial coverage copy explains that other station routes are missing. Only an explicit retry rejected with HTTP 400 invalid_input is resent once without retry_routes, preserving all other parameters and cancellation guards. Older servers use their normal deadline; no promise of six seconds on those deployments. Other errors are propagated. Profile hides only the My vehicles shortcut; garage and detail routes remain. Local fixture checks; native verification/deployment pending.

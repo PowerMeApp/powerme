@@ -111,6 +111,9 @@ Future<void> _back(WidgetTester tester) async {
 }
 
 Future<void> _openVehicleActions(WidgetTester tester, String id) async {
+  if (find.byKey(Key('vehicle-detail-$id')).evaluate().isEmpty) {
+    await _tap(tester, 'open-vehicle-garage');
+  }
   await _tap(tester, 'vehicle-detail-$id');
   await _tap(tester, 'manage-vehicle');
 }
@@ -265,7 +268,8 @@ void main() {
       }
     });
     await _open(tester, fixture);
-    expect(find.text('Xe của tôi'), findsOneWidget);
+    expect(find.text('Xe của tôi'), findsNothing);
+    expect(find.byKey(const Key('open-vehicle-garage')), findsOneWidget);
     expect(find.text('Chưa có xe trong hồ sơ.'), findsOneWidget);
     await _tap(tester, _add);
     await _enterPlate(tester, '51K-1');
