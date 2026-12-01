@@ -50,6 +50,7 @@ import { Notice, type Note } from '../../ui/Notice';
 import { Pager, useClientPage } from '../../ui/Pager';
 import { PageHeader } from '../../ui/PageHeader';
 import { QueueSwitch } from '../../ui/QueueSwitch';
+import { StatusBadge } from '../../ui/StatusBadge';
 
 const TABS = [
   ['late', 'Trả muộn', 'late_payments'],
@@ -376,12 +377,19 @@ function RefundTab({
   if (isLoading) return <Loader size="sm" aria-label="Đang tải…" />;
   if (error && !data) return <Notice tone="error">{billingError(error)}</Notice>;
   if (!data) return null;
+  const blocking = data.items.filter((f) => f.blocks_account_closure).length;
   return (
     <>
       <p className="muted small">
         CSKH hoàn đúng số tiền trên cổng merchant VNPay trong 7 ngày làm việc, rồi Admin ghi nhận mã
         hoàn. Cũ nhất ở trên.
       </p>
+      {blocking > 0 && (
+        <Notice tone="warn">
+          {blocking} yêu cầu hoàn đang chặn tài xế đóng tài khoản (gắn nhãn &quot;Chặn đóng tài
+          khoản&quot;). Xử lý xong thì tài xế mới đóng được.
+        </Notice>
+      )}
       {data.items.length === 0 ? (
         <EmptyState>Không có yêu cầu hoàn nào đang chờ.</EmptyState>
       ) : (
@@ -421,6 +429,17 @@ function RefundTab({
               <Table.Td className="small">
                 {f.status === 'failed' ? <b>Cổng từ chối</b> : 'Chờ hoàn'}
                 {f.failure_reason && <div className="muted small">{f.failure_reason}</div>}
+                {f.blocks_account_closure && (
+                  <div className="refund-blocks-closure">
+                    <StatusBadge
+                      tone="major"
+                      size="sm"
+                      title="Tài xế không đóng được tài khoản cho tới khi yêu cầu hoàn này xong (WF-02 D6)"
+                    >
+                      Chặn đóng tài khoản
+                    </StatusBadge>
+                  </div>
+                )}
               </Table.Td>
               <Table.Td>
                 {f.status === 'requested' ? (

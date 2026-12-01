@@ -384,6 +384,10 @@ p {
 .status-badge .mantine-Badge-label {
   overflow: visible;
 }
+/* Screen 32: a refund that keeps the driver from closing the account (T200). */
+.refund-blocks-closure {
+  margin-top: 4px;
+}
 .count-badge {
   letter-spacing: 0;
   min-width: 22px;
