@@ -31,9 +31,13 @@ export class RoadDiscovery {
     from: Coordinate,
     candidates: readonly SearchStation[],
     caller: AbortSignal,
+    retryRoutes = false,
   ): Promise<(RoadEstimate | null)[] | undefined> {
     const started = Date.now();
-    const signal = AbortSignal.any([caller, AbortSignal.timeout(RANKING_DEADLINE_MS)]);
+    const signal = AbortSignal.any([
+      caller,
+      AbortSignal.timeout(retryRoutes ? 6000 : RANKING_DEADLINE_MS),
+    ]);
     const roads: (RoadEstimate | null)[] = candidates.map(() => null);
     const failures: { site_id: string; reason: string; status?: number; duration_ms: number }[] =
       [];

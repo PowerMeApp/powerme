@@ -47,6 +47,38 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
   DiscoveryOrigin? _consentedOrigin;
   bool _consentedVinFastFilter = false;
   bool _invalid = false;
+  final _resultsAnchor = GlobalKey();
+  bool _scrollPending = false;
+  int _scrollGeneration = 0;
+
+  void _cancelResultScroll() {
+    _scrollPending = false;
+    _scrollGeneration++;
+  }
+
+  void _retry(DiscoverySearch input) {
+    _scrollPending = true;
+    _scrollGeneration++;
+    retryDiscoveryRoutes(ref, input);
+  }
+
+  void _revealResults() {
+    if (!_scrollPending) return;
+    _scrollPending = false;
+    final generation = _scrollGeneration;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || generation != _scrollGeneration) return;
+      final anchor = _resultsAnchor.currentContext;
+      if (anchor == null || !anchor.mounted) return;
+      Scrollable.ensureVisible(
+        anchor,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 250),
+        alignment: 0,
+      );
+    });
+  }
 
   @override
   void dispose() {
@@ -67,6 +99,7 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
     ref.listen(discoveryContextProvider, (previous, next) {
       if (previous?.origin != next.origin ||
           previous?.includeVinFastOnly != next.includeVinFastOnly) {
+        _cancelResultScroll();
         _consentedOrigin = null;
         _submitted = null;
       }
@@ -104,338 +137,394 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
     final results = submitted == null || discovery.origin == null
         ? null
         : ref.watch(discoverySearchProvider(input));
+    if (results != null) {
+      if (!results.isLoading) _revealResults();
+      ref.listen(discoverySearchProvider(input), (_, next) {
+        if (!next.isLoading) _revealResults();
+      });
+    }
     return DiscoveryPage(
       title: copy.text('Gợi ý trạm', 'Station suggestions'),
       copy: copy,
       backLocation: null,
       branded: true,
       children: [
-        DiscoveryHeading(
-          copy.text('Gợi ý trạm phù hợp', 'Compatible station suggestions'),
-          Icons.auto_awesome_outlined,
-        ),
-        const SizedBox(height: 12),
-        if (vehicle != null) ...[
-          HeroCard(
-            accent: PowerMeColors.gold,
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DiscoveryHeading(
+              copy.text('Gợi ý trạm phù hợp', 'Compatible station suggestions'),
+              Icons.auto_awesome_outlined,
+            ),
+            const SizedBox(height: 12),
+            if (vehicle != null) ...[
+              HeroCard(
+                accent: PowerMeColors.gold,
+                padding: const EdgeInsets.all(14),
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
-                      Icons.directions_car_filled_outlined,
-                      color: PowerMeColors.gold,
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.directions_car_filled_outlined,
+                          color: PowerMeColors.gold,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            vehicle.label,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        vehicle.label,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 6,
+                      children: [
+                        if (vehicle.batteryCapacityKwh case final capacity?)
+                          Text(
+                            copy.text(
+                              'Pin ${capacity.toString()} kWh',
+                              '${capacity.toString()} kWh battery',
+                            ),
+                          ),
+                        if (vehicle.connectors.isNotEmpty)
+                          Text(vehicle.connectors.join(' · ')),
+                      ],
+                    ),
+                    TextButton(
+                      onPressed: () => context.go('/profile'),
+                      child: Text(copy.text('Quản lý xe', 'Manage vehicles')),
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 6,
+              ),
+              const SizedBox(height: 12),
+            ],
+            const DiscoveryOriginSelector(),
+            const SizedBox(height: 16),
+            if (discovery.origin == null)
+              Text(
+                copy.text(
+                  'Chưa chọn điểm đi. Chọn điểm đi trước khi xem gợi ý.',
+                  'No starting point selected. Choose one before viewing suggestions.',
+                ),
+              ),
+            InfoCard(
+              spacing: 8,
+              children: [
+                Text(
+                  batteryLabel,
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                Semantics(
+                  label: batteryLabel,
+                  child: TextField(
+                    key: const Key('suggestion-soc'),
+                    focusNode: _editFocus,
+                    controller: _soc,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    onChanged: (_) => setState(() {
+                      _cancelResultScroll();
+                      _invalid = false;
+                      _submitted = null;
+                    }),
+                  ),
+                ),
+                ExpansionTile(
+                  key: const Key('charging-need-details'),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(top: 24),
+                  title: Text(
+                    copy.text(
+                      'Nhu cầu sạc · Không bắt buộc',
+                      'Charging need · Optional',
+                    ),
+                  ),
                   children: [
-                    if (vehicle.batteryCapacityKwh case final capacity?)
-                      Text(
-                        copy.text(
-                          'Pin ${capacity.toString()} kWh',
-                          '${capacity.toString()} kWh battery',
+                    TextField(
+                      key: const Key('suggestion-target'),
+                      controller: _target,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: InputDecoration(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 16,
+                        ),
+                        labelText: copy.text(
+                          'Muốn sạc tới (%)',
+                          'Target battery (%)',
                         ),
                       ),
-                    if (vehicle.connectors.isNotEmpty)
-                      Text(vehicle.connectors.join(' · ')),
+                      onChanged: (_) => setState(() {
+                        _cancelResultScroll();
+                        _invalid = false;
+                        _submitted = null;
+                      }),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      copy.text(
+                        'Chỉ dùng để gợi ý, không đặt giới hạn sạc.',
+                        'For suggestions only; does not set a charging limit.',
+                      ),
+                    ),
                   ],
                 ),
-                TextButton(
-                  onPressed: () => context.go('/profile'),
-                  child: Text(copy.text('Quản lý xe', 'Manage vehicles')),
+                if (_invalid)
+                  FailureNotice(
+                    copy.text(
+                      'Nhập pin hiện tại từ 0% đến 100%. Mức muốn sạc tới cần pin hiện tại, phải cao hơn pin hiện tại và không quá 100%.',
+                      'Enter current battery from 0% to 100%. Target needs current battery, must be higher than it and at most 100%.',
+                    ),
+                  ),
+                if (canShareOrigin)
+                  Text(
+                    roadDisclosure(copy),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                FilledButton.icon(
+                  key: const Key('submit-smart-search'),
+                  onPressed: () {
+                    FocusScope.of(context).unfocus();
+                    if (valid && discovery.origin == null) {
+                      showDiscoveryOriginPicker(context);
+                      return;
+                    }
+                    if (valid) {
+                      _scrollPending = true;
+                      _scrollGeneration++;
+                    }
+                    if (valid &&
+                        input.smart == draft &&
+                        input.consentToRoute == canShareOrigin) {
+                      ref.invalidate(discoverySearchProvider(input));
+                    }
+                    setState(() {
+                      _invalid = !valid;
+                      _submitted = valid ? draft : null;
+                      _consentedOrigin = canShareOrigin
+                          ? discovery.origin
+                          : null;
+                      _consentedVinFastFilter = discovery.includeVinFastOnly;
+                    });
+                  },
+                  icon: const Icon(Icons.bolt_outlined),
+                  label: Text(copy.text('Xem gợi ý', 'See suggestions')),
                 ),
               ],
             ),
-          ),
-          const SizedBox(height: 12),
-        ],
-        const DiscoveryOriginSelector(),
-        if (discovery.origin == null)
-          Text(
-            copy.text(
-              'Chưa chọn điểm đi. Chọn điểm đi trước khi xem gợi ý.',
-              'No starting point selected. Choose one before viewing suggestions.',
-            ),
-          ),
-        InfoCard(
-          spacing: 8,
-          children: [
-            Text(batteryLabel, style: Theme.of(context).textTheme.labelLarge),
-            Semantics(
-              label: batteryLabel,
-              child: TextField(
-                key: const Key('suggestion-soc'),
-                focusNode: _editFocus,
-                controller: _soc,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                onChanged: (_) => setState(() {
-                  _invalid = false;
-                  _submitted = null;
-                }),
-              ),
-            ),
-            ExpansionTile(
-              key: const Key('charging-need-details'),
-              tilePadding: EdgeInsets.zero,
-              childrenPadding: const EdgeInsets.only(top: 16),
-              title: Text(
-                copy.text(
-                  'Nhu cầu sạc · Không bắt buộc',
-                  'Charging need · Optional',
-                ),
-              ),
-              children: [
-                TextField(
-                  key: const Key('suggestion-target'),
-                  controller: _target,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: InputDecoration(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 16,
-                    ),
-                    labelText: copy.text(
-                      'Muốn sạc tới (%)',
-                      'Target battery (%)',
+            const SizedBox(height: 12),
+            SizedBox(key: _resultsAnchor),
+            if (results != null)
+              ...results.when(
+                skipLoadingOnRefresh: true,
+                skipLoadingOnReload: false,
+                loading: () => <Widget>[
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      copy.text(
+                        'Đang tìm trạm phù hợp…',
+                        'Finding compatible stations…',
+                      ),
                     ),
                   ),
-                  onChanged: (_) => setState(() {
-                    _invalid = false;
-                    _submitted = null;
-                  }),
-                ),
-                Text(
-                  copy.text(
-                    'Chỉ dùng để gợi ý, không đặt giới hạn sạc.',
-                    'For suggestions only; does not set a charging limit.',
+                  const LinearProgressIndicator(),
+                ],
+                error: (error, _) => <Widget>[
+                  DiscoveryRetry(
+                    message: roadError(
+                      error,
+                      copy,
+                      fallback: copy.text(
+                        'Không tải được gợi ý.',
+                        'Could not load suggestions.',
+                      ),
+                      invalid: copy.text(
+                        'Hãy kiểm tra điểm đi, mức pin và bộ lọc.',
+                        'Check the starting point, battery level and filters.',
+                      ),
+                    ),
+                    copy: copy,
+                    retry: canRetryDiscovery(error)
+                        ? () => _retry(input)
+                        : null,
+                    edit: invalidDiscoveryInput(error)
+                        ? _editFocus.requestFocus
+                        : null,
+                    editLabel: copy.text('Sửa thông tin', 'Edit inputs'),
                   ),
-                ),
-              ],
-            ),
-            if (_invalid)
-              FailureNotice(
-                copy.text(
-                  'Nhập pin hiện tại từ 0% đến 100%. Mức muốn sạc tới cần pin hiện tại, phải cao hơn pin hiện tại và không quá 100%.',
-                  'Enter current battery from 0% to 100%. Target needs current battery, must be higher than it and at most 100%.',
-                ),
+                ],
+                data: (page) => [
+                  if (page.nearestUnavailable !=
+                      NearestUnavailable.providerUnavailable)
+                    Semantics(
+                      liveRegion: true,
+                      header: true,
+                      child: Text(
+                        copy.text(
+                          'Tìm thấy ${page.items.length} trạm phù hợp',
+                          'Found ${page.items.length} matching ${page.items.length == 1 ? 'station' : 'stations'}',
+                        ),
+                        key: const Key('suggestion-result-count'),
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                  if (results.isRefreshing) ...[
+                    const LinearProgressIndicator(),
+                    Text(
+                      copy.text(
+                        'Đang cập nhật; đang hiển thị kết quả trước.',
+                        'Updating; showing previous results.',
+                      ),
+                    ),
+                  ],
+                  if (page.routeCoverage?.partial == true) ...[
+                    Text(
+                      copy.text(
+                        '${page.routeCoverage!.unavailable} trạm chưa lấy được đường đi. Chỉ so sánh các tuyến đã lấy được.',
+                        '${page.routeCoverage!.unavailable} station ${page.routeCoverage!.unavailable == 1 ? 'route' : 'routes'} unavailable. Comparing only the routes received.',
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => _retry(input),
+                      child: Text(
+                        copy.text('Thử lại các tuyến', 'Retry routes'),
+                      ),
+                    ),
+                  ],
+                  if (page.nearestUnavailable ==
+                      NearestUnavailable.providerUnavailable)
+                    DiscoveryRetry(
+                      message: copy.text(
+                        'Chưa lấy được đường đi đến các trạm. Hãy thử lại.',
+                        'Could not retrieve station routes. Please retry.',
+                      ),
+                      copy: copy,
+                      retry: () => _retry(input),
+                    ),
+                  DiscoveryHeading(
+                    page.confirmedRoadNearest
+                        ? copy.text('Gần theo đường đi', 'Nearby by road')
+                        : page.rangeKm == null
+                        ? copy.text('Trạm phù hợp', 'Matching stations')
+                        : copy.text('Kết quả gợi ý', 'Suggested stations'),
+                    Icons.ev_station_outlined,
+                  ),
+                  const SizedBox(height: 8),
+                  if (page.rangeKm case final range?)
+                    Text(
+                      copy.text(
+                        'Tầm pin ước tính: ${range.toStringAsFixed(1)} km',
+                        'Estimated battery range: ${range.toStringAsFixed(1)} km',
+                      ),
+                    ),
+                  if (page.confirmedRoadNearest) ...[
+                    ExpansionTile(
+                      key: const Key('road-selection-details'),
+                      tilePadding: EdgeInsets.zero,
+                      title: Text(
+                        copy.text(
+                          'Cách chọn trạm',
+                          'How stations are selected',
+                        ),
+                      ),
+                      children: [
+                        Text(
+                          copy.text(
+                            'So sánh đường đi của tối đa 6 trạm phù hợp gần điểm đi. Có thể còn trạm khác ngoài nhóm này.',
+                            'Compares routes for up to 6 compatible stations near your starting point. Other stations may lie outside this group.',
+                          ),
+                        ),
+                        Text(
+                          copy.text(
+                            'Nhập mức pin để so sánh lái và chờ; chọn mức pin muốn sạc tới nếu muốn tính cả sạc.',
+                            'Enter battery level to compare driving and waiting; choose a target battery level to include charging.',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  if (page.rangeKm == null &&
+                      !page.confirmedRoadNearest &&
+                      page.nearestUnavailable !=
+                          NearestUnavailable.providerUnavailable)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        page.selectionMode == StationSelectionMode.roadNearest
+                            ? _nearestUnavailable(page.nearestUnavailable, copy)
+                            : submitted?.soc != null
+                            ? _fallback(page.smartUnavailable, copy)
+                            : copy.text(
+                                'Chưa xác nhận thứ tự theo đường bộ. Đây là danh sách trạm phù hợp.',
+                                'Road order is unconfirmed. This is a list of compatible stations.',
+                              ),
+                      ),
+                    ),
+                  if (page.rangeKm == null &&
+                      submitted?.soc == null &&
+                      !page.confirmedRoadNearest &&
+                      page.nearestUnavailable !=
+                          NearestUnavailable.noCandidates &&
+                      page.nearestUnavailable !=
+                          NearestUnavailable.providerUnavailable)
+                    OutlinedButton(
+                      key: const Key('retry-road-nearest'),
+                      onPressed: () => _retry(input),
+                      child: Text(
+                        copy.text(
+                          'Thử lại tìm theo đường bộ',
+                          'Retry road selection',
+                        ),
+                      ),
+                    ),
+                  if (page.items.isEmpty &&
+                      page.nearestUnavailable !=
+                          NearestUnavailable.providerUnavailable &&
+                      page.selectionMode != StationSelectionMode.roadNearest)
+                    Text(
+                      copy.text(
+                        page.routeCoverage != null &&
+                                page.routeCoverage!.succeeded > 0
+                            ? 'Không có trạm trong nhóm tuyến đã lấy được phù hợp với mức pin hiện tại.'
+                            : 'Không tìm thấy trạm tương thích.',
+                        page.routeCoverage != null &&
+                                page.routeCoverage!.succeeded > 0
+                            ? 'No stations among the retrieved routes are reachable with this battery level.'
+                            : 'No compatible stations found.',
+                      ),
+                    ),
+                  for (final (index, hit) in page.items.indexed)
+                    _SuggestionResult(
+                      key: ValueKey(hit.station.id),
+                      hit: hit,
+                      copy: copy,
+                      rank: page.rangeKm != null || page.confirmedRoadNearest
+                          ? index + 1
+                          : null,
+                      roadNearest: page.confirmedRoadNearest,
+                      showRoadEstimate:
+                          input.consentToRoute &&
+                          page.rankingSource ==
+                              StationRankingSource.vietmapRoute &&
+                          (page.rangeKm != null || page.confirmedRoadNearest),
+                      onTap: () => openStation(context, ref, hit.station),
+                    ),
+                ],
               ),
-            if (canShareOrigin)
-              Text(
-                roadDisclosure(copy),
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            FilledButton.icon(
-              key: const Key('submit-smart-search'),
-              onPressed: () {
-                FocusScope.of(context).unfocus();
-                if (valid && discovery.origin == null) {
-                  showDiscoveryOriginPicker(context);
-                  return;
-                }
-                if (valid &&
-                    input.smart == draft &&
-                    input.consentToRoute == canShareOrigin) {
-                  ref.invalidate(discoverySearchProvider(input));
-                }
-                setState(() {
-                  _invalid = !valid;
-                  _submitted = valid ? draft : null;
-                  _consentedOrigin = canShareOrigin ? discovery.origin : null;
-                  _consentedVinFastFilter = discovery.includeVinFastOnly;
-                });
-              },
-              icon: const Icon(Icons.bolt_outlined),
-              label: Text(copy.text('Xem gợi ý', 'See suggestions')),
-            ),
           ],
         ),
-        const SizedBox(height: 12),
-        if (results != null)
-          ...results.when(
-            skipLoadingOnRefresh: true,
-            skipLoadingOnReload: false,
-            loading: () => const <Widget>[LinearProgressIndicator()],
-            error: (error, _) => <Widget>[
-              DiscoveryRetry(
-                message: roadError(
-                  error,
-                  copy,
-                  fallback: copy.text(
-                    'Không tải được gợi ý.',
-                    'Could not load suggestions.',
-                  ),
-                  invalid: copy.text(
-                    'Hãy kiểm tra điểm đi, mức pin và bộ lọc.',
-                    'Check the starting point, battery level and filters.',
-                  ),
-                ),
-                copy: copy,
-                retry: canRetryDiscovery(error)
-                    ? () => ref.invalidate(discoverySearchProvider(input))
-                    : null,
-                edit: invalidDiscoveryInput(error)
-                    ? _editFocus.requestFocus
-                    : null,
-                editLabel: copy.text('Sửa thông tin', 'Edit inputs'),
-              ),
-            ],
-            data: (page) => [
-              if (results.isRefreshing) ...[
-                const LinearProgressIndicator(),
-                Text(
-                  copy.text(
-                    'Đang cập nhật; đang hiển thị kết quả trước.',
-                    'Updating; showing previous results.',
-                  ),
-                ),
-              ],
-              if (page.routeCoverage?.partial == true) ...[
-                Text(
-                  copy.text(
-                    'Một số trạm chưa có dữ liệu đường đi. Chỉ so sánh các tuyến đã lấy được.',
-                    'Some station routes are unavailable. Comparing only the routes received.',
-                  ),
-                ),
-                TextButton(
-                  onPressed: () =>
-                      ref.invalidate(discoverySearchProvider(input)),
-                  child: Text(copy.text('Thử lại các tuyến', 'Retry routes')),
-                ),
-              ],
-              if (page.nearestUnavailable ==
-                  NearestUnavailable.providerUnavailable)
-                DiscoveryRetry(
-                  message: copy.text(
-                    'Chưa lấy được đường đi đến các trạm. Hãy thử lại.',
-                    'Could not retrieve station routes. Please retry.',
-                  ),
-                  copy: copy,
-                  retry: () => ref.invalidate(discoverySearchProvider(input)),
-                ),
-              DiscoveryHeading(
-                page.confirmedRoadNearest
-                    ? copy.text('Gần theo đường đi', 'Nearby by road')
-                    : page.rangeKm == null
-                    ? copy.text('Trạm phù hợp', 'Matching stations')
-                    : copy.text('Kết quả gợi ý', 'Suggested stations'),
-                Icons.ev_station_outlined,
-              ),
-              const SizedBox(height: 8),
-              if (page.rangeKm case final range?)
-                Text(
-                  copy.text(
-                    'Tầm pin ước tính: ${range.toStringAsFixed(1)} km',
-                    'Estimated battery range: ${range.toStringAsFixed(1)} km',
-                  ),
-                ),
-              if (page.confirmedRoadNearest) ...[
-                ExpansionTile(
-                  key: const Key('road-selection-details'),
-                  tilePadding: EdgeInsets.zero,
-                  title: Text(
-                    copy.text('Cách chọn trạm', 'How stations are selected'),
-                  ),
-                  children: [
-                    Text(
-                      copy.text(
-                        'So sánh đường đi của tối đa 6 trạm phù hợp gần điểm đi. Có thể còn trạm khác ngoài nhóm này.',
-                        'Compares routes for up to 6 compatible stations near your starting point. Other stations may lie outside this group.',
-                      ),
-                    ),
-                    Text(
-                      copy.text(
-                        'Nhập mức pin để so sánh lái và chờ; chọn mức pin muốn sạc tới nếu muốn tính cả sạc.',
-                        'Enter battery level to compare driving and waiting; choose a target battery level to include charging.',
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-              if (page.rangeKm == null &&
-                  !page.confirmedRoadNearest &&
-                  page.nearestUnavailable !=
-                      NearestUnavailable.providerUnavailable)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    page.selectionMode == StationSelectionMode.roadNearest
-                        ? _nearestUnavailable(page.nearestUnavailable, copy)
-                        : submitted?.soc != null
-                        ? _fallback(page.smartUnavailable, copy)
-                        : copy.text(
-                            'Chưa xác nhận thứ tự theo đường bộ. Đây là danh sách trạm phù hợp.',
-                            'Road order is unconfirmed. This is a list of compatible stations.',
-                          ),
-                  ),
-                ),
-              if (page.rangeKm == null &&
-                  submitted?.soc == null &&
-                  !page.confirmedRoadNearest &&
-                  page.nearestUnavailable != NearestUnavailable.noCandidates &&
-                  page.nearestUnavailable !=
-                      NearestUnavailable.providerUnavailable)
-                OutlinedButton(
-                  key: const Key('retry-road-nearest'),
-                  onPressed: () =>
-                      ref.invalidate(discoverySearchProvider(input)),
-                  child: Text(
-                    copy.text(
-                      'Thử lại tìm theo đường bộ',
-                      'Retry road selection',
-                    ),
-                  ),
-                ),
-              if (page.items.isEmpty &&
-                  page.nearestUnavailable !=
-                      NearestUnavailable.providerUnavailable &&
-                  page.selectionMode != StationSelectionMode.roadNearest)
-                Text(
-                  copy.text(
-                    page.routeCoverage != null &&
-                            page.routeCoverage!.succeeded > 0
-                        ? 'Không có trạm trong nhóm tuyến đã lấy được phù hợp với mức pin hiện tại.'
-                        : 'Không tìm thấy trạm tương thích.',
-                    page.routeCoverage != null &&
-                            page.routeCoverage!.succeeded > 0
-                        ? 'No stations among the retrieved routes are reachable with this battery level.'
-                        : 'No compatible stations found.',
-                  ),
-                ),
-              for (final (index, hit) in page.items.indexed)
-                _SuggestionResult(
-                  key: ValueKey(hit.station.id),
-                  hit: hit,
-                  copy: copy,
-                  rank: page.rangeKm != null || page.confirmedRoadNearest
-                      ? index + 1
-                      : null,
-                  roadNearest: page.confirmedRoadNearest,
-                  showRoadEstimate:
-                      input.consentToRoute &&
-                      page.rankingSource == StationRankingSource.vietmapRoute &&
-                      (page.rangeKm != null || page.confirmedRoadNearest),
-                  onTap: () => openStation(context, ref, hit.station),
-                ),
-            ],
-          ),
       ],
     );
   }

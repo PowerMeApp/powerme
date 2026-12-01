@@ -201,6 +201,7 @@ abstract interface class StationDiscoveryRepository {
     bool shareOriginWithPowerMe = false,
     SmartSearchInput? smart,
     bool consentToRoute = false,
+    bool retryRoutes = false,
     Future<void>? cancelled,
   });
 

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Driver API
-  version: 0.26.1
+  version: 0.26.2
   summary: Hợp đồng REST cho app tài xế (T77, phiếu v1.3 §3.2g)
   description: |
     Hợp đồng giữa CSMS (WP2) và app tài xế Flutter (WP3) cho trạng thái súng sạc, thời gian còn lại,
@@ -912,6 +912,10 @@ paths:
             type: string
             enum: [all, available, in_use, freeing_soon, unavailable, offline]
             default: all
+        - name: retry_routes
+          in: query
+          description: Explicit retry with sort=smart only. Reuses unexpired routes and shared in-flight work; batch deadline 6 seconds instead of initial 4 seconds. Does not bypass quota or provider timeout.
+          schema: { type: boolean, default: false }
         - name: sort
           in: query
           description: Mặc định smart khi có SoC và toạ độ; nếu không thì distance khi có toạ độ, name khi không
