@@ -36,6 +36,7 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  *        admin  (T151 sửa số tiền phiên bằng bút toán bù, admin-sessions.ts → SessionCorrectionService)
  *   POST /api/operator/v1/charge-points/{id}/activate, GET|POST /api/admin/v1/charge-points  (BE-44, WF-05,
  *        charge-point-onboarding.ts → ChargePointOnboardingService)
+ *   PUT  /api/admin/v1/charge-points/{id}/free-vend-tag  admin  (T196 UC-ADM-05, admin-free-vend-tag.ts)
  * RolesGuard runs before route matching, so an unknown path without a valid token is 401, not 404.
  * CORS: localhost origins (Vite dev server) plus DASHBOARD_ALLOWED_ORIGINS (staging, BE-46). JSON: snake_case, string ids, `{ error, detail }`.
  */
@@ -51,6 +52,7 @@ import type { ChargePointOnboardingService } from '../stations/charge-point-onbo
 import { matchOnboardingRoute, runOnboardingRoute } from './charge-point-onboarding.js';
 import { matchSimulatorRoute, runSimulatorRoute } from './charge-point-simulator.js';
 import { matchSpecsRoute, runSpecsRoute } from './charge-point-specs.js';
+import { matchFreeVendTagRoute, runFreeVendTagRoute } from './admin-free-vend-tag.js';
 import { BillingExceptionsQuery } from '../billing/billing-exceptions.query.js';
 import {
   billingRouteHasBody,
@@ -192,6 +194,21 @@ export function createOperatorApiListener(
         throw new AuthError(400, 'invalid_input');
       const body = req.method === 'GET' ? undefined : await readJsonObject(req, res);
       const result = await runRfidRoute(db, rfidRoute.cardId, req.method!, url.searchParams, body);
+      return send(res, result.status, result.body);
+    }
+    // T196 (UC-ADM-05): Admin sets / clears a charge point's free-vend tag. Guard first.
+    const freeVendRoute = matchFreeVendTagRoute(url.pathname);
+    if (freeVendRoute) {
+      const principal = await rolesGuard(req, 'admin', db, config, driverConfig);
+      if (url.search) throw new AuthError(400, 'invalid_input');
+      allow(req, res, 'PUT');
+      const body = await readJsonObject(req, res);
+      const result = await runFreeVendTagRoute(
+        db,
+        principal.userId,
+        freeVendRoute.chargePointId,
+        body,
+      );
       return send(res, result.status, result.body);
     }
     // QA-13: "Nối bằng simulator" after onboarding — only where SIMULATOR_HMI_URL is set (else 404).

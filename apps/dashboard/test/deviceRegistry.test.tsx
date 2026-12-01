@@ -228,4 +228,80 @@ describe('Sổ đăng ký trụ', () => {
     renderApp('/admin/charge-points', session(STAFF));
     await waitFor(() => expect(currentPath()).not.toBe('/admin/charge-points'));
   });
+
+  describe('sạc miễn phí (T196, UC-ADM-05)', () => {
+    const TAG = 'PUT /api/admin/v1/charge-points/1/free-vend-tag';
+
+    it('shows the tag or "Tắt"; only an onboarded charge point can be edited', async () => {
+      fakeCsms({ [LIST]: { status: 200, body: ROWS } });
+      renderApp('/admin/charge-points', session(ADMIN));
+      const live = within(await screen.findByRole('row', { name: 'Trụ SIM-0001' }));
+      expect(live.getByText('Tắt')).toBeInTheDocument();
+      expect(live.getByRole('button', { name: 'Sạc miễn phí trụ SIM-0001' })).toHaveTextContent(
+        'Đặt mã',
+      );
+      const registered = within(screen.getByRole('row', { name: 'Trụ SIM-0002' }));
+      expect(registered.queryByRole('button', { name: /Sạc miễn phí/ })).not.toBeInTheDocument();
+    });
+
+    it('sets a tag: checks the format first, then PUTs the trimmed value', async () => {
+      const seen = fakeCsms({
+        [LIST]: { status: 200, body: ROWS },
+        [TAG]: { status: 200, body: { ...ROWS.items[1], free_vend_tag: 'HMI-FREEVEND' } },
+      });
+      const { user } = renderApp('/admin/charge-points', session(ADMIN));
+      const row = within(await screen.findByRole('row', { name: 'Trụ SIM-0001' }));
+      await user.click(row.getByRole('button', { name: 'Sạc miễn phí trụ SIM-0001' }));
+      const dialog = within(screen.getByRole('dialog', { name: 'Sạc miễn phí · SIM-0001' }));
+      const field = dialog.getByLabelText('Mã sạc miễn phí');
+      await user.type(field, 'mã có dấu');
+      await user.click(dialog.getByRole('button', { name: 'Lưu' }));
+      expect(errorUnder(field)).toHaveTextContent(/không dấu/);
+      expect(seen.some((r) => r.method === 'PUT')).toBe(false);
+      await user.clear(field);
+      await user.type(field, ' HMI-FREEVEND ');
+      await user.click(dialog.getByRole('button', { name: 'Lưu' }));
+      expect(await screen.findByText(/phiên bắt đầu bằng mã HMI-FREEVEND/)).toBeInTheDocument();
+      expect(seen.find((r) => r.method === 'PUT')!.body).toEqual({
+        free_vend_tag: 'HMI-FREEVEND',
+      });
+    });
+
+    it('empty turns free vend off (null); a tag shown as "Sửa"', async () => {
+      const tagged = page([cp('1', { ...ROWS.items[1], free_vend_tag: 'HMI-FREEVEND' })]);
+      const seen = fakeCsms({
+        [LIST]: { status: 200, body: tagged },
+        [TAG]: { status: 200, body: { ...tagged.items[0], free_vend_tag: null } },
+      });
+      const { user } = renderApp('/admin/charge-points', session(ADMIN));
+      const row = within(await screen.findByRole('row', { name: 'Trụ SIM-0001' }));
+      expect(row.getByText('HMI-FREEVEND')).toBeInTheDocument();
+      await user.click(row.getByRole('button', { name: 'Sạc miễn phí trụ SIM-0001' }));
+      const dialog = within(screen.getByRole('dialog'));
+      await user.clear(dialog.getByLabelText('Mã sạc miễn phí'));
+      await user.click(dialog.getByRole('button', { name: 'Lưu' }));
+      expect(await screen.findByText(/Đã tắt sạc miễn phí trên trụ SIM-0001/)).toBeInTheDocument();
+      expect(seen.find((r) => r.method === 'PUT')!.body).toEqual({ free_vend_tag: null });
+    });
+
+    it('409 tag_conflicts_with_card is a plain sentence under the field', async () => {
+      fakeCsms({
+        [LIST]: { status: 200, body: ROWS },
+        [TAG]: {
+          status: 409,
+          body: { error: 'tag_conflicts_with_card', detail: 'tag_conflicts_with_card' },
+        },
+      });
+      const { user } = renderApp('/admin/charge-points', session(ADMIN));
+      const row = within(await screen.findByRole('row', { name: 'Trụ SIM-0001' }));
+      await user.click(row.getByRole('button', { name: 'Sạc miễn phí trụ SIM-0001' }));
+      const dialog = within(screen.getByRole('dialog'));
+      const field = dialog.getByLabelText('Mã sạc miễn phí');
+      await user.type(field, 'CARD-1');
+      await user.click(dialog.getByRole('button', { name: 'Lưu' }));
+      await waitFor(() =>
+        expect(errorUnder(field)).toHaveTextContent('trùng mã một thẻ RFID đã đăng ký'),
+      );
+    });
+  });
 });

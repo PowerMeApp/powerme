@@ -3,6 +3,24 @@ import { errorMessage, type ApiError } from '../../core/api/api';
 
 export const MAX_MODEL = 20;
 
+/** OCPP idTag (CiString20): printable ASCII, no space at either end — as the CSMS checks (T196). */
+export const FREE_VEND_TAG = /^[\x21-\x7E](?:[\x20-\x7E]{0,18}[\x21-\x7E])?$/;
+
+/** PUT …/free-vend-tag errors in plain Vietnamese (T196, UC-ADM-05). */
+export function freeVendError(err: unknown): string {
+  switch ((err as Partial<ApiError> | undefined)?.code) {
+    case 'tag_conflicts_with_card':
+      return 'Mã này trùng mã một thẻ RFID đã đăng ký, chọn mã khác';
+    case 'charge_point_not_onboarded':
+      return 'Trụ chưa được kích hoạt hoặc đã ngừng sử dụng, chưa đặt được mã sạc miễn phí';
+    case 'charge_point_not_found':
+      return 'Không tìm thấy trụ này, danh sách đã được tải lại';
+    case 'invalid_input':
+      return 'Mã 1–20 ký tự không dấu, không có khoảng trắng ở đầu hoặc cuối';
+  }
+  return errorMessage(err);
+}
+
 export function registryError(err: unknown): string {
   switch ((err as Partial<ApiError> | undefined)?.code) {
     case 'serial_already_registered':

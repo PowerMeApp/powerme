@@ -1131,14 +1131,18 @@ paths:
       tags: [onboarding]
       operationId: setFreeVendTag
       x-roles: [admin]
-      x-status: planned
-      x-owner: Ân
-      x-refs: [UC-ADM-05, FR-15, BR-P09, ADR-0012]
+      x-status: implemented
+      x-owner: Nghĩa
+      x-refs: [UC-ADM-05, FR-15, BR-P08, BR-P09, ADR-0012]
       summary: Đặt hoặc xoá idTag free vend của trụ
       description: |
         `free_vend_tag = null` tắt free vend. Chỉ áp cho phiên bắt đầu SAU khi đổi: phân loại phiên
         làm một lần lúc start (BR-P08). Tag không được trùng `card_identifier` của thẻ đã đăng ký
-        → 409 `tag_conflicts_with_card`.
+        → 409 `tag_conflicts_with_card` (chiều ngược lại: đăng ký thẻ trùng tag của trụ → 409
+        `card_conflicts_with_free_vend_tag` ở `POST /admin/v1/rfid-cards`). Tag là idTag OCPP
+        (CiString20): 1–20 ký tự ASCII in được, không có khoảng trắng ở đầu / cuối → khác thì 400.
+        Trụ `registered` (chưa kích hoạt) hoặc `decommissioned` → 409 `charge_point_not_onboarded`.
+        Gửi lại đúng giá trị đang có → 200, không đổi gì. T196, `admin-free-vend-tag.ts`.
       parameters:
         - $ref: '#/components/parameters/chargePointId'
       requestBody:
@@ -1155,7 +1159,12 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
+        '404':
+          description: '`charge_point_not_found`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '409':
           description: '`tag_conflicts_with_card`, `charge_point_not_onboarded`'
           content:
@@ -2847,7 +2856,9 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '409':
-          description: '`card_already_registered` or `card_kind_has_no_driver`'
+          description: >-
+            `card_already_registered`, `card_kind_has_no_driver`, or
+            `card_conflicts_with_free_vend_tag` (UID equals a charge point's free-vend tag, T196)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -4270,7 +4281,11 @@ components:
       additionalProperties: false
       required: [free_vend_tag]
       properties:
-        free_vend_tag: { type: [string, 'null'], minLength: 1, maxLength: 20 }
+        free_vend_tag:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 20
+          pattern: '^[\x21-\x7E]([\x20-\x7E]{0,18}[\x21-\x7E])?$'
 
     # ---- lệnh / tóm tắt / bản tin -------------------------------------------------------------
     CommandRequest:

@@ -3,6 +3,8 @@
  * firmware, rated power, warranty and lifecycle; searched by serial, code or model, filtered by
  * lifecycle and paged. "Chờ đưa vào vận hành" shows only serials not onboarded yet. "Đăng ký trụ"
  * adds a serial, after which an operator can onboard it. Registered rows cannot be edited here.
+ * T196 (UC-ADM-05): the "Sạc miễn phí" column shows each charge point's free-vend idTag; "Đặt mã" /
+ * "Sửa" sets or clears it on a charge point already onboarded (not registered, not decommissioned).
  */
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button, Loader, Table } from '@mantine/core';
@@ -18,12 +20,13 @@ import {
   useAdminRegistryQuery,
   useChangeChargePointSiteMutation,
   useRegisterDeviceMutation,
+  useSetFreeVendTagMutation,
   useListAdminSitesQuery,
   useListChargePointModelsQuery,
   type ApiError,
 } from '../../core/api/api';
 import { LIFECYCLE } from '../../features/chargePoints/format';
-import { registryError } from '../../features/registry/format';
+import { FREE_VEND_TAG, freeVendError, registryError } from '../../features/registry/format';
 import {
   registerSchema,
   type RegisterForm,
@@ -182,7 +185,75 @@ function ChangeSiteDialog({
   );
 }
 
-function RegistryRow({ cp, onChange }: { cp: RegistryChargePoint; onChange: () => void }) {
+/** Lifecycles where the charge point has been onboarded, so a free-vend tag can be set (T196). */
+const canFreeVend = (cp: RegistryChargePoint) =>
+  cp.lifecycle !== 'registered' && cp.lifecycle !== 'decommissioned';
+
+/** UC-ADM-05: set the idTag the charge point sends for a free-vend session; empty turns it off. */
+function FreeVendDialog({
+  cp,
+  onCancel,
+  onDone,
+}: {
+  cp: RegistryChargePoint;
+  onCancel: () => void;
+  onDone: (text: string) => void;
+}) {
+  const [tag, setTag] = useState(cp.free_vend_tag ?? '');
+  const [error, setError] = useState('');
+  const [save, { isLoading }] = useSetFreeVendTagMutation();
+  async function submit() {
+    const value = tag.trim();
+    if (value && !FREE_VEND_TAG.test(value))
+      return setError('Mã 1–20 ký tự không dấu, không có khoảng trắng ở đầu hoặc cuối');
+    const result = await save({ id: cp.id, body: { free_vend_tag: value || null } });
+    if ('error' in result) return setError(freeVendError(result.error));
+    onDone(
+      value
+        ? `Trụ ${cp.serial_number}: phiên bắt đầu bằng mã ${value} từ giờ là sạc miễn phí.`
+        : `Đã tắt sạc miễn phí trên trụ ${cp.serial_number}.`,
+    );
+  }
+  return (
+    <ConfirmDialog
+      title={`Sạc miễn phí · ${cp.serial_number}`}
+      confirmLabel="Lưu"
+      busy={isLoading}
+      onCancel={onCancel}
+      onConfirm={() => void submit()}
+    >
+      <p className="muted small">
+        Mã (idTag) trụ gửi khi sạc miễn phí, ví dụ HMI-FREEVEND. Phiên dùng mã này không tính tiền
+        (BR-P08). Chỉ áp cho phiên bắt đầu sau khi lưu. Để trống để tắt.
+      </p>
+      <Field label="Mã sạc miễn phí" error={error}>
+        {(a11y) => (
+          <input
+            {...a11y}
+            className="input"
+            maxLength={20}
+            value={tag}
+            placeholder="Để trống = tắt"
+            onChange={(e) => {
+              setTag(e.target.value);
+              setError('');
+            }}
+          />
+        )}
+      </Field>
+    </ConfirmDialog>
+  );
+}
+
+function RegistryRow({
+  cp,
+  onChange,
+  onFreeVend,
+}: {
+  cp: RegistryChargePoint;
+  onChange: () => void;
+  onFreeVend: () => void;
+}) {
   return (
     <Table.Tr aria-label={`Trụ ${cp.serial_number}`}>
       <Table.Td className="cell-title">{cp.serial_number}</Table.Td>
@@ -213,6 +284,19 @@ function RegistryRow({ cp, onChange }: { cp: RegistryChargePoint; onChange: () =
         )}
       </Table.Td>
       <Table.Td className="nowrap">
+        {cp.free_vend_tag ? <code>{cp.free_vend_tag}</code> : <span className="muted">Tắt</span>}
+        {canFreeVend(cp) && (
+          <Button
+            variant="subtle"
+            size="compact-sm"
+            aria-label={`Sạc miễn phí trụ ${cp.serial_number}`}
+            onClick={onFreeVend}
+          >
+            {cp.free_vend_tag ? 'Sửa' : 'Đặt mã'}
+          </Button>
+        )}
+      </Table.Td>
+      <Table.Td className="nowrap">
         {day(cp.created_at)}{' '}
         {cp.lifecycle === 'registered' && (
           <Button variant="subtle" onClick={onChange}>
@@ -233,6 +317,7 @@ export function DeviceRegistryPage() {
   const q = useDebounced(search.trim());
   const [page, setPage] = useState(1);
   const [moving, setMoving] = useState<RegistryChargePoint | null>(null);
+  const [freeVend, setFreeVend] = useState<RegistryChargePoint | null>(null);
   const [dialog, setDialog] = useState(false);
   const [note, setNote] = useState<Note>(null);
   const shown = view === 'pending' ? 'registered' : lifecycle;
@@ -325,7 +410,7 @@ export function DeviceRegistryPage() {
         </EmptyState>
       ) : (
         <DataTable
-          minWidth={1040}
+          minWidth={1160}
           footer={
             <Pager
               first={first}
@@ -346,12 +431,21 @@ export function DeviceRegistryPage() {
               <Table.Th scope="col">Bảo hành đến</Table.Th>
               <Table.Th scope="col">Vòng đời</Table.Th>
               <Table.Th scope="col">Đơn vị vận hành / trạm</Table.Th>
+              <Table.Th scope="col">Sạc miễn phí</Table.Th>
               <Table.Th scope="col">Ngày đăng ký</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
             {data.items.map((cp) => (
-              <RegistryRow key={cp.id} cp={cp} onChange={() => setMoving(cp)} />
+              <RegistryRow
+                key={cp.id}
+                cp={cp}
+                onChange={() => setMoving(cp)}
+                onFreeVend={() => {
+                  setNote(null);
+                  setFreeVend(cp);
+                }}
+              />
             ))}
           </Table.Tbody>
         </DataTable>
@@ -363,6 +457,16 @@ export function DeviceRegistryPage() {
           onDone={() => {
             setMoving(null);
             setNote({ tone: 'ok', text: 'Đã cập nhật trạm được giao.' });
+          }}
+        />
+      )}
+      {freeVend && (
+        <FreeVendDialog
+          cp={freeVend}
+          onCancel={() => setFreeVend(null)}
+          onDone={(text) => {
+            setFreeVend(null);
+            setNote({ tone: 'ok', text });
           }}
         />
       )}
