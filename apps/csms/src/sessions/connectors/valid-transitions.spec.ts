@@ -13,6 +13,13 @@ import {
 type Case = [from: ConnectorStatus, to: ConnectorStatus, note: string];
 
 const VALID_CASES: Case[] = [
+  ['Preparing', 'Available', 'TC-STM2-02'],
+  ['Charging', 'SuspendedEVSE', 'TC-STM2-06'],
+  ['SuspendedEVSE', 'Charging', 'TC-STM2-07'],
+  ['SuspendedEV', 'Finishing', 'TC-STM2-09'],
+  ['SuspendedEVSE', 'Finishing', 'TC-STM2-10'],
+  ['Faulted', 'Available', 'TC-STM2-15'],
+  ['Reserved', 'Available', 'TC-STM2-17'],
   ['Unavailable', 'Available', 'H1 — StatusNotification(Available) đầu tiên sau boot'],
   ['Available', 'Preparing', 'A2 — cắm súng / quẹt thẻ'],
   ['Preparing', 'Charging', 'B3 — StartTransaction'],

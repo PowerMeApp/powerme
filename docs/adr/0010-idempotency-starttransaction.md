@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Trạng thái | Đề xuất |
+| Trạng thái | Accepted |
 | Ngày | 11/09/2026 |
 | Người đề xuất | Ngô Văn Minh Trí (WP2) |
 | Người quyết định | WP2 |
@@ -19,7 +19,7 @@ Trụ gửi lại `StartTransaction` khi mất `CALLRESULT` hoặc khi replay h�
 Ràng buộc unique trên khoá tự nhiên:
 
 ```
-(charge_point_id, connector_id, id_tag, meter_start_wh, cp_timestamp)
+(charge_point_id, connector_no, id_tag, meter_start_wh, cp_started_at)
 ```
 
 Khi trụ gửi lại cùng một `StartTransaction`, CSMS trả về **đúng `transactionId` cũ** thay vì tạo giao dịch mới.

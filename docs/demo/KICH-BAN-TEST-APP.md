@@ -1,6 +1,6 @@
 # Kịch bản test app tài xế PowerMe trên staging
 
-Dành cho cả nhóm khi test tay app Flutter (bản build trỏ vào staging), trước buổi hội đồng 09/12/2026.
+Dành cho cả nhóm khi test tay app Flutter (bản build trỏ vào staging), trước buổi tổng duyệt 04/12/2026 và Defense 1.1 ngày 07/12/2026.
 Mỗi ca ghi **Đạt / Lỗi / Bỏ qua**. Ca nào lỗi thì báo theo mẫu ở cuối file.
 
 > Tài liệu này **không có mật khẩu**. Tài khoản và mật khẩu xin Trí gửi riêng. Không dán mật khẩu vào
@@ -83,8 +83,9 @@ Hai người **không dùng chung một súng** cùng lúc. Trước khi cắm, 
 | C3 | Mở **Chi tiết trạm** Metro Làng Đại học | Có danh sách cổng (mã trụ, số cổng, loại, công suất, trạng thái) và thẻ **Biểu giá sạc**: giá hiện tại, các khung giờ Thấp điểm / Bình thường / Cao điểm, giờ Việt Nam |
 | C4 | Trong chi tiết trạm bấm **Xem đường đi** (cần chọn điểm đi) | Hiện quãng đường và thời gian ước tính |
 | C5 | **Khám phá → Gợi ý trạm**: chọn điểm đi (**Dùng vị trí của tôi** hoặc **Chọn địa chỉ**), nhập **Pin hiện tại** 30, bấm **Xem gợi ý** | Có danh sách trạm với thời gian chờ, thời gian sạc ước tính và chi phí tối đa ước tính |
-| C6 | Như C5 nhưng nhập pin 85 | Báo "Pin đã đạt 80% trở lên. Không có ước tính sạc." |
+| C6 | Như C5 nhưng nhập pin 85 | Hiện “Gần theo đường đi”, tối đa 3 trạm theo đường bộ khi đủ dữ liệu; không ước tính sạc lên 80%. |
 | C7 | (Android) Chi tiết trạm → **Dẫn đường trong ứng dụng** → đồng ý chia sẻ GPS → **Bắt đầu dẫn đường** | Bản đồ dẫn đường chạy, có giọng nói, bấm **Kết thúc** thoát được. Nếu không thấy nút thì bản build thiếu khoá Vietmap: ghi **Bỏ qua** |
+| C8 | Giữ điểm đi và quyền chia sẻ như C5, để trống Pin hiện tại, bấm **Xem gợi ý** | Hiện “Gần theo đường đi”. Khi có đủ kết quả định tuyến, đối chiếu tối đa 3 trạm theo quãng đường bộ. Nếu định tuyến lỗi, app báo chưa xác nhận thứ tự. |
 
 ## D. Sạc
 
@@ -104,6 +105,7 @@ Mọi ca nhóm D dùng `app.ds01` (hoặc `app.ds03`) và một súng đang tr�
 | D10 | **Cổng bận.** Người A đang sạc ở một súng. Người B nhập đúng mã súng đó | Người B thấy cổng đang bận, không bắt đầu được |
 | D11 | **Mất kết nối giữa phiên.** Đang sạc thì trên trang trụ `/sim/` nhập 60 ở ô **Rớt mạng (s)** rồi bấm **Rớt mạng** | App hiện "Mất kết nối" hoặc "Số liệu sạc có thể chưa được cập nhật." Khi trụ nối lại, phiên chạy tiếp và cuối cùng vẫn có bảng kê |
 | D12 | Trong lúc sạc mở tab **Tín dụng** | "Đang giữ cho phiên" > 0. Sau khi quyết toán, số giữ về 0 |
+| D13 | Mở phiên đang sạc và chi tiết cổng đang dùng; kiểm tra khi có và thiếu dữ liệu ước tính | Khi có dữ liệu, hiện khoảng phút kèm nguồn; ở phiên có mục tiêu pin có thể hiện “Đến mốc pin 80%”. Khi thiếu dữ liệu, hiện “Chưa rõ thời gian còn lại”. |
 
 > Màn đang sạc trên app **hiện chưa có % pin và kW** (đang làm ở QA-21). Ca nào thấy thiếu hai số này
 > thì đừng báo lỗi. Nhìn % pin trên trang trụ `/sim/`.

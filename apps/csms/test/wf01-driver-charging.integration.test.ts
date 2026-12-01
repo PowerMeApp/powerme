@@ -3378,6 +3378,12 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     },
   );
   it('StartTransaction before RemoteStart reply binds once and survives a replay', async () => {
+    // This case waits for the nested OCPP call and database commit before the RPC reply.
+    // The 150 ms timeout belongs to tests that deliberately simulate a silent station.
+    service = new DriverChargingService(db, registry, settlement, {
+      ...policy,
+      commandTimeoutMs: 5000,
+    });
     startBeforeReply = true;
     const started = await service.start(driver, 'early', input);
     expect(started).toMatchObject({ outcome: 'active', effectConfirmed: true });
