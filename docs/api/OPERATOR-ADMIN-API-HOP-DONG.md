@@ -341,7 +341,7 @@ tách theo bề mặt — refresh token không mang `role`, role đọc lại t�
 | `POST /admin/v1/charge-points` | admin | UC-ADM-03 | T172 | `{serial_number, model_code, site_id}`. Admin có thể đăng ký lại seri cũ còn registered chưa gán site. Trả 201 với site, operator, model. Seri đã gán → 409. |
 | `GET /admin/v1/charge-point-models` | admin | UC-ADM-03, FR-15 | **done** QA-17 · `charge-point-onboarding.ts` · Trí | danh mục model trụ (bảng `charge_point_models`, migration 0034): 8 model Ruihua D1 / YJ-EU × 60/80/120/160 kW theo tài liệu nhà sản xuất, mỗi dòng có `code`, `vendor`, `series`, `rated_power_kw`, `connector_type`, `connector_count`, điện áp min/max, dòng tối đa. Không nhận query. Màn 29 dựng ô chọn model từ đây |
 | `GET /admin/v1/charge-points/{id}` | admin | UC-ADM-03 | planned · Ân | |
-| `PATCH /admin/v1/charge-points/{id}` | admin | UC-ADM-03, BR-P53, MSG33 | planned (T206) · Trí | đổi site trước khi kích hoạt: body `{site_id}`; chỉ khi trụ `registered`, khác → 409 `not_registered`; site / trụ không có → 404; test TC-F14-08. Sửa model, firmware, kW, bảo hành: chưa có task |
+| `PATCH /admin/v1/charge-points/{id}` | admin | UC-ADM-03, BR-P53, MSG33 | **done** T206 · `charge-point-onboarding.ts` · Trí | đổi site trước khi kích hoạt: body `{site_id}`; chỉ khi trụ `registered`, khác → 409 `not_registered`; site / trụ không có → 404; test TC-F14-08. Sửa model, firmware, kW, bảo hành: chưa có task |
 | `PUT /admin/v1/charge-points/{id}/free-vend-tag` | admin | UC-ADM-05, BR-P09, ADR-0012 | planned · Ân | null = tắt; chỉ áp cho phiên bắt đầu sau đó (BR-P08) |
 | `POST /admin/v1/charge-points/{id}/decommission` | admin | STM-3 #6 | planned · Ân | |
 
@@ -1079,7 +1079,7 @@ trạng thái (2xx/4xx nghiệp vụ khác với 401/403). Ba điều kiện c�
 | 12 | `GET /api/admin/v1/charge-points` | 401 | 403 | 403 | ✓ | partial (BE-44) |
 | 13 | `POST /api/admin/v1/charge-points` | 401 | 403 | 403 | ✓ | implemented (BE-44) |
 | 14 | `GET /api/admin/v1/charge-points/{chargePointId}` | 401 | 403 | 403 | ✓ | planned |
-| 15 | `PATCH /api/admin/v1/charge-points/{chargePointId}` | 401 | 403 | 403 | ✓ | planned |
+| 15 | `PATCH /api/admin/v1/charge-points/{chargePointId}` | 401 | 403 | 403 | ✓ | implemented (T206) |
 | 16 | `PUT /api/admin/v1/charge-points/{chargePointId}/free-vend-tag` | 401 | 403 | 403 | ✓ | planned |
 | 17 | `POST /api/admin/v1/charge-points/{chargePointId}/decommission` | 401 | 403 | 403 | ✓ | planned |
 | 18 | `GET /api/operator/v1/summary` | 401 | 403 | ✓ | 403 | implemented (FE-03) |
