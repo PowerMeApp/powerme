@@ -2,41 +2,59 @@
 !include ../_style.iuml
 skinparam nodesep 40
 skinparam ranksep 50
-title CD-1 (Software level, Driver App) — Class diagram of WF-01: find a station and charge\nFrom apps/mobile/lib at origin/main ce3902c (#70) · Behaviour: SD-1a · State: STM-1 (SessionState mirrors session_status)
-footer Owner: Lý Hoàng Sơn (WP3) · v2.1 · 10/11/2026 · names = code · main members only · ApiChargingRepository «planned» = Driver API contract #69
+title CD-1 (Software level, Driver App) - Class diagram of WF-01: find a station and charge\nFrom apps/mobile/lib at GitHub main e16713c - Behaviour: SD-1a - State: STM-1 (SessionState mirrors session_status)
+footer \nOwner: Ly Hoang Son (WP3) - v3.0 - 02/12/2026 (T188) - names = code - main members only - the app path is ApiApp (app/composition/api_app.dart) with a hand-written router\nChargingController, ChargingRepository and the Mock repositories stay in lib for the widget tests only; they are not on the app path - v2.1 (10/11) design names
 
-package "application" {
-  class StationsController <<Notifier>> {
-    + find(vehicleId : String, query : String) : Future<void>
-    + suggest(vehicleId : String) : Future<void>
-    + selectFilter(filter : StationFilter) : void
+package "application (Riverpod)" {
+  class DiscoveryContext <<Notifier>> {
+    + locate(shareOriginWithPowerMe : bool) : Future<bool>
+    + selectAddress(...) : Future<bool>
+    + includeVinFastOnly(enabled : bool) : void
   }
-  class QrConnectionController <<Notifier>> {
-    + resolve(reference : String) : Future<String?>
+  class ConnectorLookupController <<Notifier>> {
+    + resolve(raw : String) : Future<void>
+    + refresh() : Future<void>
+    + clear() : void
   }
-  class ChargingController <<Notifier>> {
-    + prepare(connectorId : String, vehicleId : String, mode : ChargingMode, limit : int?) : Future<void>
-    + start(request : StartRequest) : Future<void>
-    + stop(sessionId : String, key : String) : Future<void>
-    + recover(key : String) : Future<void>
-    + watch(sessionId : String) : void
+  class ChargeStartController <<Notifier>> {
+    + start(selection, connector : ResolvedConnector, limit : int?, mode : ChargingMode) : Future<void>
+    + acceptLimit(original : StartRequest) : Future<void>
+    + check() : Future<void>
+    + resend() : Future<void>
+  }
+  class ChargeSessionController <<ChangeNotifier>> {
+    + setVisible(visible : bool) : void
+    + refreshProgress() : void
+    + retryStatement() : void
+  }
+  class ChargeStopController <<Notifier>> {
+    + send(target : ChargeSessionTarget, retry : bool, progress : ChargeProgress) : Future<void>
+  }
+  class ActiveSessionsController <<ChangeNotifier>> {
+    + refresh() : Future<void>
+    + changePage(value : int) : void
   }
 }
 
 package "domain" {
-  interface StationRepository {
-    + find(vehicleId : String, query : String) : Future<List<StationOption>>
-    + suggest(vehicleId : String) : Future<List<StationOption>>
+  interface StationDiscoveryRepository {
+    + search(vehicleId : String, query : StationSearchQuery, origin?, smart? : SmartSearchInput) : Future<StationSearchPage>
+    + autocomplete(vehicleId : String, text : String) : Future<List<AddressCandidate>>
   }
-  interface ChargingPreparation {
-    + preview(connectorId : String, vehicleId : String, mode : ChargingMode, limit : int?) : Future<StartPreview>
+  interface ConnectorLookupRepository {
+    + resolve(vehicleId : String, code : ConnectorReference) : Future<ResolvedConnector>
   }
-  interface ChargingRepository {
-    + start(request : StartRequest) : Future<CommandOutcome>
-    + stop(sessionId : String, key : String) : Future<CommandOutcome>
-    + outcome(key : String) : Future<CommandOutcome>
-    + snapshot(sessionId : String) : Future<SessionSnapshot>
-    + watch(sessionId : String) : Stream<SessionSnapshot>
+  interface ChargeStartRepository {
+    + start(request : StartRequest) : Future<ChargeStartSnapshot>
+    + read(request : StartRequest) : Future<ChargeStartSnapshot>
+  }
+  interface ChargeSessionRepository {
+    + progress(target : ChargeSessionTarget) : ChargeSessionRead<ChargeProgress>
+    + stop(target : ChargeSessionTarget, key : String, recovering : bool) : Future<ChargeStopOutcome>
+    + statement(target : ChargeSessionTarget) : ChargeSessionRead<PostedChargeStatement>
+  }
+  interface OwnedSessionRepository {
+    + list(scope : AuthScope, view : OwnedSessionView, page : int, pageSize : int) : ChargeSessionRead<OwnedSessionPage>
   }
   class StartRequest {
     + connectorId : String
@@ -45,28 +63,41 @@ package "domain" {
     + limitValue : int [0..1]
     + key : String
   }
-  class CommandOutcome {
-    + requestKey : String
-    + status : CommandState
+  class ChargeStartSnapshot {
+    + intentId : String
     + sessionId : String [0..1]
-    + reasonCode : String [0..1]
+    + outcome : ChargeStartOutcome
+    + effectConfirmed : bool
+    + maxLimitValue : int [0..1]
   }
-  class SessionSnapshot {
-    + sessionId : String
-    + state : SessionState
+  class ChargeProgress {
+    + status : SessionState
     + settlement : SettlementState
     + energyWh : int [0..1]
-    + estimatedCostVnd : int [0..1]
-    + availableCreditVnd : int [0..1]
-    + socPercent : int [0..1]
-    + paymentMode : PaymentMode
+    + consumedWh : int [0..1]
+    + costEstimateVnd : int [0..1]
+    + elapsedSeconds : int [0..1]
+    + timeLeft : TimeLeftEstimate [0..1]
+    + evInfo : EvInfo [0..1]
+    + serverCanStop : bool [0..1]
+    + statementAvailable : bool [0..1]
   }
-  class Statement {
-    + debitVnd : int
-    + balanceVnd : int
+  class PostedChargeStatement {
+    + energyWh : int
+    + amountVnd : int
     + earnedPoints : int
-    + segments : List<TariffSegment>
-    + stopReason : String
+    + createdAt : DateTime
+  }
+  enum ChargeStartOutcome <<enumeration>> {
+    sent
+    accepted
+    unknown
+    topUpRequired
+    requiresConfirmation
+    rejected
+    released
+    startTimeout
+    active ... failed
   }
   enum SessionState <<enumeration>> {
     pending
@@ -89,28 +120,55 @@ package "domain" {
 }
 
 package "data" {
-  class MockStationRepository
-  class MockChargingRepository
-  class ApiChargingRepository <<planned>> {
-    + start() → POST /api/driver/v1/charges
-    + outcome() → GET /charges/{key}
-    + watch() → GET /sessions/{id}/progress every 5 s
-    + stop() → POST /sessions/{id}/stop
+  class ApiStationRepository {
+    GET /stations, /stations/{id}/route
+  }
+  class ApiConnectorLookupRepository {
+    GET /connectors/by-code/{code}/{no}
+  }
+  class ApiChargeStartRepository {
+    POST /charges, GET /charges/{key}
+  }
+  class ApiChargeSessionRepository {
+    GET /sessions/{id}/progress,
+    POST /sessions/{id}/stop,
+    GET /sessions/{id}/statement
+  }
+  class ApiOwnedSessionRepository {
+    GET /sessions?view
+  }
+}
+package "core/api" {
+  class DriverApiSession {
+    + startCharge(...) / readCharge(key)
+    + stopCharge(sessionId, key)
+    + readChargeProgress(sessionId) / readChargeStatement(sessionId)
+    + readOwnedSessions(view, page)
   }
 }
 
-StationsController --> "1" StationRepository
-QrConnectionController ..> ChargingRepository : <<use>>
-ChargingController --> "1" ChargingRepository
-ChargingController --> "1" ChargingPreparation
-ChargingRepository ..> StartRequest
-ChargingRepository ..> CommandOutcome
-ChargingRepository ..> SessionSnapshot
-SessionSnapshot "1" o-- "0..1" Statement
-SessionSnapshot ..> SessionState
+DiscoveryContext --> "1" StationDiscoveryRepository
+ConnectorLookupController --> "1" ConnectorLookupRepository
+ChargeStartController --> "1" ChargeStartRepository
+ChargeStartController ..> ConnectorLookupController : <<use>> resolved connector
+ChargeSessionController --> "1" ChargeSessionRepository
+ChargeStopController --> "1" ChargeSessionRepository
+ActiveSessionsController --> "1" OwnedSessionRepository
+ChargeStartRepository ..> StartRequest
+ChargeStartRepository ..> ChargeStartSnapshot
+ChargeStartSnapshot ..> ChargeStartOutcome
+ChargeSessionRepository ..> ChargeProgress
+ChargeSessionRepository ..> PostedChargeStatement
+ChargeProgress ..> SessionState
 StartRequest ..> ChargingMode
-MockStationRepository ..|> StationRepository
-MockChargingRepository ..|> ChargingRepository
-MockChargingRepository ..|> ChargingPreparation
-ApiChargingRepository ..|> ChargingRepository
+ApiStationRepository ..|> StationDiscoveryRepository
+ApiConnectorLookupRepository ..|> ConnectorLookupRepository
+ApiChargeStartRepository ..|> ChargeStartRepository
+ApiChargeSessionRepository ..|> ChargeSessionRepository
+ApiOwnedSessionRepository ..|> OwnedSessionRepository
+ApiStationRepository --> DriverApiSession
+ApiConnectorLookupRepository --> DriverApiSession
+ApiChargeStartRepository --> DriverApiSession
+ApiChargeSessionRepository --> DriverApiSession
+ApiOwnedSessionRepository --> DriverApiSession
 @enduml
