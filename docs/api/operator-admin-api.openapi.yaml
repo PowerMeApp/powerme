@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.13.0
+  version: 0.14.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -3109,6 +3109,31 @@ paths:
   # ============================================================================================
   # BILLING EXCEPTIONS (admin) — đường dẫn ở đây, hình dạng chi tiết ở WF-02 D10 (Khang)
   # ============================================================================================
+  /admin/v1/billing/exceptions:
+    get:
+      tags: [billing-exceptions]
+      operationId: getBillingExceptions
+      x-roles: [admin]
+      x-status: implemented
+      x-owner: Khang
+      x-refs: [UC-ADM-08, BR-P13, BR-P44, WF-02 D4, WF-02 D10]
+      summary: Màn Billing Exceptions — bốn mục ngoại lệ thanh toán đang mở
+      description: |
+        Chỉ đọc (`billing/billing-exceptions.query.ts`). Bốn mục: `late_payments` (khoản trễ chưa có
+        refund `late_payment`), `invoices_needs_review` (hoá đơn `needs_review`), `top_up_exceptions`
+        (`exception_kind` chưa đánh dấu đã xem), `payment_conflicts` (lần trả mâu thuẫn chưa xử lý).
+        Mỗi mục mới nhất trước, tối đa `limit` dòng, `total` là số dòng thật; bốn câu đọc chung một
+        snapshot. Refund chờ CSKH ở `GET …/billing/refunds`. Không nhận query: có query → 400.
+      responses:
+        '200':
+          description: Bốn mục ngoại lệ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BillingExceptions' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
   /admin/v1/billing/top-ups:
     get:
       tags: [billing-exceptions]
@@ -3172,28 +3197,6 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
-  /admin/v1/billing/top-ups/late-payments:
-    get:
-      tags: [billing-exceptions]
-      operationId: listLatePayments
-      x-roles: [admin]
-      x-status: planned
-      x-owner: Khang
-      x-refs: [UC-ADM-08, BR-P13, 'Table 7 #19']
-      summary: Khoản thanh toán thành công tới sau khi top-up đã expired hoặc failed, chờ hoàn
-      parameters:
-        - $ref: '#/components/parameters/page'
-        - $ref: '#/components/parameters/pageSize'
-      responses:
-        '200':
-          description: Trang khoản trễ
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/BillingItemPage' }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-
   /admin/v1/billing/top-ups/{topUpId}/late-refund:
     post:
       tags: [billing-exceptions]
@@ -3225,56 +3228,150 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
-  /admin/v1/billing/e-invoices:
-    get:
+  /admin/v1/billing/top-ups/{topUpId}/recheck:
+    post:
       tags: [billing-exceptions]
-      operationId: listNeedsReviewInvoices
+      operationId: recheckTopUp
       x-roles: [admin]
-      x-status: planned
+      x-status: implemented
       x-owner: Khang
-      x-refs: [UC-ADM-08, BR-P44, 'Table 7 #20']
-      summary: Hoá đơn điện tử cần xem lại
+      x-refs: [UC-ADM-08, SD-2b, STM-4, BR-P13, WF-02 D4]
+      summary: Kiểm tra lại top-up `expired` còn ngoại lệ chưa ngã ngũ (gọi querydr một lần)
+      description: |
+        Chỉ cho top-up `expired` có `exception_kind` `unresolved_04` / `unresolved_07` /
+        `retry_exhausted` chưa đánh dấu đã xem. VNPay báo đã trả → ghi khoản trễ (không cộng tiền,
+        top-up vẫn `expired`) và đánh dấu đã xem. Không có body. Kết quả ở `result` (luôn 200). Khi
+        `still_unresolved`, body có `retry_after_minutes` (15) và `hint` vì VNPay chặn querydr lặp:
+        đó là trường trong body, server **không** gửi header `Retry-After`.
       parameters:
-        - name: status
-          in: query
-          schema: { type: string, enum: [needs_review], default: needs_review }
-        - $ref: '#/components/parameters/page'
-        - $ref: '#/components/parameters/pageSize'
+        - $ref: '#/components/parameters/topUpId'
+        - $ref: '#/components/parameters/idempotencyKeyAccepted'
       responses:
         '200':
-          description: Trang hoá đơn
+          description: Kết quả kiểm tra lại
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/BillingItemPage' }
+              schema: { $ref: '#/components/schemas/RecheckResult' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`not_eligible` kèm `reason` ∈ `not_expired`, `no_unresolved_exception`, `already_reviewed`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: '`payment_unconfigured` (chưa cấu hình VNPay, không gọi querydr)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/v1/billing/top-ups/{topUpId}/exception-reviewed:
+    post:
+      tags: [billing-exceptions]
+      operationId: markTopUpExceptionReviewed
+      x-roles: [admin]
+      x-status: implemented
+      x-owner: Khang
+      x-refs: [UC-ADM-08, BR-P13, WF-02 D4, WF-02 D10]
+      summary: Đánh dấu đã xem ngoại lệ của top-up (`exception_reviewed_at`)
+      description: |
+        Đưa top-up ra khỏi mục `top_up_exceptions`; không đổi trạng thái, số dư hay sổ cái. Không có
+        body. Gọi lại → 200 `already_reviewed: true`, giữ mốc cũ.
+      parameters:
+        - $ref: '#/components/parameters/topUpId'
+        - $ref: '#/components/parameters/idempotencyKeyAccepted'
+      responses:
+        '200':
+          description: Đã đánh dấu
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExceptionReviewed' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`no_exception` (top-up không có `exception_kind`)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/v1/billing/payment-conflicts/{conflictId}/review:
+    post:
+      tags: [billing-exceptions]
+      operationId: reviewPaymentConflict
+      x-roles: [admin]
+      x-status: implemented
+      x-owner: Khang
+      x-refs: [UC-ADM-08, BR-P13, WF-02 D10]
+      summary: Ghi đã xử lý một lần trả mâu thuẫn (`top_up_payment_conflicts`), kèm ghi chú
+      description: |
+        Đặt `reviewed_at`, `reviewed_by`, `review_note`; dòng ra khỏi mục `payment_conflicts`. Không
+        ghi tiền.
+      parameters:
+        - name: conflictId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Id' }
+        - $ref: '#/components/parameters/idempotencyKeyAccepted'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReviewNoteRequest' }
+      responses:
+        '200':
+          description: Đã ghi xử lý
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentConflictReviewed' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`already_reviewed`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
 
   /admin/v1/billing/e-invoices/{invoiceId}/retry:
     post:
       tags: [billing-exceptions]
       operationId: retryEInvoice
       x-roles: [admin]
-      x-status: planned
+      x-status: implemented
       x-owner: Khang
-      x-refs: [UC-ADM-08, SD-2c, BR-P44, BR-P14]
-      summary: Thử lại một hoá đơn sau khi sửa nguyên nhân (một lần một)
+      x-refs: [UC-ADM-08, SD-2c, STM-7, BR-P44, BR-P14]
+      summary: Thử lại một hoá đơn `needs_review` sau khi sửa nguyên nhân (một lần một)
+      description: |
+        STM-7 `needs_review → requested`, đến hạn ngay, giữ `attempt_count`; worker gọi nhà cung cấp ở
+        lượt sau, route không chờ kết quả. Lỗi tạm thời khi bộ đếm đã ≥ 4 → lại `needs_review` sau một
+        lượt. Kết quả xem ở `GET …/billing/exceptions`. Không có body.
       parameters:
         - name: invoiceId
           in: path
           required: true
           schema: { $ref: '#/components/schemas/Id' }
-        - $ref: '#/components/parameters/idempotencyKey'
+        - $ref: '#/components/parameters/idempotencyKeyAccepted'
       responses:
-        '200':
-          description: Kết quả lần thử
+        '202':
+          description: Hoá đơn về `requested`, chờ worker
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/EInvoiceRetryResult' }
+              schema: { $ref: '#/components/schemas/EInvoiceRetryAccepted' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { $ref: '#/components/responses/InvalidTransition' }
+        '409':
+          description: '`invalid_state` (hoá đơn không ở `needs_review`)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /admin/v1/billing/refunds:
     get:
@@ -5398,17 +5495,172 @@ components:
       properties:
         refund_id: { $ref: '#/components/schemas/Id' }
         status: { type: string, const: requested }
-    EInvoiceRetryResult:
-      oneOf:
-        - type: object
-          required: [status, invoice_no]
-          properties:
-            status: { type: string, const: issued }
-            invoice_no: { type: string }
-        - type: object
-          required: [status, attempt_count, last_error_kind, last_error_message]
-          properties:
-            status: { type: string, const: needs_review }
-            attempt_count: { type: integer, minimum: 1 }
-            last_error_kind: { type: string, enum: [transient, data] }
-            last_error_message: { type: string }
+    EInvoiceRetryAccepted:
+      type: object
+      required: [e_invoice_id, status, attempt_count]
+      properties:
+        e_invoice_id: { $ref: '#/components/schemas/Id' }
+        status: { type: string, const: requested }
+        attempt_count: { type: integer, minimum: 0, description: Giữ nguyên số lượt đã thử }
+    BillingDriver:
+      type: object
+      required: [driver_id, full_name, phone_number]
+      properties:
+        driver_id: { $ref: '#/components/schemas/Id' }
+        full_name: { type: string }
+        phone_number: { type: [string, 'null'] }
+    BillingExceptions:
+      type: object
+      required:
+        [generated_at, limit, late_payments, invoices_needs_review, top_up_exceptions, payment_conflicts]
+      properties:
+        generated_at: { type: string, format: date-time }
+        limit: { type: integer, const: 200, description: Số dòng tối đa mỗi mục }
+        late_payments: { $ref: '#/components/schemas/LatePaymentSection' }
+        invoices_needs_review: { $ref: '#/components/schemas/InvoiceNeedsReviewSection' }
+        top_up_exceptions: { $ref: '#/components/schemas/TopUpExceptionSection' }
+        payment_conflicts: { $ref: '#/components/schemas/PaymentConflictSection' }
+    LatePaymentSection:
+      type: object
+      required: [total, items]
+      properties:
+        total: { type: integer, minimum: 0, description: Số dòng thật của cả mục }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/LatePaymentItem' }
+    InvoiceNeedsReviewSection:
+      type: object
+      required: [total, items]
+      properties:
+        total: { type: integer, minimum: 0, description: Số dòng thật của cả mục }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/InvoiceNeedsReviewItem' }
+    TopUpExceptionSection:
+      type: object
+      required: [total, items]
+      properties:
+        total: { type: integer, minimum: 0, description: Số dòng thật của cả mục }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/TopUpExceptionItem' }
+    PaymentConflictSection:
+      type: object
+      required: [total, items]
+      properties:
+        total: { type: integer, minimum: 0, description: Số dòng thật của cả mục }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/PaymentConflictItem' }
+    LatePaymentItem:
+      type: object
+      required:
+        [top_up_id, gateway_reference, status, late_amount_vnd, late_gateway_ref, late_paid_at, driver]
+      properties:
+        top_up_id: { $ref: '#/components/schemas/Id' }
+        gateway_reference: { type: string, description: '`vnp_TxnRef` của top-up' }
+        status: { type: string, description: Trạng thái top-up (thường `expired` / `failed`) }
+        late_amount_vnd: { type: integer, minimum: 1, description: Số VNPay đã trừ thật }
+        late_gateway_ref: { type: string, description: '`vnp_TransactionNo` của khoản trễ' }
+        late_paid_at: { type: [string, 'null'], format: date-time }
+        driver: { $ref: '#/components/schemas/BillingDriver' }
+    InvoiceNeedsReviewItem:
+      type: object
+      required:
+        [
+          e_invoice_id,
+          top_up_id,
+          amount_vnd,
+          attempt_count,
+          last_error_kind,
+          last_error_message,
+          updated_at,
+          driver,
+        ]
+      properties:
+        e_invoice_id: { $ref: '#/components/schemas/Id' }
+        top_up_id: { $ref: '#/components/schemas/Id' }
+        amount_vnd: { type: integer }
+        attempt_count: { type: integer, minimum: 0 }
+        last_error_kind: { type: [string, 'null'], enum: [transient, data, null] }
+        last_error_message: { type: [string, 'null'], maxLength: 500 }
+        updated_at: { type: string, format: date-time }
+        driver: { $ref: '#/components/schemas/BillingDriver' }
+    TopUpExceptionItem:
+      type: object
+      required:
+        [top_up_id, gateway_reference, status, exception_kind, amount_paid_vnd, completed_at, driver]
+      properties:
+        top_up_id: { $ref: '#/components/schemas/Id' }
+        gateway_reference: { type: string }
+        status: { type: string }
+        exception_kind:
+          type: string
+          enum: [loyalty_error, unresolved_04, unresolved_07, retry_exhausted]
+        amount_paid_vnd: { type: integer }
+        completed_at: { type: [string, 'null'], format: date-time }
+        driver: { $ref: '#/components/schemas/BillingDriver' }
+    PaymentConflictItem:
+      type: object
+      required:
+        [
+          conflict_id,
+          top_up_id,
+          gateway_reference,
+          gateway_transaction_no,
+          amount_vnd,
+          paid_at,
+          source,
+          reason,
+          created_at,
+          driver,
+        ]
+      properties:
+        conflict_id: { $ref: '#/components/schemas/Id' }
+        top_up_id: { $ref: '#/components/schemas/Id' }
+        gateway_reference: { type: string }
+        gateway_transaction_no: { type: string }
+        amount_vnd: { type: integer, minimum: 0 }
+        paid_at: { type: string, format: date-time }
+        source: { type: string, enum: [ipn, querydr, recheck] }
+        reason: { type: string, enum: [extra_payment, amount_differs] }
+        created_at: { type: string, format: date-time }
+        driver: { $ref: '#/components/schemas/BillingDriver' }
+    RecheckResult:
+      type: object
+      required: [top_up_id, result]
+      properties:
+        top_up_id: { $ref: '#/components/schemas/Id' }
+        result:
+          type: string
+          enum: [late_payment_recorded, already_recorded, conflicting_result, not_paid, still_unresolved]
+        reason: { type: string, description: Chỉ khi `still_unresolved` }
+        response_code: { type: string, description: '`vnp_ResponseCode` của querydr, nếu có' }
+        transaction_status: { type: string, description: '`vnp_TransactionStatus` của querydr, nếu có' }
+        retry_after_minutes:
+          type: integer
+          const: 15
+          description: Chỉ khi `still_unresolved`; trường trong body, không phải header `Retry-After`
+        hint: { type: string, description: Chỉ khi `still_unresolved` }
+    ExceptionReviewed:
+      type: object
+      required: [top_up_id, exception_kind, exception_reviewed_at, already_reviewed]
+      properties:
+        top_up_id: { $ref: '#/components/schemas/Id' }
+        exception_kind: { type: string }
+        exception_reviewed_at: { type: string, format: date-time }
+        already_reviewed: { type: boolean }
+    ReviewNoteRequest:
+      type: object
+      additionalProperties: false
+      required: [note]
+      properties:
+        note: { type: string, minLength: 1, maxLength: 1000, description: Ghi chú xử lý (trim) }
+    PaymentConflictReviewed:
+      type: object
+      required: [conflict_id, reviewed_at, reviewed_by, review_note]
+      properties:
+        conflict_id: { $ref: '#/components/schemas/Id' }
+        reviewed_at: { type: string, format: date-time }
+        reviewed_by: { $ref: '#/components/schemas/Id' }
+        review_note: { type: string }
