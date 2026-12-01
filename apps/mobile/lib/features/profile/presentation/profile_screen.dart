@@ -230,6 +230,17 @@ class ProfileScreen extends ConsumerWidget {
                 icon: Icons.person_outline_rounded,
                 onTap: () => context.push('/profile/edit'),
               ),
+              _AccountMenu(
+                key: const Key('open-account-closure'),
+                label: copy.text('Đóng tài khoản', 'Close account'),
+                description: copy.text(
+                  'Xem điều kiện và số tiền hoàn',
+                  'Review conditions and refund amounts',
+                ),
+                icon: Icons.person_off_outlined,
+                accent: PowerMeColors.danger,
+                onTap: () => context.push('/profile/close'),
+              ),
             ],
           ),
           const SizedBox(height: 24),

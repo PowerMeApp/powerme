@@ -22,6 +22,7 @@ class DriverApiException implements Exception {
     this.code,
     this.mapAvailability,
     this.topUpConflict,
+    this.closureBlockers,
   });
 
   final DriverApiProblem problem;
@@ -29,4 +30,5 @@ class DriverApiException implements Exception {
   final String? code;
   final DriverMapAvailability? mapAvailability;
   final DriverTopUpConflict? topUpConflict;
+  final List<String>? closureBlockers;
 }
