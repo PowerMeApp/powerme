@@ -234,6 +234,39 @@ describeDb('FE-06 operator pricing (screen 24, UC-OPS-06/07)', () => {
       });
       expect([r.status, r.body.error]).toEqual([400, 'invalid_input']);
     });
+
+    // Route không nhận operator id (lấy theo JWT), nên B không nhắm được biểu giá của A: không có 403.
+    it('TC-F11-03 B chỉ sửa được biểu giá của mình; biểu giá của A giữ nguyên từng dòng, B không thấy của A', async () => {
+      const rowsOf = (key: string) =>
+        q(
+          `SELECT id,band,time_start::text,time_end::text,price_per_kwh_vnd,
+                  effective_from::text,effective_to::text
+           FROM tariff_periods WHERE operator_id=$1 ORDER BY id`,
+          [ops[key]],
+        );
+      const aRows = await rowsOf('a');
+      const aView = (await call('GET', '/tariffs', tokens['a'])).body;
+      expect(aRows.length).toBeGreaterThan(0);
+
+      const r = await call('PUT', '/tariffs', tokens['b'], {
+        effective_from: tomorrow,
+        periods: SEED,
+      });
+      expect(r.status).toBe(200);
+      expect(r.body).toEqual({
+        current: null,
+        upcoming: [{ effective_from: tomorrow, effective_to: null, periods: SEED }],
+      });
+      expect((await rowsOf('b')).length).toBe(SEED.length);
+
+      expect(await rowsOf('a')).toEqual(aRows);
+      expect((await call('GET', '/tariffs', tokens['a'])).body).toEqual(aView);
+      // B, kể cả xem ở ngày A đã có lịch, chỉ thấy lịch của B.
+      expect((await call('GET', '/tariffs?at=2026-06-01', tokens['b'])).body).toEqual({
+        current: null,
+        upcoming: [{ effective_from: tomorrow, effective_to: null, periods: SEED }],
+      });
+    });
   });
 
   describe('promotions', () => {
