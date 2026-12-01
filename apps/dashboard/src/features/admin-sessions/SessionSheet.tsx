@@ -54,26 +54,31 @@ function Info({ s }: { s: AdminSessionDetail }) {
 function Corrections({ s }: { s: AdminSessionDetail }) {
   if (!s.corrections.length) return <p className="muted">Chưa có lần sửa nào.</p>;
   return (
-    <Table aria-label="Các lần sửa">
+    <Table aria-label="Các lần sửa" verticalSpacing="xs">
       <Table.Thead>
         <Table.Tr>
-          <Table.Th scope="col">Thời gian</Table.Th>
+          <Table.Th scope="col">Thời gian · người ghi</Table.Th>
           <Table.Th scope="col">Số tiền</Table.Th>
-          <Table.Th scope="col">Người ghi</Table.Th>
-          <Table.Th scope="col">Ghi chú</Table.Th>
-          <Table.Th scope="col">Điểm đã trừ</Table.Th>
-          <Table.Th scope="col">Không trừ được</Table.Th>
+          <Table.Th scope="col" title="Điểm đã trừ / điểm không trừ được">
+            Điểm trừ / thiếu
+          </Table.Th>
+          <Table.Th scope="col" style={{ minWidth: 260 }}>
+            Ghi chú
+          </Table.Th>
         </Table.Tr>
       </Table.Thead>
       <Table.Tbody>
         {s.corrections.map((c) => (
           <Table.Tr key={c.id}>
-            <Table.Td className="nowrap">{when(c.created_at)}</Table.Td>
+            <Table.Td className="nowrap">
+              {when(c.created_at)}
+              <div className="muted small">{c.created_by.email}</div>
+            </Table.Td>
             <Table.Td className="nowrap">{vnd(c.amount_vnd)}</Table.Td>
-            <Table.Td>{c.created_by.email}</Table.Td>
+            <Table.Td className="nowrap">
+              {c.points_reversed} / {c.points_not_reversed}
+            </Table.Td>
             <Table.Td>{c.note}</Table.Td>
-            <Table.Td>{c.points_reversed}</Table.Td>
-            <Table.Td>{c.points_not_reversed}</Table.Td>
           </Table.Tr>
         ))}
       </Table.Tbody>
@@ -196,7 +201,7 @@ export function SessionSheet({ sessionId, onClose }: { sessionId: string; onClos
   const [result, setResult] = useState<CreditCorrectionResult | null>(null);
 
   return (
-    <Sheet title={`Phiên #${sessionId}`} onClose={onClose}>
+    <Sheet title={`Phiên #${sessionId}`} onClose={onClose} size={820}>
       {isLoading ? (
         <Loader size="sm" aria-label="Đang tải…" />
       ) : error && !data ? (
