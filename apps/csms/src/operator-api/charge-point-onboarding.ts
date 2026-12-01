@@ -21,7 +21,7 @@ const LIFECYCLES: readonly string[] = [
 ];
 
 export interface OnboardingRoute {
-  kind: 'register' | 'registry' | 'activate' | 'models' | 'unassigned' | 'credential';
+  kind: 'register' | 'registry' | 'activate' | 'unassigned' | 'credential';
   /** `credential` only: the charge point id from the path. */
   chargePointId?: string;
   /** RolesGuard surface. */
@@ -42,8 +42,6 @@ export function matchOnboardingRoute(pathname: string, method?: string): Onboard
       role: 'operator_staff',
       methods: ['POST'],
     };
-  if (pathname === '/api/admin/v1/charge-point-models')
-    return { kind: 'models', role: 'admin', methods: ['GET'] };
   if (pathname === '/api/operator/v1/charge-points/unassigned')
     return { kind: 'unassigned', role: 'operator_staff', methods: ['GET'] };
   const credential = /^\/api\/operator\/v1\/charge-points\/([1-9][0-9]{0,18})\/credential$/.exec(
@@ -80,10 +78,6 @@ export async function runOnboardingRoute(
   announce: typeof announcePendingToSimulator = announcePendingToSimulator,
 ): Promise<OnboardingRouteResult> {
   if (route.kind === 'registry') return { status: 200, body: await listRegistry(db, query) };
-  if (route.kind === 'models') {
-    if ([...query.keys()].length) throw new AuthError(400, 'invalid_input');
-    return { status: 200, body: { items: await listModels(db) } };
-  }
   if (route.kind === 'unassigned' && !principal.operatorId) throw new AuthError(403, 'forbidden');
   if (route.kind === 'unassigned')
     return {
@@ -132,28 +126,6 @@ export async function runOnboardingRoute(
       return { status: error.status, body: { error: error.code, detail: error.message } };
     throw error;
   }
-}
-
-/** QA-17: danh mục model trụ cho ô chọn model ở màn đăng ký trụ (màn 29). */
-async function listModels(db: Db) {
-  const rows = (
-    await db.$client.query<{
-      code: string;
-      vendor: string;
-      series: string;
-      rated_power_kw: string;
-      connector_type: string;
-      connector_count: number;
-      min_voltage_v: number;
-      max_voltage_v: number;
-      max_current_a: number;
-    }>(
-      `SELECT code,vendor,series,rated_power_kw::text AS rated_power_kw,connector_type::text AS connector_type,
-         connector_count,min_voltage_v,max_voltage_v,max_current_a
-       FROM charge_point_models m ORDER BY m.series,m.rated_power_kw,m.code`,
-    )
-  ).rows;
-  return rows.map((r) => ({ ...r, rated_power_kw: Number(r.rated_power_kw) }));
 }
 
 /** OnboardResult on the wire; the password is in it once and is never logged. */

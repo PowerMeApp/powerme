@@ -25,6 +25,7 @@ import { and, eq, like, sql } from 'drizzle-orm';
 import { CONFIG, CsmsConfig } from '../config.js';
 import { DB, Db } from '../db/db.module.js';
 import {
+  type CatalogConnector,
   chargePointModels,
   chargePoints,
   connectors,
@@ -48,6 +49,7 @@ export type OnboardingErrorCode =
   | 'serial_not_registered'
   | 'already_onboarded'
   | 'unknown_model'
+  | 'model_inactive'
   | 'charge_point_not_found'
   | 'not_awaiting_connection'
   | 'operator_not_found'
@@ -64,6 +66,7 @@ export const ONBOARDING_ERROR_STATUS: Record<OnboardingErrorCode, 400 | 403 | 40
   serial_not_registered: 409,
   already_onboarded: 409,
   unknown_model: 400,
+  model_inactive: 409,
   charge_point_not_found: 404,
   not_awaiting_connection: 409,
   operator_not_found: 404,
@@ -139,6 +142,8 @@ interface CatalogModel {
   ratedPowerKw: string;
   connectorType: 'ccs2' | 'chademo' | 'gbt' | 'type2';
   connectorCount: number;
+  /** T173 (0039): guns in order; activation creates one connector per entry. */
+  connectors: CatalogConnector[];
 }
 
 export interface ConnectorInput {
@@ -188,13 +193,14 @@ export class ChargePointOnboardingService {
       throw new OnboardingError('invalid_input', 'serialNumber must be 3–25 chars [A-Za-z0-9._-]');
     }
     const lifecycle = this.policy.transition(null, 'REGISTER');
-    let catalog: { id: number; code: string; ratedPowerKw: string } | undefined;
+    let catalog: { id: number; code: string; ratedPowerKw: string; isActive: boolean } | undefined;
     if (input.modelCode !== undefined) {
       [catalog] = await this.db
         .select({
           id: chargePointModels.id,
           code: chargePointModels.code,
           ratedPowerKw: chargePointModels.ratedPowerKw,
+          isActive: chargePointModels.isActive,
         })
         .from(chargePointModels)
         .where(eq(chargePointModels.code, input.modelCode))
@@ -204,6 +210,9 @@ export class ChargePointOnboardingService {
           'unknown_model',
           `model ${input.modelCode} is not in the catalog`,
         );
+      // T173: a hidden model stays on charge points already registered, but takes no new ones.
+      if (!catalog.isActive)
+        throw new OnboardingError('model_inactive', `model ${input.modelCode} is hidden`);
     }
     if (input.siteId !== undefined) {
       const [site] = await this.db
@@ -481,7 +490,7 @@ export class ChargePointOnboardingService {
       const out: ProvisionedChargePoint[] = [];
       for (const item of items) {
         const [m] = await tx
-          .select({ id: chargePointModels.id })
+          .select({ id: chargePointModels.id, isActive: chargePointModels.isActive })
           .from(chargePointModels)
           .where(eq(chargePointModels.code, item.modelCode))
           .limit(1);
@@ -490,6 +499,8 @@ export class ChargePointOnboardingService {
             'unknown_model',
             `model ${item.modelCode} is not in the catalog`,
           );
+        if (!m.isActive)
+          throw new OnboardingError('model_inactive', `model ${item.modelCode} is hidden`);
         const catalog = await this.catalogModel(tx, m.id);
         const guns = this.connectorsFromModel(catalog, []);
         for (let k = 0; k < item.count; k++) {
@@ -636,6 +647,7 @@ export class ChargePointOnboardingService {
         ratedPowerKw: chargePointModels.ratedPowerKw,
         connectorType: chargePointModels.connectorType,
         connectorCount: chargePointModels.connectorCount,
+        connectors: chargePointModels.connectors,
       })
       .from(chargePointModels)
       .where(eq(chargePointModels.id, modelId))
@@ -645,34 +657,37 @@ export class ChargePointOnboardingService {
   }
 
   /**
-   * QA-17: súng của trụ có model = theo danh mục. Không gửi `connectors` → sinh đủ `connector_count`
-   * súng, mỗi súng tối đa `rated_power_kw` (hai súng dùng chung công suất trụ). Có gửi thì phải khớp
-   * model: đúng số súng, đúng loại đầu nối, kW không vượt công suất trụ (để màn 19 cũ vẫn chạy).
+   * QA-17 / T173: súng của trụ có model = theo danh mục. Không gửi `connectors` → sinh mỗi súng theo
+   * `connectors` của model (đúng loại từng súng, vd. YJ-EUG: CCS2 + GB/T), mỗi súng tối đa
+   * `rated_power_kw` (hai súng dùng chung công suất trụ). Có gửi thì phải khớp model: đúng số súng,
+   * đúng loại từng súng, kW không vượt công suất trụ.
    */
   private connectorsFromModel(m: CatalogModel, list: ConnectorInput[]): ConnectorInput[] {
     const rated = Number(m.ratedPowerKw);
+    const typeOf = (no: number) => m.connectors.find((g) => g.no === no)?.type;
     if (list.length === 0)
-      return Array.from({ length: m.connectorCount }, (_, i) => ({
-        connectorNo: i + 1,
-        connectorType: m.connectorType,
+      return m.connectors.map((g) => ({
+        connectorNo: g.no,
+        connectorType: g.type,
         maxPowerKw: rated,
       }));
     this.validateConnectors(list);
     const mismatch =
-      list.length !== m.connectorCount ||
+      list.length !== m.connectors.length ||
       list.some(
         (c) =>
-          (c.connectorType !== undefined && c.connectorType !== m.connectorType) ||
+          typeOf(c.connectorNo) === undefined ||
+          (c.connectorType !== undefined && c.connectorType !== typeOf(c.connectorNo)) ||
           (c.maxPowerKw != null && c.maxPowerKw > rated),
       );
     if (mismatch)
       throw new OnboardingError(
         'invalid_input',
-        `model ${m.code} has ${m.connectorCount} ${m.connectorType} connector(s) up to ${rated} kW`,
+        `model ${m.code} has ${m.connectors.map((g) => g.type).join(' + ')} up to ${rated} kW`,
       );
     return list.map((c) => ({
       connectorNo: c.connectorNo,
-      connectorType: m.connectorType,
+      connectorType: typeOf(c.connectorNo)!,
       maxPowerKw: c.maxPowerKw ?? rated,
     }));
   }
