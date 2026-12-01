@@ -20,7 +20,7 @@ export function FaultAlertsPage() {
   const open = useOperatorFaultsQuery({ status: 'open', page: 1 }, POLL);
   const waiting = useWaitingFaultReportsQuery({ page: 1 }, POLL);
   return (
-    <>
+    <div className="fault-alerts">
       <PageHeader crumbs={[{ label: 'Cảnh báo sự cố' }]} title="Cảnh báo sự cố" />
       <QueueSwitch
         label="Danh sách"
@@ -41,12 +41,12 @@ export function FaultAlertsPage() {
           },
         ]}
       />
-      <div hidden={view !== 'faults'}>
+      <div className="fault-view" hidden={view !== 'faults'}>
         <FaultTable />
       </div>
-      <div hidden={view !== 'waiting'}>
+      <div className="fault-view" hidden={view !== 'waiting'}>
         <WaitingReports />
       </div>
-    </>
+    </div>
   );
 }
