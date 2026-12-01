@@ -16,6 +16,7 @@ import { createDb, type Db } from '../src/db/db.module.js';
 import { ConnectionRegistry } from '../src/ocpp-gateway/connection-registry.js';
 import { hashChargePointPassword } from '../src/stations/charge-point-credential.js';
 import { FaultService } from '../src/stations/faults/fault.service.js';
+import { assignStaffSites } from './helpers/staff-sites.js';
 import { resetAndMigrate } from './helpers/apply-migrations.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
@@ -105,6 +106,8 @@ describeDb('WF-04 waiting driver reports (screen 21, BR-P42 read side)', () => {
       drivers.push(Number(u.id));
     }
 
+    // T209 (BR-P58): every Operator account needs its one site.
+    await assignStaffSites(db.$client);
     const config: CsmsConfig = {
       ...loadConfig({ DATABASE_URL }),
       consolePort: 0,

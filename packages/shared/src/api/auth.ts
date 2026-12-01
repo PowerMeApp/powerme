@@ -20,6 +20,10 @@ export interface DashboardUser {
   operator_id?: string;
   operator_name?: string;
   staff_role?: StaffRole;
+  /** T209 (BR-P58): the account's one site; null = not assigned (every other route is 403). */
+  site_id?: string | null;
+  site_code?: string | null;
+  site_name?: string | null;
 }
 
 export interface LoginResponse {

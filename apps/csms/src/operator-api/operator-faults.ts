@@ -118,6 +118,8 @@ export async function runFaultRoute(
   const actor: FaultActor = {
     userId: Number(principal.userId),
     operatorId: Number(principal.operatorId),
+    // T209 (BR-P58): the caller's one site.
+    siteId: Number(principal.siteId),
   };
   if (route.kind === 'list') {
     const [rows, total] = await Promise.all([
@@ -267,6 +269,7 @@ export async function runFaultReportRoute(
     (route.page - 1) * route.pageSize,
     REPORT_WINDOW_MS,
     at,
+    Number(principal.siteId),
   );
   return {
     items: items.map((g) => ({
@@ -299,7 +302,7 @@ export async function rejectWaitingFaultReport(db: Db, principal: Principal, id:
       SELECT r.connector_id::text FROM fault_reports r
       JOIN connectors c ON c.id=r.connector_id
       JOIN charge_points cp ON cp.id=c.charge_point_id JOIN sites st ON st.id=cp.site_id
-      WHERE r.id=${id} AND st.operator_id=${principal.operatorId}
+      WHERE r.id=${id} AND st.operator_id=${principal.operatorId} AND st.id=${principal.siteId}
       FOR NO KEY UPDATE OF c
     `)
     ).rows[0];

@@ -307,12 +307,19 @@ export class ChargePointOnboardingService {
   }
 
   async activate(staffUserId: number, chargePointId: number): Promise<OnboardResult> {
-    const operatorId = await this.operatorOf(staffUserId);
+    const { operatorId, siteId } = await this.staffScope(staffUserId);
     const [cp] = await this.db
       .select({ serial: chargePoints.serialNumber, siteId: sites.id })
       .from(chargePoints)
       .innerJoin(sites, eq(sites.id, chargePoints.siteId))
-      .where(and(eq(chargePoints.id, chargePointId), eq(sites.operatorId, operatorId)));
+      .where(
+        and(
+          eq(chargePoints.id, chargePointId),
+          eq(sites.operatorId, operatorId),
+          // T209 (BR-P58): an account with a site activates only there.
+          siteId === null ? undefined : eq(sites.id, siteId),
+        ),
+      );
     if (!cp) throw new OnboardingError('charge_point_not_found', 'Unknown assigned charge point');
     return this.onboard(
       staffUserId,
@@ -327,7 +334,7 @@ export class ChargePointOnboardingService {
     input: OnboardInput,
     assignedId?: number,
   ): Promise<OnboardResult> {
-    const operatorId = await this.operatorOf(staffUserId);
+    const { operatorId, siteId: ownSite } = await this.staffScope(staffUserId);
     const serialNumber = input.serialNumber?.trim() ?? '';
     // QA-17: danh sách rỗng chỉ hợp lệ với trụ đăng ký theo model (kiểm trong transaction).
     if (!Array.isArray(input.connectors)) this.validateConnectors(input.connectors);
@@ -342,7 +349,8 @@ export class ChargePointOnboardingService {
       this.reject(staffUserId, serialNumber, 'site_not_found');
       throw new OnboardingError('site_not_found', `site ${input.siteId} does not exist`);
     }
-    if (site.operatorId !== operatorId) {
+    // T209 (BR-P58): an account with a site onboards only into that site.
+    if (site.operatorId !== operatorId || (ownSite !== null && site.id !== ownSite)) {
       this.reject(staffUserId, serialNumber, 'site_of_other_operator');
       throw new OnboardingError('site_of_other_operator', 'site belongs to another operator');
     }
@@ -436,7 +444,7 @@ export class ChargePointOnboardingService {
    * Operator, only `awaiting_connection`: a charge point in service keeps its credential.
    */
   async reissueCredential(staffUserId: number, chargePointId: number): Promise<OnboardResult> {
-    const operatorId = await this.operatorOf(staffUserId);
+    const { operatorId, siteId } = await this.staffScope(staffUserId);
     const password = generateChargePointPassword();
     const passwordHash = await hashChargePointPassword(password);
     const cp = await this.db.transaction(async (tx) => {
@@ -447,14 +455,15 @@ export class ChargePointOnboardingService {
           displayCode: chargePoints.displayCode,
           lifecycle: chargePoints.lifecycle,
           operatorId: sites.operatorId,
+          siteId: sites.id,
         })
         .from(chargePoints)
         .innerJoin(sites, eq(sites.id, chargePoints.siteId))
         .where(eq(chargePoints.id, chargePointId))
         .for('update', { of: chargePoints })
         .limit(1);
-      // Another Operator's charge point looks the same as a missing one.
-      if (!row || row.operatorId !== operatorId)
+      // Another Operator's (T209: or another site's) charge point looks the same as a missing one.
+      if (!row || row.operatorId !== operatorId || (siteId !== null && row.siteId !== siteId))
         throw new OnboardingError(
           'charge_point_not_found',
           `charge point ${chargePointId} not found`,
@@ -777,8 +786,15 @@ export class ChargePointOnboardingService {
   }
 
   private async operatorOf(staffUserId: number): Promise<number> {
+    return (await this.staffScope(staffUserId)).operatorId;
+  }
+
+  /** The staff's Operator and (T209, BR-P58) assigned site; null site = not assigned yet. */
+  private async staffScope(
+    staffUserId: number,
+  ): Promise<{ operatorId: number; siteId: number | null }> {
     const [row] = await this.db
-      .select({ operatorId: operatorStaff.operatorId })
+      .select({ operatorId: operatorStaff.operatorId, siteId: operatorStaff.siteId })
       .from(operatorStaff)
       .innerJoin(users, eq(users.id, operatorStaff.userId))
       .where(and(eq(operatorStaff.userId, staffUserId), eq(users.accountStatus, 'active')))
@@ -789,7 +805,7 @@ export class ChargePointOnboardingService {
         `user ${staffUserId} is not active operator staff`,
       );
     }
-    return row.operatorId;
+    return row;
   }
 
   private reject(userId: number, serial: string, code: OnboardingErrorCode): void {

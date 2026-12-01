@@ -180,9 +180,12 @@ Thứ tự:
      tiếp, không chờ token hết hạn — TC-F13-03);
    - Admin thiếu dòng `admins` → 403 `forbidden`;
    - nhân viên không còn dòng `operator_staff`, hoặc `operator_id` trong DB khác claim (bị chuyển
-     Operator) → **401** (đăng nhập lại); Operator ≠ `active` → **403 `operator_inactive`**.
+     Operator) → **401** (đăng nhập lại); Operator ≠ `active` → **403 `operator_inactive`**;
+   - T209 (BR-P58, 02/12): cùng lần đọc lấy `operator_staff.site_id` — trạm duy nhất của tài khoản.
+     `site_id` NULL (Admin chưa giao trạm) → **403 `site_not_assigned`** trên mọi route `/operator/v1`
+     trừ `/me` (kiểm sau guard, trước khi khớp route; route onboarding, specs, simulator cũng vậy).
 
-Phạm vi Operator của mọi route `/operator/v1` lấy từ lần đọc DB ở bước 3, **không bao giờ từ token,
+Phạm vi Operator và trạm của mọi route `/operator/v1` lấy từ lần đọc DB ở bước 3, **không bao giờ từ token,
 query hay body** — đúng cách `ChargePointOnboardingService` và `SessionReviewService` đang làm. Mỗi
 request vì vậy tốn thêm một truy vấn (ADR-0018 "Mất").
 
@@ -204,6 +207,13 @@ tiếng Việt); 500 → `internal_error`. Mọi response có `Cache-Control: no
 gửi header `WWW-Authenticate`.
 
 ### 2.3 Phạm vi dữ liệu theo operator
+
+**Từ T209 (BR-P58, quyết định của Ân 01/12/2026): phạm vi là MỘT TRẠM.** Mỗi trạm có tối đa một tài
+khoản Operator (`operator_staff.site_id`, UNIQUE, migration 0041); tài khoản chỉ thấy và chỉ tác động
+lên trụ của trạm đó. Id thuộc trạm khác — kể cả trạm khác của cùng đơn vị — trả **404 `not_found`**
+như không tồn tại; tham số `site_id` (lọc `charge-points`, `revenue`) khác trạm của mình cũng **404**
+(trước T209: kết quả rỗng 200). Bảng route và cách lọc: mục "T209" cuối file. Đoạn dưới là quy tắc
+cũ theo đơn vị, vẫn đúng ở mức đơn vị (trạm luôn thuộc đơn vị của tài khoản).
 
 Mọi route `/operator/v1` chỉ trả và chỉ cho tác động lên trụ thuộc site của operator người gọi
 (BR-P11, BR-P16). Tài nguyên của operator khác trả **404 `not_found`** như không tồn tại
@@ -435,18 +445,26 @@ simulator (`SIMULATOR_HMI_URL`) thì như QA-16: từng trụ hiện "Chờ kíc
 | `POST /operator/v1/sessions/{id}/recover-stop` | operator_staff | BR-P01, T72, BE-17 | **service** `recoverStop` · Trí | 202 |
 | `POST /operator/v1/sessions/{id}/tariff-boundary` | operator_staff | BR-P02, BR-P45, T72 | **service** `recordTariffBoundary` · Trí | 204 |
 
-### 3.6 Biểu giá và khuyến mãi (6)
+### 3.6 Biểu giá và khuyến mãi (8)
+
+**T209 (02/12, OpenAPI 0.15.0):** Operator chỉ **xem** giá (`GET`); PUT / POST / PATCH trên đường dẫn
+operator → **403 `forbidden`**. Admin ghi giá của từng đơn vị dưới `/admin/v1/operators/{operatorId}/…`
+cùng body, cùng kết quả, cùng mã lỗi như bốn dòng ghi bên dưới (logic FE-06 giữ nguyên, chỉ đổi người
+gọi); đơn vị không có → 404 `operator_not_found`. Cách tính giá không đổi.
 
 | Endpoint | Role | UC / FR / BR | Trạng thái · người làm | Ghi chú |
 |---|---|---|---|---|
-| `GET /operator/v1/tariffs` | operator_staff | UC-OPS-06, FR-12, BR-P02 | **implemented** FE-06 · Nghĩa · `operator-pricing.ts` | bản đang hiệu lực + bản sắp hiệu lực; `at` (ngày, mặc định hôm nay giờ VN); theo operator, 3 band |
-| `PUT /operator/v1/tariffs` | operator_staff | UC-OPS-06, BR-P02, BR-P45 | **implemented** FE-06 · Nghĩa · `operator-pricing.ts` | phủ kín 24 h, không chồng (400 `tariff_gap_or_overlap`); `effective_from` ≥ hôm nay (400 `effective_from_in_past`); không sửa bản cũ (chỉ đặt `effective_to`); bản chưa hiệu lực từ ngày đó trở đi bị thay; bản bắt đầu hôm nay đã có phiên dùng → 409 `schedule_in_use`; `Idempotency-Key` nhận nhưng không lưu |
-| `GET /operator/v1/promotions` | operator_staff | UC-OPS-07, FR-12 | **implemented** FE-06 · Nghĩa | `active`, `page`/`page_size`; `active` tính từ `valid_from ≤ now < valid_to` |
-| `POST /operator/v1/promotions` | operator_staff | UC-OPS-07 | **implemented** FE-06 · Nghĩa | mã duy nhất toàn nền tảng (409 `promotion_code_taken`); chỉ lưu, chưa áp dụng khi tính tiền (K6) |
-| `PATCH /operator/v1/promotions/{id}` | operator_staff | UC-OPS-07 | **implemented** FE-06 · Nghĩa | loại, giá trị, thời gian; không đổi mã; đã hết hạn → 409 `promotion_expired`; của operator khác → 404 |
-| `POST /operator/v1/promotions/{id}/deactivate` | operator_staff | UC-OPS-07 | **implemented** FE-06 · Nghĩa | `valid_to = now()` (bảng không có cột active); chưa bắt đầu thì `valid_from` lùi về trước đó; đã hết hạn → 409 `promotion_expired` |
+| `GET /operator/v1/tariffs` | operator_staff | UC-OPS-06, FR-12, BR-P02 | **implemented** FE-06 · Nghĩa · `operator-pricing.ts` | bản đang hiệu lực + bản sắp hiệu lực; `at` (ngày, mặc định hôm nay giờ VN); 3 band; không `site_id` = biểu chung của đơn vị, `site_id` = trạm của mình (QA-29; trạm khác → 404, T209) |
+| `PUT /operator/v1/tariffs?site_id=` | operator_staff | UC-OPS-06, BR-P02, BR-P45, BR-P58 | **implemented** FE-06 · Nghĩa; QA-29 · Trí; T209 · Ân | biểu giá riêng cho **trạm của mình**, từ ngày mai; thiếu `site_id` → 400 `site_id_required` (biểu chung do Admin đặt); trạm khác → 404; các quy tắc khác như dòng Admin |
+| `GET /admin/v1/operators/{id}/tariffs` | admin | UC-OPS-06, BR-P58 | **implemented** T209 · Ân | như route operator, cho đơn vị `{id}`; `site_id` tùy chọn (mọi trạm của đơn vị) |
+| `PUT /admin/v1/operators/{id}/tariffs` (trước T209: `PUT /operator/v1/tariffs`) | admin | UC-OPS-06, BR-P02, BR-P45, BR-P58 | **implemented** FE-06 · Nghĩa · `operator-pricing.ts` | phủ kín 24 h, không chồng (400 `tariff_gap_or_overlap`); `effective_from` ≥ hôm nay (400 `effective_from_in_past`); không sửa bản cũ (chỉ đặt `effective_to`); bản chưa hiệu lực từ ngày đó trở đi bị thay; bản bắt đầu hôm nay đã có phiên dùng → 409 `schedule_in_use`; `Idempotency-Key` nhận nhưng không lưu |
+| `GET /operator/v1/promotions` | operator_staff | UC-OPS-07, FR-12 | **implemented** FE-06 · Nghĩa | `active`, `page`/`page_size`; `active` tính từ `valid_from ≤ now < valid_to`; chỉ xem (T209) |
+| `GET /admin/v1/operators/{id}/promotions` | admin | UC-OPS-07, BR-P58 | **implemented** T209 · Ân | như route operator, cho đơn vị `{id}` |
+| `POST /admin/v1/operators/{id}/promotions` (trước T209: `POST /operator/v1/promotions`) | admin | UC-OPS-07, BR-P58 | **implemented** FE-06 · Nghĩa | mã duy nhất toàn nền tảng (409 `promotion_code_taken`); chỉ lưu, chưa áp dụng khi tính tiền (K6) |
+| `PATCH /admin/v1/operators/{id}/promotions/{pid}` (trước T209: `PATCH /operator/v1/promotions/{id}`) | admin | UC-OPS-07, BR-P58 | **implemented** FE-06 · Nghĩa | loại, giá trị, thời gian; không đổi mã; đã hết hạn → 409 `promotion_expired`; của operator khác → 404 |
+| `POST /admin/v1/operators/{id}/promotions/{pid}/deactivate` (trước T209: `POST /operator/v1/promotions/{id}/deactivate`) | admin | UC-OPS-07, BR-P58 | **implemented** FE-06 · Nghĩa | `valid_to = now()` (bảng không có cột active); chưa bắt đầu thì `valid_from` lùi về trước đó; đã hết hạn → 409 `promotion_expired` |
 
-GET và PUT `/operator/v1/tariffs` nhận `site_id` tùy chọn. Trạm khác đơn vị trả 404. Giá riêng chỉ bắt đầu từ ngày mai (giờ Việt Nam). Khi chọn trạm, `source` cho biết giá đang dùng là giá của trạm hay giá chung.
+GET `/operator/v1/tariffs` và cả hai route tariffs của Admin nhận `site_id` tùy chọn; PUT của Operator bắt buộc `site_id` bằng trạm của tài khoản (T209). Trạm khác (khác đơn vị, hoặc với Operator là trạm khác trạm mình) trả 404. Giá riêng chỉ bắt đầu từ ngày mai (giờ Việt Nam). Khi chọn trạm, `source` cho biết giá đang dùng là giá của trạm hay giá chung.
 
 ### 3.7 Doanh thu, giao dịch và CSV (6)
 
@@ -467,9 +485,9 @@ thuộc Platform Administration; Operator xem doanh thu trạm mình qua `/opera
 | Endpoint | Role | UC / FR / BR | Trạng thái · người làm | Ghi chú |
 |---|---|---|---|---|
 | `GET /admin/v1/users` | admin | UC-ADM-01, FR-14, BR-P05 | **implemented** T161 · Nghĩa · `admin-users.ts` | lọc `role`, `account_status`, `operator_id`, `q`; xem §3.8b |
-| `POST /admin/v1/users` | admin | UC-ADM-01/02, BR-P16 | **implemented** FE-19 · Nghĩa · `admin-user-actions.ts` | chỉ `operator_staff`/`admin`; tài xế tự đăng ký (consent BR-P05) |
+| `POST /admin/v1/users` | admin | UC-ADM-01/02, BR-P16, BR-P58 | **implemented** FE-19 · Nghĩa · `admin-user-actions.ts` | chỉ `operator_staff`/`admin`; tài xế tự đăng ký (consent BR-P05). T209: `operator_staff` bắt buộc `site_id` (trạm đã có tài khoản → 409 `site_has_operator`, không có → 404 `site_not_found`); đơn vị lấy theo trạm |
 | `GET /admin/v1/users/{id}` | admin | UC-ADM-01 | **implemented** FE-19 · Nghĩa | |
-| `PATCH /admin/v1/users/{id}` | admin | UC-ADM-01 | **implemented** FE-19 · Nghĩa | họ tên, điện thoại (chuẩn hoá BE-30, `null` xoá; trùng → 409 `phone_taken`) |
+| `PATCH /admin/v1/users/{id}` | admin | UC-ADM-01, BR-P58 | **implemented** FE-19 · Nghĩa | họ tên, điện thoại (chuẩn hoá BE-30, `null` xoá; trùng → 409 `phone_taken`). T209: `site_id` giao / đổi / bỏ (`null`) trạm của tài khoản Operator, 409 `site_has_operator` |
 | `PUT /admin/v1/users/{id}/role` | admin | UC-ADM-02, BR-P16 | **implemented** FE-19 · Nghĩa | một role mỗi user; tài xế không đổi role được (409) |
 | `POST /admin/v1/users/{id}/lock` | admin | UC-ADM-01, F-13 | **implemented** FE-19 · Nghĩa | `active → suspended`, có hiệu lực ở request kế tiếp |
 | `POST /admin/v1/users/{id}/unlock` | admin | UC-ADM-01, F-13 | **implemented** FE-19 · Nghĩa | `closed` không mở lại |
@@ -788,7 +806,16 @@ planned → done; bỏ hai route planned `top-ups/late-payments`, `e-invoices` (
 81 → 83, đã chạy 28 → 33, planned 28 → 25. Kèm sửa số của T206 #323 (`PATCH /admin/v1/charge-points/{id}`
 đã chạy, trước vẫn tính planned): đã chạy 33 → 34, planned 25 → 24.
 
-**83 endpoint** (bản 01/12 trước T189: 81; bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
+02/12 (T209, OpenAPI 0.15.0): bốn route ghi giá (`PUT tariffs`, `POST promotions`, `PATCH promotions/{id}`,
+`POST …/deactivate`) chuyển từ `/operator/v1` sang `/admin/v1/operators/{id}/…`, thêm hai `GET` cho Admin;
+83 → 85. Dòng "Biểu giá & khuyến mãi" của bảng còn ghi 6 planned từ trước FE-06 (đã chạy từ 25/11):
+sửa thành 8 đã chạy, nên đã chạy 34 → 42, planned 24 → 18. Operator: 41 → 37, Admin: 40 → 46.
+
+02/12 (T209 gộp với QA-29 của Trí, OpenAPI 0.15.0): `PUT /operator/v1/tariffs?site_id=` trở lại cho Operator,
+chỉ cho trạm của mình (biểu giá riêng của trạm); biểu chung vẫn do Admin. 85 → 86, đã chạy 42 → 43,
+Operator 37 → 38. Chưa đếm lại hai route QA-29 (`assignment-options`, `fault-reports/{id}/reject`).
+
+**86 endpoint** (bản 02/12 trước QA-29: 85; trước T209: 83; bản 01/12 trước T189: 81; bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
 công khai — hai route công khai duy nhất), 41 dưới `/api/operator/v1`, 40 dưới `/api/admin/v1`. So
 với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 
@@ -799,13 +826,13 @@ với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 | Giám sát & lệnh | 7 | 3 | 2 | 0 | 0 | 2 |
 | Sự cố | 7 | 3 | 4 | 0 | 0 | 0 |
 | Phiên, đối soát, T72 | 15 | 0 | 3 | 9 | 2 | 1 |
-| Biểu giá & khuyến mãi | 6 | 0 | 0 | 0 | 0 | 6 |
+| Biểu giá & khuyến mãi | 8 | 8 | 0 | 0 | 0 | 0 |
 | Doanh thu & giao dịch | 6 | 6 | 0 | 0 | 0 | 0 |
 | Tài khoản & role | 8 | 0 | 0 | 0 | 0 | 8 |
 | Thẻ RFID | 3 | 3 | 0 | 0 | 0 | 0 |
 | Tổng quan nền tảng | 5 | 0 | 5 | 0 | 0 | 0 |
 | Ngoại lệ thanh toán | 12 | 11 | 0 | 0 | 0 | 1 |
-| **Cộng** | **83** | **34** | **14** | **9** | **2** | **24** |
+| **Cộng** | **85** | **42** | **14** | **9** | **2** | **18** |
 
 ## 4. Doanh thu theo BR-P46
 
@@ -1165,11 +1192,11 @@ sửa test.
 | 39 | `POST /api/operator/v1/sessions/{sessionId}/recover-stop` | 401 | 403 | ✓ | 403 | service |
 | 40 | `POST /api/operator/v1/sessions/{sessionId}/tariff-boundary` | 401 | 403 | ✓ | 403 | service |
 | 41 | `GET /api/operator/v1/tariffs` | 401 | 403 | ✓ | 403 | implemented (FE-06) |
-| 42 | `PUT /api/operator/v1/tariffs` | 401 | 403 | ✓ | 403 | implemented (FE-06) |
+| 42 | `PUT /api/admin/v1/operators/{operatorId}/tariffs` | 401 | 403 | 403 | ✓ | implemented (T209; trước là `PUT /api/operator/v1/tariffs`) |
 | 43 | `GET /api/operator/v1/promotions` | 401 | 403 | ✓ | 403 | implemented (FE-06) |
-| 44 | `POST /api/operator/v1/promotions` | 401 | 403 | ✓ | 403 | implemented (FE-06) |
-| 45 | `PATCH /api/operator/v1/promotions/{promotionId}` | 401 | 403 | ✓ | 403 | implemented (FE-06) |
-| 46 | `POST /api/operator/v1/promotions/{promotionId}/deactivate` | 401 | 403 | ✓ | 403 | implemented (FE-06) |
+| 44 | `POST /api/admin/v1/operators/{operatorId}/promotions` | 401 | 403 | 403 | ✓ | implemented (T209; trước là route operator) |
+| 45 | `PATCH /api/admin/v1/operators/{operatorId}/promotions/{promotionId}` | 401 | 403 | 403 | ✓ | implemented (T209; trước là route operator) |
+| 46 | `POST /api/admin/v1/operators/{operatorId}/promotions/{promotionId}/deactivate` | 401 | 403 | 403 | ✓ | implemented (T209; trước là route operator) |
 | 47 | `GET /api/operator/v1/revenue` | 401 | 403 | ✓ | 403 | planned |
 | 48 | `GET /api/operator/v1/revenue.csv` | 401 | 403 | ✓ | 403 | planned |
 | 49 | `GET /api/admin/v1/revenue` | 401 | 403 | 403 | ✓ | planned |
@@ -1209,6 +1236,15 @@ sửa test.
 | 79 | `GET /api/operator/v1/faults/stats` | 401 | 403 | ✓ | 403 | implemented |
 | 80 | `GET /api/admin/v1/faults/stats` | 401 | 403 | 403 | ✓ | implemented |
 | 81 | `GET /api/operator/v1/fault-reports` | 401 | 403 | ✓ | 403 | implemented |
+| 82 | `GET /api/admin/v1/operators/{operatorId}/tariffs` | 401 | 403 | 403 | ✓ | implemented (T209) |
+| 83 | `GET /api/admin/v1/operators/{operatorId}/promotions` | 401 | 403 | 403 | ✓ | implemented (T209) |
+| 84 | `PUT /api/operator/v1/tariffs` | 401 | 403 | ✓ | 403 | implemented (QA-29 + T209: chỉ `site_id` của trạm mình) |
+
+T209 (BR-P58): ✓ ở cột `operator_staff` nghĩa là tài khoản **đã được giao trạm**; tài khoản chưa giao
+trạm nhận 403 `site_not_assigned` ở mọi dòng `operator_staff` trừ `/me`. Test NFR-05 vì vậy giao cho
+tài khoản staff của nó một trạm. POST / PATCH lên `/api/operator/v1/promotions…` vẫn được RolesGuard nhận
+(route còn khai các method đó) rồi trả 403 `forbidden` (khuyến mãi: Operator chỉ xem). `PUT
+/api/operator/v1/tariffs` không có `site_id` trả 400 `site_id_required` (dòng 84).
 
 ## RFID credit protection — 27/11/2026
 
@@ -1231,3 +1267,28 @@ Giữ nguyên request_id khi gửi lại một thao tác. Doanh thu theo trạm 
 ### T206 — Đổi site trước khi kích hoạt
 
 Admin gửi `PATCH /api/admin/v1/charge-points/{id}` với đúng một trường `site_id` nguyên dương. Trả 200 kèm dòng sổ đăng ký; chọn lại cùng site giữ nguyên mã. Khi đổi site, trụ đã có mã in được cấp mã theo tỉnh của site đích, trụ chưa có mã sẽ nhận mã lúc kích hoạt. 400 cho query hoặc body sai; 401 thiếu token; 403 sai vai trò; 404 `site_not_found` hoặc `charge_point_not_found`; 409 `not_registered` nếu đã kích hoạt.
+
+### T209 — Một tài khoản Operator cho mỗi trạm (BR-P58, 02/12/2026)
+
+Quyết định của Ân 01/12/2026. Migration 0041: `operator_staff.site_id` (FK `sites`, NULL được) +
+UNIQUE (`site_id`). RolesGuard đọc `site_id` từ DB vào principal (không bao giờ từ request); tài khoản
+chưa giao trạm → 403 `site_not_assigned` trên mọi route `/api/operator/v1` trừ `/me`. `/me` trả thêm
+`site_id`, `site_code`, `site_name`.
+
+| Route operator | Cách lọc theo trạm |
+|---|---|
+| `GET /sites` | chỉ trạm của mình (1 dòng) |
+| `GET /charge-points`, `GET /charge-points/{id}`, `/metrics`, `/summary` | `charge_points.site_id` = trạm; `site_id` lọc khác trạm → 404 |
+| `GET /charge-points/unassigned`, `POST …/activate`, `POST …/credential` | trụ gán vào trạm của mình (service onboarding đọc `site_id` của tài khoản) |
+| `PUT …/specs`, `POST …/simulator` | trụ của trạm mình, khác → 404 |
+| `POST …/commands/driver|reset|stop`, `POST …/commands/start` | trụ của trạm mình, khác → 404 |
+| `GET /sessions?queue=`, `POST /sessions/{id}/assign|close|resolve` | phiên trên trụ của trạm mình (`lockOperatorSession` kiểm lại `site_id`) |
+| `GET /faults`, `POST /faults/{id}/…`, `GET /faults/stats`, `GET /fault-reports` | sự cố / báo cáo trên trụ của trạm mình |
+| `GET /revenue`, `GET /revenue.csv` | chỉ trạm mình; `site_id` khác → 404 |
+| `GET /tariffs`, `PUT /tariffs?site_id=` | xem biểu chung của đơn vị và biểu của trạm mình; ghi **chỉ biểu riêng của trạm mình** (QA-29 của Trí: trạm có biểu riêng đang hiệu lực thì dùng, không thì biểu chung); `site_id` trạm khác → 404 |
+| `GET /promotions`, `POST …/reject` báo cáo chờ | khuyến mãi theo đơn vị, chỉ xem; từ chối báo cáo tài xế chỉ trên trụ của trạm mình (QA-29) |
+| T177 `disable` / `enable` (khi có) | trụ của trạm mình |
+
+Admin: `POST /admin/v1/users` với `role = operator_staff` bắt buộc `site_id`; `PATCH /admin/v1/users/{id}`
+đổi hoặc bỏ trạm; `GET /admin/v1/users` trả `site_id`, `site_code`. Một trạm đã có tài khoản → 409
+`site_has_operator`. Test: `apps/csms/test/t209-operator-per-site.integration.test.ts` (TC-BRP58-01…06).

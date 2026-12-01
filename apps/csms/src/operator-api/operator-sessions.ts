@@ -91,19 +91,21 @@ export async function runSessionRoute(
   body?: Record<string, unknown>,
 ): Promise<unknown> {
   const operatorId = Number(principal.operatorId);
+  // T209 (BR-P58): the caller's one site; actions check it again in lockOperatorSession.
+  const siteId = Number(principal.siteId);
   const staffId = Number(principal.userId);
   return mapDecisionErrors(async () => {
     if (route.kind === 'list') {
       const rows =
         route.queue === 'unattributed'
-          ? (await requireUnattributed(deps).listPending(QUEUE_CAP, operatorId)).map(
+          ? (await requireUnattributed(deps).listPending(QUEUE_CAP, operatorId, siteId)).map(
               ({ operator_id: _op, station, ...r }) => ({
                 ...r,
                 session_id: String(r.session_id),
                 charge_point_serial: station,
               }),
             )
-          : (await requireReview(deps).listInReview(QUEUE_CAP, operatorId)).map(
+          : (await requireReview(deps).listInReview(QUEUE_CAP, operatorId, siteId)).map(
               ({ operator_id: _op, station, ...r }) => ({
                 ...r,
                 session_id: String(r.session_id),

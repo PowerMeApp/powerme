@@ -46,6 +46,7 @@ import { SessionStateMachine } from '../src/sessions/session-state-machine.js';
 import { SessionsService } from '../src/sessions/sessions.service.js';
 import { ChargePointAuthService } from '../src/stations/charge-point-auth.service.js';
 import { ChargePointOnboardingService } from '../src/stations/charge-point-onboarding.service.js';
+import { assignStaffSites } from './helpers/staff-sites.js';
 import { resetAndMigrate } from './helpers/apply-migrations.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
@@ -200,6 +201,8 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
       new ChargePointAuthService(db, BASE_CONFIG),
     );
     await ocpp.start();
+    // T209 (BR-P58): every Operator account needs its one site.
+    await assignStaffSites(db.$client);
     base = await startConsole({ admin: adminId, staff: staffId });
     for (const who of ['admin', 'staff']) {
       const login = await post(base, '/api/auth/v1/login', {

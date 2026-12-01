@@ -301,6 +301,35 @@ WHERE u.email = 'app.ds03@powerme.test'
   AND NOT EXISTS (SELECT 1 FROM loyalty_transactions lt WHERE lt.loyalty_account_id = la.id)
 ON CONFLICT ON CONSTRAINT loyalty_transactions_account_entry_no_key DO NOTHING;
 
+-- T209 (BR-P58, migration 0040): one Operator account per site, so the WF-05 rehearsal (QA-15:
+-- onboard a charge point into the empty site HCM-ONB-FPT-01) needs its own account. Same operator
+-- as staff.demo; no password here (public repo): scripts/seed-demo.mjs sets DEMO_STAFF_PASSWORD.
+INSERT INTO users (email, full_name, role, account_status)
+VALUES ('staff.onboard.demo@powerme.test', 'Staff Onboard Demo', 'operator_staff', 'active')
+ON CONFLICT ON CONSTRAINT users_email_key DO NOTHING;
+
+INSERT INTO operator_staff (user_id, operator_id, staff_role)
+SELECT u.id, o.id, 'manager'
+FROM users u CROSS JOIN operators o
+WHERE u.email = 'staff.onboard.demo@powerme.test' AND o.tax_code = '0312345678'
+ON CONFLICT (user_id) DO NOTHING;
+
+DO $seed$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = current_schema() AND table_name = 'operator_staff'
+               AND column_name = 'site_id') THEN
+    EXECUTE $sql$
+UPDATE operator_staff os SET site_id = s.id
+FROM users u, sites s
+WHERE u.id = os.user_id AND u.email = 'staff.onboard.demo@powerme.test'
+  AND s.site_code = 'HCM-ONB-FPT-01' AND os.site_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM operator_staff o2 WHERE o2.site_id = s.id);
+    $sql$;
+  END IF;
+END
+$seed$;
+
 UPDATE loyalty_accounts la
 SET points_balance = 600, updated_at = now()
 FROM users u

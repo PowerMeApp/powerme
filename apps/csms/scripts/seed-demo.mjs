@@ -57,6 +57,8 @@ export const MAX_DRIVER_PASSWORD_LENGTH = 128;
 /** Tài khoản dashboard mẫu của seed.sql (T128), dùng chung một mật khẩu DEMO_STAFF_PASSWORD. */
 export const ADMIN_DEMO_EMAIL = 'admin.demo@powerme.test';
 export const STAFF_DEMO_EMAIL = 'staff.demo@powerme.test';
+/** T209 (BR-P58): one Operator account per site; this one works on HCM-ONB-FPT-01 (seed-app.sql). */
+export const STAFF_ONBOARD_DEMO_EMAIL = 'staff.onboard.demo@powerme.test';
 
 /**
  * Mật khẩu trụ demo từ môi trường. Tên cũ DEMO_PILLAR_PASSWORD vẫn được đọc khi tên mới trống,
@@ -195,7 +197,7 @@ export async function seedApp(client, driverPassword, log = () => {}, hash = und
 export async function seedStaff(client, staffPassword, log = () => {}, hash = undefined) {
   const bad = checkStaffPassword(staffPassword);
   if (bad) throw new Error(bad);
-  const emails = `${ADMIN_DEMO_EMAIL}, ${STAFF_DEMO_EMAIL}`;
+  const emails = `${ADMIN_DEMO_EMAIL}, ${STAFF_DEMO_EMAIL}, ${STAFF_ONBOARD_DEMO_EMAIL}`;
   if (!staffPassword) {
     log(
       `CẢNH BÁO: DEMO_STAFF_PASSWORD trống — ${emails} chưa có mật khẩu, không đăng nhập dashboard ` +
@@ -204,18 +206,18 @@ export async function seedStaff(client, staffPassword, log = () => {}, hash = un
     return 0;
   }
   const hasher = hash ?? (await loadHasher());
-  // Một hash (một salt) cho cả hai: cùng mật khẩu, tài khoản mẫu.
+  // Một hash (một salt) cho cả ba: cùng mật khẩu, tài khoản mẫu.
   const passwordHash = await hasher(staffPassword);
   const upd = await client.query(
     `UPDATE users u SET password_hash = $1, updated_at = now()
       WHERE (u.email = $2 AND u.role = 'admin'
              AND EXISTS (SELECT 1 FROM admins a WHERE a.user_id = u.id))
-         OR (u.email = $3 AND u.role = 'operator_staff'
+         OR (u.email IN ($3, $4) AND u.role = 'operator_staff'
              AND EXISTS (SELECT 1 FROM operator_staff s WHERE s.user_id = u.id))`,
-    [passwordHash, ADMIN_DEMO_EMAIL, STAFF_DEMO_EMAIL],
+    [passwordHash, ADMIN_DEMO_EMAIL, STAFF_DEMO_EMAIL, STAFF_ONBOARD_DEMO_EMAIL],
   );
   log(
-    `đã đặt mật khẩu dashboard cho ${upd.rowCount}/2 tài khoản mẫu (${emails}; DEMO_STAFF_PASSWORD)`,
+    `đã đặt mật khẩu dashboard cho ${upd.rowCount}/3 tài khoản mẫu (${emails}; DEMO_STAFF_PASSWORD)`,
   );
   return upd.rowCount;
 }

@@ -2,6 +2,10 @@
  * FE-06 — screen 24 Pricing & Promotions (UC-OPS-06/07, BR-P02) over real HTTP (ConsoleServer) and
  * Postgres: tariff schedule per Operator (3 bands, full-day coverage, never editing a schedule that
  * has started) and promotion CRUD (stored only, K6). Operator staff only, scoped to their Operator.
+ * T209 (BR-P58): Operators only READ prices; writes go through the Admin routes
+ * /api/admin/v1/operators/{id}/… with the same bodies and answers. `call` sends a write made "as
+ * staff A / B" there with the Admin token for that Operator, so the FE-06 rules stay tested as they
+ * were; `call` with `asOperator` keeps the old path (403 since T209).
  * Needs DATABASE_URL; resets its schema.
  */
 import { randomBytes } from 'node:crypto';
@@ -13,6 +17,7 @@ import { ConsoleServer } from '../src/console/console.server.js';
 import { createDb, type Db } from '../src/db/db.module.js';
 import { ConnectionRegistry } from '../src/ocpp-gateway/connection-registry.js';
 import { hashChargePointPassword } from '../src/stations/charge-point-credential.js';
+import { assignStaffSites } from './helpers/staff-sites.js';
 import { resetAndMigrate } from './helpers/apply-migrations.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
@@ -44,11 +49,23 @@ describeDb('FE-06 operator pricing (screen 24, UC-OPS-06/07)', () => {
   const ops: Record<string, string> = {};
   const q = async (sql: string, params: unknown[] = []) =>
     (await db.$client.query(sql, params)).rows;
-  async function call(method: string, path: string, token?: string, body?: unknown) {
-    const r = await fetch(`${base}/api/operator/v1${path}`, {
+  async function call(
+    method: string,
+    path: string,
+    token?: string,
+    body?: unknown,
+    asOperator = false,
+  ) {
+    const owner = Object.keys(tokens).find((k) => k !== 'admin' && token && tokens[k] === token);
+    const viaAdmin = method !== 'GET' && owner !== undefined && !asOperator;
+    const url = viaAdmin
+      ? `${base}/api/admin/v1/operators/${ops[owner!]}${path}`
+      : `${base}/api/operator/v1${path}`;
+    const auth = viaAdmin ? tokens['admin'] : token;
+    const r = await fetch(url, {
       method,
       headers: {
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(auth ? { Authorization: `Bearer ${auth}` } : {}),
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
@@ -108,6 +125,8 @@ describeDb('FE-06 operator pricing (screen 24, UC-OPS-06/07)', () => {
     )[0].id;
     await q('INSERT INTO admins(user_id) VALUES($1)', [admin]);
 
+    // T209 (BR-P58): every Operator account needs its one site.
+    await assignStaffSites(db.$client);
     const config: CsmsConfig = {
       ...loadConfig({ DATABASE_URL }),
       consolePort: 0,
@@ -158,18 +177,16 @@ describeDb('FE-06 operator pricing (screen 24, UC-OPS-06/07)', () => {
     });
 
     it('scopes site schedules and uses the common tariff before their effective date', async () => {
-      const [{ id }] = await q(
-        "INSERT INTO sites(site_code,operator_id,site_name) VALUES('FE06-SITE',$1,'Site A') RETURNING id",
-        [ops['a']],
-      );
+      // T209: staff A works on its one site and writes that site's schedule itself.
+      const id = (await call('GET', '/me', tokens['a'])).body.site_id as string;
       const path = `/tariffs?site_id=${id}`;
       expect((await call('GET', path, tokens['b'])).status).toBe(404);
       const body = { effective_from: tomorrow, periods: NEW };
-      expect((await call('PUT', path, tokens['b'], body)).status).toBe(404);
+      expect((await call('PUT', path, tokens['b'], body, true)).status).toBe(404);
       expect(
-        (await call('PUT', path, tokens['a'], { ...body, effective_from: today })).status,
+        (await call('PUT', path, tokens['a'], { ...body, effective_from: today }, true)).status,
       ).toBe(400);
-      const saved = await call('PUT', path, tokens['a'], body);
+      const saved = await call('PUT', path, tokens['a'], body, true);
       expect(saved.status).toBe(200);
       expect(saved.body).toMatchObject({
         source: 'operator',
@@ -401,6 +418,16 @@ describeDb('FE-06 operator pricing (screen 24, UC-OPS-06/07)', () => {
     expect((await call('GET', '/tariffs')).status).toBe(401);
     expect((await call('GET', '/tariffs', tokens['admin'])).status).toBe(403);
     expect((await call('GET', '/promotions', tokens['admin'])).status).toBe(403);
+    // T209: promotions are read only for Operators (403); a tariff PUT must name the caller's own
+    // site (QA-29), the Operator default is the Admin's (400 site_id_required).
+    const put = await call('PUT', '/tariffs', tokens['a'], {}, true);
+    expect([put.status, put.body.error]).toEqual([400, 'site_id_required']);
+    for (const [method, path] of [
+      ['POST', '/promotions'],
+      ['PATCH', '/promotions/1'],
+      ['POST', '/promotions/1/deactivate'],
+    ] as const)
+      expect((await call(method, path, tokens['a'], {}, true)).status).toBe(403);
     expect((await call('DELETE', '/tariffs', tokens['a'])).status).toBe(405);
     expect((await call('GET', '/promotions/1/deactivate', tokens['a'])).status).toBe(405);
   });

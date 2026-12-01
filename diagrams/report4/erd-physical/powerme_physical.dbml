@@ -1,4 +1,8 @@
-// PowerMe — Physical ERD (PostgreSQL 16), 01/12/2026 (v1.6: synced with the DB of migrations 0000-0038 on main cf2d124:
+// PowerMe — Physical ERD (PostgreSQL 16), 02/12/2026 (v1.7: synced with the DB of migrations 0000-0041:
+// + charge_point_models.connectors / specs / is_active and two CHECKs (0039, T173), operator_staff.site_id with its FK
+// and UNIQUE (0041, T209 / BR-P58: one Operator account per site);
+// + tariff_periods.site_id with its FK, index and the UNIQUE NULLS NOT DISTINCT on (operator_id, site_id, ...) (0040, QA-29: site price schedule overrides the Operator default);
+// v1.6 01/12: synced with the DB of migrations 0000-0038 on main cf2d124:
 // + refunds.failure_reason (0032), users.token_version and driver_refresh_revocations (0033), charge_point_models and
 // charge_points.model_id (0034, QA-17), session_ev_charging_needs (0035, QA-18), credit_transactions.adjustment_reason (0036),
 // vehicle_models spec source columns (0037), T151 session-correction columns of credit_transactions (0038);
@@ -7,8 +11,8 @@
 // v1.4 26/11: synced with the DB of migrations 0000-0029 on main 20fa134:
 // v1.3 10/11: migration 0016 / T110 drops the RFID wallet card — rfid_card_kind 'wallet' and payment_mode 'station_wallet';
 // v1.2: synced with the DB of migrations 0000-0015, audit A5 / D20; v1.1 01/11: + refunds, R8).
-// 51 tables (+10 partitions; the migration runner's own _migrations table is not drawn), 550 columns, 36 enums,
-// 96 foreign keys. Paste into dbdiagram.io.
+// 51 tables (+10 partitions; the migration runner's own _migrations table is not drawn), 554 columns, 36 enums,
+// 97 foreign keys. Paste into dbdiagram.io.
 // Not expressible in DBML (see the migrations): sequences, partitions, partial / expression indexes, triggers.
 
 Project powerme {
@@ -257,10 +261,11 @@ Table operator_staff {
   user_id bigint [pk]
   operator_id bigint [not null, note: 'staff of exactly one operator (BR-P16)']
   staff_role staff_role [not null]
+  site_id bigint [unique, note: 'T209 (0041, BR-P58): the one site of this Operator account; NULL = not assigned yet']
   indexes {
     operator_id [name: 'operator_staff_operator_id_idx']
   }
-  Note: 'ISA subtype: staff of one operator (Station Owner); manager or technician.'
+  Note: 'ISA subtype: staff of one operator (Station Owner); manager or technician. Since 0041 one account per site (UNIQUE site_id).'
 }
 
 Table drivers {
@@ -380,7 +385,12 @@ Table charge_point_models {
   max_current_a integer [not null]
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
+  connectors jsonb [not null, note: '0039: guns in order [{no, type, max_current_a}], 1-2 items; activation creates the connectors from it']
+  specs jsonb [not null, default: `'{}'::jsonb`, note: '0039: catalogue specs for display only']
+  is_active boolean [not null, default: true, note: '0039: false = hidden from the model picker at registration']
   checks {
+    `((jsonb_typeof(connectors) = 'array'::text) AND (jsonb_array_length(connectors) >= 1) AND (jsonb_array_length(connectors) <= 2))` [name: 'charge_point_models_connectors_check']
+    `(jsonb_typeof(specs) = 'object'::text)` [name: 'charge_point_models_specs_check']
     `((code)::text ~ '^[A-Za-z0-9._-]{2,20}$')` [name: 'charge_point_models_code_check']
     `((display_prefix)::text ~ '^[A-Z0-9]{1,6}$')` [name: 'charge_point_models_display_prefix_check']
     `(rated_power_kw > 0)` [name: 'charge_point_models_rated_power_kw_check']
@@ -554,6 +564,7 @@ Table maintenance_tickets {
 Table tariff_periods {
   id bigint [pk, increment]
   operator_id bigint [not null]
+  site_id bigint [note: '0040 (QA-29): NULL = Operator default schedule; set = this site's own schedule, used instead of the default on days it is in force']
   band tariff_band [not null]
   time_start time [not null]
   time_end time [not null]
@@ -563,7 +574,8 @@ Table tariff_periods {
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
   indexes {
-    (operator_id, band, time_start, time_end, effective_from) [unique, name: 'tariff_periods_operator_band_range_key']
+    (operator_id, site_id, band, time_start, time_end, effective_from) [unique, name: 'tariff_periods_operator_band_range_key', note: 'NULLS NOT DISTINCT']
+    site_id [name: 'tariff_periods_site_id_idx']
   }
   checks {
     `((effective_to IS NULL) OR (effective_to >= effective_from))` [name: 'tariff_periods_effective_check']
@@ -1388,6 +1400,7 @@ Ref maintenance_tickets_fault_event_id_fkey: maintenance_tickets.fault_event_id 
 Ref meter_values_session_id_fkey: meter_values.session_id > sessions.id [delete: restrict]
 Ref ocpp_message_log_charge_point_id_fkey: ocpp_message_log.charge_point_id > charge_points.id
 Ref operator_staff_operator_id_fkey: operator_staff.operator_id > operators.id
+Ref operator_staff_site_id_fkey: operator_staff.site_id - sites.id
 Ref operator_staff_user_id_fkey: users.id - operator_staff.user_id [delete: cascade]
 Ref policy_templates_created_by_fkey: policy_templates.created_by > users.id
 Ref promotions_operator_id_fkey: promotions.operator_id > operators.id
@@ -1416,6 +1429,7 @@ Ref sessions_rfid_card_id_fkey: sessions.rfid_card_id > rfid_cards.id
 Ref sessions_vehicle_id_fkey: sessions.vehicle_id > vehicles.id
 Ref sites_operator_id_fkey: sites.operator_id > operators.id
 Ref tariff_periods_operator_id_fkey: tariff_periods.operator_id > operators.id [delete: cascade]
+Ref tariff_periods_site_id_fkey: tariff_periods.site_id > sites.id
 Ref top_ups_credit_account_id_fkey: top_ups.credit_account_id > credit_accounts.id
 Ref top_up_payment_conflicts_reviewed_by_fkey: top_up_payment_conflicts.reviewed_by > admins.user_id
 Ref top_up_payment_conflicts_top_up_id_fkey: top_up_payment_conflicts.top_up_id > top_ups.id

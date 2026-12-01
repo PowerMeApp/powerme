@@ -38,3 +38,4 @@ Dùng [_template.md](_template.md) làm khuôn.
 | [0024](0024-road-nearest-without-soc.md) | Bounded road-nearest suggestions without SoC | Accepted for local implementation | 29/11/2026 | Six straight-line candidates, actual Route distance order, explicit unavailable state and consent |
 
 | [0025](0025-arrival-soc-optional-energy.md) | Arrival SoC and optional target SoC | Accepted for local implementation | 30/11/2026 | Actual-route arrival forecasts, optional target and legacy-client compatibility |
+| [0026](0026-site-tariff-overrides-operator.md) | Site price schedule overrides the Operator default | Accepted | 02/12/2026 | Site schedule in force that day, else Operator default; site account writes its own site, Admin the default |

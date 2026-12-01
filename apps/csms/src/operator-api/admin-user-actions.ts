@@ -11,6 +11,13 @@
  * driver's role. A lock or role change takes effect on the next request: RolesGuard, the dashboard
  * refresh and the Driver API all re-read the account from the DB. The lock / unlock note is written
  * to the log with the acting Admin (there is no audit table, as for WF-02 D10).
+ *
+ * T209 (BR-P58, one Operator account per site): an operator_staff account is created FOR a site
+ * (`site_id` required; `operator_id` optional and, if sent, must be the site's Operator). The
+ * account belongs to the site's Operator. A site has at most one account (409 `site_has_operator`,
+ * also from the UNIQUE constraint of 0041 under a race); unknown site → 404 `site_not_found`.
+ * PATCH /users/{id} changes or clears (`null`) the site; PUT …/role to operator_staff takes an
+ * optional `site_id` (none = not assigned yet, the account gets 403 `site_not_assigned`).
  */
 import { Logger } from '@nestjs/common';
 import type { PoolClient } from 'pg';
@@ -70,19 +77,78 @@ function phone(v: unknown): string | null {
   return normalizePhoneNumber(v) ?? invalid();
 }
 
-/** Role fields of CreateStaffUserRequest / SetRoleRequest. */
-function roleFields(body: Record<string, unknown>) {
+/** A string id (contract) or a positive integer; `null` only where `nullable`. */
+function siteIdField(v: unknown, nullable: boolean): string | null {
+  if (v === null && nullable) return null;
+  if (typeof v === 'string' && ID_RE.test(v)) return v;
+  if (typeof v === 'number' && Number.isSafeInteger(v) && v > 0) return String(v);
+  return invalid();
+}
+
+interface RoleFields {
+  role: 'admin' | 'operator_staff';
+  operatorId: string | null;
+  staffRole: string | null;
+  siteId: string | null;
+}
+
+/** Role fields of CreateStaffUserRequest / SetRoleRequest. `siteRequired`: create (T209). */
+function roleFields(body: Record<string, unknown>, siteRequired: boolean): RoleFields {
   const role = body['role'];
   if (role === 'admin') {
-    if (body['operator_id'] !== undefined || body['staff_role'] !== undefined) invalid();
-    return { role, operatorId: null, staffRole: null } as const;
+    if (
+      body['operator_id'] !== undefined ||
+      body['staff_role'] !== undefined ||
+      body['site_id'] !== undefined
+    )
+      invalid();
+    return { role, operatorId: null, staffRole: null, siteId: null };
   }
   if (role !== 'operator_staff') return invalid();
   const operatorId = body['operator_id'];
   const staffRole = body['staff_role'];
-  if (typeof operatorId !== 'string' || !ID_RE.test(operatorId)) invalid();
+  if (operatorId !== undefined && (typeof operatorId !== 'string' || !ID_RE.test(operatorId)))
+    invalid();
   if (typeof staffRole !== 'string' || !STAFF_ROLES.includes(staffRole)) invalid();
-  return { role, operatorId, staffRole } as const;
+  let siteId: string | null = null;
+  if (body['site_id'] !== undefined) siteId = siteIdField(body['site_id'], !siteRequired);
+  else if (siteRequired) invalid();
+  // Without a site the Operator must be named (role change to a not-yet-assigned account).
+  if (siteId === null && operatorId === undefined) invalid();
+  return { role, operatorId: (operatorId as string | undefined) ?? null, staffRole, siteId };
+}
+
+/**
+ * T209: the site exists (404 `site_not_found`) and has no other Operator account (409
+ * `site_has_operator`); returns its Operator. Locks the site row so it cannot move meanwhile.
+ */
+async function claimSite(client: PoolClient, siteId: string, userId: string | null) {
+  const site = (
+    await client.query<{ operator_id: string }>(
+      'SELECT operator_id::text AS operator_id FROM sites WHERE id=$1 FOR KEY SHARE',
+      [siteId],
+    )
+  ).rows[0];
+  if (!site) throw new AuthError(404, 'site_not_found');
+  const taken = await client.query(
+    'SELECT 1 FROM operator_staff WHERE site_id=$1 AND ($2::bigint IS NULL OR user_id<>$2)',
+    [siteId, userId],
+  );
+  if (taken.rowCount) throw new AuthError(409, 'site_has_operator');
+  return site.operator_id;
+}
+
+/** Operator of a staff account = the site's; a different `operator_id` in the body is 409. */
+async function staffOperator(
+  client: PoolClient,
+  f: RoleFields,
+  userId: string | null,
+): Promise<RoleFields> {
+  if (f.role !== 'operator_staff' || f.siteId === null) return f;
+  const operatorId = await claimSite(client, f.siteId, userId);
+  if (f.operatorId !== null && f.operatorId !== operatorId)
+    throw new AuthError(409, 'site_of_other_operator');
+  return { ...f, operatorId };
 }
 
 async function readUser(client: Pick<PoolClient, 'query'>, id: string) {
@@ -99,6 +165,8 @@ function uniqueError(error: unknown): never {
     throw new AuthError(409, 'email_taken');
   if (c.code === '23505' && c.constraint === 'users_phone_number_key')
     throw new AuthError(409, 'phone_taken');
+  if (c.code === '23505' && c.constraint === 'operator_staff_site_id_key')
+    throw new AuthError(409, 'site_has_operator');
   throw error;
 }
 
@@ -109,14 +177,14 @@ async function requireOperator(client: PoolClient, operatorId: string | null) {
 }
 
 /** Puts the user's role rows in line with `role` (BR-P16: exactly one role). */
-async function setRoleRows(client: PoolClient, userId: string, f: ReturnType<typeof roleFields>) {
+async function setRoleRows(client: PoolClient, userId: string, f: RoleFields) {
   await client.query('DELETE FROM admins WHERE user_id=$1', [userId]);
   await client.query('DELETE FROM operator_staff WHERE user_id=$1', [userId]);
   if (f.role === 'admin') await client.query('INSERT INTO admins(user_id) VALUES($1)', [userId]);
   else
     await client.query(
-      'INSERT INTO operator_staff(user_id,operator_id,staff_role) VALUES($1,$2,$3)',
-      [userId, f.operatorId, f.staffRole],
+      'INSERT INTO operator_staff(user_id,operator_id,staff_role,site_id) VALUES($1,$2,$3,$4)',
+      [userId, f.operatorId, f.staffRole, f.siteId],
     );
 }
 
@@ -153,18 +221,20 @@ async function createUser(db: Db, body: Record<string, unknown>) {
     'role',
     'operator_id',
     'staff_role',
+    'site_id',
     'initial_password',
   ]);
   const email = text(body['email'], 3, 254).toLowerCase();
   if (!EMAIL_RE.test(email)) invalid();
   const fullName = text(body['full_name'], 1, 100);
   const phoneNumber = body['phone_number'] === undefined ? null : phone(body['phone_number']);
-  const f = roleFields(body);
+  const fields = roleFields(body, true);
   const password = body['initial_password'];
   if (typeof password !== 'string' || password.length < 8 || password.length > 128) invalid();
   const hash = await hashChargePointPassword(password);
   try {
     return await chargeTransaction(db, async (client) => {
+      const f = await staffOperator(client, fields, null);
       await requireOperator(client, f.operatorId);
       const taken = await client.query('SELECT 1 FROM users WHERE lower(email)=$1 LIMIT 1', [
         email,
@@ -187,12 +257,23 @@ async function createUser(db: Db, body: Record<string, unknown>) {
 }
 
 async function patchUser(db: Db, id: string, body: Record<string, unknown>) {
-  onlyKeys(body, ['full_name', 'phone_number'], true);
+  onlyKeys(body, ['full_name', 'phone_number', 'site_id'], true);
+  // T209: change (an id) or clear (null) the site of an operator_staff account.
+  const siteId = body['site_id'] === undefined ? undefined : siteIdField(body['site_id'], true);
   const fullName = body['full_name'] === undefined ? undefined : text(body['full_name'], 1, 100);
   const phoneNumber = body['phone_number'] === undefined ? undefined : phone(body['phone_number']);
   try {
     return await chargeTransaction(db, async (client) => {
-      await readUser(client, id);
+      const current = await readUser(client, id);
+      if (siteId !== undefined) {
+        if (current.role !== 'operator_staff') invalid();
+        // The account follows the site's Operator (staff moved to another Operator log in again).
+        const operatorId = siteId === null ? null : await claimSite(client, siteId, id);
+        await client.query(
+          'UPDATE operator_staff SET site_id=$2,operator_id=coalesce($3,operator_id) WHERE user_id=$1',
+          [id, siteId, operatorId],
+        );
+      }
       await client.query(
         `UPDATE users SET full_name=coalesce($2,full_name),
            phone_number=CASE WHEN $3::boolean THEN $4 ELSE phone_number END, updated_at=now()
@@ -208,12 +289,13 @@ async function patchUser(db: Db, id: string, body: Record<string, unknown>) {
 }
 
 async function setRole(db: Db, adminId: string, id: string, body: Record<string, unknown>) {
-  onlyKeys(body, ['role', 'operator_id', 'staff_role']);
-  const f = roleFields(body);
+  onlyKeys(body, ['role', 'operator_id', 'staff_role', 'site_id']);
+  const fields = roleFields(body, false);
   return chargeTransaction(db, async (client) => {
     const current = await readUser(client, id);
     if (current.role === 'driver') throw new AuthError(409, 'role_change_not_allowed');
     if (id === adminId) throw new AuthError(409, 'cannot_change_own_role');
+    const f = await staffOperator(client, fields, id);
     await requireOperator(client, f.operatorId);
     await client.query('UPDATE users SET role=$2, updated_at=now() WHERE id=$1', [id, f.role]);
     await setRoleRows(client, id, f);

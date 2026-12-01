@@ -132,6 +132,7 @@ export async function runSpecsRoute(
       Number(chargePointId),
       Number(principal.operatorId),
       input,
+      Number(principal.siteId),
     );
     logger.log(
       `specs updated: charge point ${chargePointId} by staff ${principal.userId}: ${result.changes.join('; ') || 'không đổi'}`,
@@ -144,7 +145,14 @@ export async function runSpecsRoute(
   }
 }
 
-async function updateSpecs(db: Db, id: number, operatorId: number, input: SpecsInput) {
+async function updateSpecs(
+  db: Db,
+  id: number,
+  operatorId: number,
+  input: SpecsInput,
+  /** T209 (BR-P58): the manager's one site. */
+  siteId: number,
+) {
   return db.transaction(async (tx) => {
     const [cp] = await tx
       .select({
@@ -153,14 +161,15 @@ async function updateSpecs(db: Db, id: number, operatorId: number, input: SpecsI
         modelId: chargePoints.modelId,
         ratedPowerKw: chargePoints.ratedPowerKw,
         operatorId: sites.operatorId,
+        siteId: sites.id,
       })
       .from(chargePoints)
       .innerJoin(sites, eq(sites.id, chargePoints.siteId))
       .where(eq(chargePoints.id, id))
       .for('update', { of: chargePoints })
       .limit(1);
-    // Trụ của Operator khác trông như trụ không tồn tại.
-    if (!cp || cp.operatorId !== operatorId)
+    // Trụ của Operator khác (T209: hay trạm khác) trông như trụ không tồn tại.
+    if (!cp || cp.operatorId !== operatorId || cp.siteId !== siteId)
       throw new SpecsError(404, 'charge_point_not_found', `Không có trụ ${id}`);
     if (!EDITABLE_LIFECYCLES.includes(cp.lifecycle))
       throw new SpecsError(409, 'invalid_lifecycle', `Trụ đang ở trạng thái ${cp.lifecycle}`);

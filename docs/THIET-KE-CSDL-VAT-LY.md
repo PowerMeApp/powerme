@@ -150,7 +150,8 @@ Mọi FK "tới tài xế" trong schema trỏ vào `drivers.user_id`, không tr�
 Cột: `user_id` (PK, FK → `users`, `ON DELETE CASCADE`). Migration backfill từ `users.role = 'admin'`. **Quy ước:** mọi nơi tạo user admin phải chèn thêm một dòng `admins` cùng transaction (hiện chỉ test và công cụ seed ngoài repo; `demo/seed.sql` không tạo admin). Lý do tồn tại: FK "chỉ Admin" (vd `policy_templates.created_by`, B1 — Nghĩa, chưa làm) có đích thật thay vì dựa vào `role`. `policy_templates.created_by` vẫn → `users` cho tới khi B1 xong.
 
 **`operator_staff`** — mở rộng của `users` khi `role = operator_staff`.
-Cột: `user_id` (PK, FK → `users`), `operator_id` (FK → `operators`), `staff_role` (`manager` · `technician`).
+Cột: `user_id` (PK, FK → `users`), `operator_id` (FK → `operators`), `staff_role` (`manager` · `technician`), `site_id` (FK → `sites`, null được; 0041 / T209).
+UNIQUE `operator_staff_site_id_key (site_id)` (0041, BR-P58): một trạm tối đa một tài khoản Operator; NULL = chưa giao trạm (nhiều NULL được), tài khoản đó bị 403 `site_not_assigned` ở operator API. Trạm phải thuộc `operator_id` của tài khoản: Admin API giữ (giao trạm thì `operator_id` theo đơn vị của trạm), DB không có CHECK. Nhật ký: `docs/NHAT-KY-MIGRATION-0041.md`.
 Các FK "người xử lý" (`fault_events.acknowledged_by`, `fault_reports.cleared_by`, `maintenance_tickets.assigned_to`) trỏ vào đây.
 
 **`driver_refresh_revocations`** (0033 / BE-49) — refresh token bị thu hồi khi tài xế đăng xuất một thiết bị. Mỗi lần đăng nhập là một phiên thiết bị: `jti` của refresh token, chép vào claim `sid` của access token; Driver API từ chối token có `jti`/`sid` nằm ở bảng này.
