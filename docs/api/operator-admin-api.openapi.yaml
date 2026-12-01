@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.15.0
+  version: 0.16.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -755,18 +755,23 @@ paths:
       tags: [onboarding]
       operationId: disableChargePoint
       x-roles: [operator_staff]
-      x-status: planned
-      x-source: 'ChargePointLifecyclePolicy (STM-3 #4) — chỉ có policy, chưa có service ghi DB'
+      x-status: implemented
+      x-source: 'operator-api/charge-point-onboarding.ts → ChargePointOnboardingService.setInService (T177)'
       x-owner: Ân
-      x-refs: [UC-OPS-02, 'STM-3 #4', ADR-0016 D-C, BR-P07]
+      x-refs: [UC-OPS-02, 'STM-3 #4', ADR-0016 D-C, BR-P07, BR-P58]
       summary: Đưa trụ ra khỏi vận hành (in_service → disabled)
+      description: |
+        Chỉ trụ thuộc trạm của tài khoản (T209); trụ khác → 404. Lifecycle cũ `offline` tính như
+        `in_service`. Trụ `disabled` vẫn được nối OCPP nhưng không hiện cho tài xế (tìm trạm, mã in /
+        QR) và không bắt đầu sạc được (app hoặc dashboard → 409 `connector_unavailable`; thẻ RFID →
+        OCPP `Authorize` `Invalid`). Không gửi `ChangeAvailability` xuống trụ.
       parameters:
         - $ref: '#/components/parameters/chargePointId'
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/NoteRequest' }
+            schema: { $ref: '#/components/schemas/LifecycleNoteRequest' }
       responses:
         '200':
           description: Vòng đời mới
@@ -777,25 +782,32 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { $ref: '#/components/responses/InvalidTransition' }
+        '409':
+          description: |
+            `invalid_transition` — trụ không ở `in_service`;
+            `session_running` — trụ có phiên chưa kết thúc hoặc lệnh bắt đầu sạc đang chờ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /operator/v1/charge-points/{chargePointId}/enable:
     post:
       tags: [onboarding]
       operationId: enableChargePoint
       x-roles: [operator_staff]
-      x-status: planned
-      x-source: 'ChargePointLifecyclePolicy (STM-3 #5)'
+      x-status: implemented
+      x-source: 'operator-api/charge-point-onboarding.ts → ChargePointOnboardingService.setInService (T177)'
       x-owner: Ân
-      x-refs: [UC-OPS-02, 'STM-3 #5', ADR-0016 D-C]
+      x-refs: [UC-OPS-02, 'STM-3 #5', ADR-0016 D-C, BR-P58]
       summary: Đưa trụ trở lại vận hành (disabled → in_service)
+      description: Chỉ trụ thuộc trạm của tài khoản (T209); trụ khác → 404.
       parameters:
         - $ref: '#/components/parameters/chargePointId'
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/NoteRequest' }
+            schema: { $ref: '#/components/schemas/LifecycleNoteRequest' }
       responses:
         '200':
           description: Vòng đời mới
@@ -4240,6 +4252,12 @@ components:
       required: [note]
       properties:
         note: { type: string, minLength: 1, maxLength: 500, description: 'Lý do / bằng chứng, ghi vào lịch sử' }
+    LifecycleNoteRequest:
+      type: object
+      additionalProperties: false
+      description: 'T177: lý do tuỳ chọn; chỉ ghi vào log CSMS (chưa có bảng lịch sử lifecycle)'
+      properties:
+        note: { type: string, minLength: 1, maxLength: 500 }
     OperatorRef:
       type: object
       required: [id, legal_name]

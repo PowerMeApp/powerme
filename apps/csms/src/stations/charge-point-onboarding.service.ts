@@ -55,7 +55,9 @@ export type OnboardingErrorCode =
   | 'not_awaiting_connection'
   | 'operator_not_found'
   | 'operator_not_active'
-  | 'site_code_exists';
+  | 'site_code_exists'
+  | 'invalid_transition'
+  | 'session_running';
 
 /** HTTP status for each error (SD-5a: 403 / 409); used by the console routes (T119). */
 export const ONBOARDING_ERROR_STATUS: Record<OnboardingErrorCode, 400 | 403 | 404 | 409> = {
@@ -74,7 +76,15 @@ export const ONBOARDING_ERROR_STATUS: Record<OnboardingErrorCode, 400 | 403 | 40
   operator_not_found: 404,
   operator_not_active: 409,
   site_code_exists: 409,
+  invalid_transition: 409,
+  session_running: 409,
 };
+
+/** T177: answer of disable / enable (contract LifecycleResult). */
+export interface LifecycleResult {
+  chargePointId: number;
+  lifecycle: ChargePointLifecycle;
+}
 
 /** QA-25: site Admin tạo mới cho một đơn vị vận hành. */
 export interface NewSiteInput {
@@ -490,6 +500,81 @@ export class ChargePointOnboardingService {
       identity: cp.serialNumber,
       password,
     };
+  }
+
+  /**
+   * T177 (UC-OPS-02, STM-3 #4 DISABLE / #5 ENABLE): the caller's site takes a charge point out of
+   * service or returns it. A disabled charge point may stay connected (mayConnect) but drivers no
+   * longer see or start it: station search, QR lookup and start all require `in_service`.
+   *
+   * Locks the charge point's connectors, then the charge point: a driver start locks the connector
+   * row, so a start already in flight finishes first and its intent then blocks DISABLE. DISABLE is
+   * refused while a session is open or an app/dashboard start is pending (409 session_running).
+   * Another site's charge point looks the same as a missing one (404). There is no lifecycle history
+   * table yet, so the note goes to the CSMS log only.
+   */
+  async setInService(
+    staffUserId: number,
+    chargePointId: number,
+    event: 'DISABLE' | 'ENABLE',
+    note?: string,
+  ): Promise<LifecycleResult> {
+    const { operatorId, siteId } = await this.staffScope(staffUserId);
+    const result = await this.db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select id from connectors where charge_point_id = ${chargePointId} order by id for update`,
+      );
+      const [row] = await tx
+        .select({
+          id: chargePoints.id,
+          serialNumber: chargePoints.serialNumber,
+          lifecycle: chargePoints.lifecycle,
+          operatorId: sites.operatorId,
+          siteId: sites.id,
+        })
+        .from(chargePoints)
+        .innerJoin(sites, eq(sites.id, chargePoints.siteId))
+        .where(eq(chargePoints.id, chargePointId))
+        .for('update', { of: chargePoints })
+        .limit(1);
+      if (!row || row.operatorId !== operatorId || (siteId !== null && row.siteId !== siteId))
+        throw new OnboardingError(
+          'charge_point_not_found',
+          `charge point ${chargePointId} not found`,
+        );
+      if (!this.policy.canApply(row.lifecycle, event))
+        throw new OnboardingError(
+          'invalid_transition',
+          `STM-3: ${event} is not allowed from ${row.lifecycle}`,
+        );
+      if (event === 'DISABLE') {
+        const busy = await tx.execute(sql`
+          select 1 from sessions
+           where charge_point_id = ${chargePointId} and received_stopped_at is null
+             and status in ('pending','active','paused','stopping','orphaned')
+          union all
+          select 1 from driver_charge_intents i join connectors c on c.id = i.connector_id
+           where c.charge_point_id = ${chargePointId} and i.connector_released_at is null
+             and i.state not in ('rejected','settled','released')
+          limit 1`);
+        if (busy.rows.length)
+          throw new OnboardingError(
+            'session_running',
+            `charge point ${chargePointId} has a running or starting session`,
+          );
+      }
+      const lifecycle = this.policy.transition(row.lifecycle, event);
+      await tx
+        .update(chargePoints)
+        .set({ lifecycle, updatedAt: new Date() })
+        .where(eq(chargePoints.id, row.id));
+      return { chargePointId: row.id, lifecycle, serialNumber: row.serialNumber };
+    });
+    this.logger.log(
+      `lifecycle ${event}: ${result.serialNumber} (charge point ${result.chargePointId}) → ${result.lifecycle} by staff ${staffUserId}` +
+        (note ? ` — note: ${JSON.stringify(note)}` : ''),
+    );
+    return { chargePointId: result.chargePointId, lifecycle: result.lifecycle };
   }
 
   /**

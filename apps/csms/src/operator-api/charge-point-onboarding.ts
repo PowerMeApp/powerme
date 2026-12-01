@@ -21,8 +21,16 @@ const LIFECYCLES: readonly string[] = [
 ];
 
 export interface OnboardingRoute {
-  kind: 'changeSite' | 'register' | 'registry' | 'activate' | 'unassigned' | 'credential';
-  /** `credential` only: the charge point id from the path. */
+  kind:
+    | 'changeSite'
+    | 'register'
+    | 'registry'
+    | 'activate'
+    | 'unassigned'
+    | 'credential'
+    | 'disable'
+    | 'enable';
+  /** The charge point id from the path (`changeSite`, `activate`, `credential`, `disable`, `enable`). */
   chargePointId?: string;
   /** RolesGuard surface. */
   role: DashboardRole;
@@ -56,6 +64,17 @@ export function matchOnboardingRoute(pathname: string, method?: string): Onboard
       role: 'operator_staff',
       methods: ['POST'],
       chargePointId: credential[1]!,
+    };
+  // T177 (STM-3 #4 / #5): take a charge point out of service or return it.
+  const toggle = /^\/api\/operator\/v1\/charge-points\/([1-9][0-9]{0,18})\/(disable|enable)$/.exec(
+    pathname,
+  );
+  if (toggle)
+    return {
+      kind: toggle[2] as 'disable' | 'enable',
+      role: 'operator_staff',
+      methods: ['POST'],
+      chargePointId: toggle[1]!,
     };
   if (pathname !== '/api/admin/v1/charge-points') return null;
   return {
@@ -115,6 +134,26 @@ export async function runOnboardingRoute(
       return {
         status: 200,
         body: onboardBody(await service.reissueCredential(actor, Number(route.chargePointId))),
+      };
+    }
+    if (route.kind === 'disable' || route.kind === 'enable') {
+      const keys = Object.keys(body ?? {});
+      const note = body?.note;
+      if (
+        keys.some((k) => k !== 'note') ||
+        (note !== undefined &&
+          (typeof note !== 'string' || !note.trim() || note.trim().length > 500))
+      )
+        throw new AuthError(400, 'invalid_input');
+      const r = await service.setInService(
+        actor,
+        Number(route.chargePointId),
+        route.kind === 'disable' ? 'DISABLE' : 'ENABLE',
+        typeof note === 'string' ? note.trim() : undefined,
+      );
+      return {
+        status: 200,
+        body: { charge_point_id: String(r.chargePointId), lifecycle: r.lifecycle },
       };
     }
     if (route.kind === 'register') {
