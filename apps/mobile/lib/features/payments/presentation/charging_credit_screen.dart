@@ -46,6 +46,7 @@ class _ChargingCreditScreenState extends ConsumerState<ChargingCreditScreen> {
               ? copy.text('Lịch sử sạc', 'Charging history')
               : copy.text('Tín dụng sạc', 'Charging credit'),
           showBack: context.canPop(),
+          showHeading: context.canPop(),
           backLocation: '/profile',
           backTooltip: copy.back,
           children: [

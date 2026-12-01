@@ -40,6 +40,7 @@ class _HistoryBodyState extends ConsumerState<_HistoryBody> {
         return FlowPage(
           title: copy.text('Lịch sử sạc', 'Charging history'),
           showBack: context.canPop(),
+          showHeading: context.canPop(),
           backLocation: '/profile',
           backTooltip: copy.back,
           children: [

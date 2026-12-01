@@ -13,6 +13,10 @@ import {
 } from '@reduxjs/toolkit/query/react';
 import type {
   AddSiteChargePointsRequest,
+  AdminSessionDetail,
+  AdminSessionPage,
+  CreditCorrectionRequest,
+  CreditCorrectionResult,
   AdminSiteList,
   CreateSiteRequest,
   ProvisionSiteResult,
@@ -42,7 +46,6 @@ import type {
   LoginResponse,
   NetworkChargePointPage,
   NetworkQuery,
-  OnboardRequest,
   OnboardResult,
   OperatorFaultList,
   WaitingFaultReportList,
@@ -242,6 +245,7 @@ export const api = createApi({
     'Unassigned',
     'AdminSite',
     'VehicleModel',
+    'AdminSession',
   ],
   endpoints: (b) => ({
     login: b.mutation<LoginResponse, LoginRequest>({
@@ -365,8 +369,12 @@ export const api = createApi({
     // Screen 19 (FE-02, UC-OPS-01): the Operator's Charging Stations for the station picker, and
     // the onboarding itself. A new charge point shows on screens 17 / 18 as awaiting connection.
     operatorSites: b.query<SitePage, void>({ query: () => 'operator/v1/sites?page_size=100' }),
-    onboardChargePoint: b.mutation<OnboardResult, OnboardRequest>({
-      query: (body) => ({ url: 'operator/v1/charge-points/onboard', method: 'POST', body }),
+    onboardChargePoint: b.mutation<OnboardResult, string>({
+      query: (id) => ({
+        url: `operator/v1/charge-points/${id}/activate`,
+        method: 'POST',
+        body: {},
+      }),
       invalidatesTags: ['ChargePoint', 'Summary', 'Unassigned', 'Registry'],
     }),
     // Serials the admin registered that are not onboarded yet ("Chờ đưa vào vận hành").
@@ -576,6 +584,31 @@ export const api = createApi({
       }),
       invalidatesTags: ['AdminSite', 'Registry', 'Network', 'AdminSummary'],
     }),
+    // T151: Admin tra phiên và sửa số tiền phiên bằng bút toán bù (contract §3.9a). The key is
+    // generated once per opened form, so a double click or a retry resends the same key.
+    listAdminSessions: b.query<AdminSessionPage, { q: string }>({
+      query: ({ q }) =>
+        q.trim()
+          ? `admin/v1/sessions?${new URLSearchParams({ q: q.trim() })}`
+          : 'admin/v1/sessions',
+      providesTags: ['AdminSession'],
+    }),
+    getAdminSession: b.query<AdminSessionDetail, string>({
+      query: (id) => `admin/v1/sessions/${id}`,
+      providesTags: ['AdminSession'],
+    }),
+    correctSessionCredit: b.mutation<
+      CreditCorrectionResult,
+      { sessionId: string; idempotencyKey: string } & CreditCorrectionRequest
+    >({
+      query: ({ sessionId, idempotencyKey, ...body }) => ({
+        url: `admin/v1/sessions/${sessionId}/credit-corrections`,
+        method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body,
+      }),
+      invalidatesTags: ['AdminSession'],
+    }),
     listChargePointModels: b.query<{ items: ChargePointModel[] }, void>({
       query: () => 'admin/v1/charge-point-models',
     }),
@@ -765,6 +798,9 @@ export const {
   useCreateAdminSiteMutation,
   useAddSiteChargePointsMutation,
   useListChargePointModelsQuery,
+  useListAdminSessionsQuery,
+  useGetAdminSessionQuery,
+  useCorrectSessionCreditMutation,
   useAdminVehicleModelsQuery,
   useCreateVehicleModelMutation,
   useUpdateVehicleModelMutation,

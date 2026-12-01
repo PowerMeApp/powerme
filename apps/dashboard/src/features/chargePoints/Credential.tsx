@@ -35,10 +35,10 @@ export function Credential({ result, actions }: { result: OnboardResult; actions
   ];
   return (
     <div className="credential-block">
-      <p>
+      <div>
         Trụ <b>{result.display_code}</b> ·{' '}
         <StatusBadge tone="muted">{LIFECYCLE[result.lifecycle]}</StatusBadge>
-      </p>
+      </div>
       <Notice tone="error">
         Mật khẩu chỉ hiện một lần — tải xuống hoặc nhập vào trụ trước khi rời trang.
       </Notice>

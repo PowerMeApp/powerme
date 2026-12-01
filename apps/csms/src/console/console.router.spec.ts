@@ -209,9 +209,9 @@ describe('matchRoute — WF-05 onboarding (T119)', () => {
       ok: true,
       route: { kind: 'registerChargePoint' },
     });
-    expect(matchRoute('POST', '/api/operator/charge-points/onboard/')).toEqual({
+    expect(matchRoute('POST', '/api/operator/charge-points/5/activate/')).toEqual({
       ok: true,
-      route: { kind: 'onboardChargePoint' },
+      route: { kind: 'activateChargePoint', id: 5 },
     });
   });
 
@@ -220,7 +220,7 @@ describe('matchRoute — WF-05 onboarding (T119)', () => {
       status: 405,
       allow: ['POST'],
     });
-    expect(matchRoute('GET', '/api/operator/charge-points/onboard')).toMatchObject({
+    expect(matchRoute('GET', '/api/operator/charge-points/5/activate')).toMatchObject({
       status: 405,
       allow: ['POST'],
     });

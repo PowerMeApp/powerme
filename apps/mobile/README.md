@@ -812,3 +812,32 @@ Example structured log shape (illustrative, not a staging measurement):
 Deadline remains 4,000 ms; provider/cache budgets and shared-work lifetime are unchanged.
 No native/staging verification, live Vietmap quota consumption or p95 measurement in this fix.
 Requires a separately approved staging deployment to diagnose the original live timeout.
+## T201 — đóng tài khoản, 30/11/2026
+
+Isolated branch `wp3/t201-dong-tai-khoan`, fetched `origin/main` base `c7c96446fc5fdbba11b9f4d9f1c33b5651aeffab`. Production Account mở `/profile/close`; nối GET preview và POST `{waive_balance: bool}` theo API §6/OpenAPI 0.26.0. Refund mặc định, exact-amount waiver consent và final confirmation riêng; blockers fail closed, 409 cần refresh/consent mới. Không tự POST retry sau ambiguous outcome; chỉ retry một lần sau authentication `401 unauthorized` và refresh thành công. Success giữ actual receipt ngoài private route rồi clear auth; current API session chỉ lưu token trong memory, không có secure-storage persistence. Sources/signatures/tradeoffs: [architecture](docs/architecture.md#t201--đóng-tài-khoản-30112026); acceptance: [screens](docs/screens.md#t201--ui13-đóng-tài-khoản-30112026).
+
+Local evidence trên final code: full mobile suite **659/659 passed (4m25s)**, gồm **42 test T201 mới (20 API + 22 widget/lifecycle)**; focused closure/auth/profile/garage **97/97 passed** trước thêm test 401-refresh→409 cuối (test đó đã pass trong full suite). Analyzer **No issues found**, format **266 files / 0 changed**, diff check sạch. **4/4 capture cases, 20 PNG** với SDK Roboto/Material fonts và brand assets: VI/EN 390px/100%, 320px/200%. Đã xem 5 frame đại diện preview/waiver consent/final dialog/receipt/top-bottom; không overflow ở frames đã xem, large-text cần cuộn. `account_closure_widget_test.dart` kiểm toàn bộ 8 tổ hợp VI/EN × 320/390 × 100/200 và final actions ≥48dp. Capture chỉ là fixture/offscreen, không chứng minh native Android/iOS, screen reader, staging hoặc tiền hoàn thực tế. Receipt mất khi rời về login hoặc app bị đóng; lost response chưa có API lấy lại receipt, chỉ unknown + CSKH.
+
+Chạy tại `apps/mobile`, SDK `E:/MobileDev/Flutter`, `PUB_CACHE=E:/MobileDev/PubCache`, TMP/TEMP process-local `E:/Project/PowerMe/.review`; local config copy từ hai example, không dùng secret. Lệnh kiểm:
+
+```sh
+flutter test --no-pub --concurrency=1 --reporter expanded test/account_closure_api_test.dart test/account_closure_widget_test.dart test/driver_api_session_test.dart test/phase2_profile_api_test.dart test/phase2_profile_widget_test.dart test/auth_profile_test.dart test/driver_garage_navigation_test.dart
+flutter test --no-pub --concurrency=1 --reporter expanded
+flutter analyze --no-pub
+dart format --output=none --set-exit-if-changed lib test tool
+flutter test --no-pub --concurrency=1 --dart-define=POWERME_CLOSURE_CAPTURE=<output-directory> --dart-define=POWERME_PREVIEW_FONTS=<existing-sdk-material-fonts> tool/capture_account_closure_test.dart
+```
+
+Không live closure/refund, không backend/dependency changes, không commit/push; T205 worktree/runtime giữ nguyên. Logs/captures ở sibling `t201-focused.log`, `t201-full.log`, `t201-captures.log`, `t201-captures/` ngoài Git checkout.
+
+## Approved UI review — 30/11/2026
+
+Mobile presentation only: compact stop disclosure with vertical API-backed lifecycle/settlement details (no synthetic local command); neutral pending vehicle image keyed by URL, null/error illustration; catalog image credits accessible through an adjacent labelled dialog; compact default confirmation; 50/100/150/200k presets with selected semantics and custom input. Vehicle/charging headings use existing sans/offwhite, brand assets/reward gold retained. Suggestions origin separated by 16dp; root credit/history headers hidden while nested Back headers and root semantics remain. Account root uses semantic title without repeated visible label.
+
+Trace: views 6–10/13 → FR-02/04/05/08, UC-CHG-02/04, NFR-US-01/02 → existing Profile/Charging/History/Payments/Stations presentation and shared FlowPage; contracts, repositories, financial guards unchanged. No dependencies, backend or live transactions. Focused fixture tests and render evidence are local verification, not staging/native/TalkBack acceptance. No eager catalog image downloads.
+
+Local verification: **40 focused tests passed**: `ui_review_approved_test.dart` 9/9 (`ui-review-unit.log`), `driver_vehicle_widget_test.dart` 8/8 (`ui-review-vehicles.log`), and `driver_charge_modes_test.dart` 23/23 (`ui-review-modes.log`). Final bounded font-ready confirmation: `tool/capture_approved_ui_confirmation_test.dart` **2/2**, recorded in `ui-review-font-ready-confirmation.log`. Final analyzer/format/diff evidence is in `ui-review-final-checks.log`. Log paths are relative to `apps/mobile` in this checkout; logs are local evidence, not bundled app assets.
+
+The final capture harness receives `POWERME_PREVIEW_FONTS` (SDK material_fonts directory) and `UI_CONFIRM_CAPTURE` (output directory), loads Roboto/Ahem and MaterialIcons explicitly, and exercises real widgets with fixture API responses. No font directory is required by normal tests. Final output root is the directory supplied through `UI_CONFIRM_CAPTURE`. Both `390-vi/` (100%) and `320-en-2x/` (200%) contain `catalog.png`, `catalog-plate-next.png`, `default-sheet.png`, `default-sheet-actions.png`, `money-presets.png`, `suggestion-gps-gap.png`, `account-root.png`, `credit-root.png`, and `history-root.png`. These paths are local evidence only; clone users generate their own output directory with the defines above.
+
+Reviewer inspected the font-ready 390 VI catalog/default sheet, GPS gap and money presets, plus 320 EN/200% money presets: text/icons, spacing, presets and sheet were accepted. Other generated frames are available for review; generation alone is not visual acceptance. Earlier Ahem rectangles/missing-icon captures are invalid visual evidence. **Catalog thumbnails are blank in this font-ready fixture; these captures do not prove image pixels.** Photo functional tests separately cover pending/error/null/URL identity using fake HTTP; success checks frame delegation, not live Commons decoding/cache performance. No full device matrix, native TalkBack, iOS, staging or live transaction acceptance is claimed. No product dependencies or eager catalog image downloads were added.

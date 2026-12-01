@@ -80,6 +80,7 @@ class ApiStationRepository
     bool shareOriginWithPowerMe = false,
     SmartSearchInput? smart,
     bool consentToRoute = false,
+    bool retryRoutes = false,
     Future<void>? cancelled,
   }) async {
     _requireVehicle(vehicleId);
@@ -92,7 +93,7 @@ class ApiStationRepository
       _suggested = const [];
     }
     final pageSize = smart == null ? 20 : 3;
-    final json = await _read('stations', vehicleId, {
+    final parameters = <String, Object>{
       'q': query.text.trim(),
       'page': query.page,
       'page_size': pageSize,
@@ -101,13 +102,37 @@ class ApiStationRepository
       if (sharedOrigin != null) ..._coordinates(sharedOrigin.location),
       if (smart != null) ...{
         'sort': 'smart',
+        if (retryRoutes) 'retry_routes': true,
         if (sharedOrigin != null && consentToRoute)
           'location_consent': consentToRoute,
         if (smart.soc case final soc?) 'soc_percent': _decimal(soc),
         if (smart.targetSoc case final targetSoc?)
           'target_soc_percent': _decimal(targetSoc),
       },
-    }, cancelled: cancelled);
+    };
+    Map<String, dynamic> json;
+    try {
+      json = await _read(
+        'stations',
+        vehicleId,
+        parameters,
+        cancelled: cancelled,
+      );
+    } on DriverApiException catch (error) {
+      if (parameters['retry_routes'] != true ||
+          error.status != 400 ||
+          error.code != 'invalid_input') {
+        rethrow;
+      }
+      // Older deployments reject the optional retry flag; retry this read once.
+      parameters.remove('retry_routes');
+      json = await _read(
+        'stations',
+        vehicleId,
+        parameters,
+        cancelled: cancelled,
+      );
+    }
     final raw = json['items'];
     final total = _requiredInt(json['total']);
     if (json['page'] != query.page ||

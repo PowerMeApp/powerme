@@ -202,7 +202,7 @@ class _ChargeStartFormState extends ConsumerState<_ChargeStartForm> {
       ChargingMode.autoFull => <String>[],
       ChargingMode.timed => ['20', '30', '45', '60'],
       ChargingMode.energy => ['10', '20', '35', '50'],
-      ChargingMode.cost => ['50000', '100000', '200000'],
+      ChargingMode.cost => ['50000', '100000', '150000', '200000'],
     };
     return Form(
       key: _form,
@@ -253,16 +253,41 @@ class _ChargeStartFormState extends ConsumerState<_ChargeStartForm> {
                 runSpacing: 8,
                 children: [
                   for (final value in presets)
-                    OutlinedButton(
-                      key: Key('charge-preset-$value'),
-                      onPressed: () => setState(() {
-                        _energy.text = value;
-                        _saveDraft();
-                      }),
-                      child: Text(
-                        _mode == ChargingMode.cost
-                            ? vnd(int.parse(value), copy: copy)
-                            : '$value $unit',
+                    Semantics(
+                      selected: _energy.text == value,
+                      child: OutlinedButton(
+                        key: Key('charge-preset-$value'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: _energy.text == value
+                              ? Theme.of(context).colorScheme.primary
+                              : null,
+                          side: _energy.text == value
+                              ? BorderSide(
+                                  color: Theme.of(context).colorScheme.primary,
+                                  width: 2,
+                                )
+                              : null,
+                        ),
+                        onPressed: () => setState(() {
+                          _energy.text = value;
+                          _saveDraft();
+                        }),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (_energy.text == value) ...[
+                              const Icon(Icons.check_rounded, size: 18),
+                              const SizedBox(width: 6),
+                            ],
+                            Flexible(
+                              child: Text(
+                                _mode == ChargingMode.cost
+                                    ? vnd(int.parse(value), copy: copy)
+                                    : '$value $unit',
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                 ],
@@ -272,6 +297,8 @@ class _ChargeStartFormState extends ConsumerState<_ChargeStartForm> {
             Text(
               _mode == ChargingMode.energy
                   ? copy.text('Hạn mức điện năng (kWh)', 'Energy limit (kWh)')
+                  : _mode == ChargingMode.cost
+                  ? copy.text('Số tiền khác (VND)', 'Custom amount (VND)')
                   : copy.text('Mục tiêu ($unit)', 'Target ($unit)'),
               style: Theme.of(context).textTheme.labelLarge,
             ),
@@ -279,6 +306,8 @@ class _ChargeStartFormState extends ConsumerState<_ChargeStartForm> {
             Semantics(
               label: _mode == ChargingMode.energy
                   ? copy.text('Hạn mức điện năng (kWh)', 'Energy limit (kWh)')
+                  : _mode == ChargingMode.cost
+                  ? copy.text('Số tiền khác (VND)', 'Custom amount (VND)')
                   : copy.text('Mục tiêu ($unit)', 'Target ($unit)'),
               child: TextFormField(
                 key: Key(

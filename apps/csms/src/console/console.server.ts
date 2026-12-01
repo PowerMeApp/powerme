@@ -25,6 +25,7 @@ import { AccountClosureService } from '../billing/account-closure.service.js';
 import { LoyaltyService } from '../billing/loyalty.service.js';
 import { EInvoiceService } from '../billing/e-invoice.service.js';
 import { RefundService } from '../billing/refund.service.js';
+import { SessionCorrectionService } from '../billing/session-correction.service.js';
 import { TopUpService } from '../billing/top-up.service.js';
 import { createVnpayListener, isVnpayPath } from '../billing/vnpay-ipn.http.js';
 import { createDriverListener } from '../driver/driver.http.js';
@@ -59,6 +60,8 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly refunds?: RefundService,
     /** T162: tài xế đóng tài khoản (BillingModule). */
     @Optional() private readonly accountClosure?: AccountClosureService,
+    /** T151: Admin sửa số tiền phiên (BillingModule). */
+    @Optional() private readonly sessionCorrections?: SessionCorrectionService,
   ) {}
 
   /** WF-05 (T119): the onboarding service, or 503 when this server was built without it (tests). */
@@ -125,8 +128,8 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
             lifecycle: r.lifecycle,
           };
         },
-        onboardChargePoint: async (staffId, input) => {
-          const r = await this.onboardingService().onboard(staffId, input);
+        activateChargePoint: async (staffId, id) => {
+          const r = await this.onboardingService().activate(staffId, id);
           return {
             charge_point_id: r.chargePointId,
             display_code: r.displayCode,
@@ -181,7 +184,12 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
           // FE-12 (screen 23): the same service instances the console uses.
           { review: this.commands.review, unattributed: this.commands.unattributed },
           this.topUps && this.eInvoices && this.refunds
-            ? { topUps: this.topUps, eInvoices: this.eInvoices, refunds: this.refunds }
+            ? {
+                topUps: this.topUps,
+                eInvoices: this.eInvoices,
+                refunds: this.refunds,
+                sessionCorrections: this.sessionCorrections,
+              }
             : undefined,
         )
       : null;

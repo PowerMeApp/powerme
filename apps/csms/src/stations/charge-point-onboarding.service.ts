@@ -120,6 +120,7 @@ export class OnboardingError extends Error {
 }
 
 export interface RegisterDeviceInput {
+  siteId?: number;
   serialNumber: string;
   model?: string | null;
   ratedPowerKw?: number | null;
@@ -204,7 +205,14 @@ export class ChargePointOnboardingService {
           `model ${input.modelCode} is not in the catalog`,
         );
     }
-    const [row] = await this.db
+    if (input.siteId !== undefined) {
+      const [site] = await this.db
+        .select({ id: sites.id })
+        .from(sites)
+        .where(eq(sites.id, input.siteId));
+      if (!site) throw new OnboardingError('site_not_found', 'Unknown assigned site');
+    }
+    let [row] = await this.db
       .insert(chargePoints)
       .values(
         catalog
@@ -212,6 +220,7 @@ export class ChargePointOnboardingService {
               serialNumber,
               model: catalog.code,
               modelId: catalog.id,
+              siteId: input.siteId,
               ratedPowerKw: catalog.ratedPowerKw,
               lifecycle,
             }
@@ -224,6 +233,26 @@ export class ChargePointOnboardingService {
       )
       .onConflictDoNothing({ target: chargePoints.serialNumber })
       .returning({ id: chargePoints.id, lifecycle: chargePoints.lifecycle });
+    // A legacy unassigned registration can be completed once by an admin.
+    if (!row && catalog && input.siteId) {
+      [row] = await this.db
+        .update(chargePoints)
+        .set({
+          model: catalog.code,
+          modelId: catalog.id,
+          ratedPowerKw: catalog.ratedPowerKw,
+          siteId: input.siteId,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(chargePoints.serialNumber, serialNumber),
+            eq(chargePoints.lifecycle, 'registered'),
+            sql`${chargePoints.siteId} IS NULL`,
+          ),
+        )
+        .returning({ id: chargePoints.id, lifecycle: chargePoints.lifecycle });
+    }
     if (!row) {
       throw new OnboardingError(
         'serial_already_registered',
@@ -234,8 +263,27 @@ export class ChargePointOnboardingService {
     return { chargePointId: row.id, serialNumber, lifecycle: row.lifecycle };
   }
 
+  async activate(staffUserId: number, chargePointId: number): Promise<OnboardResult> {
+    const operatorId = await this.operatorOf(staffUserId);
+    const [cp] = await this.db
+      .select({ serial: chargePoints.serialNumber, siteId: sites.id })
+      .from(chargePoints)
+      .innerJoin(sites, eq(sites.id, chargePoints.siteId))
+      .where(and(eq(chargePoints.id, chargePointId), eq(sites.operatorId, operatorId)));
+    if (!cp) throw new OnboardingError('charge_point_not_found', 'Unknown assigned charge point');
+    return this.onboard(
+      staffUserId,
+      { serialNumber: cp.serial, siteId: cp.siteId, connectors: [] },
+      chargePointId,
+    );
+  }
+
   /** UC-OPS-01 / SD-5a: operator staff onboard a registered charge point (STM-3 #2). */
-  async onboard(staffUserId: number, input: OnboardInput): Promise<OnboardResult> {
+  async onboard(
+    staffUserId: number,
+    input: OnboardInput,
+    assignedId?: number,
+  ): Promise<OnboardResult> {
     const operatorId = await this.operatorOf(staffUserId);
     const serialNumber = input.serialNumber?.trim() ?? '';
     // QA-17: danh sách rỗng chỉ hợp lệ với trụ đăng ký theo model (kiểm trong transaction).
@@ -268,6 +316,7 @@ export class ChargePointOnboardingService {
             lifecycle: chargePoints.lifecycle,
             model: chargePoints.model,
             modelId: chargePoints.modelId,
+            siteId: chargePoints.siteId,
           })
           .from(chargePoints)
           .where(eq(chargePoints.serialNumber, serialNumber))
@@ -279,6 +328,12 @@ export class ChargePointOnboardingService {
             `${serialNumber} is not in the registry`,
           );
         }
+        if (
+          assignedId !== undefined
+            ? cp.id !== assignedId || cp.siteId !== site.id || cp.modelId === null
+            : cp.siteId !== null && cp.lifecycle === 'registered'
+        )
+          throw new OnboardingError('charge_point_not_found', 'Unknown assigned charge point');
         if (!this.policy.canApply(cp.lifecycle, 'ONBOARD')) {
           throw new OnboardingError(
             'already_onboarded',

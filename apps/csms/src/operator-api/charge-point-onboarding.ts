@@ -1,25 +1,8 @@
-/**
- * BE-44 — WF-05 routes behind RolesGuard (ADR-0018), thin wrappers over ChargePointOnboardingService:
- *   POST /api/admin/v1/charge-points               admin           UC-ADM-03, STM-3 #1 → 201 RegistryChargePoint
- *   GET  /api/admin/v1/charge-points?lifecycle=&page=&page_size=  admin  UC-ADM-03 → RegistryChargePointPage
- *   POST /api/operator/v1/charge-points/onboard    operator_staff  UC-OPS-01, STM-3 #2 → 201 OnboardResult
- *   GET  /api/admin/v1/charge-point-models         admin           QA-17 danh mục model → {items}
- *   GET  /api/operator/v1/charge-points/unassigned?q=&page=&page_size=  operator_staff
- *        registered serials not yet onboarded (they belong to no Operator yet; any operator staff may claim one) → RegistryChargePointPage
- *   POST /api/operator/v1/charge-points/{id}/credential  operator_staff  new password for an
- *        awaiting_connection charge point of the caller's Operator → 200 OnboardResult
- * Both lists take `q`: a case-insensitive prefix of the serial, display code or model.
- *
- * Same bodies, checks and error codes as the console routes (T119): the body parsers come from
- * console.router.ts, the rules (role, 1–2 connectors, the site must belong to the caller's Operator,
- * 409 serial_not_registered / already_onboarded / serial_already_registered) stay in the service.
- * The acting user is the JWT principal (RolesGuard re-reads role, lock and Operator from the DB),
- * never CONSOLE_ACTOR_*. Manager and technician may both onboard (as for faults, D42).
- * The onboard response carries the Charge Point password once (only the scrypt hash is stored);
- * nothing here logs bodies or error messages, and every response is `Cache-Control: no-store`.
+/** WF-05 (T172): admin assigns the serial, catalog model and site. Staff can list and
+ * activate registered devices at their operator's sites. Activation returns credentials once.
  */
 import type { Db } from '../db/db.module.js';
-import { parseOnboardBody, parseRegisterBody } from '../console/console.router.js';
+import { parseAssignedRegisterBody } from '../console/console.router.js';
 import {
   OnboardingError,
   type ChargePointOnboardingService,
@@ -38,7 +21,7 @@ const LIFECYCLES: readonly string[] = [
 ];
 
 export interface OnboardingRoute {
-  kind: 'register' | 'registry' | 'onboard' | 'models' | 'unassigned' | 'credential';
+  kind: 'register' | 'registry' | 'activate' | 'models' | 'unassigned' | 'credential';
   /** `credential` only: the charge point id from the path. */
   chargePointId?: string;
   /** RolesGuard surface. */
@@ -49,8 +32,16 @@ export interface OnboardingRoute {
 
 /** Full pathname → route, or null when it is not one of the three. Query checked in `run`. */
 export function matchOnboardingRoute(pathname: string, method?: string): OnboardingRoute | null {
-  if (pathname === '/api/operator/v1/charge-points/onboard')
-    return { kind: 'onboard', role: 'operator_staff', methods: ['POST'] };
+  const activate = /^\/api\/operator\/v1\/charge-points\/([1-9][0-9]{0,15})\/activate$/.exec(
+    pathname,
+  );
+  if (activate)
+    return {
+      kind: 'activate',
+      chargePointId: activate[1],
+      role: 'operator_staff',
+      methods: ['POST'],
+    };
   if (pathname === '/api/admin/v1/charge-point-models')
     return { kind: 'models', role: 'admin', methods: ['GET'] };
   if (pathname === '/api/operator/v1/charge-points/unassigned')
@@ -93,8 +84,12 @@ export async function runOnboardingRoute(
     if ([...query.keys()].length) throw new AuthError(400, 'invalid_input');
     return { status: 200, body: { items: await listModels(db) } };
   }
+  if (route.kind === 'unassigned' && !principal.operatorId) throw new AuthError(403, 'forbidden');
   if (route.kind === 'unassigned')
-    return { status: 200, body: await listRegistry(db, query, 'registered') };
+    return {
+      status: 200,
+      body: await listRegistry(db, query, 'registered', principal.operatorId!),
+    };
   if ([...query.keys()].length) throw new AuthError(400, 'invalid_input');
   if (!service)
     return {
@@ -111,15 +106,14 @@ export async function runOnboardingRoute(
       };
     }
     if (route.kind === 'register') {
-      const input = parseRegisterBody(body);
+      const input = parseAssignedRegisterBody(body);
       if (!input.ok) return { status: 400, body: { error: input.error, detail: input.detail } };
       const r = await service.registerDevice(actor, input.value);
       const row = await registryRows(db, { id: String(r.chargePointId) }, 1, 0);
       return { status: 201, body: row[0] };
     }
-    const input = parseOnboardBody(body);
-    if (!input.ok) return { status: 400, body: { error: input.error, detail: input.detail } };
-    const r = await service.onboard(actor, input.value);
+    if (Object.keys(body ?? {}).length) throw new AuthError(400, 'invalid_input');
+    const r = await service.activate(actor, Number(route.chargePointId));
     // QA-16: trụ đã ghi DB (transaction xong) → simulator hiện trụ "Chờ kích hoạt". Không gửi mật
     // khẩu; simulator lỗi / không có thì onboard vẫn 201 bình thường (announce không ném lỗi).
     const simulator = simulatorHmiUrl();
@@ -163,7 +157,7 @@ async function listModels(db: Db) {
 }
 
 /** OnboardResult on the wire; the password is in it once and is never logged. */
-function onboardBody(r: Awaited<ReturnType<ChargePointOnboardingService['onboard']>>) {
+function onboardBody(r: Awaited<ReturnType<ChargePointOnboardingService['activate']>>) {
   return {
     charge_point_id: String(r.chargePointId),
     display_code: r.displayCode,
@@ -183,7 +177,12 @@ function prefixPattern(q: string | null): string | null {
 }
 
 /** Admin registry, or (`fixed` = 'registered') the operator's "not yet onboarded" list. */
-async function listRegistry(db: Db, query: URLSearchParams, fixed?: 'registered') {
+async function listRegistry(
+  db: Db,
+  query: URLSearchParams,
+  fixed?: 'registered',
+  operatorId?: string,
+) {
   const keys = [...query.keys()];
   const allowed = fixed ? ['q', 'page', 'page_size'] : ['lifecycle', 'q', 'page', 'page_size'];
   if (keys.some((k) => !allowed.includes(k)) || new Set(keys).size !== keys.length)
@@ -198,12 +197,12 @@ async function listRegistry(db: Db, query: URLSearchParams, fixed?: 'registered'
     !(pageSize >= 1 && pageSize <= MAX_PAGE_SIZE)
   )
     throw new AuthError(400, 'invalid_input');
-  const filter = { lifecycle, q, unassigned: !!fixed };
+  const filter = { lifecycle, q, operatorId };
   const total = Number(
     (
       await db.$client.query<{ n: string }>(
-        `SELECT count(*)::text AS n FROM charge_points cp WHERE ${REGISTRY_WHERE}`,
-        [null, lifecycle, q, !!fixed],
+        `SELECT count(*)::text AS n FROM charge_points cp LEFT JOIN sites s ON s.id=cp.site_id WHERE ${REGISTRY_WHERE}`,
+        [null, lifecycle, q, operatorId ?? null],
       )
     ).rows[0]!.n,
   );
@@ -230,16 +229,16 @@ interface RegistryRow {
   created_at: Date;
 }
 
-/** $1 id, $2 lifecycle, $3 serial / display code / model prefix pattern, $4 only charge points without a site. */
+/** $1 id, $2 lifecycle, $3 serial / display code / model prefix pattern, $4 operator owning the assigned site. */
 const REGISTRY_WHERE = `($1::bigint IS NULL OR cp.id=$1)
   AND ($2::charge_point_lifecycle IS NULL OR cp.lifecycle=$2)
   AND ($3::text IS NULL OR cp.serial_number ILIKE $3 OR cp.display_code ILIKE $3 OR cp.model ILIKE $3)
-  AND (NOT $4::boolean OR cp.site_id IS NULL)`;
+  AND ($4::bigint IS NULL OR s.operator_id=$4)`;
 
 /** RegistryChargePoint rows, newest first; `id` picks one row (after register). */
 async function registryRows(
   db: Db,
-  filter: { id?: string; lifecycle?: string | null; q?: string | null; unassigned?: boolean },
+  filter: { id?: string; lifecycle?: string | null; q?: string | null; operatorId?: string },
   limit: number,
   offset: number,
 ) {
@@ -258,7 +257,7 @@ async function registryRows(
         filter.id ?? null,
         filter.lifecycle ?? null,
         filter.q ?? null,
-        filter.unassigned ?? false,
+        filter.operatorId ?? null,
         limit,
         offset,
       ],

@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 
 import 'package:dio/dio.dart';
 import 'package:driver_app/app/composition/api_app.dart';
@@ -10,6 +13,24 @@ import 'driver_api_fixture.dart';
 import 'driver_api_widget_test.dart' show api, enterAccount;
 import 'driver_discovery_fixture.dart' show page;
 
+final _captureKey = GlobalKey();
+Future<void> captureVehicle(WidgetTester tester, String name) async {
+  const output = String.fromEnvironment('UI_VEHICLE_CAPTURE');
+  if (output.isEmpty) return;
+  await tester.pumpAndSettle();
+  await tester.runAsync(() async {
+    final boundary =
+        _captureKey.currentContext!.findRenderObject()!
+            as RenderRepaintBoundary;
+    final image = await boundary.toImage();
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    final file = File('$output/$name.png');
+    await file.parent.create(recursive: true);
+    await file.writeAsBytes(bytes!.buffer.asUint8List());
+    image.dispose();
+  });
+}
+
 const _add = 'add-vehicle';
 const _save = 'vehicle-save';
 const _reload = 'refresh-profile';
@@ -19,9 +40,36 @@ Future<void> _open(
   DriverApiFixture fixture, {
   Size size = const Size(430, 940),
 }) async {
+  const fonts = String.fromEnvironment('UI_REVIEW_FONTS');
+  if (fonts.isNotEmpty) {
+    await tester.runAsync(() async {
+      for (final family in ['Roboto', 'Ahem']) {
+        final loader = FontLoader(family);
+        for (final weight in ['regular', 'medium', 'bold']) {
+          loader.addFont(
+            File(
+              '$fonts/roboto-$weight.ttf',
+            ).readAsBytes().then(ByteData.sublistView),
+          );
+        }
+        await loader.load();
+      }
+      await (FontLoader('MaterialIcons')..addFont(
+            File(
+              '$fonts/materialicons-regular.otf',
+            ).readAsBytes().then(ByteData.sublistView),
+          ))
+          .load();
+    });
+  }
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
-  await tester.pumpWidget(ApiApp(config: api, httpAdapter: fixture));
+  await tester.pumpWidget(
+    RepaintBoundary(
+      key: _captureKey,
+      child: ApiApp(config: api, httpAdapter: fixture),
+    ),
+  );
   await tester.pumpAndSettle();
   await enterAccount(tester);
   await _tap(tester, 'nav-account');
@@ -37,7 +85,7 @@ Future<void> _tap(WidgetTester tester, String key, {bool settle = true}) async {
     );
   }
   await tester.ensureVisible(target);
-  await tester.pump();
+  await tester.pumpAndSettle();
   await tester.tap(target);
   if (settle) await tester.pumpAndSettle();
 }
@@ -50,7 +98,11 @@ Future<void> _enterPlate(WidgetTester tester, String plate) async {
 }
 
 Future<void> _chooseModel(WidgetTester tester) async {
-  await _tap(tester, 'vehicle-model-${leaf['vehicle_model_id']}');
+  final card = find.byKey(Key('vehicle-model-${leaf['vehicle_model_id']}'));
+  await tester.ensureVisible(card);
+  await tester.pumpAndSettle();
+  await tester.tapAt(tester.getTopLeft(card) + const Offset(90, 24));
+  await tester.pumpAndSettle();
 }
 
 Future<void> _back(WidgetTester tester) async {
@@ -59,6 +111,9 @@ Future<void> _back(WidgetTester tester) async {
 }
 
 Future<void> _openVehicleActions(WidgetTester tester, String id) async {
+  if (find.byKey(Key('vehicle-detail-$id')).evaluate().isEmpty) {
+    await _tap(tester, 'open-vehicle-garage');
+  }
   await _tap(tester, 'vehicle-detail-$id');
   await _tap(tester, 'manage-vehicle');
 }
@@ -117,6 +172,7 @@ void main() {
       expect(find.text('125.000 đ'), findsOneWidget);
       expect(imageClient.urls, isEmpty);
       await _tap(tester, 'open-vehicle-garage');
+      await captureVehicle(tester, 'garage');
       expect(find.text(leafPhotoCredit), findsOneWidget);
       expect(find.text('Ảnh minh họa'), findsOneWidget);
       expect(imageClient.urls, [Uri.parse(leafPhotoUrl)]);
@@ -137,10 +193,15 @@ void main() {
       await _back(tester);
       await _back(tester);
       await _tap(tester, _add);
+      await captureVehicle(tester, 'catalog');
+      await tester.tap(find.text('Thông tin ảnh').first);
+      await tester.pumpAndSettle();
       expect(find.text(leafPhotoCredit), findsOneWidget);
+      await tester.tap(find.text('Đóng'));
+      await tester.pumpAndSettle();
       await _chooseModel(tester);
       expect(find.text(leafPhotoCredit), findsOneWidget);
-      expect(find.text('Ảnh minh họa'), findsOneWidget);
+      expect(_defaultPhoto(), findsWidgets);
       await _tap(tester, 'change-vehicle-model');
       await _tap(tester, 'vehicle-model-${vf8['vehicle_model_id']}');
       expect(find.text(leafPhotoCredit), findsNothing);
@@ -207,7 +268,8 @@ void main() {
       }
     });
     await _open(tester, fixture);
-    expect(find.text('Xe của tôi'), findsOneWidget);
+    expect(find.text('Xe của tôi'), findsNothing);
+    expect(find.byKey(const Key('open-vehicle-garage')), findsOneWidget);
     expect(find.text('Chưa có xe trong hồ sơ.'), findsOneWidget);
     await _tap(tester, _add);
     await _enterPlate(tester, '51K-1');
@@ -238,6 +300,7 @@ void main() {
     await _tap(tester, _save);
     await _tap(tester, 'open-vehicle-garage');
     await _tap(tester, 'select-10');
+    await captureVehicle(tester, 'default-confirm');
     await _tap(tester, 'cancel-default-vehicle');
     expect(fixture.requests.where((r) => r.method == 'PATCH'), isEmpty);
     await _confirmDefault(tester, '10');

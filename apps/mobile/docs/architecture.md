@@ -12,6 +12,19 @@ Verification and remaining integration limits: README T205 section.
 
 Local evidence: 14 new T205 tests, 104 focused regressions and full suite 631/631 passed; analyzer clean, format 265 files/0 changes, diff check clean. Eight bounded isolated readout frames inspected with SDK fonts; native/staging integration remains pending. Final review corrections (integral schema fields, typed estMinutesToFull retention without UI) included.
 
+## T201 — đóng tài khoản, 30/11/2026
+
+SRS UI13 / mobile View 10 → FR-02, UC-ACC-02, BR-P21/36/51, D-AF/D-AG, NFR-SEC-01/US-02 → PKG-3 Profile/Auth/Shared UI. CD-1, SD-1a/b mô tả charging, không định nghĩa closure; footer mock/planned của PKG-3 đã cũ. Contract hiện hành: Driver API §6/OpenAPI **0.26.0**, `apps/csms/src/driver/account-closure.http.ts` trên base `c7c96446fc5fdbba11b9f4d9f1c33b5651aeffab` (closure API merged #293); không dùng proposed `balance_option` hay `waive_confirmed`.
+
+- Domain thuần Dart `ClosurePreview`, `ClosureResult`, `ClosureBlocker`, `ClosureRead<T>`; interface `AccountClosureRepository.preview(scope)/close(scope, waiveBalance:)`. `ApiAccountClosureRepository` kiểm integer VND/points, `closed == true`, reference và refund IDs; không tính tiền hoặc tự hoàn tiền. Unknown blocker vẫn chặn; negative balance chặn cả khi thiếu blocker tương ứng.
+- `DriverApiSession.readClosurePreview` dùng protected GET/cancel. `closeAccount` gửi đúng `{waive_balance: bool}`; chỉ `401 unauthorized` cho phép shared refresh rồi gửi lại **một lần**. Đã đọc `driver.http.ts`/`driver-auth.ts`: authentication chạy trước closure handler. Lost response/transport/5xx/invalid JSON không refresh/replay; token đã revoke làm refresh thất bại và kết thúc auth, không suy thành closure thành công.
+- `AccountClosureController` giữ state theo auth generation, tuần tự hóa GET/POST. `leave(scope)` hủy preview khi route dispose; provider/scope dispose hủy I/O, captured generation/scope bỏ late response/finally. Pending/unknown giữ qua route reentry. 409 dùng toàn bộ blockers mới và bỏ consent; cần deliberate GET thành công trước xác nhận mới, không tự POST lại.
+- `ApiApp` ghép adapter; production `ProfileScreen(apiMode:true)` mở private `/profile/close`. Refund mặc định; waiver có checkbox hiểu đúng số tiền không được hoàn và `AlertDialog(scrollable:true)` xác nhận cuối. `PopScope` và Back callback chặn thoát khi POST, controller chặn duplicate. Legacy payments closure không nằm trên production route này; không rewrite luồng legacy khác.
+- `ClosureOutcomeController` giữ receipt/unknown ngoài private route tại `/account-closure-outcome`. Thành công lưu actual response rồi gọi `AuthController.signOut()` hiện có: access/refresh/account bị xóa, session I/O bị hủy và provider auth-scoped reset. App hiện không có persistent/secure token store để await. Receipt không chứa JWT; xóa khi về login hoặc trước scope mới. Unknown notice còn khi GET recovery gặp token đã revoke. Contract không có recovery receipt sau lost response; hướng CSKH, không giả success.
+
+Research: đọc source/tests Flutter chính chủ qua GitHub master và SDK checkout **c9a6c484230f8b5e408ec57be1ef71dee1e77020**: [dialog.dart](https://github.com/flutter/flutter/blob/c9a6c484230f8b5e408ec57be1ef71dee1e77020/packages/flutter/lib/src/material/dialog.dart), [dialog_test.dart](https://github.com/flutter/flutter/blob/c9a6c484230f8b5e408ec57be1ef71dee1e77020/packages/flutter/test/material/dialog_test.dart), [BSD-3-Clause](https://github.com/flutter/flutter/blob/c9a6c484230f8b5e408ec57be1ef71dee1e77020/LICENSE). Đã kiểm scrollable title/content, OverflowBar actions và scroll/action/text-scale tests. Built-in dialog phù hợp logout pattern hiện có, semantics/theme được Flutter duy trì; custom sheet cần thêm sizing/focus/actions thủ công. Chọn built-in dialog + CheckboxListTile: không dependency/security surface mới, không copy source hoặc chạy mã ngoài. Đã đọc `match.dart`/`delegate.dart` của go_router 16.3 đang ghim: `RouteMatchList.uri` loại imperative pushes nên test Back kiểm active leaf `matchedLocation` và widget còn hiện, không dùng URL-provider làm bằng chứng pop.
+
+Verification và giới hạn: [README T201](../README.md#t201--đóng-tài-khoản-30112026).
 
 ## Lọc ledger đã tải — 29/11/2026
 
@@ -580,3 +593,42 @@ Trace: Views 3/4/15 → FR-03/21, UC-CHG-01/07, BR-P33/41 → existing PKG-3 Sta
 
 
 Partial routing follow-up (local): Stations adapter reads optional route_coverage from Driver API 0.26.1; presentation reports missing routes and provider failure independently. Existing DiscoverySearch family keys scope retry results to the same session/vehicle/origin/inputs. No new package/dependency; targeted API/widget checks only, staging/native pending.
+
+
+### Route cache and explicit retry — 30/11/2026 (API 0.26.2)
+
+Views 3/15, FR-03/21, BR-P41: changing current/target SoC reuses the existing
+principal-scoped two-minute route cache for the exact same origin and station destination.
+Vehicle ownership, compatibility and fresh connector status are rechecked on every request;
+only route geometry/duration is cached, not ranking, arrival energy, wait or charging estimates.
+No coordinate rounding or cross-origin fallback. Cache expiry fetches again.
+Normal submit uses the existing four-second batch deadline. Explicit Retry routes sends
+`retry_routes=true` with `sort=smart` for a six-second batch deadline. Cached successes and
+shared in-flight requests are reused; only cache misses spend the unchanged ranking budget.
+The provider retains its five-second timeout, two workers and cancellation isolation.
+The client cannot supply an arbitrary timeout. A retry may still return partial coverage.
+No staging/power-data changes or new dependencies. Local verification only.
+Research: Node v24.11.1 `lib/internal/abort_controller.js`
+(https://github.com/nodejs/node/blob/v24.11.1/lib/internal/abort_controller.js), MIT;
+reuse native timeout/any and existing ProviderCache, no copied implementation or new cache.
+
+
+Suggestion visibility follow-up (30/11/2026): existing Stations presentation owns a one-shot result anchor, armed by submit/retry, cancelled by input/origin changes, guarded by mounted/generation and reduced-motion preference. A bounded eager column inside the existing AppPage keeps the result anchor mounted below the form; no new controller, data adapter or business policy. Uses existing route_coverage and items, with no client ranking.
+
+Local checks: 7 RoadDiscovery unit tests (real 4/6-second deadlines), 82 HTTP integration
+tests against a dedicated embedded Postgres lab, 31 Flutter tests and the final one-shot
+retry regression passed. TypeScript and Flutter analyzer passed. Vietmap responses were
+controlled fixtures; no live provider, staging DB mutation or deployment in this slice.
+
+## Approved UI review — 30/11/2026
+
+Mobile presentation only: compact stop disclosure with vertical API-backed lifecycle/settlement details (no synthetic local command); neutral pending vehicle image keyed by URL, null/error illustration; catalog image credits accessible through an adjacent labelled dialog; compact default confirmation; 50/100/150/200k presets with selected semantics and custom input. Vehicle/charging headings use existing sans/offwhite, brand assets/reward gold retained. Suggestions origin separated by 16dp; root credit/history headers hidden while nested Back headers and root semantics remain. Account root uses semantic title without repeated visible label.
+
+Trace: views 6–10/13 → FR-02/04/05/08, UC-CHG-02/04, NFR-US-01/02 → existing Profile/Charging/History/Payments/Stations presentation and shared FlowPage; contracts, repositories, financial guards unchanged. No dependencies, backend or live transactions. Focused fixture tests and render evidence are local verification, not staging/native/TalkBack acceptance. No eager catalog image downloads.
+
+Cold submit 01/12/2026: ApiSuggestionsScreen awaits explicit origin selection, then revalidates session, text inputs and filter before capturing the accepted origin and submitting through the existing discoverySearchProvider. No repository/cache/timeout changes. Native first-session failure remains under investigation; see screens.md.
+
+
+## Suggestion update compatibility — 01/12/2026
+
+Views 3/13, FR-03, Stations presentation/data: Update suggestions retains previous valid results for the same submitted session/vehicle/origin/inputs on transport failure or HTTP 200 provider-unavailable; loading disables duplicate updates. Changed inputs clear retained results. Partial coverage copy explains that other station routes are missing. Only an explicit retry rejected with HTTP 400 invalid_input is resent once without retry_routes, preserving all other parameters and cancellation guards. Older servers use their normal deadline; no promise of six seconds on those deployments. Other errors are propagated. Profile hides only the My vehicles shortcut; garage and detail routes remain. Local fixture checks; native verification/deployment pending.

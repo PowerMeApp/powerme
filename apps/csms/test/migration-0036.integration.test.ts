@@ -34,9 +34,9 @@ describe('migration 0036 — tĩnh', () => {
     expect(BEFORE).toContain('0035_session-ev-charging-needs');
   });
 
-  it('schema TS khai khớp: enum ba giá trị, cột nullable, CHECK mới', () => {
+  it('schema TS khai khớp: enum ba giá trị của 0036 (0038 thêm session_correction), cột nullable, CHECK mới', () => {
     expect(creditAdjustmentReasonEnum.enumName).toBe('credit_adjustment_reason');
-    expect(creditAdjustmentReasonEnum.enumValues).toEqual([
+    expect(creditAdjustmentReasonEnum.enumValues.slice(0, 3)).toEqual([
       'manual',
       'closure_non_refundable',
       'closure_waiver',

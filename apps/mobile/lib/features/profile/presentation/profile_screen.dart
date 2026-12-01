@@ -38,7 +38,8 @@ class ProfileScreen extends ConsumerWidget {
               const BrandMark(),
               Semantics(
                 header: true,
-                child: Text(copy.profile, style: text.titleLarge),
+                label: copy.profile,
+                child: const SizedBox.shrink(),
               ),
             ],
           ),
@@ -166,20 +167,6 @@ class ProfileScreen extends ConsumerWidget {
             ),
             children: [
               _AccountMenu(
-                key: vehicle == null
-                    ? null
-                    : Key('vehicle-detail-${vehicle.id}'),
-                label: copy.text('Xe của tôi', 'My vehicles'),
-                description: copy.text(
-                  'Chi tiết và thông số sạc',
-                  'Details and charging specifications',
-                ),
-                icon: Icons.directions_car_outlined,
-                onTap: () => context.push(
-                  vehicle == null ? '/vehicles' : '/vehicles/${vehicle.id}',
-                ),
-              ),
-              _AccountMenu(
                 key: const Key('open-vehicle-garage'),
                 label: copy.text('Nhà xe của bạn', 'Your garage'),
                 description: copy.text(
@@ -229,6 +216,17 @@ class ProfileScreen extends ConsumerWidget {
                 ),
                 icon: Icons.person_outline_rounded,
                 onTap: () => context.push('/profile/edit'),
+              ),
+              _AccountMenu(
+                key: const Key('open-account-closure'),
+                label: copy.text('Đóng tài khoản', 'Close account'),
+                description: copy.text(
+                  'Xem điều kiện và số tiền hoàn',
+                  'Review conditions and refund amounts',
+                ),
+                icon: Icons.person_off_outlined,
+                accent: PowerMeColors.danger,
+                onTap: () => context.push('/profile/close'),
               ),
             ],
           ),

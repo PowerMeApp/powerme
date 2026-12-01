@@ -31,7 +31,9 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  *   GET  /api/admin/v1/network/charge-points, GET /api/admin/v1/operators  admin  (FE-18, screen 31,
  *        admin-network.ts, admin-operators.ts)
  *   GET|POST /api/admin/v1/sites, POST /api/admin/v1/sites/{id}/charge-points  admin  (QA-25, admin-sites.ts)
- *   POST /api/operator/v1/charge-points/onboard, GET|POST /api/admin/v1/charge-points  (BE-44, WF-05,
+ *   GET  /api/admin/v1/sessions?q=, GET …/sessions/{id}, POST …/sessions/{id}/credit-corrections
+ *        admin  (T151 sửa số tiền phiên bằng bút toán bù, admin-sessions.ts → SessionCorrectionService)
+ *   POST /api/operator/v1/charge-points/{id}/activate, GET|POST /api/admin/v1/charge-points  (BE-44, WF-05,
  *        charge-point-onboarding.ts → ChargePointOnboardingService)
  * RolesGuard runs before route matching, so an unknown path without a valid token is 401, not 404.
  * CORS: localhost origins (Vite dev server) plus DASHBOARD_ALLOWED_ORIGINS (staging, BE-46). JSON: snake_case, string ids, `{ error, detail }`.
@@ -81,6 +83,13 @@ import { matchUserAction, runUserAction } from './admin-user-actions.js';
 import { listNetwork, matchNetworkRoute } from './admin-network.js';
 import { listOperators, matchOperatorsRoute } from './admin-operators.js';
 import { listAdminSites, matchAdminSitesRoute, runAdminSitesRoute } from './admin-sites.js';
+import {
+  correctionIdempotencyKey,
+  getAdminSession,
+  listAdminSessions,
+  matchAdminSessionsRoute,
+  runSessionCorrection,
+} from './admin-sessions.js';
 import { listSites, matchSitesRoute } from './operator-sites.js';
 import { matchPricingRoute, runPricingRoute } from './operator-pricing.js';
 import { toRevenueCsv } from './revenue-csv.js';
@@ -108,7 +117,7 @@ export const OPERATOR_API_PATH = /^\/api\/(auth|operator|admin)\/v1(?:\/|\?|$)/;
 
 /** Paths that take a query string (contract §2.2a: RolesGuard runs first, then the parameters). */
 const QUERY_PATHS =
-  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults\/stats|users|operators|network\/charge-points|billing\/refunds|sites))$/;
+  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults\/stats|users|operators|network\/charge-points|billing\/refunds|sites|sessions))$/;
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const BODY_LIMIT = 16 * 1024;
 
@@ -435,6 +444,32 @@ export function createOperatorApiListener(
         Number(principal.userId),
         db,
         monitoring.onboarding,
+        body,
+      );
+      return send(res, result.status, result.body);
+    }
+    // T151: Admin tra phiên, sửa số tiền phiên (admin-sessions.ts).
+    const adminSessions = surface === 'admin' ? matchAdminSessionsRoute(rest ?? '') : null;
+    if (adminSessions) {
+      if (!(adminSessions.methods as readonly string[]).includes(req.method ?? '')) {
+        res.setHeader('Allow', `${adminSessions.methods.join(', ')}, OPTIONS`);
+        throw new AuthError(405, 'method_not_allowed');
+      }
+      if (adminSessions.kind === 'list')
+        return send(res, 200, await listAdminSessions(db, url.searchParams));
+      if (url.search) throw new AuthError(400, 'invalid_input');
+      if (adminSessions.kind === 'detail') {
+        const detail = await getAdminSession(db, adminSessions.sessionId);
+        if (!detail) return send(res, 404, { error: 'not_found', detail: 'Không có phiên này' });
+        return send(res, 200, detail);
+      }
+      const key = correctionIdempotencyKey(req);
+      const body = await readJsonObject(req, res);
+      const result = await runSessionCorrection(
+        billing?.sessionCorrections,
+        adminSessions.sessionId,
+        Number(principal.userId),
+        key,
         body,
       );
       return send(res, result.status, result.body);

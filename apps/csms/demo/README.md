@@ -46,8 +46,8 @@ npm run demo -w @powerme/csms -- --no-hmi     # cửa sổ 1
 node apps/csms/demo/onboard-sim.mjs           # cửa sổ 2  (--show-password để in mật khẩu)
 ```
 
-1. DS-10: onboard `SIM-9999` (không có trong registry) → **409** `serial_not_registered`.
-2. DS-09: `POST /api/operator/charge-points/onboard` cho `SIM-0005` → **201** với `ocppUrl`, `identity`, `password` (chỉ hiện một lần, `Cache-Control: no-store`).
+1. DS-10: yêu cầu kích hoạt ID chưa đăng ký → **404**.
+2. DS-09: admin đăng ký seri với `site_id` và `model_code`. Nhân viên gửi `POST /api/operator/charge-points/{id}/activate` với `{}` → **201**, nhận `ocpp_url`, `identity`, `password` một lần.
 3. DS-10: `scripted-station.mjs ds-10` nối `SIM-0005` bằng mật khẩu sai → **401**, log `[csms]` có dòng `từ chối SIM-0005 … 401 Invalid credential`.
 4. DS-09: `scripted-station.mjs ds-09` với `CP_PASSWORD` = mật khẩu vừa nhận → Boot Accepted, `awaiting_connection → in_service`, hai súng `Available` (script kiểm qua `GET /api/admin/stations`).
 

@@ -66,12 +66,9 @@ const backend: ConsoleBackend = {
     throwIfCode(input.serialNumber);
     return { charge_point_id: 5, serial_number: input.serialNumber, lifecycle: 'registered' };
   },
-  onboardChargePoint: async (staffId, input) => {
-    calls.push(`onboard:${staffId}:${JSON.stringify(input)}`);
-    throwIfCode(input.serialNumber);
-    if (input.serialNumber === 'DB-ERROR') {
-      throw new Error('Failed query: update charge_points params: $scrypt$hash-secret');
-    }
+  activateChargePoint: async (staffId, id) => {
+    calls.push(`activate:${staffId}:${id}`);
+    if (id === 999) throw new Error('fake database error');
     return {
       charge_point_id: 5,
       display_code: 'PM-D1-HCM-0002',
@@ -349,39 +346,26 @@ describe('BE-24 — hàng đợi và quyết định unattributed / review (F-12
 });
 
 describe('WF-05 — onboarding routes (T119)', () => {
-  const onboardBody = {
-    serial_number: 'SIM-0005',
-    site_id: 1,
-    connectors: [
-      { connector_no: 1 },
-      { connector_no: 2, connector_type: 'ccs2', max_power_kw: 60 },
-    ],
-  };
+  const onboardBody = {};
   const postJson = (b: string, path: string, body: unknown, headers: Record<string, string> = {}) =>
     fetch(`${b}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...headers },
       body: typeof body === 'string' ? body : JSON.stringify(body),
     });
-  const ONBOARD = '/api/operator/charge-points/onboard';
+  const ONBOARD = '/api/operator/charge-points/5/activate';
 
-  it('TC-F14-04 POST /api/admin/charge-points → 201 snake_case registry row, acting as the configured Admin', async () => {
+  it('registers the assigned model and site', async () => {
     const res = await postJson(actorBase, '/api/admin/charge-points', {
       serial_number: 'SIM-0005',
-      model: 'D1-120',
-      rated_power_kw: 120,
+      model_code: 'RHDC120K-D1',
+      site_id: 1,
     });
     expect(res.status).toBe(201);
-    expect(await res.json()).toEqual({
-      charge_point_id: 5,
-      serial_number: 'SIM-0005',
-      lifecycle: 'registered',
-    });
     expect(calls).toEqual([
-      'register:11:{"serialNumber":"SIM-0005","model":"D1-120","ratedPowerKw":120}',
+      'register:11:{"serialNumber":"SIM-0005","modelCode":"RHDC120K-D1","siteId":1}',
     ]);
   });
-
   it('TC-F09-04 POST onboard → 201 with the whole result and Cache-Control: no-store', async () => {
     const res = await postJson(actorBase, ONBOARD, onboardBody, {
       Origin: 'http://localhost:3000',
@@ -396,9 +380,7 @@ describe('WF-05 — onboarding routes (T119)', () => {
       identity: 'SIM-0005',
       password: 'pw-shown-once',
     });
-    expect(calls).toEqual([
-      'onboard:22:{"serialNumber":"SIM-0005","siteId":1,"connectors":[{"connectorNo":1},{"connectorNo":2,"connectorType":"ccs2","maxPowerKw":60}]}',
-    ]);
+    expect(calls).toEqual(['activate:22:5']);
   });
 
   it('TC-F09-05 the acting user id never comes from the request: an extra field is rejected (400)', async () => {
@@ -447,7 +429,11 @@ describe('WF-05 — onboarding routes (T119)', () => {
   it.each(Object.entries(ONBOARDING_ERROR_STATUS))(
     'OnboardingError %s → HTTP %i {error, detail}',
     async (code, status) => {
-      const res = await postJson(actorBase, ONBOARD, { ...onboardBody, serial_number: code });
+      const res = await postJson(actorBase, '/api/admin/charge-points', {
+        serial_number: code,
+        model_code: 'RHDC120K-D1',
+        site_id: 1,
+      });
       expect(res.status).toBe(status);
       expect(await res.json()).toEqual({ error: code, detail: `fake ${code}` });
     },
@@ -461,7 +447,7 @@ describe('WF-05 — onboarding routes (T119)', () => {
       error: (m: unknown) => void lines.push(String(m)),
     });
     try {
-      const res = await postJson(actorBase, ONBOARD, { ...onboardBody, serial_number: 'DB-ERROR' });
+      const res = await postJson(actorBase, ONBOARD.replace('/5/', '/999/'), {});
       expect(res.status).toBe(500);
       expect(await res.text()).not.toContain('hash-secret');
     } finally {

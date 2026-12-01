@@ -34,6 +34,7 @@ import {
   TopUpRejected,
 } from '../billing/billing-errors.js';
 import type { EInvoiceService } from '../billing/e-invoice.service.js';
+import type { SessionCorrectionService } from '../billing/session-correction.service.js';
 import { InvalidTransition } from '../billing/invalid-transition.js';
 import {
   parseFailureReason,
@@ -49,6 +50,8 @@ export interface AdminBillingDeps {
   topUps: TopUpService;
   eInvoices: EInvoiceService;
   refunds: RefundService;
+  /** T151: Admin sửa số tiền phiên (`admin-sessions.ts`). Thiếu → POST trả 503. */
+  sessionCorrections?: SessionCorrectionService;
 }
 
 export type BillingRoute =

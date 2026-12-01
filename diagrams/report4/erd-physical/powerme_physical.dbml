@@ -49,6 +49,12 @@ Enum credit_account_status {
   "in_shortfall"
   "closed"
 }
+Enum credit_adjustment_reason {
+  "manual"
+  "closure_non_refundable"
+  "closure_waiver"
+  "session_correction"
+}
 Enum credit_transaction_type {
   "top_up"
   "session_debit"
@@ -741,6 +747,12 @@ Table credit_transactions {
   session_id bigint [note: 'one session_debit per session (BR-P13)']
   top_up_id bigint
   reservation_id bigint [unique, note: 'no-show / late-cancel fee (BR-P26, BR-P27)']
+  adjustment_reason credit_adjustment_reason [note: 'required iff adjustment (0036)']
+  created_by_user_id bigint [note: 'T151 (0038): Admin who recorded a session_correction']
+  note text [note: 'T151: Admin note, 10-500 chars trimmed']
+  idempotency_key text [unique, note: 'T151: Idempotency-Key of the correction request']
+  points_reversed integer [note: 'T151 / BR-P37: points reversed by this correction']
+  points_not_reversed integer [note: 'T151 / BR-P37: points owed but not available (skipped)']
   created_at timestamptz [not null, default: `now()`]
   indexes {
     (credit_account_id, entry_no) [unique, name: 'credit_transactions_account_entry_no_key']
@@ -749,8 +761,10 @@ Table credit_transactions {
     `((transaction_type = 'reservation_fee') = (reservation_id IS NOT NULL))` [name: 'credit_transactions_reservation_fee_check']
     `((transaction_type <> 'session_debit') OR (session_id IS NOT NULL))` [name: 'credit_transactions_session_debit_check']
     `((transaction_type <> 'top_up') OR (top_up_id IS NOT NULL))` [name: 'credit_transactions_top_up_check']
+    `((transaction_type = 'adjustment') = (adjustment_reason IS NOT NULL))` [name: 'credit_transactions_adjustment_reason_check']
+    `(CASE WHEN adjustment_reason IS NOT DISTINCT FROM 'session_correction' THEN all five T151 columns, session_id NOT NULL, amount_vnd > 0 ELSE all five T151 columns NULL END)` [name: 'credit_transactions_session_correction_check']
   }
-  Note: 'Ledger entry of a credit account (top-up, session debit, refund, adjustment, reservation fee). Partial / expression indexes: credit_transactions_one_debit_per_session; credit_transactions_one_per_top_up_and_type (in the migrations).'
+  Note: 'Ledger entry of a credit account (top-up, session debit, refund, adjustment, reservation fee). Partial / expression indexes: credit_transactions_one_debit_per_session; credit_transactions_one_per_top_up_and_type; credit_transactions_session_corrections_idx; credit_transactions_created_by_user_id_idx (in the migrations). Note / key / points CHECKs of 0038: see NHAT-KY-MIGRATION-0038.md.'
 }
 
 Table top_ups {
@@ -1248,6 +1262,7 @@ Ref connector_status_events_charge_point_id_fkey: connector_status_events.charge
 Ref connector_status_events_connector_id_fkey: connector_status_events.connector_id > connectors.id
 Ref connectors_charge_point_id_fkey: connectors.charge_point_id > charge_points.id [delete: cascade]
 Ref credit_accounts_driver_id_fkey: drivers.user_id - credit_accounts.driver_id
+Ref credit_transactions_created_by_user_id_fkey: credit_transactions.created_by_user_id > admins.user_id
 Ref credit_transactions_credit_account_id_fkey: credit_transactions.credit_account_id > credit_accounts.id [delete: restrict]
 Ref credit_transactions_reservation_id_fkey: reservations.id - credit_transactions.reservation_id
 Ref credit_transactions_session_id_fkey: credit_transactions.session_id > sessions.id

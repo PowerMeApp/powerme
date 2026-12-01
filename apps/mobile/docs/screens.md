@@ -8,6 +8,13 @@ Acceptance: charging_capability_test covers absent/null/partial/malformed, fract
 
 Local evidence: 14 new T205 tests, 104 focused regressions and full suite 631/631 passed; analyzer clean, format 265 files/0 changes, diff check clean. Eight bounded isolated readout frames inspected with SDK fonts; native/staging integration remains pending. Final review corrections (integral schema fields, typed estMinutesToFull retention without UI) included.
 
+## T201 — UI13 đóng tài khoản, 30/11/2026
+
+View 10 / SRS UI13 → Must FR-02, UC-ACC-02, BR-P21/36/51, D-AF/D-AG, NFR-SEC-01/US-02 → PKG-3 Profile/Auth/Shared UI. **Đã implement, local fixture đã kiểm; pending integration**, không đánh Done hay xác nhận live financial effects. Contract §6/OpenAPI 0.26.0 thay proposed DAG server fields; trace/signatures/research ở [architecture](architecture.md#t201--đóng-tài-khoản-30112026).
+
+Production Account → Đóng tài khoản (`/profile/close`) tải preview đúng API: số dư, refundable/non-refundable, waived amount và points forfeited. Loading/error/retry không tự POST. Refund mặc định; checkbox waive + explicit checkbox hiểu exact amount không được hoàn sau closure, rồi destructive confirmation riêng. Tất cả năm blocker và unknown blocker hiện hướng dẫn VI/EN (MSG23 không hiện mã kỹ thuật); negative balance fail closed. 409 thay blockers, reset consent và yêu cầu refresh. Busy ngăn double-submit/Back. Timeout/5xx/malformed không giả thành công, không tự retry; unknown giữ khi rời/quay lại hoặc recovery bị revoke token. Success chỉ từ validated `closed:true`, giữ actual receipt/reference/refund IDs trên signed-out route (MSG22), clear auth và reset scope, không rò sang driver sau.
+
+Acceptance fixtures: zero/positive/negative, blockers/unknown, fresh 409 và 401-refresh race, actual JSON body, invalid JSON/closed:false, duplicate, cancel, in-flight logout/new identity, disposal, lost response + revoked tokens, receipt clearing; VI/EN 320/390 × 100/200%, controls ≥48dp và không overflow. Evidence counts/commands/limits thực tế ở [README](../README.md#t201--đóng-tài-khoản-30112026); không chạy closure thật, backend/dependency/T205 không đổi.
 
 ## Bộ lọc giao dịch tín dụng — 29/11/2026
 
@@ -472,3 +479,47 @@ Views 3/4/15 → FR-03/21, UC-CHG-01/07 → PKG-3 Stations: rebase the mobile es
 
 
 Partial routing follow-up (local): Stations adapter reads optional route_coverage from Driver API 0.26.1; presentation reports missing routes and provider failure independently. Existing DiscoverySearch family keys scope retry results to the same session/vehicle/origin/inputs. No new package/dependency; targeted API/widget checks only, staging/native pending.
+
+
+### Route cache and explicit retry — 30/11/2026 (API 0.26.2)
+
+Views 3/15, FR-03/21, BR-P41: changing current/target SoC reuses the existing
+principal-scoped two-minute route cache for the exact same origin and station destination.
+Vehicle ownership, compatibility and fresh connector status are rechecked on every request;
+only route geometry/duration is cached, not ranking, arrival energy, wait or charging estimates.
+No coordinate rounding or cross-origin fallback. Cache expiry fetches again.
+Normal submit uses the existing four-second batch deadline. Explicit Retry routes sends
+`retry_routes=true` with `sort=smart` for a six-second batch deadline. Cached successes and
+shared in-flight requests are reused; only cache misses spend the unchanged ranking budget.
+The provider retains its five-second timeout, two workers and cancellation isolation.
+The client cannot supply an arbitrary timeout. A retry may still return partial coverage.
+No staging/power-data changes or new dependencies. Local verification only.
+Research: Node v24.11.1 `lib/internal/abort_controller.js`
+(https://github.com/nodejs/node/blob/v24.11.1/lib/internal/abort_controller.js), MIT;
+reuse native timeout/any and existing ProviderCache, no copied implementation or new cache.
+
+
+## Suggestions result visibility — 30/11/2026
+
+Views 3/15 → FR-03/21, UC-CHG-01/07, NFR-US-01/02: explicit submit/retry reveals the result region once after completion (including error/empty). Localized count reflects returned stations, never pads to three; partial routing shows unavailable route count and existing retry. Loading/count use live-region semantics. Editing inputs or origin cancels pending scrolling; rebuild/language changes do not arm it. Backend ranking, consent and request scope unchanged. Launcher/display names are PowerMe on Android/iOS/web; application/package/bundle identifiers unchanged. Focused fixture verification only, native/staging pending.
+
+Local checks: 7 RoadDiscovery unit tests (real 4/6-second deadlines), 82 HTTP integration
+tests against a dedicated embedded Postgres lab, 31 Flutter tests and the final one-shot
+retry regression passed. TypeScript and Flutter analyzer passed. Vietmap responses were
+controlled fixtures; no live provider, staging DB mutation or deployment in this slice.
+
+## Approved UI review — 30/11/2026
+
+Mobile presentation only: compact stop disclosure with vertical API-backed lifecycle/settlement details (no synthetic local command); neutral pending vehicle image keyed by URL, null/error illustration; catalog image credits accessible through an adjacent labelled dialog; compact default confirmation; 50/100/150/200k presets with selected semantics and custom input. Vehicle/charging headings use existing sans/offwhite, brand assets/reward gold retained. Suggestions origin separated by 16dp; root credit/history headers hidden while nested Back headers and root semantics remain. Account root uses semantic title without repeated visible label.
+
+Trace: views 6–10/13 → FR-02/04/05/08, UC-CHG-02/04, NFR-US-01/02 → existing Profile/Charging/History/Payments/Stations presentation and shared FlowPage; contracts, repositories, financial guards unchanged. No dependencies, backend or live transactions. Focused fixture tests and render evidence are local verification, not staging/native/TalkBack acceptance. No eager catalog image downloads.
+## Cold suggestion submit — 01/12/2026
+
+Views 1/3 → FR-03, PKG-3 Stations: an explicit suggestion submit without an accepted origin resumes after successful origin selection. Cancel, changed session/inputs/filter or missing origin prevents continuation. Route sharing disclosure is visible before submit. Existing origin identity, validation and response guards remain in use.
+
+Local regression: cold submit without origin previously produced zero smart requests after GPS selection; now produces one. Cold submits with existing origin pass for immediate and delayed responses, and picker cancellation issues no smart request. This confirms the picker continuation defect only; the reported first-session failure across all input modes and cold provider timing remain unconfirmed on native/staging.
+
+
+## Suggestion update compatibility — 01/12/2026
+
+Views 3/13, FR-03, Stations presentation/data: Update suggestions retains previous valid results for the same submitted session/vehicle/origin/inputs on transport failure or HTTP 200 provider-unavailable; loading disables duplicate updates. Changed inputs clear retained results. Partial coverage copy explains that other station routes are missing. Only an explicit retry rejected with HTTP 400 invalid_input is resent once without retry_routes, preserving all other parameters and cancellation guards. Older servers use their normal deadline; no promise of six seconds on those deployments. Other errors are propagated. Profile hides only the My vehicles shortcut; garage and detail routes remain. Local fixture checks; native verification/deployment pending.

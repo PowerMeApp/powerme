@@ -54,8 +54,8 @@ Widget chargeStopMilestones(
   final ended = progress.confirmsEnd;
   final accepted = outcome == ChargeStopOutcome.accepted || ended;
   final unconfirmed = copy.text('Chưa xác nhận', 'Unconfirmed');
-  return ChargeMilestones(
-    compact: true,
+  final details = ChargeMilestones(
+    compact: false,
     title: copy.text('Tiến trình dừng', 'Stop request progress'),
     steps: [
       (
@@ -63,19 +63,25 @@ Widget chargeStopMilestones(
             ? copy.text('Kết thúc phiên', 'Session end')
             : copy.text('Gửi yêu cầu dừng', 'Send stop request'),
         state: attempt == null
-            ? copy.text('Theo trạng thái phiên', 'From session status')
+            ? ended
+                  ? copy.text('Đã kết thúc', 'Ended')
+                  : unconfirmed
             : recorded
             ? copy.text('Đã ghi nhận', 'Recorded')
             : outcome == null
             ? copy.text('Đang gửi', 'Sending')
             : unconfirmed,
         icon: attempt == null
-            ? Icons.remove_rounded
+            ? ended
+                  ? Icons.check_rounded
+                  : Icons.sync_rounded
             : recorded
             ? Icons.check_rounded
             : Icons.send_outlined,
         color: attempt == null
-            ? PowerMeColors.muted
+            ? ended
+                  ? PowerMeColors.teal
+                  : PowerMeColors.muted
             : recorded
             ? PowerMeColors.teal
             : PowerMeColors.gold,
@@ -113,6 +119,29 @@ Widget chargeStopMilestones(
             : PowerMeColors.muted,
       ),
     ],
+  );
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: Card(
+      child: ExpansionTile(
+        title: Text(
+          ended
+              ? copy.text('Đã kết thúc phiên', 'Session ended')
+              : copy.text(
+                  'Đang cập nhật kết quả dừng',
+                  'Checking stop outcome',
+                ),
+        ),
+        subtitle: Text(
+          progress.statementEligible
+              ? copy.text('Đã quyết toán', 'Settlement posted')
+              : progress.inReview
+              ? copy.text('Quyết toán đang kiểm tra', 'Settlement under review')
+              : copy.text('Chưa xác nhận quyết toán', 'Settlement unconfirmed'),
+        ),
+        children: [details],
+      ),
+    ),
   );
 }
 

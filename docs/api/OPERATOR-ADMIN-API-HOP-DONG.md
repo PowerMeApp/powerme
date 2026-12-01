@@ -47,7 +47,7 @@ Cùng cổng 3000 và cùng listener với console và Driver API (ADR-0017, ADR
 chọn theo tiền tố, không Nest controller, không cổng mới). `ConsoleServer` chuyển mọi URL khớp
 `OPERATOR_API_PATH` = `^/api/(auth|operator|admin)/v1(/|?|$)` sang `operator-api.http.ts`
 **trước** các route console, nên `/api/admin/v1/*` không bao giờ lọt vào `/api/admin/*` chưa xác
-thực (ADR-0018 #7). Console `/api/admin/*` và `/api/operator/charge-points/onboard` (không `v1`) giữ
+thực (ADR-0018 #7). Console `/api/admin/*` và `/api/operator/charge-points/{id}/activate` (không `v1`) giữ
 cho demo đến khi các route ở đây chạy, rồi bỏ — xem §5.
 
 Bảng ủy quyền màn hình (Table 6) tách hẳn hai role: Operator không mở màn hình Admin và ngược lại.
@@ -263,7 +263,7 @@ Cổng đó đang chở **cả** console cũ chưa xác thực lẫn các bề m
    `/api/admin/v1/*` (và `/api/driver/*` cho app tài xế — Driver API tự kiểm JWT). **Không** chuyển
    nguyên `/api/*`, cũng không chuyển `/api/admin/*` hay `/api/operator/*`: console cũ ở
    `/api/admin/*` (RemoteStop, Reset sự cố, ngắt kết nối trụ, đăng ký serial `POST /api/admin/charge-points`)
-   và `/api/operator/charge-points/onboard` **chưa xác thực** và chạy chung cổng 3000 — chỉ được tới
+   và `/api/operator/charge-points/{id}/activate` **chưa xác thực** và chạy chung cổng 3000 — chỉ được tới
    bằng SSH tunnel như hiện nay (`infra/staging/Caddyfile`, `DEV-ACCESS.md`). Khớp có dấu `/` sau
    `v1` (`/api/admin/v1/*`), **không** viết `/api/admin/v1*`: `/api/admin/v1abc` không khớp
    `OPERATOR_API_PATH` nên CSMS giao nó cho console chưa xác thực. Phác thảo:
@@ -329,8 +329,8 @@ tách theo bề mặt — refresh token không mang `role`, role đọc lại t�
 | Endpoint | Role | UC / FR / BR | Trạng thái · người làm | Ghi chú |
 |---|---|---|---|---|
 | `GET /operator/v1/sites` | operator_staff | UC-OPS-01, BR-P11 | **implemented** FE-02 · Nghĩa · `operator-sites.ts` | ô chọn site trong sheet onboarding (màn 19); chỉ site của operator trong token, sắp theo `site_code`; chỉ nhận `page`, `page_size` (1–100, mặc định 50), key khác → 400; trả `SitePage` |
-| `POST /operator/v1/charge-points/onboard` | operator_staff | UC-OPS-01, FR-09, STM-3 #2, SD-5a | **done** BE-44 · `charge-point-onboarding.ts` → `ChargePointOnboardingService.onboard` · Trí (route) / Ân (service) | body như console T119 (`OnboardRequest`); actor = staff của token (manager và technician đều được); site phải thuộc operator của token (DB) → khác 403 `site_of_other_operator`, site không có → 404 `site_not_found` (code và OpenAPI); **`site_id` trong body phải là số nguyên** (`parseOnboardBody`), dù OpenAPI ghi `Id` dạng chuỗi — màn 19 gửi số (FE-02); 201, mật khẩu hiện **một lần**, `no-store`, không log; 409 `serial_not_registered` / `already_onboarded`. **QA-17 (OpenAPI 0.6.0):** trụ đăng ký theo model thì bỏ `connectors` được — CSMS sinh súng theo model (số súng, đầu nối, kW) và mã in dùng tiền tố model (`PM-YJ-HCM-0001`); gửi `connectors` không khớp model → 400 `invalid_input`; trụ model tự do vẫn phải gửi 1–2 súng. Đường dẫn có `/onboard` (giống console) thay cho `POST /operator/v1/charge-points` bản nháp, để không chung đường dẫn với `GET` giám sát. Console `/api/operator/charge-points/onboard` vẫn giữ cho demo |
-| `GET /operator/v1/charge-points/unassigned` | operator_staff | UC-OPS-01 | **done** · `charge-point-onboarding.ts` | số seri quản trị viên đã đăng ký nhưng chưa đưa vào vận hành (`lifecycle=registered`, chưa gắn trạm) — trụ chưa onboard chưa thuộc đơn vị vận hành nào, nên mọi nhân viên vận hành đều thấy để nhận (như gõ số seri vốn đã làm được); nhận `q` (tiền tố số seri, mã trụ hoặc model, không phân biệt hoa thường, ≤ 48 ký tự), `page`, `page_size` (1–100, mặc định 50), key khác → 400; trả `RegistryChargePointPage`, mới nhất trước. Màn 18 hiện mục "Chờ đưa vào vận hành", mỗi dòng mở trang đưa vào vận hành với `?serial=` |
+| `POST /operator/v1/charge-points/{id}/activate` | operator_staff | UC-OPS-01, FR-09 | T172 | Body JSON `{}`. Giao sai đơn vị hoặc không có trụ → 404. Đã kích hoạt → 409. Thành công → 201, mật khẩu một lần và thông tin OCPP. |
+| `GET /operator/v1/charge-points/unassigned` | operator_staff | UC-OPS-01 | T172 | Danh sách trụ registered tại các site thuộc đơn vị trong token. Hỗ trợ q, page, page_size. |
 | `POST /operator/v1/charge-points/{id}/credential` | operator_staff | UC-OPS-01, BR-P49, TC-F09-13 | **done** · `charge-point-onboarding.ts` → `ChargePointOnboardingService.reissueCredential` | cấp **mật khẩu mới** cho trụ của operator trong token đang `awaiting_connection` (mật khẩu lúc onboard bị mất, hoặc kích hoạt lại cho demo); body rỗng / `{}`, query → 400; trụ không có hoặc của operator khác → 404 `charge_point_not_found`; lifecycle khác → 409 `not_awaiting_connection`; 200 `OnboardResult` (mật khẩu hiện **một lần**, `no-store`, không log; mật khẩu cũ hết hiệu lực) |
 | `POST /operator/v1/charge-points/{id}/simulator` | operator_staff | UC-OPS-01, QA-12 | **done** QA-13 · `charge-point-simulator.ts` · Trí | **chỉ staging**: có `SIMULATOR_HMI_URL` mới tồn tại (không có → 404 như route lạ). Body đúng `{password}` (mật khẩu vừa hiện khi onboard); kiểm với bản băm đã lưu → sai 403 `wrong_password`; trụ của operator khác / không có → 404; chưa onboard → 409 `invalid_lifecycle`. CSMS gửi identity + mật khẩu + cấu hình từ DB (`dc120:120/60`, `ac22:22`) sang simulator HMI `POST /api/stations` (QA-12), trả 200 `{identity, spec}`; simulator đã có trụ → 409 `already_in_simulator`; không gọi được (5 s) → 502 `simulator_unreachable`. Response onboard có thêm `simulator_available: true` khi bật, để màn 19 hiện nút "Nối bằng simulator". Không lưu/log mật khẩu. **QA-16 (OpenAPI 0.5.0):** onboard xong CSMS tự gọi simulator `POST /api/stations/pending` (identity + cấu hình + mã + tên + địa chỉ, **không có mật khẩu**, timeout 3 s) → simulator hiện trụ "Chờ kích hoạt"; người demo nhập mật khẩu ở trang trụ để nối. Response onboard thêm `simulator_pending` (true = simulator đã nhận; false = lỗi/không trả lời, onboard vẫn 201). Route này vẫn giữ: simulator coi nó là kích hoạt trụ đang chờ |
 | `PUT /operator/v1/charge-points/{id}/specs` | operator_staff, **chỉ `manager`** | UC-OPS-01, UC-ADM-03 (phần "update"), QA-23 | **done** QA-23 · `charge-point-specs.ts` · Trí | quản lý của đơn vị sửa thông số trụ của đơn vị mình **trong CSMS** (không gửi lệnh xuống trụ): body `{rated_power_kw?, connectors: [{connector_no, connector_type, max_power_kw}]}` liệt kê **đúng** các súng hiện có (không thêm / bớt súng); `rated_power_kw` bỏ = giữ nguyên, `null` = không rõ; `max_power_kw` `null` = không rõ, nếu có thì ≤ kW trụ. Kỹ thuật viên → 403 `manager_only`; trụ không có / của operator khác → 404 `charge_point_not_found`; lifecycle ngoài `awaiting_connection`/`in_service`/`disabled` → 409 `invalid_lifecycle`; trụ có phiên chưa kết thúc (pending/active/paused/stopping/orphaned) → 409 `session_in_progress`; trụ theo danh mục model (QA-17): kW trụ và loại đầu nối cố định → gửi khác 400 `model_mismatch`, chỉ hạ được kW từng súng; body sai / trường lạ (kể cả `operator_id`) → 400 `invalid_input`; query → 400. 200 `ChargePointSpecs`. Ghi log ai đổi gì (chưa có bảng audit). Chi tiết trụ (`GET …/charge-points/{id}`) có thêm `catalog_model_code` để màn 20 khoá ô theo model. Simulator giữ cấu hình lúc onboard cho tới khi thêm lại |
@@ -338,7 +338,7 @@ tách theo bề mặt — refresh token không mang `role`, role đọc lại t�
 | `POST /operator/v1/charge-points/{id}/enable` | operator_staff | STM-3 #5 | planned · Ân | |
 | `GET /admin/v1/network/charge-points` | admin | UC-ADM-07, BR-P38/P39, Table 5 #31 | **implemented** FE-18 · Nghĩa · `admin-network.ts` | màn 31: trụ của mọi operator (trừ dữ liệu lab), cùng trường trực tiếp như `GET /operator/v1/charge-points` (súng, Offline, `status_quality`) + `operator {id, legal_name}` + `open_faults {total, top_severity}`; lọc như màn 18 + `operator_id`; chưa có uptime / utilisation (BR-P43, chờ API metrics) |
 | `GET /admin/v1/charge-points` | admin | UC-ADM-03, UC-ADM-07, FR-15 | **partial** BE-44 · `charge-point-onboarding.ts` · Trí | đã làm: `lifecycle`, `q` (tiền tố số seri, mã trụ hoặc model, không phân biệt hoa thường, ≤ 48 ký tự), `page`/`page_size`, mới nhất trước, `RegistryChargePoint` (kèm operator, site; không bao giờ có băm/mật khẩu); chưa làm: `operator_id` (→ 400 `invalid_input`); màn 29 (FE-15) lọc theo `lifecycle`, ô tìm số seri, mục "Chờ đưa vào vận hành" |
-| `POST /admin/v1/charge-points` | admin | UC-ADM-03, FR-15, STM-3 #1 | **done** BE-44 · `charge-point-onboarding.ts` → `ChargePointOnboardingService.registerDevice` · Trí (route) / Ân (service) | body như console T119 (`RegisterDeviceRequest`); actor = admin của token; 201 `RegistryChargePoint`; 409 `serial_already_registered`. Console `POST /api/admin/charge-points` vẫn giữ cho demo. Màn 29 (FE-15) gọi route này từ nút "Đăng ký trụ". **QA-17:** body `{serial_number, model_code}` chọn model trong danh mục (model + kW lấy từ danh mục); mã lạ → 400 `unknown_model`; kèm `model`/`rated_power_kw` → 400 `invalid_input` |
+| `POST /admin/v1/charge-points` | admin | UC-ADM-03 | T172 | `{serial_number, model_code, site_id}`. Admin có thể đăng ký lại seri cũ còn registered chưa gán site. Trả 201 với site, operator, model. Seri đã gán → 409. |
 | `GET /admin/v1/charge-point-models` | admin | UC-ADM-03, FR-15 | **done** QA-17 · `charge-point-onboarding.ts` · Trí | danh mục model trụ (bảng `charge_point_models`, migration 0034): 8 model Ruihua D1 / YJ-EU × 60/80/120/160 kW theo tài liệu nhà sản xuất, mỗi dòng có `code`, `vendor`, `series`, `rated_power_kw`, `connector_type`, `connector_count`, điện áp min/max, dòng tối đa. Không nhận query. Màn 29 dựng ô chọn model từ đây |
 | `GET /admin/v1/charge-points/{id}` | admin | UC-ADM-03 | planned · Ân | |
 | `PATCH /admin/v1/charge-points/{id}` | admin | UC-ADM-03 | planned · Ân | model, firmware, kW, bảo hành; không đổi serial |
@@ -615,8 +615,9 @@ lấy từ body. Trường mới phía tài xế xem `DRIVER-API-HOP-DONG.md` §
 | Endpoint | Role | UC / FR / BR | Trạng thái · người làm | Ghi chú |
 |---|---|---|---|---|
 | `GET /admin/v1/summary` | admin | UC-ADM-07, Table 5 #27 | **done** FE-14 · `admin-platform.ts` · Nghĩa | thống kê chung (20/11): số Operator (đang hoạt động), số trạm, mạng lưới (trụ đang hoạt động online / offline, súng theo nhóm BR-P38, sự cố đang mở theo mức); user theo vai trò (+ bị khoá), trụ theo vòng đời + online (luật offline như operator API), thẻ theo trạng thái, ngoại lệ thanh toán mở theo UC-ADM-08 (khoản trễ chưa hoàn, hoá đơn `needs_review`, refund `failed`) |
-| `GET /admin/v1/sessions` | admin | UC-ADM-07, FR-19 | **console** · Trí | chỉ đọc, lọc `operator_id` |
-| `GET /admin/v1/sessions/{id}` | admin | UC-ADM-07 | **console** · Trí | admin không giải quyết phiên của operator |
+| `GET /admin/v1/sessions?q=` | admin | UC-ADM-07, FR-19, BR-P54 | **done** T151 · Khang · `admin-sessions.ts` | chỉ đọc; tìm theo mã phiên / email tài xế (§3.9a). Lọc `operator_id` / `status` / `payment_mode` / `from` / `to` của Trí: **planned, chưa làm** |
+| `GET /admin/v1/sessions/{id}` | admin | UC-ADM-07, BR-P54 | **done** T151 · Khang · `admin-sessions.ts` | chỉ đọc + số đã trừ / đã sửa / còn sửa được + các lần sửa (§3.9a); `meter_values` / `pauses` / `reconciliation_records` của `SessionDetail`: planned. Admin không giải quyết phiên của operator |
+| `POST /admin/v1/sessions/{id}/credit-corrections` | admin | BR-P54, BR-P37, R3 Table 13 #11 | **done** T151 · Khang · `admin-sessions.ts` | bút toán bù cho phiên đã trừ sai (§3.9a) |
 | `GET /admin/v1/reconciliation-records` | admin | UC-ADM-07, FR-16 | **console** · Trí | |
 | `GET /admin/v1/ocpp-messages` | admin | UC-ADM-07, FE-08 | **console** · Nghĩa | |
 | `GET /admin/v1/billing/top-ups?status=credited` | admin | UC-ADM-08, BR-P21 | planned · Khang | hình dạng phần tử: WF-02 D10 |
@@ -632,6 +633,90 @@ lấy từ body. Trường mới phía tài xế xem `DRIVER-API-HOP-DONG.md` §
 
 Không còn route Admin "hoàn tiền tài khoản đóng": hệ thống tự hoàn khi tài xế đóng (WF-02 D6, 09/11),
 nên `credit-accounts/{id}/closure-refund` trong mock dashboard bỏ.
+
+### 3.9a T151 — Admin sửa số tiền phiên bằng bút toán bù (01/12/2026)
+
+Phiên `csms_billed` đã quyết toán mà bị trừ sai (mất thẻ, tranh chấp, trụ báo sai kWh) được trả lại tiền
+bằng một dòng `adjustment` **dương**, lý do `session_correction` (migration 0038). Dòng `session_debit`,
+bảng kê của phiên và các dòng sổ cũ không đổi (R3 v2 Table 13 #11). Không có hoá đơn điều chỉnh: hoá đơn
+điện tử xuất theo top-up, không theo phiên. Code: `operator-api/admin-sessions.ts` →
+`billing/session-correction.service.ts`.
+
+**`GET /admin/v1/sessions`** — query (khoá lạ → 400 `invalid_input`):
+- `q` (sau trim 1–254 ký tự):
+  - toàn chữ số → phiên có mã bằng `q`, **hoặc** email tài xế chứa `q`;
+  - còn lại → email tài xế chứa `q`.
+  Không phân biệt hoa thường; `%` `_` `\` theo nghĩa đen, như `admin-users`.
+- `page` (mặc định 1), `page_size` (1–50, mặc định 50).
+- Thiếu `q` → phiên mới nhất.
+
+Trả `{items, total, page, page_size}`, phiên mới nhất trước. Mỗi item gồm:
+- các trường `SessionListItem`: `id, transaction_no, charge_point_id, serial_number, connector_no, id_tag,
+  origin, payment_mode, status, started_at, ended_at, meter_start_wh, meter_stop_wh, energy_wh,
+  stop_reason, delivered_offline, debit_vnd`. `started_at` / `ended_at` theo đồng hồ CSMS
+  (`received_*`);
+- trường T151:
+  - `driver` (`{id, email}` hoặc `null`), `site_id`, `site_name`;
+  - `corrected_vnd`: tổng các lần sửa.
+
+**`GET /admin/v1/sessions/{id}`** — item như trên, thêm:
+- `cp_started_at`, `cp_stopped_at`;
+- `points_earned`: điểm earn của phiên, `null` nếu không có dòng earn;
+- `correctable_vnd` = `debit_vnd − corrected_vnd`, bằng 0 khi không sửa được;
+- `correction_blocked_reason`: `null` · `session_not_billed` · `account_closed` · `fully_corrected`
+  (dashboard dùng để ẩn nút);
+- `corrections[]`, cũ trước: `{id, created_at, amount_vnd, balance_after_vnd, created_by: {id, email},
+  note, points_reversed, points_not_reversed}`.
+
+Không có phiên → 404 `not_found`.
+
+**`POST /admin/v1/sessions/{id}/credit-corrections`**
+- Header `Idempotency-Key` bắt buộc, đúng một header, theo schema `IdempotencyKey` (8–64 ký tự
+  `[A-Za-z0-9._:-]`). Thiếu, sai hoặc lặp → 400 `invalid_idempotency_key`.
+- Khác các lệnh hoàn tiền (§2.5, nhận key nhưng không lưu): key **được lưu** ở
+  `credit_transactions.idempotency_key` (UNIQUE, không hết hạn), vì bút toán bù không có khoá tự nhiên
+  nào khác.
+- Body `{amount_vnd, note}`:
+  - `amount_vnd`: số nguyên > 0, tiền trả lại cho tài xế;
+  - `note`: 10–500 ký tự sau trim, lưu bản đã trim.
+  Trường lạ / sai kiểu → 400 `invalid_input`.
+- Thành công → **201** kèm `{id, session_id, amount_vnd, balance_after_vnd, points_reversed,
+  points_not_reversed, corrected_vnd, correctable_vnd, created_by: {id, email}, note, created_at}`.
+  `corrected_vnd` / `correctable_vnd` tính tới chính lần sửa này.
+- Gửi lại cùng key + cùng (phiên, số tiền, ghi chú) → **200**, đúng body cũ, không ghi gì.
+
+| Điều kiện | HTTP | `error` |
+|---|---|---|
+| body / query sai, trường lạ | 400 | `invalid_input` |
+| thiếu / sai / lặp header Idempotency-Key | 400 | `invalid_idempotency_key` |
+| không token / token sai | 401 | như guard |
+| không phải admin | 403 | như guard |
+| phiên không tồn tại | 404 | `not_found` |
+| phiên không `csms_billed`, không có tài xế, hoặc chưa có `session_debit` | 409 | `session_not_billed` |
+| tổng đã sửa + `amount_vnd` > số đã trừ | 409 | `correction_exceeds_debit` |
+| ví tài xế đã đóng (hoàn qua luồng đóng tài khoản) | 409 | `account_closed` |
+| cùng key, khác phiên / số tiền / ghi chú | 409 | `idempotency_conflict` |
+| CSMS dựng thiếu service billing | 503 | `billing_unavailable` |
+
+**Ghi trong một transaction**, khoá theo thứ tự D9 của quyết toán: phiên → `credit_accounts` →
+`loyalty_accounts`. Tổng đã sửa được đọc sau khi khoá ví, nên hai request song song không vượt được số đã
+trừ. Bút toán bù cộng vào ví như tiền vào: ví đang âm mà sau bù đủ mức tối thiểu (BR-P18) thì tài xế sạc
+lại được bằng app lẫn thẻ RFID.
+
+**Điểm (BR-P37, Ân chốt 01/12).** Điểm cần trừ ở lần này:
+`min(earn, floor(earn × tổng_đã_sửa_sau_lần_này / debit)) − Σ(points_reversed + points_not_reversed của
+các lần trước)`, tối thiểu 0.
+- Tính trên tổng tích luỹ nên nhiều lần sửa nhỏ không bị floor làm lệch. Sửa hết debit thì trừ đúng bằng
+  điểm earn.
+- Chỉ trừ điểm còn sống: lô earn của chính phiên trước, thiếu thì các lô khác theo FIFO. Mỗi lô một dòng
+  `loyalty_transactions` loại `adjust` (points âm), kèm `session_id` và `expires_at` của lô.
+- Phần thiếu ghi vào `points_not_reversed` và bỏ qua thật: không để điểm âm, lần sau không đòi lại.
+- Phiên không có dòng earn → không ghi dòng điểm.
+
+**Ghi nhận.** Người ghi lấy từ token, lưu ở `created_by_user_id` (FK `admins`), không lấy từ body. Log có
+cấu trúc `session_credit_correction` gồm `session_id, admin_id, credit_transaction_id, amount_vnd,
+points_reversed, points_not_reversed`, **không** ghi ghi chú. App tài xế thấy dòng này trong lịch sử
+Charging Credit với `adjustment_reason = session_correction` (`DRIVER-API-HOP-DONG.md`).
 
 ### 3.10 Số liệu
 
@@ -978,7 +1063,7 @@ trạng thái (2xx/4xx nghiệp vụ khác với 401/403). Ba điều kiện c�
 | 4 | `GET /api/admin/v1/me` | 401 | 403 | 403 | ✓ | implemented |
 | 5 | `GET /api/operator/v1/sites` | 401 | 403 | ✓ | 403 | implemented (FE-02) |
 | 6 | `GET /api/operator/v1/charge-points` | 401 | 403 | ✓ | 403 | implemented (FE-03) |
-| 7 | `POST /api/operator/v1/charge-points/onboard` | 401 | 403 | ✓ | 403 | implemented (BE-44) |
+| 7 | `POST /api/operator/v1/charge-points/{id}/activate` | 401 | 403 | ✓ | 403 | implemented (BE-44) |
 | 8 | `GET /api/operator/v1/charge-points/{chargePointId}` | 401 | 403 | ✓ | 403 | implemented (FE-05) |
 | 9 | `GET /api/operator/v1/charge-points/{chargePointId}/metrics` | 401 | 403 | ✓ | 403 | planned |
 | 10 | `POST /api/operator/v1/charge-points/{chargePointId}/disable` | 401 | 403 | ✓ | 403 | planned |
@@ -1037,8 +1122,9 @@ trạng thái (2xx/4xx nghiệp vụ khác với 401/403). Ba điều kiện c�
 | 62 | `POST /api/admin/v1/rfid-cards` | 401 | 403 | 403 | ✓ | implemented local (chưa merge/deploy) · WP3/T146 |
 | 63 | `PATCH /api/admin/v1/rfid-cards/{cardId}` | 401 | 403 | 403 | ✓ | implemented local (chưa merge/deploy) · WP3/T146 |
 | 64 | `GET /api/admin/v1/summary` | 401 | 403 | 403 | ✓ | implemented (FE-14) |
-| 65 | `GET /api/admin/v1/sessions` | 401 | 403 | 403 | ✓ | console |
-| 66 | `GET /api/admin/v1/sessions/{sessionId}` | 401 | 403 | 403 | ✓ | console |
+| 65 | `GET /api/admin/v1/sessions` | 401 | 403 | 403 | ✓ | implemented (T151) |
+| 66 | `GET /api/admin/v1/sessions/{sessionId}` | 401 | 403 | 403 | ✓ | implemented (T151) |
+| 66a | `POST /api/admin/v1/sessions/{sessionId}/credit-corrections` | 401 | 403 | 403 | ✓ | implemented (T151) |
 | 67 | `GET /api/admin/v1/reconciliation-records` | 401 | 403 | 403 | ✓ | console |
 | 68 | `GET /api/admin/v1/ocpp-messages` | 401 | 403 | 403 | ✓ | console |
 | 69 | `GET /api/admin/v1/billing/top-ups` | 401 | 403 | 403 | ✓ | planned |

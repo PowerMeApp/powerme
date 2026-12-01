@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+import { hashChargePointPassword } from '../src/stations/charge-point-credential.js';
 /**
  * Integration test WF-05 through the console HTTP routes (T119, owner Trần Đức Ân, WP1).
  *
@@ -93,12 +95,20 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
   let adminId = 0;
   let staffId = 0;
   let siteAId = 0;
-  let siteBId = 0;
+  let cpId = 0;
+  const loginPassword = randomBytes(24).toString('hex');
+  const jwtConfig = {
+    secret: new Uint8Array(randomBytes(32)),
+    issuer: 'wf05',
+    audience: 'dashboard',
+  };
+  const tokens: Record<string, string> = {};
   let password = '';
 
   async function startConsole(actors: { admin: number; staff: number }): Promise<string> {
     const config: CsmsConfig = {
       ...BASE_CONFIG,
+      dashboardAuth: jwtConfig,
       consoleActorAdminId: actors.admin,
       consoleActorStaffId: actors.staff,
     };
@@ -106,7 +116,7 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
       config,
       new ConsoleQueries(db, config, registry),
       new ConsoleCommands(db, registry),
-      undefined,
+      db,
       undefined,
       new ChargePointOnboardingService(db, config),
     );
@@ -115,10 +125,13 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
     return `http://127.0.0.1:${String(server.port)}`;
   }
 
-  const post = (b: string, path: string, body: unknown) =>
+  const post = (b: string, path: string, body: unknown, token?: string) =>
     fetch(`${b}${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:3000' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: 'Bearer ' + token } : {}),
+      },
       body: JSON.stringify(body),
     });
 
@@ -138,7 +151,7 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
         { taxCode: '0300000012', legalName: 'Operator B' },
       ])
       .returning({ id: operators.id });
-    const [sA, sB] = await db
+    const [sA] = await db
       .insert(sites)
       .values([
         { siteCode: 'HCM-DEMO-01', operatorId: opA!.id, siteName: 'Site A' },
@@ -146,12 +159,18 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
       ])
       .returning({ id: sites.id });
     siteAId = sA!.id;
-    siteBId = sB!.id;
+
+    const passwordHash = await hashChargePointPassword(loginPassword);
     const [admin, staff] = await db
       .insert(users)
       .values([
-        { email: 'admin.demo@powerme.test', fullName: 'Admin Demo', role: 'admin' },
-        { email: 'staff.demo@powerme.test', fullName: 'Staff Demo', role: 'operator_staff' },
+        { email: 'admin.demo@powerme.test', fullName: 'Admin Demo', role: 'admin', passwordHash },
+        {
+          email: 'staff.demo@powerme.test',
+          fullName: 'Staff Demo',
+          role: 'operator_staff',
+          passwordHash,
+        },
       ])
       .returning({ id: users.id });
     adminId = admin!.id;
@@ -180,6 +199,14 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
     );
     await ocpp.start();
     base = await startConsole({ admin: adminId, staff: staffId });
+    for (const who of ['admin', 'staff']) {
+      const login = await post(base, '/api/auth/v1/login', {
+        email: who + '.demo@powerme.test',
+        password: loginPassword,
+      });
+      expect(login.status).toBe(200);
+      tokens[who] = ((await login.json()) as { access_token: string }).access_token;
+    }
   });
 
   afterAll(async () => {
@@ -190,51 +217,45 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
     Logger.overrideLogger(['error']);
   });
 
-  it('TC-F14-04 the service role check still runs: an actor that is not an Admin gets 403 forbidden_role', async () => {
-    // Admin id pointed at the staff user → registerDevice refuses it.
-    const wrongActor = await startConsole({ admin: staffId, staff: staffId });
-    const res = await post(wrongActor, '/api/admin/charge-points', { serial_number: SERIAL });
-    expect(res.status).toBe(403);
-    expect(((await res.json()) as { error: string }).error).toBe('forbidden_role');
+  it('TC-F14-04 wrong actor cannot register; old onboarding path is removed', async () => {
+    const wrong = await startConsole({ admin: staffId, staff: staffId });
+    expect(
+      (
+        await post(wrong, '/api/admin/charge-points', {
+          serial_number: SERIAL,
+          model_code: 'RHDC120K-D1',
+          site_id: siteAId,
+        })
+      ).status,
+    ).toBe(403);
+    expect((await post(base, '/api/operator/charge-points/onboard', {})).status).toBe(404);
   });
-
-  it('TC-F09-05 DS-10: onboarding a serial that is not in the registry → 409 serial_not_registered', async () => {
-    const res = await post(base, '/api/operator/charge-points/onboard', {
-      serial_number: SERIAL,
-      site_id: siteAId,
-      connectors: [{ connector_no: 1 }, { connector_no: 2 }],
-    });
-    expect(res.status).toBe(409);
-    expect(((await res.json()) as { error: string }).error).toBe('serial_not_registered');
+  it('TC-F09-05 unknown assigned pillar is 404', async () => {
+    expect((await post(base, '/api/operator/charge-points/999999/activate', {})).status).toBe(404);
   });
-
-  it('TC-F14-04 DS-09 step 1: Admin registers the serial → 201 registered (STM-3 #1, TC-STM3-01)', async () => {
-    const res = await post(base, '/api/admin/charge-points', {
-      serial_number: SERIAL,
-      model: 'D1-120',
-      rated_power_kw: 120,
-    });
+  it('TC-F14-04 Admin registers the serial with site and catalog model', async () => {
+    const res = await post(
+      base,
+      '/api/admin/v1/charge-points',
+      {
+        serial_number: SERIAL,
+        model_code: 'RHDC120K-D1',
+        site_id: siteAId,
+      },
+      tokens['admin'],
+    );
     expect(res.status).toBe(201);
-    const body = (await res.json()) as { serial_number: string; lifecycle: string };
-    expect(body).toMatchObject({ serial_number: SERIAL, lifecycle: 'registered' });
+    const row = (await res.json()) as { id: string; lifecycle: string };
+    expect(row.lifecycle).toBe('registered');
+    cpId = Number(row.id);
   });
-
-  it("TC-F09-05 another operator's site → 403 site_of_other_operator", async () => {
-    const res = await post(base, '/api/operator/charge-points/onboard', {
-      serial_number: SERIAL,
-      site_id: siteBId,
-      connectors: [{ connector_no: 1 }],
-    });
-    expect(res.status).toBe(403);
-    expect(((await res.json()) as { error: string }).error).toBe('site_of_other_operator');
-  });
-
   it('TC-F09-04 DS-09 step 2: staff onboards it → 201 with the credential once, no-store (STM-3 #2, TC-STM3-02)', async () => {
-    const res = await post(base, '/api/operator/charge-points/onboard', {
-      serial_number: SERIAL,
-      site_id: siteAId,
-      connectors: [{ connector_no: 1 }, { connector_no: 2 }],
-    });
+    const res = await post(
+      base,
+      `/api/operator/v1/charge-points/${cpId}/activate`,
+      {},
+      tokens['staff'],
+    );
     expect(res.status).toBe(201);
     expect(res.headers.get('cache-control')).toBe('no-store');
     const body = (await res.json()) as Record<string, unknown>;
@@ -256,11 +277,12 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
     expect(cp?.hash).toBeTruthy();
     expect(cp?.hash).not.toContain(password);
 
-    const again = await post(base, '/api/operator/charge-points/onboard', {
-      serial_number: SERIAL,
-      site_id: siteAId,
-      connectors: [{ connector_no: 1 }],
-    });
+    const again = await post(
+      base,
+      `/api/operator/v1/charge-points/${cpId}/activate`,
+      {},
+      tokens['staff'],
+    );
     expect(again.status).toBe(409);
     expect(((await again.json()) as { error: string }).error).toBe('already_onboarded');
   });

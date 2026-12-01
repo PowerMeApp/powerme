@@ -8,7 +8,9 @@ import {
   planExpiry,
   planRedeem,
   planRestore,
+  planReversal,
   pointsExpiringBy,
+  pointsToReverse,
   replayLots,
 } from './loyalty-lots.js';
 
@@ -113,7 +115,8 @@ describe('replayLots', () => {
 
   describe('dòng sai dạng → LoyaltyLedgerCorrupt', () => {
     it.each([
-      ['adjust ≠ 0', [earn(100, 1, day(200)), adjust(-5, 9)], 'unsupported_adjust', 2],
+      ['adjust dương', [earn(100, 1, day(200)), adjust(5, 9)], 'unsupported_adjust', 2],
+      ['adjust âm thiếu hạn', [earn(100, 1, day(200)), adjust(-5, 9)], 'missing_expires_at', 2],
       [
         'earn thiếu hạn',
         [{ ...earn(100, 1, day(200)), expiresAt: null, lotId: null }],
@@ -405,5 +408,132 @@ describe('computeQuote (BR-P35)', () => {
     for (const p of [0, -500, 500.5]) {
       expect(rejected(() => computeQuote(1_000, 1_000_000, p))).toBe('invalid_points');
     }
+  });
+});
+
+/** Dòng adjust âm đảo điểm của phiên bị Admin sửa số tiền (T151): mang hạn của đúng một lô. */
+const reverse = (points: number, lotId: number, expiresAt: Date) =>
+  ({ type: 'adjust', points: -points, lotId, expiresAt, topUpId: null }) as const;
+
+describe('T151-12a — replayLots với adjust âm (đảo điểm phiên bị sửa)', () => {
+  it('trừ đúng lô mang hạn của dòng, lô khác không đổi; total và livePoints giảm', () => {
+    const state = replayLots(
+      rows(earn(100, 1, day(200)), earn(50, 2, day(300)), reverse(30, 2, day(300))),
+      AS_OF,
+    );
+    expect(state.lots.map((l) => [l.lotId, l.earned, l.remaining])).toEqual([
+      [1, 100, 100],
+      [2, 50, 20],
+    ]);
+    expect([state.total, state.livePoints]).toEqual([120, 120]);
+  });
+
+  it('adjust 0 cũ (D3 ⊕) vẫn hợp lệ cạnh adjust âm', () => {
+    const state = replayLots(
+      rows(earn(100, 1, day(200)), adjust(0, 7), reverse(40, 1, day(200))),
+      AS_OF,
+    );
+    expect([state.total, state.livePoints]).toEqual([60, 60]);
+  });
+
+  it('trừ quá phần còn lại của lô → lot_overdrawn', () => {
+    const err = corrupt(() =>
+      replayLots(
+        rows(earn(10, 1, day(200)), redeem(8, 1, day(200), 3), reverse(5, 1, day(200))),
+        AS_OF,
+      ),
+    );
+    expect([err.reason, err.entryNo]).toEqual(['lot_overdrawn', 3]);
+  });
+
+  it('hạn không khớp lô earn nào → unknown_lot', () => {
+    const err = corrupt(() =>
+      replayLots(rows(earn(10, 1, day(200)), { ...reverse(5, 1, day(201)), lotId: null }), AS_OF),
+    );
+    expect(err.reason).toBe('unknown_lot');
+  });
+
+  it('restore sau khi đảo vẫn trong trần earned; hết hạn chỉ còn phần chưa đảo', () => {
+    const r = rows(
+      earn(100, 1, day(200)),
+      redeem(60, 1, day(200), 5),
+      reverse(40, 1, day(200)),
+      restore(60, 1, day(200), 5),
+    );
+    expect(replayLots(r, AS_OF).lots[0]!.remaining).toBe(60);
+    expect(planExpiry(replayLots(r, day(250)).lots, day(250))).toEqual([{ lotId: 1, points: 60 }]);
+  });
+
+  it('expire lúc đóng tài khoản (hạn NULL) sau khi đảo: trừ FIFO phần còn lại', () => {
+    const state = replayLots(
+      rows(earn(100, 1, day(200)), reverse(30, 1, day(200)), expire(70, null, null)),
+      AS_OF,
+    );
+    expect([state.total, state.livePoints]).toEqual([0, 0]);
+  });
+
+  it('loyaltyTotals: earned trừ phần đã đảo, adjust 0 không đổi gì', () => {
+    expect(
+      loyaltyTotals(rows(earn(100, 1, day(200)), adjust(0, 7), reverse(30, 1, day(200)))),
+    ).toEqual({ earned: 70, redeemed: 0 });
+  });
+});
+
+describe('T151-09a — pointsToReverse (BR-P37, cộng dồn)', () => {
+  it.each([
+    // [earned, debit, correctedAfter, priorHandled, kỳ vọng, ghi chú]
+    [3, 10_000, 5_000, 0, 1, 'lần 1: floor(1,5)'],
+    [3, 10_000, 10_000, 1, 2, 'lần 2 cộng dồn: floor(3) − 1 → tổng 3 = earn'],
+    [100, 80_000, 80_000, 0, 100, 'sửa hết debit = trừ đủ earn'],
+    [100, 80_000, 20_000, 0, 25, 'một phần tư'],
+    [100, 80_000, 40_000, 25, 25, 'lần sau trừ phần chênh'],
+    [100, 80_000, 40_000, 50, 0, 'đã xử lý vượt (bỏ qua thật) → 0, không âm'],
+    [0, 80_000, 80_000, 0, 0, 'phiên không earn'],
+    [7, 1, 1, 0, 7, 'debit 1 đồng'],
+  ])('earn %i, debit %i, đã sửa %i, trước %i → %i (%s)', (e, d, c, p, want) => {
+    expect(pointsToReverse(e, d, c, p)).toBe(want);
+  });
+
+  it('tích vượt 2^53 vẫn đúng (BigInt), không vượt earned', () => {
+    expect(pointsToReverse(9_000_000_000, 9_000_000_000, 9_000_000_000, 0)).toBe(9_000_000_000);
+  });
+
+  it('đầu vào âm / không nguyên → RangeError', () => {
+    expect(() => pointsToReverse(-1, 10, 5, 0)).toThrow(RangeError);
+    expect(() => pointsToReverse(1, 10, 5.5, 0)).toThrow(RangeError);
+  });
+});
+
+describe('planReversal (T151)', () => {
+  const lots = replayLots(
+    rows(earn(40, 1, day(150)), earn(50, 2, day(300)), earn(30, 3, day(50))),
+    AS_OF,
+  ).lots;
+
+  it('lô của phiên trước, thiếu thì FIFO các lô sống khác', () => {
+    expect(planReversal(lots, AS_OF, 2, 70)).toEqual({
+      parts: [
+        { lotId: 2, points: 50 },
+        { lotId: 1, points: 20 },
+      ],
+      shortfall: 0,
+    });
+  });
+
+  it('bỏ lô đã hết hạn (lô 3); thiếu → shortfall', () => {
+    expect(planReversal(lots, AS_OF, 3, 100)).toEqual({
+      parts: [
+        { lotId: 1, points: 40 },
+        { lotId: 2, points: 50 },
+      ],
+      shortfall: 10,
+    });
+  });
+
+  it('không biết lô của phiên → FIFO thuần', () => {
+    expect(planReversal(lots, AS_OF, null, 10)).toEqual({
+      parts: [{ lotId: 1, points: 10 }],
+      shortfall: 0,
+    });
   });
 });

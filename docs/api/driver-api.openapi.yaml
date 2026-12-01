@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Driver API
-  version: 0.26.1
+  version: 0.27.0
   summary: Hợp đồng REST cho app tài xế (T77, phiếu v1.3 §3.2g)
   description: |
     Hợp đồng giữa CSMS (WP2) và app tài xế Flutter (WP3) cho trạng thái súng sạc, thời gian còn lại,
@@ -912,6 +912,10 @@ paths:
             type: string
             enum: [all, available, in_use, freeing_soon, unavailable, offline]
             default: all
+        - name: retry_routes
+          in: query
+          description: Explicit retry with sort=smart only. Reuses unexpired routes and shared in-flight work; batch deadline 6 seconds instead of initial 4 seconds. Does not bypass quota or provider timeout.
+          schema: { type: boolean, default: false }
         - name: sort
           in: query
           description: Mặc định smart khi có SoC và toạ độ; nếu không thì distance khi có toạ độ, name khi không
@@ -3120,7 +3124,7 @@ components:
     CreditTransaction:
       type: object
       additionalProperties: false
-      required: [transaction_id, entry_no, transaction_type, amount_vnd, balance_after_vnd, session_id, top_up_id, reservation_id, created_at]
+      required: [transaction_id, entry_no, transaction_type, amount_vnd, balance_after_vnd, session_id, top_up_id, reservation_id, adjustment_reason, created_at]
       properties:
         transaction_id: { $ref: '#/components/schemas/Id' }
         entry_no: { type: integer, minimum: 1 }
@@ -3132,6 +3136,12 @@ components:
         session_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
         top_up_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
         reservation_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
+        adjustment_reason:
+          type: [string, 'null']
+          enum: [manual, closure_non_refundable, closure_waiver, session_correction, null]
+          description: |
+            T151: lý do của dòng `adjustment`; null với loại khác. `session_correction` = Admin trả lại
+            tiền của phiên `session_id` bị trừ sai (dòng dương).
         created_at: { $ref: '#/components/schemas/Timestamp' }
 
     CreditTransactionPage:

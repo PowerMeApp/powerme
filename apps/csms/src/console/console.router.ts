@@ -32,7 +32,7 @@ export type Route =
   // WF-05 (T119): Admin registry step (UC-ADM-03) and operator onboarding (UC-OPS-01). The body is
   // read by the listener with BE-24's readJsonBody and checked by parse*Body below.
   | { kind: 'registerChargePoint' }
-  | { kind: 'onboardChargePoint' };
+  | { kind: 'activateChargePoint'; id: number };
 
 export interface RouteError {
   status: 400 | 404 | 405;
@@ -211,9 +211,12 @@ export function matchRoute(method: string, rawUrl: string): RouteResult {
   if (path === '/api/admin/charge-points') {
     return only(['POST'], () => ({ ok: true, route: { kind: 'registerChargePoint' } }));
   }
-  if (path === '/api/operator/charge-points/onboard') {
-    return only(['POST'], () => ({ ok: true, route: { kind: 'onboardChargePoint' } }));
-  }
+  const activation = /^\/api\/operator\/charge-points\/([1-9][0-9]{0,15})\/activate$/.exec(path);
+  if (activation && Number.isSafeInteger(Number(activation[1])))
+    return only(['POST'], () => ({
+      ok: true,
+      route: { kind: 'activateChargePoint', id: Number(activation[1]) },
+    }));
 
   const stationMatch = /^\/api\/admin\/stations\/([^/]+)\/disconnect$/.exec(path);
   if (stationMatch) {
@@ -282,6 +285,21 @@ function serialField(v: Record<string, unknown>): BodyResult<string> {
 }
 
 /** `POST /api/admin/charge-points` body: `{serial_number, model?, rated_power_kw?}`. */
+export function parseAssignedRegisterBody(
+  v: unknown,
+): BodyResult<RegisterBody & { siteId: number }> {
+  if (!isPlainObject(v)) return badBody('expected a JSON object');
+  const { site_id, ...fields } = v;
+  if (
+    typeof site_id !== 'number' ||
+    !Number.isSafeInteger(site_id) ||
+    site_id < 1 ||
+    typeof fields.model_code !== 'string'
+  )
+    return badBody('site_id and model_code are required');
+  const parsed = parseRegisterBody(fields);
+  return parsed.ok ? { ok: true, value: { ...parsed.value, siteId: site_id } } : parsed;
+}
 export function parseRegisterBody(v: unknown): BodyResult<RegisterBody> {
   if (!isPlainObject(v)) return badBody('body must be a JSON object');
   const extra = unknownKey(v, ['serial_number', 'model', 'model_code', 'rated_power_kw']);

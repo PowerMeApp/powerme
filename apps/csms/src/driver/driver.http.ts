@@ -454,6 +454,7 @@ export function createDriverListener(
         'include_vinfast_only',
         'soc_percent',
         'target_soc_percent',
+        'retry_routes',
         'location_consent',
       ]);
       const vehicleId = databaseId(q.get('vehicle_id'));
@@ -482,6 +483,11 @@ export function createDriverListener(
         if (value !== 'true' && value !== 'false') throw new DriverApiError(400, 'invalid_search');
         input.includeVinfastOnly = value === 'true';
       }
+      const retryRoutes = q.get('retry_routes');
+      if (retryRoutes !== null && retryRoutes !== 'true' && retryRoutes !== 'false')
+        throw new DriverApiError(400, 'invalid_search');
+      if (retryRoutes === 'true' && input.sort !== 'smart')
+        throw new DriverApiError(400, 'invalid_search');
       const consent = q.get('location_consent');
       if (consent !== null && consent !== 'true' && consent !== 'false')
         throw new DriverApiError(400, 'invalid_search');
@@ -499,6 +505,7 @@ export function createDriverListener(
                 { latitude, longitude },
                 candidates,
                 controller.signal,
+                retryRoutes === 'true',
               )
           : undefined;
       res.once('close', cancel);

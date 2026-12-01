@@ -12,6 +12,7 @@ class FlowPage extends StatelessWidget {
     required this.title,
     required this.children,
     this.showBack = true,
+    this.showHeading = true,
     this.backTooltip = 'Quay lại',
     this.onBack,
     this.backLocation = '/',
@@ -21,28 +22,34 @@ class FlowPage extends StatelessWidget {
   final List<Widget> children;
   final Widget? action;
   final bool showBack;
+  final bool showHeading;
   final String backTooltip;
   final String backLocation;
   final VoidCallback? onBack;
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(title),
-      automaticallyImplyLeading: false,
-      leading: showBack
-          ? IconButton(
-              tooltip: backTooltip,
-              onPressed:
-                  onBack ??
-                  () => context.canPop()
-                      ? context.pop()
-                      : context.go(backLocation),
-              icon: const Icon(Icons.arrow_back_rounded),
-            )
-          : null,
-    ),
+    appBar: showHeading
+        ? AppBar(
+            title: Text(title),
+            automaticallyImplyLeading: false,
+            leading: showBack
+                ? IconButton(
+                    tooltip: backTooltip,
+                    onPressed:
+                        onBack ??
+                        () => context.canPop()
+                            ? context.pop()
+                            : context.go(backLocation),
+                    icon: const Icon(Icons.arrow_back_rounded),
+                  )
+                : null,
+          )
+        : null,
     body: action == null
-        ? AppPage(children: children)
+        ? Semantics(
+            label: showHeading ? null : title,
+            child: AppPage(children: children),
+          )
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
