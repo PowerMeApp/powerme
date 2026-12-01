@@ -463,6 +463,7 @@ describeDb('BE-22 driver charges and credit over HTTP, real OCPP and dedicated P
       amount_vnd: 200000,
       balance_after_vnd: 200000,
       session_id: null,
+      adjustment_reason: 'manual',
     });
     expect(typeof history.body.items[0].transaction_id).toBe('string');
     const none = await call('GET', '/credit', { auth: await jwt(walletless) });
