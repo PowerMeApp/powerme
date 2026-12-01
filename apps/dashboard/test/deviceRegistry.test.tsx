@@ -126,8 +126,14 @@ describe('Sổ đăng ký trụ', () => {
     expect(seen.some((r) => r.method === 'POST')).toBe(false);
     await user.clear(dialog.getByLabelText('Số seri'));
     await user.type(dialog.getByLabelText('Số seri'), ' SIM-0099 ');
-    await user.selectOptions(dialog.getByLabelText('Model Ruihua'), 'RHDC60K-D1');
-    await user.selectOptions(dialog.getByLabelText('Trạm được giao'), '1');
+    await user.selectOptions(
+      dialog.getByLabelText('Model Ruihua'),
+      await dialog.findByRole('option', { name: 'RHDC60K-D1' }),
+    );
+    await user.selectOptions(
+      dialog.getByLabelText('Trạm được giao'),
+      await dialog.findByRole('option', { name: /HCM-01/ }),
+    );
     const lists = seen.filter((r) => r.path === '/api/admin/v1/charge-points').length;
     await user.click(dialog.getByRole('button', { name: 'Đăng ký' }));
     expect(
@@ -194,8 +200,14 @@ describe('Sổ đăng ký trụ', () => {
     await user.click(screen.getByRole('button', { name: 'Đăng ký trụ' }));
     const dialog = within(screen.getByRole('dialog'));
     const serial = dialog.getByLabelText('Số seri');
-    await user.selectOptions(dialog.getByLabelText('Model Ruihua'), 'RHDC60K-D1');
-    await user.selectOptions(dialog.getByLabelText('Trạm được giao'), '1');
+    await user.selectOptions(
+      dialog.getByLabelText('Model Ruihua'),
+      await dialog.findByRole('option', { name: 'RHDC60K-D1' }),
+    );
+    await user.selectOptions(
+      dialog.getByLabelText('Trạm được giao'),
+      await dialog.findByRole('option', { name: /HCM-01/ }),
+    );
     await user.type(serial, 'SIM-0001');
     await user.click(dialog.getByRole('button', { name: 'Đăng ký' }));
     // The 409 goes under the Serial field, in red.
