@@ -330,7 +330,7 @@ describeDb('FE-12 operator session queues (screen 23; UC-OPS-05, F-12, STM-1 #17
     expect(assign.status).toBe(409);
   });
 
-  it('resolve: review → reconciled, actor from the token; again is 409 not_in_review', async () => {
+  it('TC-F12-03 resolve: review → reconciled, actor from the token; again is 409 not_in_review', async () => {
     expect(
       (
         await post(`/sessions/${ids['Breview']}/resolve`, tokens['a'], {

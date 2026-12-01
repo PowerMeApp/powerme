@@ -2520,7 +2520,7 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     expect((await q('SELECT reserved_vnd FROM driver_charge_intents'))[0]!.reserved_vnd).toBe('0');
     expect(await q('SELECT 1 FROM sessions')).toHaveLength(0);
   });
-  it('admin and other-driver vehicle cannot start', async () => {
+  it('TC-F13-02 admin and other-driver vehicle cannot start', async () => {
     await expect(service.start(admin, 'admin', input)).rejects.toThrow('forbidden');
     await expect(service.start(other, 'other', input)).rejects.toThrow(
       'vehicle_not_owned_or_incompatible',
