@@ -1720,6 +1720,8 @@ paths:
 
   /operator/v1/sessions/{sessionId}/assignment-options:
     post:
+      x-roles: [operator_staff]
+      x-status: implemented
       summary: Tìm tài xế theo tên hoặc email và xem tiền dự kiến của phiên.
       parameters:
         - { name: sessionId, in: path, required: true, schema: { type: string } }
