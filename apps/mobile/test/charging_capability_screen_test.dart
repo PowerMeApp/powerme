@@ -1,4 +1,5 @@
 import 'package:driver_app/core/api/charging_capability_json.dart';
+import 'package:driver_app/core/api/charging_estimate_json.dart';
 import 'package:driver_app/features/charging/domain/charge_session.dart';
 import 'package:driver_app/features/charging/domain/charging.dart' as ch;
 import 'package:driver_app/app/router.dart';
@@ -13,14 +14,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'driver_api_fixture.dart';
 import 'driver_discovery_fixture.dart';
 import 't146_session_fixture.dart';
+import 'time_left_test.dart' show timeLeftJson;
 import 't146_session_widget_test.dart' as journey;
 import 'charging_capability_test.dart'
     show modelJson, fitJson, evJson, evFitJson;
 
 void main() {
-  testWidgets('station and QR use the same selected server capability', (
-    tester,
-  ) async {
+  testWidgets('station and QR omit charging specifications', (tester) async {
     final stationJson = station('31', 'PowerMe');
     stationJson['connectors'] = [
       {
@@ -52,23 +52,21 @@ void main() {
     );
     final camera = await journey.login(tester, http);
     await journey.tap(tester, find.byKey(const Key('station-result-31')));
-    await journey.reveal(tester, find.byType(ConnectorCapabilityReadout));
-    final stationReadout = tester.widget<ConnectorCapabilityReadout>(
-      find.byType(ConnectorCapabilityReadout),
-    );
-    expect(stationReadout.model!.maxVoltageV, 1000);
-    expect(stationReadout.fit!.effectiveKw, 50);
+    await journey.reveal(tester, find.text('CHAdeMO · 30.5 kW'));
+    expect(find.text('CHAdeMO · 30.5 kW'), findsOneWidget);
+    expect(find.text('Thông số sạc'), findsNothing);
+    expect(find.text('Charging specifications'), findsNothing);
+    expect(find.text('RHDC120K-YJ-EU'), findsNothing);
+    expect(find.textContaining(RegExp(r'50 kW')), findsNothing);
     journey.container(tester).read(routerProvider).go('/scan');
     await tester.pumpAndSettle();
     camera.emit('TRU-12/1');
     await tester.pumpAndSettle();
-    await journey.reveal(tester, find.byType(ConnectorCapabilityReadout));
-    final qr = tester.widget<ConnectorCapabilityReadout>(
-      find.byType(ConnectorCapabilityReadout),
-    );
-    expect(qr.model!.code, stationReadout.model!.code);
-    expect(qr.fit!.limitedBy, stationReadout.fit!.limitedBy);
-    expect(qr.fit!.effectiveKw, stationReadout.fit!.effectiveKw);
+    expect(find.text('PowerMe'), findsWidgets);
+    expect(find.text('Thông số sạc'), findsNothing);
+    expect(find.text('Charging specifications'), findsNothing);
+    expect(find.text('RHDC120K-YJ-EU'), findsNothing);
+    expect(find.textContaining(RegExp(r'50 kW')), findsNothing);
     expect(
       http.requests.where((r) => r.method == 'POST' && r.path == 'charges'),
       isEmpty,
@@ -91,7 +89,8 @@ void main() {
         estimatedCostVnd: null,
         billingReviewRequired: false,
         evInfo: decodeEvInfo(evJson),
-        evFit: decodeEvFit(evFitJson),
+        evFit: decodeEvFit({...evFitJson, 'voltage_ok': false}),
+        timeLeft: decodeTimeLeft(timeLeftJson()),
       );
       const copy = AppCopy(AppLanguage.english);
       for (final card in [false, true]) {
@@ -119,16 +118,27 @@ void main() {
         expect(readout.info!.socNow, 42);
         expect(readout.info!.socAtReport, 30);
         expect(find.byType(TimeLeftReadout), findsOneWidget);
-        await journey.tap(tester, find.text('Charging specifications'));
-        expect(find.text('About 19 min to 80%'), findsOneWidget);
+        expect(find.text('Thông số sạc'), findsNothing);
+        expect(find.text('Charging specifications'), findsNothing);
+        expect(find.text('About 19 min to 80%'), findsNothing);
         expect(find.textContaining('29 min'), findsNothing);
-        expect(find.text('Limited by charger'), findsOneWidget);
+        expect(find.text('Limited by charger'), findsNothing);
         expect(
           find.text('Maximum receiving capability about 90 kW'),
+          findsNothing,
+        );
+        expect(find.textContaining('Estimated capability'), findsNothing);
+        expect(find.textContaining('Battery milestone'), findsNothing);
+        expect(
+          find.text('Vehicle voltage is incompatible with this charger'),
           findsOneWidget,
         );
-        expect(find.textContaining('Battery milestone'), findsOneWidget);
-        expect(progress.confirmsEnd, false);
+        expect(find.text('About 10–15 min left'), findsOneWidget);
+        final timeLeft = tester.widget<TimeLeftReadout>(
+          find.byType(TimeLeftReadout),
+        );
+        expect(timeLeft.estimate, same(progress.timeLeft));
+        expect(timeLeft.usable, true);
         expect(progress.confirmsEnd, false);
         expect(tester.takeException(), isNull);
       }
