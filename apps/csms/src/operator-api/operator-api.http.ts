@@ -8,6 +8,7 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  *   POST /api/auth/v1/refresh public, refresh token → new 900 s access token (T125)
  *   GET  /api/operator/v1/me  operator_staff
  *   GET  /api/operator/v1/faults, POST …/faults/{id}/acknowledge|reset|close  (FE-04a, operator-faults.ts)
+ *   GET  /api/operator/v1/fault-reports?status=waiting  (WF-04, screen 21 waiting driver reports)
  *   GET  /api/operator/v1/charge-points, GET /api/operator/v1/summary  (FE-03, operator-monitoring.ts)
  *   GET  /api/operator/v1/charge-points/{id}  (FE-05, screen 20)
  *   GET  /api/operator/v1/sites  (FE-02, station picker of screen 19, operator-sites.ts)
@@ -56,7 +57,12 @@ import {
   type AdminBillingDeps,
 } from './admin-billing.js';
 import { faultStats, matchFaultStatsRoute } from './fault-stats.js';
-import { matchFaultRoute, runFaultRoute } from './operator-faults.js';
+import {
+  matchFaultReportRoute,
+  matchFaultRoute,
+  runFaultReportRoute,
+  runFaultRoute,
+} from './operator-faults.js';
 import { matchSessionRoute, runSessionRoute, type SessionQueueDeps } from './operator-sessions.js';
 import {
   matchMonitoringRoute,
@@ -102,7 +108,7 @@ export const OPERATOR_API_PATH = /^\/api\/(auth|operator|admin)\/v1(?:\/|\?|$)/;
 
 /** Paths that take a query string (contract §2.2a: RolesGuard runs first, then the parameters). */
 const QUERY_PATHS =
-  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|charge-points|sessions|sites|tariffs|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults\/stats|users|operators|network\/charge-points|billing\/refunds|sites))$/;
+  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults\/stats|users|operators|network\/charge-points|billing\/refunds|sites))$/;
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const BODY_LIMIT = 16 * 1024;
 
@@ -299,6 +305,12 @@ export function createOperatorApiListener(
           realOnly: surface === 'admin',
         }),
       );
+    }
+    const faultReportRoute =
+      surface === 'operator' ? matchFaultReportRoute(rest ?? '', url.searchParams) : null;
+    if (faultReportRoute) {
+      allow(req, res, 'GET');
+      return send(res, 200, await runFaultReportRoute(faultReportRoute, principal, db));
     }
     const faultRoute =
       surface === 'operator' ? matchFaultRoute(rest ?? '', url.searchParams) : null;

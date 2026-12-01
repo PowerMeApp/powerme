@@ -4,11 +4,16 @@
  *        [&page=1..][&page_size=1..100][&charge_point_id=]   → { items, total, page, page_size }
  *   POST /api/operator/v1/faults/{id}/acknowledge | close     (no body)
  *   POST /api/operator/v1/faults/{id}/reset                   { type: Soft|Hard, force?: boolean }
+ *   GET  /api/operator/v1/fault-reports?status=waiting[&page=1..][&page_size=1..100]
+ *        → { items, total, page, page_size }: driver reports still below BR-P42, one row per connector
  * Every call is scoped to the token's Operator (a FaultEvent of another Operator is 404) and records
  * the staff user as actor. Manager and technician may both act (D42). Logic: console/fault-actions.ts.
  */
 import { FaultActionError, type FaultActions, type FaultActor } from '../console/fault-actions.js';
+import type { DbExecutor } from '../db/db.module.js';
 import { OFFLINE_ERROR_CODE } from '../stations/faults/error-code-guide.js';
+import { listWaitingReports } from '../stations/faults/fault-queries.js';
+import { REPORT_WINDOW_MS } from '../stations/faults/fault.types.js';
 import type {
   FaultListFilter,
   FaultListItem,
@@ -192,5 +197,80 @@ export function toDto(f: FaultListItem, actions: FaultActions) {
     /** Driver reports attached to this FaultEvent (F-05). */
     report_count: f.reportCount,
     allowed_actions: actions.allowedActions(f.status),
+  };
+}
+
+export interface FaultReportRoute {
+  status: 'waiting';
+  page: number;
+  pageSize: number;
+}
+
+/**
+ * `GET /fault-reports?status=waiting` (WF-04, screen 21 "Báo cáo chờ xác minh"). `status` defaults to
+ * `waiting`, the only value: reports attached to a FaultEvent already show in `/faults`.
+ */
+export function matchFaultReportRoute(
+  rest: string,
+  query: URLSearchParams,
+): FaultReportRoute | null {
+  if (rest !== '/fault-reports') return null;
+  const keys = [...query.keys()];
+  if (
+    keys.some((k) => !['status', 'page', 'page_size'].includes(k)) ||
+    new Set(keys).size !== keys.length
+  )
+    throw new FaultActionError(400, 'invalid_input', 'query');
+  const status = query.get('status') ?? 'waiting';
+  const page = intParam(query.get('page'), 1);
+  const pageSize = intParam(query.get('page_size'), DEFAULT_PAGE_SIZE);
+  if (
+    status !== 'waiting' ||
+    !(page >= 1 && page <= MAX_PAGE) ||
+    !(pageSize >= 1 && pageSize <= MAX_PAGE_SIZE)
+  )
+    throw new FaultActionError(
+      400,
+      'invalid_input',
+      `status=waiting, page=1..${MAX_PAGE}, page_size=1..${MAX_PAGE_SIZE}`,
+    );
+  return { status, page, pageSize };
+}
+
+/** The `WaitingFaultReport` list (packages/shared/src/api/faults.ts), scoped to the token's Operator. */
+export async function runFaultReportRoute(
+  route: FaultReportRoute,
+  principal: Principal,
+  db: DbExecutor,
+  at: Date = new Date(),
+) {
+  const { items, total } = await listWaitingReports(
+    db,
+    Number(principal.operatorId),
+    route.pageSize,
+    (route.page - 1) * route.pageSize,
+    REPORT_WINDOW_MS,
+    at,
+  );
+  return {
+    items: items.map((g) => ({
+      connector_id: String(g.connectorId),
+      charge_point_id: String(g.chargePointId),
+      charge_point_serial: g.serial,
+      display_code: g.displayCode,
+      station_name: g.siteName,
+      connector_no: g.connectorNo,
+      connector_status: g.connectorStatus,
+      driver_count: g.driverCount,
+      report_count: g.reportCount,
+      first_reported_at: g.firstReportedAt.toISOString(),
+      last_reported_at: g.lastReportedAt.toISOString(),
+      /** The row leaves the list when its newest report leaves the 2 h window (BR-P42). */
+      expires_at: new Date(g.lastReportedAt.getTime() + REPORT_WINDOW_MS).toISOString(),
+      latest_description: g.latestDescription,
+    })),
+    total,
+    page: route.page,
+    page_size: route.pageSize,
   };
 }

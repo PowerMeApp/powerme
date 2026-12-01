@@ -122,3 +122,35 @@ export interface FaultStats {
     count: number;
   }[];
 }
+
+/**
+ * GET /api/operator/v1/fault-reports?status=waiting (WF-04, screen 21 "Báo cáo chờ xác minh"): one
+ * connector whose driver reports are still below BR-P42 — not yet a FaultEvent. It becomes one when
+ * a second driver reports within 2 h, or the connector is Faulted / Unavailable / offline.
+ */
+export interface WaitingFaultReport {
+  connector_id: string;
+  charge_point_id: string;
+  charge_point_serial: string;
+  /** Code printed on the charge point; null before it is assigned. */
+  display_code: string | null;
+  station_name: string | null;
+  connector_no: number;
+  /** Last OCPP connector status, null when never reported. */
+  connector_status: string | null;
+  /** Distinct drivers among the waiting reports (BR-P42 needs 2). */
+  driver_count: number;
+  report_count: number;
+  first_reported_at: string;
+  last_reported_at: string;
+  /** When the row leaves the list if nothing else happens (newest report + 2 h). */
+  expires_at: string;
+  latest_description: string;
+}
+
+export interface WaitingFaultReportList {
+  items: WaitingFaultReport[];
+  total: number;
+  page: number;
+  page_size: number;
+}

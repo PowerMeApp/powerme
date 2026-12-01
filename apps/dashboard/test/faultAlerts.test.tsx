@@ -1,7 +1,8 @@
 /** Screen 21 — Fault Alerts (FE-04b, D38–D42) against a fake CSMS. */
 import { screen, waitFor, within } from '@testing-library/react';
-import type { OperatorFault } from '@powerme/shared';
+import type { OperatorFault, WaitingFaultReport } from '@powerme/shared';
 import { kindLabel } from '../src/features/alerts/FaultRow';
+import { WAITING_HINT } from '../src/features/alerts/WaitingReports';
 import { fakeCsms, renderApp, session, STAFF } from './render';
 
 const base: OperatorFault = {
@@ -49,6 +50,26 @@ const report: OperatorFault = {
   allowed_actions: ['acknowledge'],
 };
 const LIST = 'GET /api/operator/v1/faults';
+const WAITING = 'GET /api/operator/v1/fault-reports';
+const waiting = (...items: WaitingFaultReport[]) => ({
+  status: 200,
+  body: { items, total: items.length, page: 1, page_size: 10 },
+});
+const pending: WaitingFaultReport = {
+  connector_id: '12',
+  charge_point_id: '1',
+  charge_point_serial: 'RH24D1-00001',
+  display_code: 'PM-D1-HCM-0001',
+  station_name: 'Tram sac demo Quan 1',
+  connector_no: 2,
+  connector_status: 'Available',
+  driver_count: 1,
+  report_count: 1,
+  first_reported_at: '2026-11-13T02:00:00Z',
+  last_reported_at: '2026-11-13T02:00:00Z',
+  expires_at: '2026-11-13T04:00:00Z',
+  latest_description: 'Cắm súng vào xe không nhận',
+};
 const RESET = 'POST /api/operator/v1/faults/7/reset';
 const list = (...faults: OperatorFault[]) => ({
   status: 200,
@@ -264,7 +285,11 @@ describe('Cảnh báo sự cố (màn 21)', () => {
     [502, 'station_error', 'Trụ sạc không trả lời lệnh khởi động lại hợp lệ'],
     [409, 'station_offline', 'Trụ sạc đang mất kết nối, không gửi được lệnh khởi động lại'],
   ])('%s %s → Vietnamese message on the alert', async (status, error, text) => {
-    fakeCsms({ [LIST]: list(base), [RESET]: { status, body: { error, detail: error } } });
+    fakeCsms({
+      [LIST]: list(base),
+      [WAITING]: waiting(),
+      [RESET]: { status, body: { error, detail: error } },
+    });
     const { user } = open();
     await user.click(within(await alert(1007)).getByRole('button', { name: 'Khởi động lại' }));
     await user.click(screen.getByRole('button', { name: 'Gửi lệnh' }));
@@ -286,5 +311,33 @@ describe('Cảnh báo sự cố (màn 21)', () => {
     const a = within(await alert(1007));
     expect(a.getByText(/Chờ súng hoạt động lại · còn (89|90) s/)).toBeInTheDocument();
     expect(a.queryByRole('button')).toBeNull();
+  });
+
+  it('Báo cáo chờ xác minh: a driver report below BR-P42, with the hint, no actions', async () => {
+    const seen = fakeCsms({ [LIST]: list(), [WAITING]: waiting(pending) });
+    open();
+    const section = within(await screen.findByRole('region', { name: 'Báo cáo chờ xác minh' }));
+    expect(
+      await section.findByRole('heading', { name: 'Báo cáo chờ xác minh (1)' }),
+    ).toBeInTheDocument();
+    expect(section.getByText(new RegExp(WAITING_HINT))).toBeInTheDocument();
+    const row = await section.findByRole('row', { name: /PM-D1-HCM-0001/ });
+    expect(row).toHaveTextContent('Súng 2');
+    expect(row).toHaveTextContent('Cắm súng vào xe không nhận');
+    expect(row).toHaveTextContent('1/2');
+    expect(within(row).getByRole('link', { name: 'PM-D1-HCM-0001' })).toHaveAttribute(
+      'href',
+      '/operator/charge-points/1',
+    );
+    expect(within(row).queryByRole('button')).toBeNull();
+    expect(seen.find((r) => r.path === '/api/operator/v1/fault-reports')?.search).toBe(
+      '?status=waiting&page=1&page_size=10',
+    );
+  });
+
+  it('Báo cáo chờ xác minh: empty state', async () => {
+    fakeCsms({ [LIST]: list(), [WAITING]: waiting() });
+    open();
+    expect(await screen.findByText('Không có báo cáo nào đang chờ.')).toBeInTheDocument();
   });
 });

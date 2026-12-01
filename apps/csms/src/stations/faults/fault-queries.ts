@@ -163,3 +163,84 @@ export async function reportsOf(db: DbExecutor, faultId: number) {
     .where(eq(faultReports.faultEventId, faultId))
     .orderBy(faultReports.reportedAt);
 }
+
+/** Một súng có báo cáo tài xế còn chờ (chưa đủ BR-P42 để thành sự cố). */
+export interface WaitingReportGroup {
+  connectorId: number;
+  chargePointId: number;
+  serial: string;
+  displayCode: string | null;
+  siteName: string | null;
+  connectorNo: number;
+  connectorStatus: string | null;
+  driverCount: number;
+  reportCount: number;
+  firstReportedAt: Date;
+  lastReportedAt: Date;
+  latestDescription: string;
+}
+
+/**
+ * WF-04, màn 21 "Báo cáo chờ xác minh": báo cáo của tài xế chưa gắn sự cố (`fault_event_id IS NULL`),
+ * chưa bị xoá nhãn, còn trong cửa sổ 2 giờ của BR-P42 — gộp theo súng. Không đổi BR-P42: chỉ đọc
+ * đúng các dòng mà `reportFromDriver` sẽ đếm khi có báo cáo tiếp theo. Chỉ trụ của `operatorId`.
+ */
+export async function listWaitingReports(
+  db: DbExecutor,
+  operatorId: number,
+  limit: number,
+  offset: number,
+  windowMs: number,
+  at: Date = new Date(),
+): Promise<{ items: WaitingReportGroup[]; total: number }> {
+  const scope = sql`FROM fault_reports r
+    JOIN connectors c ON c.id = r.connector_id
+    JOIN charge_points cp ON cp.id = c.charge_point_id
+    JOIN sites st ON st.id = cp.site_id
+    WHERE r.fault_event_id IS NULL AND r.cleared_at IS NULL
+      AND r.reported_at > ${at}::timestamptz - (${windowMs}::bigint * interval '1 millisecond')
+      AND st.operator_id = ${operatorId}`;
+  const [rows, count] = await Promise.all([
+    db.execute<{
+      connector_id: string;
+      charge_point_id: string;
+      serial: string;
+      display_code: string | null;
+      site_name: string | null;
+      connector_no: number;
+      connector_status: string | null;
+      driver_count: number;
+      report_count: number;
+      first_reported_at: Date | string;
+      last_reported_at: Date | string;
+      latest_description: string;
+    }>(sql`SELECT c.id::text AS connector_id, cp.id::text AS charge_point_id,
+        cp.serial_number AS serial, cp.display_code, st.site_name, c.connector_no,
+        c.status AS connector_status,
+        count(DISTINCT r.driver_id)::int AS driver_count, count(*)::int AS report_count,
+        min(r.reported_at) AS first_reported_at, max(r.reported_at) AS last_reported_at,
+        (array_agg(r.description ORDER BY r.reported_at DESC, r.id DESC))[1] AS latest_description
+      ${scope}
+      GROUP BY c.id, cp.id, st.site_name
+      ORDER BY max(r.reported_at) DESC, c.id DESC
+      LIMIT ${limit} OFFSET ${offset}`),
+    db.execute<{ n: number }>(sql`SELECT count(DISTINCT r.connector_id)::int AS n ${scope}`),
+  ]);
+  return {
+    total: count.rows[0]?.n ?? 0,
+    items: rows.rows.map((r) => ({
+      connectorId: Number(r.connector_id),
+      chargePointId: Number(r.charge_point_id),
+      serial: r.serial,
+      displayCode: r.display_code,
+      siteName: r.site_name,
+      connectorNo: r.connector_no,
+      connectorStatus: r.connector_status,
+      driverCount: r.driver_count,
+      reportCount: r.report_count,
+      firstReportedAt: new Date(r.first_reported_at),
+      lastReportedAt: new Date(r.last_reported_at),
+      latestDescription: r.latest_description,
+    })),
+  };
+}
