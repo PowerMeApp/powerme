@@ -1,0 +1,2 @@
+# Mật khẩu sinh cho tài khoản fixture NFR-05 trong Postgres kiểm thử.
+e2fd51e6450b17925b20f7d168c59f47a4940f21:apps/csms/test/nfr05-role-matrix.integration.test.ts:generic-api-key:31

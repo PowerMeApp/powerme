@@ -28,7 +28,7 @@ import { resetAndMigrate } from './helpers/apply-migrations.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const describeDb = DATABASE_URL ? describe : describe.skip;
-const PASSWORD = 'mat-khau-nfr05-1';
+const PASSWORD = randomBytes(12).toString('hex');
 const DASH = { secret: new Uint8Array(randomBytes(32)), issuer: 'nfr05', audience: 'dashboard' };
 const DRIVER = { secret: new Uint8Array(randomBytes(32)), issuer: 'mb03', audience: 'app' };
 const ROLES = ['driver', 'operator_staff', 'admin'] as const;
