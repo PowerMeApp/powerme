@@ -3,7 +3,7 @@
 // LÀM GÌ
 //   - GET  /                      → public/tong.html: trang tổng, danh sách mọi trụ
 //   - GET  /tru/<cpId>            → public/tru.html: trang từng trụ (HMI bấm được + hành trình phiên)
-//   - GET  /static/<tên>.css|js   → file tĩnh trong public/, tên đơn, chống ".."
+//   - GET  /static/<tên>.css|js|png   → file tĩnh trong public/, tên đơn, chống ".."
 //   - GET  /vendor/three/<file>   → đúng hai file build của three.js trong node_modules (hình 3D)
 //   - GET  /vendor/qrcode.mjs     → qrcode-generator (QA-09, tem QR trên trang trụ); thiếu gói → 404
 //   - GET  /tru3d/tru3d.js        → bundle hình 3D (React + r3f) đã build ở tru3d/dist/; chưa build → 404
@@ -556,7 +556,11 @@ function scheduleTong() {
 
 // ── File tĩnh ──────────────────────────────────────────────────────────────
 const PUBLIC = (name) => new URL(`./public/${name}`, import.meta.url);
-const STATIC_TYPES = { '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
+const STATIC_TYPES = {
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.png': 'image/png',
+};
 // three.js: chỉ phục vụ ĐÚNG các file trong danh sách này, lấy từ node_modules (devDependency ở gốc
 // repo). three.module.js import './three.core.js' nên hai file nằm cùng thư mục ảo /vendor/three/.
 // Không có gói (vd. image Docker cài --omit=dev) → 404 → trang tự về hình 2D.
@@ -680,11 +684,11 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       return res.end(await readFile(PUBLIC('tru.html')));
     }
-    // File tĩnh của trang: CHỈ tên file đơn (chữ/số/gạch) trong public/, đuôi .css/.js.
+    // File tĩnh của trang: CHỈ tên file đơn (chữ/số/gạch) trong public/, đuôi .css/.js/.png.
     if (get && parts[0] === 'static' && parts.length === 2) {
       const name = parts[1];
       const type = STATIC_TYPES[name.slice(name.lastIndexOf('.'))];
-      if (!/^[\w-]+\.(css|js)$/.test(name) || !type) return notFound(res);
+      if (!/^[\w-]+\.(css|js|png)$/.test(name) || !type) return notFound(res);
       try {
         const body = await readFile(PUBLIC(name));
         res.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache' });
