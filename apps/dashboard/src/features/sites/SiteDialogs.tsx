@@ -230,7 +230,8 @@ export function CreateSiteDialog({
     <ConfirmDialog
       title="Tạo trạm"
       confirmLabel="Tạo trạm"
-      size={showMap ? 760 : 640}
+      size={760}
+      scrollBodyHeight="min(65dvh, 620px)"
       busy={isLoading}
       disabled={missing}
       onCancel={onCancel}
@@ -460,10 +461,24 @@ export function ProvisionResultDialog({
                 </Table.Tbody>
               </Table>
             </div>
-            {result.simulator_available && (
+            {result.simulator_available && cps.some((c) => c.simulator_pending) && (
               <Notice tone="ok">
-                Trụ đã hiện &quot;Chờ kích hoạt&quot; ở simulator /sim/ — nhập mật khẩu tại đó để
-                nối.
+                Chờ kết nối trên simulator:{' '}
+                {cps
+                  .filter((c) => c.simulator_pending)
+                  .map((c) => c.display_code)
+                  .join(', ')}
+                . Dùng mật khẩu từng trụ để kết nối.
+              </Notice>
+            )}
+            {result.simulator_available && cps.some((c) => c.simulator_pending === false) && (
+              <Notice tone="warn">
+                Simulator chưa xác nhận:{' '}
+                {cps
+                  .filter((c) => c.simulator_pending === false)
+                  .map((c) => c.display_code)
+                  .join(', ')}
+                . Trụ đã được tạo. Kiểm tra serial trên simulator trước khi kết nối.
               </Notice>
             )}
           </>
@@ -556,7 +571,8 @@ export function EditSiteDialog({
     <ConfirmDialog
       title={`Sửa trạm ${site.site_code}`}
       confirmLabel="Lưu"
-      size={showMap ? 760 : 560}
+      size={760}
+      scrollBodyHeight="min(65dvh, 620px)"
       busy={isLoading}
       onCancel={onCancel}
       onConfirm={() => void submit()}

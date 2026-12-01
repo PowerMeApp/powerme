@@ -85,9 +85,9 @@ const CREATED: ProvisionSiteResult = {
   created: true,
   simulator_available: true,
   charge_points: [
-    provisioned(1, 'RHDC120K-D1'),
-    provisioned(2, 'RHDC120K-D1'),
-    provisioned(3, 'RHDC60K-YJ-EU'),
+    { ...provisioned(1, 'RHDC120K-D1'), simulator_pending: false },
+    { ...provisioned(2, 'RHDC120K-D1'), simulator_pending: true },
+    { ...provisioned(3, 'RHDC60K-YJ-EU'), simulator_pending: true },
   ],
 };
 
@@ -198,7 +198,8 @@ describe('Trạm & trụ', () => {
     expect(first.getByText('pw-secret-1')).toBeInTheDocument();
     expect(first.getByText('RH26110001')).toBeInTheDocument();
     expect(result.getByText('pw-secret-3')).toBeInTheDocument();
-    expect(result.getByText(/simulator \/sim\//)).toBeInTheDocument();
+    expect(result.getByText(/Chờ kết nối trên simulator: HCM-0002, HCM-0003/)).toBeInTheDocument();
+    expect(result.getByText(/Simulator chưa xác nhận: HCM-0001/)).toBeInTheDocument();
     await user.click(result.getByRole('button', { name: 'Chép mật khẩu HCM-0002' }));
     expect(await navigator.clipboard.readText()).toBe('pw-secret-2');
     await user.click(result.getByRole('button', { name: 'Chép tất cả' }));
