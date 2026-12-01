@@ -49,6 +49,7 @@ export type OnboardingErrorCode =
   | 'already_onboarded'
   | 'unknown_model'
   | 'charge_point_not_found'
+  | 'not_registered'
   | 'not_awaiting_connection'
   | 'operator_not_found'
   | 'operator_not_active'
@@ -65,6 +66,7 @@ export const ONBOARDING_ERROR_STATUS: Record<OnboardingErrorCode, 400 | 403 | 40
   already_onboarded: 409,
   unknown_model: 400,
   charge_point_not_found: 404,
+  not_registered: 409,
   not_awaiting_connection: 409,
   operator_not_found: 404,
   operator_not_active: 409,
@@ -179,6 +181,38 @@ export class ChargePointOnboardingService {
     @Inject(DB) private readonly db: Db,
     @Inject(CONFIG) private readonly config: CsmsConfig,
   ) {}
+
+  async changeSite(adminId: number, cpId: number, siteId: number) {
+    await this.requireRole(adminId, 'admin');
+    const changed = await this.db.transaction(async (tx) => {
+      const [cp] = await tx
+        .select()
+        .from(chargePoints)
+        .where(eq(chargePoints.id, cpId))
+        .for('update');
+      if (!cp) throw new OnboardingError('charge_point_not_found', 'Unknown charge point');
+      if (cp.lifecycle !== 'registered')
+        throw new OnboardingError(
+          'not_registered',
+          'Chỉ đổi được site trước khi trụ được kích hoạt.',
+        );
+      if (cp.siteId === siteId) return;
+      const [site] = await tx.select().from(sites).where(eq(sites.id, siteId)).for('key share');
+      if (!site) throw new OnboardingError('site_not_found', 'Unknown destination site');
+      const displayCode = cp.displayCode
+        ? await this.nextDisplayCode(tx, cp.displayCode.split('-')[1] ?? cp.model, site.siteCode)
+        : null;
+      await tx
+        .update(chargePoints)
+        .set({ siteId, displayCode, updatedAt: new Date() })
+        .where(eq(chargePoints.id, cpId));
+      return cp;
+    });
+    if (changed)
+      this.logger.log(
+        `site changed: ${changed.serialNumber} site ${changed.siteId} -> ${siteId} by admin ${adminId}`,
+      );
+  }
 
   /** UC-ADM-03: Admin adds a serial to the registry (STM-3 #1). */
   async registerDevice(adminUserId: number, input: RegisterDeviceInput) {

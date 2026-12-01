@@ -222,7 +222,10 @@ export function createOperatorApiListener(
         res.setHeader('Allow', `${onboardingRoute.methods.join(', ')}, OPTIONS`);
         throw new AuthError(405, 'method_not_allowed');
       }
-      const body = req.method === 'POST' ? await readJsonObject(req, res) : undefined;
+      const body =
+        req.method === 'POST' || req.method === 'PATCH'
+          ? await readJsonObject(req, res)
+          : undefined;
       const result = await runOnboardingRoute(
         onboardingRoute,
         principal,

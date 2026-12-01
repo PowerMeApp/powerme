@@ -1102,13 +1102,11 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
     patch:
       tags: [onboarding]
-      operationId: updateRegistryChargePoint
+      operationId: changeChargePointSite
       x-roles: [admin]
-      x-status: planned
-      x-owner: Ân
-      x-refs: [UC-ADM-03]
-      summary: Sửa model, firmware, công suất danh định, hạn bảo hành
-      description: Không đổi được serial (là OCPP identity và tên Basic Auth) hay vòng đời.
+      x-status: implemented
+      x-refs: [UC-ADM-03, BR-P53, T206]
+      summary: Đổi site được giao trước khi kích hoạt
       parameters:
         - $ref: '#/components/parameters/chargePointId'
       requestBody:
@@ -1126,6 +1124,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'not_registered — trụ đã kích hoạt' }
 
   /admin/v1/charge-points/{chargePointId}/free-vend-tag:
     put:
@@ -4263,12 +4262,9 @@ components:
     RegistryChargePointPatch:
       type: object
       additionalProperties: false
-      minProperties: 1
+      required: [site_id]
       properties:
-        model: { type: [string, 'null'], maxLength: 20 }
-        firmware_version: { type: [string, 'null'], maxLength: 50 }
-        rated_power_kw: { type: [number, 'null'], exclusiveMinimum: 0 }
-        warranty_until: { type: [string, 'null'], format: date }
+        site_id: { type: integer, minimum: 1 }
     FreeVendTagRequest:
       type: object
       additionalProperties: false

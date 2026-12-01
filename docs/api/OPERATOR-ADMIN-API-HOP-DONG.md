@@ -1159,3 +1159,7 @@ Từ màn 20, staff gọi POST dưới `/operator/v1/charge-points/{id}/commands
 | `reset` | request_id | Phản hồi Reset mềm. Trụ mất kết nối hoặc còn phiên mở trả 409 |
 
 Giữ nguyên request_id khi gửi lại một thao tác. Doanh thu theo trạm và kỳ lấy từ bảng kê đã quyết toán.
+
+### T206 — Đổi site trước khi kích hoạt
+
+Admin gửi `PATCH /api/admin/v1/charge-points/{id}` với đúng một trường `site_id` nguyên dương. Trả 200 kèm dòng sổ đăng ký; chọn lại cùng site giữ nguyên mã. Khi đổi site, trụ đã có mã in được cấp mã theo tỉnh của site đích, trụ chưa có mã sẽ nhận mã lúc kích hoạt. 400 cho query hoặc body sai; 401 thiếu token; 403 sai vai trò; 404 `site_not_found` hoặc `charge_point_not_found`; 409 `not_registered` nếu đã kích hoạt.

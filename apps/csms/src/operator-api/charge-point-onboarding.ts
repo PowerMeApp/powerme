@@ -21,17 +21,21 @@ const LIFECYCLES: readonly string[] = [
 ];
 
 export interface OnboardingRoute {
-  kind: 'register' | 'registry' | 'activate' | 'models' | 'unassigned' | 'credential';
+  kind:
+    'changeSite' | 'register' | 'registry' | 'activate' | 'models' | 'unassigned' | 'credential';
   /** `credential` only: the charge point id from the path. */
   chargePointId?: string;
   /** RolesGuard surface. */
   role: DashboardRole;
   /** Methods served on this path (405 with this `Allow` otherwise). */
-  methods: readonly ('GET' | 'POST')[];
+  methods: readonly ('GET' | 'POST' | 'PATCH')[];
 }
 
 /** Full pathname → route, or null when it is not one of the three. Query checked in `run`. */
 export function matchOnboardingRoute(pathname: string, method?: string): OnboardingRoute | null {
+  const change = /^\/api\/admin\/v1\/charge-points\/([1-9][0-9]{0,15})$/.exec(pathname);
+  if (change)
+    return { kind: 'changeSite', chargePointId: change[1], role: 'admin', methods: ['PATCH'] };
   const activate = /^\/api\/operator\/v1\/charge-points\/([1-9][0-9]{0,15})\/activate$/.exec(
     pathname,
   );
@@ -98,6 +102,20 @@ export async function runOnboardingRoute(
     };
   const actor = Number(principal.userId);
   try {
+    if (route.kind === 'changeSite') {
+      const siteId = body?.site_id;
+      if (
+        !body ||
+        Object.keys(body).length !== 1 ||
+        typeof siteId !== 'number' ||
+        !Number.isSafeInteger(siteId) ||
+        siteId < 1
+      )
+        throw new AuthError(400, 'invalid_input');
+      await service.changeSite(actor, Number(route.chargePointId), siteId);
+      const [row] = await registryRows(db, { id: route.chargePointId! }, 1, 0);
+      return { status: 200, body: row };
+    }
     if (route.kind === 'credential') {
       if (body && Object.keys(body).length) throw new AuthError(400, 'invalid_input');
       return {
