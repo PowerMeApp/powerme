@@ -888,7 +888,10 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
         'Confirmed original driver and meter evidence',
       );
       await settlement.retryPending();
-      expect((await service.statement(driver, sid)).amount_vnd).toBe('50000');
+      // Recovery restores the recorded reservation. A rejected start has no remaining hold.
+      expect((await service.statement(driver, sid)).amount_vnd).toBe(
+        kind === 'released' ? '50000' : '0',
+      );
       expect(
         await q(
           "SELECT 1 FROM driver_charge_intent_events WHERE event='late_start_billing_approved'",
