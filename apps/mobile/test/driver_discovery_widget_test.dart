@@ -189,13 +189,16 @@ void main() {
     await _tap(tester, _key('open-suggestions'));
     await _tap(tester, _key('submit-smart-search'));
     await _tap(tester, _key('discovery-use-location'));
-    await _tap(tester, _key('submit-smart-search'));
+    expect(calls, 1);
     expect(find.textContaining('Chưa lấy được đường đi'), findsOneWidget);
     expect(find.text('Không tìm thấy trạm tương thích.'), findsNothing);
     await _tap(tester, find.text('Thử lại'));
-    expect(find.textContaining('trạm chưa lấy được đường đi'), findsOneWidget);
+    expect(
+      find.textContaining('Một số trạm khác chưa có thông tin đường đi'),
+      findsOneWidget,
+    );
     expect(_key('suggestion-result-31'), findsOneWidget);
-    await _tap(tester, _key('submit-smart-search'), settle: false);
+    await _tap(tester, _key('update-suggestions'), settle: false);
     await tester.pump(const Duration(milliseconds: 200));
     expect(calls, 3);
     expect(_key('suggestion-result-31'), findsOneWidget);
@@ -1018,13 +1021,13 @@ void main() {
       expect(_key('suggestion-result-31'), findsNothing);
       await _tap(tester, _key('discovery-use-location'));
       expect(location.calls, 1);
-      expect(
-        _requests(fixture, 'stations').last.uri.queryParameters,
-        isNot(contains('location_consent')),
-      );
-      expect(find.textContaining('đường bộ'), findsNothing);
-      await _tap(tester, _key('submit-smart-search'));
-      final zero = _requests(fixture, 'stations').last.uri.queryParameters;
+      final smartRequests = _requests(
+        fixture,
+        'stations',
+      ).where((r) => r.uri.queryParameters['sort'] == 'smart');
+      expect(smartRequests, hasLength(1));
+      expect(_key('suggestion-result-31'), findsOneWidget);
+      final zero = smartRequests.single.uri.queryParameters;
       expect(zero, containsPair('soc_percent', '0.0'));
       expect(zero, isNot(contains('target_soc_percent')));
       expect(zero, containsPair('latitude', '10.77'));
@@ -1050,7 +1053,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Trạm gợi ý'), findsOneWidget);
       expect(
-        find.textContaining('trạm chưa lấy được đường đi'),
+        find.textContaining('Một số trạm khác chưa có thông tin đường đi'),
         findsOneWidget,
       );
       expect(find.text('Gợi ý hàng đầu'), findsNothing);
