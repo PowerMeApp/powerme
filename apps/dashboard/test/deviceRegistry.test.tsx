@@ -43,9 +43,28 @@ const ROWS = page([
   }),
 ]);
 
-/** The message linked to an input (aria-describedby), i.e. the red text right beneath it. */
-const errorUnder = (input: HTMLElement) =>
-  document.getElementById(input.getAttribute('aria-describedby') ?? '');
+/** The message linked to an input (aria-describedby, after any hint), i.e. the red text beneath it. */
+const errorUnder = (input: HTMLElement) => {
+  const ids = (input.getAttribute('aria-describedby') ?? '').split(' ');
+  return document.getElementById(ids.find((id) => id.endsWith('-error')) ?? ids.at(-1) ?? '');
+};
+
+/** The search box of a searchable dropdown (its option list shares the label). */
+const box = (dialog: ReturnType<typeof within>, label: string) =>
+  dialog.getByRole('textbox', { name: label });
+
+/** Types into a searchable dropdown and clicks the option whose text starts with `name`. */
+async function pick(
+  user: ReturnType<typeof renderApp>['user'],
+  dialog: ReturnType<typeof within>,
+  label: string,
+  query: string,
+  name: string,
+) {
+  await user.type(box(dialog, label), query);
+  // The list opens in a portal, outside the dialog.
+  await user.click(await screen.findByRole('option', { name: new RegExp(`^${name}`) }));
+}
 
 describe('Sổ đăng ký trụ', () => {
   it('lists registered charge points with model, warranty, lifecycle and operator', async () => {
@@ -58,12 +77,15 @@ describe('Sổ đăng ký trụ', () => {
     expect(full.getByText('120')).toBeInTheDocument();
     expect(full.getByText('31/03/2028')).toBeInTheDocument();
     expect(full.getByText('Đang hoạt động')).toBeInTheDocument();
-    expect(full.getByText('SaiGon EV Partners')).toBeInTheDocument();
-    expect(full.getByText('HCM-Q1 · Trạm Quận 1')).toBeInTheDocument();
+    // One operating company: the column shows the station only.
+    expect(full.queryByText('SaiGon EV Partners')).toBeNull();
+    expect(full.getByText('Trạm Quận 1')).toBeInTheDocument();
+    expect(full.getByText('HCM-Q1')).toBeInTheDocument();
     expect(full.getByText('20/11/2026')).toBeInTheDocument();
     const bare = within(screen.getByRole('row', { name: 'Trụ SIM-0002' }));
     expect(bare.getByText('Đã đăng ký')).toBeInTheDocument();
-    expect(bare.getAllByText('—')).toHaveLength(5);
+    expect(bare.getByText('Cấp khi kích hoạt')).toBeInTheDocument();
+    expect(bare.getAllByText('—')).toHaveLength(4);
     expect(seen[0]).toMatchObject({ search: '?page=1&page_size=10' });
     expect(screen.getByRole('link', { name: 'Sổ đăng ký trụ' })).toHaveAttribute(
       'href',
@@ -81,11 +103,11 @@ describe('Sổ đăng ký trụ', () => {
     );
   });
 
-  it('"Chờ đưa vào vận hành" shows only serials not onboarded, with their count', async () => {
+  it('"Chờ kích hoạt" shows only charge points not activated, with their count', async () => {
     const seen = fakeCsms({ [LIST]: { status: 200, body: ROWS } });
     const { user } = renderApp('/admin/charge-points', session(ADMIN));
     await screen.findByRole('row', { name: 'Trụ SIM-0001' });
-    const pending = screen.getByRole('button', { name: /Chờ đưa vào vận hành/ });
+    const pending = screen.getByRole('button', { name: /Chờ kích hoạt/ });
     expect(pending).toHaveAttribute('aria-pressed', 'false');
     await user.click(pending);
     expect(pending).toHaveAttribute('aria-pressed', 'true');
@@ -108,13 +130,38 @@ describe('Sổ đăng ký trụ', () => {
       [LIST]: { status: 200, body: ROWS },
       'GET /api/admin/v1/sites': {
         status: 200,
-        body: { items: [{ site_id: '1', site_code: 'HCM-01', site_name: 'Trạm A' }] },
+        body: {
+          items: [
+            { site_id: '1', site_code: 'HCM-01', site_name: 'Trạm A', operator_name: 'SaiGon EV' },
+          ],
+        },
       },
       'GET /api/admin/v1/charge-point-models': {
         status: 200,
-        body: { items: [{ code: 'RHDC60K-D1' }] },
+        body: {
+          items: [
+            {
+              code: 'RHDC60K-D1',
+              vendor: 'Ruihua',
+              series: 'D1',
+              rated_power_kw: 60,
+              connector_type: 'ccs2',
+              connector_count: 1,
+              min_voltage_v: 200,
+              max_voltage_v: 1000,
+              max_current_a: 150,
+            },
+          ],
+        },
       },
-      [POST]: { status: 201, body: cp('9', { serial_number: 'SIM-0099', model: 'D1-60' }) },
+      [POST]: {
+        status: 201,
+        body: cp('9', {
+          serial_number: 'SIM-0099',
+          model: 'RHDC60K-D1',
+          site: { id: '1', site_code: 'HCM-01', site_name: 'Trạm A' },
+        }),
+      },
     });
     const { user } = renderApp('/admin/charge-points', session(ADMIN));
     await screen.findByRole('row', { name: 'Trụ SIM-0001' });
@@ -126,19 +173,17 @@ describe('Sổ đăng ký trụ', () => {
     expect(seen.some((r) => r.method === 'POST')).toBe(false);
     await user.clear(dialog.getByLabelText('Số seri'));
     await user.type(dialog.getByLabelText('Số seri'), ' SIM-0099 ');
-    await user.selectOptions(
-      dialog.getByLabelText('Model Ruihua'),
-      await dialog.findByRole('option', { name: 'RHDC60K-D1' }),
-    );
-    await user.selectOptions(
-      dialog.getByLabelText('Trạm được giao'),
-      await dialog.findByRole('option', { name: /HCM-01/ }),
-    );
+    await pick(user, dialog, 'Model Ruihua', 'rhdc60', 'RHDC60K-D1');
+    // The chosen model's specs show under its label.
+    expect(
+      dialog.getByText('60 kW · 1 súng CCS2', { selector: '[class*="description"]' }),
+    ).toBeInTheDocument();
+    await pick(user, dialog, 'Trạm được giao', 'tram a', 'HCM-01');
     const lists = seen.filter((r) => r.path === '/api/admin/v1/charge-points').length;
     await user.click(dialog.getByRole('button', { name: 'Đăng ký' }));
     expect(
       await screen.findByText(
-        'Đã đăng ký trụ SIM-0099, đơn vị vận hành có thể đưa trụ này vào vận hành',
+        'Đã đăng ký trụ SIM-0099 (RHDC60K-D1) về trạm HCM-01 · Trạm A. Nhân viên vận hành kích hoạt trụ ở màn "Kích hoạt trụ" để nhận mật khẩu và mã in trên trụ.',
       ),
     ).toHaveClass('queue-note', 'ok');
     expect(seen.find((r) => r.method === 'POST')!.body).toEqual({
@@ -160,8 +205,8 @@ describe('Sổ đăng ký trụ', () => {
     await user.click(screen.getByRole('button', { name: 'Đăng ký trụ' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Đăng ký trụ sạc' }));
     const serial = dialog.getByLabelText('Số seri');
-    const model = dialog.getByLabelText('Model Ruihua');
-    const kw = dialog.getByLabelText('Trạm được giao');
+    const model = box(dialog, 'Model Ruihua');
+    const kw = box(dialog, 'Trạm được giao');
     await user.click(dialog.getByRole('button', { name: 'Đăng ký' }));
     for (const [input, text] of [
       [serial, 'Số seri 3–25 ký tự'],
@@ -171,7 +216,10 @@ describe('Sổ đăng ký trụ', () => {
       expect(input).toHaveAttribute('aria-invalid', 'true');
       expect(errorUnder(input)).toHaveTextContent(text);
       expect(errorUnder(input)).toHaveClass('form-error');
-      expect(input.parentElement).toContainElement(errorUnder(input));
+      // Right beneath its own field (a search picker's message sits in the picker).
+      expect(input.closest('.search-picker') ?? input.parentElement).toContainElement(
+        errorUnder(input),
+      );
     }
     // Leaving the serial field after a valid value clears only its message.
     await user.type(serial, 'SIM-0042');
@@ -184,7 +232,11 @@ describe('Sổ đăng ký trụ', () => {
       [LIST]: { status: 200, body: ROWS },
       'GET /api/admin/v1/sites': {
         status: 200,
-        body: { items: [{ site_id: '1', site_code: 'HCM-01', site_name: 'Trạm A' }] },
+        body: {
+          items: [
+            { site_id: '1', site_code: 'HCM-01', site_name: 'Trạm A', operator_name: 'SaiGon EV' },
+          ],
+        },
       },
       'GET /api/admin/v1/charge-point-models': {
         status: 200,
@@ -200,14 +252,8 @@ describe('Sổ đăng ký trụ', () => {
     await user.click(screen.getByRole('button', { name: 'Đăng ký trụ' }));
     const dialog = within(screen.getByRole('dialog'));
     const serial = dialog.getByLabelText('Số seri');
-    await user.selectOptions(
-      dialog.getByLabelText('Model Ruihua'),
-      await dialog.findByRole('option', { name: 'RHDC60K-D1' }),
-    );
-    await user.selectOptions(
-      dialog.getByLabelText('Trạm được giao'),
-      await dialog.findByRole('option', { name: /HCM-01/ }),
-    );
+    await pick(user, dialog, 'Model Ruihua', 'rhdc60', 'RHDC60K-D1');
+    await pick(user, dialog, 'Trạm được giao', 'tram a', 'HCM-01');
     await user.type(serial, 'SIM-0001');
     await user.click(dialog.getByRole('button', { name: 'Đăng ký' }));
     // The 409 goes under the Serial field, in red.
@@ -215,6 +261,39 @@ describe('Sổ đăng ký trụ', () => {
       expect(errorUnder(serial)).toHaveTextContent('Số seri đã có trong sổ đăng ký'),
     );
     expect(errorUnder(serial)).toHaveClass('form-error');
+  });
+
+  it('shows unknown_model under the model picker', async () => {
+    fakeCsms({
+      [LIST]: { status: 200, body: ROWS },
+      'GET /api/admin/v1/sites': {
+        status: 200,
+        body: {
+          items: [
+            { site_id: '1', site_code: 'HCM-01', site_name: 'Trạm A', operator_name: 'SaiGon EV' },
+          ],
+        },
+      },
+      'GET /api/admin/v1/charge-point-models': {
+        status: 200,
+        body: { items: [{ code: 'RHDC60K-D1' }] },
+      },
+      [POST]: { status: 422, body: { error: 'unknown_model', detail: 'not in the catalog' } },
+    });
+    const { user } = renderApp('/admin/charge-points', session(ADMIN));
+    await screen.findByRole('row', { name: 'Trụ SIM-0001' });
+    await user.click(screen.getByRole('button', { name: 'Đăng ký trụ' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.type(dialog.getByLabelText('Số seri'), 'SIM-0123');
+    await pick(user, dialog, 'Model Ruihua', 'RHDC', 'RHDC60K-D1');
+    await pick(user, dialog, 'Trạm được giao', 'tram a', 'HCM-01');
+    await user.click(dialog.getByRole('button', { name: 'Đăng ký' }));
+    // The refusal shows in red under the model field.
+    const model = box(dialog, 'Model Ruihua');
+    await waitFor(() =>
+      expect(errorUnder(model)).toHaveTextContent('Model không có trong danh mục, hãy chọn lại'),
+    );
+    expect(errorUnder(model)).toHaveClass('form-error');
   });
 
   it('shows an empty state when nothing is registered', async () => {

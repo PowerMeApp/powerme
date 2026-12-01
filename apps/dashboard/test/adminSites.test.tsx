@@ -1,5 +1,6 @@
 /** "Trạm & trụ" (admin, QA-25) against a fake CSMS. */
 import { screen, waitFor, within } from '@testing-library/react';
+import { vi } from 'vitest';
 import type { AdminSite, ProvisionSiteResult } from '@powerme/shared';
 import { ADMIN, fakeCsms, renderApp, session } from './render';
 
@@ -95,45 +96,80 @@ async function openCreate() {
   await screen.findByRole('row', { name: 'Trạm HCM-Q1-01' });
   await user.click(screen.getByRole('button', { name: 'Tạo trạm' }));
   const dialog = within(await screen.findByRole('dialog', { name: 'Tạo trạm' }));
-  await dialog.findByRole('option', { name: 'SaiGon EV Partners' });
-  await dialog.findByLabelText('Model dòng 1');
+  await dialog.findByRole('option', { name: 'RHDC120K-D1' });
   return { user, dialog };
 }
 
 describe('Trạm & trụ', () => {
-  it('lists sites with operator, counts and a models summary', async () => {
+  it('lists sites with counts and a models summary; no Operator column', async () => {
     fakeCsms(BASE);
     renderApp('/admin/sites', session(ADMIN));
     const row = within(await screen.findByRole('row', { name: 'Trạm HCM-Q1-01' }));
     expect(row.getByText('Trạm Quận 1')).toBeInTheDocument();
-    expect(row.getByText('SaiGon EV Partners')).toBeInTheDocument();
+    expect(row.queryByText('SaiGon EV Partners')).toBeNull();
     expect(row.getByText('1 Lê Lợi, Quận 1')).toBeInTheDocument();
     expect(row.getByText('1 / 2 / 3')).toBeInTheDocument();
     expect(row.getByText('2× RHDC120K-D1, 1× RHDC60K-YJ-EU')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Trạm & trụ' })).toHaveAttribute(
+    // T173: the navigation groups Trạm sạc, Sổ đăng ký trụ and Model trụ under "Trạm & trụ".
+    expect(screen.getByRole('link', { name: 'Trạm sạc' })).toHaveAttribute('href', '/admin/sites');
+    expect(screen.getByRole('link', { name: 'Model trụ' })).toHaveAttribute(
       'href',
-      '/admin/sites',
+      '/admin/charge-point-models',
     );
   });
 
-  it('filters by operator', async () => {
-    const seen = fakeCsms(BASE);
-    const { user } = renderApp('/admin/sites', session(ADMIN));
-    await screen.findByRole('row', { name: 'Trạm HCM-Q1-01' });
-    await user.selectOptions(screen.getByLabelText('Đơn vị vận hành'), '1');
-    await waitFor(() =>
-      expect(seen.filter((r) => r.path === '/api/admin/v1/sites').at(-1)!.search).toBe(
-        '?operator_id=1',
-      ),
+  it('searches without marks and pages in the browser', async () => {
+    const many = Array.from({ length: 12 }, (_, i) =>
+      site({
+        site_id: String(i + 1),
+        site_code: `HCM-S-${String(i + 1).padStart(2, '0')}`,
+        site_name: i === 11 ? 'Trạm Thủ Đức' : `Trạm số ${i + 1}`,
+      }),
     );
+    const seen = fakeCsms({ ...BASE, [LIST]: { status: 200, body: { items: many } } });
+    const { user } = renderApp('/admin/sites', session(ADMIN));
+    await screen.findByRole('row', { name: 'Trạm HCM-S-01' });
+    expect(screen.queryByRole('row', { name: 'Trạm HCM-S-11' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Sau ›' }));
+    expect(await screen.findByRole('row', { name: 'Trạm HCM-S-11' })).toBeInTheDocument();
+    await user.type(screen.getByRole('searchbox', { name: 'Tìm trạm' }), 'thu duc');
+    expect(await screen.findByRole('row', { name: 'Trạm HCM-S-12' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('row', { name: 'Trạm HCM-S-11' })).toBeNull());
+    expect(seen.filter((r) => r.path === '/api/admin/v1/sites')).toHaveLength(1);
+  });
+
+  it('one operating company: no Operator filter, and the list asks for every site', async () => {
+    const seen = fakeCsms(BASE);
+    renderApp('/admin/sites', session(ADMIN));
+    await screen.findByRole('row', { name: 'Trạm HCM-Q1-01' });
+    expect(screen.queryByLabelText('Đơn vị vận hành')).toBeNull();
+    expect(seen.find((r) => r.path === '/api/admin/v1/sites')!.search).toBe('');
+  });
+
+  it('"Chọn trên bản đồ" fills the coordinates (Enter drops the pin at the centre)', async () => {
+    vi.stubEnv('VITE_VIETMAP_TILE_KEY', 'test-key');
+    try {
+      fakeCsms(BASE);
+      const { user, dialog } = await openCreate();
+      await user.click(dialog.getByRole('button', { name: 'Chọn trên bản đồ' }));
+      const map = await dialog.findByRole('application', { name: /Bản đồ chọn vị trí trạm/ });
+      expect(map.querySelector('img')?.getAttribute('src')).toMatch(
+        /^https:\/\/maps\.vietmap\.vn\/api\/dm\/12\/\d+\/\d+\.png\?apikey=test-key$/,
+      );
+      map.focus();
+      await user.keyboard('{Enter}');
+      expect(dialog.getByLabelText('Vĩ độ (tuỳ chọn)')).toHaveValue('10.78');
+      expect(dialog.getByLabelText('Kinh độ (tuỳ chọn)')).toHaveValue('106.7');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('creates a site with two models and shows the passwords once', async () => {
     const seen = fakeCsms({ ...BASE, [POST]: { status: 201, body: CREATED } });
     const { user, dialog } = await openCreate();
-    // Only active operators can be picked.
-    expect(dialog.queryByRole('option', { name: 'Đơn vị đã ngưng' })).toBeNull();
-    await user.selectOptions(dialog.getByLabelText('Đơn vị vận hành'), '1');
+    // One operating company: no picker; the site goes to the active Operator (1, not suspended 2).
+    expect(dialog.queryByLabelText('Đơn vị vận hành')).toBeNull();
     await user.type(dialog.getByLabelText('Mã trạm'), 'HCM-TD-03');
     await user.type(dialog.getByLabelText('Tên trạm'), 'Trạm Thủ Đức 3');
     await user.selectOptions(dialog.getByLabelText('Model dòng 1'), 'RHDC120K-D1');
@@ -169,6 +205,32 @@ describe('Trạm & trụ', () => {
     const all = await navigator.clipboard.readText();
     expect(all).toContain('HCM-0003\tRH26110003\tRHDC60K-YJ-EU\twss://staging.example/ocpp');
     expect(all).toContain('pw-secret-1');
+    // "Tải xuống": one .txt with a "label: value" block per charge point, like after activation.
+    const blobs: Blob[] = [];
+    const create = vi.fn((b: Blob) => {
+      blobs.push(b);
+      return 'blob:test';
+    });
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: create, revokeObjectURL: vi.fn() }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      await user.click(result.getByRole('button', { name: 'Tải xuống' }));
+      expect(click).toHaveBeenCalledTimes(1);
+      expect(click.mock.instances[0]).toHaveAttribute('download', 'HCM-TD-03-dang-nhap-tru.txt');
+      const text = await new Promise<string>((resolve) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result as string);
+        r.readAsText(blobs[0]!);
+      });
+      expect(text).toContain('Trạm: HCM-TD-03 · Trạm Thủ Đức 3');
+      expect(text).toContain(
+        'Trụ sạc: HCM-0001\nĐịa chỉ kết nối (OCPP URL): wss://staging.example/ocpp',
+      );
+      expect(text).toContain('Tên đăng nhập của trụ: RH26110003\nMật khẩu: pw-secret-3');
+    } finally {
+      click.mockRestore();
+      vi.unstubAllGlobals();
+    }
     await user.click(result.getByRole('button', { name: 'Đã lưu mật khẩu, đóng' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
@@ -176,7 +238,6 @@ describe('Trạm & trụ', () => {
   it('rejects a lowercase site code without calling the CSMS', async () => {
     const seen = fakeCsms(BASE);
     const { user, dialog } = await openCreate();
-    await user.selectOptions(dialog.getByLabelText('Đơn vị vận hành'), '1');
     await user.type(dialog.getByLabelText('Mã trạm'), 'hcm-td-03');
     await user.type(dialog.getByLabelText('Tên trạm'), 'Trạm Thủ Đức 3');
     await user.click(dialog.getByRole('button', { name: 'Xoá dòng 1' }));
@@ -195,7 +256,6 @@ describe('Trạm & trụ', () => {
       [POST]: { status: 409, body: { error: 'site_code_exists', detail: 'HCM-Q1-01 exists' } },
     });
     const { user, dialog } = await openCreate();
-    await user.selectOptions(dialog.getByLabelText('Đơn vị vận hành'), '1');
     await user.type(dialog.getByLabelText('Mã trạm'), 'HCM-Q1-01');
     await user.type(dialog.getByLabelText('Tên trạm'), 'Trạm trùng mã');
     await user.selectOptions(dialog.getByLabelText('Model dòng 1'), 'RHDC120K-D1');
@@ -230,5 +290,57 @@ describe('Trạm & trụ', () => {
       charge_points: [{ model_code: 'RHDC60K-YJ-EU', count: 1 }],
     });
     expect(screen.queryByText(/simulator \/sim\//)).toBeNull();
+  });
+
+  it('a station page: details, counts by model and its charge points, live', async () => {
+    const seen = fakeCsms({
+      ...BASE,
+      'GET /api/admin/v1/network/charge-points': {
+        status: 200,
+        body: {
+          items: [
+            {
+              id: '31',
+              serial_number: 'RH-31',
+              display_code: 'PM-D1-HCM-0031',
+              model: 'RHDC120K-D1',
+              lifecycle: 'in_service',
+              is_online: true,
+              last_message_at: new Date().toISOString(),
+              offline_card_risk: false,
+              offline_card_risk_reason: null,
+              site: {
+                id: '7',
+                site_code: 'HCM-Q1-01',
+                site_name: 'Trạm Quận 1',
+                latitude: null,
+                longitude: null,
+              },
+              connectors: [],
+              operator: { id: '1', legal_name: 'SaiGon EV Partners' },
+              open_faults: { total: 0, top_severity: null },
+            },
+          ],
+          total: 1,
+          page: 1,
+          page_size: 100,
+        },
+      },
+    });
+    const { user } = renderApp('/admin/sites', session(ADMIN));
+    const row = within(await screen.findByRole('row', { name: 'Trạm HCM-Q1-01' }));
+    await user.click(row.getByRole('link', { name: 'HCM-Q1-01' }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Trạm Quận 1' }),
+    ).toBeInTheDocument();
+    const info = within(screen.getByRole('region', { name: 'Thông tin trạm sạc' }));
+    expect(info.getByText('1 Lê Lợi, Quận 1')).toBeInTheDocument();
+    expect(info.getByText('2× RHDC120K-D1, 1× RHDC60K-YJ-EU')).toBeInTheDocument();
+    const list = within(screen.getByRole('region', { name: 'Trụ sạc của trạm' }));
+    expect(await list.findByRole('row', { name: 'Trụ sạc PM-D1-HCM-0031' })).toBeInTheDocument();
+    expect(seen.find((r) => r.path === '/api/admin/v1/network/charge-points')!.search).toBe(
+      '?site_id=7&page=1&page_size=100',
+    );
+    expect(screen.getByRole('button', { name: 'Thêm trụ' })).toBeInTheDocument();
   });
 });

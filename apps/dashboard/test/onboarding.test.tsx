@@ -1,6 +1,6 @@
 /**
- * Đưa trụ vào vận hành: the onboarding page, "Chờ đưa vào vận hành" on the charge point list and
- * "Cấp lại mật khẩu" against a fake CSMS.
+ * Screen 19 "Kích hoạt trụ" (T174), "Chờ kích hoạt" on the charge point list and "Cấp lại mật khẩu"
+ * against a fake CSMS.
  */
 import { vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
@@ -48,27 +48,79 @@ const registered = (id: string, serial: string) => ({
   lifecycle: 'registered' as const,
   is_online: false,
   free_vend_tag: null,
-  operator: null,
-  site: null,
+  operator: { id: '1', legal_name: 'SaiGon EV' },
+  site: { id: '5', site_code: 'HCM-DEMO-01', site_name: 'Trạm Demo Q1' },
   created_at: '2026-11-20T03:00:00.000Z',
 });
+const pending = (...items: ReturnType<typeof registered>[]) => ({
+  status: 200,
+  body: { ...emptyList.body, items, total: items.length },
+});
 
-describe('Kích hoạt trụ được giao', () => {
-  it('posts only the assigned ID and shows the credential once', async () => {
+/** Clicks "Kích hoạt" on the row, then confirms the installation question. */
+async function activate(user: ReturnType<typeof renderApp>['user'], serial: string) {
+  await user.click(await screen.findByRole('button', { name: `Kích hoạt ${serial}` }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Trụ đã lắp đặt xong tại trạm?' }));
+  await user.click(dialog.getByRole('button', { name: 'Kích hoạt' }));
+  return dialog;
+}
+
+describe('Kích hoạt trụ (màn 19)', () => {
+  it('lists pending charge points with model and site; no site, serial or connector input', async () => {
+    const seen = fakeCsms({ [UNASSIGNED]: pending(registered('42', 'SIM-0005')) });
+    renderApp(PAGE, session(STAFF));
+    expect(await screen.findByRole('heading', { name: 'Kích hoạt trụ' })).toBeInTheDocument();
+    const row = within(await screen.findByRole('row', { name: 'Trụ chờ kích hoạt SIM-0005' }));
+    expect(row.getByText('D1-120')).toBeInTheDocument();
+    expect(row.getByText('120 kW')).toBeInTheDocument();
+    expect(row.getByText('Trạm Demo Q1')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: /seri/i })).toBeNull();
+    expect(seen.find((r) => r.path.endsWith('/unassigned'))!.search).toBe('?page=1&page_size=10');
+  });
+
+  it('asks first, posts only the ID and shows the credential once', async () => {
     const seen = fakeCsms({
       [LIST]: emptyList,
-      [UNASSIGNED]: {
-        status: 200,
-        body: { ...emptyList.body, items: [registered('42', 'SIM-0005')], total: 1 },
-      },
+      [UNASSIGNED]: pending(registered('42', 'SIM-0005')),
       [ONBOARD]: { status: 201, body: RESULT },
     });
     const { user } = renderApp(PAGE, session(STAFF));
-    await user.click(await screen.findByRole('button', { name: 'Kích hoạt' }));
+    await user.click(await screen.findByRole('button', { name: 'Kích hoạt SIM-0005' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Trụ đã lắp đặt xong tại trạm?' }));
+    expect(dialog.getByText(/Mật khẩu chỉ hiện một lần/)).toBeInTheDocument();
+    expect(seen.some((r) => r.method === 'POST')).toBe(false);
+    await user.click(dialog.getByRole('button', { name: 'Kích hoạt' }));
     expect(await screen.findByText(RESULT.password)).toBeInTheDocument();
     expect(seen.find((x) => x.method === 'POST')?.body).toEqual({});
     await user.click(screen.getByRole('button', { name: 'Đã lưu, về danh sách' }));
     expect(screen.queryByText(RESULT.password)).toBeNull();
+  });
+
+  it('shows a refusal in Vietnamese inside the dialog', async () => {
+    fakeCsms({
+      [UNASSIGNED]: pending(registered('42', 'SIM-0005')),
+      [ONBOARD]: {
+        status: 409,
+        body: { error: 'already_onboarded', detail: 'SIM-0005 is awaiting_connection' },
+      },
+    });
+    const { user } = renderApp(PAGE, session(STAFF));
+    const dialog = await activate(user, 'SIM-0005');
+    expect(
+      await dialog.findByText('Trụ này đã được kích hoạt, danh sách đã được làm mới'),
+    ).toBeInTheDocument();
+  });
+
+  it('searches by serial or model; empty states', async () => {
+    const seen = fakeCsms({ [UNASSIGNED]: emptyList });
+    const { user } = renderApp(PAGE, session(STAFF));
+    expect(await screen.findByText('Chưa có trụ chờ kích hoạt.')).toBeInTheDocument();
+    await user.type(screen.getByRole('searchbox', { name: 'Tìm trụ' }), 'SIM');
+    await waitFor(() => expect(seen.at(-1)!.search).toBe('?q=SIM&page=1&page_size=10'));
+    expect(
+      await screen.findByText('Không có trụ chờ kích hoạt khớp ô tìm kiếm.'),
+    ).toBeInTheDocument();
   });
 });
 it('downloads the one-time credential and directs the technician to the pending simulator', async () => {
@@ -77,14 +129,11 @@ it('downloads the one-time credential and directs the technician to the pending 
   const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
   try {
     fakeCsms({
-      [UNASSIGNED]: {
-        status: 200,
-        body: { ...emptyList.body, items: [registered('42', 'SIM-0005')], total: 1 },
-      },
+      [UNASSIGNED]: pending(registered('42', 'SIM-0005')),
       [ONBOARD]: { status: 201, body: { ...RESULT, simulator_pending: true } },
     });
     const { user } = renderApp(PAGE, session(STAFF));
-    await user.click(await screen.findByRole('button', { name: 'Kích hoạt' }));
+    await activate(user, 'SIM-0005');
     expect(await screen.findByText(/trên trình mô phỏng/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Tải xuống' }));
     expect(click).toHaveBeenCalledTimes(1);
@@ -94,8 +143,8 @@ it('downloads the one-time credential and directs the technician to the pending 
     vi.unstubAllGlobals();
   }
 });
-describe('Chờ đưa vào vận hành và Cấp lại mật khẩu (danh sách trụ sạc)', () => {
-  it('lists registered serials not onboarded yet; each row opens the page with its serial', async () => {
+describe('Chờ kích hoạt và Cấp lại mật khẩu (danh sách trụ sạc)', () => {
+  it('lists charge points not activated yet; each row opens screen 19 filtered to its serial', async () => {
     const page: RegistryChargePointPage = {
       items: [registered('9', 'SIM-0042')],
       total: 1,
@@ -108,15 +157,14 @@ describe('Chờ đưa vào vận hành và Cấp lại mật khẩu (danh sách 
       [SITES]: { status: 200, body: SITE_PAGE },
     });
     const { user } = renderApp('/operator/charge-points', session(STAFF));
-    const section = within(await screen.findByRole('region', { name: 'Chờ đưa vào vận hành' }));
-    expect(section.getByText('Chờ đưa vào vận hành (1)')).toBeInTheDocument();
+    const section = within(await screen.findByRole('region', { name: 'Chờ kích hoạt' }));
+    expect(section.getByText('Chờ kích hoạt (1)')).toBeInTheDocument();
+    expect(section.getByText('Trạm Demo Q1')).toBeInTheDocument();
     expect(section.getByText('120 kW')).toBeInTheDocument();
     expect(seen.find((r) => r.path.endsWith('/unassigned'))!.search).toBe('?page=1&page_size=5');
-    await user.click(section.getByRole('link', { name: 'Đưa SIM-0042 vào vận hành' }));
+    await user.click(section.getByRole('link', { name: 'Kích hoạt SIM-0042' }));
     expect(currentPath()).toBe(PAGE);
-    expect(await screen.findByRole('textbox', { name: 'Số seri trụ đã được giao' })).toHaveValue(
-      'SIM-0042',
-    );
+    expect(await screen.findByRole('searchbox', { name: 'Tìm trụ' })).toHaveValue('SIM-0042');
   });
 
   it('no pending serial → no section', async () => {
@@ -127,9 +175,7 @@ describe('Chờ đưa vào vận hành và Cấp lại mật khẩu (danh sách 
     });
     renderApp('/operator/charge-points', session(STAFF));
     await screen.findByRole('heading', { name: 'Trụ sạc' });
-    await waitFor(() =>
-      expect(screen.queryByRole('region', { name: 'Chờ đưa vào vận hành' })).toBeNull(),
-    );
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Chờ kích hoạt' })).toBeNull());
   });
 
   it('"Cấp lại mật khẩu" on an awaiting charge point issues a new password after confirming', async () => {

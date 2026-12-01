@@ -8,9 +8,11 @@ import { useAppSelector } from '../core/store/store';
 import { AppShell } from '../layouts/AppShell';
 import { AdminHomePage } from '../pages/admin/AdminHomePage';
 import { AdminRevenuePage } from '../pages/admin/AdminRevenuePage';
+import { AdminSitePage } from '../pages/admin/AdminSitePage';
 import { AdminSitesPage } from '../pages/admin/AdminSitesPage';
 import { AdminSessionsPage } from '../pages/admin/AdminSessionsPage';
 import { BillingExceptionsPage } from '../pages/admin/BillingExceptionsPage';
+import { ChargePointModelsPage } from '../pages/admin/ChargePointModelsPage';
 import { DeviceRegistryPage } from '../pages/admin/DeviceRegistryPage';
 import { NetworkMonitorPage } from '../pages/admin/NetworkMonitorPage';
 import { RfidCardsPage } from '../pages/admin/RfidCardsPage';
@@ -26,6 +28,7 @@ import { SessionQueuePage } from '../pages/operator/SessionQueuePage';
 import { PricingPage } from '../pages/operator/PricingPage';
 import { RevenuePage } from '../pages/operator/RevenuePage';
 import { StationPage } from '../pages/operator/StationPage';
+import { OperatorSitesPage } from '../pages/operator/OperatorSitesPage';
 import { RequireRole } from './RequireRole';
 
 function RootRedirect() {
@@ -54,6 +57,7 @@ export const routes: RouteObject[] = [
       { path: 'pricing', element: <PricingPage /> }, // 24
       { path: 'revenue', element: <RevenuePage /> }, // 25
       // Station detail (FE-07): outside Table 5, reached from screens 18, 20 and 25.
+      { path: 'stations', element: <OperatorSitesPage /> }, // T173 Trạm sạc (nhóm "Trạm & trụ")
       { path: 'stations/:id', element: <StationPage /> },
       { path: '*', element: <Navigate to="/operator" replace /> },
     ],
@@ -69,7 +73,9 @@ export const routes: RouteObject[] = [
       { index: true, element: <AdminHomePage /> }, // 27
       { path: 'users', element: <UsersPage /> }, // 28
       { path: 'charge-points', element: <DeviceRegistryPage /> }, // 29
-      { path: 'sites', element: <AdminSitesPage /> }, // QA-25 Trạm & trụ
+      { path: 'sites', element: <AdminSitesPage /> }, // QA-25 Trạm sạc (nhóm "Trạm & trụ")
+      { path: 'sites/:id', element: <AdminSitePage /> }, // T173 trang một trạm
+      { path: 'charge-point-models', element: <ChargePointModelsPage /> }, // T173 Model trụ
       { path: 'sessions', element: <AdminSessionsPage /> }, // T151 Phiên sạc, sửa số tiền phiên
       { path: 'rfid-cards', element: <RfidCardsPage /> }, // 30
       { path: 'vehicle-models', element: <VehicleModelsPage /> }, // QA-24

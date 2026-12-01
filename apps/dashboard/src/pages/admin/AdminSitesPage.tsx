@@ -1,13 +1,18 @@
 /**
- * "Trạm & trụ" (admin, QA-25): every site of the platform with its charge point counts by model,
- * filtered by Operator. "Tạo trạm" creates a site for a customer Operator with N charge points by
- * catalog model in one step; "Thêm trụ" adds more. The CSMS returns each new password once.
+ * "Trạm sạc" (admin, QA-25; under "Trạm & trụ" in the navigation): every station with its charge
+ * point counts by model. PowerMe runs one operating company, so stations belong to it and the
+ * screen has no Operator filter. "Tạo trạm" creates a station (coordinates typed or picked on the
+ * map) with an optional order of charge points by catalog model; "Thêm trụ" adds more. The CSMS
+ * returns each new password once. T173: search by code, name or address, and paging; both run in
+ * the browser on the list the CSMS returns (≤ 500 stations) until T171 adds `q` / `page`.
  */
 import { Button, Loader, Table, VisuallyHidden } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router';
 import type { AdminSite, ProvisionSiteResult } from '@powerme/shared';
-import { useAdminOperatorsQuery, useListAdminSitesQuery } from '../../core/api/api';
+import { ADMIN_SITE_PAGE_SIZE, useListAdminSitesQuery } from '../../core/api/api';
+import { matchesSearch, useDebounced } from '../../core/search/search';
 import { modelsSummary, siteError } from '../../features/sites/format';
 import {
   AddChargePointsDialog,
@@ -15,21 +20,29 @@ import {
   ProvisionResultDialog,
 } from '../../features/sites/SiteDialogs';
 import { DataTable, EmptyState } from '../../ui/DataTable';
-import { FilterBar, SelectFilter } from '../../ui/FilterBar';
+import { FilterBar, SearchInput } from '../../ui/FilterBar';
 import { Notice } from '../../ui/Notice';
 import { PageHeader } from '../../ui/PageHeader';
+import { Pager, pageCount } from '../../ui/Pager';
 
 const dash = <span className="muted">—</span>;
+
+/** Sites whose code, name or address contains `q` (marks and case ignored). */
+const matchSites = (sites: AdminSite[], q: string) =>
+  sites.filter((s) => matchesSearch(q, [s.site_code, s.site_name, s.address]));
 
 function SiteRow({ site, onAdd }: { site: AdminSite; onAdd: () => void }) {
   return (
     <Table.Tr aria-label={`Trạm ${site.site_code}`}>
-      <Table.Td className="cell-title nowrap">{site.site_code}</Table.Td>
+      <Table.Td className="nowrap">
+        <Link className="cell-title" to={`/admin/sites/${site.site_id}`}>
+          {site.site_code}
+        </Link>
+      </Table.Td>
       <Table.Td>
         {site.site_name}
         {site.vinfast_only && <div className="muted small">Chỉ xe VinFast</div>}
       </Table.Td>
-      <Table.Td>{site.operator_name}</Table.Td>
       <Table.Td>{site.address ?? dash}</Table.Td>
       <Table.Td className="nowrap">
         <span title="Đang hoạt động / chờ kết nối / tổng">
@@ -49,13 +62,17 @@ function SiteRow({ site, onAdd }: { site: AdminSite; onAdd: () => void }) {
 type Dialog = { kind: 'create' } | { kind: 'add'; site: AdminSite } | null;
 
 export function AdminSitesPage() {
-  const [operatorId, setOperatorId] = useState('');
+  const [search, setSearch] = useState('');
+  const q = useDebounced(search.trim());
+  const [page, setPage] = useState(1);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [result, setResult] = useState<ProvisionSiteResult | null>(null);
-  const operators = useAdminOperatorsQuery().data?.items ?? [];
-  const { data, error, isLoading } = useListAdminSitesQuery(
-    operatorId ? { operatorId } : undefined,
-  );
+  const { data, error, isLoading } = useListAdminSitesQuery();
+  const shown = useMemo(() => matchSites(data?.items ?? [], q), [data, q]);
+  const pages = pageCount(shown.length, ADMIN_SITE_PAGE_SIZE);
+  if (data && shown.length > 0 && page > pages) setPage(pages);
+  const first = (page - 1) * ADMIN_SITE_PAGE_SIZE;
+  const rows = shown.slice(first, first + ADMIN_SITE_PAGE_SIZE);
   const done = (r: ProvisionSiteResult) => {
     setDialog(null);
     setResult(r);
@@ -64,9 +81,9 @@ export function AdminSitesPage() {
   return (
     <>
       <PageHeader
-        crumbs={[{ label: 'Trạm & trụ' }]}
-        title="Trạm & trụ"
-        subtitle="Dựng trạm cho đơn vị vận hành và thêm trụ theo model trong danh mục"
+        crumbs={[{ label: 'Trạm & trụ' }, { label: 'Trạm sạc' }]}
+        title="Trạm sạc"
+        subtitle="Dựng trạm và thêm trụ theo model trong danh mục"
         actions={
           <Button
             leftSection={<IconPlus size={16} aria-hidden="true" />}
@@ -77,26 +94,41 @@ export function AdminSitesPage() {
         }
       />
       <FilterBar>
-        <SelectFilter
-          label="Đơn vị vận hành"
-          value={operatorId}
-          options={[['', 'Tất cả'], ...operators.map((o) => [o.id, o.legal_name] as const)]}
-          onChange={setOperatorId}
+        <SearchInput
+          label="Tìm trạm"
+          value={search}
+          maxLength={48}
+          placeholder="Mã trạm, tên hoặc địa chỉ"
+          onChange={(v) => {
+            setSearch(v);
+            setPage(1);
+          }}
         />
       </FilterBar>
       {isLoading ? (
         <Loader size="sm" aria-label="Đang tải…" />
       ) : error && !data ? (
         <Notice tone="error">{siteError(error)}</Notice>
-      ) : !data || data.items.length === 0 ? (
-        <EmptyState>{operatorId ? 'Đơn vị này chưa có trạm nào.' : 'Chưa có trạm nào.'}</EmptyState>
+      ) : !data || shown.length === 0 ? (
+        <EmptyState>{q ? 'Không có trạm nào khớp ô tìm kiếm.' : 'Chưa có trạm nào.'}</EmptyState>
       ) : (
-        <DataTable minWidth={1040}>
+        <DataTable
+          minWidth={1040}
+          footer={
+            <Pager
+              first={first + 1}
+              last={first + rows.length}
+              total={shown.length}
+              page={page}
+              pages={pages}
+              onPage={setPage}
+            />
+          }
+        >
           <Table.Thead>
             <Table.Tr>
               <Table.Th scope="col">Mã trạm</Table.Th>
               <Table.Th scope="col">Tên trạm</Table.Th>
-              <Table.Th scope="col">Đơn vị vận hành</Table.Th>
               <Table.Th scope="col">Địa chỉ</Table.Th>
               <Table.Th scope="col">Số trụ (hoạt động / chờ kết nối / tổng)</Table.Th>
               <Table.Th scope="col">Model</Table.Th>
@@ -106,7 +138,7 @@ export function AdminSitesPage() {
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {data.items.map((s) => (
+            {rows.map((s) => (
               <SiteRow key={s.site_id} site={s} onAdd={() => setDialog({ kind: 'add', site: s })} />
             ))}
           </Table.Tbody>

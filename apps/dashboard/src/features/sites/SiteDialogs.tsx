@@ -3,20 +3,25 @@
  * add charge points to a site, and the one-time result with every new password.
  */
 import { Button, Checkbox, Group, Loader, Modal, Stack, Table } from '@mantine/core';
-import { IconCopy, IconPlus, IconTrash } from '@tabler/icons-react';
-import { useRef, useState } from 'react';
+import { IconCopy, IconDownload, IconPlus, IconTrash } from '@tabler/icons-react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import type { AdminSite, ProvisionSiteResult } from '@powerme/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Field, FieldError } from '../../components/Field';
 import {
   useAddSiteChargePointsMutation,
-  useAdminOperatorsQuery,
   useCreateAdminSiteMutation,
   useListChargePointModelsQuery,
   type ChargePointModel,
 } from '../../core/api/api';
+import { vietmapTileKey } from '../../core/config/env';
+import { saveFile } from '../../core/download/saveFile';
 import { Notice } from '../../ui/Notice';
+import type { MapFailure } from '../chargePoints/ChargePointMap';
+import { useSoleOperator } from '../operators/useSoleOperator';
 import {
+  credentialsFile,
+  credentialsFileName,
   credentialsText,
   MAX_ADDRESS,
   MAX_CHARGE_POINTS,
@@ -31,6 +36,46 @@ import {
   type SiteFormErrors,
   type SiteFormValues,
 } from './format';
+
+const SiteLocationPicker = lazy(() => import('./SiteLocationPicker'));
+
+/** Both coordinate fields as numbers in range, or null. */
+function typedPoint(v: SiteFormValues): { latitude: number; longitude: number } | null {
+  const lat = Number(v.latitude.trim().replace(',', '.'));
+  const lng = Number(v.longitude.trim().replace(',', '.'));
+  if (!v.latitude.trim() || !v.longitude.trim() || !Number.isFinite(lat) || !Number.isFinite(lng))
+    return null;
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { latitude: lat, longitude: lng } : null;
+}
+
+/** "Chọn trên bản đồ": the map picker under the coordinate fields, or why there is no map. */
+function MapPicker({
+  value,
+  onPick,
+}: {
+  value: { latitude: number; longitude: number } | null;
+  onPick: (latitude: number, longitude: number) => void;
+}) {
+  const tileKey = vietmapTileKey();
+  const [failed, setFailed] = useState<MapFailure | null>(null);
+  if (!tileKey || failed)
+    return (
+      <p className="muted small" role="status">
+        {!tileKey
+          ? 'Chưa cấu hình khoá bản đồ Vietmap.'
+          : 'Không tải được bản đồ Vietmap (khoá sai, hết hạn mức hoặc mất mạng).'}{' '}
+        Hãy nhập vĩ độ, kinh độ ở trên.
+      </p>
+    );
+  return (
+    <Suspense fallback={<p className="muted small">Đang tải bản đồ…</p>}>
+      <SiteLocationPicker tileKey={tileKey} value={value} onPick={onPick} onError={setFailed} />
+      <p className="muted small">
+        Bấm vào bản đồ để đặt ghim, kéo để di chuyển, nút + / − để phóng to thu nhỏ.
+      </p>
+    </Suspense>
+  );
+}
 
 function useOrder() {
   const next = useRef(1);
@@ -126,7 +171,6 @@ function OrderList({
 }
 
 const EMPTY: SiteFormValues = {
-  operator_id: '',
   site_code: '',
   site_name: '',
   address: '',
@@ -143,8 +187,9 @@ export function CreateSiteDialog({
   onDone: (r: ProvisionSiteResult) => void;
   onCancel: () => void;
 }) {
-  const operators = useAdminOperatorsQuery().data?.items.filter((o) => o.status === 'active');
-  const models = useListChargePointModelsQuery().data?.items;
+  const { operator, missing } = useSoleOperator();
+  const models = useListChargePointModelsQuery({ active: true }).data?.items;
+  const [showMap, setShowMap] = useState(false);
   const [createSite, { isLoading }] = useCreateAdminSiteMutation();
   const [v, setV] = useState<SiteFormValues>(EMPTY);
   const [errors, setErrors] = useState<SiteFormErrors>({});
@@ -159,9 +204,10 @@ export function CreateSiteDialog({
     if (!items.ok) e.order = items.message;
     setErrors(e);
     if (Object.keys(e).length || !items.ok) return;
+    if (!operator) return setServer('Chưa có đơn vị vận hành đang hoạt động để gắn trạm');
     const address = v.address.trim();
     const res = await createSite({
-      operator_id: Number(v.operator_id),
+      operator_id: Number(operator.id),
       site_code: v.site_code.trim(),
       site_name: v.site_name.trim(),
       ...(address ? { address } : {}),
@@ -173,8 +219,6 @@ export function CreateSiteDialog({
       const msg = siteError(res.error);
       const code = (res.error as { code?: string }).code;
       if (code === 'site_code_exists') setErrors({ site_code: msg });
-      else if (code === 'operator_not_active' || code === 'operator_not_found')
-        setErrors({ operator_id: msg });
       else setServer(msg);
       return;
     }
@@ -185,28 +229,17 @@ export function CreateSiteDialog({
     <ConfirmDialog
       title="Tạo trạm"
       confirmLabel="Tạo trạm"
-      size={640}
+      size={showMap ? 760 : 640}
       busy={isLoading}
+      disabled={missing}
       onCancel={onCancel}
       onConfirm={() => void submit()}
     >
-      <Field label="Đơn vị vận hành" error={errors.operator_id}>
-        {(a11y) => (
-          <select
-            {...a11y}
-            className="input"
-            value={v.operator_id}
-            onChange={(e) => set({ operator_id: e.currentTarget.value })}
-          >
-            <option value="">Chọn đơn vị</option>
-            {operators?.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.legal_name}
-              </option>
-            ))}
-          </select>
-        )}
-      </Field>
+      {missing && (
+        <Notice tone="error">
+          Chưa có đơn vị vận hành đang hoạt động, nên chưa tạo được trạm.
+        </Notice>
+      )}
       <Field label="Mã trạm" error={errors.site_code}>
         {(a11y) => (
           <input
@@ -267,6 +300,25 @@ export function CreateSiteDialog({
           )}
         </Field>
       </div>
+      <div>
+        <Button
+          type="button"
+          size="compact-sm"
+          variant="default"
+          aria-expanded={showMap}
+          onClick={() => setShowMap((x) => !x)}
+        >
+          {showMap ? 'Ẩn bản đồ' : 'Chọn trên bản đồ'}
+        </Button>
+      </div>
+      {showMap && (
+        <MapPicker
+          value={typedPoint(v)}
+          onPick={(latitude, longitude) =>
+            set({ latitude: String(latitude), longitude: String(longitude) })
+          }
+        />
+      )}
       <Checkbox
         label="Chỉ phục vụ xe VinFast"
         checked={v.vinfast_only}
@@ -288,7 +340,7 @@ export function AddChargePointsDialog({
   onDone: (r: ProvisionSiteResult) => void;
   onCancel: () => void;
 }) {
-  const models = useListChargePointModelsQuery().data?.items;
+  const models = useListChargePointModelsQuery({ active: true }).data?.items;
   const [addChargePoints, { isLoading }] = useAddSiteChargePointsMutation();
   const [error, setError] = useState<string>();
   const order = useOrder();
@@ -311,9 +363,7 @@ export function AddChargePointsDialog({
       onCancel={onCancel}
       onConfirm={() => void submit()}
     >
-      <p className="muted small">
-        {site.site_name} · {site.operator_name}
-      </p>
+      <p className="muted small">{site.site_name}</p>
       <OrderList order={order} models={models} error={error} />
     </ConfirmDialog>
   );
@@ -362,13 +412,12 @@ export function ProvisionResultDialog({
     >
       <Stack gap="md">
         <p>
-          Trạm <b>{result.site.site_code}</b> · {result.site.site_name} ·{' '}
-          {result.site.operator_name}
+          Trạm <b>{result.site.site_code}</b> · {result.site.site_name}
         </p>
         {cps.length > 0 && (
           <>
             <Notice tone="error">
-              Mật khẩu chỉ hiện một lần — chép và lưu lại trước khi đóng hộp thoại này.
+              Mật khẩu chỉ hiện một lần — tải xuống hoặc chép lại trước khi đóng hộp thoại này.
             </Notice>
             <div className="table-scroll">
               <Table aria-label="Trụ vừa tạo">
@@ -431,6 +480,18 @@ export function ProvisionResultDialog({
               }
             >
               {copiedAll ? 'Đã chép tất cả' : 'Chép tất cả'}
+            </Button>
+          )}
+          {cps.length > 0 && (
+            <Button
+              type="button"
+              variant="default"
+              leftSection={<IconDownload size={16} aria-hidden="true" />}
+              onClick={() =>
+                saveFile(credentialsFile(result.site, cps), credentialsFileName(result.site))
+              }
+            >
+              Tải xuống
             </Button>
           )}
           <Button color="teal" onClick={onClose}>

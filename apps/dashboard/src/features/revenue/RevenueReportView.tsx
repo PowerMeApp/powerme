@@ -165,10 +165,13 @@ export function RevenueReportView({
   siteId,
 }: {
   scope: RevenueScope;
-  /** Station page: the report of this station only (operator scope); no "by station" grouping. */
+  /** Station page (operator, and admin since T173): this station only; no station / Operator grouping. */
   siteId?: string;
 }) {
-  const groups = siteId ? GROUPS[scope].filter((g) => g !== 'site') : GROUPS[scope];
+  // One station: grouping by station, or (admin, one operating company) by Operator, says nothing.
+  const groups = siteId
+    ? GROUPS[scope].filter((g) => g !== 'site' && g !== 'operator')
+    : GROUPS[scope];
   const [params, setParams] = useSearchParams();
   const period = defaultPeriod();
   const from = params.get('from') ?? period.from;

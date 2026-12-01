@@ -98,7 +98,7 @@ export function AdminHomePage() {
   const net = s?.network;
   const inService = net ? net.in_service_online + net.in_service_offline : 0;
   const faults = net?.open_faults;
-  const empty = s ? users + chargePoints + cards === 0 && s.operators.total === 0 : false;
+  const empty = s ? users + chargePoints + cards === 0 && s.sites === 0 : false;
   const allClear = s && !empty && billing === 0 && (faults?.total ?? 0) === 0;
 
   return (
@@ -204,24 +204,14 @@ export function AdminHomePage() {
                   </p>
                 </StatCard>
               )}
-              {s.operators.total > 0 && (
+              {s.sites > 0 && (
                 <StatCard
-                  label="Đơn vị vận hành và trạm sạc"
-                  title="Đơn vị vận hành & trạm sạc"
+                  label="Trạm sạc"
+                  title="Trạm sạc"
                   icon={<IconBuildingCommunity size={18} />}
+                  to="/admin/sites"
                 >
-                  <Figure value={formatCount(s.operators.total)} note="đơn vị vận hành" />
-                  <ul className="count-list">
-                    {s.operators.total > s.operators.active && (
-                      <li>
-                        <StatusBadge tone="major">Ngừng hoạt động</StatusBadge>{' '}
-                        <b>{formatCount(s.operators.total - s.operators.active)}</b>
-                      </li>
-                    )}
-                    <li>
-                      <StatusBadge>Trạm sạc</StatusBadge> <b>{formatCount(s.sites)}</b>
-                    </li>
-                  </ul>
+                  <Figure value={formatCount(s.sites)} note="trạm sạc" />
                 </StatCard>
               )}
             </div>

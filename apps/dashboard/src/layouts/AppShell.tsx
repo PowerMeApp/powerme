@@ -15,8 +15,8 @@ import {
   UnstyledButton,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import type { ReactNode } from 'react';
-import { NavLink as RouterNavLink, Outlet, useNavigate } from 'react-router';
+import { useState, type ReactNode } from 'react';
+import { NavLink as RouterNavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { CountBadge } from '../components/CountBadge';
 import { Icon } from '../components/Icon';
 import { useOperatorSummaryQuery } from '../core/api/api';
@@ -52,6 +52,44 @@ function Item({
     />
   );
 }
+
+/**
+ * A dropdown of related screens in the navigation (T173 "Trạm & trụ"). It opens by itself when one
+ * of its screens is shown (link, back button) and is marked active while folded over that screen.
+ */
+function NavGroup({
+  label,
+  icon,
+  match,
+  children,
+}: {
+  label: string;
+  icon: Parameters<typeof Icon>[0]['name'];
+  /** Paths of the group's screens. */
+  match: RegExp;
+  children: ReactNode;
+}) {
+  const { pathname } = useLocation();
+  const inside = match.test(pathname);
+  const [opened, setOpened] = useState(inside);
+  if (inside && !opened) setOpened(true);
+  return (
+    <NavLink
+      className="nav-link nav-group"
+      label={label}
+      leftSection={<Icon name={icon} />}
+      opened={opened}
+      onChange={setOpened}
+      active={inside && !opened}
+      childrenOffset={28}
+    >
+      {children}
+    </NavLink>
+  );
+}
+
+const ADMIN_STATIONS = /^\/admin\/(sites|charge-points|charge-point-models)(\/|$)/;
+const OPERATOR_STATIONS = /^\/operator\/(stations|charge-points)(\/|$)/;
 
 export function AppShell() {
   const user = useAppSelector((s) => s.auth.user);
@@ -126,7 +164,15 @@ export function AppShell() {
             <Item to={home} end icon="dashboard" label="Tổng quan" onNavigate={close} />
             {!admin && (
               <>
-                <Item to="/operator/charge-points" icon="plug" label="Trụ sạc" onNavigate={close} />
+                <NavGroup label="Trạm & trụ" icon="station" match={OPERATOR_STATIONS}>
+                  <Item to="/operator/stations" icon="site" label="Trạm sạc" onNavigate={close} />
+                  <Item
+                    to="/operator/charge-points"
+                    icon="plug"
+                    label="Trụ sạc"
+                    onNavigate={close}
+                  />
+                </NavGroup>
                 <Item
                   to="/operator/faults"
                   icon="alert"
@@ -163,14 +209,22 @@ export function AppShell() {
                   label="Giám sát mạng lưới"
                   onNavigate={close}
                 />
-                <Item to="/admin/sites" icon="station" label="Trạm & trụ" onNavigate={close} />
+                <NavGroup label="Trạm & trụ" icon="station" match={ADMIN_STATIONS}>
+                  <Item to="/admin/sites" icon="site" label="Trạm sạc" onNavigate={close} />
+                  <Item
+                    to="/admin/charge-points"
+                    icon="plug"
+                    label="Sổ đăng ký trụ"
+                    onNavigate={close}
+                  />
+                  <Item
+                    to="/admin/charge-point-models"
+                    icon="model"
+                    label="Model trụ"
+                    onNavigate={close}
+                  />
+                </NavGroup>
                 <Item to="/admin/sessions" icon="sessions" label="Phiên sạc" onNavigate={close} />
-                <Item
-                  to="/admin/charge-points"
-                  icon="plug"
-                  label="Sổ đăng ký trụ"
-                  onNavigate={close}
-                />
                 <Item to="/admin/rfid-cards" icon="card" label="Thẻ RFID" onNavigate={close} />
                 <Item to="/admin/vehicle-models" icon="car" label="Mẫu xe" onNavigate={close} />
                 <Item

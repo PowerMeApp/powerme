@@ -1,7 +1,8 @@
 /**
  * Screen 28 — Users & Roles (FE-19, UC-ADM-01/02, BR-P05, BR-P16, F-13), Admin only. Every account
- * of the platform (GET /api/admin/v1/users) with role, Operator and status; filters by role, status,
- * Operator and a search (name / email contains, or phone). "Tạo tài khoản" creates operator staff or
+ * of the platform (GET /api/admin/v1/users) with role and status; filters by role, status and a
+ * search (name / email contains, or phone). One operating company: new staff join it, no Operator
+ * picker or filter. "Tạo tài khoản" creates operator staff or
  * an admin (drivers sign up themselves). Per row: Sửa, Đổi vai trò (not for drivers), Khoá / Mở
  * khoá with a note. The signed-in Admin cannot change their own role or lock themselves. No delete.
  */
@@ -9,7 +10,8 @@ import { Button, Group, Loader, Table } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import type { UserAccount } from '@powerme/shared';
-import { useAdminOperatorsQuery, useAdminUsersQuery, USER_PAGE_SIZE } from '../../core/api/api';
+import { useAdminUsersQuery, USER_PAGE_SIZE } from '../../core/api/api';
+import { useSoleOperator } from '../../features/operators/useSoleOperator';
 import { useAppSelector } from '../../core/store/store';
 import { useDebounced } from '../../core/search/search';
 import { ROLE, STAFF_ROLE, STATUS, userError } from '../../features/users/format';
@@ -63,10 +65,7 @@ function Row({
       <Table.Td>
         {ROLE[u.role]}
         {u.role === 'operator_staff' && (
-          <div className="muted small">
-            {u.staff_role ? STAFF_ROLE[u.staff_role] : ''}
-            {u.operator ? ` · ${u.operator.legal_name}` : ''}
-          </div>
+          <div className="muted small">{u.staff_role ? STAFF_ROLE[u.staff_role] : ''}</div>
         )}
       </Table.Td>
       <Table.Td>
@@ -108,27 +107,25 @@ export function UsersPage() {
   const selfId = useAppSelector((s) => s.auth.user?.user_id);
   const [role, setRole] = useState<UserAccount['role'] | ''>('');
   const [status, setStatus] = useState<UserAccount['account_status'] | ''>('');
-  const [operatorId, setOperatorId] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [note, setNote] = useState<Note>(null);
   const q = useDebounced(search);
-  const operators = useAdminOperatorsQuery();
-  const operatorList = operators.data?.items ?? [];
+  const { operator } = useSoleOperator();
+  const operatorList = operator ? [operator] : [];
   // `q` needs 2+ characters on the server; shorter text is not sent.
   const query = q.trim().length >= 2 ? q : '';
   const { data, error, isLoading, refetch } = useAdminUsersQuery({
     page,
     ...(role ? { role } : {}),
     ...(status ? { account_status: status } : {}),
-    ...(operatorId ? { operator_id: operatorId } : {}),
     ...(query ? { q: query } : {}),
   });
   const total = data?.total ?? 0;
   const pages = pageCount(total, USER_PAGE_SIZE);
   if (data && page > pages) setPage(pages);
-  const filtered = !!(role || status || operatorId || query);
+  const filtered = !!(role || status || query);
   const done = (text: string) => {
     setDialog(null);
     setNote({ tone: 'ok', text });
@@ -186,15 +183,6 @@ export function UsersPage() {
           ]}
           onChange={(v) => {
             setStatus(v);
-            setPage(1);
-          }}
-        />
-        <SelectFilter
-          label="Đơn vị vận hành"
-          value={operatorId}
-          options={[['', 'Tất cả'], ...operatorList.map((o) => [o.id, o.legal_name] as const)]}
-          onChange={(v) => {
-            setOperatorId(v);
             setPage(1);
           }}
         />
