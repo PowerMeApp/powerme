@@ -164,6 +164,7 @@ export function AppShell() {
                   onNavigate={close}
                 />
                 <Item to="/admin/sites" icon="station" label="Trạm & trụ" onNavigate={close} />
+                <Item to="/admin/sessions" icon="sessions" label="Phiên sạc" onNavigate={close} />
                 <Item
                   to="/admin/charge-points"
                   icon="plug"
