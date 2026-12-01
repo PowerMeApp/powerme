@@ -37,8 +37,21 @@ export type CreditAccountStatus = 'active' | 'in_shortfall' | 'closed';
  * - `manual`: dòng ghi tay / dữ liệu test / dòng có trước 0036; không code nghiệp vụ nào ghi.
  * - `closure_non_refundable`: phần dư không hoàn được lúc đóng tài khoản (D6 d).
  * - `closure_waiver`: tài xế chọn từ bỏ số dư lúc đóng (D-AG).
+ * - `session_correction`: Admin trả lại tiền của một phiên bị trừ sai (T151, 0038); dòng dương,
+ *   luôn kèm `LedgerRef.correction` và `sessionId`.
  */
-export type CreditAdjustmentReason = 'manual' | 'closure_non_refundable' | 'closure_waiver';
+export type CreditAdjustmentReason =
+  'manual' | 'closure_non_refundable' | 'closure_waiver' | 'session_correction';
+
+/** Thông tin lần sửa phiên ghi trên chính dòng sổ (T151, CHECK `…_session_correction_check`). */
+export interface SessionCorrectionRef {
+  createdByUserId: number;
+  /** Đã trim, 10–500 ký tự. */
+  note: string;
+  idempotencyKey: string;
+  pointsReversed: number;
+  pointsNotReversed: number;
+}
 
 export interface LedgerRef {
   topUpId?: number;
@@ -47,6 +60,8 @@ export interface LedgerRef {
   reservationId?: number;
   /** Bắt buộc khi và chỉ khi `adjustment` (CHECK `credit_transactions_adjustment_reason_check`, 0036). */
   adjustmentReason?: CreditAdjustmentReason;
+  /** Bắt buộc khi và chỉ khi `adjustmentReason = 'session_correction'` (T151). */
+  correction?: SessionCorrectionRef;
 }
 
 export interface PostedEntry extends LedgerEntry {
@@ -85,6 +100,7 @@ const ADJUSTMENT_REASONS: ReadonlySet<string> = new Set<CreditAdjustmentReason>(
   'manual',
   'closure_non_refundable',
   'closure_waiver',
+  'session_correction',
 ]);
 
 const nullableNumber = (v: string | null) => (v === null ? null : Number(v));
@@ -133,9 +149,15 @@ export class CreditLedgerService {
       (type === 'session_debit' && !isId(ref.sessionId)) ||
       (type === 'reservation_fee') !== isId(ref.reservationId) ||
       (type === 'adjustment') !== (ref.adjustmentReason !== undefined) ||
-      (ref.adjustmentReason !== undefined && !ADJUSTMENT_REASONS.has(ref.adjustmentReason))
+      (ref.adjustmentReason !== undefined && !ADJUSTMENT_REASONS.has(ref.adjustmentReason)) ||
+      (ref.adjustmentReason === 'session_correction') !== (ref.correction !== undefined) ||
+      (ref.correction !== undefined && !isId(ref.sessionId))
     ) {
       throw new LedgerPostRejected('missing_reference');
+    }
+    // T151: lần sửa phiên là tiền trả lại cho tài xế → luôn dương.
+    if (ref.correction !== undefined && amountVnd <= 0) {
+      throw new LedgerPostRejected('invalid_amount');
     }
 
     // 2. Khoá ví.
@@ -214,9 +236,10 @@ export class CreditLedgerService {
     const row = (
       await tx.query<LedgerRow>(
         `INSERT INTO credit_transactions(credit_account_id,entry_no,transaction_type,amount_vnd,
-           balance_after_vnd,top_up_id,session_id,reservation_id,adjustment_reason)
-         SELECT $1,coalesce(max(entry_no),0)+1,$2,$3,$4,$5,$6,$7,$8 FROM credit_transactions
-         WHERE credit_account_id=$1 RETURNING ${LEDGER_COLUMNS}`,
+           balance_after_vnd,top_up_id,session_id,reservation_id,adjustment_reason,
+           created_by_user_id,note,idempotency_key,points_reversed,points_not_reversed)
+         SELECT $1,coalesce(max(entry_no),0)+1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13
+         FROM credit_transactions WHERE credit_account_id=$1 RETURNING ${LEDGER_COLUMNS}`,
         [
           accountId,
           type,
@@ -226,6 +249,11 @@ export class CreditLedgerService {
           ref.sessionId ?? null,
           ref.reservationId ?? null,
           ref.adjustmentReason ?? null,
+          ref.correction?.createdByUserId ?? null,
+          ref.correction?.note ?? null,
+          ref.correction?.idempotencyKey ?? null,
+          ref.correction?.pointsReversed ?? null,
+          ref.correction?.pointsNotReversed ?? null,
         ],
       )
     ).rows[0]!;

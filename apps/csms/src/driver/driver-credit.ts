@@ -32,6 +32,11 @@ export interface DriverCreditEntry {
   session_id: string | null;
   top_up_id: string | null;
   reservation_id: string | null;
+  /**
+   * Lý do của dòng `adjustment` (T151): `session_correction` = Admin trả lại tiền của phiên
+   * `session_id`; `manual` / `closure_*` như migration 0036. NULL với loại khác.
+   */
+  adjustment_reason: string | null;
   created_at: Date;
 }
 
@@ -100,11 +105,13 @@ export async function creditTransactions(
       session_id: string | null;
       top_up_id: string | null;
       reservation_id: string | null;
+      adjustment_reason: string | null;
       created_at: Date;
       total: string;
     }>(
       `SELECT t.id,t.entry_no,t.transaction_type,t.amount_vnd,t.balance_after_vnd,t.session_id,
-        t.top_up_id,t.reservation_id,t.created_at,count(*) OVER () AS total
+        t.top_up_id,t.reservation_id,t.adjustment_reason::text AS adjustment_reason,t.created_at,
+        count(*) OVER () AS total
        FROM credit_transactions t JOIN credit_accounts a ON a.id=t.credit_account_id
        WHERE a.driver_id=$1 ORDER BY t.entry_no DESC LIMIT $2 OFFSET $3`,
       [driverId, pageSize, (page - 1) * pageSize],
@@ -131,6 +138,7 @@ export async function creditTransactions(
       session_id: r.session_id,
       top_up_id: r.top_up_id,
       reservation_id: r.reservation_id,
+      adjustment_reason: r.adjustment_reason,
       created_at: r.created_at,
     })),
     total,

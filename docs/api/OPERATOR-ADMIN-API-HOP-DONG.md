@@ -614,8 +614,9 @@ lấy từ body. Trường mới phía tài xế xem `DRIVER-API-HOP-DONG.md` §
 | Endpoint | Role | UC / FR / BR | Trạng thái · người làm | Ghi chú |
 |---|---|---|---|---|
 | `GET /admin/v1/summary` | admin | UC-ADM-07, Table 5 #27 | **done** FE-14 · `admin-platform.ts` · Nghĩa | thống kê chung (20/11): số Operator (đang hoạt động), số trạm, mạng lưới (trụ đang hoạt động online / offline, súng theo nhóm BR-P38, sự cố đang mở theo mức); user theo vai trò (+ bị khoá), trụ theo vòng đời + online (luật offline như operator API), thẻ theo trạng thái, ngoại lệ thanh toán mở theo UC-ADM-08 (khoản trễ chưa hoàn, hoá đơn `needs_review`, refund `failed`) |
-| `GET /admin/v1/sessions` | admin | UC-ADM-07, FR-19 | **console** · Trí | chỉ đọc, lọc `operator_id` |
-| `GET /admin/v1/sessions/{id}` | admin | UC-ADM-07 | **console** · Trí | admin không giải quyết phiên của operator |
+| `GET /admin/v1/sessions?q=` | admin | UC-ADM-07, FR-19, BR-P54 | **done** T151 · Khang · `admin-sessions.ts` | chỉ đọc; tìm theo mã phiên / email tài xế (§3.9a). Lọc `operator_id` / `status` / `payment_mode` / `from` / `to` của Trí: **planned, chưa làm** |
+| `GET /admin/v1/sessions/{id}` | admin | UC-ADM-07, BR-P54 | **done** T151 · Khang · `admin-sessions.ts` | chỉ đọc + số đã trừ / đã sửa / còn sửa được + các lần sửa (§3.9a); `meter_values` / `pauses` / `reconciliation_records` của `SessionDetail`: planned. Admin không giải quyết phiên của operator |
+| `POST /admin/v1/sessions/{id}/credit-corrections` | admin | BR-P54, BR-P37, R3 Table 13 #11 | **done** T151 · Khang · `admin-sessions.ts` | bút toán bù cho phiên đã trừ sai (§3.9a) |
 | `GET /admin/v1/reconciliation-records` | admin | UC-ADM-07, FR-16 | **console** · Trí | |
 | `GET /admin/v1/ocpp-messages` | admin | UC-ADM-07, FE-08 | **console** · Nghĩa | |
 | `GET /admin/v1/billing/top-ups?status=credited` | admin | UC-ADM-08, BR-P21 | planned · Khang | hình dạng phần tử: WF-02 D10 |
@@ -631,6 +632,90 @@ lấy từ body. Trường mới phía tài xế xem `DRIVER-API-HOP-DONG.md` §
 
 Không còn route Admin "hoàn tiền tài khoản đóng": hệ thống tự hoàn khi tài xế đóng (WF-02 D6, 09/11),
 nên `credit-accounts/{id}/closure-refund` trong mock dashboard bỏ.
+
+### 3.9a T151 — Admin sửa số tiền phiên bằng bút toán bù (01/12/2026)
+
+Phiên `csms_billed` đã quyết toán mà bị trừ sai (mất thẻ, tranh chấp, trụ báo sai kWh) được trả lại tiền
+bằng một dòng `adjustment` **dương**, lý do `session_correction` (migration 0038). Dòng `session_debit`,
+bảng kê của phiên và các dòng sổ cũ không đổi (R3 v2 Table 13 #11). Không có hoá đơn điều chỉnh: hoá đơn
+điện tử xuất theo top-up, không theo phiên. Code: `operator-api/admin-sessions.ts` →
+`billing/session-correction.service.ts`.
+
+**`GET /admin/v1/sessions`** — query (khoá lạ → 400 `invalid_input`):
+- `q` (sau trim 1–254 ký tự):
+  - toàn chữ số → phiên có mã bằng `q`, **hoặc** email tài xế chứa `q`;
+  - còn lại → email tài xế chứa `q`.
+  Không phân biệt hoa thường; `%` `_` `\` theo nghĩa đen, như `admin-users`.
+- `page` (mặc định 1), `page_size` (1–50, mặc định 50).
+- Thiếu `q` → phiên mới nhất.
+
+Trả `{items, total, page, page_size}`, phiên mới nhất trước. Mỗi item gồm:
+- các trường `SessionListItem`: `id, transaction_no, charge_point_id, serial_number, connector_no, id_tag,
+  origin, payment_mode, status, started_at, ended_at, meter_start_wh, meter_stop_wh, energy_wh,
+  stop_reason, delivered_offline, debit_vnd`. `started_at` / `ended_at` theo đồng hồ CSMS
+  (`received_*`);
+- trường T151:
+  - `driver` (`{id, email}` hoặc `null`), `site_id`, `site_name`;
+  - `corrected_vnd`: tổng các lần sửa.
+
+**`GET /admin/v1/sessions/{id}`** — item như trên, thêm:
+- `cp_started_at`, `cp_stopped_at`;
+- `points_earned`: điểm earn của phiên, `null` nếu không có dòng earn;
+- `correctable_vnd` = `debit_vnd − corrected_vnd`, bằng 0 khi không sửa được;
+- `correction_blocked_reason`: `null` · `session_not_billed` · `account_closed` · `fully_corrected`
+  (dashboard dùng để ẩn nút);
+- `corrections[]`, cũ trước: `{id, created_at, amount_vnd, balance_after_vnd, created_by: {id, email},
+  note, points_reversed, points_not_reversed}`.
+
+Không có phiên → 404 `not_found`.
+
+**`POST /admin/v1/sessions/{id}/credit-corrections`**
+- Header `Idempotency-Key` bắt buộc, đúng một header, theo schema `IdempotencyKey` (8–64 ký tự
+  `[A-Za-z0-9._:-]`). Thiếu, sai hoặc lặp → 400 `invalid_idempotency_key`.
+- Khác các lệnh hoàn tiền (§2.5, nhận key nhưng không lưu): key **được lưu** ở
+  `credit_transactions.idempotency_key` (UNIQUE, không hết hạn), vì bút toán bù không có khoá tự nhiên
+  nào khác.
+- Body `{amount_vnd, note}`:
+  - `amount_vnd`: số nguyên > 0, tiền trả lại cho tài xế;
+  - `note`: 10–500 ký tự sau trim, lưu bản đã trim.
+  Trường lạ / sai kiểu → 400 `invalid_input`.
+- Thành công → **201** kèm `{id, session_id, amount_vnd, balance_after_vnd, points_reversed,
+  points_not_reversed, corrected_vnd, correctable_vnd, created_by: {id, email}, note, created_at}`.
+  `corrected_vnd` / `correctable_vnd` tính tới chính lần sửa này.
+- Gửi lại cùng key + cùng (phiên, số tiền, ghi chú) → **200**, đúng body cũ, không ghi gì.
+
+| Điều kiện | HTTP | `error` |
+|---|---|---|
+| body / query sai, trường lạ | 400 | `invalid_input` |
+| thiếu / sai / lặp header Idempotency-Key | 400 | `invalid_idempotency_key` |
+| không token / token sai | 401 | như guard |
+| không phải admin | 403 | như guard |
+| phiên không tồn tại | 404 | `not_found` |
+| phiên không `csms_billed`, không có tài xế, hoặc chưa có `session_debit` | 409 | `session_not_billed` |
+| tổng đã sửa + `amount_vnd` > số đã trừ | 409 | `correction_exceeds_debit` |
+| ví tài xế đã đóng (hoàn qua luồng đóng tài khoản) | 409 | `account_closed` |
+| cùng key, khác phiên / số tiền / ghi chú | 409 | `idempotency_conflict` |
+| CSMS dựng thiếu service billing | 503 | `billing_unavailable` |
+
+**Ghi trong một transaction**, khoá theo thứ tự D9 của quyết toán: phiên → `credit_accounts` →
+`loyalty_accounts`. Tổng đã sửa được đọc sau khi khoá ví, nên hai request song song không vượt được số đã
+trừ. Bút toán bù cộng vào ví như tiền vào: ví đang âm mà sau bù đủ mức tối thiểu (BR-P18) thì tài xế sạc
+lại được bằng app lẫn thẻ RFID.
+
+**Điểm (BR-P37, Ân chốt 01/12).** Điểm cần trừ ở lần này:
+`min(earn, floor(earn × tổng_đã_sửa_sau_lần_này / debit)) − Σ(points_reversed + points_not_reversed của
+các lần trước)`, tối thiểu 0.
+- Tính trên tổng tích luỹ nên nhiều lần sửa nhỏ không bị floor làm lệch. Sửa hết debit thì trừ đúng bằng
+  điểm earn.
+- Chỉ trừ điểm còn sống: lô earn của chính phiên trước, thiếu thì các lô khác theo FIFO. Mỗi lô một dòng
+  `loyalty_transactions` loại `adjust` (points âm), kèm `session_id` và `expires_at` của lô.
+- Phần thiếu ghi vào `points_not_reversed` và bỏ qua thật: không để điểm âm, lần sau không đòi lại.
+- Phiên không có dòng earn → không ghi dòng điểm.
+
+**Ghi nhận.** Người ghi lấy từ token, lưu ở `created_by_user_id` (FK `admins`), không lấy từ body. Log có
+cấu trúc `session_credit_correction` gồm `session_id, admin_id, credit_transaction_id, amount_vnd,
+points_reversed, points_not_reversed`, **không** ghi ghi chú. App tài xế thấy dòng này trong lịch sử
+Charging Credit với `adjustment_reason = session_correction` (`DRIVER-API-HOP-DONG.md`).
 
 ### 3.10 Số liệu
 
@@ -1035,8 +1120,9 @@ trạng thái (2xx/4xx nghiệp vụ khác với 401/403). Ba điều kiện c�
 | 62 | `POST /api/admin/v1/rfid-cards` | 401 | 403 | 403 | ✓ | implemented local (chưa merge/deploy) · WP3/T146 |
 | 63 | `PATCH /api/admin/v1/rfid-cards/{cardId}` | 401 | 403 | 403 | ✓ | implemented local (chưa merge/deploy) · WP3/T146 |
 | 64 | `GET /api/admin/v1/summary` | 401 | 403 | 403 | ✓ | implemented (FE-14) |
-| 65 | `GET /api/admin/v1/sessions` | 401 | 403 | 403 | ✓ | console |
-| 66 | `GET /api/admin/v1/sessions/{sessionId}` | 401 | 403 | 403 | ✓ | console |
+| 65 | `GET /api/admin/v1/sessions` | 401 | 403 | 403 | ✓ | implemented (T151) |
+| 66 | `GET /api/admin/v1/sessions/{sessionId}` | 401 | 403 | 403 | ✓ | implemented (T151) |
+| 66a | `POST /api/admin/v1/sessions/{sessionId}/credit-corrections` | 401 | 403 | 403 | ✓ | implemented (T151) |
 | 67 | `GET /api/admin/v1/reconciliation-records` | 401 | 403 | 403 | ✓ | console |
 | 68 | `GET /api/admin/v1/ocpp-messages` | 401 | 403 | 403 | ✓ | console |
 | 69 | `GET /api/admin/v1/billing/top-ups` | 401 | 403 | 403 | ✓ | planned |

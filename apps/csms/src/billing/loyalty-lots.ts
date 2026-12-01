@@ -5,6 +5,7 @@
  * nhận diện bằng `expires_at`:
  * - mỗi dòng `earn` mở (hoặc cộng vào) lô có cùng `expires_at`;
  * - mỗi dòng `redeem` / `restore` / `expire` theo hạn ghi đúng **một** lô và mang `expires_at` của lô đó;
+ * - `adjust` âm (đảo điểm khi Admin sửa số tiền phiên, BR-P37, T151) cũng ghi đúng một lô như redeem;
  * - `adjust` (`points = 0`, D3 ⊕) và `expire` lúc đóng tài khoản (D6 g) để `expires_at` NULL.
  *
  * `lotId` do SQL tính: `min(id)` của các dòng earn cùng `expires_at` trong tài khoản (so chính xác µs).
@@ -12,7 +13,7 @@
  * dòng `lotId`. `Date` ở đây chỉ dùng để so với `asOf` và sắp FIFO.
  *
  * Phát lại theo `entry_no`. Dòng không đúng dạng → `LoyaltyLedgerCorrupt`, không đoán cách sửa. Đảo
- * điểm khi phiên bị sửa (BR-P37) chưa có quy tắc; ai làm thì mở rộng `applyRow`.
+ * điểm khi phiên bị sửa (BR-P37, T151): `pointsToReverse` + `planReversal`, ghi `adjust` âm.
  *
  * Mọi hàm ở đây là thuần, không chạm DB.
  */
@@ -142,9 +143,18 @@ function applyRow(lots: Map<number, Lot>, row: LoyaltyRow): void {
       lot.remaining += row.points;
       return;
     }
-    case 'adjust':
-      if (row.points !== 0) throw new LoyaltyLedgerCorrupt('unsupported_adjust', row.entryNo);
+    case 'adjust': {
+      // D3 ⊕: điểm hết hạn trước lúc cộng tiền → adjust 0, không đổi lô.
+      if (row.points === 0) return;
+      // T151 (BR-P37): đảo điểm của phiên bị sửa → trừ đúng một lô, như redeem.
+      if (row.points > 0) throw new LoyaltyLedgerCorrupt('unsupported_adjust', row.entryNo);
+      const lot = lotOf(lots, row);
+      if (lot.remaining + row.points < 0) {
+        throw new LoyaltyLedgerCorrupt('lot_overdrawn', row.entryNo);
+      }
+      lot.remaining += row.points;
       return;
+    }
   }
 }
 
@@ -179,14 +189,15 @@ export function pointsExpiringBy(lots: readonly Lot[], asOf: Date, until: Date):
 }
 
 /**
- * Tổng hiển thị của UC-PAY-04 (T149): `earned` = Σ earn; `redeemed` = −Σ redeem − Σ restore (số
- * ròng đã dùng, restore trả lại phần của top-up bị hoàn). `expire` / `adjust` không tính.
+ * Tổng hiển thị của UC-PAY-04 (T149): `earned` = Σ earn + Σ adjust (adjust âm = điểm của phiên bị
+ * Admin sửa số tiền, T151; adjust 0 không đổi gì); `redeemed` = −Σ redeem − Σ restore (số ròng đã
+ * dùng, restore trả lại phần của top-up bị hoàn). `expire` không tính.
  */
 export function loyaltyTotals(rows: readonly LoyaltyRow[]): { earned: number; redeemed: number } {
   let earned = 0;
   let redeemed = 0;
   for (const row of rows) {
-    if (row.type === 'earn') earned += row.points;
+    if (row.type === 'earn' || row.type === 'adjust') earned += row.points;
     else if (row.type === 'redeem' || row.type === 'restore') redeemed -= row.points;
   }
   return { earned, redeemed };
@@ -223,6 +234,55 @@ export function planRestore(rows: readonly LoyaltyRow[], topUpId: number): LotPa
     }
   }
   return [...owed].filter(([, points]) => points > 0).map(([lotId, points]) => ({ lotId, points }));
+}
+
+/**
+ * BR-P37 (T151, Ân chốt 01/12): điểm cần đảo ở lần sửa này, tính trên tổng tích luỹ để nhiều lần sửa
+ * nhỏ không bị floor làm lệch:
+ *   min(earned, floor(earned × correctedAfter / debit)) − priorHandled, tối thiểu 0.
+ * `correctedAfter` = tổng đã sửa sau lần này; `priorHandled` = Σ (đã trừ + không trừ được) của các lần
+ * trước (phần không trừ được đã bỏ qua, lần sau không đòi lại). Sửa hết debit → tổng = `earned`.
+ * Tính bằng BigInt (tích có thể vượt 2^53).
+ */
+export function pointsToReverse(
+  earned: number,
+  debitVnd: number,
+  correctedAfterVnd: number,
+  priorHandled: number,
+): number {
+  for (const v of [earned, debitVnd, correctedAfterVnd, priorHandled]) {
+    if (!Number.isSafeInteger(v) || v < 0) throw new RangeError('invalid_reversal_input');
+  }
+  if (earned === 0 || debitVnd === 0) return 0;
+  const target = (BigInt(earned) * BigInt(correctedAfterVnd)) / BigInt(debitVnd);
+  const capped = Math.min(earned, Number(target));
+  return Math.max(capped - priorHandled, 0);
+}
+
+/**
+ * Lô để trừ `points` điểm đảo (T151): lô của chính phiên trước (nếu còn sống và còn điểm), thiếu thì
+ * các lô còn sống khác theo FIFO như `planRedeem`. Lô đã hết hạn không lấy (job hết hạn xử lý phần
+ * còn lại của nó). Thiếu → `shortfall` (không để điểm âm, bỏ qua).
+ */
+export function planReversal(
+  lots: readonly Lot[],
+  asOf: Date,
+  sessionLotId: number | null,
+  points: number,
+): { parts: LotPart[]; shortfall: number } {
+  const own = lots.find((l) => l.lotId === sessionLotId);
+  const ordered = [...lots].sort(fifo);
+  const queue = own ? [own, ...ordered.filter((l) => l !== own)] : ordered;
+  const parts: LotPart[] = [];
+  let need = points;
+  for (const lot of queue) {
+    if (need === 0) break;
+    if (!isAlive(lot, asOf) || lot.remaining === 0) continue;
+    const take = Math.min(lot.remaining, need);
+    parts.push({ lotId: lot.lotId, points: take });
+    need -= take;
+  }
+  return { parts, shortfall: need };
 }
 
 /** Phần còn lại của các lô đã hết hạn tới `asOf` (D11). Đã ghi expire rồi thì rỗng. */

@@ -408,6 +408,14 @@ blocking_rfid_sessions (nghĩa vụ không có hold dương); blocking >0 chặn
 available dương. Không biến chi phí chưa biết thành tiền giữ. [RFID protection](../tasks/rfid-credit-protection.md).
 `status = none` → tài xế chưa có ví (chưa tạo top-up nào; từ T32 Phần 5, tạo top-up là có ví dù chưa trả). `GET /credit/transactions?page=1&page_size=20`
 → sổ cái mới nhất trước; dòng `session_debit` có `session_id` để mở bảng kê.
+⊕ T151 (01/12, OpenAPI 0.27.0): mỗi dòng thêm `adjustment_reason`, chỉ thêm trường, không đổi trường cũ.
+- Dòng không phải `adjustment` → `null`.
+- Dòng `adjustment` mang một trong bốn giá trị:
+  - `session_correction`: Admin trả lại tiền của phiên `session_id` bị trừ sai, số dương;
+  - `manual`: ghi tay;
+  - `closure_non_refundable`, `closure_waiver`: ghi lúc đóng tài khoản.
+- App hiện vẫn ghi "Điều chỉnh" cho mọi dòng `adjustment`. Nhãn "Điều chỉnh phiên sạc" làm sau (known
+  limit T151).
 
 Id của tài xế khác, key của tài xế khác và id không tồn tại đều trả 404 `not_found` như nhau.
 
