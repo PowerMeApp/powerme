@@ -882,7 +882,6 @@
           padding: 8px 8px 8px 16px;
           gap: 8px 10px;
         }
-        .bv-nav .bv-brand,
         .bv-nav .bv-spacer,
         .seg-lbl {
           display: none;
@@ -932,7 +931,15 @@
   <body>
     <header class="bv-nav">
       <a class="back" href="../">← Tất cả trụ</a>
-      <span class="bv-brand"><span class="bv-mark" aria-hidden="true"></span>PowerMe</span>
+      <span class="bv-brand"
+        ><img
+          class="bv-mark"
+          src="../static/powerme-master-icon.png"
+          alt=""
+          width="28"
+          height="28"
+        />PowerMe</span
+      >
       <span class="bv-spacer"></span>
       <span id="netChip" class="chip">...</span>
       <span class="seg-lbl" id="speedLbl">Tốc độ mô phỏng</span>
@@ -976,12 +983,8 @@
       <section class="card" id="tru" aria-label="Hình minh hoạ trụ sạc">
         <div class="tru-head">
           <div class="hero-title">
-            <div class="eyebrow" id="cpEyebrow">Trụ sạc PowerMe · DC 120 kW, hai súng</div>
-            <h1 id="cpTitle">Trụ <span id="cpId">...</span></h1>
-            <div class="sub">
-              CSMS <span id="csms">...</span> · đồng hồ trụ (mô phỏng)
-              <span id="simTime">...</span> · <span id="clockAhead">...</span>
-            </div>
+            <div class="eyebrow">Trụ giả lập</div>
+            <h1 id="cpTitle">Trụ giả lập</h1>
           </div>
           <div class="tru-tools">
             <button id="tru3dBtn" type="button" hidden>Hình 2D</button>
@@ -1599,34 +1602,24 @@
         } catch (e) {
           console.error(e);
         }
-        if (s.name) {
-          // QA-08: có tên trạm → tên làm tiêu đề, identity OCPP thành dòng nhỏ.
-          $('cpTitle').innerHTML = `${esc(s.name)} <span class="cp-serial">${
-            s.displayCode
-              ? `Mã trên trụ (nhập/quét trên app): <b>${esc(s.displayCode)}</b>${s.connectors
-                  .map((c) => '/' + c.id)
-                  .join(', ')} · `
-              : ''
-          }OCPP ${esc(s.cpId)}</span>`;
-          document.title = `${s.name} · ${s.cpId}`;
-          if (s.address)
-            $('cpTitle').insertAdjacentHTML(
-              'beforeend',
-              `<span class="cp-address">${esc(s.address)}</span>`,
-            );
-          renderQr(s);
-        } else $('cpId').textContent = s.cpId;
-        // QA-11: nhãn theo phần cứng thật của trụ (spec), không cố định "DC 120 kW, hai súng".
-        if (s.spec) {
-          const hw = `${s.spec.kind.toUpperCase()} ${s.spec.ratedKw} kW, ${s.spec.guns === 1 ? 'một súng' : 'hai súng'}`;
-          $('cpEyebrow').textContent = s.name
-            ? `Trụ sạc giả lập · ${s.spec.model} · ${hw}`
-            : `Trụ sạc PowerMe · ${hw}`;
-          document.documentElement.classList.toggle('one-gun', s.spec.guns === 1);
+        const title = s.name?.replace(/\s*·\s*(?:AC|DC)\s*\d+(?:[.,]\d+)?\s*kW\s*$/i, '') || s.cpId;
+        const titleEl = $('cpTitle');
+        titleEl.innerHTML = esc(title);
+        if (s.displayCode) {
+          const codes = s.connectors.map((c) => esc(s.displayCode) + '/' + c.id).join(', ');
+          titleEl.insertAdjacentHTML(
+            'beforeend',
+            `<span class="cp-serial">Mã trên trụ (nhập/quét trên app): <b>${codes}</b></span>`,
+          );
         }
-        $('csms').textContent = s.csmsUrl;
-        $('simTime').textContent = s.simTime.replace('T', ' ').slice(0, 19) + ' UTC';
-        $('clockAhead').textContent = ahead(s.clockAheadSec);
+        if (s.address)
+          titleEl.insertAdjacentHTML(
+            'beforeend',
+            `<span class="cp-address">${esc(s.address)}</span>`,
+          );
+        document.title = title;
+        renderQr(s);
+        document.documentElement.classList.toggle('one-gun', s.spec?.guns === 1);
         for (const b of $('speedSeg').querySelectorAll('button'))
           b.setAttribute('aria-pressed', String(Number(b.dataset.speed) === s.speed));
         $('syncBtn').disabled =
