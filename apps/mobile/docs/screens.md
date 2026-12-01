@@ -8,6 +8,13 @@ Acceptance: charging_capability_test covers absent/null/partial/malformed, fract
 
 Local evidence: 14 new T205 tests, 104 focused regressions and full suite 631/631 passed; analyzer clean, format 265 files/0 changes, diff check clean. Eight bounded isolated readout frames inspected with SDK fonts; native/staging integration remains pending. Final review corrections (integral schema fields, typed estMinutesToFull retention without UI) included.
 
+## T201 — UI13 đóng tài khoản, 30/11/2026
+
+View 10 / SRS UI13 → Must FR-02, UC-ACC-02, BR-P21/36/51, D-AF/D-AG, NFR-SEC-01/US-02 → PKG-3 Profile/Auth/Shared UI. **Đã implement, local fixture đã kiểm; pending integration**, không đánh Done hay xác nhận live financial effects. Contract §6/OpenAPI 0.26.0 thay proposed DAG server fields; trace/signatures/research ở [architecture](architecture.md#t201--đóng-tài-khoản-30112026).
+
+Production Account → Đóng tài khoản (`/profile/close`) tải preview đúng API: số dư, refundable/non-refundable, waived amount và points forfeited. Loading/error/retry không tự POST. Refund mặc định; checkbox waive + explicit checkbox hiểu exact amount không được hoàn sau closure, rồi destructive confirmation riêng. Tất cả năm blocker và unknown blocker hiện hướng dẫn VI/EN (MSG23 không hiện mã kỹ thuật); negative balance fail closed. 409 thay blockers, reset consent và yêu cầu refresh. Busy ngăn double-submit/Back. Timeout/5xx/malformed không giả thành công, không tự retry; unknown giữ khi rời/quay lại hoặc recovery bị revoke token. Success chỉ từ validated `closed:true`, giữ actual receipt/reference/refund IDs trên signed-out route (MSG22), clear auth và reset scope, không rò sang driver sau.
+
+Acceptance fixtures: zero/positive/negative, blockers/unknown, fresh 409 và 401-refresh race, actual JSON body, invalid JSON/closed:false, duplicate, cancel, in-flight logout/new identity, disposal, lost response + revoked tokens, receipt clearing; VI/EN 320/390 × 100/200%, controls ≥48dp và không overflow. Evidence counts/commands/limits thực tế ở [README](../README.md#t201--đóng-tài-khoản-30112026); không chạy closure thật, backend/dependency/T205 không đổi.
 
 ## Bộ lọc giao dịch tín dụng — 29/11/2026
 
