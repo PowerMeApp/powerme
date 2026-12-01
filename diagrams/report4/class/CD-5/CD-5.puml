@@ -2,8 +2,8 @@
 !include ../_style.iuml
 skinparam nodesep 45
 skinparam ranksep 55
-title CD-5 (Software level, CSMS) — Class diagram of WF-05: register, onboard and connect a Charge Point\nModules: stations, ocpp-gateway · Behaviour: SD-5a, SD-5b · State: STM-3
-footer Owner: Trần Đức Ân (WP1) · v2.0 · 01/11/2026 · names = code after the Charge Point rename (T90) · main members only
+title CD-5 (Software level, CSMS) — Class diagram of WF-05: register, activate and connect a Charge Point\nModules: stations, ocpp-gateway · Behaviour: SD-5a, SD-5b · State: STM-3
+footer Owner: Trần Đức Ân (WP1) · v3.0 · 01/12/2026 · names = code on main cf2d124 (T172, QA-17, QA-25) · main members only
 
 package "ocpp-gateway" {
   class OcppServer <<component>> {
@@ -20,7 +20,10 @@ package "ocpp-gateway" {
 package "stations" {
   class ChargePointOnboardingService <<component>> {
     + registerDevice(adminUserId : number, input : RegisterDeviceInput) : ChargePoint
-    + onboard(staffUserId : number, input : OnboardInput) : OnboardResult
+    + activate(staffUserId : number, chargePointId : number) : OnboardResult
+    + reissueCredential(staffUserId : number, chargePointId : number) : OnboardResult
+    + provisionSite(adminUserId : number, input : ProvisionSiteInput) : ProvisionSiteResult
+    - connectorsFromModel(m : CatalogModel, list : ConnectorInput[]) : ConnectorInput[]
     - requireRole(userId : number, role : Role) : void
     - operatorOf(staffUserId : number) : number
   }
@@ -69,8 +72,15 @@ package "domain (tables)" {
     + status : active | suspended
   }
   class Site <<entity>> {
-    + siteCode : string
+    + siteCode : string {unique, read-only}
     + siteName : string
+  }
+  class ChargePointModel <<entity>> {
+    + code : string {unique}
+    + displayPrefix : string
+    + ratedPowerKw : number
+    + connectorType : ConnectorType
+    + connectorCount : 1..2
   }
   class ChargePoint <<entity>> {
     + serialNumber : string {unique}
@@ -102,6 +112,7 @@ ConnectionRegistry .down.> ChargePoint : <<update>>
 
 Operator "1" o-down- "0..*" Site : owns >
 Site "0..1" o-down- "0..*" ChargePoint : hosts >
+ChargePointModel "0..1" -right- "0..*" ChargePoint : model of >
 ChargePoint "1" *-down- "1..2" Connector
 
 note bottom of ConnectionRegistry
@@ -110,8 +121,9 @@ note bottom of ConnectionRegistry
   not through ChargePointLifecyclePolicy.
 end note
 note bottom of Connector
-  ChargePoint: site is empty while registered (Admin) and
-  set at onboard (Operator). Online / offline is
+  ChargePoint: model and site are set by the Admin at
+  registration; connectors (from the model) and display
+  code are created at activate(). Online / offline is
   isOnline, not a lifecycle value (ADR-0016 D-C).
 end note
 @enduml

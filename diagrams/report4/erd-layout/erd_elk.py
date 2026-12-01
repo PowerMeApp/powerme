@@ -21,10 +21,10 @@ e = lambda s: html.escape(str(s), quote=True)
 INK, GREY, LINE = "#1F2D3D", "#5E6B78", "#46525E"
 DOMAIN = {  # domain -> (colour, label, logical entities)
  "people":   ("#2F80C9", "People & vehicles", ["User", "Admin", "OperatorStaff", "Driver", "Vehicle", "VehicleModel", "RfidCard"]),
- "network":  ("#219653", "Charging network & operations", ["Operator", "Site", "ChargePoint", "Connector", "ConnectorStatusEvent",
+ "network":  ("#219653", "Charging network & operations", ["Operator", "Site", "ChargePointModel", "ChargePoint", "Connector", "ConnectorStatusEvent",
                                                            "RemoteCommand", "FaultEvent", "FaultReport", "MaintenanceTicket"]),
  "pricing":  ("#138D75", "Pricing & promotions", ["TariffPeriod", "Promotion", "PolicyTemplate"]),
- "charging": ("#D68910", "Charging sessions", ["Reservation", "ChargingSession", "SessionPause", "SessionStatusChange",
+ "charging": ("#D68910", "Charging sessions", ["Reservation", "ChargingSession", "SessionPause", "SessionEvChargingNeeds", "SessionStatusChange",
                                               "MeterReading", "SessionTariffSegment", "ReconciliationRecord"]),
  "billing":  ("#7D3C98", "Billing & loyalty", ["CreditAccount", "CreditTransaction", "TopUp", "EInvoice", "InvoiceAdjustment", "Refund",
                                               "LoyaltyAccount", "LoyaltyTransaction", "TopUpPaymentConflict", "RfidCreditHold"]),

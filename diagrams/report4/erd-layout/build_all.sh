@@ -1,4 +1,5 @@
 #!/bin/sh
+# v1.6 (01/12): pmodel.json rebuilt from powerme_physical.dbml v1.6 (migrations 0000-0038) -> 51 tables / 96 FKs (+ charge_point_models, session_ev_charging_needs, driver_refresh_revocations).
 # v1.5 (27/11): model.py + lmodel.py (Conceptual / Logical ERD v1.3) + TopUpPaymentConflict, RfidCreditHold (0031) and the R4-9 attributes -> 36 entities / 58 relationships.
 #   Conceptual seed 2227 SHUF 6638 thoroughness 100 (46 crossings); Logical seed 1611 SHUF 5786 thoroughness 300 (24 crossings); best of ~190 / ~125 seeds.
 # v1.5 (27/11): pmodel.json rebuilt from powerme_physical.dbml v1.5 (migrations 0000-0031) -> 48 tables / 91 FKs (+ rfid_credit_holds, rfid_stop_jobs, charge_point_offline_auth_checks).
@@ -11,5 +12,5 @@ export NP=BRANDES_KOEPF
 python3 dbml2pmodel.py ../erd-physical/powerme_physical.dbml pmodel.json pmodel.json   # keeps TABLE / TECH / PART / TRIG
 SHUF=6638 python3 erd_elk.py conceptual RIGHT 2227 100   # 46 crossings / 58 relationships (v1.3, 27/11)
 SHUF=5786 python3 erd_elk.py logical    RIGHT 1611 300   # 24 crossings (v1.3, 27/11)
-SHUF=104 python3 erd_elk.py physical   RIGHT 8590 300   # v1.5: 113 crossings / 91 FKs, all 48 tables on one page (best of ~360 seeds)
+SHUF=6254 python3 erd_elk.py physical  RIGHT 1620 300   # v1.6: 111 crossings / 96 FKs, all 51 tables on one page (best of ~160 seeds)
 for f in conceptual logical physical; do rsvg-convert -z 1.5 erd-$f.svg -o erd-$f.png; done

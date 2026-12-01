@@ -341,7 +341,7 @@ tách theo bề mặt — refresh token không mang `role`, role đọc lại t�
 | `POST /admin/v1/charge-points` | admin | UC-ADM-03 | T172 | `{serial_number, model_code, site_id}`. Admin có thể đăng ký lại seri cũ còn registered chưa gán site. Trả 201 với site, operator, model. Seri đã gán → 409. |
 | `GET /admin/v1/charge-point-models` | admin | UC-ADM-03, FR-15 | **done** QA-17 · `charge-point-onboarding.ts` · Trí | danh mục model trụ (bảng `charge_point_models`, migration 0034): 8 model Ruihua D1 / YJ-EU × 60/80/120/160 kW theo tài liệu nhà sản xuất, mỗi dòng có `code`, `vendor`, `series`, `rated_power_kw`, `connector_type`, `connector_count`, điện áp min/max, dòng tối đa. Không nhận query. Màn 29 dựng ô chọn model từ đây |
 | `GET /admin/v1/charge-points/{id}` | admin | UC-ADM-03 | planned · Ân | |
-| `PATCH /admin/v1/charge-points/{id}` | admin | UC-ADM-03 | planned · Ân | model, firmware, kW, bảo hành; không đổi serial |
+| `PATCH /admin/v1/charge-points/{id}` | admin | UC-ADM-03, BR-P53, MSG33 | planned (T206) · Trí | đổi site trước khi kích hoạt: body `{site_id}`; chỉ khi trụ `registered`, khác → 409 `not_registered`; site / trụ không có → 404; test TC-F14-08. Sửa model, firmware, kW, bảo hành: chưa có task |
 | `PUT /admin/v1/charge-points/{id}/free-vend-tag` | admin | UC-ADM-05, BR-P09, ADR-0012 | planned · Ân | null = tắt; chỉ áp cho phiên bắt đầu sau đó (BR-P08) |
 | `POST /admin/v1/charge-points/{id}/decommission` | admin | STM-3 #6 | planned · Ân | |
 
@@ -363,6 +363,7 @@ Trụ vào thẳng `awaiting_connection`. Màn dashboard là "Trạm & trụ" (`
 |---|---|---|---|
 | `GET /admin/v1/sites` | admin | **done** QA-25 · `admin-sites.ts` | `{items: AdminSite[]}`, mới nhất trước, tối đa 500 dòng. Mỗi trạm có số trụ (tổng, `in_service`, `awaiting_connection`) và `models` (`[{model_code, count}]`); trụ `decommissioned` không tính. Chỉ nhận `operator_id`; key khác → 400 |
 | `POST /admin/v1/sites` | admin | **done** QA-25 · `ChargePointOnboardingService.provisionSite` | tạo trạm cho đơn vị, có thể kèm trụ. 201 `ProvisionSiteResult` |
+| `PATCH /admin/v1/sites/{id}` | admin | planned (T207) · Trí | sửa trạm (UC-ADM-11, BR-P53): các trường của `POST /admin/v1/sites` trừ `site_code` (gửi `site_code` → 400); trạm không có → 404; test TC-F14-09. Chưa có code |
 | `POST /admin/v1/sites/{id}/charge-points` | admin | **done** QA-25 | thêm trụ vào trạm có sẵn, body `{charge_points}` (1–20 trụ). 201 `ProvisionSiteResult`; trạm không có → 404 `site_not_found` |
 
 **Body tạo trạm:**
