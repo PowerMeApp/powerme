@@ -242,6 +242,20 @@ export const creditTransactions = pgTable(
      * `manual` = ghi tay / test / dòng có trước 0036; `closure_*` = ghi lúc đóng tài khoản (D6).
      */
     adjustmentReason: creditAdjustmentReasonEnum('adjustment_reason'),
+    /**
+     * Lần Admin sửa số tiền phiên (migration 0038, T151): năm cột dưới có giá trị ⇔
+     * adjustment_reason = 'session_correction' (khi đó session_id NOT NULL, amount_vnd > 0).
+     */
+    createdByUserId: bigint('created_by_user_id', { mode: 'number' }).references(
+      () => admins.userId,
+    ),
+    /** Ghi chú của Admin, 10–500 ký tự đã trim. */
+    note: text('note'),
+    /** Idempotency-Key của request, UNIQUE toàn bảng. */
+    idempotencyKey: text('idempotency_key'),
+    /** BR-P37: điểm đã trừ / không trừ được (tài khoản không còn) ở lần sửa này. */
+    pointsReversed: integer('points_reversed'),
+    pointsNotReversed: integer('points_not_reversed'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -273,6 +287,34 @@ export const creditTransactions = pgTable(
       'credit_transactions_adjustment_reason_check',
       sql`(${t.transactionType} = 'adjustment') = (${t.adjustmentReason} IS NOT NULL)`,
     ),
+    // T151 (0038): lần sửa phiên — người ghi, ghi chú, khoá, điểm có ⇔ session_correction.
+    unique('credit_transactions_idempotency_key_key').on(t.idempotencyKey),
+    check(
+      'credit_transactions_session_correction_check',
+      sql`CASE WHEN ${t.adjustmentReason} IS NOT DISTINCT FROM 'session_correction' THEN ${t.createdByUserId} IS NOT NULL AND ${t.note} IS NOT NULL AND ${t.idempotencyKey} IS NOT NULL AND ${t.sessionId} IS NOT NULL AND ${t.pointsReversed} IS NOT NULL AND ${t.pointsNotReversed} IS NOT NULL AND ${t.amountVnd} > 0 ELSE ${t.createdByUserId} IS NULL AND ${t.note} IS NULL AND ${t.idempotencyKey} IS NULL AND ${t.pointsReversed} IS NULL AND ${t.pointsNotReversed} IS NULL END`,
+    ),
+    check(
+      'credit_transactions_note_check',
+      sql`${t.note} IS NULL OR (${t.note} = btrim(${t.note}) AND char_length(${t.note}) BETWEEN 10 AND 500)`,
+    ),
+    check(
+      'credit_transactions_idempotency_key_check',
+      sql`${t.idempotencyKey} IS NULL OR char_length(${t.idempotencyKey}) BETWEEN 8 AND 64`,
+    ),
+    check(
+      'credit_transactions_points_reversed_check',
+      sql`${t.pointsReversed} IS NULL OR ${t.pointsReversed} >= 0`,
+    ),
+    check(
+      'credit_transactions_points_not_reversed_check',
+      sql`${t.pointsNotReversed} IS NULL OR ${t.pointsNotReversed} >= 0`,
+    ),
+    index('credit_transactions_session_corrections_idx')
+      .on(t.sessionId)
+      .where(sql`${t.adjustmentReason} = 'session_correction'`),
+    index('credit_transactions_created_by_user_id_idx')
+      .on(t.createdByUserId)
+      .where(sql`${t.createdByUserId} IS NOT NULL`),
   ],
 );
 
