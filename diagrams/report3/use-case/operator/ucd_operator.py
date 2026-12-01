@@ -7,7 +7,7 @@ RI, RO = 640, 1100
 def U(r, deg, *a, **k): x, y = at(r, deg); return d.uc(x, y, *a, **k)
 d.boundary(140, 150, 1000, 1130, "PowerMe Platform")
 # inner arc — operator goals without secondary actors
-o1 = U(RI, -40, "UC-OPS-01", "Onboard Charge Point")
+o1 = U(RI, -40, "UC-OPS-01", "Activate Charge Point")
 o2 = U(RI, -28, "UC-OPS-02", "Monitor Charge Point Status")
 o5 = U(RI, -16, "UC-OPS-05", "Resolve Unattributed Session")
 o6 = U(RI, 17, "UC-OPS-06", "Configure Tariff Schedule")

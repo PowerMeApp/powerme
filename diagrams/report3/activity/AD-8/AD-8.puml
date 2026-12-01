@@ -1,6 +1,6 @@
 @startuml AD-8
 !include _style.iuml
-title AD-8 (System level) — Onboard a Charge Point and first connection\nTrigger: Admin registers a new Charge Point serial\nUse cases: UC-ADM-03, UC-OPS-01, UC-INT-01, UC-INT-04, UC-OPS-02
+title AD-8 (System level) — Register and activate a Charge Point, then first connection\nTrigger: Admin registers a new Charge Point (serial, catalogue model, site)\nUse cases: UC-ADM-03, UC-OPS-01, UC-INT-01, UC-INT-04, UC-OPS-02
 
 |«person»\nAdmin|
 |«person»\nOperator|
@@ -8,25 +8,24 @@ title AD-8 (System level) — Onboard a Charge Point and first connection\nTrigg
 |«external system»\nCharge Point|
 |«person»\nAdmin|
 start
-:Register the Charge Point\nserial in the registry;
+:Register the serial with its\ncatalogue model and site;
 |«software system»\nPowerMe Platform|
-if ( ) then ([BR-P49: serial already\nin the registry])
-  :Reject duplicate serial;
+if ( ) then ([BR-P53: serial already registered,\nunknown model or unknown site])
+  :Reject with reason;
   stop
-else ([new serial])
-  :Save serial;
+else ([valid])
+  :Save the Charge Point\nat the site;
 endif
 :ChargePoint\n&#91;registered&#93;]
 |«person»\nOperator|
-:Enter serial, choose own\nsite and connectors;
+:After installation, choose the\nCharge Point and activate it;
 |«software system»\nPowerMe Platform|
-:Check site ownership\nand serial status;
-if ( ) then ([BR-P16, P49: site of another Operator, or serial\nnot registered or already onboarded])
+if ( ) then ([BR-P49: site of another Operator,\nor already activated])
   :Refuse with reason;
   stop
 else ([valid])
 endif
-:Assign to site, create connectors,\nissue credential and show it once;
+:Create connectors from the model,\ngive the display code, issue the\ncredential and show it once;
 :ChargePoint\n&#91;awaiting_connection&#93;]
 :Connector\n&#91;Unavailable&#93;]
 |«person»\nOperator|
@@ -41,7 +40,6 @@ else ([credential valid])
 endif
 :Accept boot and set\nheartbeat interval;
 :ChargePoint\n&#91;in_service&#93;]
-:Read capabilities «planned»\n(reservation support,\nbattery-level reporting);
 |«external system»\nCharge Point|
 :Report each\nconnector's status>
 |«software system»\nPowerMe Platform|
@@ -50,4 +48,11 @@ endif
 |«person»\nOperator|
 :See the Charge Point\nin service on the dashboard;
 stop
+floating note right
+  Other entry (UC-ADM-11): when the Admin creates a site
+  with a batch of charge points per model, the Platform
+  creates each one ready to connect (awaiting_connection,
+  credential shown once) and the flow continues at
+  "Configure the Charge Point".
+end note
 @enduml
