@@ -363,6 +363,7 @@ Trụ vào thẳng `awaiting_connection`. Màn dashboard là "Trạm & trụ" (`
 |---|---|---|---|
 | `GET /admin/v1/sites` | admin | **done** QA-25 · `admin-sites.ts` | `{items: AdminSite[]}`, mới nhất trước, tối đa 500 dòng. Mỗi trạm có số trụ (tổng, `in_service`, `awaiting_connection`) và `models` (`[{model_code, count}]`); trụ `decommissioned` không tính. Chỉ nhận `operator_id`; key khác → 400 |
 | `POST /admin/v1/sites` | admin | **done** QA-25 · `ChargePointOnboardingService.provisionSite` | tạo trạm cho đơn vị, có thể kèm trụ. 201 `ProvisionSiteResult` |
+| `PATCH /admin/v1/sites/{id}` | admin | **done** T207 · `admin-sites.ts` `updateAdminSite` | UC-ADM-11, BR-P53. Sửa `site_name`, `address`, `latitude` + `longitude` (đi cùng nhau, null = xoá), `vinfast_only`; gửi tập con bất kỳ, ít nhất một trường. `site_code` → 400 `invalid_input` ("site_code cannot be changed"); thân rỗng, trường lạ (kể cả `operator_id`) hoặc có query → 400; trạm không có → 404 `site_not_found`. 200 = `AdminSite` như GET. Chỉ sửa dòng `sites` + `updated_at`, không đụng trụ / mã in. Log `site updated: <site_code> by admin <id>`. Test TC-F14-09 |
 | `POST /admin/v1/sites/{id}/charge-points` | admin | **done** QA-25 | thêm trụ vào trạm có sẵn, body `{charge_points}` (1–20 trụ). 201 `ProvisionSiteResult`; trạm không có → 404 `site_not_found` |
 
 **Body tạo trạm:**

@@ -17,8 +17,10 @@ import type {
   AdminSessionPage,
   CreditCorrectionRequest,
   CreditCorrectionResult,
+  AdminSite,
   AdminSiteList,
   CreateSiteRequest,
+  UpdateSiteRequest,
   ProvisionSiteResult,
   AdminSummary,
   BillingExceptions,
@@ -561,6 +563,11 @@ export const api = createApi({
       query: (body) => ({ url: 'admin/v1/sites', method: 'POST', body }),
       invalidatesTags: ['AdminSite', 'Registry', 'Network', 'AdminSummary'],
     }),
+    // T207: edit a site; site_code stays (BR-P53). Display codes do not change.
+    updateAdminSite: b.mutation<AdminSite, { siteId: string } & UpdateSiteRequest>({
+      query: ({ siteId, ...body }) => ({ url: `admin/v1/sites/${siteId}`, method: 'PATCH', body }),
+      invalidatesTags: ['AdminSite', 'Network'],
+    }),
     addSiteChargePoints: b.mutation<
       ProvisionSiteResult,
       { siteId: string } & AddSiteChargePointsRequest
@@ -784,6 +791,7 @@ export const {
   useListAdminSitesQuery,
   useCreateAdminSiteMutation,
   useAddSiteChargePointsMutation,
+  useUpdateAdminSiteMutation,
   useListChargePointModelsQuery,
   useListAdminSessionsQuery,
   useGetAdminSessionQuery,

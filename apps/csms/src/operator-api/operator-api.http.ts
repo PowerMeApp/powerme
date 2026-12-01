@@ -30,6 +30,7 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  *   GET  /api/admin/v1/network/charge-points, GET /api/admin/v1/operators  admin  (FE-18, screen 31,
  *        admin-network.ts, admin-operators.ts)
  *   GET|POST /api/admin/v1/sites, POST /api/admin/v1/sites/{id}/charge-points  admin  (QA-25, admin-sites.ts)
+ *   PATCH /api/admin/v1/sites/{id}  admin  (T207, admin-sites.ts)
  *   GET  /api/admin/v1/sessions?q=, GET …/sessions/{id}, POST …/sessions/{id}/credit-corrections
  *        admin  (T151 sửa số tiền phiên bằng bút toán bù, admin-sessions.ts → SessionCorrectionService)
  *   POST /api/operator/v1/charge-points/{id}/activate, GET|POST /api/admin/v1/charge-points  (BE-44, WF-05,
@@ -76,7 +77,12 @@ import { matchVehicleModelsRoute, runVehicleModelsRoute } from './admin-vehicle-
 import { matchUserAction, runUserAction } from './admin-user-actions.js';
 import { listNetwork, matchNetworkRoute } from './admin-network.js';
 import { listOperators, matchOperatorsRoute } from './admin-operators.js';
-import { listAdminSites, matchAdminSitesRoute, runAdminSitesRoute } from './admin-sites.js';
+import {
+  listAdminSites,
+  matchAdminSitesRoute,
+  runAdminSitesRoute,
+  updateAdminSite,
+} from './admin-sites.js';
 import {
   correctionIdempotencyKey,
   getAdminSession,
@@ -427,6 +433,15 @@ export function createOperatorApiListener(
         return send(res, 200, { items: await listAdminSites(db, url.searchParams) });
       if (url.search) throw new AuthError(400, 'invalid_input');
       const body = await readJsonObject(req, res);
+      if (adminSites.kind === 'update') {
+        const updated = await updateAdminSite(
+          db,
+          adminSites.siteId,
+          Number(principal.userId),
+          body,
+        );
+        return send(res, updated.status, updated.body);
+      }
       const result = await runAdminSitesRoute(
         adminSites,
         Number(principal.userId),
