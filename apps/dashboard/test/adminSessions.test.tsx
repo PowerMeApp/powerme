@@ -92,7 +92,7 @@ async function openForm(user: ReturnType<typeof setup>['user']) {
 }
 
 describe('T151 Phiên sạc (admin)', () => {
-  it('menu Admin có "Phiên sạc"; tìm theo email gửi q sau khi gõ', async () => {
+  it('TC-F06-16 menu Admin có "Phiên sạc"; tìm theo email gửi q sau khi gõ', async () => {
     const { seen, user } = setup();
     expect(await screen.findByRole('link', { name: 'Phiên sạc' })).toHaveAttribute(
       'href',
@@ -109,7 +109,7 @@ describe('T151 Phiên sạc (admin)', () => {
     );
   });
 
-  it('chi tiết: số đã trừ / đã sửa / còn sửa được và các lần sửa', async () => {
+  it('TC-F06-16 chi tiết: số đã trừ / đã sửa / còn sửa được và các lần sửa', async () => {
     const { user } = setup();
     await user.click(
       within(await screen.findByRole('row', { name: 'Phiên 41' })).getByRole('button', {
@@ -125,7 +125,7 @@ describe('T151 Phiên sạc (admin)', () => {
     expect(rows[1]).toHaveTextContent('admin@powerme.test');
   });
 
-  it('nút sửa khoá khi không còn sửa được, kèm lý do', async () => {
+  it('TC-F06-16 nút sửa khoá khi không còn sửa được, kèm lý do', async () => {
     const { user } = setup({
       [DETAIL]: {
         status: 200,
@@ -141,7 +141,7 @@ describe('T151 Phiên sạc (admin)', () => {
     expect(screen.getByText(/Ví tài xế đã đóng/)).toBeInTheDocument();
   });
 
-  it('form chặn số tiền vượt số còn sửa được và ghi chú ngắn, không gửi gì', async () => {
+  it('TC-F06-16 form chặn số tiền vượt số còn sửa được và ghi chú ngắn, không gửi gì', async () => {
     const { seen, user } = setup();
     const form = await openForm(user);
     await user.type(within(form).getByLabelText(/Số tiền trả lại/), '50001');
@@ -154,7 +154,7 @@ describe('T151 Phiên sạc (admin)', () => {
     expect(seen.some((r) => r.method === 'POST')).toBe(false);
   });
 
-  it('xác nhận ghi rõ số tiền và tài xế; gửi kèm Idempotency-Key, thử lại sau lỗi mạng dùng lại key; hiện cảnh báo điểm', async () => {
+  it('TC-F06-09 xác nhận ghi rõ số tiền và tài xế; gửi kèm Idempotency-Key, thử lại sau lỗi mạng dùng lại key; hiện cảnh báo điểm', async () => {
     const { routes, seen, user } = setup({ [POST]: 'network' });
     const form = await openForm(user);
     await user.type(within(form).getByLabelText(/Số tiền trả lại/), '20.000');
@@ -190,7 +190,7 @@ describe('T151 Phiên sạc (admin)', () => {
     );
   });
 
-  it('lỗi 409 hiện thông báo tiếng Việt theo mã', async () => {
+  it('TC-F06-16 lỗi 409 hiện thông báo tiếng Việt theo mã', async () => {
     const { user } = setup({
       [POST]: { status: 409, body: { error: 'correction_exceeds_debit', detail: 'x' } },
     });

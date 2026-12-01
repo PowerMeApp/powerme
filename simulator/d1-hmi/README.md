@@ -40,7 +40,7 @@ CP_IDS=RH24D1-00001,RH24D1-00002 CP_PASSWORDS=pw1,pw2 node simulator/d1-hmi/serv
 | `GET /` | Trang tổng: mọi trụ, online/offline, tốc độ, hàng đợi, trạng thái + kW/kWh/SoC từng súng, link sang trang trụ (SSE `/tong/events`, JSON `/api/tong`) |
 | `GET /tru/<cpId>` | Trang từng trụ: "Phiên sạc trên trụ này" + hình trụ 3D/2D + HMI bấm được + nhật ký OCPP của riêng trụ đó (SSE `/events/<cpId>`) |
 | `GET /api/<cpId>/state`, `POST /api/<cpId>/<hành động>` | Snapshot / hành động HMI của một trụ (`plug`, `unplug`, `swipe`, `password`, `mode`, `stop`, `fault`, `clearfault`, `speed`, `syncclock`, `drop`, `halfopen`, `reboot`) |
-| `POST /api/<cpId>/swipeReader` | Đầu đọc RFID USB của một trụ (T146): chỉ loopback (peer + Host đúng cổng), cùng origin, `Sec-Fetch-Site` same-origin/none, `application/json`, thân ≤ 512 B, đúng `{connector, idTag}`. Không đi qua route hành động chung |
+| `POST /api/<cpId>/swipeReader` | Đầu đọc RFID USB của một trụ (T146): loopback (peer + Host đúng cổng) hoặc proxy cấu hình, cùng origin, `Sec-Fetch-Site` same-origin/none, `application/json`, thân ≤ 512 B, đúng `{connector, idTag}`. Không đi qua route hành động chung |
 | `POST /api/stations`, `DELETE /api/stations/<cpId>` | QA-12: thêm / gỡ trụ **đã onboard** lúc đang chạy (mục dưới). Chỉ `application/json`, Origin/`Sec-Fetch-Site` cùng origin; trụ từ env không gỡ được |
 | `POST /api/stations/pending`, `POST /api/stations/<cpId>/activate` | QA-16: CSMS báo trụ vừa onboard (**không có mật khẩu**) → "Chờ kích hoạt"; trang trụ gửi `{password}` để nối (mục dưới) |
 | `GET /events`, `GET /api/state`, `POST /api/<hành động>`, `POST /api/swipeReader` | Đường cũ, trỏ vào **trụ đầu tiên** (healthcheck Dockerfile, script cũ) |
@@ -209,7 +209,7 @@ CP_PASSWORD=$DEMO_CHARGE_POINT_PASSWORD node simulator/d1-hmi/app-stations.mjs -
 
 Mở `http://127.0.0.1:8141/` (trang tổng) hoặc `/tru/<serial>` (từng trụ, có ô **Đầu đọc RFID USB** cho từng súng). Tuỳ chọn: `--sach` (không ngoại lệ), `--off none` (bật cả 13), `--only PMAPP-Q3-01A` (thử một trụ), `--port`.
 
-- **Vì sao chạy trên máy mình, không host:** đầu đọc RFID USB "gõ phím" vào trình duyệt của máy cắm nó, và `swipeReader` chỉ nhận yêu cầu loopback (#214).
+- **Đầu đọc USB gõ phím trên máy cắm đầu đọc.** Chạy local dùng loopback. Trên staging, đăng nhập HMI qua `/sim/` để quẹt thẻ. Compose đặt `HMI_READER_PROXY_HOST=caddy` và `HMI_READER_PROXY_ORIGIN=https://${DOMAIN}`. Route kiểm IP ngang hàng của Caddy và Origin HTTPS chính xác, sau Basic Auth. Chế độ proxy chỉ bật khi có cả hai biến.
 - **Mật khẩu:** một mật khẩu chung cho 13 trụ, đặt trong DB của CSMS đích (staging: Trí đặt 27/11, khác mật khẩu trụ demo, gốc ở `~/.powerme-app-stations-password` trên VM; local: `seed`). Chỉ đi qua biến môi trường, không dán chat/commit.
 - **Khi tắt:** các trụ mất kết nối; sau khoảng 15 phút CSMS mở cảnh báo Offline cho từng trụ (BR-P50) trên màn 21. Trước buổi demo hãy tắt sớm và đóng các cảnh báo đó.
 - **Thêm trụ D1 gốc (`--them-d1`):** bật cả `RH24D1-00001` (trạm "Tram sac demo Quan 1") cùng tiến trình. Trụ này có mật khẩu riêng → `CP_PASSWORD_D1=<mật khẩu trụ demo, nhận riêng>`. Chỉ dùng khi không có HMI nào khác đang chạy `RH24D1-00001` trên CSMS đó (staging: simulator profile `sim` đang tắt → dùng được; local: HMI `:8140` của `run-demo` đã giữ nó → đừng bật). `PMAPP-TD-04A` cố ý không có trong script vì `demo-station` luôn nối nó (hai bên sẽ giành kết nối).

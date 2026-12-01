@@ -23,6 +23,16 @@ void main() {
     'localized integer money preserves signs, zero, null and legacy default',
     () {
       expect(vnd(32000), '32.000 đ');
+      const vi = AppCopy(AppLanguage.vietnamese);
+      const en = AppCopy(AppLanguage.english);
+      expect(localeNumber(80.0, vi), '80');
+      expect(localeNumber(37.23, vi), '37,23');
+      expect(localeNumber(1200, vi), '1.200');
+      expect(localeNumber(1200, en), '1,200');
+      expect(localeNumber(9007199254740991, vi), '9.007.199.254.740.991');
+      expect(localeNumber(80.0, vi, decimals: 1), '80,0');
+      expect(calendarDate('2026-12-01'), '01/12/2026');
+      expect(ict(DateTime.utc(2026, 11, 30, 23)), '06:00 · 01/12/2026');
       for (final language in AppLanguage.values) {
         final copy = AppCopy(language);
         final amount = copy.text('32.000 đ', '32,000 VND');

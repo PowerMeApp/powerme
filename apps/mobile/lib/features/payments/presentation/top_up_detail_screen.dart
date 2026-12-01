@@ -110,7 +110,7 @@ class _TopUpDetailScreenState extends ConsumerState<TopUpDetailScreen>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      copy.text('Số tiền nạp', 'Top-up amount'),
+                      copy.text('Số tiền nạp tín dụng', 'Credit top-up amount'),
                       style: Theme.of(context).textTheme.labelLarge,
                     ),
                     const SizedBox(height: 8),
@@ -118,6 +118,19 @@ class _TopUpDetailScreenState extends ConsumerState<TopUpDetailScreen>
                       vnd(detail.order.amountVnd, copy: copy),
                       style: Theme.of(context).textTheme.headlineLarge
                           ?.copyWith(color: PowerMeColors.teal),
+                    ),
+                    const SizedBox(height: 12),
+                    ValueLine(
+                      copy.text('Số tiền thanh toán', 'Payment amount'),
+                      vnd(detail.order.amountPaidVnd, copy: copy),
+                    ),
+                    ValueLine(
+                      copy.text('Điểm sử dụng', 'Points selected'),
+                      localeNumber(detail.order.points, copy),
+                    ),
+                    ValueLine(
+                      copy.text('Giảm bằng điểm', 'Points discount'),
+                      vnd(detail.order.discountVnd, copy: copy),
                     ),
                     const SizedBox(height: 12),
                     Text(
@@ -183,18 +196,6 @@ class _TopUpDetailScreenState extends ConsumerState<TopUpDetailScreen>
                   Text(
                     copy.text('Thông tin giao dịch', 'Transaction details'),
                     style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  ValueLine(
-                    copy.text('Số tiền thanh toán', 'Payment amount'),
-                    vnd(detail.order.amountPaidVnd, copy: copy),
-                  ),
-                  ValueLine(
-                    copy.text('Điểm sử dụng', 'Points selected'),
-                    '${detail.order.points}',
-                  ),
-                  ValueLine(
-                    copy.text('Giảm bằng điểm', 'Points discount'),
-                    vnd(detail.order.discountVnd, copy: copy),
                   ),
                   ValueLine(
                     copy.text('Thời gian tạo', 'Created at'),

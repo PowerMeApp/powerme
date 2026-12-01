@@ -288,12 +288,12 @@ class _CreditTopUpScreenState extends ConsumerState<CreditTopUpScreen>
             if (quote != null) ...[
               ValueLine(
                 copy.text('Điểm khả dụng', 'Available points'),
-                '${quote.pointsAvailable}',
+                localeNumber(quote.pointsAvailable, copy),
               ),
               if (quote.maxPoints > 0) ...[
                 ValueLine(
                   copy.text('Điểm dùng tối đa', 'Maximum points to use'),
-                  '${quote.maxPoints}',
+                  localeNumber(quote.maxPoints, copy),
                 ),
                 ValueLine(
                   copy.text('Mức giảm tối đa', 'Maximum discount'),
@@ -314,8 +314,8 @@ class _CreditTopUpScreenState extends ConsumerState<CreditTopUpScreen>
                     fillColor: PowerMeColors.black,
                     labelText: copy.text('Điểm sử dụng', 'Points to use'),
                     helperText: copy.text(
-                      'Không bắt buộc · giới hạn theo báo giá hiện tại',
-                      'Optional · limited by the current quote',
+                      'Không bắt buộc · đổi từ $minRedemptionPoints điểm, tối đa theo báo giá',
+                      'Optional · redeem from $minRedemptionPoints points, up to the quote maximum',
                     ),
                     helperMaxLines: 3,
                     errorMaxLines: 8,
@@ -381,7 +381,7 @@ class _CreditTopUpScreenState extends ConsumerState<CreditTopUpScreen>
             if (quote != null && !invalidPoints)
               ValueLine(
                 copy.text('Điểm đã chọn', 'Selected points'),
-                '${points ?? 0}',
+                localeNumber(points ?? 0, copy),
                 showDivider: false,
               ),
             const SizedBox(height: 12),

@@ -54,7 +54,7 @@ class ChargeConnectorPanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ChargeHeading(
-          copy.text('Xác nhận đầu sạc', 'Confirm connector'),
+          copy.text('Xác nhận súng sạc', 'Confirm connector'),
           centered: false,
         ),
         const SizedBox(height: 16),
@@ -235,7 +235,7 @@ class _ChargeStartFormState extends ConsumerState<_ChargeStartForm> {
           const SizedBox(height: 20),
           Text(
             copy.text(
-              'Cắm đầu sạc vào xe trước khi bắt đầu.',
+              'Cắm súng sạc vào xe trước khi bắt đầu.',
               'Plug the connector into your vehicle before starting.',
             ),
             style: Theme.of(context).textTheme.bodyMedium,
@@ -363,8 +363,8 @@ class _ChargeStartFormState extends ConsumerState<_ChargeStartForm> {
               if (_mode != ChargingMode.autoFull)
                 Text(
                   copy.text(
-                    'Kết quả thực tế có thể vượt mục tiêu trong thời gian trụ nhận lệnh dừng.',
-                    'Actual usage may exceed the target while the charger processes the stop request.',
+                    'Điện năng, thời gian hoặc chi phí tạm tính có thể vượt mục tiêu trong lúc trụ xử lý yêu cầu dừng.',
+                    'Delivered energy, elapsed time or estimated cost may exceed the target while the charger processes the stop request.',
                   ),
                   style: Theme.of(context).textTheme.bodySmall,
                 ),

@@ -156,9 +156,28 @@ void main() {
       );
     },
   );
-  testWidgets(
-    'discovery payload is reused in detail without per-card requests',
-    (tester) async {
+  for (final scenario in <({String label, Object? wait, bool arrival})>[
+    (label: 'valid arrival', wait: arrivalJson(), arrival: true),
+    (
+      label: 'zero arrival',
+      wait: {...arrivalJson(), 'min_minutes': 0, 'max_minutes': 0},
+      arrival: true,
+    ),
+    (
+      label: 'unknown arrival',
+      wait: arrivalJson(source: 'unknown'),
+      arrival: false,
+    ),
+    (label: 'missing arrival', wait: null, arrival: false),
+    (
+      label: 'malformed arrival',
+      wait: {...arrivalJson(), 'max_minutes': -1},
+      arrival: false,
+    ),
+  ]) {
+    testWidgets('compact discovery and detail preference: ${scenario.label}', (
+      tester,
+    ) async {
       final http = DriverApiFixture(
         (r) async => switch (r.path) {
           'auth/login' => reply(200, tokens(accessA)),
@@ -166,23 +185,51 @@ void main() {
           'stations' => reply(
             200,
             page([
-              estimatedStation(estimate: timeLeftJson(), wait: arrivalJson()),
+              estimatedStation(estimate: timeLeftJson(), wait: scenario.wait),
             ]),
           ),
           _ => throw StateError('Unexpected request ${r.path}'),
         },
       );
       await journey.login(tester, http);
-      expect(find.byType(TimeLeftReadout), findsOneWidget);
+      expect(find.text('Trạm PowerMe'), findsOneWidget);
+      expect(find.text('0 cổng khả dụng'), findsOneWidget);
+      expect(find.byKey(const ValueKey('station-road-31')), findsOneWidget);
+      expect(find.textContaining('Trụ TRU-12'), findsNothing);
+      expect(find.byType(TimeLeftReadout), findsNothing);
+      expect(find.byType(ArrivalWaitReadout), findsNothing);
       await journey.tap(
         tester,
         find.byKey(const ValueKey('station-result-31')),
       );
-      await journey.reveal(tester, find.byType(TimeLeftReadout));
-      expect(find.byType(TimeLeftReadout), findsOneWidget);
-      expect(find.byType(ArrivalWaitReadout), findsOneWidget);
+      final readout = scenario.arrival
+          ? find.byType(ArrivalWaitReadout)
+          : find.byType(TimeLeftReadout);
+      await journey.reveal(tester, readout);
+      expect(readout, findsOneWidget);
+      expect(
+        scenario.arrival
+            ? find.byType(TimeLeftReadout)
+            : find.byType(ArrivalWaitReadout),
+        findsNothing,
+      );
+      if (scenario.arrival) {
+        expect(
+          tester.widget<ArrivalWaitReadout>(readout).estimate!.hasRange,
+          true,
+        );
+        if (scenario.label == 'zero arrival') {
+          expect(find.text('Chờ lúc đến: Khoảng 0 phút'), findsOneWidget);
+        }
+      } else {
+        expect(
+          tester.widget<TimeLeftReadout>(readout).estimate!.kind,
+          EstimateKind.limit,
+        );
+        expect(find.text('Còn khoảng 10–15 phút'), findsOneWidget);
+      }
       final toggle = find.descendant(
-        of: find.byType(TimeLeftReadout),
+        of: readout,
         matching: find.byKey(const Key('estimate-disclosure-toggle')),
       );
       await journey.reveal(tester, toggle);
@@ -196,6 +243,6 @@ void main() {
         isEmpty,
       );
       await tester.pumpWidget(const SizedBox());
-    },
-  );
+    });
+  }
 }

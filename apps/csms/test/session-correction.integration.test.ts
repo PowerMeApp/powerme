@@ -281,7 +281,7 @@ describeDb('T151 Admin sửa số tiền phiên bằng bút toán bù', () => {
   });
 
   // ------------------------------------------------------------------ ghi tiền
-  it('T151-01 sửa thành công: dòng adjustment session_correction, session_debit không đổi, số dư tăng, có người ghi + ghi chú; log không có ghi chú', async () => {
+  it('TC-F06-09 T151-01 sửa thành công: dòng adjustment session_correction, session_debit không đổi, số dư tăng, có người ghi + ghi chú; log không có ghi chú', async () => {
     const d = await newDriver();
     await credited(d, 200_000);
     const s = await billed(d, 80_000);
@@ -336,7 +336,7 @@ describeDb('T151 Admin sửa số tiền phiên bằng bút toán bù', () => {
     expect(JSON.stringify(logSpy.mock.calls)).not.toContain(NOTE);
   });
 
-  it('T151-02 nhiều lần sửa cộng dồn; lần vượt số đã trừ → correction_exceeds_debit, không ghi gì', async () => {
+  it('TC-F06-10 T151-02 nhiều lần sửa cộng dồn; lần vượt số đã trừ → correction_exceeds_debit, không ghi gì', async () => {
     const d = await newDriver();
     await credited(d, 200_000);
     const s = await billed(d, 80_000);
@@ -353,7 +353,7 @@ describeDb('T151 Admin sửa số tiền phiên bằng bút toán bù', () => {
     await expectInvariant(d);
   });
 
-  it('T151-03 gửi lại cùng Idempotency-Key cùng nội dung → kết quả cũ, không thêm dòng tiền / điểm', async () => {
+  it('TC-F06-11 T151-03 gửi lại cùng Idempotency-Key cùng nội dung → kết quả cũ, không thêm dòng tiền / điểm', async () => {
     const d = await newDriver();
     await credited(d, 200_000);
     const s = await billed(d, 80_000);
@@ -368,7 +368,7 @@ describeDb('T151 Admin sửa số tiền phiên bằng bút toán bù', () => {
     expect(await counts(d)).toEqual(before);
   });
 
-  it('T151-04 cùng key, khác số tiền / ghi chú / phiên → idempotency_conflict, không ghi gì', async () => {
+  it('TC-F06-11 T151-04 cùng key, khác số tiền / ghi chú / phiên → idempotency_conflict, không ghi gì', async () => {
     const d = await newDriver();
     await credited(d, 200_000);
     const s = await billed(d, 80_000);
@@ -388,7 +388,7 @@ describeDb('T151 Admin sửa số tiền phiên bằng bút toán bù', () => {
     expect(await counts(d)).toEqual(before);
   });
 
-  it('T151-04b cùng key, hai phiên khác nhau chạy song song → một bên ghi, bên kia idempotency_conflict, không sót dòng điểm', async () => {
+  it('TC-F06-11 T151-04b cùng key, hai phiên khác nhau chạy song song → một bên ghi, bên kia idempotency_conflict, không sót dòng điểm', async () => {
     const a = await newDriver();
     const b = await newDriver();
     await credited(a, 200_000);
@@ -413,7 +413,7 @@ describeDb('T151 Admin sửa số tiền phiên bằng bút toán bù', () => {
     await expectInvariant(b);
   });
 
-  it('T151-06 phiên unattributed / chưa có session_debit → session_not_billed; không có phiên → not_found', async () => {
+  it('TC-F06-12 T151-06 phiên unattributed / chưa có session_debit → session_not_billed; không có phiên → not_found', async () => {
     const d = await newDriver();
     await credited(d, 200_000);
     const unattributed = await session(null, 'unattributed');
@@ -429,7 +429,7 @@ describeDb('T151 Admin sửa số tiền phiên bằng bút toán bù', () => {
     ).toBe(0);
   });
 
-  it('T151-07 ví đã đóng → account_closed, không ghi gì', async () => {
+  it('TC-F06-12 T151-07 ví đã đóng → account_closed, không ghi gì', async () => {
     const d = await newDriver();
     await credited(d, 100_000);
     const s = await billed(d, 80_000);
@@ -440,7 +440,7 @@ describeDb('T151 Admin sửa số tiền phiên bằng bút toán bù', () => {
     expect(await counts(d)).toEqual(before);
   });
 
-  it('T151-08 số dư âm: sau bù đủ mức tối thiểu → thẻ RFID hết Blocked, app không còn credit_unavailable', async () => {
+  it('TC-F06-15 T151-08 số dư âm: sau bù đủ mức tối thiểu → thẻ RFID hết Blocked, app không còn credit_unavailable', async () => {
     const d = await newDriver();
     await credited(d, 60_000);
     const s = await billed(d, 100_000);
@@ -481,7 +481,7 @@ describeDb('T151 Admin sửa số tiền phiên bằng bút toán bù', () => {
   });
 
   // ------------------------------------------------------------------ điểm (BR-P37)
-  it('T151-09 điểm theo tỉ lệ cộng dồn: nhiều lần sửa, sửa hết debit = trừ đủ điểm earn; dòng adjust mang phiên + hạn của lô', async () => {
+  it('TC-F06-14 T151-09 điểm theo tỉ lệ cộng dồn: nhiều lần sửa, sửa hết debit = trừ đủ điểm earn; dòng adjust mang phiên + hạn của lô', async () => {
     const d = await newDriver();
     await credited(d, 200_000);
     const s = await billed(d, 80_000);
@@ -516,7 +516,7 @@ describeDb('T151 Admin sửa số tiền phiên bằng bút toán bù', () => {
     expect((await points(d)).balance).toBe(0);
   });
 
-  it('T151-10 điểm bị chặn ở điểm còn lại: không âm, points_not_reversed đúng, lần sau không đòi lại; phiên không earn → không có dòng điểm', async () => {
+  it('TC-F06-14 T151-10 điểm bị chặn ở điểm còn lại: không âm, points_not_reversed đúng, lần sau không đòi lại; phiên không earn → không có dòng điểm', async () => {
     const d = await newDriver();
     await credited(d, 200_000);
     const s = await billed(d, 80_000); // earn 80
@@ -543,7 +543,7 @@ describeDb('T151 Admin sửa số tiền phiên bằng bút toán bù', () => {
     expect(after).toEqual({ credit: before.credit + 1, loyalty: before.loyalty });
   });
 
-  it('T151-11 hai request song song (khác key) cùng phiên: tổng không vượt số đã trừ, một bên correction_exceeds_debit', async () => {
+  it('TC-F06-10 T151-11 hai request song song (khác key) cùng phiên: tổng không vượt số đã trừ, một bên correction_exceeds_debit', async () => {
     const d = await newDriver();
     await credited(d, 200_000);
     const s = await billed(d, 80_000);
@@ -559,7 +559,7 @@ describeDb('T151 Admin sửa số tiền phiên bằng bút toán bù', () => {
     await expectInvariant(d);
   });
 
-  it('T151-12b sau khi sửa: redeem cho top-up, hết hạn và phát lại lô vẫn đúng', async () => {
+  it('TC-F06-14 T151-12b sau khi sửa: redeem cho top-up, hết hạn và phát lại lô vẫn đúng', async () => {
     const d = await newDriver();
     await credited(d, 200_000);
     const s = await billed(d, 100_000, 1_000);
@@ -580,7 +580,7 @@ describeDb('T151 Admin sửa số tiền phiên bằng bút toán bù', () => {
     expect((await points(d)).balance).toBe(0);
   });
 
-  it('T151-13 đóng tài khoản sau khi sửa: tiền được bù nằm trong phần hoàn, điểm còn lại bị huỷ', async () => {
+  it('TC-F06-15 T151-13 đóng tài khoản sau khi sửa: tiền được bù nằm trong phần hoàn, điểm còn lại bị huỷ', async () => {
     const d = await newDriver();
     await credited(d, 100_000);
     const s = await billed(d, 80_000); // số dư 20.000, earn 80

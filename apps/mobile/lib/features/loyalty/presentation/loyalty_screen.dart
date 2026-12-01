@@ -140,7 +140,7 @@ class _LoyaltyScreenState extends ConsumerState<LoyaltyScreen>
                           crossAxisAlignment: WrapCrossAlignment.end,
                           children: [
                             Text(
-                              '${balance.availablePoints}',
+                              localeNumber(balance.availablePoints, copy),
                               key: const Key('loyalty-available'),
                               style: text.headlineMedium?.copyWith(
                                 height: 1.15,
@@ -209,11 +209,11 @@ class _LoyaltyScreenState extends ConsumerState<LoyaltyScreen>
               children: [
                 ValueLine(
                   copy.text('Tổng đã tích', 'Total earned'),
-                  '${balance.earnedTotal}',
+                  localeNumber(balance.earnedTotal, copy),
                 ),
                 ValueLine(
                   copy.text('Đã dùng (ròng)', 'Redeemed (net)'),
-                  '${balance.redeemedTotal}',
+                  localeNumber(balance.redeemedTotal, copy),
                 ),
                 Text(
                   copy.text(
@@ -223,7 +223,7 @@ class _LoyaltyScreenState extends ConsumerState<LoyaltyScreen>
                   style: text.titleMedium,
                 ),
                 Text(
-                  '${balance.expiringSoonPoints} ${copy.text('điểm', 'points')}',
+                  '${localeNumber(balance.expiringSoonPoints, copy)} ${copy.text('điểm', 'points')}',
                   key: const Key('loyalty-expiring'),
                 ),
                 if (balance.expiringSoon.isEmpty)
@@ -235,7 +235,7 @@ class _LoyaltyScreenState extends ConsumerState<LoyaltyScreen>
                   ),
                 for (final lot in balance.expiringSoon)
                   Text(
-                    '${lot.points} ${copy.text('điểm', 'points')} · ${ictDateTime(lot.expiresAt)}',
+                    '${localeNumber(lot.points, copy)} ${copy.text('điểm', 'points')} · ${ictDateTime(lot.expiresAt)}',
                   ),
                 Text(
                   copy.text(
@@ -341,8 +341,8 @@ class _LoyaltyHistory extends StatelessWidget {
           if (history.items.isEmpty)
             Text(
               copy.text(
-                'Chưa có giao dịch điểm trên trang này.',
-                'No points transactions on this page.',
+                'Chưa có giao dịch điểm.',
+                'No points transactions yet.',
               ),
             ),
           for (final entry in history.items) ...[
@@ -364,7 +364,7 @@ class _LoyaltyHistory extends StatelessWidget {
               ),
             }, style: Theme.of(context).textTheme.titleMedium),
             Text(
-              '${entry.points > 0 ? '+' : ''}${entry.points} ${copy.text('điểm', 'points')}',
+              '${entry.points > 0 ? '+' : ''}${localeNumber(entry.points, copy)} ${copy.text('điểm', 'points')}',
               key: ValueKey(('loyalty-entry', entry.id)),
             ),
             Text(ictDateTime(entry.createdAt)),
@@ -376,27 +376,16 @@ class _LoyaltyHistory extends StatelessWidget {
                 ),
               ),
           ],
-          Text(copy.text('Trang ${history.page}', 'Page ${history.page}')),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              OutlinedButton(
-                key: const Key('loyalty-history-previous'),
-                onPressed: view.historyLoading || history.page <= 1
-                    ? null
-                    : () => controller.historyPage(history.page - 1),
-                child: Text(copy.text('Trang trước', 'Previous page')),
-              ),
-              OutlinedButton(
-                key: const Key('loyalty-history-next'),
-                onPressed: view.historyLoading || !history.hasNext
-                    ? null
-                    : () => controller.historyPage(history.page + 1),
-                child: Text(copy.text('Trang sau', 'Next page')),
-              ),
-            ],
-          ),
+          if (history.hasNext && !view.historyUnavailable) ...[
+            const SizedBox(height: 12),
+            OutlinedButton(
+              key: const Key('loyalty-history-load-more'),
+              onPressed: view.historyLoading
+                  ? null
+                  : controller.loadMoreHistory,
+              child: Text(copy.text('Tải thêm', 'Load more')),
+            ),
+          ],
         ],
       ],
     );

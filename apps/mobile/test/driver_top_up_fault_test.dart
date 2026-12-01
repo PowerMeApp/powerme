@@ -484,7 +484,7 @@ void main() {
         ),
         points: 0,
       );
-      expect(find.text('6000'), findsOneWidget);
+      expect(find.text('6.000'), findsOneWidget);
       await _tap(tester, _key('top-up-points-max'));
       expect(
         tester.widget<TextField>(_key('top-up-points')).controller!.text,

@@ -15,6 +15,7 @@ void main() {
   const fonts = String.fromEnvironment('POWERME_PREVIEW_FONTS');
   for (final (language, width, scale) in [
     (AppLanguage.vietnamese, 390.0, 1.0),
+    (AppLanguage.vietnamese, 320.0, 2.0),
     (AppLanguage.english, 320.0, 2.0),
   ]) {
     for (final scenario in [
@@ -85,7 +86,11 @@ void main() {
           await phase.tap(tester, 'nav-credit');
           if (scale > 1) {
             await tester.ensureVisible(
-              find.text('RFID sessions awaiting settlement: 2'),
+              find.text(
+                language == AppLanguage.vietnamese
+                    ? 'Phiên RFID chưa quyết toán: 2'
+                    : 'RFID sessions awaiting settlement: 2',
+              ),
             );
           }
         } else {

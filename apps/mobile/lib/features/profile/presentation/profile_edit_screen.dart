@@ -186,6 +186,8 @@ class _ProfileEditScreenState extends ConsumerState<ProfileEditScreen> {
                   helperMaxLines: 3,
                   fillColor: PowerMeColors.black,
                   prefixIcon: const Icon(Icons.mail_outline_rounded),
+                  suffixIcon: const Icon(Icons.lock_outline_rounded),
+                  enabled: false,
                 ),
                 child: SelectableText(state.profile.email),
               ),

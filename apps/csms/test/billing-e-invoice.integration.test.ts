@@ -208,7 +208,7 @@ describeDb('billing: việc nền e-invoice-issue + Admin retry (T32 Phần 7, S
       expect(calls).toHaveLength(1);
     });
 
-    it('transient ba lượt → failed, next_attempt_at +5 phút / +30 phút / +2 giờ (đồng hồ DB); lượt 4 → needs_review, next_attempt_at NULL, log error', async () => {
+    it('TC-F07-09 transient ba lượt → failed, next_attempt_at +5 phút / +30 phút / +2 giờ (đồng hồ DB); lượt 4 → needs_review, next_attempt_at NULL, log error', async () => {
       const inv = await invoiceFor();
       steps = [TRANSIENT, TRANSIENT, TRANSIENT, TRANSIENT];
       for (const [n, delay] of [
@@ -565,7 +565,7 @@ describeDb('billing: việc nền e-invoice-issue + Admin retry (T32 Phần 7, S
       return inv;
     }
 
-    it('needs_review → requested, đến hạn ngay, GIỮ attempt_count; log admin_id; kick sau commit; lượt sau thành công → issued', async () => {
+    it('TC-F07-09 needs_review → requested, đến hạn ngay, GIỮ attempt_count; log admin_id; kick sau commit; lượt sau thành công → issued', async () => {
       const inv = await needsReview(4);
       expect(await service.adminRetry(inv.id, 777)).toEqual({
         eInvoiceId: inv.id,
@@ -587,7 +587,7 @@ describeDb('billing: việc nền e-invoice-issue + Admin retry (T32 Phần 7, S
       expect(await row(inv.id)).toMatchObject({ status: 'issued', attempt_count: 5 });
     });
 
-    it('Admin retry rồi lỗi tạm thời khi bộ đếm đã ≥ 4 → lại needs_review (một lượt), attempt_count 5', async () => {
+    it('TC-F07-09 Admin retry rồi lỗi tạm thời khi bộ đếm đã ≥ 4 → lại needs_review (một lượt), attempt_count 5', async () => {
       const inv = await needsReview(4);
       await service.adminRetry(inv.id, 777);
       steps = [TRANSIENT];

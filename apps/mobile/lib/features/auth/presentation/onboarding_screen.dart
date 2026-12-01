@@ -211,7 +211,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       'Your consent is required to create an account.',
                     ),
                   ),
-                if (auth.failure != null)
+                if (auth.failure != null &&
+                    auth.failure != AuthFailure.phoneInUse)
                   FailureNotice(
                     !needsVehicle &&
                             auth.failure == AuthFailure.invalidRegistration
@@ -439,6 +440,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               key: const Key('register-phone'),
               autovalidateMode: AutovalidateMode.onUserInteraction,
               controller: _phone,
+              onChanged: (_) {
+                if (ref.read(authControllerProvider).failure ==
+                    AuthFailure.phoneInUse) {
+                  ref.read(authControllerProvider.notifier).clearFailure();
+                }
+              },
               enabled: !busy,
               keyboardType: TextInputType.phone,
               autofillHints: const [AutofillHints.telephoneNumber],
@@ -457,6 +464,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     ),
             ),
           ),
+          if (ref.watch(authControllerProvider).failure ==
+              AuthFailure.phoneInUse)
+            FailureNotice(authFailureText(AuthFailure.phoneInUse, _copy)),
           const SizedBox(height: 16),
           _fieldLabel(
             _copy.text('Mật khẩu', 'Password'),
