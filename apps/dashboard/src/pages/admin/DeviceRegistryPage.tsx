@@ -18,6 +18,7 @@ import { Field, FieldError } from '../../components/Field';
 import {
   REGISTRY_PAGE_SIZE,
   useAdminRegistryQuery,
+  useChangeChargePointSiteMutation,
   useRegisterDeviceMutation,
   type ApiError,
 } from '../../core/api/api';
@@ -142,7 +143,43 @@ function RegisterDialog({
   );
 }
 
-function RegistryRow({ cp }: { cp: RegistryChargePoint }) {
+function ChangeSiteDialog({
+  cp,
+  onCancel,
+  onDone,
+}: {
+  cp: RegistryChargePoint;
+  onCancel: () => void;
+  onDone: () => void;
+}) {
+  const [site, setSite] = useState(cp.site?.id ?? '');
+  const [change, { isLoading }] = useChangeChargePointSiteMutation();
+  const [error, setError] = useState('');
+  async function submit() {
+    if (!site) return setError('Chọn trạm được giao.');
+    const result = await change({ id: cp.id, body: { site_id: Number(site) } });
+    if ('error' in result)
+      return setError(
+        (result.error as ApiError).code === 'not_registered'
+          ? 'Chỉ đổi được site trước khi trụ được kích hoạt.'
+          : registryError(result.error),
+      );
+    onDone();
+  }
+  return (
+    <ConfirmDialog
+      title={`Đổi site · ${cp.serial_number}`}
+      confirmLabel="Lưu"
+      busy={isLoading}
+      onCancel={onCancel}
+      onConfirm={() => void submit()}
+    >
+      <SitePicker value={site} onChange={setSite} error={error || undefined} />
+    </ConfirmDialog>
+  );
+}
+
+function RegistryRow({ cp, onChange }: { cp: RegistryChargePoint; onChange: () => void }) {
   return (
     <Table.Tr aria-label={`Trụ ${cp.serial_number}`}>
       <Table.Td className="cell-title">{cp.serial_number}</Table.Td>
@@ -175,7 +212,14 @@ function RegistryRow({ cp }: { cp: RegistryChargePoint }) {
           dash
         )}
       </Table.Td>
-      <Table.Td className="nowrap">{day(cp.created_at)}</Table.Td>
+      <Table.Td className="nowrap">
+        {day(cp.created_at)}{' '}
+        {cp.lifecycle === 'registered' && (
+          <Button variant="subtle" onClick={onChange}>
+            Đổi site
+          </Button>
+        )}
+      </Table.Td>
     </Table.Tr>
   );
 }
@@ -188,6 +232,7 @@ export function DeviceRegistryPage() {
   const [search, setSearch] = useState('');
   const q = useDebounced(search.trim());
   const [page, setPage] = useState(1);
+  const [moving, setMoving] = useState<RegistryChargePoint | null>(null);
   const [dialog, setDialog] = useState(false);
   const [note, setNote] = useState<Note>(null);
   const shown = view === 'pending' ? 'registered' : lifecycle;
@@ -306,10 +351,20 @@ export function DeviceRegistryPage() {
           </Table.Thead>
           <Table.Tbody>
             {data.items.map((cp) => (
-              <RegistryRow key={cp.id} cp={cp} />
+              <RegistryRow key={cp.id} cp={cp} onChange={() => setMoving(cp)} />
             ))}
           </Table.Tbody>
         </DataTable>
+      )}
+      {moving && (
+        <ChangeSiteDialog
+          cp={moving}
+          onCancel={() => setMoving(null)}
+          onDone={() => {
+            setMoving(null);
+            setNote({ tone: 'ok', text: 'Đã cập nhật trạm được giao.' });
+          }}
+        />
       )}
       {dialog && (
         <RegisterDialog

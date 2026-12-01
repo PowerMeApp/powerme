@@ -6,7 +6,7 @@
  */
 import { Loader, Table } from '@mantine/core';
 import { useMemo, useState } from 'react';
-import type { FaultListStatus } from '@powerme/shared';
+import type { FaultListStatus, FaultSeverity } from '@powerme/shared';
 import {
   CHARGE_POINT_MAP_SIZE,
   errorMessage,
@@ -32,6 +32,13 @@ const FILTERS: readonly (readonly [FaultListStatus, string])[] = [
   ['all', 'Tất cả'],
 ];
 
+const SEVERITIES: readonly (readonly ['' | FaultSeverity, string])[] = [
+  ['', 'Tất cả'],
+  ['critical', 'Nghiêm trọng'],
+  ['major', 'Nặng'],
+  ['minor', 'Nhẹ'],
+];
+
 export function FaultTable({
   chargePointId,
   defaultStatus = 'open',
@@ -42,6 +49,7 @@ export function FaultTable({
 }) {
   const [status, setStatus] = useState<FaultListStatus>(defaultStatus);
   const [picked, setPicked] = useState('');
+  const [severity, setSeverity] = useState<'' | FaultSeverity>('');
   const [page, setPage] = useState(1);
   const [fast, setFast] = useState(false);
   // Screen 21 only: the charge points to filter by (up to the contract maximum, one request).
@@ -61,7 +69,12 @@ export function FaultTable({
   );
   const cpFilter = chargePointId ?? picked;
   const { data, error, isLoading } = useOperatorFaultsQuery(
-    { status, page, ...(cpFilter ? { chargePointId: cpFilter } : {}) },
+    {
+      status,
+      page,
+      ...(cpFilter ? { chargePointId: cpFilter } : {}),
+      ...(severity ? { severity } : {}),
+    },
     { pollingInterval: fast ? FAST_POLL_MS : POLL_MS, skipPollingIfUnfocused: true },
   );
   const faults = data?.items ?? [];
@@ -88,6 +101,15 @@ export function FaultTable({
             setPage(1);
           }}
         />
+        <SelectFilter
+          label="Mức độ"
+          value={severity}
+          options={SEVERITIES}
+          onChange={(v) => {
+            setSeverity(v);
+            setPage(1);
+          }}
+        />
         {!chargePointId && (
           <SelectFilter
             label="Trụ sạc"
@@ -106,13 +128,15 @@ export function FaultTable({
         <Notice tone="error">{errorMessage(error)}</Notice>
       ) : faults.length === 0 ? (
         <EmptyState>
-          {picked
-            ? 'Trụ sạc này không có sự cố ở trạng thái này.'
-            : status === 'open'
-              ? chargePointId
-                ? 'Trụ sạc này không có sự cố đang mở.'
-                : 'Không có cảnh báo. Mọi súng đang hoạt động bình thường.'
-              : 'Không có sự cố ở trạng thái này.'}
+          {severity
+            ? 'Không có sự cố ở mức độ này.'
+            : picked
+              ? 'Trụ sạc này không có sự cố ở trạng thái này.'
+              : status === 'open'
+                ? chargePointId
+                  ? 'Trụ sạc này không có sự cố đang mở.'
+                  : 'Không có cảnh báo. Mọi súng đang hoạt động bình thường.'
+                : 'Không có sự cố ở trạng thái này.'}
         </EmptyState>
       ) : (
         <DataTable

@@ -1,13 +1,14 @@
 @startuml STM-3
 !include _style.iuml
-title STM-3 (System level) — Lifecycle of a Charge Point\ncharge_points.lifecycle · v1.1 · 10/11/2026
+title STM-3 (System level) — Lifecycle of a Charge Point\ncharge_points.lifecycle · v1.2 · 01/12/2026
 
 [*] --> registered
 note left of registered
-  created when the Admin registers
-  the serial number (UC-ADM-03)
+  created when the Admin registers the
+  serial with its catalogue model and
+  site (UC-ADM-03, REGISTER)
 end note
-registered --> awaiting_connection : Operator onboards it to a site\n/ create connectors, issue credential
+registered --> awaiting_connection : ACTIVATE: Operator staff activate it\nafter installation (code event ONBOARD)\n/ create connectors from the model,\ngive display code, issue credential
 awaiting_connection : Charge Point connects [wrong credential]\n/ reject connection, log attempt
 awaiting_connection --> in_service : Charge Point connects [credential valid]\n/ read capabilities «planned»,\nshow on map
 in_service : Charge Point restarts\n/ read capabilities again «planned»

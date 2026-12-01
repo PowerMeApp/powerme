@@ -533,6 +533,49 @@ p {
   align-self: flex-start;
 }
 
+/* Screen 21 (Cảnh báo sự cố): roomier switch, filters and table than the default list recipe. */
+.fault-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.fault-alerts .queue-switch {
+  gap: 6px;
+  padding: 6px;
+}
+.fault-alerts .queue-switch > .mantine-Button-root {
+  height: 40px;
+  padding-inline: 18px;
+}
+.fault-view:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.fault-view .filters {
+  gap: 20px;
+  padding: 4px 0 8px;
+}
+.fault-view .filters .select-field {
+  min-width: 220px;
+}
+.fault-view .data-table thead th,
+.fault-view .data-table td {
+  padding: 14px 20px;
+}
+.fault-view .data-table td .mantine-Group-root {
+  gap: 8px;
+}
+.fault-view .data-table td:last-child .mantine-Group-root {
+  flex-wrap: nowrap;
+}
+.fault-view .pager {
+  padding: 12px 20px;
+}
+.fault-view > p {
+  margin: 0;
+}
+
 /* ---- notices ---- */
 .notice .queue-note,
 .notice .note {

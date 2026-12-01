@@ -341,7 +341,7 @@ tách theo bề mặt — refresh token không mang `role`, role đọc lại t�
 | `POST /admin/v1/charge-points` | admin | UC-ADM-03 | T172 | `{serial_number, model_code, site_id}`. Admin có thể đăng ký lại seri cũ còn registered chưa gán site. Trả 201 với site, operator, model. Seri đã gán → 409. |
 | `GET /admin/v1/charge-point-models` | admin | UC-ADM-03, FR-15 | **done** QA-17 · Trí; T173 · `admin-charge-point-models.ts` · Nghĩa | danh mục model trụ (bảng `charge_point_models`, migration 0034 + 0039), gồm cả model đã ẩn. `active=true` chỉ trả model đang dùng được: màn 29 dựng ô chọn model từ đây. Thêm / sửa / nhập file: §3.8e |
 | `GET /admin/v1/charge-points/{id}` | admin | UC-ADM-03 | planned · Ân | |
-| `PATCH /admin/v1/charge-points/{id}` | admin | UC-ADM-03 | planned · Ân | model, firmware, kW, bảo hành; không đổi serial |
+| `PATCH /admin/v1/charge-points/{id}` | admin | UC-ADM-03, BR-P53, MSG33 | planned (T206) · Trí | đổi site trước khi kích hoạt: body `{site_id}`; chỉ khi trụ `registered`, khác → 409 `not_registered`; site / trụ không có → 404; test TC-F14-08. Sửa model, firmware, kW, bảo hành: chưa có task |
 | `PUT /admin/v1/charge-points/{id}/free-vend-tag` | admin | UC-ADM-05, BR-P09, ADR-0012 | planned · Ân | null = tắt; chỉ áp cho phiên bắt đầu sau đó (BR-P08) |
 | `POST /admin/v1/charge-points/{id}/decommission` | admin | STM-3 #6 | planned · Ân | |
 
@@ -363,6 +363,7 @@ Trụ vào thẳng `awaiting_connection`. Màn dashboard là "Trạm & trụ" (`
 |---|---|---|---|
 | `GET /admin/v1/sites` | admin | **done** QA-25 · `admin-sites.ts` | `{items: AdminSite[]}`, mới nhất trước, tối đa 500 dòng. Mỗi trạm có số trụ (tổng, `in_service`, `awaiting_connection`) và `models` (`[{model_code, count}]`); trụ `decommissioned` không tính. Chỉ nhận `operator_id`; key khác → 400 |
 | `POST /admin/v1/sites` | admin | **done** QA-25 · `ChargePointOnboardingService.provisionSite` | tạo trạm cho đơn vị, có thể kèm trụ. 201 `ProvisionSiteResult` |
+| `PATCH /admin/v1/sites/{id}` | admin | **done** T207 · `admin-sites.ts` `updateAdminSite` | UC-ADM-11, BR-P53. Sửa `site_name`, `address`, `latitude` + `longitude` (đi cùng nhau, null = xoá), `vinfast_only`; gửi tập con bất kỳ, ít nhất một trường. `site_code` → 400 `invalid_input` ("site_code cannot be changed"); thân rỗng, trường lạ (kể cả `operator_id`) hoặc có query → 400; trạm không có → 404 `site_not_found`. 200 = `AdminSite` như GET. Chỉ sửa dòng `sites` + `updated_at`, không đụng trụ / mã in. Log `site updated: <site_code> by admin <id>`. Test TC-F14-09 |
 | `POST /admin/v1/sites/{id}/charge-points` | admin | **done** QA-25 | thêm trụ vào trạm có sẵn, body `{charge_points}` (1–20 trụ). 201 `ProvisionSiteResult`; trạm không có → 404 `site_not_found` |
 
 **Body tạo trạm:**
@@ -404,7 +405,8 @@ simulator (`SIMULATOR_HMI_URL`) thì như QA-16: từng trụ hiện "Chờ kíc
 
 | Endpoint | Role | UC / FR / BR | Trạng thái · người làm | Ghi chú |
 |---|---|---|---|---|
-| `GET /operator/v1/faults` | operator_staff | UC-OPS-03, FR-10, STM-6 | **done** FE-04 · `FaultActions` · Nghĩa | `status=open\|all\|raised\|acknowledged\|resetting\|resolved`, page/page_size → `{items, total, page, page_size}`; lọc `charge_point_id` (FE-05, vẫn giới hạn theo Operator) |
+| `GET /operator/v1/faults` | operator_staff | UC-OPS-03, FR-10, STM-6 | **done** FE-04 · `FaultActions` · Nghĩa | `status=open\|all\|raised\|acknowledged\|resetting\|resolved`, page/page_size → `{items, total, page, page_size}`; lọc `charge_point_id` (FE-05, vẫn giới hạn theo Operator); lọc `severity=critical\|major\|minor\|none` (màn 21 "Mức độ", cùng mức độ hiện trên dòng, tính từ `error_code`) |
+| `GET /operator/v1/fault-reports` | operator_staff | UC-OPS-03, BR-P42, WF-04 | **đã chạy** (màn 21 "Báo cáo chờ xác minh") · Nghĩa · `operator-faults.ts` | `status=waiting` (mặc định, giá trị duy nhất), page/page_size → `{items, total, page, page_size}`. Mỗi dòng một súng có báo cáo tài xế **chưa** thành sự cố: `fault_event_id IS NULL`, chưa xoá nhãn, trong 2 giờ; chỉ trụ của Operator người gọi. Trường: `display_code`, `connector_no`, `connector_status`, `driver_count`, `report_count`, `first/last_reported_at`, `expires_at` (báo cáo mới nhất + 2 giờ), `latest_description`. BR-P42 không đổi: dòng rời danh sách khi tài xế thứ hai báo (thành sự cố ở `GET /faults`) hoặc hết 2 giờ |
 | `POST /operator/v1/faults/{id}/acknowledge` | operator_staff | STM-6 t2 | **console** · Nghĩa | console ghi `acknowledged_by = null`; route mới ghi người gọi |
 | `POST /operator/v1/faults/{id}/reset` | operator_staff | STM-6 t4, BR-P07, WF-04 #12 | **console** `resetFault` · Nghĩa | đồng bộ; `type`/`force` chuyển từ query vào body; Idempotency-Key |
 | `POST /operator/v1/faults/{id}/close` | operator_staff | STM-6 t7, BR-P42 | **console** · Nghĩa | |
@@ -773,9 +775,10 @@ thủ công (WF-02 D1, D-AC / SRS BR-P51), 76 → 75.
 `refunds/{id}/confirm`, `fail`, `redo`; 75 → 78, đã chạy 19 → 25, planned 31 → 28.
 28/11 (thống kê trang tổng quan): thêm `GET /operator/v1/faults/stats` và `GET /admin/v1/faults/stats`, 78 → 80,
 đã chạy 25 → 27.
+02/12 (WF-04, màn 21 "Báo cáo chờ xác minh"): thêm `GET /operator/v1/fault-reports`, 80 → 81, đã chạy 27 → 28.
 
-**80 endpoint** (bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
-công khai — hai route công khai duy nhất), 40 dưới `/api/operator/v1`, 38 dưới `/api/admin/v1`. So
+**81 endpoint** (bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
+công khai — hai route công khai duy nhất), 41 dưới `/api/operator/v1`, 38 dưới `/api/admin/v1`. So
 với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 
 | Nhóm | Tổng | đã chạy | console | service | in progress | planned |
@@ -783,7 +786,7 @@ với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 | Đăng nhập, refresh & `/me` | 4 | 4 | 0 | 0 | 0 | 0 |
 | Onboarding & sổ trụ | 10 | 3 | 0 | 0 | 0 | 7 |
 | Giám sát & lệnh | 7 | 3 | 2 | 0 | 0 | 2 |
-| Sự cố | 6 | 2 | 4 | 0 | 0 | 0 |
+| Sự cố | 7 | 3 | 4 | 0 | 0 | 0 |
 | Phiên, đối soát, T72 | 15 | 0 | 3 | 9 | 2 | 1 |
 | Biểu giá & khuyến mãi | 6 | 0 | 0 | 0 | 0 | 6 |
 | Doanh thu & giao dịch | 6 | 6 | 0 | 0 | 0 | 0 |
@@ -791,7 +794,7 @@ với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 | Thẻ RFID | 3 | 3 | 0 | 0 | 0 | 0 |
 | Tổng quan nền tảng | 5 | 0 | 5 | 0 | 0 | 0 |
 | Ngoại lệ thanh toán | 10 | 6 | 0 | 0 | 0 | 4 |
-| **Cộng** | **80** | **27** | **14** | **9** | **2** | **28** |
+| **Cộng** | **81** | **28** | **14** | **9** | **2** | **28** |
 
 ## 4. Doanh thu theo BR-P46
 
@@ -1183,6 +1186,7 @@ trạng thái (2xx/4xx nghiệp vụ khác với 401/403). Ba điều kiện c�
 | 78 | `POST /api/admin/v1/billing/refunds/{refundId}/redo` | 401 | 403 | 403 | ✓ | implemented (hoàn thủ công) |
 | 79 | `GET /api/operator/v1/faults/stats` | 401 | 403 | ✓ | 403 | implemented |
 | 80 | `GET /api/admin/v1/faults/stats` | 401 | 403 | 403 | ✓ | implemented |
+| 81 | `GET /api/operator/v1/fault-reports` | 401 | 403 | ✓ | 403 | implemented |
 
 ## RFID credit protection — 27/11/2026
 
@@ -1201,3 +1205,7 @@ Từ màn 20, staff gọi POST dưới `/operator/v1/charge-points/{id}/commands
 | `reset` | request_id | Phản hồi Reset mềm. Trụ mất kết nối hoặc còn phiên mở trả 409 |
 
 Giữ nguyên request_id khi gửi lại một thao tác. Doanh thu theo trạm và kỳ lấy từ bảng kê đã quyết toán.
+
+### T206 — Đổi site trước khi kích hoạt
+
+Admin gửi `PATCH /api/admin/v1/charge-points/{id}` với đúng một trường `site_id` nguyên dương. Trả 200 kèm dòng sổ đăng ký; chọn lại cùng site giữ nguyên mã. Khi đổi site, trụ đã có mã in được cấp mã theo tỉnh của site đích, trụ chưa có mã sẽ nhận mã lúc kích hoạt. 400 cho query hoặc body sai; 401 thiếu token; 403 sai vai trò; 404 `site_not_found` hoặc `charge_point_not_found`; 409 `not_registered` nếu đã kích hoạt.

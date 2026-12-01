@@ -1,17 +1,18 @@
 /**
  * "Trạm & trụ" dialogs (QA-25): create a site with an order of charge points by catalog model,
- * add charge points to a site, and the one-time result with every new password.
+ * add charge points to a site, edit a site (T207), and the one-time result with every new password.
  */
 import { Button, Checkbox, Group, Loader, Modal, Stack, Table } from '@mantine/core';
 import { IconCopy, IconDownload, IconPlus, IconTrash } from '@tabler/icons-react';
 import { lazy, Suspense, useRef, useState } from 'react';
-import type { AdminSite, ProvisionSiteResult } from '@powerme/shared';
+import type { AdminSite, ProvisionSiteResult, UpdateSiteRequest } from '@powerme/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Field, FieldError } from '../../components/Field';
 import {
   useAddSiteChargePointsMutation,
   useCreateAdminSiteMutation,
   useListChargePointModelsQuery,
+  useUpdateAdminSiteMutation,
   type ChargePointModel,
 } from '../../core/api/api';
 import { vietmapTileKey } from '../../core/config/env';
@@ -500,5 +501,140 @@ export function ProvisionResultDialog({
         </Group>
       </Stack>
     </Modal>
+  );
+}
+
+/**
+ * "Sửa trạm" (T207): name, address, coordinates and the VinFast flag. The site code is shown but
+ * read-only (BR-P53: its province part is in every display code). Only changed fields are sent.
+ */
+export function EditSiteDialog({
+  site,
+  onDone,
+  onCancel,
+}: {
+  site: AdminSite;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const [updateSite, { isLoading }] = useUpdateAdminSiteMutation();
+  const initial: SiteFormValues = {
+    site_code: site.site_code,
+    site_name: site.site_name,
+    address: site.address ?? '',
+    latitude: site.latitude === null ? '' : String(site.latitude),
+    longitude: site.longitude === null ? '' : String(site.longitude),
+    vinfast_only: site.vinfast_only,
+  };
+  const [v, setV] = useState<SiteFormValues>(initial);
+  const [errors, setErrors] = useState<SiteFormErrors>({});
+  const [server, setServer] = useState<string>();
+  const [showMap, setShowMap] = useState(false);
+  const set = (patch: Partial<SiteFormValues>) => setV((x) => ({ ...x, ...patch }));
+
+  async function submit() {
+    setServer(undefined);
+    const { errors: e, latitude, longitude } = validateSite(v);
+    setErrors(e);
+    if (Object.keys(e).length) return;
+    const change: UpdateSiteRequest = {};
+    if (v.site_name.trim() !== site.site_name) change.site_name = v.site_name.trim();
+    const address = v.address.trim() || null;
+    if (address !== site.address) change.address = address;
+    if (latitude !== site.latitude || longitude !== site.longitude) {
+      change.latitude = latitude;
+      change.longitude = longitude;
+    }
+    if (v.vinfast_only !== site.vinfast_only) change.vinfast_only = v.vinfast_only;
+    if (Object.keys(change).length === 0) return onCancel();
+    const res = await updateSite({ siteId: site.site_id, ...change });
+    if ('error' in res) return setServer(siteError(res.error));
+    onDone();
+  }
+
+  return (
+    <ConfirmDialog
+      title={`Sửa trạm ${site.site_code}`}
+      confirmLabel="Lưu"
+      size={showMap ? 760 : 560}
+      busy={isLoading}
+      onCancel={onCancel}
+      onConfirm={() => void submit()}
+    >
+      <Field label="Mã trạm (không đổi được)">
+        {(a11y) => <input {...a11y} className="input" value={site.site_code} readOnly disabled />}
+      </Field>
+      <Field label="Tên trạm" error={errors.site_name}>
+        {(a11y) => (
+          <input
+            {...a11y}
+            className="input"
+            maxLength={MAX_SITE_NAME + 10}
+            value={v.site_name}
+            onChange={(e) => set({ site_name: e.currentTarget.value })}
+          />
+        )}
+      </Field>
+      <Field label="Địa chỉ (tuỳ chọn)" error={errors.address}>
+        {(a11y) => (
+          <input
+            {...a11y}
+            className="input"
+            maxLength={MAX_ADDRESS + 10}
+            value={v.address}
+            onChange={(e) => set({ address: e.currentTarget.value })}
+          />
+        )}
+      </Field>
+      <div className="order-coords">
+        <Field label="Vĩ độ (tuỳ chọn)" error={errors.latitude}>
+          {(a11y) => (
+            <input
+              {...a11y}
+              className="input"
+              inputMode="decimal"
+              value={v.latitude}
+              onChange={(e) => set({ latitude: e.currentTarget.value })}
+            />
+          )}
+        </Field>
+        <Field label="Kinh độ (tuỳ chọn)" error={errors.longitude}>
+          {(a11y) => (
+            <input
+              {...a11y}
+              className="input"
+              inputMode="decimal"
+              value={v.longitude}
+              onChange={(e) => set({ longitude: e.currentTarget.value })}
+            />
+          )}
+        </Field>
+      </div>
+      <div>
+        <Button
+          type="button"
+          size="compact-sm"
+          variant="default"
+          aria-expanded={showMap}
+          onClick={() => setShowMap((x) => !x)}
+        >
+          {showMap ? 'Ẩn bản đồ' : 'Chọn trên bản đồ'}
+        </Button>
+      </div>
+      {showMap && (
+        <MapPicker
+          value={typedPoint(v)}
+          onPick={(latitude, longitude) =>
+            set({ latitude: String(latitude), longitude: String(longitude) })
+          }
+        />
+      )}
+      <Checkbox
+        label="Chỉ phục vụ xe VinFast"
+        checked={v.vinfast_only}
+        onChange={(e) => set({ vinfast_only: e.currentTarget.checked })}
+      />
+      <FieldError message={server} />
+    </ConfirmDialog>
   );
 }

@@ -17,8 +17,10 @@ import type {
   AdminSessionPage,
   CreditCorrectionRequest,
   CreditCorrectionResult,
+  AdminSite,
   AdminSiteList,
   CreateSiteRequest,
+  UpdateSiteRequest,
   ProvisionSiteResult,
   AdminSummary,
   BillingExceptions,
@@ -41,12 +43,14 @@ import type {
   DashboardMe,
   FaultActionResponse,
   FaultListStatus,
+  FaultSeverity,
   LoginRequest,
   LoginResponse,
   NetworkChargePointPage,
   NetworkQuery,
   OnboardResult,
   OperatorFaultList,
+  WaitingFaultReportList,
   PlatformOperatorPage,
   Promotion,
   PromotionCreate,
@@ -54,6 +58,7 @@ import type {
   PromotionPatch,
   RefreshResponse,
   RegisterDeviceRequest,
+  ChangeChargePointSiteRequest,
   RegistryChargePoint,
   RegistryChargePointPage,
   RfidCard,
@@ -94,6 +99,8 @@ import { env } from '../config/env';
 
 /** Rows per page on screen 21. */
 export const FAULT_PAGE_SIZE = 10;
+/** Rows per page of the "Báo cáo chờ xác minh" section of screen 21. */
+export const WAITING_REPORT_PAGE_SIZE = 10;
 /** Rows per page on screen 23. */
 export const SESSION_PAGE_SIZE = 10;
 /** Rows per page on screen 18. */
@@ -264,11 +271,19 @@ export const api = createApi({
     // One page of the server's order (D39); `page` is 1-based.
     operatorFaults: b.query<
       OperatorFaultList,
-      { status: FaultListStatus; page: number; chargePointId?: string }
+      { status: FaultListStatus; page: number; chargePointId?: string; severity?: FaultSeverity }
     >({
-      query: ({ status, page, chargePointId }) =>
+      query: ({ status, page, chargePointId, severity }) =>
         `operator/v1/faults?status=${status}&page=${page}&page_size=${FAULT_PAGE_SIZE}` +
-        (chargePointId ? `&charge_point_id=${chargePointId}` : ''),
+        (chargePointId ? `&charge_point_id=${chargePointId}` : '') +
+        (severity ? `&severity=${severity}` : ''),
+      providesTags: ['Fault'],
+    }),
+    // Screen 21, "Báo cáo chờ xác minh" (WF-04): driver reports still below BR-P42. Tagged Fault so
+    // a fault action refetches it too.
+    waitingFaultReports: b.query<WaitingFaultReportList, { page: number }>({
+      query: ({ page }) =>
+        `operator/v1/fault-reports?status=waiting&page=${page}&page_size=${WAITING_REPORT_PAGE_SIZE}`,
       providesTags: ['Fault'],
     }),
     // Fault actions also change the open-fault tiles of screen 17.
@@ -532,6 +547,13 @@ export const api = createApi({
       },
       providesTags: ['Registry'],
     }),
+    changeChargePointSite: b.mutation<
+      RegistryChargePoint,
+      { id: string; body: ChangeChargePointSiteRequest }
+    >({
+      query: ({ id, body }) => ({ url: `admin/v1/charge-points/${id}`, method: 'PATCH', body }),
+      invalidatesTags: ['Registry', 'AdminSite', 'Network'],
+    }),
     registerDevice: b.mutation<RegistryChargePoint, RegisterDeviceRequest>({
       query: (body) => ({ url: 'admin/v1/charge-points', method: 'POST', body }),
       invalidatesTags: ['Registry', 'AdminSummary'],
@@ -570,6 +592,11 @@ export const api = createApi({
     createAdminSite: b.mutation<ProvisionSiteResult, CreateSiteRequest>({
       query: (body) => ({ url: 'admin/v1/sites', method: 'POST', body }),
       invalidatesTags: ['AdminSite', 'Registry', 'Network', 'AdminSummary'],
+    }),
+    // T207: edit a site; site_code stays (BR-P53). Display codes do not change.
+    updateAdminSite: b.mutation<AdminSite, { siteId: string } & UpdateSiteRequest>({
+      query: ({ siteId, ...body }) => ({ url: `admin/v1/sites/${siteId}`, method: 'PATCH', body }),
+      invalidatesTags: ['AdminSite', 'Network'],
     }),
     addSiteChargePoints: b.mutation<
       ProvisionSiteResult,
@@ -769,6 +796,7 @@ export const {
   useAdminMeQuery,
   useAdminSummaryQuery,
   useOperatorFaultsQuery,
+  useWaitingFaultReportsQuery,
   useAcknowledgeFaultMutation,
   useResetFaultMutation,
   useCloseFaultMutation,
@@ -821,10 +849,12 @@ export const {
   useAdminRegistryQuery,
   useAdminNetworkQuery,
   useAdminOperatorsQuery,
+  useChangeChargePointSiteMutation,
   useRegisterDeviceMutation,
   useListAdminSitesQuery,
   useCreateAdminSiteMutation,
   useAddSiteChargePointsMutation,
+  useUpdateAdminSiteMutation,
   useListChargePointModelsQuery,
   useCreateChargePointModelMutation,
   useUpdateChargePointModelMutation,

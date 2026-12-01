@@ -505,10 +505,10 @@ describeDb('BE-24 — phiên unattributed (F-12) và route review', () => {
   );
 
   // -------------------------------------------------------------------------------------------
-  // TC-F12-03 — phân quyền
+  // ADR-0012 — phân quyền
   // -------------------------------------------------------------------------------------------
 
-  it('TC-F12-03 nhân viên operator khác → not_found; không phải operator_staff active → forbidden', async () => {
+  it('nhân viên operator khác → not_found; không phải operator_staff active → forbidden', async () => {
     const sid = await chargeWith('UNKNOWN-TAG-24');
     expect(await code(service.assign(sid, otherOpStaff, driver, 'x'))).toBe('not_found');
     expect(await code(service.close(sid, otherOpStaff, 'x', 'n'))).toBe('not_found');
@@ -525,7 +525,7 @@ describeDb('BE-24 — phiên unattributed (F-12) và route review', () => {
     expect((await records(sid))[0]).toMatchObject({ reviewed_by: null, reviewed_at: null });
   });
 
-  it('TC-F12-03 qua console: mã lỗi miền → HTTP 404 / 403 / 409 / 422', async () => {
+  it('qua console: mã lỗi miền → HTTP 404 / 403 / 409 / 422', async () => {
     const sid = await chargeWith('UNKNOWN-TAG-24');
     const status = async (p: Promise<unknown>) => {
       try {

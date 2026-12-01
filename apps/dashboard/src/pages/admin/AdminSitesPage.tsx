@@ -5,8 +5,9 @@
  * map) with an optional order of charge points by catalog model; "Thêm trụ" adds more. The CSMS
  * returns each new password once. T173: search by code, name or address, and paging; both run in
  * the browser on the list the CSMS returns (≤ 500 stations) until T171 adds `q` / `page`.
+ * "Sửa" (T207) edits name, address, coordinates and the VinFast flag; the site code stays.
  */
-import { Button, Loader, Table, VisuallyHidden } from '@mantine/core';
+import { Button, Group, Loader, Table, VisuallyHidden } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
@@ -17,6 +18,7 @@ import { modelsSummary, siteError } from '../../features/sites/format';
 import {
   AddChargePointsDialog,
   CreateSiteDialog,
+  EditSiteDialog,
   ProvisionResultDialog,
 } from '../../features/sites/SiteDialogs';
 import { DataTable, EmptyState } from '../../ui/DataTable';
@@ -31,7 +33,15 @@ const dash = <span className="muted">—</span>;
 const matchSites = (sites: AdminSite[], q: string) =>
   sites.filter((s) => matchesSearch(q, [s.site_code, s.site_name, s.address]));
 
-function SiteRow({ site, onAdd }: { site: AdminSite; onAdd: () => void }) {
+function SiteRow({
+  site,
+  onAdd,
+  onEdit,
+}: {
+  site: AdminSite;
+  onAdd: () => void;
+  onEdit: () => void;
+}) {
   return (
     <Table.Tr aria-label={`Trạm ${site.site_code}`}>
       <Table.Td className="nowrap">
@@ -51,15 +61,21 @@ function SiteRow({ site, onAdd }: { site: AdminSite; onAdd: () => void }) {
       </Table.Td>
       <Table.Td>{site.models.length ? modelsSummary(site.models) : dash}</Table.Td>
       <Table.Td>
-        <Button size="compact-sm" variant="default" onClick={onAdd}>
-          Thêm trụ
-        </Button>
+        <Group gap="xs" wrap="nowrap">
+          <Button size="compact-sm" variant="default" onClick={onEdit}>
+            Sửa
+          </Button>
+          <Button size="compact-sm" variant="default" onClick={onAdd}>
+            Thêm trụ
+          </Button>
+        </Group>
       </Table.Td>
     </Table.Tr>
   );
 }
 
-type Dialog = { kind: 'create' } | { kind: 'add'; site: AdminSite } | null;
+type Dialog =
+  { kind: 'create' } | { kind: 'add'; site: AdminSite } | { kind: 'edit'; site: AdminSite } | null;
 
 export function AdminSitesPage() {
   const [search, setSearch] = useState('');
@@ -139,7 +155,12 @@ export function AdminSitesPage() {
           </Table.Thead>
           <Table.Tbody>
             {rows.map((s) => (
-              <SiteRow key={s.site_id} site={s} onAdd={() => setDialog({ kind: 'add', site: s })} />
+              <SiteRow
+                key={s.site_id}
+                site={s}
+                onAdd={() => setDialog({ kind: 'add', site: s })}
+                onEdit={() => setDialog({ kind: 'edit', site: s })}
+              />
             ))}
           </Table.Tbody>
         </DataTable>
@@ -149,6 +170,13 @@ export function AdminSitesPage() {
       )}
       {dialog?.kind === 'add' && (
         <AddChargePointsDialog site={dialog.site} onDone={done} onCancel={() => setDialog(null)} />
+      )}
+      {dialog?.kind === 'edit' && (
+        <EditSiteDialog
+          site={dialog.site}
+          onDone={() => setDialog(null)}
+          onCancel={() => setDialog(null)}
+        />
       )}
       {result && <ProvisionResultDialog result={result} onClose={() => setResult(null)} />}
     </>

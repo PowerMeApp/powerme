@@ -8,6 +8,7 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  *   POST /api/auth/v1/refresh public, refresh token → new 900 s access token (T125)
  *   GET  /api/operator/v1/me  operator_staff
  *   GET  /api/operator/v1/faults, POST …/faults/{id}/acknowledge|reset|close  (FE-04a, operator-faults.ts)
+ *   GET  /api/operator/v1/fault-reports?status=waiting  (WF-04, screen 21 waiting driver reports)
  *   GET  /api/operator/v1/charge-points, GET /api/operator/v1/summary  (FE-03, operator-monitoring.ts)
  *   GET  /api/operator/v1/charge-points/{id}  (FE-05, screen 20)
  *   GET  /api/operator/v1/sites  (FE-02, station picker of screen 19, operator-sites.ts)
@@ -30,6 +31,7 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  *   GET  /api/admin/v1/network/charge-points, GET /api/admin/v1/operators  admin  (FE-18, screen 31,
  *        admin-network.ts, admin-operators.ts)
  *   GET|POST /api/admin/v1/sites, POST /api/admin/v1/sites/{id}/charge-points  admin  (QA-25, admin-sites.ts)
+ *   PATCH /api/admin/v1/sites/{id}  admin  (T207, admin-sites.ts)
  *   GET  /api/admin/v1/sessions?q=, GET …/sessions/{id}, POST …/sessions/{id}/credit-corrections
  *        admin  (T151 sửa số tiền phiên bằng bút toán bù, admin-sessions.ts → SessionCorrectionService)
  *   POST /api/operator/v1/charge-points/{id}/activate, GET|POST /api/admin/v1/charge-points  (BE-44, WF-05,
@@ -58,7 +60,12 @@ import {
   type AdminBillingDeps,
 } from './admin-billing.js';
 import { faultStats, matchFaultStatsRoute } from './fault-stats.js';
-import { matchFaultRoute, runFaultRoute } from './operator-faults.js';
+import {
+  matchFaultReportRoute,
+  matchFaultRoute,
+  runFaultReportRoute,
+  runFaultRoute,
+} from './operator-faults.js';
 import { matchSessionRoute, runSessionRoute, type SessionQueueDeps } from './operator-sessions.js';
 import {
   matchMonitoringRoute,
@@ -81,7 +88,12 @@ import {
 import { matchUserAction, runUserAction } from './admin-user-actions.js';
 import { listNetwork, matchNetworkRoute } from './admin-network.js';
 import { listOperators, matchOperatorsRoute } from './admin-operators.js';
-import { listAdminSites, matchAdminSitesRoute, runAdminSitesRoute } from './admin-sites.js';
+import {
+  listAdminSites,
+  matchAdminSitesRoute,
+  runAdminSitesRoute,
+  updateAdminSite,
+} from './admin-sites.js';
 import {
   correctionIdempotencyKey,
   getAdminSession,
@@ -116,7 +128,7 @@ export const OPERATOR_API_PATH = /^\/api\/(auth|operator|admin)\/v1(?:\/|\?|$)/;
 
 /** Paths that take a query string (contract §2.2a: RolesGuard runs first, then the parameters). */
 const QUERY_PATHS =
-  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|charge-points|sessions|sites|tariffs|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults\/stats|users|operators|network\/charge-points|billing\/refunds|sites|sessions|charge-point-models(?:\/import)?|vehicle-models\/import))$/;
+  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults\/stats|users|operators|network\/charge-points|billing\/refunds|sites|sessions|charge-point-models(?:\/import)?|vehicle-models\/import))$/;
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const BODY_LIMIT = 16 * 1024;
 /** T173: catalog imports carry up to 100 rows. */
@@ -217,7 +229,10 @@ export function createOperatorApiListener(
         res.setHeader('Allow', `${onboardingRoute.methods.join(', ')}, OPTIONS`);
         throw new AuthError(405, 'method_not_allowed');
       }
-      const body = req.method === 'POST' ? await readJsonObject(req, res) : undefined;
+      const body =
+        req.method === 'POST' || req.method === 'PATCH'
+          ? await readJsonObject(req, res)
+          : undefined;
       const result = await runOnboardingRoute(
         onboardingRoute,
         principal,
@@ -315,6 +330,12 @@ export function createOperatorApiListener(
           realOnly: surface === 'admin',
         }),
       );
+    }
+    const faultReportRoute =
+      surface === 'operator' ? matchFaultReportRoute(rest ?? '', url.searchParams) : null;
+    if (faultReportRoute) {
+      allow(req, res, 'GET');
+      return send(res, 200, await runFaultReportRoute(faultReportRoute, principal, db));
     }
     const faultRoute =
       surface === 'operator' ? matchFaultRoute(rest ?? '', url.searchParams) : null;
@@ -434,6 +455,15 @@ export function createOperatorApiListener(
         return send(res, 200, { items: await listAdminSites(db, url.searchParams) });
       if (url.search) throw new AuthError(400, 'invalid_input');
       const body = await readJsonObject(req, res);
+      if (adminSites.kind === 'update') {
+        const updated = await updateAdminSite(
+          db,
+          adminSites.siteId,
+          Number(principal.userId),
+          body,
+        );
+        return send(res, updated.status, updated.body);
+      }
       const result = await runAdminSitesRoute(
         adminSites,
         Number(principal.userId),

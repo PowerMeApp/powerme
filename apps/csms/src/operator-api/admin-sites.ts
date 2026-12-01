@@ -3,6 +3,8 @@
  *   GET  /api/admin/v1/sites?operator_id=          danh sách site, kèm số trụ theo model và trạng thái
  *   POST /api/admin/v1/sites                       tạo site cho một đơn vị + (tuỳ chọn) N trụ theo model
  *   POST /api/admin/v1/sites/{id}/charge-points    thêm N trụ theo model vào site có sẵn
+ *   PATCH /api/admin/v1/sites/{id}                 T207: sửa tên, địa chỉ, toạ độ, cờ VinFast; site_code
+ *                                                  không đổi (BR-P53), trụ và mã in không đụng tới
  *
  * VÌ SAO: bên vận hành nền tảng là bên nhập trụ Ruihua về bán. Khách (đơn vị vận hành) mua, ví dụ, 3 trụ
  * RHDC120K-D1 cho trạm Thủ Đức → Admin tạo site, chọn model + số lượng, CSMS sinh serial, mã in trên
@@ -13,6 +15,7 @@
  * Công suất, loại súng, số súng khoá theo model: Admin không khai tay. Đơn vị (quản lý) chỉnh sau ở
  * trang trụ (QA-23). Mật khẩu không bao giờ log; mọi response `Cache-Control: no-store` (router).
  */
+import { Logger } from '@nestjs/common';
 import type { Db } from '../db/db.module.js';
 import {
   MAX_PROVISION_CHARGE_POINTS,
@@ -27,7 +30,10 @@ import { announcePendingToSimulator, simulatorHmiUrl } from './charge-point-simu
 export type AdminSitesRoute =
   | { kind: 'list'; methods: readonly ['GET', 'POST'] }
   | { kind: 'create'; methods: readonly ['GET', 'POST'] }
-  | { kind: 'add'; siteId: number; methods: readonly ['POST'] };
+  | { kind: 'add'; siteId: number; methods: readonly ['POST'] }
+  | { kind: 'update'; siteId: number; methods: readonly ['PATCH'] };
+
+const logger = new Logger('AdminSites');
 
 /** `rest` = path after /api/admin/v1. */
 export function matchAdminSitesRoute(rest: string, method?: string): AdminSitesRoute | null {
@@ -36,7 +42,9 @@ export function matchAdminSitesRoute(rest: string, method?: string): AdminSitesR
       ? { kind: 'create', methods: ['GET', 'POST'] }
       : { kind: 'list', methods: ['GET', 'POST'] };
   const m = /^\/sites\/([1-9][0-9]{0,15})\/charge-points$/.exec(rest);
-  return m ? { kind: 'add', siteId: Number(m[1]), methods: ['POST'] } : null;
+  if (m) return { kind: 'add', siteId: Number(m[1]), methods: ['POST'] };
+  const u = /^\/sites\/([1-9][0-9]{0,15})$/.exec(rest);
+  return u ? { kind: 'update', siteId: Number(u[1]), methods: ['PATCH'] } : null;
 }
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; detail: string };
@@ -81,6 +89,24 @@ const optText = (v: unknown, max: number): Parsed<string | null | undefined> => 
   return { ok: true, value: t || null };
 };
 
+const SITE_NAME_ERROR = 'site_name must be 1–120 characters';
+const validSiteName = (name: unknown): name is string =>
+  typeof name === 'string' && !!name.trim() && name.trim().length <= 120;
+
+/** Both or neither; numbers in range. Returns the error detail, or null when valid. */
+function checkCoordinates(lat: unknown, lng: unknown): string | null {
+  if ((lat == null) !== (lng == null)) return 'latitude and longitude go together';
+  if (
+    lat != null &&
+    (typeof lat !== 'number' ||
+      typeof lng !== 'number' ||
+      !(lat >= -90 && lat <= 90) ||
+      !(lng >= -180 && lng <= 180))
+  )
+    return 'latitude / longitude out of range';
+  return null;
+}
+
 export function parseCreateSiteBody(v: unknown): Parsed<ProvisionSiteInput> {
   if (!isObj(v)) return bad('body must be a JSON object');
   const extra = extraKey(v, [
@@ -105,21 +131,13 @@ export function parseCreateSiteBody(v: unknown): Parsed<ProvisionSiteInput> {
   if (typeof code !== 'string' || code.length > 20 || !SITE_CODE_RE.test(code))
     return bad('site_code looks like HCM-TD-03 (province first, upper case, ≤ 20 characters)');
   const name = v['site_name'];
-  if (typeof name !== 'string' || !name.trim() || name.trim().length > 120)
-    return bad('site_name must be 1–120 characters');
+  if (!validSiteName(name)) return bad(SITE_NAME_ERROR);
   const address = optText(v['address'], 300);
   if (!address.ok) return bad(`address ${address.detail}`);
   const lat = v['latitude'];
   const lng = v['longitude'];
-  if ((lat == null) !== (lng == null)) return bad('latitude and longitude go together');
-  if (
-    lat != null &&
-    (typeof lat !== 'number' ||
-      typeof lng !== 'number' ||
-      !(lat >= -90 && lat <= 90) ||
-      !(lng >= -180 && lng <= 180))
-  )
-    return bad('latitude / longitude out of range');
+  const coords = checkCoordinates(lat, lng);
+  if (coords) return bad(coords);
   const vf = v['vinfast_only'];
   if (vf !== undefined && typeof vf !== 'boolean') return bad('vinfast_only must be a boolean');
   const items = parseItems(v['charge_points'], false);
@@ -148,6 +166,89 @@ export function parseAddChargePointsBody(siteId: number, v: unknown): Parsed<Pro
   const items = parseItems(v['charge_points'], true);
   if (!items.ok) return items;
   return { ok: true, value: { siteId, chargePoints: items.value } };
+}
+
+/** T207: the editable fields of a site; omitted = unchanged, null clears an optional field. */
+export interface SiteUpdate {
+  siteName?: string;
+  address?: string | null;
+  coordinates?: { latitude: number; longitude: number } | null;
+  vinfastOnly?: boolean;
+}
+
+const UPDATABLE = ['site_name', 'address', 'latitude', 'longitude', 'vinfast_only'];
+
+export function parseUpdateSiteBody(v: unknown): Parsed<SiteUpdate> {
+  if (!isObj(v)) return bad('body must be a JSON object');
+  // BR-P53: the province part of site_code is in every display code, so the code never changes.
+  if ('site_code' in v) return bad('site_code cannot be changed');
+  const extra = extraKey(v, UPDATABLE);
+  if (extra) return bad(`unknown field ${extra}`);
+  if (Object.keys(v).length === 0) return bad('send at least one field to change');
+  const out: SiteUpdate = {};
+  if ('site_name' in v) {
+    const name = v['site_name'];
+    if (!validSiteName(name)) return bad(SITE_NAME_ERROR);
+    out.siteName = name.trim();
+  }
+  if ('address' in v) {
+    const address = optText(v['address'], 300);
+    if (!address.ok) return bad(`address ${address.detail}`);
+    out.address = address.value ?? null;
+  }
+  if ('latitude' in v || 'longitude' in v) {
+    const lat = v['latitude'];
+    const lng = v['longitude'];
+    const coords = checkCoordinates(lat, lng);
+    if (coords) return bad(coords);
+    out.coordinates = lat == null ? null : { latitude: lat as number, longitude: lng as number };
+  }
+  if ('vinfast_only' in v) {
+    const vf = v['vinfast_only'];
+    if (typeof vf !== 'boolean') return bad('vinfast_only must be a boolean');
+    out.vinfastOnly = vf;
+  }
+  return { ok: true, value: out };
+}
+
+/**
+ * T207 — PATCH /api/admin/v1/sites/{id}. Only the sites row changes (and its updated_at); charge
+ * points and their display codes are untouched. 200 = the site as GET lists it.
+ */
+export async function updateAdminSite(
+  db: Db,
+  siteId: number,
+  adminUserId: number,
+  body: unknown,
+): Promise<AdminSitesResult> {
+  const input = parseUpdateSiteBody(body);
+  if (!input.ok) return { status: 400, body: { error: 'invalid_input', detail: input.detail } };
+  const u = input.value;
+  const sets: string[] = [];
+  const params: unknown[] = [siteId];
+  const set = (column: string, value: unknown) => {
+    params.push(value);
+    sets.push(`${column}=$${params.length}`);
+  };
+  if (u.siteName !== undefined) set('site_name', u.siteName);
+  if (u.address !== undefined) set('address', u.address);
+  if (u.coordinates !== undefined) {
+    set('latitude', u.coordinates?.latitude ?? null);
+    set('longitude', u.coordinates?.longitude ?? null);
+  }
+  if (u.vinfastOnly !== undefined) set('vinfast_only', u.vinfastOnly);
+  const updated = await db.$client.query<{ site_code: string }>(
+    `UPDATE sites SET ${sets.join(',')},updated_at=now() WHERE id=$1 RETURNING site_code`,
+    params,
+  );
+  if (updated.rowCount === 0)
+    return {
+      status: 404,
+      body: { error: 'site_not_found', detail: `site ${siteId} does not exist` },
+    };
+  logger.log(`site updated: ${updated.rows[0]!.site_code} by admin ${adminUserId}`);
+  const [site] = await listAdminSites(db, new URLSearchParams(), siteId);
+  return { status: 200, body: site };
 }
 
 interface SiteRow {

@@ -271,7 +271,7 @@ function withoutEstimateClocks(value: unknown): any {
   );
 
   // BM04 F-03 (Nghĩa): provisional regression mapping with injected Route responses.
-  it('[TC-F03-01 regression] ranks by Route reach and total time, caching across pages', async () => {
+  it('TC-F03-02 ranks by Route reach and total time, caching across pages', async () => {
     await q("UPDATE connectors SET status='Finishing' WHERE id=$1", [fixture.sites[2]!.connector]);
     const brief = await get(search(smartRoad));
     expect(brief.body.ranking_source).toBe('unavailable');
@@ -370,7 +370,7 @@ function withoutEstimateClocks(value: unknown): any {
     expect(calls).toBe(0);
   });
 
-  it('[TC-F03-02 regression] returns unavailable at the deadline while all shared Routes are pending', async () => {
+  it('[routing regression] returns unavailable at the deadline while all shared Routes are pending', async () => {
     resetListener({}, 10000);
     const path = search(smartRoad);
     let finishRoute!: (value: Response) => void;
@@ -394,7 +394,7 @@ function withoutEstimateClocks(value: unknown): any {
     }
   });
 
-  it('[TC-F03-02 regression] retains the successful smart route when other candidates fail', async () => {
+  it('[routing regression] retains the successful smart route when other candidates fail', async () => {
     routeSummary = async (input) => {
       const east = Number(new URL(String(input)).searchParams.getAll('point')[1]!.split(',')[1]);
       return east > 0.1 ? summary(1000, 120000) : Response.json({ code: 'ZERO_RESULTS' });
@@ -417,7 +417,7 @@ function withoutEstimateClocks(value: unknown): any {
     expect(calls).toBe(3);
   });
   it.each(['no_route', 'network', '429'])(
-    '[TC-F03-02 regression] exposes unavailable when all smart routes fail with %s',
+    '[routing regression] exposes unavailable when all smart routes fail with %s',
     async (failure) => {
       fault = failure;
       const result = await get(search(smartRoad + consent));

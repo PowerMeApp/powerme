@@ -341,4 +341,121 @@ describeDb('QA-25 Admin dựng trạm và trụ theo model', () => {
     expect((await call('GET', `${SITES}?operator_id=x`, tokens['admin'])).status).toBe(400);
     expect((await call('PUT', SITES, tokens['admin'], {})).status).toBe(405);
   });
+
+  // T207 — PATCH /api/admin/v1/sites/{id}: Admin sửa trạm, không đổi site_code (BR-P53, UC-ADM-11).
+  const sitePath = (id: string) => `/api/admin/v1/sites/${id}`;
+
+  it('TC-F14-09 401 without a token, 403 for operator staff and drivers; nothing changes', async () => {
+    const before = await q('SELECT site_name,updated_at FROM sites WHERE id=$1', [siteId]);
+    expect((await call('PATCH', sitePath(siteId), undefined, { site_name: 'X' })).status).toBe(401);
+    for (const who of ['staffa', 'techa', 'driver'])
+      expect((await call('PATCH', sitePath(siteId), tokens[who], { site_name: 'X' })).status).toBe(
+        403,
+      );
+    expect(await q('SELECT site_name,updated_at FROM sites WHERE id=$1', [siteId])).toEqual(before);
+  });
+
+  it('TC-F14-09 200: Admin edits name, address, coordinates and VinFast flag; site code and charge points stay', async () => {
+    const cpsBefore = await q(
+      'SELECT id,display_code,site_id,lifecycle FROM charge_points WHERE site_id=$1 ORDER BY id',
+      [siteId],
+    );
+    const [{ updated_at: before }] = await q('SELECT updated_at FROM sites WHERE id=$1', [siteId]);
+    logs.length = 0;
+    const r = await call('PATCH', sitePath(siteId), tokens['admin'], {
+      site_name: '  Trạm Thủ Đức (đã sửa)  ',
+      address: '2 Võ Văn Ngân, Thủ Đức',
+      latitude: 10.851,
+      longitude: 106.772,
+      vinfast_only: true,
+    });
+    expect(r.status).toBe(200);
+    expect(r.headers.get('cache-control')).toBe('no-store');
+    expect(r.body).toMatchObject({
+      site_id: siteId,
+      site_code: 'HCM-TD-25',
+      site_name: 'Trạm Thủ Đức (đã sửa)',
+      address: '2 Võ Văn Ngân, Thủ Đức',
+      latitude: 10.851,
+      longitude: 106.772,
+      vinfast_only: true,
+      operator_id: ids['opA'],
+      charge_points: cpsBefore.length,
+    });
+    const list = await call('GET', SITES, tokens['admin']);
+    expect(list.body.items.find((s: any) => s.site_id === siteId)).toEqual(r.body);
+    const [{ updated_at: after }] = await q('SELECT updated_at FROM sites WHERE id=$1', [siteId]);
+    expect(new Date(after).getTime()).toBeGreaterThan(new Date(before).getTime());
+    expect(
+      await q(
+        'SELECT id,display_code,site_id,lifecycle FROM charge_points WHERE site_id=$1 ORDER BY id',
+        [siteId],
+      ),
+    ).toEqual(cpsBefore);
+    expect(logs.some((l) => l.includes(`site updated: HCM-TD-25 by admin ${ids['admin']}`))).toBe(
+      true,
+    );
+
+    // A subset is enough; null clears the address and both coordinates together.
+    const clear = await call('PATCH', sitePath(siteId), tokens['admin'], {
+      address: null,
+      latitude: null,
+      longitude: null,
+    });
+    expect(clear.status).toBe(200);
+    expect(clear.body).toMatchObject({
+      site_name: 'Trạm Thủ Đức (đã sửa)',
+      address: null,
+      latitude: null,
+      longitude: null,
+      vinfast_only: true,
+    });
+  });
+
+  it('TC-F14-09 400: site_code sent, empty body, unknown field, bad value or any query; nothing changes', async () => {
+    const snapshot = () => q('SELECT * FROM sites WHERE id=$1', [siteId]);
+    const before = await snapshot();
+    const code = await call('PATCH', sitePath(siteId), tokens['admin'], {
+      site_code: 'HCM-TD-99',
+      site_name: 'Y',
+    });
+    expect([code.status, code.body.error, code.body.detail]).toEqual([
+      400,
+      'invalid_input',
+      'site_code cannot be changed',
+    ]);
+    for (const body of [
+      {},
+      { operator_id: Number(ids['opB']) },
+      { charge_points: [] },
+      { nope: 1 },
+      { site_name: '' },
+      { site_name: 'x'.repeat(121) },
+      { address: 'x'.repeat(301) },
+      { latitude: 10.8 },
+      { latitude: 91, longitude: 106 },
+      { latitude: '10.8', longitude: '106.7' },
+      { vinfast_only: 'yes' },
+    ]) {
+      const r = await call('PATCH', sitePath(siteId), tokens['admin'], body);
+      expect([JSON.stringify(body), r.status, r.body.error]).toEqual([
+        JSON.stringify(body),
+        400,
+        'invalid_input',
+      ]);
+    }
+    const query = await call('PATCH', `${sitePath(siteId)}?x=1`, tokens['admin'], {
+      site_name: 'Z',
+    });
+    expect(query.status).toBe(400);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('TC-F14-09 404 unknown site; 405 for other methods', async () => {
+    const r = await call('PATCH', sitePath('999999'), tokens['admin'], { site_name: 'Không có' });
+    expect([r.status, r.body.error]).toEqual([404, 'site_not_found']);
+    const get = await call('GET', sitePath(siteId), tokens['admin']);
+    expect(get.status).toBe(405);
+    expect(get.headers.get('allow')).toBe('PATCH, OPTIONS');
+  });
 });

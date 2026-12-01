@@ -657,6 +657,13 @@ nhận mảng số mét có cả mức nhẹ. CSMS ghép theo cặp chỉ số v
 
 ## 17. Bốn chế độ sạc — hợp đồng backend WP3
 
+Khi quyết toán phiên có yêu cầu sạc đã xác nhận, `energy_wh` ghi đủ điện năng thực giao.
+`amount_vnd` là số thực trừ, tối đa bằng khoản giữ của phiên và số dư khả dụng sau khi bảo vệ
+các khoản giữ khác. Điểm thưởng tính trên số thực trừ. Nếu trụ tiếp tục cấp điện trong lúc
+mất mạng, nhà vận hành chịu phần vượt. Có thể đối chiếu bằng tổng `exact_amount_milli_vnd`
+của các khung giá, chia 1.000 và làm tròn một lần, rồi trừ số tiền trên bảng kê.
+
+
 `POST /charges` nhận đúng một shape dưới đây cùng `connector_id`, `vehicle_id` là chuỗi ID thật.
 Không nhận trường hạn mức của mode khác, trường lạ, số lẻ, chuỗi số, zero hoặc giá trị vượt
 9.007.199.254.740.991; thiếu mode là `invalid_input`, mode lạ là `unsupported_mode` (400).

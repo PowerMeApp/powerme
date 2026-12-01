@@ -45,6 +45,19 @@ export interface CreateSiteRequest {
   charge_points?: ProvisionItem[];
 }
 
+/**
+ * T207 — PATCH /api/admin/v1/sites/{id}: any non-empty subset. `site_code` and `operator_id` cannot be
+ * changed (BR-P53, 400). latitude / longitude go together; null clears them (and `address`).
+ * 200 = the updated AdminSite.
+ */
+export interface UpdateSiteRequest {
+  site_name?: string;
+  address?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  vinfast_only?: boolean;
+}
+
 /** POST /api/admin/v1/sites/{id}/charge-points */
 export interface AddSiteChargePointsRequest {
   charge_points: ProvisionItem[];

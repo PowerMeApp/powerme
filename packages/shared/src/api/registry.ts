@@ -36,3 +36,7 @@ export interface RegisterDeviceRequest {
   model_code: string;
   site_id: number;
 }
+
+export interface ChangeChargePointSiteRequest {
+  site_id: number;
+}
