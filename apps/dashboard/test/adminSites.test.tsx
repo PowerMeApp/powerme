@@ -231,4 +231,76 @@ describe('Trạm & trụ', () => {
     });
     expect(screen.queryByText(/simulator \/sim\//)).toBeNull();
   });
+
+  // T207 — "Sửa" a site: PATCH /api/admin/v1/sites/{id}, the site code stays (BR-P53).
+  const PATCH = 'PATCH /api/admin/v1/sites/7';
+  async function openEdit() {
+    const { user } = renderApp('/admin/sites', session(ADMIN));
+    const row = within(await screen.findByRole('row', { name: 'Trạm HCM-Q1-01' }));
+    await user.click(row.getByRole('button', { name: 'Sửa' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Sửa trạm HCM-Q1-01' }));
+    return { user, dialog };
+  }
+
+  it('TC-F14-09 edit: prefilled, site code read-only, sends only the changed fields, reloads the list', async () => {
+    const seen = fakeCsms({
+      ...BASE,
+      [PATCH]: {
+        status: 200,
+        body: site({ site_name: 'Trạm Quận 1 mới', latitude: 10.7769, longitude: 106.7009 }),
+      },
+    });
+    const { user, dialog } = await openEdit();
+    const code = dialog.getByLabelText('Mã trạm (không đổi được)');
+    expect(code).toHaveValue('HCM-Q1-01');
+    expect(code).toBeDisabled();
+    expect(dialog.getByLabelText('Địa chỉ (tuỳ chọn)')).toHaveValue('1 Lê Lợi, Quận 1');
+    const name = dialog.getByLabelText('Tên trạm');
+    await user.clear(name);
+    await user.type(name, 'Trạm Quận 1 mới');
+    await user.type(dialog.getByLabelText('Vĩ độ (tuỳ chọn)'), '10.7769');
+    await user.type(dialog.getByLabelText('Kinh độ (tuỳ chọn)'), '106.7009');
+    const lists = seen.filter((r) => r.method === 'GET' && r.path === '/api/admin/v1/sites').length;
+    await user.click(dialog.getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Sửa trạm/ })).toBeNull());
+    expect(seen.filter((r) => r.method === 'PATCH')).toEqual([
+      expect.objectContaining({
+        path: '/api/admin/v1/sites/7',
+        body: { site_name: 'Trạm Quận 1 mới', latitude: 10.7769, longitude: 106.7009 },
+      }),
+    ]);
+    await waitFor(() =>
+      expect(
+        seen.filter((r) => r.method === 'GET' && r.path === '/api/admin/v1/sites').length,
+      ).toBeGreaterThan(lists),
+    );
+  });
+
+  it('TC-F14-09 edit: only one coordinate is refused before sending; no change just closes', async () => {
+    const seen = fakeCsms({ ...BASE, [PATCH]: { status: 200, body: site() } });
+    const { user, dialog } = await openEdit();
+    await user.type(dialog.getByLabelText('Vĩ độ (tuỳ chọn)'), '10.7');
+    await user.click(dialog.getByRole('button', { name: 'Lưu' }));
+    expect(
+      await dialog.findByText('Nhập cả vĩ độ và kinh độ, hoặc bỏ trống cả hai'),
+    ).toBeInTheDocument();
+    await user.clear(dialog.getByLabelText('Vĩ độ (tuỳ chọn)'));
+    await user.click(dialog.getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Sửa trạm/ })).toBeNull());
+    expect(seen.some((r) => r.method === 'PATCH')).toBe(false);
+  });
+
+  it('TC-F14-09 edit: shows the API error text and keeps the dialog open', async () => {
+    fakeCsms({
+      ...BASE,
+      [PATCH]: { status: 404, body: { error: 'site_not_found', detail: 'site 7 does not exist' } },
+    });
+    const { user, dialog } = await openEdit();
+    await user.click(dialog.getByLabelText('Chỉ phục vụ xe VinFast'));
+    await user.click(dialog.getByRole('button', { name: 'Lưu' }));
+    expect(
+      await dialog.findByText('Không tìm thấy trạm, danh sách đã được làm mới'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Sửa trạm HCM-Q1-01' })).toBeInTheDocument();
+  });
 });

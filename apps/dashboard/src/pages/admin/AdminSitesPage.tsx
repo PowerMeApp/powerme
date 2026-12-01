@@ -2,8 +2,9 @@
  * "Trạm & trụ" (admin, QA-25): every site of the platform with its charge point counts by model,
  * filtered by Operator. "Tạo trạm" creates a site for a customer Operator with N charge points by
  * catalog model in one step; "Thêm trụ" adds more. The CSMS returns each new password once.
+ * "Sửa" (T207) edits name, address, coordinates and the VinFast flag; the site code stays.
  */
-import { Button, Loader, Table, VisuallyHidden } from '@mantine/core';
+import { Button, Group, Loader, Table, VisuallyHidden } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import type { AdminSite, ProvisionSiteResult } from '@powerme/shared';
@@ -12,6 +13,7 @@ import { modelsSummary, siteError } from '../../features/sites/format';
 import {
   AddChargePointsDialog,
   CreateSiteDialog,
+  EditSiteDialog,
   ProvisionResultDialog,
 } from '../../features/sites/SiteDialogs';
 import { DataTable, EmptyState } from '../../ui/DataTable';
@@ -21,7 +23,15 @@ import { PageHeader } from '../../ui/PageHeader';
 
 const dash = <span className="muted">—</span>;
 
-function SiteRow({ site, onAdd }: { site: AdminSite; onAdd: () => void }) {
+function SiteRow({
+  site,
+  onAdd,
+  onEdit,
+}: {
+  site: AdminSite;
+  onAdd: () => void;
+  onEdit: () => void;
+}) {
   return (
     <Table.Tr aria-label={`Trạm ${site.site_code}`}>
       <Table.Td className="cell-title nowrap">{site.site_code}</Table.Td>
@@ -38,15 +48,21 @@ function SiteRow({ site, onAdd }: { site: AdminSite; onAdd: () => void }) {
       </Table.Td>
       <Table.Td>{site.models.length ? modelsSummary(site.models) : dash}</Table.Td>
       <Table.Td>
-        <Button size="compact-sm" variant="default" onClick={onAdd}>
-          Thêm trụ
-        </Button>
+        <Group gap="xs" wrap="nowrap">
+          <Button size="compact-sm" variant="default" onClick={onEdit}>
+            Sửa
+          </Button>
+          <Button size="compact-sm" variant="default" onClick={onAdd}>
+            Thêm trụ
+          </Button>
+        </Group>
       </Table.Td>
     </Table.Tr>
   );
 }
 
-type Dialog = { kind: 'create' } | { kind: 'add'; site: AdminSite } | null;
+type Dialog =
+  { kind: 'create' } | { kind: 'add'; site: AdminSite } | { kind: 'edit'; site: AdminSite } | null;
 
 export function AdminSitesPage() {
   const [operatorId, setOperatorId] = useState('');
@@ -107,7 +123,12 @@ export function AdminSitesPage() {
           </Table.Thead>
           <Table.Tbody>
             {data.items.map((s) => (
-              <SiteRow key={s.site_id} site={s} onAdd={() => setDialog({ kind: 'add', site: s })} />
+              <SiteRow
+                key={s.site_id}
+                site={s}
+                onAdd={() => setDialog({ kind: 'add', site: s })}
+                onEdit={() => setDialog({ kind: 'edit', site: s })}
+              />
             ))}
           </Table.Tbody>
         </DataTable>
@@ -117,6 +138,13 @@ export function AdminSitesPage() {
       )}
       {dialog?.kind === 'add' && (
         <AddChargePointsDialog site={dialog.site} onDone={done} onCancel={() => setDialog(null)} />
+      )}
+      {dialog?.kind === 'edit' && (
+        <EditSiteDialog
+          site={dialog.site}
+          onDone={() => setDialog(null)}
+          onCancel={() => setDialog(null)}
+        />
       )}
       {result && <ProvisionResultDialog result={result} onClose={() => setResult(null)} />}
     </>
