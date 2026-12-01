@@ -19,6 +19,7 @@ const VALID_CASES: Case[] = [
   ['SuspendedEV', 'Finishing', 'TC-STM2-09'],
   ['SuspendedEVSE', 'Finishing', 'TC-STM2-10'],
   ['Faulted', 'Available', 'TC-STM2-15'],
+  ['Reserved', 'Available', 'TC-STM2-17'],
   ['Unavailable', 'Available', 'H1 — StatusNotification(Available) đầu tiên sau boot'],
   ['Available', 'Preparing', 'A2 — cắm súng / quẹt thẻ'],
   ['Preparing', 'Charging', 'B3 — StartTransaction'],
@@ -26,6 +27,8 @@ const VALID_CASES: Case[] = [
   ['SuspendedEV', 'Charging', 'D3'],
   ['Charging', 'Finishing', 'C6 — StopTransaction'],
   ['Finishing', 'Available', 'F1 — rút súng'],
+  ['Available', 'Reserved', 'A7 — ReserveNow · TC-STM2-17'],
+  ['Reserved', 'Preparing', 'G2 · TC-STM2-17'],
   ['Charging', 'Faulted', 'C9'],
   ['Faulted', 'Unavailable', 'I8 — T13 2.3 #14'],
   ['Available', 'Unavailable', 'A8 — ChangeAvailability(Inoperative)'],
@@ -49,14 +52,6 @@ describe('valid-transitions (connector, OCPP 1.6 mục 4.9)', () => {
   it.each(VALID_CASES)('%s → %s hợp lệ (%s)', (from, to) => {
     expect(isExpectedTransition(from, to)).toBe(true);
   });
-
-  it.each(['Preparing', 'Available'] as const)(
-    'TC-STM2-17: Available → Reserved → %s hợp lệ',
-    (next) => {
-      expect(isExpectedTransition('Available', 'Reserved')).toBe(true);
-      expect(isExpectedTransition('Reserved', next)).toBe(true);
-    },
-  );
 
   it.each(UNEXPECTED_CASES)('%s → %s bất thường (%s) — vẫn ghi, chỉ gắn cờ', (from, to) => {
     expect(isExpectedTransition(from, to)).toBe(false);
