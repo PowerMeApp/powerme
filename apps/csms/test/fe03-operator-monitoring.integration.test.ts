@@ -172,6 +172,67 @@ describeDb('FE-03 operator monitoring (screens 17, 18; BR-P16, D19–D25)', () =
       tokens[op] = ((await r.json()) as any).access_token;
     }
   });
+  it('restricts control and driver lookup to the operator and refuses offline reset', async () => {
+    const post = async (op: string, action: string, body: Record<string, unknown>) =>
+      fetch(base + '/api/operator/v1/charge-points/' + ids['A-STALE'] + '/commands/' + action, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + tokens[op], 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    const request_id = '0da13743-5061-4620-89d0-69996f81bb7a';
+    expect((await post('b', 'reset', { request_id })).status).toBe(404);
+    expect((await post('a', 'reset', { request_id })).status).toBe(409);
+    expect((await post('b', 'driver', { email: 'person@example.test' })).status).toBe(404);
+    const result = await post('a', 'driver', { email: 'person@example.test' });
+    expect(result.status).toBe(200);
+    expect(await result.json()).toEqual({ vehicles: [] });
+  });
+  it('counts online charging time and excludes disconnected time in both metrics', async () => {
+    const cp = ids['B-FRESH'];
+    await q(
+      "INSERT INTO charge_point_connections(charge_point_id,epoch,opened_at,closed_at) VALUES($1,1,now()-interval '10 minutes',now()-interval '5 minutes')",
+      [cp],
+    );
+    await q(
+      "INSERT INTO connector_status_events(charge_point_id,connector_id,connector_no,status,error_code,received_at) VALUES($1,$2,1,'Charging','NoError',now()-interval '10 minutes')",
+      [cp, ids['B-FRESHc1']],
+    );
+    await q(
+      `INSERT INTO ocpp_message_log(charge_point_id,epoch,direction,message_type,unique_id,action,received_at,raw) VALUES($1,1,'in',2,'metric-test','Heartbeat',now()-interval '10 minutes','[2,"metric-test","Heartbeat",{}]')`,
+      [cp],
+    );
+    const { body, status } = await get('/charge-points/' + cp + '/metrics', tokens['b']);
+    expect(status).toBe(200);
+    expect(body.items.length).toBe(4);
+    for (const item of body.items) {
+      expect(item.uptime_pct).toBeCloseTo(50, 0);
+      expect(item.utilisation_pct).toBeCloseTo(50, 0);
+    }
+  });
+  it('BR-P43 scopes metrics to the operator and distinguishes missing observations from zero', async () => {
+    const path = '/charge-points/' + ids['A-STALE'] + '/metrics';
+    expect((await get(path, tokens['b'])).status).toBe(404);
+    const { status, body } = await get(path, tokens['a']);
+    expect(status).toBe(200);
+    for (const days of [7, 30]) {
+      expect(body.items).toContainEqual({
+        days,
+        connector_no: 1,
+        uptime_pct: 0,
+        utilisation_pct: 0,
+        fault_count: 1,
+        failed_start_pct: null,
+      });
+      expect(body.items).toContainEqual({
+        days,
+        connector_no: 2,
+        uptime_pct: null,
+        utilisation_pct: null,
+        fault_count: 0,
+        failed_start_pct: null,
+      });
+    }
+  });
   afterAll(async () => {
     await server?.stop();
     await db?.$client.end();

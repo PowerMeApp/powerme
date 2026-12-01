@@ -611,29 +611,146 @@ paths:
       tags: [monitoring]
       operationId: getChargePointMetrics
       x-roles: [operator_staff]
-      x-status: planned
+      x-status: implemented
       x-owner: Trí
       x-refs: [UC-OPS-02, FR-10, BR-P43, ADR-0015]
       summary: Uptime, utilisation, số sự cố, tỉ lệ khởi động hỏng trong 7 hoặc 30 ngày
       description: |
         Tính từ `connector_status_events` trên đồng hồ CSMS (BR-P43). Uptime = phần thời gian không
         `Faulted`, `Unavailable` hoặc offline; utilisation = phần thời gian "In use" (BR-P38).
-        Tỉ lệ là số thực 0–1, null khi cửa sổ chưa có dữ liệu.
+        Phần trăm từ 0 đến 100. Trả cả hai cửa sổ; null khi thiếu mẫu.
       parameters:
         - $ref: '#/components/parameters/chargePointId'
-        - name: window
-          in: query
-          schema: { type: string, enum: [7d, 30d], default: 7d }
       responses:
         '200':
           description: Chỉ số theo trụ và từng súng
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ChargePointMetrics' }
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [days, connector_no, uptime_pct, utilisation_pct, fault_count, failed_start_pct]
+                      properties:
+                        days: {type: integer, enum: [7,30]}
+                        connector_no: {type: [integer,'null'], description: 'null = toàn trụ'}
+                        uptime_pct: {type: [number,'null']}
+                        utilisation_pct: {type: [number,'null']}
+                        failed_start_pct: {type: [number,'null']}
+                        fault_count: {type: integer}
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+
+  /operator/v1/charge-points/{chargePointId}/commands/driver:
+    post:
+      tags: [monitoring]
+      summary: Tra xe theo email tài xế
+      x-roles: [operator_staff]
+      parameters:
+        - $ref: '#/components/parameters/chargePointId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: {type: string}
+      responses:
+        '200': {description: Kết quả xử lý}
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': {description: Trạng thái hiện tại chưa cho phép thực hiện}
+
+  /operator/v1/charge-points/{chargePointId}/commands/start:
+    post:
+      tags: [monitoring]
+      summary: Giữ tín dụng và bắt đầu sạc hộ
+      x-roles: [operator_staff]
+      parameters:
+        - $ref: '#/components/parameters/chargePointId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [driver_id, vehicle_id, connector_id, energy_limit_wh, request_id]
+              properties:
+                driver_id: {type: integer}
+                vehicle_id: {type: integer}
+                connector_id: {type: integer}
+                energy_limit_wh: {type: integer}
+                request_id: {type: string}
+      responses:
+        '200': {description: Kết quả xử lý}
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': {description: Trạng thái hiện tại chưa cho phép thực hiện}
+
+  /operator/v1/charge-points/{chargePointId}/commands/stop:
+    post:
+      tags: [monitoring]
+      summary: Dừng phiên trên trụ
+      x-roles: [operator_staff]
+      parameters:
+        - $ref: '#/components/parameters/chargePointId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [session_id, request_id]
+              properties:
+                session_id: {type: string}
+                request_id: {type: string}
+      responses:
+        '200': {description: Kết quả xử lý}
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': {description: Trạng thái hiện tại chưa cho phép thực hiện}
+
+  /operator/v1/charge-points/{chargePointId}/commands/reset:
+    post:
+      tags: [monitoring]
+      summary: Khởi động lại mềm khi trụ rảnh
+      x-roles: [operator_staff]
+      parameters:
+        - $ref: '#/components/parameters/chargePointId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [request_id]
+              properties:
+                request_id: {type: string}
+      responses:
+        '200': {description: Kết quả xử lý}
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': {description: Trạng thái hiện tại chưa cho phép thực hiện}
 
   /operator/v1/charge-points/{chargePointId}/disable:
     post:

@@ -176,6 +176,7 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
             },
             registry: this.queries.registry,
             onboarding: this.onboarding,
+            charging: this.driver,
           },
           // FE-12 (screen 23): the same service instances the console uses.
           { review: this.commands.review, unattributed: this.commands.unattributed },

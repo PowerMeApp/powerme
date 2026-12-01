@@ -302,6 +302,50 @@ export const api = createApi({
       providesTags: ['ChargePoint'],
     }),
     // Screen 20 (FE-05): one charge point, its open faults and latest commands.
+    operatorCommand: b.mutation<
+      { status?: string; outcome?: string },
+      { id: string; action: 'reset' | 'stop' | 'start'; body: Record<string, unknown> }
+    >({
+      query: ({ id, action, body }) => ({
+        url: `operator/v1/charge-points/${id}/commands/${action}`,
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['ChargePoint'],
+    }),
+    operatorDriverLookup: b.mutation<
+      {
+        vehicles: {
+          driver_id: string;
+          full_name: string;
+          vehicle_id: string;
+          plate_number: string;
+          model_name: string;
+        }[];
+      },
+      { id: string; email: string }
+    >({
+      query: ({ id, email }) => ({
+        url: `operator/v1/charge-points/${id}/commands/driver`,
+        method: 'POST',
+        body: { email },
+      }),
+    }),
+    operatorMetrics: b.query<
+      {
+        items: {
+          days: number;
+          connector_no: number | null;
+          uptime_pct: number | null;
+          utilisation_pct: number | null;
+          fault_count: number;
+          failed_start_pct: number | null;
+        }[];
+      },
+      string
+    >({
+      query: (id) => `operator/v1/charge-points/${id}/metrics`,
+    }),
     operatorChargePoint: b.query<OperatorChargePointDetail, string>({
       query: (id) => `operator/v1/charge-points/${id}`,
       providesTags: ['ChargePoint', 'Fault'],
@@ -657,6 +701,9 @@ export const {
   useOperatorSummaryQuery,
   useOperatorChargePointsQuery,
   useOperatorChargePointQuery,
+  useOperatorCommandMutation,
+  useOperatorDriverLookupMutation,
+  useOperatorMetricsQuery,
   useOperatorSitesQuery,
   useOnboardChargePointMutation,
   useUnassignedChargePointsQuery,
