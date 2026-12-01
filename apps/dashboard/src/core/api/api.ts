@@ -13,6 +13,10 @@ import {
 } from '@reduxjs/toolkit/query/react';
 import type {
   AddSiteChargePointsRequest,
+  AdminSessionDetail,
+  AdminSessionPage,
+  CreditCorrectionRequest,
+  CreditCorrectionResult,
   AdminSiteList,
   CreateSiteRequest,
   ProvisionSiteResult,
@@ -237,6 +241,7 @@ export const api = createApi({
     'Unassigned',
     'AdminSite',
     'VehicleModel',
+    'AdminSession',
   ],
   endpoints: (b) => ({
     login: b.mutation<LoginResponse, LoginRequest>({
@@ -567,6 +572,31 @@ export const api = createApi({
       }),
       invalidatesTags: ['AdminSite', 'Registry', 'Network', 'AdminSummary'],
     }),
+    // T151: Admin tra phiên và sửa số tiền phiên bằng bút toán bù (contract §3.9a). The key is
+    // generated once per opened form, so a double click or a retry resends the same key.
+    listAdminSessions: b.query<AdminSessionPage, { q: string }>({
+      query: ({ q }) =>
+        q.trim()
+          ? `admin/v1/sessions?${new URLSearchParams({ q: q.trim() })}`
+          : 'admin/v1/sessions',
+      providesTags: ['AdminSession'],
+    }),
+    getAdminSession: b.query<AdminSessionDetail, string>({
+      query: (id) => `admin/v1/sessions/${id}`,
+      providesTags: ['AdminSession'],
+    }),
+    correctSessionCredit: b.mutation<
+      CreditCorrectionResult,
+      { sessionId: string; idempotencyKey: string } & CreditCorrectionRequest
+    >({
+      query: ({ sessionId, idempotencyKey, ...body }) => ({
+        url: `admin/v1/sessions/${sessionId}/credit-corrections`,
+        method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body,
+      }),
+      invalidatesTags: ['AdminSession'],
+    }),
     listChargePointModels: b.query<{ items: ChargePointModel[] }, void>({
       query: () => 'admin/v1/charge-point-models',
     }),
@@ -755,6 +785,9 @@ export const {
   useCreateAdminSiteMutation,
   useAddSiteChargePointsMutation,
   useListChargePointModelsQuery,
+  useListAdminSessionsQuery,
+  useGetAdminSessionQuery,
+  useCorrectSessionCreditMutation,
   useAdminVehicleModelsQuery,
   useCreateVehicleModelMutation,
   useUpdateVehicleModelMutation,

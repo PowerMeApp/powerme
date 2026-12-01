@@ -9,6 +9,7 @@ import { AppShell } from '../layouts/AppShell';
 import { AdminHomePage } from '../pages/admin/AdminHomePage';
 import { AdminRevenuePage } from '../pages/admin/AdminRevenuePage';
 import { AdminSitesPage } from '../pages/admin/AdminSitesPage';
+import { AdminSessionsPage } from '../pages/admin/AdminSessionsPage';
 import { BillingExceptionsPage } from '../pages/admin/BillingExceptionsPage';
 import { DeviceRegistryPage } from '../pages/admin/DeviceRegistryPage';
 import { NetworkMonitorPage } from '../pages/admin/NetworkMonitorPage';
@@ -69,6 +70,7 @@ export const routes: RouteObject[] = [
       { path: 'users', element: <UsersPage /> }, // 28
       { path: 'charge-points', element: <DeviceRegistryPage /> }, // 29
       { path: 'sites', element: <AdminSitesPage /> }, // QA-25 Trạm & trụ
+      { path: 'sessions', element: <AdminSessionsPage /> }, // T151 Phiên sạc, sửa số tiền phiên
       { path: 'rfid-cards', element: <RfidCardsPage /> }, // 30
       { path: 'vehicle-models', element: <VehicleModelsPage /> }, // QA-24
       { path: 'network', element: <NetworkMonitorPage /> }, // 31
