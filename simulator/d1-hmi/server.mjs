@@ -45,6 +45,7 @@
 //        "cứng đầu" (key readonly → Rejected, hoặc không có key → NotSupported) và nhận mọi thẻ offline.
 
 import http from 'node:http';
+import { lookup } from 'node:dns/promises';
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -607,9 +608,18 @@ async function act(entry, action, req, res) {
   return json(res, result.ok ? 200 : 400, result);
 }
 
-// POST /api/<cpId>/swipeReader (và /api/swipeReader cũ → trụ đầu tiên). Chỉ loopback (peer + Host
-// đúng cổng), cùng origin, Sec-Fetch-Site same-origin/none, application/json, thân ≤ 512 B; kiểm
-// đúng {connector, idTag} nằm trong hành động swipeReader (hmi-actions.mjs).
+// Chỉ tin peer TCP của Caddy trong mạng Compose. DNS theo tên service để
+// vẫn đúng khi container được tạo lại và đổi IP.
+async function isReaderProxyRequest(req) {
+  const { HMI_READER_PROXY_ORIGIN: origin, HMI_READER_PROXY_HOST: proxy } = env;
+  if (!proxy || !origin?.startsWith('https://') || origin !== req.headers.origin) return false;
+  if (origin !== `https://${req.headers.host}`) return false;
+  const addresses = await lookup(proxy, { all: true }).catch(() => []);
+  const peer = req.socket.remoteAddress?.replace(/^::ffff:/, '');
+  return addresses.some(({ address }) => address === peer);
+}
+
+// POST /api/<cpId>/swipeReader (và route cũ trỏ vào trụ đầu tiên).
 async function swipeReader(entry, req, res) {
   const reject = (status, message) => json(res, status, { ok: false, message });
   const localHost = new Set(['127.0.0.1', 'localhost', '[::1]']);
@@ -617,18 +627,19 @@ async function swipeReader(entry, req, res) {
   try {
     host = new URL('http://' + req.headers.host);
   } catch {
-    return reject(403, 'Đầu đọc chỉ nhận yêu cầu cùng origin trên máy local.');
+    return reject(403, 'Đầu đọc chỉ nhận yêu cầu cùng origin từ HMI.');
   }
-  const remote = req.socket.remoteAddress;
+  const loopback =
+    ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress) &&
+    localHost.has(host.hostname) &&
+    host.port === String(server.address().port) &&
+    (!req.headers.origin || req.headers.origin === host.origin);
+  const site = req.headers['sec-fetch-site'];
   if (
-    !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remote) ||
-    !localHost.has(host.hostname) ||
-    host.port !== String(server.address().port) ||
-    (req.headers.origin && req.headers.origin !== host.origin) ||
-    (req.headers['sec-fetch-site'] &&
-      !['same-origin', 'none'].includes(req.headers['sec-fetch-site']))
+    (site && !['same-origin', 'none'].includes(site)) ||
+    (!loopback && !(await isReaderProxyRequest(req)))
   )
-    return reject(403, 'Đầu đọc chỉ nhận yêu cầu cùng origin trên máy local.');
+    return reject(403, 'Đầu đọc chỉ nhận yêu cầu cùng origin từ HMI.');
   if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? ''))
     return reject(415, 'Đầu đọc yêu cầu application/json.');
   let body = '',
