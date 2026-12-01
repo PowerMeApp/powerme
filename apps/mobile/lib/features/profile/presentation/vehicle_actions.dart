@@ -120,7 +120,35 @@ Future<bool?> _confirmDefault(
                 copy.text('Đặt làm xe mặc định', 'Set default vehicle'),
               ),
               const SizedBox(height: 12),
-              VehicleHero(copy: copy, vehicle: vehicle, isDefault: false),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 80,
+                    child: VehiclePhoto(
+                      copy: copy,
+                      imageUrl: vehicle.imageUrl,
+                      compact: true,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          vehicle.label,
+                          style: Theme.of(sheet).textTheme.titleMedium,
+                        ),
+                        if (vehicle.plateNumber case final String plate)
+                          Text(plate),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (vehicle.imageCredit case final String credit)
+                Text(credit, style: Theme.of(sheet).textTheme.bodySmall),
               const SizedBox(height: 12),
               Text(
                 copy.text(
@@ -133,14 +161,12 @@ Future<bool?> _confirmDefault(
                 key: const Key('confirm-default-vehicle'),
                 onPressed: () => Navigator.pop(sheet, true),
                 icon: const Icon(Icons.check_circle_outline),
-                label: Text(
-                  copy.text('Xác nhận đặt mặc định', 'Confirm default'),
-                ),
+                label: Text(copy.text('Đặt làm mặc định', 'Set as default')),
               ),
               TextButton(
                 key: const Key('cancel-default-vehicle'),
                 onPressed: () => Navigator.pop(sheet, false),
-                child: Text(copy.text('Giữ nguyên', 'Keep current')),
+                child: Text(copy.text('Hủy', 'Cancel')),
               ),
             ],
           ),

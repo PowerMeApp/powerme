@@ -62,6 +62,15 @@ void main() {
             .suffixText,
         'VND',
       );
+      await tapChargeKey(tester, 'charge-preset-150000');
+      expect(tester.widget<TextFormField>(field).controller!.text, '150000');
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('charge-preset-150000')),
+          matching: find.byIcon(Icons.check_rounded),
+        ),
+        findsOneWidget,
+      );
       await tapChargeKey(tester, 'charge-preset-50000');
       expect(tester.widget<TextFormField>(field).controller!.text, '50000');
       await tapChargeKey(tester, 'charge-mode-autoFull');

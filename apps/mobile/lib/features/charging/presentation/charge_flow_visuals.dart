@@ -62,9 +62,10 @@ class ChargeHeading extends StatelessWidget {
     child: Text(
       label,
       textAlign: centered ? TextAlign.center : TextAlign.start,
-      style: Theme.of(
-        context,
-      ).textTheme.headlineSmall?.copyWith(color: PowerMeColors.gold),
+      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+        fontSize: 24,
+        fontWeight: FontWeight.w600,
+      ),
     ),
   );
 }

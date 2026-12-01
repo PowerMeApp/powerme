@@ -480,9 +480,29 @@ class _ModelCard extends StatelessWidget {
                         style: text.titleMedium,
                       ),
                       if (model.imageCredit case final String credit
-                          when !selected) ...[
+                          when credit.isNotEmpty) ...[
                         const SizedBox(height: 4),
-                        Text(credit, style: text.bodySmall),
+                        TextButton(
+                          onPressed: () => showDialog<void>(
+                            context: context,
+                            builder: (dialog) => AlertDialog(
+                              scrollable: true,
+                              title: Text(
+                                copy.text('Thông tin ảnh', 'Image credit'),
+                              ),
+                              content: SelectableText(credit),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(dialog),
+                                  child: Text(copy.text('Đóng', 'Close')),
+                                ),
+                              ],
+                            ),
+                          ),
+                          child: Text(
+                            copy.text('Thông tin ảnh', 'Image credit'),
+                          ),
+                        ),
                       ],
                     ],
                   ),

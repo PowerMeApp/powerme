@@ -22,9 +22,9 @@ class VehicleHeading extends StatelessWidget {
           child: Text(
             label,
             style: text.headlineSmall?.copyWith(
-              fontFamily: 'serif',
-              color: PowerMeColors.gold,
-              letterSpacing: .4,
+              fontSize: 24,
+              fontWeight: FontWeight.w600,
+              color: Theme.of(context).colorScheme.onSurface,
             ),
           ),
         ),
@@ -62,10 +62,26 @@ class VehiclePhoto extends StatelessWidget {
           child: switch (imageUrl) {
             final String url => Image.network(
               url,
+              key: ValueKey(url),
+              gaplessPlayback: false,
               fit: BoxFit.cover,
               excludeFromSemantics: true,
               frameBuilder: (context, image, frame, synchronous) =>
-                  synchronous || frame != null ? image : _illustration(context),
+                  synchronous || frame != null
+                  ? image
+                  : Semantics(
+                      label: copy.text(
+                        'Đang tải ảnh xe',
+                        'Loading vehicle image',
+                      ),
+                      child: ColoredBox(
+                        key: const Key('vehicle-photo-loading'),
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.surfaceContainerHighest,
+                        child: const Center(child: Icon(Icons.image_outlined)),
+                      ),
+                    ),
               errorBuilder: (context, error, stack) => _illustration(context),
             ),
             null => _illustration(context),
