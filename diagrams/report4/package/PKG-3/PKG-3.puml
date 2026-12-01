@@ -1,76 +1,89 @@
 @startuml PKG-3
 !include ../_style.iuml
-skinparam nodesep 30
-skinparam ranksep 45
-title PKG-3 (Software level) — Package diagram of the Driver App (apps/mobile, Flutter)\nFrom the code at origin/main ce3902c (#70): every feature has presentation → application → domain ← data
-footer Owner: Lý Hoàng Sơn (WP3) · v2.0 · 01/11/2026 · package names = folders in apps/mobile/lib · data layer is local mock until the Driver API is built
+skinparam nodesep 40
+skinparam ranksep 35
+skinparam folder {
+  BackgroundColor white
+  BorderColor black
+}
+top to bottom direction
+skinparam footerFontSize 12
+skinparam footerFontColor black
+title PKG-3 (Software level) - Package diagram of the Driver App (apps/mobile/lib, Flutter)\nFrom the code at GitHub main fe6dfd3
+footer \nOwner: Ly Hoang Son (WP3) - v3.0 - 01/12/2026 - package names = folders in apps/mobile/lib\n<<import>> = Dart import - every feature has presentation, application, domain, data (history has no data)
 
 package "apps/mobile/lib" {
-  package "app" {
-    package composition {
-    }
-    package router {
-    }
-  }
-  package "features" {
-    package auth {
-    }
-    package profile {
-    }
-    package stations {
-    }
-    package charging {
-    }
-    package payments {
-    }
-    package history {
-    }
-    package loyalty {
-    }
-    package support {
-    }
-  }
-  package "core" {
-    package theme {
-    }
-    package widgets {
-    }
-    package l10n {
-    }
-  }
-  package "demo" {
+  folder APP [
+    <b>app</b>
+    ----
+    composition (ApiApp, Vietmap config)
+    router, driver tab bar
+    main.dart always starts ApiApp
+  ]
+  folder FEAT [
+    <b>features</b>
+    ----
+    auth (uses profile)
+    profile (uses auth, payments)
+    stations (uses support, app/composition)
+    charging (uses stations, support)
+    payments (uses charging, loyalty)
+    history (uses charging, payments)
+    loyalty
+    support (uses stations)
+    every other feature uses auth and profile
+  ]
+  folder CORE [
+    <b>core</b>
+    ----
+    api (API config, session, JSON, errors)
+    application, domain (charging estimate)
+    l10n, theme, widgets
+    also uses: profile (driver profile type)
+  ]
+  folder DEMO [
+    <b>demo</b>
+    ----
+    demo store, charging engine,
+    money and station action stores
+    used by Mock*Repository (tests only)
+  ]
+  package "inside each feature" {
+    folder PRES [
+      <b>presentation</b>
+      ----
+      screens, widgets
+    ]
+    folder APPL [
+      <b>application</b>
+      ----
+      controllers
+    ]
+    folder DOM [
+      <b>domain</b>
+      ----
+      models, repository interfaces
+    ]
+    folder DATA [
+      <b>data</b>
+      ----
+      Api*Repository
+      (+ Mock*Repository for tests
+      in profile and stations)
+    ]
   }
 }
-package "inside each feature" {
-  package "presentation" {
-  }
-  package "application" {
-  }
-  package "domain" {
-  }
-  package "data" {
-  }
-}
-rectangle "CSMS Driver API\n/api/driver/v1 (contract #69)" as BE
+rectangle "CSMS Driver API\n/api/driver/v1\n(OpenAPI 0.27.0)" as BE
 
-"app" ..> "features" : <<import>>
-"features" ..> "core" : <<import>>
-charging ..> stations : connector
-charging ..> profile : vehicle
-stations ..> profile : vehicle
-payments ..> loyalty : redeem points
-support ..> stations : connector
-"demo" ..> "features" : mock engine
-
-"presentation" ..> "application" : <<use>>
-"application" ..> "domain" : <<use>>
-"data" ..> "domain" : implements\nrepository
-"data" ..> BE : HTTPS / JSON «planned»
-
-note right of "data"
-  today: Mock*Repository in memory
-  (demo engine); planned: Api*Repository
-  calling /api/driver/v1, progress polled
-  every 5 s (contract §9)
-end note
+APP ..> FEAT : <<import>>
+APP ..> CORE : <<import>>
+FEAT ..> CORE : <<import>>
+FEAT ..> DEMO : <<import>>\nMock*Repository
+DEMO ..> FEAT : <<import>>\ndomain types
+PRES ..> APPL : <<import>>
+APPL .right.> DOM : <<import>>
+DATA ..> DOM : implements\nrepository
+DATA ..> BE : HTTPS / JSON
+CORE -[hidden]-> PRES
+DEMO -[hidden]-> PRES
 @enduml
