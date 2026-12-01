@@ -363,7 +363,6 @@ Trụ vào thẳng `awaiting_connection`. Màn dashboard là "Trạm & trụ" (`
 |---|---|---|---|
 | `GET /admin/v1/sites` | admin | **done** QA-25 · `admin-sites.ts` | `{items: AdminSite[]}`, mới nhất trước, tối đa 500 dòng. Mỗi trạm có số trụ (tổng, `in_service`, `awaiting_connection`) và `models` (`[{model_code, count}]`); trụ `decommissioned` không tính. Chỉ nhận `operator_id`; key khác → 400 |
 | `POST /admin/v1/sites` | admin | **done** QA-25 · `ChargePointOnboardingService.provisionSite` | tạo trạm cho đơn vị, có thể kèm trụ. 201 `ProvisionSiteResult` |
-| `PATCH /admin/v1/sites/{id}` | admin | planned (T207) · Trí | sửa trạm (UC-ADM-11, BR-P53): các trường của `POST /admin/v1/sites` trừ `site_code` (gửi `site_code` → 400); trạm không có → 404; test TC-F14-09. Chưa có code |
 | `POST /admin/v1/sites/{id}/charge-points` | admin | **done** QA-25 | thêm trụ vào trạm có sẵn, body `{charge_points}` (1–20 trụ). 201 `ProvisionSiteResult`; trạm không có → 404 `site_not_found` |
 
 **Body tạo trạm:**
