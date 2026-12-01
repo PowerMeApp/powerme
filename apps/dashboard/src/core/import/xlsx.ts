@@ -8,6 +8,9 @@
 
 class XlsxError extends Error {}
 
+const MAX_XML_BYTES = 16 * 1024 * 1024;
+const XLSX_COLUMN_COUNT = 16_384;
+
 interface Entry {
   method: number;
   compressedSize: number;
@@ -47,9 +50,23 @@ function zipEntries(buf: ArrayBuffer): Map<string, Entry> {
 
 async function readPart(buf: ArrayBuffer, e: Entry): Promise<string> {
   const data = new Uint8Array(buf, e.offset, e.compressedSize);
-  if (e.method === 0) return new TextDecoder().decode(data);
+  const tooLarge = () => new XlsxError('Dữ liệu bên trong file Excel quá lớn');
+  if (e.method === 0) {
+    if (data.byteLength > MAX_XML_BYTES) throw tooLarge();
+    return new TextDecoder().decode(data);
+  }
   if (e.method !== 8) throw new XlsxError(`compression ${e.method}`);
-  const stream = new Response(data).body!.pipeThrough(new DecompressionStream('deflate-raw'));
+  let bytes = 0;
+  const bound = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      bytes += chunk.byteLength;
+      if (bytes > MAX_XML_BYTES) throw tooLarge();
+      controller.enqueue(chunk);
+    },
+  });
+  const stream = new Response(data)
+    .body!.pipeThrough(new DecompressionStream('deflate-raw'))
+    .pipeThrough(bound);
   return new Response(stream).text();
 }
 
@@ -59,8 +76,11 @@ const byTag = (node: Document | Element, tag: string) =>
 
 /** "C12" → 2 (0-based column). */
 function columnOf(ref: string): number {
+  const col = /^([A-Z]{1,3})[1-9]\d*$/.exec(ref)?.[1];
+  if (!col) throw new XlsxError('Địa chỉ ô trong file Excel không hợp lệ');
   let n = 0;
-  for (const ch of ref.replace(/\d+$/, '')) n = n * 26 + (ch.charCodeAt(0) - 64);
+  for (const ch of col) n = n * 26 + (ch.charCodeAt(0) - 64);
+  if (n > XLSX_COLUMN_COUNT) throw new XlsxError('Địa chỉ ô trong file Excel không hợp lệ');
   return n - 1;
 }
 
