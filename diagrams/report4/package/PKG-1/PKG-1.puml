@@ -1,76 +1,154 @@
 @startuml PKG-1
 !include ../_style.iuml
-skinparam nodesep 35
-skinparam ranksep 45
-title PKG-1 (Software level) — Package diagram of the CSMS back end (apps/csms, one NestJS process)\nPlain packages = in code at GitHub main 0ba20c4 · dashed «planned» = designed, not in code yet
-footer Owner: Ngô Văn Minh Trí (WP2) · v2.1 · 10/11/2026 · module names = code folders · «import» = NestJS module import · «use» = planned dependency
+skinparam nodesep 30
+skinparam ranksep 40
+skinparam folder {
+  BackgroundColor white
+  BorderColor black
+}
+top to bottom direction
+skinparam footerFontSize 12
+skinparam footerFontColor black
+title PKG-1 (Software level) - Package diagram of the CSMS back end (apps/csms/src, one NestJS process)\nFrom the code at GitHub main fe6dfd3
+footer \nOwner: Ngo Van Minh Tri (WP2) - v3.0 - 01/12/2026 - package names = folders in apps/csms/src\n<<import>> = NestJS module import, <<route>> = HTTP routing on port 3000, <<use>> = TypeScript import
 
-package "apps/csms" {
-  package "ocpp-gateway" {
-  }
-  package "sessions" {
-  }
-  package "reconciliation" {
-  }
-  package "stations" {
-  }
-  package "console" {
-  }
-  package "db" {
-  }
-  package "config" {
-  }
-  package "billing" {
-  }
-  package "common" {
-  }
-  package "driver" {
-  }
-  package "operator-api" <<planned>> #line.dashed {
-  }
-  package "tariffs" <<planned>> #line.dashed {
-  }
-  package "users" <<planned>> #line.dashed {
-  }
-  package "realtime" <<planned>> #line.dashed {
-  }
+package "apps/csms/src" {
+  folder CON [
+    <b>console</b>
+    ----
+    HTTP listener :3000 (console.server)
+    demo console /api/admin/* (no auth, SSH only)
+    fault actions, queries, commands
+  ]
+  folder GW [
+    <b>ocpp-gateway</b>
+    ----
+    OCPP-J server :9000, Basic Auth
+    connection registry (epochs)
+    inbound serializer, message logger
+    handlers, boot model check
+    offline grace, offline auth check
+  ]
+  folder DRV [
+    <b>driver</b>
+    ----
+    auth (JWT), account and vehicles
+    charges, top-ups, loyalty
+    e-invoice files, account closure
+    road discovery, navigation (Vietmap)
+  ]
+  folder OPS [
+    <b>operator-api</b>
+    ----
+    /api/operator/v1, /api/admin/v1
+    charge point onboarding and specs
+    monitoring, faults, station commands
+    pricing (tariffs, promotions)
+    sessions, revenue reports, CSV
+    admin: users, sites, RFID cards,
+    vehicle models, billing, platform
+    also uses: console (fault actions)
+  ]
+  folder USR [
+    <b>users</b>
+    ----
+    staff login (dashboard JWT)
+    roles guard (re-reads DB each request)
+    account status
+    also uses: driver (JWT config type)
+  ]
+  folder SES [
+    <b>sessions</b>
+    ----
+    session state machine (STM-1)
+    connectors, charge start policy
+    charge settlement, charge recovery
+    session review, unattributed sessions
+    RFID credit protection
+    tariff preview, time left, station search
+    also uses: ocpp-gateway (connection registry)
+  ]
+  folder STA [
+    <b>stations</b>
+    ----
+    charge point onboarding (WF-05)
+    credentials, login limiter, lifecycle
+    faults (FaultService), offline alerts
+  ]
+  folder BIL [
+    <b>billing</b>
+    ----
+    credit ledger
+    top-ups (VNPay), IPN, QueryDR
+    refunds (manual)
+    e-invoices (SePay)
+    loyalty
+    account closure
+    session correction
+    also uses: users (account status)
+  ]
+  folder REC [
+    <b>reconciliation</b>
+    ----
+    replay detector
+    reconciliation records
+    tariff clock (charge point clock offset)
+  ]
+  folder DB [
+    <b>db</b>
+    ----
+    Drizzle schema, DbModule
+    used by every module except common
+  ]
+  folder CFG [
+    <b>config</b>
+    ----
+    config.ts (environment variables)
+    used by db, ocpp-gateway, sessions,
+    stations, reconciliation, console
+  ]
+  folder COM [
+    <b>common</b>
+    ----
+    in-memory scheduler
+    used by ocpp-gateway, stations, billing
+  ]
 }
-package "packages/shared" <<planned>> #line.dashed {
-}
-note "billing in code: credit ledger, loyalty earn,\nTopUp / Refund state machines (#91);\ntop-up, IPN, refund, e-invoice\nservices «planned»" as NB
-note "common: in-process Scheduler\n(background work polls the DB, D7)" as NC
-note "driver: Driver API GET routes on the console\nport (JWT): me, stations search + smart\nsuggestion, connector by code, places, route\n(#98); charge / stop / progress «planned»" as ND
+folder SH [
+  <b>packages/shared</b>
+  ----
+  API types shared with apps/dashboard
+  (not imported by the CSMS)
+]
 database "PostgreSQL 16" as PG
 
-"ocpp-gateway" ..> "sessions" : <<import>>
-"ocpp-gateway" ..> "reconciliation" : <<import>>
-"ocpp-gateway" ..> "stations" : <<import>>
-"sessions" ..> "reconciliation" : <<import>>
-"console" ..> "ocpp-gateway" : <<import>>
-"console" ..> "stations" : <<import>>
-"ocpp-gateway" ..> "db"
-"sessions" ..> "db"
-"reconciliation" ..> "db"
-"stations" ..> "db"
-"console" ..> "db"
-"console" ..> "driver" : shared HTTP listener
-"driver" ..> "sessions"
-"driver" ..> "db"
-"billing" ..> "db"
-"ocpp-gateway" ..> "common"
-"stations" ..> "common"
-"db" ..> PG : SQL
-"db" ..> "config"
+CON ..> GW : <<import>>
+CON ..> STA : <<import>>
+CON ..> BIL : <<import>>
+CON ..> DRV : <<route>>
+CON ..> OPS : <<route>>
 
-"operator-api" .[dashed].> "stations" : <<use>>
-"operator-api" .[dashed].> "reconciliation" : <<use>>
-"sessions" .[dashed].> "billing" : session settled
-"billing" .[dashed].> "tariffs" : <<use>>
-"driver" .[dashed].> "billing" : <<use>>
-"driver" .[dashed].> "users" : <<use>>
-"operator-api" .[dashed].> "users" : <<use>>
-"sessions" .[dashed].> "realtime" : <<use>>
-"stations" .[dashed].> "realtime" : <<use>>
-"ocpp-gateway" .[dashed].> "packages/shared" : <<use>>
+GW ..> SES : <<import>>
+GW ..> REC : <<import>>
+GW ..> STA : <<import>>
+GW ..> BIL : <<import>>
+SES ..> REC : <<import>>
 
+DRV ..> SES : <<use>>
+DRV ..> BIL : <<use>>
+DRV ..> STA : <<use>>
+OPS ..> SES : <<use>>
+OPS ..> STA : <<use>>
+OPS ..> BIL : <<use>>
+OPS ..> GW : <<use>>
+OPS ..> USR : <<use>>
+USR ..> STA : <<use>>
+BIL ..> SES : <<use>>
+STA ..> REC : <<use>>
+
+REC ..> DB : <<import>>
+DB ..> CFG : <<use>>
+DB ..> PG : SQL
+COM -[hidden]-> DB
+SH -[hidden]-> PG
 @enduml
