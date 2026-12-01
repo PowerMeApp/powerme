@@ -2875,31 +2875,30 @@ paths:
       tags: [platform]
       operationId: listPlatformSessions
       x-roles: [admin]
-      x-status: console
-      x-source: 'GET /api/admin/sessions → ConsoleQueries.sessions'
-      x-owner: Trí
-      x-refs: [UC-ADM-07, FR-19, BR-P05]
-      summary: Nhật ký phiên toàn nền tảng (chỉ đọc)
+      x-status: implemented
+      x-source: 'operator-api/admin-sessions.ts (T151)'
+      x-owner: Khang
+      x-refs: [UC-ADM-07, FR-19, BR-P54]
+      summary: Tìm phiên theo mã phiên hoặc email tài xế (chỉ đọc, T151)
+      description: |
+        `q` toàn chữ số → phiên có mã bằng `q` hoặc email tài xế chứa `q`; còn lại → email chứa `q`
+        (không phân biệt hoa thường, `%` `_` `\` theo nghĩa đen). Thiếu `q` → phiên mới nhất. Mới nhất
+        trước. Lọc `operator_id` / `status` / `payment_mode` / `from` / `to` (Trí): planned, chưa làm —
+        hiện là khoá lạ → 400 `invalid_input`.
       parameters:
-        - name: operator_id
+        - name: q
           in: query
-          schema: { $ref: '#/components/schemas/Id' }
-        - name: status
-          in: query
-          schema: { $ref: '#/components/schemas/SessionStatus' }
-        - name: payment_mode
-          in: query
-          schema: { $ref: '#/components/schemas/PaymentMode' }
-        - $ref: '#/components/parameters/from'
-        - $ref: '#/components/parameters/to'
+          schema: { type: string, minLength: 1, maxLength: 254 }
         - $ref: '#/components/parameters/page'
-        - $ref: '#/components/parameters/pageSize'
+        - name: page_size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 50 }
       responses:
         '200':
           description: Phiên
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/SessionPage' }
+              schema: { $ref: '#/components/schemas/AdminSessionPage' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -2909,11 +2908,11 @@ paths:
       tags: [platform]
       operationId: getPlatformSession
       x-roles: [admin]
-      x-status: console
-      x-source: 'GET /api/admin/sessions/{id} → ConsoleQueries.session'
-      x-owner: Trí
-      x-refs: [UC-ADM-07]
-      summary: Chi tiết một phiên (chỉ đọc; admin không giải quyết phiên của operator)
+      x-status: implemented
+      x-source: 'operator-api/admin-sessions.ts (T151)'
+      x-owner: Khang
+      x-refs: [UC-ADM-07, BR-P54]
+      summary: Chi tiết một phiên + các lần sửa số tiền (chỉ đọc; admin không giải quyết phiên của operator)
       parameters:
         - $ref: '#/components/parameters/sessionId'
       responses:
@@ -2921,10 +2920,67 @@ paths:
           description: Phiên
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/SessionDetail' }
+              schema: { $ref: '#/components/schemas/AdminSessionDetail' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/sessions/{sessionId}/credit-corrections:
+    post:
+      tags: [platform]
+      operationId: createSessionCreditCorrection
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-sessions.ts → SessionCorrectionService.correct (T151)'
+      x-owner: Khang
+      x-refs: [BR-P54, BR-P37, 'R3 Table 13 #11', BR-P18]
+      summary: Sửa số tiền phiên bằng bút toán bù (adjustment dương `session_correction`)
+      description: |
+        Một transaction: khoá phiên → ví → điểm (D9), kiểm trần sau khoá, đảo điểm theo tỉ lệ
+        (BR-P37, cộng dồn; phần không trừ được bỏ qua), ghi một dòng `adjustment` dương. Không sửa
+        `session_debit`, không tạo hoá đơn điều chỉnh. Idempotency-Key **được lưu** trên dòng sổ
+        (UNIQUE, không hết hạn): cùng key + cùng (phiên, số tiền, ghi chú) → 200 body cũ; khác →
+        409 `idempotency_conflict`. Thiếu / sai / lặp header → 400 `invalid_idempotency_key`.
+      parameters:
+        - $ref: '#/components/parameters/sessionId'
+        - $ref: '#/components/parameters/idempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreditCorrectionRequest' }
+      responses:
+        '201':
+          description: Đã ghi lần sửa
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreditCorrectionResult' }
+        '200':
+          description: Gửi lại cùng key + cùng nội dung — kết quả cũ, không ghi gì
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreditCorrectionResult' }
+        '400':
+          description: '`invalid_input` (body sai, trường lạ) · `invalid_idempotency_key`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            `session_not_billed` (không csms_billed / chưa có session_debit) ·
+            `correction_exceeds_debit` · `account_closed` · `idempotency_conflict`
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '503':
+          description: '`billing_unavailable` — CSMS dựng thiếu service billing'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /admin/v1/reconciliation-records:
     get:
@@ -4337,6 +4393,89 @@ components:
         context: { type: [string, 'null'] }
         phase: { type: [string, 'null'] }
         replayed: { type: boolean }
+    AdminSessionItem:
+      description: '`SessionListItem` + trường T151 (tài xế, trạm, tổng đã sửa)'
+      allOf:
+        - $ref: '#/components/schemas/SessionListItem'
+        - type: object
+          required: [driver, site_id, site_name, corrected_vnd]
+          properties:
+            driver:
+              oneOf:
+                - type: object
+                  required: [id, email]
+                  properties:
+                    id: { $ref: '#/components/schemas/Id' }
+                    email: { type: [string, 'null'] }
+                - { type: 'null' }
+            site_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
+            site_name: { type: [string, 'null'] }
+            corrected_vnd: { type: integer, minimum: 0, description: 'Σ các lần sửa (session_correction)' }
+    AdminSessionPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/AdminSessionItem' } }
+    AdminSessionDetail:
+      description: |
+        `AdminSessionItem` + số sửa được và các lần sửa (T151). `meter_values` / `pauses` /
+        `reconciliation_records` của `SessionDetail`: planned, chưa có ở route admin.
+      allOf:
+        - $ref: '#/components/schemas/AdminSessionItem'
+        - type: object
+          required: [cp_started_at, cp_stopped_at, points_earned, correctable_vnd, correction_blocked_reason, corrections]
+          properties:
+            cp_started_at: { $ref: '#/components/schemas/Timestamp' }
+            cp_stopped_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
+            points_earned: { type: [integer, 'null'], description: 'Điểm earn của phiên; null = không có dòng earn' }
+            correctable_vnd: { type: integer, minimum: 0, description: 'debit_vnd − corrected_vnd; 0 khi không sửa được' }
+            correction_blocked_reason:
+              type: [string, 'null']
+              enum: [session_not_billed, account_closed, fully_corrected, null]
+            corrections: { type: array, items: { $ref: '#/components/schemas/CreditCorrection' } }
+    CreditCorrectionRequest:
+      type: object
+      additionalProperties: false
+      required: [amount_vnd, note]
+      properties:
+        amount_vnd: { type: integer, minimum: 1, description: 'Tiền trả lại cho tài xế (VND)' }
+        note: { type: string, description: '10–500 ký tự sau trim; lưu bản đã trim' }
+    CreditCorrection:
+      type: object
+      required: [id, created_at, amount_vnd, balance_after_vnd, created_by, note, points_reversed, points_not_reversed]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        amount_vnd: { type: integer, minimum: 1 }
+        balance_after_vnd: { type: integer }
+        created_by: { $ref: '#/components/schemas/CorrectionActor' }
+        note: { type: string }
+        points_reversed: { type: integer, minimum: 0 }
+        points_not_reversed: { type: integer, minimum: 0, description: 'Điểm cần trừ mà tài khoản không còn (bỏ qua)' }
+    CorrectionActor:
+      type: object
+      required: [id, email]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        email: { type: string }
+    CreditCorrectionResult:
+      description: Lần sửa vừa ghi (hoặc lần cũ khi gửi lại); `corrected_vnd` / `correctable_vnd` tính tới chính lần này
+      type: object
+      required: [id, session_id, amount_vnd, balance_after_vnd, points_reversed, points_not_reversed, corrected_vnd, correctable_vnd, created_by, note, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        session_id: { $ref: '#/components/schemas/Id' }
+        amount_vnd: { type: integer, minimum: 1 }
+        balance_after_vnd: { type: integer }
+        points_reversed: { type: integer, minimum: 0 }
+        points_not_reversed: { type: integer, minimum: 0 }
+        corrected_vnd: { type: integer, minimum: 1 }
+        correctable_vnd: { type: integer, minimum: 0 }
+        created_by: { $ref: '#/components/schemas/CorrectionActor' }
+        note: { type: string }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
     SessionDetail:
       allOf:
         - $ref: '#/components/schemas/SessionListItem'

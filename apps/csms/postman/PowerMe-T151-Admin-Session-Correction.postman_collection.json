@@ -1,0 +1,260 @@
+{
+  "info": {
+    "name": "PowerMe T151 Admin session credit correction (local)",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Secret-free local collection for T151 (contract OPERATOR-ADMIN-API-HOP-DONG.md §3.9a). Use with the T146 empty environment template; enter admin credentials only as private local values. Login stores the token with pm.variables.set (one Collection Runner run). 04 sets correction_key once per run and 05 resends the same key: expect 201 then 200 with the same body. 06 reuses the key with another amount: expect 409 idempotency_conflict. Writes real ledger rows: use the dedicated local database only."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:3000",
+      "type": "string"
+    },
+    {
+      "key": "admin_email",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "admin_password",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "search_q",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "session_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "correction_amount_vnd",
+      "value": "1000",
+      "type": "string"
+    },
+    {
+      "key": "correction_key",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "01 Login admin (private values only)",
+      "request": {
+        "auth": {
+          "type": "noauth"
+        },
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{base_url}}/api/auth/v1/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{admin_email}}\",\n  \"password\": \"{{admin_password}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.variables.set(\"access_token\", pm.response.json().access_token);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Search sessions by id or driver email",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/admin/v1/sessions?q={{search_q}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "const first = pm.response.json().items[0];",
+              "if (first && !pm.variables.get(\"session_id\")) pm.variables.set(\"session_id\", first.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Session detail with corrections",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/api/admin/v1/sessions/{{session_id}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"has correctable_vnd\", () => pm.expect(pm.response.json()).to.have.property(\"correctable_vnd\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 Correct session amount (201)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{correction_key}}"
+          }
+        ],
+        "url": "{{base_url}}/api/admin/v1/sessions/{{session_id}}/credit-corrections",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount_vnd\": {{correction_amount_vnd}},\n  \"note\": \"Postman T151: tra lai tien phien bi tru sai\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.variables.get(\"correction_key\")) pm.variables.set(\"correction_key\", pm.variables.replaceIn(\"{{$guid}}\"));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"201\", () => pm.response.to.have.status(201));",
+              "pm.variables.set(\"first_correction\", pm.response.text());"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 Resend same key and body (200, same body)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{correction_key}}"
+          }
+        ],
+        "url": "{{base_url}}/api/admin/v1/sessions/{{session_id}}/credit-corrections",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount_vnd\": {{correction_amount_vnd}},\n  \"note\": \"Postman T151: tra lai tien phien bi tru sai\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"same body\", () => pm.expect(pm.response.json()).to.eql(JSON.parse(pm.variables.get(\"first_correction\"))));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 Same key, other amount (409 idempotency_conflict)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{correction_key}}"
+          }
+        ],
+        "url": "{{base_url}}/api/admin/v1/sessions/{{session_id}}/credit-corrections",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount_vnd\": 1,\n  \"note\": \"Postman T151: tra lai tien phien bi tru sai\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"409\", () => pm.response.to.have.status(409));",
+              "pm.test(\"idempotency_conflict\", () => pm.expect(pm.response.json().error).to.eql(\"idempotency_conflict\"));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
