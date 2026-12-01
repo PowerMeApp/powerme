@@ -387,11 +387,11 @@ void main() {
           },
         );
         await openLoyalty(tester, fixture);
-        expect(find.text('6000'), findsOneWidget);
+        expect(find.text('6.000'), findsOneWidget);
         final container = loyaltyContainer(tester);
         container.invalidate(loyaltyControllerProvider);
         await tester.pumpAndSettle();
-        expect(find.text('6000'), findsOneWidget);
+        expect(find.text('6.000'), findsOneWidget);
         await tapLoyalty(tester, 'loyalty-refresh');
         await tapLoyalty(tester, 'redeem-points');
         await tester.enterText(find.byKey(const Key('top-up-amount')), '50000');
@@ -400,10 +400,13 @@ void main() {
         await tapLoyalty(tester, 'top-up-create');
         await tester.tap(find.byTooltip('Quay lại'));
         await tester.pumpAndSettle();
-        expect(find.text('$available'), findsOneWidget);
+        expect(
+          find.text(available == 3500 ? '3.500' : '6.000'),
+          findsOneWidget,
+        );
         available = 1234;
         await tapLoyalty(tester, 'loyalty-refresh');
-        expect(find.text('1234'), findsOneWidget);
+        expect(find.text('1.234'), findsOneWidget);
         expect(tester.takeException(), null);
       },
     );

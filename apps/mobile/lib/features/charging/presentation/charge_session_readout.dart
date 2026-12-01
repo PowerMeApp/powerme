@@ -108,15 +108,16 @@ class ChargeSessionReadout extends StatelessWidget {
               progress.meterStopWh == null &&
               progress.connection == ConnectionState.online,
         ),
-        TimeLeftReadout(
-          estimate: progress.timeLeft,
-          copy: copy,
-          usable:
-              !waitingForStop &&
-              progress.meterStopWh == null &&
-              progress.status == SessionState.active &&
-              progress.connection == ConnectionState.online,
-        ),
+        if (!progress.confirmsEnd)
+          TimeLeftReadout(
+            estimate: progress.timeLeft,
+            copy: copy,
+            usable:
+                !waitingForStop &&
+                progress.meterStopWh == null &&
+                progress.status == SessionState.active &&
+                progress.connection == ConnectionState.online,
+          ),
         if (!waitingForStop) ...[
           Text(
             '${copy.text('Mục tiêu', 'Target')}: ${chargeTargetLabel(mode, limit, copy)}',
@@ -174,7 +175,7 @@ class ChargeSessionMetrics extends StatelessWidget {
             Icons.schedule_outlined,
           ),
           MetricItem(
-            copy.text('Tạm tính', 'Estimate'),
+            copy.text('Tạm tính theo số đo', 'Metered estimate'),
             _estimateLabel(progress, copy),
             Icons.payments_outlined,
           ),
@@ -184,7 +185,7 @@ class ChargeSessionMetrics extends StatelessWidget {
           progress.estimatedCostVnd != null) ...[
         const SizedBox(height: 12),
         ValueLine(
-          copy.text('Chi phí (tạm tính, tối đa)', 'Estimated cost (maximum)'),
+          copy.text('Ước tính theo giá tối đa', 'Maximum-tariff estimate'),
           vnd(progress.estimatedCostVnd, copy: copy),
           showDivider: false,
         ),
@@ -312,14 +313,40 @@ class ChargeProgressCard extends StatelessWidget {
               'Charging readings may be out of date.',
             ),
           ),
-        ValueLine(
-          copy.text('Chế độ sạc', 'Charging mode'),
-          chargeModeLabel(progress.billingMode, copy),
-        ),
-        ValueLine(
-          copy.text('Mục tiêu', 'Target'),
-          chargeTargetLabel(progress.billingMode, progress.limitValue, copy),
-        ),
+        if (progress.billingMode == null && progress.limitValue == null)
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: Text(
+              copy.text(
+                'Chế độ và mục tiêu chưa xác định',
+                'Mode and target unknown',
+              ),
+            ),
+            children: [
+              ValueLine(
+                copy.text('Chế độ sạc', 'Charging mode'),
+                chargeModeLabel(progress.billingMode, copy),
+              ),
+              ValueLine(
+                copy.text('Mục tiêu', 'Target'),
+                chargeTargetLabel(
+                  progress.billingMode,
+                  progress.limitValue,
+                  copy,
+                ),
+              ),
+            ],
+          )
+        else ...[
+          ValueLine(
+            copy.text('Chế độ sạc', 'Charging mode'),
+            chargeModeLabel(progress.billingMode, copy),
+          ),
+          ValueLine(
+            copy.text('Mục tiêu', 'Target'),
+            chargeTargetLabel(progress.billingMode, progress.limitValue, copy),
+          ),
+        ],
         ValueLine(
           copy.text('Thời gian đã sạc', 'Elapsed time'),
           chargeElapsedLabel(progress.elapsedSeconds),
@@ -333,16 +360,17 @@ class ChargeProgressCard extends StatelessWidget {
               progress.meterStopWh == null &&
               progress.connection == ConnectionState.online,
         ),
-        TimeLeftReadout(
-          estimate: progress.timeLeft,
-          copy: copy,
-          usable:
-              !stopped &&
-              progress.status == SessionState.active &&
-              progress.connection == ConnectionState.online,
-        ),
+        if (!progress.confirmsEnd)
+          TimeLeftReadout(
+            estimate: progress.timeLeft,
+            copy: copy,
+            usable:
+                !stopped &&
+                progress.status == SessionState.active &&
+                progress.connection == ConnectionState.online,
+          ),
         ValueLine(
-          copy.text('Chi phí tạm tính', 'Estimated cost'),
+          copy.text('Tạm tính theo số đo', 'Metered cost estimate'),
           _estimateLabel(progress, copy),
         ),
         ValueLine(
@@ -355,7 +383,7 @@ class ChargeProgressCard extends StatelessWidget {
         ),
         if (progress.supportsCostEstimate && progress.estimatedCostVnd != null)
           ValueLine(
-            copy.text('Chi phí (tạm tính, tối đa)', 'Estimated cost (maximum)'),
+            copy.text('Ước tính theo giá tối đa', 'Maximum-tariff estimate'),
             vnd(progress.estimatedCostVnd, copy: copy),
           ),
         ValueLine(
@@ -397,7 +425,10 @@ String _status(AppCopy copy, SessionState status) => switch (status) {
   SessionState.pending => copy.text('Chờ bắt đầu', 'Waiting to start'),
   SessionState.active => copy.text('Đang sạc', 'Charging'),
   SessionState.paused => copy.text('Tạm dừng', 'Paused'),
-  SessionState.stopping => copy.text('Đang dừng', 'Stopping'),
+  SessionState.stopping => copy.text(
+    'Chờ trụ xác nhận dừng',
+    'Waiting for charger stop confirmation',
+  ),
   SessionState.closed => copy.text('Đã dừng', 'Stopped'),
   SessionState.reconciled => copy.text('Đã đối soát', 'Reconciled'),
   SessionState.review => copy.text('Đang chờ kiểm tra', 'Under review'),

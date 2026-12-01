@@ -63,6 +63,48 @@ class ChargeStatementCard extends StatelessWidget {
             child: StatusBadge(copy.text('Đã quyết toán', 'Settled')),
           ),
           const SizedBox(height: 12),
+          HeroCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  copy.text('Tín dụng đã trừ', 'Credit debited'),
+                  style: type.labelLarge,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  vnd(posted.amountVnd, copy: copy),
+                  style: type.headlineLarge?.copyWith(
+                    color: PowerMeColors.gold,
+                  ),
+                ),
+                const Divider(height: 24),
+                ValueLine(
+                  copy.text('Điểm nhận được', 'Points earned'),
+                  localeNumber(posted.earnedPoints, copy),
+                  showDivider: false,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          HeroCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  copy.text('Điện năng quyết toán', 'Settled energy'),
+                  style: type.labelLarge,
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  chargeEnergyLabel(posted.energyWh, copy),
+                  style: type.titleLarge?.copyWith(color: PowerMeColors.teal),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
           InfoCard(
             spacing: 0,
             children: [
@@ -84,45 +126,6 @@ class ChargeStatementCard extends StatelessWidget {
               ValueLine(
                 copy.text('Ngày lập', 'Posted'),
                 ictDateTime(posted.createdAt),
-                showDivider: false,
-              ),
-            ],
-          ),
-          HeroCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  copy.text('Điện năng quyết toán', 'Settled energy'),
-                  style: type.labelLarge,
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  chargeEnergyLabel(posted.energyWh, copy),
-                  style: type.headlineLarge?.copyWith(
-                    color: PowerMeColors.teal,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          InfoCard(
-            spacing: 0,
-            children: [
-              Text(
-                copy.text('Tín dụng đã trừ', 'Credit debited'),
-                style: type.labelLarge,
-              ),
-              const SizedBox(height: 4),
-              Text(
-                vnd(posted.amountVnd, copy: copy),
-                style: type.headlineSmall?.copyWith(color: PowerMeColors.gold),
-              ),
-              const Divider(height: 24),
-              ValueLine(
-                copy.text('Điểm nhận được', 'Points earned'),
-                '${posted.earnedPoints}',
                 showDivider: false,
               ),
             ],

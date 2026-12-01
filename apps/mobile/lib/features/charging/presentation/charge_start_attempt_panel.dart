@@ -250,16 +250,21 @@ class _ChargeStartAttemptPanelState
                 ),
                 Text(
                   copy.text(
-                    'Tín dụng không đủ cho mục tiêu đã chọn',
-                    'Credit does not cover the selected target',
+                    cap == 0
+                        ? 'Tín dụng không đủ để bắt đầu sạc'
+                        : 'Tín dụng không đủ cho mục tiêu đã chọn',
+                    cap == 0
+                        ? 'Insufficient credit to start charging'
+                        : 'Credit does not cover the selected target',
                   ),
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
-                ValueLine(
-                  copy.text('Mục tiêu được đề xuất', 'Suggested target'),
-                  chargeTargetLabel(request.mode, cap, copy),
-                  showDivider: false,
-                ),
+                if (cap > 0)
+                  ValueLine(
+                    copy.text('Mục tiêu được đề xuất', 'Suggested target'),
+                    chargeTargetLabel(request.mode, cap, copy),
+                    showDivider: false,
+                  ),
                 if (sameVehicle && cap > 0)
                   FilledButton(
                     key: const Key('qr-accept-charge-limit'),
@@ -280,10 +285,21 @@ class _ChargeStartAttemptPanelState
                       'Select the original vehicle to accept this limit.',
                     ),
                   ),
-                OutlinedButton(
-                  onPressed: () => context.push('/credit/top-up'),
-                  child: Text(copy.text('Nạp thêm tín dụng', 'Top up credit')),
-                ),
+                if (cap == 0)
+                  FilledButton(
+                    key: const Key('charge-zero-cap-top-up'),
+                    onPressed: () => context.push('/credit/top-up'),
+                    child: Text(
+                      copy.text('Nạp thêm tín dụng', 'Top up credit'),
+                    ),
+                  )
+                else
+                  OutlinedButton(
+                    onPressed: () => context.push('/credit/top-up'),
+                    child: Text(
+                      copy.text('Nạp thêm tín dụng', 'Top up credit'),
+                    ),
+                  ),
                 if (view.canEdit && sameVehicle)
                   TextButton(
                     key: const Key('qr-edit-charge'),
@@ -436,8 +452,8 @@ String _startMessage(ChargeStartState view, AppCopy copy) {
     ),
     ChargeStartOutcome.requiresConfirmation when snapshot?.maxLimitValue == 0 =>
       copy.text(
-        'Tín dụng hiện tại không đủ cho hạn mức dương.',
-        'Current credit cannot cover a positive target.',
+        'Tín dụng hiện tại không đủ để bắt đầu sạc. Hãy nạp thêm tín dụng.',
+        'Insufficient credit to start charging. Please top up credit.',
       ),
     ChargeStartOutcome.requiresConfirmation => copy.text(
       'Tín dụng sạc chỉ đủ cho hạn mức thấp hơn. Xác nhận để dùng hạn mức bên dưới.',

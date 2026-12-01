@@ -93,7 +93,7 @@ class ApiStationDetailScreen extends ConsumerWidget {
           const SizedBox(height: 16),
           _StationTariff(id: id, copy: copy),
           const SizedBox(height: 16),
-          FilledButton.icon(
+          OutlinedButton.icon(
             key: const Key('station-scan-qr'),
             onPressed: () => context.go('/scan'),
             icon: const Icon(Icons.qr_code_scanner_rounded),
@@ -103,41 +103,49 @@ class ApiStationDetailScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 12),
-          if (destination != null &&
-              destination.valid &&
-              !kIsWeb &&
-              (defaultTargetPlatform == TargetPlatform.android ||
-                  defaultTargetPlatform == TargetPlatform.iOS)) ...[
-            StationMapsButton(
-              key: ValueKey((vehicle, id, destination)),
-              destination: destination,
-              copy: copy,
-            ),
-            const SizedBox(height: 12),
-          ],
-          if (ref.watch(navigationAvailableProvider) &&
-              destination?.valid == true) ...[
-            FilledButton.icon(
-              key: const Key('station-navigation'),
-              onPressed: () => context.go(
-                '/navigation',
-                extra: NavigationTarget(
-                  scope: session.scope,
-                  vehicleId: vehicle,
-                  station: selected,
-                  includeVinFastOnly: ref
-                      .read(discoveryContextProvider)
-                      .includeVinFastOnly,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _StationRoutePanel(
+                key: ValueKey((vehicle, id)),
+                station: selected,
+              ),
+              if (ref.watch(navigationAvailableProvider) &&
+                  destination?.valid == true) ...[
+                FilledButton.icon(
+                  key: const Key('station-navigation'),
+                  onPressed: () => context.go(
+                    '/navigation',
+                    extra: NavigationTarget(
+                      scope: session.scope,
+                      vehicleId: vehicle,
+                      station: selected,
+                      includeVinFastOnly: ref
+                          .read(discoveryContextProvider)
+                          .includeVinFastOnly,
+                    ),
+                  ),
+                  icon: const Icon(Icons.navigation_outlined),
+                  label: Text(
+                    copy.text('Dẫn đường trong ứng dụng', 'Navigate in app'),
+                  ),
                 ),
-              ),
-              icon: const Icon(Icons.navigation_outlined),
-              label: Text(
-                copy.text('Dẫn đường trong ứng dụng', 'Navigate in app'),
-              ),
-            ),
-            const SizedBox(height: 12),
-          ],
-          _StationRoutePanel(key: ValueKey((vehicle, id)), station: selected),
+                const SizedBox(height: 12),
+              ],
+              if (destination != null &&
+                  destination.valid &&
+                  !kIsWeb &&
+                  (defaultTargetPlatform == TargetPlatform.android ||
+                      defaultTargetPlatform == TargetPlatform.iOS)) ...[
+                StationMapsButton(
+                  key: ValueKey((vehicle, id, destination)),
+                  destination: destination,
+                  copy: copy,
+                ),
+                const SizedBox(height: 12),
+              ],
+            ],
+          ),
           const SizedBox(height: 8),
           DiscoveryHeading(
             copy.text('Cổng tương thích', 'Compatible connectors'),
@@ -187,18 +195,18 @@ class ApiStationDetailScreen extends ConsumerWidget {
                   updatedLabel(connector.updatedAt, copy),
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
-                if (connector.status != StationStatus.available)
+                if (connector.waitAtArrival?.hasRange == true)
+                  ArrivalWaitReadout(
+                    estimate: connector.waitAtArrival,
+                    copy: copy,
+                  )
+                else if (connector.status != StationStatus.available)
                   TimeLeftReadout(
                     estimate: connector.timeLeft,
                     copy: copy,
                     usable:
                         connector.quality == DataQuality.observed &&
                         connector.status == StationStatus.inUse,
-                  ),
-                if (connector.waitAtArrival != null)
-                  ArrivalWaitReadout(
-                    estimate: connector.waitAtArrival,
-                    copy: copy,
                   ),
                 if (reported.contains(connector.id))
                   Text(copy.text('Cổng đã được báo lỗi', 'Reported issue')),
@@ -288,10 +296,7 @@ class _StationRoutePanelState extends ConsumerState<_StationRoutePanel> {
               copy: copy,
             ),
             const SizedBox(height: 12),
-            HeroCard(
-              padding: const EdgeInsets.all(14),
-              child: _RouteSummary(routeValue, copy),
-            ),
+            _RouteSummary(routeValue, copy),
             originPicker,
           ],
         ),
@@ -316,7 +321,7 @@ class _StationRoutePanelState extends ConsumerState<_StationRoutePanel> {
           ),
           Text(roadDisclosure(copy)),
           if (!loading && !failed)
-            FilledButton.icon(
+            OutlinedButton.icon(
               key: const Key('request-station-route'),
               onPressed: roads.active == null ? () => request(input) : null,
               icon: const Icon(Icons.directions_outlined),

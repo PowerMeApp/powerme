@@ -100,16 +100,15 @@ class LoyaltyController extends Notifier<LoyaltyView> {
     unawaited(_loadHistory());
   }
 
-  void historyPage(int page) {
+  void loadMoreHistory() {
     if (!_canRead ||
         _historyRequest != null ||
-        page < 1 ||
-        page > 100000 ||
-        page == _history?.page ||
-        (page > 1 && page > (_history?.pageCount ?? 1))) {
+        _historyUnavailable ||
+        _history?.hasNext != true ||
+        _history!.page >= 100000) {
       return;
     }
-    _page = page;
+    _page = _history!.page + 1;
     unawaited(_loadHistory());
   }
 
@@ -147,7 +146,14 @@ class LoyaltyController extends Notifier<LoyaltyView> {
       final result = await request.result;
       if (_owned(scope) && _historyRequest == request) {
         if (result.page != page) throw StateError('Unexpected history page.');
-        _history = result;
+        final ids = <String>{};
+        final rows = [if (page > 1) ...?_history?.items, ...result.items];
+        _history = LoyaltyTransactionPage(
+          items: List.unmodifiable(rows.where((row) => ids.add(row.id))),
+          page: result.page,
+          pageSize: result.pageSize,
+          total: result.total,
+        );
       }
     } catch (_) {
       if (_owned(scope) && _historyRequest == request) {
