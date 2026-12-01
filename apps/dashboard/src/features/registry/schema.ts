@@ -4,14 +4,11 @@
  * rated power in kW.
  */
 import { z } from 'zod';
-import { optionalKw, serialField } from '../chargePoints/onboardSchema';
-import { MAX_MODEL } from './format';
-
+import { serialField } from '../chargePoints/onboardSchema';
 export const registerSchema = z.object({
   serial_number: serialField,
-  model: z.string().trim().max(MAX_MODEL, `Dòng máy tối đa ${MAX_MODEL} ký tự`),
-  rated_power_kw: optionalKw('Công suất phải là số lớn hơn 0'),
+  model_code: z.string().min(1, 'Chọn model Ruihua'),
+  site_id: z.string().regex(/^[1-9][0-9]*$/, 'Chọn trạm được giao'),
 });
-
 export type RegisterForm = z.input<typeof registerSchema>;
 export type RegisterValues = z.output<typeof registerSchema>;

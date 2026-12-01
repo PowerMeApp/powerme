@@ -38,7 +38,7 @@ const DASH = { secret: new Uint8Array(randomBytes(32)), issuer: 'be44', audience
 const DRIVER = { secret: new Uint8Array(randomBytes(32)), issuer: 'be44d', audience: 'app' };
 const SERIAL = 'BE44-0001';
 const REGISTER = '/api/admin/v1/charge-points';
-const ONBOARD = '/api/operator/v1/charge-points/onboard';
+const activate = (id: string) => `/api/operator/v1/charge-points/${id || '999999'}/activate`;
 const UNASSIGNED = '/api/operator/v1/charge-points/unassigned';
 const credentialPath = (id: string) => `/api/operator/v1/charge-points/${id}/credential`;
 
@@ -66,15 +66,6 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
     const text = await r.text();
     return { status: r.status, headers: r.headers, text, body: text ? JSON.parse(text) : null };
   }
-  const onboardBody = (siteKey: string) => ({
-    serial_number: SERIAL,
-    site_id: Number(ids[siteKey]),
-    connectors: [
-      { connector_no: 1 },
-      { connector_no: 2, connector_type: 'ccs2', max_power_kw: 60 },
-    ],
-  });
-
   beforeAll(async () => {
     const keep = (m: unknown) => void logs.push(String(m));
     Logger.overrideLogger({ log: keep, warn: keep, error: keep });
@@ -173,7 +164,7 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
   it('401 without a token (before body and query checks), 403 for the wrong surface', async () => {
     expect((await call('POST', REGISTER, undefined, { serial_number: SERIAL })).status).toBe(401);
     expect((await call('GET', `${REGISTER}?page=x`)).status).toBe(401);
-    expect((await call('POST', ONBOARD, undefined, onboardBody('siteA'))).status).toBe(401);
+    expect((await call('POST', activate(cpId), undefined, {})).status).toBe(401);
     for (const who of ['staffa', 'techa', 'driver']) {
       expect((await call('POST', REGISTER, tokens[who], { serial_number: SERIAL })).status).toBe(
         403,
@@ -181,7 +172,7 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
       expect((await call('GET', REGISTER, tokens[who])).status).toBe(403);
     }
     for (const who of ['admin', 'driver'])
-      expect((await call('POST', ONBOARD, tokens[who], onboardBody('siteA'))).status).toBe(403);
+      expect((await call('POST', activate(cpId), tokens[who], {})).status).toBe(403);
     expect(Number((await q('SELECT count(*) AS n FROM charge_points'))[0].n)).toBe(0);
   });
 
@@ -189,8 +180,8 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
     const put = await call('PUT', REGISTER, tokens['admin'], {});
     expect(put.status).toBe(405);
     expect(put.headers.get('allow')).toBe('GET, POST, OPTIONS');
-    expect((await call('GET', ONBOARD, tokens['staffa'])).status).toBe(405);
-    expect((await call('POST', `${ONBOARD}?x=1`, tokens['staffa'], {})).status).toBe(400);
+    expect((await call('GET', activate(cpId), tokens['staffa'])).status).toBe(405);
+    expect((await call('POST', `${activate(cpId)}?x=1`, tokens['staffa'], {})).status).toBe(400);
     const bad = await call('POST', REGISTER, tokens['admin'], { serial_number: 'a:b' });
     expect(bad.status).toBe(400);
     expect(bad.body.error).toBe('invalid_input');
@@ -200,8 +191,7 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
       const long = await call('POST', REGISTER, tokens['admin'], { serial_number });
       expect([long.status, long.body.error]).toEqual([400, 'invalid_input']);
     }
-    const extra = await call('POST', ONBOARD, tokens['staffa'], {
-      ...onboardBody('siteA'),
+    const extra = await call('POST', activate(cpId), tokens['staffa'], {
       staff_user_id: 1,
     });
     expect(extra.status).toBe(400);
@@ -221,48 +211,47 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
       expect((await call('GET', `${REGISTER}?${query}`, tokens['admin'])).status).toBe(400);
   });
 
-  it('409 serial_not_registered before the Admin step', async () => {
-    const r = await call('POST', ONBOARD, tokens['staffa'], onboardBody('siteA'));
-    expect(r.status).toBe(409);
-    expect(r.body.error).toBe('serial_not_registered');
+  it('removed onboard and missing assigned pillar are both 404', async () => {
+    expect(
+      (await call('POST', '/api/operator/v1/charge-points/onboard', tokens['staffa'], {})).status,
+    ).toBe(404);
+    expect((await call('POST', activate(cpId), tokens['staffa'], {})).status).toBe(404);
   });
 
   it('201 Admin registers the serial (actor from the token), 409 on a second register', async () => {
     const r = await call('POST', REGISTER, tokens['admin'], {
       serial_number: SERIAL,
-      model: 'D1-120',
-      rated_power_kw: 120,
+      model_code: 'RHDC120K-D1',
+      site_id: Number(ids['siteA']),
     });
     expect(r.status).toBe(201);
     expect(r.headers.get('cache-control')).toBe('no-store');
     expect(r.body).toMatchObject({
       serial_number: SERIAL,
-      model: 'D1-120',
+      model: 'RHDC120K-D1',
       rated_power_kw: 120,
       lifecycle: 'registered',
       display_code: null,
       is_online: false,
-      operator: null,
-      site: null,
+      operator: { id: ids['opA'] },
+      site: { id: ids['siteA'] },
     });
     expect(r.body.id).toMatch(/^[1-9][0-9]*$/);
     expect(logs.some((l) => l.includes(`by admin ${ids['admin']}`))).toBe(true);
-    const again = await call('POST', REGISTER, tokens['admin'], { serial_number: SERIAL });
+    cpId = r.body.id;
+    const again = await call('POST', REGISTER, tokens['admin'], {
+      serial_number: SERIAL,
+      model_code: 'RHDC120K-D1',
+      site_id: Number(ids['siteA']),
+    });
     expect(again.status).toBe(409);
     expect(again.body.error).toBe('serial_already_registered');
   });
 
-  it("403 site_of_other_operator: staff of Operator B cannot onboard onto Operator A's site", async () => {
-    const r = await call('POST', ONBOARD, tokens['staffb'], onboardBody('siteA'));
-    expect(r.status).toBe(403);
-    expect(r.body.error).toBe('site_of_other_operator');
-    const missing = await call('POST', ONBOARD, tokens['staffa'], {
-      ...onboardBody('siteA'),
-      site_id: 999999,
-    });
-    expect(missing.status).toBe(404);
-    expect(missing.body.error).toBe('site_not_found');
-    expect((await q('SELECT lifecycle FROM charge_points'))[0].lifecycle).toBe('registered');
+  it('hides assigned pillars from other operators', async () => {
+    expect((await call('POST', activate(cpId), tokens['staffb'], {})).status).toBe(404);
+    expect((await call('GET', UNASSIGNED, tokens['staffb'])).body.total).toBe(0);
+    expect((await call('GET', UNASSIGNED, tokens['techa'])).body.items[0].id).toBe(cpId);
   });
 
   it('201 staff onboards onto its own site; the credential is returned once and only hashed', async () => {
@@ -281,7 +270,7 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
     process.env['SIMULATOR_HMI_URL'] = `http://127.0.0.1:${(sim.address() as AddressInfo).port}`;
     let r;
     try {
-      r = await call('POST', ONBOARD, tokens['techa'], onboardBody('siteA'));
+      r = await call('POST', activate(cpId), tokens['techa'], {});
     } finally {
       if (prev === undefined) delete process.env['SIMULATOR_HMI_URL'];
       else process.env['SIMULATOR_HMI_URL'] = prev;
@@ -293,7 +282,7 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
     expect(seen[0]!.url).toBe('/api/stations/pending');
     expect(JSON.parse(seen[0]!.body)).toMatchObject({
       username: SERIAL,
-      spec: 'dc120:120/60',
+      spec: 'dc120:120/120',
       code: 'PM-D1-HCM-0001',
     });
     expect(seen[0]!.body).not.toContain('password');
@@ -317,14 +306,18 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
     expect(cp.h).toMatch(/^scrypt\$/);
     expect(cp.h).not.toContain(password);
 
-    const again = await call('POST', ONBOARD, tokens['staffa'], onboardBody('siteA'));
+    const again = await call('POST', activate(cpId), tokens['staffa'], {});
     expect(again.status).toBe(409);
     expect(again.body.error).toBe('already_onboarded');
     expect(again.text).not.toContain(password);
   });
 
   it('GET registry: paged, filtered by lifecycle, with Operator and site, never the credential', async () => {
-    await call('POST', REGISTER, tokens['admin'], { serial_number: 'BE44-0002' });
+    await call('POST', REGISTER, tokens['admin'], {
+      serial_number: 'BE44-0002',
+      model_code: 'RHDC60K-D1',
+      site_id: Number(ids['siteA']),
+    });
     const all = await call('GET', REGISTER, tokens['admin']);
     expect(all.status).toBe(200);
     expect(all.body).toMatchObject({ total: 2, page: 1, page_size: 50 });
@@ -352,7 +345,7 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
     expect(await serials('be44-000')).toEqual(['BE44-0002', SERIAL]);
     expect(await serials('BE44-0002')).toEqual(['BE44-0002']);
     expect(await serials('pm-d1-hcm')).toEqual([SERIAL]);
-    expect(await serials('d1-1')).toEqual([SERIAL]); // model D1-120
+    expect(await serials('RHDC120')).toEqual([SERIAL]); // model D1-120
     expect(await serials('0001')).toEqual([]); // prefix, not substring
     expect(await serials('BE44%')).toEqual([]);
     expect(await serials('BE44_0001')).toEqual([]);
@@ -370,9 +363,9 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
     expect(r.body.items[0]).toMatchObject({
       serial_number: 'BE44-0002',
       lifecycle: 'registered',
-      site: null,
+      site: { id: ids['siteA'] },
     });
-    expect((await call('GET', `${UNASSIGNED}?q=be44-0002`, tokens['staffb'])).body.total).toBe(1);
+    expect((await call('GET', `${UNASSIGNED}?q=be44-0002`, tokens['staffb'])).body.total).toBe(0);
     expect((await call('GET', `${UNASSIGNED}?q=${SERIAL}`, tokens['staffb'])).body.total).toBe(0);
   });
 
@@ -421,5 +414,25 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
     expect(reissued).not.toBe('');
     expect(logs.join('\n')).not.toContain(password);
     expect(logs.join('\n')).not.toContain(reissued);
+  });
+  it('T172 assigns a legacy registered serial once; two technicians activating it get one credential', async () => {
+    await q(
+      "INSERT INTO charge_points(serial_number,lifecycle) VALUES('T172-LEGACY','registered')",
+    );
+    const assigned = await call('POST', REGISTER, tokens['admin'], {
+      serial_number: 'T172-LEGACY',
+      site_id: Number(ids['siteA']),
+      model_code: 'RHDC60K-D1',
+    });
+    expect(assigned.status).toBe(201);
+    const path = activate(assigned.body.id);
+    const replies = await Promise.all(
+      ['staffa', 'techa'].map((who) => call('POST', path, tokens[who], {})),
+    );
+    expect(replies.map((x) => x.status).sort()).toEqual([201, 409]);
+    expect(replies.filter((x) => x.body.password)).toHaveLength(1);
+    expect(
+      await q('SELECT 1 FROM connectors WHERE charge_point_id=$1', [assigned.body.id]),
+    ).toHaveLength(2);
   });
 });

@@ -41,7 +41,6 @@ import type {
   LoginResponse,
   NetworkChargePointPage,
   NetworkQuery,
-  OnboardRequest,
   OnboardResult,
   OperatorFaultList,
   PlatformOperatorPage,
@@ -353,8 +352,12 @@ export const api = createApi({
     // Screen 19 (FE-02, UC-OPS-01): the Operator's Charging Stations for the station picker, and
     // the onboarding itself. A new charge point shows on screens 17 / 18 as awaiting connection.
     operatorSites: b.query<SitePage, void>({ query: () => 'operator/v1/sites?page_size=100' }),
-    onboardChargePoint: b.mutation<OnboardResult, OnboardRequest>({
-      query: (body) => ({ url: 'operator/v1/charge-points/onboard', method: 'POST', body }),
+    onboardChargePoint: b.mutation<OnboardResult, string>({
+      query: (id) => ({
+        url: `operator/v1/charge-points/${id}/activate`,
+        method: 'POST',
+        body: {},
+      }),
       invalidatesTags: ['ChargePoint', 'Summary', 'Unassigned', 'Registry'],
     }),
     // Serials the admin registered that are not onboarded yet ("Chờ đưa vào vận hành").

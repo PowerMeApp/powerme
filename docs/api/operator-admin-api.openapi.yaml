@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.10.0
+  version: 0.11.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -354,31 +354,24 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
-  /operator/v1/charge-points/onboard:
+  /operator/v1/charge-points/{chargePointId}/activate:
     post:
       tags: [onboarding]
-      operationId: onboardChargePoint
+      operationId: activateChargePoint
       x-roles: [operator_staff]
       x-status: implemented
-      x-source: 'operator-api/charge-point-onboarding.ts (BE-44) → ChargePointOnboardingService.onboard (WF-05, T119); actor = staff của token'
-      x-owner: 'Trí (route, BE-44) · Ân (service, T119)'
-      x-refs: [UC-OPS-01, FR-09, 'STM-3 #2', SD-5a, ADR-0011]
-      summary: Onboard một serial đã đăng ký vào site của mình, nhận credential một lần
+      x-refs: [UC-OPS-01, FR-09, 'STM-3 #2', T172]
+      summary: Kích hoạt trụ đã được Admin giao cho đơn vị
       description: |
-        BE-44: đường dẫn có `/onboard` (cùng console `/api/operator/charge-points/onboard`), thay cho
-        `POST /operator/v1/charge-points` của bản nháp. Body, kiểm tra và mã lỗi như console T119;
-        actor là user của token (manager và technician đều được), operator đọc từ DB (RolesGuard),
-        không từ body. Không có rate limit riêng (service không có). Query string → 400.
-        Serial phải đã được Admin đăng ký (`registered`). Tạo 1–2 súng `Unavailable`, đổi vòng đời
-        sang `awaiting_connection`, sinh mật khẩu Basic Auth 24 ký tự, chỉ lưu băm scrypt và
-        **trả mật khẩu đúng một lần** trong response này. Response có `Cache-Control: no-store`.
-        Không idempotent theo kiểu phát lại: gọi lại cùng serial → 409 `already_onboarded`, mật
-        khẩu không hiện lại; cấp mật khẩu mới qua `POST /operator/v1/charge-points/{id}/credential`.
+        Site, model và súng lấy từ đăng ký của Admin. Trả mật khẩu một lần.
+        Trụ ở awaiting_connection đến khi thiết bị xác thực và BootNotification được chấp nhận.
+      parameters:
+        - $ref: '#/components/parameters/chargePointId'
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/OnboardRequest' }
+            schema: { type: object, additionalProperties: false, properties: {} }
       responses:
         '201':
           description: Đã onboard; credential hiện một lần
@@ -391,17 +384,17 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403':
-          description: '`forbidden` (role), `site_of_other_operator` (site thuộc operator khác, SD-5a)'
+          description: 'Sai vai trò'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '404':
-          description: '`site_not_found`'
+          description: '`charge_point_not_found` (kể cả khác đơn vị)'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '409':
-          description: '`serial_not_registered`, `already_onboarded`'
+          description: '`already_onboarded`'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -416,8 +409,7 @@ paths:
       x-refs: [UC-OPS-01]
       summary: Số seri đã đăng ký nhưng chưa đưa vào vận hành
       description: |
-        Trụ `registered` chưa gắn trạm: chưa thuộc đơn vị vận hành nào, nên mọi nhân viên vận hành đều
-        thấy để nhận (như gõ số seri vốn đã làm được). Mới nhất trước. Key query khác `q`, `page`, `page_size` → 400.
+        Chỉ trả trụ registered tại các site thuộc đơn vị của nhân viên.
       parameters:
         - name: q
           in: query
@@ -3992,25 +3984,6 @@ components:
         connector_no: { type: integer, enum: [1, 2] }
         connector_type: { type: string, enum: [ccs2, chademo, gbt, type2] }
         max_power_kw: { type: [number, 'null'], exclusiveMinimum: 0 }
-    OnboardRequest:
-      type: object
-      additionalProperties: false
-      required: [serial_number, site_id]
-      description: |
-        QA-17: trụ đăng ký theo model (`model_code`) thì bỏ `connectors` được: CSMS sinh `connector_count`
-        súng `connector_type`, mỗi súng tối đa `rated_power_kw` của model. Nếu gửi thì phải khớp model
-        (đúng số súng, đúng loại đầu nối, kW không vượt công suất trụ), sai → 400 `invalid_input`. Trụ
-        khai model tự do (trước QA-17) vẫn bắt buộc 1–2 súng.
-      properties:
-        serial_number: { type: string, pattern: '^[A-Za-z0-9._-]{3,25}$' }
-        site_id:
-          type: integer
-          minimum: 1
-          description: 'Code hiện tại (parseOnboardBody) chỉ nhận số nguyên, không nhận Id dạng chuỗi (FE-02)'
-        connectors:
-          type: array
-          maxItems: 2
-          items: { $ref: '#/components/schemas/ConnectorInput' }
     OnboardResult:
       type: object
       required: [charge_point_id, display_code, lifecycle, ocpp_url, identity, password]
@@ -4129,11 +4102,10 @@ components:
     RegisterDeviceRequest:
       type: object
       additionalProperties: false
-      required: [serial_number]
+      required: [serial_number, model_code, site_id]
       properties:
         serial_number: { type: string, pattern: '^[A-Za-z0-9._-]{3,25}$' }
-        model: { type: [string, 'null'], maxLength: 20 }
-        rated_power_kw: { type: [number, 'null'], exclusiveMinimum: 0 }
+        site_id: {type: integer, minimum: 1}
         model_code:
           type: string
           pattern: '^[A-Za-z0-9._-]{2,20}$'

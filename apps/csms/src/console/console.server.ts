@@ -125,8 +125,8 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
             lifecycle: r.lifecycle,
           };
         },
-        onboardChargePoint: async (staffId, input) => {
-          const r = await this.onboardingService().onboard(staffId, input);
+        activateChargePoint: async (staffId, id) => {
+          const r = await this.onboardingService().activate(staffId, id);
           return {
             charge_point_id: r.chargePointId,
             display_code: r.displayCode,

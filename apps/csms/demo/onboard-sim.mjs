@@ -1,29 +1,7 @@
 /**
- * DS-09 / DS-10 (WF-05, T119): onboard the seeded charge point SIM-0005 through the console HTTP
- * route and bring it into service with the returned credential — no ALLOW_LEGACY_NO_CREDENTIAL
- * involved, because SIM-0005 gets a credential at onboarding and a charge point with a credential
- * is always checked.
- *
- * Run while `npm run demo` is up (it sets CONSOLE_ACTOR_ADMIN_ID / CONSOLE_ACTOR_STAFF_ID):
- *   node apps/csms/demo/onboard-sim.mjs [--console http://127.0.0.1:3000] [--url ws://localhost:9000/ocpp]
- *                                       [--site-id N] [--hold-s 60] [--show-password]
- *                                       [--serial SIM-0006 --register]
- *
- * Onboarding works once per charge point, so a shared environment (staging) needs a fresh serial
- * for every rehearsal: `--serial <new serial> --register` first adds it to the device registry
- * through `POST /api/admin/charge-points` (the Admin step of UC-ADM-03, STM-3 #1) and then runs the
- * same steps on it. Without `--register` the serial must already be `registered` (seed: SIM-0005).
- *
- * Steps:
- *   DS-10b  POST onboard for a serial that is NOT in the registry (SIM-9999) → expect 409
- *   DS-09a  POST /api/operator/charge-points/onboard for SIM-0005 → 201 {ocpp_url, identity, password}
- *   DS-10a  scripted-station ds-10: SIM-0005 with a wrong password → expect 401 (CSMS logs the rejection)
- *   DS-09b  scripted-station ds-09 with CP_PASSWORD = the returned password → Boot, connectors Available
- *   check   GET /api/admin/stations until SIM-0005 is in_service with 2 connectors Available
- *
- * The site id is read from the demo DB (site HCM-DEMO-01) unless --site-id is given. The password
- * is printed masked unless --show-password. Onboarding works once per charge point: to repeat the
- * demo, `npm run demo:reset -w @powerme/csms`.
+ * WF-05 local: node demo/onboard-sim.mjs [--serial SIM-0006] [--site-id 1].
+ * Register a fresh serial (or assign a legacy registered serial), activate it and boot
+ * the simulated device using the returned credential. Requires the local demo console.
  */
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -42,7 +20,6 @@ const OCPP_URL = opt('url', 'ws://localhost:9000/ocpp');
 const HOLD_S = opt('hold-s', '60');
 const SHOW = argv.includes('--show-password');
 const SERIAL = opt('serial', 'SIM-0005');
-const REGISTER = argv.includes('--register');
 const UNKNOWN_SERIAL = 'SIM-9999';
 
 const log = (m) => console.log(`[ds-09] ${m}`);
@@ -72,28 +49,23 @@ async function siteId() {
 }
 
 /** Admin registry step (UC-ADM-03): add the serial to the device registry → lifecycle `registered`. */
-async function register(serialNumber) {
+async function register(serialNumber, site) {
   const res = await fetch(`${CONSOLE}/api/admin/charge-points`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ serial_number: serialNumber, model: 'D1-120', rated_power_kw: 120 }),
+    body: JSON.stringify({ serial_number: serialNumber, model_code: 'RHDC120K-D1', site_id: site }),
   });
   return { status: res.status, body: await res.json() };
 }
 
-async function onboard(serialNumber, site) {
-  const res = await fetch(`${CONSOLE}/api/operator/charge-points/onboard`, {
+async function activate(id) {
+  const res = await fetch(`${CONSOLE}/api/operator/charge-points/${id}/activate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      serial_number: serialNumber,
-      site_id: site,
-      connectors: [{ connector_no: 1 }, { connector_no: 2 }],
-    }),
+    body: '{}',
   });
   return { status: res.status, body: await res.json() };
 }
-
 function station(scenario, env, extra = []) {
   return new Promise((resolve) => {
     const child = spawn(
@@ -117,23 +89,21 @@ async function main() {
   const site = await siteId();
   log(`console ${CONSOLE}, site HCM-DEMO-01 = id ${site}`);
 
-  // DS-10b: unregistered serial → 409
-  const unknown = await onboard(UNKNOWN_SERIAL, site);
+  // DS-10b: unknown device id → 404
+  const unknown = await activate(999999999);
   if (unknown.status === 503)
     fail(`console answered 503 ${unknown.body.error}: ${unknown.body.detail}`);
-  if (unknown.status !== 409) fail(`expected 409 for ${UNKNOWN_SERIAL}, got ${unknown.status}`);
-  log(`✓ DS-10 onboard ${UNKNOWN_SERIAL} (not in the registry) → 409 ${unknown.body.error}`);
+  if (unknown.status !== 404) fail(`expected 404 for ${UNKNOWN_SERIAL}, got ${unknown.status}`);
+  log(`✓ DS-10 onboard ${UNKNOWN_SERIAL} (not in the registry) → 404 ${unknown.body.error}`);
 
-  if (REGISTER) {
-    const reg = await register(SERIAL);
-    if (reg.status === 503) fail(`console answered 503 ${reg.body.error}: ${reg.body.detail}`);
-    if (reg.status < 200 || reg.status > 201)
-      fail(`register ${SERIAL} → ${reg.status} ${JSON.stringify(reg.body)}`);
-    log(`✓ DS-09 Admin registered ${SERIAL} → ${reg.status} lifecycle ${reg.body.lifecycle}`);
-  }
+  const reg = await register(SERIAL, site);
+  if (reg.status === 503) fail(`console answered 503 ${reg.body.error}: ${reg.body.detail}`);
+  if (reg.status < 200 || reg.status > 201)
+    fail(`register ${SERIAL} → ${reg.status} ${JSON.stringify(reg.body)}`);
+  log(`✓ DS-09 Admin registered ${SERIAL} → ${reg.status} lifecycle ${reg.body.lifecycle}`);
 
   // DS-09a: onboard the serial → 201 + credential (shown once)
-  const ok = await onboard(SERIAL, site);
+  const ok = await activate(reg.body.charge_point_id);
   if (ok.status === 409 && ok.body.error === 'already_onboarded') {
     fail(
       `${SERIAL} is already onboarded; its password was shown once. Reset: npm run demo:reset -w @powerme/csms`,
