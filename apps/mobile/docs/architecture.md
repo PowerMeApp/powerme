@@ -1,5 +1,22 @@
 # Coding reference 2 — class, package và ranh giới WP3
 
+## Ordinary discovery card — 01/12/2026
+
+Presentation-only removal of the busy-connector selection and connector/time-left subtree from `ApiDiscoveryScreen._StationResult`, plus unused imports. Existing station title/address, availability count and `InlineStationRoad` remain. No class/interface/signature, PKG-3 dependency, CD-1/SD-1a/b flow, controller, adapter or API change. Latest user override narrows the older compact-list time-left display rule; suggestion/detail/charging readouts retain their existing behavior. Verification trace: screens.md, Ordinary discovery card.
+
+## Station detail estimate preference — 01/12/2026
+
+Presentation-only exclusive branch in `ApiStationDetailScreen`: existing `ArrivalWaitEstimate.hasRange == true` selects `ArrivalWaitReadout`, otherwise the existing non-available/status-quality guarded `TimeLeftReadout`. Reuses current typed domain validation; unknown arrival is not valid. No shared-widget/domain/interface/API/dependency changes; PKG-3 and CD-1/SD-1a/b flows remain. Screen/test trace: screens.md, Station detail estimate preference. This supersedes the older detail display only; ordinary-card cleanup is recorded separately above.
+
+## Figr approved UI polish — 01/12/2026
+
+Presentation/shared-format changes plus loyalty UI pagination; no domain, API, adapter, repository, dependency, composition or other controller changes. PKG-3 dependencies and CD-1/SD-1a/b remain. Driver API §17 (`3b2de95`, #318) owns full delivered energy and capped actual debit; overshoot copy refers to energy/time/estimates.
+
+`LoyaltyController.loadMoreHistory(): void` replaces page navigation. It advances after a successful page with `hasNext`, retains the 100000-page bound and reuses the existing GET. Rows append/deduplicate by ID in an immutable page with current server pagination metadata. Failure retains rows/requested page for retry; refresh, route exit, owner change and disposal preserve cancellation/scope/request-identity guards. No widget cache or financial calculation.
+
+`localeNumber` preserves integer precision and explicit decimal precision. `ict` displays UTC→ICT timestamps as DD/MM/YYYY; `calendarDate` rearranges the validated date-only tariff string without timezone conversion. Raw points submission remains integer text. Closure SDK Clipboard feedback does not change receipt persistence/auth behavior. [Screen trace](screens.md#figr-approved-ui-polish--01122026) · [Verification](../README.md#figr-approved-ui-polish--01122026).
+
+
 ## T205 — charger and vehicle capability, 30/11/2026
 
 Driver API §18a/18b and OpenAPI on freshly fetched main `3728b6a63bc8b351e8e99801ab8cd8cb22ac30d7` govern this additive extension. PKG-3 Stations/Charging retain presentation → application → pure Dart domain ← data. `core/domain/charging_capability.dart` adds ChargerModel, VehicleFit, EvInfo, EvFit and CapabilityLimiter; optional decoders in `core/api/charging_capability_json.dart` follow the existing estimate parser. Missing/null/wrong object becomes absent; malformed children become null independently. Numbers are finite/nonnegative/safe; schema integer voltage/current/SoC/minutes require integral values; SoC is 0..100, zero preserved, inverted voltage ranges discarded, future limiter neutral. No local compatibility/power calculation.

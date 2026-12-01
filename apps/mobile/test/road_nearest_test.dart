@@ -70,7 +70,22 @@ void main() {
       final http = origin.fixture(
         intercept: (r) async =>
             r.path == 'stations' && r.uri.queryParameters['sort'] == 'smart'
-            ? reply(200, nearestPage())
+            ? reply(
+                200,
+                mode == 'target'
+                    ? {
+                        ...nearestPage(),
+                        'selection_mode': 'smart',
+                        'estimate': {'est_range_km': 20},
+                        'items': [
+                          {
+                            ...station('31', 'Trạm theo đường bộ', smart: true),
+                            'charge_forecast': {'end_soc_percent': 80.0},
+                          },
+                        ],
+                      }
+                    : nearestPage(),
+              )
             : null,
       );
       await origin.login(
@@ -97,6 +112,11 @@ void main() {
       expect(query['location_consent'], 'true');
       expect(query['soc_percent'], mode == 'blank' ? null : '30.0');
       expect(query['target_soc_percent'], mode == 'target' ? '80.0' : null);
+      if (mode == 'target') {
+        final target = find.text('Muốn sạc tới: 80%');
+        expect(target, findsOneWidget);
+        expect(find.text('Muốn sạc tới: 80,0%'), findsNothing);
+      }
       expect(
         find.byKey(const Key('suggestion-result-count')).hitTestable(),
         findsOneWidget,
@@ -294,7 +314,7 @@ void main() {
         expect(count.hitTestable(), findsOneWidget);
         expect(
           find.textContaining(
-            english ? 'Showing 1 station.' : 'Đang hiển thị 1 trạm.',
+            english ? 'Routes for some other stations' : 'Một số trạm khác',
           ),
           findsOneWidget,
         );
@@ -375,8 +395,8 @@ void main() {
           expect(
             find.text(
               english
-                  ? 'For suggestions only; does not set a charging limit.'
-                  : 'Chỉ dùng để gợi ý, không đặt giới hạn sạc.',
+                  ? 'Used for suggestions only. Choose the charging mode and limit separately when scanning the QR code.'
+                  : 'Chỉ dùng để tính gợi ý. Bạn chọn chế độ và giới hạn sạc riêng khi quét QR.',
             ),
             findsOneWidget,
           );
@@ -523,7 +543,7 @@ void main() {
         );
         expect(find.textContaining('10.0%'), findsNothing);
         expect(
-          find.text(english ? 'Target battery: 95.0%' : 'Muốn sạc tới: 95.0%'),
+          find.text(english ? 'Target battery: 95%' : 'Muốn sạc tới: 95%'),
           findsOneWidget,
         );
         expect(
@@ -811,7 +831,9 @@ void main() {
           origin.smart(http).single.uri.queryParameters,
           containsPair('location_consent', 'true'),
         );
-        final label = find.text(legacy ? 'Trạm phù hợp' : 'Gần theo đường đi');
+        final label = legacy
+            ? find.byKey(const Key('suggestion-result-count'))
+            : find.text('Gần theo đường đi');
         await tester.scrollUntilVisible(
           label,
           180,

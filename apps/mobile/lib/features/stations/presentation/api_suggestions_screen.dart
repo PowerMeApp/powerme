@@ -205,8 +205,8 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                         if (vehicle.batteryCapacityKwh case final capacity?)
                           Text(
                             copy.text(
-                              'Pin ${capacity.toString()} kWh',
-                              '${capacity.toString()} kWh battery',
+                              'Pin ${localeNumber(capacity, copy)} kWh',
+                              '${localeNumber(capacity, copy)} kWh battery',
                             ),
                           ),
                         if (vehicle.connectors.isNotEmpty)
@@ -291,8 +291,8 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                     const SizedBox(height: 8),
                     Text(
                       copy.text(
-                        'Chỉ dùng để gợi ý, không đặt giới hạn sạc.',
-                        'For suggestions only; does not set a charging limit.',
+                        'Chỉ dùng để tính gợi ý. Bạn chọn chế độ và giới hạn sạc riêng khi quét QR.',
+                        'Used for suggestions only. Choose the charging mode and limit separately when scanning the QR code.',
                       ),
                     ),
                   ],
@@ -439,8 +439,8 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                       if (page.routeCoverage?.partial == true)
                         Text(
                           copy.text(
-                            'Đang hiển thị ${page.items.length} trạm. Một số trạm khác chưa có thông tin đường đi.',
-                            'Showing ${page.items.length} ${page.items.length == 1 ? 'station' : 'stations'}. Routes for some other stations are not available yet.',
+                            'Một số trạm khác chưa có thông tin đường đi.',
+                            'Routes for some other stations are not available yet.',
                           ),
                         ),
                       TextButton(
@@ -470,20 +470,16 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                         copy: copy,
                         retry: () => _retry(input),
                       ),
-                    DiscoveryHeading(
-                      page.confirmedRoadNearest
-                          ? copy.text('Gần theo đường đi', 'Nearby by road')
-                          : page.rangeKm == null
-                          ? copy.text('Trạm phù hợp', 'Matching stations')
-                          : copy.text('Kết quả gợi ý', 'Suggested stations'),
-                      Icons.ev_station_outlined,
-                    ),
-                    const SizedBox(height: 8),
+                    if (page.confirmedRoadNearest)
+                      Text(
+                        copy.text('Gần theo đường đi', 'Nearby by road'),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                     if (page.rangeKm case final range?)
                       Text(
                         copy.text(
-                          'Tầm pin ước tính: ${range.toStringAsFixed(1)} km',
-                          'Estimated battery range: ${range.toStringAsFixed(1)} km',
+                          'Tầm pin ước tính: ${localeNumber(range, copy, decimals: 1)} km',
+                          'Estimated battery range: ${localeNumber(range, copy, decimals: 1)} km',
                         ),
                       ),
                     if (page.confirmedRoadNearest) ...[
@@ -666,15 +662,23 @@ class _SuggestionResult extends StatelessWidget {
             'Reserve unknown',
           ),
         }),
-        Text(
-          '${copy.text("Pin khi đến", "Arrival battery")}: ${arrivalBatteryLabel(hit.arrivalSoc, copy)}',
-        ),
-        Text(
-          '${copy.text("Lái + chờ", "Drive + wait")}${hit.targetSoc == null ? "" : copy.text(" + sạc", " + charge")}: ${estimatedMinutes(hit.totalMinutes, copy)}',
+        MetricGrid(
+          items: [
+            MetricItem(
+              copy.text('Pin khi đến', 'Arrival battery'),
+              arrivalBatteryLabel(hit.arrivalSoc, copy),
+              Icons.battery_charging_full_outlined,
+            ),
+            MetricItem(
+              '${copy.text("Lái + chờ", "Drive + wait")}${hit.targetSoc == null ? "" : copy.text(" + sạc", " + charge")}',
+              estimatedMinutes(hit.totalMinutes, copy),
+              Icons.schedule_outlined,
+            ),
+          ],
         ),
         if (hit.targetSoc case final target?)
           Text(
-            '${copy.text("Muốn sạc tới", "Target battery")}: ${target.toString()}%',
+            '${copy.text("Muốn sạc tới", "Target battery")}: ${localeNumber(target, copy)}%',
           ),
         ExpansionTile(
           tilePadding: EdgeInsets.zero,

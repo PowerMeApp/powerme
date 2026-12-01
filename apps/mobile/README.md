@@ -1,5 +1,37 @@
 # @powerme/mobile — App tài xế PowerMe (WP3)
 
+## Narrow station-card/readout cleanup — 01/12/2026
+
+Verified the existing ordinary-card connector/time-left removal. Detail now selects valid arrival `hasRange`, otherwise the existing guarded time-left; zero arrival stays valid, unknown/missing/malformed arrival falls back. Presentation only; [screen trace](docs/screens.md#station-detail-estimate-preference--01122026) and [architecture](docs/architecture.md#station-detail-estimate-preference--01122026). Existing WIP preserved; no backend, history, shared-widget or dependency changes.
+
+Local fixtures: `flutter test --no-pub --concurrency=1 --reporter expanded test/time_left_api_test.dart test/driver_discovery_widget_test.dart` passed **22/22** (8 estimate/API + 14 discovery), including compact cards, exclusive readouts, zero/unknown/absent/malformed arrival and no disclosure requests. `flutter analyze --no-pub lib/features/stations/presentation/api_discovery_screen.dart lib/features/stations/presentation/api_station_detail_screen.dart test/time_left_api_test.dart` passed with no issues. Scoped format passed (3 files, 0 changes); `git diff --check` passed. All 42 existing modified paths remain; the 37 outside this follow-up are byte-identical to the starting baseline, including the prior discovery patch. Existing SDK/cache only; no full suite, native/device or staging checks.
+
+## Figr approved UI polish — 01/12/2026
+
+Polished suggestions/routes, charging progress/settlement, and account/credit/rewards presentation. Route preview and external maps are secondary to supported in-app navigation; charging preserves server-confirmed stop/settlement distinctions and prioritizes actual debit. Loyalty history now appends with retained-row retry and ID deduplication. Existing branding, five tabs, business rules, API/repository contracts and financial/authorization guards remain. [Screen trace](docs/screens.md#figr-approved-ui-polish--01122026) · [Architecture](docs/architecture.md#figr-approved-ui-polish--01122026).
+
+Verified locally: **280 distinct focused cases passed with targeted reruns**, not a single-pass full-suite result; **39 capture cases passed**. Analyzer clean; format checked 274 files with no changes; diff check clean. Fixture captures cover VI 390px/100% and 320px/200%, including populated loyalty append/error/retry, with EN profiles where supplied. Representative frames were inspected for wrapping, hierarchy and accessible actions. Native/emulator, GPS/maps integration, device fonts, TalkBack, iOS, staging and live financial/charging effects remain unverified.
+
+Run from `apps/mobile` with Flutter/Dart on PATH and dependencies already resolved:
+
+```powershell
+$focused = 'phase3_lifecycle driver_loyalty road_nearest arrival_energy phase3_widget ui_review_fixes driver_charge_modes charge_session_cost_readout phone_auth_widget account_closure_widget driver_top_up_fault top_up_invoice_flow phase2_profile_widget phase1_refund_rfid ui_polish_behavior t146_session_widget driver_charge_session_widget charging_capability_screen driver_discovery_widget' -split ' ' | ForEach-Object { "test/${_}_test.dart" }
+flutter test --no-pub --concurrency=1 --reporter expanded $focused
+flutter analyze --no-pub
+dart format --output=none --set-exit-if-changed lib test tool
+git diff --check
+```
+
+Capture outputs belong outside the repository. Set `REVIEW_DIR` to that destination and `FLUTTER_ROOT` to the SDK directory. Example:
+
+```powershell
+$fonts = Join-Path $env:FLUTTER_ROOT 'bin/cache/artifacts/material_fonts'
+flutter test --no-pub --concurrency=1 --reporter expanded "--dart-define=POWERME_PREVIEW_FONTS=$fonts" "--dart-define=POWERME_CHARGE_CAPTURE=$env:REVIEW_DIR/charging" tool/capture_charge_flow_test.dart
+```
+
+The verified capture set also uses `capture_ui_review_fixes_test.dart`, `capture_account_closure_test.dart`, `capture_loyalty_test.dart`, `capture_ui_consistency_test.dart` (discovery-only), `capture_phase1_test.dart` and `capture_top_up_invoice_test.dart`. Supply their existing `POWERME_*_CAPTURE` defines under `REVIEW_DIR`; use manifests where provided.
+
+
 ## T205 — charging capability, 30/11/2026
 
 Mobile-only implementation from freshly fetched main `3728b6a` on `wp3/t205-thong-so-xe-tru`. Station and QR confirmation share optional charger model/voltage/current/effective capability; both progress layouts show current SoC, approximate receiving capability, server limiter and optional bulk-target timing. Capability is not measured power; a passed bulk milestone does not end charging. Missing fields keep old UI, malformed children degrade independently, schema integer fields reject fractions, zero is preserved and future limiters are neutral. Server est_minutes_to_full is retained in domain only. No §18c confidence/backend/dependency/guard/time-left authority changes.

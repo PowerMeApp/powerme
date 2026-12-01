@@ -5,6 +5,7 @@ import 'package:driver_app/features/auth/application/auth_controller.dart';
 import 'package:driver_app/features/profile/application/account_closure_controller.dart';
 import 'package:driver_app/features/profile/domain/driver_profile.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'account_closure_api_test.dart' show preview, receipt;
 import 'driver_api_fixture.dart';
@@ -78,6 +79,46 @@ void main() {
               container.read(closureOutcomeProvider)!.result!.refundTotalVnd,
               10000,
             );
+            if (language == AppLanguage.vietnamese &&
+                width == 390 &&
+                scale == 1) {
+              var failCopy = false;
+              String? copied;
+              tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+                SystemChannels.platform,
+                (call) async {
+                  if (call.method == 'Clipboard.setData') {
+                    if (failCopy) throw PlatformException(code: 'unavailable');
+                    copied = (call.arguments as Map)['text'] as String;
+                  }
+                  return null;
+                },
+              );
+              addTearDown(
+                () => tester.binding.defaultBinaryMessenger
+                    .setMockMethodCallHandler(SystemChannels.platform, null),
+              );
+              await phase.tap(tester, 'copy-closure-reference');
+              expect(copied, 'DC-7-20261130120000');
+              expect(find.text('Đã sao chép mã hỗ trợ'), findsOneWidget);
+              await tester.pump(const Duration(seconds: 5));
+              failCopy = true;
+              await phase.tap(tester, 'copy-closure-reference');
+              expect(
+                find.text('Chưa sao chép được. Hãy nhấn giữ mã để sao chép.'),
+                findsOneWidget,
+              );
+              expect(
+                container.read(closureOutcomeProvider)!.result!.refundTotalVnd,
+                10000,
+              );
+              expect(container.read(authControllerProvider).scope, isNull);
+              expect(posts(api), 1);
+              ScaffoldMessenger.of(
+                tester.element(find.byKey(const Key('closure-login'))),
+              ).removeCurrentSnackBar();
+              await tester.pumpAndSettle();
+            }
             await phase.tap(tester, 'closure-login');
             expect(container.read(closureOutcomeProvider), isNull);
             expect(tester.takeException(), isNull);

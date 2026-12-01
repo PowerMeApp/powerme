@@ -49,7 +49,7 @@ void main() {
       fail = true;
       await tapLoyalty(tester, 'loyalty-refresh');
       expect(find.byKey(const Key('loyalty-available')), findsOneWidget);
-      expect(find.text('1200'), findsOneWidget);
+      expect(find.text('1.200'), findsOneWidget);
       expect(find.byKey(const Key('loyalty-history-retry')), findsOneWidget);
       fail = false;
       count = 3;

@@ -43,12 +43,12 @@ void main() {
         1200,
       );
       controller.retryHistory();
-      controller.historyPage(2);
+      controller.loadMoreHistory();
       expect(repo.pending, hasLength(1));
       repo.complete(0, 1);
       await container.pump();
-      controller.historyPage(2);
-      controller.historyPage(2);
+      controller.loadMoreHistory();
+      controller.loadMoreHistory();
       expect(repo.pending, hasLength(2));
       repo.pending[1].completeError(StateError('history unavailable'));
       await container.pump();
@@ -65,7 +65,7 @@ void main() {
       repo.complete(2, 2);
       await container.pump();
       expect(container.read(loyaltyControllerProvider).history!.hasNext, false);
-      controller.historyPage(3);
+      controller.loadMoreHistory();
       expect(repo.pending, hasLength(3));
       controller.refresh();
       expect(repo.pages.last, 1);
@@ -92,6 +92,72 @@ void main() {
       await container.pump();
       expect(container.read(loyaltyControllerProvider).balance!.scope, _b);
       expect(container.read(loyaltyControllerProvider).history!.page, 1);
+    },
+  );
+
+  test(
+    'history append retains rows on failure, deduplicates and drops old-owner replies',
+    () async {
+      final repo = _History();
+      final container = ProviderContainer(
+        overrides: [
+          authScopeProvider.overrideWithValue(_a),
+          loyaltyBalanceRepositoryProvider.overrideWithValue(repo),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(loyaltyControllerProvider, (_, _) {});
+      final controller = container.read(loyaltyControllerProvider.notifier);
+      final route = Object();
+      List<String>? ids() => container
+          .read(loyaltyControllerProvider)
+          .history
+          ?.items
+          .map((row) => row.id)
+          .toList();
+      controller.setVisible(route, true);
+      repo.complete(0, 1, ids: ['1', '2']);
+      await container.pump();
+      controller.loadMoreHistory();
+      controller.loadMoreHistory();
+      expect(repo.pages, [1, 2]);
+      repo.pending[1].completeError(StateError('offline'));
+      await container.pump();
+      expect(ids(), ['1', '2']);
+      expect(container.read(loyaltyControllerProvider).requestedPage, 2);
+      controller.loadMoreHistory();
+      expect(repo.pages, [1, 2]);
+      controller.retryHistory();
+      controller.retryHistory();
+      expect(repo.pages, [1, 2, 2]);
+      repo.complete(2, 2, ids: ['2', '3', '3']);
+      await container.pump();
+      expect(ids(), ['1', '2', '3']);
+      controller.loadMoreHistory();
+      expect(repo.pages, [1, 2, 2]);
+      controller.refresh();
+      expect(ids(), isNull);
+      repo.complete(3, 1, ids: ['4']);
+      await container.pump();
+      expect(ids(), ['4']);
+      controller.loadMoreHistory();
+      container.updateOverrides([
+        authScopeProvider.overrideWithValue(_b),
+        loyaltyBalanceRepositoryProvider.overrideWithValue(repo),
+      ]);
+      container.read(loyaltyControllerProvider);
+      expect(repo.cancelled, contains(4));
+      repo.complete(4, 2, ids: ['old-owner']);
+      await container.pump();
+      expect(ids(), isNull);
+      final next = container.read(loyaltyControllerProvider.notifier);
+      next.setVisible(route, true);
+      expect(repo.pages.last, 1);
+      next.setVisible(route, false);
+      expect(repo.cancelled, contains(5));
+      repo.complete(5, 1, ids: ['hidden']);
+      await container.pump();
+      expect(ids(), isNull);
     },
   );
 
@@ -278,14 +344,27 @@ class _History implements LoyaltyBalanceRepository {
     return (result: result.future, cancel: () => cancelled.add(index));
   }
 
-  void complete(int index, int page) => pending[index].complete(
-    LoyaltyTransactionPage(
-      items: const [],
-      page: page,
-      pageSize: 20,
-      total: 21,
-    ),
-  );
+  void complete(int index, int page, {List<String> ids = const []}) =>
+      pending[index].complete(
+        LoyaltyTransactionPage(
+          items: [
+            for (final id in ids)
+              LoyaltyTransaction(
+                id: id,
+                entryNo: 1,
+                kind: LoyaltyTransactionKind.earn,
+                points: 1,
+                expiresAt: null,
+                sessionId: null,
+                topUpId: null,
+                createdAt: DateTime.utc(2026, 12, 1),
+              ),
+          ],
+          page: page,
+          pageSize: 20,
+          total: 21,
+        ),
+      );
 }
 
 class _Lookup implements ConnectorLookupRepository {

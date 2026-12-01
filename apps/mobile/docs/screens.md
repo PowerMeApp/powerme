@@ -1,5 +1,22 @@
 # Coding reference 1 — màn hình và chức năng WP3
 
+## Ordinary discovery card — 01/12/2026
+
+Latest user override, View 3 → FR-03, UC-CHG-01, BR-P33/41, NFR-US-02 → PKG-3 Stations presentation (`ApiDiscoveryScreen._StationResult`), existing CD-1/SD-1a/b dependencies. Ordinary search/list cards retain station name/address, `AvailablePortsBadge` and route action; remove the specific connector row and `TimeLeftReadout`. This supersedes the ordinary-list display described in the older time-left slice only. Suggestions, station details and charging remain unchanged. Existing `time_left_api_test.dart` checks the compact card and retained detail disclosure without extra requests; `driver_discovery_widget_test.dart` covers discovery/navigation. Local verification pending; native/staging acceptance unverified.
+
+## Station detail estimate preference — 01/12/2026
+
+Latest user override, View 4 → FR-03, UC-CHG-01, BR-P33/41, NFR-US-02 → PKG-3 Stations presentation (`ApiStationDetailScreen`), CD-1/SD-1a/b. Per connector, show only valid `waitAtArrival.hasRange`; otherwise retain the existing non-available connector time-left readout and quality/status guards. Unknown, absent or malformed arrival cannot suppress time-left; a valid zero arrival remains valid. Ordinary cards keep the cleanup above; suggestions/charging/history and backend ranking are outside this slice. Existing `time_left_api_test.dart` covers compact cards, arrival preference/fallback and disclosure without extra requests. Local fixture verification: 8 estimate/API cases and 14 discovery widget cases passed (22 total); device/staging unverified. Commands/results: README, Narrow station-card/readout cleanup.
+
+## Figr approved UI polish — 01/12/2026
+
+Local fixture verification; native/staging acceptance pending. Views 3–10/13/15 → FR-01/02/03/04/05/07/08/17/21, UC-ACC-01/02/03, UC-CHG-01/02/03/04/07, UC-PAY-01/02/03/04, BR-P18/19/20/33/34/35/41/45/51, NFR-US-01/02 and SEC-01 → existing PKG-3 feature/shared UI, CD-1/SD-1a/b and Driver API §6/12/14/14a/16/17/20.
+
+Suggestions retain consent, partial-route retry, optional target semantics and collapsed estimate details, with consolidated route actions and clearer metrics. Charging distinguishes metered/maximum-tariff estimates, zero credit, charger stop confirmation, final reading and settlement; actual debit leads the posted statement. **Forecasts are hidden only when `confirmsEnd` is true; the pending-stop usability guard remains.** Account/credit/rewards polish retains the canonical 500-point help, RFID total/blocking distinction, closure safeguards and exact server values; adds adjacent phone errors, read-only email styling and reference-copy feedback.
+
+Loyalty append retains rows on failure, retries the same page, deduplicates IDs and preserves request/page/auth/visibility guards. Focused coverage includes these guards, zero cap, forecast authority, phone correction, Clipboard feedback and localized formatting. Existing theme/fonts/brand/five tabs remain. [Verified results and portable checks](../README.md#figr-approved-ui-polish--01122026); native/iOS/staging/TalkBack and live effects remain unverified.
+
+
 ## T205 — thông số xe/trụ, 30/11/2026
 
 Local implementation, pending integration. Station detail/QR/progress (Views 4/5/6/7; API Screen 5/8/9) → FR-03/04/05, UC-CHG-01/02/03/04, BR-P18/19/45, NFR-US-01/SEC-01 → PKG-3 Stations/Charging, CD-1/SD-1a/b and Driver API §18a/18b. Shared collapsible specifications show catalog voltage/current and server-only effective capability/limiter; both active progress layouts show valid current battery level, approximate capability and optional server bulk milestone. Voltage mismatch stays visible; missing/AC/real-charger payload keeps existing UI. Never assumes 80%, uses estMinutesToFull, declares completion/free connector or modifies Stop/start/time-left policy. Branding/theme and 48dp controls retained.
