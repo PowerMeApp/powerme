@@ -41,7 +41,9 @@ import {
   planExpiry,
   planRedeem,
   planRestore,
+  planReversal,
   pointsExpiringBy,
+  pointsToReverse,
   Quote,
   replayLots,
   validateQuoteInput,
@@ -84,6 +86,25 @@ export interface RestoreResult {
 
 export interface ExpireResult {
   expiredPoints: number;
+  entries: LoyaltyEntry[];
+}
+
+/** Tỉ lệ đảo điểm của một lần sửa số tiền phiên (T151, BR-P37). */
+export interface SessionReversalShare {
+  /** |session_debit| của phiên. */
+  debitVnd: number;
+  /** Tổng đã sửa của phiên sau lần này. */
+  correctedAfterVnd: number;
+  /** Σ (points_reversed + points_not_reversed) của các lần sửa trước. */
+  priorHandled: number;
+}
+
+export interface SessionReversalResult {
+  /** Điểm earn của phiên (0 khi không có dòng earn). */
+  pointsEarned: number;
+  reversed: number;
+  /** Phần cần trừ mà tài khoản không còn điểm sống: bỏ qua, không để điểm âm. */
+  notReversed: number;
   entries: LoyaltyEntry[];
 }
 
@@ -600,6 +621,75 @@ export class LoyaltyService implements BackgroundWork, OnModuleInit {
     return locked.balance;
   }
 
+  /**
+   * Đảo điểm của phiên bị Admin sửa số tiền (T151, BR-P37), trong transaction của bên gọi — bên gọi
+   * đã khoá phiên → `credit_accounts` (D9), hàm này khoá `loyalty_accounts` sau cùng.
+   *
+   * Cần trừ = `pointsToReverse` (cộng dồn theo tổng đã sửa). Trừ lô earn của phiên trước, thiếu thì
+   * các lô còn sống khác (FIFO); mỗi lô một dòng `adjust` âm mang `expires_at` của lô (copy bằng SQL)
+   * và `session_id`. Không đủ điểm sống → phần thiếu vào `notReversed`, không ghi gì cho phần đó.
+   * Phiên không có dòng earn (hoặc earn 0), hay tài xế chưa có tài khoản → không ghi dòng nào.
+   *
+   * @throws LoyaltyLedgerCorrupt sổ điểm sai dạng hoặc lệch snapshot.
+   */
+  async reverseForSessionCorrection(
+    tx: LedgerClient,
+    driverId: number,
+    sessionId: number,
+    share: SessionReversalShare,
+    asOf?: Date,
+  ): Promise<SessionReversalResult> {
+    const none = (pointsEarned: number): SessionReversalResult => ({
+      pointsEarned,
+      reversed: 0,
+      notReversed: 0,
+      entries: [],
+    });
+    let locked: Locked & { balance: number };
+    try {
+      locked = await this.lock(tx, 'driver_id', driverId);
+    } catch (err) {
+      if (err instanceof LoyaltyAccountNotFound) return none(0);
+      throw err;
+    }
+    const earn = (
+      await tx.query<{ points: string; lot_id: string | null }>(
+        `SELECT e.points,
+           (SELECT min(l.id) FROM loyalty_transactions l
+            WHERE l.loyalty_account_id=e.loyalty_account_id AND l.transaction_type='earn'
+              AND l.expires_at=e.expires_at) AS lot_id
+         FROM loyalty_transactions e
+         WHERE e.loyalty_account_id=$1 AND e.session_id=$2 AND e.transaction_type='earn'`,
+        [locked.accountId, sessionId],
+      )
+    ).rows[0];
+    const earned = earn ? Number(earn.points) : 0;
+    if (earned === 0) return none(earned);
+
+    const target = pointsToReverse(
+      earned,
+      share.debitVnd,
+      share.correctedAfterVnd,
+      share.priorHandled,
+    );
+    if (target === 0) return none(earned);
+    const at = asOf ?? (await this.dbNow(tx));
+    const state = this.replayChecked(locked, at);
+    const { parts, shortfall } = planReversal(state.lots, at, nullableNumber(earn!.lot_id), target);
+    const entries = await this.write(
+      tx,
+      locked,
+      parts.map((p) => ({
+        type: 'adjust',
+        points: -p.points,
+        lotId: p.lotId,
+        topUpId: null,
+        sessionId,
+      })),
+    );
+    return { pointsEarned: earned, reversed: sum(parts), notReversed: shortfall, entries };
+  }
+
   // ---------------------------------------------------------------------------------------------
 
   /** `points_redeemed` của top-up nếu top-up thuộc ví của tài xế; sai → `reference_mismatch`. */
@@ -735,10 +825,10 @@ export class LoyaltyService implements BackgroundWork, OnModuleInit {
       entryNo++;
       const row = (
         await tx.query<EntryRow>(
-          `INSERT INTO loyalty_transactions(loyalty_account_id,entry_no,transaction_type,points,expires_at,top_up_id)
-           VALUES($1,$2,$3,$4,(SELECT expires_at FROM loyalty_transactions WHERE id=$5),$6)
+          `INSERT INTO loyalty_transactions(loyalty_account_id,entry_no,transaction_type,points,expires_at,top_up_id,session_id)
+           VALUES($1,$2,$3,$4,(SELECT expires_at FROM loyalty_transactions WHERE id=$5),$6,$7)
            RETURNING id,entry_no,transaction_type,points,expires_at`,
-          [locked.accountId, entryNo, w.type, w.points, w.lotId, w.topUpId],
+          [locked.accountId, entryNo, w.type, w.points, w.lotId, w.topUpId, w.sessionId ?? null],
         )
       ).rows[0]!;
       const entry = toEntry(row);
@@ -791,6 +881,8 @@ interface Write {
   points: number;
   lotId: number | null;
   topUpId: number | null;
+  /** Chỉ dòng `adjust` đảo điểm của phiên bị sửa (T151). */
+  sessionId?: number | null;
 }
 
 const sum = (parts: LotPart[]) => parts.reduce((s, p) => s + p.points, 0);

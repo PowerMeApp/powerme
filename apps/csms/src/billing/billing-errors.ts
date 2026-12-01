@@ -112,7 +112,7 @@ export type LoyaltyCorruptReason =
   | 'unknown_lot'
   /** Lô bị trừ quá phần còn lại, hoặc trả quá phần đã earn. */
   | 'lot_overdrawn'
-  /** `adjust` khác 0 — chưa có quy tắc phát lại (BR-P37 sẽ cần). */
+  /** `adjust` dương — chỉ có adjust 0 (D3 ⊕) và adjust âm đảo điểm phiên (BR-P37, T151). */
   | 'unsupported_adjust'
   /** `loyalty_accounts.points_balance` ≠ Σ `points`. */
   | 'balance_mismatch';
@@ -256,5 +256,28 @@ export class AccountAlreadyClosed extends Error {
   constructor(readonly driverId: number) {
     super(`account_already_closed: ${driverId}`);
     this.name = 'AccountAlreadyClosed';
+  }
+}
+
+/**
+ * Mã từ chối Admin sửa số tiền phiên (T151, `SessionCorrectionService.correct`). Route
+ * `operator-api/admin-sessions.ts` đổi sang HTTP; mã là giá trị `error` của hợp đồng (snake_case).
+ */
+export type SessionCorrectionRejectCode =
+  /** Không có phiên này. → 404 */
+  | 'not_found'
+  /** Phiên không `csms_billed`, không có tài xế, hoặc chưa có dòng `session_debit`. → 409 */
+  | 'session_not_billed'
+  /** Tổng đã sửa + số tiền lần này > số đã trừ. → 409 */
+  | 'correction_exceeds_debit'
+  /** Ví tài xế đã đóng: tiền hoàn qua luồng đóng tài khoản (D6). → 409 */
+  | 'account_closed'
+  /** Cùng Idempotency-Key, khác phiên / số tiền / ghi chú. → 409 */
+  | 'idempotency_conflict';
+
+export class SessionCorrectionRejected extends Error {
+  constructor(readonly code: SessionCorrectionRejectCode) {
+    super(`session_correction_rejected: ${code}`);
+    this.name = 'SessionCorrectionRejected';
   }
 }

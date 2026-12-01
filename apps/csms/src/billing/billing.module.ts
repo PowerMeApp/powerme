@@ -10,7 +10,7 @@
  * nền refund. Phần 9b: `InvoiceAdjustmentService` (việc nền `invoice-adjustment-issue`, gửi điều chỉnh
  * hoá đơn khi hoàn tiền); `RefundService` được tiêm `EInvoiceService` để tạo điều chỉnh trong
  * transaction ghi nhận `done`. Phần 13: `LoyaltyService` tự đăng ký việc nền `loyalty-expire` (hết
- * hạn điểm, D11).
+ * hạn điểm, D11). T151: `SessionCorrectionService` (Admin sửa số tiền phiên bằng bút toán bù).
  *
  * DbModule không @Global nên phải import (giống SessionsModule, StationsModule).
  */
@@ -26,6 +26,7 @@ import { InvoiceAdjustmentService } from './invoice-adjustment.service.js';
 import { LOYALTY_POLICY, loadLoyaltyPolicy } from './loyalty-policy.config.js';
 import { LoyaltyService } from './loyalty.service.js';
 import { RefundService } from './refund.service.js';
+import { SessionCorrectionService } from './session-correction.service.js';
 import { createEInvoiceProvider } from './sepay-einvoice.config.js';
 import { TopUpService } from './top-up.service.js';
 import { VnpayAdapter } from './vnpay.adapter.js';
@@ -48,6 +49,7 @@ import {
     InvoiceAdjustmentService,
     RefundService,
     AccountClosureService,
+    SessionCorrectionService,
     { provide: E_INVOICE_PROVIDER, useFactory: () => createEInvoiceProvider() },
     { provide: LOYALTY_POLICY, useFactory: () => loadLoyaltyPolicy() },
     { provide: BACKGROUND_WORK_CONFIG, useFactory: () => loadBackgroundWorkConfig() },
@@ -69,6 +71,8 @@ import {
     InvoiceAdjustmentService,
     // T162: route tài xế close-preview / close (driver/account-closure.http.ts).
     AccountClosureService,
+    // T151: Admin sửa số tiền phiên (operator-api/admin-sessions.ts).
+    SessionCorrectionService,
   ],
 })
 export class BillingModule {}
