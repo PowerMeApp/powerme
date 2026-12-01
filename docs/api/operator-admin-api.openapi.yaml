@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.14.0
+  version: 0.15.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -219,6 +219,9 @@ paths:
         Trả `DashboardUser` có `operator_id`, `operator_name`, `staff_role`. Ba trường này lấy từ
         lần đọc DB của RolesGuard ở chính request này, không từ token — nhân viên vừa bị chuyển
         Operator nhận 401 (đăng nhập lại), không thấy Operator cũ.
+        T209 (BR-P58): thêm `site_id`, `site_code`, `site_name` — trạm duy nhất của tài khoản. `null`
+        = Admin chưa giao trạm: `/me` vẫn 200, mọi route `/operator/v1/*` khác trả 403
+        `site_not_assigned`.
       responses:
         '200':
           description: Người gọi
@@ -238,6 +241,9 @@ paths:
                     operator_id: '3'
                     operator_name: Công ty TNHH Trạm Sạc A
                     staff_role: technician
+                    site_id: '7'
+                    site_code: HCM-Q1-01
+                    site_name: Trạm Bến Thành
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -2102,7 +2108,9 @@ paths:
     parameters:
       - name: site_id
         in: query
-        description: Trạm thuộc đơn vị. Bỏ trống để đọc hoặc đặt biểu giá chung.
+        description: |
+          Trạm của tài khoản (T209: chỉ trạm của chính tài khoản; trạm khác → 404). Bỏ trống khi GET để
+          xem biểu giá chung của đơn vị. PUT bắt buộc có (biểu giá chung do Admin đặt).
         schema: { $ref: '#/components/schemas/Id' }
     get:
       tags: [tariffs]
@@ -2112,7 +2120,11 @@ paths:
       x-source: 'operator-api/operator-pricing.ts (FE-06)'
       x-owner: Nghĩa (FE-06)
       x-refs: [UC-OPS-06, FR-12, BR-P02, 'Table 5 #24']
-      summary: Biểu giá đang hiệu lực và các bản sắp hiệu lực của operator
+      summary: Biểu giá đang hiệu lực và các bản sắp hiệu lực (chung của đơn vị hoặc của trạm mình)
+      description: |
+        QA-29 (0040): trạm có biểu giá riêng đang hiệu lực thì dùng biểu đó, không thì dùng biểu chung
+        của đơn vị; có `site_id` thì kết quả có thêm `source` (`site` | `operator`). T209 (BR-P58):
+        tài khoản chỉ xem biểu chung và biểu của trạm mình; `site_id` trạm khác → 404 `not_found`.
       parameters:
         - name: at
           in: query
@@ -2132,9 +2144,119 @@ paths:
       operationId: putTariffSchedule
       x-roles: [operator_staff]
       x-status: implemented
+      x-source: 'operator-api/operator-pricing.ts (FE-06, QA-29, T209)'
+      x-owner: Nghĩa (FE-06); Trí (QA-29 giá theo trạm); Ân (T209 phạm vi trạm)
+      x-refs: [UC-OPS-06, FR-12, BR-P02, BR-P45, BR-P58]
+      summary: Đặt biểu giá riêng cho trạm của tài khoản, từ ngày mai trở đi
+      description: |
+        T209 + QA-29: tài khoản Operator chỉ đặt biểu giá cho TRẠM CỦA MÌNH (`site_id` bắt buộc, bằng trạm
+        của tài khoản; thiếu → 400 `site_id_required`; trạm khác → 404 `not_found`). Biểu giá chung của
+        đơn vị do Admin đặt ở `/admin/v1/operators/{operatorId}/tariffs`. Biểu giá riêng của trạm có
+        hiệu lực sớm nhất từ ngày mai, giờ Việt Nam (`effective_from` hôm nay → 400
+        `effective_from_in_past`). Các khung phải phủ kín 24 giờ, không chồng nhau. Bản mới thay mọi
+        bản của trạm bắt đầu từ ngày đó trở đi; bản đang hiệu lực được đặt `effective_to` = ngày trước.
+      parameters:
+        - $ref: '#/components/parameters/idempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TariffSchedule' }
+      responses:
+        '200':
+          description: Biểu giá của trạm sau khi đặt
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TariffScheduleView' }
+        '400':
+          description: '`invalid_input`, `site_id_required`, `tariff_gap_or_overlap`, `effective_from_in_past`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`schedule_in_use` (bản bắt đầu hôm nay đã có phiên dùng)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /operator/v1/promotions:
+    get:
+      tags: [tariffs]
+      operationId: listPromotions
+      x-roles: [operator_staff]
+      x-status: implemented
       x-source: 'operator-api/operator-pricing.ts (FE-06)'
       x-owner: Nghĩa (FE-06)
-      x-refs: [UC-OPS-06, FR-12, BR-P02, BR-P45]
+      x-refs: [UC-OPS-07, FR-12]
+      summary: Khuyến mãi của operator (chỉ xem)
+      description: |
+        T209 (BR-P58, 02/12/2026): khuyến mãi vẫn theo đơn vị (chưa theo trạm), nên tài khoản Operator chỉ
+        XEM; tạo / sửa / ngừng khuyến mãi do Admin làm ở `/admin/v1/operators/{operatorId}/promotions…`.
+        Gọi POST / PATCH trên đường dẫn operator → 403 `forbidden`.
+      parameters:
+        - name: active
+          in: query
+          schema: { type: boolean }
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: Khuyến mãi
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PromotionPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  # ============================================================================================
+  # TARIFFS & PROMOTIONS (admin) — T209: Admin đặt giá cho từng Operator
+  # ============================================================================================
+  /admin/v1/operators/{operatorId}/tariffs:
+    parameters:
+      - name: site_id
+        in: query
+        description: Trạm của Operator này (biểu giá riêng của trạm, QA-29). Bỏ trống = biểu giá chung.
+        schema: { $ref: '#/components/schemas/Id' }
+    get:
+      tags: [tariffs]
+      operationId: adminGetTariffSchedule
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/operator-pricing.ts (FE-06, T209)'
+      x-owner: Ân (T209; logic FE-06 của Nghĩa)
+      x-refs: [BR-P58, UC-OPS-06, FR-12, BR-P02, 'Table 5 #24']
+      summary: Biểu giá của một Operator (Admin xem trước khi đặt)
+      parameters:
+        - $ref: '#/components/parameters/operatorId'
+        - name: at
+          in: query
+          description: Ngày xem (mặc định hôm nay, Asia/Ho_Chi_Minh)
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Biểu giá
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TariffScheduleView' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`operator_not_found`, `not_found` (khuyến mãi không thuộc Operator này)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    put:
+      tags: [tariffs]
+      operationId: adminPutTariffSchedule
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/operator-pricing.ts (FE-06, T209)'
+      x-owner: Ân (T209; logic FE-06 của Nghĩa)
+      x-refs: [BR-P58, UC-OPS-06, FR-12, BR-P02, BR-P45]
       summary: Đặt biểu giá mới từ một ngày; không sửa bản đã hiệu lực
       description: |
         Biểu giá riêng của trạm có hiệu lực sớm nhất từ ngày mai, giờ Việt Nam.
@@ -2146,6 +2268,7 @@ paths:
         operator, 3 band (contract §6 #3). `Idempotency-Key` được nhận nhưng không lưu: gửi lại
         cùng body cho cùng kết quả, không có `idempotency_conflict`.
       parameters:
+        - $ref: '#/components/parameters/operatorId'
         - $ref: '#/components/parameters/idempotencyKey'
       requestBody:
         required: true
@@ -2165,23 +2288,29 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`operator_not_found`, `not_found` (khuyến mãi không thuộc Operator này)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '409':
           description: '`schedule_in_use` (bản bắt đầu hôm nay đã có phiên dùng)'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
-  /operator/v1/promotions:
+  /admin/v1/operators/{operatorId}/promotions:
     get:
       tags: [tariffs]
-      operationId: listPromotions
-      x-roles: [operator_staff]
+      operationId: adminListPromotions
+      x-roles: [admin]
       x-status: implemented
-      x-source: 'operator-api/operator-pricing.ts (FE-06)'
-      x-owner: Nghĩa (FE-06)
-      x-refs: [UC-OPS-07, FR-12]
-      summary: Khuyến mãi của operator
+      x-source: 'operator-api/operator-pricing.ts (FE-06, T209)'
+      x-owner: Ân (T209; logic FE-06 của Nghĩa)
+      x-refs: [BR-P58, UC-OPS-07, FR-12]
+      summary: Khuyến mãi của một Operator
       parameters:
+        - $ref: '#/components/parameters/operatorId'
         - name: active
           in: query
           schema: { type: boolean }
@@ -2196,20 +2325,27 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`operator_not_found`, `not_found` (khuyến mãi không thuộc Operator này)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
     post:
       tags: [tariffs]
-      operationId: createPromotion
-      x-roles: [operator_staff]
+      operationId: adminCreatePromotion
+      x-roles: [admin]
       x-status: implemented
-      x-source: 'operator-api/operator-pricing.ts (FE-06)'
-      x-owner: Nghĩa (FE-06)
-      x-refs: [UC-OPS-07, FR-12]
+      x-source: 'operator-api/operator-pricing.ts (FE-06, T209)'
+      x-owner: Ân (T209; logic FE-06 của Nghĩa)
+      x-refs: [BR-P58, UC-OPS-07, FR-12]
       summary: Tạo khuyến mãi
       requestBody:
         required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/PromotionCreate' }
+      parameters:
+        - $ref: '#/components/parameters/operatorId'
       responses:
         '201':
           description: Đã tạo
@@ -2219,23 +2355,29 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`operator_not_found`, `not_found` (khuyến mãi không thuộc Operator này)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '409':
           description: '`promotion_code_taken` (mã duy nhất toàn nền tảng)'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
-  /operator/v1/promotions/{promotionId}:
+  /admin/v1/operators/{operatorId}/promotions/{promotionId}:
     patch:
       tags: [tariffs]
-      operationId: updatePromotion
-      x-roles: [operator_staff]
+      operationId: adminUpdatePromotion
+      x-roles: [admin]
       x-status: implemented
-      x-source: 'operator-api/operator-pricing.ts (FE-06)'
-      x-owner: Nghĩa (FE-06)
-      x-refs: [UC-OPS-07, FR-12]
+      x-source: 'operator-api/operator-pricing.ts (FE-06, T209)'
+      x-owner: Ân (T209; logic FE-06 của Nghĩa)
+      x-refs: [BR-P58, UC-OPS-07, FR-12]
       summary: Sửa khuyến mãi chưa hết hạn
       parameters:
+        - $ref: '#/components/parameters/operatorId'
         - $ref: '#/components/parameters/promotionId'
       requestBody:
         required: true
@@ -2251,24 +2393,29 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
+        '404':
+          description: '`operator_not_found`, `not_found` (khuyến mãi không thuộc Operator này)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '409':
           description: '`promotion_expired`'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
-  /operator/v1/promotions/{promotionId}/deactivate:
+  /admin/v1/operators/{operatorId}/promotions/{promotionId}/deactivate:
     post:
       tags: [tariffs]
-      operationId: deactivatePromotion
-      x-roles: [operator_staff]
+      operationId: adminDeactivatePromotion
+      x-roles: [admin]
       x-status: implemented
-      x-source: 'operator-api/operator-pricing.ts (FE-06)'
-      x-owner: Nghĩa (FE-06)
-      x-refs: [UC-OPS-07, FR-12]
+      x-source: 'operator-api/operator-pricing.ts (FE-06, T209)'
+      x-owner: Ân (T209; logic FE-06 của Nghĩa)
+      x-refs: [BR-P58, UC-OPS-07, FR-12]
       summary: Ngừng khuyến mãi ngay (valid_to = bây giờ)
       parameters:
+        - $ref: '#/components/parameters/operatorId'
         - $ref: '#/components/parameters/promotionId'
       responses:
         '200':
@@ -2278,7 +2425,11 @@ paths:
               schema: { $ref: '#/components/schemas/Promotion' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
+        '404':
+          description: '`operator_not_found`, `not_found` (khuyến mãi không thuộc Operator này)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '409':
           description: '`promotion_expired`'
           content:
@@ -2772,8 +2923,10 @@ paths:
       summary: Tạo tài khoản nhân viên operator hoặc admin
       description: |
         Tài xế tự đăng ký (UC-ACC-01, cần consent BR-P05) nên route này chỉ nhận `operator_staff`
-        hoặc `admin`. `operator_staff` bắt buộc `operator_id` và `staff_role`. Mật khẩu ban đầu do
-        Admin đặt và giao ngoài hệ thống (câu hỏi mở: buộc đổi lần đầu).
+        hoặc `admin`. `operator_staff` bắt buộc `site_id` và `staff_role` (T209, BR-P58: một tài
+        khoản Operator cho mỗi trạm); tài khoản thuộc Operator của trạm, `operator_id` gửi kèm thì
+        phải đúng Operator đó (khác → 409 `site_of_other_operator`). Mật khẩu ban đầu do Admin đặt
+        và giao ngoài hệ thống (câu hỏi mở: buộc đổi lần đầu).
       requestBody:
         required: true
         content:
@@ -2789,12 +2942,12 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404':
-          description: '`operator_not_found`'
+          description: '`operator_not_found`, `site_not_found`'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '409':
-          description: '`email_taken`, `phone_taken`'
+          description: '`email_taken`, `phone_taken`, `site_has_operator`, `site_of_other_operator`'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -2827,8 +2980,13 @@ paths:
       x-status: implemented
       x-source: 'operator-api/admin-user-actions.ts (FE-19)'
       x-owner: Nghĩa (FE-19)
-      x-refs: [UC-ADM-01]
-      summary: Sửa họ tên, số điện thoại
+      x-refs: [UC-ADM-01, BR-P58]
+      summary: Sửa họ tên, số điện thoại; giao, đổi hoặc bỏ trạm của tài khoản Operator
+      description: |
+        T209: `site_id` (id hoặc `null`) chỉ cho tài khoản `operator_staff`, khác → 400
+        `invalid_input`. Giao trạm thì tài khoản theo Operator của trạm (đổi Operator → đăng nhập
+        lại). Trạm đã có tài khoản khác → 409 `site_has_operator`; trạm không có → 404
+        `site_not_found`.
       parameters:
         - $ref: '#/components/parameters/userId'
       requestBody:
@@ -2845,7 +3003,16 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
+        '404':
+          description: '`not_found`, `site_not_found`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: '`phone_taken`, `site_has_operator`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /admin/v1/users/{userId}/role:
     put:
@@ -3853,6 +4020,12 @@ components:
       in: path
       required: true
       schema: { $ref: '#/components/schemas/Id' }
+    operatorId:
+      name: operatorId
+      in: path
+      required: true
+      description: T209 — Operator được Admin đặt giá
+      schema: { $ref: '#/components/schemas/Id' }
     userId:
       name: userId
       in: path
@@ -4153,9 +4326,14 @@ components:
         operator_id: { $ref: '#/components/schemas/Id' }
         operator_name: { type: string, description: '`operators.legal_name`' }
         staff_role: { type: string, enum: [manager, technician] }
+        site_id:
+          oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }]
+          description: T209 (BR-P58) — trạm của tài khoản; null = chưa giao (chỉ /me dùng được)
+        site_code: { type: [string, 'null'] }
+        site_name: { type: [string, 'null'] }
       oneOf:
         - properties: { role: { const: operator_staff } }
-          required: [operator_id, operator_name, staff_role]
+          required: [operator_id, operator_name, staff_role, site_id, site_code, site_name]
         - properties: { role: { const: admin } }
           not:
             anyOf:
@@ -5452,7 +5630,7 @@ components:
       enum: [active, suspended, closed]
     UserAccount:
       type: object
-      required: [id, email, full_name, role, account_status, operator, staff_role, created_at]
+      required: [id, email, full_name, role, account_status, operator, staff_role, site_id, site_code, created_at]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         email: { type: string, format: email }
@@ -5465,6 +5643,10 @@ components:
             - $ref: '#/components/schemas/OperatorRef'
             - type: 'null'
         staff_role: { type: [string, 'null'], enum: [manager, technician, null] }
+        site_id:
+          oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }]
+          description: T209 — trạm của tài khoản operator_staff; null = chưa giao / không phải staff
+        site_code: { type: [string, 'null'] }
         created_at: { $ref: '#/components/schemas/Timestamp' }
     UserAccountPage:
       allOf:
@@ -5484,7 +5666,10 @@ components:
         role: { type: string, enum: [operator_staff, admin] }
         operator_id:
           allOf: [{ $ref: '#/components/schemas/Id' }]
-          description: Bắt buộc khi role = operator_staff
+          description: Không bắt buộc (T209); nếu gửi thì phải là Operator của `site_id`
+        site_id:
+          allOf: [{ $ref: '#/components/schemas/Id' }]
+          description: T209 (BR-P58) — bắt buộc khi role = operator_staff; trạm chưa có tài khoản
         staff_role: { type: string, enum: [manager, technician], description: 'Bắt buộc khi role = operator_staff' }
         initial_password: { type: string, minLength: 8, maxLength: 128, writeOnly: true }
     UpdateUserRequest:
@@ -5494,6 +5679,9 @@ components:
       properties:
         full_name: { type: string, minLength: 1, maxLength: 100 }
         phone_number: { type: [string, 'null'], pattern: '^\+[1-9][0-9]{6,14}$' }
+        site_id:
+          oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }]
+          description: T209 — giao / đổi (id) hoặc bỏ (null) trạm của tài khoản operator_staff
     SetRoleRequest:
       type: object
       additionalProperties: false
@@ -5502,7 +5690,10 @@ components:
         role: { type: string, enum: [operator_staff, admin] }
         operator_id:
           allOf: [{ $ref: '#/components/schemas/Id' }]
-          description: Bắt buộc khi role = operator_staff
+          description: Bắt buộc khi role = operator_staff mà không gửi `site_id`
+        site_id:
+          allOf: [{ $ref: '#/components/schemas/Id' }]
+          description: T209 — không bắt buộc; không gửi = tài khoản chưa được giao trạm
         staff_role: { type: string, enum: [manager, technician] }
     Operator:
       type: object

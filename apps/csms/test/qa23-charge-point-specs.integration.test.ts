@@ -19,6 +19,7 @@ import { ConnectionRegistry } from '../src/ocpp-gateway/connection-registry.js';
 import { FaultService } from '../src/stations/faults/fault.service.js';
 import { hashChargePointPassword } from '../src/stations/charge-point-credential.js';
 import { ChargePointOnboardingService } from '../src/stations/charge-point-onboarding.service.js';
+import { assignStaffSites } from './helpers/staff-sites.js';
 import { resetAndMigrate } from './helpers/apply-migrations.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
@@ -127,6 +128,8 @@ describeDb('QA-23 manager edits charge point specs', () => {
     await chargePoint('catalog', ids['siteA']!, { model: 'RHDC120K-YJ-EU', rated: 120 });
     await chargePoint('other', ids['siteB']!, { rated: 120 });
 
+    // T209 (BR-P58): every Operator account needs its one site.
+    await assignStaffSites(db.$client);
     const config: CsmsConfig = {
       ...loadConfig({ DATABASE_URL }),
       ocppPort: 0,
@@ -260,15 +263,20 @@ describeDb('QA-23 manager edits charge point specs', () => {
     expect(ok.status).toBe(200);
     expect(ok.body).toMatchObject({ rated_power_kw: 120, model_code: 'RHDC120K-YJ-EU' });
     expect(await guns(ids['catalog']!)).toEqual(['1:ccs2:120', '2:ccs2:45']);
-    // Màn 20 khoá ô theo model nhờ catalog_model_code trong chi tiết trụ.
+    // Màn 20 khoá ô theo model nhờ catalog_model_code trong chi tiết trụ. T209: the technician
+    // account has its own site now (one account per site), so the site A manager reads it.
     const detail = await call(
       'GET',
       `/api/operator/v1/charge-points/${ids['catalog']}`,
-      tokens['tech'],
+      tokens['manager'],
     );
     expect(detail.status).toBe(200);
     expect(detail.body.catalog_model_code).toBe('RHDC120K-YJ-EU');
-    const free = await call('GET', `/api/operator/v1/charge-points/${ids['free']}`, tokens['tech']);
+    const free = await call(
+      'GET',
+      `/api/operator/v1/charge-points/${ids['free']}`,
+      tokens['manager'],
+    );
     expect(free.body.catalog_model_code).toBeNull();
   });
 

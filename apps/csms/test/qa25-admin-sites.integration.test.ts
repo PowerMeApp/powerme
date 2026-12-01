@@ -107,6 +107,9 @@ describeDb('QA-25 Admin dựng trạm và trụ theo model', () => {
         staffRole,
       ]);
 
+    // T209 (BR-P58): one site per Operator account; techa (no route here uses it) stays unassigned.
+    await q('UPDATE operator_staff SET site_id=$2 WHERE user_id=$1', [ids['staffa'], ids['siteA']]);
+    await q('UPDATE operator_staff SET site_id=$2 WHERE user_id=$1', [ids['staffb'], ids['siteB']]);
     const config: CsmsConfig = {
       ...loadConfig({ DATABASE_URL }),
       ocppPort: 0,
@@ -259,6 +262,11 @@ describeDb('QA-25 Admin dựng trạm và trụ theo model', () => {
   });
 
   it('đơn vị nhận trụ: thấy trong danh sách trụ của mình và cấp lại được mật khẩu', async () => {
+    // T209 (BR-P58): the Admin gives the new site to Operator A's account (it held HCM-QA25-A).
+    const moved = await call('PATCH', `/api/admin/v1/users/${ids['staffa']}`, tokens['admin'], {
+      site_id: siteId,
+    });
+    expect(moved.status).toBe(200);
     const mine = await call('GET', '/api/operator/v1/charge-points', tokens['staffa']);
     expect(mine.status).toBe(200);
     expect(mine.text).toContain('PM-D1-HCM-0001');

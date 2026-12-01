@@ -15,6 +15,7 @@ import { createDb, type Db } from '../src/db/db.module.js';
 import { ConnectionRegistry } from '../src/ocpp-gateway/connection-registry.js';
 import { hashChargePointPassword } from '../src/stations/charge-point-credential.js';
 import { FaultService } from '../src/stations/faults/fault.service.js';
+import { assignStaffSites } from './helpers/staff-sites.js';
 import { resetAndMigrate } from './helpers/apply-migrations.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
@@ -148,6 +149,8 @@ describeDb('FE-03 operator monitoring (screens 17, 18; BR-P16, D19–D25)', () =
     await session('A-FRESH', 'A-FRESHc1', 'review', 'csms_billed');
     await session('A-FRESH', 'A-FRESHc1', 'closed', 'unattributed');
 
+    // T209 (BR-P58): every Operator account needs its one site.
+    await assignStaffSites(db.$client);
     const config: CsmsConfig = {
       ...loadConfig({ DATABASE_URL }),
       consolePort: 0,
@@ -313,7 +316,14 @@ describeDb('FE-03 operator monitoring (screens 17, 18; BR-P16, D19–D25)', () =
     expect(await names('online=false')).toEqual(['A-OFF', 'A-NEW']);
     expect(await names('lifecycle=decommissioned')).toEqual(['A-OLD']);
     expect(await names('lifecycle=awaiting_connection')).toEqual(['A-NEW']);
-    expect(await names(`site_id=${ids['siteB']}`)).toEqual([]);
+    // T209 (BR-P58): a site_id other than the caller's site is 404 (was an empty page).
+    expect((await get(`/charge-points?site_id=${ids['siteB']}`, t)).status).toBe(404);
+    expect(await names(`site_id=${ids['siteA']}`)).toEqual([
+      'A-STALE',
+      'A-OFF',
+      'A-NEW',
+      'A-FRESH',
+    ]);
     const page2 = (await get('/charge-points?page=2&page_size=3', t)).body;
     expect(page2).toMatchObject({ total: 4, page: 2, page_size: 3 });
     expect(page2.items.map((c: any) => c.serial_number)).toEqual(['A-FRESH']);

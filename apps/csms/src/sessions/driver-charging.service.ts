@@ -165,7 +165,8 @@ export class DriverChargingService {
     driverId: number,
     key: string,
     input: ChargeStartInput,
-    staff?: { userId: string; operatorId: string; chargePointId: string },
+    /** Dashboard remote start; T209 (BR-P58): only a charge point of the staff's `siteId`. */
+    staff?: { userId: string; operatorId: string; siteId: string; chargePointId: string },
   ): Promise<ChargeSnapshot> {
     this.validateKey(key);
     if (!staff && key.startsWith('staff:')) throw new ChargingError('reserved_idempotency_key');
@@ -178,8 +179,8 @@ export class DriverChargingService {
     const prepared = await chargeTransaction(this.db, async (c) => {
       if (staff) {
         const owned = await c.query(
-          `SELECT 1 FROM connectors co JOIN charge_points cp ON cp.id=co.charge_point_id JOIN sites st ON st.id=cp.site_id WHERE co.id=$1 AND cp.id=$2 AND st.operator_id=$3 FOR SHARE OF cp,st`,
-          [input.connectorId, staff.chargePointId, staff.operatorId],
+          `SELECT 1 FROM connectors co JOIN charge_points cp ON cp.id=co.charge_point_id JOIN sites st ON st.id=cp.site_id WHERE co.id=$1 AND cp.id=$2 AND st.operator_id=$3 AND st.id=$4 FOR SHARE OF cp,st`,
+          [input.connectorId, staff.chargePointId, staff.operatorId, staff.siteId],
         );
         if (!owned.rowCount) throw new ChargingError('not_found');
       }

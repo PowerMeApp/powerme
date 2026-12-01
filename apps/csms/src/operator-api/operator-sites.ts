@@ -1,8 +1,8 @@
 /**
  * FE-02 — `GET /api/operator/v1/sites` (contract §3.x, OpenAPI `listOperatorSites`, UC-OPS-01,
  * BR-P11) behind RolesGuard `operator_staff`: the Charging Stations of the caller's Operator, for
- * the station picker of screen 19 (Charge Point Onboarding). Operator scope from RolesGuard's DB
- * read, never from the request (BR-P16). Only `page` / `page_size` (1–100, default 50); ordered
+ * the station picker of screen 19 (Charge Point Onboarding). Scope from RolesGuard's DB read, never
+ * from the request (BR-P16); since T209 (BR-P58) that is the caller's one site, so the page has 1 row. Only `page` / `page_size` (1–100, default 50); ordered
  * by `site_code`. Returns `SitePage`.
  */
 import type { Db } from '../db/db.module.js';
@@ -40,16 +40,14 @@ export function matchSitesRoute(rest: string, query: URLSearchParams): SitesRout
   return { page, pageSize };
 }
 
-export async function listSites(db: Db, operatorId: string, r: SitesRoute) {
+export async function listSites(db: Db, siteId: string, r: SitesRoute) {
   const [count, rows] = await Promise.all([
-    db.$client.query<{ n: string }>('SELECT count(*)::text AS n FROM sites WHERE operator_id=$1', [
-      operatorId,
-    ]),
+    db.$client.query<{ n: string }>('SELECT count(*)::text AS n FROM sites WHERE id=$1', [siteId]),
     db.$client.query<SiteRow>(
       `SELECT id::text AS id,site_code,site_name,address,vinfast_only,
          latitude::text AS latitude,longitude::text AS longitude
-       FROM sites WHERE operator_id=$1 ORDER BY site_code LIMIT $2 OFFSET $3`,
-      [operatorId, r.pageSize, (r.page - 1) * r.pageSize],
+       FROM sites WHERE id=$1 ORDER BY site_code LIMIT $2 OFFSET $3`,
+      [siteId, r.pageSize, (r.page - 1) * r.pageSize],
     ),
   ]);
   return {

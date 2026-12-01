@@ -23,6 +23,7 @@ import { DriverChargingService } from '../src/sessions/driver-charging.service.j
 import { searchStations } from '../src/sessions/station-search.js';
 import { hashChargePointPassword } from '../src/stations/charge-point-credential.js';
 import { ChargePointOnboardingService } from '../src/stations/charge-point-onboarding.service.js';
+import { assignStaffSites } from './helpers/staff-sites.js';
 import { resetAndMigrate } from './helpers/apply-migrations.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
@@ -104,6 +105,8 @@ describeDb('QA-17 charge point model catalog', () => {
       )
     )[0].id;
 
+    // T209 (BR-P58): every Operator account needs its one site.
+    await assignStaffSites(db.$client);
     const config: CsmsConfig = {
       ...loadConfig({ DATABASE_URL }),
       ocppPort: 0,

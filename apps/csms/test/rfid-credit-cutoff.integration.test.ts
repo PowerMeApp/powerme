@@ -642,16 +642,15 @@ const policy = {
       "INSERT INTO remote_commands(charge_point_id,action,status) SELECT $1,'TriggerMessage','accepted' FROM generate_series(1,25)",
       [cp],
     );
-    const op = (
-      await q(
-        'SELECT st.operator_id FROM charge_points cp JOIN sites st ON st.id=cp.site_id WHERE cp.id=$1',
-        [cp],
-      )
-    )[0].operator_id;
+    // T209: an Operator account works on one site; the principal carries it.
+    const [{ operator_id: op, site_id: site }] = await q(
+      'SELECT st.operator_id, st.id::text AS site_id FROM charge_points cp JOIN sites st ON st.id=cp.site_id WHERE cp.id=$1',
+      [cp],
+    );
     const thresholds = { staleAfterMs: 600000, offlineAfterMs: 900000 };
     const detail = (await runMonitoringRoute(
       { kind: 'detail', id: String(cp) } as any,
-      { userId: '1', role: 'operator_staff', operatorId: op },
+      { userId: '1', role: 'operator_staff', operatorId: op, siteId: site },
       db,
       thresholds,
       registry,
@@ -668,7 +667,7 @@ const policy = {
     await expect(
       runMonitoringRoute(
         { kind: 'detail', id: String(cp) } as any,
-        { userId: '1', role: 'operator_staff', operatorId: '999999' },
+        { userId: '1', role: 'operator_staff', operatorId: '999999', siteId: '999999' },
         db,
         thresholds,
         registry,

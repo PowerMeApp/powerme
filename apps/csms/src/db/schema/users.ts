@@ -19,7 +19,7 @@ import {
   varchar,
 } from 'drizzle-orm/pg-core';
 import { staffRoleEnum, userAccountStatusEnum, userRoleEnum } from './enums.js';
-import { operators } from './stations.js';
+import { operators, sites } from './stations.js';
 
 export const users = pgTable(
   'users',
@@ -77,8 +77,13 @@ export const operatorStaff = pgTable(
       .notNull()
       .references(() => operators.id),
     staffRole: staffRoleEnum('staff_role').notNull(),
+    /** T209 (0041, BR-P58): the one site this Operator account works on; NULL = not assigned yet. */
+    siteId: bigint('site_id', { mode: 'number' }).references(() => sites.id),
   },
-  (t) => [index('operator_staff_operator_id_idx').on(t.operatorId)],
+  (t) => [
+    index('operator_staff_operator_id_idx').on(t.operatorId),
+    unique('operator_staff_site_id_key').on(t.siteId),
+  ],
 );
 
 /**

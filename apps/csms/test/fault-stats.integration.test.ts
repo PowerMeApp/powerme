@@ -16,6 +16,7 @@ import { createDb, type Db } from '../src/db/db.module.js';
 import { ConnectionRegistry } from '../src/ocpp-gateway/connection-registry.js';
 import { hashChargePointPassword } from '../src/stations/charge-point-credential.js';
 import { FaultService } from '../src/stations/faults/fault.service.js';
+import { assignStaffSites } from './helpers/staff-sites.js';
 import { resetAndMigrate } from './helpers/apply-migrations.js';
 import { buildRevenueFixture } from './helpers/revenue-fixture.js';
 
@@ -76,6 +77,8 @@ describeDb('Fault statistics routes (home page charts; BR-P16)', () => {
     // Operator B.
     await fault('B1', 'ocpp', 'GroundFailure', '2026-11-06T03:00:00Z', null);
 
+    // T209 (BR-P58): every Operator account needs its one site.
+    await assignStaffSites(db.$client);
     const config: CsmsConfig = {
       ...loadConfig({ DATABASE_URL }),
       consolePort: 0,
@@ -112,25 +115,24 @@ describeDb('Fault statistics routes (home page charts; BR-P16)', () => {
     expect((await call(`/operator/v1/faults/stats?${NOV}`, tokens['admin'])).status).toBe(403);
   });
 
-  it('operator: only its own charge points, by Vietnam day, severity and kind', async () => {
+  it('operator: only its own site charge points, by Vietnam day, severity and kind', async () => {
     const { status, body } = await call(`/operator/v1/faults/stats?${NOV}`, tokens['staffa']);
     expect(status).toBe(200);
+    // T209 (BR-P58): staff A works on site A1 (A1, A2); the driver report on A3 (site A2) is left out.
     expect(body.totals).toEqual({
-      raised: 4,
+      raised: 3,
       resolved: 2,
-      by_severity: { critical: 1, major: 2, minor: 1, none: 0 },
-      by_kind: { faulted: 2, offline: 1, driver_report: 1 },
+      by_severity: { critical: 1, major: 2, minor: 0, none: 0 },
+      by_kind: { faulted: 2, offline: 1, driver_report: 0 },
       mean_time_to_resolve_s: 2700,
     });
     expect(body.days).toEqual([
       { day: '2026-11-04', critical: 1, major: 0, minor: 0, none: 0, total: 1 },
       { day: '2026-11-05', critical: 0, major: 2, minor: 0, none: 0, total: 2 },
-      { day: '2026-11-10', critical: 0, major: 0, minor: 1, none: 0, total: 1 },
     ]);
     expect(body.top_charge_points.map((c: any) => [c.serial_number, c.count])).toEqual([
       ['FE16-A1', 2],
       ['FE16-A2', 1],
-      ['FE16-A3', 1],
     ]);
     expect(body.top_charge_points[0].charge_point_id).toBe(ids['cpA1']);
 

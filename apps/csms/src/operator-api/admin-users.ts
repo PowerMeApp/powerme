@@ -37,6 +37,9 @@ export interface UserRow {
   operator_id: string | null;
   legal_name: string | null;
   staff_role: string | null;
+  /** T209 (BR-P58): the site of an operator_staff account; null = not assigned / not staff. */
+  site_id: string | null;
+  site_code: string | null;
   created_at: Date;
 }
 
@@ -103,9 +106,10 @@ export async function searchUsers(db: Db, s: UserSearch) {
 /** Columns and joins of one `UserAccount` (OpenAPI), shared with the account actions (FE-19). */
 export const USER_COLUMNS = `SELECT u.id::text AS id,u.email,u.full_name,u.phone_number,u.role::text AS role,
   u.account_status::text AS account_status,o.id::text AS operator_id,o.legal_name,
-  os.staff_role::text AS staff_role,u.created_at`;
+  os.staff_role::text AS staff_role,os.site_id::text AS site_id,st.site_code,u.created_at`;
 export const USER_FROM = ` FROM users u
-  LEFT JOIN operator_staff os ON os.user_id=u.id LEFT JOIN operators o ON o.id=os.operator_id`;
+  LEFT JOIN operator_staff os ON os.user_id=u.id LEFT JOIN operators o ON o.id=os.operator_id
+  LEFT JOIN sites st ON st.id=os.site_id`;
 
 export function presentUser(r: UserRow) {
   return {
@@ -117,6 +121,8 @@ export function presentUser(r: UserRow) {
     account_status: r.account_status,
     operator: r.operator_id ? { id: r.operator_id, legal_name: r.legal_name } : null,
     staff_role: r.staff_role,
+    site_id: r.site_id,
+    site_code: r.site_code,
     created_at: r.created_at.toISOString(),
   };
 }

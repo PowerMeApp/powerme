@@ -14,8 +14,9 @@ export async function stationCommand(
 ) {
   const p = (
     await db.$client.query(
-      'SELECT p.serial_number FROM charge_points p JOIN sites s ON s.id=p.site_id WHERE p.id=$1 AND s.operator_id=$2',
-      [id, actor.operatorId],
+      // T209 (BR-P58): only a charge point of the caller's site; another one is 404.
+      'SELECT p.serial_number FROM charge_points p WHERE p.id=$1 AND p.site_id=$2',
+      [id, actor.siteId],
     )
   ).rows[0];
   if (!p) throw new AuthError(404, 'not_found');

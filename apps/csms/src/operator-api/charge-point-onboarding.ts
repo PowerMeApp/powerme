@@ -85,7 +85,8 @@ export async function runOnboardingRoute(
   if (route.kind === 'unassigned')
     return {
       status: 200,
-      body: await listRegistry(db, query, 'registered', principal.operatorId!),
+      // T209 (BR-P58): only the caller's one site.
+      body: await listRegistry(db, query, 'registered', principal.operatorId!, principal.siteId!),
     };
   if ([...query.keys()].length) throw new AuthError(400, 'invalid_input');
   if (!service)
@@ -171,6 +172,7 @@ async function listRegistry(
   query: URLSearchParams,
   fixed?: 'registered',
   operatorId?: string,
+  siteId?: string,
 ) {
   const keys = [...query.keys()];
   const allowed = fixed ? ['q', 'page', 'page_size'] : ['lifecycle', 'q', 'page', 'page_size'];
@@ -186,12 +188,12 @@ async function listRegistry(
     !(pageSize >= 1 && pageSize <= MAX_PAGE_SIZE)
   )
     throw new AuthError(400, 'invalid_input');
-  const filter = { lifecycle, q, operatorId };
+  const filter = { lifecycle, q, operatorId, siteId };
   const total = Number(
     (
       await db.$client.query<{ n: string }>(
         `SELECT count(*)::text AS n FROM charge_points cp LEFT JOIN sites s ON s.id=cp.site_id WHERE ${REGISTRY_WHERE}`,
-        [null, lifecycle, q, operatorId ?? null],
+        [null, lifecycle, q, operatorId ?? null, siteId ?? null],
       )
     ).rows[0]!.n,
   );
@@ -218,16 +220,26 @@ interface RegistryRow {
   created_at: Date;
 }
 
-/** $1 id, $2 lifecycle, $3 serial / display code / model prefix pattern, $4 operator owning the assigned site. */
+/**
+ * $1 id, $2 lifecycle, $3 serial / display code / model prefix pattern, $4 operator owning the
+ * assigned site, $5 the assigned site itself (T209: the Operator account's one site).
+ */
 const REGISTRY_WHERE = `($1::bigint IS NULL OR cp.id=$1)
   AND ($2::charge_point_lifecycle IS NULL OR cp.lifecycle=$2)
   AND ($3::text IS NULL OR cp.serial_number ILIKE $3 OR cp.display_code ILIKE $3 OR cp.model ILIKE $3)
-  AND ($4::bigint IS NULL OR s.operator_id=$4)`;
+  AND ($4::bigint IS NULL OR s.operator_id=$4)
+  AND ($5::bigint IS NULL OR s.id=$5)`;
 
 /** RegistryChargePoint rows, newest first; `id` picks one row (after register, free-vend tag). */
 export async function registryRows(
   db: Db,
-  filter: { id?: string; lifecycle?: string | null; q?: string | null; operatorId?: string },
+  filter: {
+    id?: string;
+    lifecycle?: string | null;
+    q?: string | null;
+    operatorId?: string;
+    siteId?: string;
+  },
   limit: number,
   offset: number,
 ) {
@@ -241,12 +253,13 @@ export async function registryRows(
        FROM charge_points cp LEFT JOIN sites s ON s.id=cp.site_id
        LEFT JOIN operators o ON o.id=s.operator_id
        WHERE ${REGISTRY_WHERE}
-       ORDER BY cp.id DESC LIMIT $5 OFFSET $6`,
+       ORDER BY cp.id DESC LIMIT $6 OFFSET $7`,
       [
         filter.id ?? null,
         filter.lifecycle ?? null,
         filter.q ?? null,
         filter.operatorId ?? null,
+        filter.siteId ?? null,
         limit,
         offset,
       ],

@@ -7,6 +7,10 @@
  * 0012: reconciliation_records.reviewed_by trỏ operator_staff). Phiên của operator khác trả
  * `not_found` như phiên không tồn tại — không lộ dữ liệu liên-operator.
  *
+ * T209 (BR-P58): tài khoản đã được giao trạm (operator_staff.site_id) thì chỉ phiên trên trạm đó;
+ * phiên ở trạm khác cũng là `not_found`. Tài khoản chưa giao trạm không vào được operator API
+ * (403 site_not_assigned); chỉ console nội bộ (không đăng nhập) còn gọi với tài khoản như vậy.
+ *
  * Phải gọi trong transaction: dòng `sessions` bị khoá `FOR UPDATE` tới khi commit, nên hai quyết
  * định đồng thời trên cùng một phiên chạy nối tiếp.
  */
@@ -31,8 +35,8 @@ export async function lockOperatorSession(
   operatorUserId: number,
 ): Promise<OperatorSessionLock> {
   const staff = (
-    await c.query<{ operator_id: string }>(
-      `SELECT staff.operator_id FROM users u
+    await c.query<{ operator_id: string; site_id: string | null }>(
+      `SELECT staff.operator_id,staff.site_id FROM users u
        JOIN operator_staff staff ON staff.user_id=u.id
        JOIN operators o ON o.id=staff.operator_id AND o.status='active'
        WHERE u.id=$1 AND u.role='operator_staff' AND u.account_status='active'`,
@@ -45,8 +49,8 @@ export async function lockOperatorSession(
       `SELECT s.status,s.received_stopped_at,s.payment_mode,s.origin,s.driver_id,s.rfid_card_id
        FROM sessions s
        JOIN charge_points cp ON cp.id=s.charge_point_id JOIN sites st ON st.id=cp.site_id
-       WHERE s.id=$1 AND st.operator_id=$2 FOR UPDATE OF s`,
-      [sessionId, staff.operator_id],
+       WHERE s.id=$1 AND st.operator_id=$2 AND ($3::bigint IS NULL OR st.id=$3) FOR UPDATE OF s`,
+      [sessionId, staff.operator_id, staff.site_id],
     )
   ).rows[0];
   if (!session) return { ok: false, code: 'not_found' };

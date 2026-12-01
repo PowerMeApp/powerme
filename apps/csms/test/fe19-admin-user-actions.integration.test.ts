@@ -12,6 +12,7 @@ import { ConsoleServer } from '../src/console/console.server.js';
 import { createDb, type Db } from '../src/db/db.module.js';
 import { ConnectionRegistry } from '../src/ocpp-gateway/connection-registry.js';
 import { hashChargePointPassword } from '../src/stations/charge-point-credential.js';
+import { assignStaffSites } from './helpers/staff-sites.js';
 import { resetAndMigrate } from './helpers/apply-migrations.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
@@ -26,6 +27,9 @@ describeDb('FE-19 admin user actions (screen 28, UC-ADM-01/02)', () => {
   let server: ConsoleServer;
   let base = '';
   let operatorId = '';
+  /** T209 (BR-P58): a staff account is created for a site; site 2 stays free for error cases. */
+  let siteId = '';
+  let siteId2 = '';
   let adminId = '';
   let driverId = '';
   let adminToken = '';
@@ -51,6 +55,7 @@ describeDb('FE-19 admin user actions (screen 28, UC-ADM-01/02)', () => {
     phone_number: '0901234567',
     role: 'operator_staff',
     operator_id: operatorId,
+    site_id: siteId,
     staff_role: 'technician',
     initial_password: NEW_PASSWORD,
     ...over,
@@ -67,6 +72,13 @@ describeDb('FE-19 admin user actions (screen 28, UC-ADM-01/02)', () => {
         )
       )[0].id,
     );
+    [siteId, siteId2] = (
+      await q(
+        `INSERT INTO sites(site_code,operator_id,site_name) VALUES('FE19-1',$1,'A'),('FE19-2',$1,'B')
+         RETURNING id::text AS id`,
+        [operatorId],
+      )
+    ).map((r: any) => r.id);
     const hash = await hashChargePointPassword(PASSWORD);
     adminId = (
       await q(
@@ -87,6 +99,8 @@ describeDb('FE-19 admin user actions (screen 28, UC-ADM-01/02)', () => {
       driverId,
     ]);
 
+    // T209 (BR-P58): every Operator account needs its one site.
+    await assignStaffSites(db.$client);
     const config: CsmsConfig = {
       ...loadConfig({ DATABASE_URL }),
       consolePort: 0,
@@ -124,6 +138,8 @@ describeDb('FE-19 admin user actions (screen 28, UC-ADM-01/02)', () => {
       account_status: 'active',
       operator: { id: operatorId, legal_name: 'FE19 Operator' },
       staff_role: 'technician',
+      site_id: siteId,
+      site_code: 'FE19-1',
       created_at: expect.any(String),
     });
     techId = r.body.id;
@@ -148,13 +164,30 @@ describeDb('FE-19 admin user actions (screen 28, UC-ADM-01/02)', () => {
 
   it('POST errors: email / phone taken, unknown Operator, bad role fields or password', async () => {
     for (const [body, status, code] of [
-      [staffBody({ email: 'TECH.NEW@fe19.test', phone_number: null }), 409, 'email_taken'],
-      [staffBody({ email: 'x1@fe19.test' }), 409, 'phone_taken'],
       [
-        staffBody({ email: 'x2@fe19.test', phone_number: null, operator_id: '999999' }),
-        404,
-        'operator_not_found',
+        staffBody({ email: 'TECH.NEW@fe19.test', phone_number: null, site_id: siteId2 }),
+        409,
+        'email_taken',
       ],
+      [staffBody({ email: 'x1@fe19.test', site_id: siteId2 }), 409, 'phone_taken'],
+      // T209: the Operator comes from the site; another operator_id is refused.
+      [
+        staffBody({
+          email: 'x2@fe19.test',
+          phone_number: null,
+          operator_id: '999999',
+          site_id: siteId2,
+        }),
+        409,
+        'site_of_other_operator',
+      ],
+      [staffBody({ email: 'x7@fe19.test', phone_number: null }), 409, 'site_has_operator'],
+      [
+        staffBody({ email: 'x8@fe19.test', phone_number: null, site_id: '999999' }),
+        404,
+        'site_not_found',
+      ],
+      [staffBody({ email: 'x9@fe19.test', site_id: undefined }), 400, 'invalid_input'],
       [staffBody({ email: 'x3@fe19.test', role: 'driver' }), 400, 'invalid_input'],
       [staffBody({ email: 'x4@fe19.test', staff_role: undefined }), 400, 'invalid_input'],
       [{ ...staffBody({ email: 'x5@fe19.test' }), role: 'admin' }, 400, 'invalid_input'],

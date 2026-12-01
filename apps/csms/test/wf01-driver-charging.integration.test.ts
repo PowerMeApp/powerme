@@ -325,7 +325,7 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
 
   async function observedStart(
     key = 'start',
-    staff?: { userId: string; operatorId: string; chargePointId: string },
+    staff?: { userId: string; operatorId: string; siteId: string; chargePointId: string },
   ) {
     await service.start(driver, key, input, staff);
     startTimestamp = new Date().toISOString();
@@ -529,13 +529,15 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
   it('operator reset and stop are audited, scoped and idempotent over OCPP', async () => {
     const row = (
       await q(
-        "SELECT cp.id,s.operator_id FROM charge_points cp JOIN sites s ON s.id=cp.site_id WHERE cp.serial_number='T31-CP'",
+        "SELECT cp.id,s.operator_id,s.id::text AS site_id FROM charge_points cp JOIN sites s ON s.id=cp.site_id WHERE cp.serial_number='T31-CP'",
       )
     )[0]!;
     const actor = {
       userId: String(admin),
       role: 'operator_staff' as const,
       operatorId: row.operator_id,
+      // T209: the charge point's site.
+      siteId: row.site_id,
     };
     const request_id = 'be4de186-adb1-4a57-9ca2-cd43074579a3';
     let resets = 0;
@@ -569,7 +571,7 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
       const key = assisted ? 'staff:acceptance' : 'start';
       const row = (
         await q(
-          'SELECT cp.id,s.operator_id FROM charge_points cp JOIN sites s ON s.id=cp.site_id WHERE cp.serial_number=$1',
+          'SELECT cp.id,s.operator_id,s.id::text AS site_id FROM charge_points cp JOIN sites s ON s.id=cp.site_id WHERE cp.serial_number=$1',
           ['T31-CP'],
         )
       )[0]!;
@@ -581,7 +583,12 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
           )[0]!.id
         : null;
       const staff = assisted
-        ? { userId: staffUser, operatorId: row.operator_id, chargePointId: row.id }
+        ? {
+            userId: staffUser,
+            operatorId: row.operator_id,
+            siteId: row.site_id,
+            chargePointId: row.id,
+          }
         : undefined;
       const sid = await observedStart(key, staff);
       if (staff)

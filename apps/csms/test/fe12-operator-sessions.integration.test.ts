@@ -21,6 +21,7 @@ import type { ChargePolicy } from '../src/sessions/charge-start-policy.js';
 import { SessionReviewService } from '../src/sessions/session-review.service.js';
 import { UnattributedSessionService } from '../src/sessions/unattributed-session.service.js';
 import { hashChargePointPassword } from '../src/stations/charge-point-credential.js';
+import { assignStaffSites } from './helpers/staff-sites.js';
 import { resetAndMigrate } from './helpers/apply-migrations.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
@@ -142,6 +143,8 @@ describeDb('FE-12 operator session queues (screen 23; UC-OPS-05, F-12, STM-1 #17
     await session('B1', 'B', 'closed');
     await session('Breview', 'B', 'review');
 
+    // T209 (BR-P58): every Operator account needs its one site.
+    await assignStaffSites(db.$client);
     const config: CsmsConfig = {
       ...loadConfig({ DATABASE_URL }),
       consolePort: 0,

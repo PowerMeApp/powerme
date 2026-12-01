@@ -9,6 +9,10 @@
  *   PATCH /api/operator/v1/promotions/{id}       → Promotion (not expired; code immutable)
  *   POST /api/operator/v1/promotions/{id}/deactivate → Promotion (ends it now)
  *
+ * T209 (BR-P58, decision 01/12/2026): the Operator routes are READ ONLY (a write is 403 in the
+ * router); the Admin writes an Operator's prices under /api/admin/v1/operators/{id}/… with the same
+ * bodies and answers (`matchAdminPricingRoute`). How a price is calculated does not change.
+ *
  * Tariffs are per Operator with 3 bands (DB `tariff_band`, contract §6 #3). A schedule is the set of
  * `tariff_periods` rows with one `effective_from`; it must cover 00:00–24:00 with no gap or overlap,
  * because settlement needs exactly one period at every instant. Rows of a schedule that has started
@@ -33,11 +37,32 @@ const ID_RE = /^[1-9][0-9]{0,18}$/;
 /** Today in the Operator's time zone (all tariff dates are Asia/Ho_Chi_Minh). */
 const TODAY_SQL = `(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date`;
 
-export type PricingRoute =
+export type PricingRoute = (
   | { kind: 'tariffs'; methods: readonly string[] }
   | { kind: 'promotions'; methods: readonly string[] }
   | { kind: 'promotion'; id: string; methods: readonly string[] }
-  | { kind: 'deactivate'; id: string; methods: readonly string[] };
+  | { kind: 'deactivate'; id: string; methods: readonly string[] }
+) & {
+  /** Admin route only (T209): the Operator from the path. */
+  operatorId?: string;
+};
+
+/** T209: `rest` after /api/admin/v1 = /operators/{id}/tariffs|promotions[/{pid}[/deactivate]]. */
+export function matchAdminPricingRoute(rest: string): PricingRoute | null {
+  const m = /^\/operators\/([^/]+)(\/(?:tariffs|promotions)(?:\/.*)?)$/.exec(rest);
+  if (!m) return null;
+  const route = matchPricingRoute(m[2]!);
+  if (!route) return null;
+  if (!ID_RE.test(m[1]!)) throw new AuthError(404, 'not_found');
+  return { ...route, operatorId: m[1]! };
+}
+
+/** T209: the Admin pricing routes name an Operator; unknown → 404 `operator_not_found`. */
+export async function requireOperatorExists(db: Db, operatorId: string): Promise<string> {
+  const r = await db.$client.query('SELECT 1 FROM operators WHERE id=$1', [operatorId]);
+  if (!r.rowCount) throw new AuthError(404, 'operator_not_found');
+  return operatorId;
+}
 
 /** Matches `rest` (path after /api/operator/v1); null if it is not a pricing route. */
 export function matchPricingRoute(rest: string): PricingRoute | null {
@@ -61,9 +86,14 @@ function onlyKeys(query: URLSearchParams, allowed: string[]) {
   if (keys.some((k) => !allowed.includes(k)) || new Set(keys).size !== keys.length) invalid();
 }
 
+/**
+ * `ownSite`: the caller's site for an Operator account (T209), null for the Admin, who writes the
+ * Operator default and any site of that Operator.
+ */
 export async function runPricingRoute(
   db: Db,
   operatorId: string,
+  ownSite: string | null,
   route: PricingRoute,
   method: string,
   query: URLSearchParams,
@@ -72,6 +102,13 @@ export async function runPricingRoute(
   if (route.kind === 'tariffs') {
     onlyKeys(query, method === 'GET' ? ['at', 'site_id'] : ['site_id']);
     const siteId = query.get('site_id');
+    if (ownSite !== null) {
+      // T209: an Operator account works on its one site. It reads the Operator default (no site_id)
+      // and its own site's schedule (QA-29); it writes only its own site. Another site -> 404.
+      if (siteId !== null && siteId !== ownSite) throw new AuthError(404, 'not_found');
+      // Writing the Operator default is the Admin's: the account must name its own site.
+      if (method !== 'GET' && siteId === null) throw new AuthError(400, 'site_id_required');
+    }
     if (siteId !== null) {
       if (!ID_RE.test(siteId)) invalid();
       const site = await db.$client.query('SELECT 1 FROM sites WHERE id=$1 AND operator_id=$2', [
@@ -87,6 +124,8 @@ export async function runPricingRoute(
     }
     return { status: 200, body: await putSchedule(db, operatorId, body!, siteId) };
   }
+  // Promotions stay per Operator: an Operator account reads them, only the Admin writes (T209).
+  if (ownSite !== null && method !== 'GET') throw new AuthError(403, 'forbidden');
   if (route.kind === 'promotions') {
     if (method === 'GET') return { status: 200, body: await listPromotions(db, operatorId, query) };
     onlyKeys(query, []);
