@@ -193,10 +193,7 @@ void main() {
     expect(find.textContaining('Chưa lấy được đường đi'), findsOneWidget);
     expect(find.text('Không tìm thấy trạm tương thích.'), findsNothing);
     await _tap(tester, find.text('Thử lại'));
-    expect(
-      find.textContaining('Một số trạm chưa có dữ liệu đường đi'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('trạm chưa lấy được đường đi'), findsOneWidget);
     expect(_key('suggestion-result-31'), findsOneWidget);
     await _tap(tester, _key('submit-smart-search'), settle: false);
     await tester.pump(const Duration(milliseconds: 200));
@@ -1053,7 +1050,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Trạm gợi ý'), findsOneWidget);
       expect(
-        find.textContaining('Một số trạm chưa có dữ liệu đường đi'),
+        find.textContaining('trạm chưa lấy được đường đi'),
         findsOneWidget,
       );
       expect(find.text('Gợi ý hàng đầu'), findsNothing);

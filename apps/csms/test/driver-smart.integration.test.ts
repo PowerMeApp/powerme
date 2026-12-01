@@ -1138,6 +1138,19 @@ function withoutEstimateClocks(value: unknown): any {
       await q('DELETE FROM connectors WHERE id=$1', [second]);
     }
   });
+  it('reuses roads across SoC and target changes and validates explicit retry', async () => {
+    const query = '&sort=smart&location_consent=true';
+    expect((await get(search(query + '&retry_routes=6000'))).status).toBe(400);
+    expect((await get(search('&retry_routes=true'))).status).toBe(400);
+    const first = await get(search(query));
+    expect(first.status).toBe(200);
+    const after = calls;
+    expect(after).toBeGreaterThan(0);
+    expect((await get(search(query + '&soc_percent=50'))).status).toBe(200);
+    expect((await get(search(query + '&soc_percent=50&target_soc_percent=80'))).status).toBe(200);
+    expect((await get(search(query + '&retry_routes=true'))).status).toBe(200);
+    expect(calls).toBe(after);
+  });
   it('arrival-energy contract keeps request intent, exact SoC, cost and unknown forecasts', async () => {
     for (const soc of [0, 80, 90, 100])
       expect((await get(search(`&sort=smart&soc_percent=${soc}`))).status).toBe(200);
