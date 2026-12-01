@@ -116,7 +116,6 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
         (rawSoc.isEmpty || soc != null) &&
         (rawTarget.isEmpty || draft.targetSoc != null) &&
         validSmartSearch(draft);
-    final canShareOrigin = valid && discovery.origin != null;
     final submitted = _submitted;
     final DiscoverySearch input = (
       session: ref.watch(discoverySessionProvider),
@@ -287,34 +286,49 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                       'Enter current battery from 0% to 100%. Target needs current battery, must be higher than it and at most 100%.',
                     ),
                   ),
-                if (canShareOrigin)
+                if (valid)
                   Text(
                     roadDisclosure(copy),
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 FilledButton.icon(
                   key: const Key('submit-smart-search'),
-                  onPressed: () {
+                  onPressed: () async {
                     FocusScope.of(context).unfocus();
-                    if (valid && discovery.origin == null) {
-                      showDiscoveryOriginPicker(context);
-                      return;
+                    var acceptedOrigin = discovery.origin;
+                    if (valid && acceptedOrigin == null) {
+                      final session = input.session;
+                      final socText = _soc.text;
+                      final targetText = _target.text;
+                      await showDiscoveryOriginPicker(context);
+                      if (!mounted ||
+                          session != ref.read(discoverySessionProvider) ||
+                          socText != _soc.text ||
+                          targetText != _target.text) {
+                        return;
+                      }
+                      final current = ref.read(discoveryContextProvider);
+                      if (current.includeVinFastOnly !=
+                          discovery.includeVinFastOnly) {
+                        return;
+                      }
+                      acceptedOrigin = current.origin;
+                      if (acceptedOrigin == null) return;
                     }
+                    final shareOrigin = valid && acceptedOrigin != null;
                     if (valid) {
                       _scrollPending = true;
                       _scrollGeneration++;
                     }
                     if (valid &&
                         input.smart == draft &&
-                        input.consentToRoute == canShareOrigin) {
+                        input.consentToRoute == shareOrigin) {
                       ref.invalidate(discoverySearchProvider(input));
                     }
                     setState(() {
                       _invalid = !valid;
                       _submitted = valid ? draft : null;
-                      _consentedOrigin = canShareOrigin
-                          ? discovery.origin
-                          : null;
+                      _consentedOrigin = shareOrigin ? acceptedOrigin : null;
                       _consentedVinFastFilter = discovery.includeVinFastOnly;
                     });
                   },

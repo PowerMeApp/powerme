@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'package:driver_app/features/stations/application/station_discovery_controller.dart';
+import 'package:driver_app/features/auth/application/auth_controller.dart';
 import 'package:driver_app/features/profile/application/profile_controller.dart';
 import 'package:driver_app/features/profile/domain/driver_profile.dart';
 import 'package:driver_app/features/stations/data/api_station_repository.dart';
@@ -60,6 +63,194 @@ Future<void> centeredTap(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
+  for (final mode in ['blank', 'soc', 'target']) {
+    testWidgets('cold $mode submit continues after explicit origin selection', (
+      tester,
+    ) async {
+      final http = origin.fixture(
+        intercept: (r) async =>
+            r.path == 'stations' && r.uri.queryParameters['sort'] == 'smart'
+            ? reply(200, nearestPage())
+            : null,
+      );
+      await origin.login(
+        tester,
+        http,
+        origin.TestLocation(() async => originLocation),
+      );
+      await origin.tap(tester, 'open-suggestions');
+      if (mode != 'blank') {
+        await tester.enterText(find.byKey(const Key('suggestion-soc')), '30');
+      }
+      if (mode == 'target') {
+        await origin.tap(tester, 'charging-need-details');
+        await tester.enterText(
+          find.byKey(const Key('suggestion-target')),
+          '80',
+        );
+      }
+      await centeredTap(tester, find.byKey(const Key('submit-smart-search')));
+      expect(origin.smart(http), isEmpty);
+      await origin.tap(tester, 'discovery-use-location');
+      expect(origin.smart(http), hasLength(1));
+      final query = origin.smart(http).single.uri.queryParameters;
+      expect(query['location_consent'], 'true');
+      expect(query['soc_percent'], mode == 'blank' ? null : '30.0');
+      expect(query['target_soc_percent'], mode == 'target' ? '80.0' : null);
+      expect(
+        find.byKey(const Key('suggestion-result-count')).hitTestable(),
+        findsOneWidget,
+      );
+    });
+  }
+  for (final change in ['dismiss', 'clear', 'logout', 'unmount']) {
+    testWidgets('cold pending picker cannot submit after $change', (
+      tester,
+    ) async {
+      final pending = Completer<MapLocation>();
+      final http = origin.fixture();
+      final container = await origin.login(
+        tester,
+        http,
+        origin.TestLocation(() => pending.future),
+      );
+      await origin.tap(tester, 'open-suggestions');
+      await centeredTap(tester, find.byKey(const Key('submit-smart-search')));
+      await tester.tap(find.byKey(const Key('discovery-use-location')));
+      await tester.pump();
+      switch (change) {
+        case 'dismiss':
+          Navigator.of(
+            tester.element(find.byKey(const Key('discovery-use-location'))),
+          ).pop();
+        case 'clear':
+          container.read(discoveryContextProvider.notifier).clearOrigin();
+        case 'logout':
+          container.read(authControllerProvider.notifier).signOut();
+        case 'unmount':
+          await tester.pumpWidget(const SizedBox.shrink());
+      }
+      await tester.pump();
+      pending.complete(originLocation);
+      await tester.pumpAndSettle();
+      expect(origin.smart(http), isEmpty);
+      expect(find.byKey(const Key('suggestion-result-count')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+  testWidgets('cold submit cancellation never starts a search', (tester) async {
+    final http = origin.fixture();
+    await origin.login(
+      tester,
+      http,
+      origin.TestLocation(() async => originLocation),
+    );
+    await origin.tap(tester, 'open-suggestions');
+    await centeredTap(tester, find.byKey(const Key('submit-smart-search')));
+    await tester.tapAt(const Offset(10, 100));
+    await tester.pumpAndSettle();
+    expect(origin.smart(http), isEmpty);
+    expect(find.byKey(const Key('suggestion-result-count')), findsNothing);
+  });
+  testWidgets(
+    'origin cleared during first query discards late results and consent',
+    (tester) async {
+      final pending = Completer<void>();
+      final http = origin.fixture(
+        intercept: (r) async {
+          if (r.path != 'stations' ||
+              r.uri.queryParameters['sort'] != 'smart') {
+            return null;
+          }
+          await pending.future;
+          return reply(200, nearestPage());
+        },
+      );
+      final container = await origin.login(
+        tester,
+        http,
+        origin.TestLocation(() async => originLocation),
+      );
+      await origin.tap(tester, 'open-discovery-origin');
+      await origin.tap(tester, 'discovery-use-location');
+      await origin.tap(tester, 'open-suggestions');
+      await tester.ensureVisible(find.byKey(const Key('submit-smart-search')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('submit-smart-search')));
+      for (var frame = 0; frame < 20 && origin.smart(http).isEmpty; frame++) {
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(origin.smart(http), hasLength(1));
+      container.read(discoveryContextProvider.notifier).clearOrigin();
+      await tester.pump();
+      pending.complete();
+      await tester.pumpAndSettle();
+      await container
+          .read(discoveryContextProvider.notifier)
+          .locate(shareOriginWithPowerMe: true);
+      await tester.pumpAndSettle();
+      expect(origin.smart(http), hasLength(1));
+      expect(find.byKey(const Key('suggestion-result-count')), findsNothing);
+      expect(find.byKey(const ValueKey('suggestion-result-31')), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+  for (final delayed in [false, true]) {
+    testWidgets('cold blank submit reveals results delayed=$delayed', (
+      tester,
+    ) async {
+      final response = Completer<void>();
+      final http = origin.fixture(
+        intercept: (r) async {
+          if (r.path != 'stations' ||
+              r.uri.queryParameters['sort'] != 'smart') {
+            return null;
+          }
+          if (delayed) await response.future;
+          return reply(200, nearestPage());
+        },
+      );
+      await origin.login(
+        tester,
+        http,
+        origin.TestLocation(() async => originLocation),
+      );
+      await origin.tap(tester, 'open-discovery-origin');
+      await origin.tap(tester, 'discovery-use-location');
+      await origin.tap(tester, 'open-suggestions');
+      expect(origin.smart(http), isEmpty);
+      final submit = find.byKey(const Key('submit-smart-search'));
+      await tester.ensureVisible(submit);
+      await tester.pumpAndSettle();
+      await tester.tap(submit);
+      await tester.pump();
+      if (delayed) {
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(find.text('Đang tìm trạm phù hợp…'), findsOneWidget);
+        response.complete();
+      }
+      await tester.pumpAndSettle();
+      expect(origin.smart(http), hasLength(1));
+      expect(
+        origin
+            .smart(http)
+            .single
+            .uri
+            .queryParameters
+            .containsKey('soc_percent'),
+        isFalse,
+      );
+      expect(
+        find.byKey(const Key('suggestion-result-count')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('suggestion-result-31')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
   for (final english in [false, true]) {
     testWidgets(
       'submit reveals count once and retry reveals partial results english=$english',
