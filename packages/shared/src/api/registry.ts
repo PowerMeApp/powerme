@@ -33,6 +33,6 @@ export interface RegistryChargePointPage {
 /** POST /api/admin/v1/charge-points */
 export interface RegisterDeviceRequest {
   serial_number: string;
-  model?: string | null;
-  rated_power_kw?: number | null;
+  model_code: string;
+  site_id: number;
 }

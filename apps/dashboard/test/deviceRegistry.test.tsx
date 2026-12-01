@@ -106,6 +106,14 @@ describe('Sổ đăng ký trụ', () => {
   it('checks the serial before sending, then registers and reloads the list', async () => {
     const seen = fakeCsms({
       [LIST]: { status: 200, body: ROWS },
+      'GET /api/admin/v1/sites': {
+        status: 200,
+        body: { items: [{ site_id: '1', site_code: 'HCM-01', site_name: 'Trạm A' }] },
+      },
+      'GET /api/admin/v1/charge-point-models': {
+        status: 200,
+        body: { items: [{ code: 'RHDC60K-D1' }] },
+      },
       [POST]: { status: 201, body: cp('9', { serial_number: 'SIM-0099', model: 'D1-60' }) },
     });
     const { user } = renderApp('/admin/charge-points', session(ADMIN));
@@ -114,14 +122,13 @@ describe('Sổ đăng ký trụ', () => {
     const dialog = within(screen.getByRole('dialog', { name: 'Đăng ký trụ sạc' }));
     await user.type(dialog.getByLabelText('Số seri'), 'a b');
     await user.click(dialog.getByRole('button', { name: 'Đăng ký' }));
-    expect(await dialog.findByRole('alert')).toHaveTextContent('Số seri 3–25 ký tự');
+    expect(await dialog.findByText(/Số seri 3–25 ký tự/)).toBeInTheDocument();
     expect(seen.some((r) => r.method === 'POST')).toBe(false);
     await user.clear(dialog.getByLabelText('Số seri'));
     await user.type(dialog.getByLabelText('Số seri'), ' SIM-0099 ');
-    await user.type(dialog.getByLabelText('Dòng máy (tuỳ chọn)'), 'D1-60');
-    // Rated power starts at 60 kW.
-    expect(dialog.getByLabelText('Công suất định mức (kW)')).toHaveValue('60');
-    const lists = seen.filter((r) => r.method === 'GET').length;
+    await user.selectOptions(dialog.getByLabelText('Model Ruihua'), 'RHDC60K-D1');
+    await user.selectOptions(dialog.getByLabelText('Trạm được giao'), '1');
+    const lists = seen.filter((r) => r.path === '/api/admin/v1/charge-points').length;
     await user.click(dialog.getByRole('button', { name: 'Đăng ký' }));
     expect(
       await screen.findByText(
@@ -130,8 +137,8 @@ describe('Sổ đăng ký trụ', () => {
     ).toHaveClass('queue-note', 'ok');
     expect(seen.find((r) => r.method === 'POST')!.body).toEqual({
       serial_number: 'SIM-0099',
-      model: 'D1-60',
-      rated_power_kw: 60,
+      model_code: 'RHDC60K-D1',
+      site_id: 1,
     });
     await waitFor(() =>
       expect(
@@ -147,16 +154,13 @@ describe('Sổ đăng ký trụ', () => {
     await user.click(screen.getByRole('button', { name: 'Đăng ký trụ' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Đăng ký trụ sạc' }));
     const serial = dialog.getByLabelText('Số seri');
-    const model = dialog.getByLabelText('Dòng máy (tuỳ chọn)');
-    const kw = dialog.getByLabelText('Công suất định mức (kW)');
-    await user.type(model, 'M'.repeat(21));
-    await user.clear(kw);
-    await user.type(kw, '0');
+    const model = dialog.getByLabelText('Model Ruihua');
+    const kw = dialog.getByLabelText('Trạm được giao');
     await user.click(dialog.getByRole('button', { name: 'Đăng ký' }));
     for (const [input, text] of [
       [serial, 'Số seri 3–25 ký tự'],
-      [model, 'Dòng máy tối đa 20 ký tự'],
-      [kw, 'Công suất phải là số lớn hơn 0'],
+      [model, 'Chọn model Ruihua'],
+      [kw, 'Chọn trạm được giao'],
     ] as const) {
       expect(input).toHaveAttribute('aria-invalid', 'true');
       expect(errorUnder(input)).toHaveTextContent(text);
@@ -172,6 +176,14 @@ describe('Sổ đăng ký trụ', () => {
   it('shows the text of a duplicate serial in the dialog', async () => {
     fakeCsms({
       [LIST]: { status: 200, body: ROWS },
+      'GET /api/admin/v1/sites': {
+        status: 200,
+        body: { items: [{ site_id: '1', site_code: 'HCM-01', site_name: 'Trạm A' }] },
+      },
+      'GET /api/admin/v1/charge-point-models': {
+        status: 200,
+        body: { items: [{ code: 'RHDC60K-D1' }] },
+      },
       [POST]: {
         status: 409,
         body: { error: 'serial_already_registered', detail: 'SIM-0001 is already registered' },
@@ -182,6 +194,8 @@ describe('Sổ đăng ký trụ', () => {
     await user.click(screen.getByRole('button', { name: 'Đăng ký trụ' }));
     const dialog = within(screen.getByRole('dialog'));
     const serial = dialog.getByLabelText('Số seri');
+    await user.selectOptions(dialog.getByLabelText('Model Ruihua'), 'RHDC60K-D1');
+    await user.selectOptions(dialog.getByLabelText('Trạm được giao'), '1');
     await user.type(serial, 'SIM-0001');
     await user.click(dialog.getByRole('button', { name: 'Đăng ký' }));
     // The 409 goes under the Serial field, in red.

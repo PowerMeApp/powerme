@@ -31,7 +31,6 @@ const PASSWORD = 'mat-khau-dashboard-17';
 const DASH = { secret: new Uint8Array(randomBytes(32)), issuer: 'qa17', audience: 'dashboard' };
 const REGISTER = '/api/admin/v1/charge-points';
 const MODELS = '/api/admin/v1/charge-point-models';
-const ONBOARD = '/api/operator/v1/charge-points/onboard';
 
 describeDb('QA-17 charge point model catalog', () => {
   let db: Db;
@@ -204,7 +203,8 @@ describeDb('QA-17 charge point model catalog', () => {
   });
 
   it('register by model_code: model and power from the catalog; bad combos are 400', async () => {
-    const bad = async (body: unknown) => call('POST', REGISTER, tokens['admin'], body);
+    const bad = async (body: Record<string, unknown>) =>
+      call('POST', REGISTER, tokens['admin'], { site_id: Number(ids['site']), ...body });
     expect((await bad({ serial_number: 'QA17-X', model_code: 'NOPE-1' })).body.error).toBe(
       'unknown_model',
     );
@@ -217,11 +217,13 @@ describeDb('QA-17 charge point model catalog', () => {
     expect(await q(`SELECT 1 FROM charge_points WHERE serial_number='QA17-X'`)).toHaveLength(0);
 
     const r = await call('POST', REGISTER, tokens['admin'], {
+      site_id: Number(ids['site']),
       serial_number: 'QA17-YJ-0001',
       model_code: 'RHDC120K-YJ-EU',
     });
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({ model: 'RHDC120K-YJ-EU', rated_power_kw: 120 });
+    ids['cp'] = r.body.id;
     const [row] = await q(
       `SELECT m.code FROM charge_points cp JOIN charge_point_models m ON m.id=cp.model_id
         WHERE cp.serial_number='QA17-YJ-0001'`,
@@ -230,30 +232,11 @@ describeDb('QA-17 charge point model catalog', () => {
   });
 
   it('onboard without connectors: two ccs2 guns at the model power, code PM-YJ-…; mismatches are 400', async () => {
-    const site_id = Number(ids['site']);
-    const wrongType = await call('POST', ONBOARD, tokens['staff'], {
-      serial_number: 'QA17-YJ-0001',
-      site_id,
-      connectors: [{ connector_no: 1, connector_type: 'type2' }, { connector_no: 2 }],
-    });
-    expect(wrongType.status).toBe(400);
-    const tooFast = await call('POST', ONBOARD, tokens['staff'], {
-      serial_number: 'QA17-YJ-0001',
-      site_id,
-      connectors: [{ connector_no: 1, max_power_kw: 150 }, { connector_no: 2 }],
-    });
-    expect(tooFast.status).toBe(400);
-    const oneGun = await call('POST', ONBOARD, tokens['staff'], {
-      serial_number: 'QA17-YJ-0001',
-      site_id,
-      connectors: [{ connector_no: 1 }],
-    });
-    expect(oneGun.status).toBe(400);
-
-    const r = await call('POST', ONBOARD, tokens['staff'], {
-      serial_number: 'QA17-YJ-0001',
-      site_id,
-    });
+    const url = '/api/operator/v1/charge-points/' + ids['cp'] + '/activate';
+    expect(
+      (await call('POST', url, tokens['staff'], { connectors: [{ connector_no: 1 }] })).status,
+    ).toBe(400);
+    const r = await call('POST', url, tokens['staff'], {});
     expect(r.status).toBe(201);
     expect(r.body.display_code).toBe('PM-YJ-HCM-0001');
     const guns = await q(
@@ -269,29 +252,16 @@ describeDb('QA-17 charge point model catalog', () => {
     )[0].id;
   });
 
-  it('a free-text model (before QA-17) still needs connectors on onboard', async () => {
-    expect(
-      (
-        await call('POST', REGISTER, tokens['admin'], {
-          serial_number: 'QA17-FREE-01',
-          model: 'D1-120',
-          rated_power_kw: 120,
-        })
-      ).status,
-    ).toBe(201);
-    const r = await call('POST', ONBOARD, tokens['staff'], {
-      serial_number: 'QA17-FREE-01',
-      site_id: Number(ids['site']),
-    });
-    expect(r.status).toBe(400);
-    expect(r.body.error).toBe('invalid_input');
-    expect(
-      (
-        await q(`SELECT lifecycle::text AS l FROM charge_points WHERE serial_number='QA17-FREE-01'`)
-      )[0].l,
-    ).toBe('registered');
+  it('requires a catalog model and assigned site at registration', async () => {
+    for (const body of [
+      { model: 'D1-120', site_id: Number(ids['site']) },
+      { model_code: 'RHDC60K-D1' },
+    ])
+      expect(
+        (await call('POST', REGISTER, tokens['admin'], { serial_number: 'QA17-FREE-01', ...body }))
+          .status,
+      ).toBe(400);
   });
-
   it('simulator announcement carries model + series, never a password', async () => {
     let sent: Record<string, unknown> = {};
     const fake = (async (_url: string, init: RequestInit) => {

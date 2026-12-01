@@ -17,10 +17,12 @@ import {
   REGISTRY_PAGE_SIZE,
   useAdminRegistryQuery,
   useRegisterDeviceMutation,
+  useListAdminSitesQuery,
+  useListChargePointModelsQuery,
   type ApiError,
 } from '../../core/api/api';
 import { LIFECYCLE } from '../../features/chargePoints/format';
-import { MAX_MODEL, registryError } from '../../features/registry/format';
+import { registryError } from '../../features/registry/format';
 import {
   registerSchema,
   type RegisterForm,
@@ -53,6 +55,8 @@ function RegisterDialog({
   onDone: (t: string) => void;
   onCancel: () => void;
 }) {
+  const sites = useListAdminSitesQuery();
+  const models = useListChargePointModelsQuery();
   const [registerDevice, { isLoading }] = useRegisterDeviceMutation();
   const {
     register,
@@ -62,14 +66,14 @@ function RegisterDialog({
   } = useForm<RegisterForm, unknown, RegisterValues>({
     resolver: zodResolver(registerSchema),
     mode: 'onTouched',
-    defaultValues: { serial_number: '', model: '', rated_power_kw: '60' },
+    defaultValues: { serial_number: '', model_code: '', site_id: '' },
   });
 
   async function onValid(v: RegisterValues) {
     const res = await registerDevice({
       serial_number: v.serial_number,
-      ...(v.model ? { model: v.model } : {}),
-      ...(v.rated_power_kw ? { rated_power_kw: Number(v.rated_power_kw) } : {}),
+      model_code: v.model_code,
+      site_id: Number(v.site_id),
     });
     if ('error' in res) {
       const taken = (res.error as ApiError).code === 'serial_already_registered';
@@ -100,14 +104,28 @@ function RegisterDialog({
           />
         )}
       </Field>
-      <Field label="Dòng máy (tuỳ chọn)" error={errors.model?.message}>
-        {(a11y) => (
-          <input {...a11y} {...register('model')} className="input" maxLength={MAX_MODEL + 10} />
+      <Field label="Model Ruihua" error={errors.model_code?.message}>
+        {(props) => (
+          <select {...props} {...register('model_code')}>
+            <option value="">Chọn model</option>
+            {models.data?.items.map((m) => (
+              <option key={m.code} value={m.code}>
+                {m.code}
+              </option>
+            ))}
+          </select>
         )}
       </Field>
-      <Field label="Công suất định mức (kW)" error={errors.rated_power_kw?.message}>
-        {(a11y) => (
-          <input {...a11y} {...register('rated_power_kw')} className="input" inputMode="decimal" />
+      <Field label="Trạm được giao" error={errors.site_id?.message}>
+        {(props) => (
+          <select {...props} {...register('site_id')}>
+            <option value="">Chọn trạm</option>
+            {sites.data?.items.map((s) => (
+              <option key={s.site_id} value={s.site_id}>
+                {s.site_code} · {s.site_name}
+              </option>
+            ))}
+          </select>
         )}
       </Field>
       <FieldError message={errors.root?.server?.message} />

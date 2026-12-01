@@ -24,13 +24,7 @@ import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http
 import { Logger } from '@nestjs/common';
 import { OnboardingError } from '../stations/charge-point-onboarding.service.js';
 import { CONSOLE_PAGE_HTML } from './console-page.js';
-import {
-  OnboardBody,
-  RegisterBody,
-  matchRoute,
-  parseOnboardBody,
-  parseRegisterBody,
-} from './console.router.js';
+import { RegisterBody, matchRoute, parseAssignedRegisterBody } from './console.router.js';
 
 /** Lỗi nghiệp vụ có mã HTTP — backend ném, listener dịch ra `{error, detail}`. */
 export class ConsoleError extends Error {
@@ -70,9 +64,12 @@ export interface ConsoleBackend {
   closeUnattributed(sessionId: number, input: CloseInput): Promise<unknown>;
   resolveReview(sessionId: number, input: ResolveInput): Promise<unknown>;
   /** WF-05 (T119): Admin registry step (UC-ADM-03). May throw OnboardingError. */
-  registerChargePoint(adminUserId: number, input: RegisterBody): Promise<unknown>;
+  registerChargePoint(
+    adminUserId: number,
+    input: RegisterBody & { siteId: number },
+  ): Promise<unknown>;
   /** WF-05 (T119): operator onboarding (UC-OPS-01); the result holds the password once. */
-  onboardChargePoint(staffUserId: number, input: OnboardBody): Promise<unknown>;
+  activateChargePoint(staffUserId: number, id: number): Promise<unknown>;
 }
 
 export interface AssignInput {
@@ -225,7 +222,7 @@ export function createConsoleListener(
 
     const { route } = match;
     const onboardingRoute =
-      route.kind === 'registerChargePoint' || route.kind === 'onboardChargePoint';
+      route.kind === 'registerChargePoint' || route.kind === 'activateChargePoint';
 
     /** Actor check → body (size, JSON, shape) → backend; 201 on success. */
     const handleOnboarding = async <T>(
@@ -331,12 +328,19 @@ export function createConsoleListener(
           return sendJson(res, 200, await backend.resolveReview(route.id, input), cors);
         }
         case 'registerChargePoint':
-          return await handleOnboarding(actors.adminUserId, parseRegisterBody, (id, input) =>
-            backend.registerChargePoint(id, input),
+          return await handleOnboarding(
+            actors.adminUserId,
+            parseAssignedRegisterBody,
+            (id, input) => backend.registerChargePoint(id, input),
           );
-        case 'onboardChargePoint':
-          return await handleOnboarding(actors.staffUserId, parseOnboardBody, (id, input) =>
-            backend.onboardChargePoint(id, input),
+        case 'activateChargePoint':
+          return await handleOnboarding(
+            actors.staffUserId,
+            (v) =>
+              v && typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length
+                ? { ok: true, value: route.id }
+                : { ok: false, error: 'invalid_input', detail: 'expected {}' },
+            (staffId, id) => backend.activateChargePoint(staffId, id),
           );
       }
     } catch (err) {

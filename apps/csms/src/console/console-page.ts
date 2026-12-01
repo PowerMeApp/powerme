@@ -6,7 +6,7 @@
  * dựng frontend riêng. Trang poll các endpoint `/api/admin/*` mỗi 1 s (đủ cho demo; realtime
  * Socket.IO là việc sau) và vẽ biểu đồ năng lượng bằng SVG thuần.
  *
- * WF-05 (T119): nút "Onboard Charge Point" mở một khung nhỏ gọi POST /api/operator/charge-points/onboard
+ * WF-05 (T119): nút "Onboard Charge Point" mở một khung nhỏ gọi POST /api/operator/charge-points/{id}/activate
  * và hiện credential MỘT lần (không lưu, đóng khung là xoá khỏi DOM).
  *
  * CHƯA CÓ XÁC THỰC — footer cố định nói rõ điều đó. JS cố ý không dùng template literal để
@@ -196,9 +196,7 @@ header button:hover:not(:disabled) { background: var(--accent); color: var(--pan
 <aside id="onboard" aria-label="Onboard Charge Point">
   <div class="dh"><h2>Onboard Charge Point</h2><button class="plain" id="ob-close" type="button">Close ✕</button></div>
   <form id="ob-form" autocomplete="off">
-    <label>Serial number (OCPP identity)<input name="serial" required pattern="[A-Za-z0-9._\-]{3,25}" maxlength="25" placeholder="SIM-0005"></label>
-    <label>Site id<input name="site" type="number" min="1" step="1" required></label>
-    <label>Connectors<select name="n"><option value="2">2 (connector 1 and 2)</option><option value="1">1 (connector 1)</option></select></label>
+    <label>Assigned charge point ID<input name="pillar" type="number" min="1" required></label>
     <button type="submit">Onboard</button>
   </form>
   <div id="ob-result"></div>
@@ -507,15 +505,10 @@ header button:hover:not(:disabled) { background: var(--accent); color: var(--pan
   $('ob-form').addEventListener('submit', function (ev) {
     ev.preventDefault();
     var f = ev.target;
-    var n = Number(f.elements.n.value);
-    var body = {
-      serial_number: f.elements.serial.value.trim(),
-      site_id: Number(f.elements.site.value),
-      connectors: n === 2 ? [{ connector_no: 1 }, { connector_no: 2 }] : [{ connector_no: 1 }]
-    };
+    var body = {};
     var btn = f.querySelector('button[type=submit]');
     btn.disabled = true;
-    fetch('/api/operator/charge-points/onboard', {
+    fetch('/api/operator/charge-points/'+f.elements.pillar.value+'/activate', {
       method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
     }).then(function (r) {
       return r.json().then(function (j) { return { ok: r.ok, body: j }; });
@@ -539,7 +532,7 @@ header button:hover:not(:disabled) { background: var(--accent); color: var(--pan
   document.addEventListener('click', function (ev) {
     var t = ev.target;
     if (!(t instanceof Element)) return;
-    if (t.id === 'ob-open') { $('onboard').className = 'open'; $('ob-form').elements.serial.focus(); return; }
+    if (t.id === 'ob-open') { $('onboard').className = 'open'; $('ob-form').elements.pillar.focus(); return; }
     if (t.id === 'ob-close') { closeOnboard(); return; }
     var cp = t.closest('[data-copy]');
     if (cp) {
