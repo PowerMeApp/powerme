@@ -126,6 +126,11 @@ void main() {
         );
         await tester.enterText(field, '30');
         await tester.pumpAndSettle();
+        await tapChargeKey(tester, 'charging-need-details');
+        await tester.enterText(
+          find.byKey(const Key('suggestion-target')),
+          '80',
+        );
         await tapChargeKey(tester, 'submit-smart-search');
         await capture('suggestions-results', find.byType(MetricGrid));
         await tester.pumpWidget(const SizedBox.shrink());
@@ -135,6 +140,11 @@ void main() {
       if (width == 390) {
         await selectConsistencyOrigin(tester);
         await tester.enterText(find.byKey(const Key('suggestion-soc')), '30');
+        await tapChargeKey(tester, 'charging-need-details');
+        await tester.enterText(
+          find.byKey(const Key('suggestion-target')),
+          '80',
+        );
         await tapChargeKey(tester, 'submit-smart-search');
         await capture('suggestions', find.byType(MetricGrid));
         router.go('/vehicles/9');

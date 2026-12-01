@@ -151,8 +151,8 @@ class _TariffCardState extends State<TariffCard> with WidgetsBindingObserver {
           ),
           Text(
             copy.text(
-              'Áp dụng ngày ${tariff.effectiveDate} · Giờ Việt Nam (ICT)',
-              'Effective ${tariff.effectiveDate} · Vietnam time (ICT)',
+              'Áp dụng ngày ${calendarDate(tariff.effectiveDate)} · Giờ Việt Nam (ICT)',
+              'Effective ${calendarDate(tariff.effectiveDate)} · Vietnam time (ICT)',
             ),
           ),
           const SizedBox(height: 8),

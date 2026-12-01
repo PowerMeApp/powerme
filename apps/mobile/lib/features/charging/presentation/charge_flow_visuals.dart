@@ -315,7 +315,7 @@ class ChargeRing extends StatelessWidget {
       builder: (context, box) {
         final diameter = math.min(
           box.maxWidth,
-          phase == ChargeRingPhase.energy ? 316.0 : 208.0,
+          phase == ChargeRingPhase.energy ? 248.0 : 208.0,
         );
         return Column(
           children: [

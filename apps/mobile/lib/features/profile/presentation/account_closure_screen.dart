@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/l10n/app_copy.dart';
@@ -324,6 +325,39 @@ class AccountClosureOutcomeScreen extends ConsumerWidget {
                 copy.text(
                   'Mã hỗ trợ: ${result.closureRef}',
                   'Support reference: ${result.closureRef}',
+                ),
+              ),
+              OutlinedButton.icon(
+                key: const Key('copy-closure-reference'),
+                onPressed: () async {
+                  var copied = true;
+                  try {
+                    await Clipboard.setData(
+                      ClipboardData(text: result.closureRef),
+                    );
+                  } on PlatformException {
+                    copied = false;
+                  }
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        copied
+                            ? copy.text(
+                                'Đã sao chép mã hỗ trợ',
+                                'Support reference copied',
+                              )
+                            : copy.text(
+                                'Chưa sao chép được. Hãy nhấn giữ mã để sao chép.',
+                                'Could not copy. Touch and hold the reference to copy it.',
+                              ),
+                      ),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.copy_outlined),
+                label: Text(
+                  copy.text('Sao chép mã hỗ trợ', 'Copy support reference'),
                 ),
               ),
               ValueLine(

@@ -355,7 +355,7 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
                 waitingForStop: waitingForStop,
                 hasStopRequest: stop != null,
               )
-            else if (progress != null)
+            else if (progress != null && _controller.statement == null)
               ChargeProgressCard(progress: progress, copy: copy),
             if (issue != null)
               FailureNotice(switch (issue) {
@@ -447,12 +447,28 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
                 issue: _controller.statementIssue,
                 retry: _controller.reading ? null : _controller.retryStatement,
               ),
-            if (progress?.confirmsEnd == true)
+            if (_controller.statement != null && progress != null)
+              Card(
+                child: ExpansionTile(
+                  title: Text(
+                    copy.text(
+                      'Số liệu trước quyết toán',
+                      'Pre-settlement readings',
+                    ),
+                  ),
+                  children: [
+                    ChargeProgressCard(progress: progress, copy: copy),
+                  ],
+                ),
+              ),
+            if (progress?.confirmsEnd == true) ...[
+              const SizedBox(height: 16),
               FilledButton(
                 key: const Key('charge-session-return-to-scan'),
                 onPressed: _returnToScan,
                 child: Text(copy.text('Về Quét QR', 'Back to QR scan')),
               ),
+            ],
           ],
         );
       },

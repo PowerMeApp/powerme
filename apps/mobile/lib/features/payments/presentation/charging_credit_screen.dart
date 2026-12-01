@@ -160,7 +160,8 @@ class _ChargingCreditScreenState extends ConsumerState<ChargingCreditScreen> {
                 ),
               ),
             ],
-            if (ledger.hasNext)
+            if (ledger.hasNext && !ledger.failed) ...[
+              const SizedBox(height: 12),
               OutlinedButton(
                 key: const Key('load-more-credit'),
                 onPressed: ledger.loading || ledger.failed
@@ -168,6 +169,8 @@ class _ChargingCreditScreenState extends ConsumerState<ChargingCreditScreen> {
                     : ledger.loadMore,
                 child: Text(copy.text('Tải thêm', 'Load more')),
               ),
+            ],
+            const SizedBox(height: 12),
             OutlinedButton(
               key: const Key('refresh-credit-ledger'),
               onPressed: ledger.refresh,
@@ -362,7 +365,10 @@ class _BalanceReadout extends StatelessWidget {
       const SizedBox(height: 8),
       StatusBadge(
         switch (summary.status) {
-          CreditStatus.active => copy.text('Đang hoạt động', 'Active'),
+          CreditStatus.active => copy.text(
+            'Tài khoản tín dụng đang hoạt động',
+            'Credit account active',
+          ),
           CreditStatus.inShortfall => copy.text(
             'Thiếu hụt tín dụng',
             'Credit shortfall',
@@ -388,16 +394,31 @@ class _BalanceReadout extends StatelessWidget {
           style: Theme.of(context).textTheme.titleSmall,
         ),
         const SizedBox(height: 4),
-        Text(
-          summary.blockingRfidSessions > 0
-              ? copy.text(
-                  'Có ${summary.blockingRfidSessions} phiên RFID chưa quyết toán và chưa có tín dụng được giữ để bảo đảm thanh toán. Bạn chưa thể bắt đầu sạc hoặc hoàn tiền, kể cả khi số dư khả dụng còn dương. Vui lòng chờ quyết toán hoặc liên hệ hỗ trợ.',
-                  '${summary.blockingRfidSessions} RFID session(s) are awaiting settlement without credit reserved to cover them. You cannot start charging or request a refund, even with a positive available balance. Please wait for settlement or contact support.',
-                )
-              : copy.text(
-                  'Các phiên RFID này đang được giữ tín dụng và không tự chặn bắt đầu sạc hoặc hoàn tiền. Hệ thống vẫn kiểm tra các điều kiện khác khi xử lý yêu cầu.',
-                  'These RFID sessions have credit held and do not by themselves block charging or refunds. The server still checks all other conditions when processing a request.',
-                ),
+        Container(
+          key: const Key('rfid-settlement-notice'),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: summary.blockingRfidSessions > 0
+                ? Theme.of(context).colorScheme.secondaryContainer
+                : PowerMeColors.graphite,
+            borderRadius: BorderRadius.circular(PowerMeRadii.tile),
+            border: Border.all(
+              color: summary.blockingRfidSessions > 0
+                  ? PowerMeColors.gold
+                  : PowerMeColors.outline,
+            ),
+          ),
+          child: Text(
+            summary.blockingRfidSessions > 0
+                ? copy.text(
+                    'Có ${summary.blockingRfidSessions} phiên RFID chưa quyết toán và chưa có tín dụng được giữ để bảo đảm thanh toán. Bạn chưa thể bắt đầu sạc hoặc hoàn tiền, kể cả khi số dư khả dụng còn dương. Vui lòng chờ quyết toán hoặc liên hệ hỗ trợ.',
+                    '${summary.blockingRfidSessions} RFID session(s) are awaiting settlement without credit reserved to cover them. You cannot start charging or request a refund, even with a positive available balance. Please wait for settlement or contact support.',
+                  )
+                : copy.text(
+                    'Các phiên RFID này đang được giữ tín dụng và không tự chặn bắt đầu sạc hoặc hoàn tiền. Hệ thống vẫn kiểm tra các điều kiện khác khi xử lý yêu cầu.',
+                    'These RFID sessions have credit held and do not by themselves block charging or refunds. The server still checks all other conditions when processing a request.',
+                  ),
+          ),
         ),
       ],
     ],
@@ -451,6 +472,14 @@ class _TransactionCard extends StatelessWidget {
             ),
           ],
         ),
+        if (item.kind == LedgerKind.refund && item.amountVnd < 0)
+          Text(
+            copy.text(
+              'Trừ tín dụng để hoàn về nguồn thanh toán.',
+              'Credit debited for return to the payment source.',
+            ),
+            style: type.bodySmall,
+          ),
         if (item.topUpId case final id?)
           OutlinedButton(
             key: Key('open-top-up-$id'),

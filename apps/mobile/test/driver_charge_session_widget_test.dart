@@ -86,7 +86,7 @@ void main() {
       expect(_count(fixture, _progressPath), beforeSample + 1);
       await _findText(tester, '2,5 kWh');
       expect(tester.widget<ChargeRing>(find.byType(ChargeRing)).fraction, .25);
-      await _findText(tester, 'Chi phí (tạm tính, tối đa)');
+      await _findText(tester, 'Ước tính theo giá tối đa');
       await _findText(tester, '12.500 đ');
       expect(find.text('Tín dụng đã trừ'), findsNothing);
 
@@ -128,6 +128,15 @@ void main() {
       expect(tester.takeException(), isNull);
       await _reveal(tester, _byKey('charge-session-return-to-scan'));
       expect(_byKey('charge-session-return-to-scan'), findsOneWidget);
+      final readingsCard = find.ancestor(
+        of: find.text('Số liệu trước quyết toán'),
+        matching: find.byType(Card),
+      );
+      expect(
+        tester.getTopLeft(_byKey('charge-session-return-to-scan')).dy -
+            tester.getBottomLeft(readingsCard).dy,
+        16,
+      );
       await _tap(tester, find.byTooltip('Quay lại'));
       await _tick(tester, const Duration(seconds: 10));
       await _reveal(tester, _byKey('qr-manual-reference'));

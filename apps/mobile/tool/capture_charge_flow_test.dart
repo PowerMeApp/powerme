@@ -38,8 +38,11 @@ void main() {
       addTearDown(() => MobileScannerPlatform.instance = previous);
       final manifest = <Map<String, Object>>[];
       final boundaryKey = GlobalKey();
-      final directory =
-          'build/previews/stitch-charging-zip5/${width.toInt()}-${scale.toInt()}x';
+      const output = String.fromEnvironment(
+        'POWERME_CHARGE_CAPTURE',
+        defaultValue: 'build/previews/stitch-charging-zip5',
+      );
+      final directory = '$output/${width.toInt()}-${scale.toInt()}x';
 
       Future<void> capture(String name) async {
         FocusManager.instance.primaryFocus?.unfocus();

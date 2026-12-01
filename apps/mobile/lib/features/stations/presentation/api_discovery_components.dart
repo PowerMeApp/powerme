@@ -425,7 +425,7 @@ class _RouteMapPreviewState extends State<RouteMapPreview>
                     ],
                   )
                 else if (steps.isNotEmpty)
-                  FilledButton(
+                  OutlinedButton(
                     key: const Key('route-preview-start'),
                     onPressed: () => _setStep(0),
                     child: Text(

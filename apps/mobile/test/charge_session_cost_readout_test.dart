@@ -6,6 +6,7 @@ import 'package:driver_app/features/charging/presentation/charge_flow_visuals.da
 import 'package:driver_app/features/charging/presentation/charge_session_readout.dart';
 import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:driver_app/core/widgets/charging_estimate_readout.dart';
 
 void main() {
   testWidgets(
@@ -51,6 +52,69 @@ void main() {
         }
         expect(tester.widget<ChargeRing>(find.byType(ChargeRing)).fraction, .5);
         expect(tester.takeException(), isNull);
+      }
+    },
+  );
+  testWidgets(
+    'forecast visibility requires server end; pending stop keeps usability guard',
+    (tester) async {
+      for (final (status, meter, waiting) in [
+        (SessionState.active, null, false),
+        (SessionState.active, null, true),
+        (SessionState.stopping, null, true),
+        (SessionState.closed, null, false),
+        (SessionState.closed, 1400, false),
+        (SessionState.review, 1400, false),
+      ]) {
+        final progress = ChargeProgress(
+          status: status,
+          settlement: SettlementState.pending,
+          connection: ConnectionState.online,
+          quality: DataQuality.observed,
+          updatedAt: DateTime.utc(2026, 12, 1),
+          limitValue: 10000,
+          consumedWh: 1200,
+          meterStopWh: meter,
+          energyWh: meter == null ? null : 1200,
+          estimatedCostVnd: null,
+          billingReviewRequired: false,
+        );
+        for (final card in [false, true]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: card
+                      ? ChargeProgressCard(
+                          progress: progress,
+                          copy: const AppCopy(AppLanguage.vietnamese),
+                        )
+                      : ChargeSessionReadout(
+                          progress: progress,
+                          copy: const AppCopy(AppLanguage.vietnamese),
+                          waitingForStop: waiting,
+                          hasStopRequest: true,
+                        ),
+                ),
+              ),
+            ),
+          );
+          if (status == SessionState.stopping) {
+            expect(find.text('Chờ trụ xác nhận dừng'), findsOneWidget);
+          }
+          final forecast = find.byType(TimeLeftReadout);
+          expect(
+            forecast,
+            progress.confirmsEnd ? findsNothing : findsOneWidget,
+          );
+          if (!progress.confirmsEnd) {
+            expect(
+              tester.widget<TimeLeftReadout>(forecast).usable,
+              status == SessionState.active && (!waiting || card),
+            );
+          }
+          expect(tester.takeException(), isNull);
+        }
       }
     },
   );
