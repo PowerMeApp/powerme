@@ -979,7 +979,7 @@ describeDb('BE-22 driver charges and credit over HTTP, real OCPP and dedicated P
     await q('UPDATE tariff_periods SET price_per_kwh_vnd=5000');
     meterStop = 1200;
     await call('POST', `/sessions/${id}/stop`, { key: 'stop-timed-large-0001' });
-    await oneStatement(id, 1000);
+    await oneStatement(id, 0); // The confirmed reservation used the zero tariff.
   });
 
   it('full stops once when available credit reaches the reserve with only SoC and no energy sample', async () => {
@@ -1149,9 +1149,13 @@ describeDb('BE-22 driver charges and credit over HTTP, real OCPP and dedicated P
     const before = stopCount;
     meterStop = 99000;
     await meter(meterStop);
-    await oneStatement(id, 490000);
+    const payable = mode.mode === 'timed' ? 2500 : 490000;
+    await oneStatement(id, payable);
     expect(stopCount).toBe(before + 1);
-    expect((await call('GET', '/credit')).body).toMatchObject({ balance_vnd: 10000, held_vnd: 0 });
+    expect((await call('GET', '/credit')).body).toMatchObject({
+      balance_vnd: 500000 - payable,
+      held_vnd: 0,
+    });
   });
 
   it('ignores replayed, stale, old-epoch and conflicting telemetry instead of treating it as a reached target', async () => {

@@ -2,17 +2,8 @@
  * T104 — BR-P20 trên đường app: ví âm chặn sạc, top-up trả phần thiếu trước, đủ mức tối thiểu
  * (BR-P18) mới sạc được. HTTP thật (`POST /charges`) + OCPP thật + Postgres thật.
  *
- * Vì sao tồn tại: các test có sẵn chỉ kiểm từng mảnh (wf01: phiên vượt số dư → `in_shortfall` ở
- * cấp service; billing-ipn / billing-ledger: nạp → `active`; card-authorize: thẻ bị chặn). Chưa ca
- * nào đi hết chuỗi trên route app, và chưa ca nào kiểm 409 `credit_unavailable` của POST /charges.
- *
- * Hành vi kiểm theo code + hợp đồng (DRIVER-API-HOP-DONG.md dòng 183): ví không `active`
- * (`in_shortfall`) → 409 `credit_unavailable` TRƯỚC khi kiểm mức tối thiểu, không ghi intent;
- * ví `active` nhưng dưới mức tối thiểu → 202 `topuprequired` (intent `rejected`).
- *
- * Số dư âm dựng bằng một phiên thật (trụ gửi StopTransaction vượt số dư → quyết toán trừ một
- * dòng `session_debit`), không UPDATE `credit_accounts` tay. Nạp tiền qua `TopUpService.create`
- * + IPN đã ký như billing-ipn. Trụ giả là RPCClient như driver-charges.
+ * Phiên vượt hạn mức chỉ trừ khoản giữ. Dùng bút toán mở đầu để kiểm riêng ví đã âm từ trước.
+ * Kiểm nạp bù qua TopUpService và IPN đã ký.
  *
  * Cần DATABASE_URL (DB test riêng — test DROP SCHEMA public); thiếu thì cả describe bị skip.
  */
@@ -430,7 +421,7 @@ describeDb('T104 BR-P20 trên đường app: ví âm, nạp bù phần thiếu, 
     Logger.overrideLogger(['log', 'error', 'warn', 'debug', 'verbose']);
   });
 
-  it('TC-F04-01 (biến thể BR-P20): ví âm chặn sạc app, nạp bù phần thiếu trước, đủ mức tối thiểu mới sạc được', async () => {
+  it('TC-F04-01 phiên vượt hạn mức chỉ trừ khoản giữ dù ví còn dư', async () => {
     const d = await newDriver(60_000);
 
     // 1. Phiên trước vượt số dư: giữ 10 kWh × 5.000 = 50.000 ≤ 60.000, trụ báo 22 kWh → 110.000 ₫.
@@ -445,7 +436,17 @@ describeDb('T104 BR-P20 trên đường app: ví âm, nạp bù phần thiếu, 
         "SELECT amount_vnd,balance_after_vnd FROM credit_transactions WHERE session_id=$1 AND transaction_type='session_debit'",
         [firstSession],
       ),
-    ).toEqual([{ amount_vnd: '-110000', balance_after_vnd: '-50000' }]);
+    ).toEqual([{ amount_vnd: '-50000', balance_after_vnd: '10000' }]);
+    expect((await call('GET', '/credit', d.auth)).body).toMatchObject({
+      balance_vnd: 10_000,
+      held_vnd: 0,
+      available_vnd: 10_000,
+      status: 'active',
+    });
+  });
+
+  it('TC-F04-01 (biến thể BR-P20): ví âm chặn sạc app, nạp bù phần thiếu trước, đủ mức tối thiểu mới sạc được', async () => {
+    const d = await newDriver(-50_000); // Số dư âm đã tồn tại trước chính sách trần.
     expect((await call('GET', '/credit', d.auth)).body).toMatchObject({
       balance_vnd: -50_000,
       held_vnd: 0,
