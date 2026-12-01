@@ -90,6 +90,9 @@ import type {
   FaultStats,
   AdminVehicleModel,
   VehicleModelInput,
+  AdminChargePointModel,
+  ChargePointModelInput,
+  ImportResult,
 } from '@powerme/shared';
 import { loggedOut, tokenRefreshed, type AuthState } from '../auth/authSlice';
 import { env } from '../config/env';
@@ -112,8 +115,12 @@ export const USER_PAGE_SIZE = 10;
 export const NETWORK_PAGE_SIZE = 10;
 /** Rows per page of the device registry. */
 export const REGISTRY_PAGE_SIZE = 10;
-/** Rows per page of "Chờ đưa vào vận hành" on the charge point list. */
+/** Rows per page of "Chờ kích hoạt" on the charge point list. */
 export const UNASSIGNED_PAGE_SIZE = 5;
+/** Rows per page of screen 19 "Kích hoạt trụ". */
+export const ACTIVATION_PAGE_SIZE = 10;
+/** Rows per page of the admin "Trạm & trụ" screen (paged in the browser until T171 adds `page`). */
+export const ADMIN_SITE_PAGE_SIZE = 10;
 /** Serial suggestions shown under the serial field of the onboarding page. */
 export const SERIAL_SUGGESTION_SIZE = 10;
 /** Matches shown by the driver picker of screen 30. */
@@ -136,18 +143,8 @@ export interface ChargePointFilter {
   siteQ?: string;
 }
 
-/** One catalog model of GET admin/v1/charge-point-models (QA-17). */
-export interface ChargePointModel {
-  code: string;
-  vendor: string;
-  series: string;
-  rated_power_kw: number;
-  connector_type: string;
-  connector_count: number;
-  min_voltage_v: number;
-  max_voltage_v: number;
-  max_current_a: number;
-}
+/** One catalog model of GET admin/v1/charge-point-models (QA-17, T173). */
+export type ChargePointModel = AdminChargePointModel;
 
 export interface ApiError {
   /** HTTP status, or 'network' when the CSMS could not be reached. */
@@ -156,6 +153,10 @@ export interface ApiError {
   retryAfterS?: number;
   /** Sessions a Reset would cut (409 `sessions_active`, D40). */
   sessions?: SessionsActiveError['sessions'];
+  /** The CSMS's own explanation; shown only where a route documents it as user-facing text. */
+  detail?: string;
+  /** T173: 422 `import_invalid` still lists each row's result and errors. */
+  importResult?: ImportResult;
 }
 
 const SESSION_ENDED = new Set(['account_locked', 'operator_inactive', 'forbidden']);
@@ -219,6 +220,10 @@ const baseQuery: BaseQueryFn<string | FetchArgs, unknown, ApiError> = async (arg
     ...(typeof body?.error === 'string' ? { code: body.error } : {}),
     ...(retry > 0 ? { retryAfterS: retry } : {}),
     ...(Array.isArray(body?.sessions) ? { sessions: body.sessions } : {}),
+    ...(typeof body?.detail === 'string' ? { detail: body.detail } : {}),
+    ...(body?.error === 'import_invalid' && Array.isArray((body as Partial<ImportResult>).rows)
+      ? { importResult: body as unknown as ImportResult }
+      : {}),
   };
   if (
     !url.startsWith('auth/') &&
@@ -245,9 +250,10 @@ export const api = createApi({
     'Promotion',
     'User',
     'Billing',
-    'Unassigned',
+    'PendingActivation',
     'AdminSite',
     'VehicleModel',
+    'ChargePointModel',
     'AdminSession',
   ],
   endpoints: (b) => ({
@@ -369,20 +375,20 @@ export const api = createApi({
       query: (id) => `operator/v1/charge-points/${id}`,
       providesTags: ['ChargePoint', 'Fault'],
     }),
-    // Screen 19 (FE-02, UC-OPS-01): the Operator's Charging Stations for the station picker, and
-    // the onboarding itself. A new charge point shows on screens 17 / 18 as awaiting connection.
+    // Screen 19 "Kích hoạt trụ" (T174): staff activate a charge point the admin registered at one
+    // of their sites; the password comes back once. It then shows on 17 / 18 as awaiting connection.
     operatorSites: b.query<SitePage, void>({ query: () => 'operator/v1/sites?page_size=100' }),
-    onboardChargePoint: b.mutation<OnboardResult, string>({
+    activateChargePoint: b.mutation<OnboardResult, string>({
       query: (id) => ({
         url: `operator/v1/charge-points/${id}/activate`,
         method: 'POST',
         body: {},
       }),
-      invalidatesTags: ['ChargePoint', 'Summary', 'Unassigned', 'Registry'],
+      invalidatesTags: ['ChargePoint', 'Summary', 'PendingActivation', 'Registry'],
     }),
-    // Serials the admin registered that are not onboarded yet ("Chờ đưa vào vận hành").
-    // Also the serial suggestions of the onboarding page (`q` = what was typed, prefix match).
-    unassignedChargePoints: b.query<
+    // Charge points registered at the operator's sites and not activated yet (screen 19 and the
+    // "Chờ kích hoạt" block of the charge point list); `q` = serial or model prefix.
+    pendingActivation: b.query<
       RegistryChargePointPage,
       { page: number; q?: string; pageSize?: number }
     >({
@@ -393,7 +399,7 @@ export const api = createApi({
         p.set('page_size', String(pageSize));
         return `operator/v1/charge-points/unassigned?${p}`;
       },
-      providesTags: ['Unassigned'],
+      providesTags: ['PendingActivation'],
     }),
     // A new password for a charge point still waiting for its first connection ("Cấp lại mật khẩu").
     reissueCredential: b.mutation<OnboardResult, string>({
@@ -553,16 +559,20 @@ export const api = createApi({
       invalidatesTags: ['Registry', 'AdminSummary'],
     }),
     // Screen 31 (FE-18, UC-ADM-07): every Operator's charge points, live; and the Operators.
-    adminNetwork: b.query<NetworkChargePointPage, NetworkQuery & { page: number }>({
-      query: ({ page, ...f }) => {
+    adminNetwork: b.query<
+      NetworkChargePointPage,
+      NetworkQuery & { page: number; pageSize?: number }
+    >({
+      query: ({ page, pageSize = NETWORK_PAGE_SIZE, ...f }) => {
         const p = new URLSearchParams();
         if (f.operator_id) p.set('operator_id', f.operator_id);
+        if (f.site_id) p.set('site_id', f.site_id);
         if (f.charge_point_q?.trim()) p.set('charge_point_q', f.charge_point_q.trim());
         if (f.site_q?.trim()) p.set('site_q', f.site_q.trim());
         if (f.lifecycle) p.set('lifecycle', f.lifecycle);
         if (f.online !== undefined) p.set('online', String(f.online));
         p.set('page', String(page));
-        p.set('page_size', String(NETWORK_PAGE_SIZE));
+        p.set('page_size', String(pageSize));
         return `admin/v1/network/charge-points?${p}`;
       },
       providesTags: ['Network'],
@@ -624,8 +634,39 @@ export const api = createApi({
       }),
       invalidatesTags: ['AdminSession'],
     }),
-    listChargePointModels: b.query<{ items: ChargePointModel[] }, void>({
-      query: () => 'admin/v1/charge-point-models',
+    // T173: charge point model catalog ("Model trụ"); `active` = only models new charge points may use.
+    listChargePointModels: b.query<{ items: ChargePointModel[] }, { active?: boolean } | void>({
+      query: (f) => `admin/v1/charge-point-models${f?.active ? '?active=true' : ''}`,
+      providesTags: ['ChargePointModel'],
+    }),
+    createChargePointModel: b.mutation<ChargePointModel, ChargePointModelInput>({
+      query: (body) => ({ url: 'admin/v1/charge-point-models', method: 'POST', body }),
+      invalidatesTags: ['ChargePointModel'],
+    }),
+    updateChargePointModel: b.mutation<
+      ChargePointModel,
+      { id: string } & Partial<ChargePointModelInput>
+    >({
+      query: ({ id, ...body }) => ({
+        url: `admin/v1/charge-point-models/${id}`,
+        method: 'PATCH',
+        body,
+      }),
+      invalidatesTags: ['ChargePointModel'],
+    }),
+    // T173: bulk import of a catalog. `dryRun` checks every row and writes nothing; without it the
+    // CSMS writes all rows or none (422 `import_invalid`, the body still lists each row's errors).
+    importCatalog: b.mutation<
+      ImportResult,
+      { catalog: 'charge-point-models' | 'vehicle-models'; rows: unknown[]; dryRun: boolean }
+    >({
+      query: ({ catalog, rows, dryRun }) => ({
+        url: `admin/v1/${catalog}/import${dryRun ? '?dry_run=1' : ''}`,
+        method: 'POST',
+        body: { rows },
+      }),
+      invalidatesTags: (_r, _e, a) =>
+        a.dryRun ? [] : [a.catalog === 'vehicle-models' ? 'VehicleModel' : 'ChargePointModel'],
     }),
     // Screen 28 (FE-19, UC-ADM-01/02): accounts and roles. Changes also move the screen-27 counts.
     adminUsers: b.query<UserAccountPage, UserQuery & { page: number }>({
@@ -766,8 +807,8 @@ export const {
   useOperatorDriverLookupMutation,
   useOperatorMetricsQuery,
   useOperatorSitesQuery,
-  useOnboardChargePointMutation,
-  useUnassignedChargePointsQuery,
+  useActivateChargePointMutation,
+  usePendingActivationQuery,
   useReissueCredentialMutation,
   useUpdateChargePointSpecsMutation,
   useOperatorTariffsQuery,
@@ -815,6 +856,9 @@ export const {
   useAddSiteChargePointsMutation,
   useUpdateAdminSiteMutation,
   useListChargePointModelsQuery,
+  useCreateChargePointModelMutation,
+  useUpdateChargePointModelMutation,
+  useImportCatalogMutation,
   useListAdminSessionsQuery,
   useGetAdminSessionQuery,
   useCorrectSessionCreditMutation,

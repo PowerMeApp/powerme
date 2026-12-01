@@ -196,7 +196,7 @@ describeDb('T108a revenue routes (UC-OPS-09, UC-ADM-10; BR-P16, K9)', () => {
     expect(r.body.error).toBe(error);
   });
 
-  it('accepts a 366-day period, rejects 367 days and admin-only parameters per surface', async () => {
+  it('accepts a 366-day period, rejects 367 days; admin may filter one station', async () => {
     // 2027-11-30 − 2026-12-01: 365 days apart, 366 counted with both ends.
     expect(
       (await call('/operator/v1/revenue?from=2026-12-01&to=2027-11-30', tokens['staffa'])).status,
@@ -204,9 +204,23 @@ describeDb('T108a revenue routes (UC-OPS-09, UC-ADM-10; BR-P16, K9)', () => {
     expect(
       (await call('/admin/v1/revenue?from=2026-12-01&to=2027-12-02', tokens['admin'])).body.error,
     ).toBe('invalid_period');
-    expect(
-      (await call(`/admin/v1/revenue?${NOV}&site_id=${ids['siteA1']}`, tokens['admin'])).body.error,
-    ).toBe('invalid_input');
+    // T173: the admin station page asks for one station; same figures as the Operator's staff see.
+    const adminSite = await call(
+      `/admin/v1/revenue?${NOV}&group_by=charge_point&site_id=${ids['siteA1']}`,
+      tokens['admin'],
+    );
+    const staffSite = await call(
+      `/operator/v1/revenue?${NOV}&group_by=charge_point&site_id=${ids['siteA1']}`,
+      tokens['staffa'],
+    );
+    expect(adminSite.status).toBe(200);
+    expect(adminSite.body.totals).toEqual(staffSite.body.totals);
+    expect(adminSite.body.rows.map((r: any) => r.key)).toEqual(
+      staffSite.body.rows.map((r: any) => r.key),
+    );
+    expect((await call(`/admin/v1/revenue?${NOV}&site_id=abc`, tokens['admin'])).body.error).toBe(
+      'invalid_input',
+    );
     expect((await call(`/admin/v1/revenue.csv?${NOV}&group_by=day`, tokens['admin'])).status).toBe(
       200,
     );

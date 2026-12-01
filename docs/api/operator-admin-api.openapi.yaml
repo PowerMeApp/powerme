@@ -925,14 +925,16 @@ paths:
       operationId: listChargePointModels
       x-roles: [admin]
       x-status: implemented
-      x-source: 'operator-api/charge-point-onboarding.ts (QA-17): đọc bảng charge_point_models (migration 0034)'
-      x-owner: Trí
+      x-source: 'operator-api/admin-charge-point-models.ts (T173; QA-17 trước đó): bảng charge_point_models (0034, 0039)'
+      x-owner: Nghĩa (T173), Trí (QA-17)
       x-refs: [UC-ADM-03, FR-15, 'Table 5 #29']
-      summary: Danh mục model trụ để chọn khi đăng ký
+      summary: Danh mục model trụ (màn "Model trụ" và ô chọn model khi đăng ký)
       description: |
-        **QA-17.** 8 model Ruihua (D1, YJ-EU × 60/80/120/160 kW) lấy từ tài liệu nhà sản xuất. Sắp theo
-        `series`, rồi công suất. Không nhận query (400 `invalid_input`). Màn 29 dùng `code` làm giá trị
-        `model_code` của `POST /admin/v1/charge-points`.
+        **QA-17 / T173.** Mọi model, kể cả đã ẩn (model đang dùng được xếp trước), rồi theo `series`,
+        công suất, mã. `active=true` chỉ trả model đang dùng được: màn 29 dựng ô chọn model từ đây và
+        dùng `code` làm `model_code` của `POST /admin/v1/charge-points`. Query khác → 400 `invalid_input`.
+      parameters:
+        - { name: active, in: query, required: false, schema: { type: string, enum: ['true'] } }
       responses:
         '200':
           description: Danh mục
@@ -946,6 +948,114 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [onboarding]
+      operationId: createChargePointModel
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-charge-point-models.ts (T173)'
+      summary: Thêm model trụ
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChargePointModelInput' }
+      responses:
+        '201':
+          description: Model vừa thêm
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChargePointModel' }
+        '400':
+          description: '`invalid_input` (`detail` liệt kê mọi lỗi, cách nhau bởi "; ")'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: '`model_code_taken`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/v1/charge-point-models/{modelId}:
+    patch:
+      tags: [onboarding]
+      operationId: updateChargePointModel
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-charge-point-models.ts (T173)'
+      summary: Sửa hoặc ẩn/hiện model trụ (gửi một tập con các trường)
+      description: |
+        Gộp với giá trị hiện tại rồi kiểm cả model. Model đã có trụ dùng (`in_use` > 0) chỉ đổi được
+        `is_active` và `specs`; đổi trường khác → 409 `model_in_use`.
+      parameters:
+        - { name: modelId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChargePointModelPatch' }
+      responses:
+        '200':
+          description: Model sau khi sửa
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChargePointModel' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`model_not_found`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: '`model_in_use` hoặc `model_code_taken`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/v1/charge-point-models/import:
+    post:
+      tags: [onboarding]
+      operationId: importChargePointModels
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-charge-point-models.ts (T173)'
+      summary: Nhập nhiều model trụ từ file (dashboard đọc dán / CSV / xlsx thành JSON)
+      description: |
+        Khớp model theo `code`; mỗi dòng kiểm như POST, model đã có trụ dùng chỉ đổi `is_active` / `specs`.
+        `dry_run=1` (hoặc `true`) chỉ báo kết quả từng dòng, không ghi. Không có `dry_run`: ghi mọi dòng
+        trong một transaction; có dòng lỗi → 422 `import_invalid` và không ghi dòng nào. Tối đa 100 dòng.
+      parameters:
+        - { name: dry_run, in: query, required: false, schema: { type: string, enum: ['1', 'true'] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [rows]
+              properties:
+                rows: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/ChargePointModelInput' } }
+      responses:
+        '200':
+          description: Kết quả từng dòng (đã ghi nếu không có `dry_run`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { description: 'Thân yêu cầu quá 256 KB' }
+        '422':
+          description: '`import_invalid`: có dòng lỗi, không ghi gì; thân gồm `error`, `detail` và các trường của ImportResult'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportResult' }
 
   /admin/v1/sites:
     get:
@@ -2251,7 +2361,8 @@ paths:
       summary: Doanh thu toàn nền tảng, lọc hoặc nhóm theo operator
       description: >-
         Cùng định nghĩa và cùng truy vấn với báo cáo operator; thêm `group_by = operator` (mặc định)
-        và lọc `operator_id`. Không nhận `site_id`. `operator_id = A` cho đúng `totals` mà nhân viên
+        và lọc `operator_id`. T173: lọc thêm `site_id` (trang một trạm của Admin), cho đúng số mà
+        nhân viên đơn vị thấy với cùng `site_id`. `operator_id = A` cho đúng `totals` mà nhân viên
         của A thấy ở `GET /operator/v1/revenue`.
       parameters:
         - $ref: '#/components/parameters/fromDate'
@@ -2261,6 +2372,10 @@ paths:
           schema: { type: string, enum: [operator, site, charge_point, day], default: operator }
         - name: operator_id
           in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: site_id
+          in: query
+          description: T173, trang một trạm của Admin
           schema: { $ref: '#/components/schemas/Id' }
       responses:
         '200':
@@ -2493,6 +2608,46 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/v1/vehicle-models/import:
+    post:
+      tags: [admin]
+      operationId: importVehicleModels
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-vehicle-models.ts (T173)'
+      summary: Nhập nhiều mẫu xe từ file
+      description: |
+        Khớp mẫu theo (`brand`, `model_name`); mỗi dòng kiểm như POST (gồm luật cần link nguồn). Trường
+        tuỳ chọn bỏ trống lấy giá trị mặc định. `dry_run` và 422 `import_invalid` như nhập model trụ.
+        Ghi `specs_updated_at` / `specs_updated_by` như POST. Tối đa 100 dòng.
+      parameters:
+        - { name: dry_run, in: query, required: false, schema: { type: string, enum: ['1', 'true'] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [rows]
+              properties:
+                rows: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/VehicleModelInput' } }
+      responses:
+        '200':
+          description: Kết quả từng dòng
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { description: 'Thân yêu cầu quá 256 KB' }
+        '422':
+          description: '`import_invalid`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImportResult' }
 
   /admin/v1/users:
     get:
@@ -4343,19 +4498,82 @@ components:
           type: string
           pattern: '^[A-Za-z0-9._-]{2,20}$'
           description: 'QA-17: mã model trong danh mục; không gửi kèm model / rated_power_kw'
+    CatalogConnector:
+      type: object
+      required: [no, type, max_current_a]
+      properties:
+        no: { type: integer, enum: [1, 2] }
+        type: { type: string, enum: [ccs2, chademo, gbt, type2] }
+        max_current_a: { type: integer, minimum: 1, maximum: 2000 }
     ChargePointModel:
       type: object
-      required: [code, vendor, series, rated_power_kw, connector_type, connector_count, min_voltage_v, max_voltage_v, max_current_a]
+      required: [id, code, vendor, series, display_prefix, rated_power_kw, connector_type, connector_count, min_voltage_v, max_voltage_v, max_current_a, connectors, specs, is_active, in_use, updated_at]
       properties:
+        id: { $ref: '#/components/schemas/Id' }
         code: { type: string, examples: [RHDC120K-YJ-EU], description: 'Mã nhà sản xuất = BootNotification.chargePointModel' }
         vendor: { type: string, examples: [Ruihua] }
         series: { type: string, examples: [D1, YJ-EU] }
+        display_prefix: { type: string, examples: [YJ], description: 'PM-{display_prefix}-{tỉnh}-{nnnn}' }
         rated_power_kw: { type: number }
-        connector_type: { type: string, enum: [ccs2, chademo, gbt, type2] }
-        connector_count: { type: integer, enum: [1, 2] }
+        connector_type: { type: string, enum: [ccs2, chademo, gbt, type2], description: 'Tóm tắt: loại súng 1' }
+        connector_count: { type: integer, enum: [1, 2], description: 'Tóm tắt: số súng' }
         min_voltage_v: { type: integer }
         max_voltage_v: { type: integer }
-        max_current_a: { type: integer }
+        max_current_a: { type: integer, description: 'Tóm tắt: dòng lớn nhất trong các súng' }
+        connectors: { type: array, minItems: 1, maxItems: 2, items: { $ref: '#/components/schemas/CatalogConnector' } }
+        specs: { type: object, additionalProperties: { type: string }, description: 'Thông số catalogue chỉ để hiển thị' }
+        is_active: { type: boolean, description: 'false = ẩn khỏi ô chọn khi đăng ký trụ' }
+        in_use: { type: integer, description: 'Số trụ đang gắn model này' }
+        updated_at: { type: string, format: date-time }
+    ChargePointModelInput:
+      type: object
+      additionalProperties: false
+      required: [code, vendor, series, display_prefix, rated_power_kw, min_voltage_v, max_voltage_v, connectors]
+      properties:
+        code: { type: string, pattern: '^[A-Za-z0-9._-]{2,20}$' }
+        vendor: { type: string, minLength: 1, maxLength: 20 }
+        series: { type: string, minLength: 1, maxLength: 10 }
+        display_prefix: { type: string, pattern: '^[A-Z0-9]{1,6}$' }
+        rated_power_kw: { type: number, exclusiveMinimum: 0 }
+        min_voltage_v: { type: integer, minimum: 1, description: 'Nhỏ hơn max_voltage_v' }
+        max_voltage_v: { type: integer, maximum: 2000 }
+        connectors:
+          type: array
+          minItems: 1
+          maxItems: 2
+          description: Súng theo thứ tự; `no` = vị trí
+          items:
+            type: object
+            additionalProperties: false
+            required: [type, max_current_a]
+            properties:
+              type: { type: string, enum: [ccs2, chademo, gbt, type2] }
+              max_current_a: { type: integer, minimum: 1, maximum: 2000 }
+        specs: { type: object, maxProperties: 20, additionalProperties: { type: string, maxLength: 200 } }
+        is_active: { type: boolean, default: true }
+    ChargePointModelPatch:
+      allOf:
+        - { $ref: '#/components/schemas/ChargePointModelInput' }
+      required: []
+      minProperties: 1
+    ImportResult:
+      type: object
+      required: [dry_run, rows, created, updated, unchanged]
+      properties:
+        dry_run: { type: boolean }
+        rows:
+          type: array
+          items:
+            type: object
+            required: [row, key, action, errors]
+            properties:
+              row: { type: integer, description: 'Vị trí dòng, từ 1' }
+              key: { type: string, description: '`code`, hoặc "brand model_name"' }
+              action: { type: [string, 'null'], enum: [create, update, unchanged, null] }
+              errors: { type: array, items: { type: string } }
+        created: { type: integer }
+        updated: { type: integer }
+        unchanged: { type: integer }
     RegistryChargePointPatch:
       type: object
       additionalProperties: false

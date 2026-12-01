@@ -80,6 +80,11 @@ import {
 import { matchRfidRoute, runRfidRoute } from './admin-rfid-cards.js';
 import { matchUsersRoute, searchUsers } from './admin-users.js';
 import { matchVehicleModelsRoute, runVehicleModelsRoute } from './admin-vehicle-models.js';
+import {
+  listChargePointModels,
+  matchChargePointModelsRoute,
+  runChargePointModelsRoute,
+} from './admin-charge-point-models.js';
 import { matchUserAction, runUserAction } from './admin-user-actions.js';
 import { listNetwork, matchNetworkRoute } from './admin-network.js';
 import { listOperators, matchOperatorsRoute } from './admin-operators.js';
@@ -123,9 +128,11 @@ export const OPERATOR_API_PATH = /^\/api\/(auth|operator|admin)\/v1(?:\/|\?|$)/;
 
 /** Paths that take a query string (contract §2.2a: RolesGuard runs first, then the parameters). */
 const QUERY_PATHS =
-  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults\/stats|users|operators|network\/charge-points|billing\/refunds|sites|sessions))$/;
+  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults\/stats|users|operators|network\/charge-points|billing\/refunds|sites|sessions|charge-point-models(?:\/import)?|vehicle-models\/import))$/;
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const BODY_LIMIT = 16 * 1024;
+/** T173: catalog imports carry up to 100 rows. */
+const IMPORT_BODY_LIMIT = 256 * 1024;
 
 export function createOperatorApiListener(
   db: Db,
@@ -492,6 +499,30 @@ export function createOperatorApiListener(
       );
       return send(res, result.status, result.body);
     }
+    // T173: danh mục model trụ, nhập từ file (admin-charge-point-models.ts).
+    const cpModels =
+      surface === 'admin' ? matchChargePointModelsRoute(rest ?? '', req.method) : null;
+    if (cpModels) {
+      if (!(cpModels.methods as readonly string[]).includes(req.method ?? '')) {
+        res.setHeader('Allow', `${cpModels.methods.join(', ')}, OPTIONS`);
+        throw new AuthError(405, 'method_not_allowed');
+      }
+      if (cpModels.kind === 'list')
+        return send(res, 200, await listChargePointModels(db, url.searchParams));
+      const body = await readJsonObject(
+        req,
+        res,
+        cpModels.kind === 'import' ? IMPORT_BODY_LIMIT : BODY_LIMIT,
+      );
+      const result = await runChargePointModelsRoute(
+        db,
+        principal.userId,
+        cpModels,
+        body,
+        url.searchParams,
+      );
+      return send(res, result.status, result.body);
+    }
     // QA-24: danh mục mẫu xe và nguồn thông số (Admin).
     const vehicleModels =
       surface === 'admin' ? matchVehicleModelsRoute(rest ?? '', req.method) : null;
@@ -500,9 +531,21 @@ export function createOperatorApiListener(
         res.setHeader('Allow', `${vehicleModels.methods.join(', ')}, OPTIONS`);
         throw new AuthError(405, 'method_not_allowed');
       }
-      if (url.search) throw new AuthError(400, 'invalid_input');
-      const body = req.method === 'GET' ? undefined : await readJsonObject(req, res);
-      const result = await runVehicleModelsRoute(db, principal.userId, vehicleModels, body);
+      const body =
+        req.method === 'GET'
+          ? undefined
+          : await readJsonObject(
+              req,
+              res,
+              vehicleModels.kind === 'import' ? IMPORT_BODY_LIMIT : BODY_LIMIT,
+            );
+      const result = await runVehicleModelsRoute(
+        db,
+        principal.userId,
+        vehicleModels,
+        body,
+        url.searchParams,
+      );
       return send(res, result.status, result.body);
     }
     const userAction = surface === 'admin' ? matchUserAction(rest ?? '', req.method) : null;
@@ -579,14 +622,14 @@ function allow(req: IncomingMessage, res: ServerResponse, method: string) {
   throw new AuthError(405, 'method_not_allowed');
 }
 
-async function readJsonObject(req: IncomingMessage, res: ServerResponse) {
+async function readJsonObject(req: IncomingMessage, res: ServerResponse, limit = BODY_LIMIT) {
   if (!/^application\/json\s*(;\s*charset=utf-8\s*)?$/i.test(req.headers['content-type'] ?? ''))
     throw new AuthError(415, 'unsupported_media_type');
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > BODY_LIMIT) {
+    if (size > limit) {
       res.setHeader('Connection', 'close');
       throw new AuthError(413, 'payload_too_large');
     }

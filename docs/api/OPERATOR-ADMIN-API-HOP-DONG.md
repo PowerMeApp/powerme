@@ -339,7 +339,7 @@ tách theo bề mặt — refresh token không mang `role`, role đọc lại t�
 | `GET /admin/v1/network/charge-points` | admin | UC-ADM-07, BR-P38/P39, Table 5 #31 | **implemented** FE-18 · Nghĩa · `admin-network.ts` | màn 31: trụ của mọi operator (trừ dữ liệu lab), cùng trường trực tiếp như `GET /operator/v1/charge-points` (súng, Offline, `status_quality`) + `operator {id, legal_name}` + `open_faults {total, top_severity}`; lọc như màn 18 + `operator_id`; chưa có uptime / utilisation (BR-P43, chờ API metrics) |
 | `GET /admin/v1/charge-points` | admin | UC-ADM-03, UC-ADM-07, FR-15 | **partial** BE-44 · `charge-point-onboarding.ts` · Trí | đã làm: `lifecycle`, `q` (tiền tố số seri, mã trụ hoặc model, không phân biệt hoa thường, ≤ 48 ký tự), `page`/`page_size`, mới nhất trước, `RegistryChargePoint` (kèm operator, site; không bao giờ có băm/mật khẩu); chưa làm: `operator_id` (→ 400 `invalid_input`); màn 29 (FE-15) lọc theo `lifecycle`, ô tìm số seri, mục "Chờ đưa vào vận hành" |
 | `POST /admin/v1/charge-points` | admin | UC-ADM-03 | T172 | `{serial_number, model_code, site_id}`. Admin có thể đăng ký lại seri cũ còn registered chưa gán site. Trả 201 với site, operator, model. Seri đã gán → 409. |
-| `GET /admin/v1/charge-point-models` | admin | UC-ADM-03, FR-15 | **done** QA-17 · `charge-point-onboarding.ts` · Trí | danh mục model trụ (bảng `charge_point_models`, migration 0034): 8 model Ruihua D1 / YJ-EU × 60/80/120/160 kW theo tài liệu nhà sản xuất, mỗi dòng có `code`, `vendor`, `series`, `rated_power_kw`, `connector_type`, `connector_count`, điện áp min/max, dòng tối đa. Không nhận query. Màn 29 dựng ô chọn model từ đây |
+| `GET /admin/v1/charge-point-models` | admin | UC-ADM-03, FR-15 | **done** QA-17 · Trí; T173 · `admin-charge-point-models.ts` · Nghĩa | danh mục model trụ (bảng `charge_point_models`, migration 0034 + 0039), gồm cả model đã ẩn. `active=true` chỉ trả model đang dùng được: màn 29 dựng ô chọn model từ đây. Thêm / sửa / nhập file: §3.8e |
 | `GET /admin/v1/charge-points/{id}` | admin | UC-ADM-03 | planned · Ân | |
 | `PATCH /admin/v1/charge-points/{id}` | admin | UC-ADM-03, BR-P53, MSG33 | **done** T206 · `charge-point-onboarding.ts` · Trí | đổi site trước khi kích hoạt: body `{site_id}`; chỉ khi trụ `registered`, khác → 409 `not_registered`; site / trụ không có → 404; test TC-F14-08. Sửa model, firmware, kW, bảo hành: chưa có task |
 | `PUT /admin/v1/charge-points/{id}/free-vend-tag` | admin | UC-ADM-05, BR-P09, ADR-0012 | planned · Ân | null = tắt; chỉ áp cho phiên bắt đầu sau đó (BR-P08) |
@@ -450,7 +450,7 @@ simulator (`SIMULATOR_HMI_URL`) thì như QA-16: từng trụ hiện "Chờ kíc
 |---|---|---|---|---|
 | `GET /operator/v1/revenue` | operator_staff | UC-OPS-09, FR-18, BR-P46 | **đã chạy** (T108a) · Khang | `from`, `to` (ngày), `group_by=charge_point\|site\|day`, `site_id`; `operator_id` → 400 |
 | `GET /operator/v1/revenue.csv` | operator_staff | UC-OPS-09, BR-P46 | **đã chạy** (T108a) · Khang | cùng truy vấn với JSON |
-| `GET /admin/v1/revenue` | admin | UC-ADM-10, BR-P46 | **đã chạy** (T108a) · Khang | thêm `group_by=operator`, `operator_id` |
+| `GET /admin/v1/revenue` | admin | UC-ADM-10, BR-P46 | **đã chạy** (T108a) · Khang; `site_id` T173 · Nghĩa | thêm `group_by=operator`, `operator_id`; `site_id` (T173) cho trang một trạm của Admin |
 | `GET /admin/v1/revenue.csv` | admin | UC-ADM-10, BR-P46 | **đã chạy** (T108a) · Khang | |
 | `GET /admin/v1/transactions` | admin | UC-ADM-10, BR-P46, Table 5 #35 | **đã chạy** (T108b) · Khang | danh sách phiên đã dừng; lọc `from`/`to` (ngày, bắt buộc), `operator_id`, `site_id`, `charge_point_id`, `kind`, `origin`; page/page_size; `totals`, `pending_reconciliation`, `unsettled` của cả kết quả lọc |
 | `GET /admin/v1/transactions.csv` | admin | UC-ADM-10, BR-P46 | **đã chạy** (T108b) · Khang | cùng tham số và truy vấn, không phân trang (`page` / `page_size` → 400), dòng cuối `TOTAL`, tối đa 100 000 dòng; đuôi `.csv` như `revenue.csv` |
@@ -611,7 +611,53 @@ tài xế, còn xe tài xế đã thêm vẫn giữ.
 **Ghi nhận.** Mỗi lần ghi đặt `specs_updated_at=now()` và `specs_updated_by` = Admin của token, không
 lấy từ body. Trường mới phía tài xế xem `DRIVER-API-HOP-DONG.md` §18c.
 
-### 3.9 Tổng quan nền tảng (5) và ngoại lệ thanh toán (12)
+### 3.8e T173 — danh mục model trụ và nhập file danh mục (01/12/2026)
+
+Admin quản lý danh mục model trụ Ruihua trên màn "Model trụ" (`/admin/charge-point-models`), và nhập
+nhiều dòng từ file cho cả model trụ lẫn mẫu xe (§3.8d). Migration 0039 (`docs/NHAT-KY-MIGRATION-0039.md`)
+thêm `connectors` (súng theo thứ tự), `specs`, `is_active`.
+
+| Endpoint | Role | Trạng thái | Ghi chú |
+|---|---|---|---|
+| `GET /admin/v1/charge-point-models[?active=true]` | admin | **done** T173 · `admin-charge-point-models.ts` | `{items: ChargePointModel[]}`; model đang dùng được xếp trước. Mỗi dòng có `connectors`, `specs`, `is_active`, `in_use` (số trụ gắn model) |
+| `POST /admin/v1/charge-point-models` | admin | **done** T173 | body `ChargePointModelInput` → 201 |
+| `PATCH /admin/v1/charge-point-models/{id}` | admin | **done** T173 | tập con các trường; gộp với giá trị cũ rồi kiểm cả model → 200 |
+| `POST /admin/v1/charge-point-models/import[?dry_run=1]` | admin | **done** T173 | `{rows: ChargePointModelInput[]}`, 1–100 dòng, khớp theo `code` |
+| `POST /admin/v1/vehicle-models/import[?dry_run=1]` | admin | **done** T173 · `admin-vehicle-models.ts` | `{rows: VehicleModelInput[]}`, 1–100 dòng, khớp theo (`brand`, `model_name`) |
+
+**Body model trụ.** Bắt buộc `code` (`^[A-Za-z0-9._-]{2,20}$`), `vendor` (≤ 20), `series` (≤ 10),
+`display_prefix` (`^[A-Z0-9]{1,6}$`), `rated_power_kw` > 0, `min_voltage_v` < `max_voltage_v` (số
+nguyên ≤ 2000), `connectors`: 1–2 súng `{type: ccs2|chademo|gbt|type2, max_current_a}` theo thứ tự.
+Tuỳ chọn `specs` (≤ 20 cặp tên → chữ, chỉ để hiển thị) và `is_active` (mặc định true).
+
+**Cột tóm tắt.** Mỗi lần lưu, CSMS ghi lại `connector_type` = loại súng 1, `connector_count` = số súng,
+`max_current_a` = dòng lớn nhất. Driver API, gợi ý trạm và thời gian còn lại vẫn đọc các cột này.
+
+**Kích hoạt trụ.** `POST /operator/v1/charge-points/{id}/activate` (và cấp trụ theo lô §3.2b) sinh súng
+theo `connectors`: súng 2 của model CCS2 + GB/T là `gbt`. Mỗi súng tối đa bằng `rated_power_kw`.
+
+**Luật.**
+
+- Không có DELETE. `is_active=false` ẩn model khỏi `?active=true`; đăng ký trụ mới hoặc cấp trụ theo lô
+  với model ẩn → 409 `model_inactive`. Trụ đã đăng ký giữ model.
+- Model có `in_use` > 0 chỉ đổi được `is_active` và `specs`; đổi trường khác → 409 `model_in_use`.
+- Trùng `code` → 409 `model_code_taken`. Lỗi kiểm → 400 `invalid_input`, `detail` liệt kê mọi lỗi.
+
+**Nhập file (cả hai danh mục).** Dashboard đọc dán từ Excel, CSV hoặc xlsx thành JSON rồi gọi:
+
+1. `?dry_run=1` (hoặc `true`): kiểm từng dòng, trả `ImportResult` = `{dry_run, rows: [{row, key, action:
+   create|update|unchanged|null, errors[]}], created, updated, unchanged}`. Không ghi gì.
+2. Không có `dry_run`: ghi mọi dòng trong một transaction (khoá bảng, hai lần nhập cùng lúc không tạo
+   trùng). Có dòng lỗi → 422 `import_invalid`, thân = `ImportResult` + `error`, `detail`, không ghi dòng nào.
+
+Lỗi theo dòng gồm: trùng khoá với dòng trước, model đang có trụ dùng bị đổi trường khoá, và với mẫu xe,
+nguồn `manufacturer` / `third_party` thiếu link. Thân nhập file nhận tới 256 KB (route khác 16 KB).
+Mẫu xe nhập file ghi `specs_updated_at` / `specs_updated_by` như POST; trường tuỳ chọn bỏ trống lấy mặc
+định (null, `is_vinfast=false`, `is_active=true`).
+
+Test: `test/t173-charge-point-models.integration.test.ts`.
+
+### 3.9 Tổng quan nền tảng (5) và ngoại lệ thanh toán (10)
 
 | Endpoint | Role | UC / FR / BR | Trạng thái · người làm | Ghi chú |
 |---|---|---|---|---|

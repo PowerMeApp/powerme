@@ -1,14 +1,16 @@
 /**
- * Device registry (admin only): every registered charge point of the platform with its model,
- * firmware, rated power, warranty and lifecycle; searched by serial, code or model, filtered by
- * lifecycle and paged. "Chờ đưa vào vận hành" shows only serials not onboarded yet. "Đăng ký trụ"
- * adds a serial, after which an operator can onboard it. Registered rows cannot be edited here.
+ * Screen 29 "Sổ đăng ký trụ" (admin only, T173, WF-05 phương án A): every registered charge point
+ * of the platform with its model, firmware, rated power, warranty and lifecycle; searched by
+ * serial, code or model, filtered by lifecycle and paged. "Đăng ký trụ" takes the serial, a model
+ * from the catalog and the site; the charge point stays `registered` with no password until the
+ * operator activates it on screen 19. The printed code is issued at activation.
+ * "Chờ kích hoạt" shows only charge points not activated yet.
  */
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button, Loader, Table } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import type { ChargePointLifecycle, RegistryChargePoint } from '@powerme/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { useDebounced } from '../../core/search/search';
@@ -18,12 +20,12 @@ import {
   useAdminRegistryQuery,
   useChangeChargePointSiteMutation,
   useRegisterDeviceMutation,
-  useListAdminSitesQuery,
-  useListChargePointModelsQuery,
   type ApiError,
 } from '../../core/api/api';
 import { LIFECYCLE } from '../../features/chargePoints/format';
 import { registryError } from '../../features/registry/format';
+import { ModelPicker } from '../../features/chargePointModels/ModelPicker';
+import { SitePicker } from '../../features/sites/SitePicker';
 import {
   registerSchema,
   type RegisterForm,
@@ -56,13 +58,12 @@ function RegisterDialog({
   onDone: (t: string) => void;
   onCancel: () => void;
 }) {
-  const sites = useListAdminSitesQuery();
-  const models = useListChargePointModelsQuery();
   const [registerDevice, { isLoading }] = useRegisterDeviceMutation();
   const {
     register,
     handleSubmit,
     setError,
+    control,
     formState: { errors, isSubmitting },
   } = useForm<RegisterForm, unknown, RegisterValues>({
     resolver: zodResolver(registerSchema),
@@ -77,13 +78,23 @@ function RegisterDialog({
       site_id: Number(v.site_id),
     });
     if ('error' in res) {
-      const taken = (res.error as ApiError).code === 'serial_already_registered';
-      return setError(taken ? 'serial_number' : 'root.server', {
-        type: 'server',
-        message: registryError(res.error),
-      });
+      const code = (res.error as ApiError).code;
+      const field =
+        code === 'serial_already_registered'
+          ? 'serial_number'
+          : code === 'unknown_model'
+            ? 'model_code'
+            : code === 'site_not_found'
+              ? 'site_id'
+              : 'root.server';
+      return setError(field, { type: 'server', message: registryError(res.error) });
     }
-    onDone(`Đã đăng ký trụ ${v.serial_number}, đơn vị vận hành có thể đưa trụ này vào vận hành`);
+    const site = res.data.site;
+    onDone(
+      `Đã đăng ký trụ ${v.serial_number} (${v.model_code})` +
+        (site ? ` về trạm ${site.site_code} · ${site.site_name}` : '') +
+        '. Nhân viên vận hành kích hoạt trụ ở màn "Kích hoạt trụ" để nhận mật khẩu và mã in trên trụ.',
+    );
   }
 
   return (
@@ -105,30 +116,28 @@ function RegisterDialog({
           />
         )}
       </Field>
-      <Field label="Model Ruihua" error={errors.model_code?.message}>
-        {(props) => (
-          <select {...props} {...register('model_code')}>
-            <option value="">Chọn model</option>
-            {models.data?.items.map((m) => (
-              <option key={m.code} value={m.code}>
-                {m.code}
-              </option>
-            ))}
-          </select>
+      <Controller
+        control={control}
+        name="model_code"
+        render={({ field }) => (
+          <ModelPicker
+            value={field.value}
+            onChange={field.onChange}
+            error={errors.model_code?.message}
+          />
         )}
-      </Field>
-      <Field label="Trạm được giao" error={errors.site_id?.message}>
-        {(props) => (
-          <select {...props} {...register('site_id')}>
-            <option value="">Chọn trạm</option>
-            {sites.data?.items.map((s) => (
-              <option key={s.site_id} value={s.site_id}>
-                {s.site_code} · {s.site_name}
-              </option>
-            ))}
-          </select>
+      />
+      <Controller
+        control={control}
+        name="site_id"
+        render={({ field }) => (
+          <SitePicker
+            value={field.value}
+            onChange={field.onChange}
+            error={errors.site_id?.message}
+          />
         )}
-      </Field>
+      />
       <FieldError message={errors.root?.server?.message} />
     </ConfirmDialog>
   );
@@ -143,7 +152,6 @@ function ChangeSiteDialog({
   onCancel: () => void;
   onDone: () => void;
 }) {
-  const sites = useListAdminSitesQuery();
   const [site, setSite] = useState(cp.site?.id ?? '');
   const [change, { isLoading }] = useChangeChargePointSiteMutation();
   const [error, setError] = useState('');
@@ -166,18 +174,7 @@ function ChangeSiteDialog({
       onCancel={onCancel}
       onConfirm={() => void submit()}
     >
-      <Field label="Trạm được giao" error={error}>
-        {(props) => (
-          <select {...props} value={site} onChange={(e) => setSite(e.target.value)}>
-            <option value="">Chọn trạm</option>
-            {sites.data?.items.map((s) => (
-              <option key={s.site_id} value={s.site_id}>
-                {s.site_code} · {s.site_name}
-              </option>
-            ))}
-          </select>
-        )}
-      </Field>
+      <SitePicker value={site} onChange={setSite} error={error || undefined} />
     </ConfirmDialog>
   );
 }
@@ -186,7 +183,14 @@ function RegistryRow({ cp, onChange }: { cp: RegistryChargePoint; onChange: () =
   return (
     <Table.Tr aria-label={`Trụ ${cp.serial_number}`}>
       <Table.Td className="cell-title">{cp.serial_number}</Table.Td>
-      <Table.Td>{cp.display_code ?? dash}</Table.Td>
+      <Table.Td>
+        {cp.display_code ??
+          (cp.lifecycle === 'registered' ? (
+            <span className="muted small">Cấp khi kích hoạt</span>
+          ) : (
+            dash
+          ))}
+      </Table.Td>
       <Table.Td>
         {cp.model ?? dash}
         {cp.firmware_version && <div className="muted small">Phần mềm {cp.firmware_version}</div>}
@@ -199,14 +203,10 @@ function RegistryRow({ cp, onChange }: { cp: RegistryChargePoint; onChange: () =
         <StatusBadge tone={LIFECYCLE_TONE[cp.lifecycle]}>{LIFECYCLE[cp.lifecycle]}</StatusBadge>
       </Table.Td>
       <Table.Td>
-        {cp.operator ? (
+        {cp.site ? (
           <>
-            {cp.operator.legal_name}
-            {cp.site && (
-              <div className="muted small">
-                {cp.site.site_code} · {cp.site.site_name}
-              </div>
-            )}
+            {cp.site.site_name}
+            <div className="muted small">{cp.site.site_code}</div>
           </>
         ) : (
           dash
@@ -251,7 +251,7 @@ export function DeviceRegistryPage() {
   return (
     <>
       <PageHeader
-        crumbs={[{ label: 'Sổ đăng ký trụ' }]}
+        crumbs={[{ label: 'Trạm & trụ' }, { label: 'Sổ đăng ký trụ' }]}
         title="Sổ đăng ký trụ"
         actions={
           <Button
@@ -277,9 +277,9 @@ export function DeviceRegistryPage() {
             { key: 'all', label: 'Tất cả' },
             {
               key: 'pending',
-              label: 'Chờ đưa vào vận hành',
+              label: 'Chờ kích hoạt',
               count: pending,
-              countLabel: 'trụ chờ đưa vào vận hành',
+              countLabel: 'trụ chờ kích hoạt',
             },
           ]}
         />
@@ -320,7 +320,7 @@ export function DeviceRegistryPage() {
           {q || lifecycle
             ? 'Không có trụ nào khớp ô tìm kiếm và bộ lọc.'
             : view === 'pending'
-              ? 'Không có trụ nào chờ đưa vào vận hành.'
+              ? 'Không có trụ nào chờ kích hoạt.'
               : 'Chưa có trụ nào được đăng ký.'}
         </EmptyState>
       ) : (
@@ -345,7 +345,7 @@ export function DeviceRegistryPage() {
               <Table.Th scope="col">Công suất (kW)</Table.Th>
               <Table.Th scope="col">Bảo hành đến</Table.Th>
               <Table.Th scope="col">Vòng đời</Table.Th>
-              <Table.Th scope="col">Đơn vị vận hành / trạm</Table.Th>
+              <Table.Th scope="col">Trạm</Table.Th>
               <Table.Th scope="col">Ngày đăng ký</Table.Th>
             </Table.Tr>
           </Table.Thead>

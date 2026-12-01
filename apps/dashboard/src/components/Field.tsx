@@ -14,22 +14,32 @@ export interface FieldA11y {
 export function Field({
   label,
   error,
+  hint,
   children,
 }: {
   label: string;
   error?: string | undefined;
+  /** Muted line under the input (e.g. the specs of the chosen model); announced with the field. */
+  hint?: ReactNode;
   children: (a11y: FieldA11y) => ReactNode;
 }) {
   const id = useId();
   const errorId = `${id}-error`;
+  const hintId = `${id}-hint`;
+  const described = [hint ? hintId : '', error ? errorId : ''].filter(Boolean).join(' ');
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
       {children({
         id,
         'aria-invalid': !!error,
-        'aria-describedby': error ? errorId : undefined,
+        'aria-describedby': described || undefined,
       })}
+      {hint && (
+        <p className="field-hint muted small" id={hintId}>
+          {hint}
+        </p>
+      )}
       <FieldError id={errorId} message={error} />
     </div>
   );

@@ -14,3 +14,5 @@ export type * from './api/adminSessions.js';
 export type * from './api/pricing.js';
 export type * from './api/billing.js';
 export type * from './api/vehicleModels.js';
+export type * from './api/chargePointModels.js';
+export type * from './api/catalogImport.js';
