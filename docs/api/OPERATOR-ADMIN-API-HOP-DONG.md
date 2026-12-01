@@ -339,9 +339,9 @@ tách theo bề mặt — refresh token không mang `role`, role đọc lại t�
 | `GET /admin/v1/network/charge-points` | admin | UC-ADM-07, BR-P38/P39, Table 5 #31 | **implemented** FE-18 · Nghĩa · `admin-network.ts` | màn 31: trụ của mọi operator (trừ dữ liệu lab), cùng trường trực tiếp như `GET /operator/v1/charge-points` (súng, Offline, `status_quality`) + `operator {id, legal_name}` + `open_faults {total, top_severity}`; lọc như màn 18 + `operator_id`; chưa có uptime / utilisation (BR-P43, chờ API metrics) |
 | `GET /admin/v1/charge-points` | admin | UC-ADM-03, UC-ADM-07, FR-15 | **partial** BE-44 · `charge-point-onboarding.ts` · Trí | đã làm: `lifecycle`, `q` (tiền tố số seri, mã trụ hoặc model, không phân biệt hoa thường, ≤ 48 ký tự), `page`/`page_size`, mới nhất trước, `RegistryChargePoint` (kèm operator, site; không bao giờ có băm/mật khẩu); chưa làm: `operator_id` (→ 400 `invalid_input`); màn 29 (FE-15) lọc theo `lifecycle`, ô tìm số seri, mục "Chờ đưa vào vận hành" |
 | `POST /admin/v1/charge-points` | admin | UC-ADM-03 | T172 | `{serial_number, model_code, site_id}`. Admin có thể đăng ký lại seri cũ còn registered chưa gán site. Trả 201 với site, operator, model. Seri đã gán → 409. |
-| `GET /admin/v1/charge-point-models` | admin | UC-ADM-03, FR-15 | **done** QA-17 · `charge-point-onboarding.ts` · Trí | danh mục model trụ (bảng `charge_point_models`, migration 0034): 8 model Ruihua D1 / YJ-EU × 60/80/120/160 kW theo tài liệu nhà sản xuất, mỗi dòng có `code`, `vendor`, `series`, `rated_power_kw`, `connector_type`, `connector_count`, điện áp min/max, dòng tối đa. Không nhận query. Màn 29 dựng ô chọn model từ đây |
+| `GET /admin/v1/charge-point-models` | admin | UC-ADM-03, FR-15 | **done** QA-17 · Trí; T173 · `admin-charge-point-models.ts` · Nghĩa | danh mục model trụ (bảng `charge_point_models`, migration 0034 + 0039), gồm cả model đã ẩn. `active=true` chỉ trả model đang dùng được: màn 29 dựng ô chọn model từ đây. Thêm / sửa / nhập file: §3.8e |
 | `GET /admin/v1/charge-points/{id}` | admin | UC-ADM-03 | planned · Ân | |
-| `PATCH /admin/v1/charge-points/{id}` | admin | UC-ADM-03, BR-P53, MSG33 | planned (T206) · Trí | đổi site trước khi kích hoạt: body `{site_id}`; chỉ khi trụ `registered`, khác → 409 `not_registered`; site / trụ không có → 404; test TC-F14-08. Sửa model, firmware, kW, bảo hành: chưa có task |
+| `PATCH /admin/v1/charge-points/{id}` | admin | UC-ADM-03, BR-P53, MSG33 | **done** T206 · `charge-point-onboarding.ts` · Trí | đổi site trước khi kích hoạt: body `{site_id}`; chỉ khi trụ `registered`, khác → 409 `not_registered`; site / trụ không có → 404; test TC-F14-08. Sửa model, firmware, kW, bảo hành: chưa có task |
 | `PUT /admin/v1/charge-points/{id}/free-vend-tag` | admin | UC-ADM-05, BR-P08, BR-P09, ADR-0012 | **done** T196 · `admin-free-vend-tag.ts` · Nghĩa | `{free_vend_tag}`: chuỗi 1–20 ký tự ASCII in được (không khoảng trắng đầu / cuối) hoặc `null` = tắt; chỉ áp cho phiên bắt đầu sau đó (BR-P08). Trả `RegistryChargePoint`. Trụ không có → 404 `charge_point_not_found`; trụ `registered` / `decommissioned` → 409 `charge_point_not_onboarded`; tag trùng mã thẻ đã đăng ký → 409 `tag_conflicts_with_card`; chiều ngược lại `POST …/rfid-cards` trùng tag → 409 `card_conflicts_with_free_vend_tag` (hai chiều cùng một khoá advisory). Màn: sổ đăng ký trụ (màn 29), nút "Đặt mã" / "Sửa mã" từng dòng (mã chỉ hiện trong hộp thoại). Test `test/adm05-free-vend-tag.integration.test.ts` (16 ca) |
 | `POST /admin/v1/charge-points/{id}/decommission` | admin | STM-3 #6 | planned · Ân | |
 
@@ -450,7 +450,7 @@ simulator (`SIMULATOR_HMI_URL`) thì như QA-16: từng trụ hiện "Chờ kíc
 |---|---|---|---|---|
 | `GET /operator/v1/revenue` | operator_staff | UC-OPS-09, FR-18, BR-P46 | **đã chạy** (T108a) · Khang | `from`, `to` (ngày), `group_by=charge_point\|site\|day`, `site_id`; `operator_id` → 400 |
 | `GET /operator/v1/revenue.csv` | operator_staff | UC-OPS-09, BR-P46 | **đã chạy** (T108a) · Khang | cùng truy vấn với JSON |
-| `GET /admin/v1/revenue` | admin | UC-ADM-10, BR-P46 | **đã chạy** (T108a) · Khang | thêm `group_by=operator`, `operator_id` |
+| `GET /admin/v1/revenue` | admin | UC-ADM-10, BR-P46 | **đã chạy** (T108a) · Khang; `site_id` T173 · Nghĩa | thêm `group_by=operator`, `operator_id`; `site_id` (T173) cho trang một trạm của Admin |
 | `GET /admin/v1/revenue.csv` | admin | UC-ADM-10, BR-P46 | **đã chạy** (T108a) · Khang | |
 | `GET /admin/v1/transactions` | admin | UC-ADM-10, BR-P46, Table 5 #35 | **đã chạy** (T108b) · Khang | danh sách phiên đã dừng; lọc `from`/`to` (ngày, bắt buộc), `operator_id`, `site_id`, `charge_point_id`, `kind`, `origin`; page/page_size; `totals`, `pending_reconciliation`, `unsettled` của cả kết quả lọc |
 | `GET /admin/v1/transactions.csv` | admin | UC-ADM-10, BR-P46 | **đã chạy** (T108b) · Khang | cùng tham số và truy vấn, không phân trang (`page` / `page_size` → 400), dòng cuối `TOTAL`, tối đa 100 000 dòng; đuôi `.csv` như `revenue.csv` |
@@ -611,6 +611,52 @@ tài xế, còn xe tài xế đã thêm vẫn giữ.
 **Ghi nhận.** Mỗi lần ghi đặt `specs_updated_at=now()` và `specs_updated_by` = Admin của token, không
 lấy từ body. Trường mới phía tài xế xem `DRIVER-API-HOP-DONG.md` §18c.
 
+### 3.8e T173 — danh mục model trụ và nhập file danh mục (01/12/2026)
+
+Admin quản lý danh mục model trụ Ruihua trên màn "Model trụ" (`/admin/charge-point-models`), và nhập
+nhiều dòng từ file cho cả model trụ lẫn mẫu xe (§3.8d). Migration 0039 (`docs/NHAT-KY-MIGRATION-0039.md`)
+thêm `connectors` (súng theo thứ tự), `specs`, `is_active`.
+
+| Endpoint | Role | Trạng thái | Ghi chú |
+|---|---|---|---|
+| `GET /admin/v1/charge-point-models[?active=true]` | admin | **done** T173 · `admin-charge-point-models.ts` | `{items: ChargePointModel[]}`; model đang dùng được xếp trước. Mỗi dòng có `connectors`, `specs`, `is_active`, `in_use` (số trụ gắn model) |
+| `POST /admin/v1/charge-point-models` | admin | **done** T173 | body `ChargePointModelInput` → 201 |
+| `PATCH /admin/v1/charge-point-models/{id}` | admin | **done** T173 | tập con các trường; gộp với giá trị cũ rồi kiểm cả model → 200 |
+| `POST /admin/v1/charge-point-models/import[?dry_run=1]` | admin | **done** T173 | `{rows: ChargePointModelInput[]}`, 1–100 dòng, khớp theo `code` |
+| `POST /admin/v1/vehicle-models/import[?dry_run=1]` | admin | **done** T173 · `admin-vehicle-models.ts` | `{rows: VehicleModelInput[]}`, 1–100 dòng, khớp theo (`brand`, `model_name`) |
+
+**Body model trụ.** Bắt buộc `code` (`^[A-Za-z0-9._-]{2,20}$`), `vendor` (≤ 20), `series` (≤ 10),
+`display_prefix` (`^[A-Z0-9]{1,6}$`), `rated_power_kw` > 0, `min_voltage_v` < `max_voltage_v` (số
+nguyên ≤ 2000), `connectors`: 1–2 súng `{type: ccs2|chademo|gbt|type2, max_current_a}` theo thứ tự.
+Tuỳ chọn `specs` (≤ 20 cặp tên → chữ, chỉ để hiển thị) và `is_active` (mặc định true).
+
+**Cột tóm tắt.** Mỗi lần lưu, CSMS ghi lại `connector_type` = loại súng 1, `connector_count` = số súng,
+`max_current_a` = dòng lớn nhất. Driver API, gợi ý trạm và thời gian còn lại vẫn đọc các cột này.
+
+**Kích hoạt trụ.** `POST /operator/v1/charge-points/{id}/activate` (và cấp trụ theo lô §3.2b) sinh súng
+theo `connectors`: súng 2 của model CCS2 + GB/T là `gbt`. Mỗi súng tối đa bằng `rated_power_kw`.
+
+**Luật.**
+
+- Không có DELETE. `is_active=false` ẩn model khỏi `?active=true`; đăng ký trụ mới hoặc cấp trụ theo lô
+  với model ẩn → 409 `model_inactive`. Trụ đã đăng ký giữ model.
+- Model có `in_use` > 0 chỉ đổi được `is_active` và `specs`; đổi trường khác → 409 `model_in_use`.
+- Trùng `code` → 409 `model_code_taken`. Lỗi kiểm → 400 `invalid_input`, `detail` liệt kê mọi lỗi.
+
+**Nhập file (cả hai danh mục).** Dashboard đọc dán từ Excel, CSV hoặc xlsx thành JSON rồi gọi:
+
+1. `?dry_run=1` (hoặc `true`): kiểm từng dòng, trả `ImportResult` = `{dry_run, rows: [{row, key, action:
+   create|update|unchanged|null, errors[]}], created, updated, unchanged}`. Không ghi gì.
+2. Không có `dry_run`: ghi mọi dòng trong một transaction (khoá bảng, hai lần nhập cùng lúc không tạo
+   trùng). Có dòng lỗi → 422 `import_invalid`, thân = `ImportResult` + `error`, `detail`, không ghi dòng nào.
+
+Lỗi theo dòng gồm: trùng khoá với dòng trước, model đang có trụ dùng bị đổi trường khoá, và với mẫu xe,
+nguồn `manufacturer` / `third_party` thiếu link. Thân nhập file nhận tới 256 KB (route khác 16 KB).
+Mẫu xe nhập file ghi `specs_updated_at` / `specs_updated_by` như POST; trường tuỳ chọn bỏ trống lấy mặc
+định (null, `is_vinfast=false`, `is_active=true`).
+
+Test: `test/t173-charge-point-models.integration.test.ts`.
+
 ### 3.9 Tổng quan nền tảng (5) và ngoại lệ thanh toán (10)
 
 | Endpoint | Role | UC / FR / BR | Trạng thái · người làm | Ghi chú |
@@ -621,12 +667,14 @@ lấy từ body. Trường mới phía tài xế xem `DRIVER-API-HOP-DONG.md` §
 | `POST /admin/v1/sessions/{id}/credit-corrections` | admin | BR-P54, BR-P37, R3 Table 13 #11 | **done** T151 · Khang · `admin-sessions.ts` | bút toán bù cho phiên đã trừ sai (§3.9a) |
 | `GET /admin/v1/reconciliation-records` | admin | UC-ADM-07, FR-16 | **console** · Trí | |
 | `GET /admin/v1/ocpp-messages` | admin | UC-ADM-07, FE-08 | **console** · Nghĩa | |
+| `GET /admin/v1/billing/exceptions` | admin | UC-ADM-08, BR-P13, BR-P44, WF-02 D4 | **done** · Khang · `admin-billing.ts` | màn Billing Exceptions, chỉ đọc: `{generated_at, limit, late_payments, invoices_needs_review, top_up_exceptions, payment_conflicts}`, mỗi mục `{total, items}` (tối đa 200 dòng). Thay hai route planned `GET …/top-ups/late-payments` và `GET …/e-invoices?status=needs_review` (đã bỏ ở 0.14.0, T189) |
 | `GET /admin/v1/billing/top-ups?status=credited` | admin | UC-ADM-08, BR-P21 | planned · Khang | hình dạng phần tử: WF-02 D10 |
 | `POST /admin/v1/billing/top-ups/{id}/refund` | admin | SD-2e, BR-P21, BR-P51 | **done** · Khang · `admin-billing.ts` | 202 `{refund_id, status: requested, amount_vnd}`; 404 `not_found`; 409 `not_refundable` / `account_closed`; 422 `insufficient_available_balance` (WF-02 D10) |
-| `GET /admin/v1/billing/top-ups/late-payments` | admin | BR-P13 | planned · Khang | |
 | `POST /admin/v1/billing/top-ups/{id}/late-refund` | admin | SD-2e, BR-P13, BR-P51 | **done** · Khang · `admin-billing.ts` | 202 như trên (`amount_vnd` = khoản trễ); 404; 409 `no_late_payment` / `already_requested` |
-| `GET /admin/v1/billing/e-invoices?status=needs_review` | admin | BR-P44 | planned · Khang | |
-| `POST /admin/v1/billing/e-invoices/{id}/retry` | admin | SD-2c, BR-P44 | planned · Khang | `last_error_kind` ∈ `transient`, `data` (theo DB) |
+| `POST /admin/v1/billing/top-ups/{id}/recheck` | admin | SD-2b, STM-4, BR-P13, WF-02 D4 | **done** · Khang · `admin-billing.ts` | "Kiểm tra lại" top-up `expired` còn ngoại lệ chưa ngã ngũ (querydr một lần). 200 `{top_up_id, result}`; `still_unresolved` thêm `reason`, `response_code?`, `transaction_status?`, `retry_after_minutes: 15`, `hint` (trường body, **không** có header `Retry-After`); 404; 409 `not_eligible` + `reason`; 503 `payment_unconfigured` |
+| `POST /admin/v1/billing/top-ups/{id}/exception-reviewed` | admin | BR-P13, WF-02 D4 | **done** · Khang · `admin-billing.ts` | 200 `{top_up_id, exception_kind, exception_reviewed_at, already_reviewed}`; 404; 409 `no_exception` |
+| `POST /admin/v1/billing/payment-conflicts/{id}/review` | admin | BR-P13, WF-02 D10 | **done** · Khang · `admin-billing.ts` | body `{note}` (1–1000 ký tự) → 200 `{conflict_id, reviewed_at, reviewed_by, review_note}`; 404; 409 `already_reviewed` |
+| `POST /admin/v1/billing/e-invoices/{id}/retry` | admin | SD-2c, STM-7, BR-P44 | **done** · Khang · `admin-billing.ts` | `needs_review → requested`, giữ `attempt_count`, worker gửi ở lượt sau. 202 `{e_invoice_id, status: requested, attempt_count}`; 404; 409 `invalid_state` |
 | `GET /admin/v1/billing/refunds?status=requested\|failed` | admin | STM-10, BR-P51, WF-02 D1 | **done** · Khang · `admin-billing.ts` | danh sách chờ CSKH: mặc định `requested` + `failed` (gồm `account_closure`), cũ nhất trước, `{generated_at, limit, total, items}`; item đủ để tra giao dịch trên cổng (WF-02 D10). ⊕ T162 (29/11, OpenAPI 0.7.0): item thêm `blocks_account_closure` (boolean, suy ra, không cột) = refund `requested` / `failed`, kind khác `account_closure`, tài khoản chưa `closed` — refund này đang chặn tài xế đóng tài khoản (lý do `refund_open`, WF-02 D6). Mã `closure_ref` (`DC-{driver_id}-{giờ VN}`) tài xế báo CSKH: tra tài xế bằng `GET /admin/v1/users/{driver_id}`; chưa có route tra theo nguyên mã |
 | `POST /admin/v1/billing/refunds/{id}/confirm` | admin | SD-2e, STM-10 #2, BR-P51 | **done** · Khang · `admin-billing.ts` | body `{gateway_refund_no}` → 200 `{refund_id, status: done, gateway_refund_no, completed_at, already_done}`; 409 `refund_no_used` / `invalid_transition` |
 | `POST /admin/v1/billing/refunds/{id}/fail` | admin | SD-2e, STM-10 #3, BR-P51 | **done** · Khang · `admin-billing.ts` | body `{reason}` → 200 `{refund_id, status: failed, failure_reason}`; 409 `invalid_transition` |
@@ -730,15 +778,20 @@ thủ công (WF-02 D1, D-AC / SRS BR-P51), 76 → 75.
 28/11 (thống kê trang tổng quan): thêm `GET /operator/v1/faults/stats` và `GET /admin/v1/faults/stats`, 78 → 80,
 đã chạy 25 → 27.
 02/12 (WF-04, màn 21 "Báo cáo chờ xác minh"): thêm `GET /operator/v1/fault-reports`, 80 → 81, đã chạy 27 → 28.
+02/12 (T189, OpenAPI 0.14.0): thêm `GET /admin/v1/billing/exceptions`, `top-ups/{id}/recheck`,
+`top-ups/{id}/exception-reviewed`, `payment-conflicts/{id}/review` (đã chạy, trước chưa ghi); `e-invoices/{id}/retry`
+planned → done; bỏ hai route planned `top-ups/late-payments`, `e-invoices` (dữ liệu nằm trong `exceptions`).
+81 → 83, đã chạy 28 → 33, planned 28 → 25. Kèm sửa số của T206 #323 (`PATCH /admin/v1/charge-points/{id}`
+đã chạy, trước vẫn tính planned): đã chạy 33 → 34, planned 25 → 24.
 
-**81 endpoint** (bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
-công khai — hai route công khai duy nhất), 41 dưới `/api/operator/v1`, 38 dưới `/api/admin/v1`. So
+**83 endpoint** (bản 01/12 trước T189: 81; bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
+công khai — hai route công khai duy nhất), 41 dưới `/api/operator/v1`, 40 dưới `/api/admin/v1`. So
 với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 
 | Nhóm | Tổng | đã chạy | console | service | in progress | planned |
 |---|---|---|---|---|---|---|
 | Đăng nhập, refresh & `/me` | 4 | 4 | 0 | 0 | 0 | 0 |
-| Onboarding & sổ trụ | 10 | 3 | 0 | 0 | 0 | 7 |
+| Onboarding & sổ trụ | 10 | 4 | 0 | 0 | 0 | 6 |
 | Giám sát & lệnh | 7 | 3 | 2 | 0 | 0 | 2 |
 | Sự cố | 7 | 3 | 4 | 0 | 0 | 0 |
 | Phiên, đối soát, T72 | 15 | 0 | 3 | 9 | 2 | 1 |
@@ -747,8 +800,8 @@ với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 | Tài khoản & role | 8 | 0 | 0 | 0 | 0 | 8 |
 | Thẻ RFID | 3 | 3 | 0 | 0 | 0 | 0 |
 | Tổng quan nền tảng | 5 | 0 | 5 | 0 | 0 | 0 |
-| Ngoại lệ thanh toán | 10 | 6 | 0 | 0 | 0 | 4 |
-| **Cộng** | **81** | **28** | **14** | **9** | **2** | **28** |
+| Ngoại lệ thanh toán | 12 | 11 | 0 | 0 | 0 | 1 |
+| **Cộng** | **83** | **34** | **14** | **9** | **2** | **24** |
 
 ## 4. Doanh thu theo BR-P46
 
@@ -1081,7 +1134,7 @@ sửa test.
 | 12 | `GET /api/admin/v1/charge-points` | 401 | 403 | 403 | ✓ | partial (BE-44) |
 | 13 | `POST /api/admin/v1/charge-points` | 401 | 403 | 403 | ✓ | implemented (BE-44) |
 | 14 | `GET /api/admin/v1/charge-points/{chargePointId}` | 401 | 403 | 403 | ✓ | planned |
-| 15 | `PATCH /api/admin/v1/charge-points/{chargePointId}` | 401 | 403 | 403 | ✓ | planned |
+| 15 | `PATCH /api/admin/v1/charge-points/{chargePointId}` | 401 | 403 | 403 | ✓ | implemented (T206) |
 | 16 | `PUT /api/admin/v1/charge-points/{chargePointId}/free-vend-tag` | 401 | 403 | 403 | ✓ | planned |
 | 17 | `POST /api/admin/v1/charge-points/{chargePointId}/decommission` | 401 | 403 | 403 | ✓ | planned |
 | 18 | `GET /api/operator/v1/summary` | 401 | 403 | ✓ | 403 | implemented (FE-03) |
@@ -1139,10 +1192,12 @@ sửa test.
 | 68 | `GET /api/admin/v1/ocpp-messages` | 401 | 403 | 403 | ✓ | console |
 | 69 | `GET /api/admin/v1/billing/top-ups` | 401 | 403 | 403 | ✓ | planned |
 | 70 | `POST /api/admin/v1/billing/top-ups/{topUpId}/refund` | 401 | 403 | 403 | ✓ | implemented (hoàn thủ công) |
-| 71 | `GET /api/admin/v1/billing/top-ups/late-payments` | 401 | 403 | 403 | ✓ | planned |
+| 71 | `GET /api/admin/v1/billing/exceptions` | 401 | 403 | 403 | ✓ | implemented (T189: thay `top-ups/late-payments` planned) |
 | 72 | `POST /api/admin/v1/billing/top-ups/{topUpId}/late-refund` | 401 | 403 | 403 | ✓ | implemented (hoàn thủ công) |
-| 73 | `GET /api/admin/v1/billing/e-invoices` | 401 | 403 | 403 | ✓ | planned |
-| 74 | `POST /api/admin/v1/billing/e-invoices/{invoiceId}/retry` | 401 | 403 | 403 | ✓ | planned |
+| 73 | `POST /api/admin/v1/billing/top-ups/{topUpId}/recheck` | 401 | 403 | 403 | ✓ | implemented (T189: thay `e-invoices` planned) |
+| 73a | `POST /api/admin/v1/billing/top-ups/{topUpId}/exception-reviewed` | 401 | 403 | 403 | ✓ | implemented |
+| 73b | `POST /api/admin/v1/billing/payment-conflicts/{conflictId}/review` | 401 | 403 | 403 | ✓ | implemented |
+| 74 | `POST /api/admin/v1/billing/e-invoices/{invoiceId}/retry` | 401 | 403 | 403 | ✓ | implemented |
 | 75 | `GET /api/admin/v1/billing/refunds` | 401 | 403 | 403 | ✓ | implemented (hoàn thủ công) |
 | 76 | `POST /api/admin/v1/billing/refunds/{refundId}/confirm` | 401 | 403 | 403 | ✓ | implemented (hoàn thủ công) |
 | 77 | `POST /api/admin/v1/billing/refunds/{refundId}/fail` | 401 | 403 | 403 | ✓ | implemented (hoàn thủ công) |

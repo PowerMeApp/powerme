@@ -169,27 +169,28 @@ describeDb('QA-17 charge point model catalog', () => {
     expect(rows[3].a).toBe(250);
     expect(rows[6]).toMatchObject({ series: 'YJ-EU', display_prefix: 'YJ', vmin: 200, a: 200 });
     for (const bad of [
-      `('X1','v','s','X',10,'ccs2',3,200,1000,200)`, // 3 súng
-      `('X2','v','s','X',10,'ccs2',2,1000,200,200)`, // điện áp ngược
-      `('X3','v','s','x',10,'ccs2',2,200,1000,200)`, // prefix thường
-      `('X4','v','s','X',0,'ccs2',2,200,1000,200)`, // 0 kW
+      `('X1','v','s','X',10,'ccs2',3,200,1000,200,'[{"no":1,"type":"ccs2","max_current_a":200}]')`, // 3 súng
+      `('X2','v','s','X',10,'ccs2',2,1000,200,200,'[{"no":1,"type":"ccs2","max_current_a":200}]')`, // điện áp ngược
+      `('X3','v','s','x',10,'ccs2',2,200,1000,200,'[{"no":1,"type":"ccs2","max_current_a":200}]')`, // prefix thường
+      `('X4','v','s','X',0,'ccs2',2,200,1000,200,'[{"no":1,"type":"ccs2","max_current_a":200}]')`, // 0 kW
+      `('X5','v','s','X',10,'ccs2',1,200,1000,200,'[]')`, // T173: không có súng
     ])
       await expect(
         q(
           `INSERT INTO charge_point_models(code,vendor,series,display_prefix,rated_power_kw,connector_type,
-             connector_count,min_voltage_v,max_voltage_v,max_current_a) VALUES ${bad}`,
+             connector_count,min_voltage_v,max_voltage_v,max_current_a,connectors) VALUES ${bad}`,
         ),
       ).rejects.toThrow(/violates check constraint/);
   });
 
-  it('GET charge-point-models: admin only, no query', async () => {
+  it('GET charge-point-models: admin only, only ?active=true', async () => {
     expect((await call('GET', MODELS)).status).toBe(401);
     expect((await call('GET', MODELS, tokens['staff'])).status).toBe(403);
     expect((await call('GET', `${MODELS}?x=1`, tokens['admin'])).status).toBe(400);
     const r = await call('GET', MODELS, tokens['admin']);
     expect(r.status).toBe(200);
     expect(r.body.items).toHaveLength(8);
-    expect(r.body.items[0]).toEqual({
+    expect(r.body.items[0]).toMatchObject({
       code: 'RHDC60K-D1',
       vendor: 'Ruihua',
       series: 'D1',
@@ -199,6 +200,14 @@ describeDb('QA-17 charge point model catalog', () => {
       min_voltage_v: 150,
       max_voltage_v: 1000,
       max_current_a: 200,
+      // T173 (0039): backfilled guns, no extras, active, no charge point yet.
+      connectors: [
+        { no: 1, type: 'ccs2', max_current_a: 200 },
+        { no: 2, type: 'ccs2', max_current_a: 200 },
+      ],
+      specs: {},
+      is_active: true,
+      in_use: 0,
     });
   });
 

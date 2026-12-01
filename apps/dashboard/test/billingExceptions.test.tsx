@@ -77,6 +77,7 @@ const QUEUE: RefundQueue = {
       amount_vnd: 300000,
       status: 'requested',
       failure_reason: null,
+      blocks_account_closure: true,
     },
     {
       ...refundRow,
@@ -87,6 +88,7 @@ const QUEUE: RefundQueue = {
       amount_vnd: 80000,
       status: 'failed',
       failure_reason: 'Cổng báo giao dịch quá 180 ngày',
+      blocks_account_closure: false,
     },
   ],
 };
@@ -349,6 +351,37 @@ describe('Ngoại lệ thanh toán (màn 32 / 33)', () => {
       await screen.findByText(/Đã ghi nhận cổng từ chối hoàn lần nạp #15/),
     ).toBeInTheDocument();
     expect(seen.find((r) => r.path.endsWith('/51/fail'))!.body).toEqual({ reason: 'Thẻ đã huỷ' });
+  });
+
+  it('refund queue: a refund that blocks account closure is flagged, others are not (T200)', async () => {
+    fakeCsms({
+      [LIST]: { status: 200, body: DATA },
+      [REFUNDS]: { status: 200, body: QUEUE },
+    });
+    renderApp('/admin/billing?tab=refunds', session(ADMIN));
+    const blocking = within(await screen.findByRole('row', { name: 'Hoàn tiền lần nạp #15' }));
+    const badge = blocking.getByText('Chặn đóng tài khoản');
+    expect(badge).toHaveAttribute('title', expect.stringMatching(/không đóng được tài khoản/));
+    const closure = within(screen.getByRole('row', { name: 'Hoàn tiền lần nạp #16' }));
+    expect(closure.queryByText('Chặn đóng tài khoản')).not.toBeInTheDocument();
+    expect(screen.getByText(/1 yêu cầu hoàn đang chặn tài xế đóng tài khoản/)).toBeInTheDocument();
+  });
+
+  it('refund queue: no flag and no warning when nothing blocks closure', async () => {
+    fakeCsms({
+      [LIST]: { status: 200, body: DATA },
+      [REFUNDS]: {
+        status: 200,
+        body: {
+          ...QUEUE,
+          items: QUEUE.items.map((i) => ({ ...i, blocks_account_closure: false })),
+        },
+      },
+    });
+    renderApp('/admin/billing?tab=refunds', session(ADMIN));
+    await screen.findByRole('row', { name: 'Hoàn tiền lần nạp #15' });
+    expect(screen.queryByText('Chặn đóng tài khoản')).not.toBeInTheDocument();
+    expect(screen.queryByText(/đang chặn tài xế đóng tài khoản/)).not.toBeInTheDocument();
   });
 
   it('operator staff cannot open the screen', async () => {

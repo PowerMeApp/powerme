@@ -74,6 +74,13 @@ export const sites = pgTable(
  * trụ; onboard sinh súng theo `connector_count` / `connector_type` / `rated_power_kw`; `code` là chuỗi
  * trụ gửi trong BootNotification.chargePointModel; `series` quyết định hình simulator vẽ.
  */
+/** One gun of a catalog model (T173, migration 0039). */
+export interface CatalogConnector {
+  no: number;
+  type: 'ccs2' | 'chademo' | 'gbt' | 'type2';
+  max_current_a: number;
+}
+
 export const chargePointModels = pgTable(
   'charge_point_models',
   {
@@ -88,11 +95,22 @@ export const chargePointModels = pgTable(
     minVoltageV: integer('min_voltage_v').notNull(),
     maxVoltageV: integer('max_voltage_v').notNull(),
     maxCurrentA: integer('max_current_a').notNull(),
+    /** T173 (0039): súng theo thứ tự; kích hoạt trụ sinh súng theo mảng này. */
+    connectors: jsonb('connectors').$type<CatalogConnector[]>().notNull(),
+    /** T173: thông số catalogue chỉ để hiển thị. */
+    specs: jsonb('specs').$type<Record<string, string>>().notNull().default({}),
+    /** T173: false = ẩn khỏi ô chọn model khi đăng ký trụ. */
+    isActive: boolean('is_active').notNull().default(true),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     unique('charge_point_models_code_key').on(t.code),
+    check(
+      'charge_point_models_connectors_check',
+      sql`jsonb_typeof(${t.connectors}) = 'array' AND jsonb_array_length(${t.connectors}) BETWEEN 1 AND 2`,
+    ),
+    check('charge_point_models_specs_check', sql`jsonb_typeof(${t.specs}) = 'object'`),
     check('charge_point_models_code_check', sql`${t.code} ~ '^[A-Za-z0-9._-]{2,20}$'`),
     check('charge_point_models_display_prefix_check', sql`${t.displayPrefix} ~ '^[A-Z0-9]{1,6}$'`),
     check('charge_point_models_rated_power_kw_check', sql`${t.ratedPowerKw} > 0`),

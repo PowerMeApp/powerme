@@ -49,12 +49,13 @@ const errorUnder = (input: HTMLElement) =>
   document.getElementById(input.getAttribute('aria-describedby') ?? '');
 
 describe('Tài khoản & vai trò (màn 28)', () => {
-  it('lists accounts with role, Operator and status; only valid actions; own row is protected', async () => {
+  it('lists accounts with role and status; only valid actions; own row is protected', async () => {
     const seen = fakeCsms(routes());
     renderApp('/admin/users', session(ADMIN)); // ADMIN.user_id = '1'
     const staff = within(await screen.findByRole('row', { name: 'Tài khoản user5@powerme.test' }));
     expect(staff.getByText('Nhân viên vận hành')).toBeInTheDocument();
-    expect(staff.getByText('Kỹ thuật viên · An Phát EV')).toBeInTheDocument();
+    expect(staff.getByText('Kỹ thuật viên')).toBeInTheDocument();
+    expect(staff.queryByText(/An Phát EV/)).toBeNull();
     expect(staff.getByText('Đang hoạt động')).toBeInTheDocument();
     expect(buttons('user5@powerme.test')).toEqual(['Sửa', 'Đổi vai trò', 'Khoá']);
     expect(buttons('user6@powerme.test')).toEqual(['Sửa', 'Đổi vai trò', 'Mở khoá']);
@@ -67,25 +68,22 @@ describe('Tài khoản & vai trò (màn 28)', () => {
     );
   });
 
-  it('filters by role, status, Operator and search (2+ characters)', async () => {
+  it('filters by role, status and search (2+ characters); no Operator filter', async () => {
     const seen = fakeCsms(routes());
     const { user: u } = renderApp('/admin/users', session(ADMIN));
     await screen.findByRole('row', { name: 'Tài khoản user5@powerme.test' });
     await u.selectOptions(screen.getByLabelText('Vai trò'), 'operator_staff');
     await u.selectOptions(screen.getByLabelText('Trạng thái'), 'suspended');
-    await u.selectOptions(
-      screen.getByRole('combobox', { name: 'Đơn vị vận hành' }),
-      await screen.findByRole('option', { name: 'An Phát EV' }),
-    );
+    expect(screen.queryByRole('combobox', { name: 'Đơn vị vận hành' })).toBeNull();
     await u.type(screen.getByLabelText('Tìm tài khoản'), 'ng');
     await waitFor(() =>
       expect(seen.filter((r) => r.path === '/api/admin/v1/users').at(-1)!.search).toBe(
-        '?role=operator_staff&account_status=suspended&operator_id=1&q=ng&page=1&page_size=10',
+        '?role=operator_staff&account_status=suspended&q=ng&page=1&page_size=10',
       ),
     );
   });
 
-  it('create staff: Operator required, errors under fields, 409 email under Email, then created', async () => {
+  it('create staff: joins the operating company, errors under fields, 409 email under Email', async () => {
     const seen = fakeCsms(
       routes({
         'POST /api/admin/v1/users': {
@@ -97,16 +95,13 @@ describe('Tài khoản & vai trò (màn 28)', () => {
     const { user: u } = renderApp('/admin/users', session(ADMIN));
     await u.click(await screen.findByRole('button', { name: 'Tạo tài khoản' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Tạo tài khoản' }));
+    expect(dialog.queryByLabelText('Đơn vị vận hành')).toBeNull();
     await u.click(dialog.getByRole('button', { name: 'Tạo' }));
-    expect(errorUnder(dialog.getByLabelText('Đơn vị vận hành'))).toHaveTextContent(
-      'Chọn đơn vị vận hành',
-    );
     expect(errorUnder(dialog.getByLabelText('Email'))).toHaveTextContent('Email không hợp lệ');
     expect(errorUnder(dialog.getByLabelText('Mật khẩu ban đầu'))).toHaveTextContent(
       'Ít nhất 8 ký tự',
     );
     expect(seen.some((r) => r.method === 'POST')).toBe(false);
-    await u.selectOptions(dialog.getByLabelText('Đơn vị vận hành'), '1');
     await u.selectOptions(dialog.getByLabelText('Chức vụ'), 'manager');
     await u.type(dialog.getByLabelText('Email'), 'new@powerme.test');
     await u.type(dialog.getByLabelText('Họ tên'), 'Nguyễn Quản Lý');

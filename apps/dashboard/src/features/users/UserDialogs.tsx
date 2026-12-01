@@ -39,20 +39,26 @@ function OperatorFields({
   register: (name: 'operator_id' | 'staff_role') => object;
   error: string | undefined;
 }) {
+  // One operating company (01/12/2026): the staff member joins it, no picker. The select only
+  // appears if test data ever lists several Operators.
   return (
     <>
-      <Field label="Đơn vị vận hành" error={error}>
-        {(a11y) => (
-          <select {...a11y} {...register('operator_id')} className="input">
-            <option value="">— Chọn đơn vị vận hành —</option>
-            {operators.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.legal_name}
-              </option>
-            ))}
-          </select>
-        )}
-      </Field>
+      {operators.length <= 1 ? (
+        <FieldError message={error} />
+      ) : (
+        <Field label="Đơn vị vận hành" error={error}>
+          {(a11y) => (
+            <select {...a11y} {...register('operator_id')} className="input">
+              <option value="">— Chọn đơn vị vận hành —</option>
+              {operators.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.legal_name}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+      )}
       <Field label="Chức vụ">
         {(a11y) => (
           <select {...a11y} {...register('staff_role')} className="input">
@@ -93,7 +99,7 @@ export function CreateUserDialog({
       phone_number: '',
       initial_password: '',
       role: 'operator_staff',
-      operator_id: '',
+      operator_id: operators[0]?.id ?? '',
       staff_role: 'technician',
     },
   });
@@ -253,7 +259,7 @@ export function RoleDialog({
     mode: 'onTouched',
     defaultValues: {
       role: user.role === 'admin' ? 'admin' : 'operator_staff',
-      operator_id: user.operator?.id ?? '',
+      operator_id: user.operator?.id ?? operators[0]?.id ?? '',
       staff_role: user.staff_role ?? 'technician',
     },
   });

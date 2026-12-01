@@ -3,7 +3,8 @@
  * plain-text block of new credentials.
  */
 import type { AdminSite, ProvisionedChargePoint, ProvisionItem } from '@powerme/shared';
-import { errorMessage, type ApiError, type ChargePointModel } from '../../core/api/api';
+import { errorMessage, type ApiError } from '../../core/api/api';
+import { credentialText } from '../chargePoints/Credential';
 
 export const MAX_CHARGE_POINTS = 20;
 export const MAX_SITE_CODE = 20;
@@ -19,7 +20,6 @@ export interface OrderRow {
 }
 
 export interface SiteFormValues {
-  operator_id: string;
   site_code: string;
   site_name: string;
   address: string;
@@ -69,7 +69,6 @@ export function validateSite(v: SiteFormValues): {
   longitude: number | null;
 } {
   const errors: SiteFormErrors = {};
-  if (!v.operator_id) errors.operator_id = 'Chọn đơn vị vận hành';
   const code = v.site_code.trim();
   if (!code) errors.site_code = 'Nhập mã trạm';
   else if (code.length > MAX_SITE_CODE || !SITE_CODE_RE.test(code))
@@ -101,13 +100,15 @@ export function siteError(err: unknown): string {
     case 'site_code_exists':
       return 'Mã trạm đã tồn tại, hãy chọn mã khác';
     case 'operator_not_active':
-      return 'Đơn vị vận hành không còn hoạt động, không thể dựng trạm';
+      return 'Đơn vị vận hành đang bị tạm ngưng, chưa tạo được trạm';
     case 'operator_not_found':
       return 'Không tìm thấy đơn vị vận hành';
     case 'site_not_found':
       return 'Không tìm thấy trạm, danh sách đã được làm mới';
     case 'unknown_model':
       return 'Có model không có trong danh mục';
+    case 'model_inactive':
+      return 'Có model đã bị ẩn, hãy chọn model khác';
     case 'invalid_input':
       return 'Dữ liệu không hợp lệ, kiểm tra lại các ô đã nhập';
     case 'onboarding_unavailable':
@@ -116,9 +117,8 @@ export function siteError(err: unknown): string {
   return errorMessage(err);
 }
 
-/** "120 kW · 2 súng CCS2" */
-export const modelSpec = (m: ChargePointModel) =>
-  `${m.rated_power_kw} kW · ${m.connector_count} súng ${m.connector_type}`;
+/** "120 kW · 2 súng CCS2" or "200 kW · CCS2 + GB/T" (T173). */
+export { modelSpec } from '../chargePointModels/format';
 
 /** "2× RHDC120K-D1, 1× RHDC60K-YJ-EU" */
 export const modelsSummary = (models: AdminSite['models']) =>
@@ -137,3 +137,13 @@ export function credentialsText(site: AdminSite, cps: ProvisionedChargePoint[]):
     '',
   ].join('\n');
 }
+
+/**
+ * The .txt download of every new charge point (same "label: value" lines as the one-time download
+ * after activating a single charge point), one block per charge point under the station line.
+ */
+export const credentialsFile = (site: AdminSite, cps: ProvisionedChargePoint[]) =>
+  [`Trạm: ${site.site_code} · ${site.site_name}`, '', ...cps.map(credentialText)].join('\n');
+
+/** "HCM-TD-03-dang-nhap-tru.txt" */
+export const credentialsFileName = (site: AdminSite) => `${site.site_code}-dang-nhap-tru.txt`;

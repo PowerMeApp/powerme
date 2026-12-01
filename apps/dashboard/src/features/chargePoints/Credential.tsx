@@ -14,7 +14,9 @@ import { StatusBadge } from '../../ui/StatusBadge';
 import { LIFECYCLE } from './format';
 
 /** The text of the downloaded file: one "label: value" line each, no secrets beyond the three. */
-export function credentialText(result: OnboardResult): string {
+export function credentialText(
+  result: Pick<OnboardResult, 'display_code' | 'ocpp_url' | 'identity' | 'password'>,
+): string {
   return [
     `Trụ sạc: ${result.display_code}`,
     `Địa chỉ kết nối (OCPP URL): ${result.ocpp_url}`,

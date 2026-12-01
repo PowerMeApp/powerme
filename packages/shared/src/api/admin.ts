@@ -76,4 +76,6 @@ export interface NetworkQuery {
   lifecycle?: ChargePointLifecycle;
   charge_point_q?: string;
   site_q?: string;
+  /** T173: one station's charge points (admin station page). */
+  site_id?: string;
 }

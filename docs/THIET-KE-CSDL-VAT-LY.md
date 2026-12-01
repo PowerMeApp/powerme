@@ -127,7 +127,7 @@ Trả lời T10 §2: tên bảng thật, module chủ theo `PACKAGE-DIAGRAM-CSMS
 | `session_status_history` | sessions | lịch sử chuyển trạng thái phiên, append-only, migration 0001 (BM02 F13) |
 | `charge_point_offline_auth_checks` | stations (ghi bởi ocpp-gateway) | kết quả kiểm authorize offline sau mỗi BootNotification, append-only, migration 0030 (T150, BR-P52) |
 | `driver_refresh_revocations` | users (ghi bởi Driver API) | refresh token đã thu hồi khi tài xế "đăng xuất thiết bị này", append-only, migration 0033 (BE-49, UC-ACC-05) |
-| `charge_point_models` | stations | danh mục model trụ theo tài liệu nhà sản xuất (Ruihua D1, YJ-EU); admin chọn khi đăng ký, onboard sinh súng theo model, migration 0034 (QA-17) |
+| `charge_point_models` | stations | danh mục model trụ theo tài liệu nhà sản xuất (Ruihua D1, YJ-EU); admin chọn khi đăng ký, onboard sinh súng theo model, migration 0034 (QA-17); súng theo thứ tự, thông số thêm, ẩn/hiện: 0039 (T173) |
 | `session_ev_charging_needs` | sessions (ghi bởi ocpp-gateway) | thông số pin xe trụ DC báo qua DataTransfer `vn.powerme.evinfo` (DCChargingParameters của OCPP 2.0.1), một dòng mỗi phiên, bản sau ghi đè; Driver API dùng cho `ev_info` / `ev_fit`, migration 0035 (QA-18, ADR-0022) |
 
 ---
@@ -164,6 +164,8 @@ Khoá: PK `jti`; index `driver_refresh_revocations_user_id_idx` cho FK. Chỉ gh
 **`sites`** — trạm/địa điểm của operator. Cột: `site_code` (BK), `operator_id` (FK), `site_name`, `address`, `latitude`/`longitude` `numeric(9,6)`. UNIQUE `site_code`.
 
 **`charge_point_models`** (0034 / QA-17) — danh mục model trụ, lấy từ tài liệu nhà sản xuất (catalogue Ruihua 2026 tr.15 cho YJ-EU, manual D1 V1.1 mục 1.4 cho D1); seed 8 dòng `RHDC{60,80,120,160}K-D1` và `RHDC{60,80,120,160}K-YJ-EU`.
+
+0039 / T173 thêm: `connectors jsonb NOT NULL` (súng theo thứ tự `[{no, type, max_current_a}]`, CHECK mảng 1–2 phần tử; backfill từ `connector_type` × `connector_count`), `specs jsonb NOT NULL DEFAULT '{}'` (CHECK là object; thông số catalogue chỉ hiển thị), `is_active boolean NOT NULL DEFAULT true` (false = ẩn khỏi ô chọn khi đăng ký). `connector_type`, `connector_count`, `max_current_a` giữ làm cột tóm tắt (súng 1, số súng, dòng lớn nhất), API ghi lại mỗi lần lưu.
 Cột: `code` (BK, mã nhà sản xuất = chuỗi trụ gửi trong `BootNotification.chargePointModel`), `vendor`, `series` (`D1` · `YJ-EU`; simulator vẽ hình theo cột này), `display_prefix` (tiền tố mã in trên trụ: `D1`, `YJ`), `rated_power_kw numeric(7,2)`, `connector_type`, `connector_count smallint`, `min_voltage_v` / `max_voltage_v` / `max_current_a integer`.
 Khoá: UNIQUE `code`; CHECK `code` (2–20 ký tự `[A-Za-z0-9._-]`), `display_prefix` (1–6 chữ in hoa / số), `rated_power_kw > 0`, `connector_count` 1–2, `0 < min_voltage_v < max_voltage_v`, `max_current_a > 0`.
 
