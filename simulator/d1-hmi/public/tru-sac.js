@@ -114,9 +114,12 @@
           <rect class="ring" x="298" y="212" width="56" height="104" rx="15"/>
         </g>
         <text class="letter" x="${X(side, 326)}" y="302">${side}</text>
+        <g data-qr-gun="${id}" role="button" tabindex="0" aria-label="Mở mã QR súng ${side}" style="cursor:pointer">
         <rect class="badge" x="${side === 'A' ? 55 : 715}" y="70" width="230" height="58" rx="12"/>
         <text class="badge-t1" data-f="t1" x="${side === 'A' ? 170 : 830}" y="95"></text>
         <text class="badge-t2" data-f="t2" x="${side === 'A' ? 170 : 830}" y="117"></text>
+          <text x="${side === 'A' ? 259 : 919}" y="95" fill="currentColor" font-size="12">QR</text>
+        </g>
       </g>`;
   }
   $('trGuns').innerHTML = gunSvg(1) + gunSvg(2);
