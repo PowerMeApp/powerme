@@ -58,6 +58,7 @@ import type {
   PromotionPatch,
   RefreshResponse,
   RegisterDeviceRequest,
+  ChangeChargePointSiteRequest,
   RegistryChargePoint,
   RegistryChargePointPage,
   RfidCard,
@@ -540,6 +541,13 @@ export const api = createApi({
       },
       providesTags: ['Registry'],
     }),
+    changeChargePointSite: b.mutation<
+      RegistryChargePoint,
+      { id: string; body: ChangeChargePointSiteRequest }
+    >({
+      query: ({ id, body }) => ({ url: `admin/v1/charge-points/${id}`, method: 'PATCH', body }),
+      invalidatesTags: ['Registry', 'AdminSite', 'Network'],
+    }),
     registerDevice: b.mutation<RegistryChargePoint, RegisterDeviceRequest>({
       query: (body) => ({ url: 'admin/v1/charge-points', method: 'POST', body }),
       invalidatesTags: ['Registry', 'AdminSummary'],
@@ -800,6 +808,7 @@ export const {
   useAdminRegistryQuery,
   useAdminNetworkQuery,
   useAdminOperatorsQuery,
+  useChangeChargePointSiteMutation,
   useRegisterDeviceMutation,
   useListAdminSitesQuery,
   useCreateAdminSiteMutation,

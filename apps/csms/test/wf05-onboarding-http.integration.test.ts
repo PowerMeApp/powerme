@@ -95,6 +95,7 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
   let adminId = 0;
   let staffId = 0;
   let siteAId = 0;
+  let siteBId = 0;
   let cpId = 0;
   const loginPassword = randomBytes(24).toString('hex');
   const jwtConfig = {
@@ -151,7 +152,7 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
         { taxCode: '0300000012', legalName: 'Operator B' },
       ])
       .returning({ id: operators.id });
-    const [sA] = await db
+    const [sA, sB] = await db
       .insert(sites)
       .values([
         { siteCode: 'HCM-DEMO-01', operatorId: opA!.id, siteName: 'Site A' },
@@ -159,6 +160,7 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
       ])
       .returning({ id: sites.id });
     siteAId = sA!.id;
+    siteBId = sB!.id;
 
     const passwordHash = await hashChargePointPassword(loginPassword);
     const [admin, staff] = await db
@@ -337,5 +339,47 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
       { no: 1, status: 'Available' },
       { no: 2, status: 'Available' },
     ]);
+  });
+  it('TC-F14-08 only admin can move a registered device, preserving connectors and a missing display code', async () => {
+    const created = await post(
+      base,
+      '/api/admin/v1/charge-points',
+      { serial_number: 'MOVE-206', model_code: 'RHDC120K-D1', site_id: siteAId },
+      tokens['admin'],
+    );
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    const patch = (body: unknown, token = tokens['admin'], query = '') =>
+      fetch(base + '/api/admin/v1/charge-points/' + id + query, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify(body),
+      });
+    expect((await patch({ site_id: siteBId }, tokens['staff'])).status).toBe(403);
+    expect((await patch({ site_id: siteBId, extra: true })).status).toBe(400);
+    expect((await patch({ site_id: siteBId }, tokens['admin'], '?x=1')).status).toBe(400);
+    expect((await patch({ site_id: 999999 })).status).toBe(404);
+    expect(await (await patch({ site_id: siteBId })).json()).toMatchObject({
+      display_code: null,
+      site: { id: String(siteBId) },
+    });
+    await db.$client.query(
+      "UPDATE charge_points SET display_code='PM-D1-HN-9999',updated_at=now() WHERE id=$1",
+      [id],
+    );
+    const moved = await patch({ site_id: siteAId });
+    expect(moved.status).toBe(200);
+    const row = (await moved.json()) as { display_code: string };
+    expect(row.display_code).toMatch(/^PM-D1-HCM-/);
+    expect(await (await patch({ site_id: siteAId })).json()).toMatchObject({
+      display_code: row.display_code,
+    });
+    expect(
+      (await post(base, '/api/operator/v1/charge-points/' + id + '/activate', {}, tokens['staff']))
+        .status,
+    ).toBe(201);
+    const late = await patch({ site_id: siteBId });
+    expect(late.status).toBe(409);
+    expect(await late.json()).toMatchObject({ error: 'not_registered' });
   });
 });
