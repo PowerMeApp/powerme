@@ -50,6 +50,7 @@ export function rfidError(err: unknown): string {
     case 'card_identifier_taken':
       return 'Mã thẻ đã được đăng ký';
     case 'tag_conflicts_with_card':
+    case 'card_conflicts_with_free_vend_tag':
       return 'Mã thẻ trùng mã sạc miễn phí của một trụ sạc';
     case 'driver_not_eligible':
       return 'Tài xế bị khoá hoặc đã đóng tài khoản';

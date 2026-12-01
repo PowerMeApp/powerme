@@ -59,6 +59,7 @@ import type {
   RefreshResponse,
   RegisterDeviceRequest,
   ChangeChargePointSiteRequest,
+  FreeVendTagRequest,
   RegistryChargePoint,
   RegistryChargePointPage,
   RfidCard,
@@ -554,6 +555,15 @@ export const api = createApi({
       query: ({ id, body }) => ({ url: `admin/v1/charge-points/${id}`, method: 'PATCH', body }),
       invalidatesTags: ['Registry', 'AdminSite', 'Network'],
     }),
+    // T196 (UC-ADM-05): set or clear (null) the charge point's free-vend idTag.
+    setFreeVendTag: b.mutation<RegistryChargePoint, { id: string; body: FreeVendTagRequest }>({
+      query: ({ id, body }) => ({
+        url: `admin/v1/charge-points/${id}/free-vend-tag`,
+        method: 'PUT',
+        body,
+      }),
+      invalidatesTags: ['Registry'],
+    }),
     registerDevice: b.mutation<RegistryChargePoint, RegisterDeviceRequest>({
       query: (body) => ({ url: 'admin/v1/charge-points', method: 'POST', body }),
       invalidatesTags: ['Registry', 'AdminSummary'],
@@ -850,6 +860,7 @@ export const {
   useAdminNetworkQuery,
   useAdminOperatorsQuery,
   useChangeChargePointSiteMutation,
+  useSetFreeVendTagMutation,
   useRegisterDeviceMutation,
   useListAdminSitesQuery,
   useCreateAdminSiteMutation,

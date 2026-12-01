@@ -40,3 +40,11 @@ export interface RegisterDeviceRequest {
 export interface ChangeChargePointSiteRequest {
   site_id: number;
 }
+
+/**
+ * PUT /api/admin/v1/charge-points/{id}/free-vend-tag (T196, UC-ADM-05): the idTag the charge point
+ * sends for a free-vend session; `null` turns free vend off. Answers the RegistryChargePoint row.
+ */
+export interface FreeVendTagRequest {
+  free_vend_tag: string | null;
+}

@@ -224,8 +224,8 @@ const REGISTRY_WHERE = `($1::bigint IS NULL OR cp.id=$1)
   AND ($3::text IS NULL OR cp.serial_number ILIKE $3 OR cp.display_code ILIKE $3 OR cp.model ILIKE $3)
   AND ($4::bigint IS NULL OR s.operator_id=$4)`;
 
-/** RegistryChargePoint rows, newest first; `id` picks one row (after register). */
-async function registryRows(
+/** RegistryChargePoint rows, newest first; `id` picks one row (after register, free-vend tag). */
+export async function registryRows(
   db: Db,
   filter: { id?: string; lifecycle?: string | null; q?: string | null; operatorId?: string },
   limit: number,
