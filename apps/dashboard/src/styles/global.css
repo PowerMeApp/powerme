@@ -197,6 +197,8 @@ p {
 
 /* ---- page header and sections ---- */
 .page-header {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--mantine-color-default-border);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -210,12 +212,19 @@ p {
 }
 .page-head-text {
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .page-subtitle {
   margin-top: 4px;
 }
 .page-head .page-action {
   margin-left: auto;
+}
+@media (max-width: 40em) {
+  .page-head .page-action {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
 }
 .breadcrumbs {
   font-size: var(--text-sm);
@@ -414,6 +423,9 @@ p {
 }
 .data-table {
   font-size: var(--text-sm);
+}
+.data-table tbody tr:hover > td {
+  background: color-mix(in srgb, currentColor 3%, transparent);
 }
 .data-table thead th {
   background: var(--graphite-2);
