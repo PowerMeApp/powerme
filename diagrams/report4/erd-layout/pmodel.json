@@ -185,6 +185,15 @@
         "nn": true,
         "default": "",
         "raw_default": ""
+      },
+      {
+        "key": "UQ",
+        "planned": false,
+        "name": "site_id",
+        "type": "bigint",
+        "nn": false,
+        "default": "",
+        "raw_default": ""
       }
     ],
     "drivers": [
@@ -586,7 +595,7 @@
     ],
     "sites": [
       {
-        "key": "PK",
+        "key": "PK,FK",
         "planned": false,
         "name": "id",
         "type": "bigint",
@@ -793,6 +802,33 @@
         "nn": true,
         "default": "now()",
         "raw_default": "`now()`"
+      },
+      {
+        "key": "",
+        "planned": false,
+        "name": "connectors",
+        "type": "jsonb",
+        "nn": true,
+        "default": "",
+        "raw_default": ""
+      },
+      {
+        "key": "",
+        "planned": false,
+        "name": "specs",
+        "type": "jsonb",
+        "nn": true,
+        "default": "'{}'::jsonb",
+        "raw_default": "`'{}'::jsonb`"
+      },
+      {
+        "key": "",
+        "planned": false,
+        "name": "is_active",
+        "type": "boolean",
+        "nn": true,
+        "default": "true",
+        "raw_default": "true"
       }
     ],
     "charge_points": [
@@ -1590,6 +1626,15 @@
         "name": "operator_id",
         "type": "bigint",
         "nn": true,
+        "default": "",
+        "raw_default": ""
+      },
+      {
+        "key": "FK,UQ1",
+        "planned": false,
+        "name": "site_id",
+        "type": "bigint",
+        "nn": false,
         "default": "",
         "raw_default": ""
       },
@@ -5110,13 +5155,29 @@
   },
   "CONS": {
     "users": [
-      { "type": "p", "name": "users_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
-      { "type": "u", "name": "users_email_key", "defn": "UNIQUE (email)", "cols": ["email"] },
+      {
+        "type": "p",
+        "name": "users_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": [
+          "id"
+        ]
+      },
+      {
+        "type": "u",
+        "name": "users_email_key",
+        "defn": "UNIQUE (email)",
+        "cols": [
+          "email"
+        ]
+      },
       {
         "type": "u",
         "name": "users_phone_number_key",
         "defn": "UNIQUE (phone_number)",
-        "cols": ["phone_number"]
+        "cols": [
+          "phone_number"
+        ]
       },
       {
         "type": "c",
@@ -5126,12 +5187,21 @@
       }
     ],
     "admins": [
-      { "type": "p", "name": "admins_pkey", "defn": "PRIMARY KEY (user_id)", "cols": ["user_id"] },
+      {
+        "type": "p",
+        "name": "admins_pkey",
+        "defn": "PRIMARY KEY (user_id)",
+        "cols": [
+          "user_id"
+        ]
+      },
       {
         "type": "f",
         "name": "admins_user_id_fkey",
         "defn": "FOREIGN KEY (user_id) REFERENCES users(id)",
-        "cols": ["user_id"]
+        "cols": [
+          "user_id"
+        ]
       }
     ],
     "operator_staff": [
@@ -5139,32 +5209,62 @@
         "type": "p",
         "name": "operator_staff_pkey",
         "defn": "PRIMARY KEY (user_id)",
-        "cols": ["user_id"]
+        "cols": [
+          "user_id"
+        ]
+      },
+      {
+        "type": "u",
+        "name": "operator_staff_site_id_key",
+        "defn": "UNIQUE (site_id)",
+        "cols": [
+          "site_id"
+        ]
       },
       {
         "type": "f",
         "name": "operator_staff_operator_id_fkey",
         "defn": "FOREIGN KEY (operator_id) REFERENCES operators(id)",
-        "cols": ["operator_id"]
+        "cols": [
+          "operator_id"
+        ]
       },
       {
         "type": "f",
         "name": "operator_staff_user_id_fkey",
         "defn": "FOREIGN KEY (user_id) REFERENCES users(id)",
-        "cols": ["user_id"]
+        "cols": [
+          "user_id"
+        ]
       }
     ],
     "drivers": [
-      { "type": "p", "name": "drivers_pkey", "defn": "PRIMARY KEY (user_id)", "cols": ["user_id"] },
+      {
+        "type": "p",
+        "name": "drivers_pkey",
+        "defn": "PRIMARY KEY (user_id)",
+        "cols": [
+          "user_id"
+        ]
+      },
       {
         "type": "f",
         "name": "drivers_user_id_fkey",
         "defn": "FOREIGN KEY (user_id) REFERENCES users(id)",
-        "cols": ["user_id"]
+        "cols": [
+          "user_id"
+        ]
       }
     ],
     "vehicles": [
-      { "type": "p", "name": "vehicles_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "vehicles_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": [
+          "id"
+        ]
+      },
       {
         "type": "c",
         "name": "vehicles_removed_not_default",
@@ -5175,22 +5275,36 @@
         "type": "f",
         "name": "vehicles_driver_id_fkey",
         "defn": "FOREIGN KEY (driver_id) REFERENCES drivers(user_id)",
-        "cols": ["driver_id"]
+        "cols": [
+          "driver_id"
+        ]
       },
       {
         "type": "f",
         "name": "vehicles_vehicle_model_id_fkey",
         "defn": "FOREIGN KEY (vehicle_model_id) REFERENCES vehicle_models(id)",
-        "cols": ["vehicle_model_id"]
+        "cols": [
+          "vehicle_model_id"
+        ]
       }
     ],
     "vehicle_models": [
-      { "type": "p", "name": "vehicle_models_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "vehicle_models_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": [
+          "id"
+        ]
+      },
       {
         "type": "u",
         "name": "vehicle_models_brand_model_name_key",
         "defn": "UNIQUE (brand, model_name)",
-        "cols": ["brand", "model_name"]
+        "cols": [
+          "brand",
+          "model_name"
+        ]
       },
       {
         "type": "c",
@@ -5232,46 +5346,87 @@
         "type": "f",
         "name": "vehicle_models_specs_updated_by_fkey",
         "defn": "FOREIGN KEY (specs_updated_by) REFERENCES users(id)",
-        "cols": ["specs_updated_by"]
+        "cols": [
+          "specs_updated_by"
+        ]
       }
     ],
     "rfid_cards": [
-      { "type": "p", "name": "rfid_cards_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "rfid_cards_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": [
+          "id"
+        ]
+      },
       {
         "type": "u",
         "name": "rfid_cards_card_identifier_key",
         "defn": "UNIQUE (card_identifier)",
-        "cols": ["card_identifier"]
+        "cols": [
+          "card_identifier"
+        ]
       },
       {
         "type": "f",
         "name": "rfid_cards_driver_id_fkey",
         "defn": "FOREIGN KEY (driver_id) REFERENCES drivers(user_id)",
-        "cols": ["driver_id"]
+        "cols": [
+          "driver_id"
+        ]
       }
     ],
     "operators": [
-      { "type": "p", "name": "operators_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "operators_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": [
+          "id"
+        ]
+      },
       {
         "type": "u",
         "name": "operators_tax_code_key",
         "defn": "UNIQUE (tax_code)",
-        "cols": ["tax_code"]
+        "cols": [
+          "tax_code"
+        ]
       }
     ],
     "sites": [
-      { "type": "p", "name": "sites_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "sites_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": [
+          "id"
+        ]
+      },
       {
         "type": "u",
         "name": "sites_site_code_key",
         "defn": "UNIQUE (site_code)",
-        "cols": ["site_code"]
+        "cols": [
+          "site_code"
+        ]
+      },
+      {
+        "type": "f",
+        "name": "operator_staff_site_id_fkey",
+        "defn": "FOREIGN KEY (id) REFERENCES operator_staff(site_id)",
+        "cols": [
+          "id"
+        ]
       },
       {
         "type": "f",
         "name": "sites_operator_id_fkey",
         "defn": "FOREIGN KEY (operator_id) REFERENCES operators(id)",
-        "cols": ["operator_id"]
+        "cols": [
+          "operator_id"
+        ]
       }
     ],
     "charge_point_models": [
@@ -5279,13 +5434,29 @@
         "type": "p",
         "name": "charge_point_models_pkey",
         "defn": "PRIMARY KEY (id)",
-        "cols": ["id"]
+        "cols": [
+          "id"
+        ]
       },
       {
         "type": "u",
         "name": "charge_point_models_code_key",
         "defn": "UNIQUE (code)",
-        "cols": ["code"]
+        "cols": [
+          "code"
+        ]
+      },
+      {
+        "type": "c",
+        "name": "charge_point_models_connectors_check",
+        "defn": "CHECK (((jsonb_typeof(connectors) = 'array'::text) AND (jsonb_array_length(connectors) >= 1) AND (jsonb_array_length(connectors) <= 2)))",
+        "cols": []
+      },
+      {
+        "type": "c",
+        "name": "charge_point_models_specs_check",
+        "defn": "CHECK ((jsonb_typeof(specs) = 'object'::text))",
+        "cols": []
       },
       {
         "type": "c",
@@ -5325,45 +5496,74 @@
       }
     ],
     "charge_points": [
-      { "type": "p", "name": "charge_points_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "charge_points_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": [
+          "id"
+        ]
+      },
       {
         "type": "u",
         "name": "charge_points_serial_number_key",
         "defn": "UNIQUE (serial_number)",
-        "cols": ["serial_number"]
+        "cols": [
+          "serial_number"
+        ]
       },
       {
         "type": "u",
         "name": "charge_points_display_code_key",
         "defn": "UNIQUE (display_code)",
-        "cols": ["display_code"]
+        "cols": [
+          "display_code"
+        ]
       },
       {
         "type": "f",
         "name": "charge_points_site_id_fkey",
         "defn": "FOREIGN KEY (site_id) REFERENCES sites(id)",
-        "cols": ["site_id"]
+        "cols": [
+          "site_id"
+        ]
       },
       {
         "type": "f",
         "name": "charge_points_model_id_fkey",
         "defn": "FOREIGN KEY (model_id) REFERENCES charge_point_models(id)",
-        "cols": ["model_id"]
+        "cols": [
+          "model_id"
+        ]
       }
     ],
     "connectors": [
-      { "type": "p", "name": "connectors_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "connectors_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": [
+          "id"
+        ]
+      },
       {
         "type": "u",
         "name": "connectors_charge_point_id_connector_no_key",
         "defn": "UNIQUE (charge_point_id, connector_no)",
-        "cols": ["charge_point_id", "connector_no"]
+        "cols": [
+          "charge_point_id",
+          "connector_no"
+        ]
       },
       {
         "type": "u",
         "name": "connectors_id_charge_point_id_connector_no_key",
         "defn": "UNIQUE (id, charge_point_id, connector_no)",
-        "cols": ["id", "charge_point_id", "connector_no"]
+        "cols": [
+          "id",
+          "charge_point_id",
+          "connector_no"
+        ]
       },
       {
         "type": "c",
@@ -5375,7 +5575,9 @@
         "type": "f",
         "name": "connectors_charge_point_id_fkey",
         "defn": "FOREIGN KEY (charge_point_id) REFERENCES charge_points(id)",
-        "cols": ["charge_point_id"]
+        "cols": [
+          "charge_point_id"
+        ]
       }
     ],
     "connector_status_events": [
@@ -5383,13 +5585,19 @@
         "type": "p",
         "name": "connector_status_events_pkey",
         "defn": "PRIMARY KEY (id)",
-        "cols": ["id"]
+        "cols": [
+          "id"
+        ]
       },
       {
         "type": "u",
         "name": "connector_status_events_cp_no_received_key",
         "defn": "UNIQUE (charge_point_id, connector_no, received_at)",
-        "cols": ["charge_point_id", "connector_no", "received_at"]
+        "cols": [
+          "charge_point_id",
+          "connector_no",
+          "received_at"
+        ]
       },
       {
         "type": "c",
@@ -5407,17 +5615,28 @@
         "type": "f",
         "name": "connector_status_events_charge_point_id_fkey",
         "defn": "FOREIGN KEY (charge_point_id) REFERENCES charge_points(id)",
-        "cols": ["charge_point_id"]
+        "cols": [
+          "charge_point_id"
+        ]
       },
       {
         "type": "f",
         "name": "connector_status_events_connector_id_fkey",
         "defn": "FOREIGN KEY (connector_id) REFERENCES connectors(id)",
-        "cols": ["connector_id"]
+        "cols": [
+          "connector_id"
+        ]
       }
     ],
     "remote_commands": [
-      { "type": "p", "name": "remote_commands_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "remote_commands_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": [
+          "id"
+        ]
+      },
       {
         "type": "c",
         "name": "remote_commands_connector_no_check",
@@ -5440,79 +5659,117 @@
         "type": "f",
         "name": "remote_commands_charge_point_id_fkey",
         "defn": "FOREIGN KEY (charge_point_id) REFERENCES charge_points(id)",
-        "cols": ["charge_point_id"]
+        "cols": [
+          "charge_point_id"
+        ]
       },
       {
         "type": "f",
         "name": "remote_commands_requested_by_fkey",
         "defn": "FOREIGN KEY (requested_by) REFERENCES users(id)",
-        "cols": ["requested_by"]
+        "cols": [
+          "requested_by"
+        ]
       }
     ],
     "fault_events": [
-      { "type": "p", "name": "fault_events_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "fault_events_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": [
+          "id"
+        ]
+      },
       {
         "type": "u",
         "name": "fault_events_event_no_key",
         "defn": "UNIQUE (event_no)",
-        "cols": ["event_no"]
+        "cols": [
+          "event_no"
+        ]
       },
       {
         "type": "f",
         "name": "fault_events_acknowledged_by_fkey",
         "defn": "FOREIGN KEY (acknowledged_by) REFERENCES operator_staff(user_id)",
-        "cols": ["acknowledged_by"]
+        "cols": [
+          "acknowledged_by"
+        ]
       },
       {
         "type": "f",
         "name": "fault_events_charge_point_id_fkey",
         "defn": "FOREIGN KEY (charge_point_id) REFERENCES charge_points(id)",
-        "cols": ["charge_point_id"]
+        "cols": [
+          "charge_point_id"
+        ]
       },
       {
         "type": "f",
         "name": "fault_events_connector_id_fkey",
         "defn": "FOREIGN KEY (connector_id) REFERENCES connectors(id)",
-        "cols": ["connector_id"]
+        "cols": [
+          "connector_id"
+        ]
       },
       {
         "type": "f",
         "name": "fault_events_reset_command_id_fkey",
         "defn": "FOREIGN KEY (reset_command_id) REFERENCES remote_commands(id)",
-        "cols": ["reset_command_id"]
+        "cols": [
+          "reset_command_id"
+        ]
       }
     ],
     "fault_reports": [
-      { "type": "p", "name": "fault_reports_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "fault_reports_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": [
+          "id"
+        ]
+      },
       {
         "type": "u",
         "name": "fault_reports_report_no_key",
         "defn": "UNIQUE (report_no)",
-        "cols": ["report_no"]
+        "cols": [
+          "report_no"
+        ]
       },
       {
         "type": "f",
         "name": "fault_reports_cleared_by_fkey",
         "defn": "FOREIGN KEY (cleared_by) REFERENCES operator_staff(user_id)",
-        "cols": ["cleared_by"]
+        "cols": [
+          "cleared_by"
+        ]
       },
       {
         "type": "f",
         "name": "fault_reports_connector_id_fkey",
         "defn": "FOREIGN KEY (connector_id) REFERENCES connectors(id)",
-        "cols": ["connector_id"]
+        "cols": [
+          "connector_id"
+        ]
       },
       {
         "type": "f",
         "name": "fault_reports_driver_id_fkey",
         "defn": "FOREIGN KEY (driver_id) REFERENCES drivers(user_id)",
-        "cols": ["driver_id"]
+        "cols": [
+          "driver_id"
+        ]
       },
       {
         "type": "f",
         "name": "fault_reports_fault_event_id_fkey",
         "defn": "FOREIGN KEY (fault_event_id) REFERENCES fault_events(id)",
-        "cols": ["fault_event_id"]
+        "cols": [
+          "fault_event_id"
+        ]
       }
     ],
     "maintenance_tickets": [
@@ -5520,13 +5777,17 @@
         "type": "p",
         "name": "maintenance_tickets_pkey",
         "defn": "PRIMARY KEY (id)",
-        "cols": ["id"]
+        "cols": [
+          "id"
+        ]
       },
       {
         "type": "u",
         "name": "maintenance_tickets_ticket_no_key",
         "defn": "UNIQUE (ticket_no)",
-        "cols": ["ticket_no"]
+        "cols": [
+          "ticket_no"
+        ]
       },
       {
         "type": "c",
@@ -5538,22 +5799,40 @@
         "type": "f",
         "name": "maintenance_tickets_assigned_to_fkey",
         "defn": "FOREIGN KEY (assigned_to) REFERENCES operator_staff(user_id)",
-        "cols": ["assigned_to"]
+        "cols": [
+          "assigned_to"
+        ]
       },
       {
         "type": "f",
         "name": "maintenance_tickets_fault_event_id_fkey",
         "defn": "FOREIGN KEY (fault_event_id) REFERENCES fault_events(id)",
-        "cols": ["fault_event_id"]
+        "cols": [
+          "fault_event_id"
+        ]
       }
     ],
     "tariff_periods": [
-      { "type": "p", "name": "tariff_periods_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "tariff_periods_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": [
+          "id"
+        ]
+      },
       {
         "type": "u",
         "name": "tariff_periods_operator_band_range_key",
-        "defn": "UNIQUE (operator_id, band, time_start, time_end, effective_from)",
-        "cols": ["operator_id", "band", "time_start", "time_end", "effective_from"]
+        "defn": "UNIQUE (operator_id, site_id, band, time_start, time_end, effective_from)",
+        "cols": [
+          "operator_id",
+          "site_id",
+          "band",
+          "time_start",
+          "time_end",
+          "effective_from"
+        ]
       },
       {
         "type": "c",
@@ -5571,16 +5850,35 @@
         "type": "f",
         "name": "tariff_periods_operator_id_fkey",
         "defn": "FOREIGN KEY (operator_id) REFERENCES operators(id)",
-        "cols": ["operator_id"]
+        "cols": [
+          "operator_id"
+        ]
+      },
+      {
+        "type": "f",
+        "name": "tariff_periods_site_id_fkey",
+        "defn": "FOREIGN KEY (site_id) REFERENCES sites(id)",
+        "cols": [
+          "site_id"
+        ]
       }
     ],
     "promotions": [
-      { "type": "p", "name": "promotions_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "promotions_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": [
+          "id"
+        ]
+      },
       {
         "type": "u",
         "name": "promotions_promotion_code_key",
         "defn": "UNIQUE (promotion_code)",
-        "cols": ["promotion_code"]
+        "cols": [
+          "promotion_code"
+        ]
       },
       {
         "type": "c",
@@ -5598,31 +5896,53 @@
         "type": "f",
         "name": "promotions_operator_id_fkey",
         "defn": "FOREIGN KEY (operator_id) REFERENCES operators(id)",
-        "cols": ["operator_id"]
+        "cols": [
+          "operator_id"
+        ]
       }
     ],
     "policy_templates": [
-      { "type": "p", "name": "policy_templates_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "policy_templates_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": [
+          "id"
+        ]
+      },
       {
         "type": "u",
         "name": "policy_templates_template_code_key",
         "defn": "UNIQUE (template_code)",
-        "cols": ["template_code"]
+        "cols": [
+          "template_code"
+        ]
       },
       {
         "type": "f",
         "name": "policy_templates_created_by_fkey",
         "defn": "FOREIGN KEY (created_by) REFERENCES users(id)",
-        "cols": ["created_by"]
+        "cols": [
+          "created_by"
+        ]
       }
     ],
     "reservations": [
-      { "type": "p", "name": "reservations_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "reservations_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": [
+          "id"
+        ]
+      },
       {
         "type": "u",
         "name": "reservations_reservation_no_key",
         "defn": "UNIQUE (reservation_no)",
-        "cols": ["reservation_no"]
+        "cols": [
+          "reservation_no"
+        ]
       },
       {
         "type": "c",
@@ -5634,34 +5954,55 @@
         "type": "f",
         "name": "reservations_connector_id_fkey",
         "defn": "FOREIGN KEY (connector_id) REFERENCES connectors(id)",
-        "cols": ["connector_id"]
+        "cols": [
+          "connector_id"
+        ]
       },
       {
         "type": "f",
         "name": "reservations_driver_id_fkey",
         "defn": "FOREIGN KEY (driver_id) REFERENCES drivers(user_id)",
-        "cols": ["driver_id"]
+        "cols": [
+          "driver_id"
+        ]
       }
     ],
     "sessions": [
-      { "type": "p", "name": "sessions_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "sessions_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": [
+          "id"
+        ]
+      },
       {
         "type": "u",
         "name": "sessions_transaction_no_key",
         "defn": "UNIQUE (transaction_no)",
-        "cols": ["transaction_no"]
+        "cols": [
+          "transaction_no"
+        ]
       },
       {
         "type": "u",
         "name": "sessions_reservation_id_key",
         "defn": "UNIQUE (reservation_id)",
-        "cols": ["reservation_id"]
+        "cols": [
+          "reservation_id"
+        ]
       },
       {
         "type": "u",
         "name": "sessions_start_tx_natural_key",
         "defn": "UNIQUE (charge_point_id, connector_no, id_tag, meter_start_wh, cp_started_at)",
-        "cols": ["charge_point_id", "connector_no", "id_tag", "meter_start_wh", "cp_started_at"]
+        "cols": [
+          "charge_point_id",
+          "connector_no",
+          "id_tag",
+          "meter_start_wh",
+          "cp_started_at"
+        ]
       },
       {
         "type": "c",
@@ -5685,43 +6026,59 @@
         "type": "f",
         "name": "sessions_connector_fk",
         "defn": "FOREIGN KEY (connector_id, charge_point_id, connector_no) REFERENCES connectors(id, charge_point_id, connector_no)",
-        "cols": ["connector_id", "charge_point_id", "connector_no"]
+        "cols": [
+          "connector_id",
+          "charge_point_id",
+          "connector_no"
+        ]
       },
       {
         "type": "f",
         "name": "sessions_driver_id_fkey",
         "defn": "FOREIGN KEY (driver_id) REFERENCES drivers(user_id)",
-        "cols": ["driver_id"]
+        "cols": [
+          "driver_id"
+        ]
       },
       {
         "type": "f",
         "name": "sessions_promotion_id_fkey",
         "defn": "FOREIGN KEY (promotion_id) REFERENCES promotions(id)",
-        "cols": ["promotion_id"]
+        "cols": [
+          "promotion_id"
+        ]
       },
       {
         "type": "f",
         "name": "sessions_reservation_id_fkey",
         "defn": "FOREIGN KEY (reservation_id) REFERENCES reservations(id)",
-        "cols": ["reservation_id"]
+        "cols": [
+          "reservation_id"
+        ]
       },
       {
         "type": "f",
         "name": "sessions_rfid_card_id_fkey",
         "defn": "FOREIGN KEY (rfid_card_id) REFERENCES rfid_cards(id)",
-        "cols": ["rfid_card_id"]
+        "cols": [
+          "rfid_card_id"
+        ]
       },
       {
         "type": "f",
         "name": "sessions_vehicle_id_fkey",
         "defn": "FOREIGN KEY (vehicle_id) REFERENCES vehicles(id)",
-        "cols": ["vehicle_id"]
+        "cols": [
+          "vehicle_id"
+        ]
       },
       {
         "type": "f",
         "name": "session_ev_charging_needs_session_id_fkey",
         "defn": "FOREIGN KEY (id) REFERENCES session_ev_charging_needs(session_id)",
-        "cols": ["id"]
+        "cols": [
+          "id"
+        ]
       }
     ],
     "session_ev_charging_needs": [
@@ -5729,7 +6086,9 @@
         "type": "p",
         "name": "session_ev_charging_needs_pkey",
         "defn": "PRIMARY KEY (session_id)",
-        "cols": ["session_id"]
+        "cols": [
+          "session_id"
+        ]
       },
       {
         "type": "c",
@@ -5757,12 +6116,22 @@
       }
     ],
     "session_pauses": [
-      { "type": "p", "name": "session_pauses_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "session_pauses_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": [
+          "id"
+        ]
+      },
       {
         "type": "u",
         "name": "session_pauses_session_id_paused_at_key",
         "defn": "UNIQUE (session_id, paused_at)",
-        "cols": ["session_id", "paused_at"]
+        "cols": [
+          "session_id",
+          "paused_at"
+        ]
       },
       {
         "type": "c",
@@ -5774,7 +6143,9 @@
         "type": "f",
         "name": "session_pauses_session_id_fkey",
         "defn": "FOREIGN KEY (session_id) REFERENCES sessions(id)",
-        "cols": ["session_id"]
+        "cols": [
+          "session_id"
+        ]
       }
     ],
     "session_status_history": [
@@ -5782,13 +6153,17 @@
         "type": "p",
         "name": "session_status_history_pkey",
         "defn": "PRIMARY KEY (id)",
-        "cols": ["id"]
+        "cols": [
+          "id"
+        ]
       },
       {
         "type": "f",
         "name": "session_status_history_session_id_fkey",
         "defn": "FOREIGN KEY (session_id) REFERENCES sessions(id)",
-        "cols": ["session_id"]
+        "cols": [
+          "session_id"
+        ]
       }
     ],
     "meter_values": [
@@ -5796,13 +6171,18 @@
         "type": "p",
         "name": "meter_values_pkey",
         "defn": "PRIMARY KEY (id, received_at)",
-        "cols": ["id", "received_at"]
+        "cols": [
+          "id",
+          "received_at"
+        ]
       },
       {
         "type": "f",
         "name": "meter_values_session_id_fkey",
         "defn": "FOREIGN KEY (session_id) REFERENCES sessions(id)",
-        "cols": ["session_id"]
+        "cols": [
+          "session_id"
+        ]
       }
     ],
     "session_tariff_segments": [
@@ -5810,7 +6190,11 @@
         "type": "p",
         "name": "session_tariff_segments_pkey",
         "defn": "PRIMARY KEY (session_id, tariff_period_id, segment_start)",
-        "cols": ["session_id", "tariff_period_id", "segment_start"]
+        "cols": [
+          "session_id",
+          "tariff_period_id",
+          "segment_start"
+        ]
       },
       {
         "type": "c",
@@ -5828,13 +6212,17 @@
         "type": "f",
         "name": "session_tariff_segments_session_id_fkey",
         "defn": "FOREIGN KEY (session_id) REFERENCES sessions(id)",
-        "cols": ["session_id"]
+        "cols": [
+          "session_id"
+        ]
       },
       {
         "type": "f",
         "name": "session_tariff_segments_tariff_period_id_fkey",
         "defn": "FOREIGN KEY (tariff_period_id) REFERENCES tariff_periods(id)",
-        "cols": ["tariff_period_id"]
+        "cols": [
+          "tariff_period_id"
+        ]
       }
     ],
     "reconciliation_records": [
@@ -5842,13 +6230,18 @@
         "type": "p",
         "name": "reconciliation_records_pkey",
         "defn": "PRIMARY KEY (id)",
-        "cols": ["id"]
+        "cols": [
+          "id"
+        ]
       },
       {
         "type": "u",
         "name": "reconciliation_records_session_id_record_no_key",
         "defn": "UNIQUE (session_id, record_no)",
-        "cols": ["session_id", "record_no"]
+        "cols": [
+          "session_id",
+          "record_no"
+        ]
       },
       {
         "type": "c",
@@ -5866,22 +6259,35 @@
         "type": "f",
         "name": "reconciliation_records_reviewed_by_fkey",
         "defn": "FOREIGN KEY (reviewed_by) REFERENCES operator_staff(user_id)",
-        "cols": ["reviewed_by"]
+        "cols": [
+          "reviewed_by"
+        ]
       },
       {
         "type": "f",
         "name": "reconciliation_records_session_id_fkey",
         "defn": "FOREIGN KEY (session_id) REFERENCES sessions(id)",
-        "cols": ["session_id"]
+        "cols": [
+          "session_id"
+        ]
       }
     ],
     "credit_accounts": [
-      { "type": "p", "name": "credit_accounts_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "credit_accounts_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": [
+          "id"
+        ]
+      },
       {
         "type": "u",
         "name": "credit_accounts_driver_id_key",
         "defn": "UNIQUE (driver_id)",
-        "cols": ["driver_id"]
+        "cols": [
+          "driver_id"
+        ]
       },
       {
         "type": "c",
@@ -5899,7 +6305,9 @@
         "type": "f",
         "name": "credit_accounts_driver_id_fkey",
         "defn": "FOREIGN KEY (driver_id) REFERENCES drivers(user_id)",
-        "cols": ["driver_id"]
+        "cols": [
+          "driver_id"
+        ]
       }
     ],
     "credit_transactions": [
@@ -5907,25 +6315,34 @@
         "type": "p",
         "name": "credit_transactions_pkey",
         "defn": "PRIMARY KEY (id)",
-        "cols": ["id"]
+        "cols": [
+          "id"
+        ]
       },
       {
         "type": "u",
         "name": "credit_transactions_reservation_id_key",
         "defn": "UNIQUE (reservation_id)",
-        "cols": ["reservation_id"]
+        "cols": [
+          "reservation_id"
+        ]
       },
       {
         "type": "u",
         "name": "credit_transactions_idempotency_key_key",
         "defn": "UNIQUE (idempotency_key)",
-        "cols": ["idempotency_key"]
+        "cols": [
+          "idempotency_key"
+        ]
       },
       {
         "type": "u",
         "name": "credit_transactions_account_entry_no_key",
         "defn": "UNIQUE (credit_account_id, entry_no)",
-        "cols": ["credit_account_id", "entry_no"]
+        "cols": [
+          "credit_account_id",
+          "entry_no"
+        ]
       },
       {
         "type": "c",
@@ -5961,52 +6378,76 @@
         "type": "f",
         "name": "credit_transactions_created_by_user_id_fkey",
         "defn": "FOREIGN KEY (created_by_user_id) REFERENCES admins(user_id)",
-        "cols": ["created_by_user_id"]
+        "cols": [
+          "created_by_user_id"
+        ]
       },
       {
         "type": "f",
         "name": "credit_transactions_credit_account_id_fkey",
         "defn": "FOREIGN KEY (credit_account_id) REFERENCES credit_accounts(id)",
-        "cols": ["credit_account_id"]
+        "cols": [
+          "credit_account_id"
+        ]
       },
       {
         "type": "f",
         "name": "credit_transactions_reservation_id_fkey",
         "defn": "FOREIGN KEY (reservation_id) REFERENCES reservations(id)",
-        "cols": ["reservation_id"]
+        "cols": [
+          "reservation_id"
+        ]
       },
       {
         "type": "f",
         "name": "credit_transactions_session_id_fkey",
         "defn": "FOREIGN KEY (session_id) REFERENCES sessions(id)",
-        "cols": ["session_id"]
+        "cols": [
+          "session_id"
+        ]
       },
       {
         "type": "f",
         "name": "credit_transactions_top_up_id_fkey",
         "defn": "FOREIGN KEY (top_up_id) REFERENCES top_ups(id)",
-        "cols": ["top_up_id"]
+        "cols": [
+          "top_up_id"
+        ]
       }
     ],
     "top_ups": [
-      { "type": "p", "name": "top_ups_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "top_ups_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": [
+          "id"
+        ]
+      },
       {
         "type": "u",
         "name": "top_ups_gateway_reference_key",
         "defn": "UNIQUE (gateway_reference)",
-        "cols": ["gateway_reference"]
+        "cols": [
+          "gateway_reference"
+        ]
       },
       {
         "type": "u",
         "name": "top_ups_late_gateway_ref_key",
         "defn": "UNIQUE (late_gateway_ref)",
-        "cols": ["late_gateway_ref"]
+        "cols": [
+          "late_gateway_ref"
+        ]
       },
       {
         "type": "u",
         "name": "top_ups_account_idempotency_key_key",
         "defn": "UNIQUE (credit_account_id, idempotency_key)",
-        "cols": ["credit_account_id", "idempotency_key"]
+        "cols": [
+          "credit_account_id",
+          "idempotency_key"
+        ]
       },
       {
         "type": "c",
@@ -6078,7 +6519,9 @@
         "type": "f",
         "name": "top_ups_credit_account_id_fkey",
         "defn": "FOREIGN KEY (credit_account_id) REFERENCES credit_accounts(id)",
-        "cols": ["credit_account_id"]
+        "cols": [
+          "credit_account_id"
+        ]
       }
     ],
     "top_up_payment_conflicts": [
@@ -6086,13 +6529,18 @@
         "type": "p",
         "name": "top_up_payment_conflicts_pkey",
         "defn": "PRIMARY KEY (id)",
-        "cols": ["id"]
+        "cols": [
+          "id"
+        ]
       },
       {
         "type": "u",
         "name": "top_up_payment_conflicts_top_up_txn_key",
         "defn": "UNIQUE (top_up_id, gateway_transaction_no)",
-        "cols": ["top_up_id", "gateway_transaction_no"]
+        "cols": [
+          "top_up_id",
+          "gateway_transaction_no"
+        ]
       },
       {
         "type": "c",
@@ -6116,28 +6564,43 @@
         "type": "f",
         "name": "top_up_payment_conflicts_reviewed_by_fkey",
         "defn": "FOREIGN KEY (reviewed_by) REFERENCES admins(user_id)",
-        "cols": ["reviewed_by"]
+        "cols": [
+          "reviewed_by"
+        ]
       },
       {
         "type": "f",
         "name": "top_up_payment_conflicts_top_up_id_fkey",
         "defn": "FOREIGN KEY (top_up_id) REFERENCES top_ups(id)",
-        "cols": ["top_up_id"]
+        "cols": [
+          "top_up_id"
+        ]
       }
     ],
     "e_invoices": [
-      { "type": "p", "name": "e_invoices_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "e_invoices_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": [
+          "id"
+        ]
+      },
       {
         "type": "u",
         "name": "e_invoices_invoice_no_key",
         "defn": "UNIQUE (invoice_no)",
-        "cols": ["invoice_no"]
+        "cols": [
+          "invoice_no"
+        ]
       },
       {
         "type": "u",
         "name": "e_invoices_top_up_id_key",
         "defn": "UNIQUE (top_up_id)",
-        "cols": ["top_up_id"]
+        "cols": [
+          "top_up_id"
+        ]
       },
       {
         "type": "c",
@@ -6173,7 +6636,9 @@
         "type": "f",
         "name": "e_invoices_top_up_id_fkey",
         "defn": "FOREIGN KEY (top_up_id) REFERENCES top_ups(id)",
-        "cols": ["top_up_id"]
+        "cols": [
+          "top_up_id"
+        ]
       }
     ],
     "invoice_adjustments": [
@@ -6181,25 +6646,34 @@
         "type": "p",
         "name": "invoice_adjustments_pkey",
         "defn": "PRIMARY KEY (id)",
-        "cols": ["id"]
+        "cols": [
+          "id"
+        ]
       },
       {
         "type": "u",
         "name": "invoice_adjustments_refund_id_key",
         "defn": "UNIQUE (refund_id)",
-        "cols": ["refund_id"]
+        "cols": [
+          "refund_id"
+        ]
       },
       {
         "type": "u",
         "name": "invoice_adjustments_provider_adjustment_no_key",
         "defn": "UNIQUE (provider_adjustment_no)",
-        "cols": ["provider_adjustment_no"]
+        "cols": [
+          "provider_adjustment_no"
+        ]
       },
       {
         "type": "u",
         "name": "invoice_adjustments_invoice_adjustment_no_key",
         "defn": "UNIQUE (e_invoice_id, adjustment_no)",
-        "cols": ["e_invoice_id", "adjustment_no"]
+        "cols": [
+          "e_invoice_id",
+          "adjustment_no"
+        ]
       },
       {
         "type": "c",
@@ -6241,22 +6715,35 @@
         "type": "f",
         "name": "invoice_adjustments_e_invoice_id_fkey",
         "defn": "FOREIGN KEY (e_invoice_id) REFERENCES e_invoices(id)",
-        "cols": ["e_invoice_id"]
+        "cols": [
+          "e_invoice_id"
+        ]
       },
       {
         "type": "f",
         "name": "invoice_adjustments_refund_id_fkey",
         "defn": "FOREIGN KEY (refund_id) REFERENCES refunds(id)",
-        "cols": ["refund_id"]
+        "cols": [
+          "refund_id"
+        ]
       }
     ],
     "refunds": [
-      { "type": "p", "name": "refunds_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "refunds_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": [
+          "id"
+        ]
+      },
       {
         "type": "u",
         "name": "refunds_gateway_refund_no_key",
         "defn": "UNIQUE (gateway_refund_no)",
-        "cols": ["gateway_refund_no"]
+        "cols": [
+          "gateway_refund_no"
+        ]
       },
       {
         "type": "c",
@@ -6322,28 +6809,43 @@
         "type": "f",
         "name": "refunds_requested_by_fkey",
         "defn": "FOREIGN KEY (requested_by) REFERENCES admins(user_id)",
-        "cols": ["requested_by"]
+        "cols": [
+          "requested_by"
+        ]
       },
       {
         "type": "f",
         "name": "refunds_top_up_id_fkey",
         "defn": "FOREIGN KEY (top_up_id) REFERENCES top_ups(id)",
-        "cols": ["top_up_id"]
+        "cols": [
+          "top_up_id"
+        ]
       }
     ],
     "loyalty_accounts": [
-      { "type": "p", "name": "loyalty_accounts_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "loyalty_accounts_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": [
+          "id"
+        ]
+      },
       {
         "type": "u",
         "name": "loyalty_accounts_driver_id_key",
         "defn": "UNIQUE (driver_id)",
-        "cols": ["driver_id"]
+        "cols": [
+          "driver_id"
+        ]
       },
       {
         "type": "f",
         "name": "loyalty_accounts_driver_id_fkey",
         "defn": "FOREIGN KEY (driver_id) REFERENCES drivers(user_id)",
-        "cols": ["driver_id"]
+        "cols": [
+          "driver_id"
+        ]
       }
     ],
     "loyalty_transactions": [
@@ -6351,31 +6853,42 @@
         "type": "p",
         "name": "loyalty_transactions_pkey",
         "defn": "PRIMARY KEY (id)",
-        "cols": ["id"]
+        "cols": [
+          "id"
+        ]
       },
       {
         "type": "u",
         "name": "loyalty_transactions_account_entry_no_key",
         "defn": "UNIQUE (loyalty_account_id, entry_no)",
-        "cols": ["loyalty_account_id", "entry_no"]
+        "cols": [
+          "loyalty_account_id",
+          "entry_no"
+        ]
       },
       {
         "type": "f",
         "name": "loyalty_transactions_loyalty_account_id_fkey",
         "defn": "FOREIGN KEY (loyalty_account_id) REFERENCES loyalty_accounts(id)",
-        "cols": ["loyalty_account_id"]
+        "cols": [
+          "loyalty_account_id"
+        ]
       },
       {
         "type": "f",
         "name": "loyalty_transactions_session_id_fkey",
         "defn": "FOREIGN KEY (session_id) REFERENCES sessions(id)",
-        "cols": ["session_id"]
+        "cols": [
+          "session_id"
+        ]
       },
       {
         "type": "f",
         "name": "loyalty_transactions_top_up_id_fkey",
         "defn": "FOREIGN KEY (top_up_id) REFERENCES top_ups(id)",
-        "cols": ["top_up_id"]
+        "cols": [
+          "top_up_id"
+        ]
       }
     ],
     "charge_point_connections": [
@@ -6383,19 +6896,26 @@
         "type": "p",
         "name": "charge_point_connections_pkey",
         "defn": "PRIMARY KEY (id)",
-        "cols": ["id"]
+        "cols": [
+          "id"
+        ]
       },
       {
         "type": "u",
         "name": "charge_point_connections_charge_point_id_epoch_key",
         "defn": "UNIQUE (charge_point_id, epoch)",
-        "cols": ["charge_point_id", "epoch"]
+        "cols": [
+          "charge_point_id",
+          "epoch"
+        ]
       },
       {
         "type": "f",
         "name": "charge_point_connections_charge_point_id_fkey",
         "defn": "FOREIGN KEY (charge_point_id) REFERENCES charge_points(id)",
-        "cols": ["charge_point_id"]
+        "cols": [
+          "charge_point_id"
+        ]
       }
     ],
     "ocpp_message_log": [
@@ -6403,7 +6923,10 @@
         "type": "p",
         "name": "ocpp_message_log_pkey",
         "defn": "PRIMARY KEY (id, received_at)",
-        "cols": ["id", "received_at"]
+        "cols": [
+          "id",
+          "received_at"
+        ]
       },
       {
         "type": "c",
@@ -6421,7 +6944,9 @@
         "type": "f",
         "name": "ocpp_message_log_charge_point_id_fkey",
         "defn": "FOREIGN KEY (charge_point_id) REFERENCES charge_points(id)",
-        "cols": ["charge_point_id"]
+        "cols": [
+          "charge_point_id"
+        ]
       }
     ],
     "driver_charge_intents": [
@@ -6429,31 +6954,42 @@
         "type": "p",
         "name": "driver_charge_intents_pkey",
         "defn": "PRIMARY KEY (id)",
-        "cols": ["id"]
+        "cols": [
+          "id"
+        ]
       },
       {
         "type": "u",
         "name": "driver_charge_intents_id_tag_key",
         "defn": "UNIQUE (id_tag)",
-        "cols": ["id_tag"]
+        "cols": [
+          "id_tag"
+        ]
       },
       {
         "type": "u",
         "name": "driver_charge_intents_command_id_key",
         "defn": "UNIQUE (command_id)",
-        "cols": ["command_id"]
+        "cols": [
+          "command_id"
+        ]
       },
       {
         "type": "u",
         "name": "driver_charge_intents_session_id_key",
         "defn": "UNIQUE (session_id)",
-        "cols": ["session_id"]
+        "cols": [
+          "session_id"
+        ]
       },
       {
         "type": "u",
         "name": "driver_charge_intents_driver_id_idempotency_key_key",
         "defn": "UNIQUE (driver_id, idempotency_key)",
-        "cols": ["driver_id", "idempotency_key"]
+        "cols": [
+          "driver_id",
+          "idempotency_key"
+        ]
       },
       {
         "type": "c",
@@ -6495,31 +7031,41 @@
         "type": "f",
         "name": "driver_charge_intents_command_id_fkey",
         "defn": "FOREIGN KEY (command_id) REFERENCES remote_commands(id)",
-        "cols": ["command_id"]
+        "cols": [
+          "command_id"
+        ]
       },
       {
         "type": "f",
         "name": "driver_charge_intents_connector_id_fkey",
         "defn": "FOREIGN KEY (connector_id) REFERENCES connectors(id)",
-        "cols": ["connector_id"]
+        "cols": [
+          "connector_id"
+        ]
       },
       {
         "type": "f",
         "name": "driver_charge_intents_driver_id_fkey",
         "defn": "FOREIGN KEY (driver_id) REFERENCES drivers(user_id)",
-        "cols": ["driver_id"]
+        "cols": [
+          "driver_id"
+        ]
       },
       {
         "type": "f",
         "name": "driver_charge_intents_session_id_fkey",
         "defn": "FOREIGN KEY (session_id) REFERENCES sessions(id)",
-        "cols": ["session_id"]
+        "cols": [
+          "session_id"
+        ]
       },
       {
         "type": "f",
         "name": "driver_charge_intents_vehicle_id_fkey",
         "defn": "FOREIGN KEY (vehicle_id) REFERENCES vehicles(id)",
-        "cols": ["vehicle_id"]
+        "cols": [
+          "vehicle_id"
+        ]
       }
     ],
     "driver_charge_intent_events": [
@@ -6527,19 +7073,25 @@
         "type": "p",
         "name": "driver_charge_intent_events_pkey",
         "defn": "PRIMARY KEY (id)",
-        "cols": ["id"]
+        "cols": [
+          "id"
+        ]
       },
       {
         "type": "f",
         "name": "driver_charge_intent_events_actor_id_fkey",
         "defn": "FOREIGN KEY (actor_id) REFERENCES users(id)",
-        "cols": ["actor_id"]
+        "cols": [
+          "actor_id"
+        ]
       },
       {
         "type": "f",
         "name": "driver_charge_intent_events_intent_id_fkey",
         "defn": "FOREIGN KEY (intent_id) REFERENCES driver_charge_intents(id)",
-        "cols": ["intent_id"]
+        "cols": [
+          "intent_id"
+        ]
       }
     ],
     "driver_stop_intents": [
@@ -6547,19 +7099,26 @@
         "type": "p",
         "name": "driver_stop_intents_pkey",
         "defn": "PRIMARY KEY (id)",
-        "cols": ["id"]
+        "cols": [
+          "id"
+        ]
       },
       {
         "type": "u",
         "name": "driver_stop_intents_command_id_key",
         "defn": "UNIQUE (command_id)",
-        "cols": ["command_id"]
+        "cols": [
+          "command_id"
+        ]
       },
       {
         "type": "u",
         "name": "driver_stop_intents_driver_id_idempotency_key_key",
         "defn": "UNIQUE (driver_id, idempotency_key)",
-        "cols": ["driver_id", "idempotency_key"]
+        "cols": [
+          "driver_id",
+          "idempotency_key"
+        ]
       },
       {
         "type": "c",
@@ -6571,19 +7130,25 @@
         "type": "f",
         "name": "driver_stop_intents_command_id_fkey",
         "defn": "FOREIGN KEY (command_id) REFERENCES remote_commands(id)",
-        "cols": ["command_id"]
+        "cols": [
+          "command_id"
+        ]
       },
       {
         "type": "f",
         "name": "driver_stop_intents_driver_id_fkey",
         "defn": "FOREIGN KEY (driver_id) REFERENCES drivers(user_id)",
-        "cols": ["driver_id"]
+        "cols": [
+          "driver_id"
+        ]
       },
       {
         "type": "f",
         "name": "driver_stop_intents_session_id_fkey",
         "defn": "FOREIGN KEY (session_id) REFERENCES sessions(id)",
-        "cols": ["session_id"]
+        "cols": [
+          "session_id"
+        ]
       }
     ],
     "driver_stop_attempts": [
@@ -6591,25 +7156,36 @@
         "type": "p",
         "name": "driver_stop_attempts_pkey",
         "defn": "PRIMARY KEY (command_id)",
-        "cols": ["command_id"]
+        "cols": [
+          "command_id"
+        ]
       },
       {
         "type": "u",
         "name": "driver_stop_attempts_previous_command_id_key",
         "defn": "UNIQUE (previous_command_id)",
-        "cols": ["previous_command_id"]
+        "cols": [
+          "previous_command_id"
+        ]
       },
       {
         "type": "u",
         "name": "driver_stop_attempts_intent_id_attempt_no_key",
         "defn": "UNIQUE (intent_id, attempt_no)",
-        "cols": ["intent_id", "attempt_no"]
+        "cols": [
+          "intent_id",
+          "attempt_no"
+        ]
       },
       {
         "type": "u",
         "name": "driver_stop_attempts_intent_id_evidence_meter_id_evidence_r_key",
         "defn": "UNIQUE (intent_id, evidence_meter_id, evidence_received_at)",
-        "cols": ["intent_id", "evidence_meter_id", "evidence_received_at"]
+        "cols": [
+          "intent_id",
+          "evidence_meter_id",
+          "evidence_received_at"
+        ]
       },
       {
         "type": "c",
@@ -6639,25 +7215,33 @@
         "type": "f",
         "name": "driver_stop_attempts_command_id_fkey",
         "defn": "FOREIGN KEY (command_id) REFERENCES remote_commands(id)",
-        "cols": ["command_id"]
+        "cols": [
+          "command_id"
+        ]
       },
       {
         "type": "f",
         "name": "driver_stop_attempts_intent_id_fkey",
         "defn": "FOREIGN KEY (intent_id) REFERENCES driver_stop_intents(id)",
-        "cols": ["intent_id"]
+        "cols": [
+          "intent_id"
+        ]
       },
       {
         "type": "f",
         "name": "driver_stop_attempts_operator_user_id_fkey",
         "defn": "FOREIGN KEY (operator_user_id) REFERENCES users(id)",
-        "cols": ["operator_user_id"]
+        "cols": [
+          "operator_user_id"
+        ]
       },
       {
         "type": "f",
         "name": "driver_stop_attempts_previous_command_id_fkey",
         "defn": "FOREIGN KEY (previous_command_id) REFERENCES remote_commands(id)",
-        "cols": ["previous_command_id"]
+        "cols": [
+          "previous_command_id"
+        ]
       }
     ],
     "driver_start_recoveries": [
@@ -6665,19 +7249,25 @@
         "type": "p",
         "name": "driver_start_recoveries_pkey",
         "defn": "PRIMARY KEY (intent_id)",
-        "cols": ["intent_id"]
+        "cols": [
+          "intent_id"
+        ]
       },
       {
         "type": "u",
         "name": "driver_start_recoveries_fence_command_id_key",
         "defn": "UNIQUE (fence_command_id)",
-        "cols": ["fence_command_id"]
+        "cols": [
+          "fence_command_id"
+        ]
       },
       {
         "type": "u",
         "name": "driver_start_recoveries_restore_command_id_key",
         "defn": "UNIQUE (restore_command_id)",
-        "cols": ["restore_command_id"]
+        "cols": [
+          "restore_command_id"
+        ]
       },
       {
         "type": "c",
@@ -6695,25 +7285,33 @@
         "type": "f",
         "name": "driver_start_recoveries_fence_command_id_fkey",
         "defn": "FOREIGN KEY (fence_command_id) REFERENCES remote_commands(id)",
-        "cols": ["fence_command_id"]
+        "cols": [
+          "fence_command_id"
+        ]
       },
       {
         "type": "f",
         "name": "driver_start_recoveries_intent_id_fkey",
         "defn": "FOREIGN KEY (intent_id) REFERENCES driver_charge_intents(id)",
-        "cols": ["intent_id"]
+        "cols": [
+          "intent_id"
+        ]
       },
       {
         "type": "f",
         "name": "driver_start_recoveries_operator_user_id_fkey",
         "defn": "FOREIGN KEY (operator_user_id) REFERENCES users(id)",
-        "cols": ["operator_user_id"]
+        "cols": [
+          "operator_user_id"
+        ]
       },
       {
         "type": "f",
         "name": "driver_start_recoveries_restore_command_id_fkey",
         "defn": "FOREIGN KEY (restore_command_id) REFERENCES remote_commands(id)",
-        "cols": ["restore_command_id"]
+        "cols": [
+          "restore_command_id"
+        ]
       }
     ],
     "charge_settlement_jobs": [
@@ -6721,7 +7319,9 @@
         "type": "p",
         "name": "charge_settlement_jobs_pkey",
         "defn": "PRIMARY KEY (session_id)",
-        "cols": ["session_id"]
+        "cols": [
+          "session_id"
+        ]
       },
       {
         "type": "c",
@@ -6733,7 +7333,9 @@
         "type": "f",
         "name": "charge_settlement_jobs_session_id_fkey",
         "defn": "FOREIGN KEY (session_id) REFERENCES sessions(id)",
-        "cols": ["session_id"]
+        "cols": [
+          "session_id"
+        ]
       }
     ],
     "charge_tariff_boundary_evidence": [
@@ -6741,7 +7343,11 @@
         "type": "p",
         "name": "charge_tariff_boundary_evidence_pkey",
         "defn": "PRIMARY KEY (session_id, boundary_at, pricing_clock)",
-        "cols": ["session_id", "boundary_at", "pricing_clock"]
+        "cols": [
+          "session_id",
+          "boundary_at",
+          "pricing_clock"
+        ]
       },
       {
         "type": "c",
@@ -6765,13 +7371,17 @@
         "type": "f",
         "name": "charge_tariff_boundary_evidence_recorded_by_fkey",
         "defn": "FOREIGN KEY (recorded_by) REFERENCES users(id)",
-        "cols": ["recorded_by"]
+        "cols": [
+          "recorded_by"
+        ]
       },
       {
         "type": "f",
         "name": "charge_tariff_boundary_evidence_session_id_fkey",
         "defn": "FOREIGN KEY (session_id) REFERENCES sessions(id)",
-        "cols": ["session_id"]
+        "cols": [
+          "session_id"
+        ]
       }
     ],
     "charging_statements": [
@@ -6779,19 +7389,25 @@
         "type": "p",
         "name": "charging_statements_pkey",
         "defn": "PRIMARY KEY (session_id)",
-        "cols": ["session_id"]
+        "cols": [
+          "session_id"
+        ]
       },
       {
         "type": "u",
         "name": "charging_statements_debit_id_key",
         "defn": "UNIQUE (debit_id)",
-        "cols": ["debit_id"]
+        "cols": [
+          "debit_id"
+        ]
       },
       {
         "type": "u",
         "name": "charging_statements_loyalty_entry_id_key",
         "defn": "UNIQUE (loyalty_entry_id)",
-        "cols": ["loyalty_entry_id"]
+        "cols": [
+          "loyalty_entry_id"
+        ]
       },
       {
         "type": "c",
@@ -6815,25 +7431,33 @@
         "type": "f",
         "name": "charging_statements_debit_id_fkey",
         "defn": "FOREIGN KEY (debit_id) REFERENCES credit_transactions(id)",
-        "cols": ["debit_id"]
+        "cols": [
+          "debit_id"
+        ]
       },
       {
         "type": "f",
         "name": "charging_statements_driver_id_fkey",
         "defn": "FOREIGN KEY (driver_id) REFERENCES drivers(user_id)",
-        "cols": ["driver_id"]
+        "cols": [
+          "driver_id"
+        ]
       },
       {
         "type": "f",
         "name": "charging_statements_loyalty_entry_id_fkey",
         "defn": "FOREIGN KEY (loyalty_entry_id) REFERENCES loyalty_transactions(id)",
-        "cols": ["loyalty_entry_id"]
+        "cols": [
+          "loyalty_entry_id"
+        ]
       },
       {
         "type": "f",
         "name": "charging_statements_session_id_fkey",
         "defn": "FOREIGN KEY (session_id) REFERENCES sessions(id)",
-        "cols": ["session_id"]
+        "cols": [
+          "session_id"
+        ]
       }
     ],
     "driver_refresh_revocations": [
@@ -6841,13 +7465,17 @@
         "type": "p",
         "name": "driver_refresh_revocations_pkey",
         "defn": "PRIMARY KEY (jti)",
-        "cols": ["jti"]
+        "cols": [
+          "jti"
+        ]
       },
       {
         "type": "f",
         "name": "driver_refresh_revocations_user_id_fkey",
         "defn": "FOREIGN KEY (user_id) REFERENCES drivers(user_id)",
-        "cols": ["user_id"]
+        "cols": [
+          "user_id"
+        ]
       }
     ],
     "charge_point_offline_auth_checks": [
@@ -6855,7 +7483,9 @@
         "type": "p",
         "name": "charge_point_offline_auth_checks_pkey",
         "defn": "PRIMARY KEY (id)",
-        "cols": ["id"]
+        "cols": [
+          "id"
+        ]
       },
       {
         "type": "c",
@@ -6873,7 +7503,9 @@
         "type": "f",
         "name": "charge_point_offline_auth_checks_charge_point_id_fkey",
         "defn": "FOREIGN KEY (charge_point_id) REFERENCES charge_points(id)",
-        "cols": ["charge_point_id"]
+        "cols": [
+          "charge_point_id"
+        ]
       }
     ],
     "rfid_credit_holds": [
@@ -6881,7 +7513,9 @@
         "type": "p",
         "name": "rfid_credit_holds_pkey",
         "defn": "PRIMARY KEY (session_id)",
-        "cols": ["session_id"]
+        "cols": [
+          "session_id"
+        ]
       },
       {
         "type": "c",
@@ -6905,13 +7539,17 @@
         "type": "f",
         "name": "rfid_credit_holds_credit_account_id_fkey",
         "defn": "FOREIGN KEY (credit_account_id) REFERENCES credit_accounts(id)",
-        "cols": ["credit_account_id"]
+        "cols": [
+          "credit_account_id"
+        ]
       },
       {
         "type": "f",
         "name": "rfid_credit_holds_session_id_fkey",
         "defn": "FOREIGN KEY (session_id) REFERENCES sessions(id)",
-        "cols": ["session_id"]
+        "cols": [
+          "session_id"
+        ]
       }
     ],
     "rfid_stop_jobs": [
@@ -6919,7 +7557,9 @@
         "type": "p",
         "name": "rfid_stop_jobs_pkey",
         "defn": "PRIMARY KEY (session_id)",
-        "cols": ["session_id"]
+        "cols": [
+          "session_id"
+        ]
       },
       {
         "type": "c",
@@ -6955,13 +7595,17 @@
         "type": "f",
         "name": "rfid_stop_jobs_current_command_id_fkey",
         "defn": "FOREIGN KEY (current_command_id) REFERENCES remote_commands(id)",
-        "cols": ["current_command_id"]
+        "cols": [
+          "current_command_id"
+        ]
       },
       {
         "type": "f",
         "name": "rfid_stop_jobs_session_id_fkey",
         "defn": "FOREIGN KEY (session_id) REFERENCES sessions(id)",
-        "cols": ["session_id"]
+        "cols": [
+          "session_id"
+        ]
       }
     ]
   },
@@ -6969,12 +7613,24 @@
     "users": [],
     "admins": [],
     "operator_staff": [
-      { "name": "operator_staff_operator_id_idx", "defn": "(operator_id)", "unique": false }
+      {
+        "name": "operator_staff_operator_id_idx",
+        "defn": "(operator_id)",
+        "unique": false
+      }
     ],
     "drivers": [],
     "vehicles": [
-      { "name": "vehicles_driver_id_idx", "defn": "(driver_id)", "unique": false },
-      { "name": "vehicles_vehicle_model_id_idx", "defn": "(vehicle_model_id)", "unique": false }
+      {
+        "name": "vehicles_driver_id_idx",
+        "defn": "(driver_id)",
+        "unique": false
+      },
+      {
+        "name": "vehicles_vehicle_model_id_idx",
+        "defn": "(vehicle_model_id)",
+        "unique": false
+      }
     ],
     "vehicle_models": [
       {
@@ -6983,13 +7639,33 @@
         "unique": false
       }
     ],
-    "rfid_cards": [{ "name": "rfid_cards_driver_id_idx", "defn": "(driver_id)", "unique": false }],
+    "rfid_cards": [
+      {
+        "name": "rfid_cards_driver_id_idx",
+        "defn": "(driver_id)",
+        "unique": false
+      }
+    ],
     "operators": [],
-    "sites": [{ "name": "sites_operator_id_idx", "defn": "(operator_id)", "unique": false }],
+    "sites": [
+      {
+        "name": "sites_operator_id_idx",
+        "defn": "(operator_id)",
+        "unique": false
+      }
+    ],
     "charge_point_models": [],
     "charge_points": [
-      { "name": "charge_points_site_id_idx", "defn": "(site_id)", "unique": false },
-      { "name": "charge_points_model_id_idx", "defn": "(model_id)", "unique": false }
+      {
+        "name": "charge_points_site_id_idx",
+        "defn": "(site_id)",
+        "unique": false
+      },
+      {
+        "name": "charge_points_model_id_idx",
+        "defn": "(model_id)",
+        "unique": false
+      }
     ],
     "connectors": [],
     "connector_status_events": [
@@ -7000,38 +7676,88 @@
       }
     ],
     "remote_commands": [
-      { "name": "remote_commands_requested_by_idx", "defn": "(requested_by)", "unique": false }
+      {
+        "name": "remote_commands_requested_by_idx",
+        "defn": "(requested_by)",
+        "unique": false
+      }
     ],
     "fault_events": [
-      { "name": "fault_events_acknowledged_by_idx", "defn": "(acknowledged_by)", "unique": false },
+      {
+        "name": "fault_events_acknowledged_by_idx",
+        "defn": "(acknowledged_by)",
+        "unique": false
+      },
       {
         "name": "fault_events_charge_point_id_raised_at_idx",
         "defn": "(charge_point_id, raised_at)",
         "unique": false
       },
-      { "name": "fault_events_connector_id_idx", "defn": "(connector_id)", "unique": false },
-      { "name": "fault_events_reset_command_id_idx", "defn": "(reset_command_id)", "unique": false }
+      {
+        "name": "fault_events_connector_id_idx",
+        "defn": "(connector_id)",
+        "unique": false
+      },
+      {
+        "name": "fault_events_reset_command_id_idx",
+        "defn": "(reset_command_id)",
+        "unique": false
+      }
     ],
     "fault_reports": [
-      { "name": "fault_reports_cleared_by_idx", "defn": "(cleared_by)", "unique": false },
-      { "name": "fault_reports_connector_id_idx", "defn": "(connector_id)", "unique": false },
-      { "name": "fault_reports_driver_id_idx", "defn": "(driver_id)", "unique": false },
-      { "name": "fault_reports_fault_event_id_idx", "defn": "(fault_event_id)", "unique": false }
+      {
+        "name": "fault_reports_cleared_by_idx",
+        "defn": "(cleared_by)",
+        "unique": false
+      },
+      {
+        "name": "fault_reports_connector_id_idx",
+        "defn": "(connector_id)",
+        "unique": false
+      },
+      {
+        "name": "fault_reports_driver_id_idx",
+        "defn": "(driver_id)",
+        "unique": false
+      },
+      {
+        "name": "fault_reports_fault_event_id_idx",
+        "defn": "(fault_event_id)",
+        "unique": false
+      }
     ],
     "maintenance_tickets": [
-      { "name": "maintenance_tickets_assigned_to_idx", "defn": "(assigned_to)", "unique": false },
+      {
+        "name": "maintenance_tickets_assigned_to_idx",
+        "defn": "(assigned_to)",
+        "unique": false
+      },
       {
         "name": "maintenance_tickets_fault_event_id_idx",
         "defn": "(fault_event_id)",
         "unique": false
       }
     ],
-    "tariff_periods": [],
+    "tariff_periods": [
+      {
+        "name": "tariff_periods_site_id_idx",
+        "defn": "(site_id)",
+        "unique": false
+      }
+    ],
     "promotions": [
-      { "name": "promotions_operator_id_idx", "defn": "(operator_id)", "unique": false }
+      {
+        "name": "promotions_operator_id_idx",
+        "defn": "(operator_id)",
+        "unique": false
+      }
     ],
     "policy_templates": [
-      { "name": "policy_templates_created_by_idx", "defn": "(created_by)", "unique": false }
+      {
+        "name": "policy_templates_created_by_idx",
+        "defn": "(created_by)",
+        "unique": false
+      }
     ],
     "reservations": [],
     "sessions": [
@@ -7040,11 +7766,31 @@
         "defn": "(connector_id, received_started_at)",
         "unique": false
       },
-      { "name": "sessions_driver_id_idx", "defn": "(driver_id)", "unique": false },
-      { "name": "sessions_promotion_id_idx", "defn": "(promotion_id)", "unique": false },
-      { "name": "sessions_rfid_card_id_idx", "defn": "(rfid_card_id)", "unique": false },
-      { "name": "sessions_status_idx", "defn": "(status)", "unique": false },
-      { "name": "sessions_vehicle_id_idx", "defn": "(vehicle_id)", "unique": false }
+      {
+        "name": "sessions_driver_id_idx",
+        "defn": "(driver_id)",
+        "unique": false
+      },
+      {
+        "name": "sessions_promotion_id_idx",
+        "defn": "(promotion_id)",
+        "unique": false
+      },
+      {
+        "name": "sessions_rfid_card_id_idx",
+        "defn": "(rfid_card_id)",
+        "unique": false
+      },
+      {
+        "name": "sessions_status_idx",
+        "defn": "(status)",
+        "unique": false
+      },
+      {
+        "name": "sessions_vehicle_id_idx",
+        "defn": "(vehicle_id)",
+        "unique": false
+      }
     ],
     "session_ev_charging_needs": [],
     "session_pauses": [],
@@ -7070,12 +7816,20 @@
       }
     ],
     "reconciliation_records": [
-      { "name": "reconciliation_records_reviewed_by_idx", "defn": "(reviewed_by)", "unique": false }
+      {
+        "name": "reconciliation_records_reviewed_by_idx",
+        "defn": "(reviewed_by)",
+        "unique": false
+      }
     ],
     "credit_accounts": [],
     "credit_transactions": [],
     "top_ups": [
-      { "name": "top_ups_status_expires_at_idx", "defn": "(status, expires_at)", "unique": false }
+      {
+        "name": "top_ups_status_expires_at_idx",
+        "defn": "(status, expires_at)",
+        "unique": false
+      }
     ],
     "top_up_payment_conflicts": [
       {
@@ -7099,18 +7853,34 @@
       }
     ],
     "refunds": [
-      { "name": "refunds_requested_by_idx", "defn": "(requested_by)", "unique": false },
+      {
+        "name": "refunds_requested_by_idx",
+        "defn": "(requested_by)",
+        "unique": false
+      },
       {
         "name": "refunds_status_next_attempt_at_idx",
         "defn": "(status, next_attempt_at)",
         "unique": false
       },
-      { "name": "refunds_top_up_id_idx", "defn": "(top_up_id)", "unique": false }
+      {
+        "name": "refunds_top_up_id_idx",
+        "defn": "(top_up_id)",
+        "unique": false
+      }
     ],
     "loyalty_accounts": [],
     "loyalty_transactions": [
-      { "name": "loyalty_transactions_session_id_idx", "defn": "(session_id)", "unique": false },
-      { "name": "loyalty_transactions_top_up_id_idx", "defn": "(top_up_id)", "unique": false }
+      {
+        "name": "loyalty_transactions_session_id_idx",
+        "defn": "(session_id)",
+        "unique": false
+      },
+      {
+        "name": "loyalty_transactions_top_up_id_idx",
+        "defn": "(top_up_id)",
+        "unique": false
+      }
     ],
     "charge_point_connections": [
       {
@@ -7120,7 +7890,11 @@
       }
     ],
     "ocpp_message_log": [
-      { "name": "ocpp_message_log_action_idx", "defn": "(action, received_at)", "unique": false },
+      {
+        "name": "ocpp_message_log_action_idx",
+        "defn": "(action, received_at)",
+        "unique": false
+      },
       {
         "name": "ocpp_message_log_cp_received_at_idx",
         "defn": "(charge_point_id, received_at)",
@@ -7133,11 +7907,23 @@
       }
     ],
     "driver_charge_intents": [
-      { "name": "driver_charge_intents_driver", "defn": "(driver_id)", "unique": false },
-      { "name": "driver_charge_intents_vehicle_id_idx", "defn": "(vehicle_id)", "unique": false }
+      {
+        "name": "driver_charge_intents_driver",
+        "defn": "(driver_id)",
+        "unique": false
+      },
+      {
+        "name": "driver_charge_intents_vehicle_id_idx",
+        "defn": "(vehicle_id)",
+        "unique": false
+      }
     ],
     "driver_charge_intent_events": [
-      { "name": "driver_charge_intent_events_actor_id_idx", "defn": "(actor_id)", "unique": false },
+      {
+        "name": "driver_charge_intent_events_actor_id_idx",
+        "defn": "(actor_id)",
+        "unique": false
+      },
       {
         "name": "driver_charge_intent_events_intent_id_idx",
         "defn": "(intent_id)",
@@ -7169,7 +7955,11 @@
     ],
     "charging_statements": [],
     "driver_refresh_revocations": [
-      { "name": "driver_refresh_revocations_user_id_idx", "defn": "(user_id)", "unique": false }
+      {
+        "name": "driver_refresh_revocations_user_id_idx",
+        "defn": "(user_id)",
+        "unique": false
+      }
     ],
     "charge_point_offline_auth_checks": [
       {
@@ -7179,26 +7969,60 @@
       }
     ],
     "rfid_credit_holds": [
-      { "name": "rfid_credit_holds_account_idx", "defn": "(credit_account_id)", "unique": false }
+      {
+        "name": "rfid_credit_holds_account_idx",
+        "defn": "(credit_account_id)",
+        "unique": false
+      }
     ],
     "rfid_stop_jobs": [
-      { "name": "rfid_stop_jobs_command_idx", "defn": "(current_command_id)", "unique": false }
+      {
+        "name": "rfid_stop_jobs_command_idx",
+        "defn": "(current_command_id)",
+        "unique": false
+      }
     ]
   },
-  "PART": { "meter_values": "RANGE (received_at)", "ocpp_message_log": "RANGE (received_at)" },
+  "PART": {
+    "meter_values": "RANGE (received_at)",
+    "ocpp_message_log": "RANGE (received_at)"
+  },
   "TRIG": {
-    "driver_stop_attempts": ["driver_stop_attempts_no_update_delete"],
-    "ocpp_message_log": ["ocpp_message_log_no_update_delete"],
-    "ocpp_message_log_2026_10": ["ocpp_message_log_no_update_delete"],
-    "ocpp_message_log_2026_11": ["ocpp_message_log_no_update_delete"],
-    "ocpp_message_log_2026_12": ["ocpp_message_log_no_update_delete"],
-    "ocpp_message_log_2027_01": ["ocpp_message_log_no_update_delete"],
-    "ocpp_message_log_default": ["ocpp_message_log_no_update_delete"],
-    "session_status_history": ["session_status_history_no_update_delete"],
-    "sessions": ["wp3_session_settlement"]
+    "driver_stop_attempts": [
+      "driver_stop_attempts_no_update_delete"
+    ],
+    "ocpp_message_log": [
+      "ocpp_message_log_no_update_delete"
+    ],
+    "ocpp_message_log_2026_10": [
+      "ocpp_message_log_no_update_delete"
+    ],
+    "ocpp_message_log_2026_11": [
+      "ocpp_message_log_no_update_delete"
+    ],
+    "ocpp_message_log_2026_12": [
+      "ocpp_message_log_no_update_delete"
+    ],
+    "ocpp_message_log_2027_01": [
+      "ocpp_message_log_no_update_delete"
+    ],
+    "ocpp_message_log_default": [
+      "ocpp_message_log_no_update_delete"
+    ],
+    "session_status_history": [
+      "session_status_history_no_update_delete"
+    ],
+    "sessions": [
+      "wp3_session_settlement"
+    ]
   },
   "ENUMS": {
-    "billing_mode": ["full", "timed", "energy_kwh", "amount_vnd"],
+    "billing_mode": [
+      "full",
+      "timed",
+      "energy_kwh",
+      "amount_vnd"
+    ],
     "charge_point_lifecycle": [
       "registered",
       "awaiting_connection",
@@ -7218,8 +8042,17 @@
       "Unavailable",
       "Faulted"
     ],
-    "connector_type": ["ccs2", "chademo", "gbt", "type2"],
-    "credit_account_status": ["active", "in_shortfall", "closed"],
+    "connector_type": [
+      "ccs2",
+      "chademo",
+      "gbt",
+      "type2"
+    ],
+    "credit_account_status": [
+      "active",
+      "in_shortfall",
+      "closed"
+    ],
     "credit_adjustment_reason": [
       "manual",
       "closure_non_refundable",
@@ -7233,18 +8066,65 @@
       "adjustment",
       "reservation_fee"
     ],
-    "discount_type": ["percent", "fixed_vnd"],
-    "e_invoice_error_kind": ["transient", "data"],
-    "e_invoice_status": ["requested", "issued", "failed", "needs_review"],
-    "fault_event_status": ["raised", "acknowledged", "resetting", "resolved"],
-    "fault_source": ["ocpp", "driver_report", "operator"],
-    "loyalty_transaction_type": ["earn", "redeem", "expire", "adjust", "restore"],
-    "maintenance_ticket_status": ["open", "in_progress", "closed"],
-    "ocpp_direction": ["in", "out"],
-    "payment_result_source": ["ipn", "querydr", "recheck"],
-    "operator_status": ["active", "suspended", "closed"],
-    "pause_cause": ["ev", "evse"],
-    "payment_mode": ["csms_billed", "unattributed"],
+    "discount_type": [
+      "percent",
+      "fixed_vnd"
+    ],
+    "e_invoice_error_kind": [
+      "transient",
+      "data"
+    ],
+    "e_invoice_status": [
+      "requested",
+      "issued",
+      "failed",
+      "needs_review"
+    ],
+    "fault_event_status": [
+      "raised",
+      "acknowledged",
+      "resetting",
+      "resolved"
+    ],
+    "fault_source": [
+      "ocpp",
+      "driver_report",
+      "operator"
+    ],
+    "loyalty_transaction_type": [
+      "earn",
+      "redeem",
+      "expire",
+      "adjust",
+      "restore"
+    ],
+    "maintenance_ticket_status": [
+      "open",
+      "in_progress",
+      "closed"
+    ],
+    "ocpp_direction": [
+      "in",
+      "out"
+    ],
+    "payment_result_source": [
+      "ipn",
+      "querydr",
+      "recheck"
+    ],
+    "operator_status": [
+      "active",
+      "suspended",
+      "closed"
+    ],
+    "pause_cause": [
+      "ev",
+      "evse"
+    ],
+    "payment_mode": [
+      "csms_billed",
+      "unattributed"
+    ],
     "reconciliation_record_type": [
       "replay",
       "duplicate",
@@ -7257,10 +8137,28 @@
       "tariff_clock_offset",
       "tariff_boundary_interpolated"
     ],
-    "refund_kind": ["top_up", "late_payment", "account_closure"],
-    "refund_status": ["requested", "done", "failed"],
-    "remote_command_status": ["pending", "sent", "accepted", "rejected", "timeout", "failed"],
-    "reservation_hold_mode": ["reserve_now", "csms_only"],
+    "refund_kind": [
+      "top_up",
+      "late_payment",
+      "account_closure"
+    ],
+    "refund_status": [
+      "requested",
+      "done",
+      "failed"
+    ],
+    "remote_command_status": [
+      "pending",
+      "sent",
+      "accepted",
+      "rejected",
+      "timeout",
+      "failed"
+    ],
+    "reservation_hold_mode": [
+      "reserve_now",
+      "csms_only"
+    ],
     "reservation_status": [
       "active",
       "fulfilled",
@@ -7269,9 +8167,21 @@
       "expired_no_show",
       "voided"
     ],
-    "rfid_card_kind": ["online", "free_vend"],
-    "rfid_card_status": ["unlinked", "active", "blocked"],
-    "session_origin": ["app_qr", "rfid", "hmi_password", "free_vend"],
+    "rfid_card_kind": [
+      "online",
+      "free_vend"
+    ],
+    "rfid_card_status": [
+      "unlinked",
+      "active",
+      "blocked"
+    ],
+    "session_origin": [
+      "app_qr",
+      "rfid",
+      "hmi_password",
+      "free_vend"
+    ],
     "session_status": [
       "pending",
       "active",
@@ -7283,781 +8193,1222 @@
       "orphaned",
       "failed"
     ],
-    "staff_role": ["manager", "technician"],
-    "tariff_band": ["off_peak", "normal", "peak"],
-    "top_up_exception_kind": ["unresolved_04", "unresolved_07", "loyalty_error", "retry_exhausted"],
-    "top_up_payment_conflict_reason": ["extra_payment", "amount_differs"],
-    "top_up_status": ["pending", "credited", "failed", "expired", "refunded"],
-    "user_account_status": ["active", "suspended", "closed"],
-    "user_role": ["driver", "operator_staff", "admin"]
+    "staff_role": [
+      "manager",
+      "technician"
+    ],
+    "tariff_band": [
+      "off_peak",
+      "normal",
+      "peak"
+    ],
+    "top_up_exception_kind": [
+      "unresolved_04",
+      "unresolved_07",
+      "loyalty_error",
+      "retry_exhausted"
+    ],
+    "top_up_payment_conflict_reason": [
+      "extra_payment",
+      "amount_differs"
+    ],
+    "top_up_status": [
+      "pending",
+      "credited",
+      "failed",
+      "expired",
+      "refunded"
+    ],
+    "user_account_status": [
+      "active",
+      "suspended",
+      "closed"
+    ],
+    "user_role": [
+      "driver",
+      "operator_staff",
+      "admin"
+    ]
   },
   "FKS": [
     {
       "table": "admins",
       "name": "admins_user_id_fkey",
-      "cols": ["user_id"],
+      "cols": [
+        "user_id"
+      ],
       "ref": "users",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "CASCADE"
     },
     {
       "table": "charge_point_connections",
       "name": "charge_point_connections_charge_point_id_fkey",
-      "cols": ["charge_point_id"],
+      "cols": [
+        "charge_point_id"
+      ],
       "ref": "charge_points",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "charge_point_offline_auth_checks",
       "name": "charge_point_offline_auth_checks_charge_point_id_fkey",
-      "cols": ["charge_point_id"],
+      "cols": [
+        "charge_point_id"
+      ],
       "ref": "charge_points",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "charge_points",
       "name": "charge_points_model_id_fkey",
-      "cols": ["model_id"],
+      "cols": [
+        "model_id"
+      ],
       "ref": "charge_point_models",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "charge_points",
       "name": "charge_points_site_id_fkey",
-      "cols": ["site_id"],
+      "cols": [
+        "site_id"
+      ],
       "ref": "sites",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "charge_settlement_jobs",
       "name": "charge_settlement_jobs_session_id_fkey",
-      "cols": ["session_id"],
+      "cols": [
+        "session_id"
+      ],
       "ref": "sessions",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "charge_tariff_boundary_evidence",
       "name": "charge_tariff_boundary_evidence_recorded_by_fkey",
-      "cols": ["recorded_by"],
+      "cols": [
+        "recorded_by"
+      ],
       "ref": "users",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "charge_tariff_boundary_evidence",
       "name": "charge_tariff_boundary_evidence_session_id_fkey",
-      "cols": ["session_id"],
+      "cols": [
+        "session_id"
+      ],
       "ref": "sessions",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "charging_statements",
       "name": "charging_statements_debit_id_fkey",
-      "cols": ["debit_id"],
+      "cols": [
+        "debit_id"
+      ],
       "ref": "credit_transactions",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "charging_statements",
       "name": "charging_statements_driver_id_fkey",
-      "cols": ["driver_id"],
+      "cols": [
+        "driver_id"
+      ],
       "ref": "drivers",
-      "ref_cols": ["user_id"],
+      "ref_cols": [
+        "user_id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "charging_statements",
       "name": "charging_statements_loyalty_entry_id_fkey",
-      "cols": ["loyalty_entry_id"],
+      "cols": [
+        "loyalty_entry_id"
+      ],
       "ref": "loyalty_transactions",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "charging_statements",
       "name": "charging_statements_session_id_fkey",
-      "cols": ["session_id"],
+      "cols": [
+        "session_id"
+      ],
       "ref": "sessions",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "connector_status_events",
       "name": "connector_status_events_charge_point_id_fkey",
-      "cols": ["charge_point_id"],
+      "cols": [
+        "charge_point_id"
+      ],
       "ref": "charge_points",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "CASCADE"
     },
     {
       "table": "connector_status_events",
       "name": "connector_status_events_connector_id_fkey",
-      "cols": ["connector_id"],
+      "cols": [
+        "connector_id"
+      ],
       "ref": "connectors",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "connectors",
       "name": "connectors_charge_point_id_fkey",
-      "cols": ["charge_point_id"],
+      "cols": [
+        "charge_point_id"
+      ],
       "ref": "charge_points",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "CASCADE"
     },
     {
       "table": "credit_accounts",
       "name": "credit_accounts_driver_id_fkey",
-      "cols": ["driver_id"],
+      "cols": [
+        "driver_id"
+      ],
       "ref": "drivers",
-      "ref_cols": ["user_id"],
+      "ref_cols": [
+        "user_id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "credit_transactions",
       "name": "credit_transactions_created_by_user_id_fkey",
-      "cols": ["created_by_user_id"],
+      "cols": [
+        "created_by_user_id"
+      ],
       "ref": "admins",
-      "ref_cols": ["user_id"],
+      "ref_cols": [
+        "user_id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "credit_transactions",
       "name": "credit_transactions_credit_account_id_fkey",
-      "cols": ["credit_account_id"],
+      "cols": [
+        "credit_account_id"
+      ],
       "ref": "credit_accounts",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "RESTRICT"
     },
     {
       "table": "credit_transactions",
       "name": "credit_transactions_reservation_id_fkey",
-      "cols": ["reservation_id"],
+      "cols": [
+        "reservation_id"
+      ],
       "ref": "reservations",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "credit_transactions",
       "name": "credit_transactions_session_id_fkey",
-      "cols": ["session_id"],
+      "cols": [
+        "session_id"
+      ],
       "ref": "sessions",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "credit_transactions",
       "name": "credit_transactions_top_up_id_fkey",
-      "cols": ["top_up_id"],
+      "cols": [
+        "top_up_id"
+      ],
       "ref": "top_ups",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "driver_charge_intent_events",
       "name": "driver_charge_intent_events_actor_id_fkey",
-      "cols": ["actor_id"],
+      "cols": [
+        "actor_id"
+      ],
       "ref": "users",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "driver_charge_intent_events",
       "name": "driver_charge_intent_events_intent_id_fkey",
-      "cols": ["intent_id"],
+      "cols": [
+        "intent_id"
+      ],
       "ref": "driver_charge_intents",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "driver_charge_intents",
       "name": "driver_charge_intents_command_id_fkey",
-      "cols": ["command_id"],
+      "cols": [
+        "command_id"
+      ],
       "ref": "remote_commands",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "driver_charge_intents",
       "name": "driver_charge_intents_connector_id_fkey",
-      "cols": ["connector_id"],
+      "cols": [
+        "connector_id"
+      ],
       "ref": "connectors",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "driver_charge_intents",
       "name": "driver_charge_intents_driver_id_fkey",
-      "cols": ["driver_id"],
+      "cols": [
+        "driver_id"
+      ],
       "ref": "drivers",
-      "ref_cols": ["user_id"],
+      "ref_cols": [
+        "user_id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "driver_charge_intents",
       "name": "driver_charge_intents_session_id_fkey",
-      "cols": ["session_id"],
+      "cols": [
+        "session_id"
+      ],
       "ref": "sessions",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "driver_charge_intents",
       "name": "driver_charge_intents_vehicle_id_fkey",
-      "cols": ["vehicle_id"],
+      "cols": [
+        "vehicle_id"
+      ],
       "ref": "vehicles",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "driver_refresh_revocations",
       "name": "driver_refresh_revocations_user_id_fkey",
-      "cols": ["user_id"],
+      "cols": [
+        "user_id"
+      ],
       "ref": "drivers",
-      "ref_cols": ["user_id"],
+      "ref_cols": [
+        "user_id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "driver_start_recoveries",
       "name": "driver_start_recoveries_fence_command_id_fkey",
-      "cols": ["fence_command_id"],
+      "cols": [
+        "fence_command_id"
+      ],
       "ref": "remote_commands",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "driver_start_recoveries",
       "name": "driver_start_recoveries_intent_id_fkey",
-      "cols": ["intent_id"],
+      "cols": [
+        "intent_id"
+      ],
       "ref": "driver_charge_intents",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "driver_start_recoveries",
       "name": "driver_start_recoveries_operator_user_id_fkey",
-      "cols": ["operator_user_id"],
+      "cols": [
+        "operator_user_id"
+      ],
       "ref": "users",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "driver_start_recoveries",
       "name": "driver_start_recoveries_restore_command_id_fkey",
-      "cols": ["restore_command_id"],
+      "cols": [
+        "restore_command_id"
+      ],
       "ref": "remote_commands",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "driver_stop_attempts",
       "name": "driver_stop_attempts_command_id_fkey",
-      "cols": ["command_id"],
+      "cols": [
+        "command_id"
+      ],
       "ref": "remote_commands",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "driver_stop_attempts",
       "name": "driver_stop_attempts_intent_id_fkey",
-      "cols": ["intent_id"],
+      "cols": [
+        "intent_id"
+      ],
       "ref": "driver_stop_intents",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "driver_stop_attempts",
       "name": "driver_stop_attempts_operator_user_id_fkey",
-      "cols": ["operator_user_id"],
+      "cols": [
+        "operator_user_id"
+      ],
       "ref": "users",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "driver_stop_attempts",
       "name": "driver_stop_attempts_previous_command_id_fkey",
-      "cols": ["previous_command_id"],
+      "cols": [
+        "previous_command_id"
+      ],
       "ref": "remote_commands",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "driver_stop_intents",
       "name": "driver_stop_intents_command_id_fkey",
-      "cols": ["command_id"],
+      "cols": [
+        "command_id"
+      ],
       "ref": "remote_commands",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "driver_stop_intents",
       "name": "driver_stop_intents_driver_id_fkey",
-      "cols": ["driver_id"],
+      "cols": [
+        "driver_id"
+      ],
       "ref": "drivers",
-      "ref_cols": ["user_id"],
+      "ref_cols": [
+        "user_id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "driver_stop_intents",
       "name": "driver_stop_intents_session_id_fkey",
-      "cols": ["session_id"],
+      "cols": [
+        "session_id"
+      ],
       "ref": "sessions",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "drivers",
       "name": "drivers_user_id_fkey",
-      "cols": ["user_id"],
+      "cols": [
+        "user_id"
+      ],
       "ref": "users",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "CASCADE"
     },
     {
       "table": "e_invoices",
       "name": "e_invoices_top_up_id_fkey",
-      "cols": ["top_up_id"],
+      "cols": [
+        "top_up_id"
+      ],
       "ref": "top_ups",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "fault_events",
       "name": "fault_events_acknowledged_by_fkey",
-      "cols": ["acknowledged_by"],
+      "cols": [
+        "acknowledged_by"
+      ],
       "ref": "operator_staff",
-      "ref_cols": ["user_id"],
+      "ref_cols": [
+        "user_id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "fault_events",
       "name": "fault_events_charge_point_id_fkey",
-      "cols": ["charge_point_id"],
+      "cols": [
+        "charge_point_id"
+      ],
       "ref": "charge_points",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "fault_events",
       "name": "fault_events_connector_id_fkey",
-      "cols": ["connector_id"],
+      "cols": [
+        "connector_id"
+      ],
       "ref": "connectors",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "fault_events",
       "name": "fault_events_reset_command_id_fkey",
-      "cols": ["reset_command_id"],
+      "cols": [
+        "reset_command_id"
+      ],
       "ref": "remote_commands",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "fault_reports",
       "name": "fault_reports_cleared_by_fkey",
-      "cols": ["cleared_by"],
+      "cols": [
+        "cleared_by"
+      ],
       "ref": "operator_staff",
-      "ref_cols": ["user_id"],
+      "ref_cols": [
+        "user_id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "fault_reports",
       "name": "fault_reports_connector_id_fkey",
-      "cols": ["connector_id"],
+      "cols": [
+        "connector_id"
+      ],
       "ref": "connectors",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "fault_reports",
       "name": "fault_reports_driver_id_fkey",
-      "cols": ["driver_id"],
+      "cols": [
+        "driver_id"
+      ],
       "ref": "drivers",
-      "ref_cols": ["user_id"],
+      "ref_cols": [
+        "user_id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "fault_reports",
       "name": "fault_reports_fault_event_id_fkey",
-      "cols": ["fault_event_id"],
+      "cols": [
+        "fault_event_id"
+      ],
       "ref": "fault_events",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "invoice_adjustments",
       "name": "invoice_adjustments_e_invoice_id_fkey",
-      "cols": ["e_invoice_id"],
+      "cols": [
+        "e_invoice_id"
+      ],
       "ref": "e_invoices",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "RESTRICT"
     },
     {
       "table": "invoice_adjustments",
       "name": "invoice_adjustments_refund_id_fkey",
-      "cols": ["refund_id"],
+      "cols": [
+        "refund_id"
+      ],
       "ref": "refunds",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "loyalty_accounts",
       "name": "loyalty_accounts_driver_id_fkey",
-      "cols": ["driver_id"],
+      "cols": [
+        "driver_id"
+      ],
       "ref": "drivers",
-      "ref_cols": ["user_id"],
+      "ref_cols": [
+        "user_id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "loyalty_transactions",
       "name": "loyalty_transactions_loyalty_account_id_fkey",
-      "cols": ["loyalty_account_id"],
+      "cols": [
+        "loyalty_account_id"
+      ],
       "ref": "loyalty_accounts",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "RESTRICT"
     },
     {
       "table": "loyalty_transactions",
       "name": "loyalty_transactions_session_id_fkey",
-      "cols": ["session_id"],
+      "cols": [
+        "session_id"
+      ],
       "ref": "sessions",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "loyalty_transactions",
       "name": "loyalty_transactions_top_up_id_fkey",
-      "cols": ["top_up_id"],
+      "cols": [
+        "top_up_id"
+      ],
       "ref": "top_ups",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "maintenance_tickets",
       "name": "maintenance_tickets_assigned_to_fkey",
-      "cols": ["assigned_to"],
+      "cols": [
+        "assigned_to"
+      ],
       "ref": "operator_staff",
-      "ref_cols": ["user_id"],
+      "ref_cols": [
+        "user_id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "maintenance_tickets",
       "name": "maintenance_tickets_fault_event_id_fkey",
-      "cols": ["fault_event_id"],
+      "cols": [
+        "fault_event_id"
+      ],
       "ref": "fault_events",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "meter_values",
       "name": "meter_values_session_id_fkey",
-      "cols": ["session_id"],
+      "cols": [
+        "session_id"
+      ],
       "ref": "sessions",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "RESTRICT"
     },
     {
       "table": "ocpp_message_log",
       "name": "ocpp_message_log_charge_point_id_fkey",
-      "cols": ["charge_point_id"],
+      "cols": [
+        "charge_point_id"
+      ],
       "ref": "charge_points",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "operator_staff",
       "name": "operator_staff_operator_id_fkey",
-      "cols": ["operator_id"],
+      "cols": [
+        "operator_id"
+      ],
       "ref": "operators",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "operator_staff",
       "name": "operator_staff_user_id_fkey",
-      "cols": ["user_id"],
+      "cols": [
+        "user_id"
+      ],
       "ref": "users",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "CASCADE"
     },
     {
       "table": "policy_templates",
       "name": "policy_templates_created_by_fkey",
-      "cols": ["created_by"],
+      "cols": [
+        "created_by"
+      ],
       "ref": "users",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "promotions",
       "name": "promotions_operator_id_fkey",
-      "cols": ["operator_id"],
+      "cols": [
+        "operator_id"
+      ],
       "ref": "operators",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "reconciliation_records",
       "name": "reconciliation_records_reviewed_by_fkey",
-      "cols": ["reviewed_by"],
+      "cols": [
+        "reviewed_by"
+      ],
       "ref": "operator_staff",
-      "ref_cols": ["user_id"],
+      "ref_cols": [
+        "user_id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "reconciliation_records",
       "name": "reconciliation_records_session_id_fkey",
-      "cols": ["session_id"],
+      "cols": [
+        "session_id"
+      ],
       "ref": "sessions",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "RESTRICT"
     },
     {
       "table": "refunds",
       "name": "refunds_requested_by_fkey",
-      "cols": ["requested_by"],
+      "cols": [
+        "requested_by"
+      ],
       "ref": "admins",
-      "ref_cols": ["user_id"],
+      "ref_cols": [
+        "user_id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "refunds",
       "name": "refunds_top_up_id_fkey",
-      "cols": ["top_up_id"],
+      "cols": [
+        "top_up_id"
+      ],
       "ref": "top_ups",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "remote_commands",
       "name": "remote_commands_charge_point_id_fkey",
-      "cols": ["charge_point_id"],
+      "cols": [
+        "charge_point_id"
+      ],
       "ref": "charge_points",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "remote_commands",
       "name": "remote_commands_requested_by_fkey",
-      "cols": ["requested_by"],
+      "cols": [
+        "requested_by"
+      ],
       "ref": "users",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "reservations",
       "name": "reservations_connector_id_fkey",
-      "cols": ["connector_id"],
+      "cols": [
+        "connector_id"
+      ],
       "ref": "connectors",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "reservations",
       "name": "reservations_driver_id_fkey",
-      "cols": ["driver_id"],
+      "cols": [
+        "driver_id"
+      ],
       "ref": "drivers",
-      "ref_cols": ["user_id"],
+      "ref_cols": [
+        "user_id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "rfid_cards",
       "name": "rfid_cards_driver_id_fkey",
-      "cols": ["driver_id"],
+      "cols": [
+        "driver_id"
+      ],
       "ref": "drivers",
-      "ref_cols": ["user_id"],
+      "ref_cols": [
+        "user_id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "rfid_credit_holds",
       "name": "rfid_credit_holds_credit_account_id_fkey",
-      "cols": ["credit_account_id"],
+      "cols": [
+        "credit_account_id"
+      ],
       "ref": "credit_accounts",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "rfid_credit_holds",
       "name": "rfid_credit_holds_session_id_fkey",
-      "cols": ["session_id"],
+      "cols": [
+        "session_id"
+      ],
       "ref": "sessions",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "rfid_stop_jobs",
       "name": "rfid_stop_jobs_current_command_id_fkey",
-      "cols": ["current_command_id"],
+      "cols": [
+        "current_command_id"
+      ],
       "ref": "remote_commands",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "rfid_stop_jobs",
       "name": "rfid_stop_jobs_session_id_fkey",
-      "cols": ["session_id"],
+      "cols": [
+        "session_id"
+      ],
       "ref": "sessions",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "session_pauses",
       "name": "session_pauses_session_id_fkey",
-      "cols": ["session_id"],
+      "cols": [
+        "session_id"
+      ],
       "ref": "sessions",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "CASCADE"
     },
     {
       "table": "session_status_history",
       "name": "session_status_history_session_id_fkey",
-      "cols": ["session_id"],
+      "cols": [
+        "session_id"
+      ],
       "ref": "sessions",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "RESTRICT"
     },
     {
       "table": "session_tariff_segments",
       "name": "session_tariff_segments_session_id_fkey",
-      "cols": ["session_id"],
+      "cols": [
+        "session_id"
+      ],
       "ref": "sessions",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "RESTRICT"
     },
     {
       "table": "session_tariff_segments",
       "name": "session_tariff_segments_tariff_period_id_fkey",
-      "cols": ["tariff_period_id"],
+      "cols": [
+        "tariff_period_id"
+      ],
       "ref": "tariff_periods",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "sessions",
       "name": "session_ev_charging_needs_session_id_fkey",
-      "cols": ["id"],
+      "cols": [
+        "id"
+      ],
       "ref": "session_ev_charging_needs",
-      "ref_cols": ["session_id"],
+      "ref_cols": [
+        "session_id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "sessions",
       "name": "sessions_connector_fk",
-      "cols": ["connector_id", "charge_point_id", "connector_no"],
+      "cols": [
+        "connector_id",
+        "charge_point_id",
+        "connector_no"
+      ],
       "ref": "connectors",
-      "ref_cols": ["id", "charge_point_id", "connector_no"],
+      "ref_cols": [
+        "id",
+        "charge_point_id",
+        "connector_no"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "sessions",
       "name": "sessions_driver_id_fkey",
-      "cols": ["driver_id"],
+      "cols": [
+        "driver_id"
+      ],
       "ref": "drivers",
-      "ref_cols": ["user_id"],
+      "ref_cols": [
+        "user_id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "sessions",
       "name": "sessions_promotion_id_fkey",
-      "cols": ["promotion_id"],
+      "cols": [
+        "promotion_id"
+      ],
       "ref": "promotions",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "sessions",
       "name": "sessions_reservation_id_fkey",
-      "cols": ["reservation_id"],
+      "cols": [
+        "reservation_id"
+      ],
       "ref": "reservations",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "sessions",
       "name": "sessions_rfid_card_id_fkey",
-      "cols": ["rfid_card_id"],
+      "cols": [
+        "rfid_card_id"
+      ],
       "ref": "rfid_cards",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "sessions",
       "name": "sessions_vehicle_id_fkey",
-      "cols": ["vehicle_id"],
+      "cols": [
+        "vehicle_id"
+      ],
       "ref": "vehicles",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
+      "on_delete": "NO ACTION"
+    },
+    {
+      "table": "sites",
+      "name": "operator_staff_site_id_fkey",
+      "cols": [
+        "id"
+      ],
+      "ref": "operator_staff",
+      "ref_cols": [
+        "site_id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "sites",
       "name": "sites_operator_id_fkey",
-      "cols": ["operator_id"],
+      "cols": [
+        "operator_id"
+      ],
       "ref": "operators",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "tariff_periods",
       "name": "tariff_periods_operator_id_fkey",
-      "cols": ["operator_id"],
+      "cols": [
+        "operator_id"
+      ],
       "ref": "operators",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "CASCADE"
+    },
+    {
+      "table": "tariff_periods",
+      "name": "tariff_periods_site_id_fkey",
+      "cols": [
+        "site_id"
+      ],
+      "ref": "sites",
+      "ref_cols": [
+        "id"
+      ],
+      "on_delete": "NO ACTION"
     },
     {
       "table": "top_up_payment_conflicts",
       "name": "top_up_payment_conflicts_reviewed_by_fkey",
-      "cols": ["reviewed_by"],
+      "cols": [
+        "reviewed_by"
+      ],
       "ref": "admins",
-      "ref_cols": ["user_id"],
+      "ref_cols": [
+        "user_id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "top_up_payment_conflicts",
       "name": "top_up_payment_conflicts_top_up_id_fkey",
-      "cols": ["top_up_id"],
+      "cols": [
+        "top_up_id"
+      ],
       "ref": "top_ups",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "top_ups",
       "name": "top_ups_credit_account_id_fkey",
-      "cols": ["credit_account_id"],
+      "cols": [
+        "credit_account_id"
+      ],
       "ref": "credit_accounts",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "vehicle_models",
       "name": "vehicle_models_specs_updated_by_fkey",
-      "cols": ["specs_updated_by"],
+      "cols": [
+        "specs_updated_by"
+      ],
       "ref": "users",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "vehicles",
       "name": "vehicles_driver_id_fkey",
-      "cols": ["driver_id"],
+      "cols": [
+        "driver_id"
+      ],
       "ref": "drivers",
-      "ref_cols": ["user_id"],
+      "ref_cols": [
+        "user_id"
+      ],
       "on_delete": "NO ACTION"
     },
     {
       "table": "vehicles",
       "name": "vehicles_vehicle_model_id_fkey",
-      "cols": ["vehicle_model_id"],
+      "cols": [
+        "vehicle_model_id"
+      ],
       "ref": "vehicle_models",
-      "ref_cols": ["id"],
+      "ref_cols": [
+        "id"
+      ],
       "on_delete": "NO ACTION"
     }
   ],
