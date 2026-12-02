@@ -27,8 +27,7 @@ import { OperatorHomePage } from '../pages/operator/OperatorHomePage';
 import { SessionQueuePage } from '../pages/operator/SessionQueuePage';
 import { PricingPage } from '../pages/operator/PricingPage';
 import { RevenuePage } from '../pages/operator/RevenuePage';
-import { StationPage } from '../pages/operator/StationPage';
-import { OperatorSitesPage } from '../pages/operator/OperatorSitesPage';
+import { AssignedStationRedirect, StationPage } from '../pages/operator/StationPage';
 import { RequireRole } from './RequireRole';
 
 function RootRedirect() {
@@ -57,7 +56,7 @@ export const routes: RouteObject[] = [
       { path: 'pricing', element: <PricingPage /> }, // 24
       { path: 'revenue', element: <RevenuePage /> }, // 25
       // Station detail (FE-07): outside Table 5, reached from screens 18, 20 and 25.
-      { path: 'stations', element: <OperatorSitesPage /> }, // T173 Trạm sạc (nhóm "Trạm & trụ")
+      { path: 'stations', element: <AssignedStationRedirect /> }, // T173 Trạm sạc (nhóm "Trạm & trụ")
       { path: 'stations/:id', element: <StationPage /> },
       { path: '*', element: <Navigate to="/operator" replace /> },
     ],

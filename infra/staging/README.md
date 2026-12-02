@@ -174,7 +174,7 @@ Compose chỉ truyền cho `csms` những biến mà `apps/csms/src/config.ts` �
 
 **Dashboard (T128, FE-01a, ADR-0018).** `DASHBOARD_JWT_SECRET_BASE64` (base64 chuẩn của ≥ 32 byte, khoá **riêng**, khác Driver API), `DASHBOARD_JWT_ISSUER` (`powerme-staging-dashboard`), `DASHBOARD_JWT_AUDIENCE` (`powerme-dashboard`) đi từ `.env` vào csms (mặc định trống). Cùng luật với Driver API (`loadDashboardAuthConfig`, `apps/csms/src/users/auth.ts`): trống cả ba → CSMS chạy, `/api/auth/v1/login` trả 503 `auth_unavailable`; thiếu một hoặc khoá sai dạng → CSMS **không khởi động**. Vì vậy `check_env` **cảnh báo** khi trống cả ba (deploy tự động bằng `.env` cũ vẫn xanh) và **dừng** khi thiếu một, khoá không phải base64 chuẩn ≥ 32 byte, issuer/audience có ký tự lạ, khoá trùng `DRIVER_API_JWT_SECRET_BASE64`, hoặc `DEMO_STAFF_PASSWORD` ngoài 12..128 ký tự. `init-env.sh` sinh cả bộ cho `.env` mới; `--add-missing` chỉ thêm biến còn trống.
 
-`DEMO_STAFF_PASSWORD` (12..128 ký tự, `init-env.sh` sinh 16 hex, giá trị riêng) **không** vào container csms; chỉ vào lệnh seed. Seed băm nó bằng đúng hàm scrypt mà `StaffAccounts.login` dùng để kiểm rồi ghi cho hai tài khoản dashboard mẫu (mục dưới). Trống thì seed bỏ qua và cảnh báo.
+`DEMO_STAFF_PASSWORD` (12..128 ký tự, `init-env.sh` sinh 16 hex, giá trị riêng) **không** vào container csms; chỉ vào lệnh seed. Seed băm nó bằng đúng hàm scrypt mà `StaffAccounts.login` dùng để kiểm rồi ghi cho các tài khoản dashboard mẫu (mục dưới). Trống thì seed bỏ qua và cảnh báo.
 
 `VIETMAP_SEARCH_API_KEY` và `SMART_SEARCH_*` chưa truyền vào compose: smart search dùng mặc định trong code; `/places/*` trả 503 `provider_unavailable` trên staging.
 
@@ -257,6 +257,12 @@ Tag phải chứa #118 (FE-01a) và PR T128 này. Chưa chạy `--add-missing` t
 |---|---|---|
 | `admin.demo@powerme.test` | `admin` | màn 26, `/api/admin/v1/*` |
 | `staff.demo@powerme.test` | `operator_staff`, `manager` của operator mẫu `0312345678` (Cong ty PowerMe Demo) | màn 16, `/api/operator/v1/*` |
+
+Seed đầy đủ tạo một tài khoản Operator cho mỗi trạm mẫu. `staff.demo@powerme.test` quản lý
+`HCM-DEMO-01`; `staff.onboard.demo@powerme.test` quản lý `HCM-ONB-FPT-01`. Các trạm mẫu còn
+lại dùng `staff.<mã trạm viết thường>@powerme.test`, ví dụ
+`staff.hcm-app-td-04@powerme.test` quản lý Metro Làng Đại học. Seed giữ các phân công đã có.
+Với trạm tạo thủ công, Admin gán tài khoản trên màn quản lý tài khoản.
 
 Mật khẩu chung = `DEMO_STAFF_PASSWORD` trong `.env` trên VM. **Không ghi ở đây, không có trong repo**; Trí gửi riêng. Tài xế (`app.ds0x@…`) đăng nhập dashboard nhận 401 như sai mật khẩu.
 

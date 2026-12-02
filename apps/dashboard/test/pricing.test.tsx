@@ -59,28 +59,15 @@ describe('Giá & khuyến mãi (màn 24)', () => {
     );
   });
 
-  it('loads the chosen site tariff and labels a common tariff fallback', async () => {
-    const seen = fakeCsms({
-      [TARIFFS]: { status: 200, body: { ...VIEW, source: 'operator' } },
-      'GET /api/operator/v1/sites': {
-        status: 200,
-        body: {
-          items: [{ id: '12', site_name: 'Metro', site_code: 'METRO' }],
-          total: 1,
-          page: 1,
-          page_size: 100,
-        },
-      },
-    });
-    const { user } = renderApp('/operator/pricing', session(STAFF));
-    const scope = screen.getByRole('combobox', { name: 'Phạm vi biểu giá' });
-    await screen.findByRole('option', { name: 'Metro (METRO)' });
-    await user.selectOptions(scope, '12');
+  it('loads the assigned site tariff and labels a common tariff fallback', async () => {
+    const seen = fakeCsms({ [TARIFFS]: { status: 200, body: { ...VIEW, source: 'operator' } } });
+    renderApp('/operator/pricing', session(STAFF));
     expect(await screen.findByRole('region', { name: 'Đang dùng biểu giá chung' })).toBeVisible();
+    expect(screen.queryByRole('combobox', { name: 'Phạm vi biểu giá' })).toBeNull();
     expect(seen).toContainEqual(
       expect.objectContaining({
         path: '/api/operator/v1/tariffs',
-        search: '?site_id=12',
+        search: '?site_id=5',
       }),
     );
   });
@@ -116,7 +103,9 @@ describe('Giá & khuyến mãi (màn 24)', () => {
       'queue-note',
       'ok',
     );
-    const put = seen.find((r) => r.method === 'PUT')!.body as any;
+    const request = seen.find((r) => r.method === 'PUT')!;
+    expect(request.search).toBe('?site_id=5');
+    const put = request.body as any;
     expect(put.effective_from).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(put.periods).toEqual([
       { band: 'off_peak', time_start: '00:00', time_end: '06:00', price_per_kwh_vnd: 2800 },
@@ -151,71 +140,16 @@ describe('Giá & khuyến mãi (màn 24)', () => {
     );
   });
 
-  it('promotions: status pills, only open ones can be edited or ended; ending asks first', async () => {
-    const seen = fakeCsms({
-      [PROMOS]: { status: 200, body: PROMO_PAGE },
-      'POST /api/operator/v1/promotions/1/deactivate': {
-        status: 200,
-        body: promo('1', { active: false, valid_to: day(0) }),
-      },
-    });
-    const { user } = renderApp('/operator/pricing?tab=promotions', session(STAFF));
+  it('shows promotion statuses and explains who can manage promotions', async () => {
+    fakeCsms({ [PROMOS]: { status: 200, body: PROMO_PAGE } });
+    renderApp('/operator/pricing?tab=promotions', session(STAFF));
     const running = within(await screen.findByRole('row', { name: 'Khuyến mãi CODE1' }));
-    expect(running.getByText('Đang chạy')).toBeInTheDocument();
-    expect(running.getByText('10%')).toBeInTheDocument();
-    const soon = within(screen.getByRole('row', { name: 'Khuyến mãi CODE2' }));
-    expect(soon.getByText('Sắp chạy')).toBeInTheDocument();
-    expect(soon.getByRole('button', { name: 'Kết thúc' })).toBeInTheDocument();
-    const ended = within(screen.getByRole('row', { name: 'Khuyến mãi CODE3' }));
-    expect(ended.getByText('Đã kết thúc')).toBeInTheDocument();
-    expect(ended.queryByRole('button')).toBeNull();
-    expect(screen.getByText(/chưa được áp dụng khi tính tiền/)).toBeInTheDocument();
-    await user.click(running.getByRole('button', { name: 'Kết thúc' }));
-    await user.click(
-      within(screen.getByRole('dialog', { name: 'Kết thúc khuyến mãi CODE1' })).getByRole(
-        'button',
-        { name: 'Kết thúc' },
-      ),
-    );
-    expect(await screen.findByText('Đã kết thúc khuyến mãi CODE1')).toBeInTheDocument();
-    expect(seen.some((r) => r.path === '/api/operator/v1/promotions/1/deactivate')).toBe(true);
-  });
-
-  it('create promotion: code upper-cased, errors under each field, 409 code taken under the code', async () => {
-    const seen = fakeCsms({
-      [PROMOS]: { status: 200, body: PROMO_PAGE },
-      'POST /api/operator/v1/promotions': {
-        status: 409,
-        body: { error: 'promotion_code_taken', detail: 'promotion_code_taken' },
-      },
-    });
-    const { user } = renderApp('/operator/pricing?tab=promotions', session(STAFF));
-    await user.click(await screen.findByRole('button', { name: 'Tạo khuyến mãi' }));
-    const dialog = within(screen.getByRole('dialog', { name: 'Tạo khuyến mãi' }));
-    const value = dialog.getByLabelText('Giá trị (%)');
-    await user.type(value, '150');
-    await user.click(dialog.getByRole('button', { name: 'Tạo' }));
-    const code = dialog.getByLabelText('Mã khuyến mãi');
-    expect(errorUnder(code)).toHaveTextContent('Mã 3–20 ký tự');
-    expect(errorUnder(value)).toHaveTextContent('Phần trăm từ 0 đến 100');
-    expect(errorUnder(dialog.getByLabelText('Bắt đầu'))).toHaveTextContent(
-      'Chọn thời điểm bắt đầu',
-    );
-    expect(seen.some((r) => r.method === 'POST')).toBe(false);
-    await user.type(code, 'tet2027');
-    await user.clear(value);
-    await user.type(value, '15');
-    await user.type(dialog.getByLabelText('Bắt đầu'), '2027-01-20T08:00');
-    await user.type(dialog.getByLabelText('Kết thúc'), '2027-02-10T23:00');
-    await user.click(dialog.getByRole('button', { name: 'Tạo' }));
-    await waitFor(() => expect(errorUnder(code)).toHaveTextContent('Mã khuyến mãi đã được dùng'));
-    const body = seen.find((r) => r.method === 'POST')!.body as any;
-    expect(body).toMatchObject({
-      promotion_code: 'TET2027',
-      discount_type: 'percent',
-      discount_value: 15,
-    });
-    expect(new Date(body.valid_to).getTime()).toBeGreaterThan(new Date(body.valid_from).getTime());
+    expect(running.getByText('Đang chạy')).toBeVisible();
+    expect(running.getByText('10%')).toBeVisible();
+    expect(screen.getByText('Sắp chạy')).toBeVisible();
+    expect(screen.getByText('Đã kết thúc')).toBeVisible();
+    expect(screen.getByText(/Quản trị viên quản lý khuyến mãi/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Tạo khuyến mãi|Sửa|Kết thúc/ })).toBeNull();
   });
 
   it('an Admin cannot open the screen', async () => {

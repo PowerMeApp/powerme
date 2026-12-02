@@ -328,7 +328,10 @@ function TopRevenue({
     .slice(0, 5);
   const what = scope === 'operator' ? 'trạm sạc' : 'đơn vị vận hành';
   return (
-    <StatCard label={`Top ${what} theo doanh thu`} icon={<IconTrophy size={18} />}>
+    <StatCard
+      label={scope === 'operator' ? 'Doanh thu trạm sạc' : `Top ${what} theo doanh thu`}
+      icon={<IconTrophy size={18} />}
+    >
       <p className="muted small">
         Tháng này · {formatDay(month.from)} – {formatDay(month.to)}
       </p>
@@ -336,7 +339,7 @@ function TopRevenue({
         <p className="muted">Chưa có doanh thu trong tháng.</p>
       ) : (
         <RankList
-          label={`Top ${what}`}
+          label={scope === 'operator' ? 'Doanh thu trạm sạc' : `Top ${what}`}
           items={rows.map((r) => ({
             key: r.key,
             name:

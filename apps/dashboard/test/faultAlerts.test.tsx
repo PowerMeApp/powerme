@@ -81,10 +81,8 @@ function pagedCsms(items: OperatorFault[], total: () => number) {
   const seen = fakeCsms({});
   const record = globalThis.fetch as unknown as (r: Request) => Promise<Response>;
   globalThis.fetch = (async (r: Request) => {
-    await record(r);
-    // Only the fault list; anything else (the menu's summary) is not served.
-    if (!new URL(r.url).pathname.endsWith('/operator/v1/faults'))
-      return new Response(JSON.stringify({ error: 'not_found' }), { status: 404 });
+    const response = await record(r);
+    if (!new URL(r.url).pathname.endsWith('/operator/v1/faults')) return response;
     const page = Number(new URL(r.url).searchParams.get('page') ?? 1);
     return new Response(JSON.stringify({ items, total: total(), page, page_size: 10 }), {
       status: 200,

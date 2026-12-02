@@ -20,8 +20,8 @@
  *
  * T128 (FE-01a, ADR-0018): seed.sql tạo admin.demo@powerme.test và staff.demo@powerme.test (người thao
  * tác WF-05) không có mật khẩu. Nếu có DEMO_STAFF_PASSWORD, script băm nó bằng cùng hàm scrypt mà
- * StaffAccounts.login (src/users/auth.ts) dùng để kiểm, rồi ghi cho hai tài khoản đó — để đăng nhập
- * dashboard trên staging. Chạy cả khi `--no-app` (hai tài khoản thuộc seed.sql). Thiếu biến thì bỏ qua
+ * StaffAccounts.login (src/users/auth.ts) dùng để kiểm, rồi ghi cho các tài khoản dashboard mẫu.
+ * Với `--no-app`, chỉ tạo dữ liệu cơ bản từ seed.sql. Thiếu biến thì bỏ qua bước đặt mật khẩu
  * và cảnh báo; có biến thì hash luôn được ghi lại (đổi biến rồi seed lại là xoay mật khẩu).
  *
  * Biến môi trường: DATABASE_URL, DEMO_CHARGE_POINT_PASSWORD (bắt buộc, không mặc định, >= 16 ký tự),
@@ -189,6 +189,34 @@ export async function seedApp(client, driverPassword, log = () => {}, hash = und
   return rows[0];
 }
 
+/** Giao các trạm mẫu còn trống sau khi seed-app.sql đã tạo xong danh sách trạm. */
+export async function seedSiteStaff(client, log = () => {}) {
+  const { rowCount } = await client.query(`
+    WITH candidates AS (
+      SELECT s.id AS site_id, s.operator_id, s.site_name,
+             'staff.' || lower(s.site_code) || '@powerme.test' AS email
+      FROM sites s JOIN operators o ON o.id = s.operator_id
+      WHERE o.tax_code = '0312345678'
+        AND s.site_code ~ '^(HCM-APP-[A-Z0-9]+-[0-9]+|(DN|CT)-ONB-FPT-01)$'
+        AND NOT EXISTS (SELECT 1 FROM operator_staff os WHERE os.site_id = s.id)
+        AND NOT EXISTS (
+          SELECT 1 FROM users u WHERE u.email = 'staff.' || lower(s.site_code) || '@powerme.test'
+        )
+    ), created AS (
+      INSERT INTO users (email, full_name, role, account_status)
+      SELECT email, left('Quản lý ' || site_name, 100), 'operator_staff', 'active'
+      FROM candidates
+      ON CONFLICT (email) DO NOTHING
+      RETURNING id, email
+    )
+    INSERT INTO operator_staff (user_id, operator_id, staff_role, site_id)
+    SELECT u.id, s.operator_id, 'manager', s.site_id
+    FROM created u JOIN candidates s USING (email)
+  `);
+  log(`đã tạo ${rowCount} tài khoản Operator theo trạm mẫu`);
+  return rowCount;
+}
+
 /**
  * T128: đặt mật khẩu dashboard cho admin/staff mẫu của seed.sql. Cần seed.sql đã chạy. Chỉ ghi dòng có
  * đúng role VÀ dòng admins / operator_staff đi kèm (StaffAccounts.login đòi cả hai). `hash` để test
@@ -197,7 +225,7 @@ export async function seedApp(client, driverPassword, log = () => {}, hash = und
 export async function seedStaff(client, staffPassword, log = () => {}, hash = undefined) {
   const bad = checkStaffPassword(staffPassword);
   if (bad) throw new Error(bad);
-  const emails = `${ADMIN_DEMO_EMAIL}, ${STAFF_DEMO_EMAIL}, ${STAFF_ONBOARD_DEMO_EMAIL}`;
+  const emails = `${ADMIN_DEMO_EMAIL}, ${STAFF_DEMO_EMAIL}, ${STAFF_ONBOARD_DEMO_EMAIL} và các Operator theo trạm mẫu`;
   if (!staffPassword) {
     log(
       `CẢNH BÁO: DEMO_STAFF_PASSWORD trống — ${emails} chưa có mật khẩu, không đăng nhập dashboard ` +
@@ -206,18 +234,27 @@ export async function seedStaff(client, staffPassword, log = () => {}, hash = un
     return 0;
   }
   const hasher = hash ?? (await loadHasher());
-  // Một hash (một salt) cho cả ba: cùng mật khẩu, tài khoản mẫu.
+  // Các tài khoản dashboard mẫu dùng chung mật khẩu từ biến môi trường.
   const passwordHash = await hasher(staffPassword);
   const upd = await client.query(
     `UPDATE users u SET password_hash = $1, updated_at = now()
       WHERE (u.email = $2 AND u.role = 'admin'
              AND EXISTS (SELECT 1 FROM admins a WHERE a.user_id = u.id))
-         OR (u.email IN ($3, $4) AND u.role = 'operator_staff'
-             AND EXISTS (SELECT 1 FROM operator_staff s WHERE s.user_id = u.id))`,
+         OR (u.role = 'operator_staff' AND EXISTS (
+               SELECT 1 FROM operator_staff os
+               LEFT JOIN sites s ON s.id = os.site_id
+               JOIN operators o ON o.id = os.operator_id
+               WHERE os.user_id = u.id AND (
+                 u.email IN ($3, $4)
+                 OR (o.tax_code = '0312345678'
+                     AND s.site_code ~ '^(HCM-APP-[A-Z0-9]+-[0-9]+|(DN|CT)-ONB-FPT-01)$'
+                     AND u.email = 'staff.' || lower(s.site_code) || '@powerme.test')
+               )
+             ))`,
     [passwordHash, ADMIN_DEMO_EMAIL, STAFF_DEMO_EMAIL, STAFF_ONBOARD_DEMO_EMAIL],
   );
   log(
-    `đã đặt mật khẩu dashboard cho ${upd.rowCount}/3 tài khoản mẫu (${emails}; DEMO_STAFF_PASSWORD)`,
+    `đã đặt mật khẩu dashboard cho ${upd.rowCount} tài khoản mẫu (${emails}; DEMO_STAFF_PASSWORD)`,
   );
   return upd.rowCount;
 }
@@ -280,11 +317,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     await client.connect();
     const log = (m) => console.log(`[seed-demo] ${m}`);
     await seedDemo(client, demoPassword(), log);
-    await seedStaff(client, staffPassword, log);
     if (withApp) {
       await seedApp(client, driverPassword, log);
       await seedOnlineStation(client, demoPassword(), log);
+      await seedSiteStaff(client, log);
     }
+    await seedStaff(client, staffPassword, log);
   } catch (err) {
     console.error(`[seed-demo] LỖI: ${err instanceof Error ? err.message : String(err)}`);
     process.exitCode = 1;

@@ -82,7 +82,9 @@ describe('Phiên cần xử lý (màn 23)', () => {
     expect(free.getByRole('button', { name: 'Gán tài xế' })).toBeDisabled();
     expect(free.getByText(/Sạc miễn phí — không bao giờ tính tiền/)).toBeInTheDocument();
     expect(free.getByRole('button', { name: 'Đóng' })).toBeEnabled();
-    expect(seen[0]).toMatchObject({ search: '?queue=unattributed&page=1&page_size=10' });
+    expect(seen.find((r) => r.path === '/api/operator/v1/sessions')).toMatchObject({
+      search: '?queue=unattributed&page=1&page_size=10',
+    });
     // Top-level page: no breadcrumb; Vietnamese names.
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
     expect(screen.getByRole('columnheader', { name: 'Trụ sạc · trạm sạc' })).toBeInTheDocument();
@@ -167,7 +169,7 @@ describe('Phiên cần xử lý (màn 23)', () => {
       },
     });
     const { user } = renderApp('/operator/sessions?queue=review', session(STAFF));
-    expect(screen.getByRole('button', { name: 'Cần xem lại' })).toHaveAttribute(
+    expect(await screen.findByRole('button', { name: 'Cần xem lại' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
@@ -178,7 +180,9 @@ describe('Phiên cần xử lý (màn 23)', () => {
     );
     expect(row.getByText(/Tính tiền/)).toBeInTheDocument(); // not the raw csms_billed
     expect(row.queryByText(/csms_billed/)).toBeNull();
-    expect(seen[0]).toMatchObject({ search: '?queue=review&page=1&page_size=10' });
+    expect(seen.find((r) => r.path === '/api/operator/v1/sessions')).toMatchObject({
+      search: '?queue=review&page=1&page_size=10',
+    });
     await user.click(row.getByRole('button', { name: 'Chốt đối soát' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Chốt đối soát phiên #107' }));
     await user.type(dialog.getByLabelText('Ghi chú (bắt buộc)'), 'Đã xem ảnh công tơ');

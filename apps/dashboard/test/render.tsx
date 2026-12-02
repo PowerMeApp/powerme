@@ -16,6 +16,9 @@ export const STAFF: DashboardUser = {
   operator_id: '1',
   operator_name: 'SaiGon EV Partners',
   staff_role: 'manager',
+  site_id: '5',
+  site_code: 'HCM-Q1',
+  site_name: 'Trạm Q1',
 };
 export const ADMIN: DashboardUser = {
   user_id: '1',
@@ -55,10 +58,14 @@ export function fakeCsms(routes: Record<string, FakeResponse | 'network'>) {
         idempotencyKey: input.headers.get('Idempotency-Key'),
         body: text ? JSON.parse(text) : null,
       });
-      const r = routes[`${input.method} ${url.pathname}`];
+      const r =
+        routes[`${input.method} ${url.pathname}`] ??
+        (input.method === 'GET' && url.pathname === '/api/operator/v1/me'
+          ? { status: 200, body: STAFF }
+          : undefined);
       if (r === 'network') throw new TypeError('Failed to fetch');
       const {
-        status = 404,
+        status = r ? 200 : 404,
         body = { error: 'not_found', detail: 'not_found' },
         headers = {},
       } = r ?? {};
