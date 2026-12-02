@@ -113,8 +113,9 @@ class _HistoryBodyState extends ConsumerState<_HistoryBody> {
                 onPressed: sessions.retry,
                 child: Text(copy.text('Thử lại', 'Retry')),
               ),
+              const SizedBox(height: 12),
             ],
-            if (sessions.hasNext)
+            if (sessions.hasNext) ...[
               OutlinedButton(
                 key: const Key('load-more-sessions'),
                 onPressed: sessions.loading || sessions.failed
@@ -122,6 +123,8 @@ class _HistoryBodyState extends ConsumerState<_HistoryBody> {
                     : sessions.loadMore,
                 child: Text(copy.text('Tải thêm', 'Load more')),
               ),
+              const SizedBox(height: 12),
+            ],
             OutlinedButton(
               key: const Key('refresh-session-history'),
               onPressed: sessions.refresh,
