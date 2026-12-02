@@ -381,21 +381,9 @@ export const api = createApi({
       query: (id) => `operator/v1/charge-points/${id}`,
       providesTags: ['ChargePoint', 'Fault'],
     }),
-    // Screen 19 "Kích hoạt trụ" (T174): staff activate a charge point the admin registered at one
-    // of their sites; the password comes back once. It then shows on 17 / 18 as awaiting connection.
+    // Screen 19 "Kích hoạt trụ" (T174): staff activate a charge point the admin registered
+    // at their assigned site; the password comes back once. It then shows on 17 / 18 as awaiting connection.
     operatorSites: b.query<SitePage, void>({ query: () => 'operator/v1/sites?page_size=100' }),
-    operatorPricingSites: b.query<SitePage['items'], void>({
-      async queryFn(_arg, _api, _options, baseQuery) {
-        const sites: SitePage['items'] = [];
-        for (let page = 1; ; page++) {
-          const response = await baseQuery(`operator/v1/sites?page_size=100&page=${page}`);
-          if (response.error) return { error: response.error };
-          const data = response.data as SitePage;
-          sites.push(...data.items);
-          if (!data.items.length || sites.length >= data.total) return { data: sites };
-        }
-      },
-    }),
     activateChargePoint: b.mutation<OnboardResult, string>({
       query: (id) => ({
         url: `operator/v1/charge-points/${id}/activate`,
@@ -404,7 +392,7 @@ export const api = createApi({
       }),
       invalidatesTags: ['ChargePoint', 'Summary', 'PendingActivation', 'Registry'],
     }),
-    // Charge points registered at the operator's sites and not activated yet (screen 19 and the
+    // Charge points registered at the assigned site and not activated yet (screen 19 and the
     // "Chờ kích hoạt" block of the charge point list); `q` = serial or model prefix.
     pendingActivation: b.query<
       RegistryChargePointPage,
@@ -874,7 +862,6 @@ export const {
   useReissueCredentialMutation,
   useSetChargePointInServiceMutation,
   useUpdateChargePointSpecsMutation,
-  useOperatorPricingSitesQuery,
   useOperatorTariffsQuery,
   usePutTariffsMutation,
   useOperatorPromotionsQuery,
@@ -962,6 +949,8 @@ export function errorMessage(err: unknown): string {
       return 'Email hoặc mật khẩu không đúng';
     case 'account_locked':
       return 'Tài khoản đã bị khoá';
+    case 'site_not_assigned':
+      return 'Tài khoản chưa được giao trạm sạc. Liên hệ quản trị viên để được hỗ trợ';
     case 'operator_inactive':
       return 'Đơn vị vận hành đã ngừng hoạt động';
     case 'invalid_refresh_token':

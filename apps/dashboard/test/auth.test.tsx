@@ -133,6 +133,42 @@ describe('Đăng nhập (màn 16 / 26) và phân quyền', () => {
     await waitFor(() => expect(currentPath()).toBe('/operator/login'), { timeout: 2000 });
   });
 
+  it('blocks a direct link until Admin assigns a site, then retries in place', async () => {
+    const profile = { body: { ...STAFF, site_id: null as string | null } };
+    const seen = fakeCsms({
+      'GET /api/operator/v1/me': profile,
+      'GET /api/operator/v1/promotions': { body: { items: [], total: 0 } },
+    });
+    const { user } = renderApp('/operator/pricing?tab=promotions', session(STAFF));
+    expect(await screen.findByRole('heading', { name: 'Chưa được giao trạm sạc' })).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent('Liên hệ quản trị viên');
+    expect(screen.getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
+    expect(seen.map((r) => r.path)).toEqual(['/api/operator/v1/me']);
+    profile.body.site_id = '8';
+    await user.click(screen.getByRole('button', { name: 'Kiểm tra lại' }));
+    expect(await screen.findByText('Chưa có khuyến mãi nào.')).toBeVisible();
+    expect(currentPath()).toBe('/operator/pricing');
+  });
+
+  it('retries a cached site_not_assigned summary and opens the newly assigned station', async () => {
+    const profile = { body: { ...STAFF } };
+    const summary = fail(403, 'site_not_assigned');
+    const seen = fakeCsms({
+      'GET /api/operator/v1/me': profile,
+      'GET /api/operator/v1/summary': summary,
+    });
+    const { user } = renderApp('/operator/charge-points', session(STAFF));
+    expect(await screen.findByRole('heading', { name: 'Chưa được giao trạm sạc' })).toBeVisible();
+    profile.body.site_id = '8';
+    // Any other summary error should leave the Operator pages accessible.
+    summary.body = fail(503, 'unavailable').body;
+    summary.status = 503;
+    await user.click(screen.getByRole('button', { name: 'Kiểm tra lại' }));
+    await user.click(await screen.findByRole('link', { name: 'Trạm sạc' }));
+    await waitFor(() => expect(currentPath()).toBe('/operator/stations/8'));
+    expect(seen.filter((r) => r.path === '/api/operator/v1/summary')).toHaveLength(2);
+  });
+
   describe('T125: access token 900 s được làm mới bằng refresh token', () => {
     const withRefresh = () => ({
       ...session(STAFF),
