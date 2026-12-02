@@ -1252,7 +1252,7 @@ tài khoản staff của nó một trạm. POST / PATCH lên `/api/operator/v1/p
 
 ## RFID credit protection — 27/11/2026
 
-Operator CP detail và Admin summary có `rfid_credit_protection` độc lập recent_commands: total, exhausted_stops, held_vnd chuỗi bigint, limit=50 và items. Items chứa session/connector, hold/state/reason, stop reason/state/attempts/limit/last command/due/exhausted/error, account và settlement reason. Exhausted ưu tiên, không bị mất sau 20 lệnh mới; Operator scope qua site, trụ khác 404. Phiên active không đưa vào revenue/unsettled. [Luồng và giới hạn](../tasks/rfid-credit-protection.md), schema `RfidCreditProtection` trong OpenAPI.
+Operator CP detail và Admin summary có `rfid_credit_protection` độc lập recent_commands: total, exhausted_stops, held_vnd chuỗi bigint, limit=50 và items. Items chứa session/connector, `charge_point_code` (mã hiển thị của trụ hoặc số seri nếu chưa có mã), hold/state/reason, stop reason/state/attempts/limit/last command/due/exhausted/error, account và settlement reason. Exhausted ưu tiên, không bị mất sau 20 lệnh mới; Operator scope qua site, trụ khác 404. Phiên active không đưa vào revenue/unsettled. [Luồng và giới hạn](../tasks/rfid-credit-protection.md), schema `RfidCreditProtection` trong OpenAPI.
 
 
 ### Điều khiển trụ khi nhân viên hỗ trợ tài xế (FR-10/11)

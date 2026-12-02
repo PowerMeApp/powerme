@@ -1,4 +1,6 @@
+import { Badge, Table } from '@mantine/core';
 import type { RfidCreditProtection } from '@powerme/shared';
+import { DataTable } from '../ui/DataTable';
 
 const reasons: Record<string, string> = {
   credit_cutoff: 'Chạm ngưỡng credit',
@@ -28,60 +30,67 @@ export function RfidProtection({ data }: { data?: RfidCreditProtection }) {
   return (
     <section aria-label="Bảo vệ credit RFID">
       <h2 className="section-title">Bảo vệ credit RFID</h2>
-      <p>
+      <p className="muted small">
         {data.total} phiên còn nghĩa vụ · {data.exhausted_stops} phiên hết lượt tự động dừng
       </p>
-      <div className="card table-card">
-        <div className="table-wrap">
-          <table className="data-table" aria-label="Nghĩa vụ và lệnh dừng RFID">
-            <thead>
-              <tr>
-                <th scope="col">Phiên</th>
-                <th scope="col">Trụ / súng</th>
-                <th scope="col">Credit đang giữ</th>
-                <th scope="col">Bảo vệ credit</th>
-                <th scope="col">Số lần gửi</th>
-                <th scope="col">Lệnh cuối</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.items.map((row) => (
-                <tr key={row.session_id}>
-                  <td>{row.session_id}</td>
-                  <td>
-                    {row.charge_point_id} / {row.connector_no}
-                  </td>
-                  <td>
-                    {row.hold_state === 'released'
-                      ? 'Đã nhả'
-                      : row.held_vnd === null
-                        ? 'Chưa xác định'
-                        : BigInt(row.held_vnd).toLocaleString('vi-VN') + ' ₫'}
-                  </td>
-                  <td>
-                    {row.stop_state && (
-                      <span className={`pill ${row.stop_state === 'exhausted' ? 'critical' : ''}`}>
-                        {states[row.stop_state] ?? 'Cần kiểm tra'}
-                      </span>
-                    )}
-                    {row.stop_reason && <p>{reasons[row.stop_reason] ?? 'Cần kiểm tra credit'}</p>}
-                    {row.last_error && (
-                      <p className="muted small">
-                        {errors[row.last_error] ?? 'Cần kiểm tra kết quả dừng'}
-                      </p>
-                    )}
-                    {row.settlement_reason === 'account_closed' && (
-                      <p>Tài khoản đã đóng, còn nghĩa vụ</p>
-                    )}
-                  </td>
-                  <td>{row.attempts === null ? '—' : `${row.attempts} / ${row.attempt_limit}`}</td>
-                  <td>{row.current_command_id ?? '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <DataTable label="Nghĩa vụ và lệnh dừng RFID" minWidth={700}>
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th scope="col">Phiên</Table.Th>
+            <Table.Th scope="col">Trụ / súng</Table.Th>
+            <Table.Th scope="col">Tín dụng đang giữ</Table.Th>
+            <Table.Th scope="col">Trạng thái xử lý</Table.Th>
+            <Table.Th scope="col">Số lần gửi</Table.Th>
+            <Table.Th scope="col">Mã lệnh cuối</Table.Th>
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {data.items.map((row) => (
+            <Table.Tr key={row.session_id}>
+              <Table.Td className="cell-title nowrap">#{row.session_id}</Table.Td>
+              <Table.Td>
+                <div className="cell-title">{row.charge_point_code ?? 'Chưa có mã trụ'}</div>
+                <div className="muted small">Súng {row.connector_no}</div>
+              </Table.Td>
+              <Table.Td className="nowrap">
+                {row.hold_state === 'released'
+                  ? 'Đã nhả'
+                  : row.held_vnd === null
+                    ? 'Chưa xác định'
+                    : BigInt(row.held_vnd).toLocaleString('vi-VN') + ' ₫'}
+              </Table.Td>
+              <Table.Td>
+                {row.stop_state && (
+                  <Badge
+                    variant="light"
+                    color={row.stop_state === 'exhausted' ? 'red' : 'gray'}
+                    size="sm"
+                    styles={{
+                      root: { height: 'auto', minHeight: 20, whiteSpace: 'normal' },
+                      label: { overflow: 'visible' },
+                    }}
+                  >
+                    {states[row.stop_state] ?? 'Cần kiểm tra'}
+                  </Badge>
+                )}
+                {row.stop_reason && <p>{reasons[row.stop_reason] ?? 'Cần kiểm tra credit'}</p>}
+                {row.last_error && (
+                  <p className="muted small">
+                    {errors[row.last_error] ?? 'Cần kiểm tra kết quả dừng'}
+                  </p>
+                )}
+                {row.settlement_reason === 'account_closed' && (
+                  <p>Tài khoản đã đóng, còn nghĩa vụ</p>
+                )}
+              </Table.Td>
+              <Table.Td>
+                {row.attempts === null ? '—' : `${row.attempts} / ${row.attempt_limit}`}
+              </Table.Td>
+              <Table.Td>{row.current_command_id ?? '—'}</Table.Td>
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+      </DataTable>
       {data.total > data.items.length && (
         <p className="muted small">
           Hiển thị {data.items.length} / {data.total} phiên, ưu tiên phiên hết lượt tự động dừng.

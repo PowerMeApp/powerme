@@ -4,7 +4,8 @@ import type { Db } from '../db/db.module.js';
 export async function rfidProtectionOverview(db: Db, scope: string, params: unknown[] = []) {
   const rows = (
     await db.$client.query(
-      `SELECT s.id::text AS session_id,s.charge_point_id::text,s.connector_no,s.status AS session_status,
+      `SELECT s.id::text AS session_id,s.charge_point_id::text,
+    COALESCE(cp.display_code,cp.serial_number) AS charge_point_code,s.connector_no,s.status AS session_status,
     a.status AS credit_status,h.amount_vnd::text AS held_vnd,h.state AS hold_state,h.reason AS hold_reason,
     j.state AS stop_state,j.reason AS stop_reason,j.attempts,j.attempt_limit,j.current_command_id::text,
     j.last_error,j.next_attempt_at,j.exhausted_at,b.reason AS settlement_reason,
