@@ -7,6 +7,8 @@ import 'package:driver_app/features/charging/presentation/charge_session_readout
 import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:driver_app/core/widgets/charging_estimate_readout.dart';
+import 'package:driver_app/core/api/charging_estimate_json.dart';
+import 'time_left_test.dart' show timeLeftJson;
 
 void main() {
   testWidgets(
@@ -56,23 +58,27 @@ void main() {
     },
   );
   testWidgets(
-    'forecast visibility requires server end; pending stop keeps usability guard',
+    'active forecast hides pending stop, offline and ended sessions',
     (tester) async {
-      for (final (status, meter, waiting) in [
-        (SessionState.active, null, false),
-        (SessionState.active, null, true),
-        (SessionState.stopping, null, true),
-        (SessionState.closed, null, false),
-        (SessionState.closed, 1400, false),
-        (SessionState.review, 1400, false),
+      for (final (status, meter, waiting, connection) in [
+        (SessionState.active, null, false, ConnectionState.online),
+        (SessionState.active, null, true, ConnectionState.online),
+        (SessionState.stopping, null, true, ConnectionState.online),
+        (SessionState.closed, null, false, ConnectionState.online),
+        (SessionState.closed, 1400, false, ConnectionState.online),
+        (SessionState.review, 1400, false, ConnectionState.online),
+        (SessionState.active, null, false, ConnectionState.offline),
+        (SessionState.active, 1400, false, ConnectionState.online),
       ]) {
         final progress = ChargeProgress(
           status: status,
           settlement: SettlementState.pending,
-          connection: ConnectionState.online,
+          connection: connection,
           quality: DataQuality.observed,
           updatedAt: DateTime.utc(2026, 12, 1),
           limitValue: 10000,
+          elapsedSeconds: 300,
+          timeLeft: decodeTimeLeft(timeLeftJson()),
           consumedWh: 1200,
           meterStopWh: meter,
           energyWh: meter == null ? null : 1200,
@@ -103,21 +109,84 @@ void main() {
             expect(find.text('Chờ trụ xác nhận dừng'), findsOneWidget);
           }
           final forecast = find.byType(TimeLeftReadout);
-          expect(
-            forecast,
-            progress.confirmsEnd ? findsNothing : findsOneWidget,
-          );
-          if (!progress.confirmsEnd) {
-            expect(
-              tester.widget<TimeLeftReadout>(forecast).usable,
-              status == SessionState.active && (!waiting || card),
-            );
-          }
+          final visible =
+              status == SessionState.active &&
+              meter == null &&
+              connection == ConnectionState.online &&
+              (!waiting || card);
+          expect(forecast, visible ? findsOneWidget : findsNothing);
+          expect(find.text('Chưa rõ thời gian còn lại'), findsNothing);
           expect(tester.takeException(), isNull);
         }
       }
     },
   );
+  testWidgets('both layouts require five-minute current-session estimates', (
+    tester,
+  ) async {
+    for (final (elapsed, estimate, label) in [
+      (299, timeLeftJson(), null),
+      (300, timeLeftJson(), 'About 10–15 min left'),
+      (600, timeLeftJson(kind: 'history'), null),
+      (600, timeLeftJson(kind: 'future'), null),
+      (600, null, null),
+      (null, timeLeftJson(), null),
+      (600, {...timeLeftJson(), 'min_minutes': null}, null),
+      (
+        300,
+        timeLeftJson(kind: 'soc_curve', target: 'bulk_soc'),
+        'To 80% battery: About 10–15 min',
+      ),
+    ]) {
+      final progress = ChargeProgress(
+        status: SessionState.active,
+        settlement: SettlementState.pending,
+        connection: ConnectionState.online,
+        quality: DataQuality.observed,
+        updatedAt: DateTime.utc(2026, 12, 1),
+        limitValue: 10000,
+        elapsedSeconds: elapsed,
+        timeLeft: decodeTimeLeft(estimate),
+        consumedWh: 1200,
+        meterStopWh: null,
+        energyWh: null,
+        estimatedCostVnd: null,
+        billingReviewRequired: false,
+      );
+      for (final card in [false, true]) {
+        const copy = AppCopy(AppLanguage.english);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: card
+                    ? ChargeProgressCard(progress: progress, copy: copy)
+                    : ChargeSessionReadout(
+                        copy: copy,
+                        progress: progress,
+                        waitingForStop: false,
+                        hasStopRequest: false,
+                      ),
+              ),
+            ),
+          ),
+        );
+        final forecast = find.byType(TimeLeftReadout);
+        expect(forecast, label == null ? findsNothing : findsOneWidget);
+        expect(find.text('Time left unknown'), findsNothing);
+        expect(find.textContaining('Based on history'), findsNothing);
+        if (label != null) {
+          expect(find.text(label), findsOneWidget);
+          expect(
+            tester.widget<TimeLeftReadout>(forecast).estimate,
+            same(progress.timeLeft),
+          );
+        }
+        expect(tester.takeException(), isNull);
+      }
+    }
+  });
+
   for (final origin in [
     SessionOrigin.appQr,
     SessionOrigin.rfid,

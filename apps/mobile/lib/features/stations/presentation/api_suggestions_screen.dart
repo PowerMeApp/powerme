@@ -1,6 +1,7 @@
 import '../domain/station.dart';
 import '../../../core/widgets/charging_estimate_readout.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -117,7 +118,8 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
     final valid =
         (rawSoc.isEmpty || soc != null) &&
         (rawTarget.isEmpty || draft.targetSoc != null) &&
-        validSmartSearch(draft);
+        validSmartSearch(draft) &&
+        (draft.targetSoc == null || draft.targetSoc! <= 80);
     final submitted = _submitted;
     final DiscoverySearch input = (
       session: ref.watch(discoverySessionProvider),
@@ -269,6 +271,17 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                     TextField(
                       key: const Key('suggestion-target'),
                       controller: _target,
+                      inputFormatters: [
+                        TextInputFormatter.withFunction((oldValue, newValue) {
+                          final value = double.tryParse(
+                            newValue.text.trim().replaceAll(',', '.'),
+                          );
+                          return value != null &&
+                                  (!value.isFinite || value > 80)
+                              ? oldValue
+                              : newValue;
+                        }),
+                      ],
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
@@ -278,8 +291,8 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                           vertical: 16,
                         ),
                         labelText: copy.text(
-                          'Muốn sạc tới (%)',
-                          'Target battery (%)',
+                          'Muốn sạc tới (≤80%)',
+                          'Target battery (≤80%)',
                         ),
                       ),
                       onChanged: (_) => setState(() {
@@ -291,8 +304,8 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                     const SizedBox(height: 8),
                     Text(
                       copy.text(
-                        'Chỉ dùng để tính gợi ý. Bạn chọn chế độ và giới hạn sạc riêng khi quét QR.',
-                        'Used for suggestions only. Choose the charging mode and limit separately when scanning the QR code.',
+                        'Tối đa 80%, cao hơn pin hiện tại. Có thể để trống.',
+                        'At most 80%, above current battery. Can be left blank.',
                       ),
                     ),
                   ],
@@ -300,8 +313,8 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                 if (_invalid)
                   FailureNotice(
                     copy.text(
-                      'Nhập pin hiện tại từ 0% đến 100%. Mức muốn sạc tới cần pin hiện tại, phải cao hơn pin hiện tại và không quá 100%.',
-                      'Enter current battery from 0% to 100%. Target needs current battery, must be higher than it and at most 100%.',
+                      'Nhập pin hiện tại từ 0% đến 100%. Mức muốn sạc tới cần pin hiện tại, phải cao hơn pin hiện tại và không quá 80%. Nếu pin hiện tại từ 80%, để trống mức muốn sạc tới.',
+                      'Enter current battery from 0% to 100%. Target needs current battery, must be higher than it and at most 80%. If current battery is 80% or more, leave the target blank.',
                     ),
                   ),
                 if (valid)
