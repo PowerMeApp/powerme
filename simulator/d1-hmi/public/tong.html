@@ -400,7 +400,7 @@
         width: min(100%, 24rem);
         color: var(--gray);
       }
-      .directory-head input {
+      .directory-head :is(input, select) {
         min-width: 0;
         min-height: 44px;
         padding: 0 12px;
@@ -410,9 +410,32 @@
         color: var(--ink);
         font: inherit;
       }
-      .directory-head input:focus-visible {
+      .directory-head :is(input, select):focus-visible {
         outline: 2px solid var(--pm-teal);
         outline-offset: 2px;
+      }
+      .directory-filters {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .directory-filters label:first-child {
+        width: min(100%, 23rem);
+      }
+      .directory-filters label:last-child {
+        width: auto;
+        min-width: 10rem;
+      }
+      .site-head {
+        border-bottom: 1px solid var(--hairline);
+        padding-bottom: 14px;
+      }
+      .site .cp {
+        box-shadow: var(--inset-hi);
+        border: 1px solid var(--hairline-strong);
+      }
+      .site .cp.pending {
+        border-color: var(--pm-warning);
       }
       .site {
         padding: clamp(16px, 3vw, 30px);
@@ -478,10 +501,21 @@
       <div id="err" hidden></div>
       <div class="directory-head">
         <h2>Trụ theo trạm</h2>
-        <label
-          >Tìm trạm hoặc trụ
-          <input id="stationSearch" type="search" placeholder="Tên trạm, mã trụ hoặc serial"
-        /></label>
+        <div class="directory-filters">
+          <label
+            >Tìm trạm hoặc trụ
+            <input id="stationSearch" type="search" placeholder="Tên trạm, mã trụ hoặc serial"
+          /></label>
+          <label
+            >Trạng thái
+            <select id="stationStatus">
+              <option value="">Tất cả</option>
+              <option value="online">Online</option>
+              <option value="pending">Chờ kết nối</option>
+              <option value="offline">Mất kết nối</option>
+            </select>
+          </label>
+        </div>
       </div>
       <p class="directory-empty" id="searchEmpty" role="status" hidden>
         Không tìm thấy trạm hoặc trụ phù hợp.
@@ -603,20 +637,24 @@
 
       function filterDirectory() {
         const query = searchKey($('stationSearch').value);
+        const status = $('stationStatus').value;
         let visible = 0;
         for (const section of $('list').children) {
           const siteMatches = searchKey(section.dataset.site).includes(query);
           let any = false;
           for (const cell of section.lastElementChild.children) {
-            cell.hidden = !siteMatches && !cell.dataset.search.includes(query);
+            cell.hidden =
+              (!siteMatches && !cell.dataset.search.includes(query)) ||
+              (!!status && cell.dataset.status !== status);
             any ||= !cell.hidden;
           }
           section.hidden = !any;
           if (any) visible++;
         }
-        $('searchEmpty').hidden = !query || visible > 0;
+        $('searchEmpty').hidden = (!query && !status) || visible > 0;
       }
       $('stationSearch').addEventListener('input', filterDirectory);
+      $('stationStatus').addEventListener('change', filterDirectory);
 
       function render(d) {
         $('err').hidden = true;
@@ -662,6 +700,7 @@
               el = document.createElement('div');
               el.dataset.cp = st.cpId;
             }
+            el.dataset.status = st.pending ? 'pending' : st.net.state;
             el.dataset.search = searchKey([st.cpId, st.displayCode, st.name, st.address].join(' '));
             place(box, el, i);
             const html = card(st);
