@@ -1,6 +1,6 @@
 @startuml STM-3
 !include _style.iuml
-title STM-3 (System level) - Lifecycle of a Charge Point\ncharge_points.lifecycle - v1.3 - 02/12/2026 - DISABLE / ENABLE from the T177 code (PR #345, d5ac2b8)
+title STM-3 (System level) - Lifecycle of a Charge Point\ncharge_points.lifecycle - v1.3 - 02/12/2026 - From the code at GitHub main 4f5f3d2 (T177, #345)
 
 [*] --> registered
 note left of registered

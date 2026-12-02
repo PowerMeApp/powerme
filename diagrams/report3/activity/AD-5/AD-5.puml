@@ -1,13 +1,13 @@
 @startuml AD-5
 !include _style.iuml
-title AD-5 (System level) - Get station suggestion - v2.0 - 02/12/2026\nTrigger: Driver opens "Station suggestions" - Use cases: UC-CHG-07, UC-CHG-01 - Rules: BR-P32, BR-P39, BR-P41\nFrom the code at GitHub main e16713c (ADR-0023, ADR-0024, ADR-0025)
+title AD-5 (System level) - Get station suggestion - v2.0 - 02/12/2026\nTrigger: Driver opens "Station suggestions" - Use cases: UC-CHG-07, UC-CHG-01 - Rules: BR-P32, BR-P39, BR-P41\nFrom the code at GitHub main 17e5616 (ADR-0023, ADR-0024, ADR-0025, MB-03 #340)
 
 |«person»\nDriver|
 |«software system»\nPowerMe Platform|
 |«external system»\nMap & Routing\nService|
 |«person»\nDriver|
 start
-:Choose a starting point (current location\nor a point on the map), agree to route\nlookup, enter battery % (optional) and\ntarget % (optional, above battery %, at most 100);
+:Choose a starting point (current location\nor a point on the map), agree to route\nlookup, enter battery % (optional) and\ntarget % (optional, above battery %, at most 80);
 |«software system»\nPowerMe Platform|
 :Keep stations compatible with the vehicle\n(connector type, online, status fresh,\nno open fault, active lifecycle);
 :Take at most 6 of them, nearest by\nstraight line from the starting point;
