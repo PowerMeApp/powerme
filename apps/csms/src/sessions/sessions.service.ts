@@ -135,7 +135,17 @@ export class SessionsService {
    * Thẻ `free_vend` không cần tài xế. Không còn thẻ ví (`wallet` bỏ ở migration 0016, T109):
    * thẻ ví cũ thành `online`, chưa gắn tài xế thì Invalid như mọi thẻ online (BR-P23).
    */
-  async authorize(idTag: string): Promise<AuthorizeStatus> {
+  async authorize(idTag: string, chargePointId?: number): Promise<AuthorizeStatus> {
+    // T177 (STM-3 #4): a disabled charge point stays connected but takes no new charge, card or
+    // free vend alike. Legacy lifecycle `offline` counts as in_service (ChargePointLifecyclePolicy).
+    if (chargePointId !== undefined) {
+      const [cp] = await this.db
+        .select({ lifecycle: chargePoints.lifecycle })
+        .from(chargePoints)
+        .where(eq(chargePoints.id, chargePointId))
+        .limit(1);
+      if (!cp || (cp.lifecycle !== 'in_service' && cp.lifecycle !== 'offline')) return 'Invalid';
+    }
     const [card] = await this.db
       .select({
         status: rfidCards.status,

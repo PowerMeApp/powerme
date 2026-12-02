@@ -83,7 +83,8 @@ export class OcppHandlers {
       case 'Authorize': {
         const idTag = (params as AuthorizeRequest).idTag;
         const appStatus = await this.driverCharging?.authorizeAppTag(idTag, ctx);
-        const status = appStatus ?? (await this.sessions.authorize(idTag));
+        // T177: the card path also checks the charge point is in service (app path already does).
+        const status = appStatus ?? (await this.sessions.authorize(idTag, ctx.chargePointId));
         return { idTagInfo: { status } };
       }
       case 'StartTransaction': {

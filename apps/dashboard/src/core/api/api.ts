@@ -12,6 +12,7 @@ import {
   type FetchArgs,
 } from '@reduxjs/toolkit/query/react';
 import type {
+  ChargePointLifecycleResult,
   AddSiteChargePointsRequest,
   AdminSessionDetail,
   AdminSessionPage,
@@ -425,6 +426,18 @@ export const api = createApi({
         method: 'POST',
         body: {},
       }),
+    }),
+    // T177 (STM-3 #4 / #5): take a charge point of the caller's site out of service or return it.
+    setChargePointInService: b.mutation<
+      ChargePointLifecycleResult,
+      { id: string; action: 'disable' | 'enable'; note?: string }
+    >({
+      query: ({ id, action, note }) => ({
+        url: `operator/v1/charge-points/${id}/${action}`,
+        method: 'POST',
+        body: note ? { note } : {},
+      }),
+      invalidatesTags: ['ChargePoint', 'Summary'],
     }),
     // QA-23: manager sửa thông số trụ (kW trụ, loại và kW từng súng) — chỉ DB CSMS.
     updateChargePointSpecs: b.mutation<
@@ -859,6 +872,7 @@ export const {
   useActivateChargePointMutation,
   usePendingActivationQuery,
   useReissueCredentialMutation,
+  useSetChargePointInServiceMutation,
   useUpdateChargePointSpecsMutation,
   useOperatorPricingSitesQuery,
   useOperatorTariffsQuery,

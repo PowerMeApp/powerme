@@ -344,8 +344,8 @@ tách theo bề mặt — refresh token không mang `role`, role đọc lại t�
 | `POST /operator/v1/charge-points/{id}/credential` | operator_staff | UC-OPS-01, BR-P49, TC-F09-13 | **done** · `charge-point-onboarding.ts` → `ChargePointOnboardingService.reissueCredential` | cấp **mật khẩu mới** cho trụ của operator trong token đang `awaiting_connection` (mật khẩu lúc onboard bị mất, hoặc kích hoạt lại cho demo); body rỗng / `{}`, query → 400; trụ không có hoặc của operator khác → 404 `charge_point_not_found`; lifecycle khác → 409 `not_awaiting_connection`; 200 `OnboardResult` (mật khẩu hiện **một lần**, `no-store`, không log; mật khẩu cũ hết hiệu lực) |
 | `POST /operator/v1/charge-points/{id}/simulator` | operator_staff | UC-OPS-01, QA-12 | **done** QA-13 · `charge-point-simulator.ts` · Trí | **chỉ staging**: có `SIMULATOR_HMI_URL` mới tồn tại (không có → 404 như route lạ). Body đúng `{password}` (mật khẩu vừa hiện khi onboard); kiểm với bản băm đã lưu → sai 403 `wrong_password`; trụ của operator khác / không có → 404; chưa onboard → 409 `invalid_lifecycle`. CSMS gửi identity + mật khẩu + cấu hình từ DB (`dc120:120/60`, `ac22:22`) sang simulator HMI `POST /api/stations` (QA-12), trả 200 `{identity, spec}`; simulator đã có trụ → 409 `already_in_simulator`; không gọi được (5 s) → 502 `simulator_unreachable`. Response onboard có thêm `simulator_available: true` khi bật, để màn 19 hiện nút "Nối bằng simulator". Không lưu/log mật khẩu. **QA-16 (OpenAPI 0.5.0):** onboard xong CSMS tự gọi simulator `POST /api/stations/pending` (identity + cấu hình + mã + tên + địa chỉ, **không có mật khẩu**, timeout 3 s) → simulator hiện trụ "Chờ kích hoạt"; người demo nhập mật khẩu ở trang trụ để nối. Response onboard thêm `simulator_pending` (true = simulator đã nhận; false = lỗi/không trả lời, onboard vẫn 201). Route này vẫn giữ: simulator coi nó là kích hoạt trụ đang chờ |
 | `PUT /operator/v1/charge-points/{id}/specs` | operator_staff, **chỉ `manager`** | UC-OPS-01, UC-ADM-03 (phần "update"), QA-23 | **done** QA-23 · `charge-point-specs.ts` · Trí | quản lý của đơn vị sửa thông số trụ của đơn vị mình **trong CSMS** (không gửi lệnh xuống trụ): body `{rated_power_kw?, connectors: [{connector_no, connector_type, max_power_kw}]}` liệt kê **đúng** các súng hiện có (không thêm / bớt súng); `rated_power_kw` bỏ = giữ nguyên, `null` = không rõ; `max_power_kw` `null` = không rõ, nếu có thì ≤ kW trụ. Kỹ thuật viên → 403 `manager_only`; trụ không có / của operator khác → 404 `charge_point_not_found`; lifecycle ngoài `awaiting_connection`/`in_service`/`disabled` → 409 `invalid_lifecycle`; trụ có phiên chưa kết thúc (pending/active/paused/stopping/orphaned) → 409 `session_in_progress`; trụ theo danh mục model (QA-17): kW trụ và loại đầu nối cố định → gửi khác 400 `model_mismatch`, chỉ hạ được kW từng súng; body sai / trường lạ (kể cả `operator_id`) → 400 `invalid_input`; query → 400. 200 `ChargePointSpecs`. Ghi log ai đổi gì (chưa có bảng audit). Chi tiết trụ (`GET …/charge-points/{id}`) có thêm `catalog_model_code` để màn 20 khoá ô theo model. Simulator giữ cấu hình lúc onboard cho tới khi thêm lại |
-| `POST /operator/v1/charge-points/{id}/disable` | operator_staff | STM-3 #4, ADR-0016 | planned · Ân | chỉ có `ChargePointLifecyclePolicy`, chưa có service ghi DB |
-| `POST /operator/v1/charge-points/{id}/enable` | operator_staff | STM-3 #5 | planned · Ân | |
+| `POST /operator/v1/charge-points/{id}/disable` | operator_staff | UC-OPS-02, STM-3 #4, ADR-0016 | **done** T177 · `charge-point-onboarding.ts` · Ân | `in_service → disabled` (lifecycle cũ `offline` tính như `in_service`). Body `{note?}` (1…500 ký tự, chỉ ghi log CSMS — chưa có bảng lịch sử lifecycle); trường lạ / note rỗng → 400 `invalid_input`. Trụ không có / trạm khác / Operator khác → 404 `charge_point_not_found`; sai trạng thái → 409 `invalid_transition`; trụ có phiên chưa kết thúc (pending/active/paused/stopping/orphaned) hoặc lệnh bắt đầu từ app/dashboard đang chờ (`driver_charge_intents` chưa nhả súng) → 409 `session_running`. Khoá các súng rồi khoá trụ (cùng thứ tự với lệnh bắt đầu). 200 `LifecycleResult`. Trụ `disabled` vẫn được nối OCPP (`mayConnect`) nhưng tài xế không thấy trong tìm trạm, không tra được mã in / QR, `POST /charges` và lệnh bắt đầu từ dashboard → 409 `connector_unavailable`; quẹt thẻ RFID (kể cả free vend) → OCPP `Authorize` trả `Invalid`. Không gửi `ChangeAvailability` xuống trụ (A2), nên trụ tự cho sạc bằng danh sách thẻ cục bộ / lúc mất mạng thì CSMS vẫn ghi nhận phiên (ADR-0012) |
+| `POST /operator/v1/charge-points/{id}/enable` | operator_staff | UC-OPS-02, STM-3 #5 | **done** T177 · `charge-point-onboarding.ts` · Ân | `disabled → in_service`; body, 400 / 404 / 409 `invalid_transition` như `disable`. 200 `LifecycleResult` |
 | `GET /admin/v1/network/charge-points` | admin | UC-ADM-07, BR-P38/P39, Table 5 #31 | **implemented** FE-18 · Nghĩa · `admin-network.ts` | màn 31: trụ của mọi operator (trừ dữ liệu lab), cùng trường trực tiếp như `GET /operator/v1/charge-points` (súng, Offline, `status_quality`) + `operator {id, legal_name}` + `open_faults {total, top_severity}`; lọc như màn 18 + `operator_id`; chưa có uptime / utilisation (BR-P43, chờ API metrics) |
 | `GET /admin/v1/charge-points` | admin | UC-ADM-03, UC-ADM-07, FR-15 | **partial** BE-44 · `charge-point-onboarding.ts` · Trí | đã làm: `lifecycle`, `q` (tiền tố số seri, mã trụ hoặc model, không phân biệt hoa thường, ≤ 48 ký tự), `page`/`page_size`, mới nhất trước, `RegistryChargePoint` (kèm operator, site; không bao giờ có băm/mật khẩu); chưa làm: `operator_id` (→ 400 `invalid_input`); màn 29 (FE-15) lọc theo `lifecycle`, ô tìm số seri, mục "Chờ đưa vào vận hành" |
 | `POST /admin/v1/charge-points` | admin | UC-ADM-03 | T172 | `{serial_number, model_code, site_id}`. Admin có thể đăng ký lại seri cũ còn registered chưa gán site. Trả 201 với site, operator, model. Seri đã gán → 409. |
@@ -814,6 +814,10 @@ sửa thành 8 đã chạy, nên đã chạy 34 → 42, planned 24 → 18. Opera
 02/12 (T209 gộp với QA-29 của Trí, OpenAPI 0.15.0): `PUT /operator/v1/tariffs?site_id=` trở lại cho Operator,
 chỉ cho trạm của mình (biểu giá riêng của trạm); biểu chung vẫn do Admin. 85 → 86, đã chạy 42 → 43,
 Operator 37 → 38. Chưa đếm lại hai route QA-29 (`assignment-options`, `fault-reports/{id}/reject`).
+Bảng dưới chưa sửa theo dòng này (còn 85 / 42); sửa ở T177.
+
+02/12 (T177, OpenAPI 0.16.0): `POST /operator/v1/charge-points/{id}/disable` và `…/enable` planned → done.
+Vẫn 86 endpoint; dòng "Biểu giá & khuyến mãi" 8 → 9 (bản QA-29 ở trên), đã chạy 43 → 45, planned 18 → 16.
 
 **86 endpoint** (bản 02/12 trước QA-29: 85; trước T209: 83; bản 01/12 trước T189: 81; bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
 công khai — hai route công khai duy nhất), 41 dưới `/api/operator/v1`, 40 dưới `/api/admin/v1`. So
@@ -822,17 +826,17 @@ với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 | Nhóm | Tổng | đã chạy | console | service | in progress | planned |
 |---|---|---|---|---|---|---|
 | Đăng nhập, refresh & `/me` | 4 | 4 | 0 | 0 | 0 | 0 |
-| Onboarding & sổ trụ | 10 | 4 | 0 | 0 | 0 | 6 |
+| Onboarding & sổ trụ | 10 | 6 | 0 | 0 | 0 | 4 |
 | Giám sát & lệnh | 7 | 3 | 2 | 0 | 0 | 2 |
 | Sự cố | 7 | 3 | 4 | 0 | 0 | 0 |
 | Phiên, đối soát, T72 | 15 | 0 | 3 | 9 | 2 | 1 |
-| Biểu giá & khuyến mãi | 8 | 8 | 0 | 0 | 0 | 0 |
+| Biểu giá & khuyến mãi | 9 | 9 | 0 | 0 | 0 | 0 |
 | Doanh thu & giao dịch | 6 | 6 | 0 | 0 | 0 | 0 |
 | Tài khoản & role | 8 | 0 | 0 | 0 | 0 | 8 |
 | Thẻ RFID | 3 | 3 | 0 | 0 | 0 | 0 |
 | Tổng quan nền tảng | 5 | 0 | 5 | 0 | 0 | 0 |
 | Ngoại lệ thanh toán | 12 | 11 | 0 | 0 | 0 | 1 |
-| **Cộng** | **85** | **42** | **14** | **9** | **2** | **18** |
+| **Cộng** | **86** | **45** | **14** | **9** | **2** | **16** |
 
 ## 4. Doanh thu theo BR-P46
 
@@ -1160,8 +1164,8 @@ sửa test.
 | 7 | `POST /api/operator/v1/charge-points/{id}/activate` | 401 | 403 | ✓ | 403 | implemented (BE-44) |
 | 8 | `GET /api/operator/v1/charge-points/{chargePointId}` | 401 | 403 | ✓ | 403 | implemented (FE-05) |
 | 9 | `GET /api/operator/v1/charge-points/{chargePointId}/metrics` | 401 | 403 | ✓ | 403 | planned |
-| 10 | `POST /api/operator/v1/charge-points/{chargePointId}/disable` | 401 | 403 | ✓ | 403 | planned |
-| 11 | `POST /api/operator/v1/charge-points/{chargePointId}/enable` | 401 | 403 | ✓ | 403 | planned |
+| 10 | `POST /api/operator/v1/charge-points/{chargePointId}/disable` | 401 | 403 | ✓ | 403 | implemented (T177) |
+| 11 | `POST /api/operator/v1/charge-points/{chargePointId}/enable` | 401 | 403 | ✓ | 403 | implemented (T177) |
 | 12 | `GET /api/admin/v1/charge-points` | 401 | 403 | 403 | ✓ | partial (BE-44) |
 | 13 | `POST /api/admin/v1/charge-points` | 401 | 403 | 403 | ✓ | implemented (BE-44) |
 | 14 | `GET /api/admin/v1/charge-points/{chargePointId}` | 401 | 403 | 403 | ✓ | planned |
@@ -1287,7 +1291,7 @@ chưa giao trạm → 403 `site_not_assigned` trên mọi route `/api/operator/v
 | `GET /revenue`, `GET /revenue.csv` | chỉ trạm mình; `site_id` khác → 404 |
 | `GET /tariffs`, `PUT /tariffs?site_id=` | xem biểu chung của đơn vị và biểu của trạm mình; ghi **chỉ biểu riêng của trạm mình** (QA-29 của Trí: trạm có biểu riêng đang hiệu lực thì dùng, không thì biểu chung); `site_id` trạm khác → 404 |
 | `GET /promotions`, `POST …/reject` báo cáo chờ | khuyến mãi theo đơn vị, chỉ xem; từ chối báo cáo tài xế chỉ trên trụ của trạm mình (QA-29) |
-| T177 `disable` / `enable` (khi có) | trụ của trạm mình |
+| `POST /charge-points/{id}/disable`, `…/enable` (T177) | trụ của trạm mình, khác → 404 |
 
 Admin: `POST /admin/v1/users` với `role = operator_staff` bắt buộc `site_id`; `PATCH /admin/v1/users/{id}`
 đổi hoặc bỏ trạm; `GET /admin/v1/users` trả `site_id`, `site_code`. Một trạm đã có tài khoản → 409
