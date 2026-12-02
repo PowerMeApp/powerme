@@ -982,6 +982,7 @@ textarea.input {
 .site-picker-map {
   position: relative;
   height: 320px;
+  flex-shrink: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-input);
   overflow: hidden;
