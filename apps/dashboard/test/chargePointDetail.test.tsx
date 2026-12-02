@@ -230,7 +230,7 @@ it('WP3 shows persistent RFID stop reason and held amount beyond recent commands
   expect(region.getByText('Đã hết lượt tự động dừng')).toBeInTheDocument();
   expect(region.getByText('Chạm ngưỡng credit')).toBeInTheDocument();
   expect(region.getByText('200.000 ₫')).toBeInTheDocument();
-  expect(region.getByText('881')).toBeInTheDocument();
+  expect(region.getByText('#881')).toBeInTheDocument();
 });
 
 describe('QA-23 sửa thông số trụ (chỉ quản lý)', () => {
