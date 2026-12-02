@@ -1,6 +1,6 @@
 @startuml STM-5
 !include _style.iuml
-title STM-5 (System level) — Status of a CreditAccount\ncredit_accounts.status · v1.2 · 27/11/2026
+title STM-5 (System level) - Status of a CreditAccount\ncredit_accounts.status - v2.0 - 02/12/2026 - From the code at GitHub main e16713c
 
 [*] --> active
 note left of active
@@ -10,26 +10,31 @@ note left of active
 end note
 active --> in_shortfall : session debited [balance < 0]\n/ block new app-billed sessions
 in_shortfall : top-up credited [balance < 0]\n/ reduce shortfall
-in_shortfall --> active : top-up credited\n[balance ≥ 0]
-active -[dashed]-> closed : «planned» Driver closes the account (UC-ACC-02, T162)\n[no running or unsettled session (app or RFID),\nno open top-up, balance ≥ 0]\n/ refund unused credit (closure refunds, STM-10),\nwrite off the non-refundable rest, forfeit points,\nblock linked RFID cards (STM-8), disable login
+in_shortfall --> active : top-up credited\n[balance >= 0]
+active --> closed : Driver closes the account (UC-ACC-02, T162)\n[no blocker: balance >= 0, no top-up pending,\nno running or unsettled session (app or RFID),\nno open refund request (refund_open), no RFID hold]\n/ positive balance: refund (default, closure refunds, STM-10)\nor waive with confirmation (waive_balance);\nwrite off the non-refundable rest, forfeit points,\nblock linked RFID cards (STM-8), close login
 closed --> [*]
 note right of in_shortfall
   Closing is refused while the balance
   is negative (in_shortfall).
 end note
 note right of closed
-  Not in code yet: no operation sets
-  status = closed on main (27/11/2026);
-  the ledger already treats a closed
-  account as terminal (no debit, no
-  settlement: account_closed, T158).
+  Built: AccountClosureService
+  (T162, PRs #292 and #293; app T201).
+  One transaction
+  after locking the account; a repeated
+  request returns the earlier result.
+  Blocker codes (409 account_closure_blocked):
+  negative_balance, top_up_pending,
+  session_unsettled, refund_open, rfid_hold.
+  A closed account is terminal: no debit,
+  no settlement (account_closed, T158).
   "Unsettled" includes a stopped RFID
   session that has no charging
   statement yet (csms_billed).
   Refunds are created by the system
   at closure (requested_by empty);
   the Driver first sees a preview of the
-  refundable and non-refundable amounts
+  refundable, non-refundable and waived amounts
   and the points forfeited.
 end note
 @enduml

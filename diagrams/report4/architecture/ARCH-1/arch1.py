@@ -1,4 +1,4 @@
-# ARCH-1 — UML 2.5 component diagram of the PowerMe Platform (hand-placed SVG)
+# ARCH-1 - UML 2.5 component diagram of the PowerMe Platform (hand-placed SVG)
 import html, math
 W, H = 1900, 1350
 e = lambda s: html.escape(s)
@@ -76,30 +76,30 @@ def port(x, y):
 
 # ---------------- frame and title
 out.append(f'<rect width="{W}" height="{H}" fill="white"/>')
-T(40, 44, "ARCH-1 (Software level) — UML component diagram of the PowerMe Platform", 22, "bold", "start")
-T(40, 68, "One deployable component (CSMS back end) with its internal components, ports, provided and required interfaces, and the clients and external systems it is assembled with · v2.2 · 10/11/2026", 13, anchor="start", fill=GREY)
+T(40, 44, "ARCH-1 (Software level) - UML component diagram of the PowerMe Platform", 22, "bold", "start")
+T(40, 68, "One deployable component (CSMS back end) with its internal components, ports, provided and required interfaces, and the clients and external systems it is assembled with - v3.0 - 02/12/2026 - from the code at GitHub main e16713c", 13, anchor="start", fill=GREY)
 
 # ---------------- CSMS (outer component)
 X0, Y0, X1, Y1 = 420, 78, 1400, 1020
 out.append(f'<rect x="{X0}" y="{Y0}" width="{X1-X0}" height="{Y1-Y0}" rx="6" fill="#F6F8FA" stroke="#2C3E50" stroke-width="2.2"/>')
 icon(X1 - 8, Y0 + 8, "#2C3E50")
 T((X0 + X1) / 2, Y0 + 22, "«component»", 12, fill=GREY)
-T((X0 + X1) / 2, Y0 + 41, "CSMS back end  [NestJS 12 · Node.js 24 · modular monolith, ADR-0002]", 15, "bold")
+T((X0 + X1) / 2, Y0 + 41, "CSMS back end  [NestJS 12, Node.js 24, modular monolith, ADR-0002]", 15, "bold")
 
 # ---------------- internal components
-comp("drv", 470, 200, 200, 80, "driver-api", "api", sub=["/api/driver/v1: search, places,", "route (#98); charge «planned»"])
-comp("usr", 470, 350, 200, 78, "users", "platform", sub=["accounts, roles (driver JWT", "check is in driver-api, #98)"], planned=True)
-comp("opr", 470, 490, 200, 80, "operator-api", "api", sub=["REST for dashboard / console"], planned=True)
+comp("drv", 470, 200, 200, 80, "driver", "api", sub=["/api/driver/v1: auth, charges,", "top-ups, road search, navigation"])
+comp("usr", 470, 350, 200, 78, "users", "platform", sub=["staff login (dashboard JWT),", "roles guard, account status"])
+comp("opr", 470, 490, 200, 80, "operator-api", "api", sub=["/api/operator/v1, /api/admin/v1"])
 comp("ocpp", 470, 760, 200, 100, "ocpp-gateway", "network", sub=["OCPP 1.6J server, epochs,", "message log, replay detector"])
-comp("sug", 790, 185, 210, 75, "suggestions", "platform", sub=["smart ranking (#98);", "time left «planned»"])
+comp("sug", 790, 185, 210, 75, "suggestions", "platform", sub=["smart ranking, road nearest,", "time left (in sessions)"])
 comp("ses", 790, 330, 210, 90, "sessions", "charging", sub=["STM-1, start / stop,", "settlement job"])
 comp("rec", 790, 500, 210, 75, "reconciliation", "charging", sub=["replay, gaps, conflicts (RQ1)"])
 comp("sta", 790, 640, 210, 90, "stations", "network", sub=["charge points, onboarding,", "faults (STM-3, STM-6)"])
-comp("tar", 1120, 175, 230, 60, "tariffs", "billing", sub=["time-of-day prices"], planned=True)
-comp("bil", 1120, 290, 230, 190, "billing", "billing", sub=["in code: Charging Credit ledger,", "loyalty earn, STM-4 / STM-10;", "«planned»: top-ups, refunds,", "e-invoices, revenue report"])
+comp("tar", 1120, 175, 230, 60, "tariffs", "billing", sub=["3 time bands per site (in sessions)"])
+comp("bil", 1120, 290, 230, 190, "billing", "billing", sub=["Charging Credit ledger, loyalty,", "top-ups (VNPay, QueryDR),", "refunds (manual), e-invoices", "(SePay), account closure,", "session correction"])
 comp("db", 1110, 870, 135, 70, "db", "platform", sub=["Drizzle ORM"])
-comp("job", 1255, 870, 135, 70, "jobs", "platform", sub=["DB polling (D7)"])
-comp("con", 470, 600, 200, 80, "console", "api", sub=["operator HTTP :3000,", "loopback, no login yet"])
+comp("job", 1255, 870, 135, 70, "jobs", "platform", sub=["scheduler + DB jobs"])
+comp("con", 470, 600, 200, 80, "console", "api", sub=["demo console /api/admin/*,", "no login, SSH tunnel only"])
 T(1250, 962, "used by every module (uses not drawn)", 11, fill=GREY, style="italic")
 
 # vertical hop support: redefine poly to hop on either orientation
@@ -130,7 +130,6 @@ def assembly(req, prov, at, direction, name, proto=None, lab=(0, 24), anchor="mi
 assembly([(670, 222), (720, 222)], [(790, 222), (733, 222)], (733, 222), 'right', "IStationSearch", lab=(0, -14))
 assembly([(670, 262), (745, 262), (745, 288)], [(790, 372), (745, 372), (745, 301)], (745, 301), 'down', "IChargingControl", lab=(-12, 4), anchor="end")
 assembly([(560, 200), (560, 150), (900, 150)], [(1120, 305), (1090, 305), (1090, 150), (913, 150)], (913, 150), 'right', "ICreditAccount", lab=(0, -12))
-assembly([(540, 280), (540, 307)], [(540, 350), (540, 320)], (540, 320), 'down', "IAuth", lab=(14, 4), anchor="start")
 assembly([(540, 490), (540, 463)], [(540, 428), (540, 450)], (540, 450), 'up', "IAuth", lab=(14, 4), anchor="start")
 assembly([(1000, 350), (1047, 350)], [(1120, 350), (1060, 350)], (1060, 350), 'right', "ISettlement", lab=(0, -14))
 assembly([(895, 420), (895, 447)], [(895, 500), (895, 460)], (895, 460), 'down', "IReconcile", lab=(14, 4), anchor="start")
@@ -147,7 +146,7 @@ def ext(x, y, w, h, name, stereo, sub=None, dom="external", planned=False):
     comp(name, x, y, w, h, name, dom, stereo, sub, planned)
 # left: clients and charge point
 ext(20, 195, 230, 90, "Driver App", "«component»", ["Flutter, Android / iOS"], "client")
-ext(20, 480, 230, 100, "Operator Dashboard &\nAdmin Console", "«component»", ["React + Vite, browser"], "client", planned=True)
+ext(20, 480, 230, 100, "Operator Dashboard &\nAdmin Console", "«component»", ["React + Vite, browser"], "client")
 ext(20, 760, 230, 110, "Charge Point", "«external system»", ["D1 / YJ-EU, OCPP 1.6J", "(simulator in tests)"])
 def left_provided(y, inner_x, name, proto):    # CSMS provides at a left port; client requires
     port(420, y); poly([(427, y), (inner_x, y)]); poly([(413, y), (348, y)]); ball(340, y)
@@ -157,35 +156,30 @@ left_provided(530, 470, "IOperatorAPI", "HTTPS / JSON")
 left_provided(790, 470, "IOcppCentralSystem", "OCPP 1.6J over WSS")
 # console: provided on a loopback port only (no client assembled; Iteration 1)
 port(420, 640); poly([(427, 640), (470, 640)]); poly([(413, 640), (348, 640)]); ball(340, 640)
-label(335, 620, "IConsole", None); T(335, 666, "HTTP, 127.0.0.1 only", 10.5, fill=GREY)
+label(335, 620, "IConsole", None); T(335, 666, "HTTP, SSH tunnel only", 10.5, fill=GREY)
 # CSMS requires the charge point's interface (remote commands)
 port(420, 845); poly([(427, 845), (470, 845)]); poly([(413, 845), (353, 845)]); socket(340, 845, 'left'); poly([(250, 845), (332, 845)]); ball(340, 845)
 label(335, 872, "IOcppChargePoint", None); T(335, 886, "remote start / stop / reset", 10.5, fill=GREY)
 # right: external systems used by billing
 ext(1560, 265, 290, 125, "Payment Gateway", "«external system»", ["VNPay sandbox"])
-ext(1560, 425, 290, 70, "E-Invoice Provider", "«external system»", ["licensed provider, sandbox"])
-ext(1560, 530, 290, 70, "Push Notification Service", "«external system»", ["FCM"])
+ext(1560, 425, 290, 70, "E-Invoice Provider", "«external system»", ["SePay e-invoice, sandbox"])
 def right_required(y, inner_pts, name, proto, ext_x=1560):   # CSMS requires at a right port; external provides
     port(1400, y); poly(inner_pts + [(1393, y)]); poly([(1407, y), (1467, y)]); socket(1480, y, 'right')
     poly([(ext_x, y), (1488, y)]); ball(1480, y); label(1480, y - 18, name, None); T(1480, y + 26, proto, 10.5, fill=GREY)
 def right_provided(y, inner_pts, name, proto, ext_x=1560):   # CSMS provides at a right port; external requires
     port(1400, y); poly(inner_pts + [(1393, y)]); poly([(1407, y), (1472, y)]); ball(1480, y)
     poly([(ext_x, y), (1494, y)]); socket(1480, y, 'left'); label(1480, y - 18, name, None); T(1480, y + 26, proto, 10.5, fill=GREY)
-right_required(295, [(1350, 295)], "IPaymentGateway", "pay, query, refund")
+right_required(295, [(1350, 295)], "IPaymentGateway", "payment URL, QueryDR")
 right_provided(365, [(1350, 365)], "IPaymentNotification", "signed IPN")
 right_required(460, [(1350, 425), (1372, 425), (1372, 460)], "IEInvoice", "issue, adjust")
-right_required(565, [(1350, 465), (1385, 465), (1385, 565)], "IPushNotification", "HTTPS")
 # top: map and routing for suggestions
-ext(815, -30, 300, 70, "Vietmap Maps API v4", "«external system»", ["map & routing: places, route (#98)"])
+ext(815, -30, 300, 70, "Vietmap Maps API v4", "«external system»", ["places, road route, navigation"])
 port(965, 78); poly([(965, 185), (965, 85)]); poly([(965, 71), (965, 66)]); socket(965, 58, 'up'); poly([(965, 40), (965, 50)]); ball(965, 58)
 T(985, 62, "IRouting", 12, "bold", "start")
 # bottom: database and job queue
-ext(1070, 1080, 210, 75, "PostgreSQL 16", "«external system»", ["44 tables, partitions"])
-ext(1295, 1080, 215, 75, "Redis 7.4", "«external system»", ["BullMQ queue"], planned=True)
+ext(1070, 1080, 210, 75, "PostgreSQL 16", "«external system»", ["51 tables, partitions"])
 port(1177, 1020); poly([(1177, 940), (1177, 1013)]); poly([(1177, 1027), (1177, 1037)]); socket(1177, 1050, 'down'); poly([(1177, 1080), (1177, 1058)]); ball(1177, 1050)
 T(1165, 1054, "ISQL", 12, "bold", "end")
-port(1322, 1020); poly([(1322, 940), (1322, 1013)], dash="6 4"); poly([(1322, 1027), (1322, 1037)], dash="6 4"); socket(1322, 1050, 'down'); poly([(1375, 1080), (1375, 1068), (1322, 1068), (1322, 1058)], dash="6 4"); ball(1322, 1050)
-T(1340, 1054, "IJobQueue «planned»", 12, "bold", "start")
 
 # ---------------- legend
 LX, LY = 20, 1060
@@ -198,12 +192,11 @@ T(LX + 330, LY + 54, "ball inside socket = assembly connector", 12, anchor="star
 for i, (k, n) in enumerate([("api", "API adapters"), ("network", "charge-point network"), ("charging", "charging sessions"), ("billing", "billing & pricing"), ("platform", "platform services")]):
     fx = LX + 640 + (i // 3) * 0; fy = LY + 30 + i * 18
     fill, col = DOM[k]; out.append(f'<rect x="{fx}" y="{fy-11}" width="22" height="14" fill="{fill}" stroke="{col}" stroke-width="1.4"/>'); T(fx + 30, fy, n, 11.5, anchor="start")
-out.append(f'<rect x="{LX+640}" y="{LY+109}" width="22" height="12" fill="white" stroke="{GREY}" stroke-width="1.4" stroke-dasharray="5 3"/>'); T(LX + 670, LY + 119, "«planned»: designed, not in code yet", 11.5, anchor="start")
-T(W - 30, 1200, "Owner: Trần Đức Ân (WP1) with Ngô Văn Minh Trí (WP2) · names = PKG-1 modules (GitHub main 0ba20c4) · deployment view: ARCH-2", 11, fill=GREY, anchor="end")
+T(W - 30, 1200, "Owner: Tran Duc An (WP1) with Ngo Van Minh Tri (WP2) - names = PKG-1 modules (GitHub main e16713c) - no SSE, push or job queue in the build - deployment view: ARCH-2", 11, fill=GREY, anchor="end")
 
 body = "\n".join(out)
 svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">\n<rect width="{W}" height="{H}" fill="white"/>\n'
 # title stays at the top, everything else is shifted down by 110
 title_end = body.index('<rect x="420"')
 svg += body[:title_end] + f'<g transform="translate(0,125)">' + body[title_end:] + '</g></svg>'
-open('ARCH-1.svg', 'w').write(svg)
+open('ARCH-1.svg', 'w', encoding='utf-8').write(svg)
