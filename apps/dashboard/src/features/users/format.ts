@@ -35,6 +35,12 @@ export function userError(err: unknown): string {
       return 'Số điện thoại đã được dùng cho tài khoản khác';
     case 'operator_not_found':
       return 'Không tìm thấy đơn vị vận hành này';
+    case 'site_has_operator':
+      return 'Trạm này đã có tài khoản Operator';
+    case 'site_of_other_operator':
+      return 'Trạm thuộc đơn vị vận hành khác';
+    case 'site_not_found':
+      return 'Không tìm thấy trạm này';
     case 'role_change_not_allowed':
       return 'Không đổi được vai trò của tài xế';
     case 'cannot_change_own_role':

@@ -731,6 +731,26 @@ export const api = createApi({
       },
       providesTags: ['User'],
     }),
+    // T210 (BR-P58): every Operator account with its site, for the site list, the station page and
+    // "Tạo trạm" (all pages of 100, joined by site_id in the browser). `adminUser` re-reads one
+    // account just before a PATCH site_id, since the CSMS moves an account off its old site silently.
+    operatorAccounts: b.query<UserAccount[], void>({
+      async queryFn(_arg, _api, _options, baseQuery) {
+        const items: UserAccount[] = [];
+        for (let page = 1; page <= 50; page++) {
+          const r = await baseQuery(
+            `admin/v1/users?role=operator_staff&page=${page}&page_size=100`,
+          );
+          if (r.error) return { error: r.error };
+          const data = r.data as UserAccountPage;
+          items.push(...data.items);
+          if (!data.items.length || items.length >= data.total) break;
+        }
+        return { data: items };
+      },
+      providesTags: ['User'],
+    }),
+    adminUser: b.query<UserAccount, string>({ query: (id) => `admin/v1/users/${id}` }),
     createUser: b.mutation<UserAccount, CreateStaffUserRequest>({
       query: (body) => ({ url: 'admin/v1/users', method: 'POST', body }),
       invalidatesTags: ['User', 'AdminSummary'],
@@ -894,6 +914,8 @@ export const {
   useFailRefundMutation,
   useRedoRefundMutation,
   useAdminUsersQuery,
+  useOperatorAccountsQuery,
+  useLazyAdminUserQuery,
   useCreateUserMutation,
   useUpdateUserMutation,
   useSetUserRoleMutation,
