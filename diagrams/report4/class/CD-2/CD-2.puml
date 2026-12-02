@@ -2,86 +2,116 @@
 !include ../_style.iuml
 skinparam nodesep 35
 skinparam ranksep 50
-title CD-2 (Software level, CSMS billing) — Class diagram of WF-02: top-up, payment, e-invoice, refunds\nbilling partly in code (CreditLedgerService, LoyaltyService, TopUp / Refund state machines; other classes «planned»), tables in migrations 0003 / 0015 · Behaviour: SD-2a…2f · State: STM-4, 5, 7, 10
-footer Owner: Lê Bảo Khang (WP5) · v3.1 · 27/11/2026 (+ RfidCreditHold) · manual refund (decision D-AC): refund sending, retries and VnpayAdapter.refund removed, Admin refund operations added · v2.2 (23/11) + livePoints, expireDueForAccount, claim counter (T124, T129) · v0.3 (28/10) + RefundService, Refund, InvoiceAdjustment, EInvoiceProviderAdapter (ERD v1.1, R8) · main members only
+title CD-2 (Software level, CSMS billing) - Class diagram of WF-02: top-up, payment, e-invoice, refunds, account closure, session correction\nFrom apps/csms/src at GitHub main e16713c (billing, driver, operator-api) - Behaviour: SD-2a...2f - State: STM-4, 5, 7, 10
+footer \nOwner: Le Bao Khang (WP5) - v4.0 - 02/12/2026 - all classes in code; names = code; main members only; route modules are plain node:http (no NestJS controllers)\nv3.1 (27/11) billing partly in code - manual refund (decision D-AC): no refund call to VNPay - v0.3 (28/10) + RefundService, Refund, InvoiceAdjustment, EInvoiceProviderAdapter
 
-package "controllers" {
-  class TopUpController <<controller>> {
-    + create(dto : CreateTopUpDto, key : string) : TopUpView
-    + get(topUpId : number) : TopUpView
+package "routes (HTTP)" {
+  class TopUpRoutes <<route>> {
+    driver/top-ups.http
+    + POST /top-ups (Idempotency-Key) : TopUpView
+    + GET /top-ups/{id} : TopUpView
   }
-  class VnpayIpnController <<controller>> {
-    + handleIpn(query : VnpayIpn) : IpnResponse
+  class VnpayIpnRoute <<route>> {
+    billing/vnpay-ipn.http
+    + GET /billing/vnpay/ipn : IpnReply
   }
-  class AdminBillingController <<controller>> {
-    + createRefund(topUpId : number, kind : RefundKind) : RefundView
-    + confirmRefund(refundId : number, refundNo : string) : RefundView
-    + markRefundFailed(refundId : number, reason : string) : RefundView
-    + retryRefund(refundId : number) : RefundView
-    + retryInvoice(invoiceId : number) : void
+  class AdminBillingRoutes <<route>> {
+    operator-api/admin-billing, admin-sessions
+    + refund_top_up, refund_late, refund_confirm,
+      refund_fail, refund_redo, recheck, invoice_retry,
+      exception_reviewed, conflict_review, exceptions
+    + POST /sessions/{id}/corrections
   }
-  class AccountClosureController <<controller>> {
-    + preview() : ClosurePreview
-    + requestClosure() : ClosureView
+  class AccountClosureRoute <<route>> {
+    driver/account-closure.http
+    + GET /me/account/close-preview : ClosurePreview
+    + POST /me/account/close {waive_balance?} : ClosureResult
   }
 }
 
 package "services" {
   class TopUpService <<component>> {
-    + create(driverId : number, dto : CreateTopUpDto, key : string) : TopUp
-    + applyPaymentResult(ipn : VnpayIpn) : IpnCode
-    + onPendingTimeout(topUpId : number) : void
-    + refund(topUpId : number, adminId : number) : Refund
-    + refundLatePayment(topUpId : number, adminId : number) : Refund
+    + quote(driverId : number, amountVnd : number) : TopUpQuote
+    + create(driverId : number, key : string, input : CreateTopUpInput, ip : string) : TopUpView
+    + applyPaymentResult(params : VnpayParams) : IpnReply
+    + onPendingTimeout(row) : void
+    + recheckTopUp(topUpId : number) : RecheckResult
+    + refund(topUpId : number, adminId : number) : RefundDecision
+    + refundLatePayment(topUpId : number, adminId : number) : RefundDecision
+    + markConflictReviewed(conflictId : number, adminId : number, note : string) : ConflictReviewed
   }
   class CreditLedgerService <<component>> {
-    + post(accountId : number, type : CreditTransactionType, amountVnd : number, ref : LedgerRef) : CreditTransaction
+    + post(c, accountId : number, type : CreditTransactionType, amountVnd : number, ref : LedgerRef) : PostedEntry
+    + getBalance(accountId : number) : number
+    + ensureAccounts(driverId : number, c) : {creditAccountId, loyaltyAccountId}
   }
   class LoyaltyService <<component>> {
     + livePoints(driverId : number, asOf : Date) : number
-    + redeemForTopUp(topUp : TopUp) : void
-    + restoreForTopUp(topUp : TopUp) : void
-    + forfeitOnClosure(driverId : number) : number
+    + earnForSession(tx, driverId : number, sessionId : number, points : number) : EarnResult
+    + redeemForTopUp(...) : RedeemResult
+    + restoreForTopUp(...) : RestoreResult
     + expireDueForAccount(accountId : number, now : Date) : void
+    + forfeitOnClosure(c, driverId : number) : number
+    + reverseForSessionCorrection(tx, driverId, sessionId, share) : SessionReversalResult
   }
   class RefundService <<component>> {
-    + create(topUpId : number, kind : RefundKind, amountVnd : number, requestedBy : number [0..1]) : Refund
-    + confirmDone(refundId : number, gatewayRefundNo : string, adminId : number) : Refund
-    + markFailed(refundId : number, reason : string, adminId : number) : Refund
-    + redo(refundId : number, adminId : number) : Refund
+    + create(c, input : {topUpId, kind, amountVnd, requestedBy [0..1]}) : number
+    + confirmDone(refundId : number, gatewayRefundNo : string, adminId : number) : RefundConfirmed
+    + markFailed(refundId : number, reason : string, adminId : number) : RefundMarkedFailed
+    + redo(refundId : number, adminId : number) : RefundRedone
   }
   class EInvoiceService <<component>> {
-    + requestForTopUp(topUp : TopUp) : EInvoice
+    + requestForTopUp(c, topUpId : number) : {id, created}
+    + adjustForRefund(c, refundId : number) : {id, created}
     + issue(invoiceId : number) : void
-    + adjustForRefund(refund : Refund) : InvoiceAdjustment
+    + adminRetry(invoiceId : number, adminId : number) : AdminRetryResult
+  }
+  class InvoiceAdjustmentService <<component>> {
+    + issue(adjustmentId : number) : void
+    + adminRetryAdjustment(adjustmentId : number, adminId : number) : AdjustmentRetryResult
   }
   class AccountClosureService <<component>> {
     + previewClosure(driverId : number) : ClosurePreview
-    + requestClosure(driverId : number) : CreditAccount
+    + requestClosure(driverId : number, opts : {waiveBalance}) : RequestClosureOutcome
+  }
+  class SessionCorrectionService <<component>> {
+    + correct(input : {sessionId, adminUserId, amountVnd, note, idempotencyKey}) : SessionCorrectionOutcome
+  }
+  class BillingExceptionsQuery <<component>> {
+    + list(limit) : BillingExceptions
+    + listRefunds(statuses, limit) : RefundQueue
   }
 }
 
 package "adapters" {
   class VnpayAdapter <<port>> {
-    + buildPaymentUrl(topUp : TopUp, amountVnd : number) : string
-    + queryTransaction(ref : string) : GatewayStatus
+    + buildPaymentUrl(topUp : PaymentUrlTopUp, ipAddr : string) : string
+    + verifyIpn(params : VnpayParams) : boolean
+    + queryTransaction(topUp : QueryTopUp) : QueryResult
   }
-  class EInvoiceProviderAdapter <<port>> {
-    + createInvoice(data : InvoiceData) : string
-    + createAdjustment(data : AdjustmentData) : string
+  interface EInvoiceProviderAdapter <<port>> {
+    + createInvoice(input : EInvoiceInput) : ProviderResult
+    + adjustInvoice(input : EInvoiceAdjustmentInput) : ProviderResult
   }
+  class SepayEInvoiceProvider <<adapter>> {
+    + downloadPdf(ref : string) : Buffer
+  }
+  class StubEInvoiceProvider <<adapter>>
 }
 
 package "entities (tables)" {
   class CreditAccount <<entity>> {
     + balanceVnd : number
     + status : active | in_shortfall | closed
+    + closedAt : Date [0..1]
   }
   class CreditTransaction <<entity>> {
     + entryNo : number
     + transactionType : top_up | session_debit | refund | adjustment | reservation_fee
+    + adjustmentReason : manual | closure_non_refundable | closure_waiver | session_correction [0..1]
     + amountVnd : number
     + balanceAfterVnd : number
+    + idempotencyKey : string [0..1] {unique}
   }
   class TopUp <<entity>> {
     + amountVnd : number
@@ -89,8 +119,13 @@ package "entities (tables)" {
     + status : pending | credited | failed | expired | refunded
     + expiresAt : Date
     + nextAttemptAt : Date [0..1]
-    + unfinishedClaims : number
     + exceptionKind : unresolved_04 | unresolved_07 | loyalty_error | retry_exhausted [0..1]
+  }
+  class TopUpPaymentConflict <<entity>> {
+    + gatewayTransactionNo : string
+    + amountVnd : number
+    + reason : PaymentConflictReason
+    + reviewedAt : Date [0..1]
   }
   class Refund <<entity>> {
     + kind : top_up | late_payment | account_closure
@@ -114,12 +149,14 @@ package "entities (tables)" {
   }
 }
 
-TopUpController --> TopUpService
-VnpayIpnController --> TopUpService
-AdminBillingController --> TopUpService
-AdminBillingController --> RefundService
-AdminBillingController --> EInvoiceService
-AccountClosureController --> AccountClosureService
+TopUpRoutes --> TopUpService
+VnpayIpnRoute --> TopUpService
+AdminBillingRoutes --> TopUpService
+AdminBillingRoutes --> RefundService
+AdminBillingRoutes --> EInvoiceService
+AdminBillingRoutes --> SessionCorrectionService
+AdminBillingRoutes --> BillingExceptionsQuery
+AccountClosureRoute --> AccountClosureService
 TopUpService --> CreditLedgerService
 TopUpService --> LoyaltyService
 TopUpService --> RefundService
@@ -128,12 +165,19 @@ TopUpService ..> EInvoiceService : <<async>>
 AccountClosureService --> CreditLedgerService
 AccountClosureService --> LoyaltyService
 AccountClosureService --> RefundService
+SessionCorrectionService --> CreditLedgerService
+SessionCorrectionService --> LoyaltyService
 RefundService ..> EInvoiceService : <<async>>
+EInvoiceService ..> InvoiceAdjustmentService : <<async>>
 EInvoiceService --> EInvoiceProviderAdapter
+InvoiceAdjustmentService --> EInvoiceProviderAdapter
+EInvoiceProviderAdapter <|.. SepayEInvoiceProvider
+EInvoiceProviderAdapter <|.. StubEInvoiceProvider
 
 CreditAccount "1" *-- "0..*" CreditTransaction
 CreditAccount "1" -- "0..*" TopUp : funded by >
 CreditAccount "1" -- "0..*" RfidCreditHold : reserves credit in >
+TopUp "1" -- "0..*" TopUpPaymentConflict : second payment >
 TopUp "1" -- "0..*" Refund : refunded by >
 TopUp "1" -- "0..1" EInvoice : invoiced as >
 EInvoice "1" -- "0..*" InvoiceAdjustment
@@ -153,6 +197,13 @@ note bottom of RefundService
   no automatic retry, no refund worker.
   Closure refunds created by the system
   (requestedBy = null, R8 Q1, D3 09/11)
+end note
+note bottom of SessionCorrectionService
+  UC-ADM-12 (T151, BR-P54): one positive
+  adjustment session_correction per call,
+  never edits the session_debit; reverses the
+  session's points in proportion; no invoice
+  adjustment (invoices follow top-ups)
 end note
 note bottom of VnpayAdapter
   top-ups only: payment URL
