@@ -189,22 +189,24 @@ export async function seedApp(client, driverPassword, log = () => {}, hash = und
   return rows[0];
 }
 
-/** Giao các trạm mẫu còn trống sau khi seed-app.sql đã tạo xong danh sách trạm. */
-export async function seedSiteStaff(client, log = () => {}) {
-  const { rowCount } = await client.query(`
+/** Chỉ thêm tài khoản Operator cho trạm mẫu chưa có người quản lý. */
+export async function seedSiteStaff(client, log = () => {}, passwordHash = null) {
+  const { rowCount } = await client.query(
+    `
     WITH candidates AS (
       SELECT s.id AS site_id, s.operator_id, s.site_name,
-             'staff.' || lower(s.site_code) || '@powerme.test' AS email
+             CASE s.site_code
+               WHEN 'HCM-DEMO-01' THEN $2::text
+               WHEN 'HCM-ONB-FPT-01' THEN $3::text
+               ELSE 'staff.' || lower(s.site_code) || '@powerme.test'
+             END AS email
       FROM sites s JOIN operators o ON o.id = s.operator_id
       WHERE o.tax_code = '0312345678'
-        AND s.site_code ~ '^(HCM-APP-[A-Z0-9]+-[0-9]+|(DN|CT)-ONB-FPT-01)$'
+        AND s.site_code ~ '^(HCM-DEMO-01|HCM-APP-[A-Z0-9]+-[0-9]+|(HCM|DN|CT)-ONB-FPT-01)$'
         AND NOT EXISTS (SELECT 1 FROM operator_staff os WHERE os.site_id = s.id)
-        AND NOT EXISTS (
-          SELECT 1 FROM users u WHERE u.email = 'staff.' || lower(s.site_code) || '@powerme.test'
-        )
     ), created AS (
-      INSERT INTO users (email, full_name, role, account_status)
-      SELECT email, left('Quản lý ' || site_name, 100), 'operator_staff', 'active'
+      INSERT INTO users (email, full_name, role, account_status, password_hash)
+      SELECT email, left('Quản lý ' || site_name, 100), 'operator_staff', 'active', $1
       FROM candidates
       ON CONFLICT (email) DO NOTHING
       RETURNING id, email
@@ -212,7 +214,9 @@ export async function seedSiteStaff(client, log = () => {}) {
     INSERT INTO operator_staff (user_id, operator_id, staff_role, site_id)
     SELECT u.id, s.operator_id, 'manager', s.site_id
     FROM created u JOIN candidates s USING (email)
-  `);
+  `,
+    [passwordHash, STAFF_DEMO_EMAIL, STAFF_ONBOARD_DEMO_EMAIL],
+  );
   log(`đã tạo ${rowCount} tài khoản Operator theo trạm mẫu`);
   return rowCount;
 }
@@ -288,15 +292,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.error('[seed-demo] Thiếu DATABASE_URL');
     process.exit(2);
   }
-  const bad = checkPassword(demoPassword());
-  if (bad) {
-    console.error(`[seed-demo] ${bad}`);
+  const args = process.argv.slice(2);
+  const siteStaffOnly = args.includes('--site-staff-only');
+  const withApp = !siteStaffOnly && !args.includes('--no-app');
+  if (args.length > 1 || args.some((arg) => arg !== '--no-app' && arg !== '--site-staff-only')) {
+    console.error('[seed-demo] Chỉ nhận một trong hai tham số --no-app hoặc --site-staff-only');
     process.exit(2);
   }
-  const withApp = !process.argv.slice(2).includes('--no-app');
-  const unknown = process.argv.slice(2).filter((a) => a !== '--no-app');
-  if (unknown.length) {
-    console.error(`[seed-demo] tham số lạ: ${unknown.join(' ')} (chỉ nhận --no-app)`);
+  const bad = siteStaffOnly ? null : checkPassword(demoPassword());
+  if (bad) {
+    console.error(`[seed-demo] ${bad}`);
     process.exit(2);
   }
   const driverPassword = process.env.DEMO_DRIVER_PASSWORD || '';
@@ -306,7 +311,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     process.exit(2);
   }
   const staffPassword = process.env.DEMO_STAFF_PASSWORD || '';
-  const badStaff = checkStaffPassword(staffPassword);
+  const badStaff =
+    siteStaffOnly && !staffPassword
+      ? 'Thiếu DEMO_STAFF_PASSWORD để tạo tài khoản Operator mới'
+      : checkStaffPassword(staffPassword);
   if (badStaff) {
     console.error(`[seed-demo] ${badStaff}`);
     process.exit(2);
@@ -316,13 +324,17 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     await client.connect();
     const log = (m) => console.log(`[seed-demo] ${m}`);
-    await seedDemo(client, demoPassword(), log);
-    if (withApp) {
-      await seedApp(client, driverPassword, log);
-      await seedOnlineStation(client, demoPassword(), log);
-      await seedSiteStaff(client, log);
+    if (siteStaffOnly) {
+      await seedSiteStaff(client, log, await (await loadHasher())(staffPassword));
+    } else {
+      await seedDemo(client, demoPassword(), log);
+      if (withApp) {
+        await seedApp(client, driverPassword, log);
+        await seedOnlineStation(client, demoPassword(), log);
+        await seedSiteStaff(client, log);
+      }
+      await seedStaff(client, staffPassword, log);
     }
-    await seedStaff(client, staffPassword, log);
   } catch (err) {
     console.error(`[seed-demo] LỖI: ${err instanceof Error ? err.message : String(err)}`);
     process.exitCode = 1;

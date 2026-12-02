@@ -263,6 +263,8 @@ Seed đầy đủ tạo một tài khoản Operator cho mỗi trạm mẫu. `sta
 lại dùng `staff.<mã trạm viết thường>@powerme.test`, ví dụ
 `staff.hcm-app-td-04@powerme.test` quản lý Metro Làng Đại học. Seed giữ các phân công đã có.
 Với trạm tạo thủ công, Admin gán tài khoản trên màn quản lý tài khoản.
+Dùng `./seed.sh --site-staff-only` để chỉ tạo tài khoản còn thiếu trên DB hiện có, giữ nguyên
+tài khoản, mật khẩu và dữ liệu nghiệp vụ đã có.
 
 Mật khẩu chung = `DEMO_STAFF_PASSWORD` trong `.env` trên VM. **Không ghi ở đây, không có trong repo**; Trí gửi riêng. Tài xế (`app.ds0x@…`) đăng nhập dashboard nhận 401 như sai mật khẩu.
 
