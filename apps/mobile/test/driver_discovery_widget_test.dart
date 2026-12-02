@@ -830,6 +830,79 @@ void main() {
     },
   );
 
+  testWidgets('optional target blocks edits above 80 and guards submission', (
+    tester,
+  ) async {
+    final location = _DeviceLocation(
+      () async => const MapLocation(10.77, 106.66),
+    );
+    final fixture = DriverApiFixture(
+      (r) async => switch (r.path) {
+        'auth/login' => reply(200, tokens(accessA)),
+        'me' => reply(200, account(vehicles: [leafVehicle()])),
+        'stations' => reply(200, page([])),
+        _ => throw StateError('Unexpected ${r.path}'),
+      },
+    );
+    await _login(tester, fixture, location: location);
+    await _tap(tester, _key('open-suggestions'));
+    await _tap(tester, _key('open-discovery-origin'));
+    await _tap(tester, _key('discovery-use-location'));
+    await _tap(tester, _key('charging-need-details'));
+    final target = _key('suggestion-target');
+    final controller = tester.widget<TextField>(target).controller!;
+    final requests = _requests(
+      fixture,
+      'stations',
+    ).where((r) => r.uri.queryParameters['sort'] == 'smart');
+    await _text(tester, 'suggestion-soc', '50');
+    expect(controller.text, isEmpty);
+    for (final value in ['90', '80.1', '100', 'Infinity', 'NaN']) {
+      await _text(tester, 'suggestion-target', value);
+      expect(controller.text, isEmpty);
+    }
+    for (final value in ['.', ',', '80.0', '80,0', '80']) {
+      await _text(tester, 'suggestion-target', value);
+      expect(controller.text, value);
+    }
+    for (final value in ['90', '80.1', '100', 'Infinity', 'NaN']) {
+      await _text(tester, 'suggestion-target', value);
+      expect(controller.text, '80');
+    }
+    expect(requests, isEmpty);
+    await _tap(tester, _key('submit-smart-search'));
+    expect(requests, hasLength(1));
+    expect(requests.last.uri.queryParameters['target_soc_percent'], '80.0');
+    for (final (soc, value) in [
+      ('50', '90'),
+      ('50', '80.1'),
+      ('', '80'),
+      ('50', '50'),
+      ('50', '49'),
+      ('80', '80'),
+    ]) {
+      await _text(tester, 'suggestion-soc', soc);
+      controller.text = value;
+      tester.widget<TextField>(target).onChanged!(value);
+      await tester.pump();
+      await _tap(tester, _key('submit-smart-search'));
+      expect(requests, hasLength(1));
+      expect(find.textContaining('không quá 80%'), findsOneWidget);
+    }
+    for (final soc in ['50', '80', '100']) {
+      await _text(tester, 'suggestion-soc', soc);
+      await _text(tester, 'suggestion-target', '');
+      await _tap(tester, _key('submit-smart-search'));
+      expect(
+        requests.last.uri.queryParameters,
+        isNot(contains('target_soc_percent')),
+      );
+      expect(requests.last.uri.queryParameters['soc_percent'], '$soc.0');
+    }
+    expect(requests, hasLength(4));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'blank uses road selection and full-range battery is sent without a target',
     (tester) async {

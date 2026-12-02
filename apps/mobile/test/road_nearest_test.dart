@@ -387,16 +387,16 @@ void main() {
           expect(
             find.text(
               english
-                  ? 'Enter current battery from 0% to 100%. Target needs current battery, must be higher than it and at most 100%.'
-                  : 'Nhập pin hiện tại từ 0% đến 100%. Mức muốn sạc tới cần pin hiện tại, phải cao hơn pin hiện tại và không quá 100%.',
+                  ? 'Enter current battery from 0% to 100%. Target needs current battery, must be higher than it and at most 80%. If current battery is 80% or more, leave the target blank.'
+                  : 'Nhập pin hiện tại từ 0% đến 100%. Mức muốn sạc tới cần pin hiện tại, phải cao hơn pin hiện tại và không quá 80%. Nếu pin hiện tại từ 80%, để trống mức muốn sạc tới.',
             ),
             findsOneWidget,
           );
           expect(
             find.text(
               english
-                  ? 'Used for suggestions only. Choose the charging mode and limit separately when scanning the QR code.'
-                  : 'Chỉ dùng để tính gợi ý. Bạn chọn chế độ và giới hạn sạc riêng khi quét QR.',
+                  ? 'At most 80%, above current battery. Can be left blank.'
+                  : 'Tối đa 80%, cao hơn pin hiện tại. Có thể để trống.',
             ),
             findsOneWidget,
           );
@@ -405,7 +405,7 @@ void main() {
           final label = find.descendant(
             of: target,
             matching: find.text(
-              english ? 'Target battery (%)' : 'Muốn sạc tới (%)',
+              english ? 'Target battery (≤80%)' : 'Muốn sạc tới (≤80%)',
             ),
           );
           final box = tester.renderObject<RenderBox>(label);
@@ -457,7 +457,7 @@ void main() {
                               r.uri.queryParameters.containsKey(
                                 'target_soc_percent',
                               )
-                              ? 95
+                              ? 80
                               : null,
                         },
                         'est_total_min': 25,
@@ -497,21 +497,24 @@ void main() {
         await origin.tap(tester, 'charging-need-details');
         await tester.enterText(
           find.byKey(const Key('suggestion-target')),
-          '95',
+          '80',
         );
         await centeredTap(tester, find.byKey(const Key('submit-smart-search')));
         expect(origin.smart(http), isEmpty);
         await tester.ensureVisible(find.byKey(const Key('suggestion-soc')));
-        await tester.enterText(find.byKey(const Key('suggestion-soc')), '90');
+        await tester.enterText(find.byKey(const Key('suggestion-soc')), '50');
         await tester.pump();
-        for (final invalid in ['90', '89', '100.1']) {
+        for (final invalid in ['50', '49', '80.1', '90', '100.1']) {
           await tester.ensureVisible(
             find.byKey(const Key('suggestion-target')),
           );
-          await tester.enterText(
+          // Bypass edit filtering to exercise the independent submit guard.
+          final targetInput = tester.widget<TextField>(
             find.byKey(const Key('suggestion-target')),
-            invalid,
           );
+          targetInput.controller!.text = invalid;
+          targetInput.onChanged!(invalid);
+          await tester.pump();
           await centeredTap(
             tester,
             find.byKey(const Key('submit-smart-search')),
@@ -521,16 +524,16 @@ void main() {
         await tester.ensureVisible(find.byKey(const Key('suggestion-target')));
         await tester.enterText(
           find.byKey(const Key('suggestion-target')),
-          '95',
+          '80',
         );
         await centeredTap(tester, find.byKey(const Key('submit-smart-search')));
         expect(
           origin.smart(http).last.uri.queryParameters,
-          containsPair('target_soc_percent', '95.0'),
+          containsPair('target_soc_percent', '80.0'),
         );
         expect(
           origin.smart(http).last.uri.queryParameters,
-          containsPair('soc_percent', '90.0'),
+          containsPair('soc_percent', '50.0'),
         );
         await tester.scrollUntilVisible(
           find.textContaining(english ? 'Approx. 9.9%' : 'Khoảng 9,9%'),
@@ -543,7 +546,7 @@ void main() {
         );
         expect(find.textContaining('10.0%'), findsNothing);
         expect(
-          find.text(english ? 'Target battery: 95%' : 'Muốn sạc tới: 95%'),
+          find.text(english ? 'Target battery: 80%' : 'Muốn sạc tới: 80%'),
           findsOneWidget,
         );
         expect(

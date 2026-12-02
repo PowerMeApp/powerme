@@ -130,6 +130,7 @@ void main() {
           'sessions/78/progress' => reply(200, {
             ...externalProgress(origin: 'app_qr'),
             'time_left': estimate,
+            'elapsed_seconds': 300,
           }),
           _ => throw StateError('Unexpected request ${r.path}'),
         },

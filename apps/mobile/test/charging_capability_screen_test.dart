@@ -91,6 +91,7 @@ void main() {
         evInfo: decodeEvInfo(evJson),
         evFit: decodeEvFit({...evFitJson, 'voltage_ok': false}),
         timeLeft: decodeTimeLeft(timeLeftJson()),
+        elapsedSeconds: 300,
       );
       const copy = AppCopy(AppLanguage.english);
       for (final card in [false, true]) {
