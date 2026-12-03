@@ -1,3 +1,9 @@
+import {
+  freshConnectorStatus,
+  matchingVehicleConnector,
+  operativeConnector,
+  visibleChargePoint,
+} from './availability.js';
 import { arrivalForecast, chargeForecast } from './arrival-energy.js';
 import { readTimeLeftBatch } from './time-left-batch.js';
 import { chooseArrivalConnector } from './station-wait.js';
@@ -34,7 +40,6 @@ export interface StationSearchInput {
   targetSocPercent?: number;
   page?: number;
   pageSize?: number;
-  includeVinfastOnly?: boolean;
 }
 export type DriverConnectorStatus =
   'available' | 'in_use' | 'freeing_soon' | 'unavailable' | 'offline' | 'unknown';
@@ -47,6 +52,8 @@ export interface SearchConnector {
   charge_point_id: string;
   display_code: string | null;
   connector_type: string;
+  suspended: boolean;
+  vehicle_kw?: string | null;
   max_power_kw: string | null;
   rated_power_kw: string | null;
   status: string;
@@ -70,7 +77,6 @@ export interface SearchStation extends SmartFields {
   address: string | null;
   operator_id: string;
   operator_name: string;
-  vinfast_only: boolean;
   latitude: string | null;
   longitude: string | null;
   distance_m: number | null;
@@ -86,6 +92,7 @@ export interface RoadEstimate {
   congested_distance_m?: number;
 }
 export interface StationSearchResult {
+  forecastVehiclePower?: ReadonlyMap<string, number | null>;
   route_coverage?: { candidates: number; succeeded: number; unavailable: number; partial: boolean };
   estimate: {
     soc_percent: number;
@@ -142,7 +149,6 @@ export async function searchStations(
         : 'distance',
     page = 1,
     pageSize = input.sort === 'smart' && input.socPercent === undefined ? 3 : 20,
-    includeVinfastOnly = false,
     socPercent,
   } = input;
   const targetSocPercent = socPercent === undefined ? undefined : input.targetSocPercent;
@@ -161,7 +167,6 @@ export async function searchStations(
       availability,
     ) ||
     !['name', 'distance', 'smart'].includes(sort) ||
-    typeof includeVinfastOnly !== 'boolean' ||
     (targetSocPercent !== undefined &&
       (!Number.isFinite(targetSocPercent) ||
         targetSocPercent <= socPercent! ||
@@ -182,7 +187,7 @@ export async function searchStations(
     throw new ChargingError('invalid_search');
   const vehicle = (
     await c.query(
-      `SELECT m.connector_type,m.is_vinfast,m.battery_capacity_kwh::float8,m.rated_range_km,m.max_dc_kw::float8,
+      `SELECT m.id AS model_id,m.battery_capacity_kwh::float8,m.rated_range_km,m.max_dc_kw::float8,
         ${SPEC_CONFIDENCE_SQL} AS spec_confidence FROM vehicles v
     JOIN vehicle_models m ON m.id=v.vehicle_model_id WHERE v.id=$1 AND v.driver_id=$2 AND v.removed_at IS NULL`,
       [vehicleId, driverId],
@@ -225,16 +230,15 @@ export async function searchStations(
     await c.query<{ items: (SearchStation & { max_tariff_vnd: string | null })[]; total: number }>(
       `
     WITH base AS (
-      SELECT st.id AS site_id,st.site_code,st.site_name,st.address,st.latitude,st.longitude,st.vinfast_only,
+      SELECT st.id AS site_id,st.site_code,st.site_name,st.address,st.latitude,st.longitude,
         o.id AS operator_id,o.legal_name AS operator_name,c.id AS connector_id,c.connector_no,c.connector_type,
-        c.max_power_kw,cp.rated_power_kw,c.status,c.status_changed_at AS status_updated_at,cp.id AS charge_point_id,
+        c.max_power_kw,cp.rated_power_kw,vmct.max_kw AS vehicle_kw,
+        NOT (${operativeConnector}) AS suspended,c.status,c.status_changed_at AS status_updated_at,cp.id AS charge_point_id,
         cp.display_code,cp.is_online,cp.online_changed_at,cp.last_message_at,cp.lifecycle,${CHARGER_MODEL_COLUMNS},
         CASE WHEN NOT cp.is_online OR cp.last_message_at IS NULL OR
-          cp.last_message_at < now()-($9::bigint*interval '1 millisecond') THEN true ELSE false END AS offline,
+          cp.last_message_at < now()-($8::bigint*interval '1 millisecond') THEN true ELSE false END AS offline,
         CASE WHEN c.status_changed_at IS NULL THEN 'unknown'
-          WHEN cp.last_message_at IS NULL OR cp.last_message_at>now() OR c.status_changed_at>now()
-            OR cp.last_message_at < now()-($8::bigint*interval '1 millisecond')
-            OR c.status_changed_at < cp.online_changed_at THEN 'stale' ELSE 'fresh' END AS status_quality,
+          WHEN ${freshConnectorStatus('$7')} THEN 'fresh' ELSE 'stale' END AS status_quality,
         EXISTS(SELECT 1 FROM driver_charge_intents i WHERE i.connector_id=c.id AND i.connector_released_at IS NULL
           AND i.state NOT IN ('rejected','settled','released')) OR
         EXISTS(SELECT 1 FROM sessions s WHERE s.connector_id=c.id AND s.received_stopped_at IS NULL
@@ -242,74 +246,74 @@ export async function searchStations(
         EXISTS(SELECT 1 FROM sessions s WHERE s.connector_id=c.id AND s.received_stopped_at>c.status_changed_at)
           AS occupied
       FROM sites st JOIN operators o ON o.id=st.operator_id AND o.status='active'
-      JOIN charge_points cp ON cp.site_id=st.id AND cp.lifecycle='in_service'
-      JOIN connectors c ON c.charge_point_id=cp.id AND c.connector_type=$1
+      JOIN charge_points cp ON cp.site_id=st.id
+      JOIN connectors c ON c.charge_point_id=cp.id
+      JOIN vehicle_model_connector_types vmct ON ${matchingVehicleConnector('$1')}
       LEFT JOIN charge_point_models pm ON pm.id=cp.model_id
-      WHERE ($2 OR NOT st.vinfast_only)
+      WHERE ${visibleChargePoint}
         -- WF-04/AD-7: an open FaultEvent hides its connector; a whole-charge-point one (connector_id
         -- NULL, e.g. Offline) hides all of them. Driver-report events hide too (STM-6 Fig 14, AD-7).
-        AND NOT EXISTS(SELECT 1 FROM fault_events f WHERE f.charge_point_id=cp.id
+        AND (NOT (${operativeConnector}) OR NOT EXISTS(SELECT 1 FROM fault_events f WHERE f.charge_point_id=cp.id
           AND (f.connector_id=c.id OR f.connector_id IS NULL)
-          AND f.status<>'resolved')
+          AND f.status<>'resolved'))
     ), classified AS (
-      SELECT *,CASE WHEN offline THEN 'offline'
+      SELECT *,CASE WHEN suspended THEN 'unavailable' WHEN offline THEN 'offline'
         WHEN status='Available' AND (status_quality<>'fresh' OR occupied) THEN 'unknown'
         WHEN status='Available' THEN 'available'
         WHEN status IN ('Preparing','Charging','SuspendedEV','SuspendedEVSE') THEN 'in_use'
         WHEN status='Finishing' THEN 'freeing_soon' ELSE 'unavailable' END AS driver_status,
-        (status='Available' AND NOT offline AND status_quality='fresh' AND NOT occupied) AS available_now
+        (status='Available' AND NOT suspended AND NOT offline AND status_quality='fresh' AND NOT occupied) AS available_now
       FROM base
     ), grouped AS (
-      SELECT site_id,site_code,site_name,address,latitude,longitude,vinfast_only,operator_id,operator_name,
-        CASE WHEN $4::double precision IS NULL OR latitude IS NULL OR longitude IS NULL THEN NULL ELSE
+      SELECT site_id,site_code,site_name,address,latitude,longitude,operator_id,operator_name,
+        CASE WHEN $3::double precision IS NULL OR latitude IS NULL OR longitude IS NULL THEN NULL ELSE
           round((6371000*2*asin(sqrt(least(1.0,greatest(0.0,
-            power(sin(radians(latitude::double precision-$4)/2),2)+
-            cos(radians($4))*cos(radians(latitude::double precision))*
-            power(sin(radians(longitude::double precision-$5)/2),2))))))::numeric)::double precision END AS distance_m,
+            power(sin(radians(latitude::double precision-$3)/2),2)+
+            cos(radians($3))*cos(radians(latitude::double precision))*
+            power(sin(radians(longitude::double precision-$4)/2),2))))))::numeric)::double precision END AS distance_m,
         jsonb_agg(jsonb_build_object('connector_id',connector_id::text,'connector_no',connector_no,
-          'charge_point_id',charge_point_id::text,'display_code',display_code,'connector_type',connector_type,
+          'suspended',suspended,'vehicle_kw',vehicle_kw::text,'charge_point_id',charge_point_id::text,'display_code',display_code,'connector_type',connector_type,
           'max_power_kw',max_power_kw::text,'rated_power_kw',rated_power_kw::text,'status',status,'driver_status',driver_status,
           'status_quality',status_quality,'status_updated_at',status_updated_at,'last_message_at',last_message_at,
           'is_online',is_online,'online_changed_at',online_changed_at,'lifecycle',lifecycle,
           'available_now',available_now,'charger_model',${CHARGER_MODEL_JSON})
           ORDER BY charge_point_id,connector_no) AS connectors
-      FROM classified GROUP BY site_id,site_code,site_name,address,latitude,longitude,vinfast_only,operator_id,operator_name
-      HAVING bool_or(strpos(powerme_search_text(concat_ws(' ',site_code,site_name,address,display_code)),$3)>0)
-        AND ($6='all' OR bool_or(driver_status=$6))
+      FROM classified GROUP BY site_id,site_code,site_name,address,latitude,longitude,operator_id,operator_name
+      HAVING bool_or(strpos(powerme_search_text(concat_ws(' ',site_code,site_name,address,display_code)),$2)>0)
+        AND ($5='all' OR bool_or(driver_status=$5))
     ), matched AS (
-      SELECT * FROM grouped WHERE ($7::double precision IS NULL OR distance_m<=$7*1000)
-        AND (NOT $15::boolean OR (distance_m IS NOT NULL AND EXISTS(
+      SELECT * FROM grouped WHERE ($6::double precision IS NULL OR distance_m<=$6*1000)
+        AND (NOT $14::boolean OR (distance_m IS NOT NULL AND EXISTS(
           SELECT 1 FROM jsonb_array_elements(connectors) c WHERE c->>'status_quality'='fresh'
             AND (c->>'is_online')::boolean AND c->>'driver_status' IN ('available','in_use','freeing_soon'))))
     ), selected AS (
       SELECT * FROM matched
       UNION ALL
-      (SELECT * FROM grouped WHERE $13::boolean AND NOT EXISTS(SELECT 1 FROM matched)
+      (SELECT * FROM grouped WHERE $12::boolean AND NOT EXISTS(SELECT 1 FROM matched)
         AND distance_m IS NOT NULL ORDER BY
           EXISTS(SELECT 1 FROM jsonb_array_elements(connectors) c
             WHERE c->>'driver_status' IN ('available','freeing_soon','in_use')
             AND coalesce((c->>'max_power_kw')::numeric,(c->>'rated_power_kw')::numeric)>0) DESC,
-          distance_m,site_id LIMIT $14)
+          distance_m,site_id LIMIT $13)
     ), page AS (
       SELECT * FROM selected ORDER BY
-        CASE WHEN $10='distance' THEN distance_m END ASC NULLS LAST,
-        CASE WHEN $15 THEN site_id END,
-        powerme_search_text(site_name) COLLATE "C",site_id LIMIT $11 OFFSET $12
+        CASE WHEN $9='distance' THEN distance_m END ASC NULLS LAST,
+        CASE WHEN $14 THEN site_id END,
+        powerme_search_text(site_name) COLLATE "C",site_id LIMIT $10 OFFSET $11
     )
     SELECT (SELECT count(*)::integer FROM selected) AS total,
       coalesce((SELECT jsonb_agg(jsonb_build_object('site_id',site_id::text,'site_code',site_code,
         'site_name',site_name,'address',address,'operator_id',operator_id::text,'operator_name',operator_name,
-        'vinfast_only',vinfast_only,'latitude',latitude::text,'longitude',longitude::text,
+        'latitude',latitude::text,'longitude',longitude::text,
         'distance_m',distance_m,'connectors',connectors,
         'max_tariff_vnd',(SELECT max(t.price_per_kwh_vnd)::text FROM tariff_periods t
           WHERE t.operator_id=page.operator_id AND ${tariffScope('page.site_id')})) ORDER BY
-          CASE WHEN $10='distance' THEN distance_m END ASC NULLS LAST,
-        CASE WHEN $15 THEN site_id END,
+          CASE WHEN $9='distance' THEN distance_m END ASC NULLS LAST,
+        CASE WHEN $14 THEN site_id END,
           powerme_search_text(site_name) COLLATE "C",site_id) FROM page),'[]'::jsonb) AS items
     `,
       [
-        vehicle.connector_type,
-        includeVinfastOnly || vehicle.is_vinfast,
+        vehicle.model_id,
         query
           .trim()
           .normalize('NFD')
@@ -344,12 +348,23 @@ export async function searchStations(
           staleAfterMs,
         )
       : new Map<string, TimeLeftEstimate>();
+  const forecastVehiclePower = new Map<string, number | null>();
   const items = row.items.map(({ max_tariff_vnd: _maxTariff, ...rest }) => {
     for (const connector of rest.connectors) {
       connector.vehicle_fit = vehicleFit(
         connector.max_power_kw ?? connector.rated_power_kw,
-        vehicle.max_dc_kw,
+        connector.vehicle_kw,
       );
+      if (sort === 'smart') {
+        // An unknown DC limit keeps the ETA unknown. AC can use the charger's rating.
+        forecastVehiclePower.set(
+          connector.connector_id,
+          connector.vehicle_kw == null && connector.connector_type !== 'type2'
+            ? null
+            : connector.vehicle_fit.effective_kw,
+        );
+      }
+      delete connector.vehicle_kw;
       connector.time_left = timeLeft.get(connector.connector_id) ?? null;
       connector.wait_at_arrival = null;
       connector.est_charge_min = null;
@@ -362,6 +377,7 @@ export async function searchStations(
     return station;
   });
   const result: StationSearchResult = {
+    forecastVehiclePower,
     items,
     total: row.total,
     page,
@@ -437,6 +453,10 @@ export async function rankStationResults(
     };
   }
   if (result.selection_mode !== 'smart') return result;
+  const forecastPower = (connector: SearchConnector) =>
+    result.forecastVehiclePower
+      ? (result.forecastVehiclePower.get(connector.connector_id) ?? null)
+      : (estimate?.vehicle_max_dc_kw ?? null);
   const candidates = result.items
     .filter(
       (s) =>
@@ -472,7 +492,7 @@ export async function rankStationResults(
           forecast.arrival_soc_percent,
           estimate?.capacity_kwh ?? null,
           Number(c.max_power_kw ?? c.rated_power_kw) || null,
-          estimate?.vehicle_max_dc_kw ?? null,
+          forecastPower(c),
           cfg,
         ).minutes;
       const drive = road ? road.duration_s / 60 : null;
@@ -491,7 +511,7 @@ export async function rankStationResults(
         forecast.arrival_soc_percent,
         estimate?.capacity_kwh ?? null,
         best ? Number(best.max_power_kw ?? best.rated_power_kw) || null : null,
-        estimate?.vehicle_max_dc_kw ?? null,
+        best ? forecastPower(best) : null,
         cfg,
       );
       const wait = best?.wait_at_arrival?.max_minutes ?? null;

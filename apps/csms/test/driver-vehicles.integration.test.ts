@@ -155,8 +155,8 @@ describeDb('BE-34 driver vehicles over HTTP and dedicated Postgres', () => {
     fresh = await addDriver('be34-c@example.invalid');
     vf8 = (
       await q(
-        `INSERT INTO vehicle_models(brand,model_name,connector_type,battery_capacity_kwh,rated_range_km,max_dc_kw,is_vinfast,image_url,image_credit)
-         VALUES('VinFast','VF 8 Plus','ccs2',87.7,457,150,true,$1,$2) RETURNING id::text AS id`,
+        `INSERT INTO vehicle_models(brand,model_name,connector_type,battery_capacity_kwh,rated_range_km,max_dc_kw,image_url,image_credit)
+         VALUES('VinFast','VF 8 Plus','ccs2',87.7,457,150,$1,$2) RETURNING id::text AS id`,
         [VF8_IMAGE, VF8_CREDIT],
       )
     )[0]!.id;
@@ -238,7 +238,7 @@ describeDb('BE-34 driver vehicles over HTTP and dedicated Postgres', () => {
         brand: 'Nissan',
         model_name: 'Leaf',
         connector_type: 'chademo',
-        is_vinfast: false,
+        max_ac_kw: null,
         battery_capacity_kwh: null,
         rated_range_km: null,
         max_dc_kw: null,
@@ -257,7 +257,7 @@ describeDb('BE-34 driver vehicles over HTTP and dedicated Postgres', () => {
         brand: 'VinFast',
         model_name: 'VF 8 Plus',
         connector_type: 'ccs2',
-        is_vinfast: true,
+        max_ac_kw: null,
         battery_capacity_kwh: 87.7,
         rated_range_km: 457,
         max_dc_kw: 150,
@@ -290,7 +290,7 @@ describeDb('BE-34 driver vehicles over HTTP and dedicated Postgres', () => {
       brand: 'VinFast',
       model_name: 'VF 8 Plus',
       connector_type: 'ccs2',
-      is_vinfast: true,
+      max_ac_kw: null,
       battery_capacity_kwh: 87.7,
       rated_range_km: 457,
       max_dc_kw: 150,

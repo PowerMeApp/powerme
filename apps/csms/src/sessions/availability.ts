@@ -1,0 +1,22 @@
+// Shared SQL predicates. Browsing can include offline or suspended connectors; charging also checks OCPP state.
+export const activeSite = "st.status = 'active'";
+export const inServiceChargePoint = "cp.lifecycle = 'in_service'";
+export const visibleChargePoint = `${activeSite} AND ${inServiceChargePoint}`;
+export const operativeConnector = "c.operational_status = 'operative'";
+export const availableConnector = `${visibleChargePoint} AND ${operativeConnector}`;
+
+export function freshConnectorStatus(staleMs: string) {
+  return `cp.last_message_at BETWEEN now()-(${staleMs}::bigint*interval '1 millisecond') AND now()
+    AND c.status_changed_at <= now()
+    AND (cp.online_changed_at IS NULL OR c.status_changed_at >= cp.online_changed_at)`;
+}
+
+export function matchingVehicleConnector(modelId: string) {
+  return `vmct.vehicle_model_id = ${modelId} AND vmct.connector_type = c.connector_type
+    AND vmct.current = CASE WHEN c.connector_type = 'type2' THEN 'ac' ELSE 'dc' END`;
+}
+
+// The rated power is the fallback for older connectors that have no per-connector rating.
+export const connectorPowerKw = 'coalesce(c.max_power_kw, cp.rated_power_kw)';
+export const effectivePowerKw = `CASE WHEN ${connectorPowerKw} > 0
+  THEN least(${connectorPowerKw}, vmct.max_kw) END`;

@@ -94,7 +94,6 @@ export interface NewSiteInput {
   address?: string | null;
   latitude?: number | null;
   longitude?: number | null;
-  vinfastOnly?: boolean;
 }
 
 /** QA-25: tạo site mới (`newSite`) hoặc thêm trụ vào site có sẵn (`siteId`). */
@@ -706,7 +705,6 @@ export class ChargePointOnboardingService {
         address: s.address ?? null,
         latitude: s.latitude == null ? null : String(s.latitude),
         longitude: s.longitude == null ? null : String(s.longitude),
-        vinfastOnly: s.vinfastOnly ?? false,
       })
       .onConflictDoNothing({ target: sites.siteCode })
       .returning({

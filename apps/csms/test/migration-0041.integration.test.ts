@@ -65,8 +65,7 @@ describeDb('migration 0041 — DB thật', () => {
         [id, op],
       );
     }
-    // T228: các migration sau 0041 cũng được áp; 0041 phải là cái đầu tiên (như 0017 / 0018).
-    expect((await migrate(db.$client))[0]).toBe(M0041);
+    expect(await migrate(db.$client)).toEqual(listMigrations().slice(BEFORE.length));
   });
   afterAll(async () => {
     await db?.$client.end();

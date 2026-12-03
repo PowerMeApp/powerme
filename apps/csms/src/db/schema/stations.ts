@@ -53,7 +53,9 @@ export const sites = pgTable(
       .notNull()
       .references(() => operators.id),
     siteName: text('site_name').notNull(),
-    vinfastOnly: boolean('vinfast_only').notNull().default(false),
+    status: text('status', { enum: ['active', 'suspended'] })
+      .notNull()
+      .default('active'),
     address: text('address'),
     latitude: numeric('latitude', { precision: 9, scale: 6 }),
     longitude: numeric('longitude', { precision: 9, scale: 6 }),
@@ -65,6 +67,7 @@ export const sites = pgTable(
   },
   (t) => [
     unique('sites_site_code_key').on(t.siteCode),
+    check('sites_status_check', sql`${t.status} IN ('active', 'suspended')`),
     index('sites_operator_id_idx').on(t.operatorId),
   ],
 );
@@ -184,6 +187,9 @@ export const connectors = pgTable(
       .references(() => chargePoints.id, { onDelete: 'cascade' }),
     connectorNo: smallint('connector_no').notNull(),
     connectorType: connectorTypeEnum('connector_type').notNull().default('ccs2'),
+    operationalStatus: text('operational_status', { enum: ['operative', 'suspended'] })
+      .notNull()
+      .default('operative'),
     maxPowerKw: numeric('max_power_kw', { precision: 7, scale: 2 }),
     status: connectorStatusEnum('status').notNull().default('Unavailable'),
     statusChangedAt: timestamp('status_changed_at', { withTimezone: true }),
@@ -194,6 +200,10 @@ export const connectors = pgTable(
       .$onUpdate(() => new Date()),
   },
   (t) => [
+    check(
+      'connectors_operational_status_check',
+      sql`${t.operationalStatus} IN ('operative', 'suspended')`,
+    ),
     unique('connectors_charge_point_id_connector_no_key').on(t.chargePointId, t.connectorNo),
     // Siêu khoá để sessions tham chiếu bộ ba (connector_id, charge_point_id, connector_no)
     // và đảm bảo ba cột ấy luôn nhất quán (khoá ADR-0010 dùng charge_point_id + connector_no).
