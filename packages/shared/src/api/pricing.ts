@@ -56,6 +56,21 @@ export interface PromotionPage {
   page_size: number;
 }
 
+/**
+ * Query of GET /api/admin/v1/operators/{id}/promotions (T210 review): filters and paging on the
+ * server. `q` part of the code (accents, case ignored); `state` running | upcoming | ended;
+ * `from` / `to` ISO instants, validity overlapping [from, to).
+ */
+export interface AdminPromotionQuery {
+  operatorId: string;
+  q?: string;
+  state?: '' | 'running' | 'upcoming' | 'ended';
+  from?: string;
+  to?: string;
+  page?: number;
+  page_size?: number;
+}
+
 export interface PromotionCreate {
   promotion_code: string;
   discount_type: DiscountType;

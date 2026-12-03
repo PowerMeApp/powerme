@@ -54,6 +54,7 @@ import type {
   WaitingFaultReportList,
   PlatformOperatorPage,
   Promotion,
+  AdminPromotionQuery,
   PromotionCreate,
   PromotionPage,
   PromotionPatch,
@@ -472,8 +473,14 @@ export const api = createApi({
       }),
       invalidatesTags: ['Tariff'],
     }),
-    adminPromotions: b.query<PromotionPage, string>({
-      query: (operatorId) => `admin/v1/operators/${operatorId}/promotions?page_size=100`,
+    // T210 review: filters and paging run on the server, so every promotion is reachable.
+    adminPromotions: b.query<PromotionPage, AdminPromotionQuery>({
+      query: ({ operatorId, ...params }) => ({
+        url: `admin/v1/operators/${operatorId}/promotions`,
+        params: Object.fromEntries(
+          Object.entries(params).filter(([, v]) => v !== undefined && v !== ''),
+        ),
+      }),
       providesTags: ['Promotion'],
     }),
     createPromotion: b.mutation<Promotion, { operatorId: string } & PromotionCreate>({

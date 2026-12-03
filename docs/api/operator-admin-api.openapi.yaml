@@ -2369,6 +2369,22 @@ paths:
         - name: active
           in: query
           schema: { type: boolean }
+        - name: q
+          in: query
+          description: Một phần mã khuyến mãi, bỏ dấu và hoa thường (≤ 100 ký tự). T210.
+          schema: { type: string, maxLength: 100 }
+        - name: state
+          in: query
+          description: running (đang chạy) | upcoming (sắp chạy) | ended (đã kết thúc). T210.
+          schema: { type: string, enum: [running, upcoming, ended] }
+        - name: from
+          in: query
+          description: Thời điểm ISO; giữ khuyến mãi có valid_to > from. T210.
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          description: Thời điểm ISO, sau from; giữ khuyến mãi có valid_from < to. T210.
+          schema: { type: string, format: date-time }
         - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/pageSize'
       responses:
@@ -2484,6 +2500,22 @@ paths:
         - name: active
           in: query
           schema: { type: boolean }
+        - name: q
+          in: query
+          description: Một phần mã khuyến mãi, bỏ dấu và hoa thường (≤ 100 ký tự). T210.
+          schema: { type: string, maxLength: 100 }
+        - name: state
+          in: query
+          description: running (đang chạy) | upcoming (sắp chạy) | ended (đã kết thúc). T210.
+          schema: { type: string, enum: [running, upcoming, ended] }
+        - name: from
+          in: query
+          description: Thời điểm ISO; giữ khuyến mãi có valid_to > from. T210.
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          description: Thời điểm ISO, sau from; giữ khuyến mãi có valid_from < to. T210.
+          schema: { type: string, format: date-time }
         - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/pageSize'
       responses:

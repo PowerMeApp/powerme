@@ -45,7 +45,6 @@ const site = (id: string, code: string): AdminSite => ({
   address: null,
   latitude: null,
   longitude: null,
-  vinfast_only: false,
   charge_points: 0,
   in_service: 0,
   awaiting_connection: 0,

@@ -5,8 +5,8 @@
  * admin/v1/operators/{id}/… of the platform's Operator (`useSoleOperator`).
  *
  * Tabs and filters live in the URL (`?tab=`, `?site=`, `?q=&status=&from=&to=`) so a link or a
- * reload shows the same view. The promotion list is small (≤ 100, one page from the API), so the
- * filters run in the browser.
+ * reload shows the same view. Promotion filters and paging run on the server (`q`, `state`,
+ * `from`, `to`, `page`), so a promotion past the first page is still found and edited.
  */
 import { Button, Group, Loader, Stack, Table, Text } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
@@ -21,7 +21,6 @@ import {
   useListAdminSitesQuery,
 } from '../../core/api/api';
 import { dayRange, when, type DayRange } from '../../core/format/time';
-import { matchesSearch } from '../../core/search/search';
 import { useSoleOperator } from '../../features/operators/useSoleOperator';
 import {
   discountText,
@@ -45,7 +44,7 @@ import {
 } from '../../ui/FilterBar';
 import { Notice, type Note } from '../../ui/Notice';
 import { PageHeader } from '../../ui/PageHeader';
-import { Pager, useClientPage } from '../../ui/Pager';
+import { Pager, pageCount } from '../../ui/Pager';
 import { SearchSelect } from '../../ui/SearchSelect';
 import { Sheet } from '../../ui/Sheet';
 import { StatusBadge } from '../../ui/StatusBadge';
@@ -172,14 +171,8 @@ const STATUS_OPTIONS: readonly (readonly [StatusFilter, string])[] = [
 const isStatus = (v: string | null): v is PromotionState =>
   v === 'running' || v === 'upcoming' || v === 'ended';
 
-/** The validity [valid_from, valid_to) overlaps the picked days. */
-function overlaps(p: Promotion, range: DayRange) {
-  const { from, to } = dayRange(range);
-  return (
-    (!from || Date.parse(p.valid_to) > Date.parse(from)) &&
-    (!to || Date.parse(p.valid_from) < Date.parse(to))
-  );
-}
+/** Rows per page of the promotion list (paged on the server). */
+const PROMOTION_PAGE_SIZE = 10;
 
 type Dialog =
   | { kind: 'create' }
@@ -267,20 +260,25 @@ function DeactivateDialog({
 }
 
 function PromotionTab({ operatorId, onNote }: { operatorId: string; onNote: (n: Note) => void }) {
-  const { data, error, isLoading } = useAdminPromotionsQuery(operatorId);
   const [params, setParam] = useParamSetter();
   const q = params.get('q') ?? '';
   const rawStatus = params.get('status');
   const status: StatusFilter = isStatus(rawStatus) ? rawStatus : '';
   const range: DayRange = [params.get('from'), params.get('to')];
   const filtered = !!(q || status || range[0] || range[1]);
-  const rows = (data?.items ?? []).filter(
-    (p) =>
-      matchesSearch(q, [p.promotion_code]) &&
-      (!status || promotionState(p) === status) &&
-      overlaps(p, range),
-  );
-  const { pageRows, paged, pagerProps, reset } = useClientPage(rows);
+  const [page, setPage] = useState(1);
+  const { data, error, isLoading } = useAdminPromotionsQuery({
+    operatorId,
+    q: q.trim(),
+    state: status,
+    ...dayRange(range),
+    page,
+    page_size: PROMOTION_PAGE_SIZE,
+  });
+  const rows = data?.items ?? [];
+  const total = data?.total ?? 0;
+  const pages = pageCount(total, PROMOTION_PAGE_SIZE);
+  const reset = () => setPage(1);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const open = (d: Dialog) => {
     onNote(null);
@@ -337,14 +335,26 @@ function PromotionTab({ operatorId, onNote }: { operatorId: string; onNote: (n: 
         <Loader size="sm" aria-label="Đang tải…" />
       ) : error && !data ? (
         <Notice tone="error">{pricingError(error)}</Notice>
-      ) : !data || data.items.length === 0 ? (
-        <EmptyState>Chưa có khuyến mãi nào.</EmptyState>
       ) : rows.length === 0 ? (
-        <EmptyState>Không có khuyến mãi nào khớp bộ lọc.</EmptyState>
+        <EmptyState>
+          {filtered ? 'Không có khuyến mãi nào khớp bộ lọc.' : 'Chưa có khuyến mãi nào.'}
+        </EmptyState>
       ) : (
         <DataTable
           minWidth={860}
-          footer={paged ? <Pager label="Phân trang khuyến mãi" {...pagerProps} /> : undefined}
+          footer={
+            total > PROMOTION_PAGE_SIZE ? (
+              <Pager
+                label="Phân trang khuyến mãi"
+                first={(page - 1) * PROMOTION_PAGE_SIZE + 1}
+                last={(page - 1) * PROMOTION_PAGE_SIZE + rows.length}
+                total={total}
+                page={page}
+                pages={pages}
+                onPage={setPage}
+              />
+            ) : undefined
+          }
         >
           <Table.Thead>
             <Table.Tr>
@@ -356,7 +366,7 @@ function PromotionTab({ operatorId, onNote }: { operatorId: string; onNote: (n: 
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {pageRows.map((p) => {
+            {rows.map((p) => {
               const [label, tone] = PROMOTION_STATE[promotionState(p)];
               const ended = promotionEnded(p);
               return (

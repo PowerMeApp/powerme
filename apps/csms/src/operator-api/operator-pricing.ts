@@ -4,7 +4,7 @@
  * contract N5):
  *   GET  /api/operator/v1/tariffs?at=YYYY-MM-DD  → TariffScheduleView {current, upcoming[]}
  *   PUT  /api/operator/v1/tariffs                → new schedule from `effective_from` (≥ today)
- *   GET  /api/operator/v1/promotions?active=&page=&page_size=  → PromotionPage
+ *   GET  /api/operator/v1/promotions?active=&q=&state=&from=&to=&page=&page_size=  → PromotionPage
  *   POST /api/operator/v1/promotions             → 201 Promotion
  *   PATCH /api/operator/v1/promotions/{id}       → Promotion (not expired; code immutable)
  *   POST /api/operator/v1/promotions/{id}/deactivate → Promotion (ends it now)
@@ -354,24 +354,67 @@ function present(r: PromotionRow) {
   };
 }
 
+/** Same normalisation as the SQL function `powerme_search_text` (migration 0006). */
+const searchText = (t: string) =>
+  t
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase();
+
+const PROMOTION_STATES = ['running', 'upcoming', 'ended'];
+const MAX_Q = 100;
+
+/**
+ * T210 review: every filter runs in SQL so paging covers all promotions (not the first 100).
+ * `q` is part of the code (accents and case ignored); `state` running | upcoming | ended;
+ * `from` / `to` ISO instants, validity [valid_from, valid_to) overlapping [from, to).
+ * `active` stays for older callers (true = running).
+ */
 async function listPromotions(db: Db, operatorId: string, query: URLSearchParams) {
-  onlyKeys(query, ['active', 'page', 'page_size']);
+  onlyKeys(query, ['active', 'q', 'state', 'from', 'to', 'page', 'page_size']);
   const active = query.get('active');
+  const q = (query.get('q') ?? '').trim();
+  const state = query.get('state');
+  const instant = (k: string) => {
+    const v = query.get(k);
+    return v === null ? null : timestamp(v);
+  };
+  const from = instant('from');
+  const to = instant('to');
   const page = intParam(query.get('page'), 1);
   const pageSize = intParam(query.get('page_size'), DEFAULT_PAGE_SIZE);
   if (
     (active !== null && active !== 'true' && active !== 'false') ||
+    q.length > MAX_Q ||
+    /[\x00-\x1f\x7f]/.test(q) ||
+    (state !== null && !PROMOTION_STATES.includes(state)) ||
+    (from && to && from.getTime() >= to.getTime()) ||
     !(page >= 1 && page <= MAX_PAGE) ||
     !(pageSize >= 1 && pageSize <= MAX_PAGE_SIZE)
   )
     invalid();
-  const where = ` WHERE operator_id=$1 AND ($2::boolean IS NULL
-    OR (valid_from <= now() AND now() < valid_to) = $2)`;
-  const params = [operatorId, active === null ? null : active === 'true'];
+  const where = ` WHERE operator_id=$1
+    AND ($2::boolean IS NULL OR (valid_from <= now() AND now() < valid_to) = $2)
+    AND ($3::text IS NULL OR strpos(powerme_search_text(promotion_code),$3)>0)
+    AND ($4::text IS NULL
+      OR ($4='running' AND valid_from <= now() AND now() < valid_to)
+      OR ($4='upcoming' AND valid_from > now())
+      OR ($4='ended' AND valid_to <= now()))
+    AND ($5::timestamptz IS NULL OR valid_to > $5)
+    AND ($6::timestamptz IS NULL OR valid_from < $6)`;
+  const params = [
+    operatorId,
+    active === null ? null : active === 'true',
+    q ? searchText(q) : null,
+    state,
+    from,
+    to,
+  ];
   const [count, rows] = await Promise.all([
     db.$client.query<{ n: string }>('SELECT count(*)::text AS n FROM promotions' + where, params),
     db.$client.query<PromotionRow>(
-      PROMOTION_SQL + where + ' ORDER BY valid_from DESC,id DESC LIMIT $3 OFFSET $4',
+      PROMOTION_SQL + where + ' ORDER BY valid_from DESC,id DESC LIMIT $7 OFFSET $8',
       [...params, pageSize, (page - 1) * pageSize],
     ),
   ]);

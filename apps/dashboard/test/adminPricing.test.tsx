@@ -31,7 +31,6 @@ const site = (id: string, code: string, name: string): AdminSite => ({
   address: null,
   latitude: null,
   longitude: null,
-  vinfast_only: false,
   charge_points: 1,
   in_service: 1,
   awaiting_connection: 0,
@@ -227,28 +226,55 @@ describe('Admin > Giá & khuyến mãi', () => {
     expect(post.path).toBe('/api/admin/v1/operators/1/promotions/1/deactivate');
   });
 
-  it('filters by code, status and validity days (in the URL), then clears', async () => {
-    fakeCsms(BASE);
+  /** Query sent with the last promotion list request. */
+  const lastPromoQuery = (seen: ReturnType<typeof fakeCsms>) =>
+    new URLSearchParams(
+      seen.filter((r) => `${r.method} ${r.path}` === PROMOS).at(-1)?.search ?? '',
+    );
+
+  it('sends code, status and validity days to the server (in the URL), then clears', async () => {
+    const seen = fakeCsms(BASE);
     const { user } = renderApp('/admin/pricing?tab=promotions', session(ADMIN));
     await screen.findByRole('row', { name: 'Khuyến mãi CODE1' });
     expect(rowNames()).toEqual(['Khuyến mãi CODE1', 'Khuyến mãi CODE2', 'Khuyến mãi CODE3']);
+    expect(Object.fromEntries(lastPromoQuery(seen))).toEqual({ page: '1', page_size: '10' });
     expect(screen.getByRole('button', { name: 'Xóa lọc' })).toBeDisabled();
     await user.type(screen.getByRole('searchbox', { name: 'Tìm mã' }), 'code2');
-    expect(rowNames()).toEqual(['Khuyến mãi CODE2']);
+    await waitFor(() => expect(lastPromoQuery(seen).get('q')).toBe('code2'));
     await user.clear(screen.getByRole('searchbox', { name: 'Tìm mã' }));
     await user.selectOptions(screen.getByLabelText('Trạng thái'), 'ended');
-    expect(rowNames()).toEqual(['Khuyến mãi CODE3']);
+    await waitFor(() => expect(lastPromoQuery(seen).get('state')).toBe('ended'));
+    expect(lastPromoQuery(seen).has('q')).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Xóa lọc' }));
+    // Back to the first query (served from cache): no filter left, all rows again.
+    expect(screen.getByRole('button', { name: 'Xóa lọc' })).toBeDisabled();
+    expect(screen.getByLabelText('Trạng thái')).toHaveValue('');
     expect(rowNames()).toHaveLength(3);
   });
 
-  it('a day range keeps promotions valid on any of those days', async () => {
-    fakeCsms(BASE);
-    const ymd = (offset: number) => day(offset).slice(0, 10);
-    renderApp(`/admin/pricing?tab=promotions&from=${ymd(29)}&to=${ymd(31)}`, session(ADMIN));
-    await screen.findByRole('row', { name: 'Khuyến mãi CODE2' });
-    expect(rowNames()).toEqual(['Khuyến mãi CODE2']);
+  it('a day range is sent as Vietnam-time instants covering both days', async () => {
+    const seen = fakeCsms(BASE);
+    renderApp('/admin/pricing?tab=promotions&from=2026-12-01&to=2026-12-03', session(ADMIN));
+    await screen.findByRole('row', { name: 'Khuyến mãi CODE1' });
+    expect(lastPromoQuery(seen).get('from')).toBe('2026-12-01T00:00:00+07:00');
+    expect(lastPromoQuery(seen).get('to')).toBe('2026-12-04T00:00:00+07:00');
     expect(screen.getByRole('button', { name: 'Xóa lọc' })).toBeEnabled();
+  });
+
+  it('pages on the server: page 2 of 101 promotions is reachable and filtering goes back to page 1', async () => {
+    const seen = fakeCsms({
+      ...BASE,
+      [PROMOS]: { status: 200, body: { ...PROMO_PAGE, total: 101, page_size: 10 } },
+    });
+    const { user } = renderApp('/admin/pricing?tab=promotions', session(ADMIN));
+    await screen.findByRole('row', { name: 'Khuyến mãi CODE1' });
+    const pager = within(screen.getByRole('navigation', { name: 'Phân trang khuyến mãi' }));
+    expect(pager.getByText('Trang 1 / 11')).toBeVisible();
+    await user.click(pager.getByRole('button', { name: 'Sau ›' }));
+    await waitFor(() => expect(lastPromoQuery(seen).get('page')).toBe('2'));
+    await user.type(screen.getByRole('searchbox', { name: 'Tìm mã' }), 'p-101');
+    await waitFor(() => expect(lastPromoQuery(seen).get('q')).toBe('p-101'));
+    expect(lastPromoQuery(seen).get('page')).toBe('1');
   });
 
   it('shows a promotion detail and says there is no application history yet', async () => {
