@@ -80,15 +80,16 @@ jobs:
               const registeredPoint=await point(id);
               assert.equal(registeredPoint?.lifecycle,'registered');
               const initial=await connectors(id);
-              assert.deepEqual(initial.map(x=>x.status),['Unavailable','Unavailable']);
               emit('registered',{http:registered.status,id,siteCode,model,lifecycle:registeredPoint.lifecycle,connectors:initial});
               const activated=await request('/api/operator/v1/charge-points/'+id+'/activate',201,{token:staff,body:{}});
               assert.equal(activated.cache,'no-store');
               assert.equal(activated.payload.identity,serial);
               assert.equal((await point(id))?.lifecycle,'awaiting_connection');
+              const activatedConnectors=await connectors(id);
+              assert.deepEqual(activatedConnectors.map(x=>x.status),['Unavailable','Unavailable']);
               const password=activated.payload.password;
               assert.ok(typeof password==='string'&&password.length>=16,'Missing simulator credential');
-              emit('activated',{http:activated.status,id,code:activated.payload.display_code,lifecycle:'awaiting_connection',credential:'issued; redacted',cache:activated.cache});
+              emit('activated',{http:activated.status,id,code:activated.payload.display_code,lifecycle:'awaiting_connection',credential:'issued; redacted',cache:activated.cache,connectors:activatedConnectors});
               cp=new pkg.RPCClient({endpoint:'ws://127.0.0.1:'+(process.env.OCPP_PORT||9000)+'/ocpp',identity:serial,password,protocols:['ocpp1.6'],strictMode:true,reconnect:false,callTimeoutMs:10000});
               cp.handle('TriggerMessage',async()=>({status:'Accepted'}));
               await cp.connect();
