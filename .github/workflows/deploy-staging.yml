@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   app-smoke:
-    name: T237 isolated mobile charge on staging
+    name: T237 WF-05 onboarding on review-53
     if: ${{ vars.STAGING_ENABLED == 'true' && inputs.tag == 'review-53' }}
     runs-on: ubuntu-latest
     environment: staging
@@ -30,72 +30,85 @@ jobs:
             source ./lib.sh
             test "$(env_get TAG)" = review-53
             test "$(git rev-parse HEAD)" = bc5c27fffd02a1466671781f7619007b8e33ccf7
-            export CP_PASSWORD="$(demo_cp_password)"
-            docker compose exec -T -e CP_PASSWORD csms node --input-type=module <<'NODE'
+            export DEMO_STAFF_PASSWORD="$(env_get DEMO_STAFF_PASSWORD)"
+            export WF05_SERIAL="PMDEMO-WF05-$(date -u +%Y%m%d%H%M%S)"
+            docker compose exec -T -e DEMO_STAFF_PASSWORD -e WF05_SERIAL csms node --input-type=module <<'NODE'
             import assert from 'node:assert/strict';
-            import {spawn} from 'node:child_process';
             import {setTimeout as delay} from 'node:timers/promises';
+            import pkg from 'ocpp-rpc';
             import pg from 'pg';
-            const db = new pg.Client({connectionString: process.env.DATABASE_URL});
-            const q = async (sql, args) => (await db.query(sql, args)).rows;
-            let simulator;
+            const serial=process.env.WF05_SERIAL;
+            const siteCode='HCM-DEMO-01';
+            const model='RHDC120K-YJ-EU';
+            const base='http://127.0.0.1:'+(process.env.CONSOLE_PORT || 3000);
+            const db=new pg.Client({connectionString:process.env.DATABASE_URL});
+            const query=async (sql,args)=> (await db.query(sql,args)).rows;
+            const emit=(step,data)=>console.log('T237_WF05 '+JSON.stringify({step,at:new Date().toISOString(),serial,...data}));
+            let cp;
+            const request=async (path,expected,{token,body}={})=>{
+              const headers={};
+              if(token) headers.authorization='Bearer '+token;
+              if(body!==undefined) headers['content-type']='application/json';
+              const res=await fetch(base+path,{method:body===undefined?'GET':'POST',headers,body:JSON.stringify(body),signal:AbortSignal.timeout(12000)});
+              assert.equal(res.status,expected,path);
+              return {payload:await res.json(),status:res.status,cache:res.headers.get('cache-control')};
+            };
+            const login=async (name,role)=>{
+              assert.ok(process.env.DEMO_STAFF_PASSWORD,'Staging demo credentials unavailable');
+              const {payload}=await request('/api/auth/v1/login',200,{body:{email:name+'.demo@powerme.test',password:process.env.DEMO_STAFF_PASSWORD}});
+              assert.equal(payload.user?.role,role);
+              assert.ok(payload.access_token,'Missing access token');
+              return payload.access_token;
+            };
+            const point=async id=>{
+              const [row]=await query('SELECT lifecycle,is_online FROM charge_points WHERE id=$1 AND serial_number=$2',[id,serial]);
+              return row;
+            };
+            const connectors=id=>query('SELECT connector_no AS number,status::text FROM connectors WHERE charge_point_id=$1 ORDER BY connector_no',[id]);
             await db.connect();
             try {
-              await db.query('BEGIN');
-              const [driver] = await q(`
-                SELECT d.user_id FROM drivers d JOIN users u ON u.id=d.user_id
-                WHERE u.email='t237-smoke-ed5bb647@example.invalid' AND u.full_name='T237 Smoke'
-              `);
-              assert.ok(driver, 'Missing isolated test driver');
-              const [point] = await q(`
-                SELECT cp.id, cp.is_online, c.id AS connector_id,
-                  EXISTS(SELECT 1 FROM sessions s WHERE s.charge_point_id=cp.id AND s.received_stopped_at IS NULL) AS busy
-                FROM charge_points cp JOIN sites site ON site.id=cp.site_id
-                JOIN connectors c ON c.charge_point_id=cp.id AND c.connector_no=1
-                WHERE cp.serial_number='PMDEMO-T237-WF03' AND site.site_code='HCM-DEMO-01'
-              `);
-              assert.ok(point && !point.is_online && !point.busy, 'The isolated demo connector is in use');
-              await q("INSERT INTO credit_accounts(driver_id,status,balance_vnd) VALUES($1,'active',0) ON CONFLICT(driver_id) DO NOTHING",[driver.user_id]);
-              const [acct] = await q('SELECT id FROM credit_accounts WHERE driver_id=$1 FOR UPDATE',[driver.user_id]);
-              const top = await q(`
-                INSERT INTO top_ups(gateway_reference,credit_account_id,amount_vnd,amount_paid_vnd,status,idempotency_key,expires_at,completed_at)
-                VALUES('T237-APK-FIXED',$1,200000,200000,'credited','t237-smoke-ed5bb647',now()+interval '15 minutes',now())
-                ON CONFLICT(gateway_reference) DO NOTHING RETURNING id
-              `,[acct.id]);
-              if(top.length){
-                await q(`
-                  INSERT INTO credit_transactions(credit_account_id,entry_no,transaction_type,amount_vnd,balance_after_vnd,top_up_id)
-                  VALUES($1,1,'top_up',200000,200000,$2)
-                `,[acct.id,top[0].id]);
-                await q('UPDATE credit_accounts SET balance_vnd=200000,updated_at=now() WHERE id=$1',[acct.id]);
+              const health=await request('/health',200);
+              assert.equal(health.payload.ok,true);
+              emit('environment',{tag:'review-53',sha:'bc5c27fffd02a1466671781f7619007b8e33ccf7',health:health.status});
+              const admin=await login('admin','admin');
+              const staff=await login('staff','operator_staff');
+              const [site]=await query('SELECT id FROM sites WHERE site_code=$1',[siteCode]);
+              assert.ok(site,'Staging demo station unavailable');
+              const registered=await request('/api/admin/v1/charge-points',201,{token:admin,body:{serial_number:serial,model_code:model,site_id:site.id}});
+              const id=registered.payload.id;
+              assert.ok(id,'Registration did not return a point ID');
+              const registeredPoint=await point(id);
+              assert.equal(registeredPoint?.lifecycle,'registered');
+              const initial=await connectors(id);
+              assert.deepEqual(initial.map(x=>x.status),['Unavailable','Unavailable']);
+              emit('registered',{http:registered.status,id,siteCode,model,lifecycle:registeredPoint.lifecycle,connectors:initial});
+              const activated=await request('/api/operator/v1/charge-points/'+id+'/activate',201,{token:staff,body:{}});
+              assert.equal(activated.cache,'no-store');
+              assert.equal(activated.payload.identity,serial);
+              assert.equal((await point(id))?.lifecycle,'awaiting_connection');
+              const password=activated.payload.password;
+              assert.ok(typeof password==='string'&&password.length>=16,'Missing simulator credential');
+              emit('activated',{http:activated.status,id,code:activated.payload.display_code,lifecycle:'awaiting_connection',credential:'issued; redacted',cache:activated.cache});
+              cp=new pkg.RPCClient({endpoint:'ws://127.0.0.1:'+(process.env.OCPP_PORT||9000)+'/ocpp',identity:serial,password,protocols:['ocpp1.6'],strictMode:true,reconnect:false,callTimeoutMs:10000});
+              cp.handle('TriggerMessage',async()=>({status:'Accepted'}));
+              await cp.connect();
+              const boot=await cp.call('BootNotification',{chargePointVendor:'Ruihua',chargePointModel:model,chargePointSerialNumber:serial});
+              assert.equal(boot.status,'Accepted');
+              emit('boot',{protocol:'OCPP 1.6J',status:boot.status});
+              for(const connectorId of [1,2]){
+                await cp.call('StatusNotification',{connectorId,errorCode:'NoError',status:'Available',timestamp:new Date().toISOString()});
               }
-              await db.query('COMMIT');
-              console.log('T237_APP_READY ' + JSON.stringify({connectorId:point.connector_id,displayCode:'PM-DC60-HCM-9370'}));
-              const [{start}] = await q('SELECT now() AS start');
-              simulator = spawn(process.execPath, ['demo/scripted-station.mjs','app','--id','PMDEMO-T237-WF03',
-                '--url','ws://127.0.0.1:9000/ocpp','--hold-s','390','--interval-s','5','--tick-wh','170'],{stdio:'inherit'});
-              let stopped = false;
-              simulator.once('exit',()=>{stopped=true;});
-              simulator.once('error',()=>{stopped=true;});
-              for(let i=0;i<129 && !stopped;i++){
-                await delay(3000);
-                const [row] = await q(`
-                  SELECT s.id,s.transaction_no,s.status,s.stop_reason,s.energy_wh,
-                    st.amount_vnd, (SELECT count(*)::int FROM meter_values mv WHERE mv.session_id=s.id) AS samples
-                  FROM sessions s JOIN charging_statements st ON st.session_id=s.id
-                  WHERE s.driver_id=$1 AND s.connector_id=$2 AND s.created_at>=$3
-                `,[driver.user_id,point.connector_id,start]);
-                if(row){
-                  console.log('T237_APP_SETTLED '+JSON.stringify(row));
-                  assert.ok(Number(row.energy_wh)>0 && row.samples>0);
-                  process.exitCode=0;
-                  break;
-                }
-                if(i===128) throw new Error('No settled smoke session before deadline');
+              let current=await connectors(id);
+              for(let i=0;i<20&&current.some(x=>x.status!=='Available');i++){
+                await delay(500);
+                current=await connectors(id);
               }
-              if(stopped) throw new Error('Isolated simulator stopped before verification');
+              const connected=await point(id);
+              assert.deepEqual(connected,{lifecycle:'in_service',is_online:true});
+              assert.deepEqual(current.map(x=>x.status),['Available','Available']);
+              emit('connected',{id,code:activated.payload.display_code,lifecycle:connected.lifecycle,online:connected.is_online,connectors:current});
             } finally {
-              simulator?.kill();
+              if(cp) await cp.close();
               await db.end();
             }
             NODE
