@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.18.0
+  version: 0.19.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -764,11 +764,11 @@ paths:
         Chỉ trụ thuộc trạm của tài khoản (T209); trụ khác → 404. Lifecycle cũ `offline` tính như
         `in_service`. Trụ `disabled` vẫn được nối OCPP nhưng không hiện cho tài xế (tìm trạm, mã in /
         QR) và không bắt đầu sạc được (app hoặc dashboard → 409 `connector_unavailable`; thẻ RFID →
-        OCPP `Authorize` `Invalid`). Không gửi `ChangeAvailability` xuống trụ.
+        OCPP `Authorize` `Invalid`). Gửi `ChangeAvailability(Inoperative, connectorId=0)`.
       parameters:
         - $ref: '#/components/parameters/chargePointId'
       requestBody:
-        required: false
+        required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/LifecycleNoteRequest' }
@@ -804,7 +804,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/chargePointId'
       requestBody:
-        required: false
+        required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/LifecycleNoteRequest' }
@@ -876,13 +876,13 @@ paths:
       x-refs: [UC-ADM-03, UC-ADM-07, FR-15, 'Table 5 #29']
       summary: Sổ đăng ký trụ toàn nền tảng
       description: |
-        **Đã làm (BE-44):** `lifecycle`, `q`, `page`, `page_size`; mới nhất trước (id giảm dần). Không bao
+        **Đã làm (BE-44, T225):** `site_id`, `lifecycle`, `q`, `page`, `page_size`; mới nhất trước (id giảm dần). Không bao
         giờ trả băm hay mật khẩu Basic Auth. **Chưa làm:** `operator_id` → 400 `invalid_input`.
       parameters:
         - name: lifecycle
           in: query
           schema: { $ref: '#/components/schemas/ChargePointLifecycle' }
-        - name: operator_id
+        - name: site_id
           in: query
           schema: { $ref: '#/components/schemas/Id' }
         - name: q
@@ -1299,23 +1299,174 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
-  /admin/v1/charge-points/{chargePointId}/decommission:
+  /admin/v1/charge-points/{chargePointId}/disable:
     post:
       tags: [onboarding]
-      operationId: decommissionChargePoint
+      operationId: disableChargePointAsAdmin
       x-roles: [admin]
-      x-status: planned
-      x-source: 'ChargePointLifecyclePolicy (STM-3 #6)'
-      x-owner: Ân
-      x-refs: [UC-ADM-03, 'STM-3 #6']
-      summary: Cho trụ nghỉ hẳn (disabled → decommissioned)
+      x-status: implemented
+      summary: Admin tạm ngừng trụ
       parameters:
         - $ref: '#/components/parameters/chargePointId'
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/NoteRequest' }
+            schema: { $ref: '#/components/schemas/LifecycleReasonRequest' }
+      responses:
+        '200':
+          description: Vòng đời mới và cảnh báo OCPP nếu có
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LifecycleResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InvalidTransition' }
+
+
+  /admin/v1/charge-points/{chargePointId}/enable:
+    post:
+      tags: [onboarding]
+      operationId: enableChargePointAsAdmin
+      x-roles: [admin]
+      x-status: implemented
+      summary: Admin cho trụ hoạt động lại
+      parameters:
+        - $ref: '#/components/parameters/chargePointId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LifecycleReasonRequest' }
+      responses:
+        '200':
+          description: Vòng đời mới và cảnh báo OCPP nếu có
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LifecycleResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InvalidTransition' }
+
+
+  /admin/v1/charge-points/{chargePointId}/detail:
+    get:
+      tags: [onboarding]
+      operationId: getAdminChargePointDetail
+      x-roles: [admin]
+      x-status: implemented
+      summary: Chi tiết trụ thuộc mọi trạm
+      parameters:
+        - $ref: '#/components/parameters/chargePointId'
+      responses:
+        '200':
+          description: Thông tin trụ hoặc lịch sử, tối đa 100 dòng cho các route lịch sử
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChargePointDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+
+  /admin/v1/charge-points/{chargePointId}/connections:
+    get:
+      tags: [onboarding]
+      operationId: listAdminChargePointConnections
+      x-roles: [admin]
+      x-status: implemented
+      summary: Lịch sử kết nối trụ theo epoch
+      parameters:
+        - $ref: '#/components/parameters/chargePointId'
+      responses:
+        '200':
+          description: Tối đa 100 kết nối, epoch mới nhất trước
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [epoch, opened_at, closed_at, remote_address, close_reason]
+                      properties:
+                        epoch: { type: integer }
+                        opened_at: { type: string, format: date-time }
+                        closed_at: { type: [string, 'null'], format: date-time }
+                        remote_address: { type: [string, 'null'] }
+                        close_reason: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+
+  /admin/v1/charge-points/{chargePointId}/lifecycle-events:
+    get:
+      tags: [onboarding]
+      operationId: listAdminChargePointLifecycleEvents
+      x-roles: [admin]
+      x-status: implemented
+      summary: Lịch sử chuyển trạng thái của trụ
+      parameters:
+        - $ref: '#/components/parameters/chargePointId'
+      responses:
+        '200':
+          description: Tối đa 100 chuyển trạng thái, mới nhất trước
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChargePointLifecycleHistory' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+
+  /operator/v1/charge-points/{chargePointId}/lifecycle-events:
+    get:
+      tags: [onboarding]
+      operationId: listOperatorChargePointLifecycleEvents
+      x-roles: [operator_staff]
+      x-status: implemented
+      summary: Lịch sử vòng đời trụ tại trạm được giao
+      parameters:
+        - $ref: '#/components/parameters/chargePointId'
+      responses:
+        '200':
+          description: Tối đa 100 chuyển trạng thái, mới nhất trước
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChargePointLifecycleHistory' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/charge-points/{chargePointId}/decommission:
+    post:
+      tags: [onboarding]
+      operationId: decommissionChargePoint
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'ChargePointLifecyclePolicy (T225)'
+      x-owner: Ân
+      x-refs: [UC-ADM-03, 'STM-3 #6']
+      summary: Gỡ trụ tạm ngừng hoặc hủy đăng ký trụ chưa từng kích hoạt
+      parameters:
+        - $ref: '#/components/parameters/chargePointId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LifecycleReasonRequest' }
       responses:
         '200':
           description: Vòng đời mới
@@ -4263,11 +4414,20 @@ components:
       properties:
         note: { type: string, minLength: 1, maxLength: 500, description: 'Lý do / bằng chứng, ghi vào lịch sử' }
     LifecycleNoteRequest:
+      description: Lý do bắt buộc. Operator có thể dùng note như các phiên bản trước.
+      oneOf:
+        - $ref: '#/components/schemas/LifecycleReasonRequest'
+        - type: object
+          additionalProperties: false
+          required: [note]
+          properties:
+            note: { type: string, minLength: 1, maxLength: 500 }
+    LifecycleReasonRequest:
       type: object
       additionalProperties: false
-      description: 'T177: lý do tuỳ chọn; chỉ ghi vào log CSMS (chưa có bảng lịch sử lifecycle)'
+      required: [reason]
       properties:
-        note: { type: string, minLength: 1, maxLength: 500 }
+        reason: { type: string, minLength: 1, maxLength: 500 }
     OperatorRef:
       type: object
       required: [id, legal_name]
@@ -4732,6 +4892,27 @@ components:
       properties:
         charge_point_id: { $ref: '#/components/schemas/Id' }
         lifecycle: { $ref: '#/components/schemas/ChargePointLifecycle' }
+        warnings:
+          type: array
+          items: { type: string }
+          description: Cảnh báo đồng bộ với trụ. Thay đổi vòng đời đã được lưu.
+    ChargePointLifecycleHistory:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, from, to, event, actor_user_id, reason, at]
+            properties:
+              id: { $ref: '#/components/schemas/Id' }
+              from: { type: [string, 'null'], description: Trạng thái cũ hoặc null khi đăng ký }
+              to: { $ref: '#/components/schemas/ChargePointLifecycle' }
+              event: { enum: [REGISTER, ACTIVATE, FIRST_CONNECT, DISABLE, ENABLE, DECOMMISSION] }
+              actor_user_id: { type: [string, 'null'] }
+              reason: { type: [string, 'null'] }
+              at: { $ref: '#/components/schemas/Timestamp' }
     RegistryChargePoint:
       type: object
       required: [id, serial_number, lifecycle, is_online, free_vend_tag, operator, site, created_at]

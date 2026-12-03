@@ -82,6 +82,7 @@ import {
 import {
   matchMonitoringRoute,
   runMonitoringRoute,
+  chargePointDetail,
   type MonitoringThresholds,
 } from './operator-monitoring.js';
 import {
@@ -255,6 +256,27 @@ export function createOperatorApiListener(
       const result = await runSpecsRoute(specsRoute.chargePointId, principal, db, body);
       return send(res, result.status, result.body);
     }
+    const adminDetail = /^\/api\/admin\/v1\/charge-points\/([1-9][0-9]{0,18})\/detail$/.exec(
+      url.pathname,
+    );
+    if (adminDetail) {
+      const principal = await rolesGuard(req, 'admin', db, config, driverConfig);
+      if (url.search || BigInt(adminDetail[1]!) > 9223372036854775807n)
+        throw new AuthError(400, 'invalid_input');
+      allow(req, res, 'GET');
+      return send(
+        res,
+        200,
+        await chargePointDetail(
+          db,
+          principal,
+          adminDetail[1]!,
+          monitoring.thresholds,
+          monitoring.registry,
+          faults,
+        ),
+      );
+    }
     // BE-44 (WF-05): own block, RolesGuard first, then method, body and query (contract §2.2a).
     const onboardingRoute = matchOnboardingRoute(url.pathname, req.method);
     if (onboardingRoute) {
@@ -275,6 +297,8 @@ export function createOperatorApiListener(
         url.searchParams,
         monitoring.onboarding,
         body,
+        undefined,
+        monitoring.registry,
       );
       return send(res, result.status, result.body);
     }

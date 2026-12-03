@@ -49,6 +49,7 @@ export const STM3_TRANSITIONS: readonly Transition[] = [
   { no: 4, from: 'in_service', event: 'DISABLE', to: 'disabled' },
   { no: 5, from: 'disabled', event: 'ENABLE', to: 'in_service' },
   { no: 6, from: 'disabled', event: 'DECOMMISSION', to: 'decommissioned' },
+  { no: 7, from: 'registered', event: 'DECOMMISSION', to: 'decommissioned' },
 ];
 
 /** Legacy value written by ConnectionRegistry on socket close (pre-T61, no longer written); see header. */

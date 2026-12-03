@@ -1,3 +1,4 @@
+import { dispatchChangeAvailability } from '../ocpp-gateway/change-availability.js';
 import { DriverReservations } from './driver-reservations.js';
 import {
   availableConnector,
@@ -660,32 +661,11 @@ export class DriverChargingService {
   }
 
   private async availabilityCommand(commandId: number, identity: string) {
-    const command = (
-      await this.db.$client.query('SELECT payload FROM remote_commands WHERE id=$1', [commandId])
-    ).rows[0]!;
-    let response: unknown = null;
-    let status = 'timeout';
-    try {
-      response = await this.registry
-        .get(identity)
-        ?.client.call('ChangeAvailability', command.payload, {
-          callTimeoutMs: this.requirePolicy().commandTimeoutMs,
-        });
-      if ((response as { status?: string })?.status === 'Accepted') status = 'accepted';
-      else if ((response as { status?: string })?.status === 'Scheduled') status = 'scheduled';
-      else if ((response as { status?: string })?.status === 'Rejected') status = 'rejected';
-    } catch {
-      /* WP3/T72: an uncertain fence never releases funds. */
-    }
-    await this.db.$client.query(
-      `UPDATE remote_commands SET status=$2::remote_command_status,response=$3,
-      responded_at=now(),error=$4,updated_at=now() WHERE id=$1 AND status='sent'`,
-      [
-        commandId,
-        status === 'scheduled' ? 'accepted' : status,
-        JSON.stringify(response),
-        status === 'scheduled' ? 'scheduled' : status === 'timeout' ? 'outcome_unknown' : null,
-      ],
+    await dispatchChangeAvailability(
+      this.db,
+      commandId,
+      this.registry.get(identity)?.client,
+      this.requirePolicy().commandTimeoutMs,
     );
   }
 
