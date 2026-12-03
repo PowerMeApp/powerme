@@ -4,7 +4,11 @@
  * reconciliation_records) and T221 (tariff segments, rounding, adjustments, pricing note). Fields
  * those tasks add are optional so the screens still work against a CSMS without them.
  */
-import type { CorrectionBlockedReason, CreditCorrection } from './adminSessions.js';
+import type {
+  CorrectionBlockedReason,
+  CreditCorrection,
+  SessionBreakdownFields,
+} from './adminSessions.js';
 
 /** STM-1 states (openapi `SessionStatus`). */
 export type SessionStatus =
@@ -116,19 +120,12 @@ export interface SessionReconciliationRecord {
   created_at: string;
 }
 
-/** T221: one tariff band the session was priced in. Σ amount_vnd + rounding_vnd = debit. */
-export interface SessionTariffSegment {
-  /** Tariff band name (e.g. "Giờ cao điểm"). */
-  label: string;
-  from: string;
-  to: string;
-  energy_wh: number;
-  price_per_kwh_vnd: number;
-  amount_vnd: number;
-}
-
 /** GET /api/operator/v1/sessions/{id} and GET /api/admin/v1/sessions/{id}. */
-export interface SessionDetailView extends SessionRow {
+/**
+ * T221 fields (`segments`, `gross_vnd`, `rounding_vnd`, `credit_capped_vnd`) come from
+ * `SessionBreakdownFields`; optional so the screen still opens against an older CSMS.
+ */
+export interface SessionDetailView extends SessionRow, Partial<SessionBreakdownFields> {
   cp_started_at?: string | null;
   cp_stopped_at?: string | null;
   billing_mode?: SessionChargeMode | null;
@@ -137,9 +134,6 @@ export interface SessionDetailView extends SessionRow {
   meter_values?: SessionMeterValue[];
   pauses?: SessionPause[];
   reconciliation_records?: SessionReconciliationRecord[];
-  /** T221. */
-  segments?: SessionTariffSegment[];
-  rounding_vnd?: number | null;
   /** T221: why the whole session was priced in one band (charger clock not trusted). */
   pricing_note?: string | null;
   /** T221: amount edits of the session (same shape as the Admin `corrections`). */

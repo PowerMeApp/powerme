@@ -138,7 +138,7 @@ const detail = (over: Partial<SessionDetailView> = {}): SessionDetailView => ({
   ],
   segments: [
     {
-      label: 'Giờ bình thường',
+      label: 'normal',
       from: '2026-12-01T02:00:00.000Z',
       to: '2026-12-01T02:30:00.000Z',
       energy_wh: 10_000,
@@ -146,7 +146,7 @@ const detail = (over: Partial<SessionDetailView> = {}): SessionDetailView => ({
       amount_vnd: 35_000,
     },
     {
-      label: 'Giờ cao điểm',
+      label: 'peak',
       from: '2026-12-01T02:30:00.000Z',
       to: '2026-12-01T03:00:00.000Z',
       energy_wh: 10_000,
@@ -386,7 +386,8 @@ describe('T223 trang chi tiết phiên', () => {
     const cost = within(screen.getByRole('table', { name: 'Chi phí theo khung giờ' }));
     expect(cost.getByRole('row', { name: 'Làm tròn' })).toHaveTextContent('10 ₫');
     expect(cost.getByRole('row', { name: 'Tổng' })).toHaveTextContent('80.000 ₫');
-    expect(cost.getByText('Giờ cao điểm')).toBeInTheDocument();
+    expect(cost.getByText('Cao điểm')).toBeInTheDocument();
+    expect(cost.queryByRole('row', { name: 'Thiếu credit' })).toBeNull();
 
     await user.click(screen.getByRole('tab', { name: 'Thanh toán' }));
     const pay = screen.getByRole('tabpanel', { name: 'Thanh toán' });
@@ -419,6 +420,19 @@ describe('T223 trang chi tiết phiên', () => {
     expect(within(rec).getByRole('table', { name: 'Các lần tạm dừng' })).toHaveTextContent(
       'Xe tạm dừng',
     );
+  });
+
+  it('shows the credit-capped line so the total equals the amount debited (T221)', async () => {
+    fakeCsms({
+      'GET /api/operator/v1/sessions/41': {
+        status: 200,
+        body: detail({ gross_vnd: 80_000, credit_capped_vnd: 30_000, debit_vnd: 50_000 }),
+      },
+    });
+    renderApp('/operator/sessions/41?tab=cost', session(STAFF));
+    const cost = within(await screen.findByRole('table', { name: 'Chi phí theo khung giờ' }));
+    expect(cost.getByRole('row', { name: 'Thiếu credit' })).toHaveTextContent('−30.000 ₫');
+    expect(cost.getByRole('row', { name: 'Tổng' })).toHaveTextContent('50.000 ₫');
   });
 
   it('works against a CSMS without the T221 / T222 fields (empty tabs, not errors)', async () => {

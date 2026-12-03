@@ -32,6 +32,7 @@ import {
   STOP_REASON,
   vnd,
 } from './format';
+import { BAND } from '../pricing/format';
 import { sessionsPath } from './SessionList';
 
 type S = SessionDetailView;
@@ -149,6 +150,8 @@ export function OverviewTab({ s, scope }: { s: S; scope: SessionScope }) {
 export function CostTab({ s }: { s: S }) {
   const segments = s.segments ?? [];
   const rounding = s.rounding_vnd ?? 0;
+  // T221: Σ segments + rounding − credit_capped = amount debited (credit ran short at settlement).
+  const capped = s.credit_capped_vnd ?? 0;
   const sum = segments.reduce((n, g) => n + g.amount_vnd, 0);
   return (
     <Stack gap="sm">
@@ -172,7 +175,7 @@ export function CostTab({ s }: { s: S }) {
           <Table.Tbody>
             {segments.map((g, i) => (
               <Table.Tr key={`${g.from}-${i}`}>
-                <Table.Td>{g.label}</Table.Td>
+                <Table.Td>{BAND[g.label]?.[0] ?? g.label}</Table.Td>
                 <Table.Td className="nowrap">{when(g.from)}</Table.Td>
                 <Table.Td className="nowrap">{when(g.to)}</Table.Td>
                 <Table.Td className="nowrap">{kwh(g.energy_wh)}</Table.Td>
@@ -184,12 +187,18 @@ export function CostTab({ s }: { s: S }) {
               <Table.Td colSpan={5}>Làm tròn</Table.Td>
               <Table.Td className="nowrap">{vnd(rounding)}</Table.Td>
             </Table.Tr>
+            {capped > 0 && (
+              <Table.Tr aria-label="Thiếu credit">
+                <Table.Td colSpan={5}>Thiếu credit (chỉ trừ số credit còn lại)</Table.Td>
+                <Table.Td className="nowrap">−{vnd(capped)}</Table.Td>
+              </Table.Tr>
+            )}
             <Table.Tr aria-label="Tổng">
               <Table.Td colSpan={5}>
                 <b>Tổng</b>
               </Table.Td>
               <Table.Td className="nowrap">
-                <b>{vnd(sum + rounding)}</b>
+                <b>{vnd(sum + rounding - capped)}</b>
               </Table.Td>
             </Table.Tr>
           </Table.Tbody>
