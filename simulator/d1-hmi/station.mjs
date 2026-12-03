@@ -365,7 +365,7 @@ export function createStation(options = {}) {
 
   // Phát bù hàng đợi sau khi nối lại (hoặc khi tx vừa có transactionId).
   async function flushQueue() {
-    if (flushing || net.state !== 'online') return;
+    if (stopped || flushing || net.state !== 'online') return;
     flushing = true;
     try {
       const ordered = queue.filter((q) => q.action !== 'MeterValues');
