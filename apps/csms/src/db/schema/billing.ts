@@ -41,7 +41,7 @@ import {
 } from './enums.js';
 import { reservations } from './ops.js';
 import { sessions } from './sessions.js';
-import { admins, drivers } from './users.js';
+import { admins, drivers, users } from './users.js';
 
 /** Ví tín dụng — đúng một ví cho mỗi tài xế (UNIQUE driver_id). */
 export const creditAccounts = pgTable(
@@ -612,6 +612,53 @@ export const topUpPaymentConflicts = pgTable(
     check(
       'top_up_payment_conflicts_review_note_check',
       sql`${t.reviewedAt} IS NULL OR btrim(coalesce(${t.reviewNote}, '')) <> ''`,
+    ),
+  ],
+);
+
+/**
+ * T228 (migration 0044): Admin đóng tài khoản tài xế đang khoá mà ví còn số dư ≠ 0 → một việc cho
+ * CSKH, hiện ở Billing Exceptions (`closed_account_balances`). Đóng không ghi sổ, không tạo refund;
+ * "Đã xử lý" chỉ ghi người, lúc, ghi chú. Mỗi tài khoản tối đa một dòng (closed là trạng thái cuối).
+ */
+export const accountClosureReviews = pgTable(
+  'account_closure_reviews',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    userId: bigint('user_id', { mode: 'number' })
+      .notNull()
+      .references(() => users.id),
+    creditAccountId: bigint('credit_account_id', { mode: 'number' })
+      .notNull()
+      .references(() => creditAccounts.id),
+    /** Số dư ví lúc đóng (âm được), để đối chiếu; số dư thật vẫn ở `credit_accounts`. */
+    balanceVnd: bigint('balance_vnd', { mode: 'number' }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: bigint('created_by', { mode: 'number' })
+      .notNull()
+      .references(() => admins.userId),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    resolvedBy: bigint('resolved_by', { mode: 'number' }).references(() => admins.userId),
+    resolutionNote: text('resolution_note'),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    unique('account_closure_reviews_user_id_key').on(t.userId),
+    index('account_closure_reviews_credit_account_idx').on(t.creditAccountId),
+    index('account_closure_reviews_created_by_idx').on(t.createdBy),
+    index('account_closure_reviews_resolved_by_idx').on(t.resolvedBy),
+    index('account_closure_reviews_open_idx')
+      .on(t.createdAt)
+      .where(sql`${t.resolvedAt} IS NULL`),
+    check('account_closure_reviews_balance_check', sql`${t.balanceVnd} <> 0`),
+    check(
+      'account_closure_reviews_resolved_check',
+      sql`(${t.resolvedAt} IS NULL AND ${t.resolvedBy} IS NULL AND ${t.resolutionNote} IS NULL)
+        OR (${t.resolvedAt} IS NOT NULL AND ${t.resolvedBy} IS NOT NULL
+          AND btrim(coalesce(${t.resolutionNote}, '')) <> '')`,
     ),
   ],
 );

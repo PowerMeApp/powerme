@@ -558,6 +558,26 @@ describeDb('đóng tài khoản tài xế (T162, D6)', () => {
       ).toEqual({ account_status: 'closed', token_version: 1 });
     });
 
+    it('T228 self_close qua state machine: một dòng user_status_events, actor = chính tài xế, lý do cố định', async () => {
+      const d = await newDriver();
+      await close(d);
+      expect(
+        await q(
+          `SELECT event::text, from_status::text, to_status::text, actor_user_id::int AS actor, reason
+           FROM user_status_events WHERE user_id=$1`,
+          [d.driver],
+        ),
+      ).toEqual([
+        {
+          event: 'self_close',
+          from_status: 'active',
+          to_status: 'closed',
+          actor: d.driver,
+          reason: 'driver_self_close',
+        },
+      ]);
+    });
+
     it('preview khớp kết quả đóng (hai phương án)', async () => {
       const d = await newDriver();
       await credited(d, 100_000, 20_000);

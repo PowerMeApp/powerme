@@ -335,7 +335,7 @@ describeDb('T32 Phần 10a: route Admin billing qua HTTP', () => {
   });
 
   describe('GET /exceptions', () => {
-    it('200 đúng bốn mục, không có failed_refunds (kể cả khi có refund failed)', async () => {
+    it('200 đúng năm mục (T228: thêm closed_account_balances), không có failed_refunds (kể cả khi có refund failed)', async () => {
       await failedRefund();
       const r = await call('GET', `${B}/exceptions`);
       expect(r.status).toBe(200);
@@ -344,6 +344,7 @@ describeDb('T32 Phần 10a: route Admin billing qua HTTP', () => {
         'invoices_needs_review',
         'top_up_exceptions',
         'payment_conflicts',
+        'closed_account_balances',
       ];
       expect(Object.keys(r.body!).sort()).toEqual(['generated_at', 'limit', ...keys].sort());
       expect(r.body).not.toHaveProperty('failed_refunds');

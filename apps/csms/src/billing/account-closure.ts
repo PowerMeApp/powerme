@@ -28,6 +28,24 @@ export type ClosureBlocker =
   | { code: 'refund_open'; refundId: string; kind: string }
   | { code: 'rfid_hold'; sessionId: string };
 
+/** JSON snake_case của một mục chặn (MSG23), dùng chung cho app (T162) và Admin đóng (T228). */
+export function blockerJson(b: ClosureBlocker): Record<string, unknown> {
+  switch (b.code) {
+    case 'negative_balance':
+      return { code: b.code, balance_vnd: b.balanceVnd };
+    case 'top_up_pending':
+      return { code: b.code, top_up_id: b.topUpId };
+    case 'session_unsettled':
+      return 'intentId' in b
+        ? { code: b.code, intent_id: b.intentId }
+        : { code: b.code, session_id: b.sessionId };
+    case 'refund_open':
+      return { code: b.code, refund_id: b.refundId, kind: b.kind };
+    case 'rfid_hold':
+      return { code: b.code, session_id: b.sessionId };
+  }
+}
+
 /** Thứ tự hiển thị: theo bảng mã của D6 (c), rồi theo id. */
 export const BLOCKER_ORDER: readonly ClosureBlockerCode[] = [
   'negative_balance',
@@ -115,7 +133,7 @@ export function sortBlockers(list: ClosureBlocker[]): ClosureBlocker[] {
 }
 
 export interface ClosureAccountState {
-  id: number;
+  id: number | string;
   status: string;
   balanceVnd: number;
 }
@@ -125,7 +143,7 @@ export interface ClosureAccountState {
  */
 export async function computeBlockers(
   c: LedgerClient,
-  driverId: number,
+  driverId: number | string,
   account: ClosureAccountState,
 ): Promise<ClosureBlocker[]> {
   const out: ClosureBlocker[] = [];
@@ -167,4 +185,20 @@ export async function computeBlockers(
   for (const r of holds.rows) out.push({ code: 'rfid_hold', sessionId: r.id });
 
   return sortBlockers(out);
+}
+
+/**
+ * D-AF: thẻ `active` của tài xế → `blocked`, giữ liên kết (để tra lại). Dùng chung cho tài xế tự đóng
+ * (T162) và Admin đóng (T228). Trả số thẻ đã khoá.
+ */
+export async function blockActiveCards(
+  c: LedgerClient,
+  driverId: number | string,
+): Promise<number> {
+  const r = await c.query(
+    `UPDATE rfid_cards SET status = 'blocked', updated_at = now()
+     WHERE driver_id = $1 AND status = 'active' RETURNING id`,
+    [driverId],
+  );
+  return r.rowCount ?? 0;
 }

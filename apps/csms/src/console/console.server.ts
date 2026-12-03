@@ -193,6 +193,8 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
                 eInvoices: this.eInvoices,
                 refunds: this.refunds,
                 sessionCorrections: this.sessionCorrections,
+                // T228: điểm của khách ở trang khách hàng Admin (admin-customers.ts).
+                loyalty: this.loyalty,
               }
             : undefined,
         )
