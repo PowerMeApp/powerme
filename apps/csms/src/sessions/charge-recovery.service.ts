@@ -30,6 +30,11 @@ export class ChargeRecoveryService implements OnApplicationBootstrap, OnApplicat
     if (this.running) return;
     this.running = true;
     try {
+      await this.driverCharging.reservations.sweepExpired();
+    } catch {
+      this.logger.error('Reservation expiry recovery unavailable; durable bookings retained');
+    }
+    try {
       await this.driverCharging.sweepRfidStops();
     } catch {
       this.logger.error('WP3 RFID protection scan unavailable; durable jobs retained');

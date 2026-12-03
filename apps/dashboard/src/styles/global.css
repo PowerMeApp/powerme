@@ -1265,3 +1265,173 @@ textarea.input {
   height: 12px;
   border-radius: 3px;
 }
+
+/* T234 — Giả lập giá: xuất PDF bằng hộp in của trình duyệt. Ẩn menu, thanh trên, form và nút; giữ
+   tiêu đề in (giờ xuất), bảng so sánh, biểu đồ và bảng phân rã. */
+.print-only {
+  display: none;
+}
+.sim-results {
+  display: grid;
+  gap: var(--mantine-spacing-md);
+}
+.sim-breakdown + .sim-breakdown {
+  margin-top: var(--mantine-spacing-lg);
+}
+.sim-breakdown h3 {
+  margin: 0 0 var(--mantine-spacing-xs);
+  font-size: var(--mantine-font-size-md);
+}
+@media print {
+  /* Khung ứng dụng: chỉ ẩn khi đang ở màn Giả lập giá (màn khác in như trước). */
+  body:has(.price-simulator) .rail,
+  body:has(.price-simulator) .topbar {
+    display: none !important;
+  }
+  /* Khổ A4 cố định nên Chrome không tự thu nhỏ: html/body không cắt phần thừa, khung ứng dụng không
+     giữ chiều rộng / lề của màn hình. */
+  html:has(.price-simulator),
+  body:has(.price-simulator) {
+    overflow: visible !important;
+    /* Nền giao diện tối không được lên giấy (cả vùng lề trang). */
+    background: #fff !important;
+    color: #000 !important;
+    color-scheme: light;
+  }
+  body:has(.price-simulator) .shell,
+  body:has(.price-simulator) .main,
+  body:has(.price-simulator) .mantine-AppShell-main,
+  body:has(.price-simulator) .content {
+    display: block !important;
+    width: auto !important;
+    max-width: none !important;
+    min-width: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .price-simulator {
+    font-size: 10pt;
+  }
+  .price-simulator .print-title h1 {
+    font-size: 16pt !important;
+  }
+  .price-simulator .tile-title {
+    font-size: 12pt !important;
+  }
+  .price-simulator .no-print,
+  .price-simulator .page-header {
+    display: none !important;
+  }
+  .price-simulator .print-only {
+    display: block;
+  }
+  .price-simulator .print-title h1 {
+    margin: 0;
+  }
+
+  /* Nền trắng, chữ đen, viền xám nhạt; màu cột biểu đồ giữ nguyên. */
+  .price-simulator,
+  .price-simulator .card,
+  .price-simulator .tile,
+  .price-simulator .table-card,
+  .price-simulator .data-table,
+  .price-simulator .data-table th,
+  .price-simulator .data-table td {
+    background: #fff !important;
+    color: #000 !important;
+    border-color: #d0d0d0 !important;
+    box-shadow: none !important;
+  }
+  .price-simulator .muted,
+  .price-simulator .tile-title,
+  .price-simulator .sim-source {
+    color: #000 !important;
+  }
+  .price-simulator .recharts-cartesian-grid line {
+    stroke: #d0d0d0 !important;
+  }
+  .price-simulator .recharts-text,
+  .price-simulator .recharts-legend-item-text {
+    fill: #000 !important;
+    color: #000 !important;
+  }
+  .price-simulator .sim-chart .recharts-bar-rectangle path,
+  .price-simulator .sim-chart .recharts-legend-icon {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  /* Bảng: bỏ khung cuộn và chiều rộng tối thiểu để không mất cột ở khổ dọc; bảng dài ngắt giữa các
+     dòng, tiêu đề cột lặp lại mỗi trang. */
+  .price-simulator .card,
+  .price-simulator .tile,
+  .price-simulator .table-card {
+    overflow: visible !important;
+  }
+  .price-simulator .table-scroll,
+  .price-simulator .mantine-Table-scrollContainer {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  .price-simulator .mantine-Table-scrollContainerInner {
+    --table-min-width: 0;
+    min-width: 0 !important;
+  }
+  .price-simulator .data-table {
+    width: 100% !important;
+    table-layout: auto !important;
+  }
+  .price-simulator .data-table th,
+  .price-simulator .data-table td {
+    padding: 4px 6px !important;
+    font-size: 9pt !important;
+  }
+  /* Ô ngày giờ / điện năng / giá được xuống dòng; cột số tiền giữ trên một dòng. */
+  .price-simulator .data-table .nowrap,
+  .price-simulator .data-table thead th {
+    white-space: normal !important;
+  }
+  .price-simulator .data-table .sim-money {
+    white-space: nowrap !important;
+  }
+  .price-simulator .data-table thead {
+    display: table-header-group;
+    position: static !important;
+  }
+  .price-simulator .data-table tr {
+    break-inside: avoid;
+  }
+  /* Tên bảng giá không đứng một mình cuối trang, tách khỏi bảng của nó. */
+  .price-simulator .sim-breakdown h3 {
+    break-after: avoid;
+  }
+
+  /* Biểu đồ: cả thẻ trên một trang. */
+  .price-simulator .sim-chart {
+    break-inside: avoid;
+  }
+  /* Ô màu chú giải (Mantine ColorSwatch trong ChartLegend; màu là background-color inline của
+     .mantine-ColorSwatch-colorOverlay): giữ màu kể cả khi tắt "Background graphics". */
+  .price-simulator .sim-chart .mantine-ChartLegend-legendItemColor,
+  .price-simulator .sim-chart .mantine-ColorSwatch-root,
+  .price-simulator .sim-chart .mantine-ColorSwatch-colorOverlay {
+    print-color-adjust: exact !important;
+    -webkit-print-color-adjust: exact !important;
+  }
+
+  /* Thẻ không có khung khi in (khung bo góc bị hở khi bảng sang trang). */
+  .price-simulator .card,
+  .price-simulator .tile,
+  .price-simulator .table-card {
+    border: none !important;
+    border-radius: 0 !important;
+  }
+  .price-simulator .tile {
+    padding: 0 0 8px !important;
+  }
+  /* Bảng ngắn ở trọn một trang; bảng dài hơn một trang thì Chrome vẫn ngắt giữa các dòng. */
+  .price-simulator .sim-breakdown,
+  .price-simulator .sim-compare {
+    break-inside: avoid;
+  }
+}

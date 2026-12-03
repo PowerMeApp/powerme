@@ -6,6 +6,7 @@
  *
  * Đơn vị: điện năng Wh (bigint); `numerator` = Wh × giá VND/kWh = milli-VND.
  */
+import type { PoolClient } from 'pg';
 import { meterAt, type MeterPoint } from '../reconciliation/tariff-clock.js';
 import type { TariffWindow } from './charge-mode-policy.js';
 
@@ -22,6 +23,19 @@ export interface PricedSession {
   segments: PricedSegment[];
   interpolated: number;
   maxGapMs: number;
+}
+
+/**
+ * T234 — nguồn bảng giá cho một lần tính: bảng giá thật của trạm (`ChargeSettlementService.
+ * stationTariffSource`, mặc định của quyết toán) hoặc bảng giá mẫu (`templateTariffSource`).
+ */
+export interface TariffSource {
+  /** Cửa sổ giá phủ `[start, end]`, sắp theo thời gian (đồng hồ `cp` / `cp_offset`). */
+  windows(c: PoolClient, start: Date, end: Date): Promise<TariffWindow[]>;
+  /** Giờ CSMS (T134): khung giá DUY NHẤT có hiệu lực tại `at`; không có hoặc hai khung → undefined. */
+  receipt(c: PoolClient, at: Date): Promise<{ id: string; price: string } | undefined>;
+  /** Có dùng bằng chứng operator tại biên (`charge_tariff_boundary_evidence`) không. */
+  boundaryEvidence: boolean;
 }
 
 export interface SplitInput {

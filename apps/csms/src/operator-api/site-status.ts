@@ -264,8 +264,8 @@ export async function listSiteFaults(
   siteId: string,
   query: URLSearchParams,
 ): Promise<RouteResult> {
-  const q = parseSiteFaultQuery(query);
   if (!(await inScope(db, principal, siteId))) return notFound();
+  const q = parseSiteFaultQuery(query);
   const params = [siteId, q.status, q.from, q.to];
   const where = `FROM fault_events f JOIN charge_points cp ON cp.id=f.charge_point_id
     LEFT JOIN connectors c ON c.id=f.connector_id

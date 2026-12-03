@@ -398,6 +398,10 @@ describeDb('T224 site status: suspend / resume, history, faults, admin site list
       expect((await call('GET', op(ids['siteA1'], 'faults'))).status).toBe(401);
       expect((await call('GET', op(ids['siteA1'], 'faults'), tokens['admin'])).status).toBe(403);
       expect((await call('GET', op(ids['siteA2'], 'faults'), tokens['staffA'])).status).toBe(404);
+      expect(
+        (await call('GET', `${op(ids['siteA2'], 'faults')}?from=0000-01-01`, tokens['staffA']))
+          .status,
+      ).toBe(404);
       expect((await call('GET', admin('999999', 'faults'), tokens['admin'])).status).toBe(404);
     });
   });

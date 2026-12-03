@@ -711,7 +711,7 @@ describeDb('T32 Phần 10a: route Admin billing qua HTTP', () => {
       return Number(r.body!['refund_id']);
     }
 
-    it('confirm → 200 done (mã trim); lặp cùng mã → 200 already_done; mã khác → 409 invalid_transition', async () => {
+    it('TC-STM4-25 confirm → 200 done (mã trim); lặp cùng mã → 200 already_done; mã khác → 409 invalid_transition', async () => {
       const id = await requestedRefund();
       const no = refundNo();
       const r = await post(`${B}/refunds/${id}/confirm`, { gateway_refund_no: ` ${no} ` });
