@@ -26,7 +26,7 @@ import {
   reservationStatusEnum,
 } from './enums.js';
 import { remoteCommands } from './ocpp-log.js';
-import { chargePoints, connectors } from './stations.js';
+import { SITE_STATUSES, chargePoints, connectors, sites } from './stations.js';
 import { drivers, operatorStaff, users } from './users.js';
 
 /** Sự cố trên trụ/súng: từ StatusNotification Faulted, từ báo cáo tài xế, hoặc do operator tạo. */
@@ -200,5 +200,37 @@ export const reservations = pgTable(
       .on(t.driverId)
       .where(sql`${t.status} = 'active'`),
     check('reservations_expires_check', sql`${t.expiresAt} > ${t.createdAt}`),
+  ],
+);
+
+/**
+ * T224 (migration 0044): lịch sử Hoạt động / Tạm ngừng của trạm — chỉ thêm, một dòng mỗi lần đổi
+ * (từ, sang, ai, lý do bắt buộc). Ghi bởi `operator-api/site-status.ts` (máy trạng thái duy nhất).
+ */
+export const siteStatusEvents = pgTable(
+  'site_status_events',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    siteId: bigint('site_id', { mode: 'number' })
+      .notNull()
+      .references(() => sites.id),
+    fromStatus: text('from_status', { enum: SITE_STATUSES }).notNull(),
+    toStatus: text('to_status', { enum: SITE_STATUSES }).notNull(),
+    actorUserId: bigint('actor_user_id', { mode: 'number' })
+      .notNull()
+      .references(() => users.id),
+    reason: text('reason').notNull(),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('site_status_events_site_at_idx').on(t.siteId, t.at.desc()),
+    index('site_status_events_actor_user_id_idx').on(t.actorUserId),
+    check('site_status_events_change_check', sql`${t.fromStatus} <> ${t.toStatus}`),
+    check('site_status_events_from_status_check', sql`${t.fromStatus} IN ('active', 'suspended')`),
+    check('site_status_events_to_status_check', sql`${t.toStatus} IN ('active', 'suspended')`),
+    check(
+      'site_status_events_reason_check',
+      sql`char_length(btrim(${t.reason})) BETWEEN 1 AND 500`,
+    ),
   ],
 );

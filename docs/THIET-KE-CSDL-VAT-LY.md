@@ -109,6 +109,7 @@ Trả lời T10 §2: tên bảng thật, module chủ theo `PACKAGE-DIAGRAM-CSMS
 | Quản trị viên | Admin | `admins` | users | bảng mở rộng của `users` (ISA, một bảng mỗi subtype) từ 0011 — trước đó **không tạo bảng**, chỉ `users.role = 'admin'` |
 | Đơn vị vận hành | Operator | `operators` | stations | |
 | Trạm | Site | `sites` | stations | |
+| Lịch sử trạng thái trạm | SiteStatusEvent | `site_status_events` | stations | 0044 / T224, chỉ thêm |
 | Trụ sạc | ChargePoint    | `charge_points` | stations | |
 | Sự kiện trạng thái súng | ConnectorStatusEvent | `connector_status_events` | stations | |
 | Sự cố | FaultEvent | `fault_events` | stations | |
@@ -162,7 +163,9 @@ Khoá: PK `jti`; index `driver_refresh_revocations_user_id_idx` cho FK. Chỉ gh
 
 **`operators`** — đơn vị vận hành. Cột: `tax_code` (BK), `legal_name`, `address`, `status`. UNIQUE `tax_code`.
 
-**`sites`** — trạm/địa điểm của operator. Cột: `site_code` (BK), `operator_id` (FK), `site_name`, `address`, `latitude`/`longitude` `numeric(9,6)`. UNIQUE `site_code`.
+**`sites`** — trạm/địa điểm của operator. Cột: `site_code` (BK), `operator_id` (FK), `site_name`, `address`, `latitude`/`longitude` `numeric(9,6)`, `status` (`text` CHECK `active` · `suspended`, NOT NULL DEFAULT `active`; 0042 / T220, lịch sử đổi ở `site_status_events` 0044 / T224). UNIQUE `site_code`. Trạm không bị xoá; tạm ngừng không đổi vòng đời trụ.
+
+**`site_status_events`** (0044 / T224) — lịch sử Hoạt động / Tạm ngừng của trạm, chỉ thêm. Cột: `site_id` (FK → `sites`), `from_status` / `to_status` (`text`, CHECK cùng tập giá trị `sites.status`), `actor_user_id` (FK → `users`, người thực hiện lấy từ token), `reason text` (bắt buộc), `at timestamptz DEFAULT now()`. CHECK `from_status <> to_status`, CHECK `char_length(btrim(reason))` 1–500. Index `(site_id, at DESC)` (trang trạm đọc lịch sử), `(actor_user_id)` (FK).
 
 **`charge_point_models`** (0034 / QA-17) — danh mục model trụ, lấy từ tài liệu nhà sản xuất (catalogue Ruihua 2026 tr.15 cho YJ-EU, manual D1 V1.1 mục 1.4 cho D1); seed 8 dòng `RHDC{60,80,120,160}K-D1` và `RHDC{60,80,120,160}K-YJ-EU`.
 

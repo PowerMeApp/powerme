@@ -3,6 +3,7 @@
  * Sources: apps/csms/src/operator-api/operator-sites.ts (GET /operator/v1/sites) and
  * charge-point-onboarding.ts (POST /operator/v1/charge-points/{id}/activate, BE-44).
  */
+import type { SiteStatus } from './siteStatus.js';
 
 /** One Charging Station of the caller's Operator (OpenAPI `Site`). */
 export interface Site {
@@ -10,6 +11,8 @@ export interface Site {
   site_code: string;
   site_name: string;
   address: string | null;
+  /** T224: Hoạt động / Tạm ngừng. */
+  status: SiteStatus;
   latitude: number | null;
   longitude: number | null;
 }

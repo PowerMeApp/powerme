@@ -20,6 +20,12 @@ import type {
   CreditCorrectionResult,
   AdminSite,
   AdminSiteList,
+  AdminSiteQuery,
+  SiteFaultList,
+  SiteFaultQuery,
+  SiteStatusAction,
+  SiteStatusEventList,
+  SiteStatusResult,
   CreateSiteRequest,
   UpdateSiteRequest,
   ProvisionSiteResult,
@@ -121,8 +127,12 @@ export const REGISTRY_PAGE_SIZE = 10;
 export const UNASSIGNED_PAGE_SIZE = 5;
 /** Rows per page of screen 19 "Kích hoạt trụ". */
 export const ACTIVATION_PAGE_SIZE = 10;
-/** Rows per page of the admin "Trạm & trụ" screen (paged in the browser until T171 adds `page`). */
+/** Rows per page of the admin "Trạm & trụ" screen (paged on the server, T224). */
 export const ADMIN_SITE_PAGE_SIZE = 10;
+/** T224: one request loads every site for the site picker (CSMS maximum). */
+export const SITE_PICKER_SIZE = 500;
+/** T224: rows per page of the "Sự cố" tab of a station page. */
+export const SITE_FAULT_PAGE_SIZE = 10;
 /** Serial suggestions shown under the serial field of the onboarding page. */
 export const SERIAL_SUGGESTION_SIZE = 10;
 /** Matches shown by the driver picker of screen 30. */
@@ -257,6 +267,7 @@ export const api = createApi({
     'VehicleModel',
     'ChargePointModel',
     'AdminSession',
+    'SiteStatus',
   ],
   endpoints: (b) => ({
     login: b.mutation<LoginResponse, LoginRequest>({
@@ -383,7 +394,10 @@ export const api = createApi({
     }),
     // Screen 19 "Kích hoạt trụ" (T174): staff activate a charge point the admin registered
     // at their assigned site; the password comes back once. It then shows on 17 / 18 as awaiting connection.
-    operatorSites: b.query<SitePage, void>({ query: () => 'operator/v1/sites?page_size=100' }),
+    operatorSites: b.query<SitePage, void>({
+      query: () => 'operator/v1/sites?page_size=100',
+      providesTags: ['SiteStatus'],
+    }),
     activateChargePoint: b.mutation<OnboardResult, string>({
       query: (id) => ({
         url: `operator/v1/charge-points/${id}/activate`,
@@ -631,13 +645,55 @@ export const api = createApi({
     }),
     // "Trạm & trụ" (QA-25): sites with charge point counts, and provisioning N charge points by
     // catalog model. New charge points also show on the registry, network and home counts.
-    listAdminSites: b.query<AdminSiteList, { operatorId?: string } | void>({
-      query: (f) =>
-        f?.operatorId
-          ? `admin/v1/sites?${new URLSearchParams({ operator_id: f.operatorId })}`
-          : 'admin/v1/sites',
-      providesTags: ['AdminSite'],
+    // T224: filters and paging on the server; no argument = the first page of 50.
+    listAdminSites: b.query<AdminSiteList, AdminSiteQuery | void>({
+      query: (f) => `admin/v1/sites${adminSiteSearch(f ?? {})}`,
+      providesTags: ['AdminSite', 'SiteStatus'],
     }),
+    // ---- T224: station page (Admin and Operator): one site, status, history, faults, tariff ----
+    getAdminSite: b.query<AdminSite, string>({
+      query: (id) => `admin/v1/sites/${id}`,
+      providesTags: ['AdminSite', 'SiteStatus'],
+    }),
+    changeSiteStatus: b.mutation<
+      SiteStatusResult,
+      { scope: RevenueScope; siteId: string; action: SiteStatusAction; reason: string }
+    >({
+      query: ({ scope, siteId, action, reason }) => ({
+        url: `${scope}/v1/sites/${siteId}/${action}`,
+        method: 'POST',
+        body: { reason },
+      }),
+      invalidatesTags: ['SiteStatus'],
+    }),
+    siteStatusEvents: b.query<SiteStatusEventList, { scope: RevenueScope; siteId: string }>({
+      query: ({ scope, siteId }) => `${scope}/v1/sites/${siteId}/status-events`,
+      providesTags: ['SiteStatus'],
+    }),
+    siteFaults: b.query<
+      SiteFaultList,
+      { scope: RevenueScope; siteId: string } & SiteFaultQuery & { page: number }
+    >({
+      query: ({ scope, siteId, page, status, from, to }) => {
+        const p = new URLSearchParams();
+        if (status) p.set('status', status);
+        if (from) p.set('from', from);
+        if (to) p.set('to', to);
+        p.set('page', String(page));
+        p.set('page_size', String(SITE_FAULT_PAGE_SIZE));
+        return `${scope}/v1/sites/${siteId}/faults?${p}`;
+      },
+      providesTags: ['Fault'],
+    }),
+    // Admin read of a site's tariff (the site's own schedule, or the Operator default).
+    adminSiteTariffs: b.query<TariffScheduleView, { operatorId: string; siteId: string }>({
+      query: ({ operatorId, siteId }) => ({
+        url: `admin/v1/operators/${operatorId}/tariffs`,
+        params: { site_id: siteId },
+      }),
+      providesTags: ['Tariff'],
+    }),
+    // ---- end T224 ----
     createAdminSite: b.mutation<ProvisionSiteResult, CreateSiteRequest>({
       query: (body) => ({ url: 'admin/v1/sites', method: 'POST', body }),
       invalidatesTags: ['AdminSite', 'Registry', 'Network', 'AdminSummary'],
@@ -940,6 +996,12 @@ export const {
   useAdminVehicleModelsQuery,
   useCreateVehicleModelMutation,
   useUpdateVehicleModelMutation,
+  // T224
+  useGetAdminSiteQuery,
+  useChangeSiteStatusMutation,
+  useSiteStatusEventsQuery,
+  useSiteFaultsQuery,
+  useAdminSiteTariffsQuery,
 } = api;
 
 export type RevenueScope = 'operator' | 'admin';
@@ -950,6 +1012,19 @@ export function revenueSearch(q: RevenueQuery): string {
   if (q.site_id) p.set('site_id', q.site_id);
   if (q.operator_id) p.set('operator_id', q.operator_id);
   return p.toString();
+}
+
+/** T224: query string of GET admin/v1/sites, in a fixed order; '' when nothing is set. */
+export function adminSiteSearch(f: AdminSiteQuery): string {
+  const p = new URLSearchParams();
+  if (f.q?.trim()) p.set('q', f.q.trim());
+  if (f.status) p.set('status', f.status);
+  if (f.has_operator !== undefined) p.set('has_operator', String(f.has_operator));
+  if (f.operator_id) p.set('operator_id', f.operator_id);
+  if (f.page) p.set('page', String(f.page));
+  if (f.page_size) p.set('page_size', String(f.page_size));
+  const t = p.toString();
+  return t ? `?${t}` : '';
 }
 
 /** Query string of the transaction routes, in a fixed order (JSON and CSV ask the same thing). */

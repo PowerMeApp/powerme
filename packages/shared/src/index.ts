@@ -10,6 +10,7 @@ export type * from './api/users.js';
 export type * from './api/onboarding.js';
 export type * from './api/registry.js';
 export type * from './api/adminSites.js';
+export type * from './api/siteStatus.js';
 export type * from './api/adminSessions.js';
 export type * from './api/pricing.js';
 export type * from './api/billing.js';

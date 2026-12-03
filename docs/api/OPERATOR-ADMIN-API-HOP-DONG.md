@@ -371,7 +371,8 @@ Trụ vào thẳng `awaiting_connection`. Màn dashboard là "Trạm & trụ" (`
 
 | Endpoint | Role | Trạng thái | Ghi chú |
 |---|---|---|---|
-| `GET /admin/v1/sites` | admin | **done** QA-25 · `admin-sites.ts` | `{items: AdminSite[]}`, mới nhất trước, tối đa 500 dòng. Mỗi trạm có số trụ (tổng, `in_service`, `awaiting_connection`) và `models` (`[{model_code, count}]`); trụ `decommissioned` không tính. Chỉ nhận `operator_id`; key khác → 400 |
+| `GET /admin/v1/sites` | admin | **done** QA-25, T224 · `admin-sites.ts` | `{items: AdminSite[], total, page, page_size}`, mới nhất trước. Mỗi trạm có số trụ (tổng, `in_service`, `awaiting_connection`), `models` (`[{model_code, count}]`; trụ `decommissioned` không tính), `status` (`active` / `suspended`) và `has_operator`. T224: lọc ở server bằng `q` (chuỗi con của mã / tên / địa chỉ, bỏ dấu, ≤ 100 ký tự), `status`, `has_operator=true|false`, `operator_id`, `page`, `page_size` (1–500, mặc định 50 — ô chọn trạm tải một lần 500); key khác (kể cả `vinfast_only`), lặp hoặc sai dạng → 400 |
+| `GET /admin/v1/sites/{id}` | admin | **done** T224 · `getAdminSite` | một `AdminSite` (trang trạm); không có → 404 `site_not_found`; có query → 400 |
 | `POST /admin/v1/sites` | admin | **done** QA-25 · `ChargePointOnboardingService.provisionSite` | tạo trạm cho đơn vị, có thể kèm trụ. 201 `ProvisionSiteResult` |
 | `PATCH /admin/v1/sites/{id}` | admin | **done** T207 · `admin-sites.ts` `updateAdminSite` | UC-ADM-11, BR-P53. Sửa `site_name`, `address`, `latitude` + `longitude` (đi cùng nhau, null = xoá); gửi tập con bất kỳ, ít nhất một trường. `site_code` → 400 `invalid_input` ("site_code cannot be changed"); thân rỗng, trường lạ (kể cả `operator_id`) hoặc có query → 400; trạm không có → 404 `site_not_found`. 200 = `AdminSite` như GET. Chỉ sửa dòng `sites` + `updated_at`, không đụng trụ / mã in. Log `site updated: <site_code> by admin <id>`. Test TC-F14-09 |
 | `POST /admin/v1/sites/{id}/charge-points` | admin | **done** QA-25 | thêm trụ vào trạm có sẵn, body `{charge_points}` (1–20 trụ). 201 `ProvisionSiteResult`; trạm không có → 404 `site_not_found` |
@@ -1357,3 +1358,24 @@ Admin: `POST /admin/v1/users` với `role = operator_staff` bắt buộc `site_i
 - `operational_status` là trạng thái quản trị, độc lập với `status` do OCPP báo. Súng tạm ngừng vẫn xuất hiện cho tài xế theo T220. CSMS chỉ gửi ChangeAvailability cho đúng số súng và không gửi Operative cho súng đang bị giữ bởi T72. Phản hồi trụ từ chối, hẹn hoặc im lặng được ghi và trả trong `warnings`, trạng thái quản trị đã lưu. Khi trụ Boot lại, CSMS đồng bộ lại lệnh tạm ngừng và yêu cầu hoạt động lại của từng súng theo trạng thái quản trị, vòng đời trụ và điều kiện giữ súng T72.
 - Admin và Operator đọc `GET /{admin|operator}/v1/connectors/{id}/status-history`, `/admin-events`, `/fault-reports`. Trả tối đa 100 mục mới nhất. Operator chỉ đọc được lịch sử súng thuộc cả trạm được giao và đơn vị của tài khoản; ngoài phạm vi trả 404. Báo lỗi theo súng không trả định danh tài xế.
 - `PUT /operator/v1/charge-points/{id}/specs` yêu cầu `reason`, giữ quyền manager. Cùng transaction, ghi lý do, người thao tác và thông số trước/sau vào `connector_admin_events`. Khi đổi kW trụ, lịch sử thể hiện ảnh hưởng trên tất cả súng.
+
+### T224 — Trạm Hoạt động / Tạm ngừng, lịch sử trạng thái, sự cố của trạm (03/12/2026)
+
+Trạm có hai trạng thái `active` (Hoạt động) và `suspended` (Tạm ngừng), đổi qua lại, **không xoá**
+(giữ lịch sử phiên và doanh thu). Migration 0044: bảng `site_status_events` (cột `sites.status` có từ 0042 của T220)
+(`site_id`, `from_status`, `to_status`, `actor_user_id`, `reason`, `at`). Tạm ngừng **không** đổi vòng
+đời trụ; trụ chỉ dùng được khi trạm đang hoạt động (phía tài xế đã chặn từ T220). Mọi chuyển
+trạng thái đi qua một hàm `siteTransition` (`operator-api/site-status.ts`).
+
+| Endpoint | Role | Ghi chú |
+|---|---|---|
+| `POST /{admin\|operator}/v1/sites/{id}/suspend` | admin (mọi trạm), operator_staff (trạm của mình) | body `{reason}` bắt buộc (1–500 ký tự sau khi cắt khoảng trắng; thiếu, rỗng, trường lạ → 400 `invalid_input`). 200 `{site_id, status, event}`. Đã tạm ngừng → 409 `site_already_suspended`; trạm còn phiên `pending\|active\|paused\|stopping` hoặc lệnh bắt đầu sạc chưa thành phiên (`driver_charge_intents` chưa nhả súng) → 409 `site_has_running_session` (kèm `running_sessions`) |
+| `POST /{admin\|operator}/v1/sites/{id}/resume` | như trên | body `{reason}` bắt buộc. Đang hoạt động → 409 `site_already_active` |
+| `GET /{admin\|operator}/v1/sites/{id}/status-events` | như trên | `{items: SiteStatusEvent[]}` cả lịch sử, mới trước; mỗi dòng có người thực hiện (`actor_user_id`, `actor_name`, `actor_email`) và lý do |
+| `GET /{admin\|operator}/v1/sites/{id}/faults` | như trên | sự cố của mọi trụ trong trạm, mới trước, `SiteFaultPage`. Query `status=all\|open\|raised\|acknowledged\|resetting\|resolved` (mặc định `all`), `from`, `to` (ngày giờ Việt Nam `YYYY-MM-DD`, gồm cả hai đầu, `to ≥ from`), `page`, `page_size` (1–100) |
+
+Phạm vi: người thực hiện lấy từ token. Operator gọi trạm khác của đơn vị hay trạm không có → 404
+`site_not_found` (kể cả khi body sai); Admin gọi trạm không có → 404. Sai role → 403, không token → 401.
+`GET /operator/v1/sites` trả thêm `status`. Test: `apps/csms/test/t224-site-status.integration.test.ts`,
+`src/operator-api/site-status.spec.ts`, `test/migration-0044.integration.test.ts`.
+

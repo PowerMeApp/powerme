@@ -19,6 +19,7 @@ const site = (id: string, code: string, name: string) => ({
   site_code: code,
   site_name: name,
   address: null,
+  status: 'active' as const,
   latitude: null,
   longitude: null,
 });

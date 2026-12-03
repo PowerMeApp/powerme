@@ -43,6 +43,8 @@ const site = (over: Partial<AdminSite> = {}): AdminSite => ({
   address: '1 Lê Lợi, Quận 1',
   latitude: null,
   longitude: null,
+  status: 'active',
+  has_operator: true,
   charge_points: 3,
   in_service: 1,
   awaiting_connection: 2,
@@ -66,8 +68,15 @@ const model = (code: string, kw: number) => ({
   max_current_a: 250,
 });
 
+/** A server page of the site list (T224: filtered and paged by the CSMS). */
+const page = (items: AdminSite[], total = items.length) => ({
+  status: 200,
+  body: { items, total, page: 1, page_size: 10 },
+});
+
 const BASE = {
-  [LIST]: { status: 200, body: { items: [site()] } },
+  [LIST]: page([site()]),
+  'GET /api/admin/v1/sites/7': { status: 200, body: site() },
   [MODELS]: {
     status: 200,
     body: { items: [model('RHDC120K-D1', 120), model('RHDC60K-YJ-EU', 60)] },
@@ -159,32 +168,60 @@ describe('Trạm & trụ', () => {
     );
   });
 
-  it('searches without marks and pages in the browser', async () => {
-    const many = Array.from({ length: 12 }, (_, i) =>
-      site({
-        site_id: String(i + 1),
-        site_code: `HCM-S-${String(i + 1).padStart(2, '0')}`,
-        site_name: i === 11 ? 'Trạm Thủ Đức' : `Trạm số ${i + 1}`,
-      }),
-    );
-    const seen = fakeCsms({ ...BASE, [LIST]: { status: 200, body: { items: many } } });
+  it('T224: search, status, Operator filters and paging go to the CSMS; "Xóa lọc" clears them', async () => {
+    const seen = fakeCsms({
+      ...BASE,
+      [LIST]: page(
+        Array.from({ length: 10 }, (_, i) =>
+          site({ site_id: String(i + 1), site_code: `HCM-S-${String(i + 1).padStart(2, '0')}` }),
+        ),
+        12,
+      ),
+    });
+    const lastSearch = () => seen.filter((r) => r.path === '/api/admin/v1/sites').at(-1)!.search;
     const { user } = renderApp('/admin/sites', session(ADMIN));
     await screen.findByRole('row', { name: 'Trạm HCM-S-01' });
-    expect(screen.queryByRole('row', { name: 'Trạm HCM-S-11' })).toBeNull();
+    expect(lastSearch()).toBe('?page=1&page_size=10');
+    expect(screen.getByText('Hiển thị 1–10 / 12')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Sau ›' }));
-    expect(await screen.findByRole('row', { name: 'Trạm HCM-S-11' })).toBeInTheDocument();
+    await waitFor(() => expect(lastSearch()).toBe('?page=2&page_size=10'));
     await user.type(screen.getByRole('searchbox', { name: 'Tìm trạm' }), 'thu duc');
-    expect(await screen.findByRole('row', { name: 'Trạm HCM-S-12' })).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByRole('row', { name: 'Trạm HCM-S-11' })).toBeNull());
-    expect(seen.filter((r) => r.path === '/api/admin/v1/sites')).toHaveLength(1);
+    await waitFor(() => expect(lastSearch()).toBe('?q=thu+duc&page=1&page_size=10'));
+    await user.selectOptions(screen.getByLabelText('Trạng thái'), 'suspended');
+    await user.selectOptions(screen.getByLabelText('Tài khoản Operator'), 'false');
+    await waitFor(() =>
+      expect(lastSearch()).toBe(
+        '?q=thu+duc&status=suspended&has_operator=false&page=1&page_size=10',
+      ),
+    );
+    // "Xóa lọc": back to the unfiltered first page (served from the cache of the first request).
+    await user.click(screen.getByRole('button', { name: 'Xóa lọc' }));
+    expect(screen.getByRole('searchbox', { name: 'Tìm trạm' })).toHaveValue('');
+    expect(screen.getByLabelText('Trạng thái')).toHaveValue('');
+    expect(screen.getByLabelText('Tài khoản Operator')).toHaveValue('');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Xóa lọc' })).toBeDisabled());
+    expect(await screen.findByText('Hiển thị 1–10 / 12')).toBeInTheDocument();
   });
 
-  it('one operating company: no Operator filter, and the list asks for every site', async () => {
+  it('T224: each row shows the station status; T231: no VinFast column', async () => {
+    fakeCsms({
+      ...BASE,
+      [LIST]: page([site(), site({ site_id: '8', site_code: 'HCM-TD-03', status: 'suspended' })]),
+    });
+    renderApp('/admin/sites', session(ADMIN));
+    const q1 = within(await screen.findByRole('row', { name: 'Trạm HCM-Q1-01' }));
+    expect(q1.getByText('Hoạt động')).toBeInTheDocument();
+    const td = within(screen.getByRole('row', { name: 'Trạm HCM-TD-03' }));
+    expect(td.getByText('Tạm ngừng')).toBeInTheDocument();
+    expect(screen.queryByText(/VinFast/)).toBeNull();
+  });
+
+  it('one operating company: no Operator filter, and the list asks for the first page', async () => {
     const seen = fakeCsms(BASE);
     renderApp('/admin/sites', session(ADMIN));
     await screen.findByRole('row', { name: 'Trạm HCM-Q1-01' });
     expect(screen.queryByLabelText('Đơn vị vận hành')).toBeNull();
-    expect(seen.find((r) => r.path === '/api/admin/v1/sites')!.search).toBe('');
+    expect(seen.find((r) => r.path === '/api/admin/v1/sites')!.search).toBe('?page=1&page_size=10');
   });
 
   it('"Chọn trên bản đồ" fills the coordinates (Enter drops the pin at the centre)', async () => {
@@ -421,10 +458,7 @@ describe('Trạm & trụ', () => {
   it('the list shows the Operator account of each site, or "Chưa có"', async () => {
     fakeCsms({
       ...BASE,
-      [LIST]: {
-        status: 200,
-        body: { items: [site(), site({ site_id: '8', site_code: 'HCM-TD-03' })] },
-      },
+      [LIST]: page([site(), site({ site_id: '8', site_code: 'HCM-TD-03' })]),
       [USERS]: users([account(), FREE]),
     });
     renderApp('/admin/sites', session(ADMIN));
@@ -554,8 +588,14 @@ describe('Trạm & trụ', () => {
     const info = within(screen.getByRole('region', { name: 'Thông tin trạm sạc' }));
     expect(info.getByText('1 Lê Lợi, Quận 1')).toBeInTheDocument();
     expect(info.getByText('2× RHDC120K-D1, 1× RHDC60K-YJ-EU')).toBeInTheDocument();
-    const list = within(screen.getByRole('region', { name: 'Trụ sạc của trạm' }));
-    expect(await list.findByRole('row', { name: 'Trụ sạc PM-D1-HCM-0031' })).toBeInTheDocument();
+    expect(seen.some((r) => r.path === '/api/admin/v1/sites/7')).toBe(true);
+    await user.click(screen.getByRole('tab', { name: /Trụ sạc/ }));
+    const cpRow = await screen.findByRole('row', { name: 'Trụ sạc PM-D1-HCM-0031' });
+    // T224: the row links to the admin charge point page.
+    expect(within(cpRow).getByRole('link', { name: 'PM-D1-HCM-0031' })).toHaveAttribute(
+      'href',
+      '/admin/charge-points/31',
+    );
     expect(seen.find((r) => r.path === '/api/admin/v1/network/charge-points')!.search).toBe(
       '?site_id=7&page=1&page_size=100',
     );

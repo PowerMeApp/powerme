@@ -1,7 +1,7 @@
 /**
  * "Thông tin" tile of a station page (T173), the same tile as the charge point page: code,
- * address, coordinates, and charge point counts. Shared by the admin and operator
- * station pages.
+ * address, coordinates, and the rows the page adds (status, counts, account). Shared by the admin
+ * and operator station pages.
  */
 import { Card, Group, Title } from '@mantine/core';
 import { IconInfoCircle } from '@tabler/icons-react';

@@ -15,6 +15,7 @@ const SITE_LIST = {
         site_code: 'HCM-Q1',
         site_name: 'Trạm Q1',
         address: '1 Lê Lợi, Quận 1',
+        status: 'active',
         latitude: 10.7,
         longitude: 106.7,
       },
@@ -23,6 +24,7 @@ const SITE_LIST = {
         site_code: 'HCM-Q7',
         site_name: 'Trạm Q7',
         address: null,
+        status: 'suspended',
         latitude: null,
         longitude: null,
       },
@@ -117,10 +119,18 @@ describe('Trang trạm sạc', () => {
       [REV]: { status: 200, body: revenue },
       [SITES]: SITE_LIST,
     });
-    renderApp('/operator/stations/5?from=2026-11-01&to=2026-11-05', session(STAFF));
+    const { user } = renderApp(
+      '/operator/stations/5?from=2026-11-01&to=2026-11-05',
+      session(STAFF),
+    );
     expect(await screen.findByRole('heading', { level: 1, name: 'Trạm Q1' })).toBeInTheDocument();
     expect(screen.getByText(/1\/2 trụ sạc đang kết nối/)).toBeInTheDocument();
-    const list = within(screen.getByRole('region', { name: 'Trụ sạc của trạm' }));
+    // T173: the station's details come from the station list (T224: tab "Thông tin", the first).
+    const info = within(screen.getByRole('region', { name: 'Thông tin trạm sạc' }));
+    expect(info.getByText('1 Lê Lợi, Quận 1')).toBeInTheDocument();
+    expect(info.getByText('1 đang kết nối · 2 tổng')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /Trụ sạc/ }));
+    const list = within(await screen.findByRole('tabpanel'));
     const first = within(list.getByRole('row', { name: 'Trụ sạc PM-11' }));
     expect(first.getByRole('link', { name: 'PM-11' })).toHaveAttribute(
       'href',
@@ -134,20 +144,17 @@ describe('Trang trạm sạc', () => {
     expect(second.getAllByText('Mất kết nối').length).toBeGreaterThan(0);
     expect(second.getByText('chưa từng kết nối')).toBeInTheDocument();
     const crumbs = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
-    // T173: the station's details come from the station list.
-    const info = within(screen.getByRole('region', { name: 'Thông tin trạm sạc' }));
-    expect(info.getByText('1 Lê Lợi, Quận 1')).toBeInTheDocument();
-    expect(info.getByText('1 đang kết nối · 2 tổng')).toBeInTheDocument();
     expect(crumbs.getByText('Trạm Q1')).toHaveAttribute('aria-current', 'page');
     expect(seen.find((r) => r.path === '/api/operator/v1/charge-points')).toMatchObject({
       search: '?site_id=5&page=1&page_size=100',
     });
+    await user.click(screen.getByRole('tab', { name: 'Doanh thu' }));
     await waitFor(() =>
       expect(seen.find((r) => r.path === '/api/operator/v1/revenue')).toMatchObject({
         search: '?from=2026-11-01&to=2026-11-05&group_by=charge_point&site_id=5',
       }),
     );
-    const rev = within(screen.getByRole('region', { name: 'Doanh thu của trạm' }));
+    const rev = within(screen.getByRole('tabpanel'));
     expect(await rev.findByText('90.000 ₫', { selector: '.tile-number' })).toBeInTheDocument();
     // The station report cannot be grouped by station.
     expect(
@@ -163,10 +170,12 @@ describe('Trang trạm sạc', () => {
       [REV]: { status: 200, body: revenue },
       [SITES]: SITE_LIST,
     });
-    renderApp('/operator/stations/5', session(STAFF));
-    const list = within(await screen.findByRole('region', { name: 'Trụ sạc của trạm' }));
+    const { user } = renderApp('/operator/stations/5?tab=charge-points', session(STAFF));
+    const list = within(await screen.findByRole('tabpanel'));
+    await list.findByRole('row', { name: 'Trụ sạc PM-11' });
     expect(list.queryByRole('searchbox')).toBeNull();
-    const rev = within(screen.getByRole('region', { name: 'Doanh thu của trạm' }));
+    await user.click(screen.getByRole('tab', { name: 'Doanh thu' }));
+    const rev = within(await screen.findByRole('tabpanel'));
     const filters = within(rev.getByRole('region', { name: 'Bộ lọc' }));
     expect(filters.getByRole('searchbox', { name: 'Tìm trụ sạc' })).toBeInTheDocument();
     expect(filters.queryByRole('searchbox', { name: 'Tìm trạm sạc' })).toBeNull();
@@ -194,8 +203,10 @@ describe('Trang trạm sạc', () => {
       [REV]: { status: 200, body: revenue },
       'GET /api/operator/v1/me': { body: { ...STAFF, site_id: '6' } },
     });
-    renderApp('/operator/stations/6', session(STAFF));
+    renderApp('/operator/stations/6?tab=charge-points', session(STAFF));
     expect(await screen.findByRole('heading', { level: 1, name: 'Trạm Q7' })).toBeInTheDocument();
+    // T224: the station's status in the header.
+    expect(screen.getByText('Tạm ngừng')).toBeInTheDocument();
     expect(screen.getByText(/Trạm chưa có trụ sạc nào/)).toBeInTheDocument();
   });
 });
@@ -203,7 +214,7 @@ describe('Trang trạm sạc', () => {
 describe('Trạm được giao', () => {
   it('opens the assigned station directly and preserves report filters', async () => {
     const seen = fakeCsms({ [CPS]: page([]), [SITES]: SITE_LIST, [REV]: { body: revenue } });
-    renderApp('/operator/stations?from=2026-11-01&to=2026-11-05', session(STAFF));
+    renderApp('/operator/stations?from=2026-11-01&to=2026-11-05&tab=revenue', session(STAFF));
     expect(await screen.findByRole('heading', { level: 1, name: 'Trạm Q1' })).toBeVisible();
     await waitFor(() =>
       expect(seen).toContainEqual(

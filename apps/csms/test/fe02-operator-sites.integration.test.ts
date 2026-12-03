@@ -126,6 +126,7 @@ describeDb('FE-02 GET /api/operator/v1/sites (station picker of screen 19)', () 
           site_code: 'HCM-B',
           site_name: 'Tram B',
           address: '12 Le Loi',
+          status: 'active',
           latitude: 10.776001,
           longitude: 106.700002,
         },

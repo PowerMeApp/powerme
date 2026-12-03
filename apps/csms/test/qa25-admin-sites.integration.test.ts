@@ -459,8 +459,9 @@ describeDb('QA-25 Admin dựng trạm và trụ theo model', () => {
   it('TC-F14-09 404 unknown site; 405 for other methods', async () => {
     const r = await call('PATCH', sitePath('999999'), tokens['admin'], { site_name: 'Không có' });
     expect([r.status, r.body.error]).toEqual([404, 'site_not_found']);
-    const get = await call('GET', sitePath(siteId), tokens['admin']);
-    expect(get.status).toBe(405);
-    expect(get.headers.get('allow')).toBe('PATCH, OPTIONS');
+    // T224: GET reads one site (the station page); other methods are 405.
+    const put = await call('PUT', sitePath(siteId), tokens['admin'], { site_name: 'X' });
+    expect(put.status).toBe(405);
+    expect(put.headers.get('allow')).toBe('GET, PATCH, OPTIONS');
   });
 });

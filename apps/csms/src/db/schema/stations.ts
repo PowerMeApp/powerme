@@ -28,6 +28,9 @@ import {
 } from './enums.js';
 import { users } from './users.js';
 
+/** Trạm Hoạt động / Tạm ngừng (T220 cột `sites.status`, T224 lịch sử). */
+export const SITE_STATUSES = ['active', 'suspended'] as const;
+
 export const operators = pgTable(
   'operators',
   {
@@ -54,9 +57,8 @@ export const sites = pgTable(
       .notNull()
       .references(() => operators.id),
     siteName: text('site_name').notNull(),
-    status: text('status', { enum: ['active', 'suspended'] })
-      .notNull()
-      .default('active'),
+    /** T220 (0042); T224 (0044): lịch sử đổi trạng thái ở `site_status_events`. */
+    status: text('status', { enum: SITE_STATUSES }).notNull().default('active'),
     address: text('address'),
     latitude: numeric('latitude', { precision: 9, scale: 6 }),
     longitude: numeric('longitude', { precision: 9, scale: 6 }),

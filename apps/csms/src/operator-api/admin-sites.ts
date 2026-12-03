@@ -1,9 +1,12 @@
 /**
  * QA-25 — Admin dựng trạm và trụ cho đơn vị vận hành (contract §3.2b), RolesGuard `admin`:
- *   GET  /api/admin/v1/sites?operator_id=          danh sách site, kèm số trụ theo model và trạng thái
+ *   GET  /api/admin/v1/sites?operator_id=&q=&status=&has_operator=&page=&page_size=
+ *                                                  danh sách site, kèm số trụ theo model; T224: lọc và
+ *                                                  phân trang ở server (trước đây lọc ở trình duyệt)
+ *   GET  /api/admin/v1/sites/{id}                  T224: một site (trang trạm), 404 nếu không có
  *   POST /api/admin/v1/sites                       tạo site cho một đơn vị + (tuỳ chọn) N trụ theo model
  *   POST /api/admin/v1/sites/{id}/charge-points    thêm N trụ theo model vào site có sẵn
- *   PATCH /api/admin/v1/sites/{id}                 T207: sửa tên, địa chỉ, toạ độ, cờ VinFast; site_code
+ *   PATCH /api/admin/v1/sites/{id}                 T207: sửa tên, địa chỉ, toạ độ; site_code
  *                                                  không đổi (BR-P53), trụ và mã in không đụng tới
  *
  * VÌ SAO: bên vận hành nền tảng là bên nhập trụ Ruihua về bán. Khách (đơn vị vận hành) mua, ví dụ, 3 trụ
@@ -25,13 +28,14 @@ import {
   type ProvisionSiteResult,
 } from '../stations/charge-point-onboarding.service.js';
 import { AuthError } from '../users/auth.js';
+import { intParam, MAX_PAGE } from './operator-faults.js';
 import { announcePendingToSimulator, simulatorHmiUrl } from './charge-point-simulator.js';
 
 export type AdminSitesRoute =
   | { kind: 'list'; methods: readonly ['GET', 'POST'] }
   | { kind: 'create'; methods: readonly ['GET', 'POST'] }
   | { kind: 'add'; siteId: number; methods: readonly ['POST'] }
-  | { kind: 'update'; siteId: number; methods: readonly ['PATCH'] };
+  | { kind: 'update'; siteId: number; methods: readonly ['GET', 'PATCH'] };
 
 const logger = new Logger('AdminSites');
 
@@ -44,7 +48,7 @@ export function matchAdminSitesRoute(rest: string, method?: string): AdminSitesR
   const m = /^\/sites\/([1-9][0-9]{0,15})\/charge-points$/.exec(rest);
   if (m) return { kind: 'add', siteId: Number(m[1]), methods: ['POST'] };
   const u = /^\/sites\/([1-9][0-9]{0,15})$/.exec(rest);
-  return u ? { kind: 'update', siteId: Number(u[1]), methods: ['PATCH'] } : null;
+  return u ? { kind: 'update', siteId: Number(u[1]), methods: ['GET', 'PATCH'] } : null;
 }
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; detail: string };
@@ -236,8 +240,12 @@ export async function updateAdminSite(
       body: { error: 'site_not_found', detail: `site ${siteId} does not exist` },
     };
   logger.log(`site updated: ${updated.rows[0]!.site_code} by admin ${adminUserId}`);
-  const [site] = await listAdminSites(db, new URLSearchParams(), siteId);
-  return { status: 200, body: site };
+  return { status: 200, body: await getAdminSite(db, siteId) };
+}
+
+/** T224: GET /api/admin/v1/sites/{id} — the site as the list shows it, or null (→ 404). */
+export async function getAdminSite(db: Db, siteId: number) {
+  return (await selectSites(db, { ...ALL_SITES, siteId }))[0] ?? null;
 }
 
 interface SiteRow {
@@ -249,6 +257,8 @@ interface SiteRow {
   address: string | null;
   latitude: string | null;
   longitude: string | null;
+  status: 'active' | 'suspended';
+  has_operator: boolean;
   charge_points: number;
   in_service: number;
   awaiting_connection: number;
@@ -256,17 +266,87 @@ interface SiteRow {
   created_at: Date;
 }
 
-/** Site list for the Admin "Trạm & trụ" screen; `operator_id` filters to one Operator. */
-export async function listAdminSites(db: Db, query: URLSearchParams, siteId?: number) {
+/** T224: filters of the Admin site list; null = not filtered. */
+export interface AdminSiteFilter {
+  operatorId: string | null;
+  /** Normalised like `powerme_search_text` (marks dropped, đ → d, lower case). */
+  q: string | null;
+  status: 'active' | 'suspended' | null;
+  hasOperator: boolean | null;
+  siteId: number | null;
+  page: number;
+  pageSize: number;
+}
+
+const LIST_KEYS = ['operator_id', 'q', 'status', 'has_operator', 'page', 'page_size'];
+/** Longest `q` after trimming. */
+const MAX_Q = 100;
+/** The site picker (SitePicker) loads every site in one page. */
+export const MAX_SITE_PAGE_SIZE = 500;
+const DEFAULT_SITE_PAGE_SIZE = 50;
+const ALL_SITES: AdminSiteFilter = {
+  operatorId: null,
+  q: null,
+  status: null,
+  hasOperator: null,
+  siteId: null,
+  page: 1,
+  pageSize: 1,
+};
+
+/** Same normalisation as the SQL function `powerme_search_text` (migration 0006). */
+const searchText = (t: string) =>
+  t
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase();
+
+/** Query of GET /api/admin/v1/sites; 400 on any unknown, repeated or malformed parameter. */
+export function parseAdminSiteQuery(query: URLSearchParams): AdminSiteFilter {
   const keys = [...query.keys()];
-  if (keys.some((k) => k !== 'operator_id') || keys.length > 1)
+  const operatorId = query.get('operator_id');
+  const q = (query.get('q') ?? '').trim();
+  const status = query.get('status');
+  const hasOperator = query.get('has_operator');
+  const page = intParam(query.get('page'), 1);
+  const pageSize = intParam(query.get('page_size'), DEFAULT_SITE_PAGE_SIZE);
+  if (
+    keys.some((k) => !LIST_KEYS.includes(k)) ||
+    new Set(keys).size !== keys.length ||
+    (operatorId !== null && !/^[1-9][0-9]{0,15}$/.test(operatorId)) ||
+    q.length > MAX_Q ||
+    /[\x00-\x1f\x7f]/.test(q) ||
+    (status !== null && status !== 'active' && status !== 'suspended') ||
+    (hasOperator !== null && hasOperator !== 'true' && hasOperator !== 'false') ||
+    !(page >= 1 && page <= MAX_PAGE) ||
+    !(pageSize >= 1 && pageSize <= MAX_SITE_PAGE_SIZE)
+  )
     throw new AuthError(400, 'invalid_input');
-  const raw = query.get('operator_id');
-  if (raw !== null && !/^[1-9][0-9]{0,15}$/.test(raw)) throw new AuthError(400, 'invalid_input');
+  return {
+    operatorId,
+    q: q ? searchText(q) : null,
+    status: status as AdminSiteFilter['status'],
+    hasOperator: hasOperator === null ? null : hasOperator === 'true',
+    siteId: null,
+    page,
+    pageSize,
+  };
+}
+
+const SITE_WHERE = `WHERE ($1::bigint IS NULL OR s.operator_id=$1) AND ($2::bigint IS NULL OR s.id=$2)
+    AND ($3::text IS NULL OR strpos(powerme_search_text(concat_ws(' ',s.site_code,s.site_name,s.address)),$3)>0)
+    AND ($4::text IS NULL OR s.status::text=$4)
+    AND ($5::boolean IS NULL OR EXISTS (SELECT 1 FROM operator_staff os WHERE os.site_id=s.id) = $5)`;
+const siteParams = (f: AdminSiteFilter) => [f.operatorId, f.siteId, f.q, f.status, f.hasOperator];
+
+async function selectSites(db: Db, f: AdminSiteFilter) {
   const rows = (
     await db.$client.query<SiteRow>(
       `SELECT s.id::text AS site_id,s.site_code,s.site_name,s.operator_id::text AS operator_id,
          o.legal_name AS operator_name,s.address,s.latitude::text AS latitude,s.longitude::text AS longitude,
+         s.status,
+         EXISTS (SELECT 1 FROM operator_staff os WHERE os.site_id=s.id) AS has_operator,
          count(cp.id)::int AS charge_points,
          count(cp.id) FILTER (WHERE cp.lifecycle='in_service')::int AS in_service,
          count(cp.id) FILTER (WHERE cp.lifecycle='awaiting_connection')::int AS awaiting_connection,
@@ -276,10 +356,10 @@ export async function listAdminSites(db: Db, query: URLSearchParams, siteId?: nu
          s.created_at
        FROM sites s JOIN operators o ON o.id=s.operator_id
        LEFT JOIN charge_points cp ON cp.site_id=s.id AND cp.lifecycle<>'decommissioned'
-       WHERE ($1::bigint IS NULL OR s.operator_id=$1) AND ($2::bigint IS NULL OR s.id=$2)
+       ${SITE_WHERE}
        GROUP BY s.id,o.legal_name
-       ORDER BY s.id DESC LIMIT 500`,
-      [raw, siteId ?? null],
+       ORDER BY s.id DESC LIMIT $6 OFFSET $7`,
+      [...siteParams(f), f.pageSize, (f.page - 1) * f.pageSize],
     )
   ).rows;
   return rows.map((r) => ({
@@ -287,6 +367,19 @@ export async function listAdminSites(db: Db, query: URLSearchParams, siteId?: nu
     latitude: r.latitude === null ? null : Number(r.latitude),
     longitude: r.longitude === null ? null : Number(r.longitude),
   }));
+}
+
+/** Site list for the Admin "Trạm sạc" screen: filtered and paged on the server (T224). */
+export async function listAdminSites(db: Db, query: URLSearchParams) {
+  const f = parseAdminSiteQuery(query);
+  const [items, count] = await Promise.all([
+    selectSites(db, f),
+    db.$client.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM sites s ${SITE_WHERE}`,
+      siteParams(f),
+    ),
+  ]);
+  return { items, total: count.rows[0]!.n, page: f.page, page_size: f.pageSize };
 }
 
 export interface AdminSitesResult {
@@ -326,7 +419,7 @@ export async function runAdminSitesRoute(
         r.chargePoints.map((cp) => announce(db, String(cp.chargePointId), simulator)),
       )
     : [];
-  const [site] = await listAdminSites(db, new URLSearchParams(), r.siteId);
+  const site = await getAdminSite(db, r.siteId);
   return {
     status: 201,
     body: {
