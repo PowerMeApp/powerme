@@ -49,9 +49,19 @@ describe('parseSiteFaultQuery', () => {
       pageSize: 10,
     });
   });
+  it('accepts 29 February of a leap year', () => {
+    expect(parse('from=2024-02-29&to=2024-02-29')).toMatchObject({
+      from: '2024-02-29',
+      to: '2024-02-29',
+    });
+  });
   it.each([
     'status=closed',
     'from=2026-13-01',
+    // Days that do not exist must be 400, not a PostgreSQL error on ::date.
+    'from=2026-02-31',
+    'to=2026-04-31',
+    'from=2025-02-29',
     'from=2026-12-05&to=2026-12-01',
     'to=03/12/2026',
     'page=0',

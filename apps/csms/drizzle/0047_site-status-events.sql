@@ -1,7 +1,7 @@
 -- =============================================================================
--- PowerMe CSMS — migration 0044_site-status-events (T224: trạm Hoạt động / Tạm ngừng)
+-- PowerMe CSMS — migration 0047_site-status-events (T224: trạm Hoạt động / Tạm ngừng)
 --
--- Migration VIẾT TAY (ADR-0008), áp LÊN DB đã có 0000 … 0043. Schema Drizzle
+-- Migration VIẾT TAY (ADR-0008), áp LÊN DB đã có mọi migration trước 0047 (0045 T227; 0044 T228, 0046 T238 nếu đã gộp). Schema Drizzle
 -- (apps/csms/src/db/schema/stations.ts, enums.ts) phải khớp cột và ràng buộc này.
 --
 -- Vì sao: một trạm có hai trạng thái, đổi qua lại được, không xoá (giữ lịch sử phiên, doanh thu).

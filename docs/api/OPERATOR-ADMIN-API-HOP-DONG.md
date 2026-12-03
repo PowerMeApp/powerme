@@ -1362,7 +1362,7 @@ Admin: `POST /admin/v1/users` với `role = operator_staff` bắt buộc `site_i
 ### T224 — Trạm Hoạt động / Tạm ngừng, lịch sử trạng thái, sự cố của trạm (03/12/2026)
 
 Trạm có hai trạng thái `active` (Hoạt động) và `suspended` (Tạm ngừng), đổi qua lại, **không xoá**
-(giữ lịch sử phiên và doanh thu). Migration 0044: bảng `site_status_events` (cột `sites.status` có từ 0042 của T220)
+(giữ lịch sử phiên và doanh thu). Migration 0047: bảng `site_status_events` (cột `sites.status` có từ 0042 của T220)
 (`site_id`, `from_status`, `to_status`, `actor_user_id`, `reason`, `at`). Tạm ngừng **không** đổi vòng
 đời trụ; trụ chỉ dùng được khi trạm đang hoạt động (phía tài xế đã chặn từ T220). Mọi chuyển
 trạng thái đi qua một hàm `siteTransition` (`operator-api/site-status.ts`).
@@ -1377,5 +1377,5 @@ trạng thái đi qua một hàm `siteTransition` (`operator-api/site-status.ts`
 Phạm vi: người thực hiện lấy từ token. Operator gọi trạm khác của đơn vị hay trạm không có → 404
 `site_not_found` (kể cả khi body sai); Admin gọi trạm không có → 404. Sai role → 403, không token → 401.
 `GET /operator/v1/sites` trả thêm `status`. Test: `apps/csms/test/t224-site-status.integration.test.ts`,
-`src/operator-api/site-status.spec.ts`, `test/migration-0044.integration.test.ts`.
+`src/operator-api/site-status.spec.ts`, `test/migration-0047.integration.test.ts`.
 

@@ -220,8 +220,10 @@ export function parseSiteFaultQuery(query: URLSearchParams): SiteFaultQuery {
   const to = query.get('to');
   const page = intParam(query.get('page'), 1);
   const pageSize = intParam(query.get('page_size'), DEFAULT_PAGE_SIZE);
+  // A real calendar day: Date rolls 2026-02-31 over to 03-03, so it must read back unchanged
+  // (otherwise PostgreSQL fails on ::date and the route answers 500).
   const validDay = (d: string | null) =>
-    d === null || (DAY.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)));
+    d === null || (DAY.test(d) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d);
   if (
     keys.some((k) => !['status', 'from', 'to', 'page', 'page_size'].includes(k)) ||
     new Set(keys).size !== keys.length ||

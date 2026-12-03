@@ -376,7 +376,14 @@ describeDb('T224 site status: suspend / resume, history, faults, admin site list
     });
 
     it('400 bad query, 401, 403, 404', async () => {
-      for (const s of ['status=closed', 'from=2026-12-32', 'from=2026-12-03&to=2026-12-01', 'x=1'])
+      for (const s of [
+        'status=closed',
+        'from=2026-12-32',
+        'from=2026-02-31',
+        'to=2026-04-31',
+        'from=2026-12-03&to=2026-12-01',
+        'x=1',
+      ])
         expect(
           (await call('GET', `${admin(ids['siteA2'], 'faults')}?${s}`, tokens['admin'])).status,
         ).toBe(400);

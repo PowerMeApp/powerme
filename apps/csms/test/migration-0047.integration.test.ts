@@ -1,7 +1,7 @@
 /**
- * Test tích hợp migration 0044 (T224): bảng `site_status_events` (lịch sử Hoạt động / Tạm ngừng).
- * Cột `sites.status` (text, CHECK active | suspended) có từ 0042 của T220; 0044 chỉ thêm bảng, cùng tập
- * giá trị. Đường nâng cấp: DB 0000…0043 có trạm sẵn (đang tạm ngừng) → giữ nguyên dữ liệu.
+ * Test tích hợp migration 0047 (T224): bảng `site_status_events` (lịch sử Hoạt động / Tạm ngừng).
+ * Cột `sites.status` (text, CHECK active | suspended) có từ 0042 của T220; 0047 chỉ thêm bảng, cùng tập
+ * giá trị. Đường nâng cấp: DB có mọi migration trước 0047, có trạm sẵn (đang tạm ngừng) → giữ nguyên dữ liệu.
  *
  * Cần DATABASE_URL (DB test riêng — test DROP SCHEMA public); thiếu thì describe DB bị skip.
  */
@@ -15,13 +15,13 @@ import { listMigrations, migrate, MIGRATIONS_DIR } from './helpers/apply-migrati
 const DATABASE_URL = process.env['DATABASE_URL'];
 const describeDb = DATABASE_URL ? describe : describe.skip;
 
-const M0044 = '0044_site-status-events';
-const BEFORE = listMigrations().filter((n) => n < M0044);
+const M0047 = '0047_site-status-events';
+const BEFORE = listMigrations().filter((n) => n < M0047);
 
-describe('migration 0044 — tĩnh', () => {
-  it('chỉ một file mang số 0044, đứng sau 0043', () => {
-    expect(listMigrations().filter((n) => n.startsWith('0044'))).toEqual([M0044]);
-    expect(BEFORE[BEFORE.length - 1]).toBe('0043_charge_point_lifecycle_events');
+describe('migration 0047 — tĩnh', () => {
+  it('chỉ một file mang số 0047, đứng sau T227 (0045)', () => {
+    expect(listMigrations().filter((n) => n.startsWith('0047'))).toEqual([M0047]);
+    expect(BEFORE).toContain('0045_connector_admin_events');
   });
 
   it('schema TS khai khớp: sites.status NOT NULL mặc định active, bảng sự kiện có bốn CHECK', () => {
@@ -46,7 +46,7 @@ describe('migration 0044 — tĩnh', () => {
   });
 });
 
-describeDb('migration 0044 — DB thật', () => {
+describeDb('migration 0047 — DB thật', () => {
   let db: Db;
   const q = async (sql: string, params: unknown[] = []) =>
     (await db.$client.query(sql, params)).rows;
@@ -61,10 +61,10 @@ describeDb('migration 0044 — DB thật', () => {
        INSERT INTO _migrations (name) VALUES ${BEFORE.map((n) => `('${n}')`).join(', ')};`,
     );
     const op = (
-      await q("INSERT INTO operators(tax_code,legal_name) VALUES('0400004401','Op') RETURNING id")
+      await q("INSERT INTO operators(tax_code,legal_name) VALUES('0400004701','Op') RETURNING id")
     )[0].id;
     await q(
-      `INSERT INTO sites(site_code,operator_id,site_name,status) VALUES('M44-A',$1,'A','suspended')`,
+      `INSERT INTO sites(site_code,operator_id,site_name,status) VALUES('M47-A',$1,'A','suspended')`,
       [op],
     );
     expect(await migrate(db.$client)).toEqual(listMigrations().slice(BEFORE.length));
@@ -74,11 +74,11 @@ describeDb('migration 0044 — DB thật', () => {
   });
 
   it('giữ trạng thái trạm có sẵn; CHECK chặn lý do rỗng, from = to và trạng thái lạ', async () => {
-    const [site] = await q("SELECT id,status FROM sites WHERE site_code='M44-A'");
+    const [site] = await q("SELECT id,status FROM sites WHERE site_code='M47-A'");
     expect(site.status).toBe('suspended');
     const admin = (
       await q(
-        "INSERT INTO users(email,full_name,role) VALUES('a@m44.test','A','admin') RETURNING id",
+        "INSERT INTO users(email,full_name,role) VALUES('a@m47.test','A','admin') RETURNING id",
       )
     )[0].id;
     const insert = (from: string, to: string, reason: string) =>

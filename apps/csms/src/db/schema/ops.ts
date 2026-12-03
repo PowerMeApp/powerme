@@ -204,7 +204,7 @@ export const reservations = pgTable(
 );
 
 /**
- * T224 (migration 0044): lịch sử Hoạt động / Tạm ngừng của trạm — chỉ thêm, một dòng mỗi lần đổi
+ * T224 (migration 0047): lịch sử Hoạt động / Tạm ngừng của trạm — chỉ thêm, một dòng mỗi lần đổi
  * (từ, sang, ai, lý do bắt buộc). Ghi bởi `operator-api/site-status.ts` (máy trạng thái duy nhất).
  */
 export const siteStatusEvents = pgTable(

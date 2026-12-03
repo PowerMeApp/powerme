@@ -1,9 +1,10 @@
-# Nhật ký migration 0044 — lịch sử trạm Hoạt động / Tạm ngừng (T224)
+# Nhật ký migration 0047 — lịch sử trạm Hoạt động / Tạm ngừng (T224)
 
-Ngày 03/12/2026. File `0044_site-status-events.sql`, sau 0043 (T225, lịch sử vòng đời trụ).
+Ngày 03/12/2026. File `0047_site-status-events.sql`, sau 0045 (T227, lịch sử vận hành súng). Số 0044 dành cho T228 (#356), 0046 cho T238; hai
+migration đó không đụng bảng của T224 nên thứ tự áp không ảnh hưởng.
 
 Cột `sites.status` (`text NOT NULL DEFAULT 'active'`, CHECK `active | suspended`) đã có từ 0042 của T220;
-0044 **không** thêm kiểu hay cột, chỉ thêm:
+0047 **không** thêm kiểu hay cột, chỉ thêm:
 
 - bảng `site_status_events` (`id`, `site_id` FK `sites`, `from_status`, `to_status`, `actor_user_id` FK
   `users`, `reason text NOT NULL`, `at timestamptz DEFAULT now()`), chỉ thêm, một dòng mỗi lần đổi.
@@ -35,6 +36,6 @@ Không dùng trigger để ghi lịch sử: chuyển trạng thái chỉ đi qua
 
 ## Kiểm
 
-- `test/migration-0044.integration.test.ts`: nâng cấp DB 0000…0043 có trạm đang tạm ngừng (giữ nguyên),
+- `test/migration-0047.integration.test.ts`: nâng cấp DB có mọi migration trước 0047 và có trạm đang tạm ngừng (giữ nguyên),
   bốn CHECK của bảng sự kiện.
 - `test/t224-site-status.integration.test.ts`: route suspend / resume / status-events / faults qua HTTP.

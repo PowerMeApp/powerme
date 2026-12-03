@@ -585,6 +585,40 @@ describeDb('BE-22 driver charges and credit over HTTP, real OCPP and dedicated P
     }
   });
 
+  it('T224 race: a start that overlaps a site suspend waits for it and is refused (site_suspended)', async () => {
+    // The suspend transaction holds the site row (FOR UPDATE), as POST …/sites/{id}/suspend does.
+    const holder = await db.$client.connect();
+    const startsBefore = startCount;
+    let settled = false;
+    try {
+      await holder.query('BEGIN');
+      await holder.query("SELECT id FROM sites WHERE site_code='BE22' FOR UPDATE");
+      const pending = call('POST', '/charges', { key: 't224-race', body: startBody() }).finally(
+        () => {
+          settled = true;
+        },
+      );
+      // The start must wait on the site row, not read `active` and go ahead.
+      await new Promise((r) => setTimeout(r, 400));
+      expect(settled).toBe(false);
+      await holder.query(
+        "UPDATE sites SET status='suspended',updated_at=now() WHERE site_code='BE22'",
+      );
+      await holder.query('COMMIT');
+      expect(await pending).toMatchObject({ status: 409, body: { error: 'site_suspended' } });
+      expect(
+        await q(
+          "SELECT 1 FROM driver_charge_intents WHERE idempotency_key='t224-race' AND state<>'rejected'",
+        ),
+      ).toHaveLength(0);
+      expect(startCount).toBe(startsBefore);
+    } finally {
+      await holder.query('ROLLBACK').catch(() => undefined);
+      holder.release();
+      await q("UPDATE sites SET status='active',updated_at=now() WHERE site_code='BE22'");
+    }
+  });
+
   it('records insufficient credit as a rejected intent (202 topuprequired), idempotently, without RemoteStart', async () => {
     const auth = await jwt(poor);
     const body = startBody({ vehicle_id: poorVehicle });

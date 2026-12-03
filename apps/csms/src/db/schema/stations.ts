@@ -57,7 +57,7 @@ export const sites = pgTable(
       .notNull()
       .references(() => operators.id),
     siteName: text('site_name').notNull(),
-    /** T220 (0042); T224 (0044): lịch sử đổi trạng thái ở `site_status_events`. */
+    /** T220 (0042); T224 (0047): lịch sử đổi trạng thái ở `site_status_events`. */
     status: text('status', { enum: SITE_STATUSES }).notNull().default('active'),
     address: text('address'),
     latitude: numeric('latitude', { precision: 9, scale: 6 }),
