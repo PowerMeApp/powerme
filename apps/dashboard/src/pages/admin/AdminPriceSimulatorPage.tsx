@@ -18,6 +18,7 @@ import {
   VisuallyHidden,
 } from '@mantine/core';
 import { useEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type {
   AdminSessionItem,
   SimulatePricingRequest,
@@ -173,10 +174,29 @@ export function AdminPriceSimulatorPage() {
     const r = await simulate(request);
     if ('data' in r && r.data) setResult(r.data);
   };
+  // In PDF: biểu đồ vẽ lại với chiều rộng cố định (vừa A4 dọc) trước khi trình duyệt chụp trang in,
+  // kể cả khi người dùng tự bấm Ctrl+P (beforeprint / afterprint).
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    const before = () => {
+      flushSync(() => {
+        setPrinting(true);
+        setExportedAt(new Date());
+      });
+    };
+    const after = () => setPrinting(false);
+    window.addEventListener('beforeprint', before);
+    window.addEventListener('afterprint', after);
+    return () => {
+      window.removeEventListener('beforeprint', before);
+      window.removeEventListener('afterprint', after);
+    };
+  }, []);
   const printPdf = () => {
     setExportedAt(new Date());
-    // Đợi React vẽ lại giờ xuất rồi mới mở hộp in.
-    setTimeout(() => window.print(), 0);
+    setPrinting(true);
+    // Hai khung hình: một để React vẽ khung 680px, một để biểu đồ đo lại và vẽ cột.
+    requestAnimationFrame(() => requestAnimationFrame(() => window.print()));
   };
   const saveCsv = () => {
     if (!result) return;
@@ -186,6 +206,8 @@ export function AdminPriceSimulatorPage() {
 
   return (
     <div className="price-simulator">
+      {/* Khổ in chỉ áp khi màn này đang mở: thẻ style mất khi rời màn. */}
+      <style>{'@media print { @page { size: A4 portrait; margin: 12mm 10mm; } }'}</style>
       <div className="print-only print-title">
         <h1>PowerMe — Giả lập giá</h1>
         <p>
@@ -315,7 +337,7 @@ export function AdminPriceSimulatorPage() {
       </div>
       {run.error && !run.isLoading && <Notice tone="error">{simulatorError(run.error)}</Notice>}
       {result ? (
-        <SimulationResults result={result} />
+        <SimulationResults result={result} printing={printing} />
       ) : (
         <EmptyState>Chọn đơn hàng và bảng giá rồi bấm "Giả lập".</EmptyState>
       )}

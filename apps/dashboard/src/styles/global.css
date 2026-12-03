@@ -1369,9 +1369,28 @@ textarea.input {
   .price-simulator .sim-chart {
     break-inside: avoid;
   }
-  .price-simulator .sim-chart .recharts-responsive-container,
-  .price-simulator .sim-chart .recharts-wrapper,
-  .price-simulator .sim-chart svg {
-    max-width: 100% !important;
+  /* Ô màu chú giải (Mantine ColorSwatch trong ChartLegend; màu là background-color inline của
+     .mantine-ColorSwatch-colorOverlay): giữ màu kể cả khi tắt "Background graphics". */
+  .price-simulator .sim-chart .mantine-ChartLegend-legendItemColor,
+  .price-simulator .sim-chart .mantine-ColorSwatch-root,
+  .price-simulator .sim-chart .mantine-ColorSwatch-colorOverlay {
+    print-color-adjust: exact !important;
+    -webkit-print-color-adjust: exact !important;
+  }
+
+  /* Thẻ không có khung khi in (khung bo góc bị hở khi bảng sang trang). */
+  .price-simulator .card,
+  .price-simulator .tile,
+  .price-simulator .table-card {
+    border: none !important;
+    border-radius: 0 !important;
+  }
+  .price-simulator .tile {
+    padding: 0 0 8px !important;
+  }
+  /* Bảng ngắn ở trọn một trang; bảng dài hơn một trang thì Chrome vẫn ngắt giữa các dòng. */
+  .price-simulator .sim-breakdown,
+  .price-simulator .sim-compare {
+    break-inside: avoid;
   }
 }

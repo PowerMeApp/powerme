@@ -82,7 +82,17 @@ function Breakdown({ r }: { r: SimulatedTariffResult }) {
   );
 }
 
-export function SimulationResults({ result }: { result: SimulatePricingResponse }) {
+/** Chiều rộng biểu đồ khi in: A4 dọc (210 mm) trừ lề 2 × 10 mm ≈ 718 px, chừa khoảng thở. */
+export const PRINT_CHART_WIDTH = 680;
+
+export function SimulationResults({
+  result,
+  printing = false,
+}: {
+  result: SimulatePricingResponse;
+  /** Đang in: biểu đồ vẽ với chiều rộng cố định, không phụ thuộc bề rộng màn hình. */
+  printing?: boolean;
+}) {
   const { source, results } = result;
   const session = source.kind === 'session';
   const capped = results[0]?.credit_capped_vnd ?? 0;
@@ -100,7 +110,7 @@ export function SimulationResults({ result }: { result: SimulatePricingResponse 
           {vnd(capped)} so với giá đầy đủ. Vì vậy chênh lệch khác 0 kể cả với bảng giá của trạm.
         </Notice>
       )}
-      <StatCard label="So sánh" title="Tổng mỗi bảng giá">
+      <StatCard label="So sánh" title="Tổng mỗi bảng giá" className="sim-compare">
         <DataTable minWidth={760}>
           <Table.Thead>
             <Table.Tr>
@@ -133,21 +143,28 @@ export function SimulationResults({ result }: { result: SimulatePricingResponse 
         title="Tiền theo khung của mỗi bảng giá"
         className="sim-chart"
       >
-        <BarChart
-          h={300}
-          data={data}
-          dataKey="tariff"
-          type="stacked"
-          series={labels.map((name, i) => ({ name, color: PALETTE[i % PALETTE.length]! }))}
-          withLegend={labels.length <= 12}
-          legendProps={{ verticalAlign: 'bottom', height: 48 }}
-          valueFormatter={(v) => vnd(v)}
-          maxBarWidth={48}
-          tickLine="none"
-          gridAxis="y"
-          strokeDasharray="3 3"
-          gridColor="var(--line-soft)"
-        />
+        <div
+          className="sim-chart-box"
+          style={printing ? { width: PRINT_CHART_WIDTH } : undefined}
+          data-printing={printing || undefined}
+        >
+          <BarChart
+            h={300}
+            data={data}
+            dataKey="tariff"
+            type="stacked"
+            series={labels.map((name, i) => ({ name, color: PALETTE[i % PALETTE.length]! }))}
+            withLegend={labels.length <= 12}
+            legendProps={{ verticalAlign: 'bottom', height: 48 }}
+            valueFormatter={(v) => vnd(v)}
+            maxBarWidth={48}
+            tickLine="none"
+            gridAxis="y"
+            strokeDasharray="3 3"
+            gridColor="var(--line-soft)"
+            barProps={{ isAnimationActive: false }}
+          />
+        </div>
       </StatCard>
       <StatCard label="Phân rã" title="Từng khung của mỗi bảng giá">
         {results.map((r) => (

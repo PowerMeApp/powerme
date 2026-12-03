@@ -2,7 +2,7 @@
  * "Giả lập giá" (Admin, T234) trên CSMS giả: menu, hai tab nguồn, body gửi đi, kết quả hiển thị đúng
  * số API trả (không tự tính), nút PDF gọi `window.print`, nút CSV lưu tệp.
  */
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type {
   AdminSessionItem,
   PricingTemplatesResponse,
@@ -164,6 +164,15 @@ describe('T234 Giả lập giá (admin)', () => {
     expect(screen.getAllByRole('link', { name: 'Giả lập giá' })).toHaveLength(1);
   });
 
+  it('khổ in A4 (@page) không có ở màn khác', async () => {
+    fakeCsms({ [SESSIONS]: { body: { items: [], total: 0, page: 1, page_size: 50 } } });
+    renderApp('/admin/sessions', session(ADMIN));
+    await screen.findByRole('heading', { name: 'Phiên sạc' });
+    expect(
+      [...document.querySelectorAll('style')].some((el) => el.textContent?.includes('@page')),
+    ).toBe(false);
+  });
+
   it('phiên đã quyết toán + mẫu + trạm của phiên: gửi đúng body, hiển thị đúng số API trả', async () => {
     const { seen, user } = setup();
     // Chỉ phiên đã có khoản trừ (đã quyết toán) được liệt kê.
@@ -291,9 +300,33 @@ describe('T234 Giả lập giá (admin)', () => {
     await user.click(screen.getByRole('button', { name: 'Giả lập' }));
     await screen.findByRole('row', { name: 'Kết quả Trạm Quận 1' });
 
+    // Khổ A4 dọc chỉ khai báo khi màn này đang mở.
+    const pageStyle = () =>
+      [...document.querySelectorAll('style')].some((el) =>
+        el.textContent?.includes('@page { size: A4 portrait; margin: 12mm 10mm; }'),
+      );
+    expect(pageStyle()).toBe(true);
+    const chartBox = () => document.querySelector<HTMLElement>('.sim-chart-box')!;
+    expect(chartBox().style.width).toBe('');
+
+    // Xuất PDF: biểu đồ vẽ với chiều rộng cố định, đợi hai khung hình rồi mới gọi window.print.
     await user.click(screen.getByRole('button', { name: 'Xuất PDF' }));
+    expect(chartBox().style.width).toBe('680px');
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
     expect(screen.getByText(/Xuất lúc/)).toBeInTheDocument();
+    act(() => {
+      window.dispatchEvent(new Event('afterprint'));
+    });
+    expect(chartBox().style.width).toBe('');
+    // Người dùng tự bấm Ctrl+P: beforeprint cũng cố định chiều rộng, afterprint trả lại.
+    act(() => {
+      window.dispatchEvent(new Event('beforeprint'));
+    });
+    expect(chartBox().style.width).toBe('680px');
+    act(() => {
+      window.dispatchEvent(new Event('afterprint'));
+    });
+    expect(chartBox().style.width).toBe('');
 
     await user.click(screen.getByRole('button', { name: 'Xuất CSV' }));
     await waitFor(() =>
