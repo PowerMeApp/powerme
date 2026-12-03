@@ -3,7 +3,7 @@
  * station page (StationView: details, charge points with live status, the station's revenue),
  * plus open faults per charge point, counts by model and "Thêm trụ". Charge points come from
  * GET /api/admin/v1/network/charge-points?site_id= (polled like screen 31), revenue from
- * GET /api/admin/v1/revenue?site_id=. Admin has no charge point page, so rows are not links.
+ * GET /api/admin/v1/revenue?site_id=. Rows link to the Admin charge point page (T226).
  * T210: the site's Operator account, with "Gắn tài khoản Operator" / "Đổi tài khoản" (admin only:
  * the row goes through `infoRows`, so the operator's station page is unchanged).
  */
@@ -60,6 +60,7 @@ export function AdminSitePage() {
         site={site}
         chargePoints={network.data?.items ?? []}
         crumbs={CRUMBS}
+        chargePointHref={(cpId) => `/admin/charge-points/${cpId}`}
         actions={
           <Button
             leftSection={<IconPlus size={16} aria-hidden="true" />}

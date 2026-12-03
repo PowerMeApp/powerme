@@ -6,7 +6,7 @@
  */
 import { Group, Loader, Table, Text } from '@mantine/core';
 import { IconArrowRight } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { inRange, NO_RANGE, when, type DayRange } from '../core/format/time';
 import { DataTable, EmptyState } from './DataTable';
 import { ClearFiltersButton, DateRangeFilter, FilterBar, SelectFilter } from './FilterBar';
@@ -23,6 +23,8 @@ export interface HistoryRow {
   /** Who did it (name / email), or the system source ("Trụ báo", "Hệ thống"). */
   actor?: string | null;
   reason?: string | null;
+  /** Replaces the "from → to" cell when the change is not a state (e.g. edited specs). */
+  change?: ReactNode;
 }
 
 /** state → [label, tone] */
@@ -112,15 +114,17 @@ export function HistoryTable({
               <Table.Tr key={r.id}>
                 <Table.Td className="nowrap">{when(r.at)}</Table.Td>
                 <Table.Td>
-                  <Group gap={6} wrap="nowrap">
-                    {r.from ? (
-                      <State value={r.from} labels={labels} />
-                    ) : (
-                      <Text c="dimmed">Tạo mới</Text>
-                    )}
-                    <IconArrowRight size={14} aria-label="sang" />
-                    <State value={r.to} labels={labels} />
-                  </Group>
+                  {r.change ?? (
+                    <Group gap={6} wrap="nowrap">
+                      {r.from ? (
+                        <State value={r.from} labels={labels} />
+                      ) : (
+                        <Text c="dimmed">Tạo mới</Text>
+                      )}
+                      <IconArrowRight size={14} aria-label="sang" />
+                      <State value={r.to} labels={labels} />
+                    </Group>
+                  )}
                 </Table.Td>
                 <Table.Td>{r.actor ?? '—'}</Table.Td>
                 <Table.Td>{r.reason ?? '—'}</Table.Td>

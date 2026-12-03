@@ -19,3 +19,4 @@ export type * from './api/chargePointModels.js';
 export type * from './api/catalogImport.js';
 export type * from './api/pricingSimulator.js';
 export type * from './api/sessionScreens.js';
+export type * from './api/chargePointHistory.js';

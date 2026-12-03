@@ -1,0 +1,462 @@
+/**
+ * T226 — charge point page in Admin and Operator mode, lifecycle reasons and warnings (T225), the
+ * connector drawer (T227) and the links from the registry, network monitor and admin station page.
+ */
+import { screen, waitFor, within } from '@testing-library/react';
+import type {
+  ConnectorLive,
+  OperatorChargePointDetail,
+  RegistryChargePoint,
+} from '@powerme/shared';
+import { ADMIN, fakeCsms, renderApp, session, STAFF } from './render';
+
+const recent = new Date(Date.now() - 20_000).toISOString();
+const gun = (no: number, over: Partial<ConnectorLive> = {}): ConnectorLive => ({
+  connector_id: String(10 + no),
+  connector_no: no,
+  connector_type: 'ccs2',
+  max_power_kw: 60,
+  status: 'Available',
+  status_updated_at: recent,
+  status_quality: 'fresh',
+  error_code: null,
+  active_session_id: null,
+  ...over,
+});
+const DETAIL: OperatorChargePointDetail = {
+  id: '5',
+  serial_number: 'RH24D1-00001',
+  display_code: 'PM-D1-HCM-0001',
+  model: 'D1-120',
+  lifecycle: 'in_service',
+  connected: true,
+  is_online: true,
+  last_message_at: recent,
+  site: {
+    id: '1',
+    site_code: 'HCM-DEMO-01',
+    site_name: 'Trạm sạc demo Quận 1',
+    latitude: null,
+    longitude: null,
+  },
+  connectors: [gun(1), gun(2)],
+  firmware_version: '1.4.2',
+  rated_power_kw: 120,
+  reports_soc: true,
+  supports_reservation: false,
+  offline_card_risk: false,
+  offline_card_risk_reason: null,
+  offline_auth_check: null,
+  open_faults: [],
+  recent_commands: [],
+};
+const OP_DETAIL = 'GET /api/operator/v1/charge-points/5';
+const ADMIN_DETAIL = 'GET /api/admin/v1/charge-points/5/detail';
+const ok = (body: unknown) => ({ status: 200, body });
+
+describe('T226 trang chi tiết trụ — Admin', () => {
+  it('Admin: đọc route admin, chỉ có Tạm ngừng; không có thao tác của Operator', async () => {
+    const seen = fakeCsms({ [ADMIN_DETAIL]: ok(DETAIL) });
+    const { user } = renderApp('/admin/charge-points/5', session(ADMIN));
+    expect(await screen.findByRole('heading', { name: 'PM-D1-HCM-0001' })).toBeInTheDocument();
+    expect(seen.some((r) => r.path === '/api/operator/v1/charge-points/5')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Tạm ngừng' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sửa thông số' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Gỡ trụ' })).toBeNull();
+    // Breadcrumb back to the registry; the station links to the admin station page.
+    const crumbs = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
+    expect(crumbs.getByRole('link', { name: 'Sổ đăng ký trụ' })).toHaveAttribute(
+      'href',
+      '/admin/charge-points',
+    );
+    expect(crumbs.getByRole('link', { name: 'Trạm sạc demo Quận 1' })).toHaveAttribute(
+      'href',
+      '/admin/sites/1',
+    );
+    // Every tab of the task, in order.
+    expect(screen.getAllByRole('tab').map((t) => t.textContent?.replace(/\d+$/, ''))).toEqual([
+      'Thông tin',
+      'Súng',
+      'Phiên sạc',
+      'Sự cố',
+      'Lệnh',
+      'Kết nối',
+      'Lịch sử trạng thái',
+      'Hiệu suất',
+    ]);
+    // No remote controls for Admin.
+    await user.click(screen.getByRole('tab', { name: 'Lệnh' }));
+    expect(screen.queryByText('Điều khiển từ xa')).toBeNull();
+    expect(screen.getByText('Chưa có lệnh nào.')).toBeInTheDocument();
+    // Sessions tab: a link to the admin session list filtered by charge point (T223 swaps it).
+    await user.click(screen.getByRole('tab', { name: 'Phiên sạc' }));
+    expect(screen.getByRole('link', { name: /Xem phiên sạc của trụ/ })).toHaveAttribute(
+      'href',
+      '/admin/sessions?charge_point_id=5',
+    );
+  });
+
+  it('Admin tạm ngừng qua route admin kèm lý do; trụ từ chối ChangeAvailability → cảnh báo', async () => {
+    const seen = fakeCsms({
+      [ADMIN_DETAIL]: ok(DETAIL),
+      'POST /api/admin/v1/charge-points/5/disable': ok({
+        charge_point_id: '5',
+        lifecycle: 'disabled',
+        warning: { code: 'availability_rejected' },
+      }),
+    });
+    const { user } = renderApp('/admin/charge-points/5', session(ADMIN));
+    await user.click(await screen.findByRole('button', { name: 'Tạm ngừng' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.type(dialog.getByLabelText(/Lý do/), 'Mất an toàn điện');
+    await user.click(dialog.getByRole('button', { name: 'Tạm ngừng' }));
+    const warn = await screen.findByText(/Trụ từ chối lệnh đổi trạng thái/);
+    expect(warn).toHaveClass('queue-note', 'warn');
+    expect(warn).toHaveTextContent(/Hệ thống vẫn đã ghi nhận thay đổi/);
+    expect(seen.find((r) => r.path.endsWith('/disable'))).toMatchObject({
+      path: '/api/admin/v1/charge-points/5/disable',
+      body: { reason: 'Mất an toàn điện' },
+    });
+  });
+
+  it('trụ mất kết nối: hộp thoại báo trước là trụ sẽ không nhận lệnh', async () => {
+    fakeCsms({ [ADMIN_DETAIL]: ok({ ...DETAIL, is_online: false }) });
+    const { user } = renderApp('/admin/charge-points/5', session(ADMIN));
+    await user.click(await screen.findByRole('button', { name: 'Tạm ngừng' }));
+    expect(
+      within(screen.getByRole('dialog')).getByText(/sẽ không nhận lệnh đổi trạng thái/),
+    ).toBeInTheDocument();
+  });
+
+  it('Admin, trụ tạm ngừng: Hoạt động lại và Gỡ trụ; gỡ cần lý do', async () => {
+    const seen = fakeCsms({
+      [ADMIN_DETAIL]: ok({ ...DETAIL, lifecycle: 'disabled' }),
+      'POST /api/admin/v1/charge-points/5/decommission': ok({
+        charge_point_id: '5',
+        lifecycle: 'decommissioned',
+      }),
+    });
+    const { user } = renderApp('/admin/charge-points/5', session(ADMIN));
+    expect(await screen.findByRole('button', { name: 'Hoạt động lại' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Gỡ trụ' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'Gỡ trụ' }));
+    expect(await dialog.findByText('Nhập lý do')).toBeInTheDocument();
+    expect(seen.some((r) => r.method === 'POST')).toBe(false);
+    await user.type(dialog.getByLabelText(/Lý do/), 'Hết bảo hành');
+    await user.click(dialog.getByRole('button', { name: 'Gỡ trụ' }));
+    expect(await screen.findByText('Đã gỡ trụ PM-D1-HCM-0001.')).toBeInTheDocument();
+    expect(seen.find((r) => r.method === 'POST')?.body).toEqual({ reason: 'Hết bảo hành' });
+  });
+
+  it('Admin, trụ chưa kích hoạt: nút Hủy đăng ký', async () => {
+    fakeCsms({ [ADMIN_DETAIL]: ok({ ...DETAIL, lifecycle: 'registered' }) });
+    renderApp('/admin/charge-points/5', session(ADMIN));
+    expect(await screen.findByRole('button', { name: 'Hủy đăng ký' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tạm ngừng' })).toBeNull();
+  });
+
+  it('id không có: trạng thái không tìm thấy, quay về sổ đăng ký', async () => {
+    fakeCsms({});
+    renderApp('/admin/charge-points/404', session(ADMIN));
+    expect(await screen.findByText('Không tìm thấy trụ sạc')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '← Sổ đăng ký trụ' })).toHaveAttribute(
+      'href',
+      '/admin/charge-points',
+    );
+  });
+});
+
+describe('T226 trang chi tiết trụ — Operator', () => {
+  it('trụ ngoài phạm vi (403) cũng là không tìm thấy', async () => {
+    fakeCsms({
+      'GET /api/operator/v1/charge-points/77': {
+        status: 403,
+        body: { error: 'site_out_of_scope', detail: 'x' },
+      },
+    });
+    renderApp('/operator/charge-points/77', session(STAFF));
+    expect(await screen.findByText('Không tìm thấy trụ sạc')).toBeInTheDocument();
+  });
+
+  it('Lịch sử trạng thái: sự kiện vòng đời có người làm, lý do; lọc theo trạng thái', async () => {
+    fakeCsms({
+      [OP_DETAIL]: ok(DETAIL),
+      'GET /api/operator/v1/charge-points/5/lifecycle-events': ok({
+        items: [
+          {
+            id: '1',
+            charge_point_id: '5',
+            from: null,
+            to: 'registered',
+            event: 'REGISTER',
+            actor_user_id: '1',
+            actor_name: 'admin@powerme.test',
+            reason: null,
+            at: '2026-11-01T02:00:00Z',
+          },
+          {
+            id: '2',
+            charge_point_id: '5',
+            from: 'in_service',
+            to: 'disabled',
+            event: 'DISABLE',
+            actor_user_id: '10',
+            actor_name: 'staff@powerme.test',
+            reason: 'Thay cáp',
+            at: '2026-11-20T02:00:00Z',
+          },
+        ],
+      }),
+    });
+    const { user } = renderApp('/operator/charge-points/5?tab=history', session(STAFF));
+    const table = within(await screen.findByRole('table', { name: 'Lịch sử trạng thái trụ' }));
+    expect(table.getByText('Tạm ngừng · Thay cáp')).toBeInTheDocument();
+    expect(table.getByText('staff@powerme.test')).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Trạng thái sau'), 'registered');
+    expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2);
+    expect(screen.getByText('Đăng ký')).toBeInTheDocument();
+  });
+
+  it('Kết nối: mỗi lần nối là một dòng nối và một dòng ngắt', async () => {
+    fakeCsms({
+      [OP_DETAIL]: ok(DETAIL),
+      'GET /api/operator/v1/charge-points/5/connections': ok({
+        items: [
+          {
+            epoch: 3,
+            connected_at: '2026-11-20T02:00:00Z',
+            disconnected_at: '2026-11-20T03:00:00Z',
+            close_reason: 'heartbeat_timeout',
+          },
+        ],
+      }),
+    });
+    renderApp('/operator/charge-points/5?tab=connections', session(STAFF));
+    const table = within(await screen.findByRole('table', { name: 'Lịch sử kết nối' }));
+    expect(table.getAllByRole('row')).toHaveLength(3);
+    expect(table.getByText('heartbeat_timeout')).toBeInTheDocument();
+    expect(table.getByText('Lần nối #3')).toBeInTheDocument();
+  });
+
+  it('card súng xuống dòng: trụ 6 súng có 6 card A–F', async () => {
+    fakeCsms({
+      [OP_DETAIL]: ok({ ...DETAIL, connectors: [1, 2, 3, 4, 5, 6].map((n) => gun(n)) }),
+    });
+    renderApp('/operator/charge-points/5?tab=connectors', session(STAFF));
+    expect(
+      await screen.findByRole('button', { name: 'Súng F (số 6): xem chi tiết' }),
+    ).toBeVisible();
+    expect(screen.getAllByRole('button', { name: /^Súng [A-F] \(số \d\)/ })).toHaveLength(6);
+    expect(document.querySelector('.connector-cards')).toBeInTheDocument();
+  });
+});
+
+describe('T226 drawer súng', () => {
+  const STATUS = 'GET /api/operator/v1/connectors/12/status-history';
+
+  it('bấm card mở drawer: thông tin, QR, lịch sử trạng thái có lọc, phiên sạc theo súng', async () => {
+    fakeCsms({
+      [OP_DETAIL]: ok({
+        ...DETAIL,
+        connectors: [gun(1), gun(2, { status: 'Faulted', error_code: 'GroundFailure' })],
+      }),
+      [STATUS]: ok({
+        items: [
+          {
+            id: '1',
+            connector_id: '12',
+            status: 'Available',
+            error_code: null,
+            at: '2026-11-20T02:00:00Z',
+          },
+          {
+            id: '2',
+            connector_id: '12',
+            status: 'Faulted',
+            error_code: 'GroundFailure',
+            at: '2026-11-21T02:00:00Z',
+          },
+        ],
+      }),
+    });
+    const { user } = renderApp('/operator/charge-points/5?tab=connectors', session(STAFF));
+    await user.click(await screen.findByRole('button', { name: 'Súng B (số 2): xem chi tiết' }));
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(drawer.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'Thông tin',
+      'Lịch sử trạng thái',
+      'Phiên sạc',
+      'Báo lỗi',
+      'Lịch sử vận hành',
+    ]);
+    expect(drawer.getByText('B')).toBeInTheDocument();
+    expect(drawer.getByText('Lỗi · GroundFailure')).toBeInTheDocument();
+    expect(drawer.getByText('Đang vận hành')).toBeInTheDocument();
+    expect(
+      drawer.getByRole('img', { name: 'Mã QR powerme:connector:PM-D1-HCM-0001/2' }),
+    ).toBeInTheDocument();
+
+    await user.click(drawer.getByRole('tab', { name: 'Lịch sử trạng thái' }));
+    const table = within(await drawer.findByRole('table', { name: 'Lịch sử trạng thái súng' }));
+    expect(table.getAllByRole('row')).toHaveLength(3);
+    expect(table.getByText('GroundFailure')).toBeInTheDocument();
+    await user.selectOptions(drawer.getByLabelText('Trạng thái sau'), 'Available');
+    expect(within(drawer.getByRole('table')).getAllByRole('row')).toHaveLength(2);
+    await user.click(drawer.getByRole('button', { name: 'Xóa lọc' }));
+    expect(within(drawer.getByRole('table')).getAllByRole('row')).toHaveLength(3);
+
+    await user.click(drawer.getByRole('tab', { name: 'Phiên sạc' }));
+    expect(drawer.getByRole('link', { name: /Xem phiên sạc của súng/ })).toHaveAttribute(
+      'href',
+      '/operator/sessions?connector_id=12',
+    );
+  });
+
+  it('Operator tạm ngừng súng kèm lý do; trụ không nhận lệnh → cảnh báo', async () => {
+    const seen = fakeCsms({
+      [OP_DETAIL]: ok(DETAIL),
+      'POST /api/operator/v1/connectors/11/suspend': ok({
+        connector_id: '11',
+        operational_status: 'suspended',
+        warning: { code: 'availability_no_response' },
+      }),
+    });
+    const { user } = renderApp('/operator/charge-points/5?gun=11', session(STAFF));
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(drawer.getByRole('button', { name: 'Sửa thông số súng' })).toBeInTheDocument();
+    await user.click(drawer.getByRole('button', { name: 'Tạm ngừng súng' }));
+    const dialogs = screen.getAllByRole('dialog');
+    const confirm = within(dialogs[dialogs.length - 1]!);
+    await user.click(confirm.getByRole('button', { name: 'Tạm ngừng súng' }));
+    expect(await confirm.findByText('Nhập lý do')).toBeInTheDocument();
+    await user.type(confirm.getByLabelText(/Lý do/), 'Đầu súng nứt');
+    await user.click(confirm.getByRole('button', { name: 'Tạm ngừng súng' }));
+    expect(await screen.findByText(/Trụ không trả lời lệnh đổi trạng thái/)).toBeInTheDocument();
+    expect(seen.find((r) => r.method === 'POST')?.body).toEqual({ reason: 'Đầu súng nứt' });
+  });
+
+  it('Admin: drawer chỉ xem, không có Tạm ngừng súng / Sửa thông số; đọc route admin', async () => {
+    const seen = fakeCsms({
+      [ADMIN_DETAIL]: ok(DETAIL),
+      'GET /api/admin/v1/connectors/11/admin-events': ok({
+        items: [
+          {
+            id: '1',
+            connector_id: '11',
+            kind: 'specs_change',
+            before: { connector_type: 'ccs2', max_power_kw: 60 },
+            after: { connector_type: 'chademo', max_power_kw: 40 },
+            actor_user_id: '10',
+            actor_name: 'staff@powerme.test',
+            reason: 'Đổi đầu nối',
+            at: '2026-11-20T02:00:00Z',
+          },
+          {
+            id: '2',
+            connector_id: '11',
+            kind: 'suspend',
+            before: null,
+            after: null,
+            actor_user_id: '10',
+            actor_name: 'staff@powerme.test',
+            reason: 'Đầu súng nứt',
+            at: '2026-11-21T02:00:00Z',
+          },
+        ],
+      }),
+    });
+    const { user } = renderApp('/admin/charge-points/5?gun=11', session(ADMIN));
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(drawer.queryByRole('button', { name: 'Tạm ngừng súng' })).toBeNull();
+    expect(drawer.queryByRole('button', { name: /Sửa thông số/ })).toBeNull();
+    await user.click(drawer.getByRole('tab', { name: 'Lịch sử vận hành' }));
+    const table = within(await drawer.findByRole('table', { name: 'Lịch sử vận hành súng' }));
+    expect(table.getByText('Sửa thông số: CCS2 · 60 kW → CHAdeMO · 40 kW')).toBeInTheDocument();
+    expect(table.getByText('Đầu súng nứt')).toBeInTheDocument();
+    expect(seen.some((r) => r.path === '/api/admin/v1/connectors/11/admin-events')).toBe(true);
+  });
+
+  it('kỹ thuật viên tạm ngừng được súng nhưng không sửa thông số', async () => {
+    fakeCsms({ [OP_DETAIL]: ok(DETAIL) });
+    renderApp('/operator/charge-points/5?gun=11', session({ ...STAFF, staff_role: 'technician' }));
+    const drawer = within(await screen.findByRole('dialog'));
+    expect(drawer.getByRole('button', { name: 'Tạm ngừng súng' })).toBeInTheDocument();
+    expect(drawer.queryByRole('button', { name: 'Sửa thông số súng' })).toBeNull();
+  });
+});
+
+describe('T226 liên kết và sổ đăng ký', () => {
+  const reg = (id: string, over: Partial<RegistryChargePoint> = {}): RegistryChargePoint => ({
+    id,
+    serial_number: `SIM-000${id}`,
+    display_code: null,
+    model: null,
+    firmware_version: null,
+    rated_power_kw: null,
+    warranty_until: null,
+    lifecycle: 'registered',
+    is_online: false,
+    free_vend_tag: null,
+    operator: null,
+    site: null,
+    created_at: '2026-11-20T03:00:00.000Z',
+    ...over,
+  });
+  const LIST = {
+    items: [reg('2'), reg('1', { lifecycle: 'in_service', display_code: 'HCM-0001' })],
+    total: 2,
+    page: 1,
+    page_size: 10,
+  };
+  const SITES = {
+    items: [
+      {
+        site_id: '7',
+        site_code: 'HCM-Q1',
+        site_name: 'Trạm Quận 1',
+      },
+    ],
+  };
+
+  it('Hủy đăng ký chỉ ở trụ chưa kích hoạt; gửi decommission kèm lý do; serial là link', async () => {
+    const seen = fakeCsms({
+      'GET /api/admin/v1/charge-points': ok(LIST),
+      'GET /api/admin/v1/sites': ok(SITES),
+      'POST /api/admin/v1/charge-points/2/decommission': ok({
+        charge_point_id: '2',
+        lifecycle: 'decommissioned',
+      }),
+    });
+    const { user } = renderApp('/admin/charge-points', session(ADMIN));
+    const active = within(await screen.findByRole('row', { name: 'Trụ SIM-0001' }));
+    expect(active.queryByRole('button', { name: /Hủy đăng ký/ })).toBeNull();
+    expect(active.getByRole('link', { name: 'SIM-0001' })).toHaveAttribute(
+      'href',
+      '/admin/charge-points/1',
+    );
+    const pending = within(screen.getByRole('row', { name: 'Trụ SIM-0002' }));
+    await user.click(pending.getByRole('button', { name: 'Hủy đăng ký trụ SIM-0002' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.type(dialog.getByLabelText(/Lý do/), 'Đăng ký nhầm serial');
+    await user.click(dialog.getByRole('button', { name: 'Hủy đăng ký' }));
+    expect(await screen.findByText('Đã hủy đăng ký trụ SIM-0002.')).toBeInTheDocument();
+    expect(seen.find((r) => r.method === 'POST')?.body).toEqual({
+      reason: 'Đăng ký nhầm serial',
+    });
+  });
+
+  it('lọc theo trạm gửi site_id; Xóa lọc bỏ hết', async () => {
+    const seen = fakeCsms({
+      'GET /api/admin/v1/charge-points': ok(LIST),
+      'GET /api/admin/v1/sites': ok(SITES),
+    });
+    const { user } = renderApp('/admin/charge-points', session(ADMIN));
+    await screen.findByRole('row', { name: 'Trụ SIM-0001' });
+    await screen.findByRole('option', { name: 'HCM-Q1 · Trạm Quận 1' });
+    await user.selectOptions(screen.getByLabelText('Trạm'), '7');
+    await waitFor(() => expect(seen.some((r) => r.search.includes('site_id=7'))).toBe(true));
+    await user.click(screen.getByRole('button', { name: 'Xóa lọc' }));
+    expect(screen.getByLabelText('Trạm')).toHaveValue('');
+  });
+});

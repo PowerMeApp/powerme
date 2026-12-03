@@ -1,5 +1,6 @@
 import type { RfidCreditProtection } from './rfid-protection.js';
 import type { ConnectorType } from './onboarding.js';
+import type { AvailabilityWarning, ConnectorOperationalStatus } from './chargePointHistory.js';
 /**
  * Operator charge point monitoring (FE-03, screens 17 and 18) — types only, snake_case as on the
  * wire. Source: apps/csms/src/operator-api/operator-monitoring.ts.
@@ -23,6 +24,8 @@ export type ChargePointLifecycle =
 export interface ChargePointLifecycleResult {
   charge_point_id: string;
   lifecycle: ChargePointLifecycle;
+  /** T225: the charge point did not accept ChangeAvailability; the lifecycle changed anyway. */
+  warning?: AvailabilityWarning | null;
 }
 /** BR-P39 / D20: `offline` overrides the status; `stale` = possibly out of date. */
 export type StatusQuality = 'fresh' | 'stale' | 'offline';
@@ -38,6 +41,8 @@ export interface ConnectorLive {
   /** Latest ChargePointErrorCode while Faulted. */
   error_code: string | null;
   active_session_id: string | null;
+  /** T227: set by the Operator, separate from the OCPP status; absent = operative. */
+  operational_status?: ConnectorOperationalStatus;
 }
 
 /**
@@ -172,6 +177,8 @@ export interface ChargePointSpecsInput {
   reason: string;
   /** Bỏ trống = giữ nguyên; trụ theo danh mục model không đổi được. */
   rated_power_kw?: number | null;
+  /** T227: lý do sửa, bắt buộc (ghi vào lịch sử vận hành của súng). */
+  reason?: string;
   /** Đúng các súng hiện có của trụ (không thêm / bớt súng). */
   connectors: ChargePointSpecsConnector[];
 }

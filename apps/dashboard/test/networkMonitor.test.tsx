@@ -79,8 +79,11 @@ describe('Giám sát mạng lưới (màn 31)', () => {
     expect(b.getByText('Trạm Hà Nội')).toBeInTheDocument();
     expect(b.getByText('Mất kết nối')).toBeInTheDocument();
     expect(b.getByText('—')).toBeInTheDocument();
-    // Read-only: no links into the Operator-only screens.
-    expect(a.queryByRole('link')).toBeNull();
+    // T226: the charge point opens the Admin charge point page.
+    expect(a.getByRole('link', { name: 'PM-D1-HCM-0001' })).toHaveAttribute(
+      'href',
+      '/admin/charge-points/1',
+    );
     expect(seen.find((r) => r.path === '/api/admin/v1/network/charge-points')!.search).toBe(
       '?page=1&page_size=10',
     );
