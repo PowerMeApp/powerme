@@ -1,5 +1,6 @@
 /** T228 — Customers list and customer page (tabs, lock, close) against a fake CSMS. */
 import { screen, waitFor, within } from '@testing-library/react';
+import { Link } from 'react-router';
 import type { UserAccount } from '@powerme/shared';
 import { ADMIN, currentPath, fakeCsms, renderApp, session } from './render';
 
@@ -183,7 +184,7 @@ describe('Khách hàng (T228)', () => {
     expect(await screen.findByText('150')).toBeInTheDocument();
   });
 
-  it('Phiên sạc: GET /admin/v1/sessions?driver_id= before T222 (400) shows "Chưa có dữ liệu", not an error', async () => {
+  it('shows an API error instead of an empty session history', async () => {
     const seen = fakeCsms({
       [USER]: { status: 200, body: driver() },
       'GET /api/admin/v1/sessions': {
@@ -192,11 +193,50 @@ describe('Khách hàng (T228)', () => {
       },
     });
     renderApp('/admin/customers/42?tab=sessions', session(ADMIN));
-    expect(await screen.findByText('Chưa có dữ liệu.')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Máy chủ gặp lỗi');
+    expect(screen.queryByText('Khách chưa có phiên sạc nào.')).toBeNull();
     expect(seen.find((r) => r.path === '/api/admin/v1/sessions')!.search).toBe(
       '?driver_id=42&page=1&page_size=10',
     );
-    expect(screen.queryByText('Dữ liệu không hợp lệ')).toBeNull();
+  });
+
+  it.each([false, true])(
+    'renders the session result from a successful response (has rows = %s)',
+    async (hasRows) => {
+      const row = {
+        id: '144',
+        site_name: 'Trạm Quận 1',
+        serial_number: 'PM-01',
+        started_at: AT,
+        energy_wh: 1000,
+        debit_vnd: 2500,
+        status: 'closed',
+      };
+      fakeCsms({
+        [USER]: { body: driver() },
+        'GET /api/admin/v1/sessions': { body: page(hasRows ? [row] : []) },
+      });
+      renderApp('/admin/customers/42?tab=sessions', session(ADMIN));
+      if (hasRows) expect(await screen.findByRole('row', { name: 'Phiên 144' })).toBeVisible();
+      else expect(await screen.findByText('Khách chưa có phiên sạc nào.')).toBeVisible();
+    },
+  );
+
+  it('does not show the previous profile when a different customer request fails', async () => {
+    fakeCsms({
+      [USER]: { body: driver() },
+      'GET /api/admin/v1/users/43': { status: 500, body: { error: 'internal_error' } },
+    });
+    const { user } = renderApp(
+      '/admin/customers/42',
+      session(ADMIN),
+      <Link to="/admin/customers/43">Khách khác</Link>,
+    );
+    await screen.findByRole('heading', { name: 'Nguyễn Thị Lan' });
+    await user.click(screen.getByRole('link', { name: 'Khách khác' }));
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Nguyễn Thị Lan' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Khoá' })).toBeNull();
   });
 
   it('a staff account id is not a customer page', async () => {

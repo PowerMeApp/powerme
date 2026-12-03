@@ -838,7 +838,7 @@ export const api = createApi({
       query: (q) => customerPath(q, 'status-events'),
       providesTags: ['Customer'],
     }),
-    // T222 (Sơn): sessions of one driver. Until T222 the CSMS answers 400 to `driver_id`.
+    // T222: sessions filtered by the current customer ID.
     customerSessions: b.query<AdminSessionPage, CustomerPageQuery>({
       query: ({ id, page = 1 }) =>
         `admin/v1/sessions?${new URLSearchParams({ driver_id: id, page: String(page), page_size: String(CUSTOMER_PAGE_SIZE) })}`,

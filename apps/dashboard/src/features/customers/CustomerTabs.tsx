@@ -3,7 +3,7 @@
  * opened, and pages on its own (CUSTOMER_PAGE_SIZE). The CSMS filters and decides; tabs only show
  * what it returns (masking by role is T236).
  */
-import { Loader, Table } from '@mantine/core';
+import { Button, Loader, Table } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
 import type { CustomerPage, UserAccount } from '@powerme/shared';
 import {
@@ -17,7 +17,6 @@ import {
   useCustomerTopUpsQuery,
   useCustomerVehiclesQuery,
   useUserStatusEventsQuery,
-  type ApiError,
 } from '../../core/api/api';
 import { REFUND_KIND, vnd, when } from '../billing/format';
 import { STATUS } from '../users/format';
@@ -49,9 +48,9 @@ export const CUSTOMER_TABS = [
 export type CustomerTab = (typeof CUSTOMER_TABS)[number][0];
 
 interface Result<T> {
-  data?: CustomerPage<T> | undefined;
+  currentData?: CustomerPage<T> | undefined;
   error?: unknown;
-  isLoading: boolean;
+  isFetching: boolean;
 }
 
 /** Loader / error / empty / one page of a table with its pager. */
@@ -74,9 +73,19 @@ function Paged<T>({
   empty: string;
   before?: ReactNode;
 }) {
-  const { data, error, isLoading } = result;
-  if (isLoading) return <Loader size="sm" aria-label="Đang tải…" />;
-  if (error && !data) return <Notice tone="error">{errorMessage(error)}</Notice>;
+  const { currentData: data, error, isFetching } = result;
+  if (isFetching && !data) return <Loader size="sm" aria-label="Đang tải…" />;
+  if (error)
+    return (
+      <>
+        <Notice tone="error">{errorMessage(error)}</Notice>
+        {page > 1 && (
+          <Button variant="subtle" onClick={() => onPage(page - 1)}>
+            Về trang trước
+          </Button>
+        )}
+      </>
+    );
   if (!data) return null;
   const first = (data.page - 1) * data.page_size + 1;
   return (
@@ -173,12 +182,9 @@ export function VehiclesTab({ id }: { id: string }) {
   );
 }
 
-/** T222 (Sơn) adds `driver_id` to GET /admin/v1/sessions; before that the CSMS answers 400. */
 export function SessionsTab({ id }: { id: string }) {
   const [page, setPage] = useState(1);
   const result = useCustomerSessionsQuery({ id, page });
-  if ((result.error as ApiError | undefined)?.status === 400)
-    return <EmptyState>Chưa có dữ liệu.</EmptyState>;
   return (
     <Paged
       label="Phiên sạc"
@@ -312,7 +318,7 @@ export function RefundsTab({ id }: { id: string }) {
 export function LoyaltyTab({ id }: { id: string }) {
   const [page, setPage] = useState(1);
   const result = useCustomerLoyaltyQuery({ id, page });
-  const s = result.data?.summary;
+  const s = result.currentData?.summary;
   return (
     <Paged
       label="Lịch sử điểm"

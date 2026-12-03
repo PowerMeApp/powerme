@@ -37,14 +37,18 @@ const LIST = { label: 'Khách hàng', to: '/admin/customers' };
 
 export function CustomerDetailPage() {
   const { id = '' } = useParams();
+  return <CustomerDetail key={id} id={id} />;
+}
+
+function CustomerDetail({ id }: { id: string }) {
   const [params, setParams] = useSearchParams();
   const tab = (CUSTOMER_TABS.find(([k]) => k === params.get('tab'))?.[0] ??
     'profile') as CustomerTab;
-  const { data: user, error, isLoading, refetch } = useAdminUserQuery(id);
+  const { currentData: user, error, isFetching, refetch } = useAdminUserQuery(id);
   const [dialog, setDialog] = useState<'lock' | 'close' | null>(null);
   const [note, setNote] = useState<Note>(null);
 
-  if (isLoading) return <Loader size="sm" aria-label="Đang tải…" />;
+  if (isFetching && !user) return <Loader size="sm" aria-label="Đang tải…" />;
   if ((error as ApiError | undefined)?.status === 404 || (user && user.role !== 'driver'))
     return (
       <>
@@ -57,7 +61,7 @@ export function CustomerDetailPage() {
         </Anchor>
       </>
     );
-  if (!user) return <Notice tone="error">{customerError(error)}</Notice>;
+  if (error || !user) return <Notice tone="error">{customerError(error)}</Notice>;
 
   const [label, tone] = STATUS[user.account_status];
   const done = (text: string) => {
