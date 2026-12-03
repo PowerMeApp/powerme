@@ -419,6 +419,25 @@ describeDb('T234 Price Simulator (HTTP + Postgres thật)', () => {
         source: { profile: { ...ok.profile, start: '2026-12-02T10:00:00' } },
         tariffs: ['vn-dong-gia'],
       },
+      // Ngày/giờ lịch không tồn tại: new Date tự lăn sang ngày khác, phải chặn ở chuỗi.
+      ...[
+        '2026-02-30T08:00+07:00',
+        '2026-02-29T08:00+07:00', // 2026 không nhuận
+        '2026-04-31T08:00Z',
+        '2026-03-01T24:00+07:00',
+        '2026-03-01T08:60Z',
+        '2026-03-01T08:00+15:00',
+      ].flatMap((at) => [
+        // Còn lại đều hợp lệ (start < end, dưới 366 ngày) → 400 chỉ vì thời điểm sai.
+        {
+          source: { profile: { start: at, end: '2026-12-02T11:00+07:00', energy_wh: 1000 } },
+          tariffs: ['vn-dong-gia'],
+        },
+        {
+          source: { profile: { start: '2026-01-01T00:00+07:00', end: at, energy_wh: 1000 } },
+          tariffs: ['vn-dong-gia'],
+        },
+      ]),
     ];
     for (const body of bad) {
       const r = await simulate(body);
@@ -428,6 +447,18 @@ describeDb('T234 Price Simulator (HTTP + Postgres thật)', () => {
         'invalid_input',
       ]);
     }
+    // 29/02 của năm nhuận vẫn hợp lệ.
+    const leap = await simulate({
+      source: {
+        profile: {
+          start: '2028-02-29T08:00+07:00',
+          end: '2028-02-29T09:00+07:00',
+          energy_wh: 1000,
+        },
+      },
+      tariffs: ['vn-dong-gia'],
+    });
+    expect(leap.status).toBe(200);
   });
 
   it('TC-SIM-05 404 session_not_found / site_not_found, 409 session_not_settled / tariff_not_priceable; không ghi gì', async () => {

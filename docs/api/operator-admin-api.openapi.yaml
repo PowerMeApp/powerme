@@ -5284,6 +5284,7 @@ paths:
           description: |
             `invalid_input` — thiếu `source`, có cả hai nguồn, `tariffs` rỗng / quá 8 / trùng, id
             mẫu lạ, `end <= start`, quá 366 ngày, `energy_wh <= 0`, thời điểm không có múi giờ,
+            ngày/giờ không tồn tại (30/02, 29/02 năm không nhuận, 24:00, phút 60, lệch quá ±14:59),
             trường lạ ở bất kỳ cấp nào
           content:
             application/json:
