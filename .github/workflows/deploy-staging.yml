@@ -31,7 +31,7 @@ jobs:
             test "$(env_get TAG)" = review-53
             test "$(git rev-parse HEAD)" = bc5c27fffd02a1466671781f7619007b8e33ccf7
             export DEMO_STAFF_PASSWORD="$(env_get DEMO_STAFF_PASSWORD)"
-            export WF05_SERIAL="PMDEMO-WF05-$(date -u +%Y%m%d%H%M%S)"
+            export WF05_SERIAL="PMDEMO-WF05-$(date -u +%y%m%d%H%M%S)"
             docker compose exec -T -e DEMO_STAFF_PASSWORD -e WF05_SERIAL csms node --input-type=module <<'NODE'
             import assert from 'node:assert/strict';
             import {setTimeout as delay} from 'node:timers/promises';
@@ -73,8 +73,8 @@ jobs:
               const admin=await login('admin','admin');
               const staff=await login('staff','operator_staff');
               const [site]=await query('SELECT id FROM sites WHERE site_code=$1',[siteCode]);
-              assert.ok(site,'Staging demo station unavailable');
-              const registered=await request('/api/admin/v1/charge-points',201,{token:admin,body:{serial_number:serial,model_code:model,site_id:site.id}});
+              assert.ok(site&&Number.isSafeInteger(Number(site.id)),'Staging demo station unavailable');
+              const registered=await request('/api/admin/v1/charge-points',201,{token:admin,body:{serial_number:serial,model_code:model,site_id:Number(site.id)}});
               const id=registered.payload.id;
               assert.ok(id,'Registration did not return a point ID');
               const registeredPoint=await point(id);
@@ -108,7 +108,7 @@ jobs:
               assert.deepEqual(current.map(x=>x.status),['Available','Available']);
               emit('connected',{id,code:activated.payload.display_code,lifecycle:connected.lifecycle,online:connected.is_online,connectors:current});
             } finally {
-              if(cp) await cp.close();
+              if(cp) await cp.close({force:true});
               await db.end();
             }
             NODE
