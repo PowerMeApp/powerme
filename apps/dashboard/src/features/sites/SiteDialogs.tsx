@@ -4,7 +4,7 @@
  * T210: "Tạo trạm" also attaches the site's one Operator account (OperatorAccount.tsx) after the
  * site is created; if that fails the site and its passwords still show, with a warning.
  */
-import { Button, Checkbox, Group, Loader, Modal, Stack, Table } from '@mantine/core';
+import { Button, Group, Loader, Modal, Stack, Table } from '@mantine/core';
 import { IconCopy, IconDownload, IconPlus, IconTrash } from '@tabler/icons-react';
 import { lazy, Suspense, useRef, useState } from 'react';
 import type { AdminSite, ProvisionSiteResult, UpdateSiteRequest } from '@powerme/shared';
@@ -188,7 +188,6 @@ const EMPTY: SiteFormValues = {
   address: '',
   latitude: '',
   longitude: '',
-  vinfast_only: false,
 };
 
 /** "Tạo trạm": site fields, an optional order (0–20 charge points) and the Operator account. */
@@ -230,7 +229,6 @@ export function CreateSiteDialog({
       site_name: v.site_name.trim(),
       ...(address ? { address } : {}),
       ...(latitude !== null && longitude !== null ? { latitude, longitude } : {}),
-      vinfast_only: v.vinfast_only,
       charge_points: items.items,
     });
     if ('error' in res) {
@@ -352,11 +350,6 @@ export function CreateSiteDialog({
           }
         />
       )}
-      <Checkbox
-        label="Chỉ phục vụ xe VinFast"
-        checked={v.vinfast_only}
-        onChange={(e) => set({ vinfast_only: e.currentTarget.checked })}
-      />
       <OrderList order={order} models={models} error={errors.order} />
       <AccountFields
         value={account}
@@ -576,7 +569,7 @@ export function ProvisionResultDialog({
 }
 
 /**
- * "Sửa trạm" (T207): name, address, coordinates and the VinFast flag. The site code is shown but
+ * "Sửa trạm" (T207): name, address and coordinates. The site code is shown but
  * read-only (BR-P53: its province part is in every display code). Only changed fields are sent.
  */
 export function EditSiteDialog({
@@ -595,7 +588,6 @@ export function EditSiteDialog({
     address: site.address ?? '',
     latitude: site.latitude === null ? '' : String(site.latitude),
     longitude: site.longitude === null ? '' : String(site.longitude),
-    vinfast_only: site.vinfast_only,
   };
   const [v, setV] = useState<SiteFormValues>(initial);
   const [errors, setErrors] = useState<SiteFormErrors>({});
@@ -616,7 +608,6 @@ export function EditSiteDialog({
       change.latitude = latitude;
       change.longitude = longitude;
     }
-    if (v.vinfast_only !== site.vinfast_only) change.vinfast_only = v.vinfast_only;
     if (Object.keys(change).length === 0) return onCancel();
     const res = await updateSite({ siteId: site.site_id, ...change });
     if ('error' in res) return setServer(siteError(res.error));
@@ -701,11 +692,6 @@ export function EditSiteDialog({
           }
         />
       )}
-      <Checkbox
-        label="Chỉ phục vụ xe VinFast"
-        checked={v.vinfast_only}
-        onChange={(e) => set({ vinfast_only: e.currentTarget.checked })}
-      />
       <FieldError message={server} />
     </ConfirmDialog>
   );
