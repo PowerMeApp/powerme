@@ -1,3 +1,4 @@
+import { collectionPage, filterSql, sessionFilters } from '../sessions/session-query.js';
 /**
  * Operator session queues (FE-12, screen 23, UC-OPS-05, WF-03) behind RolesGuard `operator_staff`:
  *   GET  /api/operator/v1/sessions?queue=unattributed|review[&page=1..][&page_size=1..100]
@@ -37,6 +38,7 @@ type Queue = 'unattributed' | 'review';
 type SessionAction = 'assign' | 'close' | 'resolve' | 'assignment-options';
 
 export type SessionRoute =
+  | { kind: 'general'; query: URLSearchParams }
   | { kind: 'list'; queue: Queue; page: number; pageSize: number }
   | { kind: 'action'; id: number; action: SessionAction }
   | { kind: 'detail'; id: number };
@@ -67,6 +69,17 @@ export function matchSessionRoute(rest: string, query: URLSearchParams): Session
   if (m[1]) {
     if (keys.length > 0) throw new FaultActionError(400, 'invalid_input', 'query');
     return { kind: 'action', id: Number(m[1]), action: m[2] as SessionAction };
+  }
+  if (!query.has('queue')) {
+    collectionPage(query, [
+      'status',
+      'payment_mode',
+      'charge_point_id',
+      'connector_id',
+      'from',
+      'to',
+    ]);
+    return { kind: 'general', query };
   }
   if (
     keys.some((k) => !['queue', 'page', 'page_size'].includes(k)) ||
@@ -119,9 +132,37 @@ export async function getOperatorSession(db: Db, sessionId: number, principal: P
   };
 }
 
+export async function listOperatorSessions(db: Db, principal: Principal, query: URLSearchParams) {
+  const allowed = ['status', 'payment_mode', 'charge_point_id', 'connector_id', 'from', 'to'];
+  const { page, pageSize } = collectionPage(query, allowed);
+  const params: unknown[] = [principal.operatorId, principal.siteId];
+  const filters = filterSql(sessionFilters(query, [...allowed, 'page', 'page_size']), params);
+  params.push(pageSize, (page - 1) * pageSize);
+  const { rows } = await db.$client.query(
+    `WITH filtered AS (${ITEM_SQL} WHERE st.operator_id=$1 AND st.id=$2
+      ${filters.length ? 'AND ' + filters.join(' AND ') : ''})
+     SELECT totals.total,p.* FROM (SELECT count(*)::text AS total FROM filtered) totals
+     LEFT JOIN LATERAL (SELECT * FROM filtered ORDER BY started_at DESC,id::bigint DESC
+       LIMIT $${params.length - 1} OFFSET $${params.length}) p ON true
+     ORDER BY p.started_at DESC,p.id::bigint DESC`,
+    params,
+  );
+  return {
+    items: rows
+      .filter((r) => r.id !== null)
+      .map((r) => {
+        const { driver: _driver, ...item } = toItem(r);
+        return item;
+      }),
+    total: Number(rows[0].total),
+    page,
+    page_size: pageSize,
+  };
+}
+
 /** `body` is the parsed JSON object for actions, undefined for the list. */
 export async function runSessionRoute(
-  route: Exclude<SessionRoute, { kind: 'detail' }>,
+  route: Exclude<SessionRoute, { kind: 'detail' | 'general' }>,
   principal: Principal,
   deps: SessionQueueDeps,
   body?: Record<string, unknown>,

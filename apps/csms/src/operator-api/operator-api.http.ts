@@ -1,3 +1,4 @@
+import { sessionCollection, type SessionCollection } from '../sessions/session-collections.js';
 import { stationCommand } from './station-command.js';
 import type { DriverChargingService } from '../sessions/driver-charging.service.js';
 import { ChargingError } from '../sessions/charging-error.js';
@@ -76,6 +77,7 @@ import {
 } from './operator-faults.js';
 import {
   getOperatorSession,
+  listOperatorSessions,
   matchSessionRoute,
   runSessionRoute,
   type SessionQueueDeps,
@@ -321,9 +323,12 @@ export function createOperatorApiListener(
     const [, surface, rest] = /^\/api\/(auth|operator|admin)\/v1(\/.*)?$/.exec(url.pathname) ?? [];
     // Only the fault, charge point, session, site, revenue, transactions, users and billing refund
     // list routes take a query; elsewhere it is 400.
-    if (url.search && !QUERY_PATHS.test(url.pathname)) throw new AuthError(400, 'invalid_input');
 
+    const isSessionPath = /^\/api\/(operator|admin)\/v1\/sessions(?:\/|$)/.test(url.pathname);
+    if (url.search && !isSessionPath && !QUERY_PATHS.test(url.pathname))
+      throw new AuthError(400, 'invalid_input');
     if (surface === 'auth') {
+      if (url.search) throw new AuthError(400, 'invalid_input');
       if (rest !== '/login' && rest !== '/refresh') throw new AuthError(404, 'not_found');
       allow(req, res, 'POST');
       const body = await readJsonObject(req, res);
@@ -339,6 +344,12 @@ export function createOperatorApiListener(
     if (surface !== 'operator' && surface !== 'admin') throw new AuthError(404, 'not_found');
     const role = surface === 'operator' ? 'operator_staff' : 'admin';
     const principal = await rolesGuard(req, role, db, config, driverConfig);
+    const sessionCollectionPath =
+      /^\/sessions\/[^/]+\/(status-history|meter-values|pauses|reconciliation-records)$/.test(
+        rest ?? '',
+      );
+    if (url.search && !QUERY_PATHS.test(url.pathname) && !sessionCollectionPath)
+      throw new AuthError(400, 'invalid_input');
     if (surface === 'operator' && rest !== '/me') requireSite(principal);
     const stationAction =
       surface === 'operator' &&
@@ -436,10 +447,30 @@ export function createOperatorApiListener(
       send(res, 200, await runFaultRoute(faultRoute, principal, faults, body));
       return;
     }
+    const collection =
+      /^\/sessions\/([^/]+)\/(status-history|meter-values|pauses|reconciliation-records)$/.exec(
+        rest ?? '',
+      );
+    if (collection && (surface === 'admin' || collection[2] === 'status-history')) {
+      allow(req, res, 'GET');
+      return send(
+        res,
+        200,
+        await sessionCollection(
+          db,
+          collection[1]!,
+          collection[2] as SessionCollection,
+          url.searchParams,
+          surface === 'admin' ? { admin: true } : { principal },
+        ),
+      );
+    }
     const sessionRoute =
       surface === 'operator' ? matchSessionRoute(rest ?? '', url.searchParams) : null;
     if (sessionRoute) {
       allow(req, res, sessionRoute.kind === 'action' ? 'POST' : 'GET');
+      if (sessionRoute.kind === 'general')
+        return send(res, 200, await listOperatorSessions(db, principal, sessionRoute.query));
       if (sessionRoute.kind === 'detail')
         return send(res, 200, await getOperatorSession(db, sessionRoute.id, principal));
       const body = sessionRoute.kind === 'action' ? await readJsonObject(req, res) : undefined;

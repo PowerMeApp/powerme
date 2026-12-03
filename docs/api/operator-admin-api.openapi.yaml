@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.20.0
+  version: 0.21.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -1978,7 +1978,7 @@ paths:
       tags: [sessions]
       operationId: listOperatorSessions
       x-roles: [operator_staff]
-      x-status: partial
+      x-status: implemented
       x-source: 'operator-api/operator-sessions.ts (FE-12, màn 23) → UnattributedSessionService.listPending / SessionReviewService.listInReview, lọc theo operator của token'
       x-owner: 'Nghĩa (route, FE-12) · Trí (service)'
       x-refs: [UC-OPS-05, FR-13, FR-16, BR-P08, 'Table 5 #22']
@@ -1988,11 +1988,11 @@ paths:
         STM-1 #16a). `queue=unattributed`: phiên `payment_mode = unattributed` chưa giải quyết
         (thẻ lạ, free vend, BR-P06). Không có `queue`: mọi phiên, mới nhất trước.
 
-        **Đã làm (FE-12, 20/11):** chỉ `queue` (mặc định `unattributed`) + `page`/`page_size`;
-        phản hồi `SessionQueuePage`. Phân trang cắt từ tối đa 500 phiên mới nhất mỗi hàng đợi.
-        Một phiên unattributed còn ở `review` có mặt ở cả hai hàng đợi. Các bộ lọc
-        `status`/`payment_mode`/`charge_point_id`/`from`/`to` và chế độ "mọi phiên" chưa làm
-        (`invalid_input`).
+        T222: bỏ queue trả mọi phiên của trạm hiện được gán, sắp started_at DESC, id DESC;
+        bộ lọc kết hợp AND, cặp ID không khớp trả trang rỗng. Total không bị cắt ở 500.
+        from/to là RFC3339 có múi giờ, năm 0001–9999, tối đa 3 chữ số phần giây;
+        [from,to) theo received_started_at; from >= to là 400. Không nhận ngày trần, key lạ/trùng.
+        Queue tường minh giữ SessionQueuePage, giới hạn 500 và chỉ nhận queue/page/page_size.
       parameters:
         - name: queue
           in: query
@@ -2006,6 +2006,9 @@ paths:
         - name: charge_point_id
           in: query
           schema: { $ref: '#/components/schemas/Id' }
+        - name: connector_id
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
         - $ref: '#/components/parameters/from'
         - $ref: '#/components/parameters/to'
         - $ref: '#/components/parameters/page'
@@ -2015,7 +2018,10 @@ paths:
           description: Phiên
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/SessionPage' }
+              schema:
+                oneOf:
+                  - { $ref: '#/components/schemas/OperatorGeneralSessionPage' }
+                  - { $ref: '#/components/schemas/SessionQueuePage' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -3710,8 +3716,10 @@ paths:
       description: |
         `q` toàn chữ số → phiên có mã bằng `q` hoặc email tài xế chứa `q`; còn lại → email chứa `q`
         (không phân biệt hoa thường, `%` `_` `\` theo nghĩa đen). Thiếu `q` → phiên mới nhất. Mới nhất
-        trước. Lọc `operator_id` / `status` / `payment_mode` / `from` / `to` (Trí): planned, chưa làm —
-        hiện là khoá lạ → 400 `invalid_input`.
+        trước: started_at DESC, id DESC. T222: status/site_id/charge_point_id/connector_id/driver_id/
+        payment_mode/from/to kết hợp AND. Cặp ID không khớp trả trang rỗng. from/to RFC3339 có múi giờ,
+        năm 0001–9999, tối đa 3 chữ số phần giây; [from,to) theo received_started_at;
+        from >= to, key lạ/trùng là 400. operator_id chưa hỗ trợ.
       parameters:
         - name: q
           in: query
@@ -3720,6 +3728,26 @@ paths:
         - name: page_size
           in: query
           schema: { type: integer, minimum: 1, maximum: 50, default: 50 }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/SessionStatus' }
+        - name: site_id
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: charge_point_id
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: connector_id
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: driver_id
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: payment_mode
+          in: query
+          schema: { $ref: '#/components/schemas/PaymentMode' }
+        - $ref: '#/components/parameters/from'
+        - $ref: '#/components/parameters/to'
       responses:
         '200':
           description: Phiên
@@ -4252,6 +4280,214 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/InvalidTransition' }
+
+  /operator/v1/sessions/{sessionId}/status-history:
+    get:
+      tags: [sessions]
+      operationId: operatorStatusHistory
+      x-roles: [operator_staff]
+      summary: T222 — status-history, newest timestamp then id first
+      description: |
+        Scoped before query validation; foreign/missing session is 404, including invalid queries.
+        Strict RFC3339 from/to with timezone (year 0001–9999, up to 3 fractional digits), [from,to);
+        from >= to, unknown/duplicate keys and invalid filters are 400. History uses occurred_at;
+        telemetry uses received_at, pauses paused_at, reconciliation created_at. No legacy backfill.
+      parameters:
+        - $ref: '#/components/parameters/sessionId'
+        - name: from_status
+          in: query
+          schema: { $ref: '#/components/schemas/SessionStatus' }
+        - name: to_status
+          in: query
+          schema: { $ref: '#/components/schemas/SessionStatus' }
+        - name: event
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 50, pattern: '^[A-Za-z][A-Za-z0-9_.-]{0,49}$' }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100000, default: 1 }
+        - name: page_size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Filtered collection page
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionStatusHistoryPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/sessions/{sessionId}/status-history:
+    get:
+      tags: [sessions]
+      operationId: adminStatusHistory
+      x-roles: [admin]
+      summary: T222 — status-history, newest timestamp then id first
+      description: |
+        Scoped before query validation; foreign/missing session is 404, including invalid queries.
+        Strict RFC3339 from/to with timezone (year 0001–9999, up to 3 fractional digits), [from,to);
+        from >= to, unknown/duplicate keys and invalid filters are 400. History uses occurred_at;
+        telemetry uses received_at, pauses paused_at, reconciliation created_at. No legacy backfill.
+      parameters:
+        - $ref: '#/components/parameters/sessionId'
+        - name: from_status
+          in: query
+          schema: { $ref: '#/components/schemas/SessionStatus' }
+        - name: to_status
+          in: query
+          schema: { $ref: '#/components/schemas/SessionStatus' }
+        - name: event
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 50, pattern: '^[A-Za-z][A-Za-z0-9_.-]{0,49}$' }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100000, default: 1 }
+        - name: page_size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Filtered collection page
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionStatusHistoryPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/sessions/{sessionId}/meter-values:
+    get:
+      tags: [sessions]
+      operationId: adminMeterValues
+      x-roles: [admin]
+      summary: T222 — meter-values, newest timestamp then id first
+      description: |
+        Scoped before query validation; foreign/missing session is 404, including invalid queries.
+        Strict RFC3339 from/to with timezone (year 0001–9999, up to 3 fractional digits), [from,to);
+        from >= to, unknown/duplicate keys and invalid filters are 400. History uses occurred_at;
+        telemetry uses received_at, pauses paused_at, reconciliation created_at. No legacy backfill.
+      parameters:
+        - $ref: '#/components/parameters/sessionId'
+        - name: measurand
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 50, pattern: '^[A-Za-z][A-Za-z0-9_.-]{0,49}$' }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100000, default: 1 }
+        - name: page_size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Filtered collection page
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionMeterPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/sessions/{sessionId}/pauses:
+    get:
+      tags: [sessions]
+      operationId: adminPauses
+      x-roles: [admin]
+      summary: T222 — pauses, newest timestamp then id first
+      description: |
+        Scoped before query validation; foreign/missing session is 404, including invalid queries.
+        Strict RFC3339 from/to with timezone (year 0001–9999, up to 3 fractional digits), [from,to);
+        from >= to, unknown/duplicate keys and invalid filters are 400. History uses occurred_at;
+        telemetry uses received_at, pauses paused_at, reconciliation created_at. No legacy backfill.
+      parameters:
+        - $ref: '#/components/parameters/sessionId'
+        - name: pause_cause
+          in: query
+          schema: { type: string, enum: [ev, evse] }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100000, default: 1 }
+        - name: page_size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Filtered collection page
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionPausePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/sessions/{sessionId}/reconciliation-records:
+    get:
+      tags: [sessions]
+      operationId: adminReconciliationRecords
+      x-roles: [admin]
+      summary: T222 — reconciliation-records, newest timestamp then id first
+      description: |
+        Scoped before query validation; foreign/missing session is 404, including invalid queries.
+        Strict RFC3339 from/to with timezone (year 0001–9999, up to 3 fractional digits), [from,to);
+        from >= to, unknown/duplicate keys and invalid filters are 400. History uses occurred_at;
+        telemetry uses received_at, pauses paused_at, reconciliation created_at. No legacy backfill.
+      parameters:
+        - $ref: '#/components/parameters/sessionId'
+        - name: record_type
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 50, pattern: '^[A-Za-z][A-Za-z0-9_.-]{0,49}$' }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100000, default: 1 }
+        - name: page_size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Filtered collection page
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionReconciliationPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
 
 components:
   securitySchemes:
@@ -5550,8 +5786,8 @@ components:
             items: { type: array, items: { $ref: '#/components/schemas/AdminSessionItem' } }
     AdminSessionDetail:
       description: |
-        `AdminSessionItem` + số sửa được và các lần sửa (T151). `meter_values` / `pauses` /
-        `reconciliation_records` của `SessionDetail`: planned, chưa có ở route admin.
+        T222: thêm meter_values, pauses, reconciliation_records thật, tối đa 100 dòng mỗi mảng,
+        mới nhất trước; *_total cho tổng đầy đủ, đọc tiếp qua các collection route tương ứng.
       allOf:
         - $ref: '#/components/schemas/AdminSessionItem'
         - type: object
@@ -5565,6 +5801,7 @@ components:
               type: [string, 'null']
               enum: [session_not_billed, account_closed, fully_corrected, null]
             corrections: { type: array, items: { $ref: '#/components/schemas/CreditCorrection' } }
+        - $ref: '#/components/schemas/AdminSessionTelemetry'
         - $ref: '#/components/schemas/SessionBreakdown'
     OperatorSessionDetail:
       description: |
@@ -6661,3 +6898,77 @@ components:
         reviewed_at: { type: string, format: date-time }
         reviewed_by: { $ref: '#/components/schemas/Id' }
         review_note: { type: string }
+
+    OperatorGeneralSessionPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/OperatorGeneralSessionItem' } }
+    SessionStatusHistoryItem:
+      type: object
+      required: [id, from_status, to_status, event, actor, note, occurred_at]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        from_status: { oneOf: [{ $ref: '#/components/schemas/SessionStatus' }, { type: 'null' }] }
+        to_status: { $ref: '#/components/schemas/SessionStatus' }
+        event: { type: string }
+        actor: { type: string }
+        note: { type: [string, 'null'] }
+        occurred_at: { $ref: '#/components/schemas/Timestamp' }
+    SessionStatusHistoryPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/SessionStatusHistoryItem' } }
+    SessionPause:
+      type: object
+      required: [id, paused_at, resumed_at, pause_cause]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        paused_at: { $ref: '#/components/schemas/Timestamp' }
+        resumed_at: { type: [string, 'null'], format: date-time }
+        pause_cause: { type: string, enum: [ev, evse] }
+    AdminSessionTelemetry:
+      type: object
+      required: [meter_values, meter_values_total, pauses, pauses_total, reconciliation_records, reconciliation_records_total]
+      properties:
+        meter_values: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/MeterValue' } }
+        meter_values_total: { type: integer, minimum: 0 }
+        pauses: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/SessionPause' } }
+        pauses_total: { type: integer, minimum: 0 }
+        reconciliation_records: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/ReconciliationRecord' } }
+        reconciliation_records_total: { type: integer, minimum: 0 }
+    SessionMeterPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/MeterValue' } }
+    SessionPausePage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/SessionPause' } }
+    SessionReconciliationPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/ReconciliationRecord' } }
+    OperatorGeneralSessionItem:
+      allOf:
+        - $ref: '#/components/schemas/SessionListItem'
+        - type: object
+          required: [site_id, site_name, corrected_vnd]
+          properties:
+            site_id: { type: [string, 'null'] }
+            site_name: { type: [string, 'null'] }
+            corrected_vnd: { type: integer }

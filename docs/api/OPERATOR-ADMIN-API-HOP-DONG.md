@@ -684,8 +684,8 @@ Test: `test/t173-charge-point-models.integration.test.ts`.
 | Endpoint | Role | UC / FR / BR | Trạng thái · người làm | Ghi chú |
 |---|---|---|---|---|
 | `GET /admin/v1/summary` | admin | UC-ADM-07, Table 5 #27 | **done** FE-14 · `admin-platform.ts` · Nghĩa | thống kê chung (20/11): số Operator (đang hoạt động), số trạm, mạng lưới (trụ đang hoạt động online / offline, súng theo nhóm BR-P38, sự cố đang mở theo mức); user theo vai trò (+ bị khoá), trụ theo vòng đời + online (luật offline như operator API), thẻ theo trạng thái, ngoại lệ thanh toán mở theo UC-ADM-08 (khoản trễ chưa hoàn, hoá đơn `needs_review`, refund `failed`) |
-| `GET /admin/v1/sessions?q=` | admin | UC-ADM-07, FR-19, BR-P54 | **done** T151 · Khang · `admin-sessions.ts` | chỉ đọc; tìm theo mã phiên / email tài xế (§3.9a). Lọc `operator_id` / `status` / `payment_mode` / `from` / `to` của Trí: **planned, chưa làm** |
-| `GET /admin/v1/sessions/{id}` | admin | UC-ADM-07, BR-P54 | **done** T151 · Khang · `admin-sessions.ts` | chỉ đọc + số đã trừ / đã sửa / còn sửa được + các lần sửa (§3.9a); phân rã khung giờ T221 (§3.9b); `meter_values` / `pauses` / `reconciliation_records` của `SessionDetail`: planned. Admin không giải quyết phiên của operator |
+| `GET /admin/v1/sessions?q=` | admin | UC-ADM-07, FR-19, BR-P54 | **done** T151 · Khang · `admin-sessions.ts` | chỉ đọc; tìm theo mã phiên / email tài xế (§3.9a). T222 thêm lọc `status`, `site_id`, `charge_point_id`, `connector_id`, `driver_id`, `payment_mode`, `from`, `to` và phân trang; `operator_id` chưa được hỗ trợ. |
+| `GET /admin/v1/sessions/{id}` | admin | UC-ADM-07, BR-P54 | **done** T151 · Khang · `admin-sessions.ts` | chỉ đọc + số đã trừ / đã sửa / còn sửa được + các lần sửa (§3.9a); phân rã khung giờ T221 (§3.9b); T222 trả `meter_values` / `pauses` / `reconciliation_records` thật, tối đa 100 dòng mỗi mảng kèm tổng; xem đầy đủ bằng collection có filter và phân trang (§T222). Admin không giải quyết phiên của operator |
 | `POST /admin/v1/sessions/{id}/credit-corrections` | admin | BR-P54, BR-P37, R3 Table 13 #11 | **done** T151 · Khang · `admin-sessions.ts` | bút toán bù cho phiên đã trừ sai (§3.9a) |
 | `GET /admin/v1/reconciliation-records` | admin | UC-ADM-07, FR-16 | **console** · Trí | |
 | `GET /admin/v1/ocpp-messages` | admin | UC-ADM-07, FE-08 | **console** · Nghĩa | |
@@ -1357,3 +1357,33 @@ Admin: `POST /admin/v1/users` với `role = operator_staff` bắt buộc `site_i
 - `operational_status` là trạng thái quản trị, độc lập với `status` do OCPP báo. Súng tạm ngừng vẫn xuất hiện cho tài xế theo T220. CSMS chỉ gửi ChangeAvailability cho đúng số súng và không gửi Operative cho súng đang bị giữ bởi T72. Phản hồi trụ từ chối, hẹn hoặc im lặng được ghi và trả trong `warnings`, trạng thái quản trị đã lưu. Khi trụ Boot lại, CSMS đồng bộ lại lệnh tạm ngừng và yêu cầu hoạt động lại của từng súng theo trạng thái quản trị, vòng đời trụ và điều kiện giữ súng T72.
 - Admin và Operator đọc `GET /{admin|operator}/v1/connectors/{id}/status-history`, `/admin-events`, `/fault-reports`. Trả tối đa 100 mục mới nhất. Operator chỉ đọc được lịch sử súng thuộc cả trạm được giao và đơn vị của tài khoản; ngoài phạm vi trả 404. Báo lỗi theo súng không trả định danh tài xế.
 - `PUT /operator/v1/charge-points/{id}/specs` yêu cầu `reason`, giữ quyền manager. Cùng transaction, ghi lý do, người thao tác và thông số trước/sau vào `connector_admin_events`. Khi đổi kW trụ, lịch sử thể hiện ảnh hưởng trên tất cả súng.
+
+## T222 — session lists and durable status history (03/12/2026)
+
+OpenAPI 0.21.0 is the T222 contract. See [the write audit and research](../tasks/t222-session-history.md).
+All session list date filters use strict RFC3339 timezone instants (year 0001–9999,
+up to 3 fractional digits), inclusive `from`, exclusive `to`, against CSMS `received_started_at`.
+Both supplied with `from >= to` are 400; unknown or duplicate query keys are 400.
+ID combinations with no matching rows return an empty page, not an existence oracle.
+
+Operator: absent `queue` lists all sessions of the currently assigned site, newest `started_at`,
+then ID descending, with status/payment_mode/charge_point_id/connector_id/from/to/page/page_size.
+Default page_size 50, maximum 100, page 1–100000; totals are not capped at 500.
+Explicit `queue=unattributed|review` preserves the existing decision projection, 500-row ceiling,
+and accepts only queue/page/page_size (combining general filters with queue is 400).
+Admin: q/status/site_id/charge_point_id/connector_id/driver_id/payment_mode/from/to/page/page_size;
+page_size defaults/maxes at 50 and page max is 10000. No operator_id filter.
+
+GET `/api/operator|admin/v1/sessions/{id}/status-history` returns items/total/page/page_size.
+Operator is scoped to the current assigned site; admin sees all. Filters: from_status/to_status/event/
+from/to, with time against occurred_at; page 1–100000, page_size default 50/max 100.
+Owner/site check precedes query validation, so foreign/missing sessions are 404 even for bad queries.
+Same-status decision/evidence events are preserved; old sessions without rows return empty history.
+
+Admin detail now includes real meter_values/pauses/reconciliation_records, each at most 100 rows,
+newest timestamp then ID first, and corresponding *_total. GET sibling `/meter-values`, `/pauses`,
+`/reconciliation-records` pages through full data with default page_size 50/max 100, page max 100000.
+All accept from/to against received_at/paused_at/created_at respectively and a measurand/pause_cause/
+record_type exact filter. No driver notes/actor exposure is introduced. Operator detail telemetry
+remains unimplemented; T222 does not claim otherwise. Auth errors remain 401/403; invalid input 400,
+foreign/missing session 404, unsupported method 405. These are read routes with no state transitions.

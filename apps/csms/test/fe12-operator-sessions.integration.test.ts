@@ -217,8 +217,8 @@ describeDb('FE-12 operator session queues (screen 23; UC-OPS-05, F-12, STM-1 #17
     });
     expect(a.items[0]).not.toHaveProperty('operator_id');
     expect(a.items[2].not_assignable_reason).toBe('free_vend_not_billable');
-    // Default queue is unattributed; Operator B sees only its own.
-    const b = (await get('/sessions', tokens['b'])).body;
+    // Explicit queues retain the decision projection.
+    const b = (await get('/sessions?queue=unattributed', tokens['b'])).body;
     expect(b.items.map((s: any) => s.session_id)).toEqual([ids['B1'], ids['Breview']]);
     const review = (await get('/sessions?queue=review', tokens['a'])).body;
     expect(review).toMatchObject({ queue: 'review', total: 1 });
@@ -233,12 +233,101 @@ describeDb('FE-12 operator session queues (screen 23; UC-OPS-05, F-12, STM-1 #17
     expect(page2.items.map((s: any) => s.session_id)).toEqual([ids['Afree'], ids['Areview']]);
   });
 
+  it('T222 general list filters all own-site sessions with uncapped totals and stable database paging', async () => {
+    const all = await get('/sessions', tokens['a']);
+    expect(all.status).toBe(200);
+    expect(all.body.total).toBe(4);
+    expect(all.body.items.map((x: any) => x.id)).toEqual([
+      ids['Areview'],
+      ids['Afree'],
+      ids['A2'],
+      ids['A1'],
+    ]);
+    expect(all.body.items[0]).not.toHaveProperty('driver');
+    for (const query of [
+      'status=review',
+      `charge_point_id=${ids['cpA']}&connector_id=${ids['cA']}&status=review&payment_mode=unattributed`,
+    ]) {
+      const result = await get('/sessions?' + query, tokens['a']);
+      expect(result.status).toBe(200);
+      expect(result.body.total).toBe(1);
+      expect(result.body.items[0].id).toBe(ids['Areview']);
+    }
+    expect((await get(`/sessions?charge_point_id=${ids['cpB']}`, tokens['a'])).body.total).toBe(0);
+    expect(
+      (await get(`/sessions?charge_point_id=${ids['cpA']}&connector_id=${ids['cB']}`, tokens['a']))
+        .body.total,
+    ).toBe(0);
+    const at = all.body.items[0].started_at;
+    expect(
+      (await get('/sessions?' + new URLSearchParams({ from: at, status: 'review' }), tokens['a']))
+        .body.total,
+    ).toBe(1);
+    expect(
+      (await get('/sessions?' + new URLSearchParams({ to: at, status: 'review' }), tokens['a']))
+        .body.total,
+    ).toBe(0);
+    const offset = new Date(Date.parse(at) + 7 * 3600000).toISOString().replace('Z', '+07:00');
+    expect(
+      (
+        await get(
+          '/sessions?' + new URLSearchParams({ from: offset, status: 'review' }),
+          tokens['a'],
+        )
+      ).body.total,
+    ).toBe(1);
+    const second = await get('/sessions?page=2&page_size=2', tokens['a']);
+    expect(second.body.items.map((x: any) => x.id)).toEqual([ids['A2'], ids['A1']]);
+    const beyond = await get('/sessions?page=100&page_size=100', tokens['a']);
+    expect(beyond.body).toMatchObject({ total: 4, items: [] });
+    await q(
+      `INSERT INTO sessions(transaction_no,charge_point_id,connector_id,connector_no,id_tag,origin,payment_mode,status,meter_start_wh,cp_started_at,received_started_at)
+      SELECT 10000+n,$1,$2,1,'bulk-'||n,'rfid','unattributed','reconciled',0,'2026-01-01'::timestamptz+n*interval '1 second','2026-01-01'::timestamptz+n*interval '1 second' FROM generate_series(1,501) n`,
+      [ids['cpA'], ids['cA']],
+    );
+    const large = await get('/sessions?status=reconciled&page=6&page_size=100', tokens['a']);
+    expect(large.body).toMatchObject({ total: 501, page: 6 });
+    expect(large.body.items).toHaveLength(1);
+  });
+
+  it('T222 history is current-site scoped, paged, filtered and does not fabricate legacy rows', async () => {
+    const path = `/sessions/${ids['A1']}/status-history`;
+    expect((await get(path, tokens['a'])).body).toMatchObject({ items: [], total: 0 });
+    await q(
+      `INSERT INTO session_status_history(session_id,from_status,to_status,event,actor,note,occurred_at)
+      VALUES($1,'active','closed','STOP_TRANSACTION','station','internal','2026-12-01T01:00:00Z'),
+      ($1,'closed','reconciled','RECONCILE_OK','system','internal','2026-12-01T01:00:00Z')`,
+      [ids['A1']],
+    );
+    const h = await get(path + '?page_size=1', tokens['a']);
+    expect(h.status).toBe(200);
+    expect(h.body).toMatchObject({ total: 2, page_size: 1 });
+    expect(h.body.items[0]).toMatchObject({ event: 'RECONCILE_OK', note: 'internal' });
+    expect(
+      (await get(path + '?event=STOP_TRANSACTION&from_status=active&to_status=closed', tokens['a']))
+        .body.total,
+    ).toBe(1);
+    expect((await get(path + '?page=9', tokens['a'])).body).toMatchObject({ total: 2, items: [] });
+    expect((await get(path, tokens['b'])).status).toBe(404);
+    expect((await get(path + '?unknown=1', tokens['b'])).status).toBe(404);
+    expect((await get('/sessions/999999/status-history', tokens['a'])).status).toBe(404);
+    expect((await get(path + '?bad=1')).status).toBe(401);
+    for (const query of [
+      'bad=1',
+      'event=x&event=x',
+      'page=0',
+      'to_status=bogus',
+      'from=2026-02-30T00:00:00Z',
+    ])
+      expect((await get(path + '?' + query, tokens['a'])).status).toBe(400);
+  });
+
   it('rejects bad queries and bodies (400 / 405 / 415)', async () => {
     for (const path of [
       '/sessions?queue=busy',
       '/sessions?page=0',
       '/sessions?page_size=101',
-      '/sessions?page=11&page_size=50',
+      '/sessions?queue=unattributed&page=11&page_size=50',
       '/sessions?limit=5',
     ])
       expect((await get(path, tokens['a'])).status).toBe(400);
