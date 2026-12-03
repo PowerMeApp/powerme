@@ -7,6 +7,7 @@ import { homePath } from '../core/auth/authSlice';
 import { useAppSelector } from '../core/store/store';
 import { AppShell } from '../layouts/AppShell';
 import { AdminHomePage } from '../pages/admin/AdminHomePage';
+import { AdminPriceSimulatorPage } from '../pages/admin/AdminPriceSimulatorPage';
 import { AdminRevenuePage } from '../pages/admin/AdminRevenuePage';
 import { AdminSitePage } from '../pages/admin/AdminSitePage';
 import { AdminSitesPage } from '../pages/admin/AdminSitesPage';
@@ -76,6 +77,7 @@ export const routes: RouteObject[] = [
       { path: 'sites/:id', element: <AdminSitePage /> }, // T173 trang một trạm
       { path: 'charge-point-models', element: <ChargePointModelsPage /> }, // T173 Model trụ
       { path: 'sessions', element: <AdminSessionsPage /> }, // T151 Phiên sạc, sửa số tiền phiên
+      { path: 'price-simulator', element: <AdminPriceSimulatorPage /> }, // T234 Giả lập giá
       { path: 'rfid-cards', element: <RfidCardsPage /> }, // 30
       { path: 'vehicle-models', element: <VehicleModelsPage /> }, // QA-24
       { path: 'network', element: <NetworkMonitorPage /> }, // 31
