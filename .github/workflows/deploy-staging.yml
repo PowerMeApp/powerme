@@ -44,7 +44,7 @@ jobs:
               await db.query('BEGIN');
               const [driver] = await q(`
                 SELECT d.user_id FROM drivers d JOIN users u ON u.id=d.user_id
-                WHERE u.email='t237-smoke-a021d632@example.invalid' AND u.full_name='T237 Smoke'
+                WHERE u.email='t237-smoke-ed5bb647@example.invalid' AND u.full_name='T237 Smoke'
               `);
               assert.ok(driver, 'Missing isolated test driver');
               const [point] = await q(`
@@ -59,7 +59,7 @@ jobs:
               const [acct] = await q('SELECT id FROM credit_accounts WHERE driver_id=$1 FOR UPDATE',[driver.user_id]);
               const top = await q(`
                 INSERT INTO top_ups(gateway_reference,credit_account_id,amount_vnd,amount_paid_vnd,status,idempotency_key,expires_at,completed_at)
-                VALUES('T237-APP-SMOKE',$1,200000,200000,'credited','t237-app-smoke',now()+interval '15 minutes',now())
+                VALUES('T237-APK-FIXED',$1,200000,200000,'credited','t237-smoke-ed5bb647',now()+interval '15 minutes',now())
                 ON CONFLICT(gateway_reference) DO NOTHING RETURNING id
               `,[acct.id]);
               if(top.length){
