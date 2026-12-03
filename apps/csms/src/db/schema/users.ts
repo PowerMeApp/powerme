@@ -110,7 +110,7 @@ export const driverRefreshRevocations = pgTable(
 );
 
 /**
- * T228 (migration 0042): mỗi chuyển `users.account_status` một dòng, ghi trong cùng transaction bởi
+ * T228 (migration 0044): mỗi chuyển `users.account_status` một dòng, ghi trong cùng transaction bởi
  * `users/account-state-machine.ts`. Chỉ thêm. `reason` = ghi chú của Admin hoặc lý do cố định do hệ
  * thống ghi (`driver_self_close`).
  */

@@ -26,6 +26,7 @@ import {
   connectorTypeEnum,
   operatorStatusEnum,
 } from './enums.js';
+import { users } from './users.js';
 
 export const operators = pgTable(
   'operators',
@@ -178,6 +179,37 @@ export const chargePoints = pgTable(
  * Súng sạc. connector_no ∈ {1, 2} — `0` là toàn trụ theo OCPP 1.6 và KHÔNG phải một súng,
  * nên không có dòng ở đây (xem connector_status_events.connector_no cho sự kiện toàn trụ).
  */
+export const chargePointLifecycleEvents = pgTable(
+  'charge_point_lifecycle_events',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    chargePointId: bigint('charge_point_id', { mode: 'number' })
+      .notNull()
+      .references(() => chargePoints.id),
+    from: chargePointLifecycleEnum('from'),
+    to: chargePointLifecycleEnum('to').notNull(),
+    event: text('event', {
+      enum: ['REGISTER', 'ACTIVATE', 'FIRST_CONNECT', 'DISABLE', 'ENABLE', 'DECOMMISSION'],
+    }).notNull(),
+    actorUserId: bigint('actor_user_id', { mode: 'number' }).references(() => users.id),
+    reason: text('reason'),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('charge_point_lifecycle_events_history_idx').on(t.chargePointId, t.id.desc()),
+    index('charge_point_lifecycle_events_actor_idx').on(t.actorUserId),
+    check(
+      'charge_point_lifecycle_events_event_check',
+      sql`${t.event} IN ('REGISTER','ACTIVATE','FIRST_CONNECT','DISABLE','ENABLE','DECOMMISSION')`,
+    ),
+    check(
+      'charge_point_lifecycle_events_reason_check',
+      sql`${t.event} NOT IN ('DISABLE','ENABLE','DECOMMISSION') OR
+        (${t.reason} IS NOT NULL AND char_length(btrim(${t.reason})) BETWEEN 1 AND 500)`,
+    ),
+  ],
+);
+
 export const connectors = pgTable(
   'connectors',
   {

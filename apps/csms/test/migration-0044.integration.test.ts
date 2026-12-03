@@ -1,7 +1,7 @@
 /**
- * Test tích hợp migration 0042 (T228): enum `user_status_event`, bảng `user_status_events` (lịch sử
+ * Test tích hợp migration 0044 (T228): enum `user_status_event`, bảng `user_status_events` (lịch sử
  * trạng thái tài khoản) và `account_closure_reviews` (việc CSKH khi Admin đóng tài khoản còn số dư).
- * Nâng cấp từ DB có 0000…0041 và tài khoản sẵn: không backfill, hai bảng rỗng.
+ * Nâng cấp từ DB có 0000…0043 và tài khoản sẵn: không backfill, hai bảng rỗng.
  * Ràng buộc nghiệp vụ của review (resolved_*, số dư ≠ 0, UNIQUE) kiểm thêm ở
  * `t228-account-state.integration.test.ts`.
  *
@@ -18,13 +18,13 @@ import { listMigrations, migrate, MIGRATIONS_DIR } from './helpers/apply-migrati
 const DATABASE_URL = process.env['DATABASE_URL'];
 const describeDb = DATABASE_URL ? describe : describe.skip;
 
-const M0042 = '0042_user-status-events';
-const BEFORE = listMigrations().filter((n) => n < M0042);
+const M0044 = '0044_user-status-events';
+const BEFORE = listMigrations().filter((n) => n < M0044);
 
-describe('migration 0042 — tĩnh', () => {
-  it('chỉ một file mang số 0042, đứng sau 0041', () => {
-    expect(listMigrations().filter((n) => n.startsWith('0042'))).toEqual([M0042]);
-    expect(BEFORE[BEFORE.length - 1]).toBe('0041_operator-staff-site');
+describe('migration 0044 — tĩnh', () => {
+  it('chỉ một file mang số 0044, đứng sau 0043', () => {
+    expect(listMigrations().filter((n) => n.startsWith('0044'))).toEqual([M0044]);
+    expect(BEFORE[BEFORE.length - 1]).toBe('0043_charge_point_lifecycle_events');
   });
 
   it('schema TS khai khớp: cột NOT NULL, CHECK, UNIQUE, index', () => {
@@ -60,7 +60,7 @@ describe('migration 0042 — tĩnh', () => {
   });
 });
 
-describeDb('migration 0042 — DB thật', () => {
+describeDb('migration 0044 — DB thật', () => {
   let db: Db;
   let driver = '';
   const q = async (sql: string, params: unknown[] = []) =>
@@ -81,7 +81,7 @@ describeDb('migration 0042 — DB thật', () => {
          RETURNING id::text AS id`,
       )
     )[0].id;
-    expect((await migrate(db.$client))[0]).toBe(M0042);
+    expect((await migrate(db.$client))[0]).toBe(M0044);
   });
   afterAll(async () => {
     await db?.$client.end();

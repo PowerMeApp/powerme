@@ -15,6 +15,7 @@ import type { TopUpService } from '../billing/top-up.service.js';
 import type { Db } from '../db/db.module.js';
 import type { DriverChargingService } from '../sessions/driver-charging.service.js';
 import { ChargingError } from '../sessions/charging-error.js';
+import { availableConnector } from '../sessions/availability.js';
 import type { EstimateStationRoads, StationSearchInput } from '../sessions/station-search.js';
 import { DriverAccounts, DriverRateLimited } from './driver-account.js';
 import {
@@ -247,10 +248,13 @@ export function createDriverListener(
           )
             throw new DriverApiError(400, 'origin_coordinates_required');
           const result = await db.$client.query(
-            'SELECT cp.site_id FROM connectors c JOIN charge_points cp ON cp.id=c.charge_point_id WHERE c.id=$1',
+            `SELECT cp.site_id, (${availableConnector}) AS available
+             FROM connectors c JOIN charge_points cp ON cp.id=c.charge_point_id
+             LEFT JOIN sites st ON st.id=cp.site_id WHERE c.id=$1`,
             [connector],
           );
           if (!result.rows[0]) throw new DriverApiError(404, 'not_found');
+          if (!result.rows[0].available) throw new DriverApiError(409, 'connector_unavailable');
           const site = String(result.rows[0].site_id);
           const route = await road.route(driverId, vehicle, site, { latitude, longitude });
           if (preview) send(res, 200, await service.reservations.quote(site, route.duration_s));

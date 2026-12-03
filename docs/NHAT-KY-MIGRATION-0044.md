@@ -1,6 +1,6 @@
-# Nhật ký migration 0042 — lịch sử trạng thái tài khoản, Admin đóng tài khoản (T228)
+# Nhật ký migration 0044 — lịch sử trạng thái tài khoản, Admin đóng tài khoản (T228)
 
-Ngày 03/12/2026. File `0042_user-status-events.sql`, sau 0041 (T209).
+Ngày 03/12/2026. File `0044_user-status-events.sql`, sau 0043 (T225).
 
 ## Thêm
 
@@ -46,7 +46,7 @@ bắt đầu rỗng; tài khoản cũ giữ nguyên trạng thái.
 
 ## Kiểm
 
-- `test/migration-0042.integration.test.ts`: nâng cấp DB 0000…0041 có tài khoản sẵn (không backfill),
+- `test/migration-0044.integration.test.ts`: nâng cấp DB 0000…0043 có tài khoản sẵn (không backfill),
   enum, CHECK / FK của `user_status_events`, schema TS khớp.
 - `test/t228-account-state.integration.test.ts`: lịch sử của từng chuyển qua HTTP, CHECK / UNIQUE của
   `account_closure_reviews`.

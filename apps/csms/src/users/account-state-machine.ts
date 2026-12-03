@@ -1,6 +1,6 @@
 /**
  * State machine tài khoản (T228): chỗ DUY NHẤT đổi `users.account_status`. Mỗi chuyển ghi một dòng
- * `user_status_events` (0042) trong cùng transaction.
+ * `user_status_events` (0044) trong cùng transaction.
  *
  * | event       | từ → đến           | role       | ai                                     |
  * |-------------|--------------------|------------|----------------------------------------|

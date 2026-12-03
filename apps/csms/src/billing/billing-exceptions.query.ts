@@ -10,7 +10,7 @@
  * - `invoices_needs_review`: `e_invoices.status = 'needs_review'`.
  * - `top_up_exceptions`: `exception_kind IS NOT NULL AND exception_reviewed_at IS NULL`.
  * - `payment_conflicts`: `top_up_payment_conflicts.reviewed_at IS NULL` (partial index 0024).
- * - `closed_account_balances` (T228): `account_closure_reviews.resolved_at IS NULL` (0042) — Admin
+ * - `closed_account_balances` (T228): `account_closure_reviews.resolved_at IS NULL` (0044) — Admin
  *   đóng tài khoản còn số dư ≠ 0, CSKH xử lý tiền ngoài màn này rồi bấm "Đã xử lý".
  * Tên lỗi giữ đúng DB (`transient | data`, D10). Không có mục refund trong `list`: hoàn tiền làm thủ
  * công (D1, D-AC / SRS BR-P51), danh sách refund chờ CSKH là `listRefunds` (route
