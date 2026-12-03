@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.17.0
+  version: 0.18.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -2907,7 +2907,8 @@ paths:
       parameters:
         - name: role
           in: query
-          schema: { $ref: '#/components/schemas/UserRole' }
+          description: T228 thêm `staff_all` = `operator_staff` hoặc `admin` (màn Tài khoản nhân sự)
+          schema: { type: string, enum: [driver, operator_staff, admin, staff_all] }
         - name: account_status
           in: query
           schema: { $ref: '#/components/schemas/AccountStatus' }
@@ -3006,6 +3007,10 @@ paths:
         `invalid_input`. Giao trạm thì tài khoản theo Operator của trạm (đổi Operator → đăng nhập
         lại). Trạm đã có tài khoản khác → 409 `site_has_operator`; trạm không có → 404
         `site_not_found`.
+
+        T228: hồ sơ tài xế do tài xế tự sửa trong app. Tài khoản `driver` → 403
+        `driver_profile_self_only`, kiểm trước khi đọc body (body sai vẫn 403). Staff / admin sửa như
+        cũ.
       parameters:
         - $ref: '#/components/parameters/userId'
       requestBody:
@@ -3021,7 +3026,11 @@ paths:
               schema: { $ref: '#/components/schemas/UserAccount' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/Forbidden' }
+        '403':
+          description: '`forbidden` (không phải admin), `driver_profile_self_only` (T228: tài khoản tài xế)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '404':
           description: '`not_found`, `site_not_found`'
           content:
@@ -3080,6 +3089,9 @@ paths:
       x-owner: Nghĩa (FE-19)
       x-refs: [UC-ADM-01, F-13]
       summary: Khoá tài khoản (active → suspended); đăng nhập và mọi request sau đó bị 403
+      description: |
+        T228: đi qua state machine tài khoản; `note` lưu vào `user_status_events.reason` kèm Admin và
+        thời điểm (`GET /admin/v1/users/{userId}/status-events`), không còn chỉ ghi log.
       parameters:
         - $ref: '#/components/parameters/userId'
       requestBody:
@@ -3113,6 +3125,8 @@ paths:
       x-owner: Nghĩa (FE-19)
       x-refs: [UC-ADM-01, F-13]
       summary: Mở khoá (suspended → active); tài khoản closed không mở lại được
+      description: |
+        T228: đi qua state machine tài khoản; `note` lưu vào `user_status_events.reason`.
       parameters:
         - $ref: '#/components/parameters/userId'
       requestBody:
@@ -3131,6 +3145,240 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/InvalidTransition' }
+
+  /admin/v1/users/{userId}/close:
+    post:
+      tags: [accounts]
+      operationId: closeUser
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-user-actions.ts → billing/admin-account-closure.ts (T228)'
+      x-owner: Khang (T228)
+      x-refs: [UC-ADM-01, F-13, WF-02 D6]
+      summary: Admin đóng tài khoản tài xế đang khoá (suspended → closed)
+      description: |
+        Chỉ tài khoản `driver` đang `suspended` (staff / admin, đang `active`, đã `closed` → 409
+        `invalid_transition`). Chặn bởi các lý do của T162: `session_unsettled`, `top_up_pending`,
+        `rfid_hold` → 409 `account_closure_blocked` kèm `blockers[]` (cùng dạng với
+        `GET /api/driver/v1/me/account/close-preview`). Số dư âm và refund đang mở KHÔNG chặn.
+        Thẻ RFID `active` → `blocked`; `token_version + 1` (token cũ của app 401); ghi
+        `user_status_events` (`admin_close`, `reason` = `note`). Không ghi sổ, không tạo refund, không
+        huỷ điểm, ví giữ nguyên trạng thái. Số dư ≠ 0 → một `AccountClosureReview` mở ở Billing
+        Exceptions (`closed_account_balances`) cho CSKH.
+      parameters:
+        - $ref: '#/components/parameters/userId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NoteRequest' }
+      responses:
+        '200':
+          description: Đã đóng
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CloseAccountResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`invalid_transition`, hoặc `account_closure_blocked` kèm `blockers[]`'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/Error'
+                  - $ref: '#/components/schemas/AccountClosureBlocked'
+
+  /admin/v1/users/{userId}/status-events:
+    get:
+      tags: [accounts]
+      operationId: listUserStatusEvents
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-customers.ts (T228)'
+      x-owner: Khang (T228)
+      x-refs: [UC-ADM-01, F-13]
+      summary: Lịch sử trạng thái tài khoản (khoá / mở khoá / đóng), mọi role, mới nhất trước
+      parameters:
+        - $ref: '#/components/parameters/userId'
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: Lịch sử
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserStatusEventPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/users/{userId}/credit-transactions:
+    get:
+      tags: [accounts]
+      operationId: listCustomerCreditTransactions
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-customers.ts → driver/driver-credit.ts creditTransactions (T228)'
+      x-owner: Khang (T228)
+      x-refs: [UC-ADM-01]
+      summary: Sổ cái credit của một tài xế (như app thấy), mới nhất trước
+      description: Chỉ tài xế; id không có hoặc là staff / admin → 404 `not_found`.
+      parameters:
+        - $ref: '#/components/parameters/userId'
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: Trang sổ cái
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerCreditTransactionPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/users/{userId}/top-ups:
+    get:
+      tags: [accounts]
+      operationId: listCustomerTopUps
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-customers.ts (T228)'
+      x-owner: Khang (T228)
+      x-refs: [UC-ADM-01, UC-ADM-08]
+      summary: Top-up của một tài xế, kèm trạng thái refund và hoá đơn điện tử, mới nhất trước
+      description: Chỉ tài xế; id không có hoặc là staff / admin → 404 `not_found`.
+      parameters:
+        - $ref: '#/components/parameters/userId'
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: Trang top-up
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerTopUpPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/users/{userId}/refunds:
+    get:
+      tags: [accounts]
+      operationId: listCustomerRefunds
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-customers.ts (T228)'
+      x-owner: Khang (T228)
+      x-refs: [UC-ADM-01, WF-02 D1]
+      summary: Hoàn tiền và điều chỉnh credit của một tài xế trong một danh sách (`type`)
+      description: |
+        Gộp `refunds` (của top-up thuộc ví) và `credit_transactions` có `adjustment_reason`
+        (`manual`, `closure_*`, `session_correction`) bằng UNION ALL rồi mới phân trang. Chỉ tài xế;
+        id không có hoặc là staff / admin → 404 `not_found`.
+      parameters:
+        - $ref: '#/components/parameters/userId'
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: Trang hoàn tiền / điều chỉnh
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerRefundPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/users/{userId}/loyalty:
+    get:
+      tags: [accounts]
+      operationId: getCustomerLoyalty
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-customers.ts → billing/loyalty.service.ts summary + history (T228)'
+      x-owner: Khang (T228)
+      x-refs: [UC-ADM-01, UC-PAY-04]
+      summary: Điểm hiện có (như app) và lịch sử điểm của một tài xế
+      description: Chỉ tài xế; id không có hoặc là staff / admin → 404 `not_found`.
+      parameters:
+        - $ref: '#/components/parameters/userId'
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: Tóm tắt + trang lịch sử
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerLoyalty' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503':
+          description: '`loyalty_unavailable` (BillingModule chưa nạp)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/v1/users/{userId}/rfid-cards:
+    get:
+      tags: [accounts]
+      operationId: listCustomerRfidCards
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-customers.ts → admin-rfid-cards.ts (T228)'
+      x-owner: Khang (T228)
+      x-refs: [UC-ADM-01, UC-ADM-04]
+      summary: Thẻ RFID của một tài xế (mọi trạng thái), như `GET /admin/v1/rfid-cards?driver_id=`
+      description: Chỉ tài xế; id không có hoặc là staff / admin → 404 `not_found`.
+      parameters:
+        - $ref: '#/components/parameters/userId'
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: Trang thẻ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RfidCardPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/users/{userId}/vehicles:
+    get:
+      tags: [accounts]
+      operationId: listCustomerVehicles
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-customers.ts (T228)'
+      x-owner: Khang (T228)
+      x-refs: [UC-ADM-01]
+      summary: Xe của một tài xế, gồm cả xe đã gỡ (`removed`, `removed_at`), mới nhất trước
+      description: Chỉ tài xế; id không có hoặc là staff / admin → 404 `not_found`.
+      parameters:
+        - $ref: '#/components/parameters/userId'
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: Trang xe
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerVehiclePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /admin/v1/operators:
     get:
@@ -3746,6 +3994,47 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PaymentConflictReviewed' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`already_reviewed`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+
+  /admin/v1/billing/account-closures/{reviewId}/resolve:
+    post:
+      tags: [billing-exceptions]
+      operationId: resolveAccountClosureReview
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-billing.ts → billing/admin-account-closure.ts (T228)'
+      x-owner: Khang (T228)
+      x-refs: [UC-ADM-08, WF-02 D6]
+      summary: Ghi CSKH đã xử lý số dư của một tài khoản Admin đã đóng, kèm ghi chú
+      description: |
+        Đặt `resolved_at`, `resolved_by`, `resolution_note`; dòng ra khỏi mục
+        `closed_account_balances`. Chỉ ghi nhận: KHÔNG ghi sổ, không tạo refund (tiền do CSKH / T233).
+        Đã xử lý rồi → 409 `already_reviewed`.
+      parameters:
+        - name: reviewId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Id' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReviewNoteRequest' }
+      responses:
+        '200':
+          description: Đã ghi xử lý
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountClosureReviewResolved' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -5959,11 +6248,15 @@ components:
             unlinked: { type: integer, minimum: 0 }
         billing_exceptions:
           type: object
-          required: [late_payments, invoices_needs_review, failed_refunds]
+          required: [late_payments, invoices_needs_review, failed_refunds, closed_account_balances]
           properties:
             late_payments: { type: integer, minimum: 0 }
             invoices_needs_review: { type: integer, minimum: 0 }
             failed_refunds: { type: integer, minimum: 0 }
+            closed_account_balances:
+              type: integer
+              minimum: 0
+              description: 'T228: số `AccountClosureReview` chưa xử lý, cùng điều kiện với mục Billing Exceptions'
     BillingItemPage:
       allOf:
         - $ref: '#/components/schemas/PageMeta'
@@ -6099,7 +6392,15 @@ components:
     BillingExceptions:
       type: object
       required:
-        [generated_at, limit, late_payments, invoices_needs_review, top_up_exceptions, payment_conflicts]
+        [
+          generated_at,
+          limit,
+          late_payments,
+          invoices_needs_review,
+          top_up_exceptions,
+          payment_conflicts,
+          closed_account_balances,
+        ]
       properties:
         generated_at: { type: string, format: date-time }
         limit: { type: integer, const: 200, description: Số dòng tối đa mỗi mục }
@@ -6107,6 +6408,7 @@ components:
         invoices_needs_review: { $ref: '#/components/schemas/InvoiceNeedsReviewSection' }
         top_up_exceptions: { $ref: '#/components/schemas/TopUpExceptionSection' }
         payment_conflicts: { $ref: '#/components/schemas/PaymentConflictSection' }
+        closed_account_balances: { $ref: '#/components/schemas/ClosedAccountBalanceSection' }
     LatePaymentSection:
       type: object
       required: [total, items]
@@ -6237,6 +6539,258 @@ components:
         exception_kind: { type: string }
         exception_reviewed_at: { type: string, format: date-time }
         already_reviewed: { type: boolean }
+    UserStatusEvent:
+      type: object
+      description: |
+        T228: một chuyển `users.account_status` (state machine tài khoản), bảng `user_status_events`.
+        `lock` active→suspended, `unlock` suspended→active (Admin, mọi role); `self_close`
+        active→closed (tài xế tự đóng, `reason` = `driver_self_close`); `admin_close`
+        suspended→closed (Admin, chỉ tài xế).
+      required: [id, event, from_status, to_status, reason, actor, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        event: { type: string, enum: [lock, unlock, self_close, admin_close] }
+        from_status: { $ref: '#/components/schemas/AccountStatus' }
+        to_status: { $ref: '#/components/schemas/AccountStatus' }
+        reason: { type: string, description: 'Ghi chú Admin nhập (`note`) hoặc lý do cố định của hệ thống' }
+        actor:
+          type: object
+          required: [id, email, full_name]
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            email: { type: string }
+            full_name: { type: string }
+        created_at: { type: string, format: date-time }
+    UserStatusEventPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/UserStatusEvent' }
+    ClosureBlocker:
+      type: object
+      description: 'Một lý do chặn đóng tài khoản (cùng dạng với Driver API close-preview, T162)'
+      required: [code]
+      properties:
+        code: { type: string, enum: [top_up_pending, session_unsettled, rfid_hold] }
+        top_up_id: { $ref: '#/components/schemas/Id' }
+        session_id: { $ref: '#/components/schemas/Id' }
+        intent_id: { $ref: '#/components/schemas/Id' }
+    AccountClosureBlocked:
+      type: object
+      required: [error, detail, blockers]
+      properties:
+        error: { type: string, const: account_closure_blocked }
+        detail: { type: string }
+        blockers:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/ClosureBlocker' }
+    CloseAccountResult:
+      type: object
+      required: [user, balance_vnd, closure_review_id, cards_blocked]
+      properties:
+        user: { $ref: '#/components/schemas/UserAccount' }
+        balance_vnd: { type: integer, description: 'Số dư ví lúc đóng (âm được); ví không đổi' }
+        closure_review_id:
+          oneOf:
+            - $ref: '#/components/schemas/Id'
+            - type: 'null'
+          description: '`AccountClosureReview` tạo khi số dư ≠ 0; null khi số dư 0'
+        cards_blocked: { type: integer, minimum: 0 }
+    AccountClosureReview:
+      type: object
+      description: |
+        T228: tài khoản tài xế Admin đã đóng mà ví còn số dư ≠ 0, chưa xử lý (mục
+        `closed_account_balances` của Billing Exceptions). CSKH xử lý tiền ngoài màn này.
+      required: [review_id, balance_vnd, closed_at, closed_by, driver]
+      properties:
+        review_id: { $ref: '#/components/schemas/Id' }
+        balance_vnd: { type: integer, description: Số dư lúc đóng (âm được) }
+        closed_at: { type: string, format: date-time }
+        closed_by:
+          type: object
+          required: [user_id, full_name, email]
+          properties:
+            user_id: { $ref: '#/components/schemas/Id' }
+            full_name: { type: string }
+            email: { type: string }
+        driver: { $ref: '#/components/schemas/BillingDriver' }
+    ClosedAccountBalanceSection:
+      type: object
+      required: [total, items]
+      properties:
+        total: { type: integer, minimum: 0, description: Số dòng thật của cả mục }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AccountClosureReview' }
+    AccountClosureReviewResolved:
+      type: object
+      required: [review_id, resolved_at, resolved_by, resolution_note]
+      properties:
+        review_id: { $ref: '#/components/schemas/Id' }
+        resolved_at: { type: string, format: date-time }
+        resolved_by: { $ref: '#/components/schemas/Id' }
+        resolution_note: { type: string }
+    CustomerCreditTransactionPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                type: object
+                description: Cùng dạng `DriverCreditEntry` của Driver API (`GET /me/credit/transactions`)
+                required:
+                  [transaction_id, entry_no, transaction_type, amount_vnd, balance_after_vnd, created_at]
+                properties:
+                  transaction_id: { $ref: '#/components/schemas/Id' }
+                  entry_no: { type: integer }
+                  transaction_type: { type: string }
+                  amount_vnd: { type: integer }
+                  balance_after_vnd: { type: integer }
+                  session_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
+                  top_up_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
+                  reservation_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
+                  adjustment_reason: { type: [string, 'null'] }
+                  created_at: { type: string, format: date-time }
+    CustomerTopUp:
+      type: object
+      required:
+        [
+          top_up_id,
+          status,
+          amount_vnd,
+          points_redeemed,
+          points_discount_vnd,
+          amount_paid_vnd,
+          gateway_reference,
+          created_at,
+          completed_at,
+          exception_kind,
+          refund_status,
+          invoice,
+        ]
+      properties:
+        top_up_id: { $ref: '#/components/schemas/Id' }
+        status: { type: string, enum: [pending, credited, failed, expired, refunded] }
+        amount_vnd: { type: integer, minimum: 0 }
+        points_redeemed: { type: integer, minimum: 0 }
+        points_discount_vnd: { type: integer, minimum: 0 }
+        amount_paid_vnd: { type: integer, minimum: 0 }
+        gateway_reference: { type: string }
+        created_at: { type: string, format: date-time }
+        completed_at: { type: [string, 'null'], format: date-time }
+        exception_kind: { type: [string, 'null'] }
+        refund_status:
+          type: [string, 'null']
+          enum: [requested, done, failed, null]
+          description: Refund kind `top_up` của top-up này, nếu có
+        invoice:
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [status, invoice_no, issued_at]
+              properties:
+                status: { type: string }
+                invoice_no: { type: [string, 'null'] }
+                issued_at: { type: [string, 'null'], format: date-time }
+    CustomerTopUpPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/CustomerTopUp' }
+    CustomerRefund:
+      type: object
+      required:
+        [type, id, reason, amount_vnd, status, top_up_id, session_id, note, created_by, created_at]
+      properties:
+        type: { type: string, enum: [refund, adjustment] }
+        id: { $ref: '#/components/schemas/Id' }
+        reason:
+          type: string
+          description: '`refunds.kind` (refund) hoặc `credit_transactions.adjustment_reason` (adjustment)'
+        amount_vnd:
+          type: integer
+          description: Refund là số hoàn (dương); điều chỉnh là số ghi sổ (có dấu)
+        status: { type: [string, 'null'], description: Trạng thái refund; null với điều chỉnh }
+        top_up_id: { type: [string, 'null'] }
+        session_id: { type: [string, 'null'] }
+        note: { type: [string, 'null'], description: 'Lý do thất bại (refund) hoặc ghi chú (điều chỉnh)' }
+        created_by: { type: [string, 'null'], description: Admin tạo; null = hệ thống }
+        created_at: { type: string, format: date-time }
+    CustomerRefundPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/CustomerRefund' }
+    CustomerLoyalty:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [summary, items]
+          properties:
+            summary:
+              type: object
+              description: Cùng dạng `GET /api/driver/v1/loyalty` (T149)
+              required: [status, points_available]
+              properties:
+                status: { type: string, enum: [none, active] }
+                points_available: { type: integer, minimum: 0 }
+                points_expiring_soon: { type: integer, minimum: 0 }
+                expiring_within_days: { type: integer }
+                points_earned_total: { type: integer }
+                points_redeemed_total: { type: integer }
+                as_of: { type: string, format: date-time }
+            items:
+              type: array
+              description: Cùng dạng `GET /api/driver/v1/loyalty/transactions`
+              items:
+                type: object
+                required: [transaction_id, entry_no, transaction_type, points, created_at]
+                properties:
+                  transaction_id: { $ref: '#/components/schemas/Id' }
+                  entry_no: { type: integer }
+                  transaction_type: { type: string }
+                  points: { type: integer }
+                  expires_at: { type: [string, 'null'], format: date-time }
+                  session_id: { type: [string, 'null'] }
+                  top_up_id: { type: [string, 'null'] }
+                  created_at: { type: string, format: date-time }
+    CustomerVehiclePage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items:
+                type: object
+                description: Cùng dạng xe của Driver API (`VEHICLE_JSON`), thêm cờ gỡ và lúc tạo
+                required: [vehicle_id, plate_number, is_default, removed, removed_at, created_at]
+                properties:
+                  vehicle_id: { $ref: '#/components/schemas/Id' }
+                  plate_number: { type: string }
+                  is_default: { type: boolean }
+                  brand: { type: string }
+                  model_name: { type: string }
+                  removed: { type: boolean }
+                  removed_at: { type: [string, 'null'], format: date-time }
+                  created_at: { type: string, format: date-time }
     ReviewNoteRequest:
       type: object
       additionalProperties: false

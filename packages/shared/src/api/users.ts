@@ -35,7 +35,8 @@ export type UserRole = UserAccount['role'];
 
 /** GET /api/admin/v1/users filters; omitted = all. `q`: name / email contains, or phone equals. */
 export interface UserQuery {
-  role?: UserRole;
+  /** T228: `staff_all` = operator_staff or admin (the staff screen). */
+  role?: UserRole | 'staff_all';
   account_status?: UserAccountStatus;
   operator_id?: string;
   q?: string;
@@ -74,7 +75,7 @@ export type SetRoleRequest =
   | { role: 'admin' }
   | { role: 'operator_staff'; operator_id: string; staff_role: StaffRole; site_id?: string };
 
-/** POST /api/admin/v1/users/{id}/lock | unlock */
+/** POST /api/admin/v1/users/{id}/lock | unlock | close (T228: kept in `user_status_events`) */
 export interface NoteRequest {
   note: string;
 }

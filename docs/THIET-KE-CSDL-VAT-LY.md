@@ -5,6 +5,8 @@
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2)
 **Nguồn:** mô hình logic T10 (Ân, 20/10/2026) · state machine T12/T13 · ADR-0005, 0007, 0008, 0009, 0010, 0011, 0012 · `docs/PACKAGE-DIAGRAM-CSMS.md` (bảng → module chủ) · `apps/csms/lab/README.md` (định dạng trace)
 **Sản phẩm:** `apps/csms/src/db/schema/*.ts` (Drizzle) · `apps/csms/drizzle/0000_init.sql` + `apps/csms/drizzle/0001_quyet-dinh-be-11.sql` + `apps/csms/drizzle/0002_tach-ket-noi-khoi-lifecycle.sql` + `apps/csms/drizzle/0003_billing-wf02.sql` + `apps/csms/drizzle/0015_billing-refunds-wf02.sql` (migration viết tay; các file khác xem từng dòng Cập nhật) · tài liệu này
+**Cập nhật 03/12/2026 (0042, T228 — WP5, state machine tài khoản):** bảng mới `user_status_events` (enum mới `user_status_event`) — lịch sử khoá / mở khoá / đóng tài khoản kèm người làm, lý do, thời điểm; bảng mới `account_closure_reviews` — việc CSKH khi Admin đóng tài khoản tài xế còn số dư (Billing Exceptions). Không backfill, không đổi bảng cũ. Mô tả: §3.1, §3.6. Nhật ký: `docs/NHAT-KY-MIGRATION-0042.md`.
+
 **Cập nhật 01/12/2026 (0038, T151 — WP5, Admin sửa số tiền phiên):** enum `credit_adjustment_reason` thêm `session_correction`; `credit_transactions` thêm `created_by_user_id` (FK → `admins`), `note`, `idempotency_key` (UNIQUE), `points_reversed`, `points_not_reversed` (nullable). CHECK `credit_transactions_session_correction_check`: dòng `session_correction` đủ năm cột + `session_id` + `amount_vnd > 0`, dòng khác để cả năm cột NULL; CHECK độ dài ghi chú (10–500, đã trim), key (8–64), điểm ≥ 0; index các lần sửa theo phiên và FK người ghi. Không UPDATE dòng sổ nào. Nhật ký: `docs/NHAT-KY-MIGRATION-0038.md`.
 **Cập nhật 29/11/2026 (0036, T162 — WP5, đóng tài khoản):** enum mới `credit_adjustment_reason` (`manual` · `closure_non_refundable` · `closure_waiver`) và cột `credit_transactions.adjustment_reason` (nullable); CHECK `credit_transactions_adjustment_reason_check` `(transaction_type = 'adjustment') = (adjustment_reason IS NOT NULL)`. Dòng `adjustment` có sẵn được gán `manual` (không code nghiệp vụ nào ghi `adjustment` trước 0036). Đóng tài khoản (D6) dựng lại số không hoàn được / số từ bỏ theo lý do, không theo thời điểm. Nhật ký: `docs/NHAT-KY-MIGRATION-0036.md`.
 **Cập nhật 27/11/2026 (0032, hoàn tiền thủ công — WP5):** cột mới `refunds.failure_reason text` (CHECK `refunds_failure_reason_check`: `failed` ⇒ có lý do; `refunds_failure_reason_length_check`: 1–1000 ký tự; dòng `failed` có sẵn được điền từ `last_error_message`); bỏ `refunds_next_attempt_check` và DEFAULT `now()` của `refunds.next_attempt_at` (không còn worker refund). `done` từ nay = Admin đã nhập mã hoàn của cổng merchant. Cột của luồng gửi tự động cũ giữ, không ghi. Nhật ký: `docs/NHAT-KY-MIGRATION-0032.md`.
@@ -158,6 +160,10 @@ Các FK "người xử lý" (`fault_events.acknowledged_by`, `fault_reports.clea
 Cột: `jti` (PK, `uuid`), `user_id` (FK → `drivers`, FK thường), `revoked_at`, `expires_at` (= `exp` của refresh token; quá mốc này dòng vô hại, có thể dọn).
 Khoá: PK `jti`; index `driver_refresh_revocations_user_id_idx` cho FK. Chỉ ghi thêm (`ON CONFLICT DO NOTHING` khi đăng xuất lại).
 
+**`user_status_events`** (0042 / T228) — lịch sử trạng thái tài khoản: mỗi chuyển `users.account_status` một dòng, ghi cùng transaction bởi state machine tài khoản (`users/account-state-machine.ts`, chỗ duy nhất đổi `account_status`). Chỉ thêm.
+Cột: `user_id` (FK → `users`), `from_status` / `to_status` (`user_account_status`, CHECK khác nhau), `event` (enum `user_status_event`: `lock` · `unlock` · `self_close` · `admin_close`), `actor_user_id` (FK → `users`: Admin, hoặc chính tài xế khi `self_close`), `reason` (`text NOT NULL`, CHECK không rỗng: ghi chú Admin nhập hoặc `driver_self_close`), `created_at`.
+Index `(user_id, created_at)` (route `GET /admin/v1/users/{id}/status-events`), `(actor_user_id)` (A5). Không backfill (lý do khoá cũ chỉ có trong log). Nhật ký: `docs/NHAT-KY-MIGRATION-0042.md`.
+
 ### 3.2. Module `stations`
 
 **`operators`** — đơn vị vận hành. Cột: `tax_code` (BK), `legal_name`, `address`, `status`. UNIQUE `tax_code`.
@@ -268,6 +274,10 @@ Khoá: partial UNIQUE `(session_id) WHERE transaction_type = 'session_debit'` �
 **`loyalty_accounts`** — đúng một mỗi tài xế (UNIQUE `driver_id`); `points_balance` (dẫn xuất).
 
 **`loyalty_transactions`** — `loyalty_account_id` + `entry_no` (BK), `transaction_type` (`earn` · `redeem` · `expire` · `adjust` · `restore` — `restore` thêm ở 0003 cho điểm trả lại khi top-up bị hoàn, BR-P37; quyết định 26/10/2026 giữ tên của 0000, không dùng `earned/redeemed/restored/expired` của ERD), `points`, `expires_at`, `session_id`, `top_up_id`. Partial UNIQUE `loyalty_transactions_one_adjust_per_top_up ON (top_up_id) WHERE transaction_type = 'adjust' AND top_up_id IS NOT NULL` (0021): mỗi top-up tối đa một dòng `adjust` (`points = 0`, điểm đã dùng hết hạn trước lúc cộng tiền, D3 ⊕); sổ điểm hỏng lúc cộng tiền ghi ở `top_ups.exception_kind`, không bằng dòng `adjust`.
+
+**`account_closure_reviews`** (0042 / T228) — Admin đóng tài khoản tài xế đang khoá mà ví còn số dư ≠ 0: một việc cho CSKH, hiện ở Billing Exceptions (`closed_account_balances`) và được đếm ở `GET /admin/v1/summary`. Đóng tài khoản **không** ghi sổ, không tạo refund, ví giữ nguyên trạng thái; "Đã xử lý" chỉ ghi người, lúc, ghi chú.
+Cột: `user_id` (FK → `users`, UNIQUE `account_closure_reviews_user_id_key`: `closed` là trạng thái cuối), `credit_account_id` (FK → `credit_accounts`), `balance_vnd` (số dư lúc đóng, CHECK `<> 0`, âm được), `created_at`, `created_by` (→ `admins.user_id`), `resolved_at` / `resolved_by` (→ `admins.user_id`) / `resolution_note` (CHECK `account_closure_reviews_resolved_check`: cùng NULL hoặc cùng có, ghi chú không rỗng), `updated_at`.
+Index cho từng FK (A5) + partial `(created_at) WHERE resolved_at IS NULL` (danh sách mở). Nhật ký: `docs/NHAT-KY-MIGRATION-0042.md`.
 
 ### 3.7. Vận hành (LERD-2) — `fault_events`, `fault_reports`, «Should»
 

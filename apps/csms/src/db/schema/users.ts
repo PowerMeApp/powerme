@@ -18,7 +18,12 @@ import {
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core';
-import { staffRoleEnum, userAccountStatusEnum, userRoleEnum } from './enums.js';
+import {
+  staffRoleEnum,
+  userAccountStatusEnum,
+  userRoleEnum,
+  userStatusEventEnum,
+} from './enums.js';
 import { operators, sites } from './stations.js';
 
 export const users = pgTable(
@@ -102,4 +107,34 @@ export const driverRefreshRevocations = pgTable(
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   },
   (t) => [index('driver_refresh_revocations_user_id_idx').on(t.userId)],
+);
+
+/**
+ * T228 (migration 0042): mỗi chuyển `users.account_status` một dòng, ghi trong cùng transaction bởi
+ * `users/account-state-machine.ts`. Chỉ thêm. `reason` = ghi chú của Admin hoặc lý do cố định do hệ
+ * thống ghi (`driver_self_close`).
+ */
+export const userStatusEvents = pgTable(
+  'user_status_events',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    userId: bigint('user_id', { mode: 'number' })
+      .notNull()
+      .references(() => users.id),
+    fromStatus: userAccountStatusEnum('from_status').notNull(),
+    toStatus: userAccountStatusEnum('to_status').notNull(),
+    event: userStatusEventEnum('event').notNull(),
+    /** Admin (lock / unlock / admin_close) hoặc chính tài xế (self_close). */
+    actorUserId: bigint('actor_user_id', { mode: 'number' })
+      .notNull()
+      .references(() => users.id),
+    reason: text('reason').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('user_status_events_user_created_idx').on(t.userId, t.createdAt),
+    index('user_status_events_actor_idx').on(t.actorUserId),
+    check('user_status_events_reason_check', sql`btrim(${t.reason}) <> ''`),
+    check('user_status_events_change_check', sql`${t.fromStatus} <> ${t.toStatus}`),
+  ],
 );

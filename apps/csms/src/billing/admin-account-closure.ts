@@ -1,0 +1,145 @@
+/**
+ * T228 (A3) — Admin đóng tài khoản tài xế đang khoá: `POST /api/admin/v1/users/{id}/close {note}`
+ * (route ở `operator-api/admin-user-actions.ts`).
+ *
+ * Một transaction, thứ tự khoá như T162 (`account-closure.service.ts`): `credit_accounts` →
+ * `rfid_cards` → `users` (state machine) → INSERT `account_closure_reviews`.
+ *  1. Đọc `users` không khoá, `assertTransition(admin_close)`: 404 / 409 sớm (không phải tài xế, chưa
+ *     khoá, đã đóng) trước khi khoá ví. State machine kiểm lại dưới khoá ở bước 4.
+ *  2. Khoá ví (`FOR UPDATE`, không tạo ví nếu chưa có: số dư 0). Đường TẠO lý do chặn đều khoá ví trước
+ *     (`account-closure.ts`), nên phải chờ.
+ *  3. Lý do chặn của T162, chỉ giữ `session_unsettled`, `top_up_pending`, `rfid_hold` → 409 kèm danh
+ *     sách (cùng JSON với app). Số dư âm và refund đang mở KHÔNG chặn: CSKH xử lý sau.
+ *  4. Thẻ `active` → `blocked` (D-AF); `admin_close` suspended → closed, `token_version + 1`, lịch sử.
+ *  5. Số dư ≠ 0 → một dòng `account_closure_reviews` (Billing Exceptions `closed_account_balances`).
+ *
+ * KHÔNG ghi sổ, KHÔNG tạo refund, KHÔNG huỷ điểm, KHÔNG bỏ số dư. Ví giữ nguyên trạng thái (`active` /
+ * `in_shortfall`, `closed_at` NULL): ledger từ chối gần hết bút toán trên ví `closed`, nên đóng ví sẽ
+ * chặn CSKH ghi sổ về sau (T233). Tài xế không vào lại được (token, login 403) và thẻ đã khoá, nên ví
+ * còn mở không mở lại đường nạp / sạc nào.
+ */
+import type { Db } from '../db/db.module.js';
+import { chargeTransaction } from '../sessions/charge-sql.js';
+import {
+  AccountNotFound,
+  assertTransition,
+  transitionAccount,
+} from '../users/account-state-machine.js';
+import { blockActiveCards, blockerJson, computeBlockers } from './account-closure.js';
+
+/** Lý do chặn khi Admin đóng (tập con của T162). */
+const ADMIN_BLOCKERS: ReadonlySet<string> = new Set([
+  'session_unsettled',
+  'top_up_pending',
+  'rfid_hold',
+]);
+
+const DETAIL =
+  'Chưa đóng được tài khoản: còn top-up đang mở, phiên sạc chưa tất toán hoặc thẻ RFID đang giữ tiền';
+
+export type AdminCloseOutcome =
+  | { kind: 'blocked'; body: { error: string; detail: string; blockers: unknown[] } }
+  | { kind: 'closed'; balanceVnd: number; reviewId: string | null; cardsBlocked: number };
+
+/**
+ * @throws AccountNotFound
+ * @throws AccountTransitionRejected
+ */
+export async function adminCloseDriver(
+  db: Db,
+  i: { userId: string; adminId: string; note: string },
+): Promise<AdminCloseOutcome> {
+  return chargeTransaction(db, async (c) => {
+    // 1. Kiểm sớm, không khoá.
+    const user = (
+      await c.query<{ role: string; status: string }>(
+        'SELECT role::text AS role, account_status::text AS status FROM users WHERE id=$1',
+        [i.userId],
+      )
+    ).rows[0];
+    if (!user) throw new AccountNotFound(i.userId);
+    assertTransition(user, 'admin_close', i.userId === i.adminId);
+    const driverId = Number(i.userId);
+
+    // 2. Khoá ví (nếu có).
+    const acc = (
+      await c.query<{ id: string; status: string; balance_vnd: string }>(
+        `SELECT id::text AS id, status::text AS status, balance_vnd::text AS balance_vnd
+         FROM credit_accounts WHERE driver_id=$1 FOR UPDATE`,
+        [driverId],
+      )
+    ).rows[0];
+    const balanceVnd = acc ? Number(acc.balance_vnd) : 0;
+
+    // 3. Lý do chặn.
+    const blockers = (
+      await computeBlockers(c, driverId, {
+        id: acc ? Number(acc.id) : 0,
+        status: acc?.status ?? 'active',
+        balanceVnd,
+      })
+    ).filter((b) => ADMIN_BLOCKERS.has(b.code));
+    if (blockers.length)
+      return {
+        kind: 'blocked',
+        body: {
+          error: 'account_closure_blocked',
+          detail: DETAIL,
+          blockers: blockers.map(blockerJson),
+        },
+      };
+
+    // 4. Thẻ, rồi users (sau ví, như T162).
+    const cardsBlocked = await blockActiveCards(c, driverId);
+    await transitionAccount(c, {
+      userId: driverId,
+      event: 'admin_close',
+      actorUserId: i.adminId,
+      reason: i.note,
+    });
+
+    // 5. Việc cho CSKH.
+    let reviewId: string | null = null;
+    if (acc && balanceVnd !== 0) {
+      reviewId = (
+        await c.query<{ id: string }>(
+          `INSERT INTO account_closure_reviews(user_id,credit_account_id,balance_vnd,created_by)
+           VALUES($1,$2,$3,$4) RETURNING id::text AS id`,
+          [driverId, acc.id, balanceVnd, i.adminId],
+        )
+      ).rows[0]!.id;
+    }
+    return { kind: 'closed', balanceVnd, reviewId, cardsBlocked };
+  });
+}
+
+export type ResolveOutcome =
+  | { kind: 'resolved'; resolvedAt: Date; resolvedBy: string; note: string }
+  | { kind: 'not_found' }
+  | { kind: 'already_resolved' };
+
+/**
+ * CSKH đã xử lý số dư của tài khoản Admin đóng (`POST /billing/account-closures/{id}/resolve`): chỉ
+ * ghi người, lúc, ghi chú; KHÔNG động vào tiền (T233 / CSKH ghi sổ riêng). Gọi lại → `already_resolved`.
+ */
+export async function resolveClosureReview(
+  db: Db,
+  id: number,
+  adminId: number,
+  note: string,
+): Promise<ResolveOutcome> {
+  const row = (
+    await db.$client.query<{ resolved_at: Date }>(
+      `UPDATE account_closure_reviews
+       SET resolved_at = now(), resolved_by = $2, resolution_note = $3, updated_at = now()
+       WHERE id = $1 AND resolved_at IS NULL RETURNING resolved_at`,
+      [id, adminId, note],
+    )
+  ).rows[0];
+  if (row)
+    return { kind: 'resolved', resolvedAt: row.resolved_at, resolvedBy: String(adminId), note };
+  const exists = await db.$client.query('SELECT 1 FROM account_closure_reviews WHERE id = $1', [
+    id,
+  ]);
+  return exists.rowCount ? { kind: 'already_resolved' } : { kind: 'not_found' };
+}

@@ -29,7 +29,9 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  *   GET  /api/admin/v1/summary  admin  (FE-14, screen 27, admin-platform.ts)
  *   GET  /api/admin/v1/users?role=driver&q=  admin  (T161 driver search for screen 30, admin-users.ts)
  *   POST /api/admin/v1/users, GET|PATCH …/users/{id}, PUT …/users/{id}/role, POST …/lock|unlock
- *        admin  (FE-19, screen 28, admin-user-actions.ts)
+ *        admin  (FE-19, screen 28, admin-user-actions.ts); POST …/users/{id}/close (T228)
+ *   GET  /api/admin/v1/users/{id}/credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|
+ *        status-events  admin  (T228 customer page, admin-customers.ts)
  *   GET  /api/admin/v1/network/charge-points, GET /api/admin/v1/operators  admin  (FE-18, screen 31,
  *        admin-network.ts, admin-operators.ts)
  *   GET|POST /api/admin/v1/sites, POST /api/admin/v1/sites/{id}/charge-points  admin  (QA-25, admin-sites.ts)
@@ -97,7 +99,8 @@ import {
   matchChargePointModelsRoute,
   runChargePointModelsRoute,
 } from './admin-charge-point-models.js';
-import { matchUserAction, runUserAction } from './admin-user-actions.js';
+import { assertEditableProfile, matchUserAction, runUserAction } from './admin-user-actions.js';
+import { matchCustomerRoute, runCustomerRoute } from './admin-customers.js';
 import { listNetwork, matchNetworkRoute } from './admin-network.js';
 import { listOperators, matchOperatorsRoute } from './admin-operators.js';
 import {
@@ -145,7 +148,7 @@ export const OPERATOR_API_PATH = /^\/api\/(auth|operator|admin)\/v1(?:\/|\?|$)/;
 
 /** Paths that take a query string (contract §2.2a: RolesGuard runs first, then the parameters). */
 const QUERY_PATHS =
-  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults\/stats|users|operators|network\/charge-points|billing\/refunds|sites|sessions|charge-point-models(?:\/import)?|vehicle-models\/import|operators\/[1-9][0-9]{0,18}\/(?:tariffs|promotions)))$/;
+  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults\/stats|users|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events)|operators|network\/charge-points|billing\/refunds|sites|sessions|charge-point-models(?:\/import)?|vehicle-models\/import|operators\/[1-9][0-9]{0,18}\/(?:tariffs|promotions)))$/;
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const BODY_LIMIT = 16 * 1024;
 /** T173: catalog imports carry up to 100 rows. */
@@ -608,6 +611,15 @@ export function createOperatorApiListener(
       );
       return send(res, result.status, result.body);
     }
+    // T228: the customer page (one driver's credit, top-ups, refunds, points, cards, vehicles) and
+    // any account's status history. GET only, `page` / `page_size`.
+    const customerRoute =
+      surface === 'admin' ? matchCustomerRoute(rest ?? '', url.searchParams) : null;
+    if (customerRoute) {
+      allow(req, res, 'GET');
+      const reply = await runCustomerRoute(db, customerRoute, billing?.loyalty);
+      return send(res, reply.status, reply.body);
+    }
     const userAction = surface === 'admin' ? matchUserAction(rest ?? '', req.method) : null;
     if (userAction) {
       if (!userAction.methods.includes(req.method ?? '')) {
@@ -616,6 +628,9 @@ export function createOperatorApiListener(
       }
       // Only the list (GET /users) takes a query string.
       if (url.search) throw new AuthError(400, 'invalid_input');
+      // T228 (A4): a driver's profile is the driver's own; refused before the body is read.
+      if (userAction.kind === 'user' && req.method === 'PATCH')
+        await assertEditableProfile(db, userAction.id);
       const body = req.method === 'GET' ? undefined : await readJsonObject(req, res);
       const result = await runUserAction(db, principal.userId, userAction, req.method!, body);
       return send(res, result.status, result.body);
@@ -647,6 +662,7 @@ export function createOperatorApiListener(
         billing,
         billingExceptions,
         body,
+        db,
       );
       return send(res, reply.status, reply.body);
     }

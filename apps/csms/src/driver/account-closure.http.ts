@@ -12,13 +12,14 @@
  * JSON snake_case, id dạng chuỗi (DRIVER-API-HOP-DONG §8).
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { ClosureBlocker } from '../billing/account-closure.js';
+import { blockerJson } from '../billing/account-closure.js';
 import type {
   AccountClosureService,
   ClosurePreview,
   ClosureResult,
 } from '../billing/account-closure.service.js';
 import { AccountAlreadyClosed, ClosureNotAllowed } from '../billing/billing-errors.js';
+import { AccountTransitionRejected } from '../users/account-state-machine.js';
 import { DriverApiError } from './driver-auth.js';
 
 const BASE = '/api/driver/v1/me/account';
@@ -43,23 +44,6 @@ export interface AccountClosureRouteContext {
   closure?: AccountClosureService;
   /** `readJsonObject` của `driver.http.ts` (415 / 413 / 400 như các route driver khác). */
   readJson: () => Promise<Record<string, unknown>>;
-}
-
-export function blockerJson(b: ClosureBlocker): Record<string, unknown> {
-  switch (b.code) {
-    case 'negative_balance':
-      return { code: b.code, balance_vnd: b.balanceVnd };
-    case 'top_up_pending':
-      return { code: b.code, top_up_id: b.topUpId };
-    case 'session_unsettled':
-      return 'intentId' in b
-        ? { code: b.code, intent_id: b.intentId }
-        : { code: b.code, session_id: b.sessionId };
-    case 'refund_open':
-      return { code: b.code, refund_id: b.refundId, kind: b.kind };
-    case 'rfid_hold':
-      return { code: b.code, session_id: b.sessionId };
-  }
 }
 
 const previewJson = (p: ClosurePreview) => ({
@@ -136,6 +120,9 @@ export async function handleAccountClosureRoute(
     }
     // Không tới được qua HTTP (auth chặn tài khoản đã đóng); giữ cho chắc.
     if (error instanceof AccountAlreadyClosed) throw new DriverApiError(403, 'forbidden');
+    // T228: Admin khoá tài khoản giữa lúc xác thực và lúc khoá `users` (state machine) → 409.
+    if (error instanceof AccountTransitionRejected)
+      throw new DriverApiError(409, 'invalid_transition');
     throw error;
   }
 }
