@@ -381,12 +381,20 @@ describeDb('T224 site status: suspend / resume, history, faults, admin site list
         'from=2026-12-32',
         'from=2026-02-31',
         'to=2026-04-31',
+        'from=0000-01-01',
+        'to=0000-12-31',
         'from=2026-12-03&to=2026-12-01',
         'x=1',
       ])
         expect(
           (await call('GET', `${admin(ids['siteA2'], 'faults')}?${s}`, tokens['admin'])).status,
         ).toBe(400);
+      const badDate = await call(
+        'GET',
+        `${op(ids['siteA1'], 'faults')}?from=0000-01-01`,
+        tokens['staffA'],
+      );
+      expect(badDate.status).toBe(400);
       expect((await call('GET', op(ids['siteA1'], 'faults'))).status).toBe(401);
       expect((await call('GET', op(ids['siteA1'], 'faults'), tokens['admin'])).status).toBe(403);
       expect((await call('GET', op(ids['siteA2'], 'faults'), tokens['staffA'])).status).toBe(404);

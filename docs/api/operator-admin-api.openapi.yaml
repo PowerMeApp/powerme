@@ -426,12 +426,12 @@ paths:
         - name: from
           in: query
           required: false
-          description: Ngày theo giờ Việt Nam (YYYY-MM-DD), tính từ 00:00
+          description: Ngày theo giờ Việt Nam (YYYY-MM-DD, năm 0001–9999), tính từ 00:00
           schema: { type: string, format: date }
         - name: to
           in: query
           required: false
-          description: Ngày theo giờ Việt Nam (YYYY-MM-DD), gồm cả ngày này; to ≥ from
+          description: Ngày theo giờ Việt Nam (YYYY-MM-DD, năm 0001–9999), gồm cả ngày này và to ≥ from
           schema: { type: string, format: date }
         - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/pageSize'
@@ -1701,12 +1701,12 @@ paths:
         - name: from
           in: query
           required: false
-          description: Ngày theo giờ Việt Nam (YYYY-MM-DD), tính từ 00:00
+          description: Ngày theo giờ Việt Nam (YYYY-MM-DD, năm 0001–9999), tính từ 00:00
           schema: { type: string, format: date }
         - name: to
           in: query
           required: false
-          description: Ngày theo giờ Việt Nam (YYYY-MM-DD), gồm cả ngày này; to ≥ from
+          description: Ngày theo giờ Việt Nam (YYYY-MM-DD, năm 0001–9999), gồm cả ngày này và to ≥ from
           schema: { type: string, format: date }
         - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/pageSize'

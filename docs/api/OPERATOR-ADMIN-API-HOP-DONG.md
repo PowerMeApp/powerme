@@ -1372,7 +1372,7 @@ trạng thái đi qua một hàm `siteTransition` (`operator-api/site-status.ts`
 | `POST /{admin\|operator}/v1/sites/{id}/suspend` | admin (mọi trạm), operator_staff (trạm của mình) | body `{reason}` bắt buộc (1–500 ký tự sau khi cắt khoảng trắng; thiếu, rỗng, trường lạ → 400 `invalid_input`). 200 `{site_id, status, event}`. Đã tạm ngừng → 409 `site_already_suspended`; trạm còn phiên `pending\|active\|paused\|stopping` hoặc lệnh bắt đầu sạc chưa thành phiên (`driver_charge_intents` chưa nhả súng) → 409 `site_has_running_session` (kèm `running_sessions`) |
 | `POST /{admin\|operator}/v1/sites/{id}/resume` | như trên | body `{reason}` bắt buộc. Đang hoạt động → 409 `site_already_active` |
 | `GET /{admin\|operator}/v1/sites/{id}/status-events` | như trên | `{items: SiteStatusEvent[]}` cả lịch sử, mới trước; mỗi dòng có người thực hiện (`actor_user_id`, `actor_name`, `actor_email`) và lý do |
-| `GET /{admin\|operator}/v1/sites/{id}/faults` | như trên | sự cố của mọi trụ trong trạm, mới trước, `SiteFaultPage`. Query `status=all\|open\|raised\|acknowledged\|resetting\|resolved` (mặc định `all`), `from`, `to` (ngày giờ Việt Nam `YYYY-MM-DD`, gồm cả hai đầu, `to ≥ from`), `page`, `page_size` (1–100) |
+| `GET /{admin\|operator}/v1/sites/{id}/faults` | như trên | sự cố của mọi trụ trong trạm, mới trước, `SiteFaultPage`. Query `status=all\|open\|raised\|acknowledged\|resetting\|resolved` (mặc định `all`), `from`, `to` (ngày giờ Việt Nam `YYYY-MM-DD`, năm 0001–9999, gồm cả hai đầu, `to ≥ from`), `page`, `page_size` (1–100) |
 
 Phạm vi: người thực hiện lấy từ token. Operator gọi trạm khác của đơn vị hay trạm không có → 404
 `site_not_found` (kể cả khi body sai); Admin gọi trạm không có → 404. Sai role → 403, không token → 401.

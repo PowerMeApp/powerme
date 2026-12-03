@@ -223,7 +223,10 @@ export function parseSiteFaultQuery(query: URLSearchParams): SiteFaultQuery {
   // A real calendar day: Date rolls 2026-02-31 over to 03-03, so it must read back unchanged
   // (otherwise PostgreSQL fails on ::date and the route answers 500).
   const validDay = (d: string | null) =>
-    d === null || (DAY.test(d) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d);
+    d === null ||
+    (DAY.test(d) &&
+      !d.startsWith('0000') &&
+      new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d);
   if (
     keys.some((k) => !['status', 'from', 'to', 'page', 'page_size'].includes(k)) ||
     new Set(keys).size !== keys.length ||
