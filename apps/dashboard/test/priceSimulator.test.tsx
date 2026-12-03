@@ -311,7 +311,7 @@ describe('T234 Giả lập giá (admin)', () => {
 
     // Xuất PDF: biểu đồ vẽ với chiều rộng cố định, đợi hai khung hình rồi mới gọi window.print.
     await user.click(screen.getByRole('button', { name: 'Xuất PDF' }));
-    expect(chartBox().style.width).toBe('680px');
+    expect(chartBox().style.width).toBe('640px');
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
     expect(screen.getByText(/Xuất lúc/)).toBeInTheDocument();
     act(() => {
@@ -322,7 +322,7 @@ describe('T234 Giả lập giá (admin)', () => {
     act(() => {
       window.dispatchEvent(new Event('beforeprint'));
     });
-    expect(chartBox().style.width).toBe('680px');
+    expect(chartBox().style.width).toBe('640px');
     act(() => {
       window.dispatchEvent(new Event('afterprint'));
     });

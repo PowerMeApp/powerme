@@ -53,7 +53,7 @@ function Breakdown({ r }: { r: SimulatedTariffResult }) {
               <Table.Td className="nowrap">{vnTime(s.to)}</Table.Td>
               <Table.Td className="nowrap">{kwh(s.energy_wh)}</Table.Td>
               <Table.Td className="nowrap">{vnd(s.price_per_kwh_vnd)}/kWh</Table.Td>
-              <Table.Td className="nowrap">{vnd(s.amount_vnd)}</Table.Td>
+              <Table.Td className="nowrap sim-money">{vnd(s.amount_vnd)}</Table.Td>
             </Table.Tr>
           ))}
           {r.rounding_vnd !== 0 && (
@@ -61,20 +61,20 @@ function Breakdown({ r }: { r: SimulatedTariffResult }) {
               <Table.Td colSpan={5} className="muted">
                 Làm tròn (tiền cả phiên làm tròn một lần)
               </Table.Td>
-              <Table.Td className="nowrap">{signed(r.rounding_vnd)}</Table.Td>
+              <Table.Td className="nowrap sim-money">{signed(r.rounding_vnd)}</Table.Td>
             </Table.Tr>
           )}
           {r.time_fee_vnd > 0 && (
             <Table.Tr>
               <Table.Td colSpan={5}>Phí theo phút</Table.Td>
-              <Table.Td className="nowrap">{vnd(r.time_fee_vnd)}</Table.Td>
+              <Table.Td className="nowrap sim-money">{vnd(r.time_fee_vnd)}</Table.Td>
             </Table.Tr>
           )}
           <Table.Tr>
             <Table.Td colSpan={5} className="cell-title">
               Tổng
             </Table.Td>
-            <Table.Td className="cell-title nowrap">{vnd(r.total_vnd)}</Table.Td>
+            <Table.Td className="cell-title nowrap sim-money">{vnd(r.total_vnd)}</Table.Td>
           </Table.Tr>
         </Table.Tbody>
       </DataTable>
@@ -82,8 +82,8 @@ function Breakdown({ r }: { r: SimulatedTariffResult }) {
   );
 }
 
-/** Chiều rộng biểu đồ khi in: A4 dọc (210 mm) trừ lề 2 × 10 mm ≈ 718 px, chừa khoảng thở. */
-export const PRINT_CHART_WIDTH = 680;
+/** Chiều rộng biểu đồ khi in: A4 dọc (210 mm) trừ lề 2 × 10 mm ≈ 718 px, chừa rộng cho chắc. */
+export const PRINT_CHART_WIDTH = 640;
 
 export function SimulationResults({
   result,
@@ -126,13 +126,17 @@ export function SimulationResults({
             {results.map((r) => (
               <Table.Tr key={r.tariff.id} aria-label={`Kết quả ${r.tariff.name}`}>
                 <Table.Td className="cell-title">{r.tariff.name}</Table.Td>
-                <Table.Td className="nowrap">{vnd(r.energy_total_vnd)}</Table.Td>
-                <Table.Td className="nowrap">
+                <Table.Td className="nowrap sim-money">{vnd(r.energy_total_vnd)}</Table.Td>
+                <Table.Td className="nowrap sim-money">
                   {r.time_fee_vnd ? vnd(r.time_fee_vnd) : dash}
                 </Table.Td>
-                <Table.Td className="nowrap">{vnd(r.total_vnd)}</Table.Td>
-                {session && <Table.Td className="nowrap">{vnd(r.actual_billed_vnd ?? 0)}</Table.Td>}
-                {session && <Table.Td className="nowrap">{signed(r.diff_vnd ?? 0)}</Table.Td>}
+                <Table.Td className="nowrap sim-money">{vnd(r.total_vnd)}</Table.Td>
+                {session && (
+                  <Table.Td className="nowrap sim-money">{vnd(r.actual_billed_vnd ?? 0)}</Table.Td>
+                )}
+                {session && (
+                  <Table.Td className="nowrap sim-money">{signed(r.diff_vnd ?? 0)}</Table.Td>
+                )}
               </Table.Tr>
             ))}
           </Table.Tbody>

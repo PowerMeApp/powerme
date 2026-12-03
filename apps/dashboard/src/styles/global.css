@@ -1285,10 +1285,35 @@ textarea.input {
   body:has(.price-simulator) .topbar {
     display: none !important;
   }
+  /* Khổ A4 cố định nên Chrome không tự thu nhỏ: html/body không cắt phần thừa, khung ứng dụng không
+     giữ chiều rộng / lề của màn hình. */
+  html:has(.price-simulator),
+  body:has(.price-simulator) {
+    overflow: visible !important;
+    /* Nền giao diện tối không được lên giấy (cả vùng lề trang). */
+    background: #fff !important;
+    color: #000 !important;
+    color-scheme: light;
+  }
+  body:has(.price-simulator) .shell,
   body:has(.price-simulator) .main,
-  body:has(.price-simulator) .mantine-AppShell-main {
+  body:has(.price-simulator) .mantine-AppShell-main,
+  body:has(.price-simulator) .content {
+    display: block !important;
+    width: auto !important;
+    max-width: none !important;
+    min-width: 0 !important;
     padding: 0 !important;
     margin: 0 !important;
+  }
+  .price-simulator {
+    font-size: 10pt;
+  }
+  .price-simulator .print-title h1 {
+    font-size: 16pt !important;
+  }
+  .price-simulator .tile-title {
+    font-size: 12pt !important;
   }
   .price-simulator .no-print,
   .price-simulator .page-header {
@@ -1299,7 +1324,6 @@ textarea.input {
   }
   .price-simulator .print-title h1 {
     margin: 0;
-    font-size: 18pt;
   }
 
   /* Nền trắng, chữ đen, viền xám nhạt; màu cột biểu đồ giữ nguyên. */
@@ -1352,6 +1376,20 @@ textarea.input {
   }
   .price-simulator .data-table {
     width: 100% !important;
+    table-layout: auto !important;
+  }
+  .price-simulator .data-table th,
+  .price-simulator .data-table td {
+    padding: 4px 6px !important;
+    font-size: 9pt !important;
+  }
+  /* Ô ngày giờ / điện năng / giá được xuống dòng; cột số tiền giữ trên một dòng. */
+  .price-simulator .data-table .nowrap,
+  .price-simulator .data-table thead th {
+    white-space: normal !important;
+  }
+  .price-simulator .data-table .sim-money {
+    white-space: nowrap !important;
   }
   .price-simulator .data-table thead {
     display: table-header-group;
