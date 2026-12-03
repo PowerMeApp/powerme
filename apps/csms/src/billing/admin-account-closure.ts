@@ -59,7 +59,7 @@ export async function adminCloseDriver(
     ).rows[0];
     if (!user) throw new AccountNotFound(i.userId);
     assertTransition(user, 'admin_close', i.userId === i.adminId);
-    const driverId = Number(i.userId);
+    const driverId = i.userId;
 
     // 2. Khoá ví (nếu có).
     const acc = (
@@ -74,7 +74,7 @@ export async function adminCloseDriver(
     // 3. Lý do chặn.
     const blockers = (
       await computeBlockers(c, driverId, {
-        id: acc ? Number(acc.id) : 0,
+        id: acc?.id ?? 0,
         status: acc?.status ?? 'active',
         balanceVnd,
       })
@@ -125,7 +125,7 @@ export type ResolveOutcome =
 export async function resolveClosureReview(
   db: Db,
   id: number,
-  adminId: number,
+  adminId: string,
   note: string,
 ): Promise<ResolveOutcome> {
   const row = (

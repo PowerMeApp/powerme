@@ -593,10 +593,13 @@ Làm cho màn 28 (Users & Roles), đúng OpenAPI. Admin chỉ tạo `operator_st
 
 ### 3.8f T228 — state machine tài khoản, Admin đóng tài khoản, trang khách hàng (03/12/2026)
 
-OpenAPI 0.18.0. Mọi chuyển `users.account_status` đi qua **một** hàm
+OpenAPI 0.19.0. Mọi chuyển `users.account_status` đi qua **một** hàm
 (`users/account-state-machine.ts`, `transitionAccount`), trong transaction của bên gọi, khoá dòng
 `users` sau ví (thứ tự khoá của T162 giữ nguyên), và ghi một dòng `user_status_events` (migration 0044)
 cùng transaction.
+
+Đường dẫn `/users/{id}` và các route con của khách hàng dùng ID thập phân dương trong miền
+PostgreSQL `bigint` (tối đa `9223372036854775807`). ID ngoài miền trả `404 not_found`.
 
 | Sự kiện | Từ → đến | Ai | Lý do (`reason`) |
 |---|---|---|---|

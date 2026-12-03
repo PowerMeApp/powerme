@@ -133,7 +133,7 @@ export function sortBlockers(list: ClosureBlocker[]): ClosureBlocker[] {
 }
 
 export interface ClosureAccountState {
-  id: number;
+  id: number | string;
   status: string;
   balanceVnd: number;
 }
@@ -143,7 +143,7 @@ export interface ClosureAccountState {
  */
 export async function computeBlockers(
   c: LedgerClient,
-  driverId: number,
+  driverId: number | string,
   account: ClosureAccountState,
 ): Promise<ClosureBlocker[]> {
   const out: ClosureBlocker[] = [];
@@ -191,7 +191,10 @@ export async function computeBlockers(
  * D-AF: thẻ `active` của tài xế → `blocked`, giữ liên kết (để tra lại). Dùng chung cho tài xế tự đóng
  * (T162) và Admin đóng (T228). Trả số thẻ đã khoá.
  */
-export async function blockActiveCards(c: LedgerClient, driverId: number): Promise<number> {
+export async function blockActiveCards(
+  c: LedgerClient,
+  driverId: number | string,
+): Promise<number> {
   const r = await c.query(
     `UPDATE rfid_cards SET status = 'blocked', updated_at = now()
      WHERE driver_id = $1 AND status = 'active' RETURNING id`,

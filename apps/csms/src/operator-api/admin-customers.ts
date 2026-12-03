@@ -14,6 +14,7 @@
  */
 import { LoyaltyLedgerCorrupt } from '../billing/billing-errors.js';
 import type { LoyaltyService } from '../billing/loyalty.service.js';
+import { isDatabaseId } from '../db/database-id.js';
 import type { Db } from '../db/db.module.js';
 import { creditTransactions } from '../driver/driver-credit.js';
 import { loyaltyEntryJson, loyaltySummaryJson, readSnapshot } from '../driver/loyalty.http.js';
@@ -47,6 +48,7 @@ const KEYS = ['page', 'page_size'];
 export function matchCustomerRoute(rest: string, query: URLSearchParams): CustomerRoute | null {
   const m = PATH.exec(rest);
   if (!m || !(VIEWS as readonly string[]).includes(m[2]!)) return null;
+  if (!isDatabaseId(m[1])) throw new AuthError(404, 'not_found');
   const keys = [...query.keys()];
   const page = intParam(query.get('page'), 1);
   const pageSize = intParam(query.get('page_size'), DEFAULT_PAGE_SIZE);
@@ -126,11 +128,10 @@ export async function runCustomerRoute(
 
 async function loyaltyView(db: Db, r: CustomerRoute, loyalty?: LoyaltyService): Promise<Reply> {
   if (!loyalty) return { status: 503, body: { error: 'loyalty_unavailable', detail: 'loyalty' } };
-  const driver = Number(r.userId);
   try {
     const { summary, history } = await readSnapshot(db, async (c) => ({
-      summary: await loyalty.summary(c, driver),
-      history: await loyalty.history(c, driver, r.page, r.pageSize),
+      summary: await loyalty.summary(c, r.userId),
+      history: await loyalty.history(c, r.userId, r.page, r.pageSize),
     }));
     return {
       status: 200,
