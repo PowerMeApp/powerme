@@ -1,11 +1,16 @@
+import { filterSql, sessionFilters } from '../sessions/session-query.js';
 import type { Db } from '../db/db.module.js';
 import { DriverApiError } from './driver-auth.js';
 import { SESSION_CAPABILITIES_SQL } from '../sessions/session-capabilities.js';
 
 export function parseSessionListQuery(q: URLSearchParams) {
   for (const key of q.keys())
-    if (!['view', 'page', 'page_size'].includes(key) || q.getAll(key).length !== 1)
+    if (
+      !['view', 'page', 'page_size', 'from', 'to', 'site_id', 'vehicle_id'].includes(key) ||
+      q.getAll(key).length !== 1
+    )
       throw new DriverApiError(400, 'invalid_input');
+  sessionFilters(q, ['view', 'page', 'page_size', 'from', 'to', 'site_id', 'vehicle_id']);
   const view = q.get('view') ?? 'all';
   if (view !== 'all' && view !== 'active') throw new DriverApiError(400, 'invalid_input');
   const page = (name: string, fallback: number, max: number) => {
@@ -56,6 +61,11 @@ interface SessionRow {
 
 export async function driverSessions(db: Db, driverId: string, q: URLSearchParams) {
   const { view, page, pageSize } = parseSessionListQuery(q);
+  const params: unknown[] = [driverId, view, pageSize, (page - 1) * pageSize];
+  const filters = filterSql(
+    sessionFilters(q, ['view', 'page', 'page_size', 'from', 'to', 'site_id', 'vehicle_id']),
+    params,
+  ).map((condition) => condition.replace('s.vehicle_id', 'v.id'));
   // One statement gives page rows and total the same MVCC snapshot, even beyond the last page.
   const { rows } = await db.$client.query<SessionRow>(
     `WITH owned AS (
@@ -70,7 +80,7 @@ export async function driverSessions(db: Db, driverId: string, q: URLSearchParam
       LEFT JOIN charge_settlement_jobs j ON j.session_id=s.id
       LEFT JOIN charging_statements st ON st.session_id=s.id AND st.driver_id=s.driver_id
         AND s.payment_mode='csms_billed'
-      WHERE s.driver_id=$1 AND ($2::text='all' OR (s.meter_stop_wh IS NULL
+      WHERE s.driver_id=$1 ${filters.length ? 'AND ' + filters.join(' AND ') : ''} AND ($2::text='all' OR (s.meter_stop_wh IS NULL
         -- StopTransaction đã nhận nhưng meterStop < meterStart (meter_stop_wh bị để NULL): không còn sạc.
         AND s.received_stopped_at IS NULL
         AND s.status IN ('pending','active','paused','stopping','orphaned','review')))
@@ -79,7 +89,7 @@ export async function driverSessions(db: Db, driverId: string, q: URLSearchParam
     LEFT JOIN LATERAL (SELECT * FROM owned ORDER BY started_at DESC,session_id DESC
       LIMIT $3 OFFSET $4) p ON true
     ORDER BY p.started_at DESC,p.session_id DESC`,
-    [driverId, view, pageSize, (page - 1) * pageSize],
+    params,
   );
   return {
     items: rows

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Driver API
-  version: 0.30.0
+  version: 0.31.0
   summary: Hợp đồng REST cho app tài xế (T77, phiếu v1.3 §3.2g)
   description: |
     Hợp đồng giữa CSMS (WP2) và app tài xế Flutter (WP3) cho trạng thái súng sạc, thời gian còn lại,
@@ -1569,10 +1569,12 @@ paths:
       description: |
         Principal chỉ từ bearer và DB active-driver check; không nhận driver_id/id_tag filter.
         Mọi origin có driver_id khớp đều được đọc, không phụ thuộc intent hay ledger.
-        view=active yêu cầu meter_stop_wh null và status pending/active/paused/stopping/orphaned/review.
+        view=active yêu cầu meter_stop_wh và received_stopped_at null, status pending/active/paused/stopping/orphaned/review.
         view=all gồm phiên đã dừng/chưa quyết toán. Sắp received_started_at DESC, id DESC.
         Một SQL snapshot cho cả items và total; trang vượt cuối trả items rỗng, total giữ đúng.
-        Chỉ nhận view/page/page_size, mỗi key đúng một lần. Từ chối key lạ, trùng, số không nguyên,
+        T222: thêm from/to/site_id/vehicle_id; mỗi key đúng một lần.
+        from/to có múi giờ theo RFC 3339 và tối đa 3 chữ số phần giây. Năm 0001–9999 ở đầu vào và UTC.
+        [from,to) theo received_started_at; from >= to là 400. Cặp ID không khớp trả trang rỗng. Từ chối key lạ, trùng, số không nguyên,
         khoảng trắng/control, quá giới hạn hoặc SQL-shaped input với 400 invalid_input.
         can_stop là eligibility; POST stop vẫn kiểm lại. Không tạo billing, statement hay OCPP command.
         amount_vnd chỉ từ bảng kê thực sự thuộc tài xế; không dùng ước tính hay sessions.total_cost_vnd.
@@ -1587,6 +1589,18 @@ paths:
         - name: page_size
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: site_id
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: vehicle_id
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
       responses:
         '200':
           description: Một trang phiên thuộc tài xế
@@ -1616,6 +1630,56 @@ paths:
           headers:
             Access-Control-Allow-Methods: { schema: { type: string, const: 'GET, OPTIONS' } }
         '403': { $ref: '#/components/responses/Forbidden' }
+
+  /sessions/{sessionId}/status-history:
+    get:
+      tags: [sessions]
+      operationId: driverSessionStatusHistory
+      summary: T222 — owner-only status history
+      description: |
+        Owner check precedes query validation; foreign/missing session is 404, including bad queries.
+        No actor or freeform note is returned. Existing same-status evidence/decision events remain;
+        no legacy history is fabricated. occurred_at DESC, id DESC, consistent snapshot total/page.
+        RFC 3339 timestamps with timezone and up to 3 fractional digits. Input and UTC years 0001–9999.
+        [from,to) against occurred_at, from >= to is 400. Unknown/duplicate query keys are 400.
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: from_status
+          in: query
+          schema: { type: string, enum: [pending, active, paused, stopping, closed, review, reconciled, orphaned, failed] }
+        - name: to_status
+          in: query
+          schema: { type: string, enum: [pending, active, paused, stopping, closed, review, reconciled, orphaned, failed] }
+        - name: event
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 50, pattern: '^[A-Za-z][A-Za-z0-9_.-]{0,49}$' }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100000, default: 1 }
+        - name: page_size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: History page
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DriverSessionHistoryPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '503': { $ref: '#/components/responses/AuthUnavailable' }
 
   /sessions/{sessionId}/progress:
     get:
@@ -4955,3 +5019,22 @@ components:
           format: date-time
         message_code:
           type: string
+
+    DriverSessionHistoryItem:
+      type: object
+      additionalProperties: false
+      required: [id, from_status, to_status, event, occurred_at]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        from_status: { type: [string, 'null'] }
+        to_status: { type: string }
+        event: { type: string }
+        occurred_at: { type: string, format: date-time }
+    DriverSessionHistoryPage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/DriverSessionHistoryItem' } }
+        total: { type: integer, minimum: 0 }
+        page: { type: integer, minimum: 1, maximum: 100000 }
+        page_size: { type: integer, minimum: 1, maximum: 100 }

@@ -1230,3 +1230,24 @@ owner/vehicle/connector/session FK and replay/single claim remain intact. No
 credential/PIN/hash/idTag/token/GPS is exposed. Driver fee_vnd stays bigint string;
 management fee_vnd stays integer. Notes only change note/version/time and retain
 their audit, without extending PIN/cooldown deadlines.
+
+## T222 — session lists and durable status history (03/12/2026)
+
+OpenAPI 0.31.0 is the T222 contract. See [the write audit and research](../tasks/t222-session-history.md).
+Session date filters use RFC 3339 timestamps with a timezone, uppercase `T` and `Z`,
+seconds 00–59 and up to 3 fractional digits. The input and normalized UTC year must both be
+0001–9999. List filters use inclusive `from` and exclusive `to` against CSMS `received_started_at`.
+Both supplied with `from >= to` are 400; unknown or duplicate query keys are 400.
+ID combinations with no matching rows return an empty page, not an existence oracle.
+
+GET `/api/driver/v1/sessions` adds from/to/site_id/vehicle_id to view/page/page_size.
+It retains owner-only rows, default page_size 20/max 100, page max 100000, one MVCC snapshot for
+count/page, and active-view checks including received_stopped_at IS NULL (bad meterStop stays stopped).
+Vehicle filters only match a vehicle owned by the session owner.
+
+GET `/api/driver/v1/sessions/{id}/status-history` returns items/total/page/page_size, owner-only.
+Filters from_status/to_status/event/from/to, with time against occurred_at; default page_size 50,
+maximum 100, page max 100000; occurred_at DESC then ID DESC. Never returns actor or freeform notes.
+Existing same-status decisions/evidence are retained; no rows means an empty history, no backfill.
+Owner check precedes query validation: foreign/missing session is 404 even with invalid query.
+401/403 are unchanged; malformed IDs/query 400, unsupported method 405, auth unavailable 503.
