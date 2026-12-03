@@ -5,6 +5,7 @@
  *   POST /api/operator/v1/sessions/{id}/assign    { driver_id, note }      (F-12, BR-P06/P08)
  *   POST /api/operator/v1/sessions/{id}/close     { reason, note }         (F-12)
  *   POST /api/operator/v1/sessions/{id}/resolve   { resolution, note }     (STM-1 #17)
+ *   GET  /api/operator/v1/sessions/{id}            chi tiết chỉ đọc + phân rã khung giờ (T221)
  *
  * A thin wrapper: all rules (operator scope, row lock, BR-P08 blockers, idempotency, settlement)
  * stay in Trí's services (BE-18 SessionReviewService, BE-24 UnattributedSessionService). The only
@@ -13,6 +14,9 @@
  * Lists are scoped to the token's Operator. Error codes and HTTP statuses are the console's.
  */
 import { FaultActionError } from '../console/fault-actions.js';
+import type { Db } from '../db/db.module.js';
+import { breakdownFields, loadSessionBreakdown } from '../sessions/session-breakdown.js';
+import { ITEM_SQL, toItem, type Row } from './admin-sessions.js';
 import { DECISION_DETAIL } from '../console/console.commands.js';
 import {
   SessionReviewError,
@@ -34,7 +38,8 @@ type SessionAction = 'assign' | 'close' | 'resolve' | 'assignment-options';
 
 export type SessionRoute =
   | { kind: 'list'; queue: Queue; page: number; pageSize: number }
-  | { kind: 'action'; id: number; action: SessionAction };
+  | { kind: 'action'; id: number; action: SessionAction }
+  | { kind: 'detail'; id: number };
 
 const SESSION_PATH =
   /^\/sessions(?:\/([1-9][0-9]{0,14})\/(assign|close|resolve|assignment-options))?$/;
@@ -49,9 +54,16 @@ const QUEUE_CAP = 500;
 
 /** Matches `rest` (path after /api/operator/v1); null if it is not a session route. */
 export function matchSessionRoute(rest: string, query: URLSearchParams): SessionRoute | null {
+  const keys = [...query.keys()];
+  // T221: GET /sessions/{id}. Một đoạn không phải id hợp lệ → 400, không rơi xuống 404 route lạ.
+  const detail = /^\/sessions\/([^/]+)$/.exec(rest);
+  if (detail) {
+    if (!/^[1-9][0-9]{0,14}$/.test(detail[1]!) || keys.length > 0)
+      throw new FaultActionError(400, 'invalid_input', 'sessionId');
+    return { kind: 'detail', id: Number(detail[1]) };
+  }
   const m = SESSION_PATH.exec(rest);
   if (!m) return null;
-  const keys = [...query.keys()];
   if (m[1]) {
     if (keys.length > 0) throw new FaultActionError(400, 'invalid_input', 'query');
     return { kind: 'action', id: Number(m[1]), action: m[2] as SessionAction };
@@ -83,9 +95,33 @@ function intParam(raw: string | null, fallback: number): number {
   return /^[1-9][0-9]{0,5}$/.test(raw) ? Number(raw) : NaN;
 }
 
+/**
+ * T221 — chi tiết một phiên (chỉ đọc) của trạm mình: cùng điều kiện phạm vi với lockOperatorSession
+ * (operator + trạm của token, BR-P58) nhưng không khoá dòng. Phiên trạm khác hay không tồn tại đều
+ * 404, không lộ phiên có tồn tại hay không. Không lộ thêm thông tin tài xế so với list: bỏ `driver`,
+ * các lần sửa (số dư ví, email admin), điểm, trường hành động của admin.
+ */
+export async function getOperatorSession(db: Db, sessionId: number, principal: Principal) {
+  const row = (
+    await db.$client.query(`${ITEM_SQL} WHERE s.id = $1 AND st.operator_id = $2 AND st.id = $3`, [
+      sessionId,
+      principal.operatorId,
+      principal.siteId,
+    ])
+  ).rows[0] as Row | undefined;
+  if (!row) throw new FaultActionError(404, 'not_found', 'Không có phiên này');
+  const { driver: _driver, ...item } = toItem(row);
+  return {
+    ...item,
+    cp_started_at: row['cp_started_at'] as Date,
+    cp_stopped_at: (row['cp_stopped_at'] as Date | null) ?? null,
+    ...breakdownFields(await loadSessionBreakdown(db.$client, sessionId)),
+  };
+}
+
 /** `body` is the parsed JSON object for actions, undefined for the list. */
 export async function runSessionRoute(
-  route: SessionRoute,
+  route: Exclude<SessionRoute, { kind: 'detail' }>,
   principal: Principal,
   deps: SessionQueueDeps,
   body?: Record<string, unknown>,
