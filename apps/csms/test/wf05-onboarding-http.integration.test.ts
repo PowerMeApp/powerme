@@ -346,6 +346,100 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
       { no: 2, status: 'Available' },
     ]);
   });
+  it('T227 changes only one connector over OCPP, preserves reported status and exposes scoped history', async () => {
+    const [gun] = (
+      await db.$client.query(
+        'SELECT id::text,status FROM connectors WHERE charge_point_id=$1 AND connector_no=1',
+        [cpId],
+      )
+    ).rows;
+    const operator = '/api/operator/v1/connectors/' + gun.id;
+    const admin = '/api/admin/v1/connectors/' + gun.id;
+    const commands: unknown[] = [];
+    let reply = 'Rejected';
+    let onCommand: ((payload: unknown) => void) | undefined;
+    const handleAvailability = async ({ params }: { params?: unknown }) => {
+      commands.push(params);
+      onCommand?.(params);
+      return { status: reply };
+    };
+    live.handle('ChangeAvailability', handleAvailability);
+    const toggle = (action: string, token: string, data: unknown = { reason: 'Cáp bị lỗi' }) =>
+      post(base, operator + '/' + action, data, token);
+    expect((await toggle('suspend', tokens['admin']!)).status).toBe(403);
+    expect((await toggle('suspend', tokens['staff']!, {})).status).toBe(400);
+    expect((await toggle('resume', tokens['staff']!)).status).toBe(409);
+    const suspended = await toggle('suspend', tokens['staff']!);
+    expect(suspended.status).toBe(200);
+    expect(await suspended.json()).toEqual({
+      connector_id: gun.id,
+      operational_status: 'suspended',
+      warnings: ['change_availability_rejected'],
+    });
+    expect((await toggle('suspend', tokens['staff']!)).status).toBe(409);
+    const rows = (
+      await db.$client.query(
+        'SELECT status,operational_status FROM connectors WHERE charge_point_id=$1 ORDER BY connector_no',
+        [cpId],
+      )
+    ).rows;
+    expect(rows).toEqual([
+      { status: gun.status, operational_status: 'suspended' },
+      { status: 'Available', operational_status: 'operative' },
+    ]);
+    reply = 'Accepted';
+    await live.close();
+    live = chargePointClient(SERIAL, password);
+    clients.push(live);
+    live.handle('TriggerMessage', async () => ({ status: 'Accepted' }));
+    live.handle('ChangeAvailability', handleAvailability);
+    const bootFence = new Promise<unknown>((resolve) => {
+      onCommand = resolve;
+    });
+    await live.connect();
+    await live.call('BootNotification', {
+      chargePointVendor: 'Ruihua',
+      chargePointModel: 'D1-120',
+    });
+    expect(await bootFence).toEqual({ connectorId: 1, type: 'Inoperative' });
+    const resumed = await toggle('resume', tokens['staff']!);
+    expect(resumed.status).toBe(200);
+    expect(await resumed.json()).toEqual({ connector_id: gun.id, operational_status: 'operative' });
+    expect(commands).toEqual([
+      { connectorId: 1, type: 'Inoperative' },
+      { connectorId: 1, type: 'Inoperative' },
+      { connectorId: 1, type: 'Operative' },
+    ]);
+    const get = (path: string, token?: string) =>
+      fetch(base + path, {
+        headers: token ? { Authorization: 'Bearer ' + token } : {},
+      });
+    expect((await get(admin + '/admin-events')).status).toBe(401);
+    expect((await get(admin + '/admin-events', tokens['staff'])).status).toBe(403);
+    const events = await get(admin + '/admin-events', tokens['admin']);
+    expect(events.status).toBe(200);
+    expect(await events.json()).toMatchObject({
+      items: [
+        {
+          kind: 'resume',
+          before: { operational_status: 'suspended' },
+          after: { operational_status: 'operative' },
+          actor_user_id: String(staffId),
+          reason: 'Cáp bị lỗi',
+        },
+        { kind: 'suspend' },
+      ],
+    });
+    const statuses = await get(operator + '/status-history', tokens['staff']);
+    expect(statuses.status).toBe(200);
+    expect(await statuses.json()).toMatchObject({
+      items: expect.arrayContaining([expect.objectContaining({ status: 'Available' })]),
+    });
+    const reports = await get(admin + '/fault-reports', tokens['admin']);
+    expect(reports.status).toBe(200);
+    expect(await reports.json()).toEqual({ items: [] });
+  });
+
   it('T225 requires reasons, keeps protected guns unavailable, reapplies disable on Boot and revokes credentials', async () => {
     const path = '/api/admin/v1/charge-points/' + cpId;
     const get = (suffix: string, token?: string) =>
