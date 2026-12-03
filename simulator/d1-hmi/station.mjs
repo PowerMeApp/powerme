@@ -48,6 +48,7 @@ import {
   summarize,
 } from './model.mjs';
 import { registerHandlers } from './ocpp-commands.mjs';
+import { ReservationBook } from './reservation-book.mjs';
 import { makeHmiActions, fail, done } from './hmi-actions.mjs';
 import { isReaderFrame, maskReaderText, READER_MASK } from './rfid-reader.mjs';
 
@@ -352,7 +353,15 @@ export function createStation(options = {}) {
     }).catch(() => {});
   };
   const idleStatus = (c) =>
-    c.fault ? 'Faulted' : c.inoperative ? 'Unavailable' : c.plugged ? 'Preparing' : 'Available';
+    c.fault
+      ? 'Faulted'
+      : c.inoperative
+        ? 'Unavailable'
+        : book.active(c.id)
+          ? 'Reserved'
+          : c.plugged
+            ? 'Preparing'
+            : 'Available';
 
   // Phát bù hàng đợi sau khi nối lại (hoặc khi tx vừa có transactionId).
   async function flushQueue() {
@@ -527,7 +536,41 @@ export function createStation(options = {}) {
 
   // ── Điện: tick mô phỏng ───────────────────────────────────────────────────
   let lastTick = Date.now();
+  const book = new ReservationBook(
+    process.env.SIM_STATIONS_FILE &&
+      process.env.SIM_STATIONS_FILE + '.' + encodeURIComponent(opt.cpId) + '.reservations',
+  );
+  // If the HMI process was down the driver may have been unable to enter a PIN.
+  for (const row of book.rows) {
+    if (!row.outcome) book.finish(row, 'fault', Date.now());
+  }
+  let reporting = false;
+  async function pollBookings() {
+    if (reporting) return;
+    reporting = true;
+    try {
+      for (const row of [...book.rows]) {
+        const gun = conns.get(row.gun);
+        if (!row.outcome && (gun.fault || gun.inoperative || Date.now() >= row.expires)) {
+          book.finish(row, gun.fault || gun.inoperative ? 'fault' : 'absent', Date.now());
+          await setStatus(gun, idleStatus(gun));
+        }
+        if (row.outcome && net.state === 'online') {
+          const { number, gun, outcome, at } = row;
+          const reply = await client.call('DataTransfer', {
+            vendorId: 'vn.powerme.reservation',
+            messageId: 'Outcome',
+            data: JSON.stringify({ number, gun, outcome, at }),
+          });
+          if (reply.status === 'Accepted') book.acknowledge(number);
+        }
+      }
+    } finally {
+      reporting = false;
+    }
+  }
   const ticker = setInterval(() => {
+    void pollBookings().catch(() => {});
     const nowReal = Date.now();
     const dtSim = ((nowReal - lastTick) / 1000) * opt.speed;
     lastTick = nowReal;
@@ -642,7 +685,8 @@ export function createStation(options = {}) {
 
   async function startTx(c, idTag, source) {
     // RemoteStart may have been scheduled before another caller claimed this connector.
-    if (c.tx) return false;
+    if (c.tx || book.active(c.id) || (Date.now() < c.claimUntil && source !== 'remote'))
+      return false;
     c.readerGeneration++;
     const tx = {
       id: null,
@@ -743,6 +787,15 @@ export function createStation(options = {}) {
   }
 
   const netActions = {
+    async checkIn(a) {
+      const gun = conns.get(Number(a.connector));
+      if (!gun || !book.checkIn(gun.id, String(a.pin), Date.now()))
+        return fail('Mã không hợp lệ hoặc đã hết hạn');
+      gun.claimUntil = Date.now() + 180000;
+      await setStatus(gun, idleStatus(gun));
+      void pollBookings().catch(() => {});
+      return done('Đã nhận chỗ');
+    },
     async drop(a) {
       const sec = Number(a.seconds);
       if (!(sec >= 1 && sec <= 180)) return fail('Số giây phải trong 1–180');
@@ -791,6 +844,7 @@ export function createStation(options = {}) {
   };
 
   const ctx = {
+    book,
     conns,
     opt,
     net,

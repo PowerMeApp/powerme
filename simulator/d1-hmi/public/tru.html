@@ -997,6 +997,14 @@
 
       <!-- QA-16: trụ vừa onboard ở màn 19, chưa nối CSMS. Người demo đóng vai kỹ thuật viên nhập
            mật khẩu dashboard vừa cấp vào trụ. Mật khẩu chỉ đi trong thân POST, xoá khỏi ô sau khi gửi. -->
+      <form id="checkIn" class="card">
+        <label>Súng <input name="connector" type="number" min="1" value="1" required /></label>
+        <label
+          >Mã nhận chỗ
+          <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" required
+        /></label>
+        <button>Nhận chỗ</button><output></output>
+      </form>
       <form class="card activate" id="activate" hidden autocomplete="off">
         <h2>Chờ kích hoạt</h2>
         <p>
@@ -1818,6 +1826,22 @@
       const post = (p, b) =>
         fetch(API + p, { method: 'POST', body: JSON.stringify(b ?? {}) }).then((r) => r.json());
       // QA-16: kích hoạt trụ chờ. Thành công → server thay station, SSE tự nối lại và vẽ trạng thái mới.
+      $('checkIn').onsubmit = async (e) => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        const data = Object.fromEntries(new FormData(form));
+        form.elements.pin.value = '';
+        try {
+          const reply = await fetch(API + 'checkIn', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data),
+          });
+          form.querySelector('output').textContent = (await reply.json()).message;
+        } catch {
+          form.querySelector('output').textContent = 'Chưa kết nối được màn hình trụ';
+        }
+      };
       $('activate').addEventListener('submit', async (ev) => {
         ev.preventDefault();
         const say = (text, bad) => {

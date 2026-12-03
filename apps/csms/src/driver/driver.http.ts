@@ -151,13 +151,15 @@ export function createDriverListener(
           topUpRouteMethod(preflightPath) === 'POST' ||
           FAULT_REPORT_PATH.test(preflightPath) ||
           preflightPath === LOGOUT_ALL_PATH ||
+          preflightPath.startsWith(BASE + '/reservations') ||
           preflightPath === CLOSE_PATH;
         // BE-49: PATCH /me/profile cần Content-Type như route xe.
         const vehicleAllow =
           preflightPath === PROFILE_PATH ? 'GET, PATCH, OPTIONS' : vehicleRouteAllow(preflightPath);
         res.setHeader(
           'Access-Control-Allow-Methods',
-          navigationAllow(preflightPath) ??
+          (preflightPath.startsWith(BASE + '/reservations') ? 'GET, POST, OPTIONS' : null) ??
+            navigationAllow(preflightPath) ??
             vehicleAllow ??
             (write ? 'POST, OPTIONS' : 'GET, OPTIONS'),
         );
@@ -214,6 +216,34 @@ export function createDriverListener(
         const owner = navigationOwner(url.pathname);
         if (req.method === 'POST' && owner?.[2]) await navigation.revokeIneligible(owner[1]!);
         throw error;
+      }
+      const booking = /^\/api\/driver\/v1\/reservations(?:\/([1-9]\d{0,9})(\/cancel)?)?$/.exec(
+        url.pathname,
+      );
+      if (booking) {
+        const no = booking[1] ?? null;
+        only(url.searchParams, req.method === 'GET' && !no ? ['status'] : []);
+        if (req.method === 'GET' && !booking[2])
+          send(
+            res,
+            200,
+            await service.reservations.read(driverId, no, url.searchParams.get('status')),
+          );
+        else if (req.method === 'POST' && !no) {
+          const body = await readJsonObject(req, res);
+          send(
+            res,
+            201,
+            await service.reservations.create(
+              driverId,
+              databaseId(body.connector_id),
+              databaseId(body.vehicle_id),
+            ),
+          );
+        } else if (req.method === 'POST' && no && booking[2])
+          send(res, 202, await service.reservations.cancel(driverId, no));
+        else throw new DriverApiError(405, 'method_not_allowed');
+        return;
       }
       const owner = navigationOwner(url.pathname);
       if (url.pathname === NAVIGATION_BASE || owner) {

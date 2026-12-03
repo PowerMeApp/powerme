@@ -52,6 +52,44 @@ security:
   - bearerAuth: []
 
 paths:
+  /reservations:
+    post:
+      summary: Giữ súng tương thích trong 15 phút
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [vehicle_id, connector_id]
+              properties:
+                vehicle_id: {type: string}
+                connector_id: {type: string}
+      responses:
+        '201': {description: 'Trụ đã nhận lệnh. Trả reservation_no, expires_at, held_vnd và pin một lần.'}
+        '409': {description: Tranh chấp súng hoặc thiếu tín dụng}
+    get:
+      summary: Danh sách lượt đặt của tài xế
+      parameters:
+        - {name: status, in: query, schema: {type: string}}
+      responses:
+        '200': {description: Danh sách items mới nhất}
+  /reservations/{number}:
+    parameters:
+      - {name: number, in: path, required: true, schema: {type: integer}}
+    get:
+      summary: Chi tiết lượt đặt và phí
+      responses:
+        '200': {description: Lượt đặt thuộc tài xế}
+        '404': {description: Không tìm thấy}
+  /reservations/{number}/cancel:
+    parameters:
+      - {name: number, in: path, required: true, schema: {type: integer}}
+    post:
+      summary: Hủy giữ súng
+      responses:
+        '202': {description: Trụ chấp nhận hủy hoặc lượt đã kết thúc}
+        '409': {description: Chưa xác nhận được với trụ}
   /navigation-sessions:
     post:
       tags:

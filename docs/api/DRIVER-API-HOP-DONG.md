@@ -1076,3 +1076,7 @@ Local checks: 7 RoadDiscovery unit tests (real 4/6-second deadlines), 82 HTTP in
 tests against a dedicated embedded Postgres lab, 31 Flutter tests and the final one-shot
 retry regression passed. TypeScript and Flutter analyzer passed. Vietmap responses were
 controlled fixtures; no live provider, staging DB mutation or deployment in this slice.
+
+### Đặt chỗ trên đường tới trạm
+
+Các route dưới /api/driver/v1 dùng JWT tài xế. POST /reservations nhận vehicle_id, connector_id dạng chuỗi. Sau khi trụ nhận ReserveNow, API trả mã pin 6 chữ số một lần, reservation_no, expires_at và held_vnd. Trên màn hình trụ, chọn số súng và nhập mã trong 15 phút. Trụ ghi nhận theo giờ thực ngay cả khi mất kết nối. Khi có mạng, bản ghi đến đúng giờ giải tỏa 20.000 ₫; thời điểm CSMS nhận bản ghi không quyết định phí. GET /reservations?status=active và GET /reservations/{number} tra cứu. POST /reservations/{number}/cancel yêu cầu trụ xác nhận hủy. Hủy sớm miễn phí, trong 5 phút cuối thu 10.000 ₫, vắng mặt có xác nhận thu 20.000 ₫. Lịch sử được lưu để đối soát.
