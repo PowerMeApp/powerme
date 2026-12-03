@@ -1,0 +1,284 @@
+/**
+ * "Giả lập giá" (Admin, T234) trên CSMS giả: menu, hai tab nguồn, body gửi đi, kết quả hiển thị đúng
+ * số API trả (không tự tính), nút PDF gọi `window.print`, nút CSV lưu tệp.
+ */
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type {
+  AdminSessionItem,
+  PricingTemplatesResponse,
+  SimulatePricingResponse,
+} from '@powerme/shared';
+import { afterEach, vi } from 'vitest';
+import { ADMIN, fakeCsms, renderApp, session, STAFF } from './render';
+
+const TEMPLATES = 'GET /api/admin/v1/pricing/templates';
+const SIMULATE = 'POST /api/admin/v1/pricing/simulate';
+const SESSIONS = 'GET /api/admin/v1/sessions';
+const SITES = 'GET /api/admin/v1/sites';
+
+const catalog: PricingTemplatesResponse = {
+  fx: { as_of: '2026-12-03', CNY: 3850, USD: 25900, EUR: 29000, note: 'Tỷ giá tham khảo' },
+  templates: [
+    {
+      id: 'vn-dong-gia',
+      name: 'VN — đồng giá trạm sạc công cộng',
+      region: 'VN',
+      source: 'https://example.test/vn',
+      timezone: 'Asia/Ho_Chi_Minh',
+      bands: [
+        { label: 'Đồng giá', start: '00:00', end: '24:00', price_per_kwh_vnd: 3858, days: 'all' },
+      ],
+    },
+    {
+      id: 'eu-flat-per-minute',
+      name: 'EU — đồng giá + phí theo phút',
+      region: 'EU',
+      source: 'https://example.test/eu',
+      timezone: 'Europe/Berlin',
+      per_minute_vnd: 2900,
+      bands: [
+        { label: 'Đồng giá', start: '00:00', end: '24:00', price_per_kwh_vnd: 20010, days: 'all' },
+      ],
+    },
+  ],
+};
+
+const settled = (over: Partial<AdminSessionItem> = {}): AdminSessionItem => ({
+  id: '41',
+  transaction_no: 1041,
+  charge_point_id: '3',
+  serial_number: 'RHDC120K-D1-00003',
+  connector_no: 1,
+  id_tag: 'TAG41',
+  origin: 'app_qr',
+  payment_mode: 'csms_billed',
+  status: 'reconciled',
+  started_at: '2026-12-02T04:55:00.000Z',
+  ended_at: '2026-12-02T05:05:00.000Z',
+  meter_start_wh: 1000,
+  meter_stop_wh: 1800,
+  energy_wh: 800,
+  stop_reason: null,
+  delivered_offline: false,
+  debit_vnd: 1600,
+  driver: { id: '7', email: 'tai.xe@powerme.test' },
+  site_id: '2',
+  site_name: 'Trạm Quận 1',
+  corrected_vnd: 0,
+  ...over,
+});
+
+/** Số cố ý "lạ" (không khớp phép nhân nào) để chắc màn hiển thị đúng số API, không tự tính. */
+const sessionResult: SimulatePricingResponse = {
+  source: {
+    kind: 'session',
+    session_id: 41,
+    site_id: '2',
+    start: '2026-12-02T04:55:00.000Z',
+    end: '2026-12-02T05:05:00.000Z',
+    energy_wh: 800,
+    pricing_clock: 'cp',
+  },
+  results: [
+    {
+      tariff: { kind: 'site', id: 'site:2', name: 'Trạm Quận 1' },
+      segments: [
+        {
+          label: 'normal',
+          from: '2026-12-02T04:55:00.000Z',
+          to: '2026-12-02T05:00:00.000Z',
+          energy_wh: 400,
+          price_per_kwh_vnd: 1000,
+          amount_vnd: 401,
+        },
+        {
+          label: 'peak',
+          from: '2026-12-02T05:00:00.000Z',
+          to: '2026-12-02T05:05:00.000Z',
+          energy_wh: 400,
+          price_per_kwh_vnd: 3000,
+          amount_vnd: 1199,
+        },
+      ],
+      energy_total_vnd: 1600,
+      rounding_vnd: 0,
+      time_fee_vnd: 0,
+      total_vnd: 1600,
+      actual_billed_vnd: 1600,
+      diff_vnd: 0,
+      credit_capped_vnd: 0,
+    },
+    {
+      tariff: { kind: 'template', id: 'eu-flat-per-minute', name: 'EU — đồng giá + phí theo phút' },
+      segments: [
+        {
+          label: 'Đồng giá',
+          from: '2026-12-02T04:55:00.000Z',
+          to: '2026-12-02T05:05:00.000Z',
+          energy_wh: 800,
+          price_per_kwh_vnd: 20010,
+          amount_vnd: 16008,
+        },
+      ],
+      energy_total_vnd: 16008,
+      rounding_vnd: 0,
+      time_fee_vnd: 29001,
+      total_vnd: 45009,
+      actual_billed_vnd: 1600,
+      diff_vnd: 43409,
+      credit_capped_vnd: 0,
+    },
+  ],
+};
+
+function setup(extra: Parameters<typeof fakeCsms>[0] = {}) {
+  const seen = fakeCsms({
+    [TEMPLATES]: { body: catalog },
+    [SESSIONS]: {
+      body: {
+        items: [settled(), settled({ id: '42', debit_vnd: null, status: 'closed' })],
+        total: 2,
+        page: 1,
+        page_size: 50,
+      },
+    },
+    [SITES]: { body: { items: [] } },
+    [SIMULATE]: { body: sessionResult },
+    ...extra,
+  });
+  return { seen, ...renderApp('/admin/price-simulator', session(ADMIN)) };
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('T234 Giả lập giá (admin)', () => {
+  it('menu "Giả lập giá" chỉ có ở Admin', async () => {
+    setup();
+    expect(await screen.findByRole('link', { name: 'Giả lập giá' })).toHaveAttribute(
+      'href',
+      '/admin/price-simulator',
+    );
+    fakeCsms({});
+    renderApp('/operator', session(STAFF));
+    await screen.findAllByRole('link', { name: 'Doanh thu' });
+    expect(screen.getAllByRole('link', { name: 'Giả lập giá' })).toHaveLength(1);
+  });
+
+  it('phiên đã quyết toán + mẫu + trạm của phiên: gửi đúng body, hiển thị đúng số API trả', async () => {
+    const { seen, user } = setup();
+    // Chỉ phiên đã có khoản trừ (đã quyết toán) được liệt kê.
+    const row = await screen.findByRole('row', { name: 'Phiên 41' });
+    expect(screen.queryByRole('row', { name: 'Phiên 42' })).toBeNull();
+    await user.click(within(row).getByRole('button', { name: 'Chọn' }));
+    expect(
+      screen.getByRole('checkbox', { name: /Bảng giá thật của trạm \(Trạm Quận 1\)/ }),
+    ).toBeChecked();
+    await user.click(
+      await screen.findByRole('checkbox', { name: /EU — đồng giá \+ phí theo phút/ }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Giả lập' }));
+
+    await waitFor(() => expect(seen.some((r) => r.path.endsWith('/pricing/simulate'))).toBe(true));
+    expect(seen.find((r) => r.path.endsWith('/pricing/simulate'))!.body).toEqual({
+      source: { session_id: 41 },
+      tariffs: ['eu-flat-per-minute', { site: 2 }],
+    });
+    const eu = await screen.findByRole('row', { name: 'Kết quả EU — đồng giá + phí theo phút' });
+    expect(eu).toHaveTextContent('16.008 ₫');
+    expect(eu).toHaveTextContent('29.001 ₫');
+    expect(eu).toHaveTextContent('45.009 ₫');
+    expect(eu).toHaveTextContent('+43.409 ₫');
+    const site = screen.getByRole('row', { name: 'Kết quả Trạm Quận 1' });
+    expect(site).toHaveTextContent('1.600 ₫');
+    const breakdown = screen.getByRole('region', { name: 'Phân rã Trạm Quận 1' });
+    expect(within(breakdown).getByText('401 ₫')).toBeInTheDocument();
+    expect(within(breakdown).getByText('1.199 ₫')).toBeInTheDocument();
+    expect(screen.getByText(/tính theo đồng hồ trụ/)).toBeInTheDocument();
+  });
+
+  it('tab "Nhập tham số": gửi profile giờ Việt Nam, kWh đổi sang Wh', async () => {
+    const { seen, user } = setup();
+    await user.click(await screen.findByRole('tab', { name: 'Nhập tham số' }));
+    fireEvent.change(screen.getByLabelText('Bắt đầu (giờ Việt Nam)'), {
+      target: { value: '2026-12-02T21:00' },
+    });
+    fireEvent.change(screen.getByLabelText('Kết thúc (giờ Việt Nam)'), {
+      target: { value: '2026-12-03T07:00' },
+    });
+    await user.type(screen.getByLabelText('Điện năng (kWh)'), '30.5');
+    await user.click(await screen.findByRole('checkbox', { name: /VN — đồng giá/ }));
+    await user.click(screen.getByRole('button', { name: 'Giả lập' }));
+    await waitFor(() =>
+      expect(seen.find((r) => r.path.endsWith('/pricing/simulate'))?.body).toEqual({
+        source: {
+          profile: {
+            start: '2026-12-02T21:00:00+07:00',
+            end: '2026-12-03T07:00:00+07:00',
+            energy_wh: 30500,
+          },
+        },
+        tariffs: ['vn-dong-gia'],
+      }),
+    );
+  });
+
+  it('lỗi 409 của CSMS hiện thành câu dễ hiểu', async () => {
+    const { user } = setup({
+      [SIMULATE]: {
+        status: 409,
+        body: { error: 'tariff_not_priceable', detail: 'x', tariff: 'site:2' },
+      },
+    });
+    await user.click(
+      within(await screen.findByRole('row', { name: 'Phiên 41' })).getByRole('button', {
+        name: 'Chọn',
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Giả lập' }));
+    expect(await screen.findByText(/Bảng giá của trạm không phủ kín/)).toBeInTheDocument();
+  });
+
+  it('nút PDF gọi window.print, nút CSV lưu tệp; cả hai khoá khi chưa có kết quả', async () => {
+    const print = vi.fn();
+    vi.stubGlobal('print', print);
+    const blobs: Blob[] = [];
+    URL.createObjectURL = vi.fn((b: Blob) => {
+      blobs.push(b);
+      return 'blob:sim';
+    });
+    URL.revokeObjectURL = vi.fn();
+    const names: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      names.push(this.download);
+    });
+    const { user } = setup();
+    expect(screen.getByRole('button', { name: 'Xuất PDF' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Xuất CSV' })).toBeDisabled();
+    await user.click(
+      within(await screen.findByRole('row', { name: 'Phiên 41' })).getByRole('button', {
+        name: 'Chọn',
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Giả lập' }));
+    await screen.findByRole('row', { name: 'Kết quả Trạm Quận 1' });
+
+    await user.click(screen.getByRole('button', { name: 'Xuất PDF' }));
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+    expect(screen.getByText(/Xuất lúc/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Xuất CSV' }));
+    await waitFor(() =>
+      expect(names).toEqual([expect.stringMatching(/^gia-lap-gia_\d{12}\.csv$/)]),
+    );
+    // jsdom's Blob has no text(): read it like the revenue test does.
+    const text = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.readAsText(blobs[0]!);
+    });
+    expect(text).toContain('Trạm Quận 1,normal,2026-12-02T04:55:00.000Z');
+    expect(text).toContain('EU — đồng giá + phí theo phút,16008,0,29001,45009,1600,43409');
+  });
+});

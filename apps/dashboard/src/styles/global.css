@@ -1262,3 +1262,44 @@ textarea.input {
   height: 12px;
   border-radius: 3px;
 }
+
+/* T234 — Giả lập giá: xuất PDF bằng hộp in của trình duyệt. Ẩn menu, thanh trên, form và nút; giữ
+   tiêu đề in (giờ xuất), bảng so sánh, biểu đồ và bảng phân rã. */
+.print-only {
+  display: none;
+}
+.sim-results {
+  display: grid;
+  gap: var(--mantine-spacing-md);
+}
+.sim-breakdown + .sim-breakdown {
+  margin-top: var(--mantine-spacing-lg);
+}
+.sim-breakdown h3 {
+  margin: 0 0 var(--mantine-spacing-xs);
+  font-size: var(--mantine-font-size-md);
+}
+@media print {
+  .rail,
+  .topbar,
+  .no-print,
+  .page-header .page-action {
+    display: none !important;
+  }
+  .print-only {
+    display: block;
+  }
+  .print-title h1 {
+    margin: 0;
+    font-size: 18pt;
+  }
+  .main,
+  .mantine-AppShell-main {
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .sim-breakdown,
+  .sim-results .recharts-wrapper {
+    break-inside: avoid;
+  }
+}
