@@ -502,9 +502,7 @@ export const api = createApi({
       query: ({ id, action, reason, scope = 'operator' }) => ({
         url: `${scope}/v1/charge-points/${id}/${action}`,
         method: 'POST',
-        // The Operator route on main (T177) only accepts `note` (400 on any other key); T225 renames
-        // it to `reason`. Switch this to `{ reason }` in the PR that follows T225.
-        body: scope === 'operator' ? { note: reason } : { reason },
+        body: { reason },
       }),
       invalidatesTags: [
         'ChargePoint',

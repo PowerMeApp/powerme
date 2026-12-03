@@ -363,7 +363,7 @@ describe('T177 tạm ngừng / hoạt động lại (STM-3 #4 / #5)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(seen.find((r) => r.path.endsWith('/disable'))).toMatchObject({
       method: 'POST',
-      body: { note: 'Thay cáp súng 1' },
+      body: { reason: 'Thay cáp súng 1' },
     });
     expect(await screen.findByText('Đã tạm ngừng trụ PM-D1-HCM-0001.')).toBeInTheDocument();
   });
@@ -382,7 +382,7 @@ describe('T177 tạm ngừng / hoạt động lại (STM-3 #4 / #5)', () => {
     await user.type(dialog.getByLabelText(/Lý do/), 'Đã thay cáp');
     await user.click(dialog.getByRole('button', { name: 'Hoạt động lại' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(seen.find((r) => r.path.endsWith('/enable'))?.body).toEqual({ note: 'Đã thay cáp' });
+    expect(seen.find((r) => r.path.endsWith('/enable'))?.body).toEqual({ reason: 'Đã thay cáp' });
   });
 
   it('CSMS từ chối vì đang có phiên: hiện câu theo mã session_running, hộp thoại giữ nguyên', async () => {
