@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.16.0
+  version: 0.17.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -1683,11 +1683,17 @@ paths:
       tags: [sessions]
       operationId: getOperatorSession
       x-roles: [operator_staff]
-      x-status: console
-      x-source: 'GET /api/admin/sessions/{id} → ConsoleQueries.session'
-      x-owner: Trí
-      x-refs: [UC-OPS-05, FR-16, 'Table 7 #7']
-      summary: Chi tiết phiên — chuỗi meter, khoảng tạm dừng, bản ghi đối soát
+      x-status: implemented
+      x-source: 'operator-api/operator-sessions.ts (T221) → getOperatorSession + sessions/session-breakdown.ts'
+      x-owner: Khang
+      x-refs: [UC-OPS-05, FR-16, BR-P45, BR-P58]
+      summary: Chi tiết một phiên của trạm mình, kèm phân rã khung giờ (chỉ đọc, T221)
+      description: |
+        T221 (0.17.0). Chỉ phiên trên trạm của token (`operator_staff.site_id`, BR-P58); phiên ở trạm
+        khác hoặc không tồn tại đều 404 `not_found` (không lộ phiên có tồn tại hay không). Không lộ thêm
+        thông tin tài xế so với `GET /operator/v1/sessions` (không có `driver`, các lần sửa, điểm).
+        `meter_values` / `pauses` / `reconciliation_records` của `SessionDetail`: chưa có.
+        Mã id sai dạng hoặc có query → 400 `invalid_input`.
       parameters:
         - $ref: '#/components/parameters/sessionId'
       responses:
@@ -1695,7 +1701,8 @@ paths:
           description: Phiên
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/SessionDetail' }
+              schema: { $ref: '#/components/schemas/OperatorSessionDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -3391,6 +3398,9 @@ paths:
       x-owner: Khang
       x-refs: [UC-ADM-07, BR-P54]
       summary: Chi tiết một phiên + các lần sửa số tiền (chỉ đọc; admin không giải quyết phiên của operator)
+      description: |
+        T221 (0.17.0): thêm `segments`, `gross_vnd`, `rounding_vnd`, `credit_capped_vnd`
+        (`SessionBreakdown`), đọc từ dữ liệu đã chốt lúc quyết toán.
       parameters:
         - $ref: '#/components/parameters/sessionId'
       responses:
@@ -5145,6 +5155,73 @@ components:
               type: [string, 'null']
               enum: [session_not_billed, account_closed, fully_corrected, null]
             corrections: { type: array, items: { $ref: '#/components/schemas/CreditCorrection' } }
+        - $ref: '#/components/schemas/SessionBreakdown'
+    OperatorSessionDetail:
+      description: |
+        T221: `SessionListItem` + trạm + tổng đã sửa + giờ trụ + phân rã khung giờ. Không có `driver`,
+        `corrections`, `points_earned`, `correctable_vnd`, `correction_blocked_reason` của admin.
+      allOf:
+        - $ref: '#/components/schemas/SessionListItem'
+        - type: object
+          required: [site_id, site_name, corrected_vnd, cp_started_at, cp_stopped_at]
+          properties:
+            site_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
+            site_name: { type: [string, 'null'] }
+            corrected_vnd: { type: integer, minimum: 0, description: 'Σ các lần sửa (session_correction)' }
+            cp_started_at: { $ref: '#/components/schemas/Timestamp' }
+            cp_stopped_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
+        - $ref: '#/components/schemas/SessionBreakdown'
+      example:
+        id: '812'
+        transaction_no: 41
+        charge_point_id: '9'
+        serial_number: RH-D1-0009
+        connector_no: 1
+        id_tag: APP-7F3A
+        origin: app_qr
+        payment_mode: csms_billed
+        status: reconciled
+        started_at: '2026-12-03T04:30:00.000Z'
+        ended_at: '2026-12-03T05:30:00.000Z'
+        meter_start_wh: 1000
+        meter_stop_wh: 3000
+        energy_wh: 2000
+        stop_reason: Remote
+        delivered_offline: false
+        debit_vnd: 8400
+        site_id: '3'
+        site_name: Trạm Quận 7
+        corrected_vnd: 0
+        cp_started_at: '2026-12-03T04:30:00.000Z'
+        cp_stopped_at: '2026-12-03T05:30:00.000Z'
+        segments:
+          - { label: normal, from: '2026-12-03T04:30:00.000Z', to: '2026-12-03T05:00:00.000Z', energy_wh: 800, price_per_kwh_vnd: 3000, amount_vnd: 2400 }
+          - { label: peak, from: '2026-12-03T05:00:00.000Z', to: '2026-12-03T05:30:00.000Z', energy_wh: 1200, price_per_kwh_vnd: 5000, amount_vnd: 6000 }
+        gross_vnd: 8400
+        rounding_vnd: 0
+        credit_capped_vnd: 0
+    SessionBreakdown:
+      description: |
+        T221 — phân rã tiền phiên theo khung giờ, đọc từ `session_tariff_segments` / `charging_statements`
+        đã chốt lúc quyết toán (không tính lại giá). Chưa quyết toán → `segments: []` và ba số `null`.
+        Bất biến: `Σ segments[].amount_vnd + rounding_vnd − credit_capped_vnd = debit_vnd` (số đã trừ).
+      type: object
+      required: [segments, gross_vnd, rounding_vnd, credit_capped_vnd]
+      properties:
+        segments: { type: array, items: { $ref: '#/components/schemas/SessionTariffSegment' } }
+        gross_vnd: { type: [integer, 'null'], description: 'Tiền cả phiên làm tròn một lần (BR-P45), trước khi giới hạn theo credit' }
+        rounding_vnd: { type: [integer, 'null'], description: 'gross_vnd − Σ segments[].amount_vnd; có thể âm, độ lớn không quá số dòng' }
+        credit_capped_vnd: { type: [integer, 'null'], description: 'gross_vnd − số đã trừ: phần không trừ vì khoản giữ / số dư không đủ; phiên thường = 0' }
+    SessionTariffSegment:
+      type: object
+      required: [label, from, to, energy_wh, price_per_kwh_vnd, amount_vnd]
+      properties:
+        label: { type: string, enum: [off_peak, normal, peak], description: tariff_periods.band }
+        from: { $ref: '#/components/schemas/Timestamp' }
+        to: { $ref: '#/components/schemas/Timestamp' }
+        energy_wh: { type: integer, minimum: 0 }
+        price_per_kwh_vnd: { type: integer, minimum: 0 }
+        amount_vnd: { type: integer, minimum: 0, description: 'round_half_up(exact_amount_milli_vnd / 1000), làm tròn riêng từng dòng' }
     CreditCorrectionRequest:
       type: object
       additionalProperties: false

@@ -1156,6 +1156,11 @@ describeDb('BE-22 driver charges and credit over HTTP, real OCPP and dedicated P
     await meter(meterStop);
     const payable = mode.mode === 'timed' ? 2500 : 490000;
     await oneStatement(id, payable);
+    // T221: phiên giới hạn theo credit vẫn giữ bất biến Σ dòng + rounding − credit_capped = số đã trừ.
+    const statement = (await call('GET', `/sessions/${id}/statement`)).body;
+    const lines = statement.segments.reduce((sum: number, s: any) => sum + s.amount_vnd, 0);
+    expect(lines + statement.rounding_vnd - statement.credit_capped_vnd).toBe(payable);
+    expect(statement.gross_vnd - statement.credit_capped_vnd).toBe(payable);
     expect(stopCount).toBe(before + 1);
     expect((await call('GET', '/credit')).body).toMatchObject({
       balance_vnd: 500000 - payable,
@@ -1272,6 +1277,24 @@ describeDb('BE-22 driver charges and credit over HTTP, real OCPP and dedicated P
       reason: 'Remote',
     });
     await oneStatement(id, 600);
+    // T221: statement phân rã đúng hai khung đã chốt lúc quyết toán, mỗi dòng = Wh × giá của khung.
+    const statement = (await call('GET', `/sessions/${id}/statement`)).body;
+    expect(statement.segments).toEqual([
+      expect.objectContaining({
+        label: 'normal',
+        energy_wh: 100,
+        price_per_kwh_vnd: 1000,
+        amount_vnd: 100,
+      }),
+      expect.objectContaining({
+        label: 'peak',
+        energy_wh: 100,
+        price_per_kwh_vnd: 5000,
+        amount_vnd: 500,
+      }),
+    ]);
+    expect(statement.segments[0].to).toBe(statement.segments[1].from);
+    expect(statement).toMatchObject({ gross_vnd: 600, rounding_vnd: 0, credit_capped_vnd: 0 });
   });
 
   async function tierBoundary(boundary: Date) {

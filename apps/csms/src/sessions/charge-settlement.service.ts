@@ -24,6 +24,7 @@ import {
 import { ChargePolicy, validateChargePolicy } from './charge-start-policy.js';
 import { availableCreditSql } from './credit-availability.js';
 import { chargeTransaction } from './charge-sql.js';
+import { allocateAmounts, grossOf, splitByWindows, type PricedSession } from './pricing-core.js';
 import {
   meteredCostBounds,
   scaledInteger,
@@ -64,25 +65,6 @@ type PricingTimeline = { start: Date; end: Date } & (
   | { clock: 'cp_offset'; offsetMs: number; epoch: number | null; liveFrames: number }
   | { clock: 'csms'; reason: string }
 );
-
-interface PricedSegment {
-  tariffId: string;
-  start: Date;
-  end: Date;
-  energy: bigint;
-  numerator: bigint;
-}
-
-/** Các phần giá của phiên, kèm số biên khung giá phải nội suy số đo (0 = không biên nào). */
-interface PricedSession {
-  segments: PricedSegment[];
-  interpolated: number;
-  maxGapMs: number;
-}
-
-function settlementGross(segments: PricedSegment[]): bigint {
-  return (segments.reduce((sum, segment) => sum + segment.numerator, 0n) + 500n) / 1000n;
-}
 
 @Injectable()
 export class ChargeSettlementService {
@@ -271,7 +253,7 @@ export class ChargeSettlementService {
     });
     const priced = await this.pricedSegments(c, session, timeline);
     if (!priced) return null;
-    const amount = settlementGross(priced.segments);
+    const amount = grossOf(priced.segments);
     return amount <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(amount) : null;
   }
 
@@ -508,7 +490,7 @@ export class ChargeSettlementService {
       const priced = await this.pricedSegments(c, session, timeline);
       if (!priced) return pending('tariff_coverage_or_boundary_meter_required');
       const { segments } = priced;
-      const gross = settlementGross(segments);
+      const gross = grossOf(segments);
       if (gross > BigInt(Number.MAX_SAFE_INTEGER)) return pending('amount_out_of_range');
       if (!account) return pending('credit_account_missing');
       if (
@@ -549,12 +531,8 @@ export class ChargeSettlementService {
         sessionId,
         Number(points),
       );
-      let cumulative = 0n;
-      let allocated = 0n;
-      for (const segment of segments) {
-        cumulative += segment.numerator;
-        const grossRounded = (cumulative + 500n) / 1000n;
-        const rounded = grossRounded > amount ? amount : grossRounded;
+      const parts = allocateAmounts(segments, amount);
+      for (const [i, segment] of segments.entries()) {
         await c.query(
           `INSERT INTO session_tariff_segments(session_id,tariff_period_id,segment_start,
           segment_end,energy_wh,amount_vnd,exact_amount_milli_vnd) VALUES($1,$2,$3,$4,$5,$6,$7)`,
@@ -564,11 +542,10 @@ export class ChargeSettlementService {
             segment.start,
             segment.end,
             segment.energy.toString(),
-            (rounded - allocated).toString(),
+            parts[i]!.toString(),
             segment.numerator.toString(),
           ],
         );
-        allocated = rounded;
       }
       await c.query(
         `UPDATE sessions SET total_cost_vnd=$2,priced_clock=$3,priced_ended_at=$4,updated_at=now()
@@ -728,65 +705,29 @@ export class ChargeSettlementService {
       return undefined;
     if (timeline.clock === 'csms') return this.receiptSegment(c, session, timeline);
     const offsetMs = timeline.clock === 'cp_offset' ? timeline.offsetMs : 0;
-    const rows = await this.tariffWindows(c, session.operator_id, start, end, session.site_id);
-    let cursor = start.getTime();
-    let previous = BigInt(session.meter_start_wh);
-    const stop = BigInt(session.meter_stop_wh!);
-    const result: PricedSegment[] = [];
-    let points: MeterPoint[] | undefined;
-    let interpolated = 0;
-    let maxGapMs = 0;
-    for (const tariff of rows) {
-      const left = Math.max(start.getTime(), tariff.starts.getTime());
-      const right = Math.min(end.getTime(), tariff.ends.getTime());
-      if (right < left || (right === left && start.getTime() !== end.getTime())) continue;
-      if (left !== cursor) return undefined;
-      let meter: bigint;
-      if (right === end.getTime()) meter = stop;
-      else {
-        // Số đo tại biên, theo thứ tự ưu tiên: bằng chứng của operator → mẫu công tơ đúng biên →
-        // nội suy tuyến tính giữa hai số đo kề biên (quyết định 17/11: không giữ phiên vì thiếu mẫu).
-        const evidence = (
-          await c.query<{ meter_wh: string }>(
-            `SELECT meter_wh FROM charge_tariff_boundary_evidence
-          WHERE session_id=$1 AND boundary_at=$2 AND pricing_clock=$3`,
-            [session.id, new Date(right), clock],
-          )
-        ).rows[0];
-        if (evidence) meter = BigInt(evidence.meter_wh);
-        else {
-          points ??= await this.meterPoints(c, session, start, end, offsetMs);
-          const reading = meterAt(points, right);
-          if (!reading || !Number.isFinite(reading.wh)) return undefined;
-          meter = BigInt(Math.round(reading.wh));
-          if (reading.gapMs) {
-            interpolated++;
-            maxGapMs = Math.max(maxGapMs, reading.gapMs);
-          }
-        }
-        // Làm tròn Wh tại biên và chuỗi đo không đơn điệu không được làm một phần âm hay vượt
-        // meterStop: tổng các phần luôn đúng bằng điện năng của phiên (BR-P45 làm tròn tiền một lần).
-        if (meter < previous) meter = previous;
-        if (meter > stop) meter = stop;
-      }
-      const energy = meter - previous;
-      result.push({
-        tariffId: tariff.id,
-        start: new Date(left),
-        end: new Date(right),
-        energy,
-        numerator: energy * BigInt(tariff.price),
-      });
-      previous = meter;
-      cursor = right;
+    const windows = await this.tariffWindows(c, session.operator_id, start, end, session.site_id);
+    // Một cửa sổ thì không có biên bên trong: không cần bằng chứng hay chuỗi số đo (T221).
+    const boundaryEvidence = new Map<number, bigint>();
+    let points: MeterPoint[] = [];
+    if (windows.length > 1) {
+      const { rows } = await c.query<{ boundary_at: Date; meter_wh: string }>(
+        `SELECT boundary_at,meter_wh FROM charge_tariff_boundary_evidence
+         WHERE session_id=$1 AND pricing_clock=$2`,
+        [session.id, clock],
+      );
+      for (const row of rows) boundaryEvidence.set(row.boundary_at.getTime(), BigInt(row.meter_wh));
+      points = await this.meterPoints(c, session, start, end, offsetMs);
     }
-    if (
-      !result.length ||
-      cursor !== end.getTime() ||
-      result.reduce((sum, portion) => sum + portion.energy, 0n) !== BigInt(session.energy_wh!)
-    )
-      return undefined;
-    return { segments: result, interpolated, maxGapMs };
+    return splitByWindows({
+      start,
+      end,
+      meterStartWh: BigInt(session.meter_start_wh),
+      meterStopWh: BigInt(session.meter_stop_wh!),
+      energyWh: BigInt(session.energy_wh!),
+      windows,
+      boundaryEvidence,
+      meterPoints: points,
+    });
   }
   async tariffWindows(
     c: PoolClient,

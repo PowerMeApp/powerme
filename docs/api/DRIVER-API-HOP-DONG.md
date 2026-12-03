@@ -37,6 +37,9 @@ file_available}`, chỉ ở GET {id}); thêm `POST /billing/top-ups/{id}/invoice
 `GET /billing/e-invoices/file?t=…` (trình duyệt mở, không JWT) — xem §2, §7 và §14 bước 7.
 **T162 (29/11/2026, OpenAPI 0.23.0, WP5 — Khang):** đóng tài khoản (UC-ACC-02, WF-02 D6):
 `GET /me/account/close-preview`, `POST /me/account/close {waive_balance?}` — xem §6 (cuối) và §7.
+**T221 (03/12/2026, OpenAPI 0.29.0, WP5 — Khang):** `GET /sessions/{id}/statement` trả thêm phân rã
+khung giờ (`segments[]`), `gross_vnd`, `rounding_vnd`, `credit_capped_vnd`, các lần sửa tiền, chuỗi số đo
+và thông tin phiên; trường cũ giữ nguyên — xem §12a.
 
 **T148 sync main (25/11/2026, chuẩn bị PR; chưa staging):** quyết toán RFID online có chủ và
 `csms_billed` dùng chung ledger/loyalty sau đối soát; không cần intent/xe mặc định.
@@ -418,6 +421,59 @@ available dương. Không biến chi phí chưa biết thành tiền giữ. [RFI
   limit T151).
 
 Id của tài xế khác, key của tài xế khác và id không tồn tại đều trả 404 `not_found` như nhau.
+
+### 12a. T221 — bảng kê có phân rã khung giờ (OpenAPI 0.29.0)
+
+`GET /sessions/{id}/statement` giữ mọi trường cũ và điều kiện cũ (chưa quyết toán hoặc phiên của tài
+xế khác → 404). Mọi số đọc từ dữ liệu đã chốt lúc quyết toán (`session_tariff_segments`,
+`charging_statements`), **không tính lại giá**: sửa biểu giá sau đó không đổi bảng kê.
+
+| Trường | Ý nghĩa / nguồn |
+|---|---|
+| `started_at`, `stopped_at` | giờ CSMS nhận start / stop (như `GET /sessions`) |
+| `stop_reason` | lý do dừng trụ báo (OCPP), có thể `null` |
+| `site {id, name}`, `charge_point_display_code`, `connector_no` | trạm, mã in trên trụ, số súng |
+| `vehicle {id, label}` | xe của phiên; `label` = biển số (cùng nguồn `vehicle_label` của `GET /sessions`); phiên không gắn xe (RFID) → `null` |
+| `segments[] {label, from, to, energy_wh, price_per_kwh_vnd, amount_vnd}` | một dòng mỗi phần phiên nằm trong một khung giá, sắp theo `from`; `label` = `off_peak` / `normal` / `peak` (app tự dịch); phiên qua nửa đêm có hai dòng cùng `label` |
+| `gross_vnd` | tiền cả phiên làm tròn **một lần** trên tổng (BR-P45), trước khi giới hạn theo credit |
+| `rounding_vnd` | `gross_vnd − Σ segments[].amount_vnd`; có thể âm, độ lớn không quá số dòng |
+| `credit_capped_vnd` | `gross_vnd − amount_vnd`: phần không trừ vì khoản giữ / số dư khả dụng không đủ lúc quyết toán; phiên thường = 0 |
+| `adjustments[] {id, amount_vnd, created_at}` | các lần Admin sửa tiền phiên (T151, `session_correction`, số dương = trả lại); không đổi các số ở trên. Không có ghi chú của Admin (nội bộ, Admin xem ở chi tiết phiên; lịch sử credit cũng không trả) |
+| `pricing_note` | một câu cho tài xế khi cả phiên tính theo một khung vì đồng hồ trụ không tin được; còn lại `null` |
+| `meter_values[] {at, wh}` | số công tơ tích luỹ của phiên (Wh, số nguyên) theo giờ đã dùng để tính giá, tối đa 200 điểm lấy mẫu đều, giữ điểm đầu và cuối; chỉ để vẽ biểu đồ |
+
+`segments[].amount_vnd` = điện × giá của chính dòng, **làm tròn riêng từng dòng**
+(`round_half_up(exact_amount_milli_vnd / 1000)`). Dòng quyết toán trước khi có cột
+`exact_amount_milli_vnd` dùng `amount_vnd` đã lưu của dòng.
+
+Bất biến: `Σ segments[].amount_vnd + rounding_vnd − credit_capped_vnd = amount_vnd` (số đã trừ).
+
+```json
+{
+  "session_id": "812", "driver_id": "41", "energy_wh": 2000, "amount_vnd": 8400,
+  "earned_points": 8, "debit_id": "5120", "loyalty_entry_id": "733",
+  "created_at": "2026-12-03T05:31:02.114Z",
+  "started_at": "2026-12-03T04:30:00.000Z", "stopped_at": "2026-12-03T05:30:00.000Z",
+  "stop_reason": "Remote",
+  "site": { "id": "3", "name": "Trạm Quận 7" },
+  "charge_point_display_code": "Q7-01", "connector_no": 1,
+  "vehicle": { "id": "17", "label": "51K-123.45" },
+  "segments": [
+    { "label": "normal", "from": "2026-12-03T04:30:00.000Z", "to": "2026-12-03T05:00:00.000Z",
+      "energy_wh": 800, "price_per_kwh_vnd": 3000, "amount_vnd": 2400 },
+    { "label": "peak", "from": "2026-12-03T05:00:00.000Z", "to": "2026-12-03T05:30:00.000Z",
+      "energy_wh": 1200, "price_per_kwh_vnd": 5000, "amount_vnd": 6000 }
+  ],
+  "gross_vnd": 8400, "rounding_vnd": 0, "credit_capped_vnd": 0,
+  "adjustments": [],
+  "pricing_note": null,
+  "meter_values": [
+    { "at": "2026-12-03T04:30:00.000Z", "wh": 1000 },
+    { "at": "2026-12-03T05:00:00.000Z", "wh": 1800 },
+    { "at": "2026-12-03T05:30:00.000Z", "wh": 3000 }
+  ]
+}
+```
 
 ## 13. BE-34 — quản lý xe (cho Sơn, màn hình 13 Profile & Vehicles)
 
