@@ -268,7 +268,7 @@ describe('QA-23 sửa thông số trụ (chỉ quản lý)', () => {
     await user.click(dialog.getByRole('button', { name: 'Lưu thông số' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(seen.find((r) => r.method === 'PUT')?.body).toEqual({
-      reason: 'Thay súng 2',
+      // `reason` is held back until T227 (the specs route on main rejects unknown keys).
       rated_power_kw: 120,
       connectors: [
         { connector_no: 1, connector_type: 'ccs2', max_power_kw: 60 },
