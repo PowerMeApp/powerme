@@ -520,9 +520,7 @@ export const api = createApi({
       ChargePointSpecs,
       { id: string; body: ChargePointSpecsInput }
     >({
-      // The specs route on main rejects unknown keys (400), so `reason` is held back until T227
-      // adds it; the dialog already requires it. Send the whole body in the PR that follows T227.
-      query: ({ id, body: { reason: _reason, ...body } }) => ({
+      query: ({ id, body }) => ({
         url: `operator/v1/charge-points/${id}/specs`,
         method: 'PUT',
         body,
