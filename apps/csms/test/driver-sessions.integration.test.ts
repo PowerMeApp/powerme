@@ -306,6 +306,92 @@ describeDb('T146 owned sessions over real HTTP/JWT and isolated PostgreSQL', () 
     expect(stopped.started_at).toBe('2026-11-23T01:00:00.000Z');
     expect(stopped.stopped_at).toBe('2026-11-23T02:00:00.000Z');
   });
+  it('T222 filters dates/site/vehicle without changing active or owner semantics', async () => {
+    const all = await call('/sessions?page_size=100');
+    const siteId = all.body.items[0].site_id;
+    const filters = {
+      site_id: siteId,
+      vehicle_id: vehicle,
+      from: '2026-11-23T01:00:00Z',
+      to: '2026-11-23T01:00:00.001Z',
+      page_size: '100',
+    };
+    for (const [key, value] of Object.entries(filters)) {
+      const result = await call('/sessions?' + new URLSearchParams({ [key]: value }));
+      expect(result.status).toBe(200);
+      expect(result.body.total).toBeGreaterThan(0);
+    }
+    const result = await call('/sessions?' + new URLSearchParams(filters));
+    expect(result.status).toBe(200);
+    expect(
+      result.body.items.every((x: any) => x.vehicle_id === vehicle && x.site_id === siteId),
+    ).toBe(true);
+    const equivalent = await call(
+      '/sessions?' + new URLSearchParams({ ...filters, from: '2026-11-23T08:00:00+07:00' }),
+    );
+    expect(equivalent.body).toEqual(result.body);
+    expect((await call('/sessions?to=2026-11-23T01:00:00Z')).body.total).toBe(0);
+    expect((await call('/sessions?vehicle_id=' + foreignVehicle)).body.total).toBe(0);
+    expect((await call('/sessions?site_id=999999')).body.total).toBe(0);
+    const active = await call('/sessions?' + new URLSearchParams({ ...filters, view: 'active' }));
+    expect(active.body.items.map((x: any) => x.session_id)).not.toContain(
+      sessions['app-orphaned-meter-back'],
+    );
+    const beyond = await call('/sessions?' + new URLSearchParams({ ...filters, page: '100' }));
+    expect(beyond.body).toMatchObject({ total: result.body.total, items: [] });
+  });
+  it.each([
+    'from=2026-99-01T00:00:00Z',
+    'from=2026-02-29T00:00:00Z',
+    'from=0000-01-01T00:00:00Z',
+    'from=2026-12-01',
+    'from=2026-12-01T24:00:00Z',
+    'from=2026-12-01T00:00:00',
+    'from=2026-12-01T00:00:00Z&to=2026-12-01T00:00:00Z',
+    'from=2026-12-02T00:00:00Z&to=2026-12-01T00:00:00Z',
+    'site_id=0',
+    'site_id=9223372036854775808',
+    'vehicle_id=1&vehicle_id=2',
+  ])('T222 invalid HTTP filter %s is 400', async (query) => {
+    expect((await call('/sessions?' + query)).status).toBe(400);
+  });
+  it('T222 history is owner-only, stable, filtered, paged and hides internal notes and actors', async () => {
+    const id = sessions['rfid-active']!;
+    const path = '/sessions/' + id + '/status-history';
+    expect((await call(path)).body).toMatchObject({ items: [], total: 0 });
+    await q(
+      `INSERT INTO session_status_history(session_id,from_status,to_status,event,actor,note,occurred_at) VALUES($1,'active','active','UNATTRIBUTED_CLOSED','123','private operator email','2026-12-01T01:00:00Z'),($1,'active','stopping','STOP_REQUESTED','456','internal','2026-12-01T01:00:00Z')`,
+      [id],
+    );
+    const result = await call(path + '?page_size=1');
+    expect(result.status).toBe(200);
+    expect(result.body.total).toBe(2);
+    expect(result.body.items[0]).toMatchObject({ event: 'STOP_REQUESTED' });
+    expect(result.body.items[0]).not.toHaveProperty('note');
+    expect(result.body.items[0]).not.toHaveProperty('actor');
+    expect(
+      (await call(path + '?event=UNATTRIBUTED_CLOSED&from_status=active&to_status=active')).body
+        .total,
+    ).toBe(1);
+    expect((await call(path + '?page=9')).body).toMatchObject({ items: [], total: 2 });
+    expect((await call(path + '?from=2026-12-01T01:00:00Z')).body.total).toBe(2);
+    expect((await call(path + '?to=2026-12-01T01:00:00Z')).body.total).toBe(0);
+    expect((await call(path, { auth: null })).status).toBe(401);
+    expect((await call(path, { auth: await jwt(admin, { role: 'admin' }) })).status).toBe(403);
+    expect((await call('/sessions/' + sessions['foreign'] + '/status-history?bad=1')).status).toBe(
+      404,
+    );
+    expect((await call('/sessions/999999/status-history')).status).toBe(404);
+    expect((await call('/sessions/0/status-history')).status).toBe(400);
+    for (const query of [
+      'bad=1',
+      'event=x&event=x',
+      'page=0',
+      'to_status=bogus',
+      'from=2026-02-30T00:00:00Z',
+    ])
+      expect((await call(path + '?' + query)).status).toBe(400);
+  });
   it('active view excludes stopped and terminal states but includes open review/pending/stopping', async () => {
     const r = await call('/sessions?view=active&page_size=100');
     expect(r.status).toBe(200);

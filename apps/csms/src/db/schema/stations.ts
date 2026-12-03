@@ -253,6 +253,36 @@ export const connectors = pgTable(
  * so với bảng OCPP được ghi và gắn cờ `unexpected_transition` (T13).
  * connector_no = 0 là sự kiện toàn trụ → connector_id NULL.
  */
+export const connectorAdminEvents = pgTable(
+  'connector_admin_events',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    connectorId: bigint('connector_id', { mode: 'number' })
+      .notNull()
+      .references(() => connectors.id),
+    kind: text('kind', { enum: ['suspend', 'resume', 'specs_change'] }).notNull(),
+    before: jsonb('before').notNull(),
+    after: jsonb('after').notNull(),
+    actorUserId: bigint('actor_user_id', { mode: 'number' })
+      .notNull()
+      .references(() => users.id),
+    reason: text('reason').notNull(),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('connector_admin_events_history_idx').on(t.connectorId, t.id.desc()),
+    index('connector_admin_events_actor_idx').on(t.actorUserId),
+    check(
+      'connector_admin_events_kind_check',
+      sql`${t.kind} IN ('suspend','resume','specs_change')`,
+    ),
+    check(
+      'connector_admin_events_reason_check',
+      sql`char_length(btrim(${t.reason})) BETWEEN 1 AND 500`,
+    ),
+  ],
+);
+
 export const connectorStatusEvents = pgTable(
   'connector_status_events',
   {

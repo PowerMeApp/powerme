@@ -556,11 +556,17 @@ export function createStation(options = {}) {
           await setStatus(gun, idleStatus(gun));
         }
         if (row.outcome && net.state === 'online') {
-          const { number, gun, outcome, at } = row;
+          const { number, gun, outcome, at, cancelActionId } = row;
           const reply = await client.call('DataTransfer', {
             vendorId: 'vn.powerme.reservation',
             messageId: 'Outcome',
-            data: JSON.stringify({ number, gun, outcome, at }),
+            data: JSON.stringify({
+              number,
+              gun,
+              outcome,
+              at,
+              ...(cancelActionId ? { cancelActionId } : {}),
+            }),
           });
           if (reply.status === 'Accepted') book.acknowledge(number);
         }

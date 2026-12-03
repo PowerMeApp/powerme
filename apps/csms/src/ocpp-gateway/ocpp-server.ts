@@ -354,7 +354,7 @@ export class OcppServer implements OnApplicationBootstrap, OnApplicationShutdown
       if (call.action === 'BootNotification') {
         setImmediate(() => {
           void this.registry
-            .syncAvailability(conn.chargePointId, conn.identity, 'disabled', null, conn.epoch)
+            .syncAvailability(conn.chargePointId, conn.identity, 'boot', null, conn.epoch)
             .catch((error: unknown) =>
               this.logger.error(`T225 availability sync failed: ${String(error)}`),
             );

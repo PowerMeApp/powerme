@@ -17,3 +17,4 @@ export type * from './api/billing.js';
 export type * from './api/vehicleModels.js';
 export type * from './api/chargePointModels.js';
 export type * from './api/catalogImport.js';
+export type * from './api/pricingSimulator.js';

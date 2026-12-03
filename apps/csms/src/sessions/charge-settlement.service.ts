@@ -24,7 +24,13 @@ import {
 import { ChargePolicy, validateChargePolicy } from './charge-start-policy.js';
 import { availableCreditSql } from './credit-availability.js';
 import { chargeTransaction } from './charge-sql.js';
-import { allocateAmounts, grossOf, splitByWindows, type PricedSession } from './pricing-core.js';
+import {
+  allocateAmounts,
+  grossOf,
+  splitByWindows,
+  type PricedSession,
+  type TariffSource,
+} from './pricing-core.js';
 import {
   meteredCostBounds,
   scaledInteger,
@@ -637,28 +643,19 @@ export class ChargeSettlementService {
     c: PoolClient,
     session: BillableSession,
     timeline: PricingTimeline,
+    source: TariffSource,
   ): Promise<PricedSession | undefined> {
-    const { rows } = await c.query<{ id: string; price: string }>(
-      `SELECT t.id,t.price_per_kwh_vnd AS price
-       FROM tariff_periods t
-       CROSS JOIN (SELECT ($2::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day) d
-       WHERE t.operator_id=$1 AND ${tariffScope('$3::bigint', 'd.day')}
-         AND ((d.day+t.time_start) AT TIME ZONE 'Asia/Ho_Chi_Minh') <= $2
-         AND ((d.day+t.time_end) AT TIME ZONE 'Asia/Ho_Chi_Minh') > $2
-       LIMIT 2`,
-      [session.operator_id, timeline.start, session.site_id],
-    );
-    // Không có hoặc có hai khung giá cùng lúc là lỗi cấu hình giá, không phải lỗi đồng hồ.
-    if (rows.length !== 1) return undefined;
+    const tariff = await source.receipt(c, timeline.start);
+    if (!tariff) return undefined;
     const energy = BigInt(session.energy_wh!);
     return {
       segments: [
         {
-          tariffId: rows[0]!.id,
+          tariffId: tariff.id,
           start: timeline.start,
           end: timeline.end,
           energy,
-          numerator: energy * BigInt(rows[0]!.price),
+          numerator: energy * BigInt(tariff.price),
         },
       ],
       interpolated: 0,
@@ -694,6 +691,7 @@ export class ChargeSettlementService {
     c: PoolClient,
     session: BillableSession,
     timeline: PricingTimeline,
+    source: TariffSource = this.stationTariffSource(session.operator_id, session.site_id),
   ): Promise<PricedSession | undefined> {
     const { start, end, clock } = timeline;
     if (
@@ -703,19 +701,22 @@ export class ChargeSettlementService {
       end.getTime() - start.getTime() > 366 * 86400000
     )
       return undefined;
-    if (timeline.clock === 'csms') return this.receiptSegment(c, session, timeline);
+    if (timeline.clock === 'csms') return this.receiptSegment(c, session, timeline, source);
     const offsetMs = timeline.clock === 'cp_offset' ? timeline.offsetMs : 0;
-    const windows = await this.tariffWindows(c, session.operator_id, start, end, session.site_id);
+    const windows = await source.windows(c, start, end);
     // Một cửa sổ thì không có biên bên trong: không cần bằng chứng hay chuỗi số đo (T221).
     const boundaryEvidence = new Map<number, bigint>();
     let points: MeterPoint[] = [];
     if (windows.length > 1) {
-      const { rows } = await c.query<{ boundary_at: Date; meter_wh: string }>(
-        `SELECT boundary_at,meter_wh FROM charge_tariff_boundary_evidence
-         WHERE session_id=$1 AND pricing_clock=$2`,
-        [session.id, clock],
-      );
-      for (const row of rows) boundaryEvidence.set(row.boundary_at.getTime(), BigInt(row.meter_wh));
+      if (source.boundaryEvidence) {
+        const { rows } = await c.query<{ boundary_at: Date; meter_wh: string }>(
+          `SELECT boundary_at,meter_wh FROM charge_tariff_boundary_evidence
+           WHERE session_id=$1 AND pricing_clock=$2`,
+          [session.id, clock],
+        );
+        for (const row of rows)
+          boundaryEvidence.set(row.boundary_at.getTime(), BigInt(row.meter_wh));
+      }
       points = await this.meterPoints(c, session, start, end, offsetMs);
     }
     return splitByWindows({
@@ -729,6 +730,78 @@ export class ChargeSettlementService {
       meterPoints: points,
     });
   }
+
+  /**
+   * Bảng giá thật của một trạm làm `TariffSource`: cửa sổ = `tariffWindows`, giờ CSMS = khung có hiệu
+   * lực tại `at` (T134). Mặc định của quyết toán: trạm của phiên, có bằng chứng biên.
+   */
+  stationTariffSource(
+    operatorId: string,
+    siteId: string | null,
+    boundaryEvidence = true,
+  ): TariffSource {
+    return {
+      boundaryEvidence,
+      windows: (c, start, end) => this.tariffWindows(c, operatorId, start, end, siteId),
+      receipt: async (c, at) => {
+        const { rows } = await c.query<{ id: string; price: string }>(
+          `SELECT t.id,t.price_per_kwh_vnd AS price
+           FROM tariff_periods t
+           CROSS JOIN (SELECT ($2::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day) d
+           WHERE t.operator_id=$1 AND ${tariffScope('$3::bigint', 'd.day')}
+             AND ((d.day+t.time_start) AT TIME ZONE 'Asia/Ho_Chi_Minh') <= $2
+             AND ((d.day+t.time_end) AT TIME ZONE 'Asia/Ho_Chi_Minh') > $2
+           LIMIT 2`,
+          [operatorId, at, siteId],
+        );
+        // Không có hoặc có hai khung giá cùng lúc là lỗi cấu hình giá, không phải lỗi đồng hồ.
+        return rows.length === 1 ? rows[0] : undefined;
+      },
+    };
+  }
+
+  /**
+   * T234 — tính giá một phiên đã dừng theo `source`, CHỈ ĐỌC (không khoá, không ghi): cùng trục giờ
+   * (`pricingTimeline`), cùng chuỗi số đo và `splitByWindows` như quyết toán. Mặc định `source` là
+   * bảng giá trạm của phiên → đúng các phần quyết toán đã chốt. null = không có phiên hoặc phiên chưa
+   * dừng đủ số liệu; `priced` undefined = bảng giá không phủ kín / chồng trên trục giờ.
+   */
+  async priceStoppedSession(
+    c: PoolClient,
+    sessionId: number,
+    source?: TariffSource,
+  ): Promise<{
+    energyWh: bigint;
+    timeline: { clock: 'cp' | 'cp_offset' | 'csms'; start: Date; end: Date };
+    priced: PricedSession | undefined;
+  } | null> {
+    const session = (
+      await c.query<BillableSession>(
+        `SELECT s.*, st.operator_id,st.id AS site_id FROM sessions s
+       JOIN charge_points cp ON cp.id=s.charge_point_id JOIN sites st ON st.id=cp.site_id
+       WHERE s.id=$1`,
+        [sessionId],
+      )
+    ).rows[0];
+    if (
+      !session ||
+      !session.received_stopped_at ||
+      session.meter_stop_wh === null ||
+      session.energy_wh === null
+    )
+      return null;
+    const timeline = await this.pricingTimeline(c, {
+      ...session,
+      received_stopped_at: session.received_stopped_at,
+      meter_stop_wh: session.meter_stop_wh,
+    });
+    return {
+      energyWh: BigInt(session.energy_wh),
+      timeline: { clock: timeline.clock, start: timeline.start, end: timeline.end },
+      priced: await this.pricedSegments(c, session, timeline, source),
+    };
+  }
+
   async tariffWindows(
     c: PoolClient,
     operatorId: string,

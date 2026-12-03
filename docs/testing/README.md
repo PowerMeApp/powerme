@@ -4,6 +4,8 @@
 
 `report5-test-cases.csv` là danh sách 119 test case của Report 5, chép từ
 `Report5_Test Report - PowerMe.xlsx` trên Drive, **bản 10/11/2026**.
+Thêm 03/12/2026 (T213): 6 ca `TC-F14-14` … `TC-F14-19` chép từ
+`Report5_Test Cases - PowerMe v2.xlsx` (bản 01/12/2026).
 
 | Cột | Ý nghĩa |
 |---|---|

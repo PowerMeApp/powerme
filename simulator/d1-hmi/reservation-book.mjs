@@ -28,8 +28,9 @@ export class ReservationBook {
     this.save();
     return true;
   }
-  finish(row, outcome, at) {
-    Object.assign(row, { outcome, at });
+  finish(row, outcome, at, cancelActionId) {
+    if (row.outcome) return;
+    Object.assign(row, { outcome, at, ...(cancelActionId ? { cancelActionId } : {}) });
     this.save();
   }
   checkIn(gun, pin, now) {

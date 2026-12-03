@@ -247,7 +247,7 @@ export async function runBillingRoute(
         return err(409, 'already_reviewed', 'Số dư của tài khoản này đã được xử lý');
       log('log', 'account_closure_review_resolved', {
         review_id: route.id,
-        admin_id: adminId,
+        admin_id: principal.userId,
         note,
       });
       return {
