@@ -1,3 +1,4 @@
+import { DriverReservations } from './driver-reservations.js';
 import { RfidCreditProtection } from './rfid-credit-protection.js';
 import { heldCreditSql, availableCreditSql, unresolvedRfidSql } from './credit-availability.js';
 import { SESSION_CAPABILITIES_SQL } from './session-capabilities.js';
@@ -69,6 +70,9 @@ interface Intent {
 
 @Injectable()
 export class DriverChargingService {
+  get reservations() {
+    return new DriverReservations(this.db, this.registry);
+  }
   private readonly logger = new Logger(DriverChargingService.name);
   private readonly rfidProtection?: RfidCreditProtection;
   constructor(
@@ -218,6 +222,12 @@ export class DriverChargingService {
         )
       ).rows[0];
       if (!connector) throw new ChargingError('connector_unavailable');
+      const reserved = await c.query(
+        `SELECT 1 FROM reservations WHERE connector_id=$1
+        AND (status='active' OR (status='fulfilled' AND driver_id<>$2 AND updated_at>now()-interval '3 minutes'))`,
+        [input.connectorId, driverId],
+      );
+      if (reserved.rowCount) throw new ChargingError('connector_unavailable');
       // WP3/T72: connector-before-account avoids a cycle with status→session→settlement locks.
       const account = (
         await c.query<{ id: string; balance_vnd: string; status: string }>(

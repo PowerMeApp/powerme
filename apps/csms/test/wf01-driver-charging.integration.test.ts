@@ -323,6 +323,137 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     await db?.$client.end();
   });
 
+  it('reservation offline PIN before expiry releases 20000 after reconnect without a fee', async () => {
+    const { DriverReservations } = await import('../src/sessions/driver-reservations.js');
+    const simModule = '../../../simulator/d1-hmi/station.mjs';
+    const { createStation } = await import(simModule);
+    await client.close({ force: true });
+    await until(async () => !registry.get('T31-CP'));
+    const station = createStation({
+      cpId: 'T31-CP',
+      authPassword: chargePointPassword,
+      csmsUrl: `ws://127.0.0.1:${config.ocppPort}/ocpp`,
+      retryMs: 100,
+    });
+    const bookings = new DriverReservations(db, registry, 2);
+    try {
+      await station.start();
+      await until(
+        async () =>
+          !!registry.get('T31-CP') &&
+          (await q('SELECT status FROM connectors WHERE id=$1', [connector]))[0].status ===
+            'Available',
+      );
+      const booking = await bookings.create(String(driver), String(connector), String(vehicle));
+      expect(booking.held_vnd).toBe(20000);
+      expect((await station.act('drop', { seconds: 3 })).ok).toBe(true);
+      await until(async () => !registry.get('T31-CP'));
+      expect((await station.act('checkIn', { connector: 1, pin: booking.pin })).ok).toBe(true);
+      expect(
+        (await bookings.read(String(driver), String(booking.reservation_no), null)).held_vnd,
+      ).toBe(20000);
+      await until(
+        async () =>
+          (await bookings.read(String(driver), String(booking.reservation_no), null)).status ===
+          'fulfilled',
+      );
+      expect(Date.now()).toBeGreaterThan(booking.expires_at.getTime());
+      expect(
+        (await bookings.read(String(driver), String(booking.reservation_no), null)).held_vnd,
+      ).toBe(0);
+      expect(
+        await q("SELECT id FROM credit_transactions WHERE transaction_type='reservation_fee'"),
+      ).toHaveLength(0);
+      expect(
+        +(await q('SELECT balance_vnd FROM credit_accounts WHERE driver_id=$1', [driver]))[0]
+          .balance_vnd,
+      ).toBe(200000);
+    } finally {
+      await station.close();
+    }
+  }, 20000);
+  it('reservation no-show replay posts exactly one fee', async () => {
+    client.handle('ReserveNow', async () => ({ status: 'Accepted' }));
+    const booking = await service.reservations.create(
+      String(driver),
+      String(connector),
+      String(vehicle),
+    );
+    await q(
+      "UPDATE reservations SET created_at=now()-interval '16 minutes', expires_at=now()-interval '1 minute' WHERE reservation_no=$1",
+      [booking.reservation_no],
+    );
+    const outcome = {
+      vendorId: 'vn.powerme.reservation',
+      messageId: 'Outcome',
+      data: JSON.stringify({
+        number: booking.reservation_no,
+        gun: 1,
+        outcome: 'absent',
+        at: Date.now(),
+      }),
+    };
+    for (let n = 0; n < 2; n++)
+      expect(await client.call('DataTransfer', outcome)).toEqual({ status: 'Accepted' });
+    expect(
+      await q(
+        "SELECT amount_vnd FROM credit_transactions WHERE transaction_type='reservation_fee'",
+      ),
+    ).toEqual([{ amount_vnd: '-20000' }]);
+    expect(
+      +(await q('SELECT balance_vnd FROM credit_accounts WHERE driver_id=$1', [driver]))[0]
+        .balance_vnd,
+    ).toBe(180000);
+  });
+  it('reservation HTTP create, owner detail, filtered list and cancellation', async () => {
+    const { createDriverListener } = await import('../src/driver/driver.http.js');
+    const { createServer } = await import('node:http');
+    const http = createServer(createDriverListener(db, service, { devAuth: true }));
+    await new Promise<void>((r) => http.listen(0, '127.0.0.1', r));
+    const base =
+      'http://127.0.0.1:' +
+      (http.address() as { port: number }).port +
+      '/api/driver/v1/reservations';
+    const headers = { 'X-Driver-Id': String(driver), 'Content-Type': 'application/json' };
+    client.handle('ReserveNow', async () => ({ status: 'Accepted' }));
+    client.handle('CancelReservation', async () => ({ status: 'Accepted' }));
+    try {
+      const result = await fetch(base, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ connector_id: String(connector), vehicle_id: String(vehicle) }),
+      });
+      expect(result.status).toBe(201);
+      const { reservation_no, pin } = (await result.json()) as {
+        reservation_no: number;
+        pin: string;
+      };
+      expect(pin).toMatch(/^\d{6}$/);
+      const detail = base + '/' + reservation_no;
+      expect((await fetch(detail, { headers: { 'X-Driver-Id': String(other) } })).status).toBe(404);
+      const list = (await (await fetch(base + '?status=active', { headers })).json()) as {
+        items: unknown[];
+      };
+      expect(list.items).toHaveLength(1);
+      expect((await fetch(detail + '/cancel', { method: 'POST', headers })).status).toBe(202);
+      await client.call('DataTransfer', {
+        vendorId: 'vn.powerme.reservation',
+        messageId: 'Outcome',
+        data: JSON.stringify({
+          gun: 1,
+          number: reservation_no,
+          outcome: 'cancelled',
+          at: Date.now(),
+        }),
+      });
+      expect(await (await fetch(detail, { headers })).json()).toMatchObject({
+        status: 'cancelled_free',
+        held_vnd: 0,
+      });
+    } finally {
+      await new Promise<void>((r) => http.close(() => r()));
+    }
+  });
   async function observedStart(
     key = 'start',
     staff?: { userId: string; operatorId: string; siteId: string; chargePointId: string },

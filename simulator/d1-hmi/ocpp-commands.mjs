@@ -43,10 +43,33 @@ export function registerHandlers(c, s) {
           : x.status === 'Finishing'
             ? 'súng đang Finishing, chờ rút súng'
             : null;
+  c.handle('ReserveNow', async ({ params: p }) => {
+    const gun = connOf(p.connectorId);
+    if (!gun || gun.status !== 'Available' || gun.remoteWait || !/^[a-f0-9]{20}$/.test(p.idTag))
+      return { status: 'Rejected' };
+    if (!s.book.reserve(gun.id, p.reservationId, p.idTag, Date.parse(p.expiryDate), Date.now()))
+      return { status: 'Occupied' };
+    void setStatus(gun, 'Reserved');
+    return { status: 'Accepted' };
+  });
+  c.handle('CancelReservation', async ({ params: p }) => {
+    const row = s.book.rows.find((r) => r.number === p.reservationId && !r.outcome);
+    if (!row || Date.now() >= row.expires) return { status: 'Rejected' };
+    s.book.finish(row, 'cancelled', Date.now());
+    const gun = connOf(row.gun);
+    void setStatus(gun, s.idleStatus(gun));
+    return { status: 'Accepted' };
+  });
   c.handle('RemoteStartTransaction', async ({ params }) => {
     const cand = params.connectorId ? [connOf(params.connectorId)] : [...conns.values()];
     const target = cand.find(
-      (x) => x && !x.tx && !x.fault && !x.inoperative && x.status !== 'Finishing',
+      (x) =>
+        x &&
+        !s.book.active(x.id) &&
+        !x.tx &&
+        !x.fault &&
+        !x.inoperative &&
+        x.status !== 'Finishing',
     );
     if (!target) {
       for (const x of cand)
