@@ -35,34 +35,54 @@ jobs:
             import assert from 'node:assert/strict';
             import {spawn} from 'node:child_process';
             import pg from 'pg';
+            import {hashChargePointPassword} from './dist/stations/charge-point-credential.js';
 
             const db = new pg.Client({connectionString: process.env.DATABASE_URL});
             const q = async (sql, args) => (await db.query(sql, args)).rows;
             await db.connect();
             try {
               assert.ok(process.env.CP_PASSWORD, 'Missing demo charge point credential');
+              await db.query('BEGIN');
+              await q(`
+                INSERT INTO charge_points(serial_number,display_code,site_id,model,rated_power_kw,lifecycle,basic_auth_password_hash)
+                SELECT 'PMDEMO-T237-WF03','PM-DC60-HCM-9370',id,'DC-60',60,'in_service',$1
+                FROM sites WHERE site_code='HCM-DEMO-01'
+                ON CONFLICT(serial_number) DO NOTHING
+              `, [await hashChargePointPassword(process.env.CP_PASSWORD)]);
+              await q(`
+                INSERT INTO connectors(charge_point_id,connector_no,connector_type,max_power_kw)
+                SELECT id,1,'ccs2',60 FROM charge_points WHERE serial_number='PMDEMO-T237-WF03'
+                ON CONFLICT(charge_point_id,connector_no) DO NOTHING
+              `);
+              await q(`
+                INSERT INTO rfid_cards(card_identifier,card_kind,driver_id,status)
+                SELECT 'T237-WF03-CARD','online',id,'active' FROM users WHERE email='app.history@powerme.test'
+                ON CONFLICT(card_identifier) DO NOTHING
+              `);
               const [target] = await q(`
                 SELECT cp.id, cp.is_online,
                   EXISTS(SELECT 1 FROM sessions s WHERE s.charge_point_id=cp.id
                     AND s.received_stopped_at IS NULL
                     AND s.status IN ('pending','active','paused','stopping','orphaned')) AS busy,
                   (SELECT COALESCE(max(id),0)::text FROM sessions) AS baseline_id
-                FROM charge_points cp WHERE cp.serial_number='RH24D1-00001'
+                FROM charge_points cp JOIN sites s ON s.id=cp.site_id
+                WHERE cp.serial_number='PMDEMO-T237-WF03' AND s.site_code='HCM-DEMO-01'
               `);
               assert.ok(target && !target.is_online && !target.busy, 'The demo charge point is absent or in use');
+              await db.query('COMMIT');
               const grace = Number(process.env.OFFLINE_GRACE_S || 30);
               const offline = Math.max(60, grace + 15);
               assert.ok(Number.isFinite(offline) && offline <= 180, 'Demo offline grace is beyond the rehearsal window');
               await new Promise((resolve, reject) => {
                 const child = spawn(process.execPath, ['demo/scripted-station.mjs', 'ds-03a',
-                  '--id', 'RH24D1-00001', '--url', 'ws://127.0.0.1:9000/ocpp',
+                  '--id', 'PMDEMO-T237-WF03', '--tag', 'T237-WF03-CARD', '--url', 'ws://127.0.0.1:9000/ocpp',
                   '--interval-s', '3', '--offline-s', String(offline)], {stdio: 'inherit'});
                 child.once('error', reject);
                 child.once('exit', (code) => code === 0 ? resolve() : reject(new Error('WF-03 simulator exit ' + code)));
               });
               const [session] = await q(`
                 SELECT id, transaction_no, status, delivered_offline, meter_stop_wh
-                  FROM sessions WHERE charge_point_id=$1 AND id>$2 AND id_tag='DEMO-CARD-0001'
+                  FROM sessions WHERE charge_point_id=$1 AND id>$2 AND id_tag='T237-WF03-CARD'
                   ORDER BY id DESC LIMIT 1
               `, [target.id, target.baseline_id]);
               assert.ok(session, 'WF-03 demo session not found');
