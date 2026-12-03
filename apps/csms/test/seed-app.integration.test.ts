@@ -84,7 +84,6 @@ describeDb('demo/seed-app.sql — dữ liệu mẫu cho app tài xế (BE-27)', 
     await seedAll();
     const [row] = await q(
       `SELECT (SELECT count(*) FROM sites WHERE site_code LIKE 'HCM-APP-%')::int AS sites,
-        (SELECT count(*) FILTER (WHERE vinfast_only) FROM sites WHERE site_code LIKE 'HCM-APP-%')::int AS vinfast_only,
         (SELECT count(*) FROM charge_points WHERE serial_number LIKE 'PMAPP-%')::int AS cps,
         (SELECT count(*) FROM charge_points WHERE serial_number LIKE 'PMAPP-%'
            AND lifecycle='in_service' AND basic_auth_password_hash IS NULL AND NOT is_online
@@ -102,7 +101,6 @@ describeDb('demo/seed-app.sql — dữ liệu mẫu cho app tài xế (BE-27)', 
     );
     expect(row).toEqual({
       sites: 11,
-      vinfast_only: 3,
       cps: 14,
       cps_offline_no_cred: 14,
       connectors: 26,
@@ -233,32 +231,40 @@ describeDb('demo/seed-app.sql — dữ liệu mẫu cho app tài xế (BE-27)', 
     });
   });
 
-  it('tìm trạm gần Quận 1: xe VinFast CCS2 thấy cả trạm VinFast-only, gần nhất trước, súng offline', async () => {
+  it('tìm trạm gần Quận 1: xe CCS2 thấy cả trạm sạc AC Type 2, gần nhất trước, súng offline', async () => {
     const r = await search(DS01, '51K-901.01');
     const codes = r.items.map((s) => s.site_code);
     expect(codes).toEqual(
       expect.arrayContaining(['HCM-APP-Q1-01', 'HCM-APP-Q7-01', 'HCM-APP-TB-01']),
     );
-    expect(codes).not.toContain('HCM-APP-Q10-01'); // chỉ Type2
+    expect(codes).toContain('HCM-APP-Q10-01'); // chỉ Type2
     const distances = r.items.map((s) => s.distance_m!);
     expect([...distances].sort((a, b) => a - b)).toEqual(distances);
     const q1 = r.items.find((s) => s.site_code === 'HCM-APP-Q1-01')!;
     expect(q1.distance_m!).toBeLessThan(200);
     expect(
-      q1.connectors.every((c) => c.connector_type === 'ccs2' && c.driver_status === 'offline'),
+      q1.connectors.every(
+        (c) => ['ccs2', 'type2'].includes(c.connector_type) && c.driver_status === 'offline',
+      ),
     ).toBe(true);
   });
 
-  it('xe không VinFast không thấy trạm VinFast-only; CHAdeMO và Type2 chỉ thấy đúng cổng', async () => {
+  it('xe CCS2, Leaf CHAdeMO + Type 2 và xe chỉ Type 2 thấy đúng cổng', async () => {
     const ioniq = (await search(DS03, '51K-903.01')).items.map((s) => s.site_code);
     expect(ioniq).toContain('HCM-APP-Q1-01');
     expect(
       ioniq.filter((c) => ['HCM-APP-Q7-01', 'HCM-APP-TD-02', 'HCM-APP-TB-01'].includes(c)),
-    ).toEqual([]);
+    ).toHaveLength(3);
     const leaf = (await search(DS01, '51K-901.02')).items.map((s) => s.site_code).sort();
-    expect(leaf).toEqual(['HCM-APP-Q3-01', 'HCM-APP-TD-01']);
+    expect(leaf).toEqual([
+      'HCM-APP-Q1-01',
+      'HCM-APP-Q10-01',
+      'HCM-APP-Q3-01',
+      'HCM-APP-TD-01',
+      'HCM-APP-TD-02',
+    ]);
     const mini = (await search(DS03, '51K-903.02')).items.map((s) => s.site_code).sort();
-    expect(mini).toEqual(['HCM-APP-Q1-01', 'HCM-APP-Q10-01', 'HCM-APP-TD-01']);
+    expect(mini).toEqual(['HCM-APP-Q1-01', 'HCM-APP-Q10-01', 'HCM-APP-TD-01', 'HCM-APP-TD-02']);
   });
 
   it('BE-30: tài xế mẫu có số điện thoại E.164 khác nhau (cả hai tài xế demo của seed.sql)', async () => {

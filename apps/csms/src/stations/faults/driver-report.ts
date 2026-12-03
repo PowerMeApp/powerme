@@ -1,3 +1,4 @@
+import { visibleChargePoint } from '../../sessions/availability.js';
 /**
  * Tài xế báo lỗi súng (FE-17: UC-CHG-05, BR-P42, Q75–Q81; T131) và t8 `SESSION_COMPLETED`
  * (ADR-0019). FaultService giữ API công khai (`reportFromDriver`, `onSessionCompleted`) và gọi sang
@@ -69,7 +70,7 @@ export async function reportFromDriver(
             OR cp.last_message_at < ${at}::timestamptz - (${offlineMs}::bigint * interval '1 millisecond')) AS offline
         FROM connectors c JOIN charge_points cp ON cp.id = c.charge_point_id
         JOIN sites st ON st.id = cp.site_id JOIN operators o ON o.id = st.operator_id
-        WHERE c.id = ${connectorId} AND cp.lifecycle = 'in_service' AND o.status = 'active'
+        WHERE c.id = ${connectorId} AND ${sql.raw(visibleChargePoint)} AND o.status = 'active'
         FOR NO KEY UPDATE OF c`)
     ).rows[0];
     if (!target) throw new DriverReportError('not_found');

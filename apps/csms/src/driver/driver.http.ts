@@ -481,7 +481,6 @@ export function createDriverListener(
         'sort',
         'page',
         'page_size',
-        'include_vinfast_only',
         'soc_percent',
         'target_soc_percent',
         'retry_routes',
@@ -508,11 +507,6 @@ export function createDriverListener(
       if (q.has('availability'))
         input.availability = q.get('availability') as StationSearchInput['availability'];
       if (q.has('sort')) input.sort = q.get('sort') as StationSearchInput['sort'];
-      if (q.has('include_vinfast_only')) {
-        const value = q.get('include_vinfast_only');
-        if (value !== 'true' && value !== 'false') throw new DriverApiError(400, 'invalid_search');
-        input.includeVinfastOnly = value === 'true';
-      }
       const retryRoutes = q.get('retry_routes');
       if (retryRoutes !== null && retryRoutes !== 'true' && retryRoutes !== 'false')
         throw new DriverApiError(400, 'invalid_search');

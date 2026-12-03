@@ -60,7 +60,6 @@ const input = {
   vehicle_id: '2',
   site_id: '3',
   location_consent: true,
-  include_vinfast_only: false,
 };
 const coords = '106.8,10.888;106.801,10.889.json';
 const query = () =>

@@ -116,7 +116,6 @@ export function parseCreateSiteBody(v: unknown): Parsed<ProvisionSiteInput> {
     'address',
     'latitude',
     'longitude',
-    'vinfast_only',
     'charge_points',
   ]);
   if (extra) return bad(`unknown field ${extra}`);
@@ -138,8 +137,6 @@ export function parseCreateSiteBody(v: unknown): Parsed<ProvisionSiteInput> {
   const lng = v['longitude'];
   const coords = checkCoordinates(lat, lng);
   if (coords) return bad(coords);
-  const vf = v['vinfast_only'];
-  if (vf !== undefined && typeof vf !== 'boolean') return bad('vinfast_only must be a boolean');
   const items = parseItems(v['charge_points'], false);
   if (!items.ok) return items;
   return {
@@ -152,7 +149,6 @@ export function parseCreateSiteBody(v: unknown): Parsed<ProvisionSiteInput> {
         address: address.value ?? null,
         latitude: (lat as number | null | undefined) ?? null,
         longitude: (lng as number | null | undefined) ?? null,
-        vinfastOnly: vf ?? false,
       },
       chargePoints: items.value,
     },
@@ -173,10 +169,9 @@ export interface SiteUpdate {
   siteName?: string;
   address?: string | null;
   coordinates?: { latitude: number; longitude: number } | null;
-  vinfastOnly?: boolean;
 }
 
-const UPDATABLE = ['site_name', 'address', 'latitude', 'longitude', 'vinfast_only'];
+const UPDATABLE = ['site_name', 'address', 'latitude', 'longitude'];
 
 export function parseUpdateSiteBody(v: unknown): Parsed<SiteUpdate> {
   if (!isObj(v)) return bad('body must be a JSON object');
@@ -202,11 +197,6 @@ export function parseUpdateSiteBody(v: unknown): Parsed<SiteUpdate> {
     const coords = checkCoordinates(lat, lng);
     if (coords) return bad(coords);
     out.coordinates = lat == null ? null : { latitude: lat as number, longitude: lng as number };
-  }
-  if ('vinfast_only' in v) {
-    const vf = v['vinfast_only'];
-    if (typeof vf !== 'boolean') return bad('vinfast_only must be a boolean');
-    out.vinfastOnly = vf;
   }
   return { ok: true, value: out };
 }
@@ -236,7 +226,6 @@ export async function updateAdminSite(
     set('latitude', u.coordinates?.latitude ?? null);
     set('longitude', u.coordinates?.longitude ?? null);
   }
-  if (u.vinfastOnly !== undefined) set('vinfast_only', u.vinfastOnly);
   const updated = await db.$client.query<{ site_code: string }>(
     `UPDATE sites SET ${sets.join(',')},updated_at=now() WHERE id=$1 RETURNING site_code`,
     params,
@@ -260,7 +249,6 @@ interface SiteRow {
   address: string | null;
   latitude: string | null;
   longitude: string | null;
-  vinfast_only: boolean;
   charge_points: number;
   in_service: number;
   awaiting_connection: number;
@@ -279,7 +267,6 @@ export async function listAdminSites(db: Db, query: URLSearchParams, siteId?: nu
     await db.$client.query<SiteRow>(
       `SELECT s.id::text AS site_id,s.site_code,s.site_name,s.operator_id::text AS operator_id,
          o.legal_name AS operator_name,s.address,s.latitude::text AS latitude,s.longitude::text AS longitude,
-         s.vinfast_only,
          count(cp.id)::int AS charge_points,
          count(cp.id) FILTER (WHERE cp.lifecycle='in_service')::int AS in_service,
          count(cp.id) FILTER (WHERE cp.lifecycle='awaiting_connection')::int AS awaiting_connection,

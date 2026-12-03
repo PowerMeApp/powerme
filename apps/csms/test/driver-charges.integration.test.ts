@@ -543,6 +543,36 @@ describeDb('BE-22 driver charges and credit over HTTP, real OCPP and dedicated P
     expect(startCount).toBe(0);
   });
 
+  it('T220 returns a distinct 409 for a suspended site or connector', async () => {
+    const start = (key: string) => call('POST', '/charges', { key, body: startBody() });
+    const reserve = () =>
+      call('POST', '/reservations', { body: { connector_id: connector, vehicle_id: vehicle } });
+    try {
+      await q("UPDATE sites SET status='suspended' WHERE site_code='BE22'");
+      expect(await start('t220-suspended-site')).toMatchObject({
+        status: 409,
+        body: { error: 'site_suspended' },
+      });
+      expect(await reserve()).toMatchObject({
+        status: 409,
+        body: { error: 'connector_unavailable' },
+      });
+      await q("UPDATE sites SET status='active' WHERE site_code='BE22'");
+      await q("UPDATE connectors SET operational_status='suspended' WHERE id=$1", [connector]);
+      expect(await start('t220-suspended-connector')).toMatchObject({
+        status: 409,
+        body: { error: 'connector_suspended' },
+      });
+      expect(await reserve()).toMatchObject({
+        status: 409,
+        body: { error: 'connector_unavailable' },
+      });
+    } finally {
+      await q("UPDATE sites SET status='active' WHERE site_code='BE22'");
+      await q("UPDATE connectors SET operational_status='operative' WHERE id=$1", [connector]);
+    }
+  });
+
   it('records insufficient credit as a rejected intent (202 topuprequired), idempotently, without RemoteStart', async () => {
     const auth = await jwt(poor);
     const body = startBody({ vehicle_id: poorVehicle });
