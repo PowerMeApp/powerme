@@ -19,6 +19,7 @@ import { OcppServer } from '../src/ocpp-gateway/ocpp-server.js';
 import { OfflineGraceService } from '../src/ocpp-gateway/offline-grace.service.js';
 import { ReconciliationService } from '../src/reconciliation/reconciliation.service.js';
 import { ReplayDetector } from '../src/reconciliation/replay-detector.js';
+import { runPricingSimulation } from '../src/operator-api/admin-pricing-simulator.js';
 import { ChargeSettlementService } from '../src/sessions/charge-settlement.service.js';
 import { ChargePolicy } from '../src/sessions/charge-start-policy.js';
 import {
@@ -2187,6 +2188,121 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
       });
     },
   );
+
+  /** T234: giả lập giá một phiên đã quyết toán qua đúng đường tính giá của quyết toán. */
+  async function simulateSession(sid: number, tariffs: unknown[]) {
+    const site = (await q("SELECT site_id FROM charge_points WHERE serial_number='T31-CP'"))[0]!;
+    const reply = await runPricingSimulation(db, settlement, {
+      source: { session_id: sid },
+      tariffs: tariffs.map((t) => (t === 'site' ? { site: Number(site.site_id) } : t)),
+    });
+    expect(reply.status).toBe(200);
+    return reply.body as any;
+  }
+  /** Dòng đã chốt lúc quyết toán, theo định nghĩa T221: amount = round(exact / 1000). */
+  async function settledLines(sid: number) {
+    return (
+      await q(
+        `SELECT t.band,s.segment_start,s.segment_end,s.energy_wh,s.exact_amount_milli_vnd
+         FROM session_tariff_segments s JOIN tariff_periods t ON t.id=s.tariff_period_id
+         WHERE s.session_id=$1 ORDER BY s.segment_start`,
+        [sid],
+      )
+    ).map((r) => ({
+      label: r.band,
+      from: r.segment_start.toISOString(),
+      to: r.segment_end.toISOString(),
+      energy_wh: Number(r.energy_wh),
+      amount_vnd: Math.round(Number(r.exact_amount_milli_vnd) / 1000),
+    }));
+  }
+
+  it.each([
+    [0, 'cp'],
+    [600, 'cp_offset'],
+  ])(
+    'TC-SIM-01 giả lập phiên thật hai khung (offset %s s, %s) với bảng giá trạm = đúng số đã trừ, từng dòng trùng session_tariff_segments',
+    async (offsetS, clock) => {
+      await twoBands();
+      await q("UPDATE tariff_periods SET price_per_kwh_vnd=1000 WHERE band='normal'");
+      await q("UPDATE tariff_periods SET price_per_kwh_vnd=3000 WHERE band='peak'");
+      const sent = (at: Date, wh?: string) => ({
+        cp: new Date(at.getTime() - offsetS * 1000),
+        received: at,
+        wh,
+      });
+      const sid = await clockSession([
+        { action: 'start', ...sent(utcTime(4, 55)) },
+        { action: 'meter', ...sent(utcTime(4, 58), '1300') },
+        { action: 'meter', ...sent(utcTime(5, 2), '1500') },
+        { action: 'stop', ...sent(utcTime(5, 5)) },
+      ]);
+      expect(await settlement.settle(sid)).toBe('already_posted');
+      const lines = await settledLines(sid);
+      expect(lines).toHaveLength(2);
+      const writes = async () =>
+        q(
+          `SELECT (SELECT count(*) FROM session_tariff_segments) AS segments,
+             (SELECT count(*) FROM credit_transactions) AS credit,
+             (SELECT count(*) FROM reconciliation_records) AS records`,
+        );
+      const before = await writes();
+
+      const body = await simulateSession(sid, ['site', 'vn-dong-gia', 'cn-2-khung']);
+      expect(body.source).toMatchObject({
+        kind: 'session',
+        session_id: sid,
+        energy_wh: 800,
+        pricing_clock: clock,
+        start: utcTime(4, 55).toISOString(),
+        end: utcTime(5, 5).toISOString(),
+      });
+      const [station, flat, cn] = body.results;
+      expect(station).toMatchObject({
+        tariff: { kind: 'site', name: 'T31 Site' },
+        energy_total_vnd: 1600,
+        rounding_vnd: 0,
+        time_fee_vnd: 0,
+        total_vnd: 1600,
+        actual_billed_vnd: 1600,
+        diff_vnd: 0,
+        credit_capped_vnd: 0,
+      });
+      expect(station.segments.map(({ price_per_kwh_vnd: _p, ...line }: any) => line)).toEqual(
+        lines,
+      );
+      // Mẫu đồng giá: 800 Wh × 3 858 = 3 086,4 → 3 086; chênh so với số đã trừ.
+      expect(flat).toMatchObject({ energy_total_vnd: 3086, total_vnd: 3086, diff_vnd: 1486 });
+      // Mẫu TQ: cả phiên 11:55–12:05 giờ VN nằm trong khung Peak 06:00–22:00 → một dòng.
+      expect(cn.segments).toEqual([
+        expect.objectContaining({ label: 'Peak', energy_wh: 800, price_per_kwh_vnd: 5455 }),
+      ]);
+      // Chỉ đọc: không thêm dòng nào.
+      expect(await writes()).toEqual(before);
+    },
+  );
+
+  it('TC-SIM-01 phiên giờ CSMS: bảng giá trạm một khung lúc bắt đầu = số đã trừ; mẫu cũng một band lúc bắt đầu', async () => {
+    const at = new Date('2026-03-02T04:00:00Z');
+    await q("UPDATE tariff_periods SET effective_from='2026-01-01'");
+    const sid = await pricingFixture(at, new Date(at.getTime() + 30000), 800, {
+      startRaw: '2026-02-30T04:00:00Z',
+    });
+    expect(await settlement.settle(sid)).toBe('posted');
+    await expectFallback(sid, 'tariff_clock_invalid_timestamp', new Date(at.getTime() + 30000));
+    const body = await simulateSession(sid, ['site', 'vn-3-khung']);
+    expect(body.source.pricing_clock).toBe('csms');
+    const [station, vn] = body.results;
+    expect(station).toMatchObject({ diff_vnd: 0, total_vnd: station.actual_billed_vnd });
+    expect(station.segments.map(({ price_per_kwh_vnd: _p, ...line }: any) => line)).toEqual(
+      await settledLines(sid),
+    );
+    // 2026-03-02 (thứ Hai) 11:00 giờ VN: khung "Cao điểm" 09:30–11:30, cả phiên một dòng.
+    expect(vn.segments).toEqual([
+      expect.objectContaining({ label: 'Cao điểm', energy_wh: 800, price_per_kwh_vnd: 4298 }),
+    ]);
+    expect(vn.energy_total_vnd).toBe(3438);
+  });
 
   it('T101 verifies all samples in one MeterValues frame regardless of array order', async () => {
     const sid = await observedStart();
