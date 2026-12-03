@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.20.0
+  version: 0.21.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -73,6 +73,8 @@ tags:
     description: UC-ADM-07 — tổng quan nền tảng, nhật ký giao dịch và bản tin OCPP
   - name: billing-exceptions
     description: UC-ADM-08 — ngoại lệ thanh toán (hình dạng chi tiết ở WF-02 D10, Khang)
+  - name: price-simulator
+    description: T234 — giả lập giá một phiên dưới bảng giá trạm và bảng giá mẫu (chỉ Admin)
 
 security:
   - bearerAuth: []
@@ -5217,6 +5219,104 @@ paths:
                 $ref: '#/components/schemas/BookingError'
       x-roles: [operator_staff]
       x-status: implemented
+
+  /admin/v1/pricing/templates:
+    get:
+      tags: [price-simulator]
+      operationId: listPricingTemplates
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-pricing-simulator.ts ← sessions/pricing-templates.json (T234)'
+      x-owner: Khang
+      x-refs: [T234, BR-P45]
+      summary: Danh mục 7 bảng giá mẫu (VN / CN / US / EU) và tỷ giá tham khảo
+      description: |
+        Dữ liệu tĩnh, đã kiểm lúc CSMS khởi động (cấu trúc, các band phủ kín 24h cho ngày thường và
+        cuối tuần, không hở không chồng). Giá lấy từ nguồn công khai (`source`), ghi rõ tham khảo /
+        ước lượng ở `note`; `price_per_kwh_vnd` đã quy đổi bằng `fx` cố định. Band tính theo **giờ
+        Việt Nam** (như trạm ở VN áp bảng giá đó); `timezone` chỉ để hiển thị.
+      responses:
+        '200':
+          description: Danh mục
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PricingTemplatesResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+
+  /admin/v1/pricing/simulate:
+    post:
+      tags: [price-simulator]
+      operationId: simulatePricing
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-pricing-simulator.ts → ChargeSettlementService.priceStoppedSession / splitByWindows (T234)'
+      x-owner: Khang
+      x-refs: [T234, T221, T134, BR-P45, BR-P02]
+      summary: Giả lập tiền một phiên đã quyết toán, hoặc một profile, dưới 1–8 bảng giá
+      description: |
+        Chỉ đọc (transaction READ ONLY), không ghi gì. Dùng **đúng đường tính tiền của quyết toán**:
+        - Nguồn `session_id`: phiên phải có `charging_statements`. Trục giờ (đồng hồ `cp` /
+          `cp_offset` / `csms`) và chuỗi số đo lấy y như quyết toán. `{site}` là trạm của chính
+          phiên → cùng cửa sổ giá và bằng chứng biên như lúc quyết toán (`diff_vnd` = 0 trừ khi bị
+          kẹp credit). Trạm khác và mẫu: không dùng bằng chứng biên, số đo tại biên nội suy. Đồng hồ
+          `csms`: cả phiên một khung, khung có hiệu lực lúc bắt đầu (T134), kể cả với mẫu.
+        - Nguồn `profile`: giả định công suất đều — số đo (start, 0) → (end, energy_wh), nội suy
+          tuyến tính tại mỗi biên.
+
+        Mỗi dòng `amount_vnd` = round_half_up(Wh × giá / 1000) (làm tròn riêng);
+        `energy_total_vnd` làm tròn một lần cho cả phiên (BR-P45), `rounding_vnd` là chênh lệch.
+        `time_fee_vnd` = round(số phút thực × `per_minute_vnd`), tách khỏi tiền điện.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SimulatePricingRequest' }
+      responses:
+        '200':
+          description: Một kết quả cho mỗi bảng giá, đúng thứ tự `tariffs`
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SimulatePricingResponse' }
+        '400':
+          description: |
+            `invalid_input` — thiếu `source`, có cả hai nguồn, `tariffs` rỗng / quá 8 / trùng, id
+            mẫu lạ, `end <= start`, quá 366 ngày, `energy_wh <= 0`, thời điểm không có múi giờ,
+            ngày/giờ không tồn tại (30/02, 29/02 năm không nhuận, 24:00, phút 60, lệch quá ±14:59),
+            trường lạ ở bất kỳ cấp nào
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`session_not_found` · `site_not_found`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '409':
+          description: |
+            `session_not_settled` — phiên chưa quyết toán · `tariff_not_priceable` — bảng giá
+            (trạm) hở hoặc chồng trên khoảng thời gian; kèm `tariff` (`site:<id>` hoặc id mẫu)
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Error' }
+                  - type: object
+                    properties:
+                      tariff: { type: string }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '503':
+          description: '`simulator_unavailable` — CSMS dựng thiếu ChargeSettlementService'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -8539,3 +8639,145 @@ components:
             requested_at:
               type: string
               format: date-time
+    PricingTemplateBand:
+      type: object
+      required: [label, start, end, price_per_kwh_vnd, days]
+      properties:
+        label: { type: string }
+        start: { type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$', description: Giờ Việt Nam }
+        end:
+          type: string
+          description: '"24:00" được; end ≤ start = band vắt ngày (chỉ với days = all)'
+        price_per_kwh_vnd: { type: integer, minimum: 1 }
+        original: { type: string, description: 'Giá gốc trước quy đổi, vd. "1,20 CNY/kWh"' }
+        days: { type: string, enum: [all, weekday, weekend], description: Theo ngày Việt Nam }
+    PricingTemplate:
+      type: object
+      required: [id, name, region, source, timezone, bands]
+      properties:
+        id: { type: string, examples: [vn-3-khung] }
+        name: { type: string }
+        region: { type: string, enum: [VN, CN, US, EU] }
+        source: { type: string, format: uri, description: Link nguồn công khai (tham khảo) }
+        note: { type: string, description: Ghi chú tham khảo / ước lượng }
+        timezone: { type: string, description: Chỉ để hiển thị }
+        per_minute_vnd: { type: integer, minimum: 1, description: Phí theo phút (chỉ mô phỏng) }
+        bands:
+          type: array
+          items: { $ref: '#/components/schemas/PricingTemplateBand' }
+    PricingTemplatesResponse:
+      type: object
+      required: [fx, templates]
+      properties:
+        fx:
+          type: object
+          required: [as_of, CNY, USD, EUR, note]
+          properties:
+            as_of: { type: string, format: date }
+            CNY: { type: integer, description: VND cho 1 CNY }
+            USD: { type: integer }
+            EUR: { type: integer }
+            note: { type: string }
+        templates:
+          type: array
+          items: { $ref: '#/components/schemas/PricingTemplate' }
+    SimulatePricingRequest:
+      type: object
+      additionalProperties: false
+      required: [source, tariffs]
+      properties:
+        source:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [session_id]
+              properties:
+                session_id: { type: integer, minimum: 1, description: Phiên đã quyết toán }
+            - type: object
+              additionalProperties: false
+              required: [profile]
+              properties:
+                profile:
+                  type: object
+                  additionalProperties: false
+                  required: [start, end, energy_wh]
+                  properties:
+                    start: { type: string, format: date-time, description: Phải có múi giờ }
+                    end: { type: string, format: date-time, description: '> start, tối đa 366 ngày' }
+                    energy_wh: { type: integer, minimum: 1, maximum: 10000000 }
+        tariffs:
+          type: array
+          minItems: 1
+          maxItems: 8
+          uniqueItems: true
+          items:
+            oneOf:
+              - { type: string, description: Id bảng giá mẫu }
+              - type: object
+                additionalProperties: false
+                required: [site]
+                properties:
+                  site: { type: integer, minimum: 1, description: Bảng giá thật của trạm }
+      examples:
+        - { source: { session_id: 123 }, tariffs: [vn-3-khung, { site: 7 }] }
+        - source: { profile: { start: '2026-12-02T21:00:00+07:00', end: '2026-12-03T07:00:00+07:00', energy_wh: 30000 } }
+          tariffs: [cn-2-khung, eu-flat-per-minute]
+    SimulatedSegment:
+      type: object
+      required: [label, from, to, energy_wh, price_per_kwh_vnd, amount_vnd]
+      properties:
+        label: { type: string, description: 'Label band của mẫu, hoặc tariff_periods.band' }
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        energy_wh: { type: integer }
+        price_per_kwh_vnd: { type: integer }
+        amount_vnd: { type: integer, description: round_half_up(Wh × giá / 1000) }
+    SimulatedTariffResult:
+      type: object
+      required: [tariff, segments, energy_total_vnd, rounding_vnd, time_fee_vnd, total_vnd]
+      properties:
+        tariff:
+          type: object
+          required: [kind, id, name]
+          properties:
+            kind: { type: string, enum: [template, site] }
+            id: { type: string, examples: [vn-3-khung, 'site:7'] }
+            name: { type: string }
+        segments:
+          type: array
+          items: { $ref: '#/components/schemas/SimulatedSegment' }
+        energy_total_vnd: { type: integer, description: grossOf — làm tròn một lần (BR-P45) }
+        rounding_vnd: { type: integer, description: 'energy_total_vnd − Σ segments[].amount_vnd' }
+        time_fee_vnd: { type: integer, description: 0 khi mẫu không có per_minute_vnd }
+        total_vnd: { type: integer, description: energy_total_vnd + time_fee_vnd }
+        actual_billed_vnd: { type: integer, description: 'Chỉ nguồn phiên: charging_statements.amount_vnd' }
+        diff_vnd: { type: integer, description: 'Chỉ nguồn phiên: total_vnd − actual_billed_vnd' }
+        credit_capped_vnd:
+          type: integer
+          description: 'Chỉ nguồn phiên: gross đã chốt − số đã trừ (> 0 khi bị kẹp credit, như T221)'
+    SimulatePricingResponse:
+      type: object
+      required: [source, results]
+      properties:
+        source:
+          oneOf:
+            - type: object
+              required: [kind, session_id, site_id, start, end, energy_wh, pricing_clock]
+              properties:
+                kind: { const: session }
+                session_id: { type: integer }
+                site_id: { $ref: '#/components/schemas/Id' }
+                start: { type: string, format: date-time, description: Trục giờ tính giá của quyết toán }
+                end: { type: string, format: date-time }
+                energy_wh: { type: integer }
+                pricing_clock: { type: string, enum: [cp, cp_offset, csms] }
+            - type: object
+              required: [kind, start, end, energy_wh]
+              properties:
+                kind: { const: profile }
+                start: { type: string, format: date-time }
+                end: { type: string, format: date-time }
+                energy_wh: { type: integer }
+        results:
+          type: array
+          items: { $ref: '#/components/schemas/SimulatedTariffResult' }

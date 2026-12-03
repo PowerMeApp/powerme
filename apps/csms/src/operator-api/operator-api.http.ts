@@ -103,6 +103,12 @@ import {
   matchTransactionsRoute,
 } from './admin-transactions.js';
 import { matchRfidRoute, runRfidRoute } from './admin-rfid-cards.js';
+import {
+  listPricingTemplates,
+  matchPricingSimulatorRoute,
+  runPricingSimulation,
+} from './admin-pricing-simulator.js';
+import type { ChargeSettlementService } from '../sessions/charge-settlement.service.js';
 import { matchUsersRoute, searchUsers } from './admin-users.js';
 import { matchVehicleModelsRoute, runVehicleModelsRoute } from './admin-vehicle-models.js';
 import {
@@ -145,6 +151,8 @@ export interface MonitoringDeps {
   registry?: ConnectionRegistry;
   /** BE-44 (WF-05). Missing → onboarding POST routes answer 503 `onboarding_unavailable`. */
   onboarding?: ChargePointOnboardingService;
+  /** T234: Price Simulator dùng đúng đường tính giá của quyết toán. Thiếu → 503 `simulator_unavailable`. */
+  pricing?: ChargeSettlementService;
 }
 
 /** Same thresholds as the Driver API (`loadChargePolicy`): 2 × heartbeat, 900 s. */
@@ -660,6 +668,18 @@ export function createOperatorApiListener(
         body,
       );
       return send(res, result.status, result.body);
+    }
+    // T234: Price Simulator — danh mục bảng giá mẫu, giả lập giá (admin-pricing-simulator.ts).
+    const simulatorPricing = surface === 'admin' ? matchPricingSimulatorRoute(rest ?? '') : null;
+    if (simulatorPricing) {
+      allow(req, res, simulatorPricing.methods[0]);
+      if (simulatorPricing.kind === 'templates') return send(res, 200, listPricingTemplates());
+      const reply = await runPricingSimulation(
+        db,
+        monitoring.pricing,
+        await readJsonObject(req, res),
+      );
+      return send(res, reply.status, reply.body);
     }
     // T151: Admin tra phiên, sửa số tiền phiên (admin-sessions.ts).
     const adminSessions = surface === 'admin' ? matchAdminSessionsRoute(rest ?? '') : null;

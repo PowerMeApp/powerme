@@ -835,6 +835,58 @@ chốt lúc quyết toán (`session_tariff_segments`, `charging_statements`), **
 }
 ```
 
+### 3.9c T234 — Price Simulator (03/12/2026, OpenAPI 0.21.0)
+
+| Endpoint | Role | UC / FR / BR | Trạng thái · người làm | Ghi chú |
+|---|---|---|---|---|
+| `GET /admin/v1/pricing/templates` | admin | T234, BR-P45 | **done** T234 · Khang · `admin-pricing-simulator.ts` | `{fx, templates}`: 7 bảng giá mẫu (`sessions/pricing-templates.json`), tỷ giá tham khảo cố định |
+| `POST /admin/v1/pricing/simulate` | admin | T234, T221, T134, BR-P45, BR-P02 | **done** T234 · Khang · `admin-pricing-simulator.ts` | body `{source, tariffs}` → `{source, results[]}`; chỉ đọc |
+
+**Không có công thức thứ hai.** Phiên thật đi qua `ChargeSettlementService.priceStoppedSession`: cùng
+trục giờ (`pricingTimeline`, đồng hồ `cp` / `cp_offset` / `csms`), cùng chuỗi số đo, cùng
+`splitByWindows`; nguồn bảng giá là tham số (`TariffSource`), mặc định là bảng giá trạm của phiên
+**có** bằng chứng biên — đúng đường quyết toán dùng. Profile đi thẳng `splitByWindows` với hai điểm số đo
+(start, 0) → (end, `energy_wh`) (công suất đều). Route chạy trong transaction `READ ONLY`.
+
+- `source`: đúng một trong `{session_id}` (phiên phải có `charging_statements`, không thì 409
+  `session_not_settled`) hoặc `{profile: {start, end, energy_wh}}` (thời điểm có múi giờ, `end > start`,
+  ≤ 366 ngày, `energy_wh` nguyên dương ≤ 10 000 000).
+- `tariffs`: 1–8 phần tử không trùng, mỗi phần tử là id mẫu hoặc `{site: id}` (bảng giá thật của trạm).
+  Trạm của chính phiên: dùng bằng chứng biên như quyết toán. Trạm khác và mẫu: không dùng bằng chứng
+  biên (gắn với biên của trạm phiên), số đo tại biên nội suy. Đồng hồ `csms`: cả phiên một khung lúc
+  bắt đầu (T134), mẫu cũng vậy.
+- Band của mẫu đặt theo **giờ Việt Nam**, như thể trạm ở VN áp bảng giá đó (để giờ cao điểm so được
+  trên cùng một phiên); `timezone` của mẫu chỉ để hiển thị. `days` xét theo ngày VN; band vắt ngày
+  (22:00–06:00) chỉ được với `days: all`.
+- Mỗi kết quả: `tariff {kind, id, name}` (`id` = id mẫu hoặc `site:<id>`), `segments[]` (cùng hình dạng
+  §3.9b; `amount_vnd` làm tròn riêng từng dòng), `energy_total_vnd` (= `grossOf`, làm tròn một lần),
+  `rounding_vnd`, `time_fee_vnd` (round(số phút thực × `per_minute_vnd`), tách khỏi tiền điện, 0 khi mẫu
+  không có), `total_vnd`. Nguồn phiên thêm `actual_billed_vnd`, `diff_vnd` = `total_vnd −
+  actual_billed_vnd`, `credit_capped_vnd` (như §3.9b): phiên bị kẹp credit có `diff_vnd ≠ 0` kể cả với
+  chính bảng giá trạm.
+- Lỗi: 400 `invalid_input` (mọi body sai, trường lạ) · 401 / 403 (Operator 403) · 404
+  `session_not_found` / `site_not_found` · 409 `session_not_settled` / `tariff_not_priceable` (bảng giá
+  trạm hở hoặc chồng trên khoảng thời gian, kèm `tariff`) · 503 `simulator_unavailable`.
+
+```json
+{
+  "source": { "kind": "profile", "start": "2026-12-02T14:00:00.000Z",
+    "end": "2026-12-03T00:00:00.000Z", "energy_wh": 10000 },
+  "results": [
+    { "tariff": { "kind": "template", "id": "cn-2-khung", "name": "TQ — 2 khung peak / valley" },
+      "segments": [
+        { "label": "Peak", "from": "2026-12-02T14:00:00.000Z", "to": "2026-12-02T15:00:00.000Z",
+          "energy_wh": 1000, "price_per_kwh_vnd": 5455, "amount_vnd": 5455 },
+        { "label": "Valley", "from": "2026-12-02T15:00:00.000Z", "to": "2026-12-02T23:00:00.000Z",
+          "energy_wh": 8000, "price_per_kwh_vnd": 4262, "amount_vnd": 34096 },
+        { "label": "Peak", "from": "2026-12-02T23:00:00.000Z", "to": "2026-12-03T00:00:00.000Z",
+          "energy_wh": 1000, "price_per_kwh_vnd": 5455, "amount_vnd": 5455 }
+      ],
+      "energy_total_vnd": 45006, "rounding_vnd": 0, "time_fee_vnd": 0, "total_vnd": 45006 }
+  ]
+}
+```
+
 ### 3.10 Số liệu
 
 Cập nhật 23/11/2026 theo x-status của YAML sau T108b (#200) và FE-07: đã chạy 9 → 13 (auth +1, giám sát +3).
@@ -865,6 +917,9 @@ Bảng dưới chưa sửa theo dòng này (còn 85 / 42); sửa ở T177.
 02/12 (T177, OpenAPI 0.16.0): `POST /operator/v1/charge-points/{id}/disable` và `…/enable` planned → done.
 Vẫn 86 endpoint; dòng "Biểu giá & khuyến mãi" 8 → 9 (bản QA-29 ở trên), đã chạy 43 → 45, planned 18 → 16.
 
+03/12 (T234, OpenAPI 0.21.0): thêm `GET /admin/v1/pricing/templates` và `POST /admin/v1/pricing/simulate`
+(đã chạy, §3.9c); 86 → 88, đã chạy 45 → 47. Chưa đếm lại các route T221 / T225 trong bảng.
+
 **86 endpoint** (bản 02/12 trước QA-29: 85; trước T209: 83; bản 01/12 trước T189: 81; bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
 công khai — hai route công khai duy nhất), 41 dưới `/api/operator/v1`, 40 dưới `/api/admin/v1`. So
 với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
@@ -882,7 +937,8 @@ với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 | Thẻ RFID | 3 | 3 | 0 | 0 | 0 | 0 |
 | Tổng quan nền tảng | 5 | 0 | 5 | 0 | 0 | 0 |
 | Ngoại lệ thanh toán | 12 | 11 | 0 | 0 | 0 | 1 |
-| **Cộng** | **86** | **45** | **14** | **9** | **2** | **16** |
+| Giả lập giá (T234) | 2 | 2 | 0 | 0 | 0 | 0 |
+| **Cộng** | **88** | **47** | **14** | **9** | **2** | **16** |
 
 ## 4. Doanh thu theo BR-P46
 
@@ -1289,6 +1345,8 @@ sửa test.
 | 82 | `GET /api/admin/v1/operators/{operatorId}/tariffs` | 401 | 403 | 403 | ✓ | implemented (T209) |
 | 83 | `GET /api/admin/v1/operators/{operatorId}/promotions` | 401 | 403 | 403 | ✓ | implemented (T209) |
 | 84 | `PUT /api/operator/v1/tariffs` | 401 | 403 | ✓ | 403 | implemented (QA-29 + T209: chỉ `site_id` của trạm mình) |
+| 85 | `GET /api/admin/v1/pricing/templates` | 401 | 403 | 403 | ✓ | implemented (T234) |
+| 86 | `POST /api/admin/v1/pricing/simulate` | 401 | 403 | 403 | ✓ | implemented (T234) |
 
 T209 (BR-P58): ✓ ở cột `operator_staff` nghĩa là tài khoản **đã được giao trạm**; tài khoản chưa giao
 trạm nhận 403 `site_not_assigned` ở mọi dòng `operator_staff` trừ `/me`. Test NFR-05 vì vậy giao cho
