@@ -256,9 +256,11 @@ describe('QA-23 sửa thông số trụ (chỉ quản lý)', () => {
     const kw = dialog.getByLabelText('Công suất súng 2 (kW)');
     await user.clear(kw);
     await user.type(kw, '40');
+    await user.type(dialog.getByLabelText(/Lý do thay đổi/), '  Thay súng 2  ');
     await user.click(dialog.getByRole('button', { name: 'Lưu thông số' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(seen.find((r) => r.method === 'PUT')?.body).toEqual({
+      reason: 'Thay súng 2',
       rated_power_kw: 120,
       connectors: [
         { connector_no: 1, connector_type: 'ccs2', max_power_kw: 60 },
@@ -275,8 +277,24 @@ describe('QA-23 sửa thông số trụ (chỉ quản lý)', () => {
     const kw = dialog.getByLabelText('Công suất súng 1 (kW)');
     await user.clear(kw);
     await user.type(kw, '150');
+    await user.type(dialog.getByLabelText(/Lý do thay đổi/), 'Cập nhật công suất');
     await user.click(dialog.getByRole('button', { name: 'Lưu thông số' }));
     expect(await dialog.findByText('Không vượt công suất trụ (120 kW)')).toBeInTheDocument();
+    expect(seen.some((r) => r.method === 'PUT')).toBe(false);
+  });
+
+  it.each([
+    ['Nhập lý do thay đổi', '   '],
+    ['Lý do tối đa 500 ký tự', 'a'.repeat(501)],
+  ])('chặn lưu thông số và báo lỗi “%s”', async (message, reason) => {
+    const seen = fakeCsms({ [DETAIL_URL]: { status: 200, body: IDLE }, [FAULTS_URL]: faults });
+    const { user } = renderApp('/operator/charge-points/5', session(STAFF));
+    await user.click(await screen.findByRole('button', { name: 'Sửa thông số' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.click(dialog.getByLabelText(/Lý do thay đổi/));
+    await user.paste(reason);
+    await user.click(dialog.getByRole('button', { name: 'Lưu thông số' }));
+    expect(await dialog.findByText(message)).toBeInTheDocument();
     expect(seen.some((r) => r.method === 'PUT')).toBe(false);
   });
 

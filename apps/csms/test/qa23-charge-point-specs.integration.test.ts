@@ -165,6 +165,7 @@ describeDb('QA-23 manager edits charge point specs', () => {
   });
 
   const body = (gun2: { type?: string; kw?: number | null } = {}, extra: object = {}) => ({
+    reason: 'Đối chiếu tem súng',
     connectors: [
       { connector_no: 1, connector_type: 'ccs2', max_power_kw: 120 },
       { connector_no: 2, connector_type: gun2.type ?? 'ccs2', max_power_kw: gun2.kw ?? 60 },
@@ -179,6 +180,7 @@ describeDb('QA-23 manager edits charge point specs', () => {
       ])
     )[0].updated_at;
     const r = await call('PUT', specs(ids['free']!), tokens['manager'], {
+      reason: ' Cập nhật theo công suất thực tế ',
       rated_power_kw: 100,
       connectors: [
         { connector_no: 1, connector_type: 'ccs2', max_power_kw: 100 },
@@ -207,6 +209,30 @@ describeDb('QA-23 manager edits charge point specs', () => {
       ])
     )[0].updated_at;
     expect(after.getTime()).toBeGreaterThan(before.getTime());
+    const history = await q(
+      `SELECT c.connector_no,e.kind,e.reason,e."before",e."after",e.actor_user_id::text
+       FROM connector_admin_events e JOIN connectors c ON c.id=e.connector_id
+       WHERE c.charge_point_id=$1 ORDER BY c.connector_no`,
+      [ids['free']],
+    );
+    expect(history).toMatchObject([
+      {
+        connector_no: 1,
+        kind: 'specs_change',
+        reason: 'Cập nhật theo công suất thực tế',
+        before: { max_power_kw: 120 },
+        after: { max_power_kw: 100 },
+        actor_user_id: ids['manager'],
+      },
+      {
+        connector_no: 2,
+        kind: 'specs_change',
+        reason: 'Cập nhật theo công suất thực tế',
+        before: { connector_type: 'ccs2', max_power_kw: 60 },
+        after: { connector_type: 'chademo', max_power_kw: 40 },
+        actor_user_id: ids['manager'],
+      },
+    ]);
   });
 
   it('kỹ thuật viên 403, trụ của đơn vị khác 404, không token 401', async () => {
@@ -223,12 +249,15 @@ describeDb('QA-23 manager edits charge point specs', () => {
 
   it('thân sai: kW súng vượt kW trụ, thiếu súng, trường lạ, loại đầu nối lạ, sai method', async () => {
     const cases: unknown[] = [
+      body({}, { reason: undefined }),
+      body({}, { reason: ' ' }),
       body({ kw: 150 }), // trụ đang 100 kW
       { connectors: [{ connector_no: 1, connector_type: 'ccs2', max_power_kw: 50 }] },
       body({}, { operator_id: ids['opB'] }),
       body({ type: 'tesla' }),
       body({ kw: -1 }),
       {
+        reason: 'Required test field',
         connectors: [
           { connector_no: 1, connector_type: 'ccs2' },
           { connector_no: 2, connector_type: 'ccs2', max_power_kw: 1 },

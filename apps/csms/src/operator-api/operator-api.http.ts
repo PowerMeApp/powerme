@@ -56,6 +56,7 @@ import type { ChargePointOnboardingService } from '../stations/charge-point-onbo
 import { matchOnboardingRoute, runOnboardingRoute } from './charge-point-onboarding.js';
 import { matchSimulatorRoute, runSimulatorRoute } from './charge-point-simulator.js';
 import { matchSpecsRoute, runSpecsRoute } from './charge-point-specs.js';
+import { matchConnectorOperations, runConnectorOperation } from './connector-operations.js';
 import { matchFreeVendTagRoute, runFreeVendTagRoute } from './admin-free-vend-tag.js';
 import { BillingExceptionsQuery } from '../billing/billing-exceptions.query.js';
 import {
@@ -244,6 +245,21 @@ export function createOperatorApiListener(
       const body = await readJsonObject(req, res);
       const result = await runSimulatorRoute(simulatorRoute.chargePointId, principal, db, body);
       return send(res, result.status, result.body);
+    }
+    const connectorRoute = matchConnectorOperations(url.pathname);
+    if (connectorRoute) {
+      const principal = await rolesGuard(req, connectorRoute.role, db, config, driverConfig);
+      if (url.search) throw new AuthError(400, 'invalid_input');
+      allow(req, res, connectorRoute.method);
+      const body = connectorRoute.method === 'POST' ? await readJsonObject(req, res) : undefined;
+      const result = await runConnectorOperation(
+        db,
+        connectorRoute,
+        principal,
+        body,
+        monitoring.registry,
+      );
+      return send(res, 200, result);
     }
     // QA-23: manager sửa thông số trụ của Operator mình (chỉ DB CSMS, không gửi lệnh xuống trụ).
     const specsRoute = matchSpecsRoute(url.pathname);
