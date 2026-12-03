@@ -1,10 +1,11 @@
 /** Screen 28 — Users & Roles (FE-19, UC-ADM-01/02) against a fake CSMS. */
 import { screen, waitFor, within } from '@testing-library/react';
-import type { PlatformOperatorPage, UserAccount } from '@powerme/shared';
+import type { AdminSite, PlatformOperatorPage, UserAccount } from '@powerme/shared';
 import { ADMIN, currentPath, fakeCsms, renderApp, session, STAFF } from './render';
 
 const LIST = 'GET /api/admin/v1/users';
 const OPERATORS = 'GET /api/admin/v1/operators';
+const SITES = 'GET /api/admin/v1/sites';
 const CREATED = '2026-11-20T03:00:00.000Z';
 const user = (id: string, over: Partial<UserAccount> = {}): UserAccount => ({
   id,
@@ -21,8 +22,8 @@ const user = (id: string, over: Partial<UserAccount> = {}): UserAccount => ({
 const USERS = {
   items: [
     user('1', { email: 'admin@powerme.test', role: 'admin', operator: null, staff_role: null }),
-    user('5'),
-    user('6', { account_status: 'suspended' }),
+    user('5', { site_id: '7', site_code: 'HCM-Q1-01' }),
+    user('6', { account_status: 'suspended', site_id: null, site_code: null }),
     user('7', { role: 'driver', operator: null, staff_role: null, phone_number: '+84901234567' }),
   ],
   total: 4,
@@ -35,9 +36,28 @@ const OPS: PlatformOperatorPage = {
   page: 1,
   page_size: 100,
 };
+const site = (id: string, code: string): AdminSite => ({
+  site_id: id,
+  site_code: code,
+  site_name: `Trạm ${code}`,
+  operator_id: '1',
+  operator_name: 'An Phát EV',
+  address: null,
+  latitude: null,
+  longitude: null,
+  vinfast_only: false,
+  charge_points: 0,
+  in_service: 0,
+  awaiting_connection: 0,
+  models: [],
+  created_at: CREATED,
+});
+// Site 7 already has user 5; site 8 has no Operator account yet.
+const SITE_LIST = { items: [site('7', 'HCM-Q1-01'), site('8', 'HCM-Q3-02')] };
 const routes = (extra = {}) => ({
   [LIST]: { status: 200, body: USERS },
   [OPERATORS]: { status: 200, body: OPS },
+  [SITES]: { status: 200, body: SITE_LIST },
   ...extra,
 });
 const buttons = (email: string) =>
@@ -57,11 +77,20 @@ describe('Tài khoản & vai trò (màn 28)', () => {
     expect(staff.getByText('Kỹ thuật viên')).toBeInTheDocument();
     expect(staff.queryByText(/An Phát EV/)).toBeNull();
     expect(staff.getByText('Đang hoạt động')).toBeInTheDocument();
-    expect(buttons('user5@powerme.test')).toEqual(['Sửa', 'Đổi vai trò', 'Khoá']);
+    expect(buttons('user5@powerme.test')).toEqual(['Sửa', 'Đổi vai trò', 'Bỏ gán trạm', 'Khoá']);
+    expect(staff.getByRole('link', { name: 'HCM-Q1-01' })).toHaveAttribute(
+      'href',
+      '/admin/sites/7',
+    );
+    const unassigned = within(screen.getByRole('row', { name: 'Tài khoản user6@powerme.test' }));
+    expect(unassigned.getByText('Chưa gán trạm')).toBeInTheDocument();
     expect(buttons('user6@powerme.test')).toEqual(['Sửa', 'Đổi vai trò', 'Mở khoá']);
     expect(buttons('user7@powerme.test')).toEqual(['Sửa', 'Khoá']); // driver: no role change
     expect(buttons('admin@powerme.test')).toEqual(['Sửa']); // yourself
-    expect(seen.find((r) => r.path === '/api/admin/v1/users')!.search).toBe('?page=1&page_size=10');
+    expect(
+      seen.find((r) => r.path === '/api/admin/v1/users' && r.search.endsWith('page_size=10'))!
+        .search,
+    ).toBe('?page=1&page_size=10');
     expect(screen.getByRole('link', { name: 'Tài khoản & vai trò' })).toHaveAttribute(
       'href',
       '/admin/users',
@@ -77,9 +106,11 @@ describe('Tài khoản & vai trò (màn 28)', () => {
     expect(screen.queryByRole('combobox', { name: 'Đơn vị vận hành' })).toBeNull();
     await u.type(screen.getByLabelText('Tìm tài khoản'), 'ng');
     await waitFor(() =>
-      expect(seen.filter((r) => r.path === '/api/admin/v1/users').at(-1)!.search).toBe(
-        '?role=operator_staff&account_status=suspended&q=ng&page=1&page_size=10',
-      ),
+      expect(
+        seen
+          .filter((r) => r.path === '/api/admin/v1/users' && r.search.endsWith('page_size=10'))
+          .at(-1)!.search,
+      ).toBe('?role=operator_staff&account_status=suspended&q=ng&page=1&page_size=10'),
     );
   });
 
@@ -101,7 +132,18 @@ describe('Tài khoản & vai trò (màn 28)', () => {
     expect(errorUnder(dialog.getByLabelText('Mật khẩu ban đầu'))).toHaveTextContent(
       'Ít nhất 8 ký tự',
     );
+    expect(errorUnder(dialog.getByLabelText('Trạm phụ trách'))).toHaveTextContent('Chọn trạm');
     expect(seen.some((r) => r.method === 'POST')).toBe(false);
+    // Only the site with no Operator account is offered.
+    const siteOf = () => dialog.getByLabelText('Trạm phụ trách');
+    await waitFor(() =>
+      expect(
+        within(siteOf())
+          .getAllByRole('option')
+          .map((o) => o.textContent),
+      ).toEqual(['— Chọn trạm (chỉ trạm chưa có tài khoản) —', 'HCM-Q3-02 · Trạm HCM-Q3-02']),
+    );
+    await u.selectOptions(siteOf(), '8');
     await u.selectOptions(dialog.getByLabelText('Chức vụ'), 'manager');
     await u.type(dialog.getByLabelText('Email'), 'new@powerme.test');
     await u.type(dialog.getByLabelText('Họ tên'), 'Nguyễn Quản Lý');
@@ -118,7 +160,69 @@ describe('Tài khoản & vai trò (màn 28)', () => {
       role: 'operator_staff',
       operator_id: '1',
       staff_role: 'manager',
+      site_id: '8',
     });
+  });
+
+  it('create staff: a site taken meanwhile (409 site_has_operator) shows under Trạm', async () => {
+    fakeCsms(
+      routes({
+        'POST /api/admin/v1/users': {
+          status: 409,
+          body: { error: 'site_has_operator', detail: 'site_has_operator' },
+        },
+      }),
+    );
+    const { user: u } = renderApp('/admin/users', session(ADMIN));
+    await u.click(await screen.findByRole('button', { name: 'Tạo tài khoản' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Tạo tài khoản' }));
+    const siteOf = () => dialog.getByLabelText('Trạm phụ trách');
+    await waitFor(() => expect(within(siteOf()).getAllByRole('option')).toHaveLength(2));
+    await u.selectOptions(siteOf(), '8');
+    await u.type(dialog.getByLabelText('Email'), 'new@powerme.test');
+    await u.type(dialog.getByLabelText('Họ tên'), 'Nguyễn Văn B');
+    await u.type(dialog.getByLabelText('Mật khẩu ban đầu'), 'mat-khau-123');
+    await u.click(dialog.getByRole('button', { name: 'Tạo' }));
+    await waitFor(() =>
+      expect(errorUnder(dialog.getByLabelText('Trạm phụ trách'))).toHaveTextContent(
+        'Trạm này đã có tài khoản Operator',
+      ),
+    );
+  });
+
+  it('edit staff: move to a free site; "Bỏ gán trạm" PATCHes site_id null', async () => {
+    const seen = fakeCsms(
+      routes({
+        'PATCH /api/admin/v1/users/5': { status: 200, body: user('5') },
+      }),
+    );
+    const { user: u } = renderApp('/admin/users', session(ADMIN));
+    const row = within(await screen.findByRole('row', { name: 'Tài khoản user5@powerme.test' }));
+    await u.click(row.getByRole('button', { name: 'Sửa' }));
+    const edit = within(screen.getByRole('dialog', { name: 'Sửa tài khoản user5@powerme.test' }));
+    const siteOf = () => edit.getByLabelText('Trạm phụ trách');
+    // Own site 7 stays selectable next to the free site 8.
+    await waitFor(() =>
+      expect(
+        within(siteOf())
+          .getAllByRole('option')
+          .map((o) => o.textContent),
+      ).toEqual(['Chưa gán trạm', 'HCM-Q1-01 · Trạm HCM-Q1-01', 'HCM-Q3-02 · Trạm HCM-Q3-02']),
+    );
+    expect(siteOf()).toHaveValue('7');
+    await u.selectOptions(siteOf(), '8');
+    await u.click(edit.getByRole('button', { name: 'Lưu' }));
+    expect(await screen.findByText('Đã cập nhật tài khoản user5@powerme.test')).toBeInTheDocument();
+    await u.click(row.getByRole('button', { name: 'Bỏ gán trạm' }));
+    const off = within(screen.getByRole('dialog', { name: 'Bỏ gán trạm của user5@powerme.test' }));
+    await u.click(off.getByRole('button', { name: 'Bỏ gán trạm' }));
+    expect(
+      await screen.findByText('Đã bỏ gán trạm HCM-Q1-01 khỏi user5@powerme.test'),
+    ).toBeInTheDocument();
+    expect(seen.filter((r) => r.method === 'PATCH').map((r) => r.body)).toEqual([
+      { full_name: 'Người dùng 5', phone_number: null, site_id: '8' },
+      { site_id: null },
+    ]);
   });
 
   it('create admin: Operator fields disappear and are not sent', async () => {

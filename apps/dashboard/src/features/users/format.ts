@@ -15,7 +15,9 @@ export const STATUS: Record<UserAccount['account_status'], [string, string]> = {
 };
 
 /** The form field a server refusal is about (shown under it); null = form-level. */
-export function userErrorField(err: unknown): 'email' | 'phone_number' | 'operator_id' | null {
+export function userErrorField(
+  err: unknown,
+): 'email' | 'phone_number' | 'operator_id' | 'site_id' | null {
   switch ((err as Partial<ApiError> | undefined)?.code) {
     case 'email_taken':
       return 'email';
@@ -23,6 +25,10 @@ export function userErrorField(err: unknown): 'email' | 'phone_number' | 'operat
       return 'phone_number';
     case 'operator_not_found':
       return 'operator_id';
+    case 'site_has_operator':
+    case 'site_not_found':
+    case 'site_of_other_operator':
+      return 'site_id';
   }
   return null;
 }
