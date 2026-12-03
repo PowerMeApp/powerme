@@ -4062,7 +4062,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/InvalidTransition' }
 
-  '/operator/v1/reservations/{number}':
+  /operator/v1/reservations/{number}:
     parameters:
       - name: number
         in: path
@@ -4126,8 +4126,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BookingError'
-      x-roles:
-        - operator_staff
+      x-roles: [operator_staff]
       x-status: implemented
     patch:
       summary: T238 — update internal operational note only
@@ -4224,10 +4223,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BookingError'
-      x-roles:
-        - operator_staff
+      x-roles: [operator_staff]
       x-status: implemented
-  '/admin/v1/reservations/{number}/{collection}':
+  /admin/v1/reservations/{number}/{collection}:
     parameters:
       - name: number
         in: path
@@ -4387,10 +4385,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BookingError'
-      x-roles:
-        - admin
+      x-roles: [admin]
       x-status: implemented
-  '/admin/v1/reservations/{number}':
+  /admin/v1/reservations/{number}:
     parameters:
       - name: number
         in: path
@@ -4454,8 +4451,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BookingError'
-      x-roles:
-        - admin
+      x-roles: [admin]
       x-status: implemented
     patch:
       summary: T238 — update internal operational note only
@@ -4552,10 +4548,9 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BookingError'
-      x-roles:
-        - admin
+      x-roles: [admin]
       x-status: implemented
-  '/operator/v1/reservations/{number}/{collection}':
+  /operator/v1/reservations/{number}/{collection}:
     parameters:
       - name: number
         in: path
@@ -4715,14 +4710,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BookingError'
-      x-roles:
-        - operator_staff
+      x-roles: [operator_staff]
       x-status: implemented
   /operator/v1/reservations:
     get:
       summary: T238 — danh sách đặt chỗ trong phạm vi hiện tại
-      x-roles:
-        - operator_staff
+      x-roles: [operator_staff]
       x-status: implemented
       parameters:
         - name: status
@@ -4824,8 +4817,7 @@ paths:
   /admin/v1/reservations:
     get:
       summary: T238 — danh sách đặt chỗ trong phạm vi hiện tại
-      x-roles:
-        - admin
+      x-roles: [admin]
       x-status: implemented
       parameters:
         - name: status
@@ -4924,7 +4916,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BookingError'
-  '/operator/v1/reservations/{number}/cancel':
+  /operator/v1/reservations/{number}/cancel:
     parameters:
       - name: number
         in: path
@@ -5032,8 +5024,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/BookingError'
-      x-roles:
-        - operator_staff
+      x-roles: [operator_staff]
       x-status: implemented
 components:
   securitySchemes:
@@ -7534,6 +7525,7 @@ components:
             - reserve_offline
             - reserve_unconfirmed_expiry
             - operator_cancel_unconfirmed_expiry
+            - driver_cancel_receipt_missing
             - null
         cancellation:
           $ref: '#/components/schemas/BookingCancellationSummary'
@@ -8084,6 +8076,7 @@ components:
             - reserve_offline
             - reserve_unconfirmed_expiry
             - operator_cancel_unconfirmed_expiry
+            - driver_cancel_receipt_missing
             - null
         cancellation:
           $ref: '#/components/schemas/BookingCancellationSummary'

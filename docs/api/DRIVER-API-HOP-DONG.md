@@ -1194,8 +1194,12 @@ and expiry_reason operator_cancel_unconfirmed_expiry. This is an explicit
 operational no-fee expiry policy, not proof the device cancelled. No endless hold,
 blind resend or refund of settled fees. Arrived evidence can fulfill while an
 intent is pending; terminal states cannot be regressed by late replies/events.
-Driver 60-second grace, late last-five-minute 10000 VND and accepted no-show
-20000 VND rules, ETA and tariff logic remain unchanged.
+If the charge point accepts a driver's cancellation and no timestamped receipt
+arrives by expiry, the reservation is voided without a fee with
+`expiry_reason=driver_cancel_receipt_missing`. With a receipt, the 60-second
+grace and 10000 VND late cancellation rules still apply. The 20000 VND no-show
+rule applies to accepted holds without a confirmed cancellation. Cancellation
+receipts tolerate up to one second of charge point clock lag.
 
 Driver cancellation summaries/history expose only cause/result/requested_at and
 stable message_code, never freeform staff reason or actor PII. Staff detail/list

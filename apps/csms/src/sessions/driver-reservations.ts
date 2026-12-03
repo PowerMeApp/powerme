@@ -8,7 +8,12 @@ import {
   reservationCollection,
   type ReservationCollection,
 } from './reservation-collections.js';
-import { requestCancellation, sweepReservations } from './reservation-cancellation.js';
+import {
+  CANCELLATION_CLOCK_TOLERANCE_MS,
+  cancellationExpiryReason,
+  requestCancellation,
+  sweepReservations,
+} from './reservation-cancellation.js';
 import { reservationDetail } from './reservation-detail.js';
 import { createHash, randomInt } from 'node:crypto';
 import type { Db } from '../db/db.module.js';
@@ -95,7 +100,7 @@ export class DriverReservations {
         `SELECT 1 FROM driver_charge_intents WHERE connector_id=$1 AND connector_released_at IS NULL
         AND state NOT IN ('rejected','released','settled') UNION ALL SELECT 1 FROM sessions WHERE connector_id=$1
         AND status IN ('pending','active','paused','stopping','orphaned') UNION ALL SELECT 1 FROM reservations WHERE connector_id=$1
-        AND status='fulfilled' AND updated_at>now()-interval '3 minutes'`,
+        AND status='fulfilled' AND status_occurred_at>now()-interval '3 minutes'`,
         [connector],
       );
       if (busy.rowCount) throw conflict('connector_unavailable');
@@ -325,13 +330,23 @@ export class DriverReservations {
       if (event.outcome === 'cancelled' && event.cancelActionId && !correlated) return false;
       if (event.outcome === 'cancelled' && intent?.cause === 'operator' && !correlated)
         return false;
-      if (event.outcome === 'cancelled' && intent && event.at < intent.requested_at.getTime())
+      const requestedAt = intent?.requested_at.getTime();
+      if (
+        event.outcome === 'cancelled' &&
+        requestedAt !== undefined &&
+        event.at < requestedAt - CANCELLATION_CLOCK_TOLERANCE_MS
+      )
         return false;
+      const occurredAt =
+        event.outcome === 'cancelled' && requestedAt !== undefined
+          ? Math.max(event.at, requestedAt)
+          : event.at;
       const operator = intent?.cause === 'operator';
-      if (event.outcome === 'absent' && operator && event.at >= end) {
+      const expiryReason = intent && cancellationExpiryReason(intent);
+      if (event.outcome === 'absent' && expiryReason) {
         await c.query(
-          "UPDATE reservations SET status='voided',expiry_reason='operator_cancel_unconfirmed_expiry',updated_at=now(),status_occurred_at=expires_at WHERE id=$1",
-          [r.id],
+          "UPDATE reservations SET status='voided',expiry_reason=$2,updated_at=now(),status_occurred_at=expires_at WHERE id=$1",
+          [r.id, expiryReason],
         );
         await c.query(
           "UPDATE reservation_cancellations SET result='expired_unconfirmed' WHERE id=$1",
@@ -354,7 +369,7 @@ export class DriverReservations {
       const late =
         !operator &&
         event.outcome === 'cancelled' &&
-        lateCancellation(r.created_at.getTime(), end, event.at);
+        lateCancellation(r.created_at.getTime(), end, occurredAt);
       const fee = event.outcome === 'absent' ? hold : late ? hold / 2 : 0;
       if (fee)
         await new CreditLedgerService(this.db).post(c, Number(r.account), 'reservation_fee', -fee, {
@@ -373,7 +388,7 @@ export class DriverReservations {
         ]);
       await c.query(
         "UPDATE reservations SET status=$2::reservation_status,delivery_state=CASE WHEN $2::text='fulfilled' THEN 'accepted' ELSE delivery_state END,updated_at=now(),status_occurred_at=to_timestamp($3/1000.0) WHERE id=$1",
-        [r.id, status, event.at],
+        [r.id, status, occurredAt],
       );
       return true;
     });

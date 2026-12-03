@@ -4201,6 +4201,7 @@ components:
             - reserve_offline
             - reserve_unconfirmed_expiry
             - operator_cancel_unconfirmed_expiry
+            - driver_cancel_receipt_missing
             - null
         cancellation:
           $ref: '#/components/schemas/BookingCancellationSummary'
@@ -4659,6 +4660,7 @@ components:
             - reserve_offline
             - reserve_unconfirmed_expiry
             - operator_cancel_unconfirmed_expiry
+            - driver_cancel_receipt_missing
             - null
         cancellation:
           $ref: '#/components/schemas/BookingCancellationSummary'
@@ -4876,6 +4878,7 @@ components:
             - reserve_offline
             - reserve_unconfirmed_expiry
             - operator_cancel_unconfirmed_expiry
+            - driver_cancel_receipt_missing
             - null
     BookingDriverCancelAccepted:
       type: object

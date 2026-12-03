@@ -5,6 +5,14 @@ import { DriverApiError } from '../driver/driver-auth.js';
 import { AuthError } from '../users/auth.js';
 import { chargeTransaction } from './charge-sql.js';
 
+export const CANCELLATION_CLOCK_TOLERANCE_MS = 1000;
+
+export function cancellationExpiryReason(action: { cause: string; result: string }) {
+  if (action.cause === 'operator') return 'operator_cancel_unconfirmed_expiry';
+  if (action.result === 'accepted') return 'driver_cancel_receipt_missing';
+  return null;
+}
+
 interface CancellationInput {
   cause: 'driver' | 'operator';
   actor: string;
@@ -177,13 +185,13 @@ export async function requestCancellation(
       }
       if (
         evidence &&
-        evidence.at! >= a.requested_at.getTime() &&
+        evidence.at! >= a.requested_at.getTime() - CANCELLATION_CLOCK_TOLERANCE_MS &&
         evidence.at! < current.expires_at.getTime() &&
-        evidence.at! <= current.db_now.getTime() + 1000
+        evidence.at! <= current.db_now.getTime() + CANCELLATION_CLOCK_TOLERANCE_MS
       ) {
         await c.query(
           "UPDATE reservations SET status='voided',updated_at=now(),status_occurred_at=to_timestamp($2/1000.0) WHERE id=$1",
-          [r.id, evidence.at],
+          [r.id, Math.max(evidence.at!, a.requested_at.getTime())],
         );
         result = 'cancelled';
       }
@@ -224,7 +232,8 @@ export async function sweepReservations(db: Db) {
       await c.query(
         `SELECT r.id,r.driver_id FROM reservations r WHERE r.status='active' AND r.expires_at<=now()
        AND (r.delivery_state IN ('pending_dispatch','unknown') OR EXISTS (
-         SELECT 1 FROM reservation_cancellations a WHERE a.reservation_id=r.id AND a.cause='operator' AND a.result IN ('pending','unknown','accepted')))
+         SELECT 1 FROM reservation_cancellations a WHERE a.reservation_id=r.id
+           AND a.result IN ('pending','unknown','accepted') AND (a.cause='operator' OR a.result='accepted')))
        ORDER BY r.expires_at,r.id LIMIT 100`,
       )
     ).rows;
@@ -244,14 +253,16 @@ export async function sweepReservations(db: Db) {
       if (!locked) continue;
       const a = (
         await c.query(
-          "SELECT id FROM reservation_cancellations WHERE reservation_id=$1 AND cause='operator' AND result IN ('pending','unknown','accepted') FOR UPDATE",
+          "SELECT cause,result FROM reservation_cancellations WHERE reservation_id=$1 AND result IN ('pending','unknown','accepted') FOR UPDATE",
           [row.id],
         )
       ).rows[0];
-      if (!a && !['pending_dispatch', 'unknown'].includes(locked.delivery_state)) continue;
+      const expiryReason = a && cancellationExpiryReason(a);
+      if (!expiryReason && !['pending_dispatch', 'unknown'].includes(locked.delivery_state))
+        continue;
       await c.query(
         "UPDATE reservations SET status='voided',expiry_reason=$2,updated_at=now(),status_occurred_at=expires_at WHERE id=$1 AND status='active'",
-        [row.id, a ? 'operator_cancel_unconfirmed_expiry' : 'reserve_unconfirmed_expiry'],
+        [row.id, expiryReason ?? 'reserve_unconfirmed_expiry'],
       );
       await c.query(
         "UPDATE reservation_cancellations SET result='expired_unconfirmed' WHERE reservation_id=$1 AND result IN ('pending','unknown','accepted')",

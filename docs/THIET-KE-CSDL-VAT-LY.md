@@ -551,14 +551,16 @@ DB demo đã có 0000 (dựng trước khi có `_migrations`) được ghi nhậ
 `rfid_credit_holds`: PK/FK session_id, FK credit_account_id, amount_vnd bigint ≥0, held/released, reason, created_at/updated_at/released_at; release state and timestamp agree. Account FK index plus partial outstanding(account,session). `rfid_stop_jobs`: PK/FK session_id, reason, state, attempts, immutable attempt_limit, FK current_command_id, next_attempt_at, exhausted_at, last_error and timestamps. attempts bounded by positive limit; exhausted requires timestamp. Command FK and partial due indexes. Partial sessions(driver_id,id) for owned RFID csms_billed exposure. No historical reservations or financial writes; [migration journal](NHAT-KY-MIGRATION-0031.md), [ADR 0020](adr/0020-rfid-credit-protection.md).
 
 
-## Migration 0044 — booking management and durable command recovery
+## Migration 0046 — booking management and durable command recovery
 
-Only unmerged 0044 changes; 0042 is unchanged. Reservations retain nullable
+Migration 0046 follows the numbers set aside for T228 (0044) and T227 (0045).
+Reservations retain nullable
 vehicle/ETA/tariff snapshots, immutable legacy history semantics, status occurrence
 time, operational note/version/time and fixed existing fee policy. New
 delivery_state defaults accepted for historical rows, with pending_dispatch,
 unknown, rejected and offline alternatives for new commands; expiry_reason
-explains reserve or operational unconfirmed expiry. A partial expiry index supports
+explains reserve or operational unconfirmed expiry or a missing receipt for a
+driver cancellation accepted by the charge point. A partial expiry index supports
 bounded recovery. Credit is held by active status, without changing the ledger.
 
 reservation_cancellations stores UUID id, reservation FK, user actor FK, cause
@@ -568,6 +570,7 @@ expired_unconfirmed/superseded. Unique reservation/key makes replay durable;
 a partial unique reservation index serializes pending/unknown/accepted intents.
 Note-only reservation_actions remains unchanged. reservation_events retains its
 composite note action FK and gains a same-reservation composite cancellation FK.
+The cancellation actor and both composite event foreign keys have matching indexes.
 Created/status transitions remain trigger-recorded; cancellation_requested is
 written atomically with the durable intent. No synthetic legacy events or fee trigger.
 

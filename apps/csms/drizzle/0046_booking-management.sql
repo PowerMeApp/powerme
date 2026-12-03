@@ -36,6 +36,7 @@ CREATE TABLE reservation_cancellations (
   CHECK (cause <> 'operator' OR (reason IS NOT NULL AND request_key IS NOT NULL))
 );
 CREATE UNIQUE INDEX reservation_cancellations_one_pending ON reservation_cancellations(reservation_id) WHERE result IN ('pending','unknown','accepted');
+CREATE INDEX reservation_cancellations_actor_idx ON reservation_cancellations(actor_id);
 CREATE TABLE reservation_actions (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   reservation_id bigint NOT NULL REFERENCES reservations(id),
@@ -59,7 +60,8 @@ CREATE TABLE reservation_events (
   FOREIGN KEY(action_id,reservation_id) REFERENCES reservation_actions(id,reservation_id)
 );
 CREATE INDEX reservation_events_reservation_idx ON reservation_events(reservation_id,id);
-CREATE INDEX reservation_events_action_idx ON reservation_events(action_id);
+CREATE INDEX reservation_events_action_idx ON reservation_events(action_id,reservation_id);
+CREATE INDEX reservation_events_cancellation_idx ON reservation_events(cancellation_id,reservation_id);
 CREATE FUNCTION record_reservation_status() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
@@ -73,7 +75,7 @@ BEGIN
 END $$;
 CREATE TRIGGER reservation_status_history AFTER INSERT OR UPDATE OF status ON reservations
   FOR EACH ROW EXECUTE FUNCTION record_reservation_status();
-COMMENT ON COLUMN reservations.history_complete IS 'False for pre-0044 rows: no synthetic historical events or vehicle attribution.';
+COMMENT ON COLUMN reservations.history_complete IS 'False for existing rows: no synthetic historical events or vehicle attribution.';
 COMMENT ON COLUMN driver_charge_intents.reservation_id IS 'Verified owner/connector/vehicle fulfilled claim captured at app start; consumed once into sessions.reservation_id.';
 COMMENT ON TABLE reservation_actions IS 'Staff-only immutable operational note history; null note records clearing. No cancellation or delivery state.';
 COMMIT;

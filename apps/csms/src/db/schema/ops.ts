@@ -255,6 +255,7 @@ export const reservationCancellations = pgTable(
   },
   (t) => [
     unique('reservation_cancellations_id_reservation_id_key').on(t.id, t.reservationId),
+    index('reservation_cancellations_actor_idx').on(t.actorId),
     unique('reservation_cancellations_reservation_id_request_key_key').on(
       t.reservationId,
       t.requestKey,
@@ -319,7 +320,8 @@ export const reservationEvents = pgTable(
       foreignColumns: [reservationCancellations.id, reservationCancellations.reservationId],
     }),
     index('reservation_events_reservation_idx').on(t.reservationId, t.id),
-    index('reservation_events_action_idx').on(t.actionId),
+    index('reservation_events_action_idx').on(t.actionId, t.reservationId),
+    index('reservation_events_cancellation_idx').on(t.cancellationId, t.reservationId),
     foreignKey({
       columns: [t.actionId, t.reservationId],
       foreignColumns: [reservationActions.id, reservationActions.reservationId],

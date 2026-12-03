@@ -20,8 +20,13 @@ be adopted as Operator evidence. No nonstandard field is added to standard OCPP.
 
 Unconfirmed reserve expiry has no no-show fee. A pending/unknown operational
 cancellation expires voided without fee with an explicit unconfirmed cause/result;
-rejected/offline attempts retain normal fee policy. Never refund settled fees or
-regress terminal state. Actual charger status remains authoritative for discovery.
+rejected/offline attempts retain normal fee policy. If standard CancelReservation
+is Accepted but its timestamped receipt never arrives, expiry voids without a fee
+instead of charging a no-show. A correlated cancellation receipt can be up to one
+second behind the request clock. The stored occurrence cannot precede that request.
+An arrived receipt opens the short session-link window from its occurrence time.
+Never refund settled fees or regress terminal state. Actual charger status remains
+authoritative for discovery.
 
 ## Consequences
 

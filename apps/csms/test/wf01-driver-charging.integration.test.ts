@@ -4200,7 +4200,7 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     },
   );
   it.each([30, 120])(
-    'booking management durable driver intent at %s seconds blocks operator until receipt and preserves fees',
+    'booking management driver cancellation at %s seconds preserves fees with a slow charge point clock',
     async (age) => {
       const b = await managementBooking(age),
         h = await managementHttp(),
@@ -4219,14 +4219,20 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
         expect((await operatorCancel(h, b.reservation_no)).status).toBe(409);
         expect(calls()).toBe(0);
         const cp = Number((await q('SELECT id FROM charge_points LIMIT 1'))[0].id);
+        const [{ requested_at }] = await q(
+          'SELECT requested_at FROM reservation_cancellations WHERE reservation_id=$1',
+          [b.id],
+        );
         const receipt = JSON.stringify({
           gun: 1,
           number: b.reservation_no,
           outcome: 'cancelled',
-          at: Date.now(),
+          at: requested_at.getTime() - 500,
         });
+        expect(await service.reservations.receipt(cp, receipt)).toBe(true);
         await service.reservations.receipt(cp, receipt);
-        await service.reservations.receipt(cp, receipt);
+        await q("UPDATE reservations SET expires_at=now()-interval '1 second' WHERE id=$1", [b.id]);
+        expect(await service.reservations.sweepExpired()).toBe(0);
         expect(
           (await service.reservations.read(String(driver), String(b.reservation_no), null)).fee_vnd,
         ).toBe(age === 30 ? '0' : '10000');
@@ -4234,6 +4240,37 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
       } finally {
         await h.close();
       }
+    },
+  );
+  it.each(['sweep', 'absent'])(
+    'booking management confirmed driver cancellation without a receipt voids without a fee via %s',
+    async (expiry) => {
+      const b = await managementBooking(120);
+      client.handle('CancelReservation', async () => ({ status: 'Accepted' }));
+      expect(
+        await service.reservations.cancel(String(driver), String(b.reservation_no)),
+      ).toMatchObject({ outcome: 'cancel_accepted' });
+      await q("UPDATE reservations SET expires_at=now()-interval '1 second' WHERE id=$1", [b.id]);
+      if (expiry === 'sweep') {
+        expect(await service.reservations.sweepExpired()).toBe(1);
+      } else {
+        const cp = Number((await q('SELECT id FROM charge_points LIMIT 1'))[0].id);
+        expect(
+          await service.reservations.receipt(
+            cp,
+            JSON.stringify({ gun: 1, number: b.reservation_no, outcome: 'absent', at: Date.now() }),
+          ),
+        ).toBe(true);
+      }
+      expect(await service.reservations.sweepExpired()).toBe(0);
+      expect(
+        await service.reservations.read(String(driver), String(b.reservation_no), null),
+      ).toMatchObject({
+        status: 'voided',
+        expiry_reason: 'driver_cancel_receipt_missing',
+        held_vnd: 0,
+        fee_vnd: '0',
+      });
     },
   );
   it('booking management correlated receipt before RPC response wins; later RPC and duplicate evidence cannot regress arrival', async () => {
@@ -4712,13 +4749,21 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     ).toHaveLength(1);
   });
 
-  it('booking management staff note does not extend fulfilled PIN window or cancelled cooldown timestamps', async () => {
+  it('booking management delayed arrival receipt and staff note do not reopen an expired PIN window', async () => {
     const { updateReservationNote } = await import('../src/operator-api/reservations.js');
-    const b = await managementBooking();
-    await q(
-      "UPDATE reservations SET status='fulfilled',updated_at=now()-interval '4 minutes' WHERE id=$1",
-      [b.id],
-    );
+    const b = await managementBooking(300);
+    const cp = Number((await q('SELECT id FROM charge_points LIMIT 1'))[0].id);
+    expect(
+      await service.reservations.receipt(
+        cp,
+        JSON.stringify({
+          gun: 1,
+          number: b.reservation_no,
+          outcome: 'arrived',
+          at: Date.now() - 240000,
+        }),
+      ),
+    ).toBe(true);
     const before = (await q('SELECT updated_at FROM reservations WHERE id=$1', [b.id]))[0]
       .updated_at;
     await updateReservationNote(
@@ -4753,7 +4798,10 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
   });
   it('booking management wrong vehicle cannot inherit a fulfilled booking FK', async () => {
     const b = await managementBooking();
-    await q("UPDATE reservations SET status='fulfilled',vehicle_id=NULL WHERE id=$1", [b.id]);
+    await q(
+      "UPDATE reservations SET status='fulfilled',status_occurred_at=now(),vehicle_id=NULL WHERE id=$1",
+      [b.id],
+    );
     await observedStart('legacy-no-vehicle-claim');
     expect(await q('SELECT reservation_id FROM driver_charge_intents')).toEqual([
       { reservation_id: null },

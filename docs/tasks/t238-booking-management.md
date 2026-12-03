@@ -38,7 +38,7 @@ annotations; list/detail/history/child collections are bounded and scoped. Legac
 rows retain unknown snapshots/history rather than fabricated evidence. Verified
 QR claims link the reservation once to the correct owner/vehicle/connector.
 
-Migration 0044 adds delivery/expiry state, policy and vehicle snapshots, note audit,
+Migration 0046 adds delivery/expiry state, policy and vehicle snapshots, note audit,
 status history, durable cancellation intents and same-reservation event FKs. Its
 partial unique index enforces one pending intent. Recovery uses the existing
 10-second scheduler, DB time, a 100-row batch and SKIP LOCKED without RPC resends.
@@ -68,7 +68,7 @@ grace variants remain excluded.
 
 The isolated harness used Node 24.22.1 and embedded PostgreSQL port 55439,
 database powerme_test, with process-local TEMP/TMP. No environment secret file
-was read. The harness stops its DB in finally; fixtures apply migration 0044.
+was read. The harness stops its DB in finally; fixtures apply migration 0046.
 
 Repo-relative command (from apps/csms): `node scripts/run-jest.cjs --runInBand --runTestsByPath
 test/wf01-driver-charging.integration.test.ts
@@ -151,7 +151,7 @@ files identify the executed commands, output IDs, counts and current checks.
 
 Rebased the booking commit onto bfa6775 (T225, PR #358). Upstream migration
 0043_charge_point_lifecycle_events.sql is unchanged; the unpublished booking
-migration is now 0044_booking-management.sql, including the pre-0044 history
+migration at that point was 0044_booking-management.sql, including the legacy history
 boundary. Migration enumeration is filename-based; no hardcoded code/test path
 needed changing. Both migrations apply in the fresh integration fixtures.
 
@@ -178,3 +178,23 @@ Fresh post-rebase integration result: **1 suite passed; 51 passed, 173 skipped,
 224 total; exit 0; 84.597 seconds**. This run applied upstream 0043 plus booking
 0044 in isolated powerme_test and includes the local simulator/OCPP integration.
 No physical charger frame log was captured or claimed.
+
+## PR #363 CI and booking review follow-up
+
+Booking now uses `0046_booking-management.sql`, following T228's 0044 and
+T227's 0045. The migration and Drizzle schema index the cancellation actor and
+both composite event foreign keys. The Operator/Admin OpenAPI uses the same
+path-key and role notation as the rest of the contract, so the HTTP role matrix
+exercises all booking routes.
+
+Cancellation allows a one-second charge point clock offset. A driver cancellation
+confirmed by the charge point without a timestamped receipt releases credit at
+expiry without a no-show fee. Session linkage uses the verified arrival occurrence
+for the PIN window, and attaching the reservation updates the session timestamp.
+
+Local PostgreSQL 16 verification: 203 checks passed across both ERD suites and
+the endpoint/role matrix. The 0044 → 0045 → 0046 migration stack applied to a
+fresh database and applied zero migrations on the second run. The full WF-01
+suite and reservation window/recovery passed 236 cases, including 44 cases in
+the booking-focused run. The simulator passed 30 cases. Production hardware
+and staging are pending.

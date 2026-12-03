@@ -231,7 +231,7 @@ export class DriverChargingService {
       if (!connector) throw new ChargingError('connector_unavailable');
       const reserved = await c.query(
         `SELECT 1 FROM reservations WHERE connector_id=$1
-        AND (status='active' OR (status='fulfilled' AND driver_id<>$2 AND updated_at>now()-interval '3 minutes'))`,
+        AND (status='active' OR (status='fulfilled' AND driver_id<>$2 AND status_occurred_at>now()-interval '3 minutes'))`,
         [input.connectorId, driverId],
       );
       if (reserved.rowCount) throw new ChargingError('connector_unavailable');
@@ -241,7 +241,7 @@ export class DriverChargingService {
             await c.query<{ id: string }>(
               `SELECT r.id FROM reservations r
         WHERE r.connector_id=$1 AND r.driver_id=$2 AND r.vehicle_id=$3 AND r.status='fulfilled'
-        AND r.updated_at>now()-interval '3 minutes'
+        AND r.status_occurred_at>now()-interval '3 minutes'
         AND NOT EXISTS(SELECT 1 FROM sessions s WHERE s.reservation_id=r.id)
         ORDER BY r.id DESC LIMIT 1 FOR UPDATE OF r`,
               [input.connectorId, driverId, input.vehicleId],

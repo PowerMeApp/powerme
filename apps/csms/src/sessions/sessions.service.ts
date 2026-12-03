@@ -351,7 +351,7 @@ export class SessionsService {
             AND status='fulfilled' FOR UPDATE`)
           ).rows[0];
           if (claim)
-            await tx.execute(sql`UPDATE sessions SET reservation_id=${appStart.reservation_id}
+            await tx.execute(sql`UPDATE sessions SET reservation_id=${appStart.reservation_id},updated_at=now()
             WHERE id=${created.id} AND NOT EXISTS(SELECT 1 FROM sessions WHERE reservation_id=${appStart.reservation_id})`);
         }
         // WP3: late restoration serializes with RFID holds and refunds; physical evidence always persists.
