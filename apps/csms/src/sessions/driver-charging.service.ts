@@ -21,6 +21,7 @@ import {
 export type { ChargeStartInput, EnergyStartInput } from './charge-mode-policy.js';
 import { readTimeLeft } from './time-left-query.js';
 import { chargeTransaction } from './charge-sql.js';
+import { loadSessionBreakdown, loadStatementDetail } from './session-breakdown.js';
 import { SessionStateMachine, SessionStatus } from './session-state-machine.js';
 
 import { ChargingError } from './charging-error.js';
@@ -1364,7 +1365,12 @@ export class DriverChargingService {
         )
       ).rows[0];
       if (!row) throw new ChargingError('not_found');
-      return row;
+      // T221: phân rã khung giờ đọc từ dữ liệu đã chốt lúc quyết toán, cùng transaction.
+      return {
+        ...row,
+        ...(await loadStatementDetail(c, sessionId)),
+        breakdown: await loadSessionBreakdown(c, sessionId),
+      };
     });
   }
 

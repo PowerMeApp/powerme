@@ -73,7 +73,12 @@ import {
   runFaultReportRoute,
   runFaultRoute,
 } from './operator-faults.js';
-import { matchSessionRoute, runSessionRoute, type SessionQueueDeps } from './operator-sessions.js';
+import {
+  getOperatorSession,
+  matchSessionRoute,
+  runSessionRoute,
+  type SessionQueueDeps,
+} from './operator-sessions.js';
 import {
   matchMonitoringRoute,
   runMonitoringRoute,
@@ -394,7 +399,9 @@ export function createOperatorApiListener(
     const sessionRoute =
       surface === 'operator' ? matchSessionRoute(rest ?? '', url.searchParams) : null;
     if (sessionRoute) {
-      allow(req, res, sessionRoute.kind === 'list' ? 'GET' : 'POST');
+      allow(req, res, sessionRoute.kind === 'action' ? 'POST' : 'GET');
+      if (sessionRoute.kind === 'detail')
+        return send(res, 200, await getOperatorSession(db, sessionRoute.id, principal));
       const body = sessionRoute.kind === 'action' ? await readJsonObject(req, res) : undefined;
       send(res, 200, await runSessionRoute(sessionRoute, principal, sessions, body));
       return;
