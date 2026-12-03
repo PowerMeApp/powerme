@@ -69,6 +69,18 @@ jobs:
           # Khi chạy tay, build đúng tag được chọn (không phải nhánh đang đứng).
           ref: ${{ needs.prepare.outputs.tag }}
 
+      - name: Verify review-53 sources and include T232 seed
+        id: release
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          test "$sha" = bc5c27fffd02a1466671781f7619007b8e33ccf7
+          git ls-files --error-unmatch apps/csms/demo/seed-history.sql >/dev/null
+          if ! grep -Fxq '!apps/csms/demo/seed-history.sql' .dockerignore; then
+            printf '\n!apps/csms/demo/seed-history.sql\n' >> .dockerignore
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
       - uses: docker/setup-buildx-action@v4
 
       - uses: docker/login-action@v4
@@ -85,7 +97,7 @@ jobs:
             type=raw,value=${{ needs.prepare.outputs.tag }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.revision=${{ steps.release.outputs.sha }}
 
       - uses: docker/build-push-action@v6
         with:
@@ -125,8 +137,98 @@ jobs:
           # Lấy đúng phiên bản script ứng với tag (deploy.sh/compose đi cùng ảnh), rồi deploy.
           # .env (secret) nằm ngoài git nên không bị đụng.
           script: |
+            set -euo pipefail
+            test "$DEPLOY_TAG" = review-53
             cd ~/powerme
             git fetch --tags --force origin
             git checkout --detach "refs/tags/$DEPLOY_TAG"
+            test "$(git rev-parse HEAD)" = bc5c27fffd02a1466671781f7619007b8e33ccf7
             cd infra/staging
             ./deploy.sh "$DEPLOY_TAG"
+            source ./lib.sh
+            test "$(env_get TAG)" = "$DEPLOY_TAG"
+            export DEMO_DRIVER_PASSWORD="$(env_get DEMO_DRIVER_PASSWORD)"
+            export DEMO_STAFF_PASSWORD="$(env_get DEMO_STAFF_PASSWORD)"
+            docker compose exec -T -e DEMO_DRIVER_PASSWORD -e DEMO_STAFF_PASSWORD csms node --input-type=module <<'NODE'
+            import assert from 'node:assert/strict';
+            import {readFileSync} from 'node:fs';
+            import pg from 'pg';
+            import {hashChargePointPassword} from './dist/stations/charge-point-credential.js';
+
+            const db = new pg.Client({connectionString: process.env.DATABASE_URL});
+            const q = async (sql, args) => (await db.query(sql, args)).rows;
+            const base = 'http://127.0.0.1:' + (process.env.CONSOLE_PORT || 3000);
+            await db.connect();
+            try {
+              const applied = await q("SELECT name FROM _migrations ORDER BY name DESC LIMIT 1");
+              assert.equal(applied[0]?.name, '0046_booking-management');
+              const existingCredentials = () => q(
+                "SELECT email,password_hash FROM users WHERE email LIKE '%.demo@powerme.test' OR email IN ('app.ds01@powerme.test','app.ds02@powerme.test','app.ds03@powerme.test') ORDER BY email"
+              );
+              const passwordsBefore = JSON.stringify(await existingCredentials());
+              await db.query(readFileSync('demo/seed-history.sql', 'utf8'));
+              if (process.env.DEMO_DRIVER_PASSWORD) {
+                const [{needs_password}] = await q(
+                  "SELECT password_hash IS NULL AS needs_password FROM users WHERE email='app.history@powerme.test'"
+                );
+                if (needs_password) {
+                  await db.query(
+                    "UPDATE users SET password_hash=$1,updated_at=now() WHERE email='app.history@powerme.test' AND password_hash IS NULL",
+                    [await hashChargePointPassword(process.env.DEMO_DRIVER_PASSWORD)]
+                  );
+                }
+              }
+              if (JSON.stringify(await existingCredentials()) !== passwordsBefore) {
+                throw new Error('Existing demo credentials changed during seed');
+              }
+              const [evidence] = await q(`
+                SELECT count(*)::int AS sessions,
+                  (SELECT count(*)::int FROM charging_statements st JOIN sessions s ON s.id=st.session_id
+                   WHERE s.id_tag LIKE 'T232-HISTORY-%') AS statements,
+                  (SELECT id::text FROM users WHERE email='app.history@powerme.test') AS customer_id,
+                  (SELECT id::text FROM charge_points WHERE serial_number='PMDEMO-T232-01') AS point_id,
+                  (SELECT id::text FROM sessions WHERE id_tag='T232-HISTORY-0') AS session_id
+                FROM sessions WHERE id_tag LIKE 'T232-HISTORY-%'
+              `);
+              assert.equal(evidence.sessions, 24);
+              assert.equal(evidence.statements, 18);
+              assert.ok(evidence.customer_id && evidence.point_id && evidence.session_id);
+              console.log('T232: 24 sessions, 18 statements; existing demo credentials preserved.');
+
+              const health = await fetch(base + '/health');
+              assert.equal(health.status, 200);
+              const healthBody = await health.json();
+              assert.equal(healthBody.ok, true);
+              assert.equal(healthBody.db, true);
+              const verifyLogin = async (email, role) => {
+                const login = await fetch(base + '/api/auth/v1/login', {
+                  method: 'POST',
+                  headers: {'content-type': 'application/json'},
+                  body: JSON.stringify({email, password: process.env.DEMO_STAFF_PASSWORD}),
+                });
+                assert.equal(login.status, 200, role + ' login');
+                const result = await login.json();
+                assert.equal(result.user?.role, role);
+                if (!result.access_token) throw new Error(role + ' login did not issue a token');
+                console.log(role + ' login: HTTP 200');
+                return result.access_token;
+              };
+              const verifyRead = async (token, route) => {
+                const res = await fetch(base + '/api' + route, {headers: {authorization: 'Bearer ' + token}});
+                assert.equal(res.status, 200, route);
+                await res.json();
+                console.log(route + ': HTTP 200');
+              };
+              assert.ok(process.env.DEMO_STAFF_PASSWORD, 'Missing staging DEMO_STAFF_PASSWORD');
+              const staff = await verifyLogin('staff.demo@powerme.test', 'operator_staff');
+              const admin = await verifyLogin('admin.demo@powerme.test', 'admin');
+              await verifyRead(staff, '/operator/v1/sites');
+              await verifyRead(staff, '/operator/v1/charge-points');
+              await verifyRead(admin, '/admin/v1/sites');
+              await verifyRead(admin, '/admin/v1/charge-points/' + evidence.point_id + '/detail');
+              await verifyRead(admin, '/admin/v1/sessions/' + evidence.session_id);
+              await verifyRead(admin, '/admin/v1/users/' + evidence.customer_id);
+            } finally {
+              await db.end();
+            }
+            NODE
