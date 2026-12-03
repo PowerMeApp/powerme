@@ -3,7 +3,7 @@
  * `?tab=` so a link or a reload opens the same tab. Panels mount only when shown, so a tab's
  * queries run when it is opened. An unknown `?tab=` falls back to the first tab.
  */
-import { Badge, Tabs } from '@mantine/core';
+import { Badge, Stack, Tabs } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 
@@ -54,8 +54,8 @@ export function DetailTabs({ tabs, label }: { tabs: DetailTab[]; label: string }
         ))}
       </Tabs.List>
       {tabs.map((t) => (
-        <Tabs.Panel key={t.value} value={t.value} pt="md">
-          {t.content}
+        <Tabs.Panel key={t.value} value={t.value} pt="lg">
+          <Stack gap="md">{t.content}</Stack>
         </Tabs.Panel>
       ))}
     </Tabs>

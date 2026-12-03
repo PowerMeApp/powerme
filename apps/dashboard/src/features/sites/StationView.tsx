@@ -8,7 +8,7 @@
  *   Lịch sử trạng thái
  * Permissions differ only by `scope` (which API prefix). The pages fetch the site and charge points.
  */
-import { SimpleGrid, Table } from '@mantine/core';
+import { Table } from '@mantine/core';
 import type { SiteStatus } from '@powerme/shared';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -162,25 +162,23 @@ export function StationView({
             value: 'info',
             label: 'Thông tin',
             content: (
-              <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
-                <SiteInfoCard
-                  site={site}
-                  extra={[
-                    [
-                      'Trạng thái',
-                      <SiteStatusControl
-                        key="status"
-                        scope={scope}
-                        siteId={siteId}
-                        siteName={site.site_name}
-                        status={site.status}
-                      />,
-                    ],
-                    ['Trụ sạc', `${online} đang kết nối · ${chargePoints.length} tổng`],
-                    ...infoRows,
-                  ]}
-                />
-              </SimpleGrid>
+              <SiteInfoCard
+                site={site}
+                extra={[
+                  [
+                    'Trạng thái',
+                    <SiteStatusControl
+                      key="status"
+                      scope={scope}
+                      siteId={siteId}
+                      siteName={site.site_name}
+                      status={site.status}
+                    />,
+                  ],
+                  ['Trụ sạc', `${online} đang kết nối · ${chargePoints.length} tổng`],
+                  ...infoRows,
+                ]}
+              />
             ),
           },
           {
