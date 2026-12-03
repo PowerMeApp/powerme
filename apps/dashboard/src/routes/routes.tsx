@@ -12,11 +12,13 @@ import { AdminSitePage } from '../pages/admin/AdminSitePage';
 import { AdminSitesPage } from '../pages/admin/AdminSitesPage';
 import { AdminSessionsPage } from '../pages/admin/AdminSessionsPage';
 import { BillingExceptionsPage } from '../pages/admin/BillingExceptionsPage';
+import { CustomerDetailPage } from '../pages/admin/CustomerDetailPage';
+import { CustomersPage } from '../pages/admin/CustomersPage';
 import { ChargePointModelsPage } from '../pages/admin/ChargePointModelsPage';
 import { DeviceRegistryPage } from '../pages/admin/DeviceRegistryPage';
 import { NetworkMonitorPage } from '../pages/admin/NetworkMonitorPage';
 import { RfidCardsPage } from '../pages/admin/RfidCardsPage';
-import { UsersPage } from '../pages/admin/UsersPage';
+import { StaffPage } from '../pages/admin/StaffPage';
 import { VehicleModelsPage } from '../pages/admin/VehicleModelsPage';
 import { LoginPage } from '../pages/LoginPage';
 import { ChargePointDetailPage } from '../pages/operator/ChargePointDetailPage';
@@ -70,7 +72,11 @@ export const routes: RouteObject[] = [
     ),
     children: [
       { index: true, element: <AdminHomePage /> }, // 27
-      { path: 'users', element: <UsersPage /> }, // 28
+      // T228: screen 28 split into Customers (drivers) and Staff accounts; the old path redirects.
+      { path: 'customers', element: <CustomersPage /> },
+      { path: 'customers/:id', element: <CustomerDetailPage /> },
+      { path: 'staff', element: <StaffPage /> },
+      { path: 'users', element: <Navigate to="/admin/staff" replace /> }, // 28 (old path)
       { path: 'charge-points', element: <DeviceRegistryPage /> }, // 29
       { path: 'sites', element: <AdminSitesPage /> }, // QA-25 Trạm sạc (nhóm "Trạm & trụ")
       { path: 'sites/:id', element: <AdminSitePage /> }, // T173 trang một trạm

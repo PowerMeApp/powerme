@@ -55,6 +55,8 @@ const BILLING_GROUPS: Rows<keyof AdminSummary['billing_exceptions']> = [
   ['late_payments', 'Trả muộn chờ hoàn', 'major'],
   ['invoices_needs_review', 'Hoá đơn cần xem lại', 'major'],
   ['failed_refunds', 'Hoàn tiền thất bại', 'critical'],
+  // T228: accounts an Admin closed with a balance, same count as the Billing Exceptions list.
+  ['closed_account_balances', 'Tài khoản đóng còn số dư', 'major'],
 ];
 const CONNECTOR_GROUPS: Rows<keyof AdminSummary['network']['connectors']> = [
   ['available', 'Sẵn sàng', ''],
@@ -93,7 +95,8 @@ export function AdminHomePage() {
   const billing = s
     ? s.billing_exceptions.late_payments +
       s.billing_exceptions.invoices_needs_review +
-      s.billing_exceptions.failed_refunds
+      s.billing_exceptions.failed_refunds +
+      s.billing_exceptions.closed_account_balances
     : 0;
   const net = s?.network;
   const inService = net ? net.in_service_online + net.in_service_offline : 0;
