@@ -5,7 +5,7 @@
  * map) with an optional order of charge points by catalog model; "Thêm trụ" adds more. The CSMS
  * returns each new password once. T173: search by code, name or address, and paging; both run in
  * the browser on the list the CSMS returns (≤ 500 stations) until T171 adds `q` / `page`.
- * "Sửa" (T207) edits name, address, coordinates and the VinFast flag; the site code stays.
+ * "Sửa" (T207) edits name, address and coordinates; the site code stays.
  * T210: column "Tài khoản Operator" (the site's one account, joined by site_id in the browser).
  */
 import { Button, Group, Loader, Table, VisuallyHidden } from '@mantine/core';
@@ -51,10 +51,7 @@ function SiteRow({
           {site.site_code}
         </Link>
       </Table.Td>
-      <Table.Td>
-        {site.site_name}
-        {site.vinfast_only && <div className="muted small">Chỉ xe VinFast</div>}
-      </Table.Td>
+      <Table.Td>{site.site_name}</Table.Td>
       <Table.Td>{site.address ?? dash}</Table.Td>
       <Table.Td>
         <SiteAccountCell siteId={site.site_id} />
