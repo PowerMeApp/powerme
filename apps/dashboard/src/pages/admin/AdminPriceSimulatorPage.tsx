@@ -17,7 +17,7 @@ import {
   TextInput,
   VisuallyHidden,
 } from '@mantine/core';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type {
   AdminSessionItem,
@@ -135,14 +135,19 @@ export function AdminPriceSimulatorPage() {
   const [result, setResult] = useState<SimulatePricingResponse | null>(null);
   const [exportedAt, setExportedAt] = useState(() => new Date());
 
-  // Đổi nguồn (phiên / tham số) hoặc bảng giá thì kết quả cũ không còn đúng với lựa chọn: xoá đi.
-  useEffect(() => {
-    setResult(null);
-  }, [tab, session, start, end, energyKwh, templates, useSite, profileSite]);
-
   const catalog = useGetPricingTemplatesQuery();
   const sites = useListAdminSitesQuery();
   const [simulate, run] = useSimulatePricingMutation();
+  const [failure, setFailure] = useState<typeof run.error>(undefined);
+
+  // Đổi nguồn (phiên / tham số) hoặc bảng giá thì kết quả / lỗi cũ không còn đúng với lựa chọn: xoá
+  // đi, và tăng phiên bản đầu vào để response của request đang chạy (lựa chọn cũ) bị bỏ qua.
+  const inputVersion = useRef(0);
+  useEffect(() => {
+    inputVersion.current += 1;
+    setResult(null);
+    setFailure(undefined);
+  }, [tab, session, start, end, energyKwh, templates, useSite, profileSite]);
 
   // Bảng giá thật của trạm: trạm của phiên (mặc định bật), hoặc trạm chọn cho đơn hàng giả định.
   const siteId = tab === 'session' ? (useSite ? (session?.site_id ?? null) : null) : profileSite;
@@ -171,8 +176,13 @@ export function AdminPriceSimulatorPage() {
 
   const submit = async () => {
     if (!request) return;
+    const v = inputVersion.current;
+    setFailure(undefined);
     const r = await simulate(request);
+    // Response trễ của lựa chọn cũ: không hiện kết quả, không bật xuất PDF / CSV, không hiện lỗi.
+    if (inputVersion.current !== v) return;
     if ('data' in r && r.data) setResult(r.data);
+    else if ('error' in r) setFailure(r.error);
   };
   // In PDF: biểu đồ vẽ lại với chiều rộng cố định (vừa A4 dọc) trước khi trình duyệt chụp trang in,
   // kể cả khi người dùng tự bấm Ctrl+P (beforeprint / afterprint).
@@ -335,7 +345,7 @@ export function AdminPriceSimulatorPage() {
           </Group>
         </StatCard>
       </div>
-      {run.error && !run.isLoading && <Notice tone="error">{simulatorError(run.error)}</Notice>}
+      {failure && !run.isLoading && <Notice tone="error">{simulatorError(failure)}</Notice>}
       {result ? (
         <SimulationResults result={result} printing={printing} />
       ) : (

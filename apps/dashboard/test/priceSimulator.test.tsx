@@ -274,6 +274,83 @@ describe('T234 Giả lập giá (admin)', () => {
     expect(await screen.findByText(/Bảng giá của trạm không phủ kín/)).toBeInTheDocument();
   });
 
+  describe('response trễ', () => {
+    /** Giữ response `POST /simulate` của CSMS giả đến khi gọi `release()`. */
+    function holdSimulate() {
+      const inner = globalThis.fetch;
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: Request) => {
+          if (input.method === 'POST' && new URL(input.url).pathname.endsWith('/pricing/simulate'))
+            await gate;
+          return inner(input);
+        }),
+      );
+      return release;
+    }
+    const twoSessions = {
+      [SESSIONS]: {
+        body: {
+          items: [settled(), settled({ id: '43', transaction_no: 1043 })],
+          total: 2,
+          page: 1,
+          page_size: 50,
+        },
+      },
+    };
+    const pick = async (user: ReturnType<typeof setup>['user'], id: string) =>
+      user.click(
+        within(await screen.findByRole('row', { name: `Phiên ${id}` })).getByRole('button', {
+          name: 'Chọn',
+        }),
+      );
+    /** Bấm "Giả lập" khi response bị giữ; chọn lại nếu có; rồi thả response và chờ request xong. */
+    async function runHeld(user: ReturnType<typeof setup>['user'], change?: () => Promise<void>) {
+      const release = holdSimulate();
+      const button = screen.getByRole('button', { name: 'Giả lập' });
+      await user.click(button);
+      await waitFor(() => expect(button).toBeDisabled());
+      if (change) await change();
+      await act(async () => release());
+      await waitFor(() => expect(button).toBeEnabled());
+    }
+
+    it('đổi sang phiên khác khi request phiên cũ còn chạy: bỏ kết quả cũ, xuất vẫn khoá', async () => {
+      const { seen, user } = setup(twoSessions);
+      await pick(user, '41');
+      await runHeld(user, () => pick(user, '43'));
+      expect(seen.filter((r) => r.path.endsWith('/pricing/simulate'))).toHaveLength(1);
+      expect(screen.queryByRole('row', { name: 'Kết quả Trạm Quận 1' })).toBeNull();
+      expect(screen.getByText('Chọn đơn hàng và bảng giá rồi bấm "Giả lập".')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Xuất PDF' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Xuất CSV' })).toBeDisabled();
+    });
+
+    it('lỗi 409 trễ của lựa chọn cũ không hiện dưới lựa chọn mới', async () => {
+      const { user } = setup({
+        ...twoSessions,
+        [SIMULATE]: {
+          status: 409,
+          body: { error: 'tariff_not_priceable', detail: 'x', tariff: 'site:2' },
+        },
+      });
+      await pick(user, '41');
+      await runHeld(user, () => pick(user, '43'));
+      expect(screen.queryByText(/Bảng giá của trạm không phủ kín/)).toBeNull();
+    });
+
+    it('không đổi gì: response trễ vẫn hiện bình thường', async () => {
+      const { user } = setup(twoSessions);
+      await pick(user, '41');
+      await runHeld(user);
+      expect(await screen.findByRole('row', { name: 'Kết quả Trạm Quận 1' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Xuất PDF' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Xuất CSV' })).toBeEnabled();
+    });
+  });
+
   it('nút PDF gọi window.print, nút CSV lưu tệp; cả hai khoá khi chưa có kết quả', async () => {
     const print = vi.fn();
     vi.stubGlobal('print', print);
