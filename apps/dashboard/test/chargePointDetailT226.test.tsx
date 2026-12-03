@@ -215,10 +215,17 @@ describe('T226 trang chi tiết trụ — Operator', () => {
     expect(screen.getByText('Đăng ký')).toBeInTheDocument();
   });
 
-  it('Kết nối: mỗi lần nối là một dòng nối và một dòng ngắt', async () => {
+  it('Operator: không có tab Kết nối (T225 chỉ mở route cho Admin)', async () => {
+    fakeCsms({ [OP_DETAIL]: ok(DETAIL) });
+    renderApp('/operator/charge-points/5', session(STAFF));
+    await screen.findByRole('tab', { name: 'Thông tin' });
+    expect(screen.queryByRole('tab', { name: 'Kết nối' })).toBeNull();
+  });
+
+  it('Kết nối (Admin): mỗi lần nối là một dòng nối và một dòng ngắt', async () => {
     fakeCsms({
-      [OP_DETAIL]: ok(DETAIL),
-      'GET /api/operator/v1/charge-points/5/connections': ok({
+      [ADMIN_DETAIL]: ok(DETAIL),
+      'GET /api/admin/v1/charge-points/5/connections': ok({
         items: [
           {
             epoch: 3,
@@ -230,7 +237,7 @@ describe('T226 trang chi tiết trụ — Operator', () => {
         ],
       }),
     });
-    renderApp('/operator/charge-points/5?tab=connections', session(STAFF));
+    renderApp('/admin/charge-points/5?tab=connections', session(ADMIN));
     const table = within(await screen.findByRole('table', { name: 'Lịch sử kết nối' }));
     expect(table.getAllByRole('row')).toHaveLength(3);
     expect(table.getByText('heartbeat_timeout')).toBeInTheDocument();

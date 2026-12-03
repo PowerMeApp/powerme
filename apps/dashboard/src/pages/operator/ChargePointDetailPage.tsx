@@ -332,11 +332,16 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
               </Stack>
             ),
           },
-          {
-            value: 'connections',
-            label: 'Kết nối',
-            content: <ConnectionHistory scope={scope} id={data.id} />,
-          },
+          // T225: connection history is an Admin route only (the Operator one answers 404).
+          ...(scope === 'admin'
+            ? [
+                {
+                  value: 'connections',
+                  label: 'Kết nối',
+                  content: <ConnectionHistory scope={scope} id={data.id} />,
+                },
+              ]
+            : []),
           {
             value: 'history',
             label: 'Lịch sử trạng thái',
