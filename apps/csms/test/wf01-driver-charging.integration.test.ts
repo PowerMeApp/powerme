@@ -1,3 +1,4 @@
+import { dispatchChangeAvailability } from '../src/ocpp-gateway/change-availability.js';
 import { stationCommand } from '../src/operator-api/station-command.js';
 import { CreditLedgerService } from '../src/billing/credit-ledger.service.js';
 import { LoyaltyService } from '../src/billing/loyalty.service.js';
@@ -953,6 +954,40 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
         [point.charge_point_id],
       ),
     ).toEqual([{ payload: { connectorId: 1, type: 'Inoperative' } }]);
+    expect(
+      await registry.syncAvailability(
+        Number(point.charge_point_id),
+        'T31-CP',
+        'in_service',
+        op,
+        undefined,
+        { connectorNo: 1, status: 'operative' },
+      ),
+    ).toEqual(['connector_held_for_recovery']);
+    expect(
+      await q(
+        `SELECT payload FROM remote_commands WHERE charge_point_id=$1
+        AND action='ChangeAvailability' ORDER BY id DESC LIMIT 1`,
+        [point.charge_point_id],
+      ),
+    ).toEqual([{ payload: { connectorId: 1, type: 'Inoperative' } }]);
+    const bootFence = new Promise<unknown>((resolve) => {
+      client.handle('ChangeAvailability', async ({ params }) => {
+        resolve(params);
+        return { status: 'Accepted' };
+      });
+    });
+    await client.call('BootNotification', { chargePointVendor: 'Test', chargePointModel: 'D1' });
+    expect(await bootFence).toEqual({ connectorId: 1, type: 'Inoperative' });
+    // An Operative prepared before this hold must still be checked at dispatch.
+    const [stale] = await q(
+      `INSERT INTO remote_commands(charge_point_id,connector_no,action,payload,status,sent_at)
+       VALUES($1,0,'ChangeAvailability','{"connectorId":0,"type":"Operative"}','sent',now()) RETURNING id`,
+      [point.charge_point_id],
+    );
+    expect(
+      await dispatchChangeAvailability(db, Number(stale.id), registry.get('T31-CP')!.client, 150),
+    ).toBe('rejected');
     await service.restoreRecoveredConnector(op, intent.intentId);
     await expect(service.start(driver, 'fresh', input)).rejects.toMatchObject({
       code: 'connector_unavailable',

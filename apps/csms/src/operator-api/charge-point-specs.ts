@@ -1,7 +1,7 @@
 /**
  * QA-23 — quản lý của đơn vị vận hành sửa thông số trụ của đơn vị mình:
  *   PUT /api/operator/v1/charge-points/{id}/specs   operator_staff, staff_role = manager
- *   body { rated_power_kw?: number | null, connectors: [{ connector_no, connector_type, max_power_kw }] }
+ *   body { reason, rated_power_kw?: number | null, connectors: [{ connector_no, connector_type, max_power_kw }] }
  *   → 200 { charge_point_id, rated_power_kw, model_code, connectors: [...] }
  *
  * VÌ SAO: thông số khai lúc onboard (loại đầu nối, kW từng súng, kW trụ) có thể sai hoặc đổi theo
@@ -21,15 +21,22 @@
  *   - Trụ theo danh mục model (QA-17): kW trụ và loại đầu nối do model quyết định (gửi khác → 400
  *     model_mismatch); chỉ hạ được kW từng súng, tối đa bằng kW trụ của model.
  *   - Trụ ngoài danh mục: sửa được kW trụ, loại đầu nối và kW từng súng; kW súng ≤ kW trụ (nếu có).
- *   - Ghi log ai đổi gì (không có bảng audit riêng); `updated_at = now()` trên dòng đã đổi.
+ *   - Ghi lịch sử trước/sau và lý do vào connector_admin_events trong cùng transaction.
  */
 import { Logger } from '@nestjs/common';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/db.module.js';
-import { chargePointModels, chargePoints, connectors, sites } from '../db/schema/stations.js';
+import {
+  chargePointModels,
+  chargePoints,
+  connectorAdminEvents,
+  connectors,
+  sites,
+} from '../db/schema/stations.js';
 import { sessions } from '../db/schema/sessions.js';
 import { AuthError } from '../users/auth.js';
 import type { Principal } from '../users/roles-guard.js';
+import { connectorAdminReason } from './connector-operations.js';
 
 const ROUTE = /^\/api\/operator\/v1\/charge-points\/([1-9][0-9]{0,18})\/specs$/;
 const CONNECTOR_TYPES = ['ccs2', 'chademo', 'gbt', 'type2'] as const;
@@ -45,6 +52,7 @@ export function matchSpecsRoute(pathname: string): { chargePointId: string } | n
 }
 
 export interface SpecsInput {
+  reason: string;
   /** undefined = giữ nguyên; null = xoá (không rõ kW trụ). */
   ratedPowerKw?: number | null;
   connectors: { connectorNo: number; connectorType: ConnectorType; maxPowerKw: number | null }[];
@@ -75,8 +83,9 @@ export function parseSpecsBody(body: unknown): SpecsInput {
   if (!body || typeof body !== 'object' || Array.isArray(body))
     throw bad('body phải là JSON object');
   const b = body as Record<string, unknown>;
-  const extra = Object.keys(b).find((k) => k !== 'rated_power_kw' && k !== 'connectors');
+  const extra = Object.keys(b).find((k) => !['rated_power_kw', 'connectors', 'reason'].includes(k));
   if (extra) throw bad(`trường lạ ${extra}`);
+  const reason = connectorAdminReason(b.reason);
   const list = b['connectors'];
   if (!Array.isArray(list) || list.length < 1 || list.length > 2)
     throw bad('connectors phải có 1 hoặc 2 súng');
@@ -102,7 +111,10 @@ export function parseSpecsBody(body: unknown): SpecsInput {
   }
   if (new Set(out.map((c) => c.connectorNo)).size !== out.length)
     throw bad('connector_no bị trùng');
-  const input: SpecsInput = { connectors: out.sort((a, b2) => a.connectorNo - b2.connectorNo) };
+  const input: SpecsInput = {
+    reason,
+    connectors: out.sort((a, b2) => a.connectorNo - b2.connectorNo),
+  };
   if ('rated_power_kw' in b) input.ratedPowerKw = kw(b['rated_power_kw'], 'rated_power_kw', true);
   return input;
 }
@@ -133,6 +145,7 @@ export async function runSpecsRoute(
       Number(principal.operatorId),
       input,
       Number(principal.siteId),
+      principal.userId,
     );
     logger.log(
       `specs updated: charge point ${chargePointId} by staff ${principal.userId}: ${result.changes.join('; ') || 'không đổi'}`,
@@ -152,8 +165,12 @@ async function updateSpecs(
   input: SpecsInput,
   /** T209 (BR-P58): the manager's one site. */
   siteId: number,
+  actorUserId: string,
 ) {
   return db.transaction(async (tx) => {
+    await tx.execute(
+      sql`SELECT id FROM connectors WHERE charge_point_id=${id} ORDER BY id FOR UPDATE`,
+    );
     const [cp] = await tx
       .select({
         id: chargePoints.id,
@@ -213,7 +230,8 @@ async function updateSpecs(
             .where(eq(chargePointModels.id, cp.modelId))
             .limit(1);
 
-    let rated = cp.ratedPowerKw === null ? null : Number(cp.ratedPowerKw);
+    const previousRated = cp.ratedPowerKw === null ? null : Number(cp.ratedPowerKw);
+    let rated = previousRated;
     if (model) {
       const modelKw = Number(model.ratedPowerKw);
       if (input.ratedPowerKw !== undefined && input.ratedPowerKw !== modelKw)
@@ -255,6 +273,29 @@ async function updateSpecs(
     for (const next of input.connectors) {
       const prev = current.find((c) => c.connectorNo === next.connectorNo)!;
       const prevKw = prev.maxPowerKw === null ? null : Number(prev.maxPowerKw);
+      if (
+        prev.connectorType !== next.connectorType ||
+        prevKw !== next.maxPowerKw ||
+        previousRated !== rated
+      ) {
+        await tx.insert(connectorAdminEvents).values({
+          connectorId: prev.id,
+          kind: 'specs_change',
+          actorUserId: sql`${actorUserId}::bigint`,
+          reason: input.reason,
+          before: {
+            connector_type: prev.connectorType,
+            max_power_kw: prevKw,
+            rated_power_kw: previousRated,
+          },
+          after: {
+            connector_type: next.connectorType,
+            max_power_kw: next.maxPowerKw,
+            rated_power_kw: rated,
+          },
+          at: now,
+        });
+      }
       if (prev.connectorType === next.connectorType && prevKw === next.maxPowerKw) continue;
       await tx
         .update(connectors)

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.19.0
+  version: 0.20.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -482,6 +482,7 @@ paths:
         Chỉ `staff_role = manager`. Sửa kW trụ, loại đầu nối và kW từng súng trong CSMS; không gửi
         lệnh xuống trụ. `connectors` phải liệt kê đúng các súng hiện có. Trụ theo danh mục model: kW
         trụ và loại đầu nối cố định, chỉ hạ được kW súng. Trụ có phiên chưa kết thúc → 409.
+        `reason` bắt buộc. Thông số trước và sau của từng súng thay đổi được lưu trong lịch sử.
       parameters:
         - { name: chargePointId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
       requestBody:
@@ -516,6 +517,196 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+
+  /operator/v1/connectors/{connectorId}/suspend:
+    post:
+      tags: [monitoring]
+      operationId: suspendConnector
+      x-roles: [operator_staff]
+      x-status: implemented
+      summary: Tạm ngừng súng
+      parameters:
+        - { name: connectorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LifecycleReasonRequest' }
+      responses:
+        '200':
+          description: Trạng thái vận hành đã lưu và cảnh báo OCPP nếu có
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConnectorOperationsResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Sai trạng thái súng hoặc trụ, hoặc còn phiên sạc/lệnh bắt đầu đang chờ }
+
+  /operator/v1/connectors/{connectorId}/resume:
+    post:
+      tags: [monitoring]
+      operationId: resumeConnector
+      x-roles: [operator_staff]
+      x-status: implemented
+      summary: Cho súng hoạt động lại
+      parameters:
+        - { name: connectorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LifecycleReasonRequest' }
+      responses:
+        '200':
+          description: Trạng thái vận hành đã lưu và cảnh báo OCPP nếu có
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConnectorOperationsResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Sai trạng thái súng hoặc trụ, hoặc còn phiên sạc/lệnh bắt đầu đang chờ }
+
+  /operator/v1/connectors/{connectorId}/status-history:
+    get:
+      tags: [monitoring]
+      operationId: listOperatorConnectorStatusHistory
+      x-roles: [operator_staff]
+      x-status: implemented
+      parameters:
+        - { name: connectorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: Tối đa 100 dòng mới nhất
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ConnectorStatusHistoryItem' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/connectors/{connectorId}/status-history:
+    get:
+      tags: [monitoring]
+      operationId: listAdminConnectorStatusHistory
+      x-roles: [admin]
+      x-status: implemented
+      parameters:
+        - { name: connectorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: Tối đa 100 dòng mới nhất
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ConnectorStatusHistoryItem' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /operator/v1/connectors/{connectorId}/admin-events:
+    get:
+      tags: [monitoring]
+      operationId: listOperatorConnectorAdminEvents
+      x-roles: [operator_staff]
+      x-status: implemented
+      parameters:
+        - { name: connectorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: Tối đa 100 dòng mới nhất
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ConnectorAdminEvent' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/connectors/{connectorId}/admin-events:
+    get:
+      tags: [monitoring]
+      operationId: listAdminConnectorAdminEvents
+      x-roles: [admin]
+      x-status: implemented
+      parameters:
+        - { name: connectorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: Tối đa 100 dòng mới nhất
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ConnectorAdminEvent' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /operator/v1/connectors/{connectorId}/fault-reports:
+    get:
+      tags: [monitoring]
+      operationId: listOperatorConnectorFaultReports
+      x-roles: [operator_staff]
+      x-status: implemented
+      parameters:
+        - { name: connectorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: Tối đa 100 dòng mới nhất
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ConnectorFaultReport' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/connectors/{connectorId}/fault-reports:
+    get:
+      tags: [monitoring]
+      operationId: listAdminConnectorFaultReports
+      x-roles: [admin]
+      x-status: implemented
+      parameters:
+        - { name: connectorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: Tối đa 100 dòng mới nhất
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ConnectorFaultReport' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /operator/v1/charge-points/{chargePointId}/simulator:
     post:
@@ -5520,12 +5711,13 @@ components:
             items: { type: array, items: { $ref: '#/components/schemas/Site' } }
     ConnectorLive:
       type: object
-      required: [connector_id, connector_no, status, status_updated_at, status_quality]
+      required: [connector_id, connector_no, operational_status, status, status_updated_at, status_quality]
       properties:
         connector_id: { $ref: '#/components/schemas/Id' }
         connector_no: { type: integer, enum: [1, 2], description: 'BR-P10: 1 = súng A, 2 = súng B' }
         connector_type: { type: [string, 'null'], enum: [ccs2, chademo, gbt, type2, null] }
         max_power_kw: { type: [number, 'null'] }
+        operational_status: { $ref: '#/components/schemas/ConnectorOperationalStatus' }
         status: { $ref: '#/components/schemas/ConnectorStatus' }
         status_updated_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
         status_quality:
@@ -5695,6 +5887,48 @@ components:
           properties:
             level: { type: string, enum: [high, medium, low] }
             reasons: { type: array, items: { type: string } }
+    ConnectorOperationalStatus:
+      type: string
+      enum: [operative, suspended]
+    ConnectorOperationsResult:
+      type: object
+      required: [connector_id, operational_status]
+      properties:
+        connector_id: { $ref: '#/components/schemas/Id' }
+        operational_status: { $ref: '#/components/schemas/ConnectorOperationalStatus' }
+        warnings: { type: array, items: { type: string } }
+    ConnectorAdminEvent:
+      type: object
+      required: [id, kind, before, after, actor_user_id, reason, at]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        kind: { type: string, enum: [suspend, resume, specs_change] }
+        before: { type: object }
+        after: { type: object }
+        actor_user_id: { $ref: '#/components/schemas/Id' }
+        reason: { type: string }
+        at: { $ref: '#/components/schemas/Timestamp' }
+    ConnectorStatusHistoryItem:
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        connector_no: { type: integer }
+        status: { $ref: '#/components/schemas/ConnectorStatus' }
+        error_code: { type: string }
+        vendor_error_code: { type: [string, 'null'] }
+        info: { type: [string, 'null'] }
+        cp_timestamp: { type: [string, 'null'], format: date-time }
+        received_at: { $ref: '#/components/schemas/Timestamp' }
+        unexpected_transition: { type: boolean }
+    ConnectorFaultReport:
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        report_no: { $ref: '#/components/schemas/Id' }
+        description: { type: string }
+        reported_at: { $ref: '#/components/schemas/Timestamp' }
+        fault_event_id: { type: [string, 'null'] }
+        cleared_at: { type: [string, 'null'], format: date-time }
     ChargePointSpecsConnector:
       type: object
       additionalProperties: false
@@ -5706,8 +5940,9 @@ components:
     ChargePointSpecsInput:
       type: object
       additionalProperties: false
-      required: [connectors]
+      required: [reason, connectors]
       properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
         rated_power_kw:
           type: [number, 'null']
           exclusiveMinimum: 0

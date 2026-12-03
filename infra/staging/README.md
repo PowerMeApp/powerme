@@ -180,7 +180,7 @@ Compose chỉ truyền cho `csms` những biến mà `apps/csms/src/config.ts` �
 
 ## Dữ liệu mẫu cho app tài xế (BE-27)
 
-`./deploy.sh <tag> --seed` và `./seed.sh` chạy `seed-demo.mjs`: `apps/csms/demo/seed.sql` (trụ demo `RH24D1-00001`, như trước) rồi `apps/csms/demo/seed-app.sql`, sau đó băm `DEMO_DRIVER_PASSWORD` bằng đúng hàm scrypt của BE-21 và ghi cho ba tài xế mẫu. Idempotent: chạy lại không nhân đôi dòng, không đụng phiên, sổ cái, trạng thái súng, lifecycle; số dư chỉ được đặt khi ví chưa có dòng sổ cái nào. `--no-app` bỏ phần này.
+`./deploy.sh <tag> --seed` và `./seed.sh` chạy `seed-demo.mjs`, lần lượt nạp `seed.sql`, `seed-app.sql` và `seed-history.sql` từ `apps/csms/demo/`. Tài khoản lịch sử T232 `app.history@powerme.test` dùng cùng `DEMO_DRIVER_PASSWORD` với ba tài xế mẫu BE-27. Mốc lịch sử được tính ở lần nạp đầu hoặc reset, các lần nạp lại giữ dữ liệu phát sinh. `--no-app` chỉ nạp `seed.sql`.
 
 | Email | SĐT (giả, BE-30) | Kịch bản BM04 | Credit | Điểm | Xe (★ mặc định) |
 |---|---|---|---|---|---|

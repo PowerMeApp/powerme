@@ -376,6 +376,7 @@ export async function chargePoints(
        oa.fallback_profile_status AS oa_fallback,
        coalesce((SELECT jsonb_agg(jsonb_build_object(
          'connector_id',c.id::text,'connector_no',c.connector_no,'connector_type',c.connector_type,
+         'operational_status',c.operational_status,
          'max_power_kw',c.max_power_kw::float8,'status',c.status,'status_updated_at',c.status_changed_at,
          'status_quality',CASE WHEN f.offline THEN 'offline'
            WHEN c.status_changed_at IS NULL OR f.last_message_at>now() OR c.status_changed_at>now()

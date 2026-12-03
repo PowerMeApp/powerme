@@ -1351,6 +1351,13 @@ Admin: `POST /admin/v1/users` với `role = operator_staff` bắt buộc `site_i
 - Lịch sử ghi REGISTER, ACTIVATE, FIRST_CONNECT, DISABLE, ENABLE và DECOMMISSION. FIRST_CONNECT do hệ thống ghi nên actor là null. Tạm ngừng, mở lại và gỡ trụ ghi người thực hiện, thời điểm và lý do trong cùng transaction với trạng thái.
 - OCPP trả Scheduled, Rejected hoặc không xác nhận thì API giữ thay đổi vòng đời và trả `warnings`. Trụ disabled gửi BootNotification sẽ nhận lại lệnh Inoperative. Khi có súng tạm ngừng hoặc được T72 giữ Inoperative, CSMS gửi lệnh theo từng súng để tránh mở các súng đó dù chỉ trong chốc lát.
 
+### T227 — Quản lý trạng thái vận hành từng súng (Operator/Admin API 0.20.0)
+
+- Operator gọi `POST /operator/v1/connectors/{id}/suspend` hoặc `/resume` với body `{reason}` (1–500 ký tự). Admin gọi thao tác ghi trả 403. Ngoài trạm được giao hoặc không thấy súng trả 404. Trụ đã tạm ngừng/gỡ, trạng thái súng không cho phép chuyển hoặc súng đang có phiên/lệnh bắt đầu chờ trả 409.
+- `operational_status` là trạng thái quản trị, độc lập với `status` do OCPP báo. Súng tạm ngừng vẫn xuất hiện cho tài xế theo T220. CSMS chỉ gửi ChangeAvailability cho đúng số súng và không gửi Operative cho súng đang bị giữ bởi T72. Phản hồi trụ từ chối, hẹn hoặc im lặng được ghi và trả trong `warnings`, trạng thái quản trị đã lưu. Khi trụ Boot lại, CSMS đồng bộ lại lệnh tạm ngừng và yêu cầu hoạt động lại của từng súng theo trạng thái quản trị, vòng đời trụ và điều kiện giữ súng T72.
+- Admin và Operator đọc `GET /{admin|operator}/v1/connectors/{id}/status-history`, `/admin-events`, `/fault-reports`. Trả tối đa 100 mục mới nhất. Operator chỉ đọc được lịch sử súng thuộc cả trạm được giao và đơn vị của tài khoản; ngoài phạm vi trả 404. Báo lỗi theo súng không trả định danh tài xế.
+- `PUT /operator/v1/charge-points/{id}/specs` yêu cầu `reason`, giữ quyền manager. Cùng transaction, ghi lý do, người thao tác và thông số trước/sau vào `connector_admin_events`. Khi đổi kW trụ, lịch sử thể hiện ảnh hưởng trên tất cả súng.
+
 ## T238 — booking management and delivery recovery
 
 Driver create persists `delivery_state=pending_dispatch` and the 20000 VND hold

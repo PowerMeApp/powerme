@@ -12,7 +12,8 @@
  * #3 sang `in_service` khi kết nối đầu tiên được nhận) và KHÔNG bị đụng khi seed lại.
  *
  * BE-27: sau đó nạp demo/seed-app.sql (11 trạm quanh TP.HCM + 3 trạm trống QA-15, mẫu xe, ba tài xế mẫu app.ds0x@powerme.test
- * theo BM04 DS-01..DS-03) và đặt mật khẩu đăng nhập cho ba tài xế đó từ DEMO_DRIVER_PASSWORD — băm
+ * theo BM04 DS-01..DS-03), seed lịch sử T232, và đặt mật khẩu đăng nhập cho các tài xế mẫu
+ * và app.history@powerme.test từ DEMO_DRIVER_PASSWORD — băm
  * bằng đúng hàm mà BE-21 dùng cho mật khẩu tài xế (driver-account.ts dùng lại
  * hashChargePointPassword). Mật khẩu không bao giờ nằm trong repo (repo public). Thiếu biến thì bỏ
  * qua bước đặt mật khẩu và cảnh báo (tài xế mẫu chưa đăng nhập được); hash luôn được ghi lại khi có
@@ -38,6 +39,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const SEED_SQL = path.resolve(here, '..', 'demo', 'seed.sql');
 export const SEED_APP_SQL = path.resolve(here, '..', 'demo', 'seed-app.sql');
+const SEED_HISTORY_SQL = path.resolve(here, '..', 'demo', 'seed-history.sql');
+const HISTORY_DRIVER_EMAIL = 'app.history@powerme.test';
 export const DEMO_SERIAL = 'RH24D1-00001';
 /**
  * BE-41: trụ của seed-app.sql được nối thường trực trên staging (dịch vụ `demo-station` chạy trụ
@@ -142,7 +145,7 @@ export async function seedDemo(client, password, log = () => {}) {
 }
 
 /**
- * BE-27: nạp seed-app.sql rồi (nếu có `driverPassword`) đặt mật khẩu cho tài xế mẫu. Cần seed.sql đã
+ * BE-27/T232: nạp seed-app.sql và seed-history.sql, rồi đặt mật khẩu nếu có `driverPassword`. Cần seed.sql đã
  * chạy (operator mẫu). `hash` để test tiêm hàm băm; mặc định là hàm của CSMS đã build.
  * Trả số dòng sau seed (để log và kiểm không nhân đôi).
  */
@@ -154,18 +157,17 @@ export async function seedApp(client, driverPassword, log = () => {}, hash = und
     throw new Error('chưa có operator mẫu 0312345678 — chạy seed.sql trước');
 
   await client.query(readFileSync(SEED_APP_SQL, 'utf8'));
+  await client.query(readFileSync(SEED_HISTORY_SQL, 'utf8'));
   if (driverPassword) {
     const hasher = hash ?? (await loadHasher());
     // Một hash (một salt) cho cả ba: cùng mật khẩu, tài khoản mẫu, không cần salt riêng.
     const passwordHash = await hasher(driverPassword);
-    const upd = await client.query(
+    await client.query(
       `UPDATE users SET password_hash = $1, updated_at = now()
         WHERE email = ANY($2::text[]) AND role = 'driver'`,
-      [passwordHash, APP_DRIVER_EMAILS],
+      [passwordHash, [...APP_DRIVER_EMAILS, HISTORY_DRIVER_EMAIL]],
     );
-    log(
-      `đã đặt mật khẩu cho ${upd.rowCount}/${APP_DRIVER_EMAILS.length} tài xế mẫu (DEMO_DRIVER_PASSWORD)`,
-    );
+    log('đã đặt mật khẩu cho các tài xế mẫu và tài khoản lịch sử (DEMO_DRIVER_PASSWORD)');
   } else {
     log(
       'CẢNH BÁO: DEMO_DRIVER_PASSWORD trống — tài xế mẫu app.ds0x@powerme.test chưa có mật khẩu, ' +

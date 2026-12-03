@@ -346,4 +346,62 @@ describeDb('T177 disable / enable a charge point (STM-3 #4 / #5)', () => {
     expect(get.status).toBe(405);
     expect(await lifecycle(ids['cp']!)).toBe('in_service');
   });
+
+  it('T227 denies writes outside the site, on a disabled point, or during charging or a pending start', async () => {
+    const suspend = (connector: string, token?: string) =>
+      call('POST', `/api/operator/v1/connectors/${connector}/suspend`, {
+        token,
+        body: { reason: 'Inspection' },
+      });
+    const gun = ids['cp.conn']!;
+    expect((await suspend(gun)).status).toBe(401);
+    expect((await suspend(ids['sibling.conn']!, tokens['staffA'])).status).toBe(404);
+    expect((await suspend(ids['legacy.conn']!, tokens['staffA'])).body.error).toBe(
+      'charge_point_unavailable',
+    );
+    const [session] = await q(
+      `INSERT INTO sessions(charge_point_id,connector_id,connector_no,id_tag,origin,payment_mode,
+           status,cp_started_at,received_started_at,meter_start_wh)
+       VALUES($1,$2,1,'T227-TEST','rfid','unattributed','active',now(),now(),0) RETURNING id`,
+      [ids['cp'], gun],
+    );
+    expect(await suspend(gun, tokens['staffA'])).toMatchObject({
+      status: 409,
+      body: { error: 'session_running' },
+    });
+    await q('DELETE FROM sessions WHERE id=$1', [session.id]);
+    const [intent] = await q(
+      `INSERT INTO driver_charge_intents(driver_id,connector_id,vehicle_id,idempotency_key,
+          request_hash,id_tag,energy_limit_wh,reserved_vnd,state)
+       VALUES($1,$2,$3,'t227-pending','hash','T227PENDING',10000,0,'sent') RETURNING id`,
+      [ids['driver'], gun, ids['vehicle']],
+    );
+    expect(await suspend(gun, tokens['staffA'])).toMatchObject({
+      status: 409,
+      body: { error: 'session_running' },
+    });
+    await q('DELETE FROM driver_charge_intents WHERE id=$1', [intent.id]);
+    const reports = await call(
+      'GET',
+      `/api/operator/v1/connectors/${ids['sibling.conn']}/fault-reports`,
+      {
+        token: tokens['staffA'],
+      },
+    );
+    expect(reports.status).toBe(404);
+    await q('INSERT INTO fault_reports(driver_id,connector_id,description) VALUES($1,$2,$3)', [
+      ids['driver'],
+      gun,
+      'Cáp bị đứt',
+    ]);
+    const adminReports = await call('GET', `/api/admin/v1/connectors/${gun}/fault-reports`, {
+      token: tokens['admin'],
+    });
+    expect(adminReports.status).toBe(200);
+    expect(adminReports.body.items[0]).toMatchObject({ description: 'Cáp bị đứt' });
+    expect(adminReports.body.items[0]).not.toHaveProperty('driver_id');
+    expect(
+      await q('SELECT 1 FROM connector_admin_events WHERE connector_id=$1', [gun]),
+    ).toHaveLength(0);
+  });
 });
