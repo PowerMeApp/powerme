@@ -339,7 +339,17 @@ describeDb('T228 state machine tài khoản, Admin đóng tài khoản', () => {
       const r = await close(d.id);
       expect(r.status).toBe(200);
       expect(r.body.balance_vnd).toBe(120_000);
-      const reviewId = r.body.closure_review_id as string;
+      const reviewId = '9223372036854775807';
+      await q(
+        `WITH original AS (
+           DELETE FROM account_closure_reviews WHERE id=$1
+           RETURNING user_id,credit_account_id,balance_vnd,created_by
+         )
+         INSERT INTO account_closure_reviews(id,user_id,credit_account_id,balance_vnd,created_by)
+         OVERRIDING SYSTEM VALUE
+         SELECT $2::bigint,user_id,credit_account_id,balance_vnd,created_by FROM original`,
+        [r.body.closure_review_id, reviewId],
+      );
       // Không ghi sổ, không refund, không huỷ điểm; ví giữ nguyên trạng thái.
       expect(
         await q(
@@ -377,6 +387,16 @@ describeDb('T228 state machine tài khoản, Admin đóng tài khoản', () => {
       expect((await h.call('POST', path, h.adminToken, { note: ' ' })).status).toBe(400);
       expect((await h.call('POST', path, undefined, { note: 'x' })).status).toBe(401);
       expect((await h.call('POST', path, h.staffToken, { note: 'x' })).status).toBe(403);
+      expect(
+        (
+          await h.call(
+            'POST',
+            '/admin/v1/billing/account-closures/9223372036854775808/resolve',
+            h.adminToken,
+            { note: 'x' },
+          )
+        ).status,
+      ).toBe(400);
       const ok = await h.call('POST', path, h.adminToken, { note: 'Đã hoàn qua chuyển khoản' });
       expect(ok.status).toBe(200);
       expect(ok.body).toMatchObject({

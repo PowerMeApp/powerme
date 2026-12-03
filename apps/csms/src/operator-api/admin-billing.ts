@@ -40,6 +40,7 @@ import type { LoyaltyService } from '../billing/loyalty.service.js';
 import type { SessionCorrectionService } from '../billing/session-correction.service.js';
 import { InvalidTransition } from '../billing/invalid-transition.js';
 import { resolveClosureReview } from '../billing/admin-account-closure.js';
+import { isDatabaseId } from '../db/database-id.js';
 import type { Db } from '../db/db.module.js';
 import {
   parseFailureReason,
@@ -67,7 +68,7 @@ export type BillingRoute =
   | { kind: 'recheck'; id: number }
   | { kind: 'exception_reviewed'; id: number }
   | { kind: 'conflict_review'; id: number }
-  | { kind: 'closure_resolve'; id: number }
+  | { kind: 'closure_resolve'; id: string }
   | { kind: 'refund_top_up'; id: number }
   | { kind: 'refund_late'; id: number }
   | { kind: 'refunds'; statuses: RefundQueueStatus[] }
@@ -111,6 +112,10 @@ export function matchBillingRoute(
   if (!m) return null;
   const kind = ACTIONS[`${m[1]}/${m[3]}`];
   if (!kind) return null;
+  if (kind === 'closure_resolve') {
+    if (!isDatabaseId(m[2])) throw new AuthError(400, 'invalid_input');
+    return { kind, id: m[2] };
+  }
   if (!ID.test(m[2]!)) throw new AuthError(400, 'invalid_input');
   return { kind, id: Number(m[2]) };
 }
@@ -253,7 +258,7 @@ export async function runBillingRoute(
       return {
         status: 200,
         body: {
-          review_id: String(route.id),
+          review_id: route.id,
           resolved_at: r.resolvedAt.toISOString(),
           resolved_by: r.resolvedBy,
           resolution_note: r.note,
