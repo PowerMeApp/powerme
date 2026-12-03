@@ -89,7 +89,11 @@ export class ConsoleQueries {
   }
 
   async stations() {
-    const cps = await this.db.select().from(chargePoints).orderBy(asc(chargePoints.serialNumber));
+    const cps = await this.db
+      .select()
+      .from(chargePoints)
+      .where(sql`${chargePoints.lifecycle} <> 'decommissioned'`)
+      .orderBy(asc(chargePoints.serialNumber));
     const conns = await this.db.select().from(connectors).orderBy(asc(connectors.connectorNo));
     return cps.map((cp) =>
       mapStation(

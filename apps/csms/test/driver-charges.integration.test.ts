@@ -545,28 +545,40 @@ describeDb('BE-22 driver charges and credit over HTTP, real OCPP and dedicated P
 
   it('T220 returns a distinct 409 for a suspended site or connector', async () => {
     const start = (key: string) => call('POST', '/charges', { key, body: startBody() });
-    const reserve = () =>
-      call('POST', '/reservations', { body: { connector_id: connector, vehicle_id: vehicle } });
+    const reserve = (path: string) =>
+      call('POST', path, {
+        body: {
+          connector_id: connector,
+          vehicle_id: vehicle,
+          location_consent: true,
+          latitude: 10.77,
+          longitude: 106.7,
+        },
+      });
     try {
       await q("UPDATE sites SET status='suspended' WHERE site_code='BE22'");
       expect(await start('t220-suspended-site')).toMatchObject({
         status: 409,
         body: { error: 'site_suspended' },
       });
-      expect(await reserve()).toMatchObject({
-        status: 409,
-        body: { error: 'connector_unavailable' },
-      });
+      for (const path of ['/reservations', '/reservations/preview']) {
+        expect(await reserve(path)).toMatchObject({
+          status: 409,
+          body: { error: 'connector_unavailable' },
+        });
+      }
       await q("UPDATE sites SET status='active' WHERE site_code='BE22'");
       await q("UPDATE connectors SET operational_status='suspended' WHERE id=$1", [connector]);
       expect(await start('t220-suspended-connector')).toMatchObject({
         status: 409,
         body: { error: 'connector_suspended' },
       });
-      expect(await reserve()).toMatchObject({
-        status: 409,
-        body: { error: 'connector_unavailable' },
-      });
+      for (const path of ['/reservations', '/reservations/preview']) {
+        expect(await reserve(path)).toMatchObject({
+          status: 409,
+          body: { error: 'connector_unavailable' },
+        });
+      }
     } finally {
       await q("UPDATE sites SET status='active' WHERE site_code='BE22'");
       await q("UPDATE connectors SET operational_status='operative' WHERE id=$1", [connector]);

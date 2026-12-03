@@ -7,7 +7,7 @@
  *      scrypt hash (issue #40, see ChargePointLoginLimiter)
  *   1. identity not in `charge_points`                   → 404 (unchanged from Iteration 1)
  *   2. lifecycle `registered` (not onboarded) or
- *      `decommissioned` (retired)                        → 403
+ *      `decommissioned` (revoked credential)             → 401
  *   3. a credential was issued at onboarding (hash set) → Basic-auth password must match, else 401
  *   4. no credential on file (charge points seeded before WF-05, e.g. demo/seed.sql):
  *        - `ALLOW_LEGACY_NO_CREDENTIAL=true`  → accepted with a warning (demo, WF-03 trace)
@@ -92,7 +92,7 @@ export class ChargePointAuthService {
     if (!this.policy.mayConnect(cp.lifecycle)) {
       return {
         ok: false,
-        status: 403,
+        status: cp.lifecycle === 'decommissioned' ? 401 : 403,
         reason:
           cp.lifecycle === 'registered'
             ? 'Charge point not onboarded'
