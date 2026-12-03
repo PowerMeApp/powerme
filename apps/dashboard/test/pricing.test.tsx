@@ -149,7 +149,7 @@ describe('Giá & khuyến mãi (màn 24)', () => {
     expect(screen.getByText('Sắp chạy')).toBeVisible();
     expect(screen.getByText('Đã kết thúc')).toBeVisible();
     expect(screen.getByText(/Quản trị viên quản lý khuyến mãi/)).toBeVisible();
-    expect(screen.queryByRole('button', { name: /Tạo khuyến mãi|Sửa|Kết thúc/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Tạo khuyến mãi|Sửa|Kết thúc|Ngừng/ })).toBeNull();
   });
 
   it('an Admin cannot open the screen', async () => {

@@ -253,6 +253,7 @@ export function AppShell() {
                   label="Ngoại lệ thanh toán"
                   onNavigate={close}
                 />
+                <Item to="/admin/pricing" icon="tag" label="Giá & khuyến mãi" onNavigate={close} />
               </>
             )}
             <Item

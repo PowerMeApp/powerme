@@ -7,6 +7,7 @@ import { homePath } from '../core/auth/authSlice';
 import { useAppSelector } from '../core/store/store';
 import { AppShell } from '../layouts/AppShell';
 import { AdminHomePage } from '../pages/admin/AdminHomePage';
+import { AdminPricingPage } from '../pages/admin/AdminPricingPage';
 import { AdminRevenuePage } from '../pages/admin/AdminRevenuePage';
 import { AdminSitePage } from '../pages/admin/AdminSitePage';
 import { AdminSitesPage } from '../pages/admin/AdminSitesPage';
@@ -80,6 +81,7 @@ export const routes: RouteObject[] = [
       { path: 'vehicle-models', element: <VehicleModelsPage /> }, // QA-24
       { path: 'network', element: <NetworkMonitorPage /> }, // 31
       { path: 'billing', element: <BillingExceptionsPage /> }, // 32 (+ 33 sheets)
+      { path: 'pricing', element: <AdminPricingPage /> }, // T210 Giá & khuyến mãi (biểu giá, khuyến mãi)
       { path: 'revenue', element: <AdminRevenuePage /> }, // 35
       { path: '*', element: <Navigate to="/admin" replace /> },
     ],

@@ -3,6 +3,8 @@
  * from the current one. React Hook Form + Zod (D43): each problem shows in red under its own field;
  * a gap or overlap is shown on the row that causes it. A confirm step comes before the PUT, because
  * the new prices apply to every charging session from that date (settled sessions never change).
+ * Shared by the Operator page (its own site, operator/v1) and the Admin page (T210: `operatorId`
+ * set → admin/v1/operators/{id}/tariffs; no `siteId` = the company default schedule).
  */
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button, Group } from '@mantine/core';
@@ -25,11 +27,18 @@ const dayLabel = (ymd: string) => ymd.split('-').reverse().join('/');
 export function TariffEditor({
   current,
   siteId,
+  operatorId,
+  scopeLabel,
   onDone,
   onCancel,
 }: {
   current: TariffSchedule | null;
+  /** The site whose own schedule this is; absent = the company default (Admin only). */
   siteId?: string | undefined;
+  /** Admin: write through the Admin route of this Operator. Absent = the Operator's own route. */
+  operatorId?: string | undefined;
+  /** Shown in the title, e.g. "Mặc định công ty" or the site's code and name. */
+  scopeLabel?: string | undefined;
   onDone: (text: string) => void;
   onCancel: () => void;
 }) {
@@ -58,6 +67,7 @@ export function TariffEditor({
   async function apply(v: TariffValues) {
     const res = await put({
       ...(siteId ? { siteId } : {}),
+      ...(operatorId ? { operatorId } : {}),
       effective_from: v.effective_from,
       periods: [...v.periods]
         .sort((a, b) => minutes(a.time_start) - minutes(b.time_start))
@@ -76,7 +86,12 @@ export function TariffEditor({
   }
 
   return (
-    <Sheet title="Lập biểu giá mới" onClose={onCancel} closeOnEscape={!isLoading} size={860}>
+    <Sheet
+      title={scopeLabel ? `Lập biểu giá mới · ${scopeLabel}` : 'Lập biểu giá mới'}
+      onClose={onCancel}
+      closeOnEscape={!isLoading}
+      size={860}
+    >
       {confirm ? (
         <>
           <p>

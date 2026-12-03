@@ -447,29 +447,57 @@ export const api = createApi({
       }),
       providesTags: ['Tariff'],
     }),
-    putTariffs: b.mutation<TariffScheduleView, TariffScheduleRequest & { siteId?: string }>({
-      query: ({ siteId, ...body }) => ({
-        url: 'operator/v1/tariffs',
+    operatorPromotions: b.query<PromotionPage, void>({
+      query: () => 'operator/v1/promotions?page_size=100',
+      providesTags: ['Promotion'],
+    }),
+    // T209/T210 (BR-P58): prices are written by the Admin only, under the Operator's admin path.
+    // An Operator account writes its own site's tariff (operatorId absent → operator/v1 route).
+    adminTariffs: b.query<TariffScheduleView, { operatorId: string; siteId?: string }>({
+      query: ({ operatorId, siteId }) => ({
+        url: `admin/v1/operators/${operatorId}/tariffs`,
+        ...(siteId ? { params: { site_id: siteId } } : {}),
+      }),
+      providesTags: ['Tariff'],
+    }),
+    putTariffs: b.mutation<
+      TariffScheduleView,
+      TariffScheduleRequest & { siteId?: string; operatorId?: string }
+    >({
+      query: ({ siteId, operatorId, ...body }) => ({
+        url: operatorId ? `admin/v1/operators/${operatorId}/tariffs` : 'operator/v1/tariffs',
         method: 'PUT',
         body,
         ...(siteId ? { params: { site_id: siteId } } : {}),
       }),
       invalidatesTags: ['Tariff'],
     }),
-    operatorPromotions: b.query<PromotionPage, void>({
-      query: () => 'operator/v1/promotions?page_size=100',
+    adminPromotions: b.query<PromotionPage, string>({
+      query: (operatorId) => `admin/v1/operators/${operatorId}/promotions?page_size=100`,
       providesTags: ['Promotion'],
     }),
-    createPromotion: b.mutation<Promotion, PromotionCreate>({
-      query: (body) => ({ url: 'operator/v1/promotions', method: 'POST', body }),
+    createPromotion: b.mutation<Promotion, { operatorId: string } & PromotionCreate>({
+      query: ({ operatorId, ...body }) => ({
+        url: `admin/v1/operators/${operatorId}/promotions`,
+        method: 'POST',
+        body,
+      }),
       invalidatesTags: ['Promotion'],
     }),
-    updatePromotion: b.mutation<Promotion, { id: string } & PromotionPatch>({
-      query: ({ id, ...body }) => ({ url: `operator/v1/promotions/${id}`, method: 'PATCH', body }),
+    updatePromotion: b.mutation<Promotion, { operatorId: string; id: string } & PromotionPatch>({
+      query: ({ operatorId, id, ...body }) => ({
+        url: `admin/v1/operators/${operatorId}/promotions/${id}`,
+        method: 'PATCH',
+        body,
+      }),
       invalidatesTags: ['Promotion'],
     }),
-    deactivatePromotion: b.mutation<Promotion, string>({
-      query: (id) => ({ url: `operator/v1/promotions/${id}/deactivate`, method: 'POST', body: {} }),
+    deactivatePromotion: b.mutation<Promotion, { operatorId: string; id: string }>({
+      query: ({ operatorId, id }) => ({
+        url: `admin/v1/operators/${operatorId}/promotions/${id}/deactivate`,
+        method: 'POST',
+        body: {},
+      }),
       invalidatesTags: ['Promotion'],
     }),
     // Screen 23 (FE-12, UC-OPS-05): unattributed / review queues and the Operator's decisions.
@@ -885,6 +913,8 @@ export const {
   useOperatorTariffsQuery,
   usePutTariffsMutation,
   useOperatorPromotionsQuery,
+  useAdminTariffsQuery,
+  useAdminPromotionsQuery,
   useCreatePromotionMutation,
   useUpdatePromotionMutation,
   useDeactivatePromotionMutation,

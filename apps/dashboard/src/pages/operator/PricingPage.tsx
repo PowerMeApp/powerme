@@ -1,15 +1,15 @@
 /** Screen 24: site tariffs (with Operator default fallback) and read-only promotions (T209). */
-import { Button, Card, Group, Loader, SimpleGrid, Table, Text, Title } from '@mantine/core';
+import { Button, Group, Loader, Table, Text } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
-import type { TariffSchedule } from '@powerme/shared';
 import {
   useOperatorPromotionsQuery,
   useOperatorTariffsQuery,
   useOperatorMeQuery,
 } from '../../core/api/api';
-import { BAND, pricingError, promotionStatus, vnd } from '../../features/pricing/format';
+import { discountText, pricingError, promotionStatus } from '../../features/pricing/format';
+import { TariffSchedules } from '../../features/pricing/ScheduleTable';
 import { TariffEditor } from '../../features/pricing/TariffEditor';
 import { Notice, type Note } from '../../ui/Notice';
 import { PageHeader } from '../../ui/PageHeader';
@@ -17,44 +17,8 @@ import { Pager, useClientPage } from '../../ui/Pager';
 import { QueueSwitch } from '../../ui/QueueSwitch';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { DataTable, EmptyState } from '../../ui/DataTable';
-const day = (ymd: string) => ymd.split('-').reverse().join('/');
 const when = (iso: string) =>
   new Date(iso).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
-
-function ScheduleTable({ schedule, label }: { schedule: TariffSchedule; label: string }) {
-  return (
-    <Card component="section" padding={0} className="table-card" aria-label={label}>
-      <Title order={2} className="section-title table-toolbar">
-        {label} · từ {day(schedule.effective_from)}
-        {schedule.effective_to ? ` đến ${day(schedule.effective_to)}` : ''}
-      </Title>
-      <Table.ScrollContainer minWidth={420} type="native">
-        <Table className="data-table">
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th scope="col">Khung giờ</Table.Th>
-              <Table.Th scope="col">Loại</Table.Th>
-              <Table.Th scope="col">Giá</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {schedule.periods.map((p) => (
-              <Table.Tr key={`${p.time_start}-${p.band}`} aria-label={`${label} ${p.time_start}`}>
-                <Table.Td className="nowrap">
-                  {p.time_start} – {p.time_end}
-                </Table.Td>
-                <Table.Td>
-                  <StatusBadge tone={BAND[p.band][1]}>{BAND[p.band][0]}</StatusBadge>
-                </Table.Td>
-                <Table.Td className="nowrap">{vnd(p.price_per_kwh_vnd)}/kWh</Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
-    </Card>
-  );
-}
 
 function TariffTab({ onNote }: { onNote: (n: Note) => void }) {
   const { data: me } = useOperatorMeQuery();
@@ -82,27 +46,12 @@ function TariffTab({ onNote }: { onNote: (n: Note) => void }) {
           Lập biểu giá mới
         </Button>
       </Group>
-      {isFetching && !data ? (
-        <Loader size="sm" aria-label="Đang tải…" />
-      ) : error && !data ? (
-        <Notice tone="error">{pricingError(error)}</Notice>
-      ) : !data?.current && !data?.upcoming.length ? (
-        <Notice tone="warn" role="note">
-          Trạm chưa có biểu giá. Tài xế chưa bắt đầu sạc được cho tới khi có biểu giá.
-        </Notice>
-      ) : (
-        <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="md">
-          {data.current && (
-            <ScheduleTable
-              schedule={data.current}
-              label={data.source === 'operator' ? 'Đang dùng biểu giá chung' : 'Đang áp dụng'}
-            />
-          )}
-          {data.upcoming.map((s) => (
-            <ScheduleTable key={s.effective_from} schedule={s} label="Sắp áp dụng" />
-          ))}
-        </SimpleGrid>
-      )}
+      <TariffSchedules
+        data={data}
+        error={error}
+        loading={isFetching}
+        empty="Trạm chưa có biểu giá. Tài xế chưa bắt đầu sạc được cho tới khi có biểu giá."
+      />
       {editing && siteId && data && (
         <TariffEditor
           siteId={siteId}
@@ -153,9 +102,7 @@ function PromotionTab() {
               return (
                 <Table.Tr key={p.id} aria-label={`Khuyến mãi ${p.promotion_code}`}>
                   <Table.Td className="cell-title">{p.promotion_code}</Table.Td>
-                  <Table.Td className="nowrap">
-                    {p.discount_type === 'percent' ? `${p.discount_value}%` : vnd(p.discount_value)}
-                  </Table.Td>
+                  <Table.Td className="nowrap">{discountText(p)}</Table.Td>
                   <Table.Td className="small">
                     {when(p.valid_from)} – {when(p.valid_to)}
                   </Table.Td>

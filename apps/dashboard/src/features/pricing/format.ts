@@ -10,11 +10,26 @@ export const BAND: Record<TariffBand, [string, string]> = {
 
 export const vnd = (n: number) => `${n.toLocaleString('vi-VN')} ₫`;
 
-/** Đang chạy / Sắp chạy / Đã kết thúc. */
-export function promotionStatus(p: Promotion, now = Date.now()): [string, string] {
-  if (p.active) return ['Đang chạy', ''];
-  return new Date(p.valid_from).getTime() > now ? ['Sắp chạy', 'muted'] : ['Đã kết thúc', 'muted'];
+export type PromotionState = 'running' | 'upcoming' | 'ended';
+
+export const PROMOTION_STATE: Record<PromotionState, [string, string]> = {
+  running: ['Đang chạy', ''],
+  upcoming: ['Sắp chạy', 'muted'],
+  ended: ['Đã kết thúc', 'muted'],
+};
+
+export function promotionState(p: Promotion, now = Date.now()): PromotionState {
+  if (p.active) return 'running';
+  return new Date(p.valid_from).getTime() > now ? 'upcoming' : 'ended';
 }
+
+/** Đang chạy / Sắp chạy / Đã kết thúc. */
+export const promotionStatus = (p: Promotion, now = Date.now()): [string, string] =>
+  PROMOTION_STATE[promotionState(p, now)];
+
+/** "10%" or "20.000 ₫". */
+export const discountText = (p: Pick<Promotion, 'discount_type' | 'discount_value'>) =>
+  p.discount_type === 'percent' ? `${p.discount_value}%` : vnd(p.discount_value);
 
 export const promotionEnded = (p: Promotion, now = Date.now()) =>
   new Date(p.valid_to).getTime() <= now;
@@ -40,6 +55,8 @@ export function pricingError(err: unknown): string {
       return 'Khuyến mãi đã kết thúc, danh sách đã được làm mới';
     case 'not_found':
       return 'Không tìm thấy khuyến mãi này';
+    case 'operator_not_found':
+      return 'Không tìm thấy đơn vị vận hành';
     case 'invalid_input':
       return 'Dữ liệu không hợp lệ';
   }

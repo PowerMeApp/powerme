@@ -1,6 +1,7 @@
 /**
  * Create or edit a promotion (screen 24, FE-06, UC-OPS-07). React Hook Form + Zod (D43): errors in
  * red under each field; a taken code (409) shows under the code. The code cannot change when editing.
+ * Admin only (T209/T210): written through admin/v1/operators/{operatorId}/promotions.
  */
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
@@ -16,10 +17,12 @@ import { pricingError, toLocalInput } from './format';
 import { promotionSchema, type PromotionForm, type PromotionValues } from './schema';
 
 export function PromotionDialog({
+  operatorId,
   promotion,
   onDone,
   onCancel,
 }: {
+  operatorId: string;
   /** Edit this one; undefined = create. */
   promotion?: Promotion;
   onDone: (text: string) => void;
@@ -63,8 +66,8 @@ export function PromotionDialog({
       valid_to: new Date(v.valid_to).toISOString(),
     };
     const res = editing
-      ? await update({ id: promotion.id, ...body })
-      : await create({ promotion_code: v.promotion_code, ...body });
+      ? await update({ operatorId, id: promotion.id, ...body })
+      : await create({ operatorId, promotion_code: v.promotion_code, ...body });
     if ('error' in res) {
       const taken = (res.error as ApiError).code === 'promotion_code_taken';
       return setError(taken ? 'promotion_code' : 'root.server', {
