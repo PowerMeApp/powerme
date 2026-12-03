@@ -124,7 +124,7 @@ export type ResolveOutcome =
  */
 export async function resolveClosureReview(
   db: Db,
-  id: number,
+  id: string,
   adminId: string,
   note: string,
 ): Promise<ResolveOutcome> {
