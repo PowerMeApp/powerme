@@ -1,3 +1,20 @@
+import {
+  bookingNumber,
+  bookingDatabaseId,
+  bookingStatuses,
+  queryError,
+  reservationPage,
+  reservationFilter,
+  reservationCollection,
+  type ReservationCollection,
+} from './reservation-collections.js';
+import {
+  CANCELLATION_CLOCK_TOLERANCE_MS,
+  cancellationExpiryReason,
+  requestCancellation,
+  sweepReservations,
+} from './reservation-cancellation.js';
+import { reservationDetail } from './reservation-detail.js';
 import { createHash, randomInt } from 'node:crypto';
 import type { Db } from '../db/db.module.js';
 import type { ConnectionRegistry } from '../ocpp-gateway/connection-registry.js';
@@ -83,7 +100,7 @@ export class DriverReservations {
         `SELECT 1 FROM driver_charge_intents WHERE connector_id=$1 AND connector_released_at IS NULL
         AND state NOT IN ('rejected','released','settled') UNION ALL SELECT 1 FROM sessions WHERE connector_id=$1
         AND status IN ('pending','active','paused','stopping','orphaned') UNION ALL SELECT 1 FROM reservations WHERE connector_id=$1
-        AND status='fulfilled' AND updated_at>now()-interval '3 minutes'`,
+        AND status='fulfilled' AND status_occurred_at>now()-interval '3 minutes'`,
         [connector],
       );
       if (busy.rowCount) throw conflict('connector_unavailable');
@@ -96,9 +113,18 @@ export class DriverReservations {
       if (+funds.available < hold || +funds.unresolved) throw conflict('insufficient_credit');
       const booking = (
         await c.query(
-          `INSERT INTO reservations(driver_id,connector_id,hold_mode,expires_at)
-        VALUES ($1,$2,'reserve_now',now()+$3*interval '1 second') ON CONFLICT DO NOTHING RETURNING reservation_no,expires_at`,
-          [driver, connector, this.testDurationSeconds ?? window.hold_minutes * 60],
+          `INSERT INTO reservations(driver_id,connector_id,hold_mode,expires_at,vehicle_id,policy_version,eta_seconds,tariff_band,buffer_minutes,hold_minutes,delivery_state)
+        VALUES ($1,$2,'reserve_now',now()+$3*interval '1 second',$4,'eta-tariff-v1',$5,$6,$7,$8,'pending_dispatch') ON CONFLICT DO NOTHING RETURNING reservation_no,expires_at`,
+          [
+            driver,
+            connector,
+            this.testDurationSeconds ?? window.hold_minutes * 60,
+            vehicle,
+            eta,
+            tariff.band,
+            window.buffer_minutes,
+            window.hold_minutes,
+          ],
         )
       ).rows[0];
       if (!booking) throw conflict('reservation_conflict');
@@ -109,61 +135,151 @@ export class DriverReservations {
       .update(row.reservation_no + ':' + pin)
       .digest('hex')
       .slice(0, 20);
-    let accepted = false;
-    try {
-      const reply = await this.registry.get(row.serial_number)?.client.call('ReserveNow', {
-        connectorId: row.connector_no,
-        reservationId: row.reservation_no,
-        expiryDate: row.expires_at.toISOString(),
-        idTag,
-      });
-      accepted = (reply as { status?: string } | undefined)?.status === 'Accepted';
-    } catch {
-      throw conflict('reservation_unconfirmed');
-    } finally {
-      if (!accepted)
-        await this.db.$client.query(
-          "UPDATE reservations SET status='voided',updated_at=now() WHERE reservation_no=$1 AND status='active'",
-          [row.reservation_no],
+    const connection = this.registry.get(row.serial_number);
+    let delivery = connection ? 'unknown' : 'offline';
+    if (connection) {
+      try {
+        const reply = await connection.client.call(
+          'ReserveNow',
+          {
+            connectorId: row.connector_no,
+            reservationId: row.reservation_no,
+            expiryDate: row.expires_at.toISOString(),
+            idTag,
+          },
+          { callTimeoutMs: 10000 },
         );
+        const status = (reply as { status?: string } | undefined)?.status;
+        if (status === 'Accepted') delivery = 'accepted';
+        else if (['Rejected', 'Faulted', 'Occupied', 'Unavailable'].includes(status ?? ''))
+          delivery = 'rejected';
+      } catch {
+        // Once call starts, transport failure cannot prove non-delivery.
+      }
     }
-    if (!accepted) throw conflict('reservation_rejected');
+    const current = await chargeTransaction(this.db, async (c) => {
+      await c.query('SELECT id FROM credit_accounts WHERE driver_id=$1 FOR UPDATE', [driver]);
+      await c.query('SELECT id FROM reservations WHERE reservation_no=$1 FOR UPDATE', [
+        row.reservation_no,
+      ]);
+      await c.query(
+        "UPDATE reservations SET status='voided',expiry_reason='reserve_unconfirmed_expiry',updated_at=now(),status_occurred_at=expires_at WHERE reservation_no=$1 AND status='active' AND expires_at<=now() AND delivery_state IN ('pending_dispatch','unknown')",
+        [row.reservation_no],
+      );
+      await c.query(
+        `UPDATE reservations SET delivery_state=$2,
+       status=CASE WHEN $2 IN ('rejected','offline') THEN 'voided'::reservation_status ELSE status END,
+       updated_at=CASE WHEN $2 IN ('rejected','offline') THEN now() ELSE updated_at END,
+       expiry_reason=CASE WHEN $2 IN ('rejected','offline') THEN 'reserve_'||$2 ELSE expiry_reason END
+       WHERE reservation_no=$1 AND status='active' AND delivery_state IN ('pending_dispatch','unknown')`,
+        [row.reservation_no, delivery],
+      );
+      return (
+        await c.query(
+          'SELECT status,delivery_state,expiry_reason FROM reservations WHERE reservation_no=$1',
+          [row.reservation_no],
+        )
+      ).rows[0];
+    });
+    if (current.status === 'voided' && ['rejected', 'offline'].includes(current.delivery_state))
+      throw conflict('reservation_rejected');
+    const unknown = current.status === 'active' && current.delivery_state !== 'accepted';
     return {
       reservation_no: row.reservation_no,
       expires_at: row.expires_at,
-      held_vnd: hold,
+      held_vnd: current.status === 'active' ? hold : 0,
+      outcome:
+        current.status !== 'active' ? current.status : unknown ? 'delivery_unknown' : 'accepted',
+      status: current.status,
+      delivery_state: current.delivery_state,
+      expiry_reason: current.expiry_reason,
       ...row.window,
-      pin,
+      ...(current.status === 'active' ? { pin } : {}),
     };
   }
-  async read(driver: string, number: string | null, status: string | null) {
+  async read(
+    driver: string,
+    number: string | null,
+    status: string | null,
+    query?: URLSearchParams,
+  ) {
+    if (!number) return this.list(driver, query ?? new URLSearchParams(status ? { status } : {}));
+    if (!bookingNumber(number)) throw queryError(false);
     const result = await this.db.$client.query(
-      `SELECT r.reservation_no,r.status,r.created_at,r.expires_at,cp.display_code,x.connector_no,
-      CASE WHEN r.status='active' THEN 20000 ELSE 0 END AS held_vnd, coalesce(-t.amount_vnd,0) AS fee_vnd
+      `SELECT r.id::text,r.reservation_no,r.status,r.delivery_state,r.expiry_reason,(SELECT jsonb_build_object('cause',a.cause,'result',a.result,'requested_at',a.requested_at,'message_code',a.cause||'_cancellation_'||a.result) FROM reservation_cancellations a WHERE a.reservation_id=r.id ORDER BY a.requested_at DESC,a.id DESC LIMIT 1) AS cancellation,r.created_at,r.expires_at,r.policy_version,r.eta_seconds,r.tariff_band,r.buffer_minutes,r.hold_minutes,cp.display_code,x.connector_no,
+      CASE WHEN r.status='active' THEN 20000 ELSE 0 END AS held_vnd, coalesce((SELECT -sum(t.amount_vnd) FROM credit_transactions t JOIN credit_accounts ca ON ca.id=t.credit_account_id WHERE t.reservation_id=r.id AND ca.driver_id=r.driver_id),0)::bigint AS fee_vnd
       FROM reservations r JOIN connectors x ON x.id=r.connector_id JOIN charge_points cp ON cp.id=x.charge_point_id
-      LEFT JOIN credit_transactions t ON t.reservation_id=r.id WHERE r.driver_id=$1 AND ($2::bigint IS NULL OR r.reservation_no=$2)
+      WHERE r.driver_id=$1 AND ($2::bigint IS NULL OR r.reservation_no=$2)
       AND ($3::text IS NULL OR r.status::text=$3) ORDER BY r.id DESC LIMIT 100`,
       [driver, number, status],
     );
     if (number && !result.rows.length) throw new DriverApiError(404, 'reservation_not_found');
-    return number ? result.rows[0] : { items: result.rows };
+    return number
+      ? { ...result.rows[0], ...(await reservationDetail(this.db, result.rows[0].id, false)) }
+      : { items: result.rows };
   }
-  async cancel(driver: string, number: string) {
+  async list(driver: string, q: URLSearchParams) {
+    const page = reservationPage(q, ['status', 'site_id', 'vehicle_id'], false);
+    const status = reservationFilter(q, 'status', bookingStatuses, false);
+    const site = q.get('site_id'),
+      vehicle = q.get('vehicle_id');
+    if ([site, vehicle].some((value) => value !== null && !bookingDatabaseId(value)))
+      throw queryError(false);
+    const from = `FROM reservations r JOIN connectors x ON x.id=r.connector_id JOIN charge_points cp ON cp.id=x.charge_point_id`;
+    const where = `WHERE r.driver_id=$1 AND ($2::text IS NULL OR r.status::text=$2)
+      AND ($3::bigint IS NULL OR cp.site_id=$3) AND ($4::bigint IS NULL OR r.vehicle_id=$4)
+      AND ($5::date IS NULL OR r.created_at>=($5::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'))
+      AND ($6::date IS NULL OR r.created_at<(($6::date+1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'))`;
+    const args = [driver, status, site, vehicle, page.from, page.to];
+    const total = Number(
+      (await this.db.$client.query(`SELECT count(*) ${from} ${where}`, args)).rows[0].count,
+    );
+    const items = (
+      await this.db.$client.query(
+        `SELECT r.id::text,r.reservation_no,r.status,r.delivery_state,r.expiry_reason,(SELECT jsonb_build_object('cause',a.cause,'result',a.result,'requested_at',a.requested_at,'message_code',a.cause||'_cancellation_'||a.result) FROM reservation_cancellations a WHERE a.reservation_id=r.id ORDER BY a.requested_at DESC,a.id DESC LIMIT 1) AS cancellation,r.created_at,r.expires_at,r.policy_version,r.eta_seconds,r.tariff_band,r.buffer_minutes,r.hold_minutes,cp.display_code,x.connector_no,
+      CASE WHEN r.status='active' THEN 20000 ELSE 0 END AS held_vnd,
+      coalesce((SELECT -sum(t.amount_vnd) FROM credit_transactions t JOIN credit_accounts ca ON ca.id=t.credit_account_id WHERE t.reservation_id=r.id AND ca.driver_id=r.driver_id),0)::bigint AS fee_vnd
+      ${from} ${where} ORDER BY r.id DESC LIMIT $7 OFFSET $8`,
+        [...args, page.page_size, page.offset],
+      )
+    ).rows;
+    return { items, total, page: page.page, page_size: page.page_size };
+  }
+  async collection(
+    driver: string,
+    number: string,
+    kind: ReservationCollection,
+    q: URLSearchParams,
+  ) {
+    if (!bookingNumber(number)) throw queryError(false);
     const row = (
       await this.db.$client.query(
-        `SELECT cp.serial_number,r.status FROM reservations r JOIN connectors x ON x.id=r.connector_id
-      JOIN charge_points cp ON cp.id=x.charge_point_id WHERE r.driver_id=$1 AND r.reservation_no=$2`,
+        'SELECT id::text,history_complete FROM reservations WHERE driver_id=$1 AND reservation_no=$2',
         [driver, number],
       )
     ).rows[0];
     if (!row) throw new DriverApiError(404, 'reservation_not_found');
-    if (row.status !== 'active') return this.read(driver, number, null);
-    const reply = await this.registry
-      .get(row.serial_number)
-      ?.client.call('CancelReservation', { reservationId: Number(number) });
-    if ((reply as { status?: string } | undefined)?.status !== 'Accepted')
-      throw conflict('cancel_unconfirmed');
-    return { reservation_no: Number(number), outcome: 'cancel_accepted' };
+    const page = await reservationCollection(this.db, row.id, kind, q, false);
+    return kind === 'events' ? { ...page, history_complete: row.history_complete } : page;
+  }
+  async cancel(driver: string, number: string) {
+    try {
+      const result = await requestCancellation(this.db, this.registry, {
+        cause: 'driver',
+        actor: driver,
+        number,
+      });
+      if (['unknown', 'rejected', 'offline', 'pending'].includes(result.outcome))
+        throw conflict('cancel_unconfirmed');
+      return result;
+    } catch (error) {
+      if (error instanceof DriverApiError && error.code === 'reservation_terminal')
+        return this.read(driver, number, null);
+      throw error;
+    }
+  }
+  async sweepExpired() {
+    return sweepReservations(this.db);
   }
   async receipt(cp: number, data: string) {
     let event;
@@ -181,24 +297,79 @@ export class DriverReservations {
     )
       return false;
     return chargeTransaction(this.db, async (c) => {
-      const r = (
+      const observed = (
         await c.query(
           `SELECT r.*,a.id AS account FROM reservations r JOIN connectors x ON x.id=r.connector_id
-        JOIN credit_accounts a ON a.driver_id=r.driver_id WHERE x.charge_point_id=$1 AND x.connector_no=$2 AND r.reservation_no=$3 FOR UPDATE OF r,a`,
+        JOIN credit_accounts a ON a.driver_id=r.driver_id WHERE x.charge_point_id=$1 AND x.connector_no=$2 AND r.reservation_no=$3`,
           [cp, event.gun, event.number],
         )
       ).rows[0];
-      if (!r) return false;
+      if (!observed) return false;
+      await c.query('SELECT id FROM credit_accounts WHERE id=$1 FOR UPDATE', [observed.account]);
+      const r = {
+        ...(await c.query('SELECT * FROM reservations WHERE id=$1 FOR UPDATE', [observed.id]))
+          .rows[0],
+        account: observed.account,
+      };
       if (r.status !== 'active') return true;
       const end = r.expires_at.getTime();
       if (event.at < r.created_at.getTime() - 1000 || event.at > Date.now() + 1000) return false;
       if (
-        (event.outcome === 'arrived' && event.at >= end) ||
+        (['arrived', 'cancelled'].includes(event.outcome) && event.at >= end) ||
         (event.outcome === 'absent' && event.at < end)
       )
         return false;
+      const intent = (
+        await c.query(
+          "SELECT * FROM reservation_cancellations WHERE reservation_id=$1 AND result IN ('pending','unknown','accepted') FOR UPDATE",
+          [r.id],
+        )
+      ).rows[0];
+      const correlated =
+        typeof event.cancelActionId === 'string' && intent?.id === event.cancelActionId;
+      if (event.outcome === 'cancelled' && event.cancelActionId && !correlated) return false;
+      if (event.outcome === 'cancelled' && intent?.cause === 'operator' && !correlated)
+        return false;
+      const requestedAt = intent?.requested_at.getTime();
+      if (
+        event.outcome === 'cancelled' &&
+        requestedAt !== undefined &&
+        event.at < requestedAt - CANCELLATION_CLOCK_TOLERANCE_MS
+      )
+        return false;
+      const occurredAt =
+        event.outcome === 'cancelled' && requestedAt !== undefined
+          ? Math.max(event.at, requestedAt)
+          : event.at;
+      const operator = intent?.cause === 'operator';
+      const expiryReason = intent && cancellationExpiryReason(intent);
+      if (event.outcome === 'absent' && expiryReason) {
+        await c.query(
+          "UPDATE reservations SET status='voided',expiry_reason=$2,updated_at=now(),status_occurred_at=expires_at WHERE id=$1",
+          [r.id, expiryReason],
+        );
+        await c.query(
+          "UPDATE reservation_cancellations SET result='expired_unconfirmed' WHERE id=$1",
+          [intent.id],
+        );
+        return true;
+      }
+      if (event.outcome === 'absent' && r.delivery_state !== 'accepted') {
+        if (intent)
+          await c.query(
+            "UPDATE reservation_cancellations SET result='expired_unconfirmed' WHERE id=$1",
+            [intent.id],
+          );
+        await c.query(
+          "UPDATE reservations SET status='voided',expiry_reason='reserve_unconfirmed_expiry',updated_at=now(),status_occurred_at=expires_at WHERE id=$1",
+          [r.id],
+        );
+        return true;
+      }
       const late =
-        event.outcome === 'cancelled' && lateCancellation(r.created_at.getTime(), end, event.at);
+        !operator &&
+        event.outcome === 'cancelled' &&
+        lateCancellation(r.created_at.getTime(), end, occurredAt);
       const fee = event.outcome === 'absent' ? hold : late ? hold / 2 : 0;
       if (fee)
         await new CreditLedgerService(this.db).post(c, Number(r.account), 'reservation_fee', -fee, {
@@ -207,13 +378,18 @@ export class DriverReservations {
       const status = {
         arrived: 'fulfilled',
         absent: 'expired_no_show',
-        cancelled: late ? 'cancelled_late' : 'cancelled_free',
+        cancelled: operator ? 'voided' : late ? 'cancelled_late' : 'cancelled_free',
         fault: 'voided',
       }[event.outcome as string];
-      await c.query('UPDATE reservations SET status=$2,updated_at=now() WHERE id=$1', [
-        r.id,
-        status,
-      ]);
+      if (intent)
+        await c.query('UPDATE reservation_cancellations SET result=$2 WHERE id=$1', [
+          intent.id,
+          event.outcome === 'cancelled' ? 'cancelled' : 'superseded',
+        ]);
+      await c.query(
+        "UPDATE reservations SET status=$2::reservation_status,delivery_state=CASE WHEN $2::text='fulfilled' THEN 'accepted' ELSE delivery_state END,updated_at=now(),status_occurred_at=to_timestamp($3/1000.0) WHERE id=$1",
+        [r.id, status, occurredAt],
+      );
       return true;
     });
   }

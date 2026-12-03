@@ -549,3 +549,42 @@ DB demo đã có 0000 (dựng trước khi có `_migrations`) được ghi nhậ
 ## RFID credit protection — migration 0031
 
 `rfid_credit_holds`: PK/FK session_id, FK credit_account_id, amount_vnd bigint ≥0, held/released, reason, created_at/updated_at/released_at; release state and timestamp agree. Account FK index plus partial outstanding(account,session). `rfid_stop_jobs`: PK/FK session_id, reason, state, attempts, immutable attempt_limit, FK current_command_id, next_attempt_at, exhausted_at, last_error and timestamps. attempts bounded by positive limit; exhausted requires timestamp. Command FK and partial due indexes. Partial sessions(driver_id,id) for owned RFID csms_billed exposure. No historical reservations or financial writes; [migration journal](NHAT-KY-MIGRATION-0031.md), [ADR 0020](adr/0020-rfid-credit-protection.md).
+
+### Lịch sử vận hành từng súng (T227)
+
+Bảng `connector_admin_events` lưu sự kiện `suspend`, `resume` và `specs_change`. Hai khóa ngoại tham chiếu súng và tài khoản thực hiện. Giá trị trước/sau lưu ở dạng JSONB; lý do sau khi bỏ khoảng trắng đầu/cuối dài từ 1 đến 500 ký tự. Xem [nhật ký migration 0045](NHAT-KY-MIGRATION-0045.md).
+
+## Migration 0046 — booking management and durable command recovery
+
+Migration 0046 follows the numbers set aside for T228 (0044) and T227 (0045).
+Reservations retain nullable
+vehicle/ETA/tariff snapshots, immutable legacy history semantics, status occurrence
+time, operational note/version/time and fixed existing fee policy. New
+delivery_state defaults accepted for historical rows, with pending_dispatch,
+unknown, rejected and offline alternatives for new commands; expiry_reason
+explains reserve or operational unconfirmed expiry or a missing receipt for a
+driver cancellation accepted by the charge point. A partial expiry index supports
+bounded recovery. Credit is held by active status, without changing the ledger.
+
+reservation_cancellations stores UUID id, reservation FK, user actor FK, cause
+(driver/operator), optional reason/key (mandatory for operator), requested_at and
+result. Result is pending/unknown/accepted/rejected/offline/cancelled/
+expired_unconfirmed/superseded. Unique reservation/key makes replay durable;
+a partial unique reservation index serializes pending/unknown/accepted intents.
+Note-only reservation_actions remains unchanged. reservation_events retains its
+composite note action FK and gains a same-reservation composite cancellation FK.
+The cancellation actor and both composite event foreign keys have matching indexes.
+Created/status transitions remain trigger-recorded; cancellation_requested is
+written atomically with the durable intent. No synthetic legacy events or fee trigger.
+
+Recovery locks credit account before reservation, rechecks DB-time expiry and
+current state, processes <=100 candidates with SKIP LOCKED and never performs RPC.
+Unconfirmed reservation expiry and uncertain Operator cancellation expiry void
+without fee. Rejected/offline Operator requests do not waive normal fees. Ledger
+settlement and terminal-state checks prevent refunds or duplicate fees.
+
+driver_charge_intents keeps its nullable verified reservation FK/index, captured
+for the correct fulfilled owner/vehicle/connector within three minutes and consumed
+once into sessions.reservation_id. Existing sessions FK/unique, physical replay,
+RFID and billing behavior remain intact. No full mapping of the preexisting raw
+SQL driver_charge_intents table is introduced.

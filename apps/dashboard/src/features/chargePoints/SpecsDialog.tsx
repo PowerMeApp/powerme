@@ -36,6 +36,7 @@ export function specsError(err: unknown): string {
 
 const schema = z
   .object({
+    reason: z.string().trim().min(1, 'Nhập lý do thay đổi').max(500, 'Lý do tối đa 500 ký tự'),
     rated_power_kw: optionalKw('Công suất phải lớn hơn 0 kW'),
     connectors: z.array(
       z.object({
@@ -79,6 +80,7 @@ export function SpecsDialog({
   } = useForm<Form, unknown, Values>({
     resolver: zodResolver(schema),
     defaultValues: {
+      reason: '',
       rated_power_kw: cp.rated_power_kw == null ? '' : String(cp.rated_power_kw),
       connectors: cp.connectors.map((c) => ({
         connector_no: c.connector_no as 1 | 2,
@@ -92,6 +94,7 @@ export function SpecsDialog({
     const r = await save({
       id: cp.id,
       body: {
+        reason: v.reason,
         // Trụ theo model: không gửi kW trụ (model quyết định).
         ...(catalog ? {} : { rated_power_kw: toKw(v.rated_power_kw) }),
         connectors: v.connectors.map((c) => ({
@@ -179,6 +182,11 @@ export function SpecsDialog({
               </div>
             ))}
           </fieldset>
+          <Field label="Lý do thay đổi (bắt buộc)" error={errors.reason?.message}>
+            {(a11y) => (
+              <textarea {...a11y} {...register('reason')} className="input" rows={3} required />
+            )}
+          </Field>
           {error && <FieldError message={specsError(error)} />}
           <Group justify="flex-end" gap="sm">
             <Button variant="subtle" color="slate" disabled={isLoading} onClick={onClose}>

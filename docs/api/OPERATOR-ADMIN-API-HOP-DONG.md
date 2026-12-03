@@ -835,7 +835,7 @@ chốt lúc quyết toán (`session_tariff_segments`, `charging_statements`), **
 }
 ```
 
-### 3.9c T234 — Price Simulator (03/12/2026, OpenAPI 0.20.0)
+### 3.9c T234 — Price Simulator (03/12/2026, OpenAPI 0.21.0)
 
 | Endpoint | Role | UC / FR / BR | Trạng thái · người làm | Ghi chú |
 |---|---|---|---|---|
@@ -917,7 +917,7 @@ Bảng dưới chưa sửa theo dòng này (còn 85 / 42); sửa ở T177.
 02/12 (T177, OpenAPI 0.16.0): `POST /operator/v1/charge-points/{id}/disable` và `…/enable` planned → done.
 Vẫn 86 endpoint; dòng "Biểu giá & khuyến mãi" 8 → 9 (bản QA-29 ở trên), đã chạy 43 → 45, planned 18 → 16.
 
-03/12 (T234, OpenAPI 0.20.0): thêm `GET /admin/v1/pricing/templates` và `POST /admin/v1/pricing/simulate`
+03/12 (T234, OpenAPI 0.21.0): thêm `GET /admin/v1/pricing/templates` và `POST /admin/v1/pricing/simulate`
 (đã chạy, §3.9c); 86 → 88, đã chạy 45 → 47. Chưa đếm lại các route T221 / T225 trong bảng.
 
 **86 endpoint** (bản 02/12 trước QA-29: 85; trước T209: 83; bản 01/12 trước T189: 81; bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
@@ -1408,3 +1408,98 @@ Admin: `POST /admin/v1/users` với `role = operator_staff` bắt buộc `site_i
 - Admin xem kết nối qua `GET /admin/v1/charge-points/{id}/connections`. Admin và Operator xem lifecycle qua `GET /api/{admin|operator}/v1/charge-points/{id}/lifecycle-events`. Các route lịch sử trả tối đa 100 dòng gần nhất trong `items` và vẫn có dữ liệu khi trụ đã gỡ.
 - Lịch sử ghi REGISTER, ACTIVATE, FIRST_CONNECT, DISABLE, ENABLE và DECOMMISSION. FIRST_CONNECT do hệ thống ghi nên actor là null. Tạm ngừng, mở lại và gỡ trụ ghi người thực hiện, thời điểm và lý do trong cùng transaction với trạng thái.
 - OCPP trả Scheduled, Rejected hoặc không xác nhận thì API giữ thay đổi vòng đời và trả `warnings`. Trụ disabled gửi BootNotification sẽ nhận lại lệnh Inoperative. Khi có súng tạm ngừng hoặc được T72 giữ Inoperative, CSMS gửi lệnh theo từng súng để tránh mở các súng đó dù chỉ trong chốc lát.
+
+### T227 — Quản lý trạng thái vận hành từng súng (Operator/Admin API 0.20.0)
+
+- Operator gọi `POST /operator/v1/connectors/{id}/suspend` hoặc `/resume` với body `{reason}` (1–500 ký tự). Admin gọi thao tác ghi trả 403. Ngoài trạm được giao hoặc không thấy súng trả 404. Trụ đã tạm ngừng/gỡ, trạng thái súng không cho phép chuyển hoặc súng đang có phiên/lệnh bắt đầu chờ trả 409.
+- `operational_status` là trạng thái quản trị, độc lập với `status` do OCPP báo. Súng tạm ngừng vẫn xuất hiện cho tài xế theo T220. CSMS chỉ gửi ChangeAvailability cho đúng số súng và không gửi Operative cho súng đang bị giữ bởi T72. Phản hồi trụ từ chối, hẹn hoặc im lặng được ghi và trả trong `warnings`, trạng thái quản trị đã lưu. Khi trụ Boot lại, CSMS đồng bộ lại lệnh tạm ngừng và yêu cầu hoạt động lại của từng súng theo trạng thái quản trị, vòng đời trụ và điều kiện giữ súng T72.
+- Admin và Operator đọc `GET /{admin|operator}/v1/connectors/{id}/status-history`, `/admin-events`, `/fault-reports`. Trả tối đa 100 mục mới nhất. Operator chỉ đọc được lịch sử súng thuộc cả trạm được giao và đơn vị của tài khoản; ngoài phạm vi trả 404. Báo lỗi theo súng không trả định danh tài xế.
+- `PUT /operator/v1/charge-points/{id}/specs` yêu cầu `reason`, giữ quyền manager. Cùng transaction, ghi lý do, người thao tác và thông số trước/sau vào `connector_admin_events`. Khi đổi kW trụ, lịch sử thể hiện ảnh hưởng trên tất cả súng.
+
+## T238 — booking management and delivery recovery
+
+Driver create persists `delivery_state=pending_dispatch` and the 20000 VND hold
+before ReserveNow. Active Accepted returns 201; an exception, timeout or malformed
+response after dispatch returns 202 `delivery_unknown`, including
+reservation_no/expires_at/held_vnd/outcome and a one-time PIN. Inspect the existing
+reservation instead of blindly creating another. Explicit Rejected, Faulted,
+Occupied or Unavailable, or definitely offline before dispatch, voids/releases.
+No plaintext PIN is persisted or returned by reads/history/logs. A terminal state
+observed during dispatch returns 202 with that actual status/outcome and no PIN.
+
+`delivery_state` and `expiry_reason` are visible in driver/staff lists and detail.
+Existing ChargeRecoveryService runs on bootstrap and every 10 seconds, at most
+100 due rows per tick, using DB time and credit-account then reservation locks;
+locked work can be skipped and retried. It sends no RPC and does not resend
+ReserveNow. Pending/unknown delivery expires voided, releases the hold and charges
+no no-show fee (`reserve_unconfirmed_expiry`). An absent receipt cannot penalize
+an unconfirmed reservation. Legacy rows default accepted, preserving old fees.
+Database state never fabricates physical availability; actual OCPP status still
+controls station discovery.
+
+`POST /api/operator/v1/reservations/{number}/cancel` requires an active Operator
+with exact current operator/site, JSON `{reason}` (trimmed nonempty, <=2000 Unicode
+characters) and `Idempotency-Key` (1–128 ASCII letters/digits/`._:-`). Guard and
+scope precede body/query validation; the mutation transaction rechecks and locks
+the account, operator and current assignment. Wrong scope is 404; wrong role 403;
+missing auth 401. Admin cancellation remains 405, `Allow: OPTIONS`.
+
+The server records actor, operator/driver cause, reason, key and requested_at
+before network dispatch. A dedicated durable cancellation table leaves the
+existing immutable note audit table unchanged. Driver and Operator cancellation
+share one pending-intent constraint: first pending intent wins. Same key replays
+the same action without another RPC; changed payload conflicts. Only definitely
+rejected/offline actions may be retried with a new key. Unknown/accepted driver
+intents keep their origin until evidence; Operator cannot adopt an old driver
+receipt merely because its timestamp is recent.
+
+Operator cancellation requires PowerMe vendor DataTransfer `Cancel` under
+`vn.powerme.reservation`, carrying `{actionId,number,gun}`. Compatible simulator
+or firmware must return Accepted with JSON `{actionId,number,gun,outcome:"cancelled",at}`
+or emit a custom Outcome `{number,gun,outcome:"cancelled",at,cancelActionId}`.
+All identifiers and valid event times must match the durable intent. This is a
+project-owned protocol, not an extra standard OCPP CancelReservation field.
+UnknownVendorId/UnknownMessageId/Rejected is rejection; a bare Accepted, invalid
+evidence or transport failure is unknown. There is no generic-command fallback.
+Unsupported hardware cannot be reported as successfully cancelled.
+
+Confirmed Operator cancellation voids without reservation_fee and releases the
+hold. Rejected/offline requests do not claim physical cancellation or waive normal
+fees. An uncertain/pending Operator request keeps the hold until matching evidence
+or expires_at; at expiry it voids without a fee, with result expired_unconfirmed
+and expiry_reason operator_cancel_unconfirmed_expiry. This is an explicit
+operational no-fee expiry policy, not proof the device cancelled. No endless hold,
+blind resend or refund of settled fees. Arrived evidence can fulfill while an
+intent is pending; terminal states cannot be regressed by late replies/events.
+Driver 60-second grace, late last-five-minute 10000 VND and accepted no-show
+20000 VND rules, ETA and tariff logic remain unchanged.
+
+Driver cancellation summaries/history expose only cause/result/requested_at and
+stable message_code, never freeform staff reason or actor PII. Staff detail/list
+may include the reason. These fields support an **in-app/server message**; UI
+delivery and actual push notification/SDK are not implemented. Alternatives use
+existing station search, with no new ranking.
+
+Staff list filters: status/site_id/driver_id/date_from/date_to. Driver list:
+status/site_id/vehicle_id/date_from/date_to. All lists/collections retain
+`{items,total,page,page_size}`: page default 1, maximum 10000; size default 50,
+1–100; offset <=100000; no repeated/unknown filters. Calendar dates are inclusive
+ICT dates, converted by DB to UTC bounds. Detail arrays remain ten-item previews
+with collection_pages metadata. Separate reads can observe concurrent total changes.
+
+| Collection | Preview | Type filter | Status filter | Date |
+|---|---|---|---|---|
+| events | timeline | created/status_changed/cancellation_requested; staff also note_updated | booking status | occurred_at |
+| actions (staff only) | management_actions | note | none | recorded_at |
+| transactions | fee_transactions | credit transaction enum | none | created_at |
+| sessions | sessions | app_qr/rfid/hmi_password/free_vend | session status | received_started_at |
+| connectors | guns | ccs2/chademo/gbt/type2 | real OCPP status | created_at |
+
+Collections retain bounded paging/date/type filters, status where supported,
+scope-before-filter validation, id DESC (connectors number ASC/id ASC), and actual
+FK associations. Driver /actions is always 404. Legacy vehicle/policy snapshots
+remain nullable and history_complete=false rather than fabricated. Verified QR
+owner/vehicle/connector/session FK and replay/single claim remain intact. No
+credential/PIN/hash/idTag/token/GPS is exposed. Driver fee_vnd stays bigint string;
+management fee_vnd stays integer. Notes only change note/version/time and retain
+their audit, without extending PIN/cooldown deadlines.

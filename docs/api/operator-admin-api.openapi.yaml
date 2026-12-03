@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.20.0
+  version: 0.21.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -484,6 +484,7 @@ paths:
         Chỉ `staff_role = manager`. Sửa kW trụ, loại đầu nối và kW từng súng trong CSMS; không gửi
         lệnh xuống trụ. `connectors` phải liệt kê đúng các súng hiện có. Trụ theo danh mục model: kW
         trụ và loại đầu nối cố định, chỉ hạ được kW súng. Trụ có phiên chưa kết thúc → 409.
+        `reason` bắt buộc. Thông số trước và sau của từng súng thay đổi được lưu trong lịch sử.
       parameters:
         - { name: chargePointId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
       requestBody:
@@ -518,6 +519,196 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+
+  /operator/v1/connectors/{connectorId}/suspend:
+    post:
+      tags: [monitoring]
+      operationId: suspendConnector
+      x-roles: [operator_staff]
+      x-status: implemented
+      summary: Tạm ngừng súng
+      parameters:
+        - { name: connectorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LifecycleReasonRequest' }
+      responses:
+        '200':
+          description: Trạng thái vận hành đã lưu và cảnh báo OCPP nếu có
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConnectorOperationsResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Sai trạng thái súng hoặc trụ, hoặc còn phiên sạc/lệnh bắt đầu đang chờ }
+
+  /operator/v1/connectors/{connectorId}/resume:
+    post:
+      tags: [monitoring]
+      operationId: resumeConnector
+      x-roles: [operator_staff]
+      x-status: implemented
+      summary: Cho súng hoạt động lại
+      parameters:
+        - { name: connectorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LifecycleReasonRequest' }
+      responses:
+        '200':
+          description: Trạng thái vận hành đã lưu và cảnh báo OCPP nếu có
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConnectorOperationsResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Sai trạng thái súng hoặc trụ, hoặc còn phiên sạc/lệnh bắt đầu đang chờ }
+
+  /operator/v1/connectors/{connectorId}/status-history:
+    get:
+      tags: [monitoring]
+      operationId: listOperatorConnectorStatusHistory
+      x-roles: [operator_staff]
+      x-status: implemented
+      parameters:
+        - { name: connectorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: Tối đa 100 dòng mới nhất
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ConnectorStatusHistoryItem' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/connectors/{connectorId}/status-history:
+    get:
+      tags: [monitoring]
+      operationId: listAdminConnectorStatusHistory
+      x-roles: [admin]
+      x-status: implemented
+      parameters:
+        - { name: connectorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: Tối đa 100 dòng mới nhất
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ConnectorStatusHistoryItem' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /operator/v1/connectors/{connectorId}/admin-events:
+    get:
+      tags: [monitoring]
+      operationId: listOperatorConnectorAdminEvents
+      x-roles: [operator_staff]
+      x-status: implemented
+      parameters:
+        - { name: connectorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: Tối đa 100 dòng mới nhất
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ConnectorAdminEvent' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/connectors/{connectorId}/admin-events:
+    get:
+      tags: [monitoring]
+      operationId: listAdminConnectorAdminEvents
+      x-roles: [admin]
+      x-status: implemented
+      parameters:
+        - { name: connectorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: Tối đa 100 dòng mới nhất
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ConnectorAdminEvent' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /operator/v1/connectors/{connectorId}/fault-reports:
+    get:
+      tags: [monitoring]
+      operationId: listOperatorConnectorFaultReports
+      x-roles: [operator_staff]
+      x-status: implemented
+      parameters:
+        - { name: connectorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: Tối đa 100 dòng mới nhất
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ConnectorFaultReport' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/connectors/{connectorId}/fault-reports:
+    get:
+      tags: [monitoring]
+      operationId: listAdminConnectorFaultReports
+      x-roles: [admin]
+      x-status: implemented
+      parameters:
+        - { name: connectorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: Tối đa 100 dòng mới nhất
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ConnectorFaultReport' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /operator/v1/charge-points/{chargePointId}/simulator:
     post:
@@ -4064,6 +4255,971 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/InvalidTransition' }
 
+  /operator/v1/reservations/{number}:
+    parameters:
+      - name: number
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+    get:
+      summary: T238 — reservation detail with bounded array previews and collection_pages metadata
+      responses:
+        '200':
+          description: >-
+            Owner/site-scoped detail; each preview <=10, physical connectors <=2, unique fee/session
+            FK <=1; full filtered pages via collection endpoint
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingDetail'
+        '400':
+          description: >-
+            invalid_input: malformed, duplicate, unknown query; invalid int32/date/enum/page or
+            offset over 100000
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '401':
+          description: 'unauthorized: missing, expired or invalid authentication'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '403':
+          description: forbidden/account_locked/operator_inactive/site_not_assigned as applicable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '404':
+          description: reservation_not_found or out-of-scope; driver actions always hidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '405':
+          description: method_not_allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '500':
+          description: internal_error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '503':
+          description: auth_unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+      x-roles: [operator_staff]
+      x-status: implemented
+    patch:
+      summary: T238 — update internal operational note only
+      description: >-
+        Annotation only; never changes status, deadline, fees, balance or reservations.updated_at.
+        Empty or whitespace-only operational_note clears it to null in the note and audit. Staff
+        POST cancel is unsupported (405 after guard/scope), without OCPP or money writes. BR-P28
+        operator cancellation (voided without fee) is deferred.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - operational_note
+                - note_version
+              properties:
+                operational_note:
+                  type: string
+                  maxLength: 2000
+                  description: Empty or whitespace-only string clears the note to null.
+                note_version:
+                  type: integer
+                  minimum: 0
+                  maximum: 2147483646
+      responses:
+        '200':
+          description: 'Note, incremented version and independent note_updated_at'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingNote'
+        '400':
+          description: >-
+            invalid_input: malformed, duplicate, unknown query; invalid int32/date/enum/page or
+            offset over 100000
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '401':
+          description: 'unauthorized: missing, expired or invalid authentication'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '403':
+          description: forbidden/account_locked/operator_inactive/site_not_assigned as applicable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '404':
+          description: reservation_not_found or out-of-scope; driver actions always hidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '405':
+          description: method_not_allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '409':
+          description: note_version_conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '413':
+          description: payload_too_large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '415':
+          description: unsupported_media_type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '500':
+          description: internal_error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '503':
+          description: auth_unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+      x-roles: [operator_staff]
+      x-status: implemented
+  /admin/v1/reservations/{number}/{collection}:
+    parameters:
+      - name: number
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+      - name: collection
+        in: path
+        required: true
+        schema:
+          type: string
+          enum:
+            - events
+            - actions
+            - transactions
+            - sessions
+            - connectors
+    get:
+      summary: T238 — collection đặt chỗ có filter và phân trang trong phạm vi quyền
+      description: >-
+        Scope before query validation. All collections support bounded
+        page/page_size/date_from/date_to/type. Events support status and include created,
+        status_changed, cancellation_requested; staff additionally see note_updated. Note actions
+        remain staff-only, type=note, date=recorded_at, no status filter. Transactions, sessions and
+        physical connectors retain their existing type/status filters and FK associations. Driver
+        projections omit staff notes, freeform cancellation reasons, actors, PIN, idTag, credentials
+        and GPS. Cancellation cause/result/message_code support in-app server messages; push
+        delivery is not implemented.
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: date_from
+          in: query
+          schema:
+            type: string
+            format: date
+          description: Ngày lịch ICT bao gồm
+        - name: date_to
+          in: query
+          schema:
+            type: string
+            format: date
+          description: Ngày lịch ICT bao gồm
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum:
+              - created
+              - status_changed
+              - note_updated
+              - top_up
+              - session_debit
+              - refund
+              - adjustment
+              - reservation_fee
+              - app_qr
+              - rfid
+              - hmi_password
+              - free_vend
+              - ccs2
+              - chademo
+              - gbt
+              - type2
+              - note
+              - cancellation_requested
+          description: Enum theo collection nêu trên
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - active
+              - fulfilled
+              - cancelled_free
+              - cancelled_late
+              - expired_no_show
+              - voided
+              - pending
+              - paused
+              - stopping
+              - closed
+              - review
+              - reconciled
+              - orphaned
+              - failed
+              - Available
+              - Preparing
+              - Charging
+              - SuspendedEVSE
+              - SuspendedEV
+              - Finishing
+              - Reserved
+              - Unavailable
+              - Faulted
+          description: Enum theo collection; actions và transactions không hỗ trợ
+      responses:
+        '200':
+          description: Trang trong phạm vi quyền; driver events thêm history_complete
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingCollectionPage'
+        '400':
+          description: Query hoặc number không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '401':
+          description: Thiếu hoặc sai token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '403':
+          description: Role hoặc tài khoản không đủ quyền
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '404':
+          description: Không tồn tại hoặc ngoài phạm vi; driver actions luôn 404
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '405':
+          description: method_not_allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '500':
+          description: internal_error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '503':
+          description: auth_unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+      x-roles: [admin]
+      x-status: implemented
+  /admin/v1/reservations/{number}:
+    parameters:
+      - name: number
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+    get:
+      summary: T238 — reservation detail with bounded array previews and collection_pages metadata
+      responses:
+        '200':
+          description: >-
+            Owner/site-scoped detail; each preview <=10, physical connectors <=2, unique fee/session
+            FK <=1; full filtered pages via collection endpoint
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingDetail'
+        '400':
+          description: >-
+            invalid_input: malformed, duplicate, unknown query; invalid int32/date/enum/page or
+            offset over 100000
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '401':
+          description: 'unauthorized: missing, expired or invalid authentication'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '403':
+          description: forbidden/account_locked/operator_inactive/site_not_assigned as applicable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '404':
+          description: reservation_not_found or out-of-scope; driver actions always hidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '405':
+          description: method_not_allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '500':
+          description: internal_error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '503':
+          description: auth_unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+      x-roles: [admin]
+      x-status: implemented
+    patch:
+      summary: T238 — update internal operational note only
+      description: >-
+        Annotation only; never changes status, deadline, fees, balance or reservations.updated_at.
+        Empty or whitespace-only operational_note clears it to null in the note and audit. Staff
+        POST cancel is unsupported (405 after guard/scope), without OCPP or money writes. BR-P28
+        operator cancellation (voided without fee) is deferred.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - operational_note
+                - note_version
+              properties:
+                operational_note:
+                  type: string
+                  maxLength: 2000
+                  description: Empty or whitespace-only string clears the note to null.
+                note_version:
+                  type: integer
+                  minimum: 0
+                  maximum: 2147483646
+      responses:
+        '200':
+          description: 'Note, incremented version and independent note_updated_at'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingNote'
+        '400':
+          description: >-
+            invalid_input: malformed, duplicate, unknown query; invalid int32/date/enum/page or
+            offset over 100000
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '401':
+          description: 'unauthorized: missing, expired or invalid authentication'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '403':
+          description: forbidden/account_locked/operator_inactive/site_not_assigned as applicable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '404':
+          description: reservation_not_found or out-of-scope; driver actions always hidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '405':
+          description: method_not_allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '409':
+          description: note_version_conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '413':
+          description: payload_too_large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '415':
+          description: unsupported_media_type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '500':
+          description: internal_error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '503':
+          description: auth_unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+      x-roles: [admin]
+      x-status: implemented
+  /operator/v1/reservations/{number}/{collection}:
+    parameters:
+      - name: number
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+      - name: collection
+        in: path
+        required: true
+        schema:
+          type: string
+          enum:
+            - events
+            - actions
+            - transactions
+            - sessions
+            - connectors
+    get:
+      summary: T238 — collection đặt chỗ có filter và phân trang trong phạm vi quyền
+      description: >-
+        Scope before query validation. All collections support bounded
+        page/page_size/date_from/date_to/type. Events support status and include created,
+        status_changed, cancellation_requested; staff additionally see note_updated. Note actions
+        remain staff-only, type=note, date=recorded_at, no status filter. Transactions, sessions and
+        physical connectors retain their existing type/status filters and FK associations. Driver
+        projections omit staff notes, freeform cancellation reasons, actors, PIN, idTag, credentials
+        and GPS. Cancellation cause/result/message_code support in-app server messages; push
+        delivery is not implemented.
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: date_from
+          in: query
+          schema:
+            type: string
+            format: date
+          description: Ngày lịch ICT bao gồm
+        - name: date_to
+          in: query
+          schema:
+            type: string
+            format: date
+          description: Ngày lịch ICT bao gồm
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum:
+              - created
+              - status_changed
+              - note_updated
+              - top_up
+              - session_debit
+              - refund
+              - adjustment
+              - reservation_fee
+              - app_qr
+              - rfid
+              - hmi_password
+              - free_vend
+              - ccs2
+              - chademo
+              - gbt
+              - type2
+              - note
+              - cancellation_requested
+          description: Enum theo collection nêu trên
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - active
+              - fulfilled
+              - cancelled_free
+              - cancelled_late
+              - expired_no_show
+              - voided
+              - pending
+              - paused
+              - stopping
+              - closed
+              - review
+              - reconciled
+              - orphaned
+              - failed
+              - Available
+              - Preparing
+              - Charging
+              - SuspendedEVSE
+              - SuspendedEV
+              - Finishing
+              - Reserved
+              - Unavailable
+              - Faulted
+          description: Enum theo collection; actions và transactions không hỗ trợ
+      responses:
+        '200':
+          description: Trang trong phạm vi quyền; driver events thêm history_complete
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingCollectionPage'
+        '400':
+          description: Query hoặc number không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '401':
+          description: Thiếu hoặc sai token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '403':
+          description: Role hoặc tài khoản không đủ quyền
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '404':
+          description: Không tồn tại hoặc ngoài phạm vi; driver actions luôn 404
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '405':
+          description: method_not_allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '500':
+          description: internal_error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '503':
+          description: auth_unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+      x-roles: [operator_staff]
+      x-status: implemented
+  /operator/v1/reservations:
+    get:
+      summary: T238 — danh sách đặt chỗ trong phạm vi hiện tại
+      x-roles: [operator_staff]
+      x-status: implemented
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - active
+              - fulfilled
+              - cancelled_free
+              - cancelled_late
+              - expired_no_show
+              - voided
+        - name: site_id
+          in: query
+          schema:
+            type: string
+            pattern: '^[1-9][0-9]{0,14}$'
+        - name: driver_id
+          in: query
+          schema:
+            type: string
+            pattern: '^[1-9][0-9]{0,14}$'
+        - name: date_from
+          in: query
+          schema:
+            type: string
+            format: date
+          description: Ngày ICT bao gồm
+        - name: date_to
+          in: query
+          schema:
+            type: string
+            format: date
+          description: Ngày ICT bao gồm
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: 'items,total,page,page_size; fee_vnd là number VND'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingPage'
+        '400':
+          description: Query lặp hoặc không hợp lệ; offset tối đa 100000
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '401':
+          description: Thiếu hoặc sai token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '403':
+          description: Sai role hoặc tài khoản/Operator không hoạt động hoặc chưa phân công site
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '404':
+          description: Ngoài phạm vi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '405':
+          description: method_not_allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '500':
+          description: internal_error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '503':
+          description: auth_unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+  /admin/v1/reservations:
+    get:
+      summary: T238 — danh sách đặt chỗ trong phạm vi hiện tại
+      x-roles: [admin]
+      x-status: implemented
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - active
+              - fulfilled
+              - cancelled_free
+              - cancelled_late
+              - expired_no_show
+              - voided
+        - name: site_id
+          in: query
+          schema:
+            type: string
+            pattern: '^[1-9][0-9]{0,14}$'
+        - name: driver_id
+          in: query
+          schema:
+            type: string
+            pattern: '^[1-9][0-9]{0,14}$'
+        - name: date_from
+          in: query
+          schema:
+            type: string
+            format: date
+          description: Ngày ICT bao gồm
+        - name: date_to
+          in: query
+          schema:
+            type: string
+            format: date
+          description: Ngày ICT bao gồm
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: 'items,total,page,page_size; fee_vnd là number VND'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingPage'
+        '400':
+          description: Query lặp hoặc không hợp lệ; offset tối đa 100000
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '401':
+          description: Thiếu hoặc sai token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '403':
+          description: Sai role hoặc tài khoản/Operator không hoạt động hoặc chưa phân công site
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '404':
+          description: Ngoài phạm vi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '405':
+          description: method_not_allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '500':
+          description: internal_error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '503':
+          description: auth_unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+  /operator/v1/reservations/{number}/cancel:
+    parameters:
+      - name: number
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+    post:
+      summary: BR-P28 operator cancellation without reservation fee
+      description: >-
+        RolesGuard and exact current site precede body validation; mutation transaction rechecks and
+        locks active actor/operator/site. Mandatory trimmed reason and Idempotency-Key. Durable
+        actor/cause/reason/key/requested_at precede RPC. PowerMe vendor DataTransfer Cancel uses a
+        UUID actionId, reservation number and gun; reply or Outcome receipt must match all and valid
+        times. A bare Accepted is unknown. Unsupported vendor/message is rejected; no generic
+        CancelReservation fallback. Driver/operator first pending intent wins. Same key replays one
+        action without RPC; changed payload conflicts. Only explicit rejection/offline permits a
+        new-key attempt. Unknown operator intent expires voided, no fee, expired_unconfirmed,
+        without claiming physical cancellation or refunding already settled fees. In-app server
+        message fields only; no UI/push SDK or new station ranking.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9._:-]{1,128}$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - reason
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 2000
+      responses:
+        '202':
+          description: >-
+            Durable cancellation action and current result; unknown retains hold until matching
+            evidence or expiry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingOperatorCancelResult'
+        '400':
+          description: invalid_input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '401':
+          description: unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '403':
+          description: 'forbidden, account_locked, operator_inactive or site_not_assigned'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '404':
+          description: reservation_not_found or foreign current scope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '405':
+          description: Admin cancellation remains unsupported; operator requires POST
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '409':
+          description: >-
+            idempotency_conflict, cancellation_payload_conflict, cancellation_pending or
+            reservation_terminal
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '413':
+          description: Request error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '415':
+          description: Request error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '500':
+          description: Request error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+      x-roles: [operator_staff]
+      x-status: implemented
+
   /admin/v1/pricing/templates:
     get:
       tags: [price-simulator]
@@ -4654,12 +5810,13 @@ components:
             items: { type: array, items: { $ref: '#/components/schemas/Site' } }
     ConnectorLive:
       type: object
-      required: [connector_id, connector_no, status, status_updated_at, status_quality]
+      required: [connector_id, connector_no, operational_status, status, status_updated_at, status_quality]
       properties:
         connector_id: { $ref: '#/components/schemas/Id' }
         connector_no: { type: integer, enum: [1, 2], description: 'BR-P10: 1 = súng A, 2 = súng B' }
         connector_type: { type: [string, 'null'], enum: [ccs2, chademo, gbt, type2, null] }
         max_power_kw: { type: [number, 'null'] }
+        operational_status: { $ref: '#/components/schemas/ConnectorOperationalStatus' }
         status: { $ref: '#/components/schemas/ConnectorStatus' }
         status_updated_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
         status_quality:
@@ -4829,6 +5986,48 @@ components:
           properties:
             level: { type: string, enum: [high, medium, low] }
             reasons: { type: array, items: { type: string } }
+    ConnectorOperationalStatus:
+      type: string
+      enum: [operative, suspended]
+    ConnectorOperationsResult:
+      type: object
+      required: [connector_id, operational_status]
+      properties:
+        connector_id: { $ref: '#/components/schemas/Id' }
+        operational_status: { $ref: '#/components/schemas/ConnectorOperationalStatus' }
+        warnings: { type: array, items: { type: string } }
+    ConnectorAdminEvent:
+      type: object
+      required: [id, kind, before, after, actor_user_id, reason, at]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        kind: { type: string, enum: [suspend, resume, specs_change] }
+        before: { type: object }
+        after: { type: object }
+        actor_user_id: { $ref: '#/components/schemas/Id' }
+        reason: { type: string }
+        at: { $ref: '#/components/schemas/Timestamp' }
+    ConnectorStatusHistoryItem:
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        connector_no: { type: integer }
+        status: { $ref: '#/components/schemas/ConnectorStatus' }
+        error_code: { type: string }
+        vendor_error_code: { type: [string, 'null'] }
+        info: { type: [string, 'null'] }
+        cp_timestamp: { type: [string, 'null'], format: date-time }
+        received_at: { $ref: '#/components/schemas/Timestamp' }
+        unexpected_transition: { type: boolean }
+    ConnectorFaultReport:
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        report_no: { $ref: '#/components/schemas/Id' }
+        description: { type: string }
+        reported_at: { $ref: '#/components/schemas/Timestamp' }
+        fault_event_id: { type: [string, 'null'] }
+        cleared_at: { type: [string, 'null'], format: date-time }
     ChargePointSpecsConnector:
       type: object
       additionalProperties: false
@@ -4840,8 +6039,9 @@ components:
     ChargePointSpecsInput:
       type: object
       additionalProperties: false
-      required: [connectors]
+      required: [reason, connectors]
       properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
         rated_power_kw:
           type: [number, 'null']
           exclusiveMinimum: 0
@@ -6524,6 +7724,920 @@ components:
         reviewed_at: { type: string, format: date-time }
         reviewed_by: { $ref: '#/components/schemas/Id' }
         review_note: { type: string }
+
+    BookingError:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+        - detail
+      properties:
+        error:
+          type: string
+        detail:
+          type: string
+    BookingSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - reservation_no
+        - status
+        - created_at
+        - expires_at
+        - display_code
+        - connector_no
+        - held_vnd
+        - fee_vnd
+        - policy_version
+        - eta_seconds
+        - tariff_band
+        - buffer_minutes
+        - hold_minutes
+        - updated_at
+        - hold_mode
+        - no_show_fee_vnd
+        - late_cancel_fee_vnd
+        - driver_id
+        - site_id
+      properties:
+        id:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+        reservation_no:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        status:
+          type: string
+          enum:
+            - active
+            - fulfilled
+            - cancelled_free
+            - cancelled_late
+            - expired_no_show
+            - voided
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        display_code:
+          type:
+            - string
+            - 'null'
+        connector_no:
+          type: integer
+          enum:
+            - 1
+            - 2
+        held_vnd:
+          type: integer
+          minimum: 0
+        fee_vnd:
+          type: integer
+        policy_version:
+          type:
+            - string
+            - 'null'
+        eta_seconds:
+          type:
+            - number
+            - 'null'
+        tariff_band:
+          type:
+            - string
+            - 'null'
+          enum:
+            - normal
+            - peak
+            - off_peak
+            - null
+        buffer_minutes:
+          type:
+            - integer
+            - 'null'
+        hold_minutes:
+          type:
+            - integer
+            - 'null'
+        updated_at:
+          type: string
+          format: date-time
+        hold_mode:
+          type: string
+          enum:
+            - reserve_now
+            - csms_only
+        no_show_fee_vnd:
+          type: integer
+          const: 20000
+        late_cancel_fee_vnd:
+          type: integer
+          const: 10000
+        driver_id:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+        site_id:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+        delivery_state:
+          type: string
+          enum:
+            - pending_dispatch
+            - unknown
+            - accepted
+            - rejected
+            - offline
+        expiry_reason:
+          type:
+            - string
+            - 'null'
+          enum:
+            - reserve_rejected
+            - reserve_offline
+            - reserve_unconfirmed_expiry
+            - operator_cancel_unconfirmed_expiry
+            - driver_cancel_receipt_missing
+            - null
+        cancellation:
+          $ref: '#/components/schemas/BookingCancellationSummary'
+    BookingPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - page_size
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/BookingSummary'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+    BookingEvent:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - event
+        - from_status
+        - to_status
+        - occurred_at
+      properties:
+        id:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+        event:
+          type: string
+          enum:
+            - created
+            - status_changed
+            - note_updated
+            - cancellation_requested
+        from_status:
+          type:
+            - string
+            - 'null'
+          enum:
+            - active
+            - fulfilled
+            - cancelled_free
+            - cancelled_late
+            - expired_no_show
+            - voided
+            - null
+        to_status:
+          type:
+            - string
+            - 'null'
+          enum:
+            - active
+            - fulfilled
+            - cancelled_free
+            - cancelled_late
+            - expired_no_show
+            - voided
+            - null
+        occurred_at:
+          type: string
+          format: date-time
+        expiry_reason:
+          type:
+            - string
+            - 'null'
+        cancellation:
+          $ref: '#/components/schemas/BookingCancellationSummary'
+    BookingTransaction:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - type
+        - amount_vnd
+        - created_at
+      properties:
+        id:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+        type:
+          type: string
+          enum:
+            - top_up
+            - session_debit
+            - refund
+            - adjustment
+            - reservation_fee
+        amount_vnd:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+    BookingSession:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - transaction_no
+        - status
+        - origin
+        - payment_mode
+        - started_at
+        - ended_at
+        - statement
+      properties:
+        id:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+        transaction_no:
+          type: integer
+        status:
+          type: string
+          enum:
+            - pending
+            - active
+            - paused
+            - stopping
+            - closed
+            - review
+            - reconciled
+            - orphaned
+            - failed
+        origin:
+          type: string
+          enum:
+            - app_qr
+            - rfid
+            - hmi_password
+            - free_vend
+        payment_mode:
+          type: string
+          enum:
+            - csms_billed
+            - unattributed
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        statement:
+          type:
+            - object
+            - 'null'
+          additionalProperties: false
+          required:
+            - session_id
+            - energy_wh
+            - amount_vnd
+            - created_at
+          properties:
+            session_id:
+              type: string
+              pattern: '^[1-9][0-9]*$'
+            energy_wh:
+              type: integer
+            amount_vnd:
+              type: integer
+            created_at:
+              type: string
+              format: date-time
+    BookingConnector:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - number
+        - type
+        - status
+      properties:
+        id:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+        number:
+          type: integer
+          enum:
+            - 1
+            - 2
+        type:
+          type: string
+          enum:
+            - ccs2
+            - chademo
+            - gbt
+            - type2
+        status:
+          type: string
+          enum:
+            - Available
+            - Preparing
+            - Charging
+            - SuspendedEVSE
+            - SuspendedEV
+            - Finishing
+            - Reserved
+            - Unavailable
+            - Faulted
+    BookingCollectionMetadata:
+      type: object
+      additionalProperties: false
+      required:
+        - total
+        - page
+        - page_size
+        - collection
+      properties:
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        collection:
+          type: string
+          enum:
+            - events
+            - actions
+            - transactions
+            - sessions
+            - connectors
+    BookingAction:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - actor_id
+        - note
+        - recorded_at
+      properties:
+        id:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+        actor_id:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+        note:
+          type:
+            - string
+            - 'null'
+          maxLength: 2000
+          description: Internal note snapshot; null records clearing an empty or whitespace-only note.
+        recorded_at:
+          type: string
+          format: date-time
+    BookingNote:
+      type: object
+      additionalProperties: false
+      required:
+        - operational_note
+        - note_version
+        - note_updated_at
+      properties:
+        operational_note:
+          type:
+            - string
+            - 'null'
+        note_version:
+          type: integer
+          minimum: 0
+        note_updated_at:
+          type: string
+          format: date-time
+    BookingDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - reservation_no
+        - status
+        - created_at
+        - expires_at
+        - display_code
+        - connector_no
+        - held_vnd
+        - fee_vnd
+        - policy_version
+        - eta_seconds
+        - tariff_band
+        - buffer_minutes
+        - hold_minutes
+        - updated_at
+        - hold_mode
+        - no_show_fee_vnd
+        - late_cancel_fee_vnd
+        - driver_id
+        - site_id
+        - vehicle
+        - site
+        - charge_point
+        - connector
+        - history_complete
+        - guns
+        - fee_transactions
+        - sessions
+        - timeline
+        - operational_note
+        - note_version
+        - note_updated_at
+        - management_actions
+        - collection_pages
+      properties:
+        id:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+        reservation_no:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        status:
+          type: string
+          enum:
+            - active
+            - fulfilled
+            - cancelled_free
+            - cancelled_late
+            - expired_no_show
+            - voided
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        display_code:
+          type:
+            - string
+            - 'null'
+        connector_no:
+          type: integer
+          enum:
+            - 1
+            - 2
+        held_vnd:
+          type: integer
+          minimum: 0
+        fee_vnd:
+          type: integer
+        policy_version:
+          type:
+            - string
+            - 'null'
+        eta_seconds:
+          type:
+            - number
+            - 'null'
+        tariff_band:
+          type:
+            - string
+            - 'null'
+          enum:
+            - normal
+            - peak
+            - off_peak
+            - null
+        buffer_minutes:
+          type:
+            - integer
+            - 'null'
+        hold_minutes:
+          type:
+            - integer
+            - 'null'
+        updated_at:
+          type: string
+          format: date-time
+        hold_mode:
+          type: string
+          enum:
+            - reserve_now
+            - csms_only
+        no_show_fee_vnd:
+          type: integer
+          const: 20000
+        late_cancel_fee_vnd:
+          type: integer
+          const: 10000
+        driver_id:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+        site_id:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+        vehicle:
+          type:
+            - object
+            - 'null'
+          additionalProperties: false
+          required:
+            - id
+            - brand
+            - model_name
+          properties:
+            id:
+              type: string
+              pattern: '^[1-9][0-9]*$'
+            brand:
+              type: string
+            model_name:
+              type: string
+        site:
+          type: object
+          additionalProperties: false
+          required:
+            - id
+            - name
+            - address
+          properties:
+            id:
+              type: string
+              pattern: '^[1-9][0-9]*$'
+            name:
+              type: string
+            address:
+              type:
+                - string
+                - 'null'
+        charge_point:
+          type: object
+          additionalProperties: false
+          required:
+            - id
+            - display_code
+          properties:
+            id:
+              type: string
+              pattern: '^[1-9][0-9]*$'
+            display_code:
+              type:
+                - string
+                - 'null'
+        connector:
+          type: object
+          additionalProperties: false
+          required:
+            - id
+            - number
+            - type
+          properties:
+            id:
+              type: string
+              pattern: '^[1-9][0-9]*$'
+            number:
+              type: integer
+              enum:
+                - 1
+                - 2
+            type:
+              type: string
+              enum:
+                - ccs2
+                - chademo
+                - gbt
+                - type2
+        history_complete:
+          type: boolean
+        guns:
+          type: array
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/BookingConnector'
+        fee_transactions:
+          type: array
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/BookingTransaction'
+        sessions:
+          type: array
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/BookingSession'
+        timeline:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/BookingEvent'
+        operational_note:
+          type:
+            - string
+            - 'null'
+        note_version:
+          type: integer
+          minimum: 0
+        note_updated_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        management_actions:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/BookingAction'
+        collection_pages:
+          type: object
+          additionalProperties: false
+          required:
+            - guns
+            - fee_transactions
+            - sessions
+            - timeline
+            - management_actions
+          properties:
+            guns:
+              $ref: '#/components/schemas/BookingCollectionMetadata'
+            fee_transactions:
+              $ref: '#/components/schemas/BookingCollectionMetadata'
+            sessions:
+              $ref: '#/components/schemas/BookingCollectionMetadata'
+            timeline:
+              $ref: '#/components/schemas/BookingCollectionMetadata'
+            management_actions:
+              $ref: '#/components/schemas/BookingCollectionMetadata'
+        delivery_state:
+          type: string
+          enum:
+            - pending_dispatch
+            - unknown
+            - accepted
+            - rejected
+            - offline
+        expiry_reason:
+          type:
+            - string
+            - 'null'
+          enum:
+            - reserve_rejected
+            - reserve_offline
+            - reserve_unconfirmed_expiry
+            - operator_cancel_unconfirmed_expiry
+            - driver_cancel_receipt_missing
+            - null
+        cancellation:
+          $ref: '#/components/schemas/BookingCancellationSummary'
+    BookingEventPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - page_size
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/BookingEvent'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+    BookingTransactionPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - page_size
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/BookingTransaction'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+    BookingSessionPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - page_size
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/BookingSession'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+    BookingConnectorPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - page_size
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/BookingConnector'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+    BookingActionPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - page_size
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/BookingAction'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+    BookingCollectionPage:
+      description: >-
+        Schema selected by collection path: events/actions/transactions/sessions/connectors. Driver
+        excludes actions.
+      anyOf:
+        - $ref: '#/components/schemas/BookingEventPage'
+        - $ref: '#/components/schemas/BookingTransactionPage'
+        - $ref: '#/components/schemas/BookingSessionPage'
+        - $ref: '#/components/schemas/BookingConnectorPage'
+        - $ref: '#/components/schemas/BookingActionPage'
+    BookingCancellationSummary:
+      type:
+        - object
+        - 'null'
+      additionalProperties: false
+      required:
+        - cause
+        - result
+      properties:
+        cause:
+          type: string
+          enum:
+            - driver
+            - operator
+        result:
+          type: string
+          enum:
+            - pending
+            - unknown
+            - accepted
+            - rejected
+            - offline
+            - cancelled
+            - expired_unconfirmed
+            - superseded
+        requested_at:
+          type: string
+          format: date-time
+        message_code:
+          type: string
+        reason:
+          type:
+            - string
+            - 'null'
+          maxLength: 2000
+    BookingOperatorCancelResult:
+      type: object
+      additionalProperties: false
+      required:
+        - reservation_no
+        - outcome
+        - action
+      properties:
+        reservation_no:
+          type: integer
+        outcome:
+          type: string
+          enum:
+            - pending
+            - unknown
+            - accepted
+            - rejected
+            - offline
+            - cancelled
+            - expired_unconfirmed
+            - superseded
+        action:
+          type: object
+          additionalProperties: false
+          required:
+            - id
+            - cause
+            - reason
+            - result
+            - requested_at
+          properties:
+            id:
+              type: string
+              format: uuid
+            cause:
+              type: string
+              const: operator
+            reason:
+              type: string
+              maxLength: 2000
+            result:
+              type: string
+              enum:
+                - pending
+                - unknown
+                - accepted
+                - rejected
+                - offline
+                - cancelled
+                - expired_unconfirmed
+                - superseded
+            requested_at:
+              type: string
+              format: date-time
     PricingTemplateBand:
       type: object
       required: [label, start, end, price_per_kwh_vnd, days]

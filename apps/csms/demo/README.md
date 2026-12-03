@@ -78,6 +78,7 @@ DATABASE_URL=postgresql://powerme:powerme@127.0.0.1:54330/powerme_test npm test 
 | `db-embedded.mjs`      | Postgres nhúng, áp migration (qua `scripts/migrate.mjs`), nạp `seed.sql`, dừng sạch |
 | `../scripts/migrate.mjs` | Áp tuần tự `drizzle/*.sql` còn thiếu, theo dõi bằng bảng `_migrations` (DB demo cũ tự lên 0001) |
 | `seed.sql`             | Dữ liệu mẫu, idempotent                                           |
-| `seed-app.sql`         | Dữ liệu cho app tài xế trên staging (BE-27): 11 trạm TP.HCM + 3 trạm trống ĐH FPT (QA-15), mẫu xe, tài xế `app.ds0x@powerme.test`; nạp bằng `scripts/seed-demo.mjs` (không nạp ở `npm run demo`) |
+| `seed-app.sql`         | Dữ liệu app cho local và staging (BE-27): 11 trạm TP.HCM, 3 trạm trống ĐH FPT (QA-15), mẫu xe và tài xế `app.ds0x@powerme.test`. |
+| `seed-history.sql`     | T232: các phiên, giao dịch và sự cố mẫu cho `app.history@powerme.test`. Ngày lịch sử được tính ở lần seed đầu hoặc reset demo. Để đăng nhập local bằng tài khoản này, build CSMS và đặt `DEMO_DRIVER_PASSWORD` trước khi chạy demo. |
 | `scripted-station.mjs` | Trụ kịch bản cho DS-01a/b, DS-03a/b/c/d                           |
 | `show.mjs`             | Truy vấn nhanh DB demo                                            |
