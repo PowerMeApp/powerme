@@ -595,7 +595,7 @@ Làm cho màn 28 (Users & Roles), đúng OpenAPI. Admin chỉ tạo `operator_st
 
 OpenAPI 0.18.0. Mọi chuyển `users.account_status` đi qua **một** hàm
 (`users/account-state-machine.ts`, `transitionAccount`), trong transaction của bên gọi, khoá dòng
-`users` sau ví (thứ tự khoá của T162 giữ nguyên), và ghi một dòng `user_status_events` (migration 0042)
+`users` sau ví (thứ tự khoá của T162 giữ nguyên), và ghi một dòng `user_status_events` (migration 0044)
 cùng transaction.
 
 | Sự kiện | Từ → đến | Ai | Lý do (`reason`) |
@@ -634,7 +634,7 @@ token cũ của app 401 ngay.
   - `rfid-cards`: như `GET /rfid-cards?driver_id=`. `vehicles`: gồm xe đã gỡ (`removed`, `removed_at`).
   - Phiên của khách: `GET /sessions?driver_id=` (T222), không ở đây.
 - Test: `test/t228-account-state.integration.test.ts` (19 ca), `test/t228-admin-customers.integration.test.ts`
-  (21 ca), `test/migration-0042.integration.test.ts`; self_close trong
+  (21 ca), `test/migration-0044.integration.test.ts`; self_close trong
   `account-closure.integration.test.ts`; phiên đang chạy khi bị khoá trong
   `wf01-driver-charging.integration.test.ts`.
 

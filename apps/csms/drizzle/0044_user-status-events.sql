@@ -1,10 +1,10 @@
 -- =============================================================================
--- PowerMe CSMS — migration 0042_user-status-events (T228: state machine tài khoản, Admin đóng
+-- PowerMe CSMS — migration 0044_user-status-events (T228: state machine tài khoản, Admin đóng
 -- tài khoản tài xế đang khoá)
 --
 -- Migration VIẾT TAY (ADR-0008), áp LÊN DB đã có 0000 … 0041. Schema Drizzle
 -- (apps/csms/src/db/schema/enums.ts, users.ts, billing.ts) phải khớp với file này.
--- Nhật ký từng thay đổi + cách kiểm: docs/NHAT-KY-MIGRATION-0042.md.
+-- Nhật ký từng thay đổi + cách kiểm: docs/NHAT-KY-MIGRATION-0044.md.
 --
 -- Vì sao: trước bản này lý do khoá / mở khoá chỉ nằm trong log, và không có đường nào cho Admin đóng
 -- tài khoản tài xế đang bị khoá. Luật chung T220–T238: khoá / mở khoá / đóng tài khoản phải lưu lý
@@ -26,7 +26,7 @@ BEGIN;
 -- 1. Enum.
 CREATE TYPE user_status_event AS ENUM ('lock', 'unlock', 'self_close', 'admin_close');
 COMMENT ON TYPE user_status_event IS
-  'Sự kiện của state machine tài khoản (0042, T228): lock active→suspended, unlock suspended→active (Admin, mọi role); self_close active→closed (tài xế tự đóng, T162); admin_close suspended→closed (Admin, chỉ tài xế).';
+  'Sự kiện của state machine tài khoản (0044, T228): lock active→suspended, unlock suspended→active (Admin, mọi role); self_close active→closed (tài xế tự đóng, T162); admin_close suspended→closed (Admin, chỉ tài xế).';
 
 -- 2. Lịch sử trạng thái tài khoản.
 CREATE TABLE user_status_events (

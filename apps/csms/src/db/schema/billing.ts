@@ -617,7 +617,7 @@ export const topUpPaymentConflicts = pgTable(
 );
 
 /**
- * T228 (migration 0042): Admin đóng tài khoản tài xế đang khoá mà ví còn số dư ≠ 0 → một việc cho
+ * T228 (migration 0044): Admin đóng tài khoản tài xế đang khoá mà ví còn số dư ≠ 0 → một việc cho
  * CSKH, hiện ở Billing Exceptions (`closed_account_balances`). Đóng không ghi sổ, không tạo refund;
  * "Đã xử lý" chỉ ghi người, lúc, ghi chú. Mỗi tài khoản tối đa một dòng (closed là trạng thái cuối).
  */

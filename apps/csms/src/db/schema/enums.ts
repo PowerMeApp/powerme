@@ -15,7 +15,7 @@ export const userAccountStatusEnum = pgEnum('user_account_status', [
   'closed',
 ]);
 export const staffRoleEnum = pgEnum('staff_role', ['manager', 'technician']);
-/** 0042 (T228): sự kiện của state machine tài khoản (`users/account-state-machine.ts`). */
+/** 0044 (T228): sự kiện của state machine tài khoản (`users/account-state-machine.ts`). */
 export const userStatusEventEnum = pgEnum('user_status_event', [
   'lock',
   'unlock',
