@@ -6,7 +6,7 @@
  */
 import { Loader, Table } from '@mantine/core';
 import { useState } from 'react';
-import type { ConnectorAdminEvent } from '@powerme/shared';
+import type { ConnectorAdminEvent, ConnectorFaultReport } from '@powerme/shared';
 import {
   errorMessage,
   useConnectorAdminEventsQuery,
@@ -26,13 +26,16 @@ import { ADMIN_EVENT_STATES, CONNECTOR_STATES, FAULT_REPORT_STATUS } from './lab
 
 export function ConnectorStatusHistory({ scope, id }: { scope: DetailScope; id: string }) {
   const { data, error, isLoading } = useConnectorStatusHistoryQuery({ scope, id });
-  // Oldest first to derive "from" when the CSMS does not send previous_status.
-  const sorted = [...(data?.items ?? [])].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  // Oldest first: "from" is the status of the row before (T227 does not send it). Time = when the
+  // CSMS received it (the charge point's own clock may be wrong).
+  const sorted = [...(data?.items ?? [])].sort(
+    (a, b) => Date.parse(a.received_at) - Date.parse(b.received_at),
+  );
   const rows: HistoryRow[] | undefined = data
     ? sorted.map((e, i) => ({
         id: e.id,
-        at: e.at,
-        from: e.previous_status ?? sorted[i - 1]?.status ?? null,
+        at: e.received_at,
+        from: sorted[i - 1]?.status ?? null,
         to: e.status,
         actor: 'Trụ báo',
         reason: e.error_code && e.error_code !== 'NoError' ? e.error_code : null,
@@ -50,7 +53,8 @@ export function ConnectorStatusHistory({ scope, id }: { scope: DetailScope; id: 
   );
 }
 
-const kw = (v: unknown) => (typeof v === 'number' ? `${v} kW` : '—');
+const kw = (v: unknown) =>
+  typeof v === 'number' || (typeof v === 'string' && v !== '') ? `${Number(v)} kW` : '—';
 const type = (v: unknown) =>
   typeof v === 'string' ? (CONNECTOR_LABEL[v as keyof typeof CONNECTOR_LABEL] ?? v) : '—';
 
@@ -83,6 +87,9 @@ export function ConnectorAdminHistory({ scope, id }: { scope: DetailScope; id: s
   );
 }
 
+/** T227 sends no status: a report is open until `cleared_at` is set. */
+const reportStatus = (r: ConnectorFaultReport) => (r.cleared_at ? 'cleared' : 'open');
+
 export function ConnectorFaultReports({ scope, id }: { scope: DetailScope; id: string }) {
   const { data, error, isLoading } = useConnectorFaultReportsQuery({ scope, id });
   const [range, setRange] = useState<DayRange>(NO_RANGE);
@@ -91,7 +98,7 @@ export function ConnectorFaultReports({ scope, id }: { scope: DetailScope; id: s
     (a, b) => Date.parse(b.reported_at) - Date.parse(a.reported_at),
   );
   const shown = all.filter(
-    (r) => (!status || r.status === status) && inRange(r.reported_at, range),
+    (r) => (!status || reportStatus(r) === status) && inRange(r.reported_at, range),
   );
   const { pageRows, paged, pagerProps, reset } = useClientPage(shown);
   const filtered = !!(status || range[0] || range[1]);
@@ -138,8 +145,8 @@ export function ConnectorFaultReports({ scope, id }: { scope: DetailScope; id: s
           <Table.Thead>
             <Table.Tr>
               <Table.Th scope="col">Thời điểm</Table.Th>
+              <Table.Th scope="col">Mã báo lỗi</Table.Th>
               <Table.Th scope="col">Trạng thái</Table.Th>
-              <Table.Th scope="col">Tài xế</Table.Th>
               <Table.Th scope="col">Mô tả</Table.Th>
             </Table.Tr>
           </Table.Thead>
@@ -147,12 +154,12 @@ export function ConnectorFaultReports({ scope, id }: { scope: DetailScope; id: s
             {pageRows.map((r) => (
               <Table.Tr key={r.id}>
                 <Table.Td className="nowrap">{when(r.reported_at)}</Table.Td>
+                <Table.Td className="nowrap">#{r.report_no}</Table.Td>
                 <Table.Td>
-                  <StatusBadge tone={r.status === 'confirmed' ? 'major' : 'muted'} size="sm">
-                    {FAULT_REPORT_STATUS[r.status] ?? r.status}
+                  <StatusBadge tone={r.cleared_at ? 'muted' : 'major'} size="sm">
+                    {FAULT_REPORT_STATUS[reportStatus(r)]}
                   </StatusBadge>
                 </Table.Td>
-                <Table.Td>{r.driver_name ?? '—'}</Table.Td>
                 <Table.Td>{r.description || '—'}</Table.Td>
               </Table.Tr>
             ))}

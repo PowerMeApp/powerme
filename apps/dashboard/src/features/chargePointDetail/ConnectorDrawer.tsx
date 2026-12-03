@@ -87,8 +87,8 @@ function OperationDialog({
           if (!('data' in r) || !r.data) return;
           const done = suspend ? `Đã tạm ngừng ${name}.` : `${name} đã hoạt động lại.`;
           onDone(
-            r.data.warning
-              ? { tone: 'warn', text: `${done} ${availabilityWarning(r.data.warning)}` }
+            r.data.warnings?.length
+              ? { tone: 'warn', text: `${done} ${availabilityWarning(r.data.warnings)}` }
               : { tone: 'ok', text: done },
           );
           onClose();

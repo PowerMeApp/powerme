@@ -1,7 +1,7 @@
 /**
  * T225 / T227 — charge point and connector history, connector operation (suspend / resume) and the
- * lifecycle actions that now need a reason. Types only, snake_case as on the wire. The CSMS routes
- * are not merged yet: fields the contracts do not name follow the OpenAPI naming and are optional.
+ * lifecycle actions that now need a reason. Types only, snake_case as on the wire, as the routes
+ * of T225 (merged) and T227 return them. History routes return at most the latest 100 rows.
  */
 import type { ChargePointLifecycle, ConnectorStatus } from './monitoring.js';
 
@@ -12,13 +12,13 @@ export type ChargePointLifecycleEventName =
 /** GET /api/{operator|admin}/v1/charge-points/{id}/lifecycle-events — one STM-3 transition. */
 export interface ChargePointLifecycleEvent {
   id: string;
-  charge_point_id: string;
   /** null for REGISTER (the record is created). */
   from: ChargePointLifecycle | null;
   to: ChargePointLifecycle;
   event: ChargePointLifecycleEventName;
+  /** null for the system / the charge point (FIRST_CONNECT). */
   actor_user_id: string | null;
-  /** Name or email of the actor; null for the system / the charge point. */
+  /** Not sent by T225 yet; the dashboard falls back to "Người dùng #id". */
   actor_name?: string | null;
   reason: string | null;
   at: string;
@@ -30,9 +30,9 @@ export interface ChargePointLifecycleEventList {
 /** GET …/charge-points/{id}/connections — one OCPP WebSocket connection (epoch). */
 export interface ChargePointConnection {
   epoch: number;
-  connected_at: string;
+  opened_at: string;
   /** null while still connected. */
-  disconnected_at: string | null;
+  closed_at: string | null;
   /** Why the socket closed (close code text, `heartbeat_timeout`, `replaced`…). */
   close_reason?: string | null;
   remote_address?: string | null;
@@ -44,15 +44,22 @@ export interface ChargePointConnectionList {
 /** T227: operational status set by the Operator, separate from the OCPP status. */
 export type ConnectorOperationalStatus = 'operative' | 'suspended';
 
-/** GET …/connectors/{id}/status-history — from connector_status_events, newest first. */
+/**
+ * GET …/connectors/{id}/status-history (T227) — rows of connector_status_events, newest first, at
+ * most 100. The previous status is not sent: the dashboard takes it from the row before.
+ */
 export interface ConnectorStatusEvent {
   id: string;
-  connector_id: string;
-  /** Previous status when the CSMS sends it; otherwise the dashboard derives it. */
-  previous_status?: ConnectorStatus | null;
+  connector_no: number;
   status: ConnectorStatus;
   error_code: string | null;
-  at: string;
+  vendor_error_code?: string | null;
+  info?: string | null;
+  /** Time on the charge point's clock (may be wrong). */
+  cp_timestamp: string | null;
+  /** When the CSMS received it: the time the dashboard shows. */
+  received_at: string;
+  unexpected_transition?: boolean;
 }
 export interface ConnectorStatusEventList {
   items: ConnectorStatusEvent[];
@@ -63,9 +70,11 @@ export type ConnectorAdminEventKind = 'suspend' | 'resume' | 'specs_change';
 /** GET …/connectors/{id}/admin-events — what the Operator changed on one connector. */
 export interface ConnectorAdminEvent {
   id: string;
-  connector_id: string;
   kind: ConnectorAdminEventKind;
-  /** `specs_change`: connector_type / max_power_kw before and after; null for suspend / resume. */
+  /**
+   * suspend / resume: `{operational_status}`; specs_change: `{connector_type, max_power_kw,
+   * rated_power_kw}` before and after.
+   */
   before: Record<string, unknown> | null;
   after: Record<string, unknown> | null;
   actor_user_id: string | null;
@@ -77,15 +86,17 @@ export interface ConnectorAdminEventList {
   items: ConnectorAdminEvent[];
 }
 
-/** GET …/connectors/{id}/fault-reports — reports drivers sent for this connector. */
+/**
+ * GET …/connectors/{id}/fault-reports (T227) — reports drivers sent for this connector, newest first,
+ * at most 100. No driver identity (by design). `cleared_at` set = handled.
+ */
 export interface ConnectorFaultReport {
   id: string;
-  connector_id: string;
-  /** waiting | confirmed | rejected | expired … */
-  status: string;
+  report_no: string;
   description: string;
   reported_at: string;
-  driver_name?: string | null;
+  fault_event_id: string | null;
+  cleared_at: string | null;
 }
 export interface ConnectorFaultReportList {
   items: ConnectorFaultReport[];
@@ -97,19 +108,16 @@ export interface ReasonRequest {
 }
 
 /**
- * T225: why the charge point did not confirm ChangeAvailability. The lifecycle still changed;
- * the dashboard shows a warning.
+ * T225 / T227: why the charge point did not confirm ChangeAvailability, as
+ * `change_availability_<status>` (e.g. `change_availability_rejected`, `…_scheduled`, `…_timeout`).
+ * The change is saved anyway; the dashboard shows a warning.
  */
-export type AvailabilityWarningCode =
-  'availability_rejected' | 'availability_scheduled' | 'availability_no_response' | (string & {});
-export interface AvailabilityWarning {
-  code: AvailabilityWarningCode;
-  detail?: string;
-}
+export type AvailabilityWarningCode = `change_availability_${string}` | (string & {});
 
 /** POST /api/operator/v1/connectors/{id}/suspend | resume */
 export interface ConnectorOperationResult {
   connector_id: string;
   operational_status: ConnectorOperationalStatus;
-  warning?: AvailabilityWarning | null;
+  /** Only present when the charge point did not accept the command. */
+  warnings?: AvailabilityWarningCode[];
 }

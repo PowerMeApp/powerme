@@ -70,9 +70,8 @@ export const ADMIN_EVENT: Record<ConnectorAdminEventKind, string> = {
   specs_change: 'Sửa thông số',
 };
 
+/** Driver fault report: open until the fault is cleared (`cleared_at`, T227). */
 export const FAULT_REPORT_STATUS: Record<string, string> = {
-  waiting: 'Chờ xác minh',
-  confirmed: 'Đã xác nhận',
-  rejected: 'Đã bác bỏ',
-  expired: 'Hết hạn',
+  open: 'Đang mở',
+  cleared: 'Đã xử lý',
 };

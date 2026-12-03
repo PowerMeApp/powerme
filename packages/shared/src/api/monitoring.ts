@@ -1,6 +1,6 @@
 import type { RfidCreditProtection } from './rfid-protection.js';
 import type { ConnectorType } from './onboarding.js';
-import type { AvailabilityWarning, ConnectorOperationalStatus } from './chargePointHistory.js';
+import type { AvailabilityWarningCode, ConnectorOperationalStatus } from './chargePointHistory.js';
 /**
  * Operator charge point monitoring (FE-03, screens 17 and 18) — types only, snake_case as on the
  * wire. Source: apps/csms/src/operator-api/operator-monitoring.ts.
@@ -25,7 +25,7 @@ export interface ChargePointLifecycleResult {
   charge_point_id: string;
   lifecycle: ChargePointLifecycle;
   /** T225: the charge point did not accept ChangeAvailability; the lifecycle changed anyway. */
-  warning?: AvailabilityWarning | null;
+  warnings?: AvailabilityWarningCode[];
 }
 /** BR-P39 / D20: `offline` overrides the status; `stale` = possibly out of date. */
 export type StatusQuality = 'fresh' | 'stale' | 'offline';

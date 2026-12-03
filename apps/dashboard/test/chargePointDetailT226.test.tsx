@@ -102,7 +102,7 @@ describe('T226 trang chi tiết trụ — Admin', () => {
       'POST /api/admin/v1/charge-points/5/disable': ok({
         charge_point_id: '5',
         lifecycle: 'disabled',
-        warning: { code: 'availability_rejected' },
+        warnings: ['change_availability_rejected'],
       }),
     });
     const { user } = renderApp('/admin/charge-points/5', session(ADMIN));
@@ -186,23 +186,19 @@ describe('T226 trang chi tiết trụ — Operator', () => {
         items: [
           {
             id: '1',
-            charge_point_id: '5',
             from: null,
             to: 'registered',
             event: 'REGISTER',
             actor_user_id: '1',
-            actor_name: 'admin@powerme.test',
             reason: null,
             at: '2026-11-01T02:00:00Z',
           },
           {
             id: '2',
-            charge_point_id: '5',
             from: 'in_service',
             to: 'disabled',
             event: 'DISABLE',
             actor_user_id: '10',
-            actor_name: 'staff@powerme.test',
             reason: 'Thay cáp',
             at: '2026-11-20T02:00:00Z',
           },
@@ -212,7 +208,8 @@ describe('T226 trang chi tiết trụ — Operator', () => {
     const { user } = renderApp('/operator/charge-points/5?tab=history', session(STAFF));
     const table = within(await screen.findByRole('table', { name: 'Lịch sử trạng thái trụ' }));
     expect(table.getByText('Tạm ngừng · Thay cáp')).toBeInTheDocument();
-    expect(table.getByText('staff@powerme.test')).toBeInTheDocument();
+    // T225 sends the actor's id only.
+    expect(table.getByText('Người dùng #10')).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('Trạng thái sau'), 'registered');
     expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2);
     expect(screen.getByText('Đăng ký')).toBeInTheDocument();
@@ -225,8 +222,9 @@ describe('T226 trang chi tiết trụ — Operator', () => {
         items: [
           {
             epoch: 3,
-            connected_at: '2026-11-20T02:00:00Z',
-            disconnected_at: '2026-11-20T03:00:00Z',
+            opened_at: '2026-11-20T02:00:00Z',
+            closed_at: '2026-11-20T03:00:00Z',
+            remote_address: '10.0.0.5',
             close_reason: 'heartbeat_timeout',
           },
         ],
@@ -236,7 +234,7 @@ describe('T226 trang chi tiết trụ — Operator', () => {
     const table = within(await screen.findByRole('table', { name: 'Lịch sử kết nối' }));
     expect(table.getAllByRole('row')).toHaveLength(3);
     expect(table.getByText('heartbeat_timeout')).toBeInTheDocument();
-    expect(table.getByText('Lần nối #3')).toBeInTheDocument();
+    expect(table.getByText('Lần nối #3 · 10.0.0.5')).toBeInTheDocument();
   });
 
   it('card súng xuống dòng: trụ 6 súng có 6 card A–F', async () => {
@@ -264,18 +262,20 @@ describe('T226 drawer súng', () => {
       [STATUS]: ok({
         items: [
           {
-            id: '1',
-            connector_id: '12',
-            status: 'Available',
-            error_code: null,
-            at: '2026-11-20T02:00:00Z',
-          },
-          {
             id: '2',
-            connector_id: '12',
+            connector_no: 2,
             status: 'Faulted',
             error_code: 'GroundFailure',
-            at: '2026-11-21T02:00:00Z',
+            cp_timestamp: '2026-11-21T01:59:58Z',
+            received_at: '2026-11-21T02:00:00Z',
+          },
+          {
+            id: '1',
+            connector_no: 2,
+            status: 'Available',
+            error_code: null,
+            cp_timestamp: null,
+            received_at: '2026-11-20T02:00:00Z',
           },
         ],
       }),
@@ -319,7 +319,7 @@ describe('T226 drawer súng', () => {
       'POST /api/operator/v1/connectors/11/suspend': ok({
         connector_id: '11',
         operational_status: 'suspended',
-        warning: { code: 'availability_no_response' },
+        warnings: ['change_availability_timeout'],
       }),
     });
     const { user } = renderApp('/operator/charge-points/5?gun=11', session(STAFF));
@@ -343,23 +343,19 @@ describe('T226 drawer súng', () => {
         items: [
           {
             id: '1',
-            connector_id: '11',
             kind: 'specs_change',
-            before: { connector_type: 'ccs2', max_power_kw: 60 },
-            after: { connector_type: 'chademo', max_power_kw: 40 },
+            before: { connector_type: 'ccs2', max_power_kw: 60, rated_power_kw: 120 },
+            after: { connector_type: 'chademo', max_power_kw: 40, rated_power_kw: 120 },
             actor_user_id: '10',
-            actor_name: 'staff@powerme.test',
             reason: 'Đổi đầu nối',
             at: '2026-11-20T02:00:00Z',
           },
           {
             id: '2',
-            connector_id: '11',
             kind: 'suspend',
-            before: null,
-            after: null,
+            before: { operational_status: 'operative' },
+            after: { operational_status: 'suspended' },
             actor_user_id: '10',
-            actor_name: 'staff@powerme.test',
             reason: 'Đầu súng nứt',
             at: '2026-11-21T02:00:00Z',
           },
@@ -375,6 +371,42 @@ describe('T226 drawer súng', () => {
     expect(table.getByText('Sửa thông số: CCS2 · 60 kW → CHAdeMO · 40 kW')).toBeInTheDocument();
     expect(table.getByText('Đầu súng nứt')).toBeInTheDocument();
     expect(seen.some((r) => r.path === '/api/admin/v1/connectors/11/admin-events')).toBe(true);
+  });
+
+  it('báo lỗi của súng (T227): mã báo lỗi, Đang mở / Đã xử lý theo cleared_at, lọc trạng thái', async () => {
+    fakeCsms({
+      [OP_DETAIL]: ok(DETAIL),
+      'GET /api/operator/v1/connectors/11/fault-reports': ok({
+        items: [
+          {
+            id: '2',
+            report_no: '102',
+            description: 'Màn hình không sáng',
+            reported_at: '2026-11-21T02:00:00Z',
+            fault_event_id: null,
+            cleared_at: null,
+          },
+          {
+            id: '1',
+            report_no: '101',
+            description: 'Súng không nhả',
+            reported_at: '2026-11-20T02:00:00Z',
+            fault_event_id: '7',
+            cleared_at: '2026-11-20T05:00:00Z',
+          },
+        ],
+      }),
+    });
+    const { user } = renderApp('/operator/charge-points/5?gun=11', session(STAFF));
+    const drawer = within(await screen.findByRole('dialog'));
+    await user.click(drawer.getByRole('tab', { name: 'Báo lỗi' }));
+    const table = within(await drawer.findByRole('table', { name: 'Báo lỗi của súng' }));
+    expect(table.getByRole('row', { name: /#102/ })).toHaveTextContent('Đang mở');
+    expect(table.getByRole('row', { name: /#101/ })).toHaveTextContent('Đã xử lý');
+    expect(table.queryByRole('columnheader', { name: 'Tài xế' })).toBeNull();
+    await user.selectOptions(drawer.getByLabelText('Trạng thái báo lỗi'), 'Đang mở');
+    expect(table.queryByRole('row', { name: /#101/ })).toBeNull();
+    expect(table.getByRole('row', { name: /#102/ })).toBeInTheDocument();
   });
 
   it('kỹ thuật viên tạm ngừng được súng nhưng không sửa thông số', async () => {

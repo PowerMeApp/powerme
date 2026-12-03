@@ -38,17 +38,17 @@ export function ConnectionHistory({ scope, id }: { scope: DetailScope; id: strin
   const rows: HistoryRow[] | undefined = data?.items.flatMap((c) => [
     {
       id: `${c.epoch}-up`,
-      at: c.connected_at,
+      at: c.opened_at,
       from: 'disconnected',
       to: 'connected',
       actor: 'Trụ',
       reason: [`Lần nối #${c.epoch}`, c.remote_address].filter(Boolean).join(' · '),
     },
-    ...(c.disconnected_at
+    ...(c.closed_at
       ? [
           {
             id: `${c.epoch}-down`,
-            at: c.disconnected_at,
+            at: c.closed_at,
             from: 'connected',
             to: 'disconnected',
             actor: 'Trụ',

@@ -75,8 +75,11 @@ export function LifecycleDialog({
     if (!('data' in r)) return;
     const result = r.data as ChargePointLifecycleResult;
     onDone?.(
-      result.warning
-        ? { tone: 'warn', text: `${DONE[action]} ${label}. ${availabilityWarning(result.warning)}` }
+      result.warnings?.length
+        ? {
+            tone: 'warn',
+            text: `${DONE[action]} ${label}. ${availabilityWarning(result.warnings)}`,
+          }
         : {
             tone: 'ok',
             text:

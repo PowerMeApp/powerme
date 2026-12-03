@@ -6,7 +6,7 @@
  */
 import { Textarea } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
-import type { AvailabilityWarning } from '@powerme/shared';
+import type { AvailabilityWarningCode } from '@powerme/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { FieldError } from '../../components/Field';
 import { Notice } from '../../ui/Notice';
@@ -75,14 +75,14 @@ export function ReasonDialog({
 }
 
 /** T225 / T227: the charge point did not confirm ChangeAvailability; the change still holds. */
-export function availabilityWarning(w: AvailabilityWarning): string {
-  const why =
-    w.code === 'availability_rejected'
-      ? 'Trụ từ chối lệnh đổi trạng thái'
-      : w.code === 'availability_scheduled'
-        ? 'Trụ hẹn đổi trạng thái sau khi phiên đang chạy kết thúc'
-        : w.code === 'availability_no_response'
-          ? 'Trụ không trả lời lệnh đổi trạng thái'
-          : 'Trụ chưa nhận lệnh đổi trạng thái';
+export function availabilityWarning(codes: readonly AvailabilityWarningCode[]): string {
+  const has = (s: string) => codes.some((c) => c.endsWith(`_${s}`));
+  const why = has('rejected')
+    ? 'Trụ từ chối lệnh đổi trạng thái'
+    : has('scheduled')
+      ? 'Trụ hẹn đổi trạng thái sau khi phiên đang chạy kết thúc'
+      : has('timeout')
+        ? 'Trụ không trả lời lệnh đổi trạng thái'
+        : 'Trụ chưa nhận lệnh đổi trạng thái';
   return `${why}. Hệ thống vẫn đã ghi nhận thay đổi; màn hình trên trụ có thể chưa khớp cho tới khi trụ nối lại hoặc khởi động lại.`;
 }
