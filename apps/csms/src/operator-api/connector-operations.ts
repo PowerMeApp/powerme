@@ -8,14 +8,20 @@ const transitions = {
   suspend: { from: 'operative', to: 'suspended' },
   resume: { from: 'suspended', to: 'operative' },
 } as const;
+const historyScope = `FROM connectors c JOIN charge_points cp ON cp.id=c.charge_point_id
+  LEFT JOIN sites st ON st.id=cp.site_id`;
+const historyFilter = `WHERE c.id=$1 AND ($2::bigint IS NULL OR (st.id=$2 AND st.operator_id=$3))`;
 const history = {
-  'status-history': `SELECT id::text,connector_no,status,error_code,vendor_error_code,info,cp_timestamp,
-    received_at,unexpected_transition FROM connector_status_events
-    WHERE connector_id=$1 ORDER BY received_at DESC,id DESC LIMIT 100`,
-  'admin-events': `SELECT id::text,kind,"before","after",actor_user_id::text,reason,at
-    FROM connector_admin_events WHERE connector_id=$1 ORDER BY id DESC LIMIT 100`,
-  'fault-reports': `SELECT id::text,report_no::text,description,reported_at,fault_event_id::text,cleared_at
-    FROM fault_reports WHERE connector_id=$1 ORDER BY reported_at DESC,id DESC LIMIT 100`,
+  'status-history': `SELECT h.id::text,h.connector_no,h.status,h.error_code,h.vendor_error_code,h.info,
+    h.cp_timestamp,h.received_at,h.unexpected_transition ${historyScope}
+    LEFT JOIN connector_status_events h ON h.connector_id=c.id
+    ${historyFilter} ORDER BY h.received_at DESC,h.id DESC LIMIT 100`,
+  'admin-events': `SELECT h.id::text,h.kind,h."before",h."after",h.actor_user_id::text,h.reason,h.at
+    ${historyScope} LEFT JOIN connector_admin_events h ON h.connector_id=c.id
+    ${historyFilter} ORDER BY h.id DESC LIMIT 100`,
+  'fault-reports': `SELECT h.id::text,h.report_no::text,h.description,h.reported_at,h.fault_event_id::text,h.cleared_at
+    ${historyScope} LEFT JOIN fault_reports h ON h.connector_id=c.id
+    ${historyFilter} ORDER BY h.reported_at DESC,h.id DESC LIMIT 100`,
 } as const;
 type Action = keyof typeof transitions | keyof typeof history;
 
@@ -51,14 +57,10 @@ export async function runConnectorOperation(
   if (BigInt(id) > 9223372036854775807n) throw new AuthError(400, 'invalid_input');
   const site = principal.role === 'operator_staff' ? requireSite(principal) : null;
   if (action !== 'suspend' && action !== 'resume') {
-    const point = await db.$client.query(
-      `SELECT 1 FROM connectors c JOIN charge_points cp ON cp.id=c.charge_point_id
-       WHERE c.id=$1 AND ($2::bigint IS NULL OR cp.site_id=$2)`,
-      [id, site],
-    );
-    if (!point.rowCount) throw new AuthError(404, 'not_found');
-    const result = await db.$client.query(history[action], [id]);
-    return { items: result.rows };
+    const { rows } = await db.$client.query(history[action], [id, site, principal.operatorId]);
+    if (!rows.length) throw new AuthError(404, 'not_found');
+    // LEFT JOIN retains an authorized connector even when its history is empty.
+    return { items: rows[0].id === null ? [] : rows };
   }
   if (principal.role !== 'operator_staff') throw new AuthError(403, 'forbidden');
   if (!body || Object.keys(body).length !== 1) throw new AuthError(400, 'invalid_input');

@@ -107,28 +107,37 @@ export class ConnectionRegistry {
                   connector_no: number;
                   operational_status: 'operative' | 'suspended';
                   protected: boolean;
+                  resume_pending: boolean;
                 }>(
                   `SELECT c.connector_no,c.operational_status,
-                     (c.operational_status='suspended' OR ${recoveryHoldsConnector}) AS protected
+                     (c.operational_status='suspended' OR ${recoveryHoldsConnector()}) AS protected,
+                     ($3 AND EXISTS (
+                       SELECT 1 FROM connector_admin_events e
+                       WHERE e.connector_id=c.id AND e.kind='resume' AND NOT EXISTS (
+                         SELECT 1 FROM remote_commands cmd WHERE cmd.charge_point_id=c.charge_point_id
+                           AND cmd.connector_no=c.connector_no AND cmd.action='ChangeAvailability'
+                           AND cmd.payload->>'type'='Operative' AND cmd.sent_at >= e.at
+                           AND cmd.status='accepted' AND cmd.error IS DISTINCT FROM 'scheduled'
+                       )
+                     )) AS resume_pending
                    FROM connectors c WHERE c.charge_point_id=$1
                      AND ($2::smallint IS NULL OR c.connector_no=$2) ORDER BY c.connector_no`,
-                  [chargePointId, target?.connectorNo ?? null],
+                  [chargePointId, target?.connectorNo ?? null, lifecycle === 'boot'],
                 )
               ).rows
             : [];
         // A station-wide Operative command would briefly reopen protected guns.
         if (target && rows[0]?.operational_status !== target.status) return [];
+        const boot = lifecycle === 'boot' && current === 'in_service';
         const commands =
-          lifecycle === 'boot' && current === 'in_service'
+          boot || target || rows.some((row) => row.protected)
             ? rows
-                .filter((row) => row.operational_status === 'suspended')
-                .map((row) => ({ connectorId: row.connector_no, type: 'Inoperative' }))
-            : target || rows.some((row) => row.protected)
-              ? rows.map((row) => ({
+                .filter((row) => !boot || row.protected || row.resume_pending)
+                .map((row) => ({
                   connectorId: row.connector_no,
                   type: row.protected ? 'Inoperative' : 'Operative',
                 }))
-              : [{ connectorId: 0, type: current === 'disabled' ? 'Inoperative' : 'Operative' }];
+            : [{ connectorId: 0, type: current === 'disabled' ? 'Inoperative' : 'Operative' }];
         const warnings: string[] = [];
         if (target?.status === 'operative' && rows[0]?.protected)
           warnings.push('connector_held_for_recovery');
