@@ -122,7 +122,7 @@ void main() {
       expect(find.text('Hiện thêm trạm VinFast'), findsNothing);
       expect(
         searches(http).single.uri.queryParameters,
-        containsPair('include_vinfast_only', 'false'),
+        isNot(contains('include_vinfast_only')),
       );
     },
   );
@@ -146,13 +146,11 @@ void main() {
       for (final enabled in [true, false]) {
         container
             .read(discoveryContextProvider.notifier)
-            .includeVinFastOnly(
-              !container.read(discoveryContextProvider).includeVinFastOnly,
-            );
+            .includeVinFastOnly(enabled);
         await tester.pumpAndSettle();
         expect(
           searches(http).last.uri.queryParameters,
-          containsPair('include_vinfast_only', '$enabled'),
+          isNot(contains('include_vinfast_only')),
         );
         expect(
           searches(http).last.uri.queryParameters,
@@ -193,9 +191,7 @@ void main() {
       for (final enabled in [true, false]) {
         container
             .read(discoveryContextProvider.notifier)
-            .includeVinFastOnly(
-              !container.read(discoveryContextProvider).includeVinFastOnly,
-            );
+            .includeVinFastOnly(enabled);
         await tester.pumpAndSettle();
         final before = smart(http).length;
         expect(key('suggestion-result-31'), findsNothing);
@@ -203,7 +199,7 @@ void main() {
         expect(smart(http), hasLength(before + 1));
         expect(
           smart(http).last.uri.queryParameters,
-          containsPair('include_vinfast_only', '$enabled'),
+          isNot(contains('include_vinfast_only')),
         );
         expect(
           smart(http).last.uri.queryParameters,
@@ -392,7 +388,7 @@ void main() {
     expect(key('include-vinfast-only'), findsNothing);
     expect(
       searches(http).single.uri.queryParameters,
-      containsPair('include_vinfast_only', 'false'),
+      isNot(contains('include_vinfast_only')),
     );
   });
 

@@ -1,5 +1,12 @@
 # @powerme/mobile — App tài xế PowerMe (WP3)
 
+## T237 — APK và luồng sạc trên review-53 — 03/12/2026
+
+Đọc hồ sơ xe thiếu `is_vinfast` và gửi query điểm sạc theo Driver API sau T220. Dart analyze trên các file Dart sửa đạt, 60/60 test liên quan đạt và Gradle `:app:assembleDebug` tạo APK debug x86_64.
+
+Android Emulator chạy APK với staging `review-53` (`bc5c27f`). Tài khoản thử có VinFast VF 8 Plus đăng nhập thành công. Dùng mã cổng thủ công để bắt đầu sạc, xem số đo và xác nhận dừng ngay trong app. Bảng kê phiên mô phỏng #160 hiển thị 0,68 kWh và 1.904 ₫ tín dụng thử. Log xác nhận 20 mẫu và trạng thái `reconciled`. [Log staging](https://github.com/PowerMeApp/powerme/actions/runs/47152843442)
+
+
 ## Narrow station-card/readout cleanup — 01/12/2026
 
 Verified the existing ordinary-card connector/time-left removal. Detail now selects valid arrival `hasRange`, otherwise the existing guarded time-left; zero arrival stays valid, unknown/missing/malformed arrival falls back. Presentation only; [screen trace](docs/screens.md#station-detail-estimate-preference--01122026) and [architecture](docs/architecture.md#station-detail-estimate-preference--01122026). Existing WIP preserved; no backend, history, shared-widget or dependency changes.
