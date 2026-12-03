@@ -1,6 +1,6 @@
 /**
  * "Thông tin" tile of a station page (T173), the same tile as the charge point page: code,
- * address, coordinates, VinFast-only, and charge point counts. Shared by the admin and operator
+ * address, coordinates, and charge point counts. Shared by the admin and operator
  * station pages.
  */
 import { Card, Group, Title } from '@mantine/core';
@@ -12,7 +12,6 @@ export interface SiteInfo {
   address: string | null;
   latitude: number | null;
   longitude: number | null;
-  vinfast_only: boolean;
 }
 
 const dash = <span className="muted">—</span>;
@@ -34,7 +33,6 @@ export function SiteInfoCard({
         ? `${site.latitude}, ${site.longitude}`
         : dash,
     ],
-    ['Phục vụ', site.vinfast_only ? 'Chỉ xe VinFast' : 'Mọi xe'],
     ...extra,
   ];
   return (
