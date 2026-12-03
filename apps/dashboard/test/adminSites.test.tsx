@@ -43,7 +43,6 @@ const site = (over: Partial<AdminSite> = {}): AdminSite => ({
   address: '1 Lê Lợi, Quận 1',
   latitude: null,
   longitude: null,
-  vinfast_only: false,
   charge_points: 3,
   in_service: 1,
   awaiting_connection: 2,
@@ -237,7 +236,6 @@ describe('Trạm & trụ', () => {
       operator_id: 1,
       site_code: 'HCM-TD-03',
       site_name: 'Trạm Thủ Đức 3',
-      vinfast_only: false,
       charge_points: [
         { model_code: 'RHDC120K-D1', count: 2 },
         { model_code: 'RHDC60K-YJ-EU', count: 1 },
@@ -628,7 +626,8 @@ describe('Trạm & trụ', () => {
       [PATCH]: { status: 404, body: { error: 'site_not_found', detail: 'site 7 does not exist' } },
     });
     const { user, dialog } = await openEdit();
-    await user.click(dialog.getByLabelText('Chỉ phục vụ xe VinFast'));
+    await user.clear(dialog.getByLabelText('Tên trạm'));
+    await user.type(dialog.getByLabelText('Tên trạm'), 'Trạm mới');
     await user.click(dialog.getByRole('button', { name: 'Lưu' }));
     expect(
       await dialog.findByText('Không tìm thấy trạm, danh sách đã được làm mới'),

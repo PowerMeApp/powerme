@@ -10,7 +10,6 @@ export interface Site {
   site_code: string;
   site_name: string;
   address: string | null;
-  vinfast_only: boolean;
   latitude: number | null;
   longitude: number | null;
 }
