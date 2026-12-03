@@ -1,3 +1,5 @@
+import { sessionCollection } from '../sessions/session-collections.js';
+import { AuthError } from '../users/auth.js';
 /**
  * BE-22 — route sạc và credit của app tài xế (hợp đồng #69, `docs/api/driver-api.openapi.yaml`).
  *
@@ -23,6 +25,7 @@ type Route =
   | { name: 'time_left'; connectorId: string }
   | { name: 'start' }
   | { name: 'start_status'; key: string }
+  | { name: 'status_history'; sessionId: string }
   | { name: 'progress' | 'stop' | 'statement'; sessionId: string }
   | { name: 'credit' | 'credit_transactions' | 'sessions' };
 
@@ -32,6 +35,7 @@ const METHOD: Record<Route['name'], 'GET' | 'POST'> = {
   start_status: 'GET',
   progress: 'GET',
   sessions: 'GET',
+  status_history: 'GET',
   stop: 'POST',
   statement: 'GET',
   credit: 'GET',
@@ -69,6 +73,8 @@ function matchRoute(path: string): Route {
   if (path === `${BASE}/credit/transactions`) return { name: 'credit_transactions' };
   const charge = new RegExp(`^${BASE}/charges/([^/]+)$`).exec(path);
   if (charge) return { name: 'start_status', key: idempotencyKey(decode(charge[1]!)) };
+  const history = new RegExp(`^${BASE}/sessions/([^/]+)/status-history$`).exec(path);
+  if (history) return { name: 'status_history', sessionId: databaseId(history[1]) };
   const session = new RegExp(`^${BASE}/sessions/([^/]+)/(progress|stop|statement)$`).exec(path);
   if (session)
     return {
@@ -277,8 +283,20 @@ export async function handleChargeRoute(
     ctx.setAllow(`${method}, OPTIONS`);
     throw new DriverApiError(405, 'method_not_allowed');
   }
-  if (route.name === 'sessions')
-    return { status: 200, body: await driverSessions(ctx.db, ctx.driverId, ctx.q) };
+  if (route.name === 'sessions' || route.name === 'status_history') {
+    try {
+      const body =
+        route.name === 'status_history'
+          ? await sessionCollection(ctx.db, route.sessionId, 'status-history', ctx.q, {
+              driverId: ctx.driverId,
+            })
+          : await driverSessions(ctx.db, ctx.driverId, ctx.q);
+      return { status: 200, body };
+    } catch (error) {
+      if (error instanceof AuthError) throw new DriverApiError(error.status, error.code);
+      throw error;
+    }
+  }
   noQuery(ctx.q, route.name === 'credit_transactions' ? ['page', 'page_size'] : []);
   const driver = safeId(ctx.driverId);
   switch (route.name) {

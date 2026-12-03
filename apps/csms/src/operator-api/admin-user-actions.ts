@@ -28,6 +28,7 @@
 import { Logger } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { adminCloseDriver } from '../billing/admin-account-closure.js';
+import { isDatabaseId } from '../db/database-id.js';
 import type { Db } from '../db/db.module.js';
 import { normalizePhoneNumber } from '../driver/phone-number.js';
 import { chargeTransaction } from '../sessions/charge-sql.js';
@@ -60,7 +61,7 @@ export function matchUserAction(rest: string, method: string | undefined): UserA
     return method === 'GET' ? null : { kind: 'create', methods: ['GET', 'POST'] };
   const m = /^\/users\/([^/]+)(?:\/(role|lock|unlock|close))?$/.exec(rest);
   if (!m) return null;
-  if (!ID_RE.test(m[1]!)) throw new AuthError(404, 'not_found');
+  if (!isDatabaseId(m[1])) throw new AuthError(404, 'not_found');
   const id = m[1]!;
   if (!m[2]) return { kind: 'user', id, methods: ['GET', 'PATCH'] };
   if (m[2] === 'role') return { kind: 'role', id, methods: ['PUT'] };

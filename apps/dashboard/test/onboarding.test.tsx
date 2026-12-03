@@ -19,7 +19,6 @@ const site = (id: string, code: string, name: string) => ({
   site_code: code,
   site_name: name,
   address: null,
-  vinfast_only: false,
   latitude: null,
   longitude: null,
 });

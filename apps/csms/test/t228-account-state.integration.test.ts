@@ -87,6 +87,63 @@ describeDb('T228 state machine tài khoản, Admin đóng tài khoản', () => {
     Logger.overrideLogger(['log', 'error', 'warn', 'debug', 'verbose']);
   });
 
+  describe('định danh tài khoản bigint', () => {
+    const nearby = '9007199254740992';
+    const exact = '9007199254740993';
+    const tooLarge = '9223372036854775808';
+
+    beforeAll(async () => {
+      await q(
+        `INSERT INTO users(id,email,full_name,role,account_status) OVERRIDING SYSTEM VALUE
+         VALUES($1,'nearby-t228@example.test','Nearby','driver','suspended'),
+               ($2,'exact-t228@example.test','Exact','driver','suspended')`,
+        [nearby, exact],
+      );
+      await q(
+        `INSERT INTO drivers(user_id,consent_version,consent_given_at)
+         VALUES($1,'v1',now()),($2,'v1',now())`,
+        [nearby, exact],
+      );
+      await q(
+        `INSERT INTO loyalty_accounts (id,driver_id,points_balance) OVERRIDING SYSTEM VALUE
+         VALUES($1,$1,40),($2,$2,90)`,
+        [nearby, exact],
+      );
+      await q(
+        `INSERT INTO loyalty_transactions(loyalty_account_id,entry_no,transaction_type,points,expires_at)
+         VALUES($1,1,'earn',40,now()+interval '1 month'),($2,1,'earn',90,now()+interval '1 month')`,
+        [nearby, exact],
+      );
+    });
+
+    it('đọc đúng sổ điểm của ID ngoài miền số nguyên an toàn JavaScript', async () => {
+      const result = await h.call('GET', `${U}/${exact}/loyalty`, h.adminToken);
+      expect(result.status).toBe(200);
+      expect(result.body.summary.points_available).toBe(90);
+      expect(result.body.items).toMatchObject([{ points: 90 }]);
+    });
+
+    it('đóng đúng tài khoản và chỉ khóa thẻ của tài khoản đó', async () => {
+      const nearbyCard = await card(nearby);
+      const exactCard = await card(exact);
+      expect((await close(exact)).status).toBe(200);
+      expect(await status(exact)).toBe('closed');
+      expect(await status(nearby)).toBe('suspended');
+      expect(
+        await q('SELECT status FROM rfid_cards WHERE id IN ($1,$2) ORDER BY id', [
+          nearbyCard,
+          exactCard,
+        ]),
+      ).toEqual([{ status: 'active' }, { status: 'blocked' }]);
+    });
+
+    it('trả 404 khi ID vượt miền bigint PostgreSQL', async () => {
+      expect((await h.call('GET', `${U}/${tooLarge}`, h.adminToken)).status).toBe(404);
+      expect((await h.call('GET', `${U}/${tooLarge}/loyalty`, h.adminToken)).status).toBe(404);
+      expect((await close(tooLarge)).status).toBe(404);
+    });
+  });
+
   describe('chuyển hợp lệ: mỗi chuyển một dòng lịch sử', () => {
     it('T228-01 lock active → suspended: 200, lịch sử có from / to / actor / reason = note', async () => {
       const d = await driver();

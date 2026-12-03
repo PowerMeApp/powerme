@@ -5,6 +5,17 @@ export const visibleChargePoint = `${activeSite} AND ${inServiceChargePoint}`;
 export const operativeConnector = "c.operational_status = 'operative'";
 export const availableConnector = `${visibleChargePoint} AND ${operativeConnector}`;
 
+export function recoveryHoldsConnector(restoreCommandId?: string) {
+  return `EXISTS (
+  SELECT 1 FROM driver_charge_intents i
+  JOIN driver_start_recoveries r ON r.intent_id=i.id
+  LEFT JOIN remote_commands restore ON restore.id=r.restore_command_id
+  WHERE i.connector_id=c.id ${restoreCommandId ? `AND restore.id IS DISTINCT FROM ${restoreCommandId}` : ''}
+    AND (restore.id IS NULL OR restore.status<>'accepted'
+    OR restore.error='scheduled')
+)`;
+}
+
 export function freshConnectorStatus(staleMs: string) {
   return `cp.last_message_at BETWEEN now()-(${staleMs}::bigint*interval '1 millisecond') AND now()
     AND c.status_changed_at <= now()

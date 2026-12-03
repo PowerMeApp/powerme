@@ -320,7 +320,7 @@ describeDb('billing: hoá đơn điều chỉnh khi hoàn tiền (T32 Phần 9b,
 
   // ---------------------------------------------------------------------------------------------
   describe('tạo điều chỉnh trong transaction confirmDone', () => {
-    it('top_up ghi nhận done → đúng 1 dòng requested, amount = −refund, adjustment_no 1, kick sau commit', async () => {
+    it('TC-STM4-25 top_up ghi nhận done → đúng 1 dòng requested, amount = −refund, adjustment_no 1, kick sau commit', async () => {
       const t = await topUp();
       const refundId = await mkRefund(t.id);
       await confirm(refundId);

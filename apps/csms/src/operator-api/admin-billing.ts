@@ -241,13 +241,13 @@ export async function runBillingRoute(
     case 'closure_resolve': {
       const note = onlyString(body, 'note').trim();
       if (note === '' || note.length > REVIEW_NOTE_MAX) throw new AuthError(400, 'invalid_input');
-      const r = await resolveClosureReview(db, route.id, adminId, note);
+      const r = await resolveClosureReview(db, route.id, principal.userId, note);
       if (r.kind === 'not_found') return err(404, 'not_found', 'Không có việc đóng tài khoản này');
       if (r.kind === 'already_resolved')
         return err(409, 'already_reviewed', 'Số dư của tài khoản này đã được xử lý');
       log('log', 'account_closure_review_resolved', {
         review_id: route.id,
-        admin_id: adminId,
+        admin_id: principal.userId,
         note,
       });
       return {

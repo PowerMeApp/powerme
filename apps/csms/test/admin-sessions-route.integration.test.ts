@@ -260,6 +260,92 @@ describeDb('T151 route Admin sửa số tiền phiên', () => {
     ).toBe(0);
   });
 
+  it('T222 admin filters, strict dates, scoped history and real bounded telemetry', async () => {
+    const a = await billedSession('t222@t151.test', 50000);
+    const row = (
+      await q(
+        'SELECT s.*,cp.site_id FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id WHERE s.id=$1',
+        [a.session],
+      )
+    )[0]!;
+    const filters = {
+      status: 'reconciled',
+      site_id: String(row['site_id']),
+      charge_point_id: String(row['charge_point_id']),
+      connector_id: String(row['connector_id']),
+      driver_id: String(a.driver),
+      payment_mode: 'csms_billed',
+      from: (row['received_started_at'] as Date).toISOString(),
+      to: new Date((row['received_started_at'] as Date).getTime() + 1).toISOString(),
+      q: 't222@',
+    };
+    for (const [key, value] of Object.entries(filters)) {
+      const result = await admin('GET', LIST + '?' + new URLSearchParams({ [key]: value }));
+      expect(result.status).toBe(200);
+      expect(result.body.items.some((x: any) => x.id === String(a.session))).toBe(true);
+    }
+    const combined = await admin('GET', LIST + '?' + new URLSearchParams(filters));
+    expect(combined.body.total).toBe(1);
+    expect(
+      (await admin('GET', LIST + '?' + new URLSearchParams({ ...filters, page: '9' }))).body,
+    ).toMatchObject({ total: 1, items: [] });
+    for (const query of [
+      'status=invalid',
+      'payment_mode=free',
+      'site_id=0',
+      'connector_id=9223372036854775808',
+      'from=2026-99-01T00:00:00Z',
+      'from=2026-02-29T00:00:00Z',
+      'from=0000-01-01T00:00:00Z',
+      'from=2026-12-01',
+      'from=2026-12-01T00:00:00',
+      'from=2026-12-02T00:00:00Z&to=2026-12-02T00:00:00Z',
+      'driver_id=1&driver_id=2',
+    ])
+      expect((await admin('GET', LIST + '?' + query)).status).toBe(400);
+    await q(
+      `INSERT INTO meter_values(session_id,cp_timestamp,received_at,measurand,value,unit) SELECT $1,now(),now(),'SoC',n,'Percent' FROM generate_series(1,105) n`,
+      [a.session],
+    );
+    await q(`INSERT INTO session_pauses(session_id,paused_at,pause_cause) VALUES($1,now(),'ev')`, [
+      a.session,
+    ]);
+    await q(
+      `INSERT INTO reconciliation_records(session_id,record_no,record_type) VALUES($1,1,'meter_gap')`,
+      [a.session],
+    );
+    await q(
+      `INSERT INTO session_status_history(session_id,from_status,to_status,event,note) VALUES($1,'closed','reconciled','RECONCILE_OK','private')`,
+      [a.session],
+    );
+    const detail = await admin('GET', detailPath(a.session));
+    expect(detail.status).toBe(200);
+    expect(detail.body.meter_values).toHaveLength(100);
+    expect(detail.body.meter_values_total).toBe(105);
+    expect(detail.body.pauses[0]).toMatchObject({ pause_cause: 'ev' });
+    expect(detail.body.reconciliation_records[0]).toMatchObject({ record_type: 'meter_gap' });
+    for (const collection of [
+      'status-history',
+      'meter-values',
+      'pauses',
+      'reconciliation-records',
+    ]) {
+      const path = detailPath(a.session) + '/' + collection;
+      expect((await admin('GET', path)).status).toBe(200);
+      expect((await call('GET', path)).status).toBe(401);
+      expect((await call('GET', path, { token: tokens['staff'] })).status).toBe(403);
+      expect((await admin('GET', detailPath(999999) + '/' + collection)).status).toBe(404);
+      for (const query of ['unknown=1', 'page=0', 'page=1&page=2'])
+        expect((await admin('GET', path + '?' + query)).status).toBe(400);
+    }
+    const next = await admin(
+      'GET',
+      detailPath(a.session) + '/meter-values?page=2&page_size=100&measurand=SoC',
+    );
+    expect(next.body).toMatchObject({ total: 105 });
+    expect(next.body.items).toHaveLength(5);
+  });
+
   it('GET /sessions: tìm theo mã phiên, theo email (hoa thường, LIKE nghĩa đen), mới nhất trước; query sai → 400', async () => {
     const a = await billedSession('Tim.Kiem_01@t151.test', 50_000);
     const b = await billedSession('timxkiem-02@t151.test', 60_000);

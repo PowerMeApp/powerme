@@ -106,6 +106,9 @@ import type {
   AdminChargePointModel,
   ChargePointModelInput,
   ImportResult,
+  PricingTemplatesResponse,
+  SimulatePricingRequest,
+  SimulatePricingResponse,
 } from '@powerme/shared';
 import { loggedOut, tokenRefreshed, type AuthState } from '../auth/authSlice';
 import { env } from '../config/env';
@@ -691,6 +694,13 @@ export const api = createApi({
           : 'admin/v1/sessions',
       providesTags: ['AdminSession'],
     }),
+    // T234: Price Simulator — every amount comes from the CSMS (same path as settlement).
+    getPricingTemplates: b.query<PricingTemplatesResponse, void>({
+      query: () => 'admin/v1/pricing/templates',
+    }),
+    simulatePricing: b.mutation<SimulatePricingResponse, SimulatePricingRequest>({
+      query: (body) => ({ url: 'admin/v1/pricing/simulate', method: 'POST', body }),
+    }),
     getAdminSession: b.query<AdminSessionDetail, string>({
       query: (id) => `admin/v1/sessions/${id}`,
       providesTags: ['AdminSession'],
@@ -1020,6 +1030,8 @@ export const {
   useSetFreeVendTagMutation,
   useRegisterDeviceMutation,
   useListAdminSitesQuery,
+  useGetPricingTemplatesQuery,
+  useSimulatePricingMutation,
   useCreateAdminSiteMutation,
   useAddSiteChargePointsMutation,
   useUpdateAdminSiteMutation,

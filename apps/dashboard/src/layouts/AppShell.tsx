@@ -251,6 +251,14 @@ export function AppShell() {
                 />
               </>
             )}
+            {admin && (
+              <Item
+                to="/admin/price-simulator"
+                icon="revenue"
+                label="Giả lập giá"
+                onNavigate={close}
+              />
+            )}
             <Item
               to={admin ? '/admin/revenue' : '/operator/revenue'}
               icon="revenue"
