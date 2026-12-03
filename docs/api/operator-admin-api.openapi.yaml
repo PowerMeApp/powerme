@@ -1141,7 +1141,7 @@ paths:
       x-roles: [admin]
       x-status: implemented
       x-source: 'operator-api/admin-sites.ts updateAdminSite (T207)'
-      summary: Sửa trạm (tên, địa chỉ, toạ độ, cờ VinFast); site_code không đổi (BR-P53, UC-ADM-11)
+      summary: Sửa trạm (tên, địa chỉ, toạ độ); site_code không đổi (BR-P53, UC-ADM-11)
       description: >-
         Gửi một hoặc nhiều trường. `site_code` → 400 `invalid_input` ("site_code cannot be changed");
         thân rỗng, trường lạ (kể cả `operator_id`) hoặc có query → 400. latitude / longitude đi cùng
@@ -4668,13 +4668,12 @@ components:
       enum: [Available, Preparing, Charging, SuspendedEV, SuspendedEVSE, Finishing, Reserved, Unavailable, Faulted]
     Site:
       type: object
-      required: [id, site_code, site_name, vinfast_only]
+      required: [id, site_code, site_name]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         site_code: { type: string, maxLength: 20 }
         site_name: { type: string }
         address: { type: [string, 'null'] }
-        vinfast_only: { type: boolean }
         latitude: { type: [number, 'null'] }
         longitude: { type: [number, 'null'] }
     SitePage:
@@ -4817,7 +4816,6 @@ components:
         battery_capacity_kwh: { type: [number, 'null'], exclusiveMinimum: 0, maximum: 1000 }
         rated_range_km: { type: [integer, 'null'], exclusiveMinimum: 0, maximum: 2000 }
         max_dc_kw: { type: [number, 'null'], exclusiveMinimum: 0, maximum: 1000 }
-        is_vinfast: { type: boolean }
         is_active: { type: boolean, description: 'false = ẩn khỏi danh sách chọn xe; xe đã thêm vẫn giữ' }
         spec_source: { type: string, enum: [manufacturer, third_party, estimate, unverified] }
         spec_source_url: { type: [string, 'null'], maxLength: 500, description: 'https; bắt buộc khi manufacturer / third_party' }
@@ -4833,14 +4831,13 @@ components:
         battery_capacity_kwh: { type: [number, 'null'], exclusiveMinimum: 0, maximum: 1000 }
         rated_range_km: { type: [integer, 'null'], exclusiveMinimum: 0, maximum: 2000 }
         max_dc_kw: { type: [number, 'null'], exclusiveMinimum: 0, maximum: 1000 }
-        is_vinfast: { type: boolean }
         is_active: { type: boolean, description: 'false = ẩn khỏi danh sách chọn xe; xe đã thêm vẫn giữ' }
         spec_source: { type: string, enum: [manufacturer, third_party, estimate, unverified] }
         spec_source_url: { type: [string, 'null'], maxLength: 500, description: 'https; bắt buộc khi manufacturer / third_party' }
         spec_source_note: { type: [string, 'null'], maxLength: 300 }
     AdminVehicleModel:
       type: object
-      required: [vehicle_model_id, brand, model_name, connector_type, battery_capacity_kwh, rated_range_km, max_dc_kw, is_vinfast, is_active, spec_source, spec_source_url, spec_source_note, specs_updated_at, specs_updated_by_name, vehicles_in_use, spec_confidence]
+      required: [vehicle_model_id, brand, model_name, connector_type, battery_capacity_kwh, rated_range_km, max_dc_kw, max_ac_kw, is_active, spec_source, spec_source_url, spec_source_note, specs_updated_at, specs_updated_by_name, vehicles_in_use, spec_confidence]
       properties:
         vehicle_model_id: { $ref: '#/components/schemas/Id' }
         brand: { type: string }
@@ -4849,7 +4846,7 @@ components:
         battery_capacity_kwh: { type: [number, 'null'] }
         rated_range_km: { type: [integer, 'null'] }
         max_dc_kw: { type: [number, 'null'] }
-        is_vinfast: { type: boolean }
+        max_ac_kw: { type: [number, 'null'] }
         is_active: { type: boolean }
         spec_source: { type: string, enum: [manufacturer, third_party, estimate, unverified] }
         spec_source_url: { type: [string, 'null'] }
@@ -4961,11 +4958,10 @@ components:
         address: { type: [string, 'null'], maxLength: 300 }
         latitude: { type: [number, 'null'], minimum: -90, maximum: 90, description: 'Đi cùng longitude' }
         longitude: { type: [number, 'null'], minimum: -180, maximum: 180 }
-        vinfast_only: { type: boolean, default: false }
         charge_points: { type: array, maxItems: 8, items: { $ref: '#/components/schemas/ProvisionItem' }, description: 'Mỗi model một dòng; tổng 0–20 trụ' }
     AdminSite:
       type: object
-      required: [site_id, site_code, site_name, operator_id, operator_name, address, latitude, longitude, vinfast_only, charge_points, in_service, awaiting_connection, models, created_at]
+      required: [site_id, site_code, site_name, operator_id, operator_name, address, latitude, longitude, charge_points, in_service, awaiting_connection, models, created_at]
       properties:
         site_id: { $ref: '#/components/schemas/Id' }
         site_code: { type: string }
@@ -4975,7 +4971,6 @@ components:
         address: { type: [string, 'null'] }
         latitude: { type: [number, 'null'] }
         longitude: { type: [number, 'null'] }
-        vinfast_only: { type: boolean }
         charge_points: { type: integer, minimum: 0, description: 'Không tính trụ decommissioned' }
         in_service: { type: integer, minimum: 0 }
         awaiting_connection: { type: integer, minimum: 0 }
@@ -4998,7 +4993,6 @@ components:
         address: { type: [string, 'null'], maxLength: 300 }
         latitude: { type: [number, 'null'], minimum: -90, maximum: 90 }
         longitude: { type: [number, 'null'], minimum: -180, maximum: 180 }
-        vinfast_only: { type: boolean }
     ProvisionSiteResult:
       type: object
       required: [site, created, charge_points]

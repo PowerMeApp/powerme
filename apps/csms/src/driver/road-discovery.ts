@@ -1,3 +1,4 @@
+import { matchingVehicleConnector, visibleChargePoint } from '../sessions/availability.js';
 import type { Db } from '../db/db.module.js';
 import type { RoadEstimate, SearchStation } from '../sessions/station-search.js';
 import { DriverApiError } from './driver-auth.js';
@@ -116,16 +117,9 @@ export class RoadDiscovery {
     vehicle: string,
     site: string,
     from: Coordinate,
-    includeVinfastOnly: boolean,
     signal?: AbortSignal,
   ) {
-    const destination = await resolveRoadDestination(
-      this.db,
-      driver,
-      vehicle,
-      site,
-      includeVinfastOnly,
-    );
+    const destination = await resolveRoadDestination(this.db, driver, vehicle, site);
     const result = await this.cache.run(
       driver,
       JSON.stringify(['road', site, from, destination]),
@@ -157,7 +151,6 @@ export async function resolveRoadDestination(
   driver: string,
   vehicle: string,
   site: string,
-  includeVinfastOnly: boolean,
 ): Promise<Coordinate> {
   await ownedRoadVehicle(db, driver, vehicle);
   const destination = (
@@ -167,10 +160,9 @@ export async function resolveRoadDestination(
        WHERE st.id=$1 AND EXISTS(SELECT 1 FROM charge_points cp
          JOIN connectors c ON c.charge_point_id=cp.id
          JOIN vehicles v ON v.id=$2 AND v.driver_id=$3 AND v.removed_at IS NULL
-         JOIN vehicle_models m ON m.id=v.vehicle_model_id
-         WHERE cp.site_id=st.id AND cp.lifecycle='in_service' AND m.connector_type=c.connector_type
-         AND (NOT st.vinfast_only OR m.is_vinfast OR $4))`,
-      [site, vehicle, driver, includeVinfastOnly],
+         JOIN vehicle_model_connector_types vmct ON ${matchingVehicleConnector('v.vehicle_model_id')}
+         WHERE cp.site_id=st.id AND ${visibleChargePoint})`,
+      [site, vehicle, driver],
     )
   ).rows[0];
   if (!destination) throw new DriverApiError(404, 'not_found');

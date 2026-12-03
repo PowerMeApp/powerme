@@ -5,6 +5,29 @@ import { CreditLedgerService } from '../billing/credit-ledger.service.js';
 import { DriverApiError } from '../driver/driver-auth.js';
 import { availableCreditSql, unresolvedRfidSql } from './credit-availability.js';
 import { chargeTransaction } from './charge-sql.js';
+import {
+  availableConnector,
+  freshConnectorStatus,
+  matchingVehicleConnector,
+} from './availability.js';
+
+import { driverTariffPreviews, type TariffBand } from './tariff-preview.js';
+
+export function bookingWindow(etaSeconds: number, band: TariffBand) {
+  if (!Number.isFinite(etaSeconds) || etaSeconds < 0)
+    throw new DriverApiError(503, 'eta_unavailable');
+  const buffer = band === 'peak' ? 5 : 3;
+  const minutes = Math.max(5, Math.ceil(etaSeconds / 60) + buffer);
+  return {
+    eta_seconds: etaSeconds,
+    buffer_minutes: buffer,
+    hold_minutes: minutes,
+    eligible: minutes <= 15,
+  };
+}
+export function lateCancellation(start: number, end: number, at: number) {
+  return at - start >= 60000 && end - at <= 300000;
+}
 
 const hold = 20000;
 const conflict = (code: string) => new DriverApiError(409, code);
@@ -12,20 +35,34 @@ export class DriverReservations {
   constructor(
     private db: Db,
     private registry: ConnectionRegistry,
-    private durationSeconds = 900,
+    private stationStaleAfterMs: number,
+    private testDurationSeconds?: number,
   ) {}
-  async create(driver: string, connector: string, vehicle: string) {
+  async quote(site: string, eta: number) {
+    const tariff = (await driverTariffPreviews(this.db.$client, [site])).get(site)?.current;
+    if (!tariff) throw conflict('tariff_unavailable');
+    return bookingWindow(eta, tariff.band);
+  }
+  async create(driver: string, connector: string, vehicle: string, site: string, eta: number) {
     const row = await chargeTransaction(this.db, async (c) => {
       const gun = (
         await c.query(
-          `SELECT cp.serial_number,cp.site_id,x.connector_no FROM connectors x JOIN charge_points cp ON cp.id=x.charge_point_id
-         JOIN vehicles v ON v.id=$3 AND v.driver_id=$1 AND v.removed_at IS NULL JOIN vehicle_models m ON m.id=v.vehicle_model_id
-         WHERE x.id=$2 AND x.status='Available' AND cp.lifecycle='in_service' AND x.connector_type=m.connector_type
-         FOR UPDATE OF x`,
-          [driver, connector, vehicle],
+          `SELECT cp.serial_number,cp.site_id,c.connector_no FROM connectors c JOIN charge_points cp ON cp.id=c.charge_point_id
+         JOIN sites st ON st.id=cp.site_id JOIN operators o ON o.id=st.operator_id AND o.status='active'
+         JOIN vehicles v ON v.id=$3 AND v.driver_id=$1 AND v.removed_at IS NULL
+         JOIN vehicle_model_connector_types vmct ON ${matchingVehicleConnector('v.vehicle_model_id')}
+         WHERE c.id=$2 AND c.status='Available' AND cp.is_online
+           AND ${availableConnector} AND ${freshConnectorStatus('$4')}
+         FOR UPDATE OF c`,
+          [driver, connector, vehicle, this.stationStaleAfterMs],
         )
       ).rows[0];
-      if (!gun || !this.registry.get(gun.serial_number)) throw conflict('connector_unavailable');
+      if (!gun || String(gun.site_id) !== site || !this.registry.get(gun.serial_number))
+        throw conflict('connector_unavailable');
+      const tariff = (await driverTariffPreviews(c, [site])).get(site)?.current;
+      if (!tariff) throw conflict('tariff_unavailable');
+      const window = bookingWindow(eta, tariff.band);
+      if (!window.eligible) throw conflict('reservation_too_far');
       const account = (
         await c.query(
           "SELECT balance_vnd FROM credit_accounts WHERE driver_id=$1 AND status='active' FOR UPDATE",
@@ -61,11 +98,11 @@ export class DriverReservations {
         await c.query(
           `INSERT INTO reservations(driver_id,connector_id,hold_mode,expires_at)
         VALUES ($1,$2,'reserve_now',now()+$3*interval '1 second') ON CONFLICT DO NOTHING RETURNING reservation_no,expires_at`,
-          [driver, connector, this.durationSeconds],
+          [driver, connector, this.testDurationSeconds ?? window.hold_minutes * 60],
         )
       ).rows[0];
       if (!booking) throw conflict('reservation_conflict');
-      return { ...booking, ...gun };
+      return { ...booking, ...gun, window };
     });
     const pin = String(randomInt(1000000)).padStart(6, '0');
     const idTag = createHash('sha256')
@@ -91,7 +128,13 @@ export class DriverReservations {
         );
     }
     if (!accepted) throw conflict('reservation_rejected');
-    return { reservation_no: row.reservation_no, expires_at: row.expires_at, held_vnd: hold, pin };
+    return {
+      reservation_no: row.reservation_no,
+      expires_at: row.expires_at,
+      held_vnd: hold,
+      ...row.window,
+      pin,
+    };
   }
   async read(driver: string, number: string | null, status: string | null) {
     const result = await this.db.$client.query(
@@ -154,7 +197,8 @@ export class DriverReservations {
         (event.outcome === 'absent' && event.at < end)
       )
         return false;
-      const late = event.outcome === 'cancelled' && end - event.at <= 300000;
+      const late =
+        event.outcome === 'cancelled' && lateCancellation(r.created_at.getTime(), end, event.at);
       const fee = event.outcome === 'absent' ? hold : late ? hold / 2 : 0;
       if (fee)
         await new CreditLedgerService(this.db).post(c, Number(r.account), 'reservation_fee', -fee, {

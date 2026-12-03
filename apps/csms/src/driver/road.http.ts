@@ -24,14 +24,7 @@ export async function handleRoad(
   const allowed =
     kind === 'place'
       ? ['vehicle_id', 'ref_id', 'location_consent']
-      : [
-          'vehicle_id',
-          'latitude',
-          'longitude',
-          'location_consent',
-          ...(kind === 'autocomplete' ? [] : ['include_vinfast_only']),
-          ...extras,
-        ];
+      : ['vehicle_id', 'latitude', 'longitude', 'location_consent', ...extras];
   for (const key of q.keys())
     if (!allowed.includes(key) || q.getAll(key).length !== 1)
       throw new DriverApiError(400, 'invalid_input');
@@ -61,17 +54,8 @@ export async function handleRoad(
   }
   if (latitude === undefined || longitude === undefined)
     throw new DriverApiError(400, 'origin_coordinates_required');
-  const include = q.get('include_vinfast_only') ?? 'false';
-  if (!['true', 'false'].includes(include)) throw new DriverApiError(400, 'invalid_input');
   const site = databaseId(path.split('/').at(-2));
-  return await road.route(
-    driver,
-    vehicle,
-    site,
-    { latitude, longitude },
-    include === 'true',
-    signal,
-  );
+  return await road.route(driver, vehicle, site, { latitude, longitude }, signal);
 }
 
 function number(q: URLSearchParams, key: string, min: number, max: number): number | undefined {

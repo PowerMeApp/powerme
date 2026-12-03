@@ -198,7 +198,7 @@ function withoutEstimateClocks(value: unknown): any {
     for (let i = 0; i < 3; i++) {
       const s = fixture.sites[i]!;
       await distance(i, [4, 9, 14][i]!);
-      await q('UPDATE sites SET vinfast_only=false WHERE id=$1', [s.id]);
+      await q("UPDATE sites SET status='active' WHERE id=$1", [s.id]);
       await q(
         "UPDATE charge_points SET is_online=true,last_message_at=now(),online_changed_at=now()-interval '1 minute',rated_power_kw=120 WHERE id=$1",
         [s.cp],
@@ -1083,9 +1083,9 @@ function withoutEstimateClocks(value: unknown): any {
     } finally {
       await q('UPDATE vehicles SET driver_id=$2 WHERE id=$1', [fixture.vehicle, fixture.driver]);
     }
-    await q('UPDATE sites SET vinfast_only=true WHERE id=$1', [fixture.sites[0]!.id]);
+    await q("UPDATE sites SET status='suspended' WHERE id=$1", [fixture.sites[0]!.id]);
     expect((await get(paths('route'))).status).toBe(404);
-    expect((await get(paths('route') + '&include_vinfast_only=true')).status).toBe(200);
+    expect((await get(paths('route') + '&include_vinfast_only=true')).status).toBe(400);
   });
   it('provider miss budget returns Retry-After while cache hits remain available', async () => {
     for (let i = 0; i < 30; i++) expect((await get(paths('autocomplete') + i)).status).toBe(200);

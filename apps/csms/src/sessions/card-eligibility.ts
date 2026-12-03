@@ -2,6 +2,16 @@ import { availableCreditSql, unresolvedRfidSql } from './credit-availability.js'
 import { sql } from 'drizzle-orm';
 import type { DbExecutor } from '../db/db.module.js';
 import { ChargePolicy, meetsStartMinimum } from './charge-start-policy.js';
+import { activeSite, inServiceChargePoint, operativeConnector } from './availability.js';
+
+// OCPP 1.6 Authorize has no connectorId. It needs at least one operative connector.
+export async function chargePointAcceptsCards(ex: DbExecutor, chargePointId: number) {
+  const result = await ex.execute(sql`SELECT 1 FROM charge_points cp
+    LEFT JOIN sites st ON st.id=cp.site_id JOIN connectors c ON c.charge_point_id=cp.id
+    WHERE cp.id=${chargePointId} AND ${sql.raw(inServiceChargePoint)}
+      AND (st.id IS NULL OR ${sql.raw(activeSite)}) AND ${sql.raw(operativeConnector)} LIMIT 1`);
+  return result.rows.length > 0;
+}
 
 /**
  * BE-19 (G8): quy tắc BR-P23 + BR-P18 cho thẻ RFID `online` đã `active`.

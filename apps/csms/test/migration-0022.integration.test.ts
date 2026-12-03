@@ -60,7 +60,7 @@ describeDb('migration 0022 — ảnh mẫu xe (BE-38)', () => {
     (await db.$client.query(sql, params)).rows as Record<string, unknown>[];
   const models = () =>
     q(`SELECT id, brand, model_name, connector_type, battery_capacity_kwh, rated_range_km,
-              max_dc_kw, is_vinfast FROM vehicle_models ORDER BY id`);
+              max_dc_kw FROM vehicle_models ORDER BY id`);
 
   beforeAll(async () => {
     db = createDb(DATABASE_URL as string);
@@ -85,6 +85,14 @@ describeDb('migration 0022 — ảnh mẫu xe (BE-38)', () => {
 
     expect(await migrate(db.$client)).toEqual([M0022, ...AFTER]);
     expect(await models()).toEqual(before);
+    expect(
+      await q(`SELECT t.connector_type,t.current,t.max_kw::float8 AS max_kw
+        FROM vehicle_model_connector_types t JOIN vehicle_models m ON m.id=t.vehicle_model_id
+        WHERE m.model_name='VF 8 Plus' ORDER BY t.current`),
+    ).toEqual([
+      { connector_type: 'type2', current: 'ac', max_kw: null },
+      { connector_type: 'ccs2', current: 'dc', max_kw: 150 },
+    ]);
     expect(
       await q(
         'SELECT count(*)::int AS n FROM vehicle_models WHERE image_url IS NOT NULL OR image_credit IS NOT NULL',
