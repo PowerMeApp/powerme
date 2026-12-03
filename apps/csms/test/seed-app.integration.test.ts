@@ -1,11 +1,8 @@
 /**
- * Test tích hợp demo/seed-app.sql (BE-27) — dữ liệu mẫu cho app tài xế trên staging.
+ * Test tích hợp seed tài xế và lịch sử demo (BE-27, T232).
  *
- * Vì sao tồn tại: staging chạy `seed-demo.mjs` (seed.sql rồi seed-app.sql) mỗi lần `--seed`, nên file
- * phải (1) chạy lại không nhân đôi dòng, (2) không ghi đè dữ liệu phát sinh (sổ cái credit, điểm),
- * (3) cho số dư khớp sổ cái, (4) thật sự hiện ra trong tìm trạm theo toạ độ của app (#98: chỉ trụ
- * in_service, lọc theo cổng của xe, VinFast-only). Phần đặt mật khẩu tài xế (seed-demo.mjs, cần
- * dist/) được kiểm bằng tay khi deploy; ở đây chỉ kiểm SQL.
+ * Demo local và staging cùng nạp seed.sql, seed-app.sql rồi seed-history.sql. Test kiểm tra dữ liệu
+ * tìm trạm, bảo toàn sổ cái phát sinh, lịch sử quyết toán và khả năng nạp lại.
  *
  * Cần DATABASE_URL (DB test riêng — test DROP SCHEMA public); thiếu thì cả describe bị skip.
  */
@@ -20,6 +17,7 @@ const describeDb = DATABASE_URL ? describe : describe.skip;
 const DEMO = path.join(__dirname, '..', 'demo');
 const SEED_SQL = readFileSync(path.join(DEMO, 'seed.sql'), 'utf8');
 const SEED_APP_SQL = readFileSync(path.join(DEMO, 'seed-app.sql'), 'utf8');
+const SEED_HISTORY_SQL = readFileSync(path.join(DEMO, 'seed-history.sql'), 'utf8');
 const [DS01, DS02, DS03] = [
   'app.ds01@powerme.test',
   'app.ds02@powerme.test',
@@ -40,15 +38,25 @@ const COUNTS = `SELECT
   (SELECT count(*) FROM top_ups)::int AS top_ups,
   (SELECT count(*) FROM credit_transactions)::int AS credit_transactions,
   (SELECT count(*) FROM loyalty_accounts)::int AS loyalty_accounts,
-  (SELECT count(*) FROM loyalty_transactions)::int AS loyalty_transactions`;
+  (SELECT count(*) FROM loyalty_transactions)::int AS loyalty_transactions,
+  (SELECT count(*) FROM sessions)::int AS sessions,
+  (SELECT count(*) FROM session_tariff_segments)::int AS segments,
+  (SELECT count(*) FROM meter_values)::int AS meter_values,
+  (SELECT count(*) FROM charging_statements)::int AS statements,
+  (SELECT count(*) FROM refunds)::int AS refunds,
+  (SELECT count(*) FROM e_invoices)::int AS invoices,
+  (SELECT count(*) FROM charge_point_lifecycle_events)::int AS lifecycle_events,
+  (SELECT count(*) FROM fault_reports)::int AS fault_reports,
+  (SELECT count(*) FROM fault_events)::int AS fault_events`;
 
-describeDb('demo/seed-app.sql — dữ liệu mẫu cho app tài xế (BE-27)', () => {
+describeDb('Seed app và lịch sử tài xế (BE-27, T232)', () => {
   let db: Db;
   const q = async <T = Record<string, unknown>>(sql: string, args: unknown[] = []) =>
     (await db.$client.query(sql, args)).rows as T[];
   const seedAll = async () => {
     await db.$client.query(SEED_SQL);
     await db.$client.query(SEED_APP_SQL);
+    await db.$client.query(SEED_HISTORY_SQL);
   };
   const driver = async (email: string) =>
     (await q<{ id: string }>('SELECT id::text AS id FROM users WHERE email=$1', [email]))[0]!.id;
@@ -198,6 +206,73 @@ describeDb('demo/seed-app.sql — dữ liệu mẫu cho app tài xế (BE-27)', 
     expect(after).toEqual(before);
   });
 
+  it('T232: lịch sử sạc có biểu đồ, khung cao điểm và quyết toán khớp sổ cái', async () => {
+    const [row] = await q(`
+      WITH history AS (SELECT * FROM sessions WHERE id_tag LIKE 'T232-HISTORY-%')
+      SELECT count(*)::int AS sessions,
+         bool_and((h.cp_started_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date BETWEEN
+           (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - 14 AND
+           (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - 7) AS recent,
+         array_agg(DISTINCT h.status::text ORDER BY h.status::text) AS statuses,
+         count(*) FILTER (WHERE h.payment_mode = 'unattributed' AND h.driver_id IS NULL)::int AS unattributed,
+         bool_and((SELECT count(*) FROM meter_values mv WHERE mv.session_id = h.id) = 5) AS samples,
+         bool_or(c.connector_type = 'type2' AND vm.connector_type = 'ccs2') AS ccs2_on_type2,
+         count(st.session_id)::int AS statements,
+         bool_and(coalesce((SELECT sum(seg.energy_wh) = st.energy_wh AND sum(seg.amount_vnd) = st.amount_vnd
+            AND count(DISTINCT t.band) = 2 AND bool_or(t.band = 'peak')
+            FROM session_tariff_segments seg JOIN tariff_periods t ON t.id = seg.tariff_period_id
+            WHERE seg.session_id = st.session_id), false)
+            AND ct.amount_vnd = -st.amount_vnd AND lt.points = st.earned_points)
+            FILTER (WHERE st.session_id IS NOT NULL) AS settled
+      FROM history h JOIN connectors c ON c.id = h.connector_id
+      LEFT JOIN vehicles v ON v.id = h.vehicle_id
+      LEFT JOIN vehicle_models vm ON vm.id = v.vehicle_model_id
+      LEFT JOIN charging_statements st ON st.session_id = h.id
+      LEFT JOIN credit_transactions ct ON ct.id = st.debit_id
+      LEFT JOIN loyalty_transactions lt ON lt.id = st.loyalty_entry_id`);
+    expect(row).toEqual({
+      sessions: 24,
+      recent: true,
+      statuses: ['closed', 'failed', 'reconciled', 'review'],
+      unattributed: 2,
+      samples: true,
+      ccs2_on_type2: true,
+      statements: 18,
+      settled: true,
+    });
+  });
+
+  it('T232: lịch sử ví, hóa đơn, hoàn tiền, sự cố và vòng đời trụ có dữ liệu', async () => {
+    const [row] = await q(`
+      SELECT
+        (SELECT array_agg(status::text ORDER BY status::text) FROM top_ups
+           WHERE credit_account_id = ca.id) AS top_ups,
+        (SELECT count(*)::int FROM refunds r JOIN top_ups t ON t.id = r.top_up_id
+           WHERE t.credit_account_id = ca.id AND r.status = 'done') AS refunds,
+        (SELECT count(*)::int FROM e_invoices e JOIN top_ups t ON t.id = e.top_up_id
+           WHERE t.credit_account_id = ca.id AND e.status = 'issued' AND e.vat_amount_vnd > 0) AS invoices,
+        ca.balance_vnd = (SELECT sum(amount_vnd) FROM credit_transactions WHERE credit_account_id = ca.id)
+          AS balance_matches,
+        (SELECT array_agg(f.status::text ORDER BY f.status::text) FROM fault_events f
+           JOIN charge_points cp ON cp.id = f.charge_point_id WHERE cp.serial_number = 'PMDEMO-T232-01') AS faults,
+        (SELECT array_agg(event ORDER BY at) FROM charge_point_lifecycle_events e
+           JOIN charge_points cp ON cp.id = e.charge_point_id WHERE cp.serial_number = 'PMDEMO-T232-01') AS lifecycle,
+        (SELECT count(*)::int FROM connectors c JOIN charge_points cp ON cp.id = c.charge_point_id
+           WHERE cp.serial_number = 'PMDEMO-T232-01' AND c.operational_status = 'suspended') AS suspended_connectors,
+        (SELECT account_status::text FROM users WHERE email = 'app.history.suspended@powerme.test') AS suspended
+      FROM users u JOIN credit_accounts ca ON ca.driver_id = u.id WHERE u.email = 'app.history@powerme.test'`);
+    expect(row).toEqual({
+      top_ups: ['credited', 'expired', 'failed', 'refunded'],
+      refunds: 1,
+      invoices: 1,
+      balance_matches: true,
+      faults: ['raised', 'resolved'],
+      lifecycle: ['DISABLE', 'ENABLE'],
+      suspended_connectors: 1,
+      suspended: 'suspended',
+    });
+  });
+
   it('không ghi đè dữ liệu phát sinh: sổ cái đã có dòng mới, xe mặc định do app đổi, trạng thái súng', async () => {
     const [acc] = await q<{ id: string }>(
       `SELECT ca.id::text AS id FROM credit_accounts ca JOIN users u ON u.id=ca.driver_id WHERE u.email=$1`,
@@ -231,7 +306,7 @@ describeDb('demo/seed-app.sql — dữ liệu mẫu cho app tài xế (BE-27)', 
     });
   });
 
-  it('tìm trạm gần Quận 1: xe CCS2 thấy cả trạm sạc AC Type 2, gần nhất trước, súng offline', async () => {
+  it('tìm trạm gần Quận 1: xe CCS2 thấy súng Type 2 và phân biệt offline với tạm ngừng', async () => {
     const r = await search(DS01, '51K-901.01');
     const codes = r.items.map((s) => s.site_code);
     expect(codes).toEqual(
@@ -242,10 +317,17 @@ describeDb('demo/seed-app.sql — dữ liệu mẫu cho app tài xế (BE-27)', 
     expect([...distances].sort((a, b) => a - b)).toEqual(distances);
     const q1 = r.items.find((s) => s.site_code === 'HCM-APP-Q1-01')!;
     expect(q1.distance_m!).toBeLessThan(200);
+    expect(q1.connectors.every((c) => ['ccs2', 'type2'].includes(c.connector_type))).toBe(true);
+    const suspended = q1.connectors.filter((c) => c.suspended);
+    expect(suspended).toEqual([
+      expect.objectContaining({
+        display_code: 'PM-DC60-HCM-9320',
+        connector_no: 2,
+        driver_status: 'unavailable',
+      }),
+    ]);
     expect(
-      q1.connectors.every(
-        (c) => ['ccs2', 'type2'].includes(c.connector_type) && c.driver_status === 'offline',
-      ),
+      q1.connectors.filter((c) => !c.suspended).every((c) => c.driver_status === 'offline'),
     ).toBe(true);
   });
 
