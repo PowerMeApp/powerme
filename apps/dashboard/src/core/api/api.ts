@@ -267,10 +267,10 @@ export const api = createApi({
     'Billing',
     'PendingActivation',
     'AdminSite',
+    'SiteStatus',
     'VehicleModel',
     'ChargePointModel',
     'AdminSession',
-    'SiteStatus',
   ],
   endpoints: (b) => ({
     login: b.mutation<LoginResponse, LoginRequest>({
