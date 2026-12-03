@@ -32,6 +32,7 @@ import { createDriverListener } from '../driver/driver.http.js';
 import { createOperatorApiListener, OPERATOR_API_PATH } from '../operator-api/operator-api.http.js';
 import { DB, Db } from '../db/db.module.js';
 import { loadChargePolicy } from '../sessions/charge-policy.config.js';
+import { ChargeSettlementService } from '../sessions/charge-settlement.service.js';
 import { DriverChargingService } from '../sessions/driver-charging.service.js';
 import { ChargePointOnboardingService } from '../stations/charge-point-onboarding.service.js';
 import { FaultService } from '../stations/faults/fault.service.js';
@@ -62,6 +63,8 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly accountClosure?: AccountClosureService,
     /** T151: Admin sửa số tiền phiên (BillingModule). */
     @Optional() private readonly sessionCorrections?: SessionCorrectionService,
+    /** T234: Price Simulator (OcppGatewayModule) — cùng đường tính giá của quyết toán. */
+    @Optional() private readonly settlement?: ChargeSettlementService,
   ) {}
 
   /** WF-05 (T119): the onboarding service, or 503 when this server was built without it (tests). */
@@ -180,6 +183,7 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
             registry: this.queries.registry,
             onboarding: this.onboarding,
             charging: this.driver,
+            pricing: this.settlement,
           },
           // FE-12 (screen 23): the same service instances the console uses.
           { review: this.commands.review, unattributed: this.commands.unattributed },

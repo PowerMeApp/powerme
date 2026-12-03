@@ -30,15 +30,18 @@ export function sessionFilters(q: URLSearchParams, allowed: string[]) {
       if (!(paymentModeEnum.enumValues as readonly string[]).includes(value))
         throw new AuthError(400, 'invalid_input');
     } else {
-      // Require a real RFC3339 instant, with timezone and at most millisecond precision.
+      // Validate the RFC 3339 profile and send a UTC timestamp to PostgreSQL.
       const m =
         /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?(Z|[+-]\d{2}:\d{2})$/.exec(
           value,
         );
+      const at = new Date(value);
       if (
         !m ||
         m[1]!.startsWith('0000') ||
-        !Number.isFinite(Date.parse(value)) ||
+        !Number.isFinite(at.getTime()) ||
+        at.getUTCFullYear() < 1 ||
+        at.getUTCFullYear() > 9999 ||
         Number(m[2]) > 23 ||
         Number(m[3]) > 59 ||
         Number(m[4]) > 59 ||
@@ -46,6 +49,8 @@ export function sessionFilters(q: URLSearchParams, allowed: string[]) {
         (m[5] !== 'Z' && (Number(m[5]!.slice(1, 3)) > 23 || Number(m[5]!.slice(4)) > 59))
       )
         throw new AuthError(400, 'invalid_input');
+      filters[key] = at.toISOString();
+      continue;
     }
     filters[key] = value;
   }
@@ -74,7 +79,7 @@ export function collectionPage(
   defaultSize = 50,
   maxSize = 100,
 ) {
-  sessionFilters(q, [...allowed, 'page', 'page_size']);
+  const filters = sessionFilters(q, [...allowed, 'page', 'page_size']);
   const integer = (key: string, fallback: number, max: number) => {
     const raw = q.get(key);
     if (raw === null) return fallback;
@@ -82,5 +87,9 @@ export function collectionPage(
       throw new AuthError(400, 'invalid_input');
     return Number(raw);
   };
-  return { page: integer('page', 1, 100000), pageSize: integer('page_size', defaultSize, maxSize) };
+  return {
+    page: integer('page', 1, 100000),
+    pageSize: integer('page_size', defaultSize, maxSize),
+    filters,
+  };
 }

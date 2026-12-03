@@ -10,7 +10,7 @@ Bản nền: `bfa6775879c7cf9472221bc39f6a429c75379e03`. T222 chỉ mở rộng 
 - Lịch sử: GET `/api/{operator|admin|driver}/v1/sessions/{id}/status-history`, lọc from_status/to_status/event/from/to và phân trang. Kiểm owner/site trước query; phiên ngoài phạm vi và phiên không tồn tại cùng trả 404. Driver không nhận actor/note tự do.
 - Admin detail có preview tối đa 100 dòng mỗi meter_values/pauses/reconciliation_records và *_total. Các route con cùng tên dùng dấu gạch ngang có filter và phân trang để đọc đầy đủ. Operator detail chưa có các mảng telemetry này.
 
-Ngày danh sách lọc theo `received_started_at`; lịch sử theo occurred_at; telemetry theo received_at/paused_at/created_at. Khoảng `[from,to)`, RFC3339 có timezone, năm 0001–9999 và tối đa 3 chữ số thập phân; khoảng đảo/rỗng, query lặp hoặc không biết trả 400. Các trang và count của mỗi collection dùng cùng câu SQL/snapshot; ba preview Admin là các lần đọc riêng, không cam kết một snapshot chung giữa ba mảng.
+Ngày danh sách lọc theo `received_started_at`; lịch sử theo occurred_at; telemetry theo received_at/paused_at/created_at. Khoảng `[from,to)` dùng thời điểm RFC 3339 có múi giờ, `T` và `Z` viết hoa, giây 00–59 và tối đa 3 chữ số phần giây. Năm đầu vào và năm sau khi quy về UTC đều trong 0001–9999. Khoảng đảo/rỗng, query lặp hoặc không biết trả 400. Các trang và count của mỗi collection dùng cùng câu SQL/snapshot; ba preview Admin là các lần đọc riêng, không cam kết một snapshot chung giữa ba mảng.
 
 ## Nghiên cứu trước khi hoàn thiện
 
@@ -42,7 +42,7 @@ Các update khác chỉ ghi công tơ, tiền, payment_mode hoặc driver_id; kh
 
 ## Kiểm chứng và giới hạn
 
-Sau rebase PR #370: build và typecheck CSMS, git diff --check đều qua. Hai YAML parse được; 540 reference nội bộ Driver và 1.241 reference Operator/Admin đều resolve; 44 và 123 operationId tương ứng không trùng. Kiểm ba chiều giữ nguyên mọi thay đổi T222 và nội dung main, ngoại trừ bump version Operator/Admin 0.21.0; Driver giữ 0.31.0. Toàn bộ 154 path và 242 schema ngoài T222 bằng main. Đây là kiểm cú pháp/reference, không thay thế một bộ validator OpenAPI đầy đủ.
+Mốc lịch sử PR #370 tại `047ed2c`: build và typecheck CSMS, git diff --check đều qua. Hai YAML parse được; 540 reference nội bộ Driver và 1.241 reference Operator/Admin đều resolve; 44 và 123 operationId tương ứng không trùng. Kiểm ba chiều giữ nguyên mọi thay đổi T222 và nội dung main, ngoại trừ bump version Operator/Admin 0.21.0; Driver giữ 0.31.0. Toàn bộ 154 path và 242 schema ngoài T222 bằng main. Đây là kiểm cú pháp/reference, không thay thế một bộ validator OpenAPI đầy đủ.
 
 Kết quả lịch sử trước rebase (DB PostgreSQL nhúng riêng, không staging):
 - Lượt T222 ban đầu: 5 suites, 96/96 pass; log `E:/Project/PowerMe/.review/t222-api-96-raw.log`.
@@ -54,4 +54,4 @@ Chưa smoke staging, chưa nối UI. Dữ liệu legacy không có history vẫn
 
 Kiểm rebase PR #370 (03/12/2026): **125/125 test pass, 8/8 suites** bằng Node 24.22.1 và harness PostgreSQL nhúng riêng: 96 test API đọc T222 + 29 test ở t177-disable-enable, wf05-onboarding-http và qa23-charge-point-specs. Log: `E:/Project/PowerMe/.review/t222-pr370-rebase-tests.log`; kết quả Jest: `E:/Project/PowerMe/.review/t222-pr370-rebase-jest.json`. Không cộng lượt này vào 182 test lịch sử.
 
-Rebase giữ cả phần T227 và T222 trong hợp đồng; block connector T227 giữ nguyên trước guard API chung. Main lúc kiểm thử là `bbd3dc0edc08d1b896e497abcd398cd680eceab6`; sau đó rebase tiếp lên `22c03da01dfbd6366b9684aad8c5358309a83bb9`, chỉ thêm nhãn test T214 ở ba file billing, không đổi mã runtime hoặc các suite đã chạy. Remote PR #370 trước rebase: `0b840984587a45ffb2bb7e0b00f94405e1724d36`, giữ làm exact force-with-lease. Nhánh local đã commit qua rebase; chưa push, chờ primary review.
+Rebase giữ cả phần T227 và T222 trong hợp đồng; block connector T227 giữ nguyên trước guard API chung. Main lúc kiểm thử là `bbd3dc0edc08d1b896e497abcd398cd680eceab6`; sau đó rebase tiếp lên `22c03da01dfbd6366b9684aad8c5358309a83bb9`, chỉ thêm nhãn test T214 ở ba file billing, không đổi mã runtime hoặc các suite đã chạy. Remote PR #370 trước rebase: `0b840984587a45ffb2bb7e0b00f94405e1724d36`, giữ làm exact force-with-lease. Tại thời điểm ghi lại lượt kiểm này, nhánh local đã commit qua rebase và đang chờ primary review.

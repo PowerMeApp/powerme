@@ -20,6 +20,7 @@ import { OcppServer } from '../src/ocpp-gateway/ocpp-server.js';
 import { OfflineGraceService } from '../src/ocpp-gateway/offline-grace.service.js';
 import { ReconciliationService } from '../src/reconciliation/reconciliation.service.js';
 import { ReplayDetector } from '../src/reconciliation/replay-detector.js';
+import { runPricingSimulation } from '../src/operator-api/admin-pricing-simulator.js';
 import { ChargeSettlementService } from '../src/sessions/charge-settlement.service.js';
 import { ChargePolicy } from '../src/sessions/charge-start-policy.js';
 import {
@@ -2223,6 +2224,121 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     },
   );
 
+  /** T234: giả lập giá một phiên đã quyết toán qua đúng đường tính giá của quyết toán. */
+  async function simulateSession(sid: number, tariffs: unknown[]) {
+    const site = (await q("SELECT site_id FROM charge_points WHERE serial_number='T31-CP'"))[0]!;
+    const reply = await runPricingSimulation(db, settlement, {
+      source: { session_id: sid },
+      tariffs: tariffs.map((t) => (t === 'site' ? { site: Number(site.site_id) } : t)),
+    });
+    expect(reply.status).toBe(200);
+    return reply.body as any;
+  }
+  /** Dòng đã chốt lúc quyết toán, theo định nghĩa T221: amount = round(exact / 1000). */
+  async function settledLines(sid: number) {
+    return (
+      await q(
+        `SELECT t.band,s.segment_start,s.segment_end,s.energy_wh,s.exact_amount_milli_vnd
+         FROM session_tariff_segments s JOIN tariff_periods t ON t.id=s.tariff_period_id
+         WHERE s.session_id=$1 ORDER BY s.segment_start`,
+        [sid],
+      )
+    ).map((r) => ({
+      label: r.band,
+      from: r.segment_start.toISOString(),
+      to: r.segment_end.toISOString(),
+      energy_wh: Number(r.energy_wh),
+      amount_vnd: Math.round(Number(r.exact_amount_milli_vnd) / 1000),
+    }));
+  }
+
+  it.each([
+    [0, 'cp'],
+    [600, 'cp_offset'],
+  ])(
+    'TC-SIM-01 giả lập phiên thật hai khung (offset %s s, %s) với bảng giá trạm = đúng số đã trừ, từng dòng trùng session_tariff_segments',
+    async (offsetS, clock) => {
+      await twoBands();
+      await q("UPDATE tariff_periods SET price_per_kwh_vnd=1000 WHERE band='normal'");
+      await q("UPDATE tariff_periods SET price_per_kwh_vnd=3000 WHERE band='peak'");
+      const sent = (at: Date, wh?: string) => ({
+        cp: new Date(at.getTime() - offsetS * 1000),
+        received: at,
+        wh,
+      });
+      const sid = await clockSession([
+        { action: 'start', ...sent(utcTime(4, 55)) },
+        { action: 'meter', ...sent(utcTime(4, 58), '1300') },
+        { action: 'meter', ...sent(utcTime(5, 2), '1500') },
+        { action: 'stop', ...sent(utcTime(5, 5)) },
+      ]);
+      expect(await settlement.settle(sid)).toBe('already_posted');
+      const lines = await settledLines(sid);
+      expect(lines).toHaveLength(2);
+      const writes = async () =>
+        q(
+          `SELECT (SELECT count(*) FROM session_tariff_segments) AS segments,
+             (SELECT count(*) FROM credit_transactions) AS credit,
+             (SELECT count(*) FROM reconciliation_records) AS records`,
+        );
+      const before = await writes();
+
+      const body = await simulateSession(sid, ['site', 'vn-dong-gia', 'cn-2-khung']);
+      expect(body.source).toMatchObject({
+        kind: 'session',
+        session_id: sid,
+        energy_wh: 800,
+        pricing_clock: clock,
+        start: utcTime(4, 55).toISOString(),
+        end: utcTime(5, 5).toISOString(),
+      });
+      const [station, flat, cn] = body.results;
+      expect(station).toMatchObject({
+        tariff: { kind: 'site', name: 'T31 Site' },
+        energy_total_vnd: 1600,
+        rounding_vnd: 0,
+        time_fee_vnd: 0,
+        total_vnd: 1600,
+        actual_billed_vnd: 1600,
+        diff_vnd: 0,
+        credit_capped_vnd: 0,
+      });
+      expect(station.segments.map(({ price_per_kwh_vnd: _p, ...line }: any) => line)).toEqual(
+        lines,
+      );
+      // Mẫu đồng giá: 800 Wh × 3 858 = 3 086,4 → 3 086; chênh so với số đã trừ.
+      expect(flat).toMatchObject({ energy_total_vnd: 3086, total_vnd: 3086, diff_vnd: 1486 });
+      // Mẫu TQ: cả phiên 11:55–12:05 giờ VN nằm trong khung Peak 06:00–22:00 → một dòng.
+      expect(cn.segments).toEqual([
+        expect.objectContaining({ label: 'Peak', energy_wh: 800, price_per_kwh_vnd: 5455 }),
+      ]);
+      // Chỉ đọc: không thêm dòng nào.
+      expect(await writes()).toEqual(before);
+    },
+  );
+
+  it('TC-SIM-01 phiên giờ CSMS: bảng giá trạm một khung lúc bắt đầu = số đã trừ; mẫu cũng một band lúc bắt đầu', async () => {
+    const at = new Date('2026-03-02T04:00:00Z');
+    await q("UPDATE tariff_periods SET effective_from='2026-01-01'");
+    const sid = await pricingFixture(at, new Date(at.getTime() + 30000), 800, {
+      startRaw: '2026-02-30T04:00:00Z',
+    });
+    expect(await settlement.settle(sid)).toBe('posted');
+    await expectFallback(sid, 'tariff_clock_invalid_timestamp', new Date(at.getTime() + 30000));
+    const body = await simulateSession(sid, ['site', 'vn-3-khung']);
+    expect(body.source.pricing_clock).toBe('csms');
+    const [station, vn] = body.results;
+    expect(station).toMatchObject({ diff_vnd: 0, total_vnd: station.actual_billed_vnd });
+    expect(station.segments.map(({ price_per_kwh_vnd: _p, ...line }: any) => line)).toEqual(
+      await settledLines(sid),
+    );
+    // 2026-03-02 (thứ Hai) 11:00 giờ VN: khung "Cao điểm" 09:30–11:30, cả phiên một dòng.
+    expect(vn.segments).toEqual([
+      expect.objectContaining({ label: 'Cao điểm', energy_wh: 800, price_per_kwh_vnd: 4298 }),
+    ]);
+    expect(vn.energy_total_vnd).toBe(3438);
+  });
+
   it('T101 verifies all samples in one MeterValues frame regardless of array order', async () => {
     const sid = await observedStart();
     const from = new Date(startTimestamp).getTime();
@@ -3792,4 +3908,1318 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
       ).toHaveLength(0);
     },
   );
+  async function managementBooking(ageSeconds = 0) {
+    return (
+      await q(
+        `INSERT INTO reservations(driver_id,connector_id,vehicle_id,hold_mode,created_at,expires_at)
+      VALUES($1,$2,$3,'reserve_now',now()-$4*interval '1 second',now()+interval '4 minutes') RETURNING *`,
+        [driver, connector, vehicle, ageSeconds],
+      )
+    )[0];
+  }
+  async function managementHttp() {
+    const { createServer } = await import('node:http');
+    const { SignJWT } = await import('jose');
+    const { createOperatorApiListener } = await import('../src/operator-api/operator-api.http.js');
+    const DEFAULT_THRESHOLDS = { staleAfterMs: 600000, offlineAfterMs: 900000 };
+    const secret = randomBytes(32),
+      issuer = 'booking-test',
+      audience = 'booking-test';
+    const userId = await operator();
+    const assignment = (
+      await q(
+        'UPDATE operator_staff SET site_id=(SELECT id FROM sites LIMIT 1) WHERE user_id=$1 RETURNING operator_id::text,site_id::text',
+        [userId],
+      )
+    )[0];
+    const op = {
+      userId: String(userId),
+      operatorId: assignment.operator_id,
+      siteId: assignment.site_id,
+    };
+    const tokens = async (id: number, role: string, operatorId?: string) =>
+      new SignJWT({ role, ...(operatorId ? { operator_id: operatorId } : {}) })
+        .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+        .setSubject(String(id))
+        .setIssuedAt()
+        .setExpirationTime('10m')
+        .setIssuer(issuer)
+        .setAudience(audience)
+        .sign(secret);
+    const http = createServer(
+      createOperatorApiListener(db, { secret, issuer, audience }, undefined, undefined, undefined, {
+        registry,
+        thresholds: DEFAULT_THRESHOLDS,
+      }),
+    );
+    await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+    const base = 'http://127.0.0.1:' + (http.address() as { port: number }).port + '/api/';
+    return {
+      op,
+      adminToken: await tokens(admin, 'admin'),
+      opToken: await tokens(Number(op.userId), 'operator_staff', op.operatorId),
+      get: (path: string, token?: string, init: RequestInit = {}) =>
+        fetch(base + path, {
+          ...init,
+          headers: {
+            ...(token ? { Authorization: 'Bearer ' + token } : {}),
+            'Content-Type': 'application/json',
+            ...init.headers,
+          },
+        }),
+      close: () => new Promise<void>((resolve) => http.close(() => resolve())),
+    };
+  }
+  it('booking management HTTP authentication, exact scope, strict filters and note isolation', async () => {
+    const booking = await managementBooking();
+    const h = await managementHttp();
+    const path = 'operator/v1/reservations/' + booking.reservation_no;
+    try {
+      expect((await h.get(path + '?invalid=1')).status).toBe(401);
+      expect((await h.get(path, h.adminToken)).status).toBe(403);
+      expect((await h.get('admin/v1/reservations/2147483648', h.adminToken)).status).toBe(400);
+      for (const query of [
+        'status=active&status=active',
+        'date_from=2026-02-30',
+        'page_size=101',
+        'driver_id=abc',
+      ])
+        expect((await h.get('operator/v1/reservations?' + query, h.opToken)).status).toBe(400);
+      expect((await h.get(path, h.opToken)).status).toBe(200);
+      const snapshot = async () => ({
+        booking: await q(
+          'SELECT status,updated_at,expires_at,status_occurred_at FROM reservations WHERE id=$1',
+          [booking.id],
+        ),
+        accounts: await q('SELECT * FROM credit_accounts ORDER BY id'),
+        fees: await q('SELECT * FROM credit_transactions ORDER BY id'),
+      });
+      const before = await snapshot();
+      const patch = {
+        method: 'PATCH',
+        body: JSON.stringify({ operational_note: 'staff-private-note', note_version: 0 }),
+      };
+      expect((await h.get(path, h.opToken, patch)).status).toBe(200);
+      expect((await h.get(path, h.opToken, patch)).status).toBe(409);
+      expect(await snapshot()).toEqual(before);
+      expect(
+        await q('SELECT actor_id,note FROM reservation_actions WHERE reservation_id=$1', [
+          booking.id,
+        ]),
+      ).toEqual([{ actor_id: h.op.userId, note: 'staff-private-note' }]);
+      expect(
+        (
+          await h.get(path, h.opToken, {
+            method: 'PATCH',
+            body: JSON.stringify({
+              operational_note: 'forbidden',
+              note_version: 1,
+              status: 'voided',
+            }),
+          })
+        ).status,
+      ).toBe(400);
+      expect(await snapshot()).toEqual(before);
+      const detail = await service.reservations.read(
+        String(driver),
+        String(booking.reservation_no),
+        null,
+      );
+      expect(detail.vehicle).toMatchObject({ id: String(vehicle) });
+      expect(detail.sessions).toEqual([]);
+      expect(detail.fee_transactions).toEqual([]);
+      const serialized = JSON.stringify(detail);
+      for (const value of [
+        'staff-private-note',
+        'operational_note',
+        'management_actions',
+        'id_tag',
+        'password',
+        'latitude',
+        'longitude',
+        'pin',
+      ])
+        expect(serialized).not.toContain(value);
+      const cleared = await h.get(path, h.opToken, {
+        method: 'PATCH',
+        body: JSON.stringify({ operational_note: '   ', note_version: 1 }),
+      });
+      expect(cleared.status).toBe(200);
+      expect(await cleared.json()).toMatchObject({ operational_note: null, note_version: 2 });
+      expect(await snapshot()).toEqual(before);
+      expect(
+        await q('SELECT note FROM reservation_actions WHERE reservation_id=$1 ORDER BY id', [
+          booking.id,
+        ]),
+      ).toEqual([{ note: 'staff-private-note' }, { note: null }]);
+      await q("UPDATE users SET account_status='suspended' WHERE id=$1", [h.op.userId]);
+      expect((await h.get(path, h.opToken)).status).toBe(403);
+      await q("UPDATE users SET account_status='active' WHERE id=$1", [h.op.userId]);
+      const foreign = (
+        await q(
+          "INSERT INTO sites(site_code,site_name,operator_id) SELECT 'OTHER','Other',operator_id FROM sites LIMIT 1 RETURNING id",
+        )
+      )[0];
+      await q('UPDATE operator_staff SET site_id=$1 WHERE user_id=$2', [foreign.id, h.op.userId]);
+      expect((await h.get(path, h.opToken)).status).toBe(404);
+      expect((await h.get(path, h.adminToken)).status).toBe(403);
+      expect(
+        (await h.get('admin/v1/reservations/' + booking.reservation_no, h.adminToken)).status,
+      ).toBe(200);
+    } finally {
+      await h.close();
+    }
+  });
+  it('booking management ICT date filters cross UTC 17:00 and legacy detail stays honest', async () => {
+    const b = await managementBooking();
+    const h = await managementHttp();
+    try {
+      await q(
+        "UPDATE reservations SET created_at='2026-11-01T16:59:59Z',expires_at='2026-11-01T17:20:00Z',vehicle_id=NULL,history_complete=false WHERE id=$1",
+        [b.id],
+      );
+      const list = async () =>
+        (await (
+          await h.get('admin/v1/reservations?date_from=2026-11-02&date_to=2026-11-02', h.adminToken)
+        ).json()) as { total: number };
+      expect((await list()).total).toBe(0);
+      await q("UPDATE reservations SET created_at='2026-11-01T17:00:00Z' WHERE id=$1", [b.id]);
+      expect((await list()).total).toBe(1);
+      expect(
+        await service.reservations.read(String(driver), String(b.reservation_no), null),
+      ).toMatchObject({ vehicle: null, history_complete: false });
+    } finally {
+      await h.close();
+    }
+  });
+  async function operatorCancel(
+    h: Awaited<ReturnType<typeof managementHttp>>,
+    number: number,
+    key = 'operator-cancel',
+    reason = 'Charger maintenance',
+  ) {
+    return h.get('operator/v1/reservations/' + number + '/cancel', h.opToken, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': key },
+      body: JSON.stringify({ reason }),
+    });
+  }
+  function correlatedCancel() {
+    let calls = 0;
+    client.handle('DataTransfer', async ({ params }) => {
+      calls++;
+      const data = JSON.parse(params!.data);
+      return {
+        status: 'Accepted',
+        data: JSON.stringify({ ...data, outcome: 'cancelled', at: Date.now() }),
+      };
+    });
+    return () => calls;
+  }
+  it.each([30, 120])(
+    'booking management operator cancellation at %s seconds is free, durable and idempotent; admin stays 405',
+    async (age) => {
+      const b = await managementBooking(age),
+        h = await managementHttp(),
+        calls = correlatedCancel();
+      try {
+        const path = 'admin/v1/reservations/' + b.reservation_no + '/cancel';
+        expect((await h.get(path, h.adminToken, { method: 'POST', body: '{}' })).status).toBe(405);
+        const response = await operatorCancel(h, b.reservation_no);
+        expect(response.status).toBe(202);
+        const first = (await response.json()) as { outcome: string; action: { id: string } };
+        expect(first).toMatchObject({
+          outcome: 'cancelled',
+          action: { cause: 'operator', reason: 'Charger maintenance', result: 'cancelled' },
+        });
+        expect(await (await operatorCancel(h, b.reservation_no)).json()).toEqual(first);
+        expect(calls()).toBe(1);
+        expect(
+          (await operatorCancel(h, b.reservation_no, 'operator-cancel', 'different')).status,
+        ).toBe(409);
+        expect((await operatorCancel(h, b.reservation_no, 'another-key', 'different')).status).toBe(
+          409,
+        );
+        expect((await operatorCancel(h, b.reservation_no, 'another-key')).status).toBe(409);
+        const detail = await service.reservations.read(
+          String(driver),
+          String(b.reservation_no),
+          null,
+        );
+        expect(detail).toMatchObject({
+          status: 'voided',
+          held_vnd: 0,
+          fee_vnd: '0',
+          cancellation: { cause: 'operator', result: 'cancelled' },
+        });
+        expect(JSON.stringify(detail)).not.toContain(h.op.userId + '"actor_id');
+        expect(detail.timeline).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              event: 'cancellation_requested',
+              cancellation: expect.objectContaining({
+                cause: 'operator',
+                message_code: 'operator_cancellation_cancelled',
+              }),
+            }),
+          ]),
+        );
+        expect(
+          await q('SELECT * FROM credit_transactions WHERE reservation_id=$1', [b.id]),
+        ).toEqual([]);
+        expect(await q('SELECT * FROM reservation_actions')).toEqual([]);
+        const cp = Number((await q('SELECT id FROM charge_points LIMIT 1'))[0].id);
+        const event = JSON.stringify({
+          gun: 1,
+          number: b.reservation_no,
+          outcome: 'cancelled',
+          cancelActionId: first.action.id,
+          at: Date.now(),
+        });
+        await service.reservations.receipt(cp, event);
+        await service.reservations.receipt(cp, event);
+        expect(
+          (await service.reservations.read(String(driver), String(b.reservation_no), null)).fee_vnd,
+        ).toBe('0');
+      } finally {
+        await h.close();
+      }
+    },
+  );
+  it('booking management operator cancel guard precedes body/key validation and respects current site', async () => {
+    const b = await managementBooking(),
+      h = await managementHttp(),
+      calls = correlatedCancel();
+    const path = 'operator/v1/reservations/' + b.reservation_no + '/cancel';
+    try {
+      expect((await h.get(path, undefined, { method: 'POST', body: 'bad' })).status).toBe(401);
+      expect((await h.get(path, h.adminToken, { method: 'POST', body: 'bad' })).status).toBe(403);
+      for (const body of [
+        '{}',
+        '{"reason":" "}',
+        '{"reason":1}',
+        '{"reason":"x","status":"voided"}',
+        'bad',
+      ])
+        expect(
+          (
+            await h.get(path, h.opToken, {
+              method: 'POST',
+              headers: { 'Idempotency-Key': 'valid' },
+              body,
+            })
+          ).status,
+        ).toBe(400);
+      for (const key of [undefined, 'bad key', 'x'.repeat(129)])
+        expect(
+          (
+            await h.get(path, h.opToken, {
+              method: 'POST',
+              headers: key ? { 'Idempotency-Key': key } : {},
+              body: '{"reason":"x"}',
+            })
+          ).status,
+        ).toBe(400);
+      expect((await operatorCancel(h, 2147483648)).status).toBe(400);
+      expect((await operatorCancel(h, 2147483647)).status).toBe(404);
+      const site = (
+        await q(
+          "INSERT INTO sites(site_code,site_name,operator_id) SELECT 'CANCEL-OTHER','Other',operator_id FROM sites LIMIT 1 RETURNING id",
+        )
+      )[0];
+      await q('UPDATE operator_staff SET site_id=$1 WHERE user_id=$2', [site.id, h.op.userId]);
+      expect(
+        (await h.get(path + '?bad=1', h.opToken, { method: 'POST', body: 'bad' })).status,
+      ).toBe(404);
+      expect(calls()).toBe(0);
+    } finally {
+      await h.close();
+    }
+  });
+  it.each(['bare', 'malformed', 'wrong-id', 'timeout'])(
+    'booking management operator %s response stays unknown; delayed generic driver receipt cannot claim operator origin',
+    async (mode) => {
+      const b = await managementBooking(120),
+        h = await managementHttp();
+      let calls = 0;
+      client.handle('DataTransfer', async ({ params }) => {
+        calls++;
+        const data = JSON.parse(params!.data);
+        if (mode === 'timeout') throw new Error('transport uncertain');
+        if (mode === 'malformed') return { status: 'Accepted', data: 'bad' };
+        if (mode === 'wrong-id')
+          return {
+            status: 'Accepted',
+            data: JSON.stringify({
+              ...data,
+              actionId: 'wrong',
+              outcome: 'cancelled',
+              at: Date.now(),
+            }),
+          };
+        return { status: 'Accepted' };
+      });
+      try {
+        const result = (await (await operatorCancel(h, b.reservation_no)).json()) as {
+          outcome: string;
+          action: { id: string };
+        };
+        expect(result.outcome).toBe('unknown');
+        expect((await operatorCancel(h, b.reservation_no, 'second')).status).toBe(409);
+        expect(await (await operatorCancel(h, b.reservation_no)).json()).toEqual(result);
+        expect(calls).toBe(1);
+        await expect(
+          service.reservations.cancel(String(driver), String(b.reservation_no)),
+        ).rejects.toMatchObject({ status: 409 });
+        const cp = Number((await q('SELECT id FROM charge_points LIMIT 1'))[0].id);
+        expect(
+          await service.reservations.receipt(
+            cp,
+            JSON.stringify({
+              gun: 1,
+              number: b.reservation_no,
+              outcome: 'cancelled',
+              at: Date.now(),
+            }),
+          ),
+        ).toBe(false);
+        expect(
+          (await service.reservations.read(String(driver), String(b.reservation_no), null))
+            .held_vnd,
+        ).toBe(20000);
+        await q(
+          "UPDATE reservations SET created_at=now()-interval '16 minutes',expires_at=now()-interval '1 minute' WHERE id=$1",
+          [b.id],
+        );
+        expect(await service.reservations.sweepExpired()).toBe(1);
+        expect(await service.reservations.sweepExpired()).toBe(0);
+        expect(
+          await service.reservations.read(String(driver), String(b.reservation_no), null),
+        ).toMatchObject({
+          status: 'voided',
+          fee_vnd: '0',
+          expiry_reason: 'operator_cancel_unconfirmed_expiry',
+          cancellation: { result: 'expired_unconfirmed' },
+        });
+        expect(calls).toBe(1);
+      } finally {
+        await h.close();
+      }
+    },
+  );
+  it.each(['Rejected', 'UnknownVendorId', 'UnknownMessageId', 'offline'])(
+    'booking management operator %s can retry only with a new key; rejection never waives normal no-show',
+    async (mode) => {
+      const b = await managementBooking(120),
+        h = await managementHttp();
+      let calls = 0;
+      client.handle('DataTransfer', async () => {
+        calls++;
+        return { status: mode };
+      });
+      try {
+        if (mode === 'offline') {
+          await client.close({ force: true });
+          await until(async () => !registry.get('T31-CP'));
+        }
+        const result = (await (await operatorCancel(h, b.reservation_no)).json()) as {
+          outcome: string;
+          action: { id: string };
+        };
+        expect(result.outcome).toBe(mode === 'offline' ? 'offline' : 'rejected');
+        expect(await (await operatorCancel(h, b.reservation_no)).json()).toEqual(result);
+        expect(calls).toBe(mode === 'offline' ? 0 : 1);
+        expect((await operatorCancel(h, b.reservation_no, 'retry')).status).toBe(202);
+        expect(calls).toBe(mode === 'offline' ? 0 : 2);
+        await q(
+          "UPDATE reservations SET created_at=now()-interval '16 minutes',expires_at=now()-interval '1 minute' WHERE id=$1",
+          [b.id],
+        );
+        expect(await service.reservations.sweepExpired()).toBe(0);
+        const cp = Number((await q('SELECT id FROM charge_points LIMIT 1'))[0].id);
+        await service.reservations.receipt(
+          cp,
+          JSON.stringify({ gun: 1, number: b.reservation_no, outcome: 'absent', at: Date.now() }),
+        );
+        expect(
+          (await service.reservations.read(String(driver), String(b.reservation_no), null)).fee_vnd,
+        ).toBe('20000');
+        expect((await operatorCancel(h, b.reservation_no, 'terminal')).status).toBe(409);
+      } finally {
+        await h.close();
+      }
+    },
+  );
+  it.each([30, 120])(
+    'booking management driver cancellation at %s seconds preserves fees with a slow charge point clock',
+    async (age) => {
+      const b = await managementBooking(age),
+        h = await managementHttp(),
+        calls = correlatedCancel();
+      let driverCalls = 0;
+      client.handle('CancelReservation', async () => {
+        driverCalls++;
+        return { status: 'Accepted' };
+      });
+      try {
+        expect(
+          await service.reservations.cancel(String(driver), String(b.reservation_no)),
+        ).toMatchObject({ outcome: 'cancel_accepted' });
+        await service.reservations.cancel(String(driver), String(b.reservation_no));
+        expect(driverCalls).toBe(1);
+        expect((await operatorCancel(h, b.reservation_no)).status).toBe(409);
+        expect(calls()).toBe(0);
+        const cp = Number((await q('SELECT id FROM charge_points LIMIT 1'))[0].id);
+        const [{ requested_at }] = await q(
+          'SELECT requested_at FROM reservation_cancellations WHERE reservation_id=$1',
+          [b.id],
+        );
+        const receipt = JSON.stringify({
+          gun: 1,
+          number: b.reservation_no,
+          outcome: 'cancelled',
+          at: requested_at.getTime() - 500,
+        });
+        expect(await service.reservations.receipt(cp, receipt)).toBe(true);
+        await service.reservations.receipt(cp, receipt);
+        await q("UPDATE reservations SET expires_at=now()-interval '1 second' WHERE id=$1", [b.id]);
+        expect(await service.reservations.sweepExpired()).toBe(0);
+        expect(
+          (await service.reservations.read(String(driver), String(b.reservation_no), null)).fee_vnd,
+        ).toBe(age === 30 ? '0' : '10000');
+        expect((await operatorCancel(h, b.reservation_no)).status).toBe(409);
+      } finally {
+        await h.close();
+      }
+    },
+  );
+  it.each(['sweep', 'absent'])(
+    'booking management confirmed driver cancellation without a receipt voids without a fee via %s',
+    async (expiry) => {
+      const b = await managementBooking(120);
+      client.handle('CancelReservation', async () => ({ status: 'Accepted' }));
+      expect(
+        await service.reservations.cancel(String(driver), String(b.reservation_no)),
+      ).toMatchObject({ outcome: 'cancel_accepted' });
+      await q("UPDATE reservations SET expires_at=now()-interval '1 second' WHERE id=$1", [b.id]);
+      if (expiry === 'sweep') {
+        expect(await service.reservations.sweepExpired()).toBe(1);
+      } else {
+        const cp = Number((await q('SELECT id FROM charge_points LIMIT 1'))[0].id);
+        expect(
+          await service.reservations.receipt(
+            cp,
+            JSON.stringify({ gun: 1, number: b.reservation_no, outcome: 'absent', at: Date.now() }),
+          ),
+        ).toBe(true);
+      }
+      expect(await service.reservations.sweepExpired()).toBe(0);
+      expect(
+        await service.reservations.read(String(driver), String(b.reservation_no), null),
+      ).toMatchObject({
+        status: 'voided',
+        expiry_reason: 'driver_cancel_receipt_missing',
+        held_vnd: 0,
+        fee_vnd: '0',
+      });
+    },
+  );
+  it('booking management correlated receipt before RPC response wins; later RPC and duplicate evidence cannot regress arrival', async () => {
+    const b = await managementBooking(120),
+      h = await managementHttp();
+    const cp = Number((await q('SELECT id FROM charge_points LIMIT 1'))[0].id);
+    client.handle('DataTransfer', async ({ params }) => {
+      const data = JSON.parse(params!.data);
+      await service.reservations.receipt(
+        cp,
+        JSON.stringify({ gun: 1, number: b.reservation_no, outcome: 'arrived', at: Date.now() }),
+      );
+      return {
+        status: 'Accepted',
+        data: JSON.stringify({ ...data, outcome: 'cancelled', at: Date.now() }),
+      };
+    });
+    try {
+      const reply = (await (await operatorCancel(h, b.reservation_no)).json()) as {
+        outcome: string;
+        action: { id: string };
+      };
+      expect(reply.outcome).toBe('superseded');
+      expect(
+        await service.reservations.read(String(driver), String(b.reservation_no), null),
+      ).toMatchObject({ status: 'fulfilled', fee_vnd: '0' });
+    } finally {
+      await h.close();
+    }
+  });
+  it('booking management operator matching receipt can settle unknown once; wrong gun/id and pre-request evidence cannot', async () => {
+    const b = await managementBooking(120),
+      h = await managementHttp();
+    client.handle('DataTransfer', async () => ({ status: 'Accepted' }));
+    try {
+      const reply = (await (await operatorCancel(h, b.reservation_no)).json()) as {
+        outcome: string;
+        action: { id: string };
+      };
+      const cp = Number((await q('SELECT id FROM charge_points LIMIT 1'))[0].id);
+      const event = {
+        gun: 1,
+        number: b.reservation_no,
+        outcome: 'cancelled',
+        cancelActionId: reply.action.id,
+        at: Date.now(),
+      };
+      expect(await service.reservations.receipt(cp, JSON.stringify({ ...event, gun: 2 }))).toBe(
+        false,
+      );
+      expect(
+        await service.reservations.receipt(
+          cp,
+          JSON.stringify({ ...event, cancelActionId: 'wrong' }),
+        ),
+      ).toBe(false);
+      expect(
+        await service.reservations.receipt(
+          cp,
+          JSON.stringify({ ...event, at: b.created_at.getTime() }),
+        ),
+      ).toBe(false);
+      expect(await service.reservations.receipt(cp, JSON.stringify(event))).toBe(true);
+      expect(await service.reservations.receipt(cp, JSON.stringify(event))).toBe(true);
+      expect(
+        await service.reservations.read(String(driver), String(b.reservation_no), null),
+      ).toMatchObject({ status: 'voided', fee_vnd: '0', cancellation: { result: 'cancelled' } });
+    } finally {
+      await h.close();
+    }
+  });
+  it.each(['timeout', 'malformed', 'rejected', 'offline', 'early-arrival'])(
+    'reservation ReserveNow %s delivery is durable and never releases an uncertain hold',
+    async (mode) => {
+      const { DriverReservations } = await import('../src/sessions/driver-reservations.js');
+      const connection = registry.get('T31-CP')!;
+      let calls = 0,
+        gets = 0;
+      client.handle('ReserveNow', async () => ({ status: 'Accepted' }));
+      const bookings = new DriverReservations(
+        db,
+        {
+          get: () => {
+            gets++;
+            if (mode === 'offline' && gets > 1) return undefined;
+            return {
+              ...connection,
+              client: {
+                ...connection.client,
+                call: async (method: string, params: unknown) => {
+                  calls++;
+                  const persisted = (await q('SELECT delivery_state FROM reservations'))[0];
+                  expect(persisted.delivery_state).toBe('pending_dispatch');
+                  await connection.client.call(method, params);
+                  if (mode === 'timeout') throw new Error('accepted device; response lost');
+                  if (mode === 'malformed') return {};
+                  if (mode === 'rejected') return { status: 'Rejected' };
+                  if (mode === 'early-arrival') {
+                    const number = (params as { reservationId: number }).reservationId;
+                    await service.reservations.receipt(
+                      connection.chargePointId,
+                      JSON.stringify({ gun: 1, number, outcome: 'arrived', at: Date.now() }),
+                    );
+                    return { status: 'Rejected' };
+                  }
+                  return { status: 'Accepted' };
+                },
+              },
+            };
+          },
+        } as unknown as ConnectionRegistry,
+        policy.stationStaleAfterMs,
+      );
+      const site = String((await q('SELECT site_id FROM charge_points LIMIT 1'))[0].site_id);
+      const create = () =>
+        bookings.create(String(driver), String(connector), String(vehicle), site, 480);
+      if (['rejected', 'offline'].includes(mode)) {
+        await expect(create()).rejects.toMatchObject({ status: 409 });
+        expect((await q('SELECT status FROM reservations'))[0].status).toBe('voided');
+      } else {
+        const result = await create();
+        expect(result.held_vnd).toBe(mode === 'early-arrival' ? 0 : 20000);
+        if (mode !== 'early-arrival') {
+          expect(result.outcome).toBe('delivery_unknown');
+          await expect(create()).rejects.toMatchObject({ status: 409 });
+          expect(await service.reservations.sweepExpired()).toBe(0);
+          const detail = await service.reservations.read(
+            String(driver),
+            String(result.reservation_no),
+            null,
+          );
+          expect(detail).toMatchObject({
+            status: 'active',
+            delivery_state: 'unknown',
+            held_vnd: 20000,
+          });
+          expect(JSON.stringify(detail)).not.toContain(result.pin);
+          await q(
+            "UPDATE reservations SET created_at=now()-interval '16 minutes',expires_at=now()-interval '1 minute' WHERE reservation_no=$1",
+            [result.reservation_no],
+          );
+          expect(
+            await new DriverReservations(db, registry, policy.stationStaleAfterMs).sweepExpired(),
+          ).toBe(1);
+          expect(
+            await service.reservations.read(String(driver), String(result.reservation_no), null),
+          ).toMatchObject({
+            status: 'voided',
+            fee_vnd: '0',
+            expiry_reason: 'reserve_unconfirmed_expiry',
+          });
+        } else expect((await q('SELECT status FROM reservations'))[0].status).toBe('fulfilled');
+      }
+      expect(calls).toBe(mode === 'offline' ? 0 : 1);
+    },
+  );
+  it('reservation pending dispatch crash expires without no-show fee and duplicate receipt cannot charge', async () => {
+    const b = await managementBooking(120);
+    await q(
+      "UPDATE reservations SET delivery_state='pending_dispatch',created_at=now()-interval '16 minutes',expires_at=now()-interval '1 minute' WHERE id=$1",
+      [b.id],
+    );
+    const cp = Number((await q('SELECT id FROM charge_points LIMIT 1'))[0].id);
+    const receipt = JSON.stringify({
+      gun: 1,
+      number: b.reservation_no,
+      outcome: 'absent',
+      at: Date.now(),
+    });
+    await service.reservations.receipt(cp, receipt);
+    await service.reservations.receipt(cp, receipt);
+    expect(
+      await service.reservations.read(String(driver), String(b.reservation_no), null),
+    ).toMatchObject({
+      status: 'voided',
+      fee_vnd: '0',
+      expiry_reason: 'reserve_unconfirmed_expiry',
+    });
+  });
+  it.each(['Accepted', 'timeout'])(
+    'reservation sweep during delayed ReserveNow %s returns actual terminal outcome',
+    async (reply) => {
+      const { DriverReservations } = await import('../src/sessions/driver-reservations.js');
+      const connection = registry.get('T31-CP')!;
+      const bookings = new DriverReservations(
+        db,
+        {
+          get: () => ({
+            ...connection,
+            client: {
+              ...connection.client,
+              call: async () => {
+                await q(
+                  "UPDATE reservations SET created_at=now()-interval '16 minutes',expires_at=now()-interval '1 minute'",
+                );
+                expect(await service.reservations.sweepExpired()).toBe(1);
+                if (reply === 'timeout') throw new Error('lost response');
+                return { status: 'Accepted' };
+              },
+            },
+          }),
+        } as unknown as ConnectionRegistry,
+        policy.stationStaleAfterMs,
+      );
+      const site = String((await q('SELECT site_id FROM charge_points LIMIT 1'))[0].site_id);
+      const result = await bookings.create(
+        String(driver),
+        String(connector),
+        String(vehicle),
+        site,
+        480,
+      );
+      expect(result).toMatchObject({ status: 'voided', outcome: 'voided', held_vnd: 0 });
+      expect(
+        (await service.reservations.read(String(driver), String(result.reservation_no), null))
+          .status,
+      ).toBe('voided');
+    },
+  );
+  it('booking management driver detail list events and cancel response never leak freeform staff reason or actor', async () => {
+    const b = await managementBooking(120),
+      h = await managementHttp();
+    const reason = 'Private staff contact STAFF-SECRET-PII';
+    correlatedCancel();
+    try {
+      expect((await operatorCancel(h, b.reservation_no, 'privacy', reason)).status).toBe(202);
+      const detail = await service.reservations.read(
+        String(driver),
+        String(b.reservation_no),
+        null,
+      );
+      const list = await service.reservations.list(String(driver), new URLSearchParams());
+      const events = await service.reservations.collection(
+        String(driver),
+        String(b.reservation_no),
+        'events',
+        new URLSearchParams(),
+      );
+      for (const projection of [detail, list, events]) {
+        expect(JSON.stringify(projection)).not.toContain(reason);
+        expect(JSON.stringify(projection)).not.toContain('actor_id');
+        expect(JSON.stringify(projection)).not.toContain('"reason"');
+      }
+      expect(detail.cancellation).toMatchObject({
+        cause: 'operator',
+        result: 'cancelled',
+        message_code: 'operator_cancellation_cancelled',
+      });
+      const staff = await (
+        await h.get('operator/v1/reservations/' + b.reservation_no, h.opToken)
+      ).json();
+      expect(staff).toMatchObject({ cancellation: { reason } });
+    } finally {
+      await h.close();
+    }
+  });
+  it('booking management mutation rechecks current operator assignment and locked account inside transaction', async () => {
+    const { requestCancellation } = await import('../src/sessions/reservation-cancellation.js');
+    const b = await managementBooking(),
+      h = await managementHttp(),
+      calls = correlatedCancel();
+    const input = {
+      cause: 'operator' as const,
+      actor: h.op.userId,
+      number: String(b.reservation_no),
+      reason: 'maintenance',
+      key: 'current',
+      operatorId: h.op.operatorId,
+      siteId: h.op.siteId,
+    };
+    try {
+      await q("UPDATE users SET account_status='suspended' WHERE id=$1", [h.op.userId]);
+      await expect(requestCancellation(db, registry, input)).rejects.toMatchObject({ status: 403 });
+      await q("UPDATE users SET account_status='active' WHERE id=$1", [h.op.userId]);
+      const site = (
+        await q(
+          "INSERT INTO sites(site_code,site_name,operator_id) SELECT 'MOVED','Moved',operator_id FROM sites LIMIT 1 RETURNING id",
+        )
+      )[0];
+      await q('UPDATE operator_staff SET site_id=$1 WHERE user_id=$2', [site.id, h.op.userId]);
+      await expect(requestCancellation(db, registry, input)).rejects.toMatchObject({ status: 404 });
+      expect(await q('SELECT * FROM reservation_cancellations')).toEqual([]);
+      expect(calls()).toBe(0);
+    } finally {
+      await h.close();
+    }
+  });
+  it('booking management concurrent driver request persists intent before RPC and operator loses without an extra dispatch', async () => {
+    const b = await managementBooking(120),
+      h = await managementHttp(),
+      calls = correlatedCancel();
+    let release!: () => void, entered!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const pending = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    client.handle('CancelReservation', async () => {
+      entered();
+      await gate;
+      return { status: 'Accepted' };
+    });
+    try {
+      const driverRequest = service.reservations.cancel(String(driver), String(b.reservation_no));
+      await pending;
+      expect((await operatorCancel(h, b.reservation_no)).status).toBe(409);
+      expect(calls()).toBe(0);
+      release();
+      await driverRequest;
+      expect(await q('SELECT cause FROM reservation_cancellations')).toEqual([{ cause: 'driver' }]);
+    } finally {
+      release();
+      await h.close();
+    }
+  });
+  it('reservation restart recovery processes at most 100 pending rows per tick without RPC', async () => {
+    await q(
+      "INSERT INTO users(email,full_name,role) SELECT 'sweep-'||i||'@test.local','Sweep','driver' FROM generate_series(1,101) i",
+    );
+    await q(
+      "INSERT INTO drivers(user_id,consent_version,consent_given_at) SELECT id,'test',now() FROM users WHERE email LIKE 'sweep-%'",
+    );
+    await q(
+      "INSERT INTO credit_accounts(driver_id,balance_vnd) SELECT id,20000 FROM users WHERE email LIKE 'sweep-%'",
+    );
+    await q(
+      "INSERT INTO charge_points(serial_number,display_code,site_id) SELECT 'SWEEP-'||i,'SWEEP-'||i,st.id FROM sites st CROSS JOIN generate_series(1,101) i",
+    );
+    await q(
+      "INSERT INTO connectors(charge_point_id,connector_no) SELECT id,1 FROM charge_points WHERE serial_number LIKE 'SWEEP-%'",
+    );
+    await q(`INSERT INTO reservations(driver_id,connector_id,hold_mode,created_at,expires_at,delivery_state)
+      SELECT u.id,x.id,'reserve_now',now()-interval '16 minutes',now()-interval '1 minute','pending_dispatch'
+      FROM (SELECT id,row_number() OVER(ORDER BY id) n FROM users WHERE email LIKE 'sweep-%') u
+      JOIN (SELECT x.id,row_number() OVER(ORDER BY x.id) n FROM connectors x JOIN charge_points cp ON cp.id=x.charge_point_id WHERE cp.serial_number LIKE 'SWEEP-%') x USING(n)`);
+    expect(await service.reservations.sweepExpired()).toBe(100);
+    expect((await q("SELECT count(*) AS n FROM reservations WHERE status='active'"))[0].n).toBe(
+      '1',
+    );
+    expect(await service.reservations.sweepExpired()).toBe(1);
+    expect(await service.reservations.sweepExpired()).toBe(0);
+    expect(
+      await q("SELECT * FROM credit_transactions WHERE transaction_type='reservation_fee'"),
+    ).toEqual([]);
+  });
+  it('reservation HTTP uncertain create is 202 with lookup and one-time PIN; retry cannot duplicate', async () => {
+    const { createDriverListener } = await import('../src/driver/driver.http.js');
+    const { createServer } = await import('node:http');
+    const { RoadDiscovery } = await import('../src/driver/road-discovery.js');
+    const { VietmapAdapter } = await import('../src/driver/vietmap.js');
+    const road = new RoadDiscovery(db, new VietmapAdapter());
+    road.route = async () => ({
+      site_id: '1',
+      distance_m: 100,
+      duration_s: 480,
+      geometry: { type: 'LineString', coordinates: [] },
+      traffic_quality: 'unknown',
+      computed_at: new Date().toISOString(),
+      cached: false,
+      quality: 'provider_estimate',
+    });
+    const http = createServer(createDriverListener(db, service, { devAuth: true }, road));
+    await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+    const base =
+      'http://127.0.0.1:' +
+      (http.address() as { port: number }).port +
+      '/api/driver/v1/reservations';
+    const headers = { 'X-Driver-Id': String(driver), 'Content-Type': 'application/json' };
+    let calls = 0;
+    client.handle('ReserveNow', async () => {
+      calls++;
+      throw new Error('delivered; reply unavailable');
+    });
+    try {
+      const body = JSON.stringify({
+        connector_id: String(connector),
+        vehicle_id: String(vehicle),
+        latitude: 10.77,
+        longitude: 106.7,
+        location_consent: true,
+      });
+      const response = await fetch(base, { method: 'POST', headers, body });
+      expect(response.status).toBe(202);
+      const result = (await response.json()) as { reservation_no: number; pin: string };
+      expect(result).toMatchObject({
+        outcome: 'delivery_unknown',
+        delivery_state: 'unknown',
+        held_vnd: 20000,
+        reservation_no: expect.any(Number),
+        expires_at: expect.any(String),
+      });
+      expect(result.pin).toMatch(/^\d{6}$/);
+      expect((await fetch(base, { method: 'POST', headers, body })).status).toBe(409);
+      expect(calls).toBe(1);
+      const detail = await (await fetch(base + '/' + result.reservation_no, { headers })).json();
+      expect(detail).toMatchObject({ status: 'active', held_vnd: 20000 });
+      for (const content of [
+        detail,
+        await q('SELECT to_jsonb(r) AS row FROM reservations r'),
+        await q('SELECT raw FROM ocpp_message_log'),
+      ])
+        expect(JSON.stringify(content)).not.toContain('"' + result.pin + '"');
+    } finally {
+      await new Promise<void>((resolve) => http.close(() => resolve()));
+    }
+  });
+  it('booking management simulator confirms correlated operator cancellation over real OCPP without a fee', async () => {
+    const simModule = '../../../simulator/d1-hmi/station.mjs';
+    const { createStation } = await import(simModule);
+    await client.close({ force: true });
+    await until(async () => !registry.get('T31-CP'));
+    const station = createStation({
+      cpId: 'T31-CP',
+      authPassword: chargePointPassword,
+      csmsUrl: `ws://127.0.0.1:${config.ocppPort}/ocpp`,
+      retryMs: 100,
+    });
+    const h = await managementHttp();
+    try {
+      await station.start();
+      await until(
+        async () =>
+          !!registry.get('T31-CP') &&
+          (await q('SELECT status FROM connectors WHERE id=$1', [connector]))[0].status ===
+            'Available',
+      );
+      const site = String((await q('SELECT site_id FROM charge_points LIMIT 1'))[0].site_id);
+      const booking = await service.reservations.create(
+        String(driver),
+        String(connector),
+        String(vehicle),
+        site,
+        480,
+      );
+      const response = await operatorCancel(h, booking.reservation_no);
+      expect(response.status).toBe(202);
+      expect(await response.json()).toMatchObject({
+        outcome: 'cancelled',
+        action: { result: 'cancelled', cause: 'operator' },
+      });
+      expect(
+        await service.reservations.read(String(driver), String(booking.reservation_no), null),
+      ).toMatchObject({ status: 'voided', fee_vnd: '0', held_vnd: 0 });
+    } finally {
+      await h.close();
+      await station.close();
+    }
+  }, 20000);
+  it('booking management verified QR claim links once; duplicate and new physical sessions persist', async () => {
+    const b = await managementBooking();
+    const cp = Number((await q('SELECT id FROM charge_points LIMIT 1'))[0].id);
+    await service.reservations.receipt(
+      cp,
+      JSON.stringify({ gun: 1, number: b.reservation_no, outcome: 'arrived', at: Date.now() }),
+    );
+    await observedStart('booking-qr');
+    expect(await q('SELECT reservation_id FROM driver_charge_intents')).toEqual([
+      { reservation_id: b.id },
+    ]);
+    expect(await q('SELECT reservation_id FROM sessions')).toEqual([{ reservation_id: b.id }]);
+    const request = { connectorId: 1, idTag: tag, meterStart: 1000, timestamp: startTimestamp };
+    const duplicate = (await client.call('StartTransaction', request)) as { transactionId: number };
+    expect(duplicate.transactionId).toBe(transaction);
+    await client.call('StartTransaction', {
+      ...request,
+      meterStart: 1001,
+      timestamp: new Date(Date.now() + 1000).toISOString(),
+    });
+    expect(await q('SELECT reservation_id FROM sessions ORDER BY id')).toEqual([
+      { reservation_id: b.id },
+      { reservation_id: null },
+    ]);
+    expect(
+      (await service.reservations.read(String(driver), String(b.reservation_no), null)).sessions,
+    ).toHaveLength(1);
+  });
+
+  it('booking management delayed arrival receipt and staff note do not reopen an expired PIN window', async () => {
+    const { updateReservationNote } = await import('../src/operator-api/reservations.js');
+    const b = await managementBooking(300);
+    const cp = Number((await q('SELECT id FROM charge_points LIMIT 1'))[0].id);
+    expect(
+      await service.reservations.receipt(
+        cp,
+        JSON.stringify({
+          gun: 1,
+          number: b.reservation_no,
+          outcome: 'arrived',
+          at: Date.now() - 240000,
+        }),
+      ),
+    ).toBe(true);
+    const before = (await q('SELECT updated_at FROM reservations WHERE id=$1', [b.id]))[0]
+      .updated_at;
+    await updateReservationNote(
+      db,
+      { userId: String(admin), role: 'admin' },
+      String(b.reservation_no),
+      { operational_note: 'checked', note_version: 0 },
+    );
+    expect(
+      (await q('SELECT updated_at FROM reservations WHERE id=$1', [b.id]))[0].updated_at,
+    ).toEqual(before);
+    await observedStart('past-booking-window');
+    expect(await q('SELECT reservation_id FROM driver_charge_intents')).toEqual([
+      { reservation_id: null },
+    ]);
+    expect(await q('SELECT reservation_id FROM sessions')).toEqual([{ reservation_id: null }]);
+    await q(
+      "UPDATE reservations SET status='cancelled_free',updated_at=now()-interval '31 minutes' WHERE id=$1",
+      [b.id],
+    );
+    const cancelled = (await q('SELECT updated_at FROM reservations WHERE id=$1', [b.id]))[0]
+      .updated_at;
+    await updateReservationNote(
+      db,
+      { userId: String(admin), role: 'admin' },
+      String(b.reservation_no),
+      { operational_note: 'reviewed', note_version: 1 },
+    );
+    expect(
+      (await q('SELECT updated_at FROM reservations WHERE id=$1', [b.id]))[0].updated_at,
+    ).toEqual(cancelled);
+  });
+  it('booking management wrong vehicle cannot inherit a fulfilled booking FK', async () => {
+    const b = await managementBooking();
+    await q(
+      "UPDATE reservations SET status='fulfilled',status_occurred_at=now(),vehicle_id=NULL WHERE id=$1",
+      [b.id],
+    );
+    await observedStart('legacy-no-vehicle-claim');
+    expect(await q('SELECT reservation_id FROM driver_charge_intents')).toEqual([
+      { reservation_id: null },
+    ]);
+    expect(await q('SELECT reservation_id FROM sessions')).toEqual([{ reservation_id: null }]);
+  });
+  async function bookingDriverHttp() {
+    const { createDriverListener } = await import('../src/driver/driver.http.js');
+    const { createServer } = await import('node:http');
+    const http = createServer(createDriverListener(db, service, { devAuth: true }));
+    await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+    const base =
+      'http://127.0.0.1:' +
+      (http.address() as { port: number }).port +
+      '/api/driver/v1/reservations';
+    return {
+      get: (path: string, owner = driver) =>
+        fetch(base + path, { headers: { 'X-Driver-Id': String(owner) } }),
+      close: () => new Promise<void>((resolve) => http.close(() => resolve())),
+    };
+  }
+  it('booking management driver and staff lists filter and page totals without breaking legacy items', async () => {
+    for (let i = 0; i < 5; i++)
+      await q(
+        `INSERT INTO reservations(driver_id,connector_id,vehicle_id,hold_mode,status,created_at,expires_at)
+      VALUES($1,$2,$3,'reserve_now',$4,to_timestamp($5),to_timestamp($5)+interval '10 minutes')`,
+        [
+          driver,
+          connector,
+          vehicle,
+          i % 2 ? 'cancelled_late' : 'cancelled_free',
+          Date.parse('2026-11-01T17:00:00Z') / 1000 + i,
+        ],
+      );
+    await q(
+      "INSERT INTO reservations(driver_id,connector_id,hold_mode,status,expires_at) VALUES($1,$2,'reserve_now','voided',now()+interval '10 minutes')",
+      [other, connector],
+    );
+    const d = await bookingDriverHttp(),
+      h = await managementHttp();
+    try {
+      const first = (await (await d.get('?page=1&page_size=2')).json()) as {
+        items: { reservation_no: number; fee_vnd: string }[];
+        total: number;
+        page: number;
+        page_size: number;
+      };
+      const second = (await (await d.get('?page=2&page_size=2')).json()) as typeof first;
+      expect(first).toMatchObject({ total: 5, page: 1, page_size: 2 });
+      expect(second).toMatchObject({ total: 5, page: 2, page_size: 2 });
+      expect(first.items).toHaveLength(2);
+      expect(second.items).toHaveLength(2);
+      expect(
+        new Set([...first.items, ...second.items].map((item) => item.reservation_no)).size,
+      ).toBe(4);
+      expect(first.items.every((item) => typeof item.fee_vnd === 'string')).toBe(true);
+      const filtered = (await (
+        await d.get(
+          '?status=cancelled_free&vehicle_id=' +
+            vehicle +
+            '&date_from=2026-11-02&date_to=2026-11-02&page_size=2&page=2',
+        )
+      ).json()) as typeof first;
+      expect(filtered).toMatchObject({ total: 3, page: 2, page_size: 2 });
+      expect(filtered.items).toHaveLength(1);
+      const staff = (await (
+        await h.get(
+          'admin/v1/reservations?driver_id=' + driver + '&status=cancelled_free&page_size=2&page=2',
+          h.adminToken,
+        )
+      ).json()) as typeof first;
+      expect(staff.total).toBe(3);
+      expect(staff.items).toHaveLength(1);
+      for (const query of [
+        'page=0',
+        'page_size=101',
+        'page=1&page=2',
+        'status=bogus',
+        'date_from=2026-02-30',
+        'date_from=0000-01-01',
+        'vehicle_id=abc',
+        'page=10000&page_size=100',
+      ])
+        expect((await d.get('?' + query)).status).toBe(400);
+      expect(((await (await d.get('?page=100&page_size=2')).json()) as typeof first).items).toEqual(
+        [],
+      );
+    } finally {
+      await d.close();
+      await h.close();
+    }
+  });
+  it('booking management bounded detail previews and collection paging filter totals preserve privacy and scope', async () => {
+    const { updateReservationNote } = await import('../src/operator-api/reservations.js');
+    const b = await managementBooking();
+    const h = await managementHttp(),
+      d = await bookingDriverHttp();
+    try {
+      for (let i = 0; i < 12; i++)
+        await updateReservationNote(
+          db,
+          { userId: String(admin), role: 'admin' },
+          String(b.reservation_no),
+          { operational_note: 'Private note ' + i, note_version: i },
+        );
+      await q("UPDATE reservations SET status='fulfilled' WHERE id=$1", [b.id]);
+      await q(
+        "INSERT INTO connectors(charge_point_id,connector_no,status) SELECT charge_point_id,2,'Available' FROM connectors WHERE connector_no=1",
+      );
+      const detail = (await (
+        await h.get('admin/v1/reservations/' + b.reservation_no, h.adminToken)
+      ).json()) as {
+        timeline: unknown[];
+        management_actions: unknown[];
+        guns: unknown[];
+        collection_pages: Record<string, { total: number }>;
+      };
+      expect(detail.timeline).toHaveLength(10);
+      expect(detail.management_actions).toHaveLength(10);
+      expect(detail.guns).toHaveLength(2);
+      expect(detail.collection_pages.timeline?.total).toBe(14);
+      expect(detail.collection_pages.management_actions?.total).toBe(12);
+      expect(detail.collection_pages.guns?.total).toBe(2);
+      const path = 'admin/v1/reservations/' + b.reservation_no;
+      const page = (await (
+        await h.get(path + '/actions?type=note&page=3&page_size=5', h.adminToken)
+      ).json()) as { items: unknown[]; total: number; page: number };
+      expect(page).toMatchObject({ total: 12, page: 3 });
+      expect(page.items).toHaveLength(2);
+      expect(page.items[0]).toMatchObject({
+        actor_id: String(admin),
+        note: 'Private note 1',
+        recorded_at: expect.any(String),
+      });
+      for (const query of ['type=cancel', 'status=recorded', 'status=accepted'])
+        expect((await h.get(path + '/actions?' + query, h.adminToken)).status).toBe(400);
+      expect((await h.get(path + '/events?type=cancel_accepted', h.adminToken)).status).toBe(400);
+      const events = (await (
+        await h.get(path + '/events?type=note_updated&page=2&page_size=5', h.adminToken)
+      ).json()) as typeof page;
+      expect(events.total).toBe(12);
+      expect(events.items).toHaveLength(5);
+      const fulfilled = (await (
+        await h.get(path + '/events?status=fulfilled', h.adminToken)
+      ).json()) as typeof page;
+      expect(fulfilled.total).toBe(1);
+      const own = '/' + b.reservation_no;
+      const visible = (await (await d.get(own)).json()) as typeof detail;
+      expect(visible.timeline).toHaveLength(2);
+      expect(visible.collection_pages.timeline?.total).toBe(2);
+      expect(visible.management_actions).toBeUndefined();
+      const driverEvents = (await (
+        await d.get(own + '/events?page_size=1&page=2')
+      ).json()) as typeof page;
+      expect(driverEvents.total).toBe(2);
+      expect(driverEvents.items).toHaveLength(1);
+      const guns = (await (
+        await d.get(own + '/connectors?status=Available&page=2&page_size=1')
+      ).json()) as typeof page;
+      expect(guns.total).toBe(2);
+      expect(guns.items).toHaveLength(1);
+      expect((await d.get(own + '/actions?page_size=0')).status).toBe(404);
+      for (const collection of ['events', 'actions', 'transactions', 'sessions', 'connectors']) {
+        expect((await h.get(path + '/' + collection + '?page_size=0')).status).toBe(401);
+        expect((await h.get(path + '/' + collection + '?page_size=0', h.adminToken)).status).toBe(
+          400,
+        );
+        expect((await d.get(own + '/' + collection + '?page_size=0', other)).status).toBe(404);
+      }
+      for (const collection of ['events', 'transactions', 'sessions', 'connectors']) {
+        expect((await d.get(own + '/' + collection + '?page=1&page=2')).status).toBe(400);
+        expect((await d.get(own + '/' + collection + '?type=bad')).status).toBe(400);
+        expect((await d.get(own + '/' + collection + '?date_from=2026-02-30')).status).toBe(400);
+      }
+      expect((await d.get(own + '/transactions?status=active')).status).toBe(400);
+      const foreign = (
+        await q(
+          "INSERT INTO sites(site_code,site_name,operator_id) SELECT 'PAGE-OTHER','Other',operator_id FROM sites LIMIT 1 RETURNING id",
+        )
+      )[0];
+      await q('UPDATE operator_staff SET site_id=$1 WHERE user_id=$2', [foreign.id, h.op.userId]);
+      for (const collection of ['events', 'actions', 'transactions', 'sessions', 'connectors'])
+        expect(
+          (
+            await h.get(
+              'operator/v1/reservations/' + b.reservation_no + '/' + collection + '?page_size=0',
+              h.opToken,
+            )
+          ).status,
+        ).toBe(404);
+    } finally {
+      await d.close();
+      await h.close();
+    }
+  });
+  it('booking management transaction and session collections filter real FK rows with bounded cardinality', async () => {
+    const b = await managementBooking(120);
+    const cp = Number((await q('SELECT id FROM charge_points LIMIT 1'))[0].id);
+    await service.reservations.receipt(
+      cp,
+      JSON.stringify({ gun: 1, number: b.reservation_no, outcome: 'cancelled', at: Date.now() }),
+    );
+    const snapshot = async () => ({
+      booking: await q(
+        'SELECT status,updated_at,expires_at,status_occurred_at FROM reservations WHERE id=$1',
+        [b.id],
+      ),
+      fees: await q('SELECT * FROM credit_transactions WHERE reservation_id=$1', [b.id]),
+      account: await q('SELECT * FROM credit_accounts WHERE driver_id=$1', [driver]),
+    });
+    const before = await snapshot();
+    const { updateReservationNote } = await import('../src/operator-api/reservations.js');
+    await updateReservationNote(
+      db,
+      { userId: String(admin), role: 'admin' },
+      String(b.reservation_no),
+      {
+        operational_note: 'Internal annotation after charged driver cancellation',
+        note_version: 0,
+      },
+    );
+    expect(await snapshot()).toEqual(before);
+    expect(
+      await service.reservations.read(String(driver), String(b.reservation_no), null),
+    ).toMatchObject({ status: 'cancelled_late', fee_vnd: '10000' });
+    const d = await bookingDriverHttp();
+    try {
+      const prefix = '/' + b.reservation_no;
+      const fees = (await (
+        await d.get(prefix + '/transactions?type=reservation_fee&page_size=1')
+      ).json()) as { items: unknown[]; total: number };
+      expect(fees.total).toBe(1);
+      expect(fees.items).toHaveLength(1);
+      expect(
+        ((await (await d.get(prefix + '/transactions?type=refund')).json()) as typeof fees).total,
+      ).toBe(0);
+      expect(
+        ((await (await d.get(prefix + '/transactions?page=2&page_size=1')).json()) as typeof fees)
+          .items,
+      ).toEqual([]);
+      const next = await managementBooking();
+      await service.reservations.receipt(
+        cp,
+        JSON.stringify({ gun: 1, number: next.reservation_no, outcome: 'arrived', at: Date.now() }),
+      );
+      await observedStart('paged-session-claim');
+      const sessions = (await (
+        await d.get('/' + next.reservation_no + '/sessions?type=app_qr&status=active&page_size=1')
+      ).json()) as typeof fees;
+      expect(sessions.total).toBe(1);
+      expect(sessions.items).toHaveLength(1);
+      expect(
+        (
+          (await (
+            await d.get('/' + next.reservation_no + '/sessions?type=rfid')
+          ).json()) as typeof fees
+        ).total,
+      ).toBe(0);
+      expect(
+        (
+          (await (
+            await d.get('/' + next.reservation_no + '/sessions?page=2&page_size=1')
+          ).json()) as typeof fees
+        ).items,
+      ).toEqual([]);
+    } finally {
+      await d.close();
+    }
+  });
 });

@@ -1,4 +1,4 @@
-import { collectionPage, filterSql, sessionFilters } from '../sessions/session-query.js';
+import { collectionPage, filterSql } from '../sessions/session-query.js';
 /**
  * Operator session queues (FE-12, screen 23, UC-OPS-05, WF-03) behind RolesGuard `operator_staff`:
  *   GET  /api/operator/v1/sessions?queue=unattributed|review[&page=1..][&page_size=1..100]
@@ -134,13 +134,13 @@ export async function getOperatorSession(db: Db, sessionId: number, principal: P
 
 export async function listOperatorSessions(db: Db, principal: Principal, query: URLSearchParams) {
   const allowed = ['status', 'payment_mode', 'charge_point_id', 'connector_id', 'from', 'to'];
-  const { page, pageSize } = collectionPage(query, allowed);
+  const { page, pageSize, filters } = collectionPage(query, allowed);
   const params: unknown[] = [principal.operatorId, principal.siteId];
-  const filters = filterSql(sessionFilters(query, [...allowed, 'page', 'page_size']), params);
+  const where = filterSql(filters, params);
   params.push(pageSize, (page - 1) * pageSize);
   const { rows } = await db.$client.query(
     `WITH filtered AS (${ITEM_SQL} WHERE st.operator_id=$1 AND st.id=$2
-      ${filters.length ? 'AND ' + filters.join(' AND ') : ''})
+      ${where.length ? 'AND ' + where.join(' AND ') : ''})
      SELECT totals.total,p.* FROM (SELECT count(*)::text AS total FROM filtered) totals
      LEFT JOIN LATERAL (SELECT * FROM filtered ORDER BY started_at DESC,id::bigint DESC
        LIMIT $${params.length - 1} OFFSET $${params.length}) p ON true

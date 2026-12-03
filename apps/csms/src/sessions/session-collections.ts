@@ -62,12 +62,12 @@ export async function sessionCollection(
     params,
   );
   if (!exists.rowCount) throw new AuthError(404, 'not_found');
-  const { page, pageSize } = collectionPage(q, [...spec.filters]);
+  const { page, pageSize, filters } = collectionPage(q, [...spec.filters]);
   const values: unknown[] = [...params];
   const conditions = ['session_id IN (SELECT id FROM visible)'];
   for (const key of spec.filters) {
-    const value = q.get(key);
-    if (value === null) continue;
+    const value = key === 'from' || key === 'to' ? filters[key] : q.get(key);
+    if (value == null) continue;
     if (key === 'from_status' || key === 'to_status') {
       if (!SESSION_STATUSES.includes(value)) throw new AuthError(400, 'invalid_input');
     } else if (key !== 'from' && key !== 'to' && !/^[A-Za-z][A-Za-z0-9_.-]{0,49}$/.test(value))

@@ -835,6 +835,58 @@ chốt lúc quyết toán (`session_tariff_segments`, `charging_statements`), **
 }
 ```
 
+### 3.9c T234 — Price Simulator (03/12/2026, OpenAPI 0.21.0)
+
+| Endpoint | Role | UC / FR / BR | Trạng thái · người làm | Ghi chú |
+|---|---|---|---|---|
+| `GET /admin/v1/pricing/templates` | admin | T234, BR-P45 | **done** T234 · Khang · `admin-pricing-simulator.ts` | `{fx, templates}`: 7 bảng giá mẫu (`sessions/pricing-templates.json`), tỷ giá tham khảo cố định |
+| `POST /admin/v1/pricing/simulate` | admin | T234, T221, T134, BR-P45, BR-P02 | **done** T234 · Khang · `admin-pricing-simulator.ts` | body `{source, tariffs}` → `{source, results[]}`; chỉ đọc |
+
+**Không có công thức thứ hai.** Phiên thật đi qua `ChargeSettlementService.priceStoppedSession`: cùng
+trục giờ (`pricingTimeline`, đồng hồ `cp` / `cp_offset` / `csms`), cùng chuỗi số đo, cùng
+`splitByWindows`; nguồn bảng giá là tham số (`TariffSource`), mặc định là bảng giá trạm của phiên
+**có** bằng chứng biên — đúng đường quyết toán dùng. Profile đi thẳng `splitByWindows` với hai điểm số đo
+(start, 0) → (end, `energy_wh`) (công suất đều). Route chạy trong transaction `READ ONLY`.
+
+- `source`: đúng một trong `{session_id}` (phiên phải có `charging_statements`, không thì 409
+  `session_not_settled`) hoặc `{profile: {start, end, energy_wh}}` (thời điểm có múi giờ, `end > start`,
+  ≤ 366 ngày, `energy_wh` nguyên dương ≤ 10 000 000).
+- `tariffs`: 1–8 phần tử không trùng, mỗi phần tử là id mẫu hoặc `{site: id}` (bảng giá thật của trạm).
+  Trạm của chính phiên: dùng bằng chứng biên như quyết toán. Trạm khác và mẫu: không dùng bằng chứng
+  biên (gắn với biên của trạm phiên), số đo tại biên nội suy. Đồng hồ `csms`: cả phiên một khung lúc
+  bắt đầu (T134), mẫu cũng vậy.
+- Band của mẫu đặt theo **giờ Việt Nam**, như thể trạm ở VN áp bảng giá đó (để giờ cao điểm so được
+  trên cùng một phiên); `timezone` của mẫu chỉ để hiển thị. `days` xét theo ngày VN; band vắt ngày
+  (22:00–06:00) chỉ được với `days: all`.
+- Mỗi kết quả: `tariff {kind, id, name}` (`id` = id mẫu hoặc `site:<id>`), `segments[]` (cùng hình dạng
+  §3.9b; `amount_vnd` làm tròn riêng từng dòng), `energy_total_vnd` (= `grossOf`, làm tròn một lần),
+  `rounding_vnd`, `time_fee_vnd` (round(số phút thực × `per_minute_vnd`), tách khỏi tiền điện, 0 khi mẫu
+  không có), `total_vnd`. Nguồn phiên thêm `actual_billed_vnd`, `diff_vnd` = `total_vnd −
+  actual_billed_vnd`, `credit_capped_vnd` (như §3.9b): phiên bị kẹp credit có `diff_vnd ≠ 0` kể cả với
+  chính bảng giá trạm.
+- Lỗi: 400 `invalid_input` (mọi body sai, trường lạ) · 401 / 403 (Operator 403) · 404
+  `session_not_found` / `site_not_found` · 409 `session_not_settled` / `tariff_not_priceable` (bảng giá
+  trạm hở hoặc chồng trên khoảng thời gian, kèm `tariff`) · 503 `simulator_unavailable`.
+
+```json
+{
+  "source": { "kind": "profile", "start": "2026-12-02T14:00:00.000Z",
+    "end": "2026-12-03T00:00:00.000Z", "energy_wh": 10000 },
+  "results": [
+    { "tariff": { "kind": "template", "id": "cn-2-khung", "name": "TQ — 2 khung peak / valley" },
+      "segments": [
+        { "label": "Peak", "from": "2026-12-02T14:00:00.000Z", "to": "2026-12-02T15:00:00.000Z",
+          "energy_wh": 1000, "price_per_kwh_vnd": 5455, "amount_vnd": 5455 },
+        { "label": "Valley", "from": "2026-12-02T15:00:00.000Z", "to": "2026-12-02T23:00:00.000Z",
+          "energy_wh": 8000, "price_per_kwh_vnd": 4262, "amount_vnd": 34096 },
+        { "label": "Peak", "from": "2026-12-02T23:00:00.000Z", "to": "2026-12-03T00:00:00.000Z",
+          "energy_wh": 1000, "price_per_kwh_vnd": 5455, "amount_vnd": 5455 }
+      ],
+      "energy_total_vnd": 45006, "rounding_vnd": 0, "time_fee_vnd": 0, "total_vnd": 45006 }
+  ]
+}
+```
+
 ### 3.10 Số liệu
 
 Cập nhật 23/11/2026 theo x-status của YAML sau T108b (#200) và FE-07: đã chạy 9 → 13 (auth +1, giám sát +3).
@@ -865,6 +917,9 @@ Bảng dưới chưa sửa theo dòng này (còn 85 / 42); sửa ở T177.
 02/12 (T177, OpenAPI 0.16.0): `POST /operator/v1/charge-points/{id}/disable` và `…/enable` planned → done.
 Vẫn 86 endpoint; dòng "Biểu giá & khuyến mãi" 8 → 9 (bản QA-29 ở trên), đã chạy 43 → 45, planned 18 → 16.
 
+03/12 (T234, OpenAPI 0.21.0): thêm `GET /admin/v1/pricing/templates` và `POST /admin/v1/pricing/simulate`
+(đã chạy, §3.9c); 86 → 88, đã chạy 45 → 47. Chưa đếm lại các route T221 / T225 trong bảng.
+
 **86 endpoint** (bản 02/12 trước QA-29: 85; trước T209: 83; bản 01/12 trước T189: 81; bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
 công khai — hai route công khai duy nhất), 41 dưới `/api/operator/v1`, 40 dưới `/api/admin/v1`. So
 với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
@@ -882,7 +937,8 @@ với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 | Thẻ RFID | 3 | 3 | 0 | 0 | 0 | 0 |
 | Tổng quan nền tảng | 5 | 0 | 5 | 0 | 0 | 0 |
 | Ngoại lệ thanh toán | 12 | 11 | 0 | 0 | 0 | 1 |
-| **Cộng** | **86** | **45** | **14** | **9** | **2** | **16** |
+| Giả lập giá (T234) | 2 | 2 | 0 | 0 | 0 | 0 |
+| **Cộng** | **88** | **47** | **14** | **9** | **2** | **16** |
 
 ## 4. Doanh thu theo BR-P46
 
@@ -1289,6 +1345,8 @@ sửa test.
 | 82 | `GET /api/admin/v1/operators/{operatorId}/tariffs` | 401 | 403 | 403 | ✓ | implemented (T209) |
 | 83 | `GET /api/admin/v1/operators/{operatorId}/promotions` | 401 | 403 | 403 | ✓ | implemented (T209) |
 | 84 | `PUT /api/operator/v1/tariffs` | 401 | 403 | ✓ | 403 | implemented (QA-29 + T209: chỉ `site_id` của trạm mình) |
+| 85 | `GET /api/admin/v1/pricing/templates` | 401 | 403 | 403 | ✓ | implemented (T234) |
+| 86 | `POST /api/admin/v1/pricing/simulate` | 401 | 403 | 403 | ✓ | implemented (T234) |
 
 T209 (BR-P58): ✓ ở cột `operator_staff` nghĩa là tài khoản **đã được giao trạm**; tài khoản chưa giao
 trạm nhận 403 `site_not_assigned` ở mọi dòng `operator_staff` trừ `/me`. Test NFR-05 vì vậy giao cho
@@ -1358,11 +1416,100 @@ Admin: `POST /admin/v1/users` với `role = operator_staff` bắt buộc `site_i
 - Admin và Operator đọc `GET /{admin|operator}/v1/connectors/{id}/status-history`, `/admin-events`, `/fault-reports`. Trả tối đa 100 mục mới nhất. Operator chỉ đọc được lịch sử súng thuộc cả trạm được giao và đơn vị của tài khoản; ngoài phạm vi trả 404. Báo lỗi theo súng không trả định danh tài xế.
 - `PUT /operator/v1/charge-points/{id}/specs` yêu cầu `reason`, giữ quyền manager. Cùng transaction, ghi lý do, người thao tác và thông số trước/sau vào `connector_admin_events`. Khi đổi kW trụ, lịch sử thể hiện ảnh hưởng trên tất cả súng.
 
+## T238 — booking management and delivery recovery
+
+Driver create persists `delivery_state=pending_dispatch` and the 20000 VND hold
+before ReserveNow. Active Accepted returns 201; an exception, timeout or malformed
+response after dispatch returns 202 `delivery_unknown`, including
+reservation_no/expires_at/held_vnd/outcome and a one-time PIN. Inspect the existing
+reservation instead of blindly creating another. Explicit Rejected, Faulted,
+Occupied or Unavailable, or definitely offline before dispatch, voids/releases.
+No plaintext PIN is persisted or returned by reads/history/logs. A terminal state
+observed during dispatch returns 202 with that actual status/outcome and no PIN.
+
+`delivery_state` and `expiry_reason` are visible in driver/staff lists and detail.
+Existing ChargeRecoveryService runs on bootstrap and every 10 seconds, at most
+100 due rows per tick, using DB time and credit-account then reservation locks;
+locked work can be skipped and retried. It sends no RPC and does not resend
+ReserveNow. Pending/unknown delivery expires voided, releases the hold and charges
+no no-show fee (`reserve_unconfirmed_expiry`). An absent receipt cannot penalize
+an unconfirmed reservation. Legacy rows default accepted, preserving old fees.
+Database state never fabricates physical availability; actual OCPP status still
+controls station discovery.
+
+`POST /api/operator/v1/reservations/{number}/cancel` requires an active Operator
+with exact current operator/site, JSON `{reason}` (trimmed nonempty, <=2000 Unicode
+characters) and `Idempotency-Key` (1–128 ASCII letters/digits/`._:-`). Guard and
+scope precede body/query validation; the mutation transaction rechecks and locks
+the account, operator and current assignment. Wrong scope is 404; wrong role 403;
+missing auth 401. Admin cancellation remains 405, `Allow: OPTIONS`.
+
+The server records actor, operator/driver cause, reason, key and requested_at
+before network dispatch. A dedicated durable cancellation table leaves the
+existing immutable note audit table unchanged. Driver and Operator cancellation
+share one pending-intent constraint: first pending intent wins. Same key replays
+the same action without another RPC; changed payload conflicts. Only definitely
+rejected/offline actions may be retried with a new key. Unknown/accepted driver
+intents keep their origin until evidence; Operator cannot adopt an old driver
+receipt merely because its timestamp is recent.
+
+Operator cancellation requires PowerMe vendor DataTransfer `Cancel` under
+`vn.powerme.reservation`, carrying `{actionId,number,gun}`. Compatible simulator
+or firmware must return Accepted with JSON `{actionId,number,gun,outcome:"cancelled",at}`
+or emit a custom Outcome `{number,gun,outcome:"cancelled",at,cancelActionId}`.
+All identifiers and valid event times must match the durable intent. This is a
+project-owned protocol, not an extra standard OCPP CancelReservation field.
+UnknownVendorId/UnknownMessageId/Rejected is rejection; a bare Accepted, invalid
+evidence or transport failure is unknown. There is no generic-command fallback.
+Unsupported hardware cannot be reported as successfully cancelled.
+
+Confirmed Operator cancellation voids without reservation_fee and releases the
+hold. Rejected/offline requests do not claim physical cancellation or waive normal
+fees. An uncertain/pending Operator request keeps the hold until matching evidence
+or expires_at; at expiry it voids without a fee, with result expired_unconfirmed
+and expiry_reason operator_cancel_unconfirmed_expiry. This is an explicit
+operational no-fee expiry policy, not proof the device cancelled. No endless hold,
+blind resend or refund of settled fees. Arrived evidence can fulfill while an
+intent is pending; terminal states cannot be regressed by late replies/events.
+Driver 60-second grace, late last-five-minute 10000 VND and accepted no-show
+20000 VND rules, ETA and tariff logic remain unchanged.
+
+Driver cancellation summaries/history expose only cause/result/requested_at and
+stable message_code, never freeform staff reason or actor PII. Staff detail/list
+may include the reason. These fields support an **in-app/server message**; UI
+delivery and actual push notification/SDK are not implemented. Alternatives use
+existing station search, with no new ranking.
+
+Staff list filters: status/site_id/driver_id/date_from/date_to. Driver list:
+status/site_id/vehicle_id/date_from/date_to. All lists/collections retain
+`{items,total,page,page_size}`: page default 1, maximum 10000; size default 50,
+1–100; offset <=100000; no repeated/unknown filters. Calendar dates are inclusive
+ICT dates, converted by DB to UTC bounds. Detail arrays remain ten-item previews
+with collection_pages metadata. Separate reads can observe concurrent total changes.
+
+| Collection | Preview | Type filter | Status filter | Date |
+|---|---|---|---|---|
+| events | timeline | created/status_changed/cancellation_requested; staff also note_updated | booking status | occurred_at |
+| actions (staff only) | management_actions | note | none | recorded_at |
+| transactions | fee_transactions | credit transaction enum | none | created_at |
+| sessions | sessions | app_qr/rfid/hmi_password/free_vend | session status | received_started_at |
+| connectors | guns | ccs2/chademo/gbt/type2 | real OCPP status | created_at |
+
+Collections retain bounded paging/date/type filters, status where supported,
+scope-before-filter validation, id DESC (connectors number ASC/id ASC), and actual
+FK associations. Driver /actions is always 404. Legacy vehicle/policy snapshots
+remain nullable and history_complete=false rather than fabricated. Verified QR
+owner/vehicle/connector/session FK and replay/single claim remain intact. No
+credential/PIN/hash/idTag/token/GPS is exposed. Driver fee_vnd stays bigint string;
+management fee_vnd stays integer. Notes only change note/version/time and retain
+their audit, without extending PIN/cooldown deadlines.
+
 ## T222 — session lists and durable status history (03/12/2026)
 
-OpenAPI 0.21.0 is the T222 contract. See [the write audit and research](../tasks/t222-session-history.md).
-All session list date filters use strict RFC3339 timezone instants (year 0001–9999,
-up to 3 fractional digits), inclusive `from`, exclusive `to`, against CSMS `received_started_at`.
+OpenAPI 0.22.0 is the T222 contract. See [the write audit and research](../tasks/t222-session-history.md).
+Session date filters use RFC 3339 timestamps with a timezone, uppercase `T` and `Z`,
+seconds 00–59 and up to 3 fractional digits. The input and normalized UTC year must both be
+0001–9999. List filters use inclusive `from` and exclusive `to` against CSMS `received_started_at`.
 Both supplied with `from >= to` are 400; unknown or duplicate query keys are 400.
 ID combinations with no matching rows return an empty page, not an existence oracle.
 

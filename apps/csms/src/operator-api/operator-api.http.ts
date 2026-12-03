@@ -1,3 +1,14 @@
+import {
+  reservationCollection,
+  type ReservationCollection,
+} from '../sessions/reservation-collections.js';
+import {
+  listReservations,
+  managementReservation,
+  scopedReservation,
+  updateReservationNote,
+} from './reservations.js';
+import { requestCancellation } from '../sessions/reservation-cancellation.js';
 import { sessionCollection, type SessionCollection } from '../sessions/session-collections.js';
 import { stationCommand } from './station-command.js';
 import type { DriverChargingService } from '../sessions/driver-charging.service.js';
@@ -94,6 +105,12 @@ import {
   matchTransactionsRoute,
 } from './admin-transactions.js';
 import { matchRfidRoute, runRfidRoute } from './admin-rfid-cards.js';
+import {
+  listPricingTemplates,
+  matchPricingSimulatorRoute,
+  runPricingSimulation,
+} from './admin-pricing-simulator.js';
+import type { ChargeSettlementService } from '../sessions/charge-settlement.service.js';
 import { matchUsersRoute, searchUsers } from './admin-users.js';
 import { matchVehicleModelsRoute, runVehicleModelsRoute } from './admin-vehicle-models.js';
 import {
@@ -136,6 +153,8 @@ export interface MonitoringDeps {
   registry?: ConnectionRegistry;
   /** BE-44 (WF-05). Missing → onboarding POST routes answer 503 `onboarding_unavailable`. */
   onboarding?: ChargePointOnboardingService;
+  /** T234: Price Simulator dùng đúng đường tính giá của quyết toán. Thiếu → 503 `simulator_unavailable`. */
+  pricing?: ChargeSettlementService;
 }
 
 /** Same thresholds as the Driver API (`loadChargePolicy`): 2 × heartbeat, 900 s. */
@@ -205,6 +224,83 @@ export function createOperatorApiListener(
       return;
     }
     const url = new URL(req.url ?? '', 'http://operator-api.local');
+    const bookingRoute =
+      /^\/api\/(operator|admin)\/v1\/reservations(?:\/([^/]+)(\/(?:cancel|events|actions|transactions|sessions|connectors))?)?$/.exec(
+        url.pathname,
+      );
+    if (bookingRoute) {
+      const principal = await rolesGuard(
+        req,
+        bookingRoute[1] === 'admin' ? 'admin' : 'operator_staff',
+        db,
+        config,
+        driverConfig,
+      );
+      if (principal.role === 'operator_staff') requireSite(principal);
+      const number = bookingRoute[2];
+      if (!number) {
+        allow(req, res, 'GET');
+        if (req.headers['transfer-encoding'] || Number(req.headers['content-length'] ?? 0) > 0)
+          throw new AuthError(400, 'invalid_input');
+        return send(res, 200, await listReservations(db, principal, url.searchParams));
+      }
+      // Scope is checked before query/body validation, including mutation requests.
+      const scoped = await scopedReservation(db, principal, number);
+      if (bookingRoute[3] === '/cancel') {
+        if (principal.role === 'admin') {
+          res.setHeader('Allow', 'OPTIONS');
+          throw new AuthError(405, 'method_not_allowed');
+        }
+        allow(req, res, 'POST');
+        if (url.search) throw new AuthError(400, 'invalid_input');
+        const body = await readJsonObject(req, res);
+        const key = req.headers['idempotency-key'];
+        if (
+          Object.keys(body).some((k) => k !== 'reason') ||
+          typeof body.reason !== 'string' ||
+          !body.reason.trim() ||
+          [...body.reason].length > 2000 ||
+          typeof key !== 'string' ||
+          !/^[A-Za-z0-9._:-]{1,128}$/.test(key) ||
+          req.rawHeaders.filter((v, i) => i % 2 === 0 && v.toLowerCase() === 'idempotency-key')
+            .length !== 1
+        )
+          throw new AuthError(400, 'invalid_input');
+        return send(
+          res,
+          202,
+          await requestCancellation(db, monitoring.registry, {
+            cause: 'operator',
+            actor: principal.userId,
+            operatorId: principal.operatorId,
+            siteId: principal.siteId!,
+            number,
+            reason: body.reason.trim(),
+            key,
+          }),
+        );
+      }
+      if (bookingRoute[3]) {
+        allow(req, res, 'GET');
+        if (req.headers['transfer-encoding'] || Number(req.headers['content-length'] ?? 0) > 0)
+          throw new AuthError(400, 'invalid_input');
+        const kind = bookingRoute[3].slice(1) as ReservationCollection;
+        const result = await reservationCollection(db, scoped.id, kind, url.searchParams, true);
+        return send(res, 200, result);
+      }
+      if (url.search) throw new AuthError(400, 'invalid_input');
+
+      if (req.method === 'PATCH')
+        return send(
+          res,
+          200,
+          await updateReservationNote(db, principal, number, await readJsonObject(req, res)),
+        );
+      allow(req, res, 'GET');
+      if (req.headers['transfer-encoding'] || Number(req.headers['content-length'] ?? 0) > 0)
+        throw new AuthError(400, 'invalid_input');
+      return send(res, 200, await managementReservation(db, principal, number));
+    }
     // WP3/T146: keep RFID method/query/body validation behind the admin guard.
     const rfidRoute = matchRfidRoute(url.pathname);
     if (rfidRoute) {
@@ -603,6 +699,18 @@ export function createOperatorApiListener(
         body,
       );
       return send(res, result.status, result.body);
+    }
+    // T234: Price Simulator — danh mục bảng giá mẫu, giả lập giá (admin-pricing-simulator.ts).
+    const simulatorPricing = surface === 'admin' ? matchPricingSimulatorRoute(rest ?? '') : null;
+    if (simulatorPricing) {
+      allow(req, res, simulatorPricing.methods[0]);
+      if (simulatorPricing.kind === 'templates') return send(res, 200, listPricingTemplates());
+      const reply = await runPricingSimulation(
+        db,
+        monitoring.pricing,
+        await readJsonObject(req, res),
+      );
+      return send(res, reply.status, reply.body);
     }
     // T151: Admin tra phiên, sửa số tiền phiên (admin-sessions.ts).
     const adminSessions = surface === 'admin' ? matchAdminSessionsRoute(rest ?? '') : null;

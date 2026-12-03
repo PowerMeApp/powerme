@@ -322,6 +322,42 @@ describeDb('FE-12 operator session queues (screen 23; UC-OPS-05, F-12, STM-1 #17
       expect((await get(path + '?' + query, tokens['a'])).status).toBe(400);
   });
 
+  it('T222 normalizes equivalent time offsets for lists and status history', async () => {
+    const history = `/sessions/${ids['A2']}/status-history`;
+    const { body } = await get(`/sessions/${ids['A2']}`, tokens['a']);
+    const startedAt = Date.parse(body.started_at);
+    const utc = {
+      from: new Date(startedAt - 60_000).toISOString(),
+      to: new Date(startedAt + 60_000).toISOString(),
+    };
+    const plusSixteen = (at: string) =>
+      new Date(Date.parse(at) + 16 * 3_600_000).toISOString().replace('Z', '+16:00');
+    const offset = { from: plusSixteen(utc.from), to: plusSixteen(utc.to) };
+    await q(
+      `INSERT INTO session_status_history(session_id,from_status,to_status,event,actor,occurred_at)
+      VALUES($1,'active','closed','STOP_TRANSACTION','station',$2)`,
+      [ids['A2'], body.started_at],
+    );
+    for (const path of ['/sessions', history]) {
+      const request = (params: Record<string, string>) =>
+        get(path + '?' + new URLSearchParams(params), tokens['a']);
+      const expected = await request(utc);
+      expect(expected.status).toBe(200);
+      if (path === history) expect(expected.body.total).toBe(1);
+      else
+        expect(expected.body.items).toEqual(
+          expect.arrayContaining([expect.objectContaining({ id: ids['A2'] })]),
+        );
+      expect(await request(offset)).toEqual(expected);
+      for (const from of [
+        '0001-01-01T00:00:00+01:00',
+        '9999-12-31T23:00:00-01:00',
+        '2026-12-01T16:00:00+24:00',
+      ])
+        expect((await request({ from })).status).toBe(400);
+    }
+  });
+
   it('rejects bad queries and bodies (400 / 405 / 415)', async () => {
     for (const path of [
       '/sessions?queue=busy',
