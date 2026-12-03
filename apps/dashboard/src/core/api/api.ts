@@ -25,8 +25,6 @@ import type {
   UserStatusEvent,
   ChargePointLifecycleResult,
   AddSiteChargePointsRequest,
-  AdminSessionDetail,
-  AdminSessionPage,
   CreditCorrectionRequest,
   CreditCorrectionResult,
   AdminSite,
@@ -109,6 +107,10 @@ import type {
   PricingTemplatesResponse,
   SimulatePricingRequest,
   SimulatePricingResponse,
+  SessionDetailView,
+  SessionListQuery,
+  SessionRowPage,
+  SessionStatusHistory,
 } from '@powerme/shared';
 import { loggedOut, tokenRefreshed, type AuthState } from '../auth/authSlice';
 import { env } from '../config/env';
@@ -147,6 +149,34 @@ export const ADMIN_SITE_PAGE_SIZE = 10;
 export const SERIAL_SUGGESTION_SIZE = 10;
 /** Matches shown by the driver picker of screen 30. */
 export const DRIVER_SEARCH_SIZE = 10;
+
+/** T223: rows per page of the "Phiên sạc" lists. */
+export const SESSION_LIST_PAGE_SIZE = 20;
+/** T223: which API a session screen reads. */
+export type SessionScope = 'operator' | 'admin';
+
+/** T223: query string of the session lists (empty values left out, fixed key order). */
+export function sessionListSearch(q: SessionListQuery): string {
+  const p = new URLSearchParams();
+  const keys = [
+    'q',
+    'status',
+    'payment_mode',
+    'site_id',
+    'charge_point_id',
+    'connector_id',
+    'driver_id',
+    'from',
+    'to',
+  ] as const;
+  for (const k of keys) {
+    const v = q[k]?.trim();
+    if (v) p.set(k, v);
+  }
+  p.set('page', String(q.page ?? 1));
+  p.set('page_size', String(q.page_size ?? SESSION_LIST_PAGE_SIZE));
+  return p.toString();
+}
 
 /** Screen 18 map (FE-03c): one request of up to the contract maximum, no pager. */
 export const CHARGE_POINT_MAP_SIZE = 100;
@@ -685,14 +715,12 @@ export const api = createApi({
       }),
       invalidatesTags: ['AdminSite', 'Registry', 'Network', 'AdminSummary'],
     }),
-    // T151: Admin tra phiên và sửa số tiền phiên bằng bút toán bù (contract §3.9a). The key is
-    // generated once per opened form, so a double click or a retry resends the same key.
-    listAdminSessions: b.query<AdminSessionPage, { q: string }>({
-      query: ({ q }) =>
-        q.trim()
-          ? `admin/v1/sessions?${new URLSearchParams({ q: q.trim() })}`
-          : 'admin/v1/sessions',
-      providesTags: ['AdminSession'],
+    // T223: "Phiên sạc" list and detail (Operator: own site, Admin: platform). Filters, status
+    // history and the detail fields of T221 / T222; tagged so screen 23 decisions and T151
+    // corrections refresh them.
+    sessionList: b.query<SessionRowPage, { scope: SessionScope } & SessionListQuery>({
+      query: ({ scope, ...q }) => `${scope}/v1/sessions?${sessionListSearch(q)}`,
+      providesTags: ['Session', 'AdminSession'],
     }),
     // T234: Price Simulator — every amount comes from the CSMS (same path as settlement).
     getPricingTemplates: b.query<PricingTemplatesResponse, void>({
@@ -701,10 +729,16 @@ export const api = createApi({
     simulatePricing: b.mutation<SimulatePricingResponse, SimulatePricingRequest>({
       query: (body) => ({ url: 'admin/v1/pricing/simulate', method: 'POST', body }),
     }),
-    getAdminSession: b.query<AdminSessionDetail, string>({
-      query: (id) => `admin/v1/sessions/${id}`,
-      providesTags: ['AdminSession'],
+    sessionDetail: b.query<SessionDetailView, { scope: SessionScope; id: string }>({
+      query: ({ scope, id }) => `${scope}/v1/sessions/${id}`,
+      providesTags: ['Session', 'AdminSession'],
     }),
+    sessionStatusHistory: b.query<SessionStatusHistory, { scope: SessionScope; id: string }>({
+      query: ({ scope, id }) => `${scope}/v1/sessions/${id}/status-history`,
+      providesTags: ['Session', 'AdminSession'],
+    }),
+    // T151: Admin sửa số tiền phiên bằng bút toán bù (contract §3.9a). The key is generated once
+    // per opened form, so a double click or a retry resends the same key.
     correctSessionCredit: b.mutation<
       CreditCorrectionResult,
       { sessionId: string; idempotencyKey: string } & CreditCorrectionRequest
@@ -1039,8 +1073,10 @@ export const {
   useCreateChargePointModelMutation,
   useUpdateChargePointModelMutation,
   useImportCatalogMutation,
-  useListAdminSessionsQuery,
-  useGetAdminSessionQuery,
+  // T223
+  useSessionListQuery,
+  useSessionDetailQuery,
+  useSessionStatusHistoryQuery,
   useCorrectSessionCreditMutation,
   useAdminVehicleModelsQuery,
   useCreateVehicleModelMutation,

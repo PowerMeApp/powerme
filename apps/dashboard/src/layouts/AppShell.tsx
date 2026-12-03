@@ -202,6 +202,12 @@ export function AppShell() {
                 />
                 <Item
                   to="/operator/sessions"
+                  icon="charging"
+                  label="Phiên sạc"
+                  onNavigate={close}
+                />
+                <Item
+                  to="/operator/session-queue"
                   icon="sessions"
                   label="Phiên cần xử lý"
                   onNavigate={close}
@@ -240,7 +246,7 @@ export function AppShell() {
                     onNavigate={close}
                   />
                 </NavGroup>
-                <Item to="/admin/sessions" icon="sessions" label="Phiên sạc" onNavigate={close} />
+                <Item to="/admin/sessions" icon="charging" label="Phiên sạc" onNavigate={close} />
                 <Item to="/admin/rfid-cards" icon="card" label="Thẻ RFID" onNavigate={close} />
                 <Item to="/admin/vehicle-models" icon="car" label="Mẫu xe" onNavigate={close} />
                 <Item

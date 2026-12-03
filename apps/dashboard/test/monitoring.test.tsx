@@ -111,7 +111,7 @@ describe('Tổng quan vận hành (màn 17)', () => {
     );
     expect(within(queue).getByRole('link', { name: /phiên cần xem lại/ })).toHaveAttribute(
       'href',
-      '/operator/sessions?queue=review',
+      '/operator/session-queue?queue=review',
     );
     expect(within(queue).queryByText(/chưa gắn tài xế/)).toBeNull();
   });

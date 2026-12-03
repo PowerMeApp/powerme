@@ -1,6 +1,7 @@
 /** Navigation icons, from Tabler (outlined, stroke 1.8 like the app's Material outlined set). */
 import {
   IconAlertTriangle,
+  IconBolt,
   IconBox,
   IconChargingPile,
   IconCar,
@@ -25,6 +26,7 @@ const ICONS = {
   plug: IconPlug,
   station: IconChargingPile,
   sessions: IconListCheck,
+  charging: IconBolt,
   revenue: IconReportMoney,
   card: IconCreditCard,
   car: IconCar,

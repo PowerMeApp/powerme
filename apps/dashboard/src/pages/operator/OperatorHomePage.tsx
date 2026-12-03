@@ -48,8 +48,12 @@ export function OperatorHomePage() {
   const queues = s
     ? (
         [
-          [s.sessions_to_review, 'phiên cần xem lại (đối soát)', '/operator/sessions?queue=review'],
-          [s.unattributed_sessions, 'phiên chưa gắn tài xế', '/operator/sessions'],
+          [
+            s.sessions_to_review,
+            'phiên cần xem lại (đối soát)',
+            '/operator/session-queue?queue=review',
+          ],
+          [s.unattributed_sessions, 'phiên chưa gắn tài xế', '/operator/session-queue'],
           [s.uncertain_starts, 'lệnh bắt đầu chưa rõ kết quả', null],
         ] as const
       ).filter(([n]) => n > 0)

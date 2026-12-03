@@ -32,6 +32,9 @@ import { PricingPage } from '../pages/operator/PricingPage';
 import { RevenuePage } from '../pages/operator/RevenuePage';
 import { AssignedStationRedirect, StationPage } from '../pages/operator/StationPage';
 import { RequireRole } from './RequireRole';
+// T223 Phiên sạc (list + detail page, Operator and Admin)
+import { SessionDetailPage } from '../features/sessions/SessionDetailPage';
+import { SessionsPage } from '../pages/operator/SessionsPage';
 
 function RootRedirect() {
   const user = useAppSelector((s) => s.auth.user);
@@ -55,7 +58,10 @@ export const routes: RouteObject[] = [
       { path: 'charge-points/onboard', element: <OnboardingPage /> }, // 19
       { path: 'charge-points/:id', element: <ChargePointDetailPage /> }, // 20
       { path: 'faults', element: <FaultAlertsPage /> }, // 21
-      { path: 'sessions', element: <SessionQueuePage /> }, // 23
+      // T223: "Phiên sạc" list + session page; screen 23 keeps the exception queues.
+      { path: 'sessions', element: <SessionsPage /> },
+      { path: 'sessions/:id', element: <SessionDetailPage scope="operator" /> },
+      { path: 'session-queue', element: <SessionQueuePage /> }, // 23
       { path: 'pricing', element: <PricingPage /> }, // 24
       { path: 'revenue', element: <RevenuePage /> }, // 25
       // Station detail (FE-07): outside Table 5, reached from screens 18, 20 and 25.
@@ -82,7 +88,8 @@ export const routes: RouteObject[] = [
       { path: 'sites', element: <AdminSitesPage /> }, // QA-25 Trạm sạc (nhóm "Trạm & trụ")
       { path: 'sites/:id', element: <AdminSitePage /> }, // T173 trang một trạm
       { path: 'charge-point-models', element: <ChargePointModelsPage /> }, // T173 Model trụ
-      { path: 'sessions', element: <AdminSessionsPage /> }, // T151 Phiên sạc, sửa số tiền phiên
+      { path: 'sessions', element: <AdminSessionsPage /> }, // T151 → T223 Phiên sạc
+      { path: 'sessions/:id', element: <SessionDetailPage scope="admin" /> }, // T223, sửa số tiền phiên
       { path: 'price-simulator', element: <AdminPriceSimulatorPage /> }, // T234 Giả lập giá
       { path: 'rfid-cards', element: <RfidCardsPage /> }, // 30
       { path: 'vehicle-models', element: <VehicleModelsPage /> }, // QA-24

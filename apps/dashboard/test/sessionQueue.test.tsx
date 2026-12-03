@@ -62,7 +62,7 @@ const reviewPage = {
 describe('Phiên cần xử lý (màn 23)', () => {
   it('lists the unattributed queue; free vend can only be closed; nav link', async () => {
     const seen = fakeCsms({ [LIST]: unattributedPage });
-    renderApp('/operator/sessions', session(STAFF));
+    renderApp('/operator/session-queue', session(STAFF));
     const row = within(await screen.findByRole('row', { name: 'Phiên #101' }));
     expect(row.getByText('TAG-1')).toBeInTheDocument();
     expect(row.getByText('2,5 kWh')).toBeInTheDocument();
@@ -91,8 +91,10 @@ describe('Phiên cần xử lý (màn 23)', () => {
     expect(row.getByText(/Súng 1/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Phiên cần xử lý' })).toHaveAttribute(
       'href',
-      '/operator/sessions',
+      '/operator/session-queue',
     );
+    // T223: the session number opens the session page.
+    expect(row.getByRole('link', { name: '#101' })).toHaveAttribute('href', '/operator/sessions/1');
   });
 
   it('assign: shows the selected driver and price before submitting, shows the result and refreshes', async () => {
@@ -110,7 +112,7 @@ describe('Phiên cần xử lý (màn 23)', () => {
         body: { session_id: '1', decision: 'assigned', records_reviewed: 1, settlement: 'posted' },
       },
     });
-    const { user } = renderApp('/operator/sessions', session(STAFF));
+    const { user } = renderApp('/operator/session-queue', session(STAFF));
     const row = within(await screen.findByRole('row', { name: 'Phiên #101' }));
     await user.click(row.getByRole('button', { name: 'Gán tài xế' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Gán phiên #101 cho tài xế' }));
@@ -147,7 +149,7 @@ describe('Phiên cần xử lý (màn 23)', () => {
         body: { error: 'already_resolved', detail: 'x' },
       },
     });
-    const { user } = renderApp('/operator/sessions', session(STAFF));
+    const { user } = renderApp('/operator/session-queue', session(STAFF));
     const row = within(await screen.findByRole('row', { name: 'Phiên #102' }));
     await user.click(row.getByRole('button', { name: 'Đóng' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Đóng phiên #102 không tính tiền' }));
@@ -168,7 +170,7 @@ describe('Phiên cần xử lý (màn 23)', () => {
         body: { session_id: '7', status: 'reconciled', records_reviewed: 1, settlement: 'pending' },
       },
     });
-    const { user } = renderApp('/operator/sessions?queue=review', session(STAFF));
+    const { user } = renderApp('/operator/session-queue?queue=review', session(STAFF));
     expect(await screen.findByRole('button', { name: 'Cần xem lại' })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -202,7 +204,7 @@ describe('Phiên cần xử lý (màn 23)', () => {
         body: { queue: 'review', items: [], total: 0, page: 1, page_size: 10 },
       },
     });
-    const { user } = renderApp('/operator/sessions?queue=review', session(STAFF));
+    const { user } = renderApp('/operator/session-queue?queue=review', session(STAFF));
     expect(await screen.findByText('Không có phiên nào cần xem lại.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Chưa gắn tài xế' }));
     await waitFor(() =>
@@ -225,7 +227,7 @@ describe('Phiên cần xử lý (màn 23)', () => {
         },
       },
     });
-    renderApp('/operator/sessions', session(STAFF));
+    renderApp('/operator/session-queue', session(STAFF));
     const menu = within(screen.getByRole('navigation', { name: 'Vận hành' }));
     expect(await menu.findByLabelText('3 phiên cần xử lý')).toHaveClass('count-badge');
     expect(menu.getByLabelText('2 sự cố đang mở')).toHaveTextContent('2');
