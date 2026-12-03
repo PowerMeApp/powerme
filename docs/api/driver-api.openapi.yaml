@@ -52,22 +52,23 @@ security:
   - bearerAuth: []
 
 paths:
+  /reservations/preview:
+    post:
+      summary: Xem thời gian giữ dự kiến theo ETA đường bộ và biểu giờ của trạm
+      requestBody:
+        $ref: '#/components/requestBodies/ReservationRequest'
+      responses:
+        '200': {description: 'eta_seconds, buffer_minutes, hold_minutes và eligible; chưa giữ tiền hoặc súng.'}
+        '503': {description: Dịch vụ tính ETA chưa khả dụng}
   /reservations:
     post:
-      summary: Giữ súng tương thích trong 15 phút
+      summary: Giữ súng tương thích từ 5 đến 15 phút theo ETA
       requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [vehicle_id, connector_id]
-              properties:
-                vehicle_id: {type: string}
-                connector_id: {type: string}
+        $ref: '#/components/requestBodies/ReservationRequest'
       responses:
-        '201': {description: 'Trụ đã nhận lệnh. Trả reservation_no, expires_at, held_vnd và pin một lần.'}
-        '409': {description: Súng không dùng được hoặc không tương thích (connector_unavailable), tranh chấp đặt chỗ hoặc thiếu tín dụng}
+        '201': {description: 'Trụ đã nhận lệnh. Trả reservation_no, expires_at, held_vnd, eta_seconds, buffer_minutes, hold_minutes, eligible và pin một lần.'}
+        '409': {description: ETA quá xa (reservation_too_far), thiếu biểu giá, súng không sẵn sàng hoặc thiếu tín dụng}
+        '503': {description: Dịch vụ tính ETA chưa khả dụng}
     get:
       summary: Danh sách lượt đặt của tài xế
       parameters:
@@ -1842,6 +1843,20 @@ paths:
           description: 'Method khác GET; header `Allow: GET`, body `{error: method_not_allowed}`'
 
 components:
+  requestBodies:
+    ReservationRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [vehicle_id, connector_id, location_consent, latitude, longitude]
+            properties:
+              vehicle_id: {type: string}
+              connector_id: {type: string}
+              latitude: {type: number, minimum: -90, maximum: 90}
+              longitude: {type: number, minimum: -180, maximum: 180}
+              location_consent: {type: boolean, enum: [true]}
   examples:
     TopUpPending:
       value:
