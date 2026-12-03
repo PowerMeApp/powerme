@@ -323,6 +323,175 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     await db?.$client.end();
   });
 
+  it('reservation offline PIN before expiry releases 20000 after reconnect without a fee', async () => {
+    const { DriverReservations } = await import('../src/sessions/driver-reservations.js');
+    const simModule = '../../../simulator/d1-hmi/station.mjs';
+    const { createStation } = await import(simModule);
+    await client.close({ force: true });
+    await until(async () => !registry.get('T31-CP'));
+    const station = createStation({
+      cpId: 'T31-CP',
+      authPassword: chargePointPassword,
+      csmsUrl: `ws://127.0.0.1:${config.ocppPort}/ocpp`,
+      retryMs: 100,
+    });
+    const bookings = new DriverReservations(db, registry, policy.stationStaleAfterMs, 2);
+    try {
+      await station.start();
+      await until(
+        async () =>
+          !!registry.get('T31-CP') &&
+          (await q('SELECT status FROM connectors WHERE id=$1', [connector]))[0].status ===
+            'Available',
+      );
+      const booking = await bookings.create(
+        String(driver),
+        String(connector),
+        String(vehicle),
+        String((await q('SELECT site_id FROM charge_points LIMIT 1'))[0].site_id),
+        480,
+      );
+      expect(booking.held_vnd).toBe(20000);
+      expect((await station.act('drop', { seconds: 3 })).ok).toBe(true);
+      await until(async () => !registry.get('T31-CP'));
+      expect((await station.act('checkIn', { connector: 1, pin: booking.pin })).ok).toBe(true);
+      expect(
+        (await bookings.read(String(driver), String(booking.reservation_no), null)).held_vnd,
+      ).toBe(20000);
+      await until(
+        async () =>
+          (await bookings.read(String(driver), String(booking.reservation_no), null)).status ===
+          'fulfilled',
+      );
+      expect(Date.now()).toBeGreaterThan(booking.expires_at.getTime());
+      expect(
+        (await bookings.read(String(driver), String(booking.reservation_no), null)).held_vnd,
+      ).toBe(0);
+      expect(
+        await q("SELECT id FROM credit_transactions WHERE transaction_type='reservation_fee'"),
+      ).toHaveLength(0);
+      expect(
+        +(await q('SELECT balance_vnd FROM credit_accounts WHERE driver_id=$1', [driver]))[0]
+          .balance_vnd,
+      ).toBe(200000);
+    } finally {
+      await station.close();
+    }
+  }, 20000);
+  it('T220 reservation on Type 2 accepts a CCS2 model; no-show replay posts exactly one fee', async () => {
+    await q("UPDATE connectors SET connector_type='type2' WHERE id=$1", [connector]);
+    client.handle('ReserveNow', async () => ({ status: 'Accepted' }));
+    const booking = await service.reservations.create(
+      String(driver),
+      String(connector),
+      String(vehicle),
+      String((await q('SELECT site_id FROM charge_points LIMIT 1'))[0].site_id),
+      480,
+    );
+    await q(
+      "UPDATE reservations SET created_at=now()-interval '16 minutes', expires_at=now()-interval '1 minute' WHERE reservation_no=$1",
+      [booking.reservation_no],
+    );
+    const outcome = {
+      vendorId: 'vn.powerme.reservation',
+      messageId: 'Outcome',
+      data: JSON.stringify({
+        number: booking.reservation_no,
+        gun: 1,
+        outcome: 'absent',
+        at: Date.now(),
+      }),
+    };
+    for (let n = 0; n < 2; n++)
+      expect(await client.call('DataTransfer', outcome)).toEqual({ status: 'Accepted' });
+    expect(
+      await q(
+        "SELECT amount_vnd FROM credit_transactions WHERE transaction_type='reservation_fee'",
+      ),
+    ).toEqual([{ amount_vnd: '-20000' }]);
+    expect(
+      +(await q('SELECT balance_vnd FROM credit_accounts WHERE driver_id=$1', [driver]))[0]
+        .balance_vnd,
+    ).toBe(180000);
+  });
+  it('reservation HTTP create, owner detail, filtered list and cancellation', async () => {
+    const { createDriverListener } = await import('../src/driver/driver.http.js');
+    const { createServer } = await import('node:http');
+    const { RoadDiscovery } = await import('../src/driver/road-discovery.js');
+    const { VietmapAdapter } = await import('../src/driver/vietmap.js');
+    const road = new RoadDiscovery(db, new VietmapAdapter());
+    let seconds = 721;
+    road.route = async () => ({
+      site_id: '1',
+      distance_m: 100,
+      duration_s: seconds,
+      geometry: { type: 'LineString', coordinates: [] },
+      traffic_quality: 'unknown',
+      computed_at: new Date().toISOString(),
+      cached: false,
+      quality: 'provider_estimate',
+    });
+    const http = createServer(createDriverListener(db, service, { devAuth: true }, road));
+    await new Promise<void>((r) => http.listen(0, '127.0.0.1', r));
+    const base =
+      'http://127.0.0.1:' +
+      (http.address() as { port: number }).port +
+      '/api/driver/v1/reservations';
+    const headers = { 'X-Driver-Id': String(driver), 'Content-Type': 'application/json' };
+    client.handle('ReserveNow', async () => ({ status: 'Accepted' }));
+    client.handle('CancelReservation', async () => ({ status: 'Accepted' }));
+    try {
+      const body = JSON.stringify({
+        connector_id: String(connector),
+        vehicle_id: String(vehicle),
+        latitude: 10.77,
+        longitude: 106.7,
+        location_consent: true,
+      });
+      const sendBooking = (path: string) => fetch(base + path, { method: 'POST', headers, body });
+      expect((await sendBooking('')).status).toBe(409);
+      expect(await q('SELECT id FROM reservations')).toHaveLength(0);
+      seconds = 480;
+      expect(await (await sendBooking('/preview')).json()).toMatchObject({
+        hold_minutes: 11,
+        eligible: true,
+      });
+      const result = await fetch(base, {
+        method: 'POST',
+        headers,
+        body,
+      });
+      expect(result.status).toBe(201);
+      const { reservation_no, pin } = (await result.json()) as {
+        reservation_no: number;
+        pin: string;
+      };
+      expect(pin).toMatch(/^\d{6}$/);
+      const detail = base + '/' + reservation_no;
+      expect((await fetch(detail, { headers: { 'X-Driver-Id': String(other) } })).status).toBe(404);
+      const list = (await (await fetch(base + '?status=active', { headers })).json()) as {
+        items: unknown[];
+      };
+      expect(list.items).toHaveLength(1);
+      expect((await fetch(detail + '/cancel', { method: 'POST', headers })).status).toBe(202);
+      await client.call('DataTransfer', {
+        vendorId: 'vn.powerme.reservation',
+        messageId: 'Outcome',
+        data: JSON.stringify({
+          gun: 1,
+          number: reservation_no,
+          outcome: 'cancelled',
+          at: Date.now(),
+        }),
+      });
+      expect(await (await fetch(detail, { headers })).json()).toMatchObject({
+        status: 'cancelled_free',
+        held_vnd: 0,
+      });
+    } finally {
+      await new Promise<void>((r) => http.close(() => r()));
+    }
+  });
   async function observedStart(
     key = 'start',
     staff?: { userId: string; operatorId: string; siteId: string; chargePointId: string },
@@ -773,6 +942,17 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
       (await q('SELECT reserved_vnd FROM driver_charge_intents WHERE id=$1', [intent.intentId]))[0]!
         .reserved_vnd,
     ).toBe('0');
+    const [point] = await q('SELECT charge_point_id FROM connectors WHERE id=$1', [connector]);
+    expect(
+      await registry.syncAvailability(Number(point.charge_point_id), 'T31-CP', 'in_service', null),
+    ).toEqual([]);
+    expect(
+      await q(
+        `SELECT payload FROM remote_commands WHERE charge_point_id=$1
+        AND action='ChangeAvailability' ORDER BY id DESC LIMIT 1`,
+        [point.charge_point_id],
+      ),
+    ).toEqual([{ payload: { connectorId: 1, type: 'Inoperative' } }]);
     await service.restoreRecoveredConnector(op, intent.intentId);
     await expect(service.start(driver, 'fresh', input)).rejects.toMatchObject({
       code: 'connector_unavailable',
@@ -2355,15 +2535,59 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     await q("UPDATE operators SET status='active'; UPDATE charge_points SET lifecycle='disabled'");
     expect((await service.findStations(driver, vehicle)).total).toBe(0);
   });
-  it('T72 search BR-P03 hides VinFast-only unless owned vehicle is VinFast or explicit override', async () => {
-    await q('UPDATE sites SET vinfast_only=true');
+  it('T220 hides suspended sites and rejects charging and RFID at those sites', async () => {
+    await q("UPDATE sites SET status='suspended'");
     expect((await service.findStations(driver, vehicle)).total).toBe(0);
-    expect(
-      (await service.findStations(driver, vehicle, { includeVinfastOnly: true })).items[0]!
-        .vinfast_only,
-    ).toBe(true);
-    await q('UPDATE vehicle_models SET is_vinfast=true');
-    expect((await service.findStations(driver, vehicle)).total).toBe(1);
+    await expect(
+      service.resolveConnector(driver, vehicle, 'PM-D1-HCM-0031', 1),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    await expect(service.start(driver, 'suspended-site', input)).rejects.toMatchObject({
+      code: 'site_suspended',
+    });
+    const [point] = await q('SELECT charge_point_id FROM connectors WHERE id=$1', [connector]);
+    await q(
+      "INSERT INTO rfid_cards(card_identifier,card_kind,status) VALUES('FREE220','free_vend','active')",
+    );
+    expect(await sessionsService.authorize('FREE220', Number(point.charge_point_id))).toBe(
+      'Invalid',
+    );
+  });
+
+  it('T220 lists suspended connectors without permitting start or RFID', async () => {
+    await q("UPDATE connectors SET operational_status='suspended' WHERE id=$1", [connector]);
+    expect((await service.findStations(driver, vehicle)).items[0]!.connectors[0]).toMatchObject({
+      suspended: true,
+      driver_status: 'unavailable',
+      available_now: false,
+    });
+    expect(await service.resolveConnector(driver, vehicle, 'PM-D1-HCM-0031', 1)).toMatchObject({
+      suspended: true,
+    });
+    await expect(service.start(driver, 'suspended-connector', input)).rejects.toMatchObject({
+      code: 'connector_suspended',
+    });
+    const [point] = await q('SELECT charge_point_id FROM connectors WHERE id=$1', [connector]);
+    await q(
+      "INSERT INTO rfid_cards(card_identifier,card_kind,status) VALUES('FREE220','free_vend','active')",
+    );
+    expect(await sessionsService.authorize('FREE220', Number(point.charge_point_id))).toBe(
+      'Invalid',
+    );
+  });
+
+  it('T220 CCS2 can find and start on Type 2 AC at the mapped AC limit', async () => {
+    await q('UPDATE vehicle_models SET max_ac_kw=11,max_dc_kw=150');
+    await q("UPDATE connectors SET connector_type='type2',max_power_kw=22 WHERE id=$1", [
+      connector,
+    ]);
+    expect((await service.findStations(driver, vehicle)).items[0]!.connectors[0]).toMatchObject({
+      connector_type: 'type2',
+      vehicle_fit: { effective_kw: 11, limited_by: 'vehicle' },
+    });
+    expect(await service.resolveConnector(driver, vehicle, 'PM-D1-HCM-0031', 1)).toMatchObject({
+      vehicle_fit: { effective_kw: 11, limited_by: 'vehicle' },
+    });
+    expect((await service.start(driver, 't220-ac', input)).outcome).toBe('accepted');
   });
   it('T72 search calculates optional straight-line distance and radius, with unknown coordinates last', async () => {
     const near = await extraSite('NEAR', 'Near', 10, 106);
@@ -2429,7 +2653,6 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     { radiusKm: 1 },
     { query: 'x'.repeat(121) },
     { availability: 'invented' },
-    { includeVinfastOnly: 'yes' },
   ])('T72 search rejects malformed input %j', async (input) => {
     await expect(service.findStations(driver, vehicle, input as never)).rejects.toMatchObject({
       code: 'invalid_search',

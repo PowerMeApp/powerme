@@ -36,7 +36,6 @@ const FIELDS = [
   'battery_capacity_kwh',
   'rated_range_km',
   'max_dc_kw',
-  'is_vinfast',
   'spec_source',
   'spec_source_url',
   'spec_source_note',
@@ -118,7 +117,6 @@ export function parseVehicleModelBody(
       case 'max_dc_kw':
         out[k] = num(v, k, 1000);
         break;
-      case 'is_vinfast':
       case 'is_active':
         if (typeof v !== 'boolean') throw bad(`${k} phải là true/false`);
         out[k] = v;
@@ -145,7 +143,7 @@ export function parseVehicleModelBody(
 
 const SELECT = `SELECT m.id::text AS vehicle_model_id,m.brand,m.model_name,m.connector_type::text AS connector_type,
     m.battery_capacity_kwh::float8 AS battery_capacity_kwh,m.rated_range_km,m.max_dc_kw::float8 AS max_dc_kw,
-    m.is_vinfast,m.is_active,m.spec_source,m.spec_source_url,m.spec_source_note,m.specs_updated_at,
+    m.max_ac_kw::float8 AS max_ac_kw,m.is_active,m.spec_source,m.spec_source_url,m.spec_source_note,m.specs_updated_at,
     u.full_name AS specs_updated_by_name,
     (SELECT count(*)::int FROM vehicles v WHERE v.vehicle_model_id=m.id AND v.removed_at IS NULL) AS vehicles_in_use,
     ${SPEC_CONFIDENCE_SQL} AS spec_confidence
@@ -273,7 +271,6 @@ const VEHICLE_DEFAULTS: Partial<Record<Field, unknown>> = {
   battery_capacity_kwh: null,
   rated_range_km: null,
   max_dc_kw: null,
-  is_vinfast: false,
   spec_source_url: null,
   spec_source_note: null,
   is_active: true,
@@ -296,7 +293,7 @@ async function runVehicleImport(
         await tx.execute<Record<string, unknown>>(
           sql`SELECT id::text AS id,brand,model_name,connector_type::text AS connector_type,
                 battery_capacity_kwh::float8 AS battery_capacity_kwh,rated_range_km,max_dc_kw::float8 AS max_dc_kw,
-                is_vinfast,is_active,spec_source,spec_source_url,spec_source_note FROM vehicle_models`,
+                is_active,spec_source,spec_source_url,spec_source_note FROM vehicle_models`,
         )
       ).rows.map((r) => [`${String(r['brand'])}\u0000${String(r['model_name'])}`, r] as const),
     );

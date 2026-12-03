@@ -15,7 +15,6 @@ const SITE_LIST = {
         site_code: 'HCM-Q1',
         site_name: 'Trạm Q1',
         address: '1 Lê Lợi, Quận 1',
-        vinfast_only: false,
         latitude: 10.7,
         longitude: 106.7,
       },
@@ -24,7 +23,6 @@ const SITE_LIST = {
         site_code: 'HCM-Q7',
         site_name: 'Trạm Q7',
         address: null,
-        vinfast_only: true,
         latitude: null,
         longitude: null,
       },
@@ -198,7 +196,6 @@ describe('Trang trạm sạc', () => {
     });
     renderApp('/operator/stations/6', session(STAFF));
     expect(await screen.findByRole('heading', { level: 1, name: 'Trạm Q7' })).toBeInTheDocument();
-    expect(screen.getByText('Chỉ xe VinFast')).toBeInTheDocument();
     expect(screen.getByText(/Trạm chưa có trụ sạc nào/)).toBeInTheDocument();
   });
 });

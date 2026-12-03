@@ -57,8 +57,44 @@ export interface CreditCorrection {
 
 export type CorrectionBlockedReason = 'session_not_billed' | 'account_closed' | 'fully_corrected';
 
-/** GET /api/admin/v1/sessions/{id}. */
-export interface AdminSessionDetail extends AdminSessionItem {
+/** T221 — one part of the session inside one tariff window (data fixed at settlement). */
+export interface SessionTariffSegment {
+  /** tariff_periods.band. */
+  label: 'off_peak' | 'normal' | 'peak';
+  from: string;
+  to: string;
+  energy_wh: number;
+  price_per_kwh_vnd: number;
+  /** round_half_up(exact_amount_milli_vnd / 1000), rounded per line. */
+  amount_vnd: number;
+}
+
+/**
+ * T221 — tariff-window breakdown. Not settled yet → `segments: []` and three nulls.
+ * Invariant: Σ segments[].amount_vnd + rounding_vnd − credit_capped_vnd = debit_vnd.
+ */
+export interface SessionBreakdownFields {
+  segments: SessionTariffSegment[];
+  /** Whole session rounded once (BR-P45), before the credit cap. */
+  gross_vnd: number | null;
+  /** gross_vnd − Σ segments[].amount_vnd; may be negative. */
+  rounding_vnd: number | null;
+  /** gross_vnd − debited amount; 0 unless credit was short at settlement. */
+  credit_capped_vnd: number | null;
+}
+
+/** GET /api/operator/v1/sessions/{id} (T221): own site only, no driver details. */
+export interface OperatorSessionDetail
+  extends Omit<AdminSessionItem, 'driver'>, SessionBreakdownFields {
+  cp_started_at: string;
+  cp_stopped_at: string | null;
+}
+
+/**
+ * GET /api/admin/v1/sessions/{id}. The API always returns the T221 breakdown; it is optional here only
+ * so the dashboard's existing fixtures keep compiling until T223 uses it.
+ */
+export interface AdminSessionDetail extends AdminSessionItem, Partial<SessionBreakdownFields> {
   cp_started_at: string;
   cp_stopped_at: string | null;
   points_earned: number | null;

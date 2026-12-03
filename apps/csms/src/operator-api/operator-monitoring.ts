@@ -179,8 +179,8 @@ export const OFFLINE_SQL = `(NOT cp.is_online OR cp.last_message_at IS NULL
  * The Operator's charge points after the list filters ($1 operator — null = every Operator but the
  * lab one (FE-18, Admin only), $2 offline ms, $3 lifecycle,
  * $4 site, $5 online, $6 one charge point id, $7 charge point search, $8 station search; both
- * normalised). `decommissioned` only when asked for (D24) or when one charge point is asked for by
- * id (screen 20). Each search matches a substring of the code / serial (charge point) or code /
+ * normalised). Retired charge points are exposed through history endpoints. Each search matches a
+ * substring of the code / serial (charge point) or code /
  * name (station), or the exact id.
  */
 const FILTERED_CTE = `WITH cps AS (
@@ -189,8 +189,8 @@ const FILTERED_CTE = `WITH cps AS (
     ${OFFLINE_SQL} AS offline
   FROM charge_points cp JOIN sites st ON st.id=cp.site_id JOIN operators op ON op.id=st.operator_id
   WHERE ($1::bigint IS NULL AND op.tax_code<>'${TEST_OPERATOR_TAX_CODE}' OR st.operator_id=$1)
-    AND (($3::text IS NULL AND ($6::bigint IS NOT NULL OR cp.lifecycle<>'decommissioned'))
-      OR cp.lifecycle::text=$3)
+    AND cp.lifecycle<>'decommissioned'
+    AND ($3::text IS NULL OR cp.lifecycle::text=$3)
     AND ($4::bigint IS NULL OR st.id=$4)
     AND ($6::bigint IS NULL OR cp.id=$6)
     AND ($7::text IS NULL OR cp.id::text=$7
@@ -220,7 +220,7 @@ export async function runMonitoringRoute(
   }
   if (route.kind === 'metrics')
     return operatorMetrics(db, siteId, route.id, thresholds.offlineAfterMs);
-  return detail(db, principal, route.id, thresholds, registry, faults);
+  return chargePointDetail(db, principal, route.id, thresholds, registry, faults);
 }
 
 const DETAIL_PAGE = {
@@ -234,7 +234,7 @@ const DETAIL_PAGE = {
 } as const;
 
 /** Screen 20 (FE-05): one charge point of the Operator, its open faults and latest commands. */
-async function detail(
+export async function chargePointDetail(
   db: Db,
   principal: Principal,
   id: string,
@@ -242,8 +242,8 @@ async function detail(
   registry?: ConnectionRegistry,
   faults?: FaultActions,
 ) {
-  const operatorId = principal.operatorId!;
-  const siteId = principal.siteId!;
+  const operatorId = principal.operatorId ?? null;
+  const siteId = principal.siteId ?? null;
   const page = await chargePoints(
     db,
     operatorId,
@@ -253,13 +253,16 @@ async function detail(
     id,
   );
   const cp = page.items[0];
-  if (!cp) throw new AuthError(404, 'not_found');
+  if (!cp || cp.lifecycle === 'decommissioned') throw new AuthError(404, 'not_found');
   if (!faults) throw new FaultActionError(503, 'faults_unavailable', 'FaultService chưa được nạp');
-  const actor: FaultActor = {
-    userId: Number(principal.userId),
-    operatorId: Number(operatorId),
-    siteId: Number(siteId),
-  };
+  const actor: FaultActor | null =
+    operatorId === null
+      ? null
+      : {
+          userId: Number(principal.userId),
+          operatorId: Number(operatorId),
+          siteId: Number(siteId),
+        };
   const [open, commands] = await Promise.all([
     faults.list('open', 50, actor, 0, Number(id)),
     db.$client.query<{
@@ -277,10 +280,11 @@ async function detail(
       [id],
     ),
   ]);
-  const protection = await rfidProtectionOverview(db, 's.charge_point_id=$1 AND st.id=$2', [
-    id,
-    siteId,
-  ]);
+  const protection = await rfidProtectionOverview(
+    db,
+    's.charge_point_id=$1 AND ($2::bigint IS NULL OR st.id=$2)',
+    [id, siteId],
+  );
   const { extra, admin: _admin, ...base } = cp;
   return {
     ...base,

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Driver API
-  version: 0.28.0
+  version: 0.30.0
   summary: Hợp đồng REST cho app tài xế (T77, phiếu v1.3 §3.2g)
   description: |
     Hợp đồng giữa CSMS (WP2) và app tài xế Flutter (WP3) cho trạng thái súng sạc, thời gian còn lại,
@@ -19,7 +19,7 @@ info:
       đường `sessions/*` trả cả phiên đó nếu `driver_id` khớp; `charges/*` chỉ có với phiên bắt đầu
       từ app.
   x-owner: Trí (WP2) — hợp đồng; Sơn (WP3) — route và client Dart
-  x-status: MB03 — brief 07/11 smart station search, address search and canonical road routes implemented locally; BE-21 email/password register, login and refresh implemented; BE-30 login by email or phone number (E.164); BE-22 charges, sessions (progress/stop/statement) and credit implemented; T146 owned-session list and origin/payment/capabilities implemented; Flutter discovery/history locally integrated and fixture-verified, pending deployment/device proof; T148 deferred; BE-34 vehicle models and add/set-default/remove vehicles (soft delete) implemented; T32 Phần 5 billing/top-ups implemented, usable by the app since T32 Phần 8 (IPN and return page since T32 Phần 6, documented as paths at the CSMS root since 0.28.0); T149 loyalty summary and points history implemented; time-left phase 1 implemented locally, uncalibrated; station arrival-wait batch integration implemented locally with explicit canonical-cost batch fallback; T32 Phần 14 driver e-invoice PDF view (invoice field, invoice-link, e-invoices/file) implemented
+  x-status: MB03 — brief 07/11 smart station search, address search and canonical road routes implemented locally; BE-21 email/password register, login and refresh implemented; BE-30 login by email or phone number (E.164); BE-22 charges, sessions (progress/stop/statement) and credit implemented; T146 owned-session list and origin/payment/capabilities implemented; Flutter discovery/history locally integrated and fixture-verified, pending deployment/device proof; T148 deferred; BE-34 vehicle models and add/set-default/remove vehicles (soft delete) implemented; T32 Phần 5 billing/top-ups implemented, usable by the app since T32 Phần 8 (IPN and return page since T32 Phần 6, documented as paths at the CSMS root since 0.28.0); T149 loyalty summary and points history implemented; time-left phase 1 implemented locally, uncalibrated; station arrival-wait batch integration implemented locally with explicit canonical-cost batch fallback; T32 Phần 14 driver e-invoice PDF view (invoice field, invoice-link, e-invoices/file) implemented; T221 statement tariff-window breakdown (segments, gross/rounding/credit_capped, adjustments, meter_values) implemented
 servers:
   - url: http://localhost:3000/api/driver/v1
     description: CSMS cục bộ (cùng tiến trình với console /api/admin)
@@ -52,6 +52,46 @@ security:
   - bearerAuth: []
 
 paths:
+  /reservations/preview:
+    post:
+      summary: Xem thời gian giữ dự kiến theo ETA đường bộ và biểu giờ của trạm
+      requestBody:
+        $ref: '#/components/requestBodies/ReservationRequest'
+      responses:
+        '200': {description: 'eta_seconds, buffer_minutes, hold_minutes và eligible; chưa giữ tiền hoặc súng.'}
+        '409': {description: Trạm hoặc súng không hoạt động (connector_unavailable)}
+        '503': {description: Dịch vụ tính ETA chưa khả dụng}
+  /reservations:
+    post:
+      summary: Giữ súng tương thích từ 5 đến 15 phút theo ETA
+      requestBody:
+        $ref: '#/components/requestBodies/ReservationRequest'
+      responses:
+        '201': {description: 'Trụ đã nhận lệnh. Trả reservation_no, expires_at, held_vnd, eta_seconds, buffer_minutes, hold_minutes, eligible và pin một lần.'}
+        '409': {description: ETA quá xa (reservation_too_far), thiếu biểu giá, súng không sẵn sàng hoặc thiếu tín dụng}
+        '503': {description: Dịch vụ tính ETA chưa khả dụng}
+    get:
+      summary: Danh sách lượt đặt của tài xế
+      parameters:
+        - {name: status, in: query, schema: {type: string}}
+      responses:
+        '200': {description: Danh sách items mới nhất}
+  /reservations/{number}:
+    parameters:
+      - {name: number, in: path, required: true, schema: {type: integer}}
+    get:
+      summary: Chi tiết lượt đặt và phí
+      responses:
+        '200': {description: Lượt đặt thuộc tài xế}
+        '404': {description: Không tìm thấy}
+  /reservations/{number}/cancel:
+    parameters:
+      - {name: number, in: path, required: true, schema: {type: integer}}
+    post:
+      summary: Hủy giữ súng
+      responses:
+        '202': {description: Trụ chấp nhận hủy hoặc lượt đã kết thúc}
+        '409': {description: Chưa xác nhận được với trụ}
   /navigation-sessions:
     post:
       tags:
@@ -512,7 +552,6 @@ paths:
           in: query
           required: true
           schema: { type: number, minimum: -180, maximum: 180 }
-        - $ref: '#/components/parameters/roadVinfastOverride'
       responses:
         '200':
           description: Provider road estimate
@@ -698,8 +737,7 @@ paths:
       summary: Danh mục mẫu xe để chọn khi thêm xe
       description: |
         Mọi mẫu trong `vehicle_models`, sắp theo hãng rồi tên mẫu. Không nhận query (có → 400
-        `invalid_input`). `is_vinfast` quyết định bộ lọc trạm VinFast-only (BR-P03);
-        `connector_type` quyết định súng tương thích. Số đo có thể null (mẫu thiếu thông số →
+        `invalid_input`). `connector_type` là đầu nối chính. Tương thích được tra theo mapping loại đầu nối và AC/DC. Số đo có thể null (mẫu thiếu thông số →
         gợi ý trạm trả `smart_unavailable_reason = missing_vehicle_specs`).
       responses:
         '200':
@@ -864,8 +902,8 @@ paths:
       summary: Tìm và gợi ý trạm theo pin, loại xe và tổng thời gian sạc xong
       description: |
         Ánh xạ `DriverChargingService.findStations` → `searchStations` (station-search.ts).
-        Chỉ trả súng cùng chuẩn đầu cắm với xe `vehicle_id`. Trạm chỉ dành VinFast bị ẩn khi
-        xe không phải VinFast, trừ khi `include_vinfast_only=true` (BR-P03).
+        Chỉ trả súng có mapping tương thích với xe `vehicle_id`. Trạm tạm ngừng và trụ ngoài vận hành bị ẩn.
+        Súng tạm ngừng vẫn hiện trong tìm kiếm thông thường với `suspended=true` và `available_now=false`.
         `driver_status` theo BR-P38; `status_quality` theo BR-P39 (quá 2 chu kỳ heartbeat là
         `stale`, mặc định 600 s; quá ngưỡng offline 900 s là `offline`).
         Khi truyền sort=smart và location_consent=true, CSMS dùng Vietmap Route v4
@@ -939,9 +977,6 @@ paths:
         - name: page_size
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
-        - name: include_vinfast_only
-          in: query
-          schema: { type: boolean, default: false }
       responses:
         '200':
           description: Trang kết quả
@@ -1115,7 +1150,7 @@ paths:
         '409':
           description: |
             `idempotency_conflict` (cùng key khác body); `credit_unavailable` (tài xế **chưa có ví**
-            hoặc ví không `active` — số dư thấp đi qua 202 `topuprequired`); `connector_unavailable`
+            hoặc ví không `active` — số dư thấp đi qua 202 `topuprequired`); `site_suspended`, `connector_suspended`; `connector_unavailable`
             (không có súng đó, trụ offline / không `in_service`, operator ngừng, hoặc súng không ở
             Available/Preparing — kể cả đang Charging); `connector_busy_or_unknown` (BR-P12: còn
             intent/phiên mở trên súng, hoặc chưa có Available sau phiên trước); `tariff_unavailable`
@@ -1289,6 +1324,10 @@ paths:
         Ánh xạ `DriverChargingService.statement`. Chỉ có sau khi quyết toán xong; trước đó 404
         `not_found` và app hiển thị theo `settlement_state` trong progress. Phiên đang `review`
         (đối soát mâu thuẫn, WF-03) chưa có bảng kê cho đến khi operator quyết.
+
+        T221 (0.29.0): thêm phân rã khung giờ và thông tin phiên, giữ mọi trường cũ. Mọi số đọc từ
+        dữ liệu đã chốt lúc quyết toán, không tính lại giá. Bất biến:
+        `Σ segments[].amount_vnd + rounding_vnd − credit_capped_vnd = amount_vnd`.
       parameters:
         - $ref: '#/components/parameters/sessionId'
       responses:
@@ -1297,6 +1336,34 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ChargingStatement' }
+              example:
+                session_id: '812'
+                driver_id: '41'
+                energy_wh: 2000
+                amount_vnd: 8400
+                earned_points: 8
+                debit_id: '5120'
+                loyalty_entry_id: '733'
+                created_at: '2026-12-03T05:31:02.114Z'
+                started_at: '2026-12-03T04:30:00.000Z'
+                stopped_at: '2026-12-03T05:30:00.000Z'
+                stop_reason: Remote
+                site: { id: '3', name: Trạm Quận 7 }
+                charge_point_display_code: Q7-01
+                connector_no: 1
+                vehicle: { id: '17', label: 51K-123.45 }
+                segments:
+                  - { label: normal, from: '2026-12-03T04:30:00.000Z', to: '2026-12-03T05:00:00.000Z', energy_wh: 800, price_per_kwh_vnd: 3000, amount_vnd: 2400 }
+                  - { label: peak, from: '2026-12-03T05:00:00.000Z', to: '2026-12-03T05:30:00.000Z', energy_wh: 1200, price_per_kwh_vnd: 5000, amount_vnd: 6000 }
+                gross_vnd: 8400
+                rounding_vnd: 0
+                credit_capped_vnd: 0
+                adjustments: []
+                pricing_note: null
+                meter_values:
+                  - { at: '2026-12-03T04:30:00.000Z', wh: 1000 }
+                  - { at: '2026-12-03T05:00:00.000Z', wh: 1800 }
+                  - { at: '2026-12-03T05:30:00.000Z', wh: 3000 }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1777,6 +1844,20 @@ paths:
           description: 'Method khác GET; header `Allow: GET`, body `{error: method_not_allowed}`'
 
 components:
+  requestBodies:
+    ReservationRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [vehicle_id, connector_id, location_consent, latitude, longitude]
+            properties:
+              vehicle_id: {type: string}
+              connector_id: {type: string}
+              latitude: {type: number, minimum: -90, maximum: 90}
+              longitude: {type: number, minimum: -180, maximum: 180}
+              location_consent: {type: boolean, enum: [true]}
   examples:
     TopUpPending:
       value:
@@ -1869,15 +1950,11 @@ components:
       name: longitude
       in: query
       schema: { type: number, minimum: -180, maximum: 180 }
-    roadVinfastOverride:
-      name: include_vinfast_only
-      in: query
-      schema: { type: boolean, default: false }
     vehicleId:
       name: vehicle_id
       in: query
       required: true
-      description: Xe tài xế chọn (UC-ACC-03); quyết định chuẩn đầu cắm và bộ lọc VinFast
+      description: Xe tài xế chọn (UC-ACC-03); quyết định đầu nối và dòng điện tương thích
       schema: { $ref: '#/components/schemas/Id' }
     sessionId:
       name: sessionId
@@ -2043,7 +2120,6 @@ components:
         - vehicle_id
         - site_id
         - location_consent
-        - include_vinfast_only
       properties:
         vehicle_id:
           $ref: '#/components/schemas/Id'
@@ -2052,8 +2128,6 @@ components:
         location_consent:
           type: boolean
           const: true
-        include_vinfast_only:
-          type: boolean
     NavigationLease:
       type: object
       additionalProperties: false
@@ -2498,7 +2572,7 @@ components:
 
     VehicleModel:
       type: object
-      required: [vehicle_model_id, brand, model_name, connector_type, is_vinfast, battery_capacity_kwh, rated_range_km, max_dc_kw, image_url, image_credit, spec_source, spec_source_url, spec_confidence]
+      required: [vehicle_model_id, brand, model_name, connector_type, max_ac_kw, battery_capacity_kwh, rated_range_km, max_dc_kw, image_url, image_credit, spec_source, spec_source_url, spec_confidence]
       description: QA-24 (0.26.0) — chỉ mẫu còn hiệu lực (Admin ẩn được); tài xế chọn thẳng một mẫu, không có cấp phiên bản.
       properties:
         spec_source: { $ref: '#/components/schemas/SpecSource' }
@@ -2508,7 +2582,7 @@ components:
         brand: { type: string }
         model_name: { type: string }
         connector_type: { $ref: '#/components/schemas/ConnectorType' }
-        is_vinfast: { type: boolean }
+        max_ac_kw: { type: [number, 'null'] }
         battery_capacity_kwh: { type: [number, 'null'] }
         rated_range_km: { type: [integer, 'null'] }
         max_dc_kw: { type: [number, 'null'] }
@@ -2548,7 +2622,7 @@ components:
 
     OwnVehicle:
       type: object
-      required: [vehicle_id, plate_number, is_default, vehicle_model_id, brand, model_name, connector_type, is_vinfast, battery_capacity_kwh, rated_range_km, max_dc_kw, image_url, image_credit, spec_source, spec_confidence]
+      required: [vehicle_id, plate_number, is_default, vehicle_model_id, brand, model_name, connector_type, max_ac_kw, battery_capacity_kwh, rated_range_km, max_dc_kw, image_url, image_credit, spec_source, spec_confidence]
       properties:
         spec_source: { $ref: '#/components/schemas/SpecSource' }
         spec_confidence: { $ref: '#/components/schemas/SpecConfidence' }
@@ -2559,7 +2633,7 @@ components:
         brand: { type: string }
         model_name: { type: string }
         connector_type: { $ref: '#/components/schemas/ConnectorType' }
-        is_vinfast: { type: boolean }
+        max_ac_kw: { type: [number, 'null'] }
         battery_capacity_kwh: { type: [number, 'null'] }
         rated_range_km: { type: [integer, 'null'] }
         max_dc_kw: { type: [number, 'null'] }
@@ -2598,7 +2672,7 @@ components:
 
     Connector:
       type: object
-      required: [connector_id, connector_no, charge_point_id, connector_type, driver_status, status_quality, is_online, available_now]
+      required: [connector_id, connector_no, charge_point_id, connector_type, driver_status, status_quality, is_online, suspended, available_now]
       properties:
         connector_id: { $ref: '#/components/schemas/Id' }
         connector_no: { type: integer, enum: [1, 2], description: '1 = súng A, 2 = súng B (BR-P10)' }
@@ -2617,6 +2691,7 @@ components:
         lifecycle:
           type: string
           enum: [registered, awaiting_connection, in_service, disabled, decommissioned]
+        suspended: { type: boolean, description: Súng bị tạm ngừng vận hành }
         available_now:
           type: boolean
           description: '`driver_status = available`, fresh, online, in_service và không có bằng chứng đang bị chiếm; không bảo đảm lệnh Start sẽ thành công'
@@ -2646,8 +2721,8 @@ components:
       type: object
       description: |
         QA-17 — súng này với xe `vehicle_id` đang chọn. `/stations` và `/connectors/by-code` chỉ trả súng
-        cùng đầu nối với xe nên `compatible` luôn true ở hai route này. `effective_kw` = min(công suất súng
-        — `max_power_kw`, thiếu thì `rated_power_kw` —, `max_dc_kw` của xe).
+        có mapping tương thích nên `compatible` luôn true. `effective_kw` lấy mức nhỏ hơn giữa công suất súng
+        và giới hạn kW của mapping AC/DC. Khi thiếu giới hạn xe thì dùng công suất súng.
       required: [compatible, effective_kw, limited_by]
       properties:
         compatible: { type: boolean }
@@ -2655,11 +2730,11 @@ components:
         limited_by:
           type: [string, 'null']
           enum: [vehicle, charger, null]
-          description: '`vehicle` = xe nhận chậm hơn súng; `charger` = súng chậm hơn xe; null = bằng nhau / xe không có max_dc_kw / không rõ'
+          description: '`vehicle` = xe nhận chậm hơn súng; `charger` = súng chậm hơn xe; null = bằng nhau / xe chưa có giới hạn trên mapping / không rõ'
 
     Station:
       type: object
-      required: [site_id, site_code, site_name, operator_id, operator_name, vinfast_only, connectors, tariff]
+      required: [site_id, site_code, site_name, operator_id, operator_name, connectors, tariff]
       properties:
         site_id: { $ref: '#/components/schemas/Id' }
         site_code: { type: string }
@@ -2667,7 +2742,6 @@ components:
         address: { type: [string, 'null'] }
         operator_id: { $ref: '#/components/schemas/Id' }
         operator_name: { type: string, description: Nhà vận hành sở hữu trạm (BR-P11) }
-        vinfast_only: { type: boolean }
         latitude: { type: [number, 'null'] }
         longitude: { type: [number, 'null'] }
         distance_m: { type: [integer, 'null'], description: 'Haversine làm tròn mét cho bộ lọc và client cũ. App không dùng làm quãng đường bộ.' }
@@ -2838,7 +2912,7 @@ components:
 
     ResolvedConnector:
       type: object
-      required: [connector_id, connector_no, status, serial_number, lifecycle, is_online, site_name, vinfast_only, tariff, charger_model, vehicle_fit]
+      required: [connector_id, connector_no, status, serial_number, lifecycle, is_online, site_name, suspended, tariff, charger_model, vehicle_fit]
       properties:
         connector_id: { $ref: '#/components/schemas/Id' }
         connector_no: { type: integer, enum: [1, 2] }
@@ -2850,7 +2924,7 @@ components:
         online_changed_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
         last_message_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
         site_name: { type: string }
-        vinfast_only: { type: boolean }
+        suspended: { type: boolean }
         reported_issue:
           type: boolean
           description: |
@@ -3171,7 +3245,7 @@ components:
     ChargingStatement:
       type: object
       description: Một dòng `charging_statements`; một phiên một bảng kê, một lần trừ (BR-P45)
-      required: [session_id, driver_id, energy_wh, amount_vnd, earned_points, debit_id, loyalty_entry_id, created_at]
+      required: [session_id, driver_id, energy_wh, amount_vnd, earned_points, debit_id, loyalty_entry_id, created_at, started_at, stopped_at, stop_reason, site, charge_point_display_code, connector_no, vehicle, segments, gross_vnd, rounding_vnd, credit_capped_vnd, adjustments, pricing_note, meter_values]
       properties:
         session_id: { $ref: '#/components/schemas/Id' }
         driver_id: { $ref: '#/components/schemas/Id' }
@@ -3180,6 +3254,66 @@ components:
         earned_points: { type: integer, minimum: 0, description: 'BR-P34, 1 điểm / 1.000 ₫' }
         debit_id: { $ref: '#/components/schemas/Id' }
         loyalty_entry_id: { $ref: '#/components/schemas/Id' }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        started_at: { $ref: '#/components/schemas/Timestamp' }
+        stopped_at: { type: [string, 'null'], format: date-time }
+        stop_reason: { type: [string, 'null'], description: Lý do dừng trụ báo (OCPP StopTransaction.reason) }
+        site:
+          type: [object, 'null']
+          required: [id, name]
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            name: { type: string }
+        charge_point_display_code: { type: [string, 'null'], description: Mã in trên trụ }
+        connector_no: { type: integer, minimum: 1 }
+        vehicle:
+          type: [object, 'null']
+          description: Xe của phiên; null khi phiên không gắn xe (RFID)
+          required: [id, label]
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            label: { type: string, description: Biển số, cùng nguồn vehicle_label của GET /sessions }
+        segments:
+          type: array
+          description: Một dòng mỗi phần phiên trong một khung giá, sắp theo from. Phiên qua nửa đêm có hai dòng cùng label
+          items: { $ref: '#/components/schemas/StatementSegment' }
+        gross_vnd: { type: integer, minimum: 0, description: 'Tiền cả phiên làm tròn một lần trên tổng milli-VND (BR-P45), trước khi giới hạn theo credit' }
+        rounding_vnd: { type: integer, description: 'gross_vnd − Σ segments[].amount_vnd; có thể âm, độ lớn không quá số dòng' }
+        credit_capped_vnd: { type: integer, minimum: 0, description: 'gross_vnd − amount_vnd: phần không trừ vì khoản giữ / số dư không đủ lúc quyết toán; phiên thường = 0' }
+        adjustments:
+          type: array
+          description: Các lần Admin sửa tiền phiên (T151); không đổi các số tiền ở trên
+          items: { $ref: '#/components/schemas/StatementAdjustment' }
+        pricing_note: { type: [string, 'null'], description: Một câu cho tài xế khi cả phiên tính theo một khung vì đồng hồ trụ không tin được; còn lại null }
+        meter_values:
+          type: array
+          maxItems: 200
+          description: Số công tơ tích luỹ theo giờ đã dùng để tính giá, lấy mẫu đều tối đa 200 điểm, giữ điểm đầu và cuối. Chỉ để hiển thị
+          items:
+            type: object
+            required: [at, wh]
+            properties:
+              at: { $ref: '#/components/schemas/Timestamp' }
+              wh: { type: integer, minimum: 0 }
+
+    StatementSegment:
+      type: object
+      required: [label, from, to, energy_wh, price_per_kwh_vnd, amount_vnd]
+      properties:
+        label: { type: string, enum: [off_peak, normal, peak], description: tariff_periods.band }
+        from: { $ref: '#/components/schemas/Timestamp' }
+        to: { $ref: '#/components/schemas/Timestamp' }
+        energy_wh: { type: integer, minimum: 0 }
+        price_per_kwh_vnd: { type: integer, minimum: 0 }
+        amount_vnd: { type: integer, minimum: 0, description: 'round_half_up(energy_wh × price_per_kwh_vnd / 1000), làm tròn riêng từng dòng' }
+
+    StatementAdjustment:
+      type: object
+      description: Không có ghi chú của Admin (nội bộ, chỉ ở chi tiết phiên Admin); lịch sử credit cũng không trả
+      required: [id, amount_vnd, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        amount_vnd: { type: integer, minimum: 1, description: Số dương = trả lại cho tài xế }
         created_at: { $ref: '#/components/schemas/Timestamp' }
 
     CreditSummary:

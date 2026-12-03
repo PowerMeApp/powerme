@@ -199,6 +199,21 @@ function statementJson(row: Record<string, any>) {
     debit_id: String(row['debit_id']),
     loyalty_entry_id: String(row['loyalty_entry_id']),
     created_at: row['created_at'],
+    // T221: thông tin phiên + phân rã khung giờ (session-breakdown.ts); trường cũ giữ nguyên.
+    started_at: row['started_at'],
+    stopped_at: row['stopped_at'] ?? null,
+    stop_reason: row['stop_reason'] ?? null,
+    site: row['site'] ?? null,
+    charge_point_display_code: row['charge_point_display_code'] ?? null,
+    connector_no: row['connector_no'],
+    vehicle: row['vehicle'] ?? null,
+    segments: row['breakdown']?.segments ?? [],
+    gross_vnd: row['breakdown']?.gross_vnd ?? null,
+    rounding_vnd: row['breakdown']?.rounding_vnd ?? null,
+    credit_capped_vnd: row['breakdown']?.credit_capped_vnd ?? null,
+    adjustments: row['adjustments'] ?? [],
+    pricing_note: row['pricing_note'] ?? null,
+    meter_values: row['meter_values'] ?? [],
   };
 }
 
@@ -325,6 +340,8 @@ const CONFLICT = new Set([
   'idempotency_conflict',
   'credit_unavailable',
   'connector_unavailable',
+  'site_suspended',
+  'connector_suspended',
   'connector_busy_or_unknown',
   'tariff_unavailable',
   'power_unavailable',

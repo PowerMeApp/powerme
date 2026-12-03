@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.16.0
+  version: 0.19.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -764,11 +764,11 @@ paths:
         Chỉ trụ thuộc trạm của tài khoản (T209); trụ khác → 404. Lifecycle cũ `offline` tính như
         `in_service`. Trụ `disabled` vẫn được nối OCPP nhưng không hiện cho tài xế (tìm trạm, mã in /
         QR) và không bắt đầu sạc được (app hoặc dashboard → 409 `connector_unavailable`; thẻ RFID →
-        OCPP `Authorize` `Invalid`). Không gửi `ChangeAvailability` xuống trụ.
+        OCPP `Authorize` `Invalid`). Gửi `ChangeAvailability(Inoperative, connectorId=0)`.
       parameters:
         - $ref: '#/components/parameters/chargePointId'
       requestBody:
-        required: false
+        required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/LifecycleNoteRequest' }
@@ -804,7 +804,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/chargePointId'
       requestBody:
-        required: false
+        required: true
         content:
           application/json:
             schema: { $ref: '#/components/schemas/LifecycleNoteRequest' }
@@ -876,13 +876,13 @@ paths:
       x-refs: [UC-ADM-03, UC-ADM-07, FR-15, 'Table 5 #29']
       summary: Sổ đăng ký trụ toàn nền tảng
       description: |
-        **Đã làm (BE-44):** `lifecycle`, `q`, `page`, `page_size`; mới nhất trước (id giảm dần). Không bao
+        **Đã làm (BE-44, T225):** `site_id`, `lifecycle`, `q`, `page`, `page_size`; mới nhất trước (id giảm dần). Không bao
         giờ trả băm hay mật khẩu Basic Auth. **Chưa làm:** `operator_id` → 400 `invalid_input`.
       parameters:
         - name: lifecycle
           in: query
           schema: { $ref: '#/components/schemas/ChargePointLifecycle' }
-        - name: operator_id
+        - name: site_id
           in: query
           schema: { $ref: '#/components/schemas/Id' }
         - name: q
@@ -1141,7 +1141,7 @@ paths:
       x-roles: [admin]
       x-status: implemented
       x-source: 'operator-api/admin-sites.ts updateAdminSite (T207)'
-      summary: Sửa trạm (tên, địa chỉ, toạ độ, cờ VinFast); site_code không đổi (BR-P53, UC-ADM-11)
+      summary: Sửa trạm (tên, địa chỉ, toạ độ); site_code không đổi (BR-P53, UC-ADM-11)
       description: >-
         Gửi một hoặc nhiều trường. `site_code` → 400 `invalid_input` ("site_code cannot be changed");
         thân rỗng, trường lạ (kể cả `operator_id`) hoặc có query → 400. latitude / longitude đi cùng
@@ -1299,23 +1299,174 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
-  /admin/v1/charge-points/{chargePointId}/decommission:
+  /admin/v1/charge-points/{chargePointId}/disable:
     post:
       tags: [onboarding]
-      operationId: decommissionChargePoint
+      operationId: disableChargePointAsAdmin
       x-roles: [admin]
-      x-status: planned
-      x-source: 'ChargePointLifecyclePolicy (STM-3 #6)'
-      x-owner: Ân
-      x-refs: [UC-ADM-03, 'STM-3 #6']
-      summary: Cho trụ nghỉ hẳn (disabled → decommissioned)
+      x-status: implemented
+      summary: Admin tạm ngừng trụ
       parameters:
         - $ref: '#/components/parameters/chargePointId'
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/NoteRequest' }
+            schema: { $ref: '#/components/schemas/LifecycleReasonRequest' }
+      responses:
+        '200':
+          description: Vòng đời mới và cảnh báo OCPP nếu có
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LifecycleResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InvalidTransition' }
+
+
+  /admin/v1/charge-points/{chargePointId}/enable:
+    post:
+      tags: [onboarding]
+      operationId: enableChargePointAsAdmin
+      x-roles: [admin]
+      x-status: implemented
+      summary: Admin cho trụ hoạt động lại
+      parameters:
+        - $ref: '#/components/parameters/chargePointId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LifecycleReasonRequest' }
+      responses:
+        '200':
+          description: Vòng đời mới và cảnh báo OCPP nếu có
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LifecycleResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InvalidTransition' }
+
+
+  /admin/v1/charge-points/{chargePointId}/detail:
+    get:
+      tags: [onboarding]
+      operationId: getAdminChargePointDetail
+      x-roles: [admin]
+      x-status: implemented
+      summary: Chi tiết trụ thuộc mọi trạm
+      parameters:
+        - $ref: '#/components/parameters/chargePointId'
+      responses:
+        '200':
+          description: Thông tin trụ hoặc lịch sử, tối đa 100 dòng cho các route lịch sử
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChargePointDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+
+  /admin/v1/charge-points/{chargePointId}/connections:
+    get:
+      tags: [onboarding]
+      operationId: listAdminChargePointConnections
+      x-roles: [admin]
+      x-status: implemented
+      summary: Lịch sử kết nối trụ theo epoch
+      parameters:
+        - $ref: '#/components/parameters/chargePointId'
+      responses:
+        '200':
+          description: Tối đa 100 kết nối, epoch mới nhất trước
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [epoch, opened_at, closed_at, remote_address, close_reason]
+                      properties:
+                        epoch: { type: integer }
+                        opened_at: { type: string, format: date-time }
+                        closed_at: { type: [string, 'null'], format: date-time }
+                        remote_address: { type: [string, 'null'] }
+                        close_reason: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+
+  /admin/v1/charge-points/{chargePointId}/lifecycle-events:
+    get:
+      tags: [onboarding]
+      operationId: listAdminChargePointLifecycleEvents
+      x-roles: [admin]
+      x-status: implemented
+      summary: Lịch sử chuyển trạng thái của trụ
+      parameters:
+        - $ref: '#/components/parameters/chargePointId'
+      responses:
+        '200':
+          description: Tối đa 100 chuyển trạng thái, mới nhất trước
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChargePointLifecycleHistory' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+
+  /operator/v1/charge-points/{chargePointId}/lifecycle-events:
+    get:
+      tags: [onboarding]
+      operationId: listOperatorChargePointLifecycleEvents
+      x-roles: [operator_staff]
+      x-status: implemented
+      summary: Lịch sử vòng đời trụ tại trạm được giao
+      parameters:
+        - $ref: '#/components/parameters/chargePointId'
+      responses:
+        '200':
+          description: Tối đa 100 chuyển trạng thái, mới nhất trước
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChargePointLifecycleHistory' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/charge-points/{chargePointId}/decommission:
+    post:
+      tags: [onboarding]
+      operationId: decommissionChargePoint
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'ChargePointLifecyclePolicy (T225)'
+      x-owner: Ân
+      x-refs: [UC-ADM-03, 'STM-3 #6']
+      summary: Gỡ trụ tạm ngừng hoặc hủy đăng ký trụ chưa từng kích hoạt
+      parameters:
+        - $ref: '#/components/parameters/chargePointId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LifecycleReasonRequest' }
       responses:
         '200':
           description: Vòng đời mới
@@ -1683,11 +1834,17 @@ paths:
       tags: [sessions]
       operationId: getOperatorSession
       x-roles: [operator_staff]
-      x-status: console
-      x-source: 'GET /api/admin/sessions/{id} → ConsoleQueries.session'
-      x-owner: Trí
-      x-refs: [UC-OPS-05, FR-16, 'Table 7 #7']
-      summary: Chi tiết phiên — chuỗi meter, khoảng tạm dừng, bản ghi đối soát
+      x-status: implemented
+      x-source: 'operator-api/operator-sessions.ts (T221) → getOperatorSession + sessions/session-breakdown.ts'
+      x-owner: Khang
+      x-refs: [UC-OPS-05, FR-16, BR-P45, BR-P58]
+      summary: Chi tiết một phiên của trạm mình, kèm phân rã khung giờ (chỉ đọc, T221)
+      description: |
+        T221 (0.17.0). Chỉ phiên trên trạm của token (`operator_staff.site_id`, BR-P58); phiên ở trạm
+        khác hoặc không tồn tại đều 404 `not_found` (không lộ phiên có tồn tại hay không). Không lộ thêm
+        thông tin tài xế so với `GET /operator/v1/sessions` (không có `driver`, các lần sửa, điểm).
+        `meter_values` / `pauses` / `reconciliation_records` của `SessionDetail`: chưa có.
+        Mã id sai dạng hoặc có query → 400 `invalid_input`.
       parameters:
         - $ref: '#/components/parameters/sessionId'
       responses:
@@ -1695,7 +1852,8 @@ paths:
           description: Phiên
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/SessionDetail' }
+              schema: { $ref: '#/components/schemas/OperatorSessionDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -3391,6 +3549,9 @@ paths:
       x-owner: Khang
       x-refs: [UC-ADM-07, BR-P54]
       summary: Chi tiết một phiên + các lần sửa số tiền (chỉ đọc; admin không giải quyết phiên của operator)
+      description: |
+        T221 (0.17.0): thêm `segments`, `gross_vnd`, `rounding_vnd`, `credit_capped_vnd`
+        (`SessionBreakdown`), đọc từ dữ liệu đã chốt lúc quyết toán.
       parameters:
         - $ref: '#/components/parameters/sessionId'
       responses:
@@ -4253,11 +4414,20 @@ components:
       properties:
         note: { type: string, minLength: 1, maxLength: 500, description: 'Lý do / bằng chứng, ghi vào lịch sử' }
     LifecycleNoteRequest:
+      description: Lý do bắt buộc. Operator có thể dùng note như các phiên bản trước.
+      oneOf:
+        - $ref: '#/components/schemas/LifecycleReasonRequest'
+        - type: object
+          additionalProperties: false
+          required: [note]
+          properties:
+            note: { type: string, minLength: 1, maxLength: 500 }
+    LifecycleReasonRequest:
       type: object
       additionalProperties: false
-      description: 'T177: lý do tuỳ chọn; chỉ ghi vào log CSMS (chưa có bảng lịch sử lifecycle)'
+      required: [reason]
       properties:
-        note: { type: string, minLength: 1, maxLength: 500 }
+        reason: { type: string, minLength: 1, maxLength: 500 }
     OperatorRef:
       type: object
       required: [id, legal_name]
@@ -4369,13 +4539,12 @@ components:
       enum: [Available, Preparing, Charging, SuspendedEV, SuspendedEVSE, Finishing, Reserved, Unavailable, Faulted]
     Site:
       type: object
-      required: [id, site_code, site_name, vinfast_only]
+      required: [id, site_code, site_name]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         site_code: { type: string, maxLength: 20 }
         site_name: { type: string }
         address: { type: [string, 'null'] }
-        vinfast_only: { type: boolean }
         latitude: { type: [number, 'null'] }
         longitude: { type: [number, 'null'] }
     SitePage:
@@ -4518,7 +4687,6 @@ components:
         battery_capacity_kwh: { type: [number, 'null'], exclusiveMinimum: 0, maximum: 1000 }
         rated_range_km: { type: [integer, 'null'], exclusiveMinimum: 0, maximum: 2000 }
         max_dc_kw: { type: [number, 'null'], exclusiveMinimum: 0, maximum: 1000 }
-        is_vinfast: { type: boolean }
         is_active: { type: boolean, description: 'false = ẩn khỏi danh sách chọn xe; xe đã thêm vẫn giữ' }
         spec_source: { type: string, enum: [manufacturer, third_party, estimate, unverified] }
         spec_source_url: { type: [string, 'null'], maxLength: 500, description: 'https; bắt buộc khi manufacturer / third_party' }
@@ -4534,14 +4702,13 @@ components:
         battery_capacity_kwh: { type: [number, 'null'], exclusiveMinimum: 0, maximum: 1000 }
         rated_range_km: { type: [integer, 'null'], exclusiveMinimum: 0, maximum: 2000 }
         max_dc_kw: { type: [number, 'null'], exclusiveMinimum: 0, maximum: 1000 }
-        is_vinfast: { type: boolean }
         is_active: { type: boolean, description: 'false = ẩn khỏi danh sách chọn xe; xe đã thêm vẫn giữ' }
         spec_source: { type: string, enum: [manufacturer, third_party, estimate, unverified] }
         spec_source_url: { type: [string, 'null'], maxLength: 500, description: 'https; bắt buộc khi manufacturer / third_party' }
         spec_source_note: { type: [string, 'null'], maxLength: 300 }
     AdminVehicleModel:
       type: object
-      required: [vehicle_model_id, brand, model_name, connector_type, battery_capacity_kwh, rated_range_km, max_dc_kw, is_vinfast, is_active, spec_source, spec_source_url, spec_source_note, specs_updated_at, specs_updated_by_name, vehicles_in_use, spec_confidence]
+      required: [vehicle_model_id, brand, model_name, connector_type, battery_capacity_kwh, rated_range_km, max_dc_kw, max_ac_kw, is_active, spec_source, spec_source_url, spec_source_note, specs_updated_at, specs_updated_by_name, vehicles_in_use, spec_confidence]
       properties:
         vehicle_model_id: { $ref: '#/components/schemas/Id' }
         brand: { type: string }
@@ -4550,7 +4717,7 @@ components:
         battery_capacity_kwh: { type: [number, 'null'] }
         rated_range_km: { type: [integer, 'null'] }
         max_dc_kw: { type: [number, 'null'] }
-        is_vinfast: { type: boolean }
+        max_ac_kw: { type: [number, 'null'] }
         is_active: { type: boolean }
         spec_source: { type: string, enum: [manufacturer, third_party, estimate, unverified] }
         spec_source_url: { type: [string, 'null'] }
@@ -4662,11 +4829,10 @@ components:
         address: { type: [string, 'null'], maxLength: 300 }
         latitude: { type: [number, 'null'], minimum: -90, maximum: 90, description: 'Đi cùng longitude' }
         longitude: { type: [number, 'null'], minimum: -180, maximum: 180 }
-        vinfast_only: { type: boolean, default: false }
         charge_points: { type: array, maxItems: 8, items: { $ref: '#/components/schemas/ProvisionItem' }, description: 'Mỗi model một dòng; tổng 0–20 trụ' }
     AdminSite:
       type: object
-      required: [site_id, site_code, site_name, operator_id, operator_name, address, latitude, longitude, vinfast_only, charge_points, in_service, awaiting_connection, models, created_at]
+      required: [site_id, site_code, site_name, operator_id, operator_name, address, latitude, longitude, charge_points, in_service, awaiting_connection, models, created_at]
       properties:
         site_id: { $ref: '#/components/schemas/Id' }
         site_code: { type: string }
@@ -4676,7 +4842,6 @@ components:
         address: { type: [string, 'null'] }
         latitude: { type: [number, 'null'] }
         longitude: { type: [number, 'null'] }
-        vinfast_only: { type: boolean }
         charge_points: { type: integer, minimum: 0, description: 'Không tính trụ decommissioned' }
         in_service: { type: integer, minimum: 0 }
         awaiting_connection: { type: integer, minimum: 0 }
@@ -4699,7 +4864,6 @@ components:
         address: { type: [string, 'null'], maxLength: 300 }
         latitude: { type: [number, 'null'], minimum: -90, maximum: 90 }
         longitude: { type: [number, 'null'], minimum: -180, maximum: 180 }
-        vinfast_only: { type: boolean }
     ProvisionSiteResult:
       type: object
       required: [site, created, charge_points]
@@ -4728,6 +4892,27 @@ components:
       properties:
         charge_point_id: { $ref: '#/components/schemas/Id' }
         lifecycle: { $ref: '#/components/schemas/ChargePointLifecycle' }
+        warnings:
+          type: array
+          items: { type: string }
+          description: Cảnh báo đồng bộ với trụ. Thay đổi vòng đời đã được lưu.
+    ChargePointLifecycleHistory:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, from, to, event, actor_user_id, reason, at]
+            properties:
+              id: { $ref: '#/components/schemas/Id' }
+              from: { type: [string, 'null'], description: Trạng thái cũ hoặc null khi đăng ký }
+              to: { $ref: '#/components/schemas/ChargePointLifecycle' }
+              event: { enum: [REGISTER, ACTIVATE, FIRST_CONNECT, DISABLE, ENABLE, DECOMMISSION] }
+              actor_user_id: { type: [string, 'null'] }
+              reason: { type: [string, 'null'] }
+              at: { $ref: '#/components/schemas/Timestamp' }
     RegistryChargePoint:
       type: object
       required: [id, serial_number, lifecycle, is_online, free_vend_tag, operator, site, created_at]
@@ -5145,6 +5330,73 @@ components:
               type: [string, 'null']
               enum: [session_not_billed, account_closed, fully_corrected, null]
             corrections: { type: array, items: { $ref: '#/components/schemas/CreditCorrection' } }
+        - $ref: '#/components/schemas/SessionBreakdown'
+    OperatorSessionDetail:
+      description: |
+        T221: `SessionListItem` + trạm + tổng đã sửa + giờ trụ + phân rã khung giờ. Không có `driver`,
+        `corrections`, `points_earned`, `correctable_vnd`, `correction_blocked_reason` của admin.
+      allOf:
+        - $ref: '#/components/schemas/SessionListItem'
+        - type: object
+          required: [site_id, site_name, corrected_vnd, cp_started_at, cp_stopped_at]
+          properties:
+            site_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
+            site_name: { type: [string, 'null'] }
+            corrected_vnd: { type: integer, minimum: 0, description: 'Σ các lần sửa (session_correction)' }
+            cp_started_at: { $ref: '#/components/schemas/Timestamp' }
+            cp_stopped_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
+        - $ref: '#/components/schemas/SessionBreakdown'
+      example:
+        id: '812'
+        transaction_no: 41
+        charge_point_id: '9'
+        serial_number: RH-D1-0009
+        connector_no: 1
+        id_tag: APP-7F3A
+        origin: app_qr
+        payment_mode: csms_billed
+        status: reconciled
+        started_at: '2026-12-03T04:30:00.000Z'
+        ended_at: '2026-12-03T05:30:00.000Z'
+        meter_start_wh: 1000
+        meter_stop_wh: 3000
+        energy_wh: 2000
+        stop_reason: Remote
+        delivered_offline: false
+        debit_vnd: 8400
+        site_id: '3'
+        site_name: Trạm Quận 7
+        corrected_vnd: 0
+        cp_started_at: '2026-12-03T04:30:00.000Z'
+        cp_stopped_at: '2026-12-03T05:30:00.000Z'
+        segments:
+          - { label: normal, from: '2026-12-03T04:30:00.000Z', to: '2026-12-03T05:00:00.000Z', energy_wh: 800, price_per_kwh_vnd: 3000, amount_vnd: 2400 }
+          - { label: peak, from: '2026-12-03T05:00:00.000Z', to: '2026-12-03T05:30:00.000Z', energy_wh: 1200, price_per_kwh_vnd: 5000, amount_vnd: 6000 }
+        gross_vnd: 8400
+        rounding_vnd: 0
+        credit_capped_vnd: 0
+    SessionBreakdown:
+      description: |
+        T221 — phân rã tiền phiên theo khung giờ, đọc từ `session_tariff_segments` / `charging_statements`
+        đã chốt lúc quyết toán (không tính lại giá). Chưa quyết toán → `segments: []` và ba số `null`.
+        Bất biến: `Σ segments[].amount_vnd + rounding_vnd − credit_capped_vnd = debit_vnd` (số đã trừ).
+      type: object
+      required: [segments, gross_vnd, rounding_vnd, credit_capped_vnd]
+      properties:
+        segments: { type: array, items: { $ref: '#/components/schemas/SessionTariffSegment' } }
+        gross_vnd: { type: [integer, 'null'], description: 'Tiền cả phiên làm tròn một lần (BR-P45), trước khi giới hạn theo credit' }
+        rounding_vnd: { type: [integer, 'null'], description: 'gross_vnd − Σ segments[].amount_vnd; có thể âm, độ lớn không quá số dòng' }
+        credit_capped_vnd: { type: [integer, 'null'], description: 'gross_vnd − số đã trừ: phần không trừ vì khoản giữ / số dư không đủ; phiên thường = 0' }
+    SessionTariffSegment:
+      type: object
+      required: [label, from, to, energy_wh, price_per_kwh_vnd, amount_vnd]
+      properties:
+        label: { type: string, enum: [off_peak, normal, peak], description: tariff_periods.band }
+        from: { $ref: '#/components/schemas/Timestamp' }
+        to: { $ref: '#/components/schemas/Timestamp' }
+        energy_wh: { type: integer, minimum: 0 }
+        price_per_kwh_vnd: { type: integer, minimum: 0 }
+        amount_vnd: { type: integer, minimum: 0, description: 'round_half_up(exact_amount_milli_vnd / 1000), làm tròn riêng từng dòng' }
     CreditCorrectionRequest:
       type: object
       additionalProperties: false

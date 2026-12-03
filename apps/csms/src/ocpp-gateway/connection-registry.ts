@@ -19,7 +19,11 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { DB, Db } from '../db/db.module.js';
-import { chargePointConnections, chargePoints } from '../db/schema/index.js';
+import { chargePointConnections, chargePoints, remoteCommands } from '../db/schema/index.js';
+import { ChargePointLifecyclePolicy } from '../stations/charge-point-lifecycle-policy.js';
+import { recordChargePointLifecycle } from '../stations/charge-point-lifecycle-history.js';
+import { dispatchChangeAvailability } from './change-availability.js';
+import { loadChargePolicy } from '../sessions/charge-policy.config.js';
 
 /** Phần của RPCServerClient mà registry cần — tối thiểu để test thay bằng stub. */
 export interface OcppClientLike {
@@ -47,6 +51,8 @@ export const CLOSE_SUPERSEDED = { code: 1012, reason: 'Thay the boi ket noi moi'
 export class ConnectionRegistry {
   private readonly logger = new Logger(ConnectionRegistry.name);
   private readonly byIdentity = new Map<string, Connection>();
+  private readonly policy = new ChargePointLifecyclePolicy();
+  private readonly availabilityUpdates = new Map<number, Promise<string[]>>();
 
   constructor(@Inject(DB) private readonly db: Db) {}
 
@@ -66,6 +72,84 @@ export class ConnectionRegistry {
 
   get size(): number {
     return this.byIdentity.size;
+  }
+
+  async syncAvailability(
+    chargePointId: number,
+    identity: string,
+    lifecycle: 'disabled' | 'in_service',
+    actorUserId: number | null,
+    expectedEpoch?: number,
+  ): Promise<string[]> {
+    const prior = this.availabilityUpdates.get(chargePointId);
+    const next = (prior ?? Promise.resolve([]))
+      .catch(() => [])
+      .then(async () => {
+        const cp = await this.db.$client.query<{ lifecycle: string }>(
+          'SELECT lifecycle FROM charge_points WHERE id=$1',
+          [chargePointId],
+        );
+        if (cp.rows[0]?.lifecycle !== lifecycle) return [];
+        const conn = this.get(identity);
+        if (expectedEpoch !== undefined && conn?.epoch !== expectedEpoch) return [];
+        const rows =
+          lifecycle === 'in_service'
+            ? (
+                await this.db.$client.query<{
+                  connector_no: number;
+                  protected: boolean;
+                }>(
+                  `SELECT c.connector_no,
+           (c.operational_status='suspended' OR EXISTS (
+             SELECT 1 FROM driver_charge_intents i
+             JOIN driver_start_recoveries r ON r.intent_id=i.id
+             LEFT JOIN remote_commands restore ON restore.id=r.restore_command_id
+             WHERE i.connector_id=c.id AND (restore.id IS NULL OR restore.status<>'accepted'
+                OR restore.error='scheduled')
+           )) AS protected
+         FROM connectors c WHERE c.charge_point_id=$1 ORDER BY c.connector_no`,
+                  [chargePointId],
+                )
+              ).rows
+            : [];
+        // A station-wide Operative command would briefly reopen protected guns.
+        const commands = rows.some((row) => row.protected)
+          ? rows.map((row) => ({
+              connectorId: row.connector_no,
+              type: row.protected ? 'Inoperative' : 'Operative',
+            }))
+          : [{ connectorId: 0, type: lifecycle === 'disabled' ? 'Inoperative' : 'Operative' }];
+        const warnings: string[] = [];
+        for (const payload of commands) {
+          const [entry] = await this.db
+            .insert(remoteCommands)
+            .values({
+              chargePointId,
+              connectorNo: payload.connectorId,
+              action: 'ChangeAvailability',
+              payload,
+              status: 'sent',
+              sentAt: sql`now()`,
+              requestedBy: actorUserId,
+            })
+            .returning({ id: remoteCommands.id });
+          const status = await dispatchChangeAvailability(
+            this.db,
+            entry!.id,
+            conn && this.get(identity) === conn ? conn.client : undefined,
+            loadChargePolicy().commandTimeoutMs,
+          );
+          if (status !== 'accepted') warnings.push(`change_availability_${status}`);
+        }
+        return [...new Set(warnings)];
+      });
+    this.availabilityUpdates.set(chargePointId, next);
+    try {
+      return await next;
+    } finally {
+      if (this.availabilityUpdates.get(chargePointId) === next)
+        this.availabilityUpdates.delete(chargePointId);
+    }
   }
 
   /**
@@ -93,6 +177,17 @@ export class ConnectionRegistry {
     }
 
     const epoch = await this.db.transaction(async (tx) => {
+      const [point] = await tx
+        .select({ lifecycle: chargePoints.lifecycle })
+        .from(chargePoints)
+        .where(eq(chargePoints.id, chargePointId))
+        .for('update');
+      if (!point || point.lifecycle === 'decommissioned') throw new Error('Charge point retired');
+      const lifecycle = this.policy.canApply(point.lifecycle, 'FIRST_CONNECT')
+        ? this.policy.transition(point.lifecycle, 'FIRST_CONNECT')
+        : point.lifecycle === 'offline'
+          ? 'in_service'
+          : point.lifecycle;
       const [agg] = await tx
         .select({ max: sql<number>`coalesce(max(${chargePointConnections.epoch}), 0)` })
         .from(chargePointConnections)
@@ -109,14 +204,22 @@ export class ConnectionRegistry {
         .set({
           currentEpoch: next,
           // STM-3 #3 (FIRST_CONNECT) + legacy offline → in_service; các lifecycle khác giữ nguyên.
-          lifecycle: sql`case when ${chargePoints.lifecycle} in ('awaiting_connection', 'offline')
-            then 'in_service'::charge_point_lifecycle else ${chargePoints.lifecycle} end`,
+          lifecycle,
           isOnline: true,
           onlineChangedAt: openedAt,
           lastMessageAt: openedAt,
           updatedAt: openedAt,
         })
         .where(eq(chargePoints.id, chargePointId));
+      if (lifecycle !== point.lifecycle) {
+        await recordChargePointLifecycle(tx, {
+          chargePointId,
+          from: point.lifecycle,
+          to: lifecycle,
+          event: 'FIRST_CONNECT',
+          at: openedAt,
+        });
+      }
       return next;
     });
 

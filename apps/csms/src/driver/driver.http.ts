@@ -15,6 +15,7 @@ import type { TopUpService } from '../billing/top-up.service.js';
 import type { Db } from '../db/db.module.js';
 import type { DriverChargingService } from '../sessions/driver-charging.service.js';
 import { ChargingError } from '../sessions/charging-error.js';
+import { availableConnector } from '../sessions/availability.js';
 import type { EstimateStationRoads, StationSearchInput } from '../sessions/station-search.js';
 import { DriverAccounts, DriverRateLimited } from './driver-account.js';
 import {
@@ -151,13 +152,15 @@ export function createDriverListener(
           topUpRouteMethod(preflightPath) === 'POST' ||
           FAULT_REPORT_PATH.test(preflightPath) ||
           preflightPath === LOGOUT_ALL_PATH ||
+          preflightPath.startsWith(BASE + '/reservations') ||
           preflightPath === CLOSE_PATH;
         // BE-49: PATCH /me/profile cần Content-Type như route xe.
         const vehicleAllow =
           preflightPath === PROFILE_PATH ? 'GET, PATCH, OPTIONS' : vehicleRouteAllow(preflightPath);
         res.setHeader(
           'Access-Control-Allow-Methods',
-          navigationAllow(preflightPath) ??
+          (preflightPath.startsWith(BASE + '/reservations') ? 'GET, POST, OPTIONS' : null) ??
+            navigationAllow(preflightPath) ??
             vehicleAllow ??
             (write ? 'POST, OPTIONS' : 'GET, OPTIONS'),
         );
@@ -214,6 +217,63 @@ export function createDriverListener(
         const owner = navigationOwner(url.pathname);
         if (req.method === 'POST' && owner?.[2]) await navigation.revokeIneligible(owner[1]!);
         throw error;
+      }
+      const booking = /^\/api\/driver\/v1\/reservations(?:\/([1-9]\d{0,9})(\/cancel)?)?$/.exec(
+        url.pathname,
+      );
+      const preview = url.pathname === BASE + '/reservations/preview';
+      if (booking || preview) {
+        const no = booking?.[1] ?? null;
+        only(url.searchParams, req.method === 'GET' && !no ? ['status'] : []);
+        if (booking && req.method === 'GET' && !booking[2])
+          send(
+            res,
+            200,
+            await service.reservations.read(driverId, no, url.searchParams.get('status')),
+          );
+        else if (req.method === 'POST' && !no) {
+          const body = await readJsonObject(req, res);
+          const vehicle = databaseId(body.vehicle_id);
+          const connector = databaseId(body.connector_id);
+          const { latitude, longitude } = body;
+          if (body.location_consent !== true)
+            throw new DriverApiError(400, 'location_consent_required');
+          if (
+            typeof latitude !== 'number' ||
+            typeof longitude !== 'number' ||
+            !Number.isFinite(latitude) ||
+            !Number.isFinite(longitude) ||
+            Math.abs(latitude) > 90 ||
+            Math.abs(longitude) > 180
+          )
+            throw new DriverApiError(400, 'origin_coordinates_required');
+          const result = await db.$client.query(
+            `SELECT cp.site_id, (${availableConnector}) AS available
+             FROM connectors c JOIN charge_points cp ON cp.id=c.charge_point_id
+             LEFT JOIN sites st ON st.id=cp.site_id WHERE c.id=$1`,
+            [connector],
+          );
+          if (!result.rows[0]) throw new DriverApiError(404, 'not_found');
+          if (!result.rows[0].available) throw new DriverApiError(409, 'connector_unavailable');
+          const site = String(result.rows[0].site_id);
+          const route = await road.route(driverId, vehicle, site, { latitude, longitude });
+          if (preview) send(res, 200, await service.reservations.quote(site, route.duration_s));
+          else
+            send(
+              res,
+              201,
+              await service.reservations.create(
+                driverId,
+                connector,
+                vehicle,
+                site,
+                route.duration_s,
+              ),
+            );
+        } else if (req.method === 'POST' && no && booking?.[2])
+          send(res, 202, await service.reservations.cancel(driverId, no));
+        else throw new DriverApiError(405, 'method_not_allowed');
+        return;
       }
       const owner = navigationOwner(url.pathname);
       if (url.pathname === NAVIGATION_BASE || owner) {
@@ -451,7 +511,6 @@ export function createDriverListener(
         'sort',
         'page',
         'page_size',
-        'include_vinfast_only',
         'soc_percent',
         'target_soc_percent',
         'retry_routes',
@@ -478,11 +537,6 @@ export function createDriverListener(
       if (q.has('availability'))
         input.availability = q.get('availability') as StationSearchInput['availability'];
       if (q.has('sort')) input.sort = q.get('sort') as StationSearchInput['sort'];
-      if (q.has('include_vinfast_only')) {
-        const value = q.get('include_vinfast_only');
-        if (value !== 'true' && value !== 'false') throw new DriverApiError(400, 'invalid_search');
-        input.includeVinfastOnly = value === 'true';
-      }
       const retryRoutes = q.get('retry_routes');
       if (retryRoutes !== null && retryRoutes !== 'true' && retryRoutes !== 'false')
         throw new DriverApiError(400, 'invalid_search');

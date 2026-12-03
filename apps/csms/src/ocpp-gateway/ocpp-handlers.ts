@@ -140,6 +140,15 @@ export class OcppHandlers {
         }
         return { idTagInfo: { status: 'Accepted' } };
       case 'DataTransfer': {
+        const event = params as { vendorId?: string; messageId?: string; data?: string };
+        if (event.vendorId === 'vn.powerme.reservation' && event.messageId === 'Outcome')
+          return {
+            status:
+              typeof event.data === 'string' &&
+              (await this.driverCharging?.reservations.receipt(ctx.chargePointId, event.data))
+                ? 'Accepted'
+                : 'Rejected',
+          };
         const dt = params as { vendorId?: unknown; messageId?: unknown; data?: unknown };
         // QA-18 / ADR-0022: thông số pin xe của trụ DC (vendorId vn.powerme.evinfo) → lưu theo phiên.
         if (dt.vendorId === EV_INFO_VENDOR && this.evNeeds)

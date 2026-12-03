@@ -25,7 +25,6 @@ export interface SiteFormValues {
   address: string;
   latitude: string;
   longitude: string;
-  vinfast_only: boolean;
 }
 
 export type SiteFormErrors = Partial<Record<keyof SiteFormValues | 'order', string>>;

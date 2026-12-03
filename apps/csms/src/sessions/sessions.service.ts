@@ -40,7 +40,12 @@ import {
 import type { InboundContext } from '../ocpp-gateway/inbound-context.js';
 import { CHARGE_POLICY } from './charge-settlement.service.js';
 import { loadChargePolicy } from './charge-policy.config.js';
-import { CardDenyReason, evaluateOnlineCard, isBillableWhenDenied } from './card-eligibility.js';
+import {
+  CardDenyReason,
+  chargePointAcceptsCards,
+  evaluateOnlineCard,
+  isBillableWhenDenied,
+} from './card-eligibility.js';
 import type { ChargePolicy } from './charge-start-policy.js';
 import type {
   MeterValue,
@@ -136,16 +141,8 @@ export class SessionsService {
    * thẻ ví cũ thành `online`, chưa gắn tài xế thì Invalid như mọi thẻ online (BR-P23).
    */
   async authorize(idTag: string, chargePointId?: number): Promise<AuthorizeStatus> {
-    // T177 (STM-3 #4): a disabled charge point stays connected but takes no new charge, card or
-    // free vend alike. Legacy lifecycle `offline` counts as in_service (ChargePointLifecyclePolicy).
-    if (chargePointId !== undefined) {
-      const [cp] = await this.db
-        .select({ lifecycle: chargePoints.lifecycle })
-        .from(chargePoints)
-        .where(eq(chargePoints.id, chargePointId))
-        .limit(1);
-      if (!cp || (cp.lifecycle !== 'in_service' && cp.lifecycle !== 'offline')) return 'Invalid';
-    }
+    if (chargePointId !== undefined && !(await chargePointAcceptsCards(this.db, chargePointId)))
+      return 'Invalid';
     const [card] = await this.db
       .select({
         status: rfidCards.status,

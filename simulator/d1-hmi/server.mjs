@@ -627,6 +627,8 @@ const json = (res, code, body) => {
 };
 const notFound = (res) => res.writeHead(404).end('not found');
 async function act(entry, action, req, res) {
+  if (action === 'checkIn' && !sameOriginJson(req))
+    return json(res, 403, { ok: false, message: 'Yêu cầu không hợp lệ' });
   if (entry.pending)
     return json(res, 409, { ok: false, message: 'Trụ chờ kích hoạt: nhập mật khẩu trước.' });
   let body = '';

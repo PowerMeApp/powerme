@@ -1,3 +1,13 @@
+import { dispatchChangeAvailability } from '../ocpp-gateway/change-availability.js';
+import { DriverReservations } from './driver-reservations.js';
+import {
+  availableConnector,
+  effectivePowerKw,
+  freshConnectorStatus,
+  matchingVehicleConnector,
+  operativeConnector,
+  visibleChargePoint,
+} from './availability.js';
 import { RfidCreditProtection } from './rfid-credit-protection.js';
 import { heldCreditSql, availableCreditSql, unresolvedRfidSql } from './credit-availability.js';
 import { SESSION_CAPABILITIES_SQL } from './session-capabilities.js';
@@ -21,6 +31,7 @@ import {
 export type { ChargeStartInput, EnergyStartInput } from './charge-mode-policy.js';
 import { readTimeLeft } from './time-left-query.js';
 import { chargeTransaction } from './charge-sql.js';
+import { loadSessionBreakdown, loadStatementDetail } from './session-breakdown.js';
 import { SessionStateMachine, SessionStatus } from './session-state-machine.js';
 
 import { ChargingError } from './charging-error.js';
@@ -68,6 +79,9 @@ interface Intent {
 
 @Injectable()
 export class DriverChargingService {
+  get reservations() {
+    return new DriverReservations(this.db, this.registry, this.requirePolicy().stationStaleAfterMs);
+  }
   private readonly logger = new Logger(DriverChargingService.name);
   private readonly rfidProtection?: RfidCreditProtection;
   constructor(
@@ -115,7 +129,7 @@ export class DriverChargingService {
         price: string | null;
       }>(
         `SELECT i.connector_id,i.vehicle_id,i.mode,i.energy_limit_wh,i.duration_minutes,i.amount_limit_vnd,i.reserved_vnd,
-        CASE WHEN c.max_power_kw>0 THEN least(c.max_power_kw,m.max_dc_kw)*1000 END AS power_w,
+        ${effectivePowerKw} * 1000 AS power_w,
         ${availableCreditSql('i.driver_id', 'a.balance_vnd', 'i.session_id', 'i.id')} AS available_vnd,
         (SELECT max(t.price_per_kwh_vnd) FROM tariff_periods t WHERE t.operator_id=st.operator_id
           AND ${tariffScope('st.id')}) AS price
@@ -126,7 +140,7 @@ export class DriverChargingService {
       JOIN users u ON u.id=i.driver_id JOIN drivers d ON d.user_id=u.id
       JOIN credit_accounts a ON a.driver_id=i.driver_id
       JOIN vehicles v ON v.id=i.vehicle_id AND v.driver_id=i.driver_id AND v.removed_at IS NULL
-      JOIN vehicle_models m ON m.id=v.vehicle_model_id AND m.connector_type=c.connector_type
+      JOIN vehicle_model_connector_types vmct ON ${matchingVehicleConnector('v.vehicle_model_id')}
       WHERE i.id_tag=$1 AND i.session_id IS NULL AND i.state IN ('sent','accepted','unknown')
         AND i.connector_released_at IS NULL AND NOT i.billing_review_required
         AND i.created_at<=$5 AND r.action='RemoteStartTransaction' AND r.status IN ('sent','accepted','timeout')
@@ -135,7 +149,7 @@ export class DriverChargingService {
         AND r.sent_at>=conn.opened_at AND r.sent_at<=$5
         AND cp.id=$2 AND cp.serial_number=$3 AND cp.current_epoch=$4 AND cp.is_online
         AND conn.opened_at=$6 AND conn.closed_at IS NULL
-        AND cp.lifecycle='in_service' AND o.status='active' AND c.status IN ('Available','Preparing')
+        AND ${availableConnector} AND o.status='active' AND c.status IN ('Available','Preparing')
         AND u.role='driver' AND u.account_status='active' AND a.status='active'
         AND ${unresolvedRfidSql('i.driver_id', 'i.session_id')}=0
         AND NOT EXISTS(SELECT 1 FROM sessions s WHERE s.connector_id=c.id
@@ -203,20 +217,23 @@ export class DriverChargingService {
           serial_number: string;
           operator_id: string;
           site_id: string;
-          lifecycle: string;
           operator_status: string;
-          is_online: boolean;
-          status: string;
-          last_message_at: Date | null;
-          max_power_kw: string | null;
+          site_status: string;
+          operational_status: string;
         }>(
-          `SELECT c.*,cp.serial_number,cp.lifecycle,cp.is_online,cp.last_message_at,st.operator_id,st.id AS site_id,o.status AS operator_status FROM connectors c
+          `SELECT c.*,cp.serial_number,st.status AS site_status,st.operator_id,st.id AS site_id,o.status AS operator_status FROM connectors c
         JOIN charge_points cp ON cp.id=c.charge_point_id JOIN sites st ON st.id=cp.site_id JOIN operators o ON o.id=st.operator_id
         WHERE c.id=$1 FOR UPDATE OF c`,
           [input.connectorId],
         )
       ).rows[0];
       if (!connector) throw new ChargingError('connector_unavailable');
+      const reserved = await c.query(
+        `SELECT 1 FROM reservations WHERE connector_id=$1
+        AND (status='active' OR (status='fulfilled' AND driver_id<>$2 AND updated_at>now()-interval '3 minutes'))`,
+        [input.connectorId, driverId],
+      );
+      if (reserved.rowCount) throw new ChargingError('connector_unavailable');
       // WP3/T72: connector-before-account avoids a cycle with status→session→settlement locks.
       const account = (
         await c.query<{ id: string; balance_vnd: string; status: string }>(
@@ -241,16 +258,20 @@ export class DriverChargingService {
         await c.query(
           // BE-34: xe đã gỡ (removed_at) không dùng được; FOR SHARE để route gỡ xe (khoá FOR UPDATE)
           // chờ intent này commit rồi mới đếm yêu cầu sạc đang mở → 409 vehicle_in_use.
-          `SELECT m.max_dc_kw FROM vehicles v JOIN vehicle_models m ON m.id=v.vehicle_model_id
-        JOIN connectors c ON c.connector_type=m.connector_type
+          `SELECT ${effectivePowerKw} * 1000 AS power_w FROM vehicles v
+        JOIN connectors c ON c.id=$3
+        JOIN charge_points cp ON cp.id=c.charge_point_id
+        JOIN vehicle_model_connector_types vmct ON ${matchingVehicleConnector('v.vehicle_model_id')}
         WHERE v.id=$1 AND v.driver_id=$2 AND v.removed_at IS NULL AND c.id=$3 FOR SHARE OF v`,
           [input.vehicleId, driverId, input.connectorId],
         )
       ).rows[0];
+      if (connector.site_status === 'suspended') throw new ChargingError('site_suspended');
+      if (connector.operational_status === 'suspended')
+        throw new ChargingError('connector_suspended');
       if (!vehicle) throw new ChargingError('vehicle_not_owned_or_incompatible');
       const connection = this.registry.get(connector.serial_number);
       if (
-        connector.lifecycle !== 'in_service' ||
         connector.operator_status !== 'active' ||
         !connection ||
         !(await this.availableInConnection(c, input.connectorId, connection.epoch))
@@ -289,7 +310,7 @@ export class DriverChargingService {
         Number(account.balance_vnd) - Number(held.held),
         input,
         Number(price),
-        effectiveWatts(connector.max_power_kw, vehicle.max_dc_kw),
+        watts(vehicle.power_w),
         policy,
       );
       const tag = 'P3' + randomBytes(9).toString('hex');
@@ -640,32 +661,11 @@ export class DriverChargingService {
   }
 
   private async availabilityCommand(commandId: number, identity: string) {
-    const command = (
-      await this.db.$client.query('SELECT payload FROM remote_commands WHERE id=$1', [commandId])
-    ).rows[0]!;
-    let response: unknown = null;
-    let status = 'timeout';
-    try {
-      response = await this.registry
-        .get(identity)
-        ?.client.call('ChangeAvailability', command.payload, {
-          callTimeoutMs: this.requirePolicy().commandTimeoutMs,
-        });
-      if ((response as { status?: string })?.status === 'Accepted') status = 'accepted';
-      else if ((response as { status?: string })?.status === 'Scheduled') status = 'scheduled';
-      else if ((response as { status?: string })?.status === 'Rejected') status = 'rejected';
-    } catch {
-      /* WP3/T72: an uncertain fence never releases funds. */
-    }
-    await this.db.$client.query(
-      `UPDATE remote_commands SET status=$2::remote_command_status,response=$3,
-      responded_at=now(),error=$4,updated_at=now() WHERE id=$1 AND status='sent'`,
-      [
-        commandId,
-        status === 'scheduled' ? 'accepted' : status,
-        JSON.stringify(response),
-        status === 'scheduled' ? 'scheduled' : status === 'timeout' ? 'outcome_unknown' : null,
-      ],
+    await dispatchChangeAvailability(
+      this.db,
+      commandId,
+      this.registry.get(identity)?.client,
+      this.requirePolicy().commandTimeoutMs,
     );
   }
 
@@ -1076,11 +1076,12 @@ export class DriverChargingService {
         await c.query(
           `SELECT m.id,m.received_at FROM remote_commands r
         JOIN sessions s ON s.id=$2 JOIN charge_points cp ON cp.id=s.charge_point_id
+        JOIN sites st ON st.id=cp.site_id
         JOIN connectors cn ON cn.id=s.connector_id JOIN meter_values m ON m.session_id=s.id
         WHERE r.id=$1 AND (r.status IN ('sent','timeout','accepted') OR
           (r.status='rejected' AND EXISTS(SELECT 1 FROM driver_stop_attempts a
             WHERE a.command_id=r.id AND a.kind='operator_recovery')))
-        AND cp.is_online AND cp.current_epoch=$3 AND cp.lifecycle='in_service'
+        AND cp.is_online AND cp.current_epoch=$3 AND ${visibleChargePoint}
         AND cp.last_message_at BETWEEN now()-($4::bigint*interval '1 millisecond') AND now()
         AND cn.status IN ('Charging','SuspendedEV','SuspendedEVSE')
         AND cn.status_changed_at BETWEEN cp.online_changed_at AND now()
@@ -1205,10 +1206,10 @@ export class DriverChargingService {
         await c.query(
           `SELECT 1 FROM connectors c
       JOIN charge_points cp ON cp.id=c.charge_point_id
-      WHERE c.id=$1 AND cp.current_epoch=$2 AND cp.is_online AND cp.lifecycle='in_service'
+      JOIN sites st ON st.id=cp.site_id
+      WHERE c.id=$1 AND cp.current_epoch=$2 AND cp.is_online AND ${availableConnector}
         AND cp.online_changed_at IS NOT NULL AND cp.online_changed_at<=now()
-        AND cp.last_message_at BETWEEN now()-($3::bigint*interval '1 millisecond') AND now()
-        AND c.status='Available' AND c.status_changed_at BETWEEN cp.online_changed_at AND now()
+        AND ${freshConnectorStatus('$3')} AND c.status='Available'
         AND EXISTS(SELECT 1 FROM connector_status_events e JOIN ocpp_message_log l
           ON l.charge_point_id=e.charge_point_id AND l.received_at=e.received_at
           WHERE e.connector_id=c.id AND e.status='Available' AND e.received_at=c.status_changed_at
@@ -1364,7 +1365,12 @@ export class DriverChargingService {
         )
       ).rows[0];
       if (!row) throw new ChargingError('not_found');
-      return row;
+      // T221: phân rã khung giờ đọc từ dữ liệu đã chốt lúc quyết toán, cùng transaction.
+      return {
+        ...row,
+        ...(await loadStatementDetail(c, sessionId)),
+        breakdown: await loadSessionBreakdown(c, sessionId),
+      };
     });
   }
 
@@ -1412,18 +1418,19 @@ export class DriverChargingService {
       const row = (
         await c.query(
           `SELECT c.id AS connector_id,c.connector_no,c.status,cp.display_code,
-        c.max_power_kw::float8 AS charger_kw,cp.rated_power_kw::float8 AS rated_kw,m.max_dc_kw::float8 AS vehicle_kw,
+        c.max_power_kw::float8 AS charger_kw,cp.rated_power_kw::float8 AS rated_kw,vmct.max_kw::float8 AS vehicle_kw,
+        (NOT (${operativeConnector})) AS suspended,
         ${CHARGER_MODEL_COLUMNS},
-        cp.serial_number,cp.lifecycle,cp.is_online,cp.online_changed_at,cp.last_message_at,st.site_name,st.vinfast_only,
+        cp.serial_number,cp.lifecycle,cp.is_online,cp.online_changed_at,cp.last_message_at,st.site_name,
         st.id::text AS tariff_site_id,
         EXISTS(SELECT 1 FROM fault_reports r JOIN fault_events f ON f.id=r.fault_event_id
           WHERE r.connector_id=c.id AND r.cleared_at IS NULL AND f.status<>'resolved') AS reported_issue
         FROM connectors c JOIN charge_points cp ON cp.id=c.charge_point_id
         JOIN sites st ON st.id=cp.site_id JOIN operators o ON o.id=st.operator_id AND o.status='active'
         JOIN vehicles v ON v.id=$1 AND v.driver_id=$2 AND v.removed_at IS NULL
-        JOIN vehicle_models m ON m.id=v.vehicle_model_id
+        JOIN vehicle_model_connector_types vmct ON ${matchingVehicleConnector('v.vehicle_model_id')}
         LEFT JOIN charge_point_models pm ON pm.id=cp.model_id
-        WHERE m.connector_type=c.connector_type AND cp.lifecycle='in_service' AND cp.display_code=$3 AND c.connector_no=$4`,
+        WHERE ${visibleChargePoint} AND cp.display_code=$3 AND c.connector_no=$4`,
           [vehicleId, driverId, displayCode, connectorNo],
         )
       ).rows[0];
@@ -1824,10 +1831,4 @@ function watts(raw: string | null): number | null {
   return value === null || value <= 0n || value > BigInt(Number.MAX_SAFE_INTEGER)
     ? null
     : Number(value);
-}
-function effectiveWatts(connectorKw: string | null, vehicleKw: string | null): number | null {
-  const connector = connectorKw === null ? null : scaledInteger(connectorKw);
-  const vehicle = vehicleKw === null ? null : scaledInteger(vehicleKw);
-  if (connector === null || connector <= 0n || (vehicle !== null && vehicle <= 0n)) return null;
-  return watts(String(vehicle !== null && vehicle < connector ? vehicle : connector));
 }

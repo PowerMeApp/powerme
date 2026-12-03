@@ -14,7 +14,7 @@ describe('ChargePointLifecyclePolicy (STM-3 v0.3, ADR-0016)', () => {
   const policy = new ChargePointLifecyclePolicy();
 
   it('has exactly the 6 decided transitions', () => {
-    expect(STM3_TRANSITIONS.map((t) => t.no)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(STM3_TRANSITIONS.map((t) => t.no)).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });
 
   it.each<[string, ChargePointLifecycle | null, ChargePointLifecycleEvent, ChargePointLifecycle]>([
@@ -34,6 +34,7 @@ describe('ChargePointLifecyclePolicy (STM-3 v0.3, ADR-0016)', () => {
     ['TC-STM3-04 in_service → disabled', 'in_service', 'DISABLE', 'disabled'],
     ['TC-STM3-05 disabled → in_service', 'disabled', 'ENABLE', 'in_service'],
     ['TC-STM3-06 disabled → decommissioned', 'disabled', 'DECOMMISSION', 'decommissioned'],
+    ['T225 registered → decommissioned', 'registered', 'DECOMMISSION', 'decommissioned'],
   ])('%s', (_name, from, event, to) => {
     expect(policy.canApply(from, event)).toBe(true);
     expect(policy.transition(from, event)).toBe(to);

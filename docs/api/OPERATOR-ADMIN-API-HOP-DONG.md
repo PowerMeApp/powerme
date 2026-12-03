@@ -373,7 +373,7 @@ Trụ vào thẳng `awaiting_connection`. Màn dashboard là "Trạm & trụ" (`
 |---|---|---|---|
 | `GET /admin/v1/sites` | admin | **done** QA-25 · `admin-sites.ts` | `{items: AdminSite[]}`, mới nhất trước, tối đa 500 dòng. Mỗi trạm có số trụ (tổng, `in_service`, `awaiting_connection`) và `models` (`[{model_code, count}]`); trụ `decommissioned` không tính. Chỉ nhận `operator_id`; key khác → 400 |
 | `POST /admin/v1/sites` | admin | **done** QA-25 · `ChargePointOnboardingService.provisionSite` | tạo trạm cho đơn vị, có thể kèm trụ. 201 `ProvisionSiteResult` |
-| `PATCH /admin/v1/sites/{id}` | admin | **done** T207 · `admin-sites.ts` `updateAdminSite` | UC-ADM-11, BR-P53. Sửa `site_name`, `address`, `latitude` + `longitude` (đi cùng nhau, null = xoá), `vinfast_only`; gửi tập con bất kỳ, ít nhất một trường. `site_code` → 400 `invalid_input` ("site_code cannot be changed"); thân rỗng, trường lạ (kể cả `operator_id`) hoặc có query → 400; trạm không có → 404 `site_not_found`. 200 = `AdminSite` như GET. Chỉ sửa dòng `sites` + `updated_at`, không đụng trụ / mã in. Log `site updated: <site_code> by admin <id>`. Test TC-F14-09 |
+| `PATCH /admin/v1/sites/{id}` | admin | **done** T207 · `admin-sites.ts` `updateAdminSite` | UC-ADM-11, BR-P53. Sửa `site_name`, `address`, `latitude` + `longitude` (đi cùng nhau, null = xoá); gửi tập con bất kỳ, ít nhất một trường. `site_code` → 400 `invalid_input` ("site_code cannot be changed"); thân rỗng, trường lạ (kể cả `operator_id`) hoặc có query → 400; trạm không có → 404 `site_not_found`. 200 = `AdminSite` như GET. Chỉ sửa dòng `sites` + `updated_at`, không đụng trụ / mã in. Log `site updated: <site_code> by admin <id>`. Test TC-F14-09 |
 | `POST /admin/v1/sites/{id}/charge-points` | admin | **done** QA-25 | thêm trụ vào trạm có sẵn, body `{charge_points}` (1–20 trụ). 201 `ProvisionSiteResult`; trạm không có → 404 `site_not_found` |
 
 **Body tạo trạm:**
@@ -381,7 +381,7 @@ Trụ vào thẳng `awaiting_connection`. Màn dashboard là "Trạm & trụ" (`
 - bắt buộc `operator_id`, `site_code`, `site_name` (1–120 ký tự);
 - `site_code` viết hoa, tối đa 20 ký tự, tỉnh đứng đầu (ví dụ `HCM-TD-03`): phần trước dấu `-` đầu tiên
   là phần tỉnh của mã in;
-- tuỳ chọn `address` (tối đa 300 ký tự), `latitude` + `longitude` (đi cùng nhau), `vinfast_only`;
+- tuỳ chọn `address` (tối đa 300 ký tự), `latitude` + `longitude` (đi cùng nhau);
 - `charge_points`: `[{model_code, count}]`, mỗi model một dòng, tổng 0–20 trụ.
 
 Công suất, loại súng và số súng **khoá theo model**, không có trường để khai tay; gửi trường lạ → 400
@@ -429,7 +429,7 @@ simulator (`SIMULATOR_HMI_URL`) thì như QA-16: từng trụ hiện "Chờ kíc
 | Endpoint | Role | UC / FR / BR | Trạng thái · người làm | Ghi chú |
 |---|---|---|---|---|
 | `GET /operator/v1/sessions` | operator_staff | UC-OPS-05, FR-13, BR-P08 | **partial** FE-12 · `operator-sessions.ts` · Nghĩa (route) / Trí (service) | đã làm: `queue=unattributed\|review` (mặc định unattributed) + page/page_size, lọc theo operator của token (màn 23); mỗi dòng có `charge_point_serial`, `charge_point_id`, `site_id`, `site_name` (link trang trụ / trạm); chưa làm: lọc status/payment_mode/trụ/thời gian |
-| `GET /operator/v1/sessions/{id}` | operator_staff | UC-OPS-05, FR-16 | **console** `session` · Trí | meter, tạm dừng, bản ghi đối soát |
+| `GET /operator/v1/sessions/{id}` | operator_staff | UC-OPS-05, FR-16, BR-P45 | **done** T221 · Khang · `operator-sessions.ts` | chỉ đọc, chỉ trạm của token (trạm khác → 404); trường + phân rã khung giờ ở §3.9b; meter / tạm dừng / bản ghi đối soát: planned |
 | `POST /operator/v1/sessions/{id}/resolve` | operator_staff | UC-OPS-05, STM-1 #17 | **done** FE-12 · bọc `SessionReviewService.resolveReview` · Nghĩa (route) / Trí (service) | body `{resolution, note}`; actor = staff của token |
 | `POST /operator/v1/sessions/{id}/assignment-options` | operator_staff | UC-OPS-05 | Tìm tài xế trước khi gán phiên thuộc đơn vị | `{query}` (2–254 ký tự); trả tối đa 10 tài xế đủ điều kiện và `amount_vnd` dự kiến (null nếu chưa tính được) |
 | `POST /operator/v1/sessions/{id}/assign` | operator_staff | UC-OPS-05, BR-P06/P08 | **done** FE-12 · bọc `UnattributedSessionService.assign` · Nghĩa (route) / Trí (service, T102) | body `{driver_id, note, expected_amount_vnd?}`; 409 nếu số tiền thay đổi hoặc BR-P08 / đã quyết định, 422 `driver_not_eligible` |
@@ -616,7 +616,7 @@ Các trường tuỳ chọn:
 - `battery_capacity_kwh`: (0, 1000];
 - `rated_range_km`: số nguyên trong (0, 2000];
 - `max_dc_kw`: (0, 1000];
-- `is_vinfast`, `is_active`;
+- `is_active`;
 - `spec_source_url`: https, tối đa 500 ký tự;
 - `spec_source_note`: tối đa 300 ký tự.
 
@@ -675,7 +675,7 @@ theo `connectors`: súng 2 của model CCS2 + GB/T là `gbt`. Mỗi súng tối 
 Lỗi theo dòng gồm: trùng khoá với dòng trước, model đang có trụ dùng bị đổi trường khoá, và với mẫu xe,
 nguồn `manufacturer` / `third_party` thiếu link. Thân nhập file nhận tới 256 KB (route khác 16 KB).
 Mẫu xe nhập file ghi `specs_updated_at` / `specs_updated_by` như POST; trường tuỳ chọn bỏ trống lấy mặc
-định (null, `is_vinfast=false`, `is_active=true`).
+định (null, `is_active=true`).
 
 Test: `test/t173-charge-point-models.integration.test.ts`.
 
@@ -685,7 +685,7 @@ Test: `test/t173-charge-point-models.integration.test.ts`.
 |---|---|---|---|---|
 | `GET /admin/v1/summary` | admin | UC-ADM-07, Table 5 #27 | **done** FE-14 · `admin-platform.ts` · Nghĩa | thống kê chung (20/11): số Operator (đang hoạt động), số trạm, mạng lưới (trụ đang hoạt động online / offline, súng theo nhóm BR-P38, sự cố đang mở theo mức); user theo vai trò (+ bị khoá), trụ theo vòng đời + online (luật offline như operator API), thẻ theo trạng thái, ngoại lệ thanh toán mở theo UC-ADM-08 (khoản trễ chưa hoàn, hoá đơn `needs_review`, refund `failed`) |
 | `GET /admin/v1/sessions?q=` | admin | UC-ADM-07, FR-19, BR-P54 | **done** T151 · Khang · `admin-sessions.ts` | chỉ đọc; tìm theo mã phiên / email tài xế (§3.9a). Lọc `operator_id` / `status` / `payment_mode` / `from` / `to` của Trí: **planned, chưa làm** |
-| `GET /admin/v1/sessions/{id}` | admin | UC-ADM-07, BR-P54 | **done** T151 · Khang · `admin-sessions.ts` | chỉ đọc + số đã trừ / đã sửa / còn sửa được + các lần sửa (§3.9a); `meter_values` / `pauses` / `reconciliation_records` của `SessionDetail`: planned. Admin không giải quyết phiên của operator |
+| `GET /admin/v1/sessions/{id}` | admin | UC-ADM-07, BR-P54 | **done** T151 · Khang · `admin-sessions.ts` | chỉ đọc + số đã trừ / đã sửa / còn sửa được + các lần sửa (§3.9a); phân rã khung giờ T221 (§3.9b); `meter_values` / `pauses` / `reconciliation_records` của `SessionDetail`: planned. Admin không giải quyết phiên của operator |
 | `POST /admin/v1/sessions/{id}/credit-corrections` | admin | BR-P54, BR-P37, R3 Table 13 #11 | **done** T151 · Khang · `admin-sessions.ts` | bút toán bù cho phiên đã trừ sai (§3.9a) |
 | `GET /admin/v1/reconciliation-records` | admin | UC-ADM-07, FR-16 | **console** · Trí | |
 | `GET /admin/v1/ocpp-messages` | admin | UC-ADM-07, FE-08 | **console** · Nghĩa | |
@@ -788,6 +788,52 @@ các lần trước)`, tối thiểu 0.
 cấu trúc `session_credit_correction` gồm `session_id, admin_id, credit_transaction_id, amount_vnd,
 points_reversed, points_not_reversed`, **không** ghi ghi chú. App tài xế thấy dòng này trong lịch sử
 Charging Credit với `adjustment_reason = session_correction` (`DRIVER-API-HOP-DONG.md`).
+
+### 3.9b T221 — phân rã khung giờ trong chi tiết phiên (03/12/2026, OpenAPI 0.17.0)
+
+`GET /admin/v1/sessions/{id}` và route mới `GET /operator/v1/sessions/{id}` cùng trả bốn trường (hàm
+chung `sessions/session-breakdown.ts`; bảng kê của app tài xế dùng cùng hàm). Mọi số đọc từ dữ liệu đã
+chốt lúc quyết toán (`session_tariff_segments`, `charging_statements`), **không tính lại giá**.
+
+| Trường | Ý nghĩa |
+|---|---|
+| `segments[] {label, from, to, energy_wh, price_per_kwh_vnd, amount_vnd}` | một dòng mỗi phần phiên trong một khung giá, sắp theo `from`; `label` = `tariff_periods.band`; giá lấy qua `tariff_period_id` |
+| `gross_vnd` | tiền cả phiên làm tròn **một lần** trên tổng milli-VND (BR-P45), trước khi giới hạn theo credit |
+| `rounding_vnd` | `gross_vnd − Σ segments[].amount_vnd`; có thể âm, độ lớn không quá số dòng |
+| `credit_capped_vnd` | `gross_vnd − số đã trừ` (`charging_statements.amount_vnd`): phần không trừ vì khoản giữ / số dư không đủ lúc quyết toán; phiên thường = 0 |
+
+`segments[].amount_vnd` = `round_half_up(exact_amount_milli_vnd / 1000)`, làm tròn riêng từng dòng
+(dòng cũ chưa có `exact_amount_milli_vnd` dùng `amount_vnd` đã lưu). Bất biến:
+`Σ segments[].amount_vnd + rounding_vnd − credit_capped_vnd = debit_vnd`. Phiên chưa quyết toán →
+`segments: []`, ba số `null`. Sửa tiền phiên (§3.9a) không đổi các số này.
+
+**`GET /operator/v1/sessions/{id}`** (mới, chỉ đọc, role `operator_staff`, tài khoản đã giao trạm):
+- Chỉ phiên trên trạm của token (`st.operator_id` + `st.id` từ RolesGuard). Trạm khác hoặc không có
+  phiên → **404** `not_found` (không 403, để không lộ phiên có tồn tại hay không).
+- id sai dạng (`/sessions/abc`) hoặc có query → 400 `invalid_input`; không token → 401; sai role
+  (admin, tài xế) → 403.
+- Trường: như item admin (§3.9a) + `cp_started_at`, `cp_stopped_at` + bốn trường trên, **bỏ**
+  `driver`, `corrections`, `points_earned`, `correctable_vnd`, `correction_blocked_reason` (không lộ
+  thêm thông tin tài xế so với `GET /operator/v1/sessions`; T236 sẽ che theo role sau).
+
+```json
+{
+  "id": "812", "transaction_no": 41, "charge_point_id": "9", "serial_number": "RH-D1-0009",
+  "connector_no": 1, "id_tag": "APP-7F3A", "origin": "app_qr", "payment_mode": "csms_billed",
+  "status": "reconciled", "started_at": "2026-12-03T04:30:00.000Z",
+  "ended_at": "2026-12-03T05:30:00.000Z", "meter_start_wh": 1000, "meter_stop_wh": 3000,
+  "energy_wh": 2000, "stop_reason": "Remote", "delivered_offline": false, "debit_vnd": 8400,
+  "site_id": "3", "site_name": "Trạm Quận 7", "corrected_vnd": 0,
+  "cp_started_at": "2026-12-03T04:30:00.000Z", "cp_stopped_at": "2026-12-03T05:30:00.000Z",
+  "segments": [
+    { "label": "normal", "from": "2026-12-03T04:30:00.000Z", "to": "2026-12-03T05:00:00.000Z",
+      "energy_wh": 800, "price_per_kwh_vnd": 3000, "amount_vnd": 2400 },
+    { "label": "peak", "from": "2026-12-03T05:00:00.000Z", "to": "2026-12-03T05:30:00.000Z",
+      "energy_wh": 1200, "price_per_kwh_vnd": 5000, "amount_vnd": 6000 }
+  ],
+  "gross_vnd": 8400, "rounding_vnd": 0, "credit_capped_vnd": 0
+}
+```
 
 ### 3.10 Số liệu
 
@@ -1296,3 +1342,11 @@ chưa giao trạm → 403 `site_not_assigned` trên mọi route `/api/operator/v
 Admin: `POST /admin/v1/users` với `role = operator_staff` bắt buộc `site_id`; `PATCH /admin/v1/users/{id}`
 đổi hoặc bỏ trạm; `GET /admin/v1/users` trả `site_id`, `site_code`. Một trạm đã có tài khoản → 409
 `site_has_operator`. Test: `apps/csms/test/t209-operator-per-site.integration.test.ts` (TC-BRP58-01…06).
+
+### T225 — Quản lý vòng đời trụ (Operator/Admin API 0.19.0)
+
+- Admin tạm ngừng hoặc mở lại trụ mọi trạm qua `POST /admin/v1/charge-points/{id}/disable` và `/enable`. Body `{reason}` từ 1 đến 500 ký tự. Operator chỉ quản lý trụ của trạm được giao.
+- `GET /admin/v1/charge-points/{id}/detail` dùng cùng dữ liệu với chi tiết trụ của Operator. `GET /admin/v1/charge-points` nhận bộ lọc `site_id`.
+- Admin xem kết nối qua `GET /admin/v1/charge-points/{id}/connections`. Admin và Operator xem lifecycle qua `GET /api/{admin|operator}/v1/charge-points/{id}/lifecycle-events`. Các route lịch sử trả tối đa 100 dòng gần nhất trong `items` và vẫn có dữ liệu khi trụ đã gỡ.
+- Lịch sử ghi REGISTER, ACTIVATE, FIRST_CONNECT, DISABLE, ENABLE và DECOMMISSION. FIRST_CONNECT do hệ thống ghi nên actor là null. Tạm ngừng, mở lại và gỡ trụ ghi người thực hiện, thời điểm và lý do trong cùng transaction với trạng thái.
+- OCPP trả Scheduled, Rejected hoặc không xác nhận thì API giữ thay đổi vòng đời và trả `warnings`. Trụ disabled gửi BootNotification sẽ nhận lại lệnh Inoperative. Khi có súng tạm ngừng hoặc được T72 giữ Inoperative, CSMS gửi lệnh theo từng súng để tránh mở các súng đó dù chỉ trong chốc lát.

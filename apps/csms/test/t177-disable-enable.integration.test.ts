@@ -61,8 +61,12 @@ describeDb('T177 disable / enable a charge point (STM-3 #4 / #5)', () => {
     const text = await r.text();
     return { status: r.status, body: (text ? JSON.parse(text) : null) as any };
   }
-  const toggle = (action: 'disable' | 'enable', cp: string, token: string, body: unknown = {}) =>
-    call('POST', `/api/operator/v1/charge-points/${cp}/${action}`, { token, body });
+  const toggle = (
+    action: 'disable' | 'enable',
+    cp: string,
+    token: string,
+    body: unknown = { reason: 'T177 test' },
+  ) => call('POST', `/api/operator/v1/charge-points/${cp}/${action}`, { token, body });
   const lifecycle = async (cp: string) =>
     (await q('SELECT lifecycle FROM charge_points WHERE id=$1', [cp]))[0].lifecycle as string;
   const searchedCodes = async () =>
@@ -202,12 +206,16 @@ describeDb('T177 disable / enable a charge point (STM-3 #4 / #5)', () => {
     Logger.overrideLogger(['log', 'error', 'warn', 'debug', 'verbose']);
   });
 
-  it('TC-STM3-04 in_service → disabled over HTTP (note optional)', async () => {
+  it('TC-STM3-04 in_service → disabled over HTTP (note accepted as reason)', async () => {
     expect(await searchedCodes()).toContain('T177-cp');
     const r = await toggle('disable', ids['cp']!, tokens['staffA']!, { note: 'Thay cáp súng 1' });
     expect([r.status, r.body]).toEqual([
       200,
-      { charge_point_id: ids['cp'], lifecycle: 'disabled' },
+      {
+        charge_point_id: ids['cp'],
+        lifecycle: 'disabled',
+        warnings: ['change_availability_timeout'],
+      },
     ]);
     expect(await lifecycle(ids['cp']!)).toBe('disabled');
   });
@@ -265,7 +273,11 @@ describeDb('T177 disable / enable a charge point (STM-3 #4 / #5)', () => {
     const r = await toggle('enable', ids['cp']!, tokens['staffA']!);
     expect([r.status, r.body]).toEqual([
       200,
-      { charge_point_id: ids['cp'], lifecycle: 'in_service' },
+      {
+        charge_point_id: ids['cp'],
+        lifecycle: 'in_service',
+        warnings: ['change_availability_timeout'],
+      },
     ]);
     expect(await lifecycle(ids['cp']!)).toBe('in_service');
     expect(await searchedCodes()).toContain('T177-cp');
@@ -314,7 +326,13 @@ describeDb('T177 disable / enable a charge point (STM-3 #4 / #5)', () => {
       body: {},
     });
     expect(noToken.status).toBe(401);
-    for (const body of [{ extra: 1 }, { note: '' }, { note: '   ' }, { note: 'x'.repeat(501) }]) {
+    for (const body of [
+      {},
+      { extra: 1 },
+      { note: '' },
+      { note: '   ' },
+      { note: 'x'.repeat(501) },
+    ]) {
       const r = await toggle('disable', ids['cp']!, tokens['staffA']!, body);
       expect([JSON.stringify(body).slice(0, 20), r.status, r.body.error]).toEqual([
         JSON.stringify(body).slice(0, 20),

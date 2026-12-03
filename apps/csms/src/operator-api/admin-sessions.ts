@@ -20,6 +20,7 @@ import type {
   SessionCorrectionResult,
   SessionCorrectionService,
 } from '../billing/session-correction.service.js';
+import { breakdownFields, loadSessionBreakdown } from '../sessions/session-breakdown.js';
 import { AuthError } from '../users/auth.js';
 import { intParam } from './operator-faults.js';
 
@@ -46,8 +47,11 @@ const NOTE_MAX = 500;
 /** Schema `IdempotencyKey` của hợp đồng (§2.5). */
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9._:-]{8,64}$/;
 
-/** Trường của `SessionListItem` + T151. Phiên → trụ (inner) → site (left), tài xế (left). */
-const ITEM_SQL = `
+/**
+ * Trường của `SessionListItem` + T151. Phiên → trụ (inner) → site (left), tài xế (left). T221: route
+ * operator `GET /sessions/{id}` dùng lại (operator-sessions.ts).
+ */
+export const ITEM_SQL = `
   SELECT s.id::text AS id, s.transaction_no, s.charge_point_id::text AS charge_point_id,
     cp.serial_number, s.connector_no, s.id_tag, s.origin::text AS origin,
     s.payment_mode::text AS payment_mode, s.status::text AS status,
@@ -65,10 +69,10 @@ const ITEM_SQL = `
   LEFT JOIN sites st ON st.id = cp.site_id
   LEFT JOIN users u ON u.id = s.driver_id`;
 
-type Row = Record<string, unknown>;
+export type Row = Record<string, unknown>;
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 
-function toItem(r: Row) {
+export function toItem(r: Row) {
   return {
     id: r['id'] as string,
     transaction_no: Number(r['transaction_no']),
@@ -203,6 +207,8 @@ export async function getAdminSession(db: Db, sessionId: number) {
       points_reversed: Number(c['points_reversed']),
       points_not_reversed: Number(c['points_not_reversed']),
     })),
+    // T221: phân rã khung giờ đã chốt lúc quyết toán (session-breakdown.ts).
+    ...breakdownFields(await loadSessionBreakdown(db.$client, sessionId)),
   };
 }
 
