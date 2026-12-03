@@ -716,7 +716,7 @@ void main() {
       );
       expect(
         _requests(fixture, 'stations').last.uri.queryParameters,
-        containsPair('include_vinfast_only', 'false'),
+        isNot(contains('include_vinfast_only')),
       );
       await _tap(tester, _key('discovery-address-consent'));
       await _text(tester, 'discovery-address-query', 'Võ Văn Tần');
@@ -774,7 +774,6 @@ void main() {
         'latitude': '10.77',
         'longitude': '106.66',
         'location_consent': 'true',
-        'include_vinfast_only': 'false',
       });
     },
     variant: const TargetPlatformVariant({TargetPlatform.android}),

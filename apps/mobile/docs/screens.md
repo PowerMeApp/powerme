@@ -1,5 +1,9 @@
 # Coding reference 1 — màn hình và chức năng WP3
 
+## T237 — tài khoản có xe và chọn súng trên review-53
+
+View 1/3/5 → UC-ACC-01, UC-CHG-01/02, FR-01/03/04 → PKG-3 Auth, Profile và Stations. Bộ đọc hồ sơ/danh mục nhận xe từ T220 khi phản hồi thiếu `is_vinfast`. API tìm trạm và định tuyến bỏ tham số VinFast đã bị hợp đồng mới loại bỏ. Kiểm tra bằng fixture đăng nhập có xe và các test request tìm trạm/định tuyến.
+
 ## Ordinary discovery card — 01/12/2026
 
 Latest user override, View 3 → FR-03, UC-CHG-01, BR-P33/41, NFR-US-02 → PKG-3 Stations presentation (`ApiDiscoveryScreen._StationResult`), existing CD-1/SD-1a/b dependencies. Ordinary search/list cards retain station name/address, `AvailablePortsBadge` and route action; remove the specific connector row and `TimeLeftReadout`. This supersedes the ordinary-list display described in the older time-left slice only. Suggestions, station details and charging remain unchanged. Existing `time_left_api_test.dart` checks the compact card and retained detail disclosure without extra requests; `driver_discovery_widget_test.dart` covers discovery/navigation. Local verification pending; native/staging acceptance unverified.

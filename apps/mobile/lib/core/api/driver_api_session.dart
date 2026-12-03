@@ -426,7 +426,6 @@ class DriverApiSession {
         'vehicle_id': vehicleId,
         'site_id': siteId,
         'location_consent': locationConsent,
-        'include_vinfast_only': includeVinFastOnly,
       },
     );
   }
