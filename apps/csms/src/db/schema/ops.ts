@@ -8,9 +8,13 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  boolean,
+  doublePrecision,
+  foreignKey,
   check,
   index,
   integer,
+  uuid,
   pgTable,
   text,
   timestamp,
@@ -25,6 +29,7 @@ import {
   reservationHoldModeEnum,
   reservationStatusEnum,
 } from './enums.js';
+import { vehicles } from './sessions.js';
 import { remoteCommands } from './ocpp-log.js';
 import { chargePoints, connectors } from './stations.js';
 import { drivers, operatorStaff, users } from './users.js';
@@ -182,6 +187,21 @@ export const reservations = pgTable(
       .notNull()
       .references(() => connectors.id),
     status: reservationStatusEnum('status').notNull().default('active'),
+    deliveryState: text('delivery_state').notNull().default('accepted'),
+    expiryReason: text('expiry_reason'),
+    vehicleId: bigint('vehicle_id', { mode: 'number' }).references(() => vehicles.id),
+    operationalNote: text('operational_note'),
+    noteVersion: integer('note_version').notNull().default(0),
+    noteUpdatedAt: timestamp('note_updated_at', { withTimezone: true }),
+    historyComplete: boolean('history_complete').notNull().default(true),
+    statusOccurredAt: timestamp('status_occurred_at', { withTimezone: true }),
+    noShowFeeVnd: integer('no_show_fee_vnd').notNull().default(20000),
+    lateCancelFeeVnd: integer('late_cancel_fee_vnd').notNull().default(10000),
+    policyVersion: text('policy_version'),
+    etaSeconds: doublePrecision('eta_seconds'),
+    tariffBand: text('tariff_band'),
+    bufferMinutes: integer('buffer_minutes'),
+    holdMinutes: integer('hold_minutes'),
     /** reserve_now: gửi ReserveNow xuống trụ · csms_only: chỉ giữ chỗ phía CSMS (trụ không hỗ trợ). */
     holdMode: reservationHoldModeEnum('hold_mode').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -200,5 +220,109 @@ export const reservations = pgTable(
       .on(t.driverId)
       .where(sql`${t.status} = 'active'`),
     check('reservations_expires_check', sql`${t.expiresAt} > ${t.createdAt}`),
+    index('reservations_delivery_recovery_idx')
+      .on(t.expiresAt, t.id)
+      .where(sql`${t.status} = 'active' AND ${t.deliveryState} IN ('pending_dispatch','unknown')`),
+    check(
+      'reservations_delivery_state_check',
+      sql`${t.deliveryState} IN ('pending_dispatch','unknown','accepted','rejected','offline')`,
+    ),
+    index('reservations_vehicle_id_idx').on(t.vehicleId),
+    index('reservations_created_at_idx').on(t.createdAt.desc(), t.id.desc()),
+    check('reservations_tariff_band_check', sql`${t.tariffBand} IN ('normal','peak','off_peak')`),
+    check('reservations_note_version_check', sql`${t.noteVersion} >= 0`),
+    check('reservations_note_length', sql`length(${t.operationalNote}) <= 2000`),
+    check('reservations_no_show_fee_vnd_check', sql`${t.noShowFeeVnd} = 20000`),
+    check('reservations_late_cancel_fee_vnd_check', sql`${t.lateCancelFeeVnd} = 10000`),
+  ],
+);
+
+export const reservationCancellations = pgTable(
+  'reservation_cancellations',
+  {
+    id: uuid('id').primaryKey(),
+    reservationId: bigint('reservation_id', { mode: 'number' })
+      .notNull()
+      .references(() => reservations.id),
+    actorId: bigint('actor_id', { mode: 'number' })
+      .notNull()
+      .references(() => users.id),
+    cause: text('cause').notNull(),
+    reason: text('reason'),
+    requestKey: text('request_key'),
+    requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
+    result: text('result').notNull().default('pending'),
+  },
+  (t) => [
+    unique('reservation_cancellations_id_reservation_id_key').on(t.id, t.reservationId),
+    unique('reservation_cancellations_reservation_id_request_key_key').on(
+      t.reservationId,
+      t.requestKey,
+    ),
+    uniqueIndex('reservation_cancellations_one_pending')
+      .on(t.reservationId)
+      .where(sql`${t.result} IN ('pending','unknown','accepted')`),
+    check('reservation_cancellations_cause_check', sql`${t.cause} IN ('driver','operator')`),
+    check('reservation_cancellations_reason_check', sql`length(${t.reason}) BETWEEN 1 AND 2000`),
+    check(
+      'reservation_cancellations_result_check',
+      sql`${t.result} IN ('pending','unknown','accepted','rejected','offline','cancelled','expired_unconfirmed','superseded')`,
+    ),
+    check(
+      'reservation_cancellations_check',
+      sql`${t.cause} <> 'operator' OR (${t.reason} IS NOT NULL AND ${t.requestKey} IS NOT NULL)`,
+    ),
+  ],
+);
+
+export const reservationActions = pgTable(
+  'reservation_actions',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    reservationId: bigint('reservation_id', { mode: 'number' })
+      .notNull()
+      .references(() => reservations.id),
+    actorId: bigint('actor_id', { mode: 'number' })
+      .notNull()
+      .references(() => users.id),
+    note: text('note'),
+    recordedAt: timestamp('recorded_at', { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    unique('reservation_actions_id_reservation_id_key').on(t.id, t.reservationId),
+    index('reservation_actions_reservation_idx').on(t.reservationId, t.id),
+    index('reservation_actions_actor_idx').on(t.actorId),
+    check('reservation_actions_note_check', sql`length(${t.note}) <= 2000`),
+  ],
+);
+export const reservationEvents = pgTable(
+  'reservation_events',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    reservationId: bigint('reservation_id', { mode: 'number' })
+      .notNull()
+      .references(() => reservations.id),
+    actionId: bigint('action_id', { mode: 'number' }),
+    cancellationId: uuid('cancellation_id'),
+    event: text('event').notNull(),
+    fromStatus: reservationStatusEnum('from_status'),
+    toStatus: reservationStatusEnum('to_status'),
+    occurredAt: timestamp('occurred_at', { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
+  },
+  (t) => [
+    foreignKey({
+      columns: [t.cancellationId, t.reservationId],
+      foreignColumns: [reservationCancellations.id, reservationCancellations.reservationId],
+    }),
+    index('reservation_events_reservation_idx').on(t.reservationId, t.id),
+    index('reservation_events_action_idx').on(t.actionId),
+    foreignKey({
+      columns: [t.actionId, t.reservationId],
+      foreignColumns: [reservationActions.id, reservationActions.reservationId],
+    }),
   ],
 );

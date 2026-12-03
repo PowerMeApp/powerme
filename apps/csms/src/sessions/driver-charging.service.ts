@@ -61,6 +61,7 @@ export interface ChargeSnapshot {
 }
 interface Intent {
   id: string;
+  reservation_id: string | null;
   command_id: string | null;
   session_id: string | null;
   state: string;
@@ -234,6 +235,19 @@ export class DriverChargingService {
         [input.connectorId, driverId],
       );
       if (reserved.rowCount) throw new ChargingError('connector_unavailable');
+      // Capture the verified PIN claim now; StartTransaction consumes this FK, never a time-range guess.
+      const booking = !staff
+        ? (
+            await c.query<{ id: string }>(
+              `SELECT r.id FROM reservations r
+        WHERE r.connector_id=$1 AND r.driver_id=$2 AND r.vehicle_id=$3 AND r.status='fulfilled'
+        AND r.updated_at>now()-interval '3 minutes'
+        AND NOT EXISTS(SELECT 1 FROM sessions s WHERE s.reservation_id=r.id)
+        ORDER BY r.id DESC LIMIT 1 FOR UPDATE OF r`,
+              [input.connectorId, driverId, input.vehicleId],
+            )
+          ).rows[0]
+        : undefined;
       // WP3/T72: connector-before-account avoids a cycle with status→session→settlement locks.
       const account = (
         await c.query<{ id: string; balance_vnd: string; status: string }>(
@@ -335,8 +349,8 @@ export class DriverChargingService {
       const intent = (
         await c.query<Intent>(
           `INSERT INTO driver_charge_intents(driver_id,connector_id,vehicle_id,idempotency_key,request_hash,id_tag,
-        energy_limit_wh,reserved_vnd,command_id,state,rejection_reason,max_energy_wh,mode,duration_minutes,amount_limit_vnd,max_duration_minutes,max_amount_vnd)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
+        energy_limit_wh,reserved_vnd,command_id,state,rejection_reason,max_energy_wh,mode,duration_minutes,amount_limit_vnd,max_duration_minutes,max_amount_vnd,reservation_id)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
           [
             driverId,
             input.connectorId,
@@ -357,6 +371,7 @@ export class DriverChargingService {
               ? (decision.maxDurationMinutes ?? null)
               : null,
             decision.outcome === 'requiresconfirmation' ? (decision.maxAmountVnd ?? null) : null,
+            decision.outcome === 'eligible' ? (booking?.id ?? null) : null,
           ],
         )
       ).rows[0]!;
