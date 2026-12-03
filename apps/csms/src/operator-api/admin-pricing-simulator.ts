@@ -113,7 +113,10 @@ function instant(v: unknown): Date {
   const [year, month, day, hour, minute, second, offH, offM] = m
     .slice(1, 9)
     .map((g) => Number(g ?? 0)) as [number, number, number, number, number, number, number, number];
-  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  // setUTCFullYear giữ nguyên các năm 0000–0099; Date.UTC cộng thêm 1900 cho các năm này.
+  const monthEnd = new Date(0);
+  monthEnd.setUTCFullYear(year, month, 0);
+  const daysInMonth = monthEnd.getUTCDate();
   if (
     month < 1 ||
     month > 12 ||

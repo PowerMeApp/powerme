@@ -461,6 +461,25 @@ describeDb('T234 Price Simulator (HTTP + Postgres thật)', () => {
     expect(leap.status).toBe(200);
   });
 
+  it('xử lý ngày nhuận Gregorian của năm 0000', async () => {
+    const valid = await simulate({
+      source: profile('0000-02-29T08:00:00', '0000-02-29T09:00:00', 1000),
+      tariffs: ['vn-dong-gia'],
+    });
+    expect(valid.status).toBe(200);
+    expect(valid.body['source']).toMatchObject({
+      start: '0000-02-29T01:00:00.000Z',
+      end: '0000-02-29T02:00:00.000Z',
+    });
+
+    const invalid = await simulate({
+      source: profile('0000-02-29T08:00:00', '0000-02-30T09:00:00', 1000),
+      tariffs: ['vn-dong-gia'],
+    });
+    expect(invalid.status).toBe(400);
+    expect(invalid.body['error']).toBe('invalid_input');
+  });
+
   it('TC-SIM-05 404 session_not_found / site_not_found, 409 session_not_settled / tariff_not_priceable; không ghi gì', async () => {
     const counts = async () =>
       q(
