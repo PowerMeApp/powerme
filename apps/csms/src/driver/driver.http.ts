@@ -1,3 +1,4 @@
+import type { ReservationCollection } from '../sessions/reservation-collections.js';
 import { NavigationSessions, NAVIGATION_BASE } from './navigation-sessions.js';
 import { VietmapNavigation } from './vietmap-navigation.js';
 import {
@@ -218,18 +219,46 @@ export function createDriverListener(
         if (req.method === 'POST' && owner?.[2]) await navigation.revokeIneligible(owner[1]!);
         throw error;
       }
-      const booking = /^\/api\/driver\/v1\/reservations(?:\/([1-9]\d{0,9})(\/cancel)?)?$/.exec(
-        url.pathname,
-      );
+      const booking =
+        /^\/api\/driver\/v1\/reservations(?:\/([1-9]\d{0,9})(?:\/(cancel|events|actions|transactions|sessions|connectors))?)?$/.exec(
+          url.pathname,
+        );
       const preview = url.pathname === BASE + '/reservations/preview';
       if (booking || preview) {
         const no = booking?.[1] ?? null;
-        only(url.searchParams, req.method === 'GET' && !no ? ['status'] : []);
+        if (no && Number(no) > 2147483647) throw new DriverApiError(400, 'invalid_input');
+        if (no && booking?.[2] && booking[2] !== 'cancel') {
+          if (req.method !== 'GET') throw new DriverApiError(405, 'method_not_allowed');
+          if (req.headers['transfer-encoding'] || Number(req.headers['content-length'] ?? 0) > 0)
+            throw new DriverApiError(400, 'invalid_input');
+          send(
+            res,
+            200,
+            await service.reservations.collection(
+              driverId,
+              no,
+              booking[2] as ReservationCollection,
+              url.searchParams,
+            ),
+          );
+          return;
+        }
+        only(
+          url.searchParams,
+          req.method === 'GET' && !no
+            ? ['status', 'site_id', 'vehicle_id', 'date_from', 'date_to', 'page', 'page_size']
+            : [],
+        );
         if (booking && req.method === 'GET' && !booking[2])
           send(
             res,
             200,
-            await service.reservations.read(driverId, no, url.searchParams.get('status')),
+            await service.reservations.read(
+              driverId,
+              no,
+              url.searchParams.get('status'),
+              url.searchParams,
+            ),
           );
         else if (req.method === 'POST' && !no) {
           const body = await readJsonObject(req, res);
@@ -258,18 +287,16 @@ export function createDriverListener(
           const site = String(result.rows[0].site_id);
           const route = await road.route(driverId, vehicle, site, { latitude, longitude });
           if (preview) send(res, 200, await service.reservations.quote(site, route.duration_s));
-          else
-            send(
-              res,
-              201,
-              await service.reservations.create(
-                driverId,
-                connector,
-                vehicle,
-                site,
-                route.duration_s,
-              ),
+          else {
+            const booking = await service.reservations.create(
+              driverId,
+              connector,
+              vehicle,
+              site,
+              route.duration_s,
             );
+            send(res, booking.outcome === 'accepted' ? 201 : 202, booking);
+          }
         } else if (req.method === 'POST' && no && booking?.[2])
           send(res, 202, await service.reservations.cancel(driverId, no));
         else throw new DriverApiError(405, 'method_not_allowed');
