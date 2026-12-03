@@ -344,7 +344,13 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
           (await q('SELECT status FROM connectors WHERE id=$1', [connector]))[0].status ===
             'Available',
       );
-      const booking = await bookings.create(String(driver), String(connector), String(vehicle));
+      const booking = await bookings.create(
+        String(driver),
+        String(connector),
+        String(vehicle),
+        String((await q('SELECT site_id FROM charge_points LIMIT 1'))[0].site_id),
+        480,
+      );
       expect(booking.held_vnd).toBe(20000);
       expect((await station.act('drop', { seconds: 3 })).ok).toBe(true);
       await until(async () => !registry.get('T31-CP'));
@@ -379,6 +385,8 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
       String(driver),
       String(connector),
       String(vehicle),
+      String((await q('SELECT site_id FROM charge_points LIMIT 1'))[0].site_id),
+      480,
     );
     await q(
       "UPDATE reservations SET created_at=now()-interval '16 minutes', expires_at=now()-interval '1 minute' WHERE reservation_no=$1",
@@ -409,7 +417,21 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
   it('reservation HTTP create, owner detail, filtered list and cancellation', async () => {
     const { createDriverListener } = await import('../src/driver/driver.http.js');
     const { createServer } = await import('node:http');
-    const http = createServer(createDriverListener(db, service, { devAuth: true }));
+    const { RoadDiscovery } = await import('../src/driver/road-discovery.js');
+    const { VietmapAdapter } = await import('../src/driver/vietmap.js');
+    const road = new RoadDiscovery(db, new VietmapAdapter());
+    let seconds = 721;
+    road.route = async () => ({
+      site_id: '1',
+      distance_m: 100,
+      duration_s: seconds,
+      geometry: { type: 'LineString', coordinates: [] },
+      traffic_quality: 'unknown',
+      computed_at: new Date().toISOString(),
+      cached: false,
+      quality: 'provider_estimate',
+    });
+    const http = createServer(createDriverListener(db, service, { devAuth: true }, road));
     await new Promise<void>((r) => http.listen(0, '127.0.0.1', r));
     const base =
       'http://127.0.0.1:' +
@@ -419,10 +441,25 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     client.handle('ReserveNow', async () => ({ status: 'Accepted' }));
     client.handle('CancelReservation', async () => ({ status: 'Accepted' }));
     try {
+      const body = JSON.stringify({
+        connector_id: String(connector),
+        vehicle_id: String(vehicle),
+        latitude: 10.77,
+        longitude: 106.7,
+        location_consent: true,
+      });
+      const sendBooking = (path: string) => fetch(base + path, { method: 'POST', headers, body });
+      expect((await sendBooking('')).status).toBe(409);
+      expect(await q('SELECT id FROM reservations')).toHaveLength(0);
+      seconds = 480;
+      expect(await (await sendBooking('/preview')).json()).toMatchObject({
+        hold_minutes: 11,
+        eligible: true,
+      });
       const result = await fetch(base, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ connector_id: String(connector), vehicle_id: String(vehicle) }),
+        body,
       });
       expect(result.status).toBe(201);
       const { reservation_no, pin } = (await result.json()) as {

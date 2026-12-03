@@ -220,10 +220,11 @@ export function createDriverListener(
       const booking = /^\/api\/driver\/v1\/reservations(?:\/([1-9]\d{0,9})(\/cancel)?)?$/.exec(
         url.pathname,
       );
-      if (booking) {
-        const no = booking[1] ?? null;
+      const preview = url.pathname === BASE + '/reservations/preview';
+      if (booking || preview) {
+        const no = booking?.[1] ?? null;
         only(url.searchParams, req.method === 'GET' && !no ? ['status'] : []);
-        if (req.method === 'GET' && !booking[2])
+        if (booking && req.method === 'GET' && !booking[2])
           send(
             res,
             200,
@@ -231,16 +232,41 @@ export function createDriverListener(
           );
         else if (req.method === 'POST' && !no) {
           const body = await readJsonObject(req, res);
-          send(
-            res,
-            201,
-            await service.reservations.create(
-              driverId,
-              databaseId(body.connector_id),
-              databaseId(body.vehicle_id),
-            ),
+          const vehicle = databaseId(body.vehicle_id);
+          const connector = databaseId(body.connector_id);
+          const { latitude, longitude } = body;
+          if (body.location_consent !== true)
+            throw new DriverApiError(400, 'location_consent_required');
+          if (
+            typeof latitude !== 'number' ||
+            typeof longitude !== 'number' ||
+            !Number.isFinite(latitude) ||
+            !Number.isFinite(longitude) ||
+            Math.abs(latitude) > 90 ||
+            Math.abs(longitude) > 180
+          )
+            throw new DriverApiError(400, 'origin_coordinates_required');
+          const result = await db.$client.query(
+            'SELECT cp.site_id FROM connectors c JOIN charge_points cp ON cp.id=c.charge_point_id WHERE c.id=$1',
+            [connector],
           );
-        } else if (req.method === 'POST' && no && booking[2])
+          if (!result.rows[0]) throw new DriverApiError(404, 'not_found');
+          const site = String(result.rows[0].site_id);
+          const route = await road.route(driverId, vehicle, site, { latitude, longitude });
+          if (preview) send(res, 200, await service.reservations.quote(site, route.duration_s));
+          else
+            send(
+              res,
+              201,
+              await service.reservations.create(
+                driverId,
+                connector,
+                vehicle,
+                site,
+                route.duration_s,
+              ),
+            );
+        } else if (req.method === 'POST' && no && booking?.[2])
           send(res, 202, await service.reservations.cancel(driverId, no));
         else throw new DriverApiError(405, 'method_not_allowed');
         return;
