@@ -71,7 +71,9 @@ class DriverVehicleModelResponse {
         'type2' => 'Type 2',
         _ => throw _malformed,
       },
-      isVinFast = _boolean(json, 'is_vinfast'),
+      isVinFast = json['is_vinfast'] == null
+          ? null
+          : _boolean(json, 'is_vinfast'),
       batteryCapacityKwh = _nullableNumber<num>(json, 'battery_capacity_kwh'),
       ratedRangeKm = _nullableNumber<int>(json, 'rated_range_km'),
       maxDcKw = _nullableNumber<num>(json, 'max_dc_kw'),
@@ -82,7 +84,7 @@ class DriverVehicleModelResponse {
   final String brand;
   final String model;
   final String connector;
-  final bool isVinFast;
+  final bool? isVinFast;
   final num? batteryCapacityKwh;
   final int? ratedRangeKm;
   final num? maxDcKw;

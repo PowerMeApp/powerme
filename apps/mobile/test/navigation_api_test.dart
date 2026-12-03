@@ -101,7 +101,6 @@ void main() {
             'vehicle_id': '9',
             'site_id': '31',
             'location_consent': true,
-            'include_vinfast_only': false,
           });
           return reply(201, metadata());
         }
