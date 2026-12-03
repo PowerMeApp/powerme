@@ -12,8 +12,8 @@ concurrency:
   group: deploy-staging
   cancel-in-progress: false
 jobs:
-  app-smoke:
-    name: T237 isolated mobile charge on staging
+  retire-test-credential:
+    name: Retire isolated T237 staging credential
     if: ${{ vars.STAGING_ENABLED == 'true' && inputs.tag == 'review-53' }}
     runs-on: ubuntu-latest
     environment: staging
@@ -23,79 +23,34 @@ jobs:
           host: ${{ secrets.STAGING_HOST }}
           username: ${{ secrets.STAGING_USER }}
           key: ${{ secrets.STAGING_SSH_KEY }}
-          command_timeout: 8m
+          command_timeout: 2m
           script: |
             set -euo pipefail
             cd ~/powerme/infra/staging
             source ./lib.sh
             test "$(env_get TAG)" = review-53
             test "$(git rev-parse HEAD)" = bc5c27fffd02a1466671781f7619007b8e33ccf7
-            export CP_PASSWORD="$(demo_cp_password)"
-            docker compose exec -T -e CP_PASSWORD csms node --input-type=module <<'NODE'
+            docker compose exec -T csms node --input-type=module <<'NODE'
             import assert from 'node:assert/strict';
-            import {spawn} from 'node:child_process';
-            import {setTimeout as delay} from 'node:timers/promises';
+            import {randomBytes} from 'node:crypto';
             import pg from 'pg';
+            import {hashChargePointPassword} from './dist/stations/charge-point-credential.js';
             const db = new pg.Client({connectionString: process.env.DATABASE_URL});
-            const q = async (sql, args) => (await db.query(sql, args)).rows;
-            let simulator;
             await db.connect();
             try {
-              await db.query('BEGIN');
-              const [driver] = await q(`
-                SELECT d.user_id FROM drivers d JOIN users u ON u.id=d.user_id
+              const hash = await hashChargePointPassword(randomBytes(32).toString('hex'));
+              const result = await db.query(`
+                UPDATE users u SET password_hash=$1, account_status='suspended',
+                  token_version=token_version+1, updated_at=now()
                 WHERE u.email='t237-smoke-a021d632@example.invalid' AND u.full_name='T237 Smoke'
-              `);
-              assert.ok(driver, 'Missing isolated test driver');
-              const [point] = await q(`
-                SELECT cp.id, cp.is_online, c.id AS connector_id,
-                  EXISTS(SELECT 1 FROM sessions s WHERE s.charge_point_id=cp.id AND s.received_stopped_at IS NULL) AS busy
-                FROM charge_points cp JOIN sites site ON site.id=cp.site_id
-                JOIN connectors c ON c.charge_point_id=cp.id AND c.connector_no=1
-                WHERE cp.serial_number='PMDEMO-T237-WF03' AND site.site_code='HCM-DEMO-01'
-              `);
-              assert.ok(point && !point.is_online && !point.busy, 'The isolated demo connector is in use');
-              await q("INSERT INTO credit_accounts(driver_id,status,balance_vnd) VALUES($1,'active',0) ON CONFLICT(driver_id) DO NOTHING",[driver.user_id]);
-              const [acct] = await q('SELECT id FROM credit_accounts WHERE driver_id=$1 FOR UPDATE',[driver.user_id]);
-              const top = await q(`
-                INSERT INTO top_ups(gateway_reference,credit_account_id,amount_vnd,amount_paid_vnd,status,idempotency_key,expires_at,completed_at)
-                VALUES('T237-APP-SMOKE',$1,200000,200000,'credited','t237-app-smoke',now()+interval '15 minutes',now())
-                ON CONFLICT(gateway_reference) DO NOTHING RETURNING id
-              `,[acct.id]);
-              if(top.length){
-                await q(`
-                  INSERT INTO credit_transactions(credit_account_id,entry_no,transaction_type,amount_vnd,balance_after_vnd,top_up_id)
-                  VALUES($1,1,'top_up',200000,200000,$2)
-                `,[acct.id,top[0].id]);
-                await q('UPDATE credit_accounts SET balance_vnd=200000,updated_at=now() WHERE id=$1',[acct.id]);
-              }
-              await db.query('COMMIT');
-              console.log('T237_APP_READY ' + JSON.stringify({connectorId:point.connector_id,displayCode:'PM-DC60-HCM-9370'}));
-              const [{start}] = await q('SELECT now() AS start');
-              simulator = spawn(process.execPath, ['demo/scripted-station.mjs','app','--id','PMDEMO-T237-WF03',
-                '--url','ws://127.0.0.1:9000/ocpp','--hold-s','390','--interval-s','5','--tick-wh','170'],{stdio:'inherit'});
-              let stopped = false;
-              simulator.once('exit',()=>{stopped=true;});
-              simulator.once('error',()=>{stopped=true;});
-              for(let i=0;i<129 && !stopped;i++){
-                await delay(3000);
-                const [row] = await q(`
-                  SELECT s.id,s.transaction_no,s.status,s.stop_reason,s.energy_wh,
-                    st.amount_vnd, (SELECT count(*)::int FROM meter_values mv WHERE mv.session_id=s.id) AS samples
-                  FROM sessions s JOIN charging_statements st ON st.session_id=s.id
-                  WHERE s.driver_id=$1 AND s.connector_id=$2 AND s.created_at>=$3
-                `,[driver.user_id,point.connector_id,start]);
-                if(row){
-                  console.log('T237_APP_SETTLED '+JSON.stringify(row));
-                  assert.ok(Number(row.energy_wh)>0 && row.samples>0);
-                  process.exitCode=0;
-                  break;
-                }
-                if(i===128) throw new Error('No settled smoke session before deadline');
-              }
-              if(stopped) throw new Error('Isolated simulator stopped before verification');
+                  AND u.role='driver' AND EXISTS(
+                    SELECT 1 FROM sessions s JOIN charging_statements st ON st.session_id=s.id
+                    WHERE s.id=159 AND s.driver_id=u.id
+                  )
+              `,[hash]);
+              assert.equal(result.rowCount,1);
+              console.log('Retired the isolated test login and tokens; preserved session 159 and its statement.');
             } finally {
-              simulator?.kill();
               await db.end();
             }
             NODE
