@@ -2,9 +2,23 @@
  * T234 "Giả lập giá": lời báo lỗi, file CSV và dữ liệu biểu đồ từ kết quả CSMS trả về. Không tính giá:
  * mọi số tiền là số của `POST /admin/v1/pricing/simulate` (cùng đường tính tiền của quyết toán).
  */
-import type { SimulatePricingResponse, SimulatedTariffResult } from '@powerme/shared';
+import type {
+  SimulatePricingResponse,
+  SimulatedSegment,
+  SimulatedTariffResult,
+  TariffBand,
+} from '@powerme/shared';
 import { errorMessage, type ApiError } from '../../core/api/api';
 import { toCsv } from '../../core/import/table';
+import { BAND } from '../pricing/format';
+
+/**
+ * Nhãn khung để hiển thị: bảng giá trạm trả mã `tariff_periods.band` (normal / peak / off_peak) →
+ * chữ tiếng Việt như màn Biểu giá; nhãn của bảng giá mẫu giữ nguyên. Chỉ đổi chữ, không đổi số.
+ */
+export function segmentLabel(r: SimulatedTariffResult, s: SimulatedSegment): string {
+  return r.tariff.kind === 'site' && s.label in BAND ? BAND[s.label as TariffBand][0] : s.label;
+}
 
 /** Tối đa 8 bảng giá trong một lần giả lập (kể cả bảng giá trạm) — giới hạn của API. */
 export const MAX_TARIFFS = 8;
@@ -54,8 +68,9 @@ export function chartData(results: SimulatedTariffResult[]) {
   const data = results.map((r) => {
     const row: Record<string, string | number> = { tariff: r.tariff.name };
     for (const s of r.segments) {
-      if (!labels.includes(s.label)) labels.push(s.label);
-      row[s.label] = ((row[s.label] as number | undefined) ?? 0) + s.amount_vnd;
+      const label = segmentLabel(r, s);
+      if (!labels.includes(label)) labels.push(label);
+      row[label] = ((row[label] as number | undefined) ?? 0) + s.amount_vnd;
     }
     if (r.time_fee_vnd) row['Phí theo phút'] = r.time_fee_vnd;
     return row;
@@ -73,7 +88,7 @@ export function simulationCsv(result: SimulatePricingResponse): string {
     for (const s of r.segments)
       rows.push([
         r.tariff.name,
-        s.label,
+        segmentLabel(r, s),
         s.from,
         s.to,
         s.energy_wh,

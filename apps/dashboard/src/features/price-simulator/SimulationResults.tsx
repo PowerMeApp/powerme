@@ -9,7 +9,7 @@ import { vnd } from '../billing/format';
 import { DataTable } from '../../ui/DataTable';
 import { Notice } from '../../ui/Notice';
 import { StatCard } from '../../ui/StatCard';
-import { chartData, kwh, vnTime } from './model';
+import { chartData, kwh, segmentLabel, vnTime } from './model';
 
 /** Bảng màu phân loại (như HomeInsights), lặp lại khi có nhiều khung hơn số màu. */
 const PALETTE = [
@@ -48,7 +48,7 @@ function Breakdown({ r }: { r: SimulatedTariffResult }) {
         <Table.Tbody>
           {r.segments.map((s) => (
             <Table.Tr key={`${s.from}-${s.label}`}>
-              <Table.Td>{s.label}</Table.Td>
+              <Table.Td>{segmentLabel(r, s)}</Table.Td>
               <Table.Td className="nowrap">{vnTime(s.from)}</Table.Td>
               <Table.Td className="nowrap">{vnTime(s.to)}</Table.Td>
               <Table.Td className="nowrap">{kwh(s.energy_wh)}</Table.Td>
@@ -89,7 +89,7 @@ export function SimulationResults({ result }: { result: SimulatePricingResponse 
   const { data, labels } = chartData(results);
   return (
     <div className="sim-results">
-      <p className="muted">
+      <p className="muted sim-source">
         {session ? `Phiên #${source.session_id}` : 'Đơn hàng giả định (công suất đều)'} ·{' '}
         {vnTime(source.start)} → {vnTime(source.end)} · {kwh(source.energy_wh)}
         {source.kind === 'session' && <> · tính theo {CLOCK[source.pricing_clock]}</>}
@@ -128,7 +128,11 @@ export function SimulationResults({ result }: { result: SimulatePricingResponse 
           </Table.Tbody>
         </DataTable>
       </StatCard>
-      <StatCard label="Theo khung giờ" title="Tiền theo khung của mỗi bảng giá">
+      <StatCard
+        label="Theo khung giờ"
+        title="Tiền theo khung của mỗi bảng giá"
+        className="sim-chart"
+      >
         <BarChart
           h={300}
           data={data}

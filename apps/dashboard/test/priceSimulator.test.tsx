@@ -193,6 +193,14 @@ describe('T234 Giả lập giá (admin)', () => {
     const breakdown = screen.getByRole('region', { name: 'Phân rã Trạm Quận 1' });
     expect(within(breakdown).getByText('401 ₫')).toBeInTheDocument();
     expect(within(breakdown).getByText('1.199 ₫')).toBeInTheDocument();
+    // Mã khung của bảng giá trạm hiện tiếng Việt; nhãn của bảng giá mẫu giữ nguyên.
+    expect(within(breakdown).getByText('Bình thường')).toBeInTheDocument();
+    expect(within(breakdown).getByText('Cao điểm')).toBeInTheDocument();
+    expect(within(breakdown).queryByText('normal')).toBeNull();
+    const euBreakdown = screen.getByRole('region', {
+      name: 'Phân rã EU — đồng giá + phí theo phút',
+    });
+    expect(within(euBreakdown).getByText('Đồng giá')).toBeInTheDocument();
     expect(screen.getByText(/tính theo đồng hồ trụ/)).toBeInTheDocument();
   });
 
@@ -220,6 +228,25 @@ describe('T234 Giả lập giá (admin)', () => {
         tariffs: ['vn-dong-gia'],
       }),
     );
+  });
+
+  it('đổi bảng giá hoặc đổi nguồn thì xoá kết quả cũ', async () => {
+    const { user } = setup();
+    await user.click(
+      within(await screen.findByRole('row', { name: 'Phiên 41' })).getByRole('button', {
+        name: 'Chọn',
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Giả lập' }));
+    await screen.findByRole('row', { name: 'Kết quả Trạm Quận 1' });
+    await user.click(screen.getByRole('checkbox', { name: /VN — đồng giá/ }));
+    expect(screen.queryByRole('row', { name: 'Kết quả Trạm Quận 1' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Xuất PDF' })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Giả lập' }));
+    await screen.findByRole('row', { name: 'Kết quả Trạm Quận 1' });
+    await user.click(screen.getByRole('tab', { name: 'Nhập tham số' }));
+    expect(screen.queryByRole('row', { name: 'Kết quả Trạm Quận 1' })).toBeNull();
   });
 
   it('lỗi 409 của CSMS hiện thành câu dễ hiểu', async () => {
@@ -278,7 +305,8 @@ describe('T234 Giả lập giá (admin)', () => {
       reader.onload = () => resolve(reader.result as string);
       reader.readAsText(blobs[0]!);
     });
-    expect(text).toContain('Trạm Quận 1,normal,2026-12-02T04:55:00.000Z');
+    expect(text).toContain('Trạm Quận 1,Bình thường,2026-12-02T04:55:00.000Z');
+    expect(text).toContain('Trạm Quận 1,Cao điểm,2026-12-02T05:00:00.000Z');
     expect(text).toContain('EU — đồng giá + phí theo phút,16008,0,29001,45009,1600,43409');
   });
 });

@@ -17,7 +17,7 @@ import {
   TextInput,
   VisuallyHidden,
 } from '@mantine/core';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type {
   AdminSessionItem,
   SimulatePricingRequest,
@@ -133,6 +133,11 @@ export function AdminPriceSimulatorPage() {
   const [profileSite, setProfileSite] = useState<string | null>(null);
   const [result, setResult] = useState<SimulatePricingResponse | null>(null);
   const [exportedAt, setExportedAt] = useState(() => new Date());
+
+  // Đổi nguồn (phiên / tham số) hoặc bảng giá thì kết quả cũ không còn đúng với lựa chọn: xoá đi.
+  useEffect(() => {
+    setResult(null);
+  }, [tab, session, start, end, energyKwh, templates, useSite, profileSite]);
 
   const catalog = useGetPricingTemplatesQuery();
   const sites = useListAdminSitesQuery();
