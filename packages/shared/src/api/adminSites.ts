@@ -14,7 +14,6 @@ export interface AdminSite {
   address: string | null;
   latitude: number | null;
   longitude: number | null;
-  vinfast_only: boolean;
   charge_points: number;
   in_service: number;
   awaiting_connection: number;
@@ -41,7 +40,6 @@ export interface CreateSiteRequest {
   address?: string | null;
   latitude?: number | null;
   longitude?: number | null;
-  vinfast_only?: boolean;
   charge_points?: ProvisionItem[];
 }
 
@@ -55,7 +53,6 @@ export interface UpdateSiteRequest {
   address?: string | null;
   latitude?: number | null;
   longitude?: number | null;
-  vinfast_only?: boolean;
 }
 
 /** POST /api/admin/v1/sites/{id}/charge-points */
