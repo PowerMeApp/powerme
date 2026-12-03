@@ -139,7 +139,7 @@ describeDb('billing: BillingExceptionsQuery (T32 Phần 10a)', () => {
     await db?.$client.end();
   });
 
-  it('bốn mục, không có failed_refunds: refund failed (mọi kind) không thành mục riêng', async () => {
+  it('năm mục (T228: thêm closed_account_balances), không có failed_refunds: refund failed (mọi kind) không thành mục riêng', async () => {
     const a = await topUp({ status: 'refunded' });
     await refund(a.id, 'top_up', 'failed');
     const c = await topUp({ status: 'refunded' });
@@ -153,6 +153,7 @@ describeDb('billing: BillingExceptionsQuery (T32 Phần 10a)', () => {
         'invoices_needs_review',
         'top_up_exceptions',
         'payment_conflicts',
+        'closed_account_balances',
       ].sort(),
     );
     expect(r).not.toHaveProperty('failed_refunds');

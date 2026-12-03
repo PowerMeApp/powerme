@@ -7,10 +7,16 @@
  *   PUT  /api/admin/v1/users/{id}/role       → one role per user (BR-P16)
  *   POST /api/admin/v1/users/{id}/lock       → active → suspended (F-13)
  *   POST /api/admin/v1/users/{id}/unlock     → suspended → active
+ *   POST /api/admin/v1/users/{id}/close      → suspended → closed, drivers only (T228,
+ *                                              billing/admin-account-closure.ts)
  * Drivers sign up themselves (consent, BR-P05), so the Admin never creates one and cannot change a
  * driver's role. A lock or role change takes effect on the next request: RolesGuard, the dashboard
- * refresh and the Driver API all re-read the account from the DB. The lock / unlock note is written
- * to the log with the acting Admin (there is no audit table, as for WF-02 D10).
+ * refresh and the Driver API all re-read the account from the DB.
+ *
+ * T228: every status change goes through `users/account-state-machine.ts`, which stores the note
+ * (body key `note`, unchanged for the dashboard) with the acting Admin in `user_status_events`. A
+ * driver's profile is the driver's own: PATCH on a driver is 403 `driver_profile_self_only`
+ * (`assertEditableProfile`, checked by the router before the body is read).
  *
  * T209 (BR-P58, one Operator account per site): an operator_staff account is created FOR a site
  * (`site_id` required; `operator_id` optional and, if sent, must be the site's Operator). The
@@ -21,10 +27,17 @@
  */
 import { Logger } from '@nestjs/common';
 import type { PoolClient } from 'pg';
+import { adminCloseDriver } from '../billing/admin-account-closure.js';
+import { isDatabaseId } from '../db/database-id.js';
 import type { Db } from '../db/db.module.js';
 import { normalizePhoneNumber } from '../driver/phone-number.js';
 import { chargeTransaction } from '../sessions/charge-sql.js';
 import { hashChargePointPassword } from '../stations/charge-point-credential.js';
+import {
+  AccountNotFound,
+  AccountTransitionRejected,
+  transitionAccount,
+} from '../users/account-state-machine.js';
 import { AuthError } from '../users/auth.js';
 import { presentUser, USER_COLUMNS, USER_FROM, type UserRow } from './admin-users.js';
 
@@ -37,7 +50,7 @@ export type UserAction =
   | { kind: 'create'; methods: readonly string[] }
   | { kind: 'user'; id: string; methods: readonly string[] }
   | { kind: 'role'; id: string; methods: readonly string[] }
-  | { kind: 'lock' | 'unlock'; id: string; methods: readonly string[] };
+  | { kind: 'lock' | 'unlock' | 'close'; id: string; methods: readonly string[] };
 
 /**
  * `rest` = path after /api/admin/v1. `GET /users` is the list (admin-users.ts), so it is not
@@ -46,13 +59,13 @@ export type UserAction =
 export function matchUserAction(rest: string, method: string | undefined): UserAction | null {
   if (rest === '/users')
     return method === 'GET' ? null : { kind: 'create', methods: ['GET', 'POST'] };
-  const m = /^\/users\/([^/]+)(?:\/(role|lock|unlock))?$/.exec(rest);
+  const m = /^\/users\/([^/]+)(?:\/(role|lock|unlock|close))?$/.exec(rest);
   if (!m) return null;
-  if (!ID_RE.test(m[1]!)) throw new AuthError(404, 'not_found');
+  if (!isDatabaseId(m[1])) throw new AuthError(404, 'not_found');
   const id = m[1]!;
   if (!m[2]) return { kind: 'user', id, methods: ['GET', 'PATCH'] };
   if (m[2] === 'role') return { kind: 'role', id, methods: ['PUT'] };
-  return { kind: m[2] as 'lock' | 'unlock', id, methods: ['POST'] };
+  return { kind: m[2] as 'lock' | 'unlock' | 'close', id, methods: ['POST'] };
 }
 
 function invalid(): never {
@@ -208,8 +221,52 @@ export async function runUserAction(
       };
     case 'role':
       return { status: 200, body: await setRole(db, adminId, action.id, body!) };
+    case 'close':
+      return closeUser(db, adminId, action.id, body!);
     default:
       return { status: 200, body: await setLock(db, adminId, action.id, action.kind, body!) };
+  }
+}
+
+/** State machine errors → the documented HTTP codes (409 keeps the old lock / unlock codes). */
+function transitionError(error: unknown): never {
+  if (error instanceof AccountTransitionRejected) throw new AuthError(409, error.code);
+  if (error instanceof AccountNotFound) throw new AuthError(404, 'not_found');
+  throw error;
+}
+
+/**
+ * T228 (A4): the Admin does not edit a driver's profile (the driver does, in the app). Called by the
+ * router for PATCH /users/{id} before the body is read: 404 unknown id, 403 driver.
+ */
+export async function assertEditableProfile(db: Db, id: string): Promise<void> {
+  const row = (
+    await db.$client.query<{ role: string }>('SELECT role::text AS role FROM users WHERE id=$1', [
+      id,
+    ])
+  ).rows[0];
+  if (!row) throw new AuthError(404, 'not_found');
+  if (row.role === 'driver') throw new AuthError(403, 'driver_profile_self_only');
+}
+
+/** T228 (A3): suspended driver → closed; blockers → 409 with the list (as the app's preview). */
+async function closeUser(db: Db, adminId: string, id: string, body: Record<string, unknown>) {
+  onlyKeys(body, ['note']);
+  const note = text(body['note'], 1, 500);
+  try {
+    const r = await adminCloseDriver(db, { userId: id, adminId, note });
+    if (r.kind === 'blocked') return { status: 409, body: r.body };
+    return {
+      status: 200,
+      body: {
+        user: await readUser(db.$client, id),
+        balance_vnd: r.balanceVnd,
+        closure_review_id: r.reviewId,
+        cards_blocked: r.cardsBlocked,
+      },
+    };
+  } catch (error) {
+    return transitionError(error);
   }
 }
 
@@ -314,15 +371,13 @@ async function setLock(
   onlyKeys(body, ['note']);
   const note = text(body['note'], 1, 500);
   return chargeTransaction(db, async (client) => {
-    const current = await readUser(client, id);
-    if (kind === 'lock' && id === adminId) throw new AuthError(409, 'cannot_lock_self');
-    const from = kind === 'lock' ? 'active' : 'suspended';
-    if (current.account_status !== from) throw new AuthError(409, 'invalid_transition');
-    await client.query(
-      `UPDATE users SET account_status=$2::user_account_status, updated_at=now() WHERE id=$1`,
-      [id, kind === 'lock' ? 'suspended' : 'active'],
-    );
-    logger.log(`${kind}: user ${id} by admin ${adminId}: ${JSON.stringify(note)}`);
+    // Only `users` is locked (FOR UPDATE in the state machine), as before T228.
+    await transitionAccount(client, {
+      userId: id,
+      event: kind,
+      actorUserId: adminId,
+      reason: note,
+    });
     return readUser(client, id);
-  });
+  }).catch(transitionError);
 }

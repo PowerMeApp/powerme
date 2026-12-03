@@ -211,7 +211,13 @@ describeDb('FE-14 admin platform summary (screen 27, UC-ADM-07)', () => {
         online: 1,
       },
       rfid_cards: { active: 2, blocked: 1, unlinked: 1 },
-      billing_exceptions: { late_payments: 2, invoices_needs_review: 1, failed_refunds: 1 },
+      // T228: closed_account_balances (review chưa xử lý), fixture này không đóng tài khoản nào.
+      billing_exceptions: {
+        late_payments: 2,
+        invoices_needs_review: 1,
+        failed_refunds: 1,
+        closed_account_balances: 0,
+      },
     });
   });
 

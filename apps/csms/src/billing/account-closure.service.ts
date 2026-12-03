@@ -12,7 +12,8 @@
  *  d. chia số dư newest-first (`splitClosureRefund`); e. ghi sổ khi còn `active`: `refund` −phần hoàn
  *  + `adjustment closure_non_refundable` −phần dư, hoặc (waive) một `adjustment closure_waiver`
  *  −số dư; f. refund `account_closure` cho từng phần; g. huỷ điểm (`forfeitOnClosure`);
- *  D-AF thẻ `active` → `blocked`; h. `users.account_status = 'closed'` + `token_version + 1`;
+ *  D-AF thẻ `active` → `blocked`; h. `self_close` qua state machine (T228): `users.account_status =
+ *  'closed'` + `token_version + 1` + dòng `user_status_events`;
  *  ví `closed`, `closed_at`; i. không có refund → `closure_refunded_at = closed_at`.
  *
  * Kết quả cũ (D6 b, sửa 29/11): refund theo `kind = account_closure`; số không hoàn được / số từ bỏ
@@ -22,8 +23,9 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { DB, Db } from '../db/db.module.js';
-import { closeDriverLogin } from '../users/account-status.js';
+import { SELF_CLOSE_REASON, transitionAccount } from '../users/account-state-machine.js';
 import {
+  blockActiveCards,
   ClosureBlocker,
   closureRef,
   computeBlockers,
@@ -159,15 +161,14 @@ export class AccountClosureService {
       // g. Điểm (credit → loyalty).
       const pointsForfeited = await this.loyalty.forfeitOnClosure(c, driverId);
       // D-AF: thẻ đang dùng của tài xế bị khoá, giữ liên kết.
-      const cards = (
-        await c.query(
-          `UPDATE rfid_cards SET status = 'blocked', updated_at = now()
-           WHERE driver_id = $1 AND status = 'active' RETURNING id`,
-          [driverId],
-        )
-      ).rowCount;
-      // h. Khoá đăng nhập.
-      await closeDriverLogin(c, driverId);
+      const cards = await blockActiveCards(c, driverId);
+      // h. Khoá đăng nhập: active → closed qua state machine (T228), token_version + 1, lịch sử.
+      await transitionAccount(c, {
+        userId: driverId,
+        event: 'self_close',
+        actorUserId: driverId,
+        reason: SELF_CLOSE_REASON,
+      });
       // h + i. Ví closed; không có refund → closure_refunded_at = closed_at (cùng now()).
       const closedAt = (
         await c.query<{ closed_at: Date }>(
@@ -187,7 +188,7 @@ export class AccountClosureService {
         waivedVnd,
         pointsForfeited,
       };
-      return { result, replayed: false, cards: cards ?? 0 };
+      return { result, replayed: false, cards };
     });
 
     if (!outcome.replayed) {

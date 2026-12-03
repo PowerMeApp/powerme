@@ -1,5 +1,6 @@
 import { dispatchChangeAvailability } from '../src/ocpp-gateway/change-availability.js';
 import { stationCommand } from '../src/operator-api/station-command.js';
+import { runUserAction } from '../src/operator-api/admin-user-actions.js';
 import { CreditLedgerService } from '../src/billing/credit-ledger.service.js';
 import { LoyaltyService } from '../src/billing/loyalty.service.js';
 // WP3/T31: real Postgres and OCPP transport; seeded inputs never replace business outputs.
@@ -863,6 +864,47 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     meterStop = 1000 + energy;
     await sendStop();
     expect((await service.statement(driver, sid)).amount_vnd).toBe(String(amount));
+  });
+
+  it('T228 a driver locked between StartTransaction and StopTransaction still charges to the end and settles', async () => {
+    const sid = await observedStart();
+    // Admin locks through the real route function (state machine, same transaction as the HTTP route).
+    await runUserAction(
+      db,
+      String(admin),
+      { kind: 'lock', id: String(driver), methods: ['POST'] },
+      'POST',
+      { note: 'Khoá giữa phiên sạc' },
+    );
+    expect(
+      (await q('SELECT account_status::text AS s FROM users WHERE id=$1', [driver]))[0]!.s,
+    ).toBe('suspended');
+    meterStop = 3000;
+    await meter('2000');
+    await sendStop();
+    expect((await q('SELECT status::text AS s FROM sessions WHERE id=$1', [sid]))[0]!.s).toBe(
+      'reconciled',
+    );
+    expect(
+      (
+        await q('SELECT state::text AS s FROM charge_settlement_jobs WHERE session_id=$1', [sid])
+      )[0]!.s,
+    ).toBe('posted');
+    // 2 kWh × 5.000 VND: one session_debit and a statement, as for an active account. (Read from the
+    // DB: `service.statement` is the driver's own API, which a suspended account cannot call.)
+    expect(
+      await q(
+        `SELECT amount_vnd::text AS amount FROM charging_statements WHERE session_id=$1 AND driver_id=$2`,
+        [sid, driver],
+      ),
+    ).toEqual([{ amount: '10000' }]);
+    expect(
+      await q(
+        `SELECT amount_vnd::text AS amount FROM credit_transactions
+         WHERE session_id=$1 AND transaction_type='session_debit'`,
+        [sid],
+      ),
+    ).toEqual([{ amount: '-10000' }]);
   });
 
   it('T72 pending billing frees the stopped connector but preserves its credit liability', async () => {

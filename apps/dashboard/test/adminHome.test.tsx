@@ -16,7 +16,12 @@ const SUMMARY: AdminSummary = {
   users: { driver: 120, operator_staff: 6, admin: 2, suspended: 0 },
   charge_points: { by_lifecycle: { registered: 3, in_service: 10 }, online: 9 },
   rfid_cards: { active: 40, blocked: 1, unlinked: 0 },
-  billing_exceptions: { late_payments: 2, invoices_needs_review: 1, failed_refunds: 0 },
+  billing_exceptions: {
+    late_payments: 2,
+    invoices_needs_review: 1,
+    failed_refunds: 0,
+    closed_account_balances: 1,
+  },
 };
 const op = (key: string, name: string, vnd: number): RevenueRow => ({
   key,
@@ -104,8 +109,10 @@ describe('Tổng quan nền tảng (màn 27)', () => {
     );
     // FE-09: the billing tile shows when there is work; only groups with a count (D36).
     const billing = within(screen.getByRole('region', { name: 'Ngoại lệ thanh toán' }));
-    expect(billing.getByText('3')).toBeInTheDocument();
+    // T228: the closed-account balances count is part of the total (2 + 1 + 0 + 1).
+    expect(billing.getByText('4')).toBeInTheDocument();
     expect(billing.getByText('Trả muộn chờ hoàn')).toBeInTheDocument();
+    expect(billing.getByText('Tài khoản đóng còn số dư')).toBeInTheDocument();
     expect(billing.queryByText('Hoàn tiền thất bại')).toBeNull();
     expect(billing.getByRole('link', { name: 'Xem chi tiết →' })).toHaveAttribute(
       'href',
@@ -134,7 +141,12 @@ describe('Tổng quan nền tảng (màn 27)', () => {
         users: { driver: 0, operator_staff: 0, admin: 0, suspended: 0 },
         charge_points: { by_lifecycle: {}, online: 0 },
         rfid_cards: { active: 0, blocked: 0, unlinked: 0 },
-        billing_exceptions: { late_payments: 0, invoices_needs_review: 0, failed_refunds: 0 },
+        billing_exceptions: {
+          late_payments: 0,
+          invoices_needs_review: 0,
+          failed_refunds: 0,
+          closed_account_balances: 0,
+        },
       }),
     );
     renderApp('/admin', session(ADMIN));

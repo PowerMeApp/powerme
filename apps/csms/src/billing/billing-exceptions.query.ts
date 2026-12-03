@@ -2,7 +2,7 @@
  * BillingExceptionsQuery — màn Billing Exceptions của Admin, chỉ đọc (T32 Phần 10a; D1, D4, D10;
  * UC-ADM-08). Route: `GET /api/admin/v1/billing/exceptions` (`operator-api/admin-billing.ts`).
  *
- * Bốn mục, mỗi mục mới nhất trước, tối đa `limit` dòng, kèm `total` của cả mục. Bốn câu SELECT chạy
+ * Năm mục, mỗi mục mới nhất trước, tối đa `limit` dòng, kèm `total` của cả mục. Các câu SELECT chạy
  * trong MỘT transaction `REPEATABLE READ READ ONLY` nên cùng một snapshot (một dòng không hiện ở hai
  * mục do đổi trạng thái giữa hai câu):
  * - `late_payments`: `late_gateway_ref IS NOT NULL` và chưa có dòng `refunds` `late_payment` của
@@ -10,6 +10,8 @@
  * - `invoices_needs_review`: `e_invoices.status = 'needs_review'`.
  * - `top_up_exceptions`: `exception_kind IS NOT NULL AND exception_reviewed_at IS NULL`.
  * - `payment_conflicts`: `top_up_payment_conflicts.reviewed_at IS NULL` (partial index 0024).
+ * - `closed_account_balances` (T228): `account_closure_reviews.resolved_at IS NULL` (0044) — Admin
+ *   đóng tài khoản còn số dư ≠ 0, CSKH xử lý tiền ngoài màn này rồi bấm "Đã xử lý".
  * Tên lỗi giữ đúng DB (`transient | data`, D10). Không có mục refund trong `list`: hoàn tiền làm thủ
  * công (D1, D-AC / SRS BR-P51), danh sách refund chờ CSKH là `listRefunds` (route
  * `GET /api/admin/v1/billing/refunds`).
@@ -96,9 +98,20 @@ export interface RefundQueueItem {
   paid_at: string | null;
   /**
    * T162 (suy ra, không cột): refund này đang chặn tài xế đóng tài khoản (`refund_open`, D6) —
-   * `requested` / `failed`, kind khác `account_closure`, tài khoản chưa `closed`.
+   * `requested` / `failed`, kind khác `account_closure`, tài khoản chưa `closed` (ví chưa đóng và,
+   * từ T228, `users.account_status` chưa `closed`: Admin đóng giữ nguyên ví).
    */
   blocks_account_closure: boolean;
+  driver: ExceptionDriver;
+}
+
+/** T228: tài khoản Admin đã đóng mà ví còn số dư (âm hoặc dương), chưa xử lý. */
+export interface ClosedAccountBalanceItem {
+  review_id: string;
+  /** Số dư lúc đóng (âm được). */
+  balance_vnd: number;
+  closed_at: string;
+  closed_by: { user_id: string; full_name: string; email: string };
   driver: ExceptionDriver;
 }
 
@@ -118,6 +131,7 @@ export interface BillingExceptions {
   invoices_needs_review: Section<InvoiceNeedsReviewItem>;
   top_up_exceptions: Section<TopUpExceptionItem>;
   payment_conflicts: Section<PaymentConflictItem>;
+  closed_account_balances: Section<ClosedAccountBalanceItem>;
 }
 
 type Row = Record<string, unknown> & { total: number };
@@ -225,6 +239,26 @@ export class BillingExceptionsQuery {
             driver: driver(r),
           }),
         ),
+        closed_account_balances: await section(
+          `SELECT r.id::text AS review_id, r.balance_vnd::text AS balance_vnd, r.created_at,
+             b.id::text AS closed_by_id, b.full_name AS closed_by_name, b.email AS closed_by_email,
+             u.id::text AS driver_id, u.full_name, u.phone_number, count(*) OVER()::int AS total
+           FROM account_closure_reviews r JOIN users u ON u.id = r.user_id
+           JOIN users b ON b.id = r.created_by
+           WHERE r.resolved_at IS NULL
+           ORDER BY r.created_at DESC, r.id DESC LIMIT $1`,
+          (r) => ({
+            review_id: r['review_id'] as string,
+            balance_vnd: Number(r['balance_vnd']),
+            closed_at: iso(r['created_at'])!,
+            closed_by: {
+              user_id: r['closed_by_id'] as string,
+              full_name: r['closed_by_name'] as string,
+              email: r['closed_by_email'] as string,
+            },
+            driver: driver(r),
+          }),
+        ),
       };
     });
   }
@@ -248,7 +282,7 @@ export class BillingExceptionsQuery {
                 ELSE t.gateway_transaction_no END AS gateway_transaction_no,
            CASE WHEN f.kind = 'late_payment' THEN t.late_paid_at ELSE t.completed_at END AS paid_at,
            (f.kind <> 'account_closure' AND f.status IN ('requested', 'failed')
-             AND a.status <> 'closed') AS blocks_account_closure,
+             AND a.status <> 'closed' AND u.account_status <> 'closed') AS blocks_account_closure,
            ${DRIVER_COLS}, count(*) OVER()::int AS total
          FROM refunds f JOIN top_ups t ON t.id = f.top_up_id ${DRIVER_JOIN}
          WHERE f.status = ANY($1::refund_status[])

@@ -391,7 +391,7 @@ export class LoyaltyService implements BackgroundWork, OnModuleInit {
    */
   async summary(
     exec: LedgerClient,
-    driverId: number,
+    driverId: number | string,
     opts: { asOf?: Date } = {},
   ): Promise<LoyaltySummary> {
     const asOf = opts.asOf ?? (await this.dbNow(exec));
@@ -411,7 +411,7 @@ export class LoyaltyService implements BackgroundWork, OnModuleInit {
       ])
     ).rows[0];
     if (!acc) return base;
-    const rows = await this.loadRows(exec, Number(acc.id));
+    const rows = await this.loadRows(exec, acc.id);
     const state = replayLots(rows, asOf);
     const until = new Date(asOf.getTime() + EXPIRING_SOON_DAYS * DAY_MS);
     const totals = loyaltyTotals(rows);
@@ -435,7 +435,7 @@ export class LoyaltyService implements BackgroundWork, OnModuleInit {
    */
   async history(
     exec: LedgerClient,
-    driverId: number,
+    driverId: number | string,
     page: number,
     pageSize: number,
   ): Promise<{ items: LoyaltyHistoryRow[]; total: number }> {
@@ -761,7 +761,7 @@ export class LoyaltyService implements BackgroundWork, OnModuleInit {
    * Sổ của tài khoản theo `entry_no`, kèm `lot_id` = min(id) của các dòng **earn** cùng
    * `expires_at` (so chính xác trong SQL). Dòng có hạn không khớp lô earn nào → `lot_id` NULL.
    */
-  private async loadRows(exec: LedgerClient, accountId: number): Promise<LoyaltyRow[]> {
+  private async loadRows(exec: LedgerClient, accountId: number | string): Promise<LoyaltyRow[]> {
     const raw = (
       await exec.query<RawRow>(
         `SELECT t.entry_no, t.transaction_type, t.points, t.expires_at, t.top_up_id, l.lot_id

@@ -70,6 +70,26 @@ export interface BillingExceptions {
   invoices_needs_review: BillingSection<InvoiceNeedsReviewItem>;
   top_up_exceptions: BillingSection<TopUpExceptionItem>;
   payment_conflicts: BillingSection<PaymentConflictItem>;
+  /** T228: accounts an Admin closed while the wallet still had a balance. */
+  closed_account_balances: BillingSection<ClosedAccountBalanceItem>;
+}
+
+/** T228: one account closed by an Admin with a non-zero balance, for customer care. */
+export interface ClosedAccountBalanceItem {
+  review_id: string;
+  /** Balance at closing (may be negative). */
+  balance_vnd: number;
+  closed_at: string;
+  closed_by: { user_id: string; full_name: string; email: string };
+  driver: ExceptionDriver;
+}
+
+/** POST /billing/account-closures/{id}/resolve { note } → 200 (records only, no money moves). */
+export interface AccountClosureResolved {
+  review_id: string;
+  resolved_at: string;
+  resolved_by: string;
+  resolution_note: string;
 }
 
 /** POST /billing/e-invoices/{id}/retry → 202 */
