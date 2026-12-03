@@ -59,6 +59,7 @@ paths:
         $ref: '#/components/requestBodies/ReservationRequest'
       responses:
         '200': {description: 'eta_seconds, buffer_minutes, hold_minutes và eligible; chưa giữ tiền hoặc súng.'}
+        '409': {description: Trạm hoặc súng không hoạt động (connector_unavailable)}
         '503': {description: Dịch vụ tính ETA chưa khả dụng}
   /reservations:
     post:

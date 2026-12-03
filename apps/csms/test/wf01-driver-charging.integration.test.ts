@@ -942,6 +942,17 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
       (await q('SELECT reserved_vnd FROM driver_charge_intents WHERE id=$1', [intent.intentId]))[0]!
         .reserved_vnd,
     ).toBe('0');
+    const [point] = await q('SELECT charge_point_id FROM connectors WHERE id=$1', [connector]);
+    expect(
+      await registry.syncAvailability(Number(point.charge_point_id), 'T31-CP', 'in_service', null),
+    ).toEqual([]);
+    expect(
+      await q(
+        `SELECT payload FROM remote_commands WHERE charge_point_id=$1
+        AND action='ChangeAvailability' ORDER BY id DESC LIMIT 1`,
+        [point.charge_point_id],
+      ),
+    ).toEqual([{ payload: { connectorId: 1, type: 'Inoperative' } }]);
     await service.restoreRecoveredConnector(op, intent.intentId);
     await expect(service.start(driver, 'fresh', input)).rejects.toMatchObject({
       code: 'connector_unavailable',

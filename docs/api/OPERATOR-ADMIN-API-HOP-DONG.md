@@ -1342,3 +1342,11 @@ chưa giao trạm → 403 `site_not_assigned` trên mọi route `/api/operator/v
 Admin: `POST /admin/v1/users` với `role = operator_staff` bắt buộc `site_id`; `PATCH /admin/v1/users/{id}`
 đổi hoặc bỏ trạm; `GET /admin/v1/users` trả `site_id`, `site_code`. Một trạm đã có tài khoản → 409
 `site_has_operator`. Test: `apps/csms/test/t209-operator-per-site.integration.test.ts` (TC-BRP58-01…06).
+
+### T225 — Quản lý vòng đời trụ (Operator/Admin API 0.19.0)
+
+- Admin tạm ngừng hoặc mở lại trụ mọi trạm qua `POST /admin/v1/charge-points/{id}/disable` và `/enable`. Body `{reason}` từ 1 đến 500 ký tự. Operator chỉ quản lý trụ của trạm được giao.
+- `GET /admin/v1/charge-points/{id}/detail` dùng cùng dữ liệu với chi tiết trụ của Operator. `GET /admin/v1/charge-points` nhận bộ lọc `site_id`.
+- Admin xem kết nối qua `GET /admin/v1/charge-points/{id}/connections`. Admin và Operator xem lifecycle qua `GET /api/{admin|operator}/v1/charge-points/{id}/lifecycle-events`. Các route lịch sử trả tối đa 100 dòng gần nhất trong `items` và vẫn có dữ liệu khi trụ đã gỡ.
+- Lịch sử ghi REGISTER, ACTIVATE, FIRST_CONNECT, DISABLE, ENABLE và DECOMMISSION. FIRST_CONNECT do hệ thống ghi nên actor là null. Tạm ngừng, mở lại và gỡ trụ ghi người thực hiện, thời điểm và lý do trong cùng transaction với trạng thái.
+- OCPP trả Scheduled, Rejected hoặc không xác nhận thì API giữ thay đổi vòng đời và trả `warnings`. Trụ disabled gửi BootNotification sẽ nhận lại lệnh Inoperative. Khi có súng tạm ngừng hoặc được T72 giữ Inoperative, CSMS gửi lệnh theo từng súng để tránh mở các súng đó dù chỉ trong chốc lát.
