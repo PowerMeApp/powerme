@@ -63,7 +63,7 @@ try {
   );
   const model = (
     await client.query(
-      "SELECT id FROM vehicle_models WHERE brand='Synthetic' AND model_name='MB03 Local CCS2' AND connector_type='ccs2' AND NOT is_vinfast",
+      "SELECT id FROM vehicle_models WHERE brand='Synthetic' AND model_name='MB03 Local CCS2' AND connector_type='ccs2'",
     )
   ).rows[0];
   if (!model) throw new Error('Existing vehicle model does not match local seed');

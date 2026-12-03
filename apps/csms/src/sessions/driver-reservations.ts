@@ -5,6 +5,11 @@ import { CreditLedgerService } from '../billing/credit-ledger.service.js';
 import { DriverApiError } from '../driver/driver-auth.js';
 import { availableCreditSql, unresolvedRfidSql } from './credit-availability.js';
 import { chargeTransaction } from './charge-sql.js';
+import {
+  availableConnector,
+  freshConnectorStatus,
+  matchingVehicleConnector,
+} from './availability.js';
 
 const hold = 20000;
 const conflict = (code: string) => new DriverApiError(409, code);
@@ -12,17 +17,21 @@ export class DriverReservations {
   constructor(
     private db: Db,
     private registry: ConnectionRegistry,
+    private stationStaleAfterMs: number,
     private durationSeconds = 900,
   ) {}
   async create(driver: string, connector: string, vehicle: string) {
     const row = await chargeTransaction(this.db, async (c) => {
       const gun = (
         await c.query(
-          `SELECT cp.serial_number,cp.site_id,x.connector_no FROM connectors x JOIN charge_points cp ON cp.id=x.charge_point_id
-         JOIN vehicles v ON v.id=$3 AND v.driver_id=$1 AND v.removed_at IS NULL JOIN vehicle_models m ON m.id=v.vehicle_model_id
-         WHERE x.id=$2 AND x.status='Available' AND cp.lifecycle='in_service' AND x.connector_type=m.connector_type
-         FOR UPDATE OF x`,
-          [driver, connector, vehicle],
+          `SELECT cp.serial_number,cp.site_id,c.connector_no FROM connectors c JOIN charge_points cp ON cp.id=c.charge_point_id
+         JOIN sites st ON st.id=cp.site_id JOIN operators o ON o.id=st.operator_id AND o.status='active'
+         JOIN vehicles v ON v.id=$3 AND v.driver_id=$1 AND v.removed_at IS NULL
+         JOIN vehicle_model_connector_types vmct ON ${matchingVehicleConnector('v.vehicle_model_id')}
+         WHERE c.id=$2 AND c.status='Available' AND cp.is_online
+           AND ${availableConnector} AND ${freshConnectorStatus('$4')}
+         FOR UPDATE OF c`,
+          [driver, connector, vehicle, this.stationStaleAfterMs],
         )
       ).rows[0];
       if (!gun || !this.registry.get(gun.serial_number)) throw conflict('connector_unavailable');

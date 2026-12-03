@@ -65,7 +65,7 @@ describeDb('migration 0041 — DB thật', () => {
         [id, op],
       );
     }
-    expect(await migrate(db.$client)).toEqual([M0041]);
+    expect(await migrate(db.$client)).toEqual(listMigrations().slice(BEFORE.length));
   });
   afterAll(async () => {
     await db?.$client.end();

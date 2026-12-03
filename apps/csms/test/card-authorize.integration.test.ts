@@ -201,7 +201,7 @@ describeDb('BE-19 — thẻ RFID: liên kết tài xế (BR-P23) + số dư tố
       expect(await svc.authorize(idTag)).toBe(expected);
     });
 
-    it('[TC-STM3-04] T177: trụ disabled từ chối mọi thẻ (kể cả free vend); trụ in_service hoặc legacy offline nhận lại', async () => {
+    it('[TC-STM3-04] T220: trụ ngoài in_service từ chối mọi thẻ, kể cả free vend', async () => {
       const set = (lifecycle: string) =>
         db.$client.query('UPDATE charge_points SET lifecycle=$2,updated_at=now() WHERE id=$1', [
           chargePointId,
@@ -212,7 +212,7 @@ describeDb('BE-19 — thẻ RFID: liên kết tài xế (BR-P23) + số dư tố
       for (const idTag of ['C-OK', 'C-FREEVEND'])
         expect([idTag, await svc.authorize(idTag, chargePointId)]).toEqual([idTag, 'Invalid']);
       await set('offline');
-      expect(await svc.authorize('C-OK', chargePointId)).toBe('Accepted');
+      expect(await svc.authorize('C-OK', chargePointId)).toBe('Invalid');
       await set('in_service');
       expect(await svc.authorize('C-FREEVEND', chargePointId)).toBe('Accepted');
       expect(await svc.authorize('C-OK', 999999999)).toBe('Invalid');

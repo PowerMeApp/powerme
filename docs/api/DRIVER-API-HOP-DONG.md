@@ -483,7 +483,7 @@ lạ → 400 `invalid_input`. Phần tử xe trả về **cùng hình dạng** p
 
 | Route | Body | Thành công | Lỗi |
 |---|---|---|---|
-| `GET /vehicle-models` | — | 200 `{items: [{vehicle_model_id, brand, model_name, connector_type, is_vinfast, battery_capacity_kwh, rated_range_km, max_dc_kw, image_url, image_credit}]}` sắp theo hãng, tên mẫu | — |
+| `GET /vehicle-models` | — | 200 `{items: [{vehicle_model_id, brand, model_name, connector_type, max_ac_kw, battery_capacity_kwh, rated_range_km, max_dc_kw, image_url, image_credit}]}` sắp theo hãng, tên mẫu | — |
 | `POST /vehicles` | `{plate_number, vehicle_model_id, is_default?}` | 201 + xe vừa thêm | 400 `invalid_input`, `invalid_plate_number`, `unknown_vehicle_model`; 409 `plate_taken` |
 | `PATCH /vehicles/{id}` | đúng `{"is_default": true}` | 200 + xe | 400 `invalid_input`; 404 `not_found` |
 | `DELETE /vehicles/{id}` | — | 204 (không body) | 404 `not_found`; 409 `vehicle_in_use` |
@@ -495,7 +495,7 @@ Content-Type: application/json
 
 {"plate_number": "51k-901.01", "vehicle_model_id": "4", "is_default": true}
 → 201 {"vehicle_id":"6","plate_number":"51K-901.01","is_default":true,"vehicle_model_id":"4",
-       "brand":"VinFast","model_name":"VF 8 Plus","connector_type":"ccs2","is_vinfast":true,
+       "brand":"VinFast","model_name":"VF 8 Plus","connector_type":"ccs2","max_ac_kw":null,
        "battery_capacity_kwh":87.7,"rated_range_km":457,"max_dc_kw":150,
        "image_url":"https://commons.wikimedia.org/wiki/Special:FilePath/VinFast_VF_8_DSC_8474.jpg?width=640",
        "image_credit":"Alexander Migl / Wikimedia Commons, CC BY-SA 4.0"}
@@ -654,13 +654,13 @@ Luật (WF-04-PLAN Q75–Q81, 11/11/2026):
 Supersedes the suggestion target80/brief-road/range-reserve policy only; active-session time-left bulk80 remains unchanged (ADR-0023).
 `sort=smart` accepts optional finite `soc_percent` 0..100 inclusive. Optional finite `target_soc_percent` has no default, requires current SoC and must satisfy current SoC < target <= 100; absent current SoC ignores the target for old APK compatibility; with current SoC, target <= current is invalid_search. Current SoC 80..100 without target remains valid. The erroneous uncommitted desired_energy_kwh input is retired and rejected. SoC alone ranks drive + arrival wait; an explicit target adds supported charging duration. Neither input means road_nearest. Target 80 is only an explicit user choice.
 
-Filter ownership, connector type, existing VinFast policy, operational/fresh state, faults and lifecycle first. For both suggestion modes select at most six coordinate-bearing candidates by straight-line distance/numeric ID before routing and pagination; retain explicit radius only, no SoC-derived radius or implicit expansion. Existing DB release, bounded concurrency/cache/quota/deadline/cancellation guards remain. Each successful real Vietmap route independently calculates arrival, wait and charging. Missing routes are excluded, never replaced with aerial distance or zero wait. route_coverage reports candidates/succeeded/unavailable/partial before reach filtering and pagination. Any valid route sets ranking_source=vietmap_route; all routes unavailable returns items=[] and provider_unavailable. Valid routes that are all unreachable return an empty list without a provider error. `total` counts the bounded post-feasibility candidates.
+Filter ownership, connector type, operational/fresh state, faults and lifecycle first. For both suggestion modes select at most six coordinate-bearing candidates by straight-line distance/numeric ID before routing and pagination; retain explicit radius only, no SoC-derived radius or implicit expansion. Existing DB release, bounded concurrency/cache/quota/deadline/cancellation guards remain. Each successful real Vietmap route independently calculates arrival, wait and charging. Missing routes are excluded, never replaced with aerial distance or zero wait. route_coverage reports candidates/succeeded/unavailable/partial before reach filtering and pagination. Any valid route sets ranking_source=vietmap_route; all routes unavailable returns items=[] and provider_unavailable. Valid routes that are all unreachable return an empty list without a provider error. `total` counts the bounded post-feasibility candidates.
 
 Catalog capacity is nominal, not verified usable. Low-confidence baseline: consumption = catalog capacity / (rated range × range_factor); default range_factor=.75 once. Road energy = actual road km × baseline consumption; arrival SoC = current SoC − road energy / nominal capacity ×100. Missing/invalid capacity, range or route means unknown, never a default battery/zero consumption. Provenance is catalog_nominal_proxy/catalog_capacity_range_conservative, quality=uncalibrated. No measured/manufacturer accuracy claim. No separate road_factor, reserve_km, traffic or accessory energy multiplier is applied. Legacy config keys remain accepted for compatibility but do not drive forecasts. Configurable SMART_SEARCH_ARRIVAL_OK_SOC=10 and SMART_SEARCH_ARRIVAL_TIGHT_SOC=5 define >=10 ok, >=5 tight, >0 risky, <=0 unreachable; classify unrounded. These are uncalibrated policy thresholds, not an optimal Vietnam policy. Unreachable is excluded. Order reach first, then known total before incomplete duration, total, congestion only with batch-wide coverage, distance, numeric ID. Unknown is its own class, never zero.
 
 For each actual Vietmap route, battery need = nominal capacity * (target - arrival SoC) / 100; metered need = battery need / configured charge_efficiency (.85 policy assumption). est_energy_kwh is this computed metered need, never the target input. Duration = metered need / min(known vehicle max DC kW, connector kW or pillar fallback) * 60. Upper cost uses computed metered need and the canonical tariff maximum. Missing arrival/capacity means null energy/cost/duration; missing power means null duration. Target >80 is accepted, with null duration/total and taper_model_unavailable; no invented full curve. No target means null energy/cost/charge duration, with drive+wait ranking. Rank/classify unrounded. Voltage compatibility remains unknown.
 
-Mobile shows a collapsed optional Muốn sạc tới (%) / Target battery (%) field, initially blank. Current SoC is optional 0..100. Target requires current SoC, must exceed it and be <=100; validation explains this. Display the requested target even when energy is unknown. Editing either field invalidates results; auth/vehicle/origin/request guards remain. No VinFast override control is shown. Target is forecast intent only: no provider/router/lookup/charging-form prefill, stop mode or automatic limit. All four charging modes remain independently selected and validated.
+Mobile shows a collapsed optional Muốn sạc tới (%) / Target battery (%) field, initially blank. Current SoC is optional 0..100. Target requires current SoC, must exceed it and be <=100; validation explains this. Display the requested target even when energy is unknown. Editing either field invalidates results; auth/vehicle/origin/request guards remain. Target is forecast intent only: no provider/router/lookup/charging-form prefill, stop mode or automatic limit. All four charging modes remain independently selected and validated.
 
 Existing provider ranking budgets: 24/30 per driver, 108/120 global per minute; concurrency admission 3/4, two route workers, four-second batch deadline, two-minute cache. Cache/coalesced hits do not spend calls. Selected routes retain reserved budget. No new provider call or database mutation in local tests.
 
@@ -669,7 +669,7 @@ Existing provider ranking budgets: 24/30 per driver, 108/120 global per minute; 
 Vẫn `sort=smart`, bỏ soc_percent; chỉ để trống được Flutter gửi như vậy; 80..100 vẫn gửi SoC. Response mới tách
 selection_mode=smart/road_nearest khỏi ranking_source. No-SoC không còn dùng brief list như nearest.
 
-Candidate policy `nearest_six_by_straight_line`: giữ ownership/compatibility/VinFast/text/status/fault/lifecycle
+Candidate policy `nearest_six_by_straight_line`: giữ ownership/compatibility/text/status/fault/lifecycle
 filters và radius_km nếu nhập; lấy tối đa 6 trạm có tọa độ + ít nhất một súng online fresh available/in_use/
 freeing_soon, theo Haversine rồi numeric site ID, trước pagination. Không có SoC/radius thì không có bán kính
 suy diễn: shortlist có thể lấy từ toàn bộ DB matching. Đây không phải bảo đảm 3 trạm gần nhất toàn mạng.
@@ -982,8 +982,9 @@ Nếu có `spec_source_url`, màn chọn xe có thể hiện link "Nguồn".
 **Dữ liệu sau deploy.** Mọi mẫu có sẵn đều ở `unverified` (mức thấp) cho tới khi Admin điền nguồn ở màn
 "Mẫu xe" trên dashboard. Migration không tự gán nguồn cho dữ liệu seed.
 
-**Trạm chỉ dành cho VinFast.** Staging đã ẩn 3 trạm loại này (30/11), nên nút "Hiện thêm trạm VinFast" trên
-app không còn tác dụng và có thể bỏ.
+**T220 — Hiệu lực và tương thích.** Tìm trạm, tra theo mã súng và tìm tuyến dùng mapping dòng xe–đầu nối theo AC/DC. Trạm tạm ngừng và trụ ngoài vận hành bị ẩn. Súng tạm ngừng vẫn hiện trong tìm kiếm thông thường và tra mã với `suspended: true`; bắt đầu sạc trả `409 connector_suspended`. Bắt đầu ở trạm tạm ngừng trả `409 site_suspended`. Công suất giới hạn theo mapping. ETA sạc AC dùng công suất súng nếu thiếu giới hạn AC của xe. ETA sạc DC cần giới hạn DC đã biết.
+
+OCPP 1.6 `Authorize` qua RFID trả `Invalid` khi trạm tạm ngừng, trụ ngoài `in_service` hoặc trụ không còn súng hoạt động. Khung `Authorize` qua RFID chỉ mang mã thẻ. Với trụ có cả súng hoạt động và súng tạm ngừng, việc vô hiệu hóa đúng súng tại trụ thuộc T227.
 
 ## 19. T96 — Navigation SDK Android foreground
 
@@ -1001,7 +1002,7 @@ Giữ Route v4 preview và external maps; không tự bắt đầu sạc khi đ�
 Create chỉ nhận object JSON ≤16 KiB, đúng các field sau (tất cả bắt buộc):
 
 ```json
-{"vehicle_id":"2","site_id":"3","location_consent":true,"include_vinfast_only":false}
+{"vehicle_id":"2","site_id":"3","location_consent":true}
 ```
 
 Destination do server resolve bằng cùng lookup sở hữu xe/connector compatibility/operator active

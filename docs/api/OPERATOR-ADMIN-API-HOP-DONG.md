@@ -373,7 +373,7 @@ Trụ vào thẳng `awaiting_connection`. Màn dashboard là "Trạm & trụ" (`
 |---|---|---|---|
 | `GET /admin/v1/sites` | admin | **done** QA-25 · `admin-sites.ts` | `{items: AdminSite[]}`, mới nhất trước, tối đa 500 dòng. Mỗi trạm có số trụ (tổng, `in_service`, `awaiting_connection`) và `models` (`[{model_code, count}]`); trụ `decommissioned` không tính. Chỉ nhận `operator_id`; key khác → 400 |
 | `POST /admin/v1/sites` | admin | **done** QA-25 · `ChargePointOnboardingService.provisionSite` | tạo trạm cho đơn vị, có thể kèm trụ. 201 `ProvisionSiteResult` |
-| `PATCH /admin/v1/sites/{id}` | admin | **done** T207 · `admin-sites.ts` `updateAdminSite` | UC-ADM-11, BR-P53. Sửa `site_name`, `address`, `latitude` + `longitude` (đi cùng nhau, null = xoá), `vinfast_only`; gửi tập con bất kỳ, ít nhất một trường. `site_code` → 400 `invalid_input` ("site_code cannot be changed"); thân rỗng, trường lạ (kể cả `operator_id`) hoặc có query → 400; trạm không có → 404 `site_not_found`. 200 = `AdminSite` như GET. Chỉ sửa dòng `sites` + `updated_at`, không đụng trụ / mã in. Log `site updated: <site_code> by admin <id>`. Test TC-F14-09 |
+| `PATCH /admin/v1/sites/{id}` | admin | **done** T207 · `admin-sites.ts` `updateAdminSite` | UC-ADM-11, BR-P53. Sửa `site_name`, `address`, `latitude` + `longitude` (đi cùng nhau, null = xoá); gửi tập con bất kỳ, ít nhất một trường. `site_code` → 400 `invalid_input` ("site_code cannot be changed"); thân rỗng, trường lạ (kể cả `operator_id`) hoặc có query → 400; trạm không có → 404 `site_not_found`. 200 = `AdminSite` như GET. Chỉ sửa dòng `sites` + `updated_at`, không đụng trụ / mã in. Log `site updated: <site_code> by admin <id>`. Test TC-F14-09 |
 | `POST /admin/v1/sites/{id}/charge-points` | admin | **done** QA-25 | thêm trụ vào trạm có sẵn, body `{charge_points}` (1–20 trụ). 201 `ProvisionSiteResult`; trạm không có → 404 `site_not_found` |
 
 **Body tạo trạm:**
@@ -381,7 +381,7 @@ Trụ vào thẳng `awaiting_connection`. Màn dashboard là "Trạm & trụ" (`
 - bắt buộc `operator_id`, `site_code`, `site_name` (1–120 ký tự);
 - `site_code` viết hoa, tối đa 20 ký tự, tỉnh đứng đầu (ví dụ `HCM-TD-03`): phần trước dấu `-` đầu tiên
   là phần tỉnh của mã in;
-- tuỳ chọn `address` (tối đa 300 ký tự), `latitude` + `longitude` (đi cùng nhau), `vinfast_only`;
+- tuỳ chọn `address` (tối đa 300 ký tự), `latitude` + `longitude` (đi cùng nhau);
 - `charge_points`: `[{model_code, count}]`, mỗi model một dòng, tổng 0–20 trụ.
 
 Công suất, loại súng và số súng **khoá theo model**, không có trường để khai tay; gửi trường lạ → 400
@@ -616,7 +616,7 @@ Các trường tuỳ chọn:
 - `battery_capacity_kwh`: (0, 1000];
 - `rated_range_km`: số nguyên trong (0, 2000];
 - `max_dc_kw`: (0, 1000];
-- `is_vinfast`, `is_active`;
+- `is_active`;
 - `spec_source_url`: https, tối đa 500 ký tự;
 - `spec_source_note`: tối đa 300 ký tự.
 
@@ -675,7 +675,7 @@ theo `connectors`: súng 2 của model CCS2 + GB/T là `gbt`. Mỗi súng tối 
 Lỗi theo dòng gồm: trùng khoá với dòng trước, model đang có trụ dùng bị đổi trường khoá, và với mẫu xe,
 nguồn `manufacturer` / `third_party` thiếu link. Thân nhập file nhận tới 256 KB (route khác 16 KB).
 Mẫu xe nhập file ghi `specs_updated_at` / `specs_updated_by` như POST; trường tuỳ chọn bỏ trống lấy mặc
-định (null, `is_vinfast=false`, `is_active=true`).
+định (null, `is_active=true`).
 
 Test: `test/t173-charge-point-models.integration.test.ts`.
 

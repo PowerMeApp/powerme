@@ -335,7 +335,7 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
       csmsUrl: `ws://127.0.0.1:${config.ocppPort}/ocpp`,
       retryMs: 100,
     });
-    const bookings = new DriverReservations(db, registry, 2);
+    const bookings = new DriverReservations(db, registry, policy.stationStaleAfterMs, 2);
     try {
       await station.start();
       await until(
@@ -372,7 +372,8 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
       await station.close();
     }
   }, 20000);
-  it('reservation no-show replay posts exactly one fee', async () => {
+  it('T220 reservation on Type 2 accepts a CCS2 model; no-show replay posts exactly one fee', async () => {
+    await q("UPDATE connectors SET connector_type='type2' WHERE id=$1", [connector]);
     client.handle('ReserveNow', async () => ({ status: 'Accepted' }));
     const booking = await service.reservations.create(
       String(driver),
@@ -2486,15 +2487,59 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     await q("UPDATE operators SET status='active'; UPDATE charge_points SET lifecycle='disabled'");
     expect((await service.findStations(driver, vehicle)).total).toBe(0);
   });
-  it('T72 search BR-P03 hides VinFast-only unless owned vehicle is VinFast or explicit override', async () => {
-    await q('UPDATE sites SET vinfast_only=true');
+  it('T220 hides suspended sites and rejects charging and RFID at those sites', async () => {
+    await q("UPDATE sites SET status='suspended'");
     expect((await service.findStations(driver, vehicle)).total).toBe(0);
-    expect(
-      (await service.findStations(driver, vehicle, { includeVinfastOnly: true })).items[0]!
-        .vinfast_only,
-    ).toBe(true);
-    await q('UPDATE vehicle_models SET is_vinfast=true');
-    expect((await service.findStations(driver, vehicle)).total).toBe(1);
+    await expect(
+      service.resolveConnector(driver, vehicle, 'PM-D1-HCM-0031', 1),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    await expect(service.start(driver, 'suspended-site', input)).rejects.toMatchObject({
+      code: 'site_suspended',
+    });
+    const [point] = await q('SELECT charge_point_id FROM connectors WHERE id=$1', [connector]);
+    await q(
+      "INSERT INTO rfid_cards(card_identifier,card_kind,status) VALUES('FREE220','free_vend','active')",
+    );
+    expect(await sessionsService.authorize('FREE220', Number(point.charge_point_id))).toBe(
+      'Invalid',
+    );
+  });
+
+  it('T220 lists suspended connectors without permitting start or RFID', async () => {
+    await q("UPDATE connectors SET operational_status='suspended' WHERE id=$1", [connector]);
+    expect((await service.findStations(driver, vehicle)).items[0]!.connectors[0]).toMatchObject({
+      suspended: true,
+      driver_status: 'unavailable',
+      available_now: false,
+    });
+    expect(await service.resolveConnector(driver, vehicle, 'PM-D1-HCM-0031', 1)).toMatchObject({
+      suspended: true,
+    });
+    await expect(service.start(driver, 'suspended-connector', input)).rejects.toMatchObject({
+      code: 'connector_suspended',
+    });
+    const [point] = await q('SELECT charge_point_id FROM connectors WHERE id=$1', [connector]);
+    await q(
+      "INSERT INTO rfid_cards(card_identifier,card_kind,status) VALUES('FREE220','free_vend','active')",
+    );
+    expect(await sessionsService.authorize('FREE220', Number(point.charge_point_id))).toBe(
+      'Invalid',
+    );
+  });
+
+  it('T220 CCS2 can find and start on Type 2 AC at the mapped AC limit', async () => {
+    await q('UPDATE vehicle_models SET max_ac_kw=11,max_dc_kw=150');
+    await q("UPDATE connectors SET connector_type='type2',max_power_kw=22 WHERE id=$1", [
+      connector,
+    ]);
+    expect((await service.findStations(driver, vehicle)).items[0]!.connectors[0]).toMatchObject({
+      connector_type: 'type2',
+      vehicle_fit: { effective_kw: 11, limited_by: 'vehicle' },
+    });
+    expect(await service.resolveConnector(driver, vehicle, 'PM-D1-HCM-0031', 1)).toMatchObject({
+      vehicle_fit: { effective_kw: 11, limited_by: 'vehicle' },
+    });
+    expect((await service.start(driver, 't220-ac', input)).outcome).toBe('accepted');
   });
   it('T72 search calculates optional straight-line distance and radius, with unknown coordinates last', async () => {
     const near = await extraSite('NEAR', 'Near', 10, 106);
@@ -2560,7 +2605,6 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     { radiusKm: 1 },
     { query: 'x'.repeat(121) },
     { availability: 'invented' },
-    { includeVinfastOnly: 'yes' },
   ])('T72 search rejects malformed input %j', async (input) => {
     await expect(service.findStations(driver, vehicle, input as never)).rejects.toMatchObject({
       code: 'invalid_search',

@@ -71,7 +71,7 @@ export const vehicleModels = pgTable(
     batteryCapacityKwh: numeric('battery_capacity_kwh', { precision: 6, scale: 2 }),
     ratedRangeKm: integer('rated_range_km'),
     maxDcKw: numeric('max_dc_kw', { precision: 6, scale: 2 }),
-    isVinfast: boolean('is_vinfast').notNull().default(false),
+    maxAcKw: numeric('max_ac_kw', { precision: 6, scale: 2 }),
     imageUrl: text('image_url'),
     imageCredit: text('image_credit'),
     // QA-24 (migration 0037): nguồn thông số và trạng thái trong danh sách chọn xe.
@@ -88,6 +88,7 @@ export const vehicleModels = pgTable(
       .$onUpdate(() => new Date()),
   },
   (t) => [
+    check('vehicle_models_max_ac_kw_check', sql`${t.maxAcKw} > 0`),
     unique('vehicle_models_brand_model_name_key').on(t.brand, t.modelName),
     index('vehicle_models_specs_updated_by_idx').on(t.specsUpdatedBy),
     check(
@@ -114,6 +115,26 @@ export const vehicleModels = pgTable(
       'vehicle_models_image_credit_check',
       sql`${t.imageCredit} IS NULL OR (${t.imageUrl} IS NOT NULL AND char_length(${t.imageCredit}) BETWEEN 1 AND 200)`,
     ),
+  ],
+);
+
+export const vehicleModelConnectorTypes = pgTable(
+  'vehicle_model_connector_types',
+  {
+    vehicleModelId: bigint('vehicle_model_id', { mode: 'number' })
+      .notNull()
+      .references(() => vehicleModels.id),
+    connectorType: connectorTypeEnum('connector_type').notNull(),
+    current: text('current', { enum: ['ac', 'dc'] }).notNull(),
+    maxKw: numeric('max_kw', { precision: 6, scale: 2 }),
+  },
+  (t) => [
+    primaryKey({
+      columns: [t.vehicleModelId, t.connectorType, t.current],
+      name: 'vehicle_model_connector_types_pkey',
+    }),
+    check('vehicle_model_connector_types_current_check', sql`${t.current} IN ('ac', 'dc')`),
+    check('vehicle_model_connector_types_max_kw_check', sql`${t.maxKw} > 0`),
   ],
 );
 

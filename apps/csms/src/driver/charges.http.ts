@@ -340,6 +340,8 @@ const CONFLICT = new Set([
   'idempotency_conflict',
   'credit_unavailable',
   'connector_unavailable',
+  'site_suspended',
+  'connector_suspended',
   'connector_busy_or_unknown',
   'tariff_unavailable',
   'power_unavailable',
