@@ -549,3 +549,7 @@ DB demo đã có 0000 (dựng trước khi có `_migrations`) được ghi nhậ
 ## RFID credit protection — migration 0031
 
 `rfid_credit_holds`: PK/FK session_id, FK credit_account_id, amount_vnd bigint ≥0, held/released, reason, created_at/updated_at/released_at; release state and timestamp agree. Account FK index plus partial outstanding(account,session). `rfid_stop_jobs`: PK/FK session_id, reason, state, attempts, immutable attempt_limit, FK current_command_id, next_attempt_at, exhausted_at, last_error and timestamps. attempts bounded by positive limit; exhausted requires timestamp. Command FK and partial due indexes. Partial sessions(driver_id,id) for owned RFID csms_billed exposure. No historical reservations or financial writes; [migration journal](NHAT-KY-MIGRATION-0031.md), [ADR 0020](adr/0020-rfid-credit-protection.md).
+
+### Lịch sử vận hành từng súng (T227)
+
+Bảng `connector_admin_events` lưu sự kiện `suspend`, `resume` và `specs_change`. Hai khóa ngoại tham chiếu súng và tài khoản thực hiện. Giá trị trước/sau lưu ở dạng JSONB; lý do sau khi bỏ khoảng trắng đầu/cuối dài từ 1 đến 500 ký tự. Xem [nhật ký migration 0045](NHAT-KY-MIGRATION-0045.md).
