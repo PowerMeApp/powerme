@@ -78,7 +78,8 @@ const MAX_TARIFFS = 8;
 const MAX_SPAN_MS = 366 * 86_400_000;
 /** Trần profile: 10 MWh — đủ cho mọi phiên thật, chặn số vô lý. */
 const MAX_PROFILE_WH = 10_000_000;
-const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
+const ISO_INSTANT =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|[+-](\d{2}):(\d{2}))$/;
 
 type TariffRef = { kind: 'template'; template: PricingTemplate } | { kind: 'site'; siteId: string };
 type SourceInput =
@@ -100,9 +101,33 @@ const exactKeys = (o: Record<string, unknown>, keys: string[]) =>
 const positiveInt = (v: unknown, max = Number.MAX_SAFE_INTEGER) =>
   typeof v === 'number' && Number.isSafeInteger(v) && v > 0 && v <= max;
 
+/**
+ * Thời điểm ISO có múi giờ. Kiểm ngày/giờ trên chính chuỗi: `new Date` tự lăn 2026-02-30 thành
+ * 02/03 và nhận 24:00, nên phải chặn trước (ngày thật của tháng kể cả năm nhuận, giờ 0–23, phút và
+ * giây 0–59, độ lệch tối đa ±14:59).
+ */
 function instant(v: unknown): Date {
-  if (typeof v !== 'string' || !ISO_INSTANT.test(v)) return invalid();
-  const at = new Date(v);
+  const m = typeof v === 'string' ? ISO_INSTANT.exec(v) : null;
+  if (!m) return invalid();
+  // Nhóm tuỳ chọn (giây, độ lệch khi là Z) vắng → 0.
+  const [year, month, day, hour, minute, second, offH, offM] = m
+    .slice(1, 9)
+    .map((g) => Number(g ?? 0)) as [number, number, number, number, number, number, number, number];
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > daysInMonth ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59 ||
+    offH > 14 ||
+    offM > 59
+  ) {
+    return invalid();
+  }
+  const at = new Date(v as string);
   return Number.isFinite(at.getTime()) ? at : invalid();
 }
 

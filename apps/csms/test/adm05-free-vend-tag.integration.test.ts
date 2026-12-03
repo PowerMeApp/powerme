@@ -177,7 +177,7 @@ describeDb('T196 UC-ADM-05 — Admin đặt thẻ free vend của trụ', () => 
     Logger.overrideLogger(['log', 'error', 'warn', 'debug', 'verbose']);
   });
 
-  it('sets the tag and answers the registry row', async () => {
+  it('TC-F14-14 sets the tag and answers the registry row', async () => {
     const r = await put(cp.live, { free_vend_tag: 'HMI-FREEVEND' });
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({
@@ -192,14 +192,14 @@ describeDb('T196 UC-ADM-05 — Admin đặt thẻ free vend của trụ', () => 
     expect((await put(cp.live, { free_vend_tag: 'HMI-FREEVEND' })).status).toBe(200);
   });
 
-  it('a session started with the tag is free vend: unattributed, no unknown_id_tag record', async () => {
+  it('TC-F14-14 a session started with the tag is free vend: unattributed, no unknown_id_tag record', async () => {
     const { session, records } = await start('HMI-FREEVEND', 1);
     expect(session).toMatchObject({ origin: 'free_vend', paymentMode: 'unattributed' });
     expect(session.driverId).toBeNull();
     expect(records).toHaveLength(0);
   });
 
-  it('null turns free vend off; the old tag is then an unknown idTag', async () => {
+  it('TC-F14-14 null turns free vend off; the old tag is then an unknown idTag', async () => {
     const r = await put(cp.live, { free_vend_tag: null });
     expect([r.status, r.body.free_vend_tag]).toEqual([200, null]);
     expect(await tagOf(cp.live)).toBeNull();
@@ -228,7 +228,7 @@ describeDb('T196 UC-ADM-05 — Admin đặt thẻ free vend của trụ', () => 
     expect([r.status, r.body.error]).toEqual([404, 'charge_point_not_found']);
   });
 
-  it('409 charge_point_not_onboarded for a registered or decommissioned charge point', async () => {
+  it('TC-F14-15 409 charge_point_not_onboarded for a registered or decommissioned charge point', async () => {
     for (const id of [cp.registered, cp.retired]) {
       const r = await put(id, { free_vend_tag: 'HMI-FREEVEND' });
       expect([r.status, r.body.error]).toEqual([409, 'charge_point_not_onboarded']);
@@ -236,13 +236,13 @@ describeDb('T196 UC-ADM-05 — Admin đặt thẻ free vend của trụ', () => 
     }
   });
 
-  it('409 tag_conflicts_with_card when the tag is a registered card', async () => {
+  it('TC-F14-15 409 tag_conflicts_with_card when the tag is a registered card', async () => {
     const r = await put(cp.live, { free_vend_tag: 'CARD-TAKEN' });
     expect([r.status, r.body.error]).toEqual([409, 'tag_conflicts_with_card']);
     expect(await tagOf(cp.live)).toBeNull();
   });
 
-  it('reverse: a new card equal to a charge point tag → 409 card_conflicts_with_free_vend_tag', async () => {
+  it('TC-F14-15 reverse: a new card equal to a charge point tag → 409 card_conflicts_with_free_vend_tag', async () => {
     expect((await put(cp.live, { free_vend_tag: 'HMI-TAG-2' })).status).toBe(200);
     const r = await createCard('HMI-TAG-2');
     expect([r.status, r.body.error]).toEqual([409, 'card_conflicts_with_free_vend_tag']);
@@ -250,7 +250,7 @@ describeDb('T196 UC-ADM-05 — Admin đặt thẻ free vend của trụ', () => 
     expect((await createCard('OTHER-CARD')).status).toBe(201);
   });
 
-  it('admin only: operator staff 403, no token 401; only PUT', async () => {
+  it('TC-F14-15 admin only: operator staff 403, no token 401; only PUT', async () => {
     expect((await put(cp.live, { free_vend_tag: 'X' }, tokens.staff)).status).toBe(403);
     const none = await fetch(`${base}/api/admin/v1/charge-points/${cp.live}/free-vend-tag`, {
       method: 'PUT',

@@ -12,7 +12,7 @@
 #   ./seed.sh --reset [--yes]  XOÁ TOÀN BỘ DB, migrate lại, seed — về trạng thái đầu cho kịch bản
 #                            DS-01..DS-10. Mất mọi dữ liệu, cả backup tự động không có.
 #
-# Dữ liệu mẫu nằm ở apps/csms/demo/seed.sql + seed-app.sql; script thực thi: apps/csms/scripts/seed-demo.mjs.
+# Dữ liệu mẫu nằm ở apps/csms/demo/seed*.sql; script thực thi: apps/csms/scripts/seed-demo.mjs.
 set -Eeuo pipefail
 cd "$(dirname "$0")"
 # shellcheck source=lib.sh

@@ -22,6 +22,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { migrate } from '../scripts/migrate.mjs';
+import { seedApp } from '../scripts/seed-demo.mjs';
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -251,6 +252,7 @@ export async function prepareDb({ portOffset = 0, log = () => {}, pgLog = () => 
   try {
     await applyMigration(client, log);
     db.actors = await applySeed(client, log);
+    await seedApp(client, process.env.DEMO_DRIVER_PASSWORD);
   } finally {
     await client.end();
   }

@@ -117,7 +117,8 @@ describe('T151 Phiên sạc (admin)', () => {
       }),
     );
     const sheet = await screen.findByRole('dialog', { name: 'Phiên #41' });
-    expect(within(sheet).getByText('Còn sửa được').nextSibling).toHaveTextContent('50.000 ₫');
+    const correctable = await within(sheet).findByText('Còn sửa được');
+    expect(correctable.nextSibling).toHaveTextContent('50.000 ₫');
     const rows = within(within(sheet).getByRole('table', { name: 'Các lần sửa' })).getAllByRole(
       'row',
     );
