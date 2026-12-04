@@ -34,7 +34,7 @@ export interface TariffPlanPeriod {
 }
 
 /**
- * T210c (0051): lịch sử biểu giá, chỉ thêm. `siteId` NULL = biểu giá chung (Admin), có = giá riêng
+ * T210c (0052): lịch sử biểu giá, chỉ thêm. `siteId` NULL = biểu giá chung (Admin), có = giá riêng
  * của trạm (Operator). Mỗi lần tạo giá mới là một dòng, không sửa / xoá / dùng lại. Ngày kết thúc
  * và trạng thái suy ra từ `tariff_periods.plan_id`; `replacedAt` = bị thay trước khi bắt đầu.
  */
@@ -91,7 +91,7 @@ export const tariffPeriods = pgTable(
     pricePerKwhVnd: bigint('price_per_kwh_vnd', { mode: 'number' }).notNull(),
     effectiveFrom: date('effective_from').notNull(),
     effectiveTo: date('effective_to'),
-    /** T210c (0051): biểu giá sinh ra dòng này khi được đặt làm đang dùng. */
+    /** T210c (0052): biểu giá sinh ra dòng này khi được đặt làm đang dùng. */
     planId: bigint('plan_id', { mode: 'number' }).references(() => tariffPlans.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
@@ -126,7 +126,7 @@ export const promotions = pgTable(
     discountValue: bigint('discount_value', { mode: 'number' }).notNull(),
     validFrom: timestamp('valid_from', { withTimezone: true }).notNull(),
     validTo: timestamp('valid_to', { withTimezone: true }).notNull(),
-    /** T210c (0051): người tạo / sửa lần cuối / kết thúc sớm; NULL = trước 0051 hoặc không có. */
+    /** T210c (0052): người tạo / sửa lần cuối / kết thúc sớm; NULL = trước 0052 hoặc không có. */
     createdBy: bigint('created_by', { mode: 'number' }).references(() => users.id),
     updatedBy: bigint('updated_by', { mode: 'number' }).references(() => users.id),
     endedBy: bigint('ended_by', { mode: 'number' }).references(() => users.id),

@@ -18,6 +18,7 @@
  */
 import type { PoolClient } from 'pg';
 import type { Db } from '../db/db.module.js';
+import { maskEmail, maskName, maskPhone } from '../users/pii-mask.js';
 
 /** Mặc định số dòng mỗi mục. */
 export const BILLING_EXCEPTIONS_LIMIT = 200;
@@ -142,10 +143,11 @@ const DRIVER_JOIN = `JOIN credit_accounts a ON a.id = t.credit_account_id
   JOIN users u ON u.id = a.driver_id`;
 
 const iso = (v: unknown) => (v === null ? null : (v as Date).toISOString());
+/** T236: chỉ Admin đọc các hàng đợi này → tài xế luôn ở bản che; `closed_by` là staff, giữ nguyên. */
 const driver = (r: Record<string, unknown>): ExceptionDriver => ({
   driver_id: r['driver_id'] as string,
-  full_name: r['full_name'] as string,
-  phone_number: (r['phone_number'] as string | null) ?? null,
+  full_name: maskName(r['full_name'] as string)!,
+  phone_number: maskPhone(r['phone_number'] as string | null),
 });
 
 /**
@@ -275,6 +277,7 @@ export class BillingExceptionsQuery {
         closed_account_balances: await section(
           `SELECT r.id::text AS review_id, r.balance_vnd::text AS balance_vnd, r.created_at,
              b.id::text AS closed_by_id, b.full_name AS closed_by_name, b.email AS closed_by_email,
+             b.role::text AS closed_by_role,
              u.id::text AS driver_id, u.full_name, u.phone_number, count(*) OVER()::int AS total
            FROM account_closure_reviews r JOIN users u ON u.id = r.user_id
            JOIN users b ON b.id = r.created_by
@@ -284,11 +287,19 @@ export class BillingExceptionsQuery {
             review_id: r['review_id'] as string,
             balance_vnd: Number(r['balance_vnd']),
             closed_at: iso(r['created_at'])!,
-            closed_by: {
-              user_id: r['closed_by_id'] as string,
-              full_name: r['closed_by_name'] as string,
-              email: r['closed_by_email'] as string,
-            },
+            // T236: staff giữ nguyên; tài xế tự đóng tài khoản trên app thì che như `driver`.
+            closed_by:
+              r['closed_by_role'] === 'driver'
+                ? {
+                    user_id: r['closed_by_id'] as string,
+                    full_name: maskName(r['closed_by_name'] as string)!,
+                    email: maskEmail(r['closed_by_email'] as string)!,
+                  }
+                : {
+                    user_id: r['closed_by_id'] as string,
+                    full_name: r['closed_by_name'] as string,
+                    email: r['closed_by_email'] as string,
+                  },
             driver: driver(r),
           }),
         ),

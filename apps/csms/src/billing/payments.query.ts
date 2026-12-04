@@ -8,6 +8,13 @@
  */
 import type { Db } from '../db/db.module.js';
 import {
+  driverMatchParams,
+  driverMatchSql,
+  maskEmail,
+  maskName,
+  maskPhone,
+} from '../users/pii-mask.js';
+import {
   REFUND_ROW_COLS,
   REFUND_ROW_FROM,
   refundRowJson,
@@ -41,7 +48,10 @@ export interface TopUpListFilter extends PageQuery, DayRange {
   status?: string;
   usedPoints?: boolean;
   invoiceStatus?: InvoiceFilter;
-  /** Khớp đúng `gateway_reference` / `gateway_transaction_no`, hoặc email chứa chuỗi (không phân biệt hoa thường). */
+  /**
+   * Khớp đúng `gateway_reference` / `gateway_transaction_no`, hoặc tài xế theo `driverMatchSql` (T236:
+   * email / SĐT / biển số / UID chính xác, họ tên chứa chuỗi).
+   */
   q?: string;
 }
 
@@ -101,10 +111,11 @@ type Row = Record<string, unknown>;
 
 const iso = (v: unknown) => (v === null || v === undefined ? null : (v as Date).toISOString());
 const str = (v: unknown) => (v === null || v === undefined ? null : String(v));
+/** T236: các route này chỉ Admin dùng → tài xế luôn ở bản che (pii-mask.ts). */
 const driverOf = (r: Row): ExceptionDriver => ({
   driver_id: r['driver_id'] as string,
-  full_name: r['full_name'] as string,
-  phone_number: (r['phone_number'] as string | null) ?? null,
+  full_name: maskName(r['full_name'] as string)!,
+  phone_number: maskPhone(r['phone_number'] as string | null),
 });
 
 /** `[from 00:00, to + 1 ngày 00:00)` giờ VN trên cột `col`; thêm tham số vào `params`. */
@@ -211,9 +222,9 @@ export async function listTopUps(
   if (f.q !== undefined) {
     params.push(f.q);
     const p = `$${params.length}`;
-    params.push(`%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+    params.push(...driverMatchParams(f.q));
     cond.push(
-      `(t.gateway_reference = ${p} OR t.gateway_transaction_no = ${p} OR u.email ILIKE $${params.length})`,
+      `(t.gateway_reference = ${p} OR t.gateway_transaction_no = ${p} OR ${driverMatchSql('u', params.length - 4)})`,
     );
   }
   cond.push(...dayRangeSql('t.created_at', f, params));
@@ -408,7 +419,7 @@ export async function topUpDetail(db: Db, topUpId: string) {
       top_up: {
         ...topUpItem(head),
         gateway_transaction_no: (head['gateway_transaction_no'] as string | null) ?? null,
-        driver: { ...driverOf(head), email: head['email'] as string },
+        driver: { ...driverOf(head), email: maskEmail(head['email'] as string)! },
         expires_at: iso(head['expires_at']),
         refunded_at: iso(head['refunded_at']),
         exception_reviewed_at: iso(head['exception_reviewed_at']),

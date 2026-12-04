@@ -1,3 +1,4 @@
+import { isConnectorNo } from '../stations/connector-policy.js';
 import type { ReservationCollection } from '../sessions/reservation-collections.js';
 import { NavigationSessions, NAVIGATION_BASE } from './navigation-sessions.js';
 import { VietmapNavigation } from './vietmap-navigation.js';
@@ -514,7 +515,11 @@ export function createDriverListener(
         } catch {
           throw new DriverApiError(400, 'invalid_connector_reference');
         }
-        if (/[\/\\\x00-\x1f\x7f]/.test(code) || !['1', '2'].includes(connector[2]!))
+        if (
+          /[\/\\\x00-\x1f\x7f]/.test(code) ||
+          !/^[1-9][0-9]*$/.test(connector[2]!) ||
+          !isConnectorNo(Number(connector[2]))
+        )
           throw new DriverApiError(400, 'invalid_connector_reference');
         send(
           res,

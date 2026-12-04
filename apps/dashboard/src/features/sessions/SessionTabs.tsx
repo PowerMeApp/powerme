@@ -3,6 +3,7 @@
  * Lịch sử trạng thái, Đối soát. Each one reads the session detail already loaded by the page; the
  * status history is its own request, made when its tab opens.
  */
+import { gunLabel } from '../chargePoints/connectorPolicy';
 import { AreaChart, LineChart } from '@mantine/charts';
 import { Anchor, Stack, Table, Text } from '@mantine/core';
 import { Link } from 'react-router';
@@ -87,10 +88,10 @@ export function OverviewTab({ s, scope }: { s: S; scope: SessionScope }) {
     <>
       {op ? (
         <Anchor component={Link} to={`/operator/charge-points/${s.charge_point_id}`}>
-          Súng {s.connector_no}
+          Súng {gunLabel(s.connector_no)}
         </Anchor>
       ) : (
-        `Súng ${s.connector_no}`
+        `Súng ${gunLabel(s.connector_no)}`
       )}
       {s.connector_id && (
         <div className="small">

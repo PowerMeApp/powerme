@@ -5,7 +5,7 @@
 CSV — T108) · **sửa 20/11/2026** (T108a: 4 route doanh thu đã chạy, `unsettled`, K2 / K3 / K6, §4)
 **Task:** T98 — hợp đồng API Operator/Admin, cần có trước T97 (Nghĩa nối dashboard) và T108 (màn hình doanh thu)
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2) — hợp đồng; route theo cột "Người làm" ở §3
-**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.25.0 — T233, 04/12/2026)
+**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.26.0 — T236, 04/12/2026)
 **Mẫu theo:** [`DRIVER-API-HOP-DONG.md`](DRIVER-API-HOP-DONG.md) và [`driver-api.openapi.yaml`](driver-api.openapi.yaml)
 — cùng quy ước JSON, lỗi, id chuỗi, phân trang.
 **Trạng thái trên `main` 9c90f34:** đăng nhập và RolesGuard **đã chạy** (FE-01a #118,
@@ -983,6 +983,26 @@ Các route:
   - `refunds[]` (mỗi refund kèm `status_events[]`);
   - `ledger_entries[]`.
 
+### 3.9e T236 — Admin xem đầy đủ thông tin cá nhân tài xế có lý do (04/12/2026, OpenAPI 0.26.0)
+
+Code: `operator-api/admin-pii.ts`; bảng mới `pii_access_log` (migration 0051). Quy tắc che và tìm ở mục
+"Che thông tin cá nhân (T236)" cuối file.
+
+- `POST /admin/v1/users/{id}/pii-reveal` body `{fields, reason}`:
+  - `fields`: mảng khác rỗng, không lặp, con của `full_name` · `email` · `phone_number` ·
+    `plate_numbers` · `rfid_uids`;
+  - `reason`: 10–500 ký tự sau trim; khoá lạ → 400;
+  - sai → 400 `invalid_input`, **không** ghi nhật ký;
+  - `{id}` không có / staff / admin → 404;
+  - ghi một dòng `pii_access_log` (admin, tài xế, `fields`, `reason`) **cùng transaction** với lúc đọc,
+    rồi trả đúng các trường được xin: `plate_numbers` = `[{vehicle_id, plate_number, removed_at}]` (cả
+    xe đã gỡ), `rfid_uids` = `[{card_id, card_identifier}]`, kèm `driver_id` và
+    `access_log: {id, created_at}`;
+  - `Cache-Control: no-store` (như mọi JSON của router); log ứng dụng không ghi giá trị.
+- `GET /admin/v1/users/{id}/pii-access-log?page&page_size` → `{items, total, page, page_size}`, mới nhất
+  trước; mỗi dòng `{id, admin: {id, email}, fields, reason, created_at}`. `{id}` không phải tài xế → 404.
+- Operator / tài xế gọi hai route → 403; không token → 401. Không có route sửa / xoá nhật ký.
+
 ### 3.9c T234 — Price Simulator (03/12/2026, OpenAPI 0.21.0)
 
 | Endpoint | Role | UC / FR / BR | Trạng thái · người làm | Ghi chú |
@@ -1073,13 +1093,15 @@ Vẫn 86 endpoint; dòng "Biểu giá & khuyến mãi" 8 → 9 (bản QA-29 ở 
 `POST …/users/{id}/credit-adjustments`, `GET …/credit-adjustments`, `POST …/credit-adjustments/{id}/approve`
 và `…/reject`. Bảng dưới chỉ cộng nhóm T233.
 
-04/12 (T210c, OpenAPI 0.26.0, migration 0051): lịch sử biểu giá. Thêm 5 route cho mỗi phía (Operator
+04/12 (T210c, OpenAPI 0.26.0, migration 0052): lịch sử biểu giá. Thêm 5 route cho mỗi phía (Operator
 `/operator/v1/tariff-plans…`, Admin `/admin/v1/operators/{id}/tariff-plans…`), đã chạy: danh sách (lịch
 sử), tạo giá mới từ một ngày (áp dụng ngay), chi tiết, bảng giá đang áp dụng (`current`), dùng giá chung
 (`use-default`). Không sửa, không xoá, không dùng lại biểu giá; giá mới cùng ngày bắt đầu thay giá sắp
 áp dụng (giữ trong lịch sử). PUT `tariffs` cũ vẫn chạy và đi cùng đường tạo giá mới.
-`Promotion` thêm `created_by` / `updated_by` / `ended_by` (`PersonRef`, null trước 0051). Cách tính tiền
+`Promotion` thêm `created_by` / `updated_by` / `ended_by` (`PersonRef`, null trước 0052). Cách tính tiền
 không đổi. Bảng dưới cộng 10 route vào nhóm "Biểu giá & khuyến mãi".
+04/12 (T236, OpenAPI 0.26.0): thêm 2 route đã chạy (§3.9e): `POST …/users/{id}/pii-reveal`,
+`GET …/users/{id}/pii-access-log`. Bảng dưới chỉ cộng nhóm T236.
 
 **86 endpoint** (bản 02/12 trước QA-29: 85; trước T209: 83; bản 01/12 trước T189: 81; bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
 công khai — hai route công khai duy nhất), 41 dưới `/api/operator/v1`, 40 dưới `/api/admin/v1`. So
@@ -1100,7 +1122,8 @@ với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 | Ngoại lệ thanh toán | 12 | 12 | 0 | 0 | 0 | 0 |
 | Giả lập giá (T234) | 2 | 2 | 0 | 0 | 0 | 0 |
 | Điều chỉnh credit & giao dịch thanh toán (T233) | 7 | 7 | 0 | 0 | 0 | 0 |
-| **Cộng** | **105** | **65** | **14** | **9** | **2** | **15** |
+| Xem đầy đủ PII tài xế (T236) | 2 | 2 | 0 | 0 | 0 | 0 |
+| **Cộng** | **107** | **67** | **14** | **9** | **2** | **15** |
 
 ## 4. Doanh thu theo BR-P46
 
@@ -1505,6 +1528,8 @@ sửa test.
 | 69e | `GET /api/admin/v1/credit-adjustments` | 401 | 403 | 403 | ✓ | implemented (T233) |
 | 69f | `POST /api/admin/v1/credit-adjustments/{adjustmentId}/approve` | 401 | 403 | 403 | ✓ | implemented (T233) |
 | 69g | `POST /api/admin/v1/credit-adjustments/{adjustmentId}/reject` | 401 | 403 | 403 | ✓ | implemented (T233) |
+| 69h | `POST /api/admin/v1/users/{userId}/pii-reveal` | 401 | 403 | 403 | ✓ | implemented (T236) |
+| 69i | `GET /api/admin/v1/users/{userId}/pii-access-log` | 401 | 403 | 403 | ✓ | implemented (T236) |
 | 70 | `POST /api/admin/v1/billing/top-ups/{topUpId}/refund` | 401 | 403 | 403 | ✓ | implemented (hoàn thủ công) |
 | 71 | `GET /api/admin/v1/billing/exceptions` | 401 | 403 | 403 | ✓ | implemented (T189: thay `top-ups/late-payments` planned) |
 | 72 | `POST /api/admin/v1/billing/top-ups/{topUpId}/late-refund` | 401 | 403 | 403 | ✓ | implemented (hoàn thủ công) |
@@ -1738,3 +1763,57 @@ Import nhận `connector_mappings` (mảng JSON); bỏ cột giữ mapping cũ, 
 Trạm tương thích dùng T220: site active, trụ in_service, cổng operative và đúng loại súng/dòng điện. Không bảo đảm cổng đang trống. Xe đang dùng trả ID, biển số, mặc định/ngày gỡ; không mở rộng email/số điện thoại. Che dữ liệu theo T236 khi task đó hoàn tất.
 Thống kê lọc theo giờ bắt đầu phiên: kWh trung bình trên mẫu có công tơ và thời lượng hợp lệ; công suất = tổng kWh / tổng giờ, không phải công suất tức thời. Thiếu mẫu trả null.
 Migration 0048 thêm lịch sử append-only; thay đổi và event cùng transaction, no-op không tạo event. Không dựng lại lịch sử trước migration.
+
+## T235 — nhiều súng trên một trụ (API 0.25.0)
+
+API hỗ trợ 1–8 súng (A–H), model chuẩn hoá số súng theo vị trí 1..count và không nhận 0/9.
+Số súng của trụ tự do có thể không liên tiếp: QR và gateway tra đúng connector_no hiện có.
+Connector 0 giữ nghĩa toàn trụ của OCPP, không phải súng hay mã QR. T220/T227, phạm vi trạm,
+phân quyền, trạng thái vận hành và bảo vệ phiên giữ nguyên. Không thêm đường dẫn API.
+Mobile T230 vẫn cần mở regex QR từ 1/2 sang 1..8; T235 này không xác nhận sạc gun 3 trên điện thoại.
+
+## Che thông tin cá nhân (T236, OpenAPI 0.26.0)
+
+Phương án b: che ở BE, ngay chỗ dựng JSON (`users/pii-mask.ts`, một chỗ duy nhất). Dashboard hiển thị
+đúng chuỗi API trả, không tự che. Tên trường và kiểu giữ nguyên nên `packages/shared` không đổi.
+
+**Ai thấy gì**
+- Operator: luôn bản che, không có cách xem đầy đủ.
+- Admin: mặc định bản che; xem đầy đủ qua `pii-reveal` (§3.9e), có lý do, ghi `pii_access_log`.
+- Tài xế (Driver API): thấy đủ dữ liệu của mình, không đổi.
+- Không che: tài khoản staff / admin (màn Tài khoản nhân sự, `/me`, `created_by`, `decided_by`,
+  `actor`, `closed_by` khi là staff), thẻ RFID chưa gán tài xế (kể cả free-vend). `actor` / `closed_by`
+  là **chính tài xế** (tự đóng tài khoản) thì che như tài xế.
+- Lịch sử phiên / giao dịch không bị ẩn, chỉ giới hạn theo role như cũ. Vị trí tài xế: không áp dụng
+  (DB không lưu vị trí tài xế; toạ độ chỉ có ở `sites`).
+
+**Quy tắc che** (tiền tố `***` cố định, không lộ độ dài)
+
+| Trường | Bản che | Ví dụ |
+|---|---|---|
+| Họ tên | ký tự đầu mỗi từ (grapheme, NFC); từ dài hơn 1 ký tự thêm `***` | `Nguyễn Văn A` → `N*** V*** A` |
+| Email | ký tự đầu phần tên + `***@` + tên miền | `an.nguyen@gmail.com` → `a***@gmail.com` |
+| SĐT | `***` + 3 số cuối | `+84901234512` → `***512` |
+| Biển số | `***` + 3 ký tự cuối | `51A-123.45` → `***.45` |
+| UID thẻ / `id_tag` | `***` + 4 ký tự cuối | `04A1B2C3D4` → `***C3D4` |
+
+`null` giữ `null`; chuỗi không dài hơn phần giữ lại → `***`; email không có `@` hoặc phần tên một ký tự
+→ không lộ phần tên.
+
+**Route đã che**: Operator — `POST …/charge-points/{id}/commands/driver` (cả dạng `{email}`),
+`POST …/sessions/{id}/assignment-options`, `id_tag` của `GET …/sessions` (danh sách, chi tiết, hàng đợi
+`unattributed` / `review`). Admin — `GET/PATCH …/users[/{id}]` và lock / unlock / close / role (dòng tài
+xế), `…/users/{id}/vehicles`, `…/users/{id}/rfid-cards`, `…/users/{id}/status-events` (actor là tài xế),
+`…/rfid-cards` (thẻ đã gán), `…/sessions[/{id}]`, `…/credit-adjustments` (list, tạo, duyệt, từ chối),
+`…/billing/top-ups[/{id}]`, `…/billing/refunds`, `…/billing/refunds/all`, `…/billing/ledger`,
+`…/billing/exceptions`, `…/vehicle-models/{id}/vehicles`. Billing chỉ che trường đang có, không thêm
+trường.
+
+**Quy tắc tìm** (Admin `users?q` dòng tài xế, `sessions?q`, `billing/top-ups?q`, Operator `{query}` của
+assignment-options và commands/driver): email khớp chính xác (không phân biệt hoa thường, trim); SĐT
+khớp chính xác sau `normalizePhoneNumber`; biển số khớp chính xác theo khoá của index 0018 (bỏ khoảng
+trắng, `-`, `.`, in hoa) trên mọi xe của tài xế; UID thẻ khớp chính xác (phân biệt hoa thường); họ tên
+chứa `q` (ILIKE, `%` `_` `\` là ký tự thường). Một phần email không còn ra kết quả. `sessions?q` còn
+khớp mã phiên và `id_tag` chính xác; `rfid-cards?q` là UID chính xác (trước là tiền tố);
+`vehicle-models/{id}/vehicles?q` là biển số theo khoá. Tài khoản staff / admin (`role=staff_all`, …)
+giữ cách tìm cũ (email / tên chứa, SĐT chính xác).

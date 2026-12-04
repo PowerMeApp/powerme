@@ -579,7 +579,7 @@ describe('T226 tab Lệnh: nút → form popup → xác nhận chồng lên', ()
     expect(form.getByRole('combobox', { name: 'Xe' })).toHaveValue('VF 8 · 51F-00002 (mặc định)');
     expect(form.queryByLabelText('Tài xế và xe')).toBeNull();
     await user.click(form.getByRole('combobox', { name: 'Súng' }));
-    await user.click(await screen.findByRole('option', { name: 'Súng 2' }));
+    await user.click(await screen.findByRole('option', { name: 'Súng B' }));
     await user.click(form.getByRole('button', { name: 'Tiếp tục' }));
 
     // The confirmation is a second dialog; the form stays open behind it.
@@ -590,7 +590,7 @@ describe('T226 tab Lệnh: nút → form popup → xác nhận chồng lên', ()
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Bắt đầu sạc hộ?' })).toBeNull(),
     );
-    expect(form.getByRole('combobox', { name: 'Súng' })).toHaveValue('Súng 2');
+    expect(form.getByRole('combobox', { name: 'Súng' })).toHaveValue('Súng B');
 
     await user.click(form.getByRole('button', { name: 'Tiếp tục' }));
     await user.click(
@@ -646,7 +646,7 @@ describe('T226 tab Lệnh: nút → form popup → xác nhận chồng lên', ()
     await user.click(screen.getByRole('button', { name: 'Dừng sạc' }));
     const form = within(await screen.findByRole('dialog', { name: 'Dừng sạc' }));
     expect(form.getByRole('combobox', { name: 'Súng đang sạc' })).toHaveValue(
-      'Súng 1 · phiên #501',
+      'Súng A · phiên #501',
     );
     await user.click(form.getByRole('button', { name: 'Tiếp tục' }));
     await user.click(

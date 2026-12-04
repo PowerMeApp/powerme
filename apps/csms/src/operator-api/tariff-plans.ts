@@ -1,5 +1,5 @@
 /**
- * T210c — price history ("Biểu giá", migration 0051), behind the same routes as FE-06:
+ * T210c — price history ("Biểu giá", migration 0052), behind the same routes as FE-06:
  *   GET  …/tariff-plans?scope=&site_id=&state=&from=&to=&page=&page_size= → TariffPlanPage
  *   POST …/tariff-plans                       → 201 TariffPlanDetail (created and applied)
  *   GET  …/tariff-plans/current?site_id=      → TariffBoard (what is in force for a site / default)

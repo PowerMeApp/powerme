@@ -1255,3 +1255,11 @@ maximum 100, page max 100000; occurred_at DESC then ID DESC. Never returns actor
 Existing same-status decisions/evidence are retained; no rows means an empty history, no backfill.
 Owner check precedes query validation: foreign/missing session is 404 even with invalid query.
 401/403 are unchanged; malformed IDs/query 400, unsupported method 405, auth unavailable 503.
+
+## T235 — nhiều súng trên một trụ (API 0.32.0)
+
+API hỗ trợ 1–8 súng (A–H), model chuẩn hoá số súng theo vị trí 1..count và không nhận 0/9.
+Số súng của trụ tự do có thể không liên tiếp: QR và gateway tra đúng connector_no hiện có.
+Connector 0 giữ nghĩa toàn trụ của OCPP, không phải súng hay mã QR. T220/T227, phạm vi trạm,
+phân quyền, trạng thái vận hành và bảo vệ phiên giữ nguyên. Không thêm đường dẫn API.
+Mobile T230 vẫn cần mở regex QR từ 1/2 sang 1..8; T235 này không xác nhận sạc gun 3 trên điện thoại.

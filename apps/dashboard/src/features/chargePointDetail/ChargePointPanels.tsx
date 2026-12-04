@@ -3,6 +3,7 @@
  * remote commands), "Hiệu suất" (uptime / use over 7 or 30 days) and the Admin's read-only
  * "Sự cố" (open faults from the detail body; Operators keep the screen 21 table with actions).
  */
+import { gunLabel } from '../chargePoints/connectorPolicy';
 import { Button, Group, Loader, Table } from '@mantine/core';
 import { useState } from 'react';
 import type { OperatorFault, RemoteCommandRow } from '@powerme/shared';
@@ -67,7 +68,9 @@ export function CommandsTable({ commands }: { commands: RemoteCommandRow[] }) {
               <Table.Td className="cell-title">
                 <span title={cmd.action}>{COMMAND_ACTION[cmd.action] ?? cmd.action}</span>
               </Table.Td>
-              <Table.Td>{cmd.connector_no ? `Súng ${cmd.connector_no}` : 'Cả trụ'}</Table.Td>
+              <Table.Td>
+                {cmd.connector_no ? `Súng ${gunLabel(cmd.connector_no)}` : 'Cả trụ'}
+              </Table.Td>
               <Table.Td>
                 <StatusBadge tone={tone}>{label}</StatusBadge>
               </Table.Td>
@@ -125,7 +128,7 @@ export function MetricsPanel({ scope, id }: { scope: DetailScope; id: string }) 
                 .map((r) => (
                   <Table.Tr key={r.connector_no ?? 'all'}>
                     <Table.Td>
-                      {r.connector_no === null ? 'Toàn trụ' : `Súng ${r.connector_no}`}
+                      {r.connector_no === null ? 'Toàn trụ' : `Súng ${gunLabel(r.connector_no)}`}
                     </Table.Td>
                     <Table.Td>{pct(r.uptime_pct)}</Table.Td>
                     <Table.Td>{pct(r.utilisation_pct)}</Table.Td>

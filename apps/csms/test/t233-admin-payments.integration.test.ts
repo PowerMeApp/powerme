@@ -188,9 +188,9 @@ describeDb('T233 màn Giao dịch thanh toán: GET /admin/v1/billing/…', () =>
     expect(await f('q=T233P-T2')).toEqual([t['T2']]);
     expect(await f('q=7001')).toEqual([t['T1']]);
     const emailB = (await q('SELECT email FROM users WHERE id=$1', [b.id]))[0].email as string;
-    expect(await f(`q=${encodeURIComponent(emailB.slice(0, 10).toUpperCase())}`)).toEqual([
-      t['T4'],
-    ]);
+    // T236: email đầy đủ (hoa thường bất kỳ) ra; một phần email không ra.
+    expect(await f(`q=${encodeURIComponent(emailB.toUpperCase())}`)).toEqual([t['T4']]);
+    expect(await f(`q=${encodeURIComponent(emailB.slice(0, 10).toUpperCase())}`)).toEqual([]);
     expect(await f('q=%25')).toEqual([]);
     // 17:30Z 09/11 = 00:30 10/11 giờ VN: thuộc ngày 10/11, không thuộc 09/11.
     expect(await f('from=2026-11-10&to=2026-11-10')).toEqual([t['T1']]);

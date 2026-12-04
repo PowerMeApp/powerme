@@ -1,11 +1,12 @@
 /**
  * T173 "Model trụ" form rules (zod, D43), the same as the CSMS (`admin-charge-point-models.ts`,
  * `checkModel`): code 2–20 of [A-Za-z0-9._-], vendor ≤ 20, series ≤ 10, printed-code prefix 1–6 of
- * [A-Z0-9], power > 0 kW, min voltage < max voltage (whole volts ≤ 2000), 1–2 guns each with a type
+ * [A-Z0-9], power > 0 kW, min voltage < max voltage (whole volts ≤ 2000), 1–8 guns each with a type
  * and a whole current > 0 A, at most 20 "name: value" extras.
  */
 import type { AdminChargePointModel, ChargePointModelInput } from '@powerme/shared';
 import { z } from 'zod';
+import { MAX_CONNECTORS_PER_CP } from '../chargePoints/connectorPolicy';
 import { CONNECTOR_TYPES } from '../chargePoints/onboardSchema';
 
 export const MAX_SPECS = 20;
@@ -64,7 +65,7 @@ export const modelSchema = z
         }),
       )
       .min(1, 'Model có ít nhất 1 súng')
-      .max(2, 'Model có tối đa 2 súng'),
+      .max(MAX_CONNECTORS_PER_CP, `Model có tối đa ${MAX_CONNECTORS_PER_CP} súng`),
     specs: z
       .string()
       .refine(

@@ -5,6 +5,8 @@
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2)
 **Nguồn:** mô hình logic T10 (Ân, 20/10/2026) · state machine T12/T13 · ADR-0005, 0007, 0008, 0009, 0010, 0011, 0012 · `docs/PACKAGE-DIAGRAM-CSMS.md` (bảng → module chủ) · `apps/csms/lab/README.md` (định dạng trace)
 **Sản phẩm:** `apps/csms/src/db/schema/*.ts` (Drizzle) · `apps/csms/drizzle/0000_init.sql` + `apps/csms/drizzle/0001_quyet-dinh-be-11.sql` + `apps/csms/drizzle/0002_tach-ket-noi-khoi-lifecycle.sql` + `apps/csms/drizzle/0003_billing-wf02.sql` + `apps/csms/drizzle/0015_billing-refunds-wf02.sql` (migration viết tay; các file khác xem từng dòng Cập nhật) · tài liệu này
+**Cập nhật 04/12/2026 (0051, T236 — WP5, che thông tin cá nhân tài xế):** bảng mới `pii_access_log` — mỗi lần Admin xem đầy đủ PII của một tài xế (`POST /admin/v1/users/{id}/pii-reveal`) một dòng, ghi cùng transaction với lúc đọc; chỉ lưu tên trường và lý do, không lưu giá trị. Không backfill, không đổi bảng cũ. Mô tả: §3.1. Nhật ký: `docs/NHAT-KY-MIGRATION-0051.md`.
+
 **Cập nhật 04/12/2026 (0050, T233 — WP5, điều chỉnh credit có duyệt, lịch sử trạng thái thanh toán):** bảng mới `credit_adjustments` (enum mới `credit_adjustment_status`, `manual_adjustment_reason`) — Admin cộng / trừ credit thủ công, vượt ngưỡng chờ Admin khác duyệt, dòng sổ cái vẫn là `adjustment` / `manual` nối qua `credit_transaction_id`; bảng mới `payment_status_events` (enum mới `payment_status_event_kind`, `payment_status_event_source`) — mỗi chuyển `top_ups.status` / `refunds.status` một dòng. Không backfill, không đổi bảng cũ (CHECK của `credit_transactions` giữ nguyên). Mô tả: §3.6. Nhật ký: `docs/NHAT-KY-MIGRATION-0050.md`.
 
 **Cập nhật 03/12/2026 (0044, T228 — WP5, state machine tài khoản):** bảng mới `user_status_events` (enum mới `user_status_event`) — lịch sử khoá / mở khoá / đóng tài khoản kèm người làm, lý do, thời điểm; bảng mới `account_closure_reviews` — việc CSKH khi Admin đóng tài khoản tài xế còn số dư (Billing Exceptions). Không backfill, không đổi bảng cũ. Mô tả: §3.1, §3.6. Nhật ký: `docs/NHAT-KY-MIGRATION-0044.md`.
@@ -166,6 +168,10 @@ Khoá: PK `jti`; index `driver_refresh_revocations_user_id_idx` cho FK. Chỉ gh
 Cột: `user_id` (FK → `users`), `from_status` / `to_status` (`user_account_status`, CHECK khác nhau), `event` (enum `user_status_event`: `lock` · `unlock` · `self_close` · `admin_close`), `actor_user_id` (FK → `users`: Admin, hoặc chính tài xế khi `self_close`), `reason` (`text NOT NULL`, CHECK không rỗng: ghi chú Admin nhập hoặc `driver_self_close`), `created_at`.
 Index `(user_id, created_at)` (route `GET /admin/v1/users/{id}/status-events`), `(actor_user_id)` (A5). Không backfill (lý do khoá cũ chỉ có trong log). Nhật ký: `docs/NHAT-KY-MIGRATION-0044.md`.
 
+**`pii_access_log`** (0051 / T236) — nhật ký Admin xem đầy đủ thông tin cá nhân tài xế. Mọi route Operator / Admin khác trả bản che (`users/pii-mask.ts`); `operator-api/admin-pii.ts` ghi một dòng **cùng transaction** với lúc đọc rồi mới trả giá trị. Chỉ thêm (không `updated_at`, code không UPDATE / DELETE); không lưu giá trị PII.
+Cột: `admin_user_id` (FK → `users`, Admin xem), `driver_user_id` (FK → `users`, tài xế bị xem), `fields` (`text[] NOT NULL`, CHECK khác rỗng và là tập con của `full_name` · `email` · `phone_number` · `plate_numbers` · `rfid_uids`; route chặn trường lặp), `reason` (`text NOT NULL`, CHECK `char_length(btrim(reason))` 10–500), `created_at`.
+Index `(admin_user_id)` (A5), `(driver_user_id, created_at DESC)` (A5 + route `GET /admin/v1/users/{id}/pii-access-log`, mới nhất trước). FK NO ACTION (C3). Nhật ký: `docs/NHAT-KY-MIGRATION-0051.md`.
+
 ### 3.2. Module `stations`
 
 **`operators`** — đơn vị vận hành. Cột: `tax_code` (BK), `legal_name`, `address`, `status`. UNIQUE `tax_code`.
@@ -174,22 +180,22 @@ Index `(user_id, created_at)` (route `GET /admin/v1/users/{id}/status-events`), 
 
 **`charge_point_models`** (0034 / QA-17) — danh mục model trụ, lấy từ tài liệu nhà sản xuất (catalogue Ruihua 2026 tr.15 cho YJ-EU, manual D1 V1.1 mục 1.4 cho D1); seed 8 dòng `RHDC{60,80,120,160}K-D1` và `RHDC{60,80,120,160}K-YJ-EU`.
 
-0039 / T173 thêm: `connectors jsonb NOT NULL` (súng theo thứ tự `[{no, type, max_current_a}]`, CHECK mảng 1–2 phần tử; backfill từ `connector_type` × `connector_count`), `specs jsonb NOT NULL DEFAULT '{}'` (CHECK là object; thông số catalogue chỉ hiển thị), `is_active boolean NOT NULL DEFAULT true` (false = ẩn khỏi ô chọn khi đăng ký). `connector_type`, `connector_count`, `max_current_a` giữ làm cột tóm tắt (súng 1, số súng, dòng lớn nhất), API ghi lại mỗi lần lưu.
+0039 / T173 thêm: `connectors jsonb NOT NULL` (súng theo thứ tự `[{no, type, max_current_a}]`, CHECK mảng có độ dài bằng connector_count (0049); backfill từ `connector_type` × `connector_count`), `specs jsonb NOT NULL DEFAULT '{}'` (CHECK là object; thông số catalogue chỉ hiển thị), `is_active boolean NOT NULL DEFAULT true` (false = ẩn khỏi ô chọn khi đăng ký). `connector_type`, `connector_count`, `max_current_a` giữ làm cột tóm tắt (súng 1, số súng, dòng lớn nhất), API ghi lại mỗi lần lưu.
 Cột: `code` (BK, mã nhà sản xuất = chuỗi trụ gửi trong `BootNotification.chargePointModel`), `vendor`, `series` (`D1` · `YJ-EU`; simulator vẽ hình theo cột này), `display_prefix` (tiền tố mã in trên trụ: `D1`, `YJ`), `rated_power_kw numeric(7,2)`, `connector_type`, `connector_count smallint`, `min_voltage_v` / `max_voltage_v` / `max_current_a integer`.
-Khoá: UNIQUE `code`; CHECK `code` (2–20 ký tự `[A-Za-z0-9._-]`), `display_prefix` (1–6 chữ in hoa / số), `rated_power_kw > 0`, `connector_count` 1–2, `0 < min_voltage_v < max_voltage_v`, `max_current_a > 0`.
+Khoá: UNIQUE `code`; CHECK `code` (2–20 ký tự `[A-Za-z0-9._-]`), `display_prefix` (1–6 chữ in hoa / số), `rated_power_kw > 0`, `connector_count >= 1` (API 1–8), `0 < min_voltage_v < max_voltage_v`, `max_current_a > 0`.
 
 **`charge_points`** — trụ sạc (ChargePoint).
 Cột: `serial_number` (BK, định danh kỹ thuật, đuôi URL `/ocpp/{serialNumber}` — ADR-0009), `display_code` (mã người vận hành đọc, `PM-D1-HCM-0001`, null tới khi onboard — ADR-0009), `site_id` (FK, null tới khi gắn trạm), `model`, `model_id` (0034 / QA-17: FK → `charge_point_models`, null = model tự do trước QA-17; có thì `model` = `code` của model, onboard sinh súng theo model và mã in dùng `display_prefix`), `firmware_version`, `rated_power_kw numeric(7,2)`, `warranty_until date`, `lifecycle` (vòng đời **hành chính**, STM-3 v0.3: `registered` → `awaiting_connection` → `in_service` ⇄ `disabled` → `decommissioned`; giá trị `offline` còn trong enum nhưng là **legacy**, không còn được ghi — T61), `free_vend_tag` (idTag của chế độ free vend, ADR-0012), `reports_soc`, `supports_reservation`, `current_epoch` (lần kết nối hiện tại), `basic_auth_password_hash` (scrypt, dạng `scrypt$N$r$p$salt$hash`, Security Profile 2 — ADR-0011 sửa 25/10), `last_message_at` (lần cuối nhận tin, CSMS clock = `last_seen_at` của ADR-0016), `is_online` (socket OCPP đang mở; **độc lập với `lifecycle`**: trụ `disabled` vẫn có thể online, `in_service` có thể offline; do `ocpp-gateway` đặt khi mở/đóng socket và khi quét khởi động lại), `online_changed_at` (lần cuối `is_online` đổi; null nếu chưa từng kết nối).
 Khoá: UNIQUE `serial_number`, UNIQUE `display_code`; index `site_id`, `model_id`.
 
-**`connectors`** — súng sạc, tối đa 2 mỗi trụ.
-Cột: `charge_point_id` (FK), `connector_no smallint` (1 súng A · 2 súng B), `connector_type` (`ccs2` mặc định), `max_power_kw`, `status` (9 giá trị OCPP nguyên văn, mặc định `Unavailable`), `status_changed_at`.
-Khoá: UNIQUE `(charge_point_id, connector_no)`; CHECK `connector_no IN (1, 2)`; UNIQUE siêu khoá `(id, charge_point_id, connector_no)` để `sessions` tham chiếu bộ ba (xem `sessions`).
+**`connectors`** — súng sạc, API hỗ trợ 1–8 mỗi trụ (T235); DB giữ cận dưới >=1.
+Cột: `charge_point_id` (FK), `connector_no smallint` (API 1–8: súng A–H), `connector_type` (`ccs2` mặc định), `max_power_kw`, `status` (9 giá trị OCPP nguyên văn, mặc định `Unavailable`), `status_changed_at`.
+Khoá: UNIQUE `(charge_point_id, connector_no)`; CHECK `connector_no >= 1`; UNIQUE siêu khoá `(id, charge_point_id, connector_no)` để `sessions` tham chiếu bộ ba (xem `sessions`).
 `connector_no = 0` là toàn trụ theo OCPP 1.6 và **không có dòng** ở đây.
 
 **`connector_status_events`** — mọi `StatusNotification` đã nhận. CSMS phản chiếu, không từ chối (T13): chuyển trạng thái bất thường so với bảng OCPP vẫn ghi, gắn cờ `unexpected_transition = true`.
-Cột: `charge_point_id` (FK), `connector_no` (0 · 1 · 2), `connector_id` (FK, **null khi `connector_no = 0`**), `status`, `error_code` (mặc định `NoError`), `vendor_error_code`, `info`, `cp_timestamp` (đồng hồ trụ; đổi tên từ `pillar_timestamp` ở migration 0001), `received_at` (đồng hồ CSMS), `unexpected_transition`.
-Khoá: UNIQUE `(charge_point_id, connector_no, received_at)`; CHECK `connector_no IN (0,1,2)`; CHECK `(connector_no = 0) = (connector_id IS NULL)`; index `(connector_id, received_at)`.
+Cột: `charge_point_id` (FK), `connector_no` (0 = toàn trụ; >=1 = súng), `connector_id` (FK, **null khi `connector_no = 0`**), `status`, `error_code` (mặc định `NoError`), `vendor_error_code`, `info`, `cp_timestamp` (đồng hồ trụ; đổi tên từ `pillar_timestamp` ở migration 0001), `received_at` (đồng hồ CSMS), `unexpected_transition`.
+Khoá: UNIQUE `(charge_point_id, connector_no, received_at)`; CHECK `connector_no >= 0`; CHECK `(connector_no = 0) = (connector_id IS NULL)`; index `(connector_id, received_at)`.
 
 **`charge_point_connections`** — mỗi lần trụ mở WebSocket là một epoch (EXP-01). Bản tin có `cp_timestamp` sớm hơn `opened_at` của epoch hiện tại là ứng viên phát lại.
 Cột: `charge_point_id` (FK), `epoch`, `opened_at`, `closed_at`, `close_reason` (mã đóng WS, ví dụ `1012 superseded`), `remote_address`.
@@ -244,9 +250,9 @@ Partition: `meter_values_2026_10` … `_2027_01` + `meter_values_default`. Job B
 
 **`tariff_periods`** — khung giá theo giờ trong ngày của operator. `band` (`off_peak` · `normal` · `peak`), `time_start`/`time_end` (`time`, giờ địa phương; khung qua nửa đêm tách hai dòng), `price_per_kwh_vnd bigint`, `effective_from`/`effective_to` (`date`). `site_id` tùy chọn, tham chiếu `sites`. NULL là biểu giá chung. UNIQUE NULLS NOT DISTINCT `(operator_id, site_id, band, time_start, time_end, effective_from)`; CHECK giá ≥ 0, `effective_to >= effective_from`.
 
-**`tariff_plans`** (0051, T210c) — lịch sử biểu giá, chỉ thêm (không sửa, không xoá, không dùng lại). `site_id` NULL = biểu giá chung (Admin tạo), có = giá riêng của trạm (Operator tạo). `periods jsonb` = các khung giờ như người dùng nhập (CHECK mảng 1–24 phần tử; phủ đủ ngày kiểm ở API); `effective_from date NOT NULL` = ngày bắt đầu (00:00 giờ VN); `replaced_at` / `replaced_by` (FK `tariff_plans`, CHECK `replaced_by` cần `replaced_at`) = bị thay trước khi bắt đầu bởi giá mới cùng ngày, hoặc trạm về giá chung từ ngày đó; `created_by` FK `users`. Khi tạo, các khung giờ được ghi ngay vào `tariff_periods` với `plan_id` (FK, index); ngày kết thúc và trạng thái (sắp áp dụng / đang dùng / đã kết thúc / đã bị thay thế) suy từ các dòng đó và `replaced_at`. Tính tiền vẫn chỉ đọc `tariff_periods` (`tariffScope`). `promotions.created_by` / `updated_by` / `ended_by` (FK `users`, index) ghi người tạo / sửa / ngừng khuyến mãi. Nhật ký: `docs/NHAT-KY-MIGRATION-0051.md`.
+**`tariff_plans`** (0052, T210c) — lịch sử biểu giá, chỉ thêm (không sửa, không xoá, không dùng lại). `site_id` NULL = biểu giá chung (Admin tạo), có = giá riêng của trạm (Operator tạo). `periods jsonb` = các khung giờ như người dùng nhập (CHECK mảng 1–24 phần tử; phủ đủ ngày kiểm ở API); `effective_from date NOT NULL` = ngày bắt đầu (00:00 giờ VN); `replaced_at` / `replaced_by` (FK `tariff_plans`, CHECK `replaced_by` cần `replaced_at`) = bị thay trước khi bắt đầu bởi giá mới cùng ngày, hoặc trạm về giá chung từ ngày đó; `created_by` FK `users`. Khi tạo, các khung giờ được ghi ngay vào `tariff_periods` với `plan_id` (FK, index); ngày kết thúc và trạng thái (sắp áp dụng / đang dùng / đã kết thúc / đã bị thay thế) suy từ các dòng đó và `replaced_at`. Tính tiền vẫn chỉ đọc `tariff_periods` (`tariffScope`). `promotions.created_by` / `updated_by` / `ended_by` (FK `users`, index) ghi người tạo / sửa / ngừng khuyến mãi. Nhật ký: `docs/NHAT-KY-MIGRATION-0052.md`.
 
-**`promotions`** — `promotion_code` (BK), `operator_id`, `discount_type` (`percent` · `fixed_vnd`), `discount_value` (CHECK: percent ≤ 100), `valid_from`/`valid_to`. Từ 0051 có `created_by` / `updated_by` / `ended_by` FK `users` (NULL = trước 0051 hoặc chưa kết thúc sớm), mỗi cột một index.
+**`promotions`** — `promotion_code` (BK), `operator_id`, `discount_type` (`percent` · `fixed_vnd`), `discount_value` (CHECK: percent ≤ 100), `valid_from`/`valid_to`. Từ 0052 có `created_by` / `updated_by` / `ended_by` FK `users` (NULL = trước 0052 hoặc chưa kết thúc sớm), mỗi cột một index.
 
 **`session_tariff_segments`** — phiên cắt theo khung giá. PK `(session_id, tariff_period_id)` theo ERD; `segment_start`/`segment_end`, `energy_wh`, `amount_vnd`. Tổng `amount_vnd` = `sessions.total_cost_vnd` trước khuyến mãi.
 
@@ -311,8 +317,8 @@ Append-only ở mức DB: trigger `ocpp_message_log_no_update_delete` từ chố
 Partition: `ocpp_message_log_2026_10` … `_2027_01` + `_default`.
 
 **`remote_commands`** (0001, BM02 F08) — lệnh CSMS → trụ, **bất đồng bộ**: API trả `202 + commandId` (xem `WP2-KIEN-TRUC-TECHSTACK.md`), kết quả (CALLRESULT / timeout) cập nhật dòng này. Chỉ có bảng + schema TS; code gửi lệnh là việc của BE-04.
-Cột: `charge_point_id` (FK), `connector_no` (null = cả trụ; 0/1/2), `action` (tên action OCPP nguyên văn: `RemoteStartTransaction`, `RemoteStopTransaction`, `Reset`, `UnlockConnector`, `ChangeAvailability`, `ChangeConfiguration`, `GetConfiguration`, `TriggerMessage`, `DataTransfer`…), `payload jsonb`, `status` (`remote_command_status`: `pending` mặc định · `sent` · `accepted` · `rejected` · `timeout` · `failed`), `requested_by` (FK → `users`, null = CSMS tự phát sinh), `idempotency_key` (null), `requested_at` (mặc định `now()`), `sent_at`, `responded_at`, `response jsonb`, `error`.
-Khoá: CHECK `connector_no IS NULL OR connector_no IN (0,1,2)`; CHECK `sent_at >= requested_at`; CHECK `responded_at` chỉ khi đã có `sent_at` và `>= sent_at` (lệnh `failed` trước khi gửi vì trụ offline thì không có `sent_at`); partial UNIQUE `(idempotency_key) WHERE idempotency_key IS NOT NULL`; index `(charge_point_id, requested_at DESC)`; partial index `(status) WHERE status IN ('pending','sent')` cho worker quét lệnh dang dở.
+Cột: `charge_point_id` (FK), `connector_no` (null/0 = cả trụ; >=1 = súng), `action` (tên action OCPP nguyên văn: `RemoteStartTransaction`, `RemoteStopTransaction`, `Reset`, `UnlockConnector`, `ChangeAvailability`, `ChangeConfiguration`, `GetConfiguration`, `TriggerMessage`, `DataTransfer`…), `payload jsonb`, `status` (`remote_command_status`: `pending` mặc định · `sent` · `accepted` · `rejected` · `timeout` · `failed`), `requested_by` (FK → `users`, null = CSMS tự phát sinh), `idempotency_key` (null), `requested_at` (mặc định `now()`), `sent_at`, `responded_at`, `response jsonb`, `error`.
+Khoá: CHECK `connector_no IS NULL OR connector_no >= 0`; CHECK `sent_at >= requested_at`; CHECK `responded_at` chỉ khi đã có `sent_at` và `>= sent_at` (lệnh `failed` trước khi gửi vì trụ offline thì không có `sent_at`); partial UNIQUE `(idempotency_key) WHERE idempotency_key IS NOT NULL`; index `(charge_point_id, requested_at DESC)`; partial index `(status) WHERE status IN ('pending','sent')` cho worker quét lệnh dang dở.
 
 ---
 
@@ -323,7 +329,7 @@ Khoá: CHECK `connector_no IS NULL OR connector_no IN (0,1,2)`; CHECK `sent_at >
 | # | Ràng buộc | Bảng | Nghiệp vụ |
 |---|---|---|---|
 | 1 | UNIQUE `credit_accounts.driver_id`, UNIQUE `loyalty_accounts.driver_id` | billing | một ví và một tài khoản điểm cho mỗi tài xế (T10 §5.1) |
-| 2 | CHECK `connector_no IN (1,2)` + UNIQUE `(charge_point_id, connector_no)` | connectors | tối đa 2 súng mỗi trụ (T10 §5.2) |
+| 2 | CHECK `connector_no >= 1` + UNIQUE `(charge_point_id, connector_no)` | connectors | API giới hạn 1–8 súng mỗi trụ (T235); DB giữ định danh >=1 |
 | 3a | UNIQUE `top_ups.gateway_reference` (NOT NULL từ 0003), UNIQUE `top_ups (credit_account_id, idempotency_key)` (0019; trước đó UNIQUE riêng `idempotency_key`) | billing | IPN của VNPay luôn tìm được đúng một top-up bằng `vnp_TxnRef`; app retry không tạo top-up thứ hai, hai tài xế trùng key không chặn nhau (T10 §5.3, BR-P13, UC-PAY-01, WF-02 D2) |
 | 3b | partial UNIQUE `credit_transactions (top_up_id, transaction_type) WHERE top_up_id IS NOT NULL` (0003; trước là `(top_up_id)`) | billing | một top-up cộng ví đúng một lần (`top_up`) và hoàn tối đa một lần (`refund`); index cũ chặn luôn dòng hoàn (T10 §5.3, BR-P13, BR-P21, SD-2c E) |
 | 3c | UNIQUE `top_ups.late_gateway_ref` (0003) | billing | IPN muộn bị VNPay gửi lại không ghi khoản muộn lần hai (BR-P13, SD-2c D) |
@@ -386,7 +392,7 @@ Khoá: CHECK `connector_no IS NULL OR connector_no IN (0,1,2)`; CHECK `sent_at >
 | CHECK `(message_type = 2) = (action IS NOT NULL)` | ocpp_message_log | CALL có action; CALLRESULT/CALLERROR không |
 | CHECK `(reviewed_by IS NULL) = (reviewed_at IS NULL)` | reconciliation_records | "đã xử lý" phải có cả người lẫn lúc |
 | CHECK percent ≤ 100, `valid_to > valid_from` | promotions | giá trị khuyến mãi hợp lệ |
-| CHECK `connector_no IS NULL OR connector_no IN (0,1,2)` (0001) | remote_commands | lệnh chỉ nhắm cả trụ hoặc connector 0/1/2 |
+| CHECK `connector_no IS NULL OR connector_no >= 0` (0001) | remote_commands | lệnh nhắm cả trụ (null/0) hoặc số súng thực tế (>=1) |
 | CHECK `sent_at >= requested_at`; CHECK `responded_at` chỉ khi đã gửi và `>= sent_at` (0001) | remote_commands | trình tự thời gian của một lệnh không đảo ngược |
 
 ---
@@ -449,7 +455,7 @@ Nguồn: hướng dẫn ERD 8.1 quy tắc 5–6 và 9.1 (Ân, file `0011_physica
 | `connectors.charge_point_id` → `charge_points` | CASCADE | gỡ một trụ khỏi hệ thống (đăng ký nhầm, chưa có phiên) kéo theo hai súng |
 | `connector_status_events.charge_point_id` → `charge_points` | CASCADE | nhật ký trạng thái súng chỉ có nghĩa cùng trụ của nó |
 | `tariff_periods.operator_id` → `operators` | CASCADE | bảng giá thuộc về operator; xoá operator thử nghiệm xoá luôn bảng giá |
-| `tariff_plans.operator_id` → `operators` | CASCADE | (0051, T210c) lịch sử biểu giá thuộc về operator, cùng lý do với `tariff_periods` |
+| `tariff_plans.operator_id` → `operators` | CASCADE | (0052, T210c) lịch sử biểu giá thuộc về operator, cùng lý do với `tariff_periods` |
 | `session_pauses.session_id` → `sessions` | CASCADE | khoảng tạm dừng là một phần của phiên |
 | `credit_transactions.credit_account_id` → `credit_accounts` | RESTRICT | sổ cái ví: ví đóng bằng `status = closed`, không xoá |
 | `loyalty_transactions.loyalty_account_id` → `loyalty_accounts` | RESTRICT | sổ cái điểm |
@@ -481,7 +487,7 @@ FK **không** nằm trong bảng giữ nguyên thường — kể cả `credit_t
 | ChargePoint thiếu `display_code` (ADR-0009), `current_epoch`, `basic_auth_password_hash` (ADR-0011)    | thêm cả ba vào `charge_points` |
 | ERD không có `ocpp_message_log`, `charge_point_connections` (ADR-0005, EXP-01) | tạo ở mức vật lý, ghi rõ "bảng kỹ thuật" |
 | MeterReading BK `(ChargingSession, ReadingTime, Measurand)` không thể UNIQUE trên bảng partition | chỉ index thường; dedupe giao cho engine đối soát (mục 3.3) |
-| ConnectorStatusEvent gắn `Connector(FK)` nhưng OCPP có `connectorId = 0` (toàn trụ) | thêm `charge_point_id` + `connector_no` (0/1/2), `connector_id` null khi 0 |
+| ConnectorStatusEvent gắn `Connector(FK)` nhưng OCPP có `connectorId = 0` (toàn trụ) | thêm `charge_point_id` + `connector_no` (0 = cả trụ, >=1 = súng), `connector_id` null khi 0 |
 | ADR-0009 ghi `origin`: `app · rfid_online · rfid_wallet · hmi_password · free_vend` và `payment_mode`: `... · unattributed`; T12/T13 chốt `app_qr · rfid · hmi_password · free_vend` và `... · free` | **dùng giá trị T12/T13** (`origin` giữ nguyên). **Cập nhật 25/10/2026:** `payment_mode` bổ sung `unattributed` (migration 0001) cho idTag lạ. **Cập nhật 01/11/2026:** bỏ `free` (migration 0009), `payment_mode` khớp hẳn ADR-0009/0012 |
 | `PACKAGE-DIAGRAM-CSMS.md` gọi bảng là `transactions`, `id_tags`, `remote_commands` | dùng `sessions`, `rfid_cards` theo T11. **Cập nhật 25/10/2026:** `remote_commands` đã tạo ở migration 0001 (mục 3.8) |
 
@@ -617,3 +623,11 @@ SQL driver_charge_intents table is introduced.
 Quan hệ model 1–N event lưu các lần sửa scalar và mapping; actor nullable cho seed/system.
 Trigger ghi trước/sau, nguồn và thời điểm trong cùng transaction; append-only để giữ dấu vết.
 Mapping loại súng tiếp tục dùng bảng T220 `vehicle_model_connector_types`, không thêm bảng tương thích khác.
+
+### T235 — trụ nhiều súng (migration 0049)
+
+DB chỉ giữ cận dưới: connectors.connector_no >=1; status events và remote_commands >=0
+(remote_commands cho phép null). UNIQUE và FK định danh súng giữ nguyên. Model có
+connector_count >=1 và jsonb_array_length(connectors)=connector_count. API dùng một
+MAX_CONNECTORS_PER_CP=8 trong backend; SQL không đặt trần 8. OCPP log giữ frame thô,
+không có cột connector_no riêng. Mã 0 chỉ dùng ngữ nghĩa toàn trụ khi giao thức cho phép.

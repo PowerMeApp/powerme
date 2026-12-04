@@ -1,3 +1,4 @@
+import { connectorSlots } from './connector-layout.mjs';
 // Scene.jsx — cảnh 3D trụ sạc DC hai súng (react-three-fiber), bản QA-05.
 //
 // Mọi thứ chỉ PHẢN ÁNH snapshot SSE trong `store` (cùng snapshot với hình 2D); không có nút điều
@@ -555,7 +556,7 @@ function GunHead({ M, tipMat, headRef }) {
  * QA-14: tem QR dán trên mặt kính trụ, bên súng tương ứng (như tem thật ở QA-09). Vẽ một lần lên
  * canvas khi biết mã trên trụ; nền trắng không phát sáng quá ngưỡng bloom.
  */
-function QrSticker({ store, id, sg }) {
+function QrSticker({ store, id, sg, dockY }) {
   const code = useSyncExternalStore(store.subscribe, () => store.get()?.displayCode ?? null);
   const tex = useMemo(() => {
     if (!code) return null;
@@ -578,7 +579,7 @@ function QrSticker({ store, id, sg }) {
         if (dark(r, c)) ctx.fillRect(off + c * cell, off + r * cell, cell, cell);
     ctx.font = '600 26px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`Súng ${id === 1 ? 'A' : 'B'}`, W / 2, H - 46);
+    ctx.fillText(`Súng ${String.fromCharCode(64 + id)}`, W / 2, H - 46);
     ctx.font = '500 17px ui-monospace, monospace';
     ctx.fillText(`${code}/${id}`, W / 2, H - 18);
     const t = new THREE.CanvasTexture(canvas);
@@ -600,14 +601,13 @@ function QrSticker({ store, id, sg }) {
   );
   if (!mat) return null;
   return (
-    <mesh position={[sg * 0.42, 1.08, 0.3835]} material={mat}>
+    <mesh position={[sg * 0.42, 1.08 + dockY, 0.3835]} material={mat}>
       <planeGeometry args={[0.2, 0.24375]} />
     </mesh>
   );
 }
 
-function Bay({ id, store, M }) {
-  const sg = id === 1 ? -1 : 1;
+function Bay({ id, side: sg, dockY, carZ, multi, store, M }) {
   const bayRef = useRef(); // QA-11: trụ một súng ẩn cả khoang súng B
   const carRef = useRef();
   const wheels = useRef([]);
@@ -667,13 +667,13 @@ function Bay({ id, store, M }) {
   // buông thành vòng võng xuống gần sàn rồi vòng lên đầu súng (như cáp thật treo ở hông trụ).
   const dockPts = useMemo(
     () => [
-      [sg * 0.76, 0.46, 0.06],
+      [sg * 0.76, 0.46 + dockY / 2, 0.06],
       [sg * 0.9, 0.2, 0.2],
       [sg * 1.06, 0.09, 0.3],
       [sg * 1.22, 0.14, 0.3],
       [sg * 1.3, 0.42, 0.24],
     ],
-    [sg],
+    [sg, dockY],
   );
 
   useFrame((frame, dt) => {
@@ -712,7 +712,7 @@ function Bay({ id, store, M }) {
     // Xe + bánh lăn theo quãng đường
     const car = carRef.current;
     car.visible = carP > 0.005;
-    car.position.set(sg * (CAR_X + (1 - carP) * CAR_AWAY), 0, CAR_Z);
+    car.position.set(sg * (CAR_X + (1 - carP) * CAR_AWAY), 0, CAR_Z + carZ);
     car.updateMatrixWorld();
     if (S.prevX != null) {
       const localDx = (car.position.x - S.prevX) * (sg === 1 ? -1 : 1);
@@ -736,7 +736,7 @@ function Bay({ id, store, M }) {
     // Đầu súng: vị trí + hướng nội suy giữa khay và cổng sạc, nhấc lên giữa đường
     tmp.port.copy(PORT_LOCAL);
     car.localToWorld(tmp.port);
-    const dockHead = tmp.v.set(sg * 0.82, 1.2, 0.12);
+    const dockHead = tmp.v.set(sg * 0.82, 1.2 + dockY, 0.12);
     const plugHead = tmp.port.setZ(tmp.port.z + 0.02);
     tmp.head.lerpVectors(dockHead, plugHead, gunP);
     tmp.head.y += Math.sin(Math.PI * gunP) * 0.45;
@@ -754,7 +754,7 @@ function Bay({ id, store, M }) {
       P[5].set(0, -0.24, -0.03).applyQuaternion(tmp.q).add(end);
       // đang cắm: từ gốc cáp võng sát sàn tới dưới đầu súng rồi vòng lên
       const plugged = [
-        [sg * 0.76, 0.46, 0.06],
+        [sg * 0.76, 0.46 + dockY / 2, 0.06],
         [sg * 0.92, 0.12, 0.36],
         [(sg * 0.96 + end.x) / 2, 0.045, (0.42 + end.z) / 2 + 0.24],
         [end.x - sg * 0.16, 0.05, end.z + 0.26],
@@ -811,27 +811,35 @@ function Bay({ id, store, M }) {
         r={0.05}
         seg={5}
         material={M.darkMetal}
-        position={[sg * 0.8, 1.2, 0.12]}
+        position={[sg * 0.8, 1.2 + dockY, 0.12]}
       />
-      <mesh position={[sg * 0.885, 1.2, 0.12]} rotation-z={Math.PI / 2} material={M.bezel}>
+      <mesh position={[sg * 0.885, 1.2 + dockY, 0.12]} rotation-z={Math.PI / 2} material={M.bezel}>
         <cylinderGeometry args={[0.1, 0.1, 0.012, 32]} />
       </mesh>
-      <mesh position={[sg * 0.888, 1.2, 0.12]} rotation-y={Math.PI / 2} material={mats.ring}>
+      <mesh
+        position={[sg * 0.888, 1.2 + dockY, 0.12]}
+        rotation-y={Math.PI / 2}
+        material={mats.ring}
+      >
         <torusGeometry args={[0.118, 0.009, 12, 48]} />
       </mesh>
       {/* gioăng nơi cáp ra khỏi thân */}
-      <mesh position={[sg * 0.755, 0.46, 0.06]} rotation-y={Math.PI / 2} material={M.trim}>
+      <mesh
+        position={[sg * 0.755, 0.46 + dockY / 2, 0.06]}
+        rotation-y={Math.PI / 2}
+        material={M.trim}
+      >
         <torusGeometry args={[0.05, 0.014, 10, 28]} />
       </mesh>
       {/* LED viền dọc mép mặt kính, cùng màu/kiểu nháy với khay */}
       <RBox
-        args={[0.012, 1.84, 0.005]}
+        args={[0.012, multi ? 0.32 : 1.84, 0.005]}
         r={0.0024}
         seg={2}
         material={mats.strip}
-        position={[sg * 0.622, 1.24, 0.3835]}
+        position={[sg * 0.622, 1.24 + dockY, 0.3835]}
       />
-      <QrSticker store={store} id={id} sg={sg} />
+      <QrSticker store={store} id={id} sg={sg} dockY={dockY} />
       <GunHead M={M} tipMat={mats.tip} headRef={headRef} />
       <mesh ref={cable} material={M.rubber}>
         <bufferGeometry />
@@ -854,7 +862,7 @@ function Bay({ id, store, M }) {
       </instancedMesh>
       <Car
         M={M}
-        paint={id === 1 ? M.paintA : M.paintB}
+        paint={sg === -1 ? M.paintA : M.paintB}
         mirror={sg === 1}
         carRef={carRef}
         wheels={wheels}
@@ -872,7 +880,7 @@ function Bay({ id, store, M }) {
 }
 
 // ── Camera: intro dolly, kéo để xoay (giới hạn góc), tự xoay rất chậm khi rảnh, nhấp đúp về góc đầu ──
-function Rig() {
+function Rig({ store }) {
   const { camera, gl, scene } = useThree();
   const ctl = useMemo(() => new OrbitControls(camera, gl.domElement), [camera, gl]);
   const S = useRef({
@@ -944,20 +952,23 @@ function Rig() {
     const R = S.current;
     // Khung hẹp/dọc (điện thoại) → lùi camera cho trụ và phần lớn hai xe vẫn lọt khung
     const half = Math.tan((camera.fov * Math.PI) / 360) * camera.aspect;
-    const fitR = Math.min(18, Math.max(HOME.radius, 3.7 / half));
+    const rows = Math.ceil((store.get()?.connectors?.length ?? 2) / 2);
+    const extent = Math.max(3.7, 1.5 + (rows - 1) * 1.15);
+    const fitPhi = rows > 1 ? 1.03 : HOME.phi;
+    const fitR = Math.min(32, Math.max(HOME.radius, extent / half, rows * 3.4));
     if (!R.busy) {
       if (R.intro) {
         // dolly vào bằng lò xo gần tới hạn (~1,8 s), lệch góc xoay về góc nhìn chính
         spring(R.r, fitR, dt, 5.5, 0.96);
         spring(R.th, HOME.theta, dt, 5.5, 0.96);
-        spring(R.ph, HOME.phi, dt, 5.5, 0.96);
+        spring(R.ph, fitPhi, dt, 5.5, 0.96);
         if (Math.abs(R.r.x - fitR) + Math.abs(R.th.x - HOME.theta) < 0.003) {
           R.intro = false;
           R.last = performance.now() / 1000;
         }
       } else if (R.homing) {
         spring(R.th, HOME.theta, dt, 16, 0.92);
-        spring(R.ph, HOME.phi, dt, 16, 0.92);
+        spring(R.ph, fitPhi, dt, 16, 0.92);
         R.r.x = damp(R.r.x, fitR, 3, dt);
         if (Math.abs(R.th.x - HOME.theta) + Math.abs(R.ph.x - HOME.phi) < 0.002) {
           R.homing = false;
@@ -990,17 +1001,27 @@ function Rig() {
 export default function Scene({ store, high, light }) {
   const M = useMaterials();
   const stage = useRef();
+  const ids = useSyncExternalStore(
+    store.subscribe,
+    () =>
+      store
+        .get()
+        ?.connectors?.map((c) => c.id)
+        .join(',') ?? '1,2',
+  );
+  const slots = connectorSlots(ids ? ids.split(',').map(Number) : []);
   return (
     <>
       <Studio store={store} M={M} light={light} />
-      <Rig />
+      <Rig store={store} />
       <group ref={stage}>
         <Stage store={store} high={high} light={light} />
       </group>
       <ContactShadows hide={stage} every={high ? 1 : 3} opacity={light ? 0.6 : 0.92} />
       <Station store={store} M={M} />
-      <Bay id={1} store={store} M={M} />
-      <Bay id={2} store={store} M={M} />
+      {slots.map((slot) => (
+        <Bay key={slot.id} {...slot} store={store} M={M} />
+      ))}
     </>
   );
 }

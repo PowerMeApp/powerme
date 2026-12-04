@@ -401,7 +401,7 @@ describeDb('T104 BR-P20 trên đường app: ví âm, nạp bù phần thiếu, 
     await until(
       'TriggerMessage calls after BootNotification',
       async () => triggers,
-      (n) => n >= 3,
+      (n) => n === 2,
     );
   });
 

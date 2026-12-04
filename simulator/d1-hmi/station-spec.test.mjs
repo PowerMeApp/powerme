@@ -32,7 +32,15 @@ test('parseSpec: D1 mặc định, DC hai súng có trần riêng, AC một sún
     reportsSoc: false,
     guns: [{ id: 1, maxKw: 22 }],
   });
-  for (const bad of ['x', 'dc120', 'dc120:', 'dc0:10', 'dc10:0', 'dc10:1/2/3', 'hv10:10'])
+  for (const bad of [
+    'x',
+    'dc120',
+    'dc120:',
+    'dc0:10',
+    'dc10:0',
+    'dc10:1/2/3/4/5/6/7/8/9',
+    'hv10:10',
+  ])
     assert.throws(() => parseSpec(bad), /cấu hình trụ|công suất/, bad);
 });
 
@@ -302,4 +310,129 @@ test('QA-14 kéo pin xe khi demo: chỉ khi đã cắm súng, 0–99 %, không c
   assert.ok(socs.length > 0 && socs.every((v) => v >= 95), `SoC ${socs}`);
   // Trên 80 % công suất DC giảm theo SoC (taper): dưới 60 kW định mức.
   assert.ok(station.snapshot().connectors[0].kw < 60);
+});
+
+for (const count of [4, 8])
+  test(`T235 ${count} guns: actual configuration, CP0 and per-gun commands`, async (t) => {
+    const csms = await fakeCsms();
+    const station = createStation({
+      csmsUrl: csms.url,
+      cpId: `T235-${count}`,
+      spec: `dc240:${Array(count).fill('60').join('/')}`,
+      meterInterval: 1,
+    });
+    t.after(async () => {
+      await station.close();
+      await csms.server.close({ force: true });
+    });
+    await station.start();
+    await sleep(200);
+    assert.deepEqual(
+      station.snapshot().connectors.map((c) => c.label),
+      Array.from({ length: count }, (_, i) => String.fromCharCode(65 + i)),
+    );
+    const config = await csms.client.call('GetConfiguration', { key: ['NumberOfConnectors'] });
+    assert.equal(config.configurationKey[0].value, String(count));
+    const ids = csms.rx
+      .filter((x) => x.action === 'StatusNotification')
+      .map((x) => x.params.connectorId);
+    for (const no of Array.from({ length: count + 1 }, (_, i) => i)) assert.ok(ids.includes(no));
+    assert.equal(
+      (await csms.client.call('ChangeAvailability', { connectorId: count, type: 'Inoperative' }))
+        .status,
+      'Accepted',
+    );
+    assert.equal(station.snapshot().connectors.at(-1).status, 'Unavailable');
+    assert.equal(station.snapshot().connectors[0].status, 'Available');
+    assert.equal(
+      (await csms.client.call('ChangeAvailability', { connectorId: 0, type: 'Inoperative' }))
+        .status,
+      'Accepted',
+    );
+    assert.ok(station.snapshot().connectors.every((c) => c.status === 'Unavailable'));
+  });
+
+test('T235 mixed guns: Type2 has no SoC/DC EV info; its AC voltage uses its own 7 kW rating', async (t) => {
+  const csms = await fakeCsms();
+  const spec = {
+    kind: 'dc',
+    ratedKw: 240,
+    guns: [
+      { id: 1, type: 'ccs2', maxKw: 60 },
+      { id: 2, type: 'ccs2', maxKw: 60 },
+      { id: 3, type: 'gbt', maxKw: 60 },
+      { id: 4, type: 'type2', maxKw: 7 },
+    ],
+  };
+  const station = createStation({
+    csmsUrl: csms.url,
+    cpId: 'T235-MIXED',
+    spec,
+    meterInterval: 1,
+    evInfo: true,
+  });
+  t.after(async () => {
+    await station.close();
+    await csms.server.close({ force: true });
+  });
+  await station.start();
+  await sleep(200);
+  for (const connector of [1, 4]) {
+    await station.act('plug', { connector });
+    await station.act('password', { connector, password: '123456' });
+  }
+  await sleep(1500);
+  const ac = station.snapshot().connectors.find((c) => c.id === 4);
+  assert.equal(ac.soc, null);
+  assert.equal(ac.voltage, 230);
+  assert.equal(ac.type, 'type2');
+  assert.ok(ac.kw <= 7 && ac.kw > 0);
+  const meters = csms.rx.filter((x) => x.action === 'MeterValues');
+  assert.ok(meters.some((x) => x.params.connectorId === 4));
+  for (const frame of meters.filter((x) => x.params.connectorId === 4))
+    assert.equal(
+      frame.params.meterValue[0].sampledValue.some((x) => x.measurand === 'SoC'),
+      false,
+    );
+  assert.ok(
+    meters.some(
+      (x) =>
+        x.params.connectorId === 1 &&
+        x.params.meterValue[0].sampledValue.some((v) => v.measurand === 'SoC'),
+    ),
+  );
+  const info = csms.rx.filter((x) => x.action === 'DataTransfer');
+  assert.ok(info.some((x) => JSON.parse(x.params.data).connectorId === 1));
+  assert.equal(
+    info.some((x) => JSON.parse(x.params.data).connectorId === 4),
+    false,
+  );
+});
+
+test('T235 JSON sanitization validates 1/4/8; rejects 0/9, duplicates and inconsistent AC/DC', () => {
+  for (const n of [1, 4, 8]) {
+    const guns = Array.from({ length: n }, (_, i) => ({ id: i + 1, type: 'ccs2', maxKw: 60 }));
+    assert.equal(parseSpec(JSON.stringify({ kind: 'dc', ratedKw: 240, guns })).guns.length, n);
+  }
+  for (const guns of [
+    [],
+    Array.from({ length: 9 }, (_, i) => ({ id: i + 1, maxKw: 60 })),
+    [{ id: 0, maxKw: 60 }],
+    [{ id: 9, maxKw: 60 }],
+    [
+      { id: 1, maxKw: 60 },
+      { id: 1, maxKw: 60 },
+    ],
+    [{ id: 1, type: 'type2', kind: 'dc', maxKw: 22 }],
+    [{ id: 1, maxKw: null }],
+  ])
+    assert.throws(() => parseSpec({ kind: 'dc', ratedKw: 240, guns }));
+  assert.equal(
+    parseSpec({
+      kind: 'dc',
+      ratedKw: 240,
+      guns: [{ id: 4, type: 'type2', reportsSoc: true, maxKw: 22 }],
+    }).guns[0].reportsSoc,
+    false,
+  );
 });

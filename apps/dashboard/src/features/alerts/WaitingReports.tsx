@@ -1,3 +1,4 @@
+import { gunLabel } from '../chargePoints/connectorPolicy';
 /**
  * Screen 21, "Báo cáo chờ xác minh" view (WF-04): connectors with driver reports that are not a fault
  * yet. BR-P42 needs a second driver within 2 h, or the connector already Faulted / Unavailable /
@@ -89,7 +90,7 @@ export function WaitingReports() {
                   )}
                 </Table.Td>
                 <Table.Td className="nowrap">
-                  Súng {r.connector_no}
+                  Súng {gunLabel(r.connector_no)}
                   {r.connector_status && (
                     <Text size="xs" c="dimmed">
                       {r.connector_status}

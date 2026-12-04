@@ -1,9 +1,9 @@
 -- =============================================================================
--- PowerMe CSMS — migration 0051_tariff-plans (T210c: lịch sử biểu giá, người tạo khuyến mãi)
+-- PowerMe CSMS — migration 0052_tariff-plans (T210c: lịch sử biểu giá, người tạo khuyến mãi)
 --
 -- Migration VIẾT TAY (ADR-0008), áp LÊN DB đã có 0000 … 0050.
 -- Schema Drizzle (apps/csms/src/db/schema/tariffs.ts) phải khớp với file này.
--- Nhật ký từng thay đổi + cách kiểm: docs/NHAT-KY-MIGRATION-0051.md.
+-- Nhật ký từng thay đổi + cách kiểm: docs/NHAT-KY-MIGRATION-0052.md.
 --
 -- 1. Bảng tariff_plans: mỗi lần tạo giá mới (biểu giá chung: site_id NULL, Admin; giá riêng của một
 --    trạm: Operator) là một dòng, không sửa, không xoá, không dùng lại — danh sách là lịch sử.
@@ -86,7 +86,7 @@ ALTER TABLE promotions
 CREATE INDEX promotions_created_by_idx ON promotions (created_by);
 CREATE INDEX promotions_updated_by_idx ON promotions (updated_by);
 CREATE INDEX promotions_ended_by_idx ON promotions (ended_by);
-COMMENT ON COLUMN promotions.created_by IS 'T210c: người tạo (Admin). NULL = tạo trước 0051, không rõ.';
-COMMENT ON COLUMN promotions.ended_by IS 'T210c: người bấm Kết thúc sớm. NULL = hết hạn tự nhiên hoặc trước 0051.';
+COMMENT ON COLUMN promotions.created_by IS 'T210c: người tạo (Admin). NULL = tạo trước 0052, không rõ.';
+COMMENT ON COLUMN promotions.ended_by IS 'T210c: người bấm Kết thúc sớm. NULL = hết hạn tự nhiên hoặc trước 0052.';
 
 COMMIT;

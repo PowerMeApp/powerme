@@ -42,6 +42,17 @@ info:
       page, page_size}`. Nhật ký OCPP dùng con trỏ `after` + `limit` để poll.
     - Phiên chỉ có `payment_mode` ∈ {`csms_billed`, `unattributed`} và thẻ RFID chỉ có
       `card_kind` ∈ {`online`, `free_vend`} (theo T110).
+
+    Che thông tin cá nhân tài xế (T236, `users/pii-mask.ts`): mọi route Operator và Admin trả họ
+    tên, email, SĐT, biển số, UID thẻ / `id_tag` **của tài xế** ở bản che; tên trường và kiểu giữ
+    nguyên. Họ tên: ký tự đầu mỗi từ + `***` (`Nguyễn Văn A` → `N*** V*** A`); email: ký tự đầu +
+    `***@tên-miền`; SĐT, biển số: `***` + 3 ký tự cuối; UID thẻ / `id_tag`: `***` + 4 ký tự cuối;
+    chuỗi ngắn hơn phần giữ lại → `***`; `null` giữ `null`. Tài khoản staff / admin (màn Tài khoản
+    nhân sự, `created_by`, `decided_by`, `actor`, `closed_by`) và thẻ chưa gán tài xế không che.
+    Bản đầy đủ chỉ có qua `POST /admin/v1/users/{userId}/pii-reveal` (Admin, có lý do, ghi
+    `pii_access_log`). Tìm kiếm có PII tài xế: email (không phân biệt hoa thường), SĐT (sau chuẩn
+    hoá BE-30), biển số (bỏ khoảng trắng / `-` / `.`, không phân biệt hoa thường), UID thẻ phải
+    khớp **chính xác**; chỉ họ tên được khớp một phần. Driver API không đổi.
   x-owner: Trí (WP2) — hợp đồng; route theo `x-owner` từng operation
   x-status: >-
     v0.1 — hợp đồng; trên main 9c90f34 chỉ có `POST /auth/v1/login`, `GET /operator/v1/me`,
@@ -324,7 +335,7 @@ paths:
       summary: Đội trụ của operator, kèm trạng thái sống từng súng
       description: |
         Chỉ trụ ở site của operator người gọi (BR-P16). Mỗi trụ có đúng các súng thật
-        (BR-P10: tối đa 2), mỗi súng giữ trạng thái OCPP riêng — không gộp. `connected` là socket
+        (T235: tối đa 8), mỗi súng giữ trạng thái OCPP riêng — không gộp. `connected` là socket
         trong RAM của tiến trình; `is_online` là cột DB (ADR-0016 D-C), có thể lệch sau khi CSMS
         khởi động lại cho tới lượt quét.
       parameters:
@@ -828,7 +839,7 @@ paths:
                       required: [days, connector_no, uptime_pct, utilisation_pct, fault_count, failed_start_pct]
                       properties:
                         days: {type: integer, enum: [7,30]}
-                        connector_no: {type: [integer,'null'], description: 'null = toàn trụ'}
+                        connector_no: {type: [integer,'null'], minimum: 1, maximum: 8, description: 'null = toàn trụ'}
                         uptime_pct: {type: [number,'null']}
                         utilisation_pct: {type: [number,'null']}
                         failed_start_pct: {type: [number,'null']}
@@ -843,9 +854,10 @@ paths:
       tags: [monitoring]
       summary: Tìm tài xế và xe để bắt đầu sạc hộ
       description: >-
-        T226: `{query}` (2–254 ký tự, một phần tên hoặc email) cho ô gợi ý của tab "Lệnh": tối đa 10
-        tài xế đang hoạt động có ít nhất một xe, xe mặc định đứng đầu → `{items}`. Dạng cũ `{email}`
-        (khớp đúng email) vẫn nhận → `{vehicles}`, mỗi xe một dòng.
+        T226: `{query}` (2–254 ký tự) cho ô gợi ý của tab "Lệnh": tối đa 10 tài xế đang hoạt động có
+        ít nhất một xe, xe mặc định đứng đầu → `{items}`. Dạng cũ `{email}` (khớp đúng email) vẫn
+        nhận → `{vehicles}`, mỗi xe một dòng. T236: `query` khớp email / SĐT / biển số / UID thẻ
+        chính xác hoặc một phần họ tên; `full_name`, `email`, `plate_number` trả bản che.
       x-roles: [operator_staff]
       parameters:
         - $ref: '#/components/parameters/chargePointId'
@@ -2155,7 +2167,10 @@ paths:
     post:
       x-roles: [operator_staff]
       x-status: implemented
-      summary: Tìm tài xế theo tên hoặc email và xem tiền dự kiến của phiên.
+      summary: Tìm tài xế và xem tiền dự kiến của phiên.
+      description: >-
+        T236: `query` khớp email / SĐT / biển số / UID thẻ chính xác hoặc một phần họ tên;
+        `full_name`, `email` trả bản che. Hàng đợi `GET /operator/v1/sessions` trả `id_tag` che.
       parameters:
         - { name: sessionId, in: path, required: true, schema: { type: string } }
       requestBody:
@@ -3977,6 +3992,9 @@ paths:
       - name: q
         in: query
         required: false
+        description: >-
+          T236: biển số khớp chính xác sau chuẩn hoá (bỏ khoảng trắng, `-`, `.`, không phân biệt hoa
+          thường); `plate_number` trả bản che.
         schema:
           type: string
       - name: driver_id
@@ -4227,8 +4245,10 @@ paths:
         - name: q
           in: query
           description: |
-            Tìm theo email hoặc họ tên (chứa, không phân biệt hoa thường; `%` `_` `\` là ký tự
-            thường), hoặc số điện thoại bằng `q` sau chuẩn hoá BE-30 (T161)
+            Tài khoản staff / admin: email hoặc họ tên chứa `q` (không phân biệt hoa thường; `%` `_`
+            `\` là ký tự thường), hoặc số điện thoại bằng `q` sau chuẩn hoá BE-30 (T161).
+            T236 — tài xế: email / SĐT / biển số / UID thẻ khớp chính xác, hoặc họ tên chứa `q`;
+            một phần email không ra tài xế. Dòng tài xế trả bản che.
           schema: { type: string, minLength: 2, maxLength: 100 }
         - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/pageSize'
@@ -4673,7 +4693,7 @@ paths:
       x-owner: Khang (T228)
       x-refs: [UC-ADM-01]
       summary: Xe của một tài xế, gồm cả xe đã gỡ (`removed`, `removed_at`), mới nhất trước
-      description: Chỉ tài xế; id không có hoặc là staff / admin → 404 `not_found`.
+      description: Chỉ tài xế; id không có hoặc là staff / admin → 404 `not_found`. `plate_number` che (T236).
       parameters:
         - $ref: '#/components/parameters/userId'
         - $ref: '#/components/parameters/page'
@@ -4684,6 +4704,66 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CustomerVehiclePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/users/{userId}/pii-reveal:
+    post:
+      tags: [accounts]
+      operationId: revealDriverPii
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-pii.ts (T236)'
+      x-owner: Khang (T236)
+      x-refs: [UC-ADM-01, BR-P05, NFR-05]
+      summary: Xem đầy đủ thông tin cá nhân của một tài xế (có lý do, ghi nhật ký)
+      description: |
+        Đường duy nhất ra bản đầy đủ (mọi route khác trả bản che). Ghi một dòng `pii_access_log`
+        (admin, tài xế, `fields`, `reason`) CÙNG transaction với lúc đọc, rồi trả đúng các trường
+        được xin. `Cache-Control: no-store`; log ứng dụng không ghi giá trị. Body sai (`fields` rỗng /
+        lạ / lặp, `reason` thiếu hoặc ngoài 10–500 ký tự sau trim, khoá lạ) → 400 `invalid_input`,
+        không ghi nhật ký. Không phải tài xế hoặc không có → 404 `not_found`.
+      parameters:
+        - $ref: '#/components/parameters/userId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PiiRevealRequest' }
+      responses:
+        '200':
+          description: Các trường được xin (chỉ những trường đó) + dòng nhật ký vừa ghi
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PiiRevealResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+  /admin/v1/users/{userId}/pii-access-log:
+    get:
+      tags: [accounts]
+      operationId: listDriverPiiAccessLog
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-pii.ts (T236)'
+      x-owner: Khang (T236)
+      x-refs: [UC-ADM-01, NFR-05]
+      summary: Nhật ký các lần Admin xem đầy đủ thông tin của một tài xế, mới nhất trước
+      description: Chỉ tài xế; id không có hoặc là staff / admin → 404 `not_found`.
+      parameters:
+        - $ref: '#/components/parameters/userId'
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: Trang nhật ký
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PiiAccessLogPage' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -4745,7 +4825,10 @@ paths:
           schema: { $ref: '#/components/schemas/Id' }
         - name: q
           in: query
-          description: Tiền tố `card_identifier`
+          description: |
+            T236: `card_identifier` khớp chính xác (phân biệt hoa thường; trước T236 là tiền tố). Thẻ
+            đã gán tài xế trả `card_identifier` che (`***` + 4 ký tự cuối) và `driver` che; thẻ chưa
+            gán trả nguyên.
           schema: { type: string, minLength: 1, maxLength: 20 }
         - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/pageSize'
@@ -4921,10 +5004,11 @@ paths:
       x-source: 'operator-api/admin-sessions.ts (T151)'
       x-owner: Khang
       x-refs: [UC-ADM-07, FR-19, BR-P54]
-      summary: Tìm phiên theo mã phiên hoặc email tài xế (chỉ đọc, T151)
+      summary: Tìm phiên theo mã phiên, idTag hoặc tài xế (chỉ đọc, T151, T236)
       description: |
-        `q` toàn chữ số → phiên có mã bằng `q` hoặc email tài xế chứa `q`; còn lại → email chứa `q`
-        (không phân biệt hoa thường, `%` `_` `\` theo nghĩa đen). Thiếu `q` → phiên mới nhất. Mới nhất
+        T236: `q` khớp mã phiên (`q` toàn chữ số), `id_tag` bằng `q`, hoặc tài xế của phiên: email /
+        SĐT / biển số / UID thẻ chính xác, họ tên chứa `q`. Một phần email không còn ra phiên.
+        `id_tag` và `driver.email` trả bản che. Thiếu `q` → phiên mới nhất. Mới nhất
         trước: started_at DESC, id DESC. T222: status/site_id/charge_point_id/connector_id/driver_id/
         payment_mode/from/to kết hợp AND. Cặp ID không khớp trả trang rỗng. from/to có múi giờ theo RFC 3339 và tối đa 3 chữ số phần giây.
         Năm 0001–9999 ở đầu vào và UTC. [from,to) theo received_started_at;
@@ -5159,6 +5243,9 @@ paths:
           schema: { type: string, enum: [requested, issued, failed, needs_review, none] }
         - name: q
           in: query
+          description: |
+            `gateway_reference` / `gateway_transaction_no` bằng `q`, hoặc tài xế (T236): email / SĐT /
+            biển số / UID thẻ chính xác, họ tên chứa `q`. `driver` trả bản che.
           schema: { type: string, minLength: 1, maxLength: 100 }
         - name: from
           in: query
@@ -7593,7 +7680,7 @@ components:
       required: [connector_id, connector_no, operational_status, status, status_updated_at, status_quality]
       properties:
         connector_id: { $ref: '#/components/schemas/Id' }
-        connector_no: { type: integer, enum: [1, 2], description: 'BR-P10: 1 = súng A, 2 = súng B' }
+        connector_no: { type: integer, minimum: 1, maximum: 8, description: 'T235: 1–8 = súng A–H' }
         connector_type: { type: [string, 'null'], enum: [ccs2, chademo, gbt, type2, null] }
         max_power_kw: { type: [number, 'null'] }
         operational_status: { $ref: '#/components/schemas/ConnectorOperationalStatus' }
@@ -7624,7 +7711,7 @@ components:
           oneOf:
             - $ref: '#/components/schemas/SiteRef'
             - type: 'null'
-        connectors: { type: array, maxItems: 2, items: { $ref: '#/components/schemas/ConnectorLive' } }
+        connectors: { type: array, maxItems: 8, items: { $ref: '#/components/schemas/ConnectorLive' } }
         offline_card_risk:
           type: boolean
           description: >-
@@ -7969,7 +8056,7 @@ components:
       type: object
       properties:
         id: { $ref: '#/components/schemas/Id' }
-        connector_no: { type: integer }
+        connector_no: { type: integer, minimum: 1, maximum: 8 }
         status: { $ref: '#/components/schemas/ConnectorStatus' }
         error_code: { type: string }
         vendor_error_code: { type: [string, 'null'] }
@@ -7991,7 +8078,7 @@ components:
       additionalProperties: false
       required: [connector_no, connector_type, max_power_kw]
       properties:
-        connector_no: { type: integer, enum: [1, 2] }
+        connector_no: { type: integer, minimum: 1, maximum: 8 }
         connector_type: { type: string, enum: [ccs2, chademo, gbt, type2] }
         max_power_kw: { type: [number, 'null'], exclusiveMinimum: 0, maximum: 99999.99 }
     ChargePointSpecsInput:
@@ -8008,7 +8095,7 @@ components:
         connectors:
           type: array
           minItems: 1
-          maxItems: 2
+          maxItems: 8
           items: { $ref: '#/components/schemas/ChargePointSpecsConnector' }
     ChargePointSpecs:
       type: object
@@ -8046,13 +8133,13 @@ components:
                   - type: object
                     required: [connector_no]
                     properties:
-                      connector_no: { type: integer, enum: [1, 2] }
+                      connector_no: { type: integer, minimum: 1, maximum: 8 }
     ConnectorInput:
       type: object
       additionalProperties: false
       required: [connector_no]
       properties:
-        connector_no: { type: integer, enum: [1, 2] }
+        connector_no: { type: integer, minimum: 1, maximum: 8 }
         connector_type: { type: string, enum: [ccs2, chademo, gbt, type2] }
         max_power_kw: { type: [number, 'null'], exclusiveMinimum: 0 }
     OnboardResult:
@@ -8214,7 +8301,7 @@ components:
       type: object
       required: [no, type, max_current_a]
       properties:
-        no: { type: integer, enum: [1, 2] }
+        no: { type: integer, minimum: 1, maximum: 8 }
         type: { type: string, enum: [ccs2, chademo, gbt, type2] }
         max_current_a: { type: integer, minimum: 1, maximum: 2000 }
     ChargePointModel:
@@ -8228,11 +8315,11 @@ components:
         display_prefix: { type: string, examples: [YJ], description: 'PM-{display_prefix}-{tỉnh}-{nnnn}' }
         rated_power_kw: { type: number }
         connector_type: { type: string, enum: [ccs2, chademo, gbt, type2], description: 'Tóm tắt: loại súng 1' }
-        connector_count: { type: integer, enum: [1, 2], description: 'Tóm tắt: số súng' }
+        connector_count: { type: integer, minimum: 1, maximum: 8, description: 'Tóm tắt: số súng' }
         min_voltage_v: { type: integer }
         max_voltage_v: { type: integer }
         max_current_a: { type: integer, description: 'Tóm tắt: dòng lớn nhất trong các súng' }
-        connectors: { type: array, minItems: 1, maxItems: 2, items: { $ref: '#/components/schemas/CatalogConnector' } }
+        connectors: { type: array, minItems: 1, maxItems: 8, items: { $ref: '#/components/schemas/CatalogConnector' } }
         specs: { type: object, additionalProperties: { type: string }, description: 'Thông số catalogue chỉ để hiển thị' }
         is_active: { type: boolean, description: 'false = ẩn khỏi ô chọn khi đăng ký trụ' }
         in_use: { type: integer, description: 'Số trụ đang gắn model này' }
@@ -8252,7 +8339,7 @@ components:
         connectors:
           type: array
           minItems: 1
-          maxItems: 2
+          maxItems: 8
           description: Súng theo thứ tự; `no` = vị trí
           items:
             type: object
@@ -8310,7 +8397,7 @@ components:
       required: [action]
       properties:
         action: { type: string, enum: [remote_start, remote_stop, reset] }
-        connector_no: { type: integer, enum: [1, 2], description: 'Bắt buộc với remote_start' }
+        connector_no: { type: integer, minimum: 1, maximum: 8, description: 'Bắt buộc với remote_start' }
         id_tag: { type: string, minLength: 1, maxLength: 20, description: 'Bắt buộc với remote_start' }
         session_id:
           allOf: [{ $ref: '#/components/schemas/Id' }]
@@ -8329,7 +8416,7 @@ components:
         action:
           type: string
           description: Tên action OCPP nguyên văn (RemoteStartTransaction, RemoteStopTransaction, Reset, ChangeAvailability)
-        connector_no: { type: [integer, 'null'] }
+        connector_no: { type: [integer, 'null'], minimum: 0, maximum: 8 }
         status: { $ref: '#/components/schemas/RemoteCommandStatus' }
         requested_at: { $ref: '#/components/schemas/Timestamp' }
         sent_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
@@ -8404,7 +8491,7 @@ components:
         event_no: { $ref: '#/components/schemas/Id' }
         charge_point_id: { $ref: '#/components/schemas/Id' }
         serial_number: { type: string }
-        connector_no: { type: integer, minimum: 0, maximum: 2, description: '0 = cả trụ' }
+        connector_no: { type: integer, minimum: 0, maximum: 8, description: '0 = cả trụ' }
         source: { type: string, enum: [ocpp, driver_report, operator] }
         error_code: { type: [string, 'null'] }
         severity: { type: string, enum: [critical, major, minor, none] }
@@ -8510,7 +8597,7 @@ components:
         transaction_no: { type: integer }
         charge_point_id: { $ref: '#/components/schemas/Id' }
         serial_number: { type: string }
-        connector_no: { type: integer, enum: [1, 2] }
+        connector_no: { type: integer, minimum: 1, maximum: 8 }
         id_tag: { type: string, description: 'idTag trên dây; BR-P05 — chỉ role được phép thấy' }
         origin: { type: string, enum: [app_qr, rfid, hmi_password, free_vend] }
         payment_mode: { $ref: '#/components/schemas/PaymentMode' }
@@ -8821,7 +8908,7 @@ components:
         id: { $ref: '#/components/schemas/Id' }
         charge_point_id: { $ref: '#/components/schemas/Id' }
         serial_number: { type: string }
-        connector_no: { type: integer, enum: [1, 2] }
+        connector_no: { type: integer, minimum: 1, maximum: 8 }
         requested_at: { $ref: '#/components/schemas/Timestamp' }
         state: { type: string, enum: [uncertain, recovering, completed] }
         late_start_seen: { type: boolean, description: 'Trụ đã gửi StartTransaction muộn' }
@@ -9235,6 +9322,77 @@ components:
     AccountStatus:
       type: string
       enum: [active, suspended, closed]
+    PiiField:
+      type: string
+      enum: [full_name, email, phone_number, plate_numbers, rfid_uids]
+    PiiRevealRequest:
+      type: object
+      additionalProperties: false
+      required: [fields, reason]
+      properties:
+        fields:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/PiiField' }
+        reason: { type: string, minLength: 10, maxLength: 500, description: 'Đếm sau khi trim' }
+    PiiRevealResponse:
+      type: object
+      required: [driver_id, access_log]
+      description: Chỉ có các trường đã xin trong `fields` (T236).
+      properties:
+        driver_id: { $ref: '#/components/schemas/Id' }
+        full_name: { type: string }
+        email: { type: string }
+        phone_number: { type: [string, 'null'] }
+        plate_numbers:
+          type: array
+          items:
+            type: object
+            required: [vehicle_id, plate_number, removed_at]
+            properties:
+              vehicle_id: { $ref: '#/components/schemas/Id' }
+              plate_number: { type: string }
+              removed_at: { type: [string, 'null'], format: date-time }
+        rfid_uids:
+          type: array
+          items:
+            type: object
+            required: [card_id, card_identifier]
+            properties:
+              card_id: { $ref: '#/components/schemas/Id' }
+              card_identifier: { type: string }
+        access_log:
+          type: object
+          required: [id, created_at]
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            created_at: { type: string, format: date-time }
+    PiiAccessLogPage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, admin, fields, reason, created_at]
+            properties:
+              id: { $ref: '#/components/schemas/Id' }
+              admin:
+                type: object
+                required: [id, email]
+                properties:
+                  id: { $ref: '#/components/schemas/Id' }
+                  email: { type: string }
+              fields:
+                type: array
+                items: { $ref: '#/components/schemas/PiiField' }
+              reason: { type: string }
+              created_at: { type: string, format: date-time }
+        total: { type: integer }
+        page: { type: integer }
+        page_size: { type: integer }
     UserAccount:
       type: object
       required: [id, email, full_name, role, account_status, operator, staff_role, site_id, site_code, created_at]
@@ -9389,7 +9547,7 @@ components:
             properties:
               session_id: { type: string }
               charge_point_id: { type: string }
-              connector_no: { type: integer }
+              connector_no: { type: integer, minimum: 1, maximum: 8 }
               session_status: { type: string }
               credit_status: { type: [string, 'null'] }
               held_vnd: { type: [string, 'null'], description: Initial budget; collection total counts only held rows }
@@ -10364,9 +10522,8 @@ components:
             - 'null'
         connector_no:
           type: integer
-          enum:
-            - 1
-            - 2
+          minimum: 1
+          maximum: 8
         held_vnd:
           type: integer
           minimum: 0
@@ -10626,9 +10783,8 @@ components:
           pattern: '^[1-9][0-9]*$'
         number:
           type: integer
-          enum:
-            - 1
-            - 2
+          minimum: 1
+          maximum: 8
         type:
           type: string
           enum:
@@ -10785,9 +10941,8 @@ components:
             - 'null'
         connector_no:
           type: integer
-          enum:
-            - 1
-            - 2
+          minimum: 1
+          maximum: 8
         held_vnd:
           type: integer
           minimum: 0
@@ -10899,9 +11054,8 @@ components:
               pattern: '^[1-9][0-9]*$'
             number:
               type: integer
-              enum:
-                - 1
-                - 2
+              minimum: 1
+              maximum: 8
             type:
               type: string
               enum:
@@ -10913,7 +11067,7 @@ components:
           type: boolean
         guns:
           type: array
-          maxItems: 2
+          maxItems: 8
           items:
             $ref: '#/components/schemas/BookingConnector'
         fee_transactions:

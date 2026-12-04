@@ -211,7 +211,7 @@ describeDb('FE-12 operator session queues (screen 23; UC-OPS-05, F-12, STM-1 #17
       site_id: expect.stringMatching(/^[1-9][0-9]*$/),
       site_name: 'Tram A',
       connector_no: 1,
-      id_tag: 'FE12-A1',
+      id_tag: '***2-A1', // T236: Operator chỉ thấy 4 ký tự cuối của idTag
       energy_wh: 2000,
       not_assignable_reason: null,
     });
@@ -430,14 +430,16 @@ describeDb('FE-12 operator session queues (screen 23; UC-OPS-05, F-12, STM-1 #17
     expect(r.status).toBe(415);
   });
 
-  it('assignment options expose eligible matches only for the owning operator', async () => {
+  it('T236-10 assignment options expose eligible matches only for the owning operator, masked', async () => {
     const path = `/sessions/${ids['A1']}/assignment-options`;
     expect((await post(path, tokens['b'], { query: 'driver' })).status).toBe(404);
     expect((await post(path, tokens['a'], { query: 'd' })).status).toBe(400);
-    const result = await post(path, tokens['a'], { query: '@FE12.TEST' });
+    // T236: một phần email không ra; email đầy đủ (mọi kiểu hoa thường) ra, trả bản che.
+    expect((await post(path, tokens['a'], { query: '@FE12.TEST' })).body.items).toEqual([]);
+    const result = await post(path, tokens['a'], { query: 'DRIVER@fe12.test' });
     expect(result.status).toBe(200);
     expect(result.body).toEqual({
-      items: [{ id: ids['driver'], full_name: 'driver', email: 'driver@fe12.test' }],
+      items: [{ id: ids['driver'], full_name: 'd***', email: 'd***@fe12.test' }],
       amount_vnd: null,
     });
     const stale = await post(`/sessions/${ids['A1']}/assign`, tokens['a'], {

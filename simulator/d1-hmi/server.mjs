@@ -52,7 +52,7 @@ import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { createStation } from './station.mjs';
-import { parseSpec, withModel } from './model.mjs';
+import { MAX_CONNECTORS_PER_CP, parseSpec, withModel } from './model.mjs';
 
 const num = (v, d) => (v === undefined || v === '' ? d : Number(v));
 const env = process.env;
@@ -68,7 +68,7 @@ function stationList() {
     const names = (env.CP_NAMES ?? '').split(',').map((s) => s.trim());
     // Mã in trên trụ (display_code) — mã tài xế nhập/quét trên app, khác identity OCPP.
     const codes = (env.CP_CODES ?? '').split(',').map((s) => s.trim());
-    // QA-09: địa chỉ trạm (ngăn bằng "|" vì địa chỉ có dấu phẩy) và số súng thật trong DB (1 hoặc 2).
+    // QA-09: địa chỉ trạm (ngăn bằng "|" vì địa chỉ có dấu phẩy) và số súng thật trong DB (1–8).
     const addrs = (env.CP_ADDRESSES ?? '').split('|').map((s) => s.trim());
     const guns = (env.CP_GUNS ?? '').split(',').map((s) => Number(s.trim()));
     const specs = (env.CP_SPECS ?? '').split(',').map((s) => s.trim());
@@ -78,7 +78,7 @@ function stationList() {
       name: names[i] || null,
       code: codes[i] || null,
       address: addrs[i] || null,
-      ...withSpec(specs[i], guns[i] === 1 ? 1 : 2),
+      ...withSpec(specs[i], guns[i] || 2),
     }));
   }
   return [
@@ -88,7 +88,7 @@ function stationList() {
       name: env.CP_NAME?.trim() || null,
       code: env.CP_CODE?.trim() || null,
       address: env.CP_ADDRESS?.trim() || null,
-      ...withSpec(env.CP_SPEC, env.CP_GUNS?.trim() === '1' ? 1 : 2),
+      ...withSpec(env.CP_SPEC, Number(env.CP_GUNS?.trim()) || 2),
     },
   ];
 }
@@ -99,7 +99,11 @@ function stationList() {
 function withSpec(raw, legacyGuns) {
   try {
     const spec = raw ? parseSpec(raw) : parseSpec('');
-    if (!raw && legacyGuns === 1) spec.guns = spec.guns.slice(0, 1);
+    if (!raw) {
+      if (!Number.isInteger(legacyGuns) || legacyGuns < 1 || legacyGuns > MAX_CONNECTORS_PER_CP)
+        throw new Error('số súng phải từ 1 đến 8');
+      spec.guns = Array.from({ length: legacyGuns }, (_, i) => ({ id: i + 1, maxKw: Infinity }));
+    }
     return { spec, guns: spec.guns.length };
   } catch (e) {
     console.error(e.message);
@@ -243,11 +247,7 @@ function parseAddRequest(body, { pending = false } = {}) {
   let spec;
   try {
     // QA-17: CSMS gửi kèm mã model (Boot) và dòng máy (D1 / YJ-EU) để vẽ đúng hình.
-    spec = withModel(
-      parseSpec(typeof body.spec === 'string' ? body.spec : ''),
-      body.model,
-      body.series,
-    );
+    spec = withModel(parseSpec(body.spec), body.model, body.series);
   } catch (e) {
     return { error: e.message };
   }
@@ -258,7 +258,8 @@ function parseAddRequest(body, { pending = false } = {}) {
       name: cleanText(body.name),
       code: cleanText(body.code),
       address: cleanText(body.address),
-      specText: typeof body.spec === 'string' ? body.spec.trim() : '',
+      specText:
+        typeof body.spec === 'string' ? body.spec.trim() : body.spec ? JSON.stringify(spec) : '',
       model: typeof body.model === 'string' ? body.model : null,
       series: spec.series,
       spec,

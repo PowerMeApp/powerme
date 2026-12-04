@@ -216,7 +216,7 @@ it('WP3 shows durable exhausted RFID protection independently of revenue and bil
   const region = within(await screen.findByRole('region', { name: 'Bảo vệ credit RFID' }));
   expect(region.getByText('Đã hết lượt tự động dừng')).toBeInTheDocument();
   expect(region.getByText('PM-DC120-HCM-1101')).toBeInTheDocument();
-  expect(region.getByText('Súng 1')).toBeInTheDocument();
+  expect(region.getByText('Súng A')).toBeInTheDocument();
   expect(region.getByText('4 / 4')).toBeInTheDocument();
   expect(region.getByText('72')).toBeInTheDocument();
   expect(region.getByText('Tài khoản đã đóng, còn nghĩa vụ')).toBeInTheDocument();

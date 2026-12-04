@@ -1001,8 +1001,10 @@ function withoutEstimateClocks(value: unknown): any {
   it('connector rejects bad reference encoding and incompatible vehicles', async () => {
     for (const code of ['bad%2Fcode', 'bad%5Ccode', 'bad%00code', 'bad%ZZ'])
       expect((await get(paths('connector').replace('ROAD0', code))).status).toBe(400);
-    for (const no of ['0', '3', '01'])
+    for (const no of ['0', '9', '01'])
       expect((await get(paths('connector').replace('/1?', `/${no}?`))).status).toBe(400);
+    for (const no of ['3', '8'])
+      expect((await get(paths('connector').replace('/1?', `/${no}?`))).status).toBe(404);
     await q("UPDATE vehicle_models SET connector_type='chademo' WHERE id=$1", [fixture.model]);
     expect((await get(paths('connector'))).status).toBe(404);
     expect((await get(paths('route'))).status).toBe(404);

@@ -120,15 +120,15 @@ describeDb('G12 — frame sai schema được ghi vào ocpp_message_log', () => 
     } as unknown as ConstructorParameters<typeof RPCClient>[0]);
     client.handle('TriggerMessage', async () => ({ status: 'Accepted' }));
     await client.connect();
-    // Chờ TriggerMessage c0/c1/c2 của syncConnectorStatus xong để các dòng log không lẫn vào phép đếm.
+    // Chờ TriggerMessage c0 (fixture không có súng) của syncConnectorStatus xong để các dòng log không lẫn vào phép đếm.
     await until(
-      async () => (await rows()).filter((r) => r.action === 'TriggerMessage').length >= 3,
-      'TriggerMessage x3',
+      async () => (await rows()).filter((r) => r.action === 'TriggerMessage').length >= 1,
+      'TriggerMessage c0',
     );
     await until(
       async () =>
-        (await rows()).filter((r) => r.direction === 'in' && r.messageType === 3).length >= 3,
-      'CALLRESULT x3',
+        (await rows()).filter((r) => r.direction === 'in' && r.messageType === 3).length >= 1,
+      'CALLRESULT c0',
     );
   });
 

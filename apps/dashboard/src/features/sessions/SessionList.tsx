@@ -15,6 +15,7 @@
  * Gán tài xế / Đóng, Chốt đối soát — and a charging row has Dừng sạc. "Cần xử lý" (`needs_action=1`)
  * keeps only the rows to decide; the list refreshes every 10 s.
  */
+import { gunLabel } from '../chargePoints/connectorPolicy';
 import { Button, Group, Loader, Table, VisuallyHidden } from '@mantine/core';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -131,7 +132,7 @@ function Row({
       <Table.Td>
         {s.site_name ?? cpName(s)}
         <div className="muted small">
-          {s.site_name ? `${cpName(s)} · ` : ''}Súng {s.connector_no}
+          {s.site_name ? `${cpName(s)} · ` : ''}Súng {gunLabel(s.connector_no)}
         </div>
       </Table.Td>
       <Table.Td>
@@ -317,11 +318,15 @@ export function SessionList({
     ['', 'Tất cả'],
     ...(chosenCp
       ? chosenCp.connectors.map(
-          (g) => [g.connector_id, `Súng ${g.connector_no}`] as [string, string],
+          (g) => [g.connector_id, `Súng ${gunLabel(g.connector_no)}`] as [string, string],
         )
       : cps.flatMap((c) =>
           c.connectors.map(
-            (g) => [g.connector_id, `${cpName(c)} · Súng ${g.connector_no}`] as [string, string],
+            (g) =>
+              [g.connector_id, `${cpName(c)} · Súng ${gunLabel(g.connector_no)}`] as [
+                string,
+                string,
+              ],
           ),
         )),
   ];
