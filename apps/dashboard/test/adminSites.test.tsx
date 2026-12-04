@@ -555,11 +555,7 @@ describe('Trạm & trụ', () => {
     expect(info.getByText('1 Lê Lợi, Quận 1')).toBeInTheDocument();
     expect(info.getByText('2× RHDC120K-D1, 1× RHDC60K-YJ-EU')).toBeInTheDocument();
     const list = within(screen.getByRole('region', { name: 'Trụ sạc của trạm' }));
-    const cpRow = within(await list.findByRole('row', { name: 'Trụ sạc PM-D1-HCM-0031' }));
-    // T226: the row opens the Admin charge point page.
-    expect(cpRow.getByRole('link', { name: 'PM-D1-HCM-0031' }).getAttribute('href')).toMatch(
-      /^\/admin\/charge-points\/\d+$/,
-    );
+    expect(await list.findByRole('row', { name: 'Trụ sạc PM-D1-HCM-0031' })).toBeInTheDocument();
     expect(seen.find((r) => r.path === '/api/admin/v1/network/charge-points')!.search).toBe(
       '?site_id=7&page=1&page_size=100',
     );

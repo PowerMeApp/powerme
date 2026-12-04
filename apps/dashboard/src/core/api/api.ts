@@ -1139,6 +1139,16 @@ export const {
   useReissueCredentialMutation,
   useSetChargePointInServiceMutation,
   useUpdateChargePointSpecsMutation,
+  // T226
+  useAdminChargePointQuery,
+  useAdminChargePointMetricsQuery,
+  useChargePointLifecycleEventsQuery,
+  useChargePointConnectionsQuery,
+  useDecommissionChargePointMutation,
+  useConnectorStatusHistoryQuery,
+  useConnectorAdminEventsQuery,
+  useConnectorFaultReportsQuery,
+  useSetConnectorOperationMutation,
   useOperatorTariffsQuery,
   usePutTariffsMutation,
   useOperatorPromotionsQuery,
@@ -1217,16 +1227,6 @@ export const {
   useVehicleModelMappingMutation,
   useCreateVehicleModelMutation,
   useUpdateVehicleModelMutation,
-  // T226
-  useAdminChargePointQuery,
-  useAdminChargePointMetricsQuery,
-  useChargePointLifecycleEventsQuery,
-  useChargePointConnectionsQuery,
-  useDecommissionChargePointMutation,
-  useConnectorStatusHistoryQuery,
-  useConnectorAdminEventsQuery,
-  useConnectorFaultReportsQuery,
-  useSetConnectorOperationMutation,
 } = api;
 
 export type RevenueScope = 'operator' | 'admin';
