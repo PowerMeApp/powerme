@@ -1,12 +1,9 @@
 /**
- * Admin > Giá & khuyến mãi (T210 b, T209 / ADR-0026). One company: the Admin writes the company
- * default tariff and every site's own tariff (the same editor as the Operator page), and manages
- * the company-wide promotions (create, edit, end early; no delete). Everything goes through
- * admin/v1/operators/{id}/… of the platform's Operator (`useSoleOperator`).
- *
- * Tabs and filters live in the URL (`?tab=`, `?site=`, `?q=&status=&from=&to=`) so a link or a
- * reload shows the same view. Promotion filters and paging run on the server (`q`, `state`,
- * `from`, `to`, `page`), so a promotion past the first page is still found and edited.
+ * T210c "Khuyến mãi" (own page, was a tab of "Giá & khuyến mãi"): the company-wide promotions as a
+ * full-width table with search, state and date filters in the URL, run on the server with server
+ * paging (T210 review). The Admin creates, edits and ends them early; an Operator account searches,
+ * filters and reads (T209: promotions stay the Admin's). Each row says who created it and, when it
+ * was ended early, who ended it (migration 0051; older rows show "Không rõ").
  */
 import { Button, Group, Loader, Stack, Table, Text } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
@@ -14,27 +11,9 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import type { Promotion } from '@powerme/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import {
-  useAdminPromotionsQuery,
-  useAdminTariffsQuery,
-  useDeactivatePromotionMutation,
-  useListAdminSitesQuery,
-} from '../../core/api/api';
+import { useDeactivatePromotionMutation, usePromotionsQuery } from '../../core/api/api';
 import { dayRange, when, type DayRange } from '../../core/format/time';
-import { useSoleOperator } from '../../features/operators/useSoleOperator';
-import {
-  discountText,
-  pricingError,
-  PROMOTION_STATE,
-  promotionEnded,
-  promotionState,
-  type PromotionState,
-} from '../../features/pricing/format';
-import { PromotionDialog } from '../../features/pricing/PromotionDialog';
-import { TariffSchedules } from '../../features/pricing/ScheduleTable';
-import { TariffEditor } from '../../features/pricing/TariffEditor';
 import { DataTable, EmptyState } from '../../ui/DataTable';
-import { DetailTabs } from '../../ui/DetailTabs';
 import {
   ClearFiltersButton,
   DateRangeFilter,
@@ -43,123 +22,20 @@ import {
   SelectFilter,
 } from '../../ui/FilterBar';
 import { Notice, type Note } from '../../ui/Notice';
-import { PageHeader } from '../../ui/PageHeader';
 import { Pager, pageCount } from '../../ui/Pager';
-import { SearchSelect } from '../../ui/SearchSelect';
 import { Sheet } from '../../ui/Sheet';
 import { StatusBadge } from '../../ui/StatusBadge';
-
-const DEFAULT = 'default';
-const DEFAULT_LABEL = 'Mặc định công ty';
-
-/** Sets (or, when empty, removes) URL parameters, keeping the others. */
-function useParamSetter() {
-  const [params, setParams] = useSearchParams();
-  const set = (values: Record<string, string | null>) =>
-    setParams(
-      (p) => {
-        const next = new URLSearchParams(p);
-        for (const [k, v] of Object.entries(values)) {
-          if (v) next.set(k, v);
-          else next.delete(k);
-        }
-        return next;
-      },
-      { replace: true },
-    );
-  return [params, set] as const;
-}
-
-// ---- Tariffs -----------------------------------------------------------------------------
-
-function TariffTab({ operatorId, onNote }: { operatorId: string; onNote: (n: Note) => void }) {
-  const [params, setParam] = useParamSetter();
-  const sites = useListAdminSitesQuery({ operatorId });
-  const siteId = params.get('site') ?? '';
-  const site = sites.data?.items.find((s) => s.site_id === siteId);
-  const scopeLabel = site ? `${site.site_code} · ${site.site_name}` : DEFAULT_LABEL;
-  const {
-    currentData: data,
-    error,
-    isFetching,
-  } = useAdminTariffsQuery({ operatorId, ...(siteId ? { siteId } : {}) });
-  const [editing, setEditing] = useState(false);
-
-  return (
-    <Stack gap="md">
-      <Group justify="space-between" align="end">
-        <div className="search-field">
-          <SearchSelect
-            label="Phạm vi biểu giá"
-            value={siteId || DEFAULT}
-            onChange={(v) => {
-              onNote(null);
-              setParam({ site: v === DEFAULT ? null : v });
-            }}
-            options={[
-              {
-                value: DEFAULT,
-                label: DEFAULT_LABEL,
-                detail: 'Trạm không có biểu giá riêng dùng biểu giá này',
-              },
-              ...(sites.data?.items ?? []).map((s) => ({
-                value: s.site_id,
-                label: `${s.site_code} · ${s.site_name}`,
-                ...(s.address ? { detail: s.address } : {}),
-              })),
-            ]}
-            placeholder="Gõ mã trạm, tên hoặc địa chỉ"
-            nothingFound="Không có trạm nào khớp"
-            loading={sites.isLoading}
-          />
-        </div>
-        <Button
-          type="button"
-          leftSection={<IconPlus size={16} aria-hidden="true" />}
-          disabled={!data}
-          onClick={() => {
-            onNote(null);
-            setEditing(true);
-          }}
-        >
-          Lập biểu giá mới
-        </Button>
-      </Group>
-      {siteId && data?.source === 'operator' && (
-        <Text size="sm" c="dimmed">
-          Trạm chưa có biểu giá riêng nên đang dùng biểu giá mặc định công ty. Lập biểu giá mới để
-          đặt giá riêng cho trạm.
-        </Text>
-      )}
-      <TariffSchedules
-        data={data}
-        error={error}
-        loading={isFetching}
-        empty={
-          siteId
-            ? 'Trạm chưa có biểu giá riêng và công ty chưa có biểu giá mặc định.'
-            : 'Công ty chưa có biểu giá mặc định. Trạm không có biểu giá riêng chưa bắt đầu sạc được.'
-        }
-      />
-      {editing && data && (
-        <TariffEditor
-          operatorId={operatorId}
-          siteId={siteId || undefined}
-          scopeLabel={scopeLabel}
-          // A site still on the default starts from the default's prices.
-          current={data.upcoming.at(-1) ?? data.current}
-          onCancel={() => setEditing(false)}
-          onDone={(text) => {
-            setEditing(false);
-            onNote({ tone: 'ok', text: `${scopeLabel}: ${text}` });
-          }}
-        />
-      )}
-    </Stack>
-  );
-}
-
-// ---- Promotions --------------------------------------------------------------------------
+import {
+  discountText,
+  personName,
+  pricingError,
+  PROMOTION_STATE,
+  promotionEnded,
+  promotionState,
+  type PromotionState,
+} from './format';
+import { PromotionDialog } from './PromotionDialog';
+import type { PricingScope } from './usePricingScope';
 
 type StatusFilter = '' | PromotionState;
 const STATUS_OPTIONS: readonly (readonly [StatusFilter, string])[] = [
@@ -171,8 +47,8 @@ const STATUS_OPTIONS: readonly (readonly [StatusFilter, string])[] = [
 const isStatus = (v: string | null): v is PromotionState =>
   v === 'running' || v === 'upcoming' || v === 'ended';
 
-/** Rows per page of the promotion list (paged on the server). */
-const PROMOTION_PAGE_SIZE = 10;
+/** Rows per page (paged on the server). */
+export const PROMOTION_PAGE_SIZE = 20;
 
 type Dialog =
   | { kind: 'create' }
@@ -200,6 +76,16 @@ function PromotionDetail({ p, onClose }: { p: Promotion; onClose: () => void }) 
           </dd>
           <dt>Phạm vi</dt>
           <dd>Toàn công ty (mọi trạm)</dd>
+          <dt>Người tạo</dt>
+          <dd>{personName(p.created_by)}</dd>
+          <dt>Sửa lần cuối</dt>
+          <dd>{personName(p.updated_by)}</dd>
+          {p.ended_by && (
+            <>
+              <dt>Người kết thúc sớm</dt>
+              <dd>{p.ended_by.full_name}</dd>
+            </>
+          )}
         </dl>
         <section aria-label="Lịch sử áp dụng">
           <Text fw={600} mb="xs">
@@ -259,16 +145,23 @@ function DeactivateDialog({
   );
 }
 
-function PromotionTab({ operatorId, onNote }: { operatorId: string; onNote: (n: Note) => void }) {
-  const [params, setParam] = useParamSetter();
+export function PromotionList({
+  scope,
+  onNote,
+}: {
+  scope: PricingScope;
+  onNote: (n: Note) => void;
+}) {
+  const [params, setParams] = useSearchParams();
+  const admin = scope.role === 'admin' && !!scope.operatorId;
   const q = params.get('q') ?? '';
   const rawStatus = params.get('status');
   const status: StatusFilter = isStatus(rawStatus) ? rawStatus : '';
   const range: DayRange = [params.get('from'), params.get('to')];
+  const page = Math.max(1, Number(params.get('page')) || 1);
   const filtered = !!(q || status || range[0] || range[1]);
-  const [page, setPage] = useState(1);
-  const { data, error, isLoading } = useAdminPromotionsQuery({
-    operatorId,
+  const { data, error, isLoading } = usePromotionsQuery({
+    ...(scope.operatorId ? { operatorId: scope.operatorId } : {}),
     q: q.trim(),
     state: status,
     ...dayRange(range),
@@ -277,16 +170,23 @@ function PromotionTab({ operatorId, onNote }: { operatorId: string; onNote: (n: 
   });
   const rows = data?.items ?? [];
   const total = data?.total ?? 0;
-  const pages = pageCount(total, PROMOTION_PAGE_SIZE);
-  const reset = () => setPage(1);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const set = (values: Record<string, string | null>, keepPage = false) =>
+    setParams(
+      (p) => {
+        const next = new URLSearchParams(p);
+        for (const [k, v] of Object.entries(values)) {
+          if (v) next.set(k, v);
+          else next.delete(k);
+        }
+        if (!keepPage) next.delete('page');
+        return next;
+      },
+      { replace: true },
+    );
   const open = (d: Dialog) => {
     onNote(null);
     setDialog(d);
-  };
-  const filter = (values: Record<string, string | null>) => {
-    reset();
-    setParam(values);
   };
   const done = (n: Note) => {
     setDialog(null);
@@ -295,41 +195,43 @@ function PromotionTab({ operatorId, onNote }: { operatorId: string; onNote: (n: 
 
   return (
     <Stack gap="md">
-      <Group justify="space-between" align="end">
-        <Text size="sm" c="dimmed">
-          Khuyến mãi áp dụng cho toàn công ty. Đơn vị vận hành chỉ xem. Mã khuyến mãi chưa được áp
-          dụng khi tính tiền phiên sạc.
-        </Text>
-        <Button
-          type="button"
-          leftSection={<IconPlus size={16} aria-hidden="true" />}
-          onClick={() => open({ kind: 'create' })}
-        >
-          Tạo khuyến mãi
-        </Button>
-      </Group>
+      <Text size="sm" c="dimmed">
+        Khuyến mãi áp dụng cho toàn công ty (mọi trạm).{' '}
+        {admin ? 'Đơn vị vận hành chỉ xem.' : 'Quản trị viên tạo, sửa và ngừng khuyến mãi.'} Mã
+        khuyến mãi chưa được áp dụng khi tính tiền phiên sạc.
+      </Text>
       <FilterBar>
         <SearchInput
           label="Tìm mã"
           value={q}
           placeholder="VD: TET2027"
-          onChange={(v) => filter({ q: v })}
+          onChange={(v) => set({ q: v })}
         />
         <SelectFilter
           label="Trạng thái"
           value={status}
           options={STATUS_OPTIONS}
-          onChange={(v) => filter({ status: v })}
+          onChange={(v) => set({ status: v })}
         />
         <DateRangeFilter
           label="Hiệu lực trong khoảng"
           value={range}
-          onChange={([from, to]) => filter({ from, to })}
+          onChange={([from, to]) => set({ from, to })}
         />
         <ClearFiltersButton
           active={filtered}
-          onClear={() => filter({ q: null, status: null, from: null, to: null })}
+          onClear={() => set({ q: null, status: null, from: null, to: null })}
         />
+        {admin && (
+          <Button
+            type="button"
+            ml="auto"
+            leftSection={<IconPlus size={16} aria-hidden="true" />}
+            onClick={() => open({ kind: 'create' })}
+          >
+            Tạo khuyến mãi
+          </Button>
+        )}
       </FilterBar>
       {isLoading ? (
         <Loader size="sm" aria-label="Đang tải…" />
@@ -341,7 +243,8 @@ function PromotionTab({ operatorId, onNote }: { operatorId: string; onNote: (n: 
         </EmptyState>
       ) : (
         <DataTable
-          minWidth={860}
+          label="Danh sách khuyến mãi"
+          minWidth={1040}
           footer={
             total > PROMOTION_PAGE_SIZE ? (
               <Pager
@@ -350,8 +253,8 @@ function PromotionTab({ operatorId, onNote }: { operatorId: string; onNote: (n: 
                 last={(page - 1) * PROMOTION_PAGE_SIZE + rows.length}
                 total={total}
                 page={page}
-                pages={pages}
-                onPage={setPage}
+                pages={pageCount(total, PROMOTION_PAGE_SIZE)}
+                onPage={(p) => set({ page: p > 1 ? String(p) : null }, true)}
               />
             ) : undefined
           }
@@ -362,6 +265,8 @@ function PromotionTab({ operatorId, onNote }: { operatorId: string; onNote: (n: 
               <Table.Th scope="col">Giảm</Table.Th>
               <Table.Th scope="col">Thời gian</Table.Th>
               <Table.Th scope="col">Trạng thái</Table.Th>
+              <Table.Th scope="col">Người tạo</Table.Th>
+              <Table.Th scope="col">Người kết thúc</Table.Th>
               <Table.Th scope="col">Thao tác</Table.Th>
             </Table.Tr>
           </Table.Thead>
@@ -370,7 +275,11 @@ function PromotionTab({ operatorId, onNote }: { operatorId: string; onNote: (n: 
               const [label, tone] = PROMOTION_STATE[promotionState(p)];
               const ended = promotionEnded(p);
               return (
-                <Table.Tr key={p.id} aria-label={`Khuyến mãi ${p.promotion_code}`}>
+                <Table.Tr
+                  key={p.id}
+                  aria-label={`Khuyến mãi ${p.promotion_code}`}
+                  data-tone={ended ? 'muted' : undefined}
+                >
                   <Table.Td className="cell-title">{p.promotion_code}</Table.Td>
                   <Table.Td className="nowrap">{discountText(p)}</Table.Td>
                   <Table.Td className="small">
@@ -379,6 +288,8 @@ function PromotionTab({ operatorId, onNote }: { operatorId: string; onNote: (n: 
                   <Table.Td>
                     <StatusBadge tone={tone}>{label}</StatusBadge>
                   </Table.Td>
+                  <Table.Td>{personName(p.created_by)}</Table.Td>
+                  <Table.Td>{p.ended_by ? p.ended_by.full_name : '—'}</Table.Td>
                   <Table.Td>
                     <Group gap="xs" wrap="nowrap">
                       <Button
@@ -389,7 +300,7 @@ function PromotionTab({ operatorId, onNote }: { operatorId: string; onNote: (n: 
                       >
                         Chi tiết
                       </Button>
-                      {!ended && (
+                      {admin && !ended && (
                         <>
                           <Button
                             type="button"
@@ -418,18 +329,18 @@ function PromotionTab({ operatorId, onNote }: { operatorId: string; onNote: (n: 
           </Table.Tbody>
         </DataTable>
       )}
-      {(dialog?.kind === 'create' || dialog?.kind === 'edit') && (
+      {admin && (dialog?.kind === 'create' || dialog?.kind === 'edit') && (
         <PromotionDialog
           key={dialog.kind === 'edit' ? dialog.promotion.id : 'create'}
-          operatorId={operatorId}
+          operatorId={scope.operatorId!}
           {...(dialog.kind === 'edit' ? { promotion: dialog.promotion } : {})}
           onCancel={() => setDialog(null)}
           onDone={(text) => done({ tone: 'ok', text })}
         />
       )}
-      {dialog?.kind === 'deactivate' && (
+      {admin && dialog?.kind === 'deactivate' && (
         <DeactivateDialog
-          operatorId={operatorId}
+          operatorId={scope.operatorId!}
           p={dialog.promotion}
           onCancel={() => setDialog(null)}
           onDone={done}
@@ -439,41 +350,5 @@ function PromotionTab({ operatorId, onNote }: { operatorId: string; onNote: (n: 
         <PromotionDetail p={dialog.promotion} onClose={() => setDialog(null)} />
       )}
     </Stack>
-  );
-}
-
-export function AdminPricingPage() {
-  const { operator, isLoading, missing } = useSoleOperator();
-  const [note, setNote] = useState<Note>(null);
-  return (
-    <>
-      <PageHeader
-        crumbs={[{ label: 'Giá & khuyến mãi' }]}
-        title="Giá & khuyến mãi"
-        subtitle="Biểu giá mặc định của công ty, biểu giá riêng từng trạm và khuyến mãi toàn công ty."
-      />
-      {note && <Notice tone={note.tone}>{note.text}</Notice>}
-      {isLoading ? (
-        <Loader size="sm" aria-label="Đang tải…" />
-      ) : missing || !operator ? (
-        <Notice tone="warn">Chưa có đơn vị vận hành đang hoạt động để đặt giá.</Notice>
-      ) : (
-        <DetailTabs
-          label="Mục"
-          tabs={[
-            {
-              value: 'tariffs',
-              label: 'Biểu giá',
-              content: <TariffTab operatorId={operator.id} onNote={setNote} />,
-            },
-            {
-              value: 'promotions',
-              label: 'Khuyến mãi',
-              content: <PromotionTab operatorId={operator.id} onNote={setNote} />,
-            },
-          ]}
-        />
-      )}
-    </>
   );
 }

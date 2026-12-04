@@ -1,6 +1,7 @@
 /**
  * Body of a station page, shared by the operator (FE-07) and admin (T173) station pages: the
- * header with how many charge points are connected, the "Thông tin" tile, the station's charge
+ * header with how many charge points are connected, the "Thông tin" tile, the "Giá & khuyến mãi"
+ * tile (T210c: the price in force and the running promotions), the station's charge
  * points with live status and guns (each row links to the charge point's page when the caller
  * has one), and the station's revenue for a period (RevenueReportView, this station only). The
  * admin rows also show open faults. The pages fetch the data and pass it in.
@@ -13,6 +14,7 @@ import type { RevenueScope } from '../../core/api/api';
 import { CountBadge } from '../../components/CountBadge';
 import { ConnectorList, isOffline, OnlineCell } from '../chargePoints/ConnectorList';
 import { LIFECYCLE, useNow } from '../chargePoints/format';
+import { StationPricingCard } from '../pricing/StationPricingCard';
 import { RevenueReportView } from '../revenue/RevenueReportView';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { PageHeader, Section } from '../../ui/PageHeader';
@@ -65,6 +67,7 @@ export function StationView({
           site={site}
           extra={[['Trụ sạc', `${online} đang kết nối · ${chargePoints.length} tổng`], ...infoRows]}
         />
+        <StationPricingCard role={scope} siteId={siteId} />
       </SimpleGrid>
       <Section label="Trụ sạc của trạm">
         {chargePoints.length === 0 ? (

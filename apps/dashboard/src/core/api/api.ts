@@ -113,8 +113,12 @@ import type {
   UpdateUserRequest,
   UserAccount,
   UserQuery,
-  TariffScheduleRequest,
-  TariffScheduleView,
+  TariffBoard,
+  TariffPlanCreate,
+  TariffPlanDetail,
+  TariffPlanPage,
+  TariffPlanPatch,
+  TariffPlanQuery,
   TransactionPage,
   TransactionQuery,
   UpdateRfidCardRequest,
@@ -529,46 +533,81 @@ export const api = createApi({
       }),
       invalidatesTags: ['ChargePoint', 'ConnectorHistory'],
     }),
-    // Screen 24 (FE-06, UC-OPS-06/07): the Operator's tariff schedule and promotions.
-    operatorTariffs: b.query<TariffScheduleView, string | void>({
-      query: (siteId) => ({
-        url: 'operator/v1/tariffs',
-        ...(siteId ? { params: { site_id: siteId } } : {}),
+    // T210c "Bảng giá & khuyến mãi": named tariff plans and promotions. `operatorId` set = the
+    // Admin route of that Operator (company default + every site); absent = the Operator account's
+    // own route (its site, and the default read-only).
+    tariffPlans: b.query<TariffPlanPage, TariffPlanQuery & { operatorId?: string }>({
+      query: ({ operatorId, ...params }) => ({
+        url: `${pricingBase(operatorId)}/tariff-plans`,
+        params: definedParams(params),
       }),
       providesTags: ['Tariff'],
     }),
-    operatorPromotions: b.query<PromotionPage, void>({
-      query: () => 'operator/v1/promotions?page_size=100',
-      providesTags: ['Promotion'],
+    tariffPlan: b.query<TariffPlanDetail, { operatorId?: string; id: string }>({
+      query: ({ operatorId, id }) => `${pricingBase(operatorId)}/tariff-plans/${id}`,
+      providesTags: ['Tariff'],
     }),
-    // T209/T210 (BR-P58): prices are written by the Admin only, under the Operator's admin path.
-    // An Operator account writes its own site's tariff (operatorId absent → operator/v1 route).
-    adminTariffs: b.query<TariffScheduleView, { operatorId: string; siteId?: string }>({
+    tariffBoard: b.query<TariffBoard, { operatorId?: string; siteId?: string }>({
       query: ({ operatorId, siteId }) => ({
-        url: `admin/v1/operators/${operatorId}/tariffs`,
+        url: `${pricingBase(operatorId)}/tariff-plans/current`,
         ...(siteId ? { params: { site_id: siteId } } : {}),
       }),
       providesTags: ['Tariff'],
     }),
-    putTariffs: b.mutation<
-      TariffScheduleView,
-      TariffScheduleRequest & { siteId?: string; operatorId?: string }
-    >({
-      query: ({ siteId, operatorId, ...body }) => ({
-        url: operatorId ? `admin/v1/operators/${operatorId}/tariffs` : 'operator/v1/tariffs',
-        method: 'PUT',
+    createTariffPlan: b.mutation<TariffPlanDetail, TariffPlanCreate & { operatorId?: string }>({
+      query: ({ operatorId, ...body }) => ({
+        url: `${pricingBase(operatorId)}/tariff-plans`,
+        method: 'POST',
         body,
-        ...(siteId ? { params: { site_id: siteId } } : {}),
       }),
       invalidatesTags: ['Tariff'],
     }),
-    // T210 review: filters and paging run on the server, so every promotion is reachable.
-    adminPromotions: b.query<PromotionPage, AdminPromotionQuery>({
+    updateTariffPlan: b.mutation<
+      TariffPlanDetail,
+      TariffPlanPatch & { operatorId?: string; id: string }
+    >({
+      query: ({ operatorId, id, ...body }) => ({
+        url: `${pricingBase(operatorId)}/tariff-plans/${id}`,
+        method: 'PATCH',
+        body,
+      }),
+      invalidatesTags: ['Tariff'],
+    }),
+    deleteTariffPlan: b.mutation<null, { operatorId?: string; id: string }>({
+      query: ({ operatorId, id }) => ({
+        url: `${pricingBase(operatorId)}/tariff-plans/${id}`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: ['Tariff'],
+    }),
+    activateTariffPlan: b.mutation<
+      TariffPlanDetail,
+      { operatorId?: string; id: string; effective_from: string }
+    >({
+      query: ({ operatorId, id, effective_from }) => ({
+        url: `${pricingBase(operatorId)}/tariff-plans/${id}/activate`,
+        method: 'POST',
+        body: { effective_from },
+      }),
+      invalidatesTags: ['Tariff'],
+    }),
+    useDefaultTariff: b.mutation<
+      TariffBoard,
+      { operatorId?: string; siteId?: string; effective_from: string }
+    >({
+      query: ({ operatorId, siteId, effective_from }) => ({
+        url: `${pricingBase(operatorId)}/tariff-plans/use-default`,
+        method: 'POST',
+        body: { effective_from, ...(siteId ? { site_id: siteId } : {}) },
+      }),
+      invalidatesTags: ['Tariff'],
+    }),
+    // T210 review: filters and paging run on the server, so every promotion is reachable. The
+    // Operator route reads (T209); writes are the Admin's.
+    promotions: b.query<PromotionPage, PromotionQuery>({
       query: ({ operatorId, ...params }) => ({
-        url: `admin/v1/operators/${operatorId}/promotions`,
-        params: Object.fromEntries(
-          Object.entries(params).filter(([, v]) => v !== undefined && v !== ''),
-        ),
+        url: `${pricingBase(operatorId)}/promotions`,
+        params: definedParams(params),
       }),
       providesTags: ['Promotion'],
     }),
@@ -1239,11 +1278,16 @@ export const {
   useConnectorAdminEventsQuery,
   useConnectorFaultReportsQuery,
   useSetConnectorOperationMutation,
-  useOperatorTariffsQuery,
-  usePutTariffsMutation,
-  useOperatorPromotionsQuery,
-  useAdminTariffsQuery,
-  useAdminPromotionsQuery,
+  useTariffPlansQuery,
+  useTariffPlanQuery,
+  useLazyTariffPlanQuery,
+  useTariffBoardQuery,
+  useCreateTariffPlanMutation,
+  useUpdateTariffPlanMutation,
+  useDeleteTariffPlanMutation,
+  useActivateTariffPlanMutation,
+  useUseDefaultTariffMutation,
+  usePromotionsQuery,
   useCreatePromotionMutation,
   useUpdatePromotionMutation,
   useDeactivatePromotionMutation,
@@ -1328,6 +1372,21 @@ export const {
   useCreateVehicleModelMutation,
   useUpdateVehicleModelMutation,
 } = api;
+
+/** T210c: the Admin route of an Operator, or the Operator account's own route. */
+function pricingBase(operatorId?: string) {
+  return operatorId ? `admin/v1/operators/${operatorId}` : 'operator/v1';
+}
+
+/** Query parameters without the empty ones. */
+function definedParams(params: Record<string, unknown>) {
+  return Object.fromEntries(
+    Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''),
+  ) as Record<string, string | number>;
+}
+
+/** Promotions query on either route (T210c: the Operator filters too). */
+export type PromotionQuery = Omit<AdminPromotionQuery, 'operatorId'> & { operatorId?: string };
 
 export type RevenueScope = 'operator' | 'admin';
 
