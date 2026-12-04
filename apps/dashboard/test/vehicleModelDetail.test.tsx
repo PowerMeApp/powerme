@@ -88,7 +88,7 @@ it('mapping edit sends only power and holds errors inside delete confirmation', 
   await user.click(await screen.findByRole('tab', { name: 'Loại súng' }));
   await user.click(await screen.findByRole('button', { name: 'Sửa' }));
   const dialog = within(screen.getByRole('dialog'));
-  expect(dialog.getByRole('textbox', { name: 'Loại súng' })).toBeDisabled();
+  expect(dialog.getByLabelText('Loại súng')).toBeDisabled();
   await user.click(dialog.getByRole('button', { name: 'Lưu thay đổi' }));
   await waitFor(() =>
     expect(
