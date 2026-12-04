@@ -249,6 +249,12 @@ export function AppShell() {
                   label="Ngoại lệ thanh toán"
                   onNavigate={close}
                 />
+                <Item
+                  to="/admin/payments"
+                  icon="cash"
+                  label="Giao dịch thanh toán"
+                  onNavigate={close}
+                />
               </>
             )}
             {admin && (

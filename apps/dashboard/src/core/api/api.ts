@@ -24,6 +24,17 @@ import type {
   CustomerTopUp,
   CustomerVehicle,
   UserStatusEvent,
+  CreditAdjustment,
+  CreditAdjustmentListQuery,
+  CreditAdjustmentPage,
+  CreditAdjustmentRequest,
+  PaymentLedgerEntry,
+  PaymentLedgerQuery,
+  PaymentRefund,
+  PaymentRefundsQuery,
+  PaymentTopUp,
+  PaymentTopUpDetail,
+  PaymentTopUpsQuery,
   ChargePointLifecycleResult,
   AddSiteChargePointsRequest,
   CreditCorrectionRequest,
@@ -988,6 +999,58 @@ export const api = createApi({
       query: (id) => ({ url: `admin/v1/billing/refunds/${id}/redo`, method: 'POST' }),
       invalidatesTags: ['Billing', 'AdminSummary'],
     }),
+    // T233: manual credit adjustment (contract §3.9b). The key is generated once per opened dialog,
+    // so a retry after a network error resends the same key. 201 = posted, 202 = waiting for
+    // another Admin (the CSMS decides by its threshold).
+    createCreditAdjustment: b.mutation<
+      { status: 201 | 202; adjustment: CreditAdjustment },
+      { userId: string; idempotencyKey: string } & CreditAdjustmentRequest
+    >({
+      query: ({ userId, idempotencyKey, ...body }) => ({
+        url: `admin/v1/users/${userId}/credit-adjustments`,
+        method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey },
+        body,
+      }),
+      transformResponse: (adjustment: CreditAdjustment, meta) => ({
+        status: (meta as { response?: Response } | undefined)?.response?.status === 202 ? 202 : 201,
+        adjustment,
+      }),
+      invalidatesTags: ['Billing', 'Customer'],
+    }),
+    creditAdjustments: b.query<CreditAdjustmentPage, CreditAdjustmentListQuery>({
+      query: (q) => `admin/v1/credit-adjustments?${pageSearch(q)}`,
+      providesTags: ['Billing'],
+    }),
+    approveCreditAdjustment: b.mutation<CreditAdjustment, string>({
+      query: (id) => ({ url: `admin/v1/credit-adjustments/${id}/approve`, method: 'POST' }),
+      invalidatesTags: ['Billing', 'Customer', 'AdminSummary'],
+    }),
+    rejectCreditAdjustment: b.mutation<CreditAdjustment, { id: string; note: string }>({
+      query: ({ id, note }) => ({
+        url: `admin/v1/credit-adjustments/${id}/reject`,
+        method: 'POST',
+        body: { note },
+      }),
+      invalidatesTags: ['Billing', 'Customer', 'AdminSummary'],
+    }),
+    // T233 "Giao dịch thanh toán": every filter goes to the CSMS, which pages (newest first).
+    paymentTopUps: b.query<CustomerPage<PaymentTopUp>, PaymentTopUpsQuery>({
+      query: (q) => `admin/v1/billing/top-ups?${pageSearch(q)}`,
+      providesTags: ['Billing'],
+    }),
+    paymentRefunds: b.query<CustomerPage<PaymentRefund>, PaymentRefundsQuery>({
+      query: (q) => `admin/v1/billing/refunds/all?${pageSearch(q)}`,
+      providesTags: ['Billing'],
+    }),
+    paymentLedger: b.query<CustomerPage<PaymentLedgerEntry>, PaymentLedgerQuery>({
+      query: (q) => `admin/v1/billing/ledger?${pageSearch(q)}`,
+      providesTags: ['Billing'],
+    }),
+    paymentTopUp: b.query<PaymentTopUpDetail, string>({
+      query: (id) => `admin/v1/billing/top-ups/${id}`,
+      providesTags: ['Billing'],
+    }),
     // QA-24: vehicle model catalog and where each spec comes from (all models, hidden ones too).
     adminVehicleModels: b.query<VehicleModelPage<AdminVehicleModel>, string | void>({
       query: (query) => 'admin/v1/vehicle-models' + (query ? '?' + query : ''),
@@ -1173,6 +1236,14 @@ export const {
   useConfirmRefundMutation,
   useFailRefundMutation,
   useRedoRefundMutation,
+  useCreateCreditAdjustmentMutation,
+  useCreditAdjustmentsQuery,
+  useApproveCreditAdjustmentMutation,
+  useRejectCreditAdjustmentMutation,
+  usePaymentTopUpsQuery,
+  usePaymentRefundsQuery,
+  usePaymentLedgerQuery,
+  usePaymentTopUpQuery,
   useAdminUsersQuery,
   useOperatorAccountsQuery,
   useLazyAdminUserQuery,
@@ -1228,6 +1299,14 @@ export function revenueSearch(q: RevenueQuery): string {
   const p = new URLSearchParams({ from: q.from, to: q.to, group_by: q.group_by });
   if (q.site_id) p.set('site_id', q.site_id);
   if (q.operator_id) p.set('operator_id', q.operator_id);
+  return p.toString();
+}
+
+/** Query string of a T233 list: only the filters that are set, in the order given. */
+function pageSearch(q: object): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q))
+    if (v !== undefined && v !== null && v !== '') p.set(k, String(v));
   return p.toString();
 }
 

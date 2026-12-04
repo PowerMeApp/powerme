@@ -46,6 +46,7 @@ export function HistoryTable({
   loading,
   error,
   actorLabel = 'Người thực hiện',
+  reasonLabel = 'Lý do',
 }: {
   /** Accessible name, e.g. "Lịch sử trạng thái trạm". */
   label: string;
@@ -55,6 +56,8 @@ export function HistoryTable({
   /** Error text to show instead of the table. */
   error?: string | undefined;
   actorLabel?: string;
+  /** Header of the last column (e.g. "Nguồn" for payment status events). */
+  reasonLabel?: string;
 }) {
   const [range, setRange] = useState<DayRange>(NO_RANGE);
   const [state, setState] = useState('');
@@ -106,7 +109,7 @@ export function HistoryTable({
               <Table.Th scope="col">Thời điểm</Table.Th>
               <Table.Th scope="col">Thay đổi</Table.Th>
               <Table.Th scope="col">{actorLabel}</Table.Th>
-              <Table.Th scope="col">Lý do</Table.Th>
+              <Table.Th scope="col">{reasonLabel}</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
