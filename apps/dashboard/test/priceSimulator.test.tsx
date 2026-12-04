@@ -173,6 +173,33 @@ describe('T234 Giả lập giá (admin)', () => {
     ).toBe(false);
   });
 
+  it('giải thích công thức và hiển thị nguồn của đúng bảng giá mẫu được chọn', async () => {
+    const { user } = setup();
+    const methodology = within(screen.getByRole('region', { name: 'Công thức và nguồn' }));
+    expect(methodology.getByText(/cộng các phần trước khi làm tròn/)).toBeInTheDocument();
+    expect(methodology.queryByRole('list', { name: 'Nguồn bảng giá mẫu đã chọn' })).toBeNull();
+
+    const template = await screen.findByRole('checkbox', {
+      name: /EU — đồng giá \+ phí theo phút/,
+    });
+    await user.click(template);
+    expect(
+      methodology.getByRole('link', { name: 'EU — đồng giá + phí theo phút' }),
+    ).toHaveAttribute('href', catalog.templates[1]!.source);
+    await user.click(template);
+    expect(methodology.queryByRole('list', { name: 'Nguồn bảng giá mẫu đã chọn' })).toBeNull();
+
+    await user.click(methodology.getByText('Mô hình chi phí Việt Nam (tham chiếu nghiên cứu)'));
+    expect(methodology.getByRole('link', { name: /Quyết định 963/ })).toHaveAttribute(
+      'href',
+      expect.stringContaining('963QD-BCT'),
+    );
+    expect(methodology.getByRole('link', { name: /Borlaug/ })).toHaveAttribute(
+      'href',
+      'https://doi.org/10.1016/j.adapen.2025.100257',
+    );
+  });
+
   it('phiên đã quyết toán + mẫu + trạm của phiên: gửi đúng body, hiển thị đúng số API trả', async () => {
     const { seen, user } = setup();
     // Chỉ phiên đã có khoản trừ (đã quyết toán) được liệt kê.

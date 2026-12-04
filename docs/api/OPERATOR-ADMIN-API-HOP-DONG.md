@@ -1683,6 +1683,11 @@ then ID descending, with status/payment_mode/charge_point_id/connector_id/from/t
 Default page_size 50, maximum 100, page 1–100000; totals are not capped at 500.
 Explicit `queue=unattributed|review` preserves the existing decision projection, 500-row ceiling,
 and accepts only queue/page/page_size (combining general filters with queue is 400).
+T223 (03/12/2026): each general row also has `needs_action` (`assign` = the unattributed queue rule,
+`resolve` = `review`; empty = nothing to decide) and `not_assignable_reason` (as in the queue), and
+`needs_action=true` keeps only those rows (any other value → 400). `GET /operator/v1/sessions/{id}`
+returns the same two fields, so the session page shows only the decisions still open. The dashboard shows one
+"Phiên sạc" table with these labels and actions; `/operator/session-queue` redirects to it.
 Admin: q/status/site_id/charge_point_id/connector_id/driver_id/payment_mode/from/to/page/page_size;
 page_size defaults/maxes at 50 and page max is 10000. No operator_id filter.
 
