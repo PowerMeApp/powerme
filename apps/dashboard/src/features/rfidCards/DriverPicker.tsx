@@ -54,7 +54,7 @@ export function DriverPicker({
           </span>
         </>
       )}
-      placeholder="Tên, email hoặc số điện thoại"
+      placeholder="Email / SĐT / biển số / UID đầy đủ, hoặc một phần họ tên"
       emptyText="Không có tài xế đang hoạt động nào khớp."
       resultsLabel="Kết quả tìm tài xế"
     />
