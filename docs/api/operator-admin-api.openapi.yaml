@@ -4881,18 +4881,36 @@ paths:
       x-owner: Khang (T228)
       x-refs: [UC-ADM-01]
       summary: Sổ cái credit của một tài xế (như app thấy), mới nhất trước
-      description: Chỉ tài xế; id không có hoặc là staff / admin → 404 `not_found`.
+      description: |
+        Chỉ tài xế; id không có hoặc là staff / admin → 404 `not_found`. T233b: lọc tuỳ chọn
+        `transaction_type`, `from`, `to` giống hệt Driver API `GET /credit/transactions` (cùng hàm).
       parameters:
         - $ref: '#/components/parameters/userId'
         - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/pageSize'
+        - name: transaction_type
+          in: query
+          description: T233b, tuỳ chọn
+          schema: { type: string, enum: [top_up, session_debit, refund, adjustment, reservation_fee] }
+        - name: from
+          in: query
+          description: T233b, tuỳ chọn. Ngày giờ Việt Nam `YYYY-MM-DD` (từ 00:00)
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: T233b, tuỳ chọn. Ngày giờ Việt Nam `YYYY-MM-DD` (hết ngày); from ≤ to, tối đa 366 ngày
+          schema: { type: string, format: date }
       responses:
         '200':
           description: Trang sổ cái
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CustomerCreditTransactionPage' }
-        '400': { $ref: '#/components/responses/BadRequest' }
+        '400':
+          description: '`invalid_input` (tham số lạ / lặp / sai giá trị) · `invalid_period` (from > to, quá 366 ngày)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -5709,6 +5727,10 @@ paths:
       x-refs: [FR-07, BR-P54]
       summary: Màn Giao dịch thanh toán — tab Sổ cái (credit_transactions toàn hệ thống)
       parameters:
+        - name: driver_id
+          in: query
+          description: T233b. Một tài xế; sai dạng → 400, không có tài xế → trang rỗng (không 404)
+          schema: { $ref: '#/components/schemas/Id' }
         - name: transaction_type
           in: query
           schema: { type: string, enum: [top_up, session_debit, refund, adjustment, reservation_fee] }

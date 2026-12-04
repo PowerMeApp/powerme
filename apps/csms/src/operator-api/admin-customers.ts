@@ -9,11 +9,14 @@
  *   GET /users/{id}/status-events        → account status history (T228), any role
  * The first six are for drivers only: unknown id, or a staff / admin account → 404 `not_found`.
  * Query: `page` (1–10000), `page_size` (1–100, default 50), each at most once; anything else → 400.
+ * T233b: `credit-transactions` also takes `transaction_type`, `from`, `to` (VN dates, same rules as
+ * `GET /billing/ledger` and the Driver API: `billing/ledger-filter.ts`).
  * Every list is `{items,total,page,page_size}`, newest first. The driver's sessions are
  * `GET /admin/v1/sessions?driver_id=` (T222), not here.
  */
 import { LoyaltyLedgerCorrupt } from '../billing/billing-errors.js';
 import type { LoyaltyService } from '../billing/loyalty.service.js';
+import { parseCreditTransactionFilter } from '../billing/ledger-filter.js';
 import { listTopUps } from '../billing/payments.query.js';
 import { isDatabaseId } from '../db/database-id.js';
 import type { Db } from '../db/db.module.js';
@@ -41,10 +44,13 @@ export interface CustomerRoute {
   userId: string;
   page: number;
   pageSize: number;
+  /** `credit-transactions` only: the validated ledger filter keys, as given. */
+  filter?: Record<string, string>;
 }
 
 const PATH = /^\/users\/([1-9][0-9]{0,18})\/([a-z-]+)$/;
 const KEYS = ['page', 'page_size'];
+const LEDGER_KEYS = ['transaction_type', 'from', 'to'];
 
 /** `rest` = path after /api/admin/v1; null if it is another route. Checks the query (400). */
 export function matchCustomerRoute(rest: string, query: URLSearchParams): CustomerRoute | null {
@@ -52,16 +58,25 @@ export function matchCustomerRoute(rest: string, query: URLSearchParams): Custom
   if (!m || !(VIEWS as readonly string[]).includes(m[2]!)) return null;
   if (!isDatabaseId(m[1])) throw new AuthError(404, 'not_found');
   const keys = [...query.keys()];
+  const allowed = m[2] === 'credit-transactions' ? [...KEYS, ...LEDGER_KEYS] : KEYS;
   const page = intParam(query.get('page'), 1);
   const pageSize = intParam(query.get('page_size'), DEFAULT_PAGE_SIZE);
   if (
-    keys.some((k) => !KEYS.includes(k)) ||
+    keys.some((k) => !allowed.includes(k)) ||
     new Set(keys).size !== keys.length ||
     !(page >= 1 && page <= MAX_PAGE) ||
     !(pageSize >= 1 && pageSize <= MAX_PAGE_SIZE)
   )
     throw new AuthError(400, 'invalid_input');
-  return { view: m[2] as CustomerView, userId: m[1]!, page, pageSize };
+  const route: CustomerRoute = { view: m[2] as CustomerView, userId: m[1]!, page, pageSize };
+  if (m[2] === 'credit-transactions') {
+    const parsed = parseCreditTransactionFilter(query);
+    if (!parsed.ok) throw new AuthError(400, parsed.code);
+    route.filter = Object.fromEntries(
+      LEDGER_KEYS.flatMap((k) => (query.has(k) ? [[k, query.get(k)!]] : [])),
+    );
+  }
+  return route;
 }
 
 interface Reply {
@@ -101,7 +116,11 @@ export async function runCustomerRoute(
         body: await creditTransactions(
           db,
           r.userId,
-          new URLSearchParams({ page: String(r.page), page_size: String(r.pageSize) }),
+          new URLSearchParams({
+            ...r.filter,
+            page: String(r.page),
+            page_size: String(r.pageSize),
+          }),
         ),
       };
     case 'rfid-cards':

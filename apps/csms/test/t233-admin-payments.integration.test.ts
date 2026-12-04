@@ -531,4 +531,116 @@ describeDb('T233 màn Giao dịch thanh toán: GET /admin/v1/billing/…', () =>
       ).toBe(409);
     });
   });
+
+  describe('lọc sổ cái tài xế (T233b)', () => {
+    let d: { id: string; access: string; account: number };
+    let e: { id: string; access: string; account: number };
+    /** Một dòng sổ qua `CreditLedgerService.post`, rồi đặt `created_at` (fixture) để thử biên ngày VN. */
+    async function entry(
+      who: { account: number },
+      at: string,
+      type: 'top_up' | 'adjustment',
+      amount: number,
+    ) {
+      let ref: Record<string, unknown> = { adjustmentReason: 'manual' };
+      if (type === 'top_up') {
+        const id = await topUp(`L${Object.keys(t).length}`, who.account, {
+          at,
+          status: 'credited',
+          amount,
+          txn: String(7_500 + Object.keys(t).length),
+        });
+        ref = { topUpId: Number(id) };
+      }
+      const row = await h.ledger.post(db.$client, who.account, type, amount, ref as never);
+      await q('UPDATE credit_transactions SET created_at = $2 WHERE id = $1', [row.id, at]);
+    }
+    const amounts = (body: any) => body.items.map((x: any) => x.amount_vnd);
+
+    beforeAll(async () => {
+      for (const key of ['d', 'e'] as const) {
+        const x = await h.registerDriver();
+        const { creditAccountId } = await h.ledger.ensureAccounts(Number(x.id));
+        if (key === 'd') d = { ...x, account: creditAccountId };
+        else e = { ...x, account: creditAccountId };
+      }
+      // d: 23:59 ngày 09/10 VN, 00:00 ngày 10/10 VN, chiều 10/10 VN; e: một dòng ngày 10/10.
+      await entry(d, '2026-10-09T16:59:00Z', 'top_up', 100_000);
+      await entry(d, '2026-10-09T17:00:00Z', 'top_up', 50_000);
+      await entry(d, '2026-10-10T08:00:00Z', 'adjustment', -20_000);
+      await entry(e, '2026-10-10T03:00:00Z', 'top_up', 70_000);
+    });
+
+    /** Cùng bộ ca cho hai route dùng chung `creditTransactions`. */
+    const cases = (call: (qs: string) => Promise<{ status: number; body: any }>) => async () => {
+      expect(amounts((await call('')).body)).toEqual([-20_000, 50_000, 100_000]);
+      expect(amounts((await call('?from=2026-10-10&to=2026-10-10')).body)).toEqual([
+        -20_000, 50_000,
+      ]);
+      expect(amounts((await call('?to=2026-10-09')).body)).toEqual([100_000]);
+      expect(amounts((await call('?transaction_type=top_up&from=2026-10-10')).body)).toEqual([
+        50_000,
+      ]);
+      expect((await call('?transaction_type=refund')).body).toMatchObject({ items: [], total: 0 });
+      // Nhánh đếm khi trang rỗng cũng áp bộ lọc.
+      const page2 = (await call('?from=2026-10-10&page=2&page_size=1')).body;
+      expect(page2).toMatchObject({ total: 2, page: 2, page_size: 1 });
+      expect(amounts(page2)).toEqual([50_000]);
+      expect((await call('?from=2026-10-10&page=9&page_size=1')).body).toMatchObject({
+        items: [],
+        total: 2,
+      });
+      for (const [qs, code] of [
+        ['?transaction_type=manual', 'invalid_input'],
+        ['?transaction_type=top_up&transaction_type=refund', 'invalid_input'],
+        ['?from=2026-13-01', 'invalid_input'],
+        ['?to=10-10-2026', 'invalid_input'],
+        ['?from=2026-10-11&to=2026-10-10', 'invalid_period'],
+        ['?from=2025-10-01&to=2026-10-10', 'invalid_period'],
+        ['?driver_id=1', 'invalid_input'],
+      ] as const) {
+        const res = await call(qs);
+        expect([qs, res.status, res.body.error]).toEqual([qs, 400, code]);
+      }
+    };
+
+    it(
+      'T233-44 Driver API GET /credit/transactions: lọc loại / ngày VN (biên 00:00), không lẫn tài xế khác, 400',
+      cases((qs) => h.driverCall(`/credit/transactions${qs}`, d.access)),
+    );
+
+    it(
+      'T233-45 Admin GET /users/{id}/credit-transactions: lọc giống hệt Driver API',
+      cases((qs) => get(`/users/${d.id}/credit-transactions${qs}`)),
+    );
+
+    it('T233-45b không truyền bộ lọc → như cũ; view khác vẫn không nhận khoá lọc', async () => {
+      expect(amounts((await h.driverCall('/credit/transactions', e.access)).body)).toEqual([
+        70_000,
+      ]);
+      expect((await get(`/users/${d.id}/top-ups?transaction_type=top_up`)).status).toBe(400);
+      expect((await get(`/users/${d.id}/refunds?from=2026-10-10`)).status).toBe(400);
+    });
+
+    it('T233-46 GET /billing/ledger?driver_id=: chỉ dòng của tài xế đó, kết hợp loại / ngày; id sai 400, không có → rỗng', async () => {
+      const all = (await get(`/billing/ledger?driver_id=${d.id}`)).body;
+      expect(amounts(all)).toEqual([-20_000, 50_000, 100_000]);
+      expect(all.items.every((x: any) => x.driver.driver_id === d.id)).toBe(true);
+      expect(
+        amounts(
+          (await get(`/billing/ledger?driver_id=${d.id}&transaction_type=top_up&from=2026-10-10`))
+            .body,
+        ),
+      ).toEqual([50_000]);
+      expect(amounts((await get(`/billing/ledger?driver_id=${e.id}&to=2026-10-10`)).body)).toEqual([
+        70_000,
+      ]);
+      expect((await get('/billing/ledger?driver_id=987654321')).body).toMatchObject({
+        items: [],
+        total: 0,
+      });
+      for (const qs of ['driver_id=abc', 'driver_id=0', `driver_id=${d.id}&driver_id=${e.id}`])
+        expect((await get(`/billing/ledger?${qs}`)).status).toBe(400);
+    });
+  });
 });

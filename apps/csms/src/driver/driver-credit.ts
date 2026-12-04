@@ -8,6 +8,7 @@
  */
 import { heldCreditSql, unresolvedRfidSql } from '../sessions/credit-availability.js';
 import type { Db } from '../db/db.module.js';
+import { dayRangeSql, parseCreditTransactionFilter } from '../billing/ledger-filter.js';
 import { DriverApiError } from './driver-auth.js';
 
 /** Tài xế chưa có ví (đăng ký BE-21 không tạo ví) → trả 0 với `status: 'none'`, không tạo ví khi đọc. */
@@ -88,6 +89,12 @@ function pageParam(q: URLSearchParams, name: string, fallback: number, max: numb
   return Number(raw);
 }
 
+/**
+ * Sổ cái của một tài xế, mới nhất trước. Dùng chung cho Driver API `GET /credit/transactions` và Admin
+ * `GET /users/{id}/credit-transactions` (T228). T233b: lọc tuỳ chọn `transaction_type`, `from`, `to`
+ * (ngày giờ VN, cùng luật với `GET /admin/v1/billing/ledger`); không truyền = như cũ. Sai → 400
+ * `invalid_input` / `invalid_period`. Route đã kiểm khoá lạ / lặp.
+ */
 export async function creditTransactions(
   db: Db,
   driverId: string,
@@ -95,6 +102,18 @@ export async function creditTransactions(
 ): Promise<{ items: DriverCreditEntry[]; total: number; page: number; page_size: number }> {
   const page = pageParam(q, 'page', 1, 100000);
   const pageSize = pageParam(q, 'page_size', 20, MAX_PAGE_SIZE);
+  const filter = parseCreditTransactionFilter(q);
+  if (!filter.ok) throw new DriverApiError(400, filter.code);
+  const params: unknown[] = [driverId];
+  const cond = ['a.driver_id=$1'];
+  if (filter.value.transactionType !== undefined) {
+    params.push(filter.value.transactionType);
+    cond.push(`t.transaction_type=$${params.length}::credit_transaction_type`);
+  }
+  cond.push(...dayRangeSql('t.created_at', filter.value, params));
+  const from = `FROM credit_transactions t JOIN credit_accounts a ON a.id=t.credit_account_id
+       WHERE ${cond.join(' AND ')}`;
+  const n = params.length;
   const rows = (
     await db.$client.query<{
       id: string;
@@ -112,21 +131,15 @@ export async function creditTransactions(
       `SELECT t.id,t.entry_no,t.transaction_type,t.amount_vnd,t.balance_after_vnd,t.session_id,
         t.top_up_id,t.reservation_id,t.adjustment_reason::text AS adjustment_reason,t.created_at,
         count(*) OVER () AS total
-       FROM credit_transactions t JOIN credit_accounts a ON a.id=t.credit_account_id
-       WHERE a.driver_id=$1 ORDER BY t.entry_no DESC LIMIT $2 OFFSET $3`,
-      [driverId, pageSize, (page - 1) * pageSize],
+       ${from} ORDER BY t.entry_no DESC LIMIT $${n + 1} OFFSET $${n + 2}`,
+      [...params, pageSize, (page - 1) * pageSize],
     )
   ).rows;
   let total = rows.length ? Number(rows[0]!.total) : 0;
   if (!rows.length && page > 1)
     total = Number(
-      (
-        await db.$client.query<{ total: string }>(
-          `SELECT count(*) AS total FROM credit_transactions t
-           JOIN credit_accounts a ON a.id=t.credit_account_id WHERE a.driver_id=$1`,
-          [driverId],
-        )
-      ).rows[0]!.total,
+      (await db.$client.query<{ total: string }>(`SELECT count(*) AS total ${from}`, params))
+        .rows[0]!.total,
     );
   return {
     items: rows.map((r) => ({

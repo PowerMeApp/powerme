@@ -423,6 +423,17 @@ available dương. Không biến chi phí chưa biết thành tiền giữ. [RFI
 ghi đúng một dòng `adjustment` với `adjustment_reason = manual` (khi được duyệt nếu vượt ngưỡng). App hiển thị
 dòng `manual` là **"Điều chỉnh từ CSKH"** (cho Sơn, T230). Lý do nội bộ (`reason_code`) và ghi chú của Admin
 không trả cho app.
+⊕ T233b (04/12, OpenAPI 0.33.0): `GET /credit/transactions` nhận thêm ba tham số **tuỳ chọn**, mỗi tham số tối
+đa một lần:
+- `transaction_type` = `top_up` | `session_debit` | `refund` | `adjustment` | `reservation_fee`;
+- `from`, `to` = ngày giờ Việt Nam `YYYY-MM-DD` (from từ 00:00, to hết ngày), from ≤ to, tối đa 366 ngày —
+  cùng luật với `GET /admin/v1/billing/ledger`;
+- giá trị sai / lặp → 400 `invalid_input`; from > to hoặc quá 366 ngày → 400 `invalid_period`;
+- `total` đếm theo bộ lọc (kể cả trang vượt cuối). Không truyền → y như cũ: app hiện tại **chưa cần đổi**
+  (cho Sơn, T230).
+Mỗi dòng giữ tham chiếu để mở chi tiết: `session_id` (phiên, bảng kê), `top_up_id` (lần nạp),
+`reservation_id` (phí giữ chỗ). Admin xem cùng dữ liệu, cùng bộ lọc ở
+`GET /admin/v1/users/{id}/credit-transactions`.
 
 Id của tài xế khác, key của tài xế khác và id không tồn tại đều trả 404 `not_found` như nhau.
 

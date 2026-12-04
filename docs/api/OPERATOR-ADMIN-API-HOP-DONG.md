@@ -499,7 +499,7 @@ thuộc Platform Administration; Operator xem doanh thu trạm mình qua `/opera
 | `POST /admin/v1/users/{id}/unlock` | admin | UC-ADM-01, F-13 | **implemented** FE-19 · Nghĩa | `closed` không mở lại |
 | `POST /admin/v1/users/{id}/close` | admin | UC-ADM-01, F-13, WF-02 D6 | **implemented** T228 · Khang · `admin-user-actions.ts` → `billing/admin-account-closure.ts` | tài xế `suspended → closed`, body `{note}`; xem §3.8f |
 | `GET /admin/v1/users/{id}/status-events` | admin | UC-ADM-01, F-13 | **implemented** T228 · Khang · `admin-customers.ts` | lịch sử khoá / mở khoá / đóng, mọi role; §3.8f |
-| `GET /admin/v1/users/{id}/credit-transactions` | admin | UC-ADM-01 | **implemented** T228 · Khang · `admin-customers.ts` | trang khách hàng, chỉ tài xế; §3.8f |
+| `GET /admin/v1/users/{id}/credit-transactions` | admin | UC-ADM-01 | **implemented** T228 · Khang · `admin-customers.ts` | trang khách hàng, chỉ tài xế; §3.8f; lọc `transaction_type`, `from`, `to` (T233b, §3.9f) |
 | `GET /admin/v1/users/{id}/top-ups` | admin | UC-ADM-01, UC-ADM-08 | **implemented** T228 · Khang · `admin-customers.ts` | kèm refund và hoá đơn điện tử; §3.8f |
 | `GET /admin/v1/users/{id}/refunds` | admin | UC-ADM-01, WF-02 D1 | **implemented** T228 · Khang · `admin-customers.ts` | refund + điều chỉnh credit, `type`; §3.8f |
 | `GET /admin/v1/users/{id}/loyalty` | admin | UC-ADM-01, UC-PAY-04 | **implemented** T228 · Khang · `admin-customers.ts` | tóm tắt điểm + lịch sử; §3.8f |
@@ -759,7 +759,7 @@ Test: `test/t173-charge-point-models.integration.test.ts`.
 | `GET /admin/v1/billing/top-ups/{id}` | admin | UC-ADM-08, STM-4 | **done** T233 · Khang · `admin-payments.ts` | chi tiết nạp tiền: lịch sử trạng thái, cổng thanh toán, hoá đơn, refund, bút toán, `recheck_eligible` (§3.9d) |
 | `GET /admin/v1/billing/refunds/{id}` | admin | STM-10, BR-P51 | **done** T233b · Khang · `admin-payments.ts` | chi tiết hoàn tiền: top-up gốc, đợt đóng tài khoản, lịch sử, hoá đơn điều chỉnh, bút toán, `actions` (§3.9f) |
 | `GET /admin/v1/billing/refunds/all` | admin | STM-10, BR-P51 | **done** T233 · Khang · `admin-payments.ts` | refund mọi trạng thái, lọc `status`, `kind`, `from`, `to`; phân trang, mới nhất trước (§3.9d). Hàng chờ CSKH `GET …/billing/refunds` giữ nguyên |
-| `GET /admin/v1/billing/ledger` | admin | FR-07, BR-P54 | **done** T233 · Khang · `admin-payments.ts` | sổ cái toàn hệ thống, lọc `transaction_type`, `adjustment_reason`, `from`, `to` (§3.9d) |
+| `GET /admin/v1/billing/ledger` | admin | FR-07, BR-P54 | **done** T233 · Khang · `admin-payments.ts` | sổ cái toàn hệ thống, lọc `driver_id` (T233b), `transaction_type`, `adjustment_reason`, `from`, `to` (§3.9d) |
 | `POST /admin/v1/users/{id}/credit-adjustments` | admin | BR-P54 | **done** T233 · Khang · `admin-credit-adjustments.ts` | điều chỉnh credit thủ công + `Idempotency-Key`; 201 ghi sổ / 202 chờ duyệt (§3.9d) |
 | `GET /admin/v1/credit-adjustments` | admin | BR-P54 | **done** T233 · Khang · `admin-credit-adjustments.ts` | danh sách / hàng chờ duyệt (`status`), phân trang |
 | `POST /admin/v1/credit-adjustments/{id}/approve` | admin | BR-P54 | **done** T233 · Khang · `admin-credit-adjustments.ts` | Admin khác người tạo duyệt → ghi sổ; 409 `self_approval_forbidden` / `invalid_transition` / `account_closed` / `closed_account_overdraw` |
@@ -1002,6 +1002,13 @@ Code: `operator-api/admin-payments.ts`, `billing/payments.query.ts` (`refundDeta
     `adjustment` `closure_*` có `created_at` = `credit_accounts.closed_at` (cùng `now()` của transaction
     đóng), chung cho cả đợt; `none` = khoản trả trễ, không vào ví;
   - `actions: {confirm, fail, redo}` theo STM-10 (`RefundStateMachine.canApply`).
+- Lọc sổ cái tài xế (luật chung ở `billing/ledger-filter.ts`):
+  - `GET /admin/v1/users/{id}/credit-transactions` nhận thêm `transaction_type`, `from`, `to` (tuỳ chọn,
+    giống hệt Driver API `GET /credit/transactions`, cùng hàm `creditTransactions`); view khác của trang
+    khách hàng vẫn chỉ nhận `page`, `page_size`;
+  - `GET /admin/v1/billing/ledger` nhận thêm `driver_id` (sai dạng → 400; không có tài xế → trang rỗng,
+    không 404), kết hợp được với loại / lý do / ngày;
+  - mỗi dòng giữ `session_id` / `top_up_id` / `reservation_id` để mở phiên / lần nạp.
 
 ### 3.9e T236 — Admin xem đầy đủ thông tin cá nhân tài xế có lý do (04/12/2026, OpenAPI 0.26.0)
 
@@ -1123,8 +1130,8 @@ không đổi. Bảng dưới cộng 10 route vào nhóm "Biểu giá & khuyến
 04/12 (T236, OpenAPI 0.26.0): thêm 2 route đã chạy (§3.9e): `POST …/users/{id}/pii-reveal`,
 `GET …/users/{id}/pii-access-log`. Bảng dưới chỉ cộng nhóm T236.
 
-04/12 (T233b, OpenAPI 0.27.0): thêm 1 route đã chạy (§3.9f): `GET …/billing/refunds/{id}`. Bảng dưới
-chỉ cộng nhóm T233.
+04/12 (T233b, OpenAPI 0.27.0): thêm 1 route đã chạy (§3.9f): `GET …/billing/refunds/{id}`; thêm tham số lọc
+cho `…/users/{id}/credit-transactions` và `…/billing/ledger` (không thêm route). Bảng dưới chỉ cộng nhóm T233.
 
 **86 endpoint** (bản 02/12 trước QA-29: 85; trước T209: 83; bản 01/12 trước T189: 81; bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
 công khai — hai route công khai duy nhất), 41 dưới `/api/operator/v1`, 40 dưới `/api/admin/v1`. So

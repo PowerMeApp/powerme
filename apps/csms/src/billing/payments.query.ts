@@ -7,6 +7,7 @@
  * (`AT TIME ZONE 'Asia/Ho_Chi_Minh'`), không dùng `current_date`.
  */
 import type { Db } from '../db/db.module.js';
+import { dayRangeSql, type DayRange } from './ledger-filter.js';
 import {
   driverMatchParams,
   driverMatchSql,
@@ -29,11 +30,7 @@ export interface PageQuery {
   pageSize: number;
 }
 
-/** Khoảng ngày VN, mỗi đầu tuỳ chọn (route đã kiểm `YYYY-MM-DD`, from ≤ to). */
-export interface DayRange {
-  from?: string;
-  to?: string;
-}
+export type { DayRange };
 
 export interface Page<T> {
   items: T[];
@@ -89,6 +86,8 @@ export interface PaymentRefundItem extends RefundQueueItem {
 }
 
 export interface LedgerFilter extends PageQuery, DayRange {
+  /** T233b: một tài xế (không có tài xế → trang rỗng). */
+  driverId?: string;
   transactionType?: string;
   adjustmentReason?: string;
 }
@@ -119,20 +118,6 @@ const driverOf = (r: Row): ExceptionDriver => ({
   full_name: maskName(r['full_name'] as string)!,
   phone_number: maskPhone(r['phone_number'] as string | null),
 });
-
-/** `[from 00:00, to + 1 ngày 00:00)` giờ VN trên cột `col`; thêm tham số vào `params`. */
-function dayRangeSql(col: string, range: DayRange, params: unknown[]): string[] {
-  const out: string[] = [];
-  if (range.from) {
-    params.push(range.from);
-    out.push(`${col} >= ($${params.length}::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')`);
-  }
-  if (range.to) {
-    params.push(range.to);
-    out.push(`${col} < (($${params.length}::date + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')`);
-  }
-  return out;
-}
 
 const where = (parts: string[]) => (parts.length ? `WHERE ${parts.join(' AND ')}` : '');
 
@@ -319,6 +304,10 @@ function ledgerItem(r: Row): PaymentLedgerItem {
 export async function listLedger(db: Db, f: LedgerFilter): Promise<Page<PaymentLedgerItem>> {
   const params: unknown[] = [];
   const cond: string[] = [];
+  if (f.driverId !== undefined) {
+    params.push(f.driverId);
+    cond.push(`a.driver_id = $${params.length}`);
+  }
   if (f.transactionType !== undefined) {
     params.push(f.transactionType);
     cond.push(`c.transaction_type = $${params.length}::credit_transaction_type`);
