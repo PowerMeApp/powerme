@@ -175,7 +175,15 @@ describe('T234 Giả lập giá (admin)', () => {
 
   it('giải thích công thức và hiển thị nguồn của đúng bảng giá mẫu được chọn', async () => {
     const { user } = setup();
-    const methodology = within(screen.getByRole('region', { name: 'Công thức và nguồn' }));
+    const formula = screen.getByRole('region', { name: 'Công thức và nguồn' });
+    const inputs = screen.getByRole('region', { name: 'Đơn hàng mẫu' });
+    expect(formula.compareDocumentPosition(inputs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const methodology = within(formula);
+    const example = within(methodology.getByRole('figure'));
+    expect(example.getByText('Ví dụ minh họa với hai khung giờ')).toBeInTheDocument();
+    expect(example.getByText('10 kWh × 3.000 ₫/kWh = 30.000 ₫')).toBeInTheDocument();
+    expect(example.getByText('20 kWh × 5.000 ₫/kWh = 100.000 ₫')).toBeInTheDocument();
+    expect(example.getByText('130.000 ₫')).toBeInTheDocument();
     expect(methodology.getByText(/cộng các phần trước khi làm tròn/)).toBeInTheDocument();
     expect(methodology.queryByRole('list', { name: 'Nguồn bảng giá mẫu đã chọn' })).toBeNull();
 
@@ -240,25 +248,32 @@ describe('T234 Giả lập giá (admin)', () => {
     expect(screen.getByText(/tính theo đồng hồ trụ/)).toBeInTheDocument();
   });
 
-  it('tab "Nhập tham số": gửi profile giờ Việt Nam, kWh đổi sang Wh', async () => {
+  it('tab "Nhập tham số": tính Wh từ công suất trụ và thời lượng qua nửa đêm', async () => {
     const { seen, user } = setup();
     await user.click(await screen.findByRole('tab', { name: 'Nhập tham số' }));
     fireEvent.change(screen.getByLabelText('Bắt đầu (giờ Việt Nam)'), {
-      target: { value: '2026-12-02T21:00' },
+      target: { value: '2026-12-02T22:45' },
     });
     fireEvent.change(screen.getByLabelText('Kết thúc (giờ Việt Nam)'), {
-      target: { value: '2026-12-03T07:00' },
+      target: { value: '2026-12-02T22:30' },
     });
-    await user.type(screen.getByLabelText('Điện năng (kWh)'), '30.5');
+    await user.type(screen.getByLabelText('Công suất trụ (kW)'), '30.5');
     await user.click(await screen.findByRole('checkbox', { name: /VN — đồng giá/ }));
+    expect(screen.getByRole('button', { name: 'Giả lập' })).toBeDisabled();
+    expect(screen.queryByText('Điện năng ước tính · 45,75 kWh')).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Kết thúc (giờ Việt Nam)'), {
+      target: { value: '2026-12-03T00:15' },
+    });
+    expect(screen.getByText('Điện năng ước tính · 45,75 kWh')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Giả lập' }));
     await waitFor(() =>
       expect(seen.find((r) => r.path.endsWith('/pricing/simulate'))?.body).toEqual({
         source: {
           profile: {
-            start: '2026-12-02T21:00:00+07:00',
-            end: '2026-12-03T07:00:00+07:00',
-            energy_wh: 30500,
+            start: '2026-12-02T22:45:00+07:00',
+            end: '2026-12-03T00:15:00+07:00',
+            energy_wh: 45750,
           },
         },
         tariffs: ['vn-dong-gia'],

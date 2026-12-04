@@ -11,10 +11,13 @@ import {
   Group,
   Loader,
   NumberInput,
+  Paper,
+  Progress,
   Select,
   SimpleGrid,
   Table,
   Tabs,
+  Text,
   TextInput,
   VisuallyHidden,
 } from '@mantine/core';
@@ -129,7 +132,7 @@ export function AdminPriceSimulatorPage() {
   const [session, setSession] = useState<AdminSessionItem | null>(null);
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
-  const [energyKwh, setEnergyKwh] = useState<number | string>('');
+  const [powerKw, setPowerKw] = useState<number | string>('');
   const [templates, setTemplates] = useState<string[]>([]);
   const [useSite, setUseSite] = useState(true);
   const [profileSite, setProfileSite] = useState<string | null>(null);
@@ -148,11 +151,20 @@ export function AdminPriceSimulatorPage() {
     inputVersion.current += 1;
     setResult(null);
     setFailure(undefined);
-  }, [tab, session, start, end, energyKwh, templates, useSite, profileSite]);
+  }, [tab, session, start, end, powerKw, templates, useSite, profileSite]);
 
   // Bảng giá thật của trạm: trạm của phiên (mặc định bật), hoặc trạm chọn cho đơn hàng giả định.
   const siteId = tab === 'session' ? (useSite ? (session?.site_id ?? null) : null) : profileSite;
   const count = templates.length + (siteId ? 1 : 0);
+
+  const profileStart = vnInputToIso(start);
+  const profileEnd = vnInputToIso(end);
+  const durationHours = (Date.parse(profileEnd) - Date.parse(profileStart)) / 3_600_000;
+  const calculatedWh =
+    start && end && typeof powerKw === 'number' && powerKw > 0 && durationHours > 0
+      ? Math.round(powerKw * durationHours * 1000)
+      : 0;
+  const energyWh = Number.isSafeInteger(calculatedWh) && calculatedWh > 0 ? calculatedWh : null;
 
   const request = useMemo((): SimulatePricingRequest | null => {
     const tariffs: SimulateTariffRef[] = [...templates];
@@ -160,20 +172,12 @@ export function AdminPriceSimulatorPage() {
     if (tariffs.length === 0 || tariffs.length > MAX_TARIFFS) return null;
     if (tab === 'session')
       return session ? { source: { session_id: Number(session.id) }, tariffs } : null;
-    const kwhValue = typeof energyKwh === 'number' ? energyKwh : Number.NaN;
-    if (!start || !end || !(kwhValue > 0)) return null;
-    // Chỉ đổi đơn vị kWh → Wh; mọi phép tính giá ở CSMS.
+    if (energyWh === null) return null;
     return {
-      source: {
-        profile: {
-          start: vnInputToIso(start),
-          end: vnInputToIso(end),
-          energy_wh: Math.round(kwhValue * 1000),
-        },
-      },
+      source: { profile: { start: profileStart, end: profileEnd, energy_wh: energyWh } },
       tariffs,
     };
-  }, [tab, session, start, end, energyKwh, templates, siteId]);
+  }, [tab, session, energyWh, profileStart, profileEnd, templates, siteId]);
 
   const submit = async () => {
     if (!request) return;
@@ -242,124 +246,51 @@ export function AdminPriceSimulatorPage() {
         }
       />
       <div className="no-print">
-        <StatCard label="Đơn hàng mẫu">
-          <Tabs
-            value={tab}
-            onChange={(v) => setTab((v as SourceTab) ?? 'session')}
-            keepMounted={false}
-          >
-            <Tabs.List>
-              <Tabs.Tab value="session">Phiên đã dừng</Tabs.Tab>
-              <Tabs.Tab value="profile">Nhập tham số</Tabs.Tab>
-            </Tabs.List>
-            <Tabs.Panel value="session" pt="sm">
-              <SessionPicker selected={session} onSelect={setSession} />
-            </Tabs.Panel>
-            <Tabs.Panel value="profile" pt="sm">
-              <SimpleGrid cols={{ base: 1, sm: 3 }}>
-                <TextInput
-                  type="datetime-local"
-                  label="Bắt đầu (giờ Việt Nam)"
-                  value={start}
-                  onChange={(e) => setStart(e.currentTarget.value)}
-                />
-                <TextInput
-                  type="datetime-local"
-                  label="Kết thúc (giờ Việt Nam)"
-                  value={end}
-                  onChange={(e) => setEnd(e.currentTarget.value)}
-                />
-                <NumberInput
-                  label="Điện năng (kWh)"
-                  min={0.001}
-                  decimalScale={3}
-                  value={energyKwh}
-                  onChange={setEnergyKwh}
-                />
-              </SimpleGrid>
-              <p className="muted small">Giả định công suất đều trong suốt khoảng thời gian.</p>
-            </Tabs.Panel>
-          </Tabs>
-        </StatCard>
-        <StatCard label="Bảng giá" title={`Bảng giá (${count}/${MAX_TARIFFS})`}>
-          {catalog.error ? (
-            <Notice tone="error">{simulatorError(catalog.error)}</Notice>
-          ) : !catalog.data ? (
-            <Loader size="sm" aria-label="Đang tải…" />
-          ) : (
-            <>
-              <Checkbox.Group
-                value={templates}
-                onChange={setTemplates}
-                label="Bảng giá mẫu (tham khảo)"
-              >
-                <SimpleGrid cols={{ base: 1, sm: 2 }} mt="xs">
-                  {catalog.data.templates.map((t) => (
-                    <Checkbox
-                      key={t.id}
-                      value={t.id}
-                      label={t.name}
-                      description={
-                        t.per_minute_vnd
-                          ? `${t.region} · có phí ${vnd(t.per_minute_vnd)}/phút`
-                          : t.region
-                      }
-                      disabled={!templates.includes(t.id) && count >= MAX_TARIFFS}
-                    />
-                  ))}
-                </SimpleGrid>
-              </Checkbox.Group>
-              <p className="muted small">
-                Khung giờ của mọi bảng giá mẫu tính theo giờ Việt Nam. Giá quy đổi theo tỷ giá cố
-                định ngày {catalog.data.fx.as_of} ({catalog.data.fx.note.toLowerCase()}).
-              </p>
-            </>
-          )}
-          {tab === 'session' ? (
-            <Checkbox
-              mt="sm"
-              checked={useSite}
-              onChange={(e) => setUseSite(e.currentTarget.checked)}
-              disabled={!useSite && count >= MAX_TARIFFS}
-              label={`Bảng giá thật của trạm${session?.site_name ? ` (${session.site_name})` : ' của phiên'}`}
-            />
-          ) : (
-            <Select
-              mt="sm"
-              clearable
-              searchable
-              label="Bảng giá thật của trạm (tuỳ chọn)"
-              placeholder="Không so với trạm nào"
-              value={profileSite}
-              onChange={setProfileSite}
-              disabled={!profileSite && count >= MAX_TARIFFS}
-              data={(sites.data?.items ?? []).map((s) => ({
-                value: s.site_id,
-                label: `${s.site_name} · ${s.operator_name}`,
-              }))}
-            />
-          )}
-          <Group mt="md">
-            <Button onClick={submit} disabled={!request} loading={run.isLoading}>
-              Giả lập
-            </Button>
-          </Group>
-        </StatCard>
         <StatCard label="Công thức và nguồn">
           <p>
             <strong>
               Tổng tiền giả lập = tiền điện làm tròn đến đồng + phí theo phút (nếu có).
             </strong>
           </p>
+          <Paper component="figure" m={0} p="sm" withBorder>
+            <Text component="figcaption" fw={600} size="sm">
+              Ví dụ minh họa với hai khung giờ
+            </Text>
+            <Text size="sm" mt="xs">
+              60 kW × 0,5 giờ = <strong>30 kWh</strong>
+            </Text>
+            <Progress.Root mt="xs" size="sm" aria-hidden="true">
+              <Progress.Section value={100 / 3} color="teal" />
+              <Progress.Section value={200 / 3} color="orange" />
+            </Progress.Root>
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs" mt="xs">
+              <div>
+                <Text fw={600} size="sm">
+                  Bình thường
+                </Text>
+                <Text size="sm">10 kWh × 3.000 ₫/kWh = 30.000 ₫</Text>
+              </div>
+              <div>
+                <Text fw={600} size="sm">
+                  Cao điểm
+                </Text>
+                <Text size="sm">20 kWh × 5.000 ₫/kWh = 100.000 ₫</Text>
+              </div>
+            </SimpleGrid>
+            <Text mt="sm" size="sm">
+              Tổng tiền điện <strong>130.000 ₫</strong>
+            </Text>
+          </Paper>
           <p className="muted small">
             Tiền điện là tổng của điện năng (kWh) × đơn giá (₫/kWh) ở từng khung giờ. Hệ thống cộng
             các phần trước khi làm tròn. Với bảng giá mẫu có phí theo phút, hệ thống lấy thời lượng
             thực của phiên (phút) × đơn giá (₫/phút) và làm tròn khoản phí riêng.
           </p>
           <p className="muted small">
-            Phiên đã dừng dùng dữ liệu công tơ để chia điện năng theo khung. Phiên nhập tay giả định
-            công suất đều. Với bảng giá thật, hệ thống ưu tiên biểu giá có hiệu lực của trạm, sau đó
-            dùng biểu giá mặc định của đơn vị vận hành nếu trạm chưa có biểu giá riêng.
+            Phiên đã dừng dùng dữ liệu công tơ để chia điện năng theo khung. Phiên nhập tay tính kWh
+            từ công suất trụ × thời lượng. Với bảng giá thật, hệ thống ưu tiên biểu giá có hiệu lực
+            của trạm, sau đó dùng biểu giá mặc định của đơn vị vận hành nếu trạm chưa có biểu giá
+            riêng.
           </p>
           <p className="muted small">
             <Anchor
@@ -429,6 +360,113 @@ export function AdminPriceSimulatorPage() {
               </li>
             </ul>
           </details>
+        </StatCard>
+        <StatCard label="Đơn hàng mẫu">
+          <Tabs
+            value={tab}
+            onChange={(v) => setTab((v as SourceTab) ?? 'session')}
+            keepMounted={false}
+          >
+            <Tabs.List>
+              <Tabs.Tab value="session">Phiên đã dừng</Tabs.Tab>
+              <Tabs.Tab value="profile">Nhập tham số</Tabs.Tab>
+            </Tabs.List>
+            <Tabs.Panel value="session" pt="sm">
+              <SessionPicker selected={session} onSelect={setSession} />
+            </Tabs.Panel>
+            <Tabs.Panel value="profile" pt="sm">
+              <SimpleGrid cols={{ base: 1, sm: 3 }}>
+                <TextInput
+                  type="datetime-local"
+                  label="Bắt đầu (giờ Việt Nam)"
+                  value={start}
+                  onChange={(e) => setStart(e.currentTarget.value)}
+                />
+                <TextInput
+                  type="datetime-local"
+                  label="Kết thúc (giờ Việt Nam)"
+                  value={end}
+                  onChange={(e) => setEnd(e.currentTarget.value)}
+                />
+                <NumberInput
+                  label="Công suất trụ (kW)"
+                  min={0.001}
+                  decimalScale={3}
+                  value={powerKw}
+                  onChange={setPowerKw}
+                />
+              </SimpleGrid>
+              <p className="muted small">
+                Điện năng ước tính = công suất trụ (kW) × thời lượng (giờ). Giả định trụ cấp đều ở
+                công suất đã nhập.
+              </p>
+              {energyWh !== null && <output>Điện năng ước tính · {kwh(energyWh)}</output>}
+            </Tabs.Panel>
+          </Tabs>
+        </StatCard>
+        <StatCard label="Bảng giá" title={`Bảng giá (${count}/${MAX_TARIFFS})`}>
+          {catalog.error ? (
+            <Notice tone="error">{simulatorError(catalog.error)}</Notice>
+          ) : !catalog.data ? (
+            <Loader size="sm" aria-label="Đang tải…" />
+          ) : (
+            <>
+              <Checkbox.Group
+                value={templates}
+                onChange={setTemplates}
+                label="Bảng giá mẫu (tham khảo)"
+              >
+                <SimpleGrid cols={{ base: 1, sm: 2 }} mt="xs">
+                  {catalog.data.templates.map((t) => (
+                    <Checkbox
+                      key={t.id}
+                      value={t.id}
+                      label={t.name}
+                      description={
+                        t.per_minute_vnd
+                          ? `${t.region} · có phí ${vnd(t.per_minute_vnd)}/phút`
+                          : t.region
+                      }
+                      disabled={!templates.includes(t.id) && count >= MAX_TARIFFS}
+                    />
+                  ))}
+                </SimpleGrid>
+              </Checkbox.Group>
+              <p className="muted small">
+                Khung giờ của mọi bảng giá mẫu tính theo giờ Việt Nam. Giá quy đổi theo tỷ giá cố
+                định ngày {catalog.data.fx.as_of} ({catalog.data.fx.note.toLowerCase()}).
+              </p>
+            </>
+          )}
+          {tab === 'session' ? (
+            <Checkbox
+              mt="sm"
+              checked={useSite}
+              onChange={(e) => setUseSite(e.currentTarget.checked)}
+              disabled={!useSite && count >= MAX_TARIFFS}
+              label={`Bảng giá thật của trạm${session?.site_name ? ` (${session.site_name})` : ' của phiên'}`}
+            />
+          ) : (
+            <Select
+              mt="sm"
+              clearable
+              searchable
+              label="Bảng giá thật của trạm (tuỳ chọn)"
+              placeholder="Không so với trạm nào"
+              value={profileSite}
+              onChange={setProfileSite}
+              disabled={!profileSite && count >= MAX_TARIFFS}
+              data={(sites.data?.items ?? []).map((s) => ({
+                value: s.site_id,
+                label: `${s.site_name} · ${s.operator_name}`,
+              }))}
+            />
+          )}
+          <Group mt="md">
+            <Button onClick={submit} disabled={!request} loading={run.isLoading}>
+              Giả lập
+            </Button>
+          </Group>
         </StatCard>
       </div>
       {failure && !run.isLoading && <Notice tone="error">{simulatorError(failure)}</Notice>}
