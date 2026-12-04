@@ -11,6 +11,8 @@
  * has to make (GET /api/admin/v1/billing/refunds, oldest first) with "Đã hoàn" (gateway refund
  * number), "Cổng từ chối" (reason) and "Làm lại"; a late payment gets "Hoàn"; "Tạo yêu cầu hoàn" asks
  * for a top-up refund by its number. Error codes show as plain Vietnamese (`billingError`).
+ * T233: a seventh tab, credit adjustments above the threshold waiting for another Admin
+ * (`PendingAdjustments`, paged by the CSMS) with "Duyệt" / "Từ chối".
  */
 import { Anchor, Button, Group, Loader, Table } from '@mantine/core';
 import { Children, useState, type ReactNode } from 'react';
@@ -26,6 +28,7 @@ import type {
 } from '@powerme/shared';
 import {
   useBillingExceptionsQuery,
+  useCreditAdjustmentsQuery,
   useRecheckTopUpMutation,
   useRefundQueueQuery,
 } from '../../core/api/api';
@@ -49,6 +52,10 @@ import {
   vnd,
   when,
 } from '../../features/billing/format';
+import {
+  PENDING_QUERY,
+  PendingAdjustments,
+} from '../../features/credit-adjustments/PendingAdjustments';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { Notice, type Note } from '../../ui/Notice';
 import { Pager, useClientPage } from '../../ui/Pager';
@@ -63,6 +70,7 @@ const TABS = [
   ['conflicts', 'Trả mâu thuẫn', 'payment_conflicts'],
   ['closures', 'Tài khoản đóng còn số dư', 'closed_account_balances'],
   ['refunds', 'Hoàn tiền', null],
+  ['adjustments', 'Điều chỉnh credit chờ duyệt', null],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 type Sheet =
@@ -115,6 +123,10 @@ export function BillingExceptionsPage() {
     pollingInterval: 30_000,
     skipPollingIfUnfocused: true,
   });
+  const adjustments = useCreditAdjustmentsQuery(PENDING_QUERY, {
+    pollingInterval: 30_000,
+    skipPollingIfUnfocused: true,
+  });
   const [recheck, r] = useRecheckTopUpMutation();
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [note, setNote] = useState<Note>(null);
@@ -163,12 +175,18 @@ export function BillingExceptionsPage() {
         items={TABS.map(([key, label, total]) => ({
           key,
           label,
-          count: total ? data?.[total].total : refunds.data?.total,
+          count: total
+            ? data?.[total].total
+            : key === 'refunds'
+              ? refunds.data?.total
+              : adjustments.data?.total,
           countLabel: 'mục',
         }))}
       />
       {note && <Notice tone={note.tone}>{note.text}</Notice>}
-      {tab === 'refunds' ? (
+      {tab === 'adjustments' ? (
+        <PendingAdjustments onDone={(text) => setNote({ tone: 'ok', text })} />
+      ) : tab === 'refunds' ? (
         <RefundTab
           queue={refunds}
           onConfirm={(item) => setSheet({ kind: 'confirm-refund', item })}

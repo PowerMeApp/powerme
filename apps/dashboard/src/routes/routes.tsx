@@ -14,6 +14,8 @@ import { AdminSitePage } from '../pages/admin/AdminSitePage';
 import { AdminSitesPage } from '../pages/admin/AdminSitesPage';
 import { AdminSessionsPage } from '../pages/admin/AdminSessionsPage';
 import { BillingExceptionsPage } from '../pages/admin/BillingExceptionsPage';
+import { PaymentsPage } from '../pages/admin/PaymentsPage';
+import { PaymentTopUpPage } from '../pages/admin/PaymentTopUpPage';
 import { CustomerDetailPage } from '../pages/admin/CustomerDetailPage';
 import { CustomersPage } from '../pages/admin/CustomersPage';
 import { ChargePointModelsPage } from '../pages/admin/ChargePointModelsPage';
@@ -96,6 +98,8 @@ export const routes: RouteObject[] = [
       { path: 'vehicle-models', element: <VehicleModelsPage /> }, // QA-24
       { path: 'network', element: <NetworkMonitorPage /> }, // 31
       { path: 'billing', element: <BillingExceptionsPage /> }, // 32 (+ 33 sheets)
+      { path: 'payments', element: <PaymentsPage /> }, // T233 Giao dịch thanh toán
+      { path: 'payments/top-ups/:id', element: <PaymentTopUpPage /> }, // T233 chi tiết nạp tiền
       { path: 'revenue', element: <AdminRevenuePage /> }, // 35
       { path: '*', element: <Navigate to="/admin" replace /> },
     ],
