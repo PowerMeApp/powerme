@@ -70,11 +70,20 @@ describe('QA-13 simulatorSpec', () => {
     ).toBe('dc220:220/220');
     // Không có công suất trụ → lấy súng lớn nhất; trộn type2 + ccs2 → DC
     expect(
-      simulatorSpec(null, [
-        { connector_no: 1, connector_type: 'type2', max_power_kw: '11.5' },
-        { connector_no: 2, connector_type: 'ccs2', max_power_kw: '50' },
-      ]),
-    ).toBe('dc50:11.5/50');
+      JSON.parse(
+        simulatorSpec(null, [
+          { connector_no: 1, connector_type: 'type2', max_power_kw: '11.5' },
+          { connector_no: 2, connector_type: 'ccs2', max_power_kw: '50' },
+        ]),
+      ),
+    ).toEqual({
+      kind: 'dc',
+      ratedKw: 50,
+      guns: [
+        { id: 1, type: 'type2', maxKw: 11.5, kind: 'ac', reportsSoc: false },
+        { id: 2, type: 'ccs2', maxKw: 50, kind: 'dc', reportsSoc: true },
+      ],
+    });
   });
 });
 

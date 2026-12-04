@@ -2,7 +2,7 @@
 import pg from 'pg';
 import { seedOnlineStation } from '../../scripts/seed-demo.mjs';
 const url = new URL(process.env.DATABASE_URL);
-if (url.hostname !== '127.0.0.1' || url.pathname !== '/powerme_test')
+if (!['127.0.0.1', 'localhost'].includes(url.hostname) || url.pathname !== '/powerme_test')
   throw new Error('T235 seed helper requires its local test database');
 const client = new pg.Client({ connectionString: url.href });
 await client.connect();

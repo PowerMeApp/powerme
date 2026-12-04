@@ -1,71 +1,44 @@
-import { gunLabel } from '../chargePoints/connectorPolicy';
 /**
- * "Phiên sạc" (admin, T151): read-only session detail in a side sheet, the list of corrections and
- * the "Sửa số tiền phiên" form. The form gets one Idempotency-Key when it opens; a double click or a
+ * "Sửa số tiền phiên" (admin, T151), shown on the "Thanh toán" tab of the session page (T223): the
+ * list of corrections and the form. The form gets one Idempotency-Key when it opens; a double click or a
  * retry after an error resends the same key, so the CSMS writes the correction once. A confirmation
  * names the amount and the driver before anything is sent.
  */
-import { Anchor, Button, Group, Loader, Stack, Table } from '@mantine/core';
-import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
-import type { AdminSessionDetail, CreditCorrectionResult } from '@powerme/shared';
-import { useCorrectSessionCreditMutation, useGetAdminSessionQuery } from '../../core/api/api';
+import { Button, Group, Stack, Table } from '@mantine/core';
+import { useState } from 'react';
+import type {
+  CorrectionBlockedReason,
+  CreditCorrection,
+  CreditCorrectionResult,
+} from '@powerme/shared';
+import { useCorrectSessionCreditMutation } from '../../core/api/api';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Field, FieldError } from '../../components/Field';
 import { Notice } from '../../ui/Notice';
-import { Sheet } from '../../ui/Sheet';
+import { DataTable } from '../../ui/DataTable';
 import { vnd, when } from '../billing/format';
 import {
   BLOCKED,
   NOTE_MAX,
-  PAYMENT_MODE,
   correctionError,
   validateCorrection,
   type CorrectionErrors,
   type CorrectionForm,
 } from './format';
 
-const kwh = (wh: number | null) =>
-  wh === null ? '—' : `${(wh / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 3 })} kWh`;
-
-function Info({ s }: { s: AdminSessionDetail }) {
-  const rows: [string, ReactNode][] = [
-    [
-      'Tài xế',
-      s.driver ? (
-        <Anchor key="driver" component={Link} to={`/admin/customers/${s.driver.id}`}>
-          {s.driver.email ?? `#${s.driver.id}`}
-        </Anchor>
-      ) : (
-        '—'
-      ),
-    ],
-    ['Trạm / trụ', `${s.site_name ?? '—'} · ${s.serial_number} súng ${gunLabel(s.connector_no)}`],
-    ['Bắt đầu – kết thúc', `${when(s.started_at)} – ${when(s.ended_at)}`],
-    ['Điện năng', kwh(s.energy_wh)],
-    ['Thanh toán', PAYMENT_MODE[s.payment_mode] ?? s.payment_mode],
-    ['Trạng thái', s.status],
-    ['Đã trừ', s.debit_vnd === null ? '—' : vnd(s.debit_vnd)],
-    ['Đã sửa', vnd(s.corrected_vnd)],
-    ['Còn sửa được', vnd(s.correctable_vnd)],
-    ['Điểm đã tích', s.points_earned === null ? '—' : String(s.points_earned)],
-  ];
-  return (
-    <dl className="info-list">
-      {rows.map(([k, v]) => (
-        <div key={k}>
-          <dt>{k}</dt>
-          <dd>{v}</dd>
-        </div>
-      ))}
-    </dl>
-  );
+/** What the correction form needs of a session (Admin detail, T151). */
+export interface CorrectableSession {
+  id: string;
+  correctable_vnd: number;
+  correction_blocked_reason: CorrectionBlockedReason | null;
+  driver?: { email: string | null } | null;
 }
 
-function Corrections({ s }: { s: AdminSessionDetail }) {
-  if (!s.corrections.length) return <p className="muted">Chưa có lần sửa nào.</p>;
+/** The amount corrections of a session, newest last as the CSMS returns them. */
+export function Corrections({ items }: { items: CreditCorrection[] }) {
+  if (!items.length) return <p className="muted">Chưa có lần sửa nào.</p>;
   return (
-    <Table aria-label="Các lần sửa" verticalSpacing="xs">
+    <DataTable label="Các lần sửa" minWidth={640} maxHeight="none">
       <Table.Thead>
         <Table.Tr>
           <Table.Th scope="col">Thời gian · người ghi</Table.Th>
@@ -79,7 +52,7 @@ function Corrections({ s }: { s: AdminSessionDetail }) {
         </Table.Tr>
       </Table.Thead>
       <Table.Tbody>
-        {s.corrections.map((c) => (
+        {items.map((c) => (
           <Table.Tr key={c.id}>
             <Table.Td className="nowrap">
               {when(c.created_at)}
@@ -93,7 +66,7 @@ function Corrections({ s }: { s: AdminSessionDetail }) {
           </Table.Tr>
         ))}
       </Table.Tbody>
-    </Table>
+    </DataTable>
   );
 }
 
@@ -119,7 +92,7 @@ function CorrectionFormView({
   onDone,
   onCancel,
 }: {
-  s: AdminSessionDetail;
+  s: CorrectableSession;
   onDone: (r: CreditCorrectionResult) => void;
   onCancel: () => void;
 }) {
@@ -206,55 +179,38 @@ function CorrectionFormView({
   );
 }
 
-export function SessionSheet({ sessionId, onClose }: { sessionId: string; onClose: () => void }) {
-  const { data, error, isLoading } = useGetAdminSessionQuery(sessionId);
+/** "Sửa số tiền phiên" (Admin): the button, the form and the result of the last correction. */
+export function CreditCorrectionPanel({ s }: { s: CorrectableSession }) {
   const [editing, setEditing] = useState(false);
   const [result, setResult] = useState<CreditCorrectionResult | null>(null);
-
   return (
-    <Sheet title={`Phiên #${sessionId}`} onClose={onClose} size={820}>
-      {isLoading ? (
-        <Loader size="sm" aria-label="Đang tải…" />
-      ) : error && !data ? (
-        <Notice tone="error">{correctionError(error)}</Notice>
-      ) : data ? (
-        <Stack gap="md">
-          <Info s={data} />
-          {result && <ResultNote r={result} />}
-          {editing ? (
-            <CorrectionFormView
-              s={data}
-              onCancel={() => setEditing(false)}
-              onDone={(r) => {
-                setEditing(false);
-                setResult(r);
-              }}
-            />
-          ) : (
-            <Group gap="sm">
-              <Button
-                disabled={data.correctable_vnd <= 0}
-                onClick={() => {
-                  setResult(null);
-                  setEditing(true);
-                }}
-              >
-                Sửa số tiền phiên
-              </Button>
-              {data.correction_blocked_reason && (
-                <span className="muted small">{BLOCKED[data.correction_blocked_reason]}</span>
-              )}
-            </Group>
+    <Stack gap="sm">
+      {result && <ResultNote r={result} />}
+      {editing ? (
+        <CorrectionFormView
+          s={s}
+          onCancel={() => setEditing(false)}
+          onDone={(r) => {
+            setEditing(false);
+            setResult(r);
+          }}
+        />
+      ) : (
+        <Group gap="sm">
+          <Button
+            disabled={s.correctable_vnd <= 0}
+            onClick={() => {
+              setResult(null);
+              setEditing(true);
+            }}
+          >
+            Sửa số tiền phiên
+          </Button>
+          {s.correction_blocked_reason && (
+            <span className="muted small">{BLOCKED[s.correction_blocked_reason]}</span>
           )}
-          <h3 className="tile-title">Các lần sửa</h3>
-          <Corrections s={data} />
-        </Stack>
-      ) : null}
-      <Group justify="flex-end" mt="md">
-        <Button variant="default" onClick={onClose}>
-          Đóng
-        </Button>
-      </Group>
-    </Sheet>
+        </Group>
+      )}
+    </Stack>
   );
 }

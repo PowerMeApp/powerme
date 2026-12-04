@@ -21,6 +21,7 @@ import { Notice } from '../../ui/Notice';
 import { PageHeader } from '../../ui/PageHeader';
 import { Figure, StatCard } from '../../ui/StatCard';
 import { StatusBadge } from '../../ui/StatusBadge';
+import { sessionQueuePath } from './SessionsPage';
 
 export const SUMMARY_POLL_MS = 5000;
 
@@ -48,8 +49,8 @@ export function OperatorHomePage() {
   const queues = s
     ? (
         [
-          [s.sessions_to_review, 'phiên cần xem lại (đối soát)', '/operator/sessions?queue=review'],
-          [s.unattributed_sessions, 'phiên chưa gắn tài xế', '/operator/sessions'],
+          [s.sessions_to_review, 'phiên cần xem lại (đối soát)', sessionQueuePath('review')],
+          [s.unattributed_sessions, 'phiên chưa gắn tài xế', sessionQueuePath('unattributed')],
           [s.uncertain_starts, 'lệnh bắt đầu chưa rõ kết quả', null],
         ] as const
       ).filter(([n]) => n > 0)

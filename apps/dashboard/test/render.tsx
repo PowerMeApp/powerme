@@ -86,10 +86,19 @@ export const session = (user: DashboardUser, ms = 3_600_000): AuthState => ({
 });
 
 function LocationProbe() {
-  return <output data-testid="location">{useLocation().pathname}</output>;
+  const { pathname, search } = useLocation();
+  return (
+    <output data-testid="location" data-search={search}>
+      {pathname}
+    </output>
+  );
 }
 export const currentPath = () =>
   document.querySelector('[data-testid="location"]')?.textContent ?? '';
+/** Path plus query string of the current location. */
+export const currentUrl = () =>
+  currentPath() +
+  (document.querySelector('[data-testid="location"]')?.getAttribute('data-search') ?? '');
 
 export function renderApp(path: string, auth?: AuthState, controls?: ReactNode) {
   const store = createStore(auth ?? { token: null, user: null, expiresAt: null });

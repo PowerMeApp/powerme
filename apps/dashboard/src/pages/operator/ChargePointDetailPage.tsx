@@ -1,137 +1,151 @@
-import { gunLabel } from '../../features/chargePoints/connectorPolicy';
 import { StationControls } from './StationControls';
 import { RfidProtection } from '../../components/RfidProtection';
 /**
- * Screen 20 — Charge Point Detail (FE-05, UC-OPS-02 / UC-OPS-04), from GET
- * /api/operator/v1/charge-points/{id}: header with lifecycle and "last seen" (D22), capabilities,
- * one card per connector with its raw OCPP status (D21, Offline overriding it — D20), the charge
- * point's fault history (the screen 21 table, filtered; actions work in place) and its 20 latest
- * remote commands. Opened from screens 18 and 21 (D41). Uptime / utilisation and sending remote
- * commands come with Trí's `/metrics` and `/commands` routes; no placeholder until then (D36).
+ * Screen 20 — Charge Point Detail (FE-05, UC-OPS-02 / UC-OPS-04; T226 Admin mode). Operator: GET
+ * /api/operator/v1/charge-points/{id} (own site only; another id → not found). Admin (route
+ * /admin/charge-points/:id): GET /api/admin/v1/charge-points/{id}/detail, same body, any site.
+ * Header with lifecycle and "last seen" (D22); tabs (in ?tab=): Thông tin | Súng | Phiên sạc |
+ * Sự cố | Lệnh | Kết nối | Lịch sử trạng thái | Hiệu suất. Clicking a gun card opens the connector
+ * drawer (?gun=). Operator keeps every action it had (Sửa thông số, Cấp lại mật khẩu, Tạm ngừng /
+ * Hoạt động lại, remote commands); Admin gets Tạm ngừng / Hoạt động lại / Gỡ trụ (or Hủy đăng ký
+ * for a charge point never activated). Every lifecycle action needs a reason (T225).
  */
-import { Anchor, Button, Card, Group, Loader, SimpleGrid, Table, Text, Title } from '@mantine/core';
+import { Anchor, Button, Card, Group, Loader, SimpleGrid, Stack, Title } from '@mantine/core';
 import {
   IconAdjustments,
-  IconBolt,
   IconInfoCircle,
   IconKey,
   IconPlayerPause,
   IconPlayerPlay,
+  IconTrash,
 } from '@tabler/icons-react';
 import { useState } from 'react';
-import { Link, useParams } from 'react-router';
-import type { RemoteCommandRow } from '@powerme/shared';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { Breadcrumbs } from '../../components/Breadcrumbs';
 import {
   errorMessage,
-  useOperatorMetricsQuery,
+  useAdminChargePointQuery,
   useOperatorChargePointQuery,
   type ApiError,
+  type DetailScope,
 } from '../../core/api/api';
 import { useAppSelector } from '../../core/store/store';
 import { FaultTable } from '../../features/alerts/FaultTable';
 import { ActivateDialog } from '../../features/chargePoints/ActivateDialog';
-import { LifecycleDialog } from '../../features/chargePoints/LifecycleDialog';
+import { LifecycleDialog, type LifecycleAction } from '../../features/chargePoints/LifecycleDialog';
 import { SpecsDialog } from '../../features/chargePoints/SpecsDialog';
+import { ago, LIFECYCLE, OFFLINE_CARD_RISK, useNow } from '../../features/chargePoints/format';
 import {
-  ago,
-  connectorTone,
-  LIFECYCLE,
-  OFFLINE_CARD_RISK,
-  statusLabel,
-  useNow,
-} from '../../features/chargePoints/format';
-import { DataTable, EmptyState } from '../../ui/DataTable';
-import { Notice } from '../../ui/Notice';
+  ConnectionHistory,
+  LifecycleHistory,
+} from '../../features/chargePointDetail/ChargePointHistory';
+import {
+  CommandsTable,
+  MetricsPanel,
+  OpenFaultsTable,
+} from '../../features/chargePointDetail/ChargePointPanels';
+import { ConnectorCards } from '../../features/chargePointDetail/ConnectorCards';
+import { ConnectorDrawer } from '../../features/chargePointDetail/ConnectorDrawer';
+import { ChargePointSessions } from '../../features/chargePointDetail/ChargePointSessions';
+import { DetailTabs } from '../../ui/DetailTabs';
+import { Notice, type Note } from '../../ui/Notice';
 import { PageHeader, Section } from '../../ui/PageHeader';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { onlineBadge } from '../../ui/tones';
 
 export const DETAIL_POLL_MS = 2000;
 
-/** Remote command names in Vietnamese; the OCPP action name stays in the tooltip. */
-const COMMAND_ACTION: Record<string, string> = {
-  RemoteStartTransaction: 'Bắt đầu sạc từ xa',
-  RemoteStopTransaction: 'Dừng sạc từ xa',
-  Reset: 'Khởi động lại',
-  ChangeAvailability: 'Đổi trạng thái súng',
-  ChangeConfiguration: 'Đổi cấu hình trụ',
-  GetConfiguration: 'Đọc cấu hình trụ',
-  TriggerMessage: 'Yêu cầu trụ gửi bản tin',
-  SetChargingProfile: 'Đặt giới hạn công suất',
-  ReserveNow: 'Giữ chỗ súng',
-  CancelReservation: 'Huỷ giữ chỗ',
-  UnlockConnector: 'Mở khoá súng',
-};
-
-const COMMAND_STATUS: Record<RemoteCommandRow['status'], [string, string]> = {
-  pending: ['Chờ gửi', 'muted'],
-  sent: ['Đã gửi', ''],
-  accepted: ['Trụ chấp nhận', ''],
-  rejected: ['Trụ từ chối', 'major'],
-  timeout: ['Hết thời gian chờ', 'major'],
-  failed: ['Lỗi', 'critical'],
-};
-
-const pct = (value: number | null) => (value === null ? '—' : `${value.toLocaleString('vi-VN')} %`);
-
 const time = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'medium' }) : '—';
 
-export function ChargePointDetailPage() {
+/** Status codes meaning "this id is not yours / does not exist": a clean not-found state. */
+const NOT_FOUND = new Set<ApiError['status']>([400, 403, 404]);
+
+export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailScope }) {
   const { id = '' } = useParams();
+  const admin = scope === 'admin';
   const now = useNow();
-  const metrics = useOperatorMetricsQuery(id);
-  const [days, setDays] = useState(7);
+  const [params, setParams] = useSearchParams();
   const [activating, setActivating] = useState(false);
   const [editing, setEditing] = useState(false);
-  // T177: confirm dialog for "Tạm ngừng" / "Hoạt động lại".
-  const [toggling, setToggling] = useState(false);
+  const [lifecycle, setLifecycle] = useState<LifecycleAction | null>(null);
+  const [note, setNote] = useState<Note>(null);
   // QA-23: chỉ quản lý của đơn vị sửa thông số trụ (CSMS kiểm lại, kỹ thuật viên nhận 403).
   const manager = useAppSelector((s) => s.auth.user?.staff_role === 'manager');
-  const { data, error, isLoading } = useOperatorChargePointQuery(id, {
-    pollingInterval: DETAIL_POLL_MS,
-    skipPollingIfUnfocused: true,
-  });
+  const poll = { pollingInterval: DETAIL_POLL_MS, skipPollingIfUnfocused: true };
+  const operatorQuery = useOperatorChargePointQuery(id, { ...poll, skip: admin });
+  const adminQuery = useAdminChargePointQuery(id, { ...poll, skip: !admin });
+  const { data, error, isLoading } = admin ? adminQuery : operatorQuery;
+  const listPath = admin ? '/admin/charge-points' : '/operator/charge-points';
+  const listLabel = admin ? 'Sổ đăng ký trụ' : 'Trụ sạc';
 
   if (isLoading) return <Loader size="sm" aria-label="Đang tải…" />;
   if (!data) {
-    const notFound = (error as ApiError | undefined)?.status === 404;
+    const notFound = NOT_FOUND.has((error as ApiError | undefined)?.status ?? 'network');
     return (
       <>
-        <Breadcrumbs items={[{ label: 'Trụ sạc', to: '/operator/charge-points' }, { label: id }]} />
+        <Breadcrumbs items={[{ label: listLabel, to: listPath }, { label: id }]} />
         <Notice tone="error">{notFound ? 'Không tìm thấy trụ sạc' : errorMessage(error)}</Notice>
-        <Anchor component={Link} to="/operator/charge-points">
-          ← Danh sách trụ sạc
+        <Anchor component={Link} to={listPath}>
+          {admin ? '← Sổ đăng ký trụ' : '← Danh sách trụ sạc'}
         </Anchor>
       </>
     );
   }
 
-  const canEdit = manager && data.lifecycle !== 'decommissioned';
-  // T177 (STM-3 #4 / #5): any staff of the site; the CSMS checks the state again.
+  const label = data.display_code ?? data.serial_number;
+  const sitePath = admin ? `/admin/sites/${data.site.id}` : `/operator/stations/${data.site.id}`;
+  const canEdit = !admin && manager && data.lifecycle !== 'decommissioned';
+  // T177 (STM-3 #4 / #5): any staff of the site, or Admin (T225); the CSMS checks the state again.
   const toggle =
     data.lifecycle === 'in_service' ? 'disable' : data.lifecycle === 'disabled' ? 'enable' : null;
+  // T225 (STM-3 #6): Admin only; disabled → decommissioned, or registered (never activated).
+  const canDecommission =
+    admin && (data.lifecycle === 'disabled' || data.lifecycle === 'registered');
   const offline = !data.is_online || data.connectors.some((c) => c.status_quality === 'offline');
   const [onlineLabel, onlineTone] = onlineBadge(offline);
+  const gunId = params.get('gun');
+  const gun = data.connectors.find((c) => c.connector_id === gunId);
+  const openGun = (connectorId: string | null) =>
+    setParams((p) => {
+      const next = new URLSearchParams(p);
+      if (connectorId) next.set('gun', connectorId);
+      else {
+        next.delete('gun');
+        next.delete('gun_tab');
+      }
+      return next;
+    });
   const info: [string, string][] = [
     ['Số seri', data.serial_number],
     ['Dòng máy', data.model ?? '—'],
     ['Phần mềm', data.firmware_version ?? '—'],
     ['Công suất định mức', data.rated_power_kw ? `${data.rated_power_kw} kW` : '—'],
+    ['Số súng', String(data.connectors.length)],
     ['Báo mức pin', data.reports_soc ? 'Có' : 'Không'],
     ['Hỗ trợ đặt chỗ', data.supports_reservation ? 'Có' : 'Không'],
   ];
+  const hasActions =
+    canEdit || toggle || canDecommission || (!admin && data.lifecycle === 'awaiting_connection');
 
   return (
     <>
       <PageHeader
-        crumbs={[
-          { label: 'Trụ sạc', to: '/operator/charge-points' },
-          { label: data.site.site_name, to: `/operator/stations/${data.site.id}` },
-          { label: data.display_code ?? data.serial_number },
-        ]}
-        title={data.display_code ?? data.serial_number}
+        crumbs={
+          admin
+            ? [
+                { label: 'Trạm & trụ' },
+                { label: 'Sổ đăng ký trụ', to: '/admin/charge-points' },
+                { label: data.site.site_name, to: sitePath },
+                { label },
+              ]
+            : [
+                { label: 'Trụ sạc', to: '/operator/charge-points' },
+                { label: data.site.site_name, to: sitePath },
+                { label },
+              ]
+        }
+        title={label}
         badges={
           <>
             <StatusBadge>{LIFECYCLE[data.lifecycle]}</StatusBadge>
@@ -140,12 +154,12 @@ export function ChargePointDetailPage() {
         }
         subtitle={
           <>
-            <Link to={`/operator/stations/${data.site.id}`}>{data.site.site_name}</Link> ·{' '}
-            {data.site.site_code} · Lần cuối nhận bản tin: {ago(data.last_message_at, now)}
+            <Link to={sitePath}>{data.site.site_name}</Link> · {data.site.site_code} · Lần cuối nhận
+            bản tin: {ago(data.last_message_at, now)}
           </>
         }
         actions={
-          canEdit || toggle || data.lifecycle === 'awaiting_connection' ? (
+          hasActions ? (
             <>
               {canEdit && (
                 <Button
@@ -156,7 +170,7 @@ export function ChargePointDetailPage() {
                   Sửa thông số
                 </Button>
               )}
-              {data.lifecycle === 'awaiting_connection' && (
+              {!admin && data.lifecycle === 'awaiting_connection' && (
                 <Button
                   leftSection={<IconKey size={16} aria-hidden="true" />}
                   onClick={() => setActivating(true)}
@@ -175,9 +189,25 @@ export function ChargePointDetailPage() {
                       <IconPlayerPlay size={16} aria-hidden="true" />
                     )
                   }
-                  onClick={() => setToggling(true)}
+                  onClick={() => {
+                    setNote(null);
+                    setLifecycle(toggle);
+                  }}
                 >
                   {toggle === 'disable' ? 'Tạm ngừng' : 'Hoạt động lại'}
+                </Button>
+              )}
+              {canDecommission && (
+                <Button
+                  variant="default"
+                  color="danger"
+                  leftSection={<IconTrash size={16} aria-hidden="true" />}
+                  onClick={() => {
+                    setNote(null);
+                    setLifecycle('decommission');
+                  }}
+                >
+                  {data.lifecycle === 'registered' ? 'Hủy đăng ký' : 'Gỡ trụ'}
                 </Button>
               )}
             </>
@@ -185,200 +215,147 @@ export function ChargePointDetailPage() {
         }
       />
       {editing && <SpecsDialog cp={data} onClose={() => setEditing(false)} />}
-      {toggling && toggle && (
+      {lifecycle && (
         <LifecycleDialog
           chargePointId={data.id}
-          label={data.display_code ?? data.serial_number}
-          action={toggle}
-          onClose={() => setToggling(false)}
+          label={label}
+          action={lifecycle}
+          scope={scope}
+          offline={offline}
+          registered={data.lifecycle === 'registered'}
+          onClose={() => setLifecycle(null)}
+          onDone={setNote}
         />
       )}
       {activating && (
         <ActivateDialog
           chargePointId={data.id}
-          label={data.display_code ?? data.serial_number}
+          label={label}
           onClose={() => setActivating(false)}
         />
       )}
-      {data.offline_card_risk ? (
-        <Notice
-          tone="warn"
-          role="note"
-          label="Rủi ro thẻ khi mất kết nối"
-          title="Rủi ro thẻ khi mất kết nối"
-          className="note"
-        >
-          {OFFLINE_CARD_RISK[data.offline_card_risk_reason ?? 'not_checked']}. Khi trụ mất mạng, thẻ
-          lạ hoặc thẻ đã khoá có thể vẫn sạc được và chỉ bị phát hiện khi trụ nối lại.
-          {data.offline_auth_check
-            ? ` Lần kiểm cuối: ${time(data.offline_auth_check.checked_at)}.`
-            : ''}
-        </Notice>
-      ) : data.offline_auth_check ? (
-        <p className="muted small">
-          Đã tắt chấp nhận thẻ khi mất kết nối trên trụ · kiểm lúc{' '}
-          {time(data.offline_auth_check.checked_at)}
-        </p>
-      ) : null}
+      {note && <Notice tone={note.tone}>{note.text}</Notice>}
+      {gun && (
+        <ConnectorDrawer
+          scope={scope}
+          cp={data}
+          connector={gun}
+          canOperate={!admin && data.lifecycle !== 'decommissioned'}
+          canEditSpecs={canEdit}
+          onClose={() => openGun(null)}
+        />
+      )}
 
-      <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
-        <Card component="section" aria-label="Thông tin trụ sạc" className="tile">
-          <Group gap="xs" className="tile-head">
-            <IconInfoCircle size={18} aria-hidden="true" />
-            <Title order={2} className="tile-title">
-              Thông tin
-            </Title>
-          </Group>
-          <dl className="info-list">
-            {info.map(([k, v]) => (
-              <div key={k}>
-                <dt>{k}</dt>
-                <dd>{v}</dd>
-              </div>
-            ))}
-          </dl>
-        </Card>
-        <SimpleGrid
-          cols={{ base: 1, sm: Math.min(2, Math.max(1, data.connectors.length)) }}
-          spacing="md"
-        >
-          {data.connectors.map((c) => {
-            const tone = connectorTone(c);
-            return (
-              <Card
-                key={c.connector_id}
-                component="section"
-                aria-label={`Súng ${gunLabel(c.connector_no)}`}
-                className="tile"
-                data-tone={
-                  tone === 'critical' ? 'critical' : tone === 'major' ? 'major' : undefined
-                }
-              >
-                <Group gap="xs" className="tile-head">
-                  <IconBolt size={18} aria-hidden="true" />
-                  <Title order={2} className="tile-title">
-                    Súng {gunLabel(c.connector_no)}
-                  </Title>
-                </Group>
-                <div>
-                  <StatusBadge tone={tone} size="lg" title={c.status}>
-                    {c.status_quality === 'offline' ? 'Mất kết nối' : statusLabel(c.status)}
-                    {c.status === 'Faulted' && c.error_code ? ` · ${c.error_code}` : ''}
-                  </StatusBadge>
-                  {c.status_quality === 'stale' && (
-                    <span className="muted small"> · có thể đã cũ</span>
-                  )}
-                </div>
-                <Text size="sm" c="dimmed">
-                  {[c.connector_type?.toUpperCase(), c.max_power_kw ? `${c.max_power_kw} kW` : null]
-                    .filter(Boolean)
-                    .join(' · ') || '—'}
-                </Text>
-                <Text size="sm" c="dimmed">
-                  {c.active_session_id
-                    ? `Đang có phiên ${c.active_session_id}`
-                    : 'Không có phiên đang chạy'}
-                  {c.status_updated_at ? ` · trạng thái từ ${ago(c.status_updated_at, now)}` : ''}
-                </Text>
-              </Card>
-            );
-          })}
-        </SimpleGrid>
-      </SimpleGrid>
-
-      <StationControls key={id} id={id} online={!offline} guns={data.connectors} />
-      <Section label="Hiệu suất trụ">
-        <Group>
-          {[7, 30].map((n) => (
-            <Button
-              key={n}
-              aria-pressed={days === n}
-              variant={days === n ? 'filled' : 'light'}
-              onClick={() => setDays(n)}
-            >
-              {n} ngày
-            </Button>
-          ))}
-        </Group>
-        {metrics.isLoading ? (
-          <Loader size="sm" />
-        ) : metrics.isError ? (
-          <Notice tone="error">Chưa tải được hiệu suất trụ.</Notice>
-        ) : (
-          <Table.ScrollContainer minWidth={540}>
-            <Table>
-              <Table.Thead>
-                <Table.Tr>
-                  {['Phạm vi', 'Uptime', 'Thời gian sử dụng', 'Số sự cố', 'Khởi động thất bại'].map(
-                    (h) => (
-                      <Table.Th key={h}>{h}</Table.Th>
-                    ),
-                  )}
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {metrics.data?.items
-                  .filter((r) => r.days === days)
-                  .map((r) => (
-                    <Table.Tr key={r.connector_no ?? 'all'}>
-                      <Table.Td>
-                        {r.connector_no === null ? 'Toàn trụ' : `Súng ${gunLabel(r.connector_no)}`}
-                      </Table.Td>
-                      <Table.Td>{pct(r.uptime_pct)}</Table.Td>
-                      <Table.Td>{pct(r.utilisation_pct)}</Table.Td>
-                      <Table.Td>{r.fault_count}</Table.Td>
-                      <Table.Td>{pct(r.failed_start_pct)}</Table.Td>
-                    </Table.Tr>
-                  ))}
-              </Table.Tbody>
-            </Table>
-          </Table.ScrollContainer>
-        )}
-      </Section>
-      <Section label="Sự cố của trụ sạc">
-        <FaultTable chargePointId={data.id} defaultStatus="all" />
-      </Section>
-
-      <RfidProtection data={data.rfid_credit_protection} />
-      <Section label="Lệnh gần đây">
-        {data.recent_commands.length === 0 ? (
-          <EmptyState>Chưa có lệnh nào.</EmptyState>
-        ) : (
-          <DataTable label="Lệnh gần đây" minWidth={720}>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th scope="col">Lệnh</Table.Th>
-                <Table.Th scope="col">Súng</Table.Th>
-                <Table.Th scope="col">Kết quả</Table.Th>
-                <Table.Th scope="col">Yêu cầu</Table.Th>
-                <Table.Th scope="col">Trụ trả lời</Table.Th>
-                <Table.Th scope="col">Lỗi</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {data.recent_commands.map((cmd) => {
-                const [label, tone] = COMMAND_STATUS[cmd.status];
-                return (
-                  <Table.Tr key={cmd.id} data-tone={tone || undefined}>
-                    <Table.Td className="cell-title">
-                      <span title={cmd.action}>{COMMAND_ACTION[cmd.action] ?? cmd.action}</span>
-                    </Table.Td>
-                    <Table.Td>
-                      {cmd.connector_no ? `Súng ${gunLabel(cmd.connector_no)}` : 'Cả trụ'}
-                    </Table.Td>
-                    <Table.Td>
-                      <StatusBadge tone={tone}>{label}</StatusBadge>
-                    </Table.Td>
-                    <Table.Td className="nowrap">{time(cmd.requested_at)}</Table.Td>
-                    <Table.Td className="nowrap">{time(cmd.responded_at)}</Table.Td>
-                    <Table.Td>{cmd.error ?? '—'}</Table.Td>
-                  </Table.Tr>
-                );
-              })}
-            </Table.Tbody>
-          </DataTable>
-        )}
-      </Section>
+      <DetailTabs
+        label="Chi tiết trụ sạc"
+        tabs={[
+          {
+            value: 'info',
+            label: 'Thông tin',
+            content: (
+              <Stack gap="md">
+                {data.offline_card_risk ? (
+                  <Notice
+                    tone="warn"
+                    role="note"
+                    label="Rủi ro thẻ khi mất kết nối"
+                    title="Rủi ro thẻ khi mất kết nối"
+                    className="note"
+                  >
+                    {OFFLINE_CARD_RISK[data.offline_card_risk_reason ?? 'not_checked']}. Khi trụ mất
+                    mạng, thẻ lạ hoặc thẻ đã khoá có thể vẫn sạc được và chỉ bị phát hiện khi trụ
+                    nối lại.
+                    {data.offline_auth_check
+                      ? ` Lần kiểm cuối: ${time(data.offline_auth_check.checked_at)}.`
+                      : ''}
+                  </Notice>
+                ) : data.offline_auth_check ? (
+                  <p className="muted small">
+                    Đã tắt chấp nhận thẻ khi mất kết nối trên trụ · kiểm lúc{' '}
+                    {time(data.offline_auth_check.checked_at)}
+                  </p>
+                ) : null}
+                <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
+                  <Card component="section" aria-label="Thông tin trụ sạc" className="tile">
+                    <Group gap="xs" className="tile-head">
+                      <IconInfoCircle size={18} aria-hidden="true" />
+                      <Title order={2} className="tile-title">
+                        Thông tin
+                      </Title>
+                    </Group>
+                    <dl className="info-list">
+                      {info.map(([k, v]) => (
+                        <div key={k}>
+                          <dt>{k}</dt>
+                          <dd>{v}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </Card>
+                </SimpleGrid>
+                <RfidProtection data={data.rfid_credit_protection} />
+              </Stack>
+            ),
+          },
+          {
+            value: 'connectors',
+            label: 'Súng',
+            count: data.connectors.length,
+            content: <ConnectorCards connectors={data.connectors} now={now} onOpen={openGun} />,
+          },
+          {
+            value: 'sessions',
+            label: 'Phiên sạc',
+            content: <ChargePointSessions scope={scope} chargePointId={data.id} />,
+          },
+          {
+            value: 'faults',
+            label: 'Sự cố',
+            count: data.open_faults.length,
+            content: admin ? (
+              <OpenFaultsTable faults={data.open_faults} />
+            ) : (
+              <FaultTable chargePointId={data.id} defaultStatus="all" />
+            ),
+          },
+          {
+            value: 'commands',
+            label: 'Lệnh',
+            content: (
+              <Stack gap="md">
+                {!admin && (
+                  <Section label="Điều khiển từ xa">
+                    <StationControls key={id} id={id} online={!offline} guns={data.connectors} />
+                  </Section>
+                )}
+                <Section label="Lệnh gần đây">
+                  <CommandsTable commands={data.recent_commands} />
+                </Section>
+              </Stack>
+            ),
+          },
+          // T225: connection history is an Admin route only (the Operator one answers 404).
+          ...(scope === 'admin'
+            ? [
+                {
+                  value: 'connections',
+                  label: 'Kết nối',
+                  content: <ConnectionHistory scope={scope} id={data.id} />,
+                },
+              ]
+            : []),
+          {
+            value: 'history',
+            label: 'Lịch sử trạng thái',
+            content: <LifecycleHistory scope={scope} id={data.id} />,
+          },
+          {
+            value: 'metrics',
+            label: 'Hiệu suất',
+            content: <MetricsPanel scope={scope} id={data.id} />,
+          },
+        ]}
+      />
     </>
   );
 }

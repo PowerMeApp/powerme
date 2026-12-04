@@ -46,6 +46,7 @@ import { EInvoiceService } from './e-invoice.service.js';
 import { computeQuote } from './loyalty-lots.js';
 import { LoyaltyService } from './loyalty.service.js';
 import type { RefundStatus } from './refund-state-machine.js';
+import { recordPaymentStatusEvent, resultEventSource } from './payment-status-events.js';
 import { RefundService } from './refund.service.js';
 import {
   ConflictReason,
@@ -547,6 +548,14 @@ export class TopUpService implements BackgroundWork, OnModuleInit {
          WHERE id = $1`,
         [topUpId, step.to],
       );
+      await recordPaymentStatusEvent(c, {
+        kind: 'top_up',
+        refId: topUpId,
+        from: top.status,
+        to: step.to,
+        source: 'admin',
+        actorUserId: adminId,
+      });
       await this.ledger.post(c, Number(account.id), 'refund', -amountVnd, { topUpId });
       if (Number(top.points_redeemed) > 0)
         await this.loyalty.restoreForTopUp(c, Number(account.driver_id), topUpId);
@@ -1086,6 +1095,15 @@ export class TopUpService implements BackgroundWork, OnModuleInit {
              updated_at = now() WHERE id = $1`,
           [topUpId, step.to, exceptionKind],
         );
+        // T233: hết lịch querydr (unresolved_04/07) / hết lượt giữ chỗ (retry_exhausted) → `expire`.
+        await recordPaymentStatusEvent(c, {
+          kind: 'top_up',
+          refId: topUpId,
+          from: top.status,
+          to: step.to,
+          source: resultEventSource(source, exceptionKind),
+          actorUserId: null,
+        });
         const left = done({ topUpId, outcome: step.to === 'expired' ? 'expired' : 'failed' });
         // Phần 8c: hết lượt giữ chỗ, không có querydr nào ra kết quả → đánh dấu trên log.
         if (exceptionKind === 'retry_exhausted') left.log!.reason = 'retry_exhausted';
@@ -1108,6 +1126,14 @@ export class TopUpService implements BackgroundWork, OnModuleInit {
              updated_at = now() WHERE id = $1`,
           [topUpId, step.to, r.transactionNo, r.payDate, r.amountVnd],
         );
+        await recordPaymentStatusEvent(c, {
+          kind: 'top_up',
+          refId: topUpId,
+          from: top.status,
+          to: step.to,
+          source: resultEventSource(source, null),
+          actorUserId: null,
+        });
         return done({ topUpId, outcome: 'not_creditable', reason }, r.amountVnd);
       }
       case 'late_payment': {
@@ -1392,6 +1418,14 @@ export class TopUpService implements BackgroundWork, OnModuleInit {
          next_attempt_at = NULL, updated_at = now() WHERE id = $1`,
       [topUpId, transactionNo],
     );
+    await recordPaymentStatusEvent(c, {
+      kind: 'top_up',
+      refId: topUpId,
+      from: top.status,
+      to: 'credited',
+      source: resultEventSource(source, null),
+      actorUserId: null,
+    });
     // in_shortfall → active khi số dư ≥ 0 do post lo.
     await this.ledger.post(c, accountId, 'top_up', Number(top.amount_vnd), { topUpId });
     if (Number(top.points_redeemed) === 0) return;
@@ -1508,6 +1542,7 @@ export class TopUpService implements BackgroundWork, OnModuleInit {
 
     // 7. Ghi top-up pending (#1). Trùng gateway_reference → sinh lại trong SAVEPOINT.
     const row = await this.insert(c, {
+      driverId,
       accountId: account.id,
       amountVnd,
       points,
@@ -1521,6 +1556,7 @@ export class TopUpService implements BackgroundWork, OnModuleInit {
   private async insert(
     c: LedgerClient,
     v: {
+      driverId: number;
       accountId: string;
       amountVnd: number;
       points: number;
@@ -1556,6 +1592,14 @@ export class TopUpService implements BackgroundWork, OnModuleInit {
           )
         ).rows[0]!;
         await c.query('RELEASE SAVEPOINT top_up_insert');
+        await recordPaymentStatusEvent(c, {
+          kind: 'top_up',
+          refId: Number(row.id),
+          from: null,
+          to: row.status,
+          source: 'create',
+          actorUserId: v.driverId,
+        });
         return row;
       } catch (error) {
         if (

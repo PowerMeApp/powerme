@@ -419,6 +419,10 @@ available dương. Không biến chi phí chưa biết thành tiền giữ. [RFI
   - `closure_non_refundable`, `closure_waiver`: ghi lúc đóng tài khoản.
 - App hiện vẫn ghi "Điều chỉnh" cho mọi dòng `adjustment`. Nhãn "Điều chỉnh phiên sạc" làm sau (known
   limit T151).
+⊕ T233 (04/12, không đổi hợp đồng): Admin điều chỉnh credit thủ công (`POST /admin/v1/users/{id}/credit-adjustments`)
+ghi đúng một dòng `adjustment` với `adjustment_reason = manual` (khi được duyệt nếu vượt ngưỡng). App hiển thị
+dòng `manual` là **"Điều chỉnh từ CSKH"** (cho Sơn, T230). Lý do nội bộ (`reason_code`) và ghi chú của Admin
+không trả cho app.
 
 Id của tài xế khác, key của tài xế khác và id không tồn tại đều trả 404 `not_found` như nhau.
 

@@ -1430,4 +1430,71 @@ describeDb('billing: IPN VNPay — TopUpService.applyPaymentResult (T32 Phần 6
       expect(await invoices(t.topUpId)).toHaveLength(1);
     });
   });
+
+  // T233 (migration 0050): mỗi chuyển STM-4 một dòng payment_status_events, cùng transaction; kết quả
+  // không đổi trạng thái (IPN lặp, khoản trễ, mâu thuẫn, chưa ngã ngũ) không thêm dòng.
+  describe('T233: payment_status_events của IPN (STM-4 #1 #2 #3 #8)', () => {
+    const events = (topUpId: number) =>
+      q(
+        `SELECT from_status, to_status, source::text AS source, actor_user_id::int AS actor
+         FROM payment_status_events WHERE kind = 'top_up' AND ref_id = $1 ORDER BY id`,
+        [topUpId],
+      );
+    const created = (driverId: number) => ({
+      from_status: null,
+      to_status: 'pending',
+      source: 'create',
+      actor: driverId,
+    });
+
+    it('T233-E01 #1 create (actor = tài xế) + #2 ipn credited; IPN lặp, lần trả thứ hai (khoản trễ), lần thứ ba (mâu thuẫn) không thêm dòng', async () => {
+      const t = await pendingTopUp(200_000);
+      expect(await events(t.topUpId)).toEqual([created(t.driverId)]);
+      const first = ipn(t);
+      expect((await service.applyPaymentResult(first)).RspCode).toBe('00');
+      const credited = [
+        created(t.driverId),
+        { from_status: 'pending', to_status: 'credited', source: 'ipn', actor: null },
+      ];
+      expect(await events(t.topUpId)).toEqual(credited);
+      expect((await service.applyPaymentResult(first)).RspCode).toBe('02');
+      expect((await service.applyPaymentResult(ipn(t))).RspCode).toBe('00');
+      expect((await service.applyPaymentResult(ipn(t))).RspCode).toBe('02');
+      expect(await events(t.topUpId)).toEqual(credited);
+    });
+
+    it('T233-E02 #3 ipn failed; IPN chưa ngã ngũ trước đó không thêm dòng; lặp không thêm', async () => {
+      const t = await pendingTopUp();
+      expect(
+        (
+          await service.applyPaymentResult(
+            ipn(t, { vnp_ResponseCode: '99', vnp_TransactionStatus: '01' }),
+          )
+        ).RspCode,
+      ).toBe('00');
+      expect(await events(t.topUpId)).toEqual([created(t.driverId)]);
+      const p = ipn(t, {
+        vnp_ResponseCode: '24',
+        vnp_TransactionStatus: '02',
+        vnp_TransactionNo: '0',
+      });
+      expect((await service.applyPaymentResult(p)).RspCode).toBe('00');
+      expect((await service.applyPaymentResult(p)).RspCode).toBe('02');
+      expect(await events(t.topUpId)).toEqual([
+        created(t.driverId),
+        { from_status: 'pending', to_status: 'failed', source: 'ipn', actor: null },
+      ]);
+    });
+
+    it('T233-E03 #8 sai số tiền → failed + khoản trễ, nguồn ipn; gửi lại không thêm dòng', async () => {
+      const t = await pendingTopUp(200_000);
+      const p = ipn(t, { vnp_Amount: String(199_000 * 100) });
+      expect((await service.applyPaymentResult(p)).RspCode).toBe('00');
+      expect((await service.applyPaymentResult(p)).RspCode).toBe('02');
+      expect(await events(t.topUpId)).toEqual([
+        created(t.driverId),
+        { from_status: 'pending', to_status: 'failed', source: 'ipn', actor: null },
+      ]);
+    });
+  });
 });

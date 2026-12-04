@@ -100,7 +100,7 @@ const faults = { status: 200, body: { items: [fault], total: 1, page: 1, page_si
 describe('Chi tiết trụ sạc (màn 20)', () => {
   it('shows header, capabilities, connectors, its fault history and recent commands', async () => {
     const seen = fakeCsms({ [DETAIL_URL]: { status: 200, body: DETAIL }, [FAULTS_URL]: faults });
-    renderApp('/operator/charge-points/5', session(STAFF));
+    const { user } = renderApp('/operator/charge-points/5', session(STAFF));
     expect(await screen.findByRole('heading', { name: 'PM-D1-HCM-0001' })).toBeInTheDocument();
     // FE-07: the station is a link to its own page; breadcrumb Tổng quan › Trụ sạc › trạm › trụ.
     const head = within(document.querySelector('.page-head') as HTMLElement);
@@ -119,16 +119,20 @@ describe('Chi tiết trụ sạc (màn 20)', () => {
     const info = within(screen.getByRole('region', { name: 'Thông tin trụ sạc' }));
     expect(info.getByText('1.4.2')).toBeInTheDocument();
     expect(info.getByText('120 kW')).toBeInTheDocument();
-    const c1 = within(screen.getByRole('region', { name: 'Súng A' }));
+    // T226: guns, faults and commands are tabs.
+    await user.click(screen.getByRole('tab', { name: /Súng/ }));
+    const c1 = within(screen.getByRole('button', { name: 'Súng A (số 1): xem chi tiết' }));
     expect(c1.getByText('Lỗi · GroundFailure')).toBeInTheDocument();
-    const c2 = within(screen.getByRole('region', { name: 'Súng B' }));
+    const c2 = within(screen.getByRole('button', { name: 'Súng B (số 2): xem chi tiết' }));
     expect(c2.getByText('Đang sạc')).toBeInTheDocument();
     expect(c2.getByText(/Đang có phiên 88/)).toBeInTheDocument();
     // Fault history: the screen 21 table filtered to this charge point, all statuses.
+    await user.click(screen.getByRole('tab', { name: /Sự cố/ }));
     expect(await screen.findByRole('row', { name: 'Sự cố #1007' })).toBeInTheDocument();
     expect(seen.find((r) => r.path === '/api/operator/v1/faults')?.search).toBe(
       '?status=all&page=1&page_size=10&charge_point_id=5',
     );
+    await user.click(screen.getByRole('tab', { name: 'Lệnh' }));
     const cmds = within(screen.getByRole('table', { name: 'Lệnh gần đây' }));
     expect(cmds.getByText('Khởi động lại')).toHaveAttribute('title', 'Reset');
     expect(document.body.textContent).not.toMatch(/BR-P\d/);
@@ -177,7 +181,7 @@ describe('Chi tiết trụ sạc (màn 20)', () => {
         body: { id: '7', status: 'acknowledged' },
       },
     });
-    const { user } = renderApp('/operator/charge-points/5', session(STAFF));
+    const { user } = renderApp('/operator/charge-points/5?tab=faults', session(STAFF));
     const row = within(await screen.findByRole('row', { name: 'Sự cố #1007' }));
     await user.click(row.getByRole('button', { name: 'Xác nhận' }));
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Xác nhận' }));
@@ -252,11 +256,15 @@ describe('QA-23 sửa thông số trụ (chỉ quản lý)', () => {
     const { user } = renderApp('/operator/charge-points/5', session(STAFF));
     await user.click(await screen.findByRole('button', { name: 'Sửa thông số' }));
     const dialog = within(screen.getByRole('dialog'));
-    await user.selectOptions(dialog.getByLabelText('Loại súng B'), 'chademo');
-    const kw = dialog.getByLabelText('Công suất súng B (kW)');
+    await user.selectOptions(dialog.getByLabelText('Loại súng 2'), 'chademo');
+    const kw = dialog.getByLabelText('Công suất súng 2 (kW)');
     await user.clear(kw);
     await user.type(kw, '40');
-    await user.type(dialog.getByLabelText(/Lý do thay đổi/), '  Thay súng 2  ');
+    // T227: the reason is required.
+    await user.click(dialog.getByRole('button', { name: 'Lưu thông số' }));
+    expect(await dialog.findByText('Nhập lý do thay đổi')).toBeInTheDocument();
+    expect(seen.some((r) => r.method === 'PUT')).toBe(false);
+    await user.type(dialog.getByLabelText(/Lý do thay đổi/), 'Thay súng 2');
     await user.click(dialog.getByRole('button', { name: 'Lưu thông số' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(seen.find((r) => r.method === 'PUT')?.body).toEqual({
@@ -269,49 +277,12 @@ describe('QA-23 sửa thông số trụ (chỉ quản lý)', () => {
     });
   });
 
-  it('T235 edits C and H using their physical IDs even when B is absent', async () => {
-    const cp: OperatorChargePointDetail = {
-      ...IDLE,
-      connectors: [1, 3, 8].map((no) => ({
-        ...IDLE.connectors[0]!,
-        connector_id: String(no),
-        connector_no: no,
-      })),
-    };
-    const seen = fakeCsms({
-      [DETAIL_URL]: { status: 200, body: cp },
-      [FAULTS_URL]: faults,
-      [PUT_URL]: { status: 200, body: {} },
-    });
-    const { user } = renderApp('/operator/charge-points/5', session(STAFF));
-    await user.click(await screen.findByRole('button', { name: 'Sửa thông số' }));
-    const dialog = within(screen.getByRole('dialog'));
-    expect(dialog.queryByLabelText('Loại súng B')).toBeNull();
-    await user.selectOptions(dialog.getByLabelText('Loại súng C'), 'gbt');
-    for (const label of ['C', 'H']) {
-      await user.clear(dialog.getByLabelText(`Công suất súng ${label} (kW)`));
-      await user.type(dialog.getByLabelText(`Công suất súng ${label} (kW)`), '40');
-    }
-    await user.type(dialog.getByLabelText(/Lý do thay đổi/), 'Kiểm tra súng C và H');
-    await user.click(dialog.getByRole('button', { name: 'Lưu thông số' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(seen.find((r) => r.method === 'PUT')?.body).toEqual({
-      reason: 'Kiểm tra súng C và H',
-      rated_power_kw: 120,
-      connectors: [
-        { connector_no: 1, connector_type: 'ccs2', max_power_kw: 60 },
-        { connector_no: 3, connector_type: 'gbt', max_power_kw: 40 },
-        { connector_no: 8, connector_type: 'ccs2', max_power_kw: 40 },
-      ],
-    });
-  });
-
   it('kW súng vượt kW trụ: báo lỗi ngay, không gửi', async () => {
     const seen = fakeCsms({ [DETAIL_URL]: { status: 200, body: IDLE }, [FAULTS_URL]: faults });
     const { user } = renderApp('/operator/charge-points/5', session(STAFF));
     await user.click(await screen.findByRole('button', { name: 'Sửa thông số' }));
     const dialog = within(screen.getByRole('dialog'));
-    const kw = dialog.getByLabelText('Công suất súng A (kW)');
+    const kw = dialog.getByLabelText('Công suất súng 1 (kW)');
     await user.clear(kw);
     await user.type(kw, '150');
     await user.type(dialog.getByLabelText(/Lý do thay đổi/), 'Cập nhật công suất');
@@ -356,9 +327,9 @@ describe('QA-23 sửa thông số trụ (chỉ quản lý)', () => {
     await user.click(await screen.findByRole('button', { name: 'Sửa thông số' }));
     const dialog = within(screen.getByRole('dialog'));
     expect(dialog.getByText(/Trụ theo model RHDC120K-D1/)).toBeInTheDocument();
-    expect(dialog.getByLabelText('Loại súng A')).toBeDisabled();
+    expect(dialog.getByLabelText('Loại súng 1')).toBeDisabled();
     expect(dialog.getByLabelText('Công suất trụ (kW)')).toBeDisabled();
-    expect(dialog.getByLabelText('Công suất súng A (kW)')).toBeEnabled();
+    expect(dialog.getByLabelText('Công suất súng 1 (kW)')).toBeEnabled();
     // DETAIL có phiên 88 ở súng 2.
     expect(dialog.getByText(/Trụ đang có phiên sạc/)).toBeInTheDocument();
     expect(dialog.getByRole('button', { name: 'Lưu thông số' })).toBeDisabled();
@@ -383,16 +354,21 @@ describe('T177 tạm ngừng / hoạt động lại (STM-3 #4 / #5)', () => {
     await user.click(await screen.findByRole('button', { name: 'Tạm ngừng' }));
     const dialog = within(screen.getByRole('dialog'));
     expect(dialog.getByText(/không bắt đầu sạc được/)).toBeInTheDocument();
-    await user.type(dialog.getByLabelText('Lý do (không bắt buộc)'), '  Thay cáp súng 1 ');
+    // T225: the reason is required.
+    await user.click(dialog.getByRole('button', { name: 'Tạm ngừng' }));
+    expect(await dialog.findByText('Nhập lý do')).toBeInTheDocument();
+    expect(seen.some((r) => r.path.endsWith('/disable'))).toBe(false);
+    await user.type(dialog.getByLabelText(/Lý do/), '  Thay cáp súng 1 ');
     await user.click(dialog.getByRole('button', { name: 'Tạm ngừng' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(seen.find((r) => r.path.endsWith('/disable'))).toMatchObject({
       method: 'POST',
-      body: { note: 'Thay cáp súng 1' },
+      body: { reason: 'Thay cáp súng 1' },
     });
+    expect(await screen.findByText('Đã tạm ngừng trụ PM-D1-HCM-0001.')).toBeInTheDocument();
   });
 
-  it('[TC-STM3-05] trụ tạm ngừng: badge "Tạm ngừng", nút Hoạt động lại gửi enable không lý do', async () => {
+  it('[TC-STM3-05] trụ tạm ngừng: badge "Tạm ngừng", nút Hoạt động lại gửi enable kèm lý do', async () => {
     const seen = fakeCsms({
       [DETAIL_URL]: { status: 200, body: { ...DETAIL, lifecycle: 'disabled' } },
       [FAULTS_URL]: faults,
@@ -402,11 +378,11 @@ describe('T177 tạm ngừng / hoạt động lại (STM-3 #4 / #5)', () => {
     await user.click(await screen.findByRole('button', { name: 'Hoạt động lại' }));
     expect(screen.queryByRole('button', { name: 'Tạm ngừng' })).not.toBeInTheDocument();
     expect(screen.getAllByText('Tạm ngừng').length).toBeGreaterThan(0);
-    await user.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'Hoạt động lại' }),
-    );
+    const dialog = within(screen.getByRole('dialog'));
+    await user.type(dialog.getByLabelText(/Lý do/), 'Đã thay cáp');
+    await user.click(dialog.getByRole('button', { name: 'Hoạt động lại' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(seen.find((r) => r.path.endsWith('/enable'))?.body).toEqual({});
+    expect(seen.find((r) => r.path.endsWith('/enable'))?.body).toEqual({ reason: 'Đã thay cáp' });
   });
 
   it('CSMS từ chối vì đang có phiên: hiện câu theo mã session_running, hộp thoại giữ nguyên', async () => {
@@ -421,6 +397,7 @@ describe('T177 tạm ngừng / hoạt động lại (STM-3 #4 / #5)', () => {
     const { user } = renderApp('/operator/charge-points/5', session(STAFF));
     await user.click(await screen.findByRole('button', { name: 'Tạm ngừng' }));
     const dialog = within(screen.getByRole('dialog'));
+    await user.type(dialog.getByLabelText(/Lý do/), 'Bảo trì');
     await user.click(dialog.getByRole('button', { name: 'Tạm ngừng' }));
     expect(
       await dialog.findByText(

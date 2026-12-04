@@ -1,5 +1,7 @@
 /** App root: Mantine theme + store + session expiry + router. `Providers` and `AppRoutes` are reused by tests. */
 import { MantineProvider } from '@mantine/core';
+import { DatesProvider } from '@mantine/dates';
+import 'dayjs/locale/vi';
 import { useState, type ReactNode } from 'react';
 import { Provider } from 'react-redux';
 import { BrowserRouter, useRoutes } from 'react-router';
@@ -23,10 +25,12 @@ export function Providers({ children, store }: { children: ReactNode; store?: Ap
       forceColorScheme="dark"
       env={import.meta.env.MODE === 'test' ? 'test' : 'default'}
     >
-      <Provider store={s}>
-        <SessionExpiry />
-        {children}
-      </Provider>
+      <DatesProvider settings={{ locale: 'vi', firstDayOfWeek: 1 }}>
+        <Provider store={s}>
+          <SessionExpiry />
+          {children}
+        </Provider>
+      </DatesProvider>
     </MantineProvider>
   );
 }
