@@ -137,6 +137,7 @@ import {
   runCreditAdjustmentRoute,
 } from './admin-credit-adjustments.js';
 import { matchPaymentsRoute, runPaymentsRoute } from './admin-payments.js';
+import { matchPiiRoute, piiRouteMethod, runPiiRoute } from './admin-pii.js';
 import { listNetwork, matchNetworkRoute } from './admin-network.js';
 import { listOperators, matchOperatorsRoute } from './admin-operators.js';
 import {
@@ -194,7 +195,7 @@ export const OPERATOR_API_PATH = /^\/api\/(auth|operator|admin)\/v1(?:\/|\?|$)/;
 
 /** Paths that take a query string (contract §2.2a: RolesGuard runs first, then the parameters). */
 const QUERY_PATHS =
-  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults\/stats|users|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events)|operators|network\/charge-points|billing\/(?:refunds(?:\/all)?|top-ups|ledger)|credit-adjustments|sites|sessions|charge-point-models(?:\/import)?|vehicle-models(?:\/[1-9][0-9]{0,18}(?:\/(?:connector-types|compatible-sites|vehicles|stats|spec-events))?|\/import)?|operators\/[1-9][0-9]{0,18}\/(?:tariffs|promotions)))$/;
+  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|tariff-plans(?:\/current)?|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults\/stats|users|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events|pii-access-log)|operators|network\/charge-points|billing\/(?:refunds(?:\/all)?|top-ups|ledger)|credit-adjustments|sites|sessions|charge-point-models(?:\/import)?|vehicle-models(?:\/[1-9][0-9]{0,18}(?:\/(?:connector-types|compatible-sites|vehicles|stats|spec-events))?|\/import)?|operators\/[1-9][0-9]{0,18}\/(?:tariffs|tariff-plans(?:\/current)?|promotions)))$/;
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const BODY_LIMIT = 16 * 1024;
 /** T173: catalog imports carry up to 100 rows. */
@@ -631,7 +632,10 @@ export function createOperatorApiListener(
         surface === 'operator'
           ? principal.operatorId!
           : await requireOperatorExists(db, pricingRoute.operatorId!);
-      const body = req.method === 'GET' ? undefined : await readJsonObject(req, res);
+      const body =
+        req.method === 'GET' || req.method === 'DELETE'
+          ? undefined
+          : await readJsonObject(req, res);
       const result = await runPricingRoute(
         db,
         operatorId,
@@ -640,7 +644,12 @@ export function createOperatorApiListener(
         req.method!,
         url.searchParams,
         body,
+        principal.userId,
       );
+      if (result.status === 204) {
+        res.writeHead(204, { 'Cache-Control': 'no-store' });
+        return void res.end();
+      }
       return send(res, result.status, result.body);
     }
     // T224: suspend / resume a site, its status history and faults (both surfaces, site-status.ts).
@@ -838,6 +847,14 @@ export function createOperatorApiListener(
         url.searchParams,
       );
       return send(res, result.status, result.body);
+    }
+    // T236: Admin reads a driver's full PII with a reason, logged in the same transaction.
+    const piiRoute = surface === 'admin' ? matchPiiRoute(rest ?? '', url.searchParams) : null;
+    if (piiRoute) {
+      allow(req, res, piiRouteMethod(piiRoute));
+      const body = piiRoute.kind === 'reveal' ? await readJsonObject(req, res) : undefined;
+      const reply = await runPiiRoute(db, piiRoute, principal.userId, body);
+      return send(res, reply.status, reply.body);
     }
     // T233: manual credit adjustments (before the customer page: same /users/{id}/… shape).
     const adjustmentRoute =

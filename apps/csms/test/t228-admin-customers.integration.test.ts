@@ -152,9 +152,10 @@ describeDb('T228 trang khách hàng: GET /admin/v1/users/{id}/…', () => {
     const r = await get(path('rfid-cards'));
     expect(r.status).toBe(200);
     expect(r.body.total).toBe(2);
+    // T236: thẻ đã gán tài xế chỉ còn 4 ký tự cuối.
     expect(r.body.items.map((c: any) => [c.card_identifier, c.status])).toEqual([
-      ['T228C-B', 'blocked'],
-      ['T228C-A', 'active'],
+      ['***8C-B', 'blocked'],
+      ['***8C-A', 'active'],
     ]);
   });
 
@@ -162,9 +163,10 @@ describeDb('T228 trang khách hàng: GET /admin/v1/users/{id}/…', () => {
     const r = await get(path('vehicles'));
     expect(r.status).toBe(200);
     expect(r.body.total).toBe(2);
+    // T236: biển số che, còn 3 ký tự cuối.
     expect(r.body.items.map((v: any) => [v.plate_number, v.removed])).toEqual([
-      ['51A22222', false],
-      ['51A11111', true],
+      ['***222', false],
+      ['***111', true],
     ]);
     expect(r.body.items[1].removed_at).toEqual(expect.any(String));
     expect(r.body.items[0].removed_at).toBeNull();

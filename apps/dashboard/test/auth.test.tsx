@@ -139,7 +139,7 @@ describe('Đăng nhập (màn 16 / 26) và phân quyền', () => {
       'GET /api/operator/v1/me': profile,
       'GET /api/operator/v1/promotions': { body: { items: [], total: 0 } },
     });
-    const { user } = renderApp('/operator/pricing?tab=promotions', session(STAFF));
+    const { user } = renderApp('/operator/promotions', session(STAFF));
     expect(await screen.findByRole('heading', { name: 'Chưa được giao trạm sạc' })).toBeVisible();
     expect(screen.getByRole('alert')).toHaveTextContent('Liên hệ quản trị viên');
     expect(screen.getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
@@ -147,7 +147,7 @@ describe('Đăng nhập (màn 16 / 26) và phân quyền', () => {
     profile.body.site_id = '8';
     await user.click(screen.getByRole('button', { name: 'Kiểm tra lại' }));
     expect(await screen.findByText('Chưa có khuyến mãi nào.')).toBeVisible();
-    expect(currentPath()).toBe('/operator/pricing');
+    expect(currentPath()).toBe('/operator/promotions');
   });
 
   it('retries a cached site_not_assigned summary and opens the newly assigned station', async () => {

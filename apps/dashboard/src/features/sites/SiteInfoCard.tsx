@@ -5,7 +5,11 @@
  */
 import { Card, Group, Title } from '@mantine/core';
 import { IconInfoCircle } from '@tabler/icons-react';
-import type { ReactNode } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { vietmapTileKey } from '../../core/config/env';
+import type { MapFailure } from '../chargePoints/ChargePointMap';
+
+const SiteLocationPicker = lazy(() => import('./SiteLocationPicker'));
 
 export interface SiteInfo {
   site_code: string;
@@ -15,6 +19,36 @@ export interface SiteInfo {
 }
 
 const dash = <span className="muted">—</span>;
+
+/** The station's pin on the map, or why there is no map. */
+function SiteMap({ site }: { site: SiteInfo }) {
+  const tileKey = vietmapTileKey();
+  const [failed, setFailed] = useState<MapFailure | null>(null);
+  if (site.latitude === null || site.longitude === null)
+    return (
+      <p className="muted small" role="status">
+        Trạm chưa có toạ độ nên chưa hiện trên bản đồ.
+      </p>
+    );
+  if (!tileKey || failed)
+    return (
+      <p className="muted small" role="status">
+        {!tileKey
+          ? 'Chưa cấu hình khoá bản đồ Vietmap.'
+          : 'Không tải được bản đồ Vietmap (khoá sai, hết hạn mức hoặc mất mạng).'}
+      </p>
+    );
+  return (
+    <Suspense fallback={<p className="muted small">Đang tải bản đồ…</p>}>
+      <SiteLocationPicker
+        tileKey={tileKey}
+        value={{ latitude: site.latitude, longitude: site.longitude }}
+        label={`Vị trí trạm ${site.site_code} trên bản đồ`}
+        onError={setFailed}
+      />
+    </Suspense>
+  );
+}
 
 export function SiteInfoCard({
   site,
@@ -51,6 +85,7 @@ export function SiteInfoCard({
           </div>
         ))}
       </dl>
+      <SiteMap site={site} />
     </Card>
   );
 }

@@ -34,6 +34,7 @@ import { DB, Db } from '../db/db.module.js';
 import { ChargeSettlementService } from './charge-settlement.service.js';
 import { chargeTransaction } from './charge-sql.js';
 import { lockOperatorSession } from './operator-session-access.js';
+import { driverMatchParams, driverMatchSql } from '../users/pii-mask.js';
 
 export type UnattributedErrorCode =
   | 'invalid_input'
@@ -125,6 +126,7 @@ export class UnattributedSessionService {
     private readonly settlement: ChargeSettlementService,
   ) {}
 
+  /** T236: tìm theo `driverMatchSql` (email / SĐT / biển số / UID chính xác, họ tên chứa); route che. */
   async assignmentOptions(sessionId: number, staffId: number, query: string) {
     return chargeTransaction(this.db, async (c) => {
       const lock = await lockOperatorSession(c, sessionId, staffId);
@@ -138,9 +140,9 @@ export class UnattributedSessionService {
           `SELECT u.id::text AS id,u.full_name,u.email FROM drivers d
          JOIN users u ON u.id=d.user_id JOIN credit_accounts ca ON ca.driver_id=d.user_id
          WHERE u.role='driver' AND u.account_status='active' AND ca.status<>'closed'
-           AND (strpos(lower(u.full_name),lower($1))>0 OR strpos(lower(u.email),lower($1))>0)
+           AND ${driverMatchSql('u', 1)}
          ORDER BY u.full_name,u.id LIMIT 10`,
-          [query],
+          driverMatchParams(query),
         )
       ).rows;
       return { items, amount_vnd: await this.settlement.previewUnattributedAmount(c, sessionId) };

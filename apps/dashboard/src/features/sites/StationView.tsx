@@ -1,3 +1,4 @@
+import { StationPricingCard } from '../pricing/StationPricingCard';
 /**
  * Body of a station page, shared by the operator (FE-07) and admin (T173) station pages: the
  * header with how many charge points are connected, then T224 tabs (DetailTabs, `?tab=`):
@@ -8,7 +9,7 @@
  *   Lịch sử trạng thái
  * Permissions differ only by `scope` (which API prefix). The pages fetch the site and charge points.
  */
-import { Table } from '@mantine/core';
+import { SimpleGrid, Table } from '@mantine/core';
 import type { SiteStatus } from '@powerme/shared';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -17,6 +18,7 @@ import type { RevenueScope } from '../../core/api/api';
 import { CountBadge } from '../../components/CountBadge';
 import { ConnectorList, isOffline, OnlineCell } from '../chargePoints/ConnectorList';
 import { LIFECYCLE, useNow } from '../chargePoints/format';
+
 import { RevenueReportView } from '../revenue/RevenueReportView';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { DetailTabs } from '../../ui/DetailTabs';
@@ -162,23 +164,26 @@ export function StationView({
             value: 'info',
             label: 'Thông tin',
             content: (
-              <SiteInfoCard
-                site={site}
-                extra={[
-                  [
-                    'Trạng thái',
-                    <SiteStatusControl
-                      key="status"
-                      scope={scope}
-                      siteId={siteId}
-                      siteName={site.site_name}
-                      status={site.status}
-                    />,
-                  ],
-                  ['Trụ sạc', `${online} đang kết nối · ${chargePoints.length} tổng`],
-                  ...infoRows,
-                ]}
-              />
+              <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
+                <SiteInfoCard
+                  site={site}
+                  extra={[
+                    [
+                      'Trạng thái',
+                      <SiteStatusControl
+                        key="status"
+                        scope={scope}
+                        siteId={siteId}
+                        siteName={site.site_name}
+                        status={site.status}
+                      />,
+                    ],
+                    ['Trụ sạc', `${online} đang kết nối · ${chargePoints.length} tổng`],
+                    ...infoRows,
+                  ]}
+                />
+                <StationPricingCard role={scope} siteId={siteId} />
+              </SimpleGrid>
             ),
           },
           {

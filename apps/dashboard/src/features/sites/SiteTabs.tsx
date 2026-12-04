@@ -198,12 +198,12 @@ function TariffBody({
         <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="md">
           {data.current && (
             <ScheduleTable
-              schedule={data.current}
+              periods={data.current.periods}
               label={data.source === 'operator' ? 'Đang dùng biểu giá chung' : 'Đang áp dụng'}
             />
           )}
           {data.upcoming.map((s) => (
-            <ScheduleTable key={s.effective_from} schedule={s} label="Sắp áp dụng" />
+            <ScheduleTable key={s.effective_from} periods={s.periods} label="Sắp áp dụng" />
           ))}
         </SimpleGrid>
       )}

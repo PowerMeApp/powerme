@@ -1,4 +1,6 @@
 import type { Db } from '../db/db.module.js';
+import { PLATE_KEY_SQL } from '../driver/vehicles.http.js';
+import { maskPlate, plateKey } from '../users/pii-mask.js';
 import type { VehicleModelsRoute, VehicleModelsResult } from './admin-vehicle-models.js';
 import {
   availableConnector,
@@ -202,17 +204,21 @@ export async function vehicleModelDetailRoute(
       );
     }
     if (route.kind === 'vehicles') {
-      if (v.q) add('v.plate_number', v.q);
+      // T236: plate compared by the 0018 key (spaces, `-`, `.`, case ignored); answer masked.
+      if (v.q) add(PLATE_KEY_SQL.replace('plate_number', 'v.plate_number'), plateKey(v.q) ?? '');
       if (v.driver_id) add('v.driver_id', v.driver_id);
       if (v.removed && !['true', 'false'].includes(v.removed)) return invalid();
       where.push(v.removed === 'true' ? 'v.removed_at IS NOT NULL' : 'v.removed_at IS NULL');
-      return paged(
+      const res = await paged(
         db,
         `SELECT v.id::text AS vehicle_id,v.driver_id::text AS driver_id,v.plate_number,v.is_default,v.removed_at FROM vehicles v WHERE v.vehicle_model_id=$1 AND ${where.join(' AND ')} ORDER BY v.id DESC`,
         args,
         page,
         pageSize,
       );
+      const body = res.body as { items: { plate_number: string }[] };
+      body.items = body.items.map((x) => ({ ...x, plate_number: maskPlate(x.plate_number)! }));
+      return res;
     }
     if (route.kind === 'spec-events') {
       if (v.field) add('field', v.field);

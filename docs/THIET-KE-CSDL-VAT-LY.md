@@ -5,6 +5,8 @@
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2)
 **Nguồn:** mô hình logic T10 (Ân, 20/10/2026) · state machine T12/T13 · ADR-0005, 0007, 0008, 0009, 0010, 0011, 0012 · `docs/PACKAGE-DIAGRAM-CSMS.md` (bảng → module chủ) · `apps/csms/lab/README.md` (định dạng trace)
 **Sản phẩm:** `apps/csms/src/db/schema/*.ts` (Drizzle) · `apps/csms/drizzle/0000_init.sql` + `apps/csms/drizzle/0001_quyet-dinh-be-11.sql` + `apps/csms/drizzle/0002_tach-ket-noi-khoi-lifecycle.sql` + `apps/csms/drizzle/0003_billing-wf02.sql` + `apps/csms/drizzle/0015_billing-refunds-wf02.sql` (migration viết tay; các file khác xem từng dòng Cập nhật) · tài liệu này
+**Cập nhật 04/12/2026 (0051, T236 — WP5, che thông tin cá nhân tài xế):** bảng mới `pii_access_log` — mỗi lần Admin xem đầy đủ PII của một tài xế (`POST /admin/v1/users/{id}/pii-reveal`) một dòng, ghi cùng transaction với lúc đọc; chỉ lưu tên trường và lý do, không lưu giá trị. Không backfill, không đổi bảng cũ. Mô tả: §3.1. Nhật ký: `docs/NHAT-KY-MIGRATION-0051.md`.
+
 **Cập nhật 04/12/2026 (0050, T233 — WP5, điều chỉnh credit có duyệt, lịch sử trạng thái thanh toán):** bảng mới `credit_adjustments` (enum mới `credit_adjustment_status`, `manual_adjustment_reason`) — Admin cộng / trừ credit thủ công, vượt ngưỡng chờ Admin khác duyệt, dòng sổ cái vẫn là `adjustment` / `manual` nối qua `credit_transaction_id`; bảng mới `payment_status_events` (enum mới `payment_status_event_kind`, `payment_status_event_source`) — mỗi chuyển `top_ups.status` / `refunds.status` một dòng. Không backfill, không đổi bảng cũ (CHECK của `credit_transactions` giữ nguyên). Mô tả: §3.6. Nhật ký: `docs/NHAT-KY-MIGRATION-0050.md`.
 
 **Cập nhật 03/12/2026 (0044, T228 — WP5, state machine tài khoản):** bảng mới `user_status_events` (enum mới `user_status_event`) — lịch sử khoá / mở khoá / đóng tài khoản kèm người làm, lý do, thời điểm; bảng mới `account_closure_reviews` — việc CSKH khi Admin đóng tài khoản tài xế còn số dư (Billing Exceptions). Không backfill, không đổi bảng cũ. Mô tả: §3.1, §3.6. Nhật ký: `docs/NHAT-KY-MIGRATION-0044.md`.
@@ -167,6 +169,10 @@ Khoá: PK `jti`; index `driver_refresh_revocations_user_id_idx` cho FK. Chỉ gh
 Cột: `user_id` (FK → `users`), `from_status` / `to_status` (`user_account_status`, CHECK khác nhau), `event` (enum `user_status_event`: `lock` · `unlock` · `self_close` · `admin_close`), `actor_user_id` (FK → `users`: Admin, hoặc chính tài xế khi `self_close`), `reason` (`text NOT NULL`, CHECK không rỗng: ghi chú Admin nhập hoặc `driver_self_close`), `created_at`.
 Index `(user_id, created_at)` (route `GET /admin/v1/users/{id}/status-events`), `(actor_user_id)` (A5). Không backfill (lý do khoá cũ chỉ có trong log). Nhật ký: `docs/NHAT-KY-MIGRATION-0044.md`.
 
+**`pii_access_log`** (0051 / T236) — nhật ký Admin xem đầy đủ thông tin cá nhân tài xế. Mọi route Operator / Admin khác trả bản che (`users/pii-mask.ts`); `operator-api/admin-pii.ts` ghi một dòng **cùng transaction** với lúc đọc rồi mới trả giá trị. Chỉ thêm (không `updated_at`, code không UPDATE / DELETE); không lưu giá trị PII.
+Cột: `admin_user_id` (FK → `users`, Admin xem), `driver_user_id` (FK → `users`, tài xế bị xem), `fields` (`text[] NOT NULL`, CHECK khác rỗng và là tập con của `full_name` · `email` · `phone_number` · `plate_numbers` · `rfid_uids`; route chặn trường lặp), `reason` (`text NOT NULL`, CHECK `char_length(btrim(reason))` 10–500), `created_at`.
+Index `(admin_user_id)` (A5), `(driver_user_id, created_at DESC)` (A5 + route `GET /admin/v1/users/{id}/pii-access-log`, mới nhất trước). FK NO ACTION (C3). Nhật ký: `docs/NHAT-KY-MIGRATION-0051.md`.
+
 ### 3.2. Module `stations`
 
 **`operators`** — đơn vị vận hành. Cột: `tax_code` (BK), `legal_name`, `address`, `status`. UNIQUE `tax_code`.
@@ -247,7 +253,9 @@ Partition: `meter_values_2026_10` … `_2027_01` + `meter_values_default`. Job B
 
 **`tariff_periods`** — khung giá theo giờ trong ngày của operator. `band` (`off_peak` · `normal` · `peak`), `time_start`/`time_end` (`time`, giờ địa phương; khung qua nửa đêm tách hai dòng), `price_per_kwh_vnd bigint`, `effective_from`/`effective_to` (`date`). `site_id` tùy chọn, tham chiếu `sites`. NULL là biểu giá chung. UNIQUE NULLS NOT DISTINCT `(operator_id, site_id, band, time_start, time_end, effective_from)`; CHECK giá ≥ 0, `effective_to >= effective_from`.
 
-**`promotions`** — `promotion_code` (BK), `operator_id`, `discount_type` (`percent` · `fixed_vnd`), `discount_value` (CHECK: percent ≤ 100), `valid_from`/`valid_to`.
+**`tariff_plans`** (0052, T210c) — lịch sử biểu giá, chỉ thêm (không sửa, không xoá, không dùng lại). `site_id` NULL = biểu giá chung (Admin tạo), có = giá riêng của trạm (Operator tạo). `periods jsonb` = các khung giờ như người dùng nhập (CHECK mảng 1–24 phần tử; phủ đủ ngày kiểm ở API); `effective_from date NOT NULL` = ngày bắt đầu (00:00 giờ VN); `replaced_at` / `replaced_by` (FK `tariff_plans`, CHECK `replaced_by` cần `replaced_at`) = bị thay trước khi bắt đầu bởi giá mới cùng ngày, hoặc trạm về giá chung từ ngày đó; `created_by` FK `users`. Khi tạo, các khung giờ được ghi ngay vào `tariff_periods` với `plan_id` (FK, index); ngày kết thúc và trạng thái (sắp áp dụng / đang dùng / đã kết thúc / đã bị thay thế) suy từ các dòng đó và `replaced_at`. Tính tiền vẫn chỉ đọc `tariff_periods` (`tariffScope`). `promotions.created_by` / `updated_by` / `ended_by` (FK `users`, index) ghi người tạo / sửa / ngừng khuyến mãi. Nhật ký: `docs/NHAT-KY-MIGRATION-0052.md`.
+
+**`promotions`** — `promotion_code` (BK), `operator_id`, `discount_type` (`percent` · `fixed_vnd`), `discount_value` (CHECK: percent ≤ 100), `valid_from`/`valid_to`. Từ 0052 có `created_by` / `updated_by` / `ended_by` FK `users` (NULL = trước 0052 hoặc chưa kết thúc sớm), mỗi cột một index.
 
 **`session_tariff_segments`** — phiên cắt theo khung giá. PK `(session_id, tariff_period_id)` theo ERD; `segment_start`/`segment_end`, `energy_wh`, `amount_vnd`. Tổng `amount_vnd` = `sessions.total_cost_vnd` trước khuyến mãi.
 
@@ -450,6 +458,7 @@ Nguồn: hướng dẫn ERD 8.1 quy tắc 5–6 và 9.1 (Ân, file `0011_physica
 | `connectors.charge_point_id` → `charge_points` | CASCADE | gỡ một trụ khỏi hệ thống (đăng ký nhầm, chưa có phiên) kéo theo hai súng |
 | `connector_status_events.charge_point_id` → `charge_points` | CASCADE | nhật ký trạng thái súng chỉ có nghĩa cùng trụ của nó |
 | `tariff_periods.operator_id` → `operators` | CASCADE | bảng giá thuộc về operator; xoá operator thử nghiệm xoá luôn bảng giá |
+| `tariff_plans.operator_id` → `operators` | CASCADE | (0052, T210c) lịch sử biểu giá thuộc về operator, cùng lý do với `tariff_periods` |
 | `session_pauses.session_id` → `sessions` | CASCADE | khoảng tạm dừng là một phần của phiên |
 | `credit_transactions.credit_account_id` → `credit_accounts` | RESTRICT | sổ cái ví: ví đóng bằng `status = closed`, không xoá |
 | `loyalty_transactions.loyalty_account_id` → `loyalty_accounts` | RESTRICT | sổ cái điểm |

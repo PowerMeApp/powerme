@@ -36,7 +36,8 @@ npm run build -w @powerme/dashboard
 | 16 | Login — Operator Dashboard | `/operator/login` | FE-01b |
 | 17 | Operator Dashboard (hub) | `/operator` | FE-01b (khung; số liệu ở FE-03 / FE-04) |
 | 19 | Charge Point Onboarding (sheet, UC-OPS-01) | nút "Onboard trụ sạc" trên `/operator/charge-points` | FE-02 (+ `GET /api/operator/v1/sites`) |
-| 24 | Pricing & Promotions (UC-OPS-06/07) | `/operator/pricing` | FE-06 (`GET`/`PUT /api/operator/v1/tariffs`, `/api/operator/v1/promotions`; biểu giá theo Operator, 3 khung; khuyến mãi chỉ lưu, chưa áp dụng khi tính tiền — K6) |
+| 24 | Pricing & Promotions (UC-OPS-06/07) | `/operator/pricing` | FE-06 (`GET /api/operator/v1/tariffs[?site_id=]`, `PUT …/tariffs?site_id=<trạm mình>`; khuyến mãi chỉ xem `GET /api/operator/v1/promotions` — T209; khuyến mãi chỉ lưu, chưa áp dụng khi tính tiền — K6) |
+| 24 (Admin) | Giá & khuyến mãi | `/admin/pricing` | T210 (`GET`/`PUT /api/admin/v1/operators/{id}/tariffs[?site_id=]`: biểu giá mặc định công ty + từng trạm; `GET`/`POST …/promotions`, `PATCH …/promotions/{pid}`, `POST …/promotions/{pid}/deactivate`; chưa có lịch sử áp dụng khuyến mãi vì CSMS chưa áp mã — K6) |
 | 18, 20–23, 25 | Charge Points, Charge Point Detail, Fault Alerts, Maintenance Tickets, Unattributed Sessions, Station Revenue | `/operator/…` | FE-03 … FE-07, FE-12, FE-13 |
 | 26 | Login — Admin Console | `/admin/login` | FE-01b |
 | 27 | Admin Dashboard (hub) | `/admin` | FE-01b (khung; số liệu ở FE-14) |

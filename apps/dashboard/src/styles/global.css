@@ -994,6 +994,11 @@ textarea.input {
   touch-action: none;
   user-select: none;
 }
+/* Station page "Thông tin": the same map, only showing the pin. */
+.site-picker-map[data-mode='view'] {
+  height: 240px;
+  cursor: grab;
+}
 .site-picker-map:focus-visible {
   outline: 2px solid var(--teal);
   outline-offset: 2px;
@@ -1439,4 +1444,71 @@ textarea.input {
 /* T233: a list row that opens its detail page on click (the first cell keeps a real link). */
 .data-table tr.row-link {
   cursor: pointer;
+}
+
+/* T210c: short lists inside a tile (promotions on a station page). */
+.plain-list {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+/* T210c — "Xuất PDF" biểu giá: tờ in gắn vào body chỉ khi đang in (TariffPrintSheet). Khi in, chỉ
+   tờ này hiện; màn hình không bao giờ thấy nó. Khung ứng dụng không bị đụng tới. */
+.tariff-print-sheet {
+  display: none;
+}
+@media print {
+  body:has(> .tariff-print-sheet) > :not(.tariff-print-sheet) {
+    display: none !important;
+  }
+  html:has(.tariff-print-sheet),
+  body:has(> .tariff-print-sheet) {
+    overflow: visible !important;
+    background: #fff !important;
+    color: #000 !important;
+    color-scheme: light;
+  }
+  .tariff-print-sheet {
+    display: block;
+    font-size: 10pt;
+    color: #000;
+  }
+  .tariff-print-sheet h1 {
+    margin: 0;
+    font-size: 16pt;
+  }
+  .tariff-print-sheet h2 {
+    margin: 14pt 0 4pt;
+    font-size: 12pt;
+    break-after: avoid;
+  }
+  .tariff-print-sheet dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 2pt 12pt;
+    margin: 0 0 6pt;
+  }
+  .tariff-print-sheet dt {
+    font-weight: 600;
+  }
+  .tariff-print-sheet dd {
+    margin: 0;
+  }
+  .tariff-print-sheet table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .tariff-print-sheet th,
+  .tariff-print-sheet td {
+    border: 1px solid #d0d0d0;
+    padding: 4px 6px;
+    text-align: left;
+  }
+  .tariff-print-sheet tr,
+  .tariff-print-sheet section {
+    break-inside: avoid;
+  }
 }

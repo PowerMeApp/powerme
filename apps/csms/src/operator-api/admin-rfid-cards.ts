@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import type { Db } from '../db/db.module.js';
 import { chargeTransaction } from '../sessions/charge-sql.js';
 import { AuthError } from '../users/auth.js';
+import { maskEmail, maskName, maskTag } from '../users/pii-mask.js';
 import { lockFreeVendTags } from './admin-free-vend-tag.js';
 import { DEFAULT_PAGE_SIZE, intParam, MAX_PAGE, MAX_PAGE_SIZE } from './operator-faults.js';
 
@@ -59,14 +60,15 @@ function tag(value: unknown): string {
   return value;
 }
 
+/** T236: a card linked to a driver is that driver's PII (UID masked); an unlinked card is not. */
 function present(row: CardRow) {
   return {
     id: row.id,
-    card_identifier: row.card_identifier,
+    card_identifier: row.driver_id ? maskTag(row.card_identifier)! : row.card_identifier,
     card_kind: row.card_kind,
     status: row.status,
     driver: row.driver_id
-      ? { id: row.driver_id, email: row.email, full_name: row.full_name }
+      ? { id: row.driver_id, email: maskEmail(row.email), full_name: maskName(row.full_name) }
       : null,
     issued_at: row.issued_at.toISOString(),
     updated_at: row.updated_at.toISOString(),
@@ -195,7 +197,8 @@ async function listCards(db: Db, query: URLSearchParams) {
   const kind = query.get('card_kind');
   const status = query.get('status');
   const driverId = query.has('driver_id') ? id(query.get('driver_id')) : null;
-  const prefix = query.has('q') ? tag(query.get('q')) : null;
+  // T236: `q` = the whole UID (exact, case-sensitive) — a prefix would reveal masked UIDs.
+  const uid = query.has('q') ? tag(query.get('q')) : null;
   const page = intParam(query.get('page'), 1);
   const pageSize = intParam(query.get('page_size'), DEFAULT_PAGE_SIZE);
   if (
@@ -205,15 +208,10 @@ async function listCards(db: Db, query: URLSearchParams) {
     !(pageSize >= 1 && pageSize <= MAX_PAGE_SIZE)
   )
     return invalid();
-  const params = [
-    kind,
-    status,
-    driverId,
-    prefix === null ? null : prefix.replace(/[\\%_]/g, '\\$&') + '%',
-  ];
+  const params = [kind, status, driverId, uid];
   const where = ` WHERE ($1::text IS NULL OR c.card_kind::text=$1)
     AND ($2::text IS NULL OR c.status::text=$2) AND ($3::bigint IS NULL OR c.driver_id=$3)
-    AND ($4::text IS NULL OR c.card_identifier LIKE $4 ESCAPE E'\\\\')`;
+    AND ($4::text IS NULL OR c.card_identifier=$4)`;
   return chargeTransaction(db, async (client) => {
     // WP3/T146: total and items share one snapshot, including empty/out-of-range pages.
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');

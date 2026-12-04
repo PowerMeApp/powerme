@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.25.0
+  version: 0.26.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -42,6 +42,17 @@ info:
       page, page_size}`. Nhật ký OCPP dùng con trỏ `after` + `limit` để poll.
     - Phiên chỉ có `payment_mode` ∈ {`csms_billed`, `unattributed`} và thẻ RFID chỉ có
       `card_kind` ∈ {`online`, `free_vend`} (theo T110).
+
+    Che thông tin cá nhân tài xế (T236, `users/pii-mask.ts`): mọi route Operator và Admin trả họ
+    tên, email, SĐT, biển số, UID thẻ / `id_tag` **của tài xế** ở bản che; tên trường và kiểu giữ
+    nguyên. Họ tên: ký tự đầu mỗi từ + `***` (`Nguyễn Văn A` → `N*** V*** A`); email: ký tự đầu +
+    `***@tên-miền`; SĐT, biển số: `***` + 3 ký tự cuối; UID thẻ / `id_tag`: `***` + 4 ký tự cuối;
+    chuỗi ngắn hơn phần giữ lại → `***`; `null` giữ `null`. Tài khoản staff / admin (màn Tài khoản
+    nhân sự, `created_by`, `decided_by`, `actor`, `closed_by`) và thẻ chưa gán tài xế không che.
+    Bản đầy đủ chỉ có qua `POST /admin/v1/users/{userId}/pii-reveal` (Admin, có lý do, ghi
+    `pii_access_log`). Tìm kiếm có PII tài xế: email (không phân biệt hoa thường), SĐT (sau chuẩn
+    hoá BE-30), biển số (bỏ khoảng trắng / `-` / `.`, không phân biệt hoa thường), UID thẻ phải
+    khớp **chính xác**; chỉ họ tên được khớp một phần. Driver API không đổi.
   x-owner: Trí (WP2) — hợp đồng; route theo `x-owner` từng operation
   x-status: >-
     v0.1 — hợp đồng; trên main 9c90f34 chỉ có `POST /auth/v1/login`, `GET /operator/v1/me`,
@@ -983,9 +994,10 @@ paths:
       tags: [monitoring]
       summary: Tìm tài xế và xe để bắt đầu sạc hộ
       description: >-
-        T226: `{query}` (2–254 ký tự, một phần tên hoặc email) cho ô gợi ý của tab "Lệnh": tối đa 10
-        tài xế đang hoạt động có ít nhất một xe, xe mặc định đứng đầu → `{items}`. Dạng cũ `{email}`
-        (khớp đúng email) vẫn nhận → `{vehicles}`, mỗi xe một dòng.
+        T226: `{query}` (2–254 ký tự) cho ô gợi ý của tab "Lệnh": tối đa 10 tài xế đang hoạt động có
+        ít nhất một xe, xe mặc định đứng đầu → `{items}`. Dạng cũ `{email}` (khớp đúng email) vẫn
+        nhận → `{vehicles}`, mỗi xe một dòng. T236: `query` khớp email / SĐT / biển số / UID thẻ
+        chính xác hoặc một phần họ tên; `full_name`, `email`, `plate_number` trả bản che.
       x-roles: [operator_staff]
       parameters:
         - $ref: '#/components/parameters/chargePointId'
@@ -2481,7 +2493,10 @@ paths:
     post:
       x-roles: [operator_staff]
       x-status: implemented
-      summary: Tìm tài xế theo tên hoặc email và xem tiền dự kiến của phiên.
+      summary: Tìm tài xế và xem tiền dự kiến của phiên.
+      description: >-
+        T236: `query` khớp email / SĐT / biển số / UID thẻ chính xác hoặc một phần họ tên;
+        `full_name`, `email` trả bản che. Hàng đợi `GET /operator/v1/sessions` trả `id_tag` che.
       parameters:
         - { name: sessionId, in: path, required: true, schema: { type: string } }
       requestBody:
@@ -2906,8 +2921,9 @@ paths:
         của tài khoản; thiếu → 400 `site_id_required`; trạm khác → 404 `not_found`). Biểu giá chung của
         đơn vị do Admin đặt ở `/admin/v1/operators/{operatorId}/tariffs`. Biểu giá riêng của trạm có
         hiệu lực sớm nhất từ ngày mai, giờ Việt Nam (`effective_from` hôm nay → 400
-        `effective_from_in_past`). Các khung phải phủ kín 24 giờ, không chồng nhau. Bản mới thay mọi
-        bản của trạm bắt đầu từ ngày đó trở đi; bản đang hiệu lực được đặt `effective_to` = ngày trước.
+        `effective_from_in_past`). Các khung phải phủ kín 24 giờ, không chồng nhau. T210c: đi cùng đường
+        `POST …/tariff-plans` — bản cùng ngày bắt đầu bị thay (giữ trong lịch sử), bản đang mở được đặt
+        `effective_to` = ngày trước, bản sắp áp dụng khác ngày được giữ.
       parameters:
         - $ref: '#/components/parameters/idempotencyKey'
       requestBody:
@@ -2952,6 +2968,22 @@ paths:
         - name: active
           in: query
           schema: { type: boolean }
+        - name: q
+          in: query
+          description: Một phần mã khuyến mãi, bỏ dấu và hoa thường (≤ 100 ký tự). T210.
+          schema: { type: string, maxLength: 100 }
+        - name: state
+          in: query
+          description: running (đang chạy) | upcoming (sắp chạy) | ended (đã kết thúc). T210.
+          schema: { type: string, enum: [running, upcoming, ended] }
+        - name: from
+          in: query
+          description: Thời điểm ISO; giữ khuyến mãi có valid_to > from. T210.
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          description: Thời điểm ISO, sau from; giữ khuyến mãi có valid_from < to. T210.
+          schema: { type: string, format: date-time }
         - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/pageSize'
       responses:
@@ -2964,6 +2996,176 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /operator/v1/tariff-plans:
+    get:
+      tags: [tariffs]
+      operationId: operatorListTariffPlans
+      x-roles: [operator_staff]
+      x-status: implemented
+      x-source: 'operator-api/tariff-plans.ts (T210c)'
+      x-owner: Nghĩa (T210c)
+      x-refs: [UC-OPS-06, BR-P02, BR-P58]
+      summary: Lịch sử biểu giá (lọc, phân trang ở server, mới nhất trước)
+      description: |
+        T210c. Operator: giá riêng của trạm mình (`site_id` bỏ trống hoặc bằng trạm mình; trạm khác → 404) và xem biểu giá chung (tạo → 403). Mỗi mục là một lần tạo giá mới (không sửa, không xoá). Trạng thái: upcoming · in_use · ended (từ
+        các dòng giá) · replaced (bị giá mới cùng ngày bắt đầu thay trước khi áp dụng).
+      parameters:
+        - name: scope
+          in: query
+          schema: { type: string, enum: [default, site] }
+        - name: site_id
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: state
+          in: query
+          schema: { type: string, enum: [upcoming, in_use, ended, replaced] }
+        - name: from
+          in: query
+          description: Ngày; giữ biểu giá có khoảng áp dụng chồng [from, to]
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: Biểu giá
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TariffPlanPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [tariffs]
+      operationId: operatorCreateTariffPlan
+      x-roles: [operator_staff]
+      x-status: implemented
+      x-source: 'operator-api/tariff-plans.ts (T210c)'
+      x-owner: Nghĩa (T210c)
+      x-refs: [UC-OPS-06, BR-P02, BR-P58]
+      summary: Tạo giá mới từ một ngày (áp dụng ngay)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TariffPlanCreate' }
+      responses:
+        '201':
+          description: Biểu giá vừa tạo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TariffPlanDetail' }
+        '400':
+          description: '`invalid_input`, `tariff_gap_or_overlap`, `effective_from_in_past`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`schedule_in_use` (giá cùng ngày bắt đầu đã được dùng để tính tiền)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /operator/v1/tariff-plans/current:
+    get:
+      tags: [tariffs]
+      operationId: operatorGetTariffBoard
+      x-roles: [operator_staff]
+      x-status: implemented
+      x-source: 'operator-api/tariff-plans.ts (T210c)'
+      x-owner: Nghĩa (T210c)
+      x-refs: [UC-OPS-06, BR-P02, BR-P58]
+      summary: Giá đang áp dụng cho một trạm (giá riêng hoặc giá chung) và biểu giá chung
+      description: |
+        T210c. `source` như `tariffScope`: `site` khi trạm có giá riêng phủ hôm nay, không thì `operator`
+        (giá chung); null khi chưa có giá nào. Không `site_id` (Admin) → chỉ biểu giá chung.
+      parameters:
+        - name: site_id
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200':
+          description: Bảng giá đang áp dụng
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TariffBoard' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /operator/v1/tariff-plans/use-default:
+    post:
+      tags: [tariffs]
+      operationId: operatorUseDefaultTariff
+      x-roles: [operator_staff]
+      x-status: implemented
+      x-source: 'operator-api/tariff-plans.ts (T210c)'
+      x-owner: Nghĩa (T210c)
+      x-refs: [UC-OPS-06, BR-P02, BR-P58]
+      summary: Trạm thôi dùng giá riêng, dùng giá chung từ một ngày (≥ ngày mai)
+      description: |
+        T210c. Giá riêng đang mở kết thúc ngày trước `effective_from`; giá riêng bắt đầu đúng ngày đó bị
+        thay (giữ trong lịch sử, `replaced_by` null); giá riêng bắt đầu sau đó được giữ. Cần biểu giá
+        chung phủ ngày đó (409 `no_default_tariff`). Admin phải gửi `site_id`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [effective_from]
+              properties:
+                site_id: { $ref: '#/components/schemas/Id' }
+                effective_from: { type: string, format: date }
+      responses:
+        '200':
+          description: Bảng giá của trạm sau khi đổi
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TariffBoard' }
+        '400':
+          description: '`invalid_input`, `effective_from_in_past`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`no_default_tariff`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /operator/v1/tariff-plans/{tariffPlanId}:
+    get:
+      tags: [tariffs]
+      operationId: operatorGetTariffPlan
+      x-roles: [operator_staff]
+      x-status: implemented
+      x-source: 'operator-api/tariff-plans.ts (T210c)'
+      x-owner: Nghĩa (T210c)
+      x-refs: [UC-OPS-06, BR-P02, BR-P58]
+      summary: Chi tiết biểu giá (khung giờ, ngày áp dụng, người tạo)
+      parameters:
+        - $ref: '#/components/parameters/tariffPlanId'
+      responses:
+        '200':
+          description: Biểu giá
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TariffPlanDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   # ============================================================================================
   # TARIFFS & PROMOTIONS (admin) — T209: Admin đặt giá cho từng Operator
   # ============================================================================================
@@ -3016,8 +3218,9 @@ paths:
         Các khung phải phủ kín 24 giờ, không chồng nhau; khung qua nửa đêm tách hai dòng (như bảng
         `tariff_periods`). `effective_from` ≥ hôm nay; bản cũ được đặt `effective_to` = ngày trước
         đó. Phiên đã quyết toán không đổi vì giá đã nằm trong `session_tariff_segments`.
-        FE-06: bản mới thay mọi bản bắt đầu từ ngày đó trở đi (bản chưa hiệu lực bị xoá); nếu một
-        bản đã bắt đầu hôm nay và đã có phiên dùng thì 409 `schedule_in_use`. Biểu giá theo
+        T210c: bản mới chỉ thay bản bắt đầu ĐÚNG ngày đó (giữ trong lịch sử biểu giá, `replaced`);
+        bản sắp áp dụng khác ngày được giữ và bản mới kết thúc trước nó. Bản cùng ngày đã có phiên dùng
+        (giá chung bắt đầu hôm nay) → 409 `schedule_in_use`. Biểu giá theo
         operator, 3 band (contract §6 #3). `Idempotency-Key` được nhận nhưng không lưu: gửi lại
         cùng body cho cùng kết quả, không có `idempotency_conflict`.
       parameters:
@@ -3067,6 +3270,22 @@ paths:
         - name: active
           in: query
           schema: { type: boolean }
+        - name: q
+          in: query
+          description: Một phần mã khuyến mãi, bỏ dấu và hoa thường (≤ 100 ký tự). T210.
+          schema: { type: string, maxLength: 100 }
+        - name: state
+          in: query
+          description: running (đang chạy) | upcoming (sắp chạy) | ended (đã kết thúc). T210.
+          schema: { type: string, enum: [running, upcoming, ended] }
+        - name: from
+          in: query
+          description: Thời điểm ISO; giữ khuyến mãi có valid_to > from. T210.
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          description: Thời điểm ISO, sau from; giữ khuyến mãi có valid_from < to. T210.
+          schema: { type: string, format: date-time }
         - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/pageSize'
       responses:
@@ -3189,6 +3408,183 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /admin/v1/operators/{operatorId}/tariff-plans:
+    get:
+      tags: [tariffs]
+      operationId: adminListTariffPlans
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/tariff-plans.ts (T210c)'
+      x-owner: Nghĩa (T210c)
+      x-refs: [UC-OPS-06, BR-P02, BR-P58]
+      summary: Lịch sử biểu giá (lọc, phân trang ở server, mới nhất trước)
+      description: |
+        T210c. Admin: biểu giá chung (không `site_id`) và giá riêng của mọi trạm của đơn vị. Mỗi mục là một lần tạo giá mới (không sửa, không xoá). Trạng thái: upcoming · in_use · ended (từ
+        các dòng giá) · replaced (bị giá mới cùng ngày bắt đầu thay trước khi áp dụng).
+      parameters:
+        - $ref: '#/components/parameters/operatorId'
+        - name: scope
+          in: query
+          schema: { type: string, enum: [default, site] }
+        - name: site_id
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: state
+          in: query
+          schema: { type: string, enum: [upcoming, in_use, ended, replaced] }
+        - name: from
+          in: query
+          description: Ngày; giữ biểu giá có khoảng áp dụng chồng [from, to]
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: Biểu giá
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TariffPlanPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [tariffs]
+      operationId: adminCreateTariffPlan
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/tariff-plans.ts (T210c)'
+      x-owner: Nghĩa (T210c)
+      x-refs: [UC-OPS-06, BR-P02, BR-P58]
+      summary: Tạo giá mới từ một ngày (áp dụng ngay)
+      parameters:
+        - $ref: '#/components/parameters/operatorId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TariffPlanCreate' }
+      responses:
+        '201':
+          description: Biểu giá vừa tạo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TariffPlanDetail' }
+        '400':
+          description: '`invalid_input`, `tariff_gap_or_overlap`, `effective_from_in_past`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`schedule_in_use` (giá cùng ngày bắt đầu đã được dùng để tính tiền)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/v1/operators/{operatorId}/tariff-plans/current:
+    get:
+      tags: [tariffs]
+      operationId: adminGetTariffBoard
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/tariff-plans.ts (T210c)'
+      x-owner: Nghĩa (T210c)
+      x-refs: [UC-OPS-06, BR-P02, BR-P58]
+      summary: Giá đang áp dụng cho một trạm (giá riêng hoặc giá chung) và biểu giá chung
+      description: |
+        T210c. `source` như `tariffScope`: `site` khi trạm có giá riêng phủ hôm nay, không thì `operator`
+        (giá chung); null khi chưa có giá nào. Không `site_id` (Admin) → chỉ biểu giá chung.
+      parameters:
+        - $ref: '#/components/parameters/operatorId'
+        - name: site_id
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+      responses:
+        '200':
+          description: Bảng giá đang áp dụng
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TariffBoard' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/operators/{operatorId}/tariff-plans/use-default:
+    post:
+      tags: [tariffs]
+      operationId: adminUseDefaultTariff
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/tariff-plans.ts (T210c)'
+      x-owner: Nghĩa (T210c)
+      x-refs: [UC-OPS-06, BR-P02, BR-P58]
+      summary: Trạm thôi dùng giá riêng, dùng giá chung từ một ngày (≥ ngày mai)
+      description: |
+        T210c. Giá riêng đang mở kết thúc ngày trước `effective_from`; giá riêng bắt đầu đúng ngày đó bị
+        thay (giữ trong lịch sử, `replaced_by` null); giá riêng bắt đầu sau đó được giữ. Cần biểu giá
+        chung phủ ngày đó (409 `no_default_tariff`). Admin phải gửi `site_id`.
+      parameters:
+        - $ref: '#/components/parameters/operatorId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [effective_from]
+              properties:
+                site_id: { $ref: '#/components/schemas/Id' }
+                effective_from: { type: string, format: date }
+      responses:
+        '200':
+          description: Bảng giá của trạm sau khi đổi
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TariffBoard' }
+        '400':
+          description: '`invalid_input`, `effective_from_in_past`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`no_default_tariff`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/v1/operators/{operatorId}/tariff-plans/{tariffPlanId}:
+    get:
+      tags: [tariffs]
+      operationId: adminGetTariffPlan
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/tariff-plans.ts (T210c)'
+      x-owner: Nghĩa (T210c)
+      x-refs: [UC-OPS-06, BR-P02, BR-P58]
+      summary: Chi tiết biểu giá (khung giờ, ngày áp dụng, người tạo)
+      parameters:
+        - $ref: '#/components/parameters/operatorId'
+        - $ref: '#/components/parameters/tariffPlanId'
+      responses:
+        '200':
+          description: Biểu giá
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TariffPlanDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   # ============================================================================================
   # REVENUE (operator + admin) — BR-P46
   # ============================================================================================
@@ -3922,6 +4318,9 @@ paths:
       - name: q
         in: query
         required: false
+        description: >-
+          T236: biển số khớp chính xác sau chuẩn hoá (bỏ khoảng trắng, `-`, `.`, không phân biệt hoa
+          thường); `plate_number` trả bản che.
         schema:
           type: string
       - name: driver_id
@@ -4172,8 +4571,10 @@ paths:
         - name: q
           in: query
           description: |
-            Tìm theo email hoặc họ tên (chứa, không phân biệt hoa thường; `%` `_` `\` là ký tự
-            thường), hoặc số điện thoại bằng `q` sau chuẩn hoá BE-30 (T161)
+            Tài khoản staff / admin: email hoặc họ tên chứa `q` (không phân biệt hoa thường; `%` `_`
+            `\` là ký tự thường), hoặc số điện thoại bằng `q` sau chuẩn hoá BE-30 (T161).
+            T236 — tài xế: email / SĐT / biển số / UID thẻ khớp chính xác, hoặc họ tên chứa `q`;
+            một phần email không ra tài xế. Dòng tài xế trả bản che.
           schema: { type: string, minLength: 2, maxLength: 100 }
         - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/pageSize'
@@ -4618,7 +5019,7 @@ paths:
       x-owner: Khang (T228)
       x-refs: [UC-ADM-01]
       summary: Xe của một tài xế, gồm cả xe đã gỡ (`removed`, `removed_at`), mới nhất trước
-      description: Chỉ tài xế; id không có hoặc là staff / admin → 404 `not_found`.
+      description: Chỉ tài xế; id không có hoặc là staff / admin → 404 `not_found`. `plate_number` che (T236).
       parameters:
         - $ref: '#/components/parameters/userId'
         - $ref: '#/components/parameters/page'
@@ -4629,6 +5030,66 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CustomerVehiclePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/users/{userId}/pii-reveal:
+    post:
+      tags: [accounts]
+      operationId: revealDriverPii
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-pii.ts (T236)'
+      x-owner: Khang (T236)
+      x-refs: [UC-ADM-01, BR-P05, NFR-05]
+      summary: Xem đầy đủ thông tin cá nhân của một tài xế (có lý do, ghi nhật ký)
+      description: |
+        Đường duy nhất ra bản đầy đủ (mọi route khác trả bản che). Ghi một dòng `pii_access_log`
+        (admin, tài xế, `fields`, `reason`) CÙNG transaction với lúc đọc, rồi trả đúng các trường
+        được xin. `Cache-Control: no-store`; log ứng dụng không ghi giá trị. Body sai (`fields` rỗng /
+        lạ / lặp, `reason` thiếu hoặc ngoài 10–500 ký tự sau trim, khoá lạ) → 400 `invalid_input`,
+        không ghi nhật ký. Không phải tài xế hoặc không có → 404 `not_found`.
+      parameters:
+        - $ref: '#/components/parameters/userId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PiiRevealRequest' }
+      responses:
+        '200':
+          description: Các trường được xin (chỉ những trường đó) + dòng nhật ký vừa ghi
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PiiRevealResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+  /admin/v1/users/{userId}/pii-access-log:
+    get:
+      tags: [accounts]
+      operationId: listDriverPiiAccessLog
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-pii.ts (T236)'
+      x-owner: Khang (T236)
+      x-refs: [UC-ADM-01, NFR-05]
+      summary: Nhật ký các lần Admin xem đầy đủ thông tin của một tài xế, mới nhất trước
+      description: Chỉ tài xế; id không có hoặc là staff / admin → 404 `not_found`.
+      parameters:
+        - $ref: '#/components/parameters/userId'
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: Trang nhật ký
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PiiAccessLogPage' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -4690,7 +5151,10 @@ paths:
           schema: { $ref: '#/components/schemas/Id' }
         - name: q
           in: query
-          description: Tiền tố `card_identifier`
+          description: |
+            T236: `card_identifier` khớp chính xác (phân biệt hoa thường; trước T236 là tiền tố). Thẻ
+            đã gán tài xế trả `card_identifier` che (`***` + 4 ký tự cuối) và `driver` che; thẻ chưa
+            gán trả nguyên.
           schema: { type: string, minLength: 1, maxLength: 20 }
         - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/pageSize'
@@ -4866,10 +5330,11 @@ paths:
       x-source: 'operator-api/admin-sessions.ts (T151)'
       x-owner: Khang
       x-refs: [UC-ADM-07, FR-19, BR-P54]
-      summary: Tìm phiên theo mã phiên hoặc email tài xế (chỉ đọc, T151)
+      summary: Tìm phiên theo mã phiên, idTag hoặc tài xế (chỉ đọc, T151, T236)
       description: |
-        `q` toàn chữ số → phiên có mã bằng `q` hoặc email tài xế chứa `q`; còn lại → email chứa `q`
-        (không phân biệt hoa thường, `%` `_` `\` theo nghĩa đen). Thiếu `q` → phiên mới nhất. Mới nhất
+        T236: `q` khớp mã phiên (`q` toàn chữ số), `id_tag` bằng `q`, hoặc tài xế của phiên: email /
+        SĐT / biển số / UID thẻ chính xác, họ tên chứa `q`. Một phần email không còn ra phiên.
+        `id_tag` và `driver.email` trả bản che. Thiếu `q` → phiên mới nhất. Mới nhất
         trước: started_at DESC, id DESC. T222: status/site_id/charge_point_id/connector_id/driver_id/
         payment_mode/from/to kết hợp AND. Cặp ID không khớp trả trang rỗng. from/to có múi giờ theo RFC 3339 và tối đa 3 chữ số phần giây.
         Năm 0001–9999 ở đầu vào và UTC. [from,to) theo received_started_at;
@@ -5104,6 +5569,9 @@ paths:
           schema: { type: string, enum: [requested, issued, failed, needs_review, none] }
         - name: q
           in: query
+          description: |
+            `gateway_reference` / `gateway_transaction_no` bằng `q`, hoặc tài xế (T236): email / SĐT /
+            biển số / UID thẻ chính xác, họ tên chứa `q`. `driver` trả bản che.
           schema: { type: string, minLength: 1, maxLength: 100 }
         - name: from
           in: query
@@ -7161,6 +7629,11 @@ components:
       in: path
       required: true
       schema: { $ref: '#/components/schemas/Id' }
+    tariffPlanId:
+      name: tariffPlanId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
     operatorId:
       name: operatorId
       in: path
@@ -8921,6 +9394,18 @@ components:
         valid_from: { $ref: '#/components/schemas/Timestamp' }
         valid_to: { $ref: '#/components/schemas/Timestamp' }
         active: { type: boolean, description: 'Tính ra: valid_from ≤ bây giờ < valid_to' }
+        created_by: { $ref: '#/components/schemas/PersonRef' }
+        updated_by: { $ref: '#/components/schemas/PersonRef' }
+        ended_by: { $ref: '#/components/schemas/PersonRef' }
+    PersonRef:
+      description: T210c. Người tạo / sửa / kết thúc; null khi trước migration 0051 hoặc không có.
+      oneOf:
+        - type: object
+          required: [id, full_name]
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            full_name: { type: string }
+        - type: 'null'
     PromotionCreate:
       type: object
       additionalProperties: false
@@ -8947,6 +9432,65 @@ components:
           required: [items]
           properties:
             items: { type: array, items: { $ref: '#/components/schemas/Promotion' } }
+    TariffPlan:
+      type: object
+      description: T210c. Một lần tạo giá mới (lịch sử; danh sách, không có khung giờ). Không sửa, không xoá.
+      required: [id, scope, site_id, state, effective_from, effective_to, band_count, min_price_vnd, max_price_vnd, created_by, created_at, replaced_at, replaced_by]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        scope: { type: string, enum: [default, site] }
+        site_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
+        site_name: { type: [string, 'null'] }
+        site_code: { type: [string, 'null'] }
+        state: { type: string, enum: [upcoming, in_use, ended, replaced] }
+        effective_from: { type: string, format: date, description: 'Ngày bắt đầu, 00:00 giờ VN' }
+        effective_to: { type: [string, 'null'], format: date, description: 'Ngày cuối; null = chưa có giá sau, hoặc đã bị thay' }
+        band_count: { type: integer, minimum: 1 }
+        min_price_vnd: { type: integer, minimum: 0 }
+        max_price_vnd: { type: integer, minimum: 0 }
+        created_by: { $ref: '#/components/schemas/PersonRef' }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        replaced_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
+        replaced_by:
+          description: 'Biểu giá cùng ngày bắt đầu đã thay nó; null khi trạm chuyển về giá chung từ ngày đó'
+          oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }]
+    TariffPlanDetail:
+      allOf:
+        - $ref: '#/components/schemas/TariffPlan'
+        - type: object
+          required: [periods]
+          properties:
+            periods: { type: array, minItems: 1, maxItems: 24, items: { $ref: '#/components/schemas/TariffPeriod' } }
+    TariffPlanCreate:
+      type: object
+      additionalProperties: false
+      required: [effective_from, periods]
+      properties:
+        site_id:
+          description: 'Bỏ trống / null: biểu giá chung (Admin). Operator: trạm của mình.'
+          oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }]
+        effective_from: { type: string, format: date, description: 'Trạm: từ ngày mai; giá chung: từ hôm nay (giờ VN)' }
+        periods: { type: array, minItems: 1, maxItems: 24, items: { $ref: '#/components/schemas/TariffPeriod' } }
+    TariffPlanPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/TariffPlan' } }
+    TariffBoardScope:
+      type: object
+      required: [current, upcoming]
+      properties:
+        current: { oneOf: [{ $ref: '#/components/schemas/TariffPlanDetail' }, { type: 'null' }] }
+        upcoming: { type: array, items: { $ref: '#/components/schemas/TariffPlan' } }
+    TariffBoard:
+      type: object
+      required: [site, default, source]
+      properties:
+        site: { oneOf: [{ $ref: '#/components/schemas/TariffBoardScope' }, { type: 'null' }] }
+        default: { $ref: '#/components/schemas/TariffBoardScope' }
+        source: { type: [string, 'null'], enum: [site, operator, null] }
 
     # ---- doanh thu (BR-P46) -------------------------------------------------------------------
     RevenueBucket:
@@ -9167,6 +9711,77 @@ components:
     AccountStatus:
       type: string
       enum: [active, suspended, closed]
+    PiiField:
+      type: string
+      enum: [full_name, email, phone_number, plate_numbers, rfid_uids]
+    PiiRevealRequest:
+      type: object
+      additionalProperties: false
+      required: [fields, reason]
+      properties:
+        fields:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/PiiField' }
+        reason: { type: string, minLength: 10, maxLength: 500, description: 'Đếm sau khi trim' }
+    PiiRevealResponse:
+      type: object
+      required: [driver_id, access_log]
+      description: Chỉ có các trường đã xin trong `fields` (T236).
+      properties:
+        driver_id: { $ref: '#/components/schemas/Id' }
+        full_name: { type: string }
+        email: { type: string }
+        phone_number: { type: [string, 'null'] }
+        plate_numbers:
+          type: array
+          items:
+            type: object
+            required: [vehicle_id, plate_number, removed_at]
+            properties:
+              vehicle_id: { $ref: '#/components/schemas/Id' }
+              plate_number: { type: string }
+              removed_at: { type: [string, 'null'], format: date-time }
+        rfid_uids:
+          type: array
+          items:
+            type: object
+            required: [card_id, card_identifier]
+            properties:
+              card_id: { $ref: '#/components/schemas/Id' }
+              card_identifier: { type: string }
+        access_log:
+          type: object
+          required: [id, created_at]
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            created_at: { type: string, format: date-time }
+    PiiAccessLogPage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, admin, fields, reason, created_at]
+            properties:
+              id: { $ref: '#/components/schemas/Id' }
+              admin:
+                type: object
+                required: [id, email]
+                properties:
+                  id: { $ref: '#/components/schemas/Id' }
+                  email: { type: string }
+              fields:
+                type: array
+                items: { $ref: '#/components/schemas/PiiField' }
+              reason: { type: string }
+              created_at: { type: string, format: date-time }
+        total: { type: integer }
+        page: { type: integer }
+        page_size: { type: integer }
     UserAccount:
       type: object
       required: [id, email, full_name, role, account_status, operator, staff_role, site_id, site_code, created_at]

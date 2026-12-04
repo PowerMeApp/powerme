@@ -144,7 +144,8 @@ describeDb('FR-10 remote start: driver search (T226)', () => {
     Logger.overrideLogger(['log', 'error', 'warn', 'debug', 'verbose']);
   });
 
-  it('finds active drivers with a vehicle by part of the name or email, vehicles grouped', async () => {
+  // T236: Operator chỉ nhận bản che (tên, email, biển số); email phải khớp chính xác.
+  it('T236-10 finds active drivers with a vehicle by part of the name or the exact email, vehicles grouped (masked)', async () => {
     ids['lan'] = await driver('lan.nguyen@fr10.test', 'Nguyễn Thị Lan', 2);
     await driver('lan.off@fr10.test', 'Lan Bị Khoá', 1, 'suspended');
     await driver('lan.novehicle@fr10.test', 'Lan Không Xe', 0);
@@ -154,24 +155,28 @@ describeDb('FR-10 remote start: driver search (T226)', () => {
     const [lan] = byName.body.items;
     expect(lan).toMatchObject({
       driver_id: ids['lan'],
-      full_name: 'Nguyễn Thị Lan',
-      email: 'lan.nguyen@fr10.test',
+      full_name: 'N*** T*** L***',
+      email: 'l***@fr10.test',
     });
+    // (model_name of the fixture embeds the email: only the email field itself must be masked.)
+    expect(JSON.stringify(byName.body)).not.toMatch(/Nguyễn|"lan\.nguyen@|51F-/);
     // Default vehicle first.
     expect(lan.vehicles.map((v: any) => v.is_default)).toEqual([true, false]);
     expect(lan.vehicles[0]).toMatchObject({
       vehicle_id: expect.stringMatching(/^[1-9][0-9]*$/),
-      plate_number: expect.stringMatching(/^51F-/),
+      plate_number: expect.stringMatching(/^\*\*\*.{3}$/),
       model_name: 'VF lan.nguyen@fr10.test',
     });
-    // By part of the email; suspended and vehicle-less drivers never appear.
-    const byEmail = await search({ query: 'LAN.' });
-    expect(byEmail.body.items.map((d: any) => d.email)).toEqual(['lan.nguyen@fr10.test']);
+    // T236: part of the email finds nobody; the exact email (any case) does. Suspended and
+    // vehicle-less drivers never appear.
+    expect((await search({ query: 'LAN.' })).body.items).toEqual([]);
+    const byEmail = await search({ query: ' LAN.NGUYEN@fr10.test ' });
+    expect(byEmail.body.items.map((d: any) => d.driver_id)).toEqual([ids['lan']]);
   });
 
   it('returns at most 10 drivers', async () => {
     for (let i = 0; i < 12; i++) await driver(`many${i}@fr10many.test`, `Many ${i}`, 1);
-    const r = await search({ query: '@fr10many' });
+    const r = await search({ query: 'Many' });
     expect(r.status).toBe(200);
     expect(r.body.items).toHaveLength(10);
   });
@@ -206,7 +211,8 @@ describeDb('FR-10 remote start: driver search (T226)', () => {
     expect(r.body.vehicles).toHaveLength(2);
     expect(r.body.vehicles[0]).toMatchObject({
       driver_id: ids['lan'],
-      full_name: 'Nguyễn Thị Lan',
+      full_name: 'N*** T*** L***',
+      plate_number: expect.stringMatching(/^\*\*\*/),
     });
     expect((await search({ email: 'nobody@fr10.test' })).body.vehicles).toEqual([]);
   });

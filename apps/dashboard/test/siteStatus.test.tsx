@@ -277,9 +277,9 @@ describe('T224 trang trạm: trạng thái và các tab', () => {
     });
     renderApp('/operator/stations/5?tab=pricing', session(STAFF));
     expect(
-      await screen.findByRole('region', { name: 'Đang dùng biểu giá chung' }),
+      await screen.findByRole('table', { name: 'Đang dùng biểu giá chung' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Sắp áp dụng' })).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Sắp áp dụng' })).toBeInTheDocument();
     expect(screen.getAllByText('3.000 ₫/kWh')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Lập biểu giá mới' })).toBeNull();
     expect(

@@ -11,8 +11,9 @@ export function soleOperator(items: readonly PlatformOperator[] | undefined) {
   return active.sort((a, b) => Number(a.id) - Number(b.id))[0] ?? null;
 }
 
-export function useSoleOperator() {
-  const q = useAdminOperatorsQuery();
+/** `skip`: an Operator account on a shared page (T210c) never calls the Admin route. */
+export function useSoleOperator({ skip = false }: { skip?: boolean } = {}) {
+  const q = useAdminOperatorsQuery(undefined, { skip });
   return {
     operator: soleOperator(q.data?.items),
     isLoading: q.isLoading,

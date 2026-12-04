@@ -138,3 +138,34 @@ export const userStatusEvents = pgTable(
     check('user_status_events_change_check', sql`${t.fromStatus} <> ${t.toStatus}`),
   ],
 );
+
+/**
+ * T236 (migration 0051): mỗi lần Admin xem đầy đủ PII của một tài xế (`POST /admin/v1/users/{id}/
+ * pii-reveal`) một dòng, ghi cùng transaction với lúc đọc (operator-api/admin-pii.ts). Chỉ thêm; chỉ
+ * lưu tên trường đã xem, không lưu giá trị.
+ */
+export const piiAccessLog = pgTable(
+  'pii_access_log',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    adminUserId: bigint('admin_user_id', { mode: 'number' })
+      .notNull()
+      .references(() => users.id),
+    driverUserId: bigint('driver_user_id', { mode: 'number' })
+      .notNull()
+      .references(() => users.id),
+    fields: text('fields').array().notNull(),
+    reason: text('reason').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('pii_access_log_admin_user_id_idx').on(t.adminUserId),
+    index('pii_access_log_driver_created_idx').on(t.driverUserId, t.createdAt.desc()),
+    check(
+      'pii_access_log_fields_check',
+      sql`cardinality(${t.fields}) > 0
+        AND ${t.fields} <@ ARRAY['full_name', 'email', 'phone_number', 'plate_numbers', 'rfid_uids']::text[]`,
+    ),
+    check('pii_access_log_reason_check', sql`char_length(btrim(${t.reason})) BETWEEN 10 AND 500`),
+  ],
+);

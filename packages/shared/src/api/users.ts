@@ -54,11 +54,8 @@ export type CreateStaffUserRequest = {
       role: 'operator_staff';
       operator_id: string;
       staff_role: StaffRole;
-      /**
-       * T209 (BR-P58): required by the API for operator_staff (400 without it); optional here only
-       * until the Users screen sends it (T210). The account belongs to the site's Operator.
-       */
-      site_id?: string;
+      /** T209 (BR-P58): required for operator_staff (400 without it); the account is the site's. */
+      site_id: string;
     }
 );
 
