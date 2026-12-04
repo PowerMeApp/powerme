@@ -2,8 +2,8 @@
  * QA-17 — thông số trụ (danh mục `charge_point_models`) và mức phù hợp với xe của tài xế, gắn vào từng
  * súng trên `GET /stations` và `GET /connectors/by-code/{code}/{no}` (Driver API §5, §6).
  *
- * Phù hợp = cùng loại đầu nối (hai route trên đã chỉ trả súng cùng đầu nối với xe, nên `compatible`
- * luôn true ở đó) + công suất thực tế = min(súng, xe). App dùng `effective_kw` / `limited_by` để nói
+ * Hai route trên đã lọc theo mapping loại đầu nối và AC/DC của xe, nên `compatible` luôn true.
+ * Công suất thực tế = min(súng, giới hạn mapping). App dùng `effective_kw` / `limited_by` để nói
  * "xe của bạn sạc tối đa X kW ở súng này" thay vì tự tính. Điện áp / dòng của trụ chỉ để hiển thị:
  * danh mục xe chưa có điện áp pin, nên CSMS không kết luận theo điện áp.
  */

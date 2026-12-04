@@ -63,15 +63,14 @@ const SITE_SEARCH: SearchField = {
   values: (r) => [r.site_name, r.site_id],
 };
 /**
- * Separate boxes for charge points and stations (Nghĩa 20/11). On the station page the report is
- * already one station, so only the charge point box.
+ * Site search is useful only when the report can include more than one site.
  */
-function searchFields(groupBy: RevenueGroupBy, inStation: boolean): SearchField[] {
+function searchFields(groupBy: RevenueGroupBy, singleSite: boolean): SearchField[] {
   switch (groupBy) {
     case 'charge_point':
-      return inStation ? [CP_SEARCH] : [CP_SEARCH, SITE_SEARCH];
+      return singleSite ? [CP_SEARCH] : [CP_SEARCH, SITE_SEARCH];
     case 'site':
-      return [SITE_SEARCH];
+      return singleSite ? [] : [SITE_SEARCH];
     case 'operator':
       return [
         {
@@ -180,7 +179,7 @@ export function RevenueReportView({
   const groupBy = groupParam && groups.includes(groupParam) ? groupParam : groups[0]!;
   const valid = periodDays(from, to) !== null;
   /** Client-side search over every row of the period (the API returns all groups at once). */
-  const fields = searchFields(groupBy, Boolean(siteId));
+  const fields = searchFields(groupBy, scope === 'operator' || Boolean(siteId));
   const searching = fields.some((f) => (params.get(f.param) ?? '').trim());
   const query: RevenueQuery = {
     from,

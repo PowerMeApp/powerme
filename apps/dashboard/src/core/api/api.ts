@@ -12,6 +12,7 @@ import {
   type FetchArgs,
 } from '@reduxjs/toolkit/query/react';
 import type {
+  ChargePointLifecycleResult,
   AddSiteChargePointsRequest,
   AdminSessionDetail,
   AdminSessionPage,
@@ -59,6 +60,7 @@ import type {
   RefreshResponse,
   RegisterDeviceRequest,
   ChangeChargePointSiteRequest,
+  FreeVendTagRequest,
   RegistryChargePoint,
   RegistryChargePointPage,
   RfidCard,
@@ -93,6 +95,9 @@ import type {
   AdminChargePointModel,
   ChargePointModelInput,
   ImportResult,
+  PricingTemplatesResponse,
+  SimulatePricingRequest,
+  SimulatePricingResponse,
 } from '@powerme/shared';
 import { loggedOut, tokenRefreshed, type AuthState } from '../auth/authSlice';
 import { env } from '../config/env';
@@ -281,6 +286,10 @@ export const api = createApi({
     }),
     // Screen 21, "Báo cáo chờ xác minh" (WF-04): driver reports still below BR-P42. Tagged Fault so
     // a fault action refetches it too.
+    rejectFaultReport: b.mutation<{ id: string }, string>({
+      query: (id) => ({ url: `operator/v1/fault-reports/${id}/reject`, method: 'POST' }),
+      invalidatesTags: ['Fault'],
+    }),
     waitingFaultReports: b.query<WaitingFaultReportList, { page: number }>({
       query: ({ page }) =>
         `operator/v1/fault-reports?status=waiting&page=${page}&page_size=${WAITING_REPORT_PAGE_SIZE}`,
@@ -375,8 +384,8 @@ export const api = createApi({
       query: (id) => `operator/v1/charge-points/${id}`,
       providesTags: ['ChargePoint', 'Fault'],
     }),
-    // Screen 19 "Kích hoạt trụ" (T174): staff activate a charge point the admin registered at one
-    // of their sites; the password comes back once. It then shows on 17 / 18 as awaiting connection.
+    // Screen 19 "Kích hoạt trụ" (T174): staff activate a charge point the admin registered
+    // at their assigned site; the password comes back once. It then shows on 17 / 18 as awaiting connection.
     operatorSites: b.query<SitePage, void>({ query: () => 'operator/v1/sites?page_size=100' }),
     activateChargePoint: b.mutation<OnboardResult, string>({
       query: (id) => ({
@@ -386,7 +395,7 @@ export const api = createApi({
       }),
       invalidatesTags: ['ChargePoint', 'Summary', 'PendingActivation', 'Registry'],
     }),
-    // Charge points registered at the operator's sites and not activated yet (screen 19 and the
+    // Charge points registered at the assigned site and not activated yet (screen 19 and the
     // "Chờ kích hoạt" block of the charge point list); `q` = serial or model prefix.
     pendingActivation: b.query<
       RegistryChargePointPage,
@@ -409,6 +418,18 @@ export const api = createApi({
         body: {},
       }),
     }),
+    // T177 (STM-3 #4 / #5): take a charge point of the caller's site out of service or return it.
+    setChargePointInService: b.mutation<
+      ChargePointLifecycleResult,
+      { id: string; action: 'disable' | 'enable'; note?: string }
+    >({
+      query: ({ id, action, note }) => ({
+        url: `operator/v1/charge-points/${id}/${action}`,
+        method: 'POST',
+        body: note ? { note } : {},
+      }),
+      invalidatesTags: ['ChargePoint', 'Summary'],
+    }),
     // QA-23: manager sửa thông số trụ (kW trụ, loại và kW từng súng) — chỉ DB CSMS.
     updateChargePointSpecs: b.mutation<
       ChargePointSpecs,
@@ -422,12 +443,20 @@ export const api = createApi({
       invalidatesTags: ['ChargePoint'],
     }),
     // Screen 24 (FE-06, UC-OPS-06/07): the Operator's tariff schedule and promotions.
-    operatorTariffs: b.query<TariffScheduleView, void>({
-      query: () => 'operator/v1/tariffs',
+    operatorTariffs: b.query<TariffScheduleView, string | void>({
+      query: (siteId) => ({
+        url: 'operator/v1/tariffs',
+        ...(siteId ? { params: { site_id: siteId } } : {}),
+      }),
       providesTags: ['Tariff'],
     }),
-    putTariffs: b.mutation<TariffScheduleView, TariffScheduleRequest>({
-      query: (body) => ({ url: 'operator/v1/tariffs', method: 'PUT', body }),
+    putTariffs: b.mutation<TariffScheduleView, TariffScheduleRequest & { siteId?: string }>({
+      query: ({ siteId, ...body }) => ({
+        url: 'operator/v1/tariffs',
+        method: 'PUT',
+        body,
+        ...(siteId ? { params: { site_id: siteId } } : {}),
+      }),
       invalidatesTags: ['Tariff'],
     }),
     operatorPromotions: b.query<PromotionPage, void>({
@@ -453,7 +482,21 @@ export const api = createApi({
         `operator/v1/sessions?queue=${queue}&page=${page}&page_size=${SESSION_PAGE_SIZE}`,
       providesTags: ['Session'],
     }),
-    assignSession: b.mutation<SessionDecisionResponse, { id: string } & AssignSessionRequest>({
+    assignmentOptions: b.query<
+      { items: { id: string; full_name: string; email: string }[]; amount_vnd: number | null },
+      { id: string; query: string }
+    >({
+      query: ({ id, query }) => ({
+        url: `operator/v1/sessions/${id}/assignment-options`,
+        method: 'POST',
+        body: { query },
+      }),
+      keepUnusedDataFor: 0,
+    }),
+    assignSession: b.mutation<
+      SessionDecisionResponse,
+      { id: string; expected_amount_vnd?: number } & AssignSessionRequest
+    >({
       query: ({ id, ...body }) => ({
         url: `operator/v1/sessions/${id}/assign`,
         method: 'POST',
@@ -554,6 +597,15 @@ export const api = createApi({
       query: ({ id, body }) => ({ url: `admin/v1/charge-points/${id}`, method: 'PATCH', body }),
       invalidatesTags: ['Registry', 'AdminSite', 'Network'],
     }),
+    // T196 (UC-ADM-05): set or clear (null) the charge point's free-vend idTag.
+    setFreeVendTag: b.mutation<RegistryChargePoint, { id: string; body: FreeVendTagRequest }>({
+      query: ({ id, body }) => ({
+        url: `admin/v1/charge-points/${id}/free-vend-tag`,
+        method: 'PUT',
+        body,
+      }),
+      invalidatesTags: ['Registry'],
+    }),
     registerDevice: b.mutation<RegistryChargePoint, RegisterDeviceRequest>({
       query: (body) => ({ url: 'admin/v1/charge-points', method: 'POST', body }),
       invalidatesTags: ['Registry', 'AdminSummary'],
@@ -617,6 +669,13 @@ export const api = createApi({
           ? `admin/v1/sessions?${new URLSearchParams({ q: q.trim() })}`
           : 'admin/v1/sessions',
       providesTags: ['AdminSession'],
+    }),
+    // T234: Price Simulator — every amount comes from the CSMS (same path as settlement).
+    getPricingTemplates: b.query<PricingTemplatesResponse, void>({
+      query: () => 'admin/v1/pricing/templates',
+    }),
+    simulatePricing: b.mutation<SimulatePricingResponse, SimulatePricingRequest>({
+      query: (body) => ({ url: 'admin/v1/pricing/simulate', method: 'POST', body }),
     }),
     getAdminSession: b.query<AdminSessionDetail, string>({
       query: (id) => `admin/v1/sessions/${id}`,
@@ -682,6 +741,26 @@ export const api = createApi({
       },
       providesTags: ['User'],
     }),
+    // T210 (BR-P58): every Operator account with its site, for the site list, the station page and
+    // "Tạo trạm" (all pages of 100, joined by site_id in the browser). `adminUser` re-reads one
+    // account just before a PATCH site_id, since the CSMS moves an account off its old site silently.
+    operatorAccounts: b.query<UserAccount[], void>({
+      async queryFn(_arg, _api, _options, baseQuery) {
+        const items: UserAccount[] = [];
+        for (let page = 1; page <= 50; page++) {
+          const r = await baseQuery(
+            `admin/v1/users?role=operator_staff&page=${page}&page_size=100`,
+          );
+          if (r.error) return { error: r.error };
+          const data = r.data as UserAccountPage;
+          items.push(...data.items);
+          if (!data.items.length || items.length >= data.total) break;
+        }
+        return { data: items };
+      },
+      providesTags: ['User'],
+    }),
+    adminUser: b.query<UserAccount, string>({ query: (id) => `admin/v1/users/${id}` }),
     createUser: b.mutation<UserAccount, CreateStaffUserRequest>({
       query: (body) => ({ url: 'admin/v1/users', method: 'POST', body }),
       invalidatesTags: ['User', 'AdminSummary'],
@@ -797,6 +876,7 @@ export const {
   useAdminSummaryQuery,
   useOperatorFaultsQuery,
   useWaitingFaultReportsQuery,
+  useRejectFaultReportMutation,
   useAcknowledgeFaultMutation,
   useResetFaultMutation,
   useCloseFaultMutation,
@@ -810,6 +890,7 @@ export const {
   useActivateChargePointMutation,
   usePendingActivationQuery,
   useReissueCredentialMutation,
+  useSetChargePointInServiceMutation,
   useUpdateChargePointSpecsMutation,
   useOperatorTariffsQuery,
   usePutTariffsMutation,
@@ -818,6 +899,7 @@ export const {
   useUpdatePromotionMutation,
   useDeactivatePromotionMutation,
   useOperatorSessionsQuery,
+  useAssignmentOptionsQuery,
   useAssignSessionMutation,
   useCloseSessionMutation,
   useResolveSessionMutation,
@@ -842,6 +924,8 @@ export const {
   useFailRefundMutation,
   useRedoRefundMutation,
   useAdminUsersQuery,
+  useOperatorAccountsQuery,
+  useLazyAdminUserQuery,
   useCreateUserMutation,
   useUpdateUserMutation,
   useSetUserRoleMutation,
@@ -850,8 +934,11 @@ export const {
   useAdminNetworkQuery,
   useAdminOperatorsQuery,
   useChangeChargePointSiteMutation,
+  useSetFreeVendTagMutation,
   useRegisterDeviceMutation,
   useListAdminSitesQuery,
+  useGetPricingTemplatesQuery,
+  useSimulatePricingMutation,
   useCreateAdminSiteMutation,
   useAddSiteChargePointsMutation,
   useUpdateAdminSiteMutation,
@@ -896,6 +983,8 @@ export function errorMessage(err: unknown): string {
       return 'Email hoặc mật khẩu không đúng';
     case 'account_locked':
       return 'Tài khoản đã bị khoá';
+    case 'site_not_assigned':
+      return 'Tài khoản chưa được giao trạm sạc. Liên hệ quản trị viên để được hỗ trợ';
     case 'operator_inactive':
       return 'Đơn vị vận hành đã ngừng hoạt động';
     case 'invalid_refresh_token':

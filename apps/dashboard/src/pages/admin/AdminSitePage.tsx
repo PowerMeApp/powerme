@@ -4,6 +4,8 @@
  * plus open faults per charge point, counts by model and "Thêm trụ". Charge points come from
  * GET /api/admin/v1/network/charge-points?site_id= (polled like screen 31), revenue from
  * GET /api/admin/v1/revenue?site_id=. Admin has no charge point page, so rows are not links.
+ * T210: the site's Operator account, with "Gắn tài khoản Operator" / "Đổi tài khoản" (admin only:
+ * the row goes through `infoRows`, so the operator's station page is unchanged).
  */
 import { Anchor, Button, Loader } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
@@ -13,6 +15,7 @@ import type { ProvisionSiteResult } from '@powerme/shared';
 import { Breadcrumbs } from '../../components/Breadcrumbs';
 import { errorMessage, useAdminNetworkQuery, useListAdminSitesQuery } from '../../core/api/api';
 import { modelsSummary } from '../../features/sites/format';
+import { SiteAccountInfo } from '../../features/sites/OperatorAccount';
 import { AddChargePointsDialog, ProvisionResultDialog } from '../../features/sites/SiteDialogs';
 import { StationView } from '../../features/sites/StationView';
 import { Notice } from '../../ui/Notice';
@@ -71,6 +74,7 @@ export function AdminSitePage() {
             `${site.in_service} hoạt động · ${site.awaiting_connection} chờ kết nối`,
           ],
           ['Model', site.models.length ? modelsSummary(site.models) : '—'],
+          ['Tài khoản Operator', <SiteAccountInfo key="account" site={site} />],
         ]}
         emptyText="Trạm chưa có trụ đang vận hành. Trụ mới đăng ký hiện ở đây sau khi được kích hoạt."
       />

@@ -1,3 +1,15 @@
+import {
+  reservationCollection,
+  type ReservationCollection,
+} from '../sessions/reservation-collections.js';
+import {
+  listReservations,
+  managementReservation,
+  scopedReservation,
+  updateReservationNote,
+} from './reservations.js';
+import { requestCancellation } from '../sessions/reservation-cancellation.js';
+import { sessionCollection, type SessionCollection } from '../sessions/session-collections.js';
 import { stationCommand } from './station-command.js';
 import type { DriverChargingService } from '../sessions/driver-charging.service.js';
 import { ChargingError } from '../sessions/charging-error.js';
@@ -12,8 +24,10 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  *   GET  /api/operator/v1/charge-points, GET /api/operator/v1/summary  (FE-03, operator-monitoring.ts)
  *   GET  /api/operator/v1/charge-points/{id}  (FE-05, screen 20)
  *   GET  /api/operator/v1/sites  (FE-02, station picker of screen 19, operator-sites.ts)
- *   GET|PUT /api/operator/v1/tariffs, GET|POST /api/operator/v1/promotions, PATCH …/promotions/{id},
- *        POST …/promotions/{id}/deactivate  (FE-06, screen 24, operator-pricing.ts)
+ *   GET /api/operator/v1/tariffs[?site_id=own], PUT …/tariffs?site_id=own (QA-29 site schedule; T209:
+ *        own site only), GET …/promotions (read only, a write is 403);
+ *        GET|PUT /api/admin/v1/operators/{id}/tariffs[?site_id=], GET|POST …/promotions,
+ *        PATCH …/promotions/{pid}, POST …/promotions/{pid}/deactivate  admin  (T209, operator-pricing.ts)
  *   GET  /api/operator/v1/sessions?queue=, POST …/sessions/{id}/assign|close|resolve  (FE-12, screen 23,
  *        operator-sessions.ts; logic in Trí's SessionReviewService / UnattributedSessionService)
  *   GET  /api/operator/v1/revenue[.csv], GET /api/admin/v1/revenue[.csv]  (T108a, revenue-report.ts)
@@ -27,7 +41,9 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  *   GET  /api/admin/v1/summary  admin  (FE-14, screen 27, admin-platform.ts)
  *   GET  /api/admin/v1/users?role=driver&q=  admin  (T161 driver search for screen 30, admin-users.ts)
  *   POST /api/admin/v1/users, GET|PATCH …/users/{id}, PUT …/users/{id}/role, POST …/lock|unlock
- *        admin  (FE-19, screen 28, admin-user-actions.ts)
+ *        admin  (FE-19, screen 28, admin-user-actions.ts); POST …/users/{id}/close (T228)
+ *   GET  /api/admin/v1/users/{id}/credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|
+ *        status-events  admin  (T228 customer page, admin-customers.ts)
  *   GET  /api/admin/v1/network/charge-points, GET /api/admin/v1/operators  admin  (FE-18, screen 31,
  *        admin-network.ts, admin-operators.ts)
  *   GET|POST /api/admin/v1/sites, POST /api/admin/v1/sites/{id}/charge-points  admin  (QA-25, admin-sites.ts)
@@ -36,7 +52,10 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  *        admin  (T151 sửa số tiền phiên bằng bút toán bù, admin-sessions.ts → SessionCorrectionService)
  *   POST /api/operator/v1/charge-points/{id}/activate, GET|POST /api/admin/v1/charge-points  (BE-44, WF-05,
  *        charge-point-onboarding.ts → ChargePointOnboardingService)
+ *   PUT  /api/admin/v1/charge-points/{id}/free-vend-tag  admin  (T196 UC-ADM-05, admin-free-vend-tag.ts)
  * RolesGuard runs before route matching, so an unknown path without a valid token is 401, not 404.
+ * T209 (BR-P58): every /api/operator/v1 route except /me needs the caller's site (403
+ * `site_not_assigned` otherwise) and sees only that site; another site's id is 404.
  * CORS: localhost origins (Vite dev server) plus DASHBOARD_ALLOWED_ORIGINS (staging, BE-46). JSON: snake_case, string ids, `{ error, detail }`.
  */
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
@@ -44,13 +63,15 @@ import type { Db } from '../db/db.module.js';
 import { driverClientIp, type DriverApiConfig } from '../driver/driver-auth.js';
 import { FaultActionError, type FaultActions } from '../console/fault-actions.js';
 import { AuthError, StaffAccounts, type DashboardAuthConfig } from '../users/auth.js';
-import { rolesGuard, type Principal } from '../users/roles-guard.js';
+import { requireSite, rolesGuard, type Principal } from '../users/roles-guard.js';
 import type { ConnectionRegistry } from '../ocpp-gateway/connection-registry.js';
 import { matchAdminRoute, runAdminSummary } from './admin-platform.js';
 import type { ChargePointOnboardingService } from '../stations/charge-point-onboarding.service.js';
 import { matchOnboardingRoute, runOnboardingRoute } from './charge-point-onboarding.js';
 import { matchSimulatorRoute, runSimulatorRoute } from './charge-point-simulator.js';
 import { matchSpecsRoute, runSpecsRoute } from './charge-point-specs.js';
+import { matchConnectorOperations, runConnectorOperation } from './connector-operations.js';
+import { matchFreeVendTagRoute, runFreeVendTagRoute } from './admin-free-vend-tag.js';
 import { BillingExceptionsQuery } from '../billing/billing-exceptions.query.js';
 import {
   billingRouteHasBody,
@@ -62,14 +83,22 @@ import {
 import { faultStats, matchFaultStatsRoute } from './fault-stats.js';
 import {
   matchFaultReportRoute,
+  rejectWaitingFaultReport,
   matchFaultRoute,
   runFaultReportRoute,
   runFaultRoute,
 } from './operator-faults.js';
-import { matchSessionRoute, runSessionRoute, type SessionQueueDeps } from './operator-sessions.js';
+import {
+  getOperatorSession,
+  listOperatorSessions,
+  matchSessionRoute,
+  runSessionRoute,
+  type SessionQueueDeps,
+} from './operator-sessions.js';
 import {
   matchMonitoringRoute,
   runMonitoringRoute,
+  chargePointDetail,
   type MonitoringThresholds,
 } from './operator-monitoring.js';
 import {
@@ -78,6 +107,12 @@ import {
   matchTransactionsRoute,
 } from './admin-transactions.js';
 import { matchRfidRoute, runRfidRoute } from './admin-rfid-cards.js';
+import {
+  listPricingTemplates,
+  matchPricingSimulatorRoute,
+  runPricingSimulation,
+} from './admin-pricing-simulator.js';
+import type { ChargeSettlementService } from '../sessions/charge-settlement.service.js';
 import { matchUsersRoute, searchUsers } from './admin-users.js';
 import { matchVehicleModelsRoute, runVehicleModelsRoute } from './admin-vehicle-models.js';
 import {
@@ -85,7 +120,8 @@ import {
   matchChargePointModelsRoute,
   runChargePointModelsRoute,
 } from './admin-charge-point-models.js';
-import { matchUserAction, runUserAction } from './admin-user-actions.js';
+import { assertEditableProfile, matchUserAction, runUserAction } from './admin-user-actions.js';
+import { matchCustomerRoute, runCustomerRoute } from './admin-customers.js';
 import { listNetwork, matchNetworkRoute } from './admin-network.js';
 import { listOperators, matchOperatorsRoute } from './admin-operators.js';
 import {
@@ -102,7 +138,12 @@ import {
   runSessionCorrection,
 } from './admin-sessions.js';
 import { listSites, matchSitesRoute } from './operator-sites.js';
-import { matchPricingRoute, runPricingRoute } from './operator-pricing.js';
+import {
+  matchAdminPricingRoute,
+  matchPricingRoute,
+  requireOperatorExists,
+  runPricingRoute,
+} from './operator-pricing.js';
 import { toRevenueCsv } from './revenue-csv.js';
 import { matchRevenueRoute, revenueReport } from './revenue-report.js';
 import { toTransactionsCsv } from './transactions-csv.js';
@@ -115,6 +156,8 @@ export interface MonitoringDeps {
   registry?: ConnectionRegistry;
   /** BE-44 (WF-05). Missing → onboarding POST routes answer 503 `onboarding_unavailable`. */
   onboarding?: ChargePointOnboardingService;
+  /** T234: Price Simulator dùng đúng đường tính giá của quyết toán. Thiếu → 503 `simulator_unavailable`. */
+  pricing?: ChargeSettlementService;
 }
 
 /** Same thresholds as the Driver API (`loadChargePolicy`): 2 × heartbeat, 900 s. */
@@ -128,7 +171,7 @@ export const OPERATOR_API_PATH = /^\/api\/(auth|operator|admin)\/v1(?:\/|\?|$)/;
 
 /** Paths that take a query string (contract §2.2a: RolesGuard runs first, then the parameters). */
 const QUERY_PATHS =
-  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults\/stats|users|operators|network\/charge-points|billing\/refunds|sites|sessions|charge-point-models(?:\/import)?|vehicle-models\/import))$/;
+  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults\/stats|users|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events)|operators|network\/charge-points|billing\/refunds|sites|sessions|charge-point-models(?:\/import)?|vehicle-models\/import|operators\/[1-9][0-9]{0,18}\/(?:tariffs|promotions)))$/;
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const BODY_LIMIT = 16 * 1024;
 /** T173: catalog imports carry up to 100 rows. */
@@ -184,6 +227,83 @@ export function createOperatorApiListener(
       return;
     }
     const url = new URL(req.url ?? '', 'http://operator-api.local');
+    const bookingRoute =
+      /^\/api\/(operator|admin)\/v1\/reservations(?:\/([^/]+)(\/(?:cancel|events|actions|transactions|sessions|connectors))?)?$/.exec(
+        url.pathname,
+      );
+    if (bookingRoute) {
+      const principal = await rolesGuard(
+        req,
+        bookingRoute[1] === 'admin' ? 'admin' : 'operator_staff',
+        db,
+        config,
+        driverConfig,
+      );
+      if (principal.role === 'operator_staff') requireSite(principal);
+      const number = bookingRoute[2];
+      if (!number) {
+        allow(req, res, 'GET');
+        if (req.headers['transfer-encoding'] || Number(req.headers['content-length'] ?? 0) > 0)
+          throw new AuthError(400, 'invalid_input');
+        return send(res, 200, await listReservations(db, principal, url.searchParams));
+      }
+      // Scope is checked before query/body validation, including mutation requests.
+      const scoped = await scopedReservation(db, principal, number);
+      if (bookingRoute[3] === '/cancel') {
+        if (principal.role === 'admin') {
+          res.setHeader('Allow', 'OPTIONS');
+          throw new AuthError(405, 'method_not_allowed');
+        }
+        allow(req, res, 'POST');
+        if (url.search) throw new AuthError(400, 'invalid_input');
+        const body = await readJsonObject(req, res);
+        const key = req.headers['idempotency-key'];
+        if (
+          Object.keys(body).some((k) => k !== 'reason') ||
+          typeof body.reason !== 'string' ||
+          !body.reason.trim() ||
+          [...body.reason].length > 2000 ||
+          typeof key !== 'string' ||
+          !/^[A-Za-z0-9._:-]{1,128}$/.test(key) ||
+          req.rawHeaders.filter((v, i) => i % 2 === 0 && v.toLowerCase() === 'idempotency-key')
+            .length !== 1
+        )
+          throw new AuthError(400, 'invalid_input');
+        return send(
+          res,
+          202,
+          await requestCancellation(db, monitoring.registry, {
+            cause: 'operator',
+            actor: principal.userId,
+            operatorId: principal.operatorId,
+            siteId: principal.siteId!,
+            number,
+            reason: body.reason.trim(),
+            key,
+          }),
+        );
+      }
+      if (bookingRoute[3]) {
+        allow(req, res, 'GET');
+        if (req.headers['transfer-encoding'] || Number(req.headers['content-length'] ?? 0) > 0)
+          throw new AuthError(400, 'invalid_input');
+        const kind = bookingRoute[3].slice(1) as ReservationCollection;
+        const result = await reservationCollection(db, scoped.id, kind, url.searchParams, true);
+        return send(res, 200, result);
+      }
+      if (url.search) throw new AuthError(400, 'invalid_input');
+
+      if (req.method === 'PATCH')
+        return send(
+          res,
+          200,
+          await updateReservationNote(db, principal, number, await readJsonObject(req, res)),
+        );
+      allow(req, res, 'GET');
+      if (req.headers['transfer-encoding'] || Number(req.headers['content-length'] ?? 0) > 0)
+        throw new AuthError(400, 'invalid_input');
+      return send(res, 200, await managementReservation(db, principal, number));
+    }
     // WP3/T146: keep RFID method/query/body validation behind the admin guard.
     const rfidRoute = matchRfidRoute(url.pathname);
     if (rfidRoute) {
@@ -201,30 +321,84 @@ export function createOperatorApiListener(
       const result = await runRfidRoute(db, rfidRoute.cardId, req.method!, url.searchParams, body);
       return send(res, result.status, result.body);
     }
+    // T196 (UC-ADM-05): Admin sets / clears a charge point's free-vend tag. Guard first.
+    const freeVendRoute = matchFreeVendTagRoute(url.pathname);
+    if (freeVendRoute) {
+      const principal = await rolesGuard(req, 'admin', db, config, driverConfig);
+      if (url.search) throw new AuthError(400, 'invalid_input');
+      allow(req, res, 'PUT');
+      const body = await readJsonObject(req, res);
+      const result = await runFreeVendTagRoute(
+        db,
+        principal.userId,
+        freeVendRoute.chargePointId,
+        body,
+      );
+      return send(res, result.status, result.body);
+    }
     // QA-13: "Nối bằng simulator" after onboarding — only where SIMULATOR_HMI_URL is set (else 404).
     const simulatorRoute = matchSimulatorRoute(url.pathname);
     if (simulatorRoute) {
       const principal = await rolesGuard(req, 'operator_staff', db, config, driverConfig);
+      requireSite(principal);
       if (url.search) throw new AuthError(400, 'invalid_input');
       allow(req, res, 'POST');
       const body = await readJsonObject(req, res);
       const result = await runSimulatorRoute(simulatorRoute.chargePointId, principal, db, body);
       return send(res, result.status, result.body);
     }
+    const connectorRoute = matchConnectorOperations(url.pathname);
+    if (connectorRoute) {
+      const principal = await rolesGuard(req, connectorRoute.role, db, config, driverConfig);
+      if (url.search) throw new AuthError(400, 'invalid_input');
+      allow(req, res, connectorRoute.method);
+      const body = connectorRoute.method === 'POST' ? await readJsonObject(req, res) : undefined;
+      const result = await runConnectorOperation(
+        db,
+        connectorRoute,
+        principal,
+        body,
+        monitoring.registry,
+      );
+      return send(res, 200, result);
+    }
     // QA-23: manager sửa thông số trụ của Operator mình (chỉ DB CSMS, không gửi lệnh xuống trụ).
     const specsRoute = matchSpecsRoute(url.pathname);
     if (specsRoute) {
       const principal = await rolesGuard(req, 'operator_staff', db, config, driverConfig);
+      requireSite(principal);
       if (url.search) throw new AuthError(400, 'invalid_input');
       allow(req, res, 'PUT');
       const body = await readJsonObject(req, res);
       const result = await runSpecsRoute(specsRoute.chargePointId, principal, db, body);
       return send(res, result.status, result.body);
     }
+    const adminDetail = /^\/api\/admin\/v1\/charge-points\/([1-9][0-9]{0,18})\/detail$/.exec(
+      url.pathname,
+    );
+    if (adminDetail) {
+      const principal = await rolesGuard(req, 'admin', db, config, driverConfig);
+      if (url.search || BigInt(adminDetail[1]!) > 9223372036854775807n)
+        throw new AuthError(400, 'invalid_input');
+      allow(req, res, 'GET');
+      return send(
+        res,
+        200,
+        await chargePointDetail(
+          db,
+          principal,
+          adminDetail[1]!,
+          monitoring.thresholds,
+          monitoring.registry,
+          faults,
+        ),
+      );
+    }
     // BE-44 (WF-05): own block, RolesGuard first, then method, body and query (contract §2.2a).
     const onboardingRoute = matchOnboardingRoute(url.pathname, req.method);
     if (onboardingRoute) {
       const principal = await rolesGuard(req, onboardingRoute.role, db, config, driverConfig);
+      if (onboardingRoute.role === 'operator_staff') requireSite(principal);
       if (!(onboardingRoute.methods as readonly string[]).includes(req.method ?? '')) {
         res.setHeader('Allow', `${onboardingRoute.methods.join(', ')}, OPTIONS`);
         throw new AuthError(405, 'method_not_allowed');
@@ -240,15 +414,20 @@ export function createOperatorApiListener(
         url.searchParams,
         monitoring.onboarding,
         body,
+        undefined,
+        monitoring.registry,
       );
       return send(res, result.status, result.body);
     }
     const [, surface, rest] = /^\/api\/(auth|operator|admin)\/v1(\/.*)?$/.exec(url.pathname) ?? [];
     // Only the fault, charge point, session, site, revenue, transactions, users and billing refund
     // list routes take a query; elsewhere it is 400.
-    if (url.search && !QUERY_PATHS.test(url.pathname)) throw new AuthError(400, 'invalid_input');
 
+    const isSessionPath = /^\/api\/(operator|admin)\/v1\/sessions(?:\/|$)/.test(url.pathname);
+    if (url.search && !isSessionPath && !QUERY_PATHS.test(url.pathname))
+      throw new AuthError(400, 'invalid_input');
     if (surface === 'auth') {
+      if (url.search) throw new AuthError(400, 'invalid_input');
       if (rest !== '/login' && rest !== '/refresh') throw new AuthError(404, 'not_found');
       allow(req, res, 'POST');
       const body = await readJsonObject(req, res);
@@ -264,6 +443,13 @@ export function createOperatorApiListener(
     if (surface !== 'operator' && surface !== 'admin') throw new AuthError(404, 'not_found');
     const role = surface === 'operator' ? 'operator_staff' : 'admin';
     const principal = await rolesGuard(req, role, db, config, driverConfig);
+    const sessionCollectionPath =
+      /^\/sessions\/[^/]+\/(status-history|meter-values|pauses|reconciliation-records)$/.test(
+        rest ?? '',
+      );
+    if (url.search && !QUERY_PATHS.test(url.pathname) && !sessionCollectionPath)
+      throw new AuthError(400, 'invalid_input');
+    if (surface === 'operator' && rest !== '/me') requireSite(principal);
     const stationAction =
       surface === 'operator' &&
       /^\/charge-points\/([1-9][0-9]{0,17})\/commands\/(reset|stop|driver)$/.exec(rest ?? '');
@@ -311,6 +497,7 @@ export function createOperatorApiListener(
         {
           userId: principal.userId,
           operatorId: principal.operatorId!,
+          siteId: principal.siteId!,
           chargePointId: startPath[1]!,
         },
       );
@@ -327,9 +514,18 @@ export function createOperatorApiListener(
         await faultStats(db, {
           ...faultStatsRoute,
           operatorId: surface === 'operator' ? principal.operatorId! : faultStatsRoute.operatorId,
+          siteId: surface === 'operator' ? principal.siteId! : null,
           realOnly: surface === 'admin',
         }),
       );
+    }
+    const rejection =
+      surface === 'operator'
+        ? /^\/fault-reports\/([1-9][0-9]{0,14})\/reject$/.exec(rest ?? '')
+        : null;
+    if (rejection) {
+      allow(req, res, 'POST');
+      return send(res, 200, await rejectWaitingFaultReport(db, principal, rejection[1]!));
     }
     const faultReportRoute =
       surface === 'operator' ? matchFaultReportRoute(rest ?? '', url.searchParams) : null;
@@ -350,10 +546,32 @@ export function createOperatorApiListener(
       send(res, 200, await runFaultRoute(faultRoute, principal, faults, body));
       return;
     }
+    const collection =
+      /^\/sessions\/([^/]+)\/(status-history|meter-values|pauses|reconciliation-records)$/.exec(
+        rest ?? '',
+      );
+    if (collection && (surface === 'admin' || collection[2] === 'status-history')) {
+      allow(req, res, 'GET');
+      return send(
+        res,
+        200,
+        await sessionCollection(
+          db,
+          collection[1]!,
+          collection[2] as SessionCollection,
+          url.searchParams,
+          surface === 'admin' ? { admin: true } : { principal },
+        ),
+      );
+    }
     const sessionRoute =
       surface === 'operator' ? matchSessionRoute(rest ?? '', url.searchParams) : null;
     if (sessionRoute) {
-      allow(req, res, sessionRoute.kind === 'list' ? 'GET' : 'POST');
+      allow(req, res, sessionRoute.kind === 'action' ? 'POST' : 'GET');
+      if (sessionRoute.kind === 'general')
+        return send(res, 200, await listOperatorSessions(db, principal, sessionRoute.query));
+      if (sessionRoute.kind === 'detail')
+        return send(res, 200, await getOperatorSession(db, sessionRoute.id, principal));
       const body = sessionRoute.kind === 'action' ? await readJsonObject(req, res) : undefined;
       send(res, 200, await runSessionRoute(sessionRoute, principal, sessions, body));
       return;
@@ -376,16 +594,24 @@ export function createOperatorApiListener(
       );
       return;
     }
-    const pricingRoute = surface === 'operator' ? matchPricingRoute(rest ?? '') : null;
+    // T209 + QA-29: an Operator account reads the default and writes its own site's schedule; the
+    // Admin writes the Operator default, any site of it and promotions under /operators/{id}.
+    const pricingRoute =
+      surface === 'operator' ? matchPricingRoute(rest ?? '') : matchAdminPricingRoute(rest ?? '');
     if (pricingRoute) {
       if (!pricingRoute.methods.includes(req.method ?? '')) {
         res.setHeader('Allow', `${pricingRoute.methods.join(', ')}, OPTIONS`);
         throw new AuthError(405, 'method_not_allowed');
       }
+      const operatorId =
+        surface === 'operator'
+          ? principal.operatorId!
+          : await requireOperatorExists(db, pricingRoute.operatorId!);
       const body = req.method === 'GET' ? undefined : await readJsonObject(req, res);
       const result = await runPricingRoute(
         db,
-        principal.operatorId!,
+        operatorId,
+        surface === 'operator' ? String(principal.siteId!) : null,
         pricingRoute,
         req.method!,
         url.searchParams,
@@ -398,15 +624,19 @@ export function createOperatorApiListener(
     if (sitesRoute) {
       allow(req, res, 'GET');
       // Operator scope from RolesGuard's DB read, never from the request (BR-P16).
-      return send(res, 200, await listSites(db, principal.operatorId!, sitesRoute));
+      return send(res, 200, await listSites(db, principal.siteId!, sitesRoute));
     }
     const revenueRoute = matchRevenueRoute(surface, rest ?? '', url.searchParams);
     if (revenueRoute) {
       allow(req, res, 'GET');
       // Operator scope from RolesGuard's DB read, never from the request (BR-P16, contract §2.2a).
+      // T209: an Operator sees its own site only; a site_id of another site is 404.
+      if (surface === 'operator' && revenueRoute.siteId && revenueRoute.siteId !== principal.siteId)
+        throw new AuthError(404, 'not_found');
       const report = await revenueReport(db, {
         ...revenueRoute,
         operatorId: surface === 'operator' ? principal.operatorId! : revenueRoute.operatorId,
+        siteId: surface === 'operator' ? principal.siteId! : revenueRoute.siteId,
       });
       if (revenueRoute.format === 'json') return send(res, 200, report);
       return sendCsv(
@@ -472,6 +702,18 @@ export function createOperatorApiListener(
         body,
       );
       return send(res, result.status, result.body);
+    }
+    // T234: Price Simulator — danh mục bảng giá mẫu, giả lập giá (admin-pricing-simulator.ts).
+    const simulatorPricing = surface === 'admin' ? matchPricingSimulatorRoute(rest ?? '') : null;
+    if (simulatorPricing) {
+      allow(req, res, simulatorPricing.methods[0]);
+      if (simulatorPricing.kind === 'templates') return send(res, 200, listPricingTemplates());
+      const reply = await runPricingSimulation(
+        db,
+        monitoring.pricing,
+        await readJsonObject(req, res),
+      );
+      return send(res, reply.status, reply.body);
     }
     // T151: Admin tra phiên, sửa số tiền phiên (admin-sessions.ts).
     const adminSessions = surface === 'admin' ? matchAdminSessionsRoute(rest ?? '') : null;
@@ -548,6 +790,15 @@ export function createOperatorApiListener(
       );
       return send(res, result.status, result.body);
     }
+    // T228: the customer page (one driver's credit, top-ups, refunds, points, cards, vehicles) and
+    // any account's status history. GET only, `page` / `page_size`.
+    const customerRoute =
+      surface === 'admin' ? matchCustomerRoute(rest ?? '', url.searchParams) : null;
+    if (customerRoute) {
+      allow(req, res, 'GET');
+      const reply = await runCustomerRoute(db, customerRoute, billing?.loyalty);
+      return send(res, reply.status, reply.body);
+    }
     const userAction = surface === 'admin' ? matchUserAction(rest ?? '', req.method) : null;
     if (userAction) {
       if (!userAction.methods.includes(req.method ?? '')) {
@@ -556,6 +807,9 @@ export function createOperatorApiListener(
       }
       // Only the list (GET /users) takes a query string.
       if (url.search) throw new AuthError(400, 'invalid_input');
+      // T228 (A4): a driver's profile is the driver's own; refused before the body is read.
+      if (userAction.kind === 'user' && req.method === 'PATCH')
+        await assertEditableProfile(db, userAction.id);
       const body = req.method === 'GET' ? undefined : await readJsonObject(req, res);
       const result = await runUserAction(db, principal.userId, userAction, req.method!, body);
       return send(res, result.status, result.body);
@@ -587,6 +841,7 @@ export function createOperatorApiListener(
         billing,
         billingExceptions,
         body,
+        db,
       );
       return send(res, reply.status, reply.body);
     }
@@ -598,10 +853,17 @@ export function createOperatorApiListener(
   /** The signed-in user, so the dashboard can restore a session after a reload (F2). */
   async function me(p: Principal) {
     const row = (
-      await db.$client.query<{ email: string; full_name: string; operator_name: string | null }>(
-        `SELECT u.email,u.full_name,o.legal_name AS operator_name FROM users u
-         LEFT JOIN operators o ON o.id=$2 WHERE u.id=$1`,
-        [p.userId, p.operatorId ?? null],
+      await db.$client.query<{
+        email: string;
+        full_name: string;
+        operator_name: string | null;
+        site_code: string | null;
+        site_name: string | null;
+      }>(
+        `SELECT u.email,u.full_name,o.legal_name AS operator_name,st.site_code,st.site_name
+         FROM users u LEFT JOIN operators o ON o.id=$2 LEFT JOIN sites st ON st.id=$3
+         WHERE u.id=$1`,
+        [p.userId, p.operatorId ?? null, p.siteId ?? null],
       )
     ).rows[0]!;
     return {
@@ -610,7 +872,15 @@ export function createOperatorApiListener(
       full_name: row.full_name,
       role: p.role,
       ...(p.operatorId
-        ? { operator_id: p.operatorId, operator_name: row.operator_name, staff_role: p.staffRole }
+        ? {
+            operator_id: p.operatorId,
+            operator_name: row.operator_name,
+            staff_role: p.staffRole,
+            // T209: the one site of this account (null = not assigned, every other route is 403).
+            site_id: p.siteId ?? null,
+            site_code: row.site_code,
+            site_name: row.site_name,
+          }
         : {}),
     };
   }

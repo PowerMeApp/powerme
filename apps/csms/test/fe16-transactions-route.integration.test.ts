@@ -17,6 +17,7 @@ import { ConnectionRegistry } from '../src/ocpp-gateway/connection-registry.js';
 import { TRANSACTION_COLUMNS } from '../src/operator-api/transactions-csv.js';
 import { hashChargePointPassword } from '../src/stations/charge-point-credential.js';
 import { FaultService } from '../src/stations/faults/fault.service.js';
+import { assignStaffSites } from './helpers/staff-sites.js';
 import { resetAndMigrate } from './helpers/apply-migrations.js';
 import { buildRevenueFixture, SITE_A1_NAME, SITE_A2_NAME } from './helpers/revenue-fixture.js';
 
@@ -90,6 +91,8 @@ describeDb('T108b admin transaction routes (UC-ADM-10; K9, K10)', () => {
     db = createDb(DATABASE_URL!);
     await resetAndMigrate(db.$client);
     ids = (await buildRevenueFixture(db, await hashChargePointPassword(PASSWORD))).ids;
+    // T209 (BR-P58): every Operator account needs its one site.
+    await assignStaffSites(db.$client);
     const config: CsmsConfig = {
       ...loadConfig({ DATABASE_URL }),
       consolePort: 0,

@@ -124,7 +124,7 @@ export class OcppServer implements OnApplicationBootstrap, OnApplicationShutdown
     const server = new RPCServer({ protocols: ['ocpp1.6'], strictMode: true });
     server.auth(async (accept, reject, handshake) => {
       if (this.chargePointAuth) {
-        // WF-05 / SD-5b: unknown → 404, not onboarded or retired → 403, wrong credential → 401,
+        // WF-05 / SD-5b: unknown → 404, not onboarded → 403, revoked or wrong credential → 401,
         // too many failures → 429 (issue #40).
         const clientIp = this.clientIp(handshake);
         const res = await this.chargePointAuth.verify(
@@ -350,7 +350,17 @@ export class OcppServer implements OnApplicationBootstrap, OnApplicationShutdown
       this.logger.debug(`▶ in  ${conn.identity} CALL ${call.action}`);
     }
     try {
-      return await this.handlers.dispatch(call.action, call.params, ctx);
+      const result = await this.handlers.dispatch(call.action, call.params, ctx);
+      if (call.action === 'BootNotification') {
+        setImmediate(() => {
+          void this.registry
+            .syncAvailability(conn.chargePointId, conn.identity, 'boot', null, conn.epoch)
+            .catch((error: unknown) =>
+              this.logger.error(`T225 availability sync failed: ${String(error)}`),
+            );
+        });
+      }
+      return result;
     } catch (err) {
       this.logger.error(
         `handler ${call.action} của ${conn.identity} lỗi: ${err instanceof Error ? err.message : String(err)}`,

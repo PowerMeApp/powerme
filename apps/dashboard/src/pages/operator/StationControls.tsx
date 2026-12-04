@@ -73,6 +73,12 @@ export function StationControls({
       {pending ? (
         <>
           <Text>{pending.label}</Text>
+          {pending.action === 'reset' && (
+            <Text size="sm" c="dimmed">
+              Gửi lệnh khởi động lại phần mềm từ xa. Để theo dõi kết quả xử lý một sự cố, gửi lệnh
+              từ mục Cảnh báo sự cố.
+            </Text>
+          )}
           <Group>
             <Button disabled={!online} loading={request.isLoading} onClick={send}>
               Xác nhận
@@ -166,7 +172,7 @@ export function StationControls({
             <Button
               variant="default"
               disabled={!online || guns.some((c) => c.active_session_id)}
-              onClick={() => prepare('reset', {}, 'Khởi động lại toàn bộ trụ?')}
+              onClick={() => prepare('reset', {}, 'Khởi động lại phần mềm trụ?')}
             >
               Khởi động lại trụ
             </Button>

@@ -2,17 +2,16 @@
  * Screen 18 — Charge Point List (UC-OPS-02, FE-03). The Operator's charge points from
  * GET /api/operator/v1/charge-points, one row each, with every connector's raw OCPP status (D21),
  * Offline overriding it (D20) and a "possibly out of date" mark when stale (D22, BR-P39). Filters:
- * station, online / offline and lifecycle; decommissioned is hidden unless chosen. Polled every 5 s.
+ * online / offline and lifecycle; decommissioned is hidden unless chosen. Polled every 5 s.
  * Charge points with a fault come first. "Kích hoạt trụ" opens screen 19; above the list,
- * "Chờ kích hoạt" lists charge points registered at the operator's sites, and a charge point
+ * "Chờ kích hoạt" lists charge points registered at the assigned site, and a charge point
  * that is onboarded but has never connected has "Cấp lại mật khẩu" (the technician enters it).
  *
- * Map (FE-03c, D23): "Danh sách / Bản đồ" switch kept in `?view=map`. The map shows one pin per
- * Charging Station on a Vietmap base map (up to 100 charge points, same filters); the selected
- * station's charge points are listed beside it with links to screen 20.
+ * Map (FE-03c, D23): "Danh sách / Bản đồ" switch kept in `?view=map`. The map shows a pin for the assigned
+ * site on a Vietmap base map (up to 100 charge points, same filters), with the charge points listed beside it.
  */
 import { Button, Card, Loader, Table } from '@mantine/core';
-import { IconChevronLeft, IconKey, IconPlus } from '@tabler/icons-react';
+import { IconKey, IconPlus } from '@tabler/icons-react';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import type { ChargePointLifecycle, OperatorChargePoint } from '@powerme/shared';
@@ -21,18 +20,12 @@ import {
   CHARGE_POINT_PAGE_SIZE,
   errorMessage,
   useOperatorChargePointsQuery,
-  useOperatorSitesQuery,
 } from '../../core/api/api';
 import { ActivateDialog } from '../../features/chargePoints/ActivateDialog';
 import { ConnectorList, isOffline, OnlineCell } from '../../features/chargePoints/ConnectorList';
 import { UnassignedList } from '../../features/chargePoints/UnassignedList';
 import { ago, LIFECYCLE, OFFLINE_CARD_RISK, useNow } from '../../features/chargePoints/format';
-import {
-  groupBySite,
-  TONE_LABEL,
-  TONE_ORDER,
-  type MapSite,
-} from '../../features/chargePoints/mapModel';
+import { groupBySite, TONE_LABEL, TONE_ORDER } from '../../features/chargePoints/mapModel';
 import { useDebounced } from '../../core/search/search';
 import { vietmapTileKey } from '../../core/config/env';
 import { DataTable, EmptyState } from '../../ui/DataTable';
@@ -128,64 +121,26 @@ function Row({
   );
 }
 
-/** Beside the map: the chosen station's charge points, or every placed station to choose from. */
-function SitePanel({
-  sites,
-  selected,
-  onSelect,
-  now,
-}: {
-  sites: MapSite[];
-  selected: MapSite | null;
-  onSelect: (id: string | null) => void;
-  now: number;
-}) {
-  if (!selected)
-    return (
-      <Card component="aside" className="site-panel" aria-label="Trạm sạc trên bản đồ">
-        <h2>Trạm sạc ({sites.length})</h2>
-        <p className="muted small">Chọn một ghim hoặc một trạm để xem các trụ sạc.</p>
-        <ul className="site-choices">
-          {sites.map((s) => (
-            <li key={s.id}>
-              <button type="button" className="site-choice" onClick={() => onSelect(s.id)}>
-                <span className={`map-dot tone-${s.tone}`} aria-hidden="true" />
-                <span>
-                  {s.site_name}
-                  <span className="muted small">
-                    {' '}
-                    · {s.chargePoints.length} trụ · {TONE_LABEL[s.tone]}
-                  </span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </Card>
-    );
+function SitePanel({ items, now }: { items: OperatorChargePoint[]; now: number }) {
+  const site = items[0]!.site;
   return (
-    <Card component="aside" className="site-panel" aria-label={`Trạm sạc ${selected.site_name}`}>
+    <Card
+      component="aside"
+      className="site-panel"
+      id="map-site-panel"
+      tabIndex={-1}
+      aria-label={`Trạm sạc ${site.site_name}`}
+    >
       <div className="site-panel-head">
         <div>
           <h2>
-            <Link to={`/operator/stations/${selected.id}`}>{selected.site_name}</Link>
+            <Link to={`/operator/stations/${site.id}`}>{site.site_name}</Link>
           </h2>
-          <div className="muted small">
-            {selected.site_code} · {TONE_LABEL[selected.tone]}
-          </div>
+          <div className="muted small">{site.site_code}</div>
         </div>
-        <Button
-          size="xs"
-          variant="subtle"
-          color="slate"
-          leftSection={<IconChevronLeft size={14} aria-hidden="true" />}
-          onClick={() => onSelect(null)}
-        >
-          Tất cả trạm
-        </Button>
       </div>
       <ul className="site-cps">
-        {selected.chargePoints.map((cp) => {
+        {items.map((cp) => {
           const [label, tone] = onlineBadge(isOffline(cp));
           return (
             <li key={cp.id}>
@@ -219,10 +174,8 @@ function MapView({
   now: number;
 }) {
   const tileKey = vietmapTileKey();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mapFailed, setMapFailed] = useState<MapFailure | null>(null);
   const { sites, unplaced } = useMemo(() => groupBySite(items), [items]);
-  const selected = sites.find((s) => s.id === selectedId) ?? null;
   return (
     <>
       {total > items.length && (
@@ -233,19 +186,19 @@ function MapView({
       )}
       {unplaced > 0 && (
         <p className="muted small" role="status">
-          {unplaced} trạm sạc chưa có toạ độ nên không có trên bản đồ.
+          Trạm sạc chưa có tọa độ để hiển thị trên bản đồ.
         </p>
       )}
       <div className="map-layout">
         <Card padding={0} className="map-card">
           {!tileKey ? (
             <p className="map-message" role="status">
-              Chưa cấu hình khoá bản đồ Vietmap. Danh sách trạm vẫn xem được bên cạnh.
+              Chưa cấu hình khoá bản đồ Vietmap. Danh sách trụ vẫn xem được bên cạnh.
             </p>
           ) : mapFailed ? (
             <p className="map-message" role="alert">
               {mapFailed === 'webgl'
-                ? 'Trình duyệt không bật được WebGL nên không vẽ được bản đồ (thường gặp trên máy ảo). Bật tăng tốc phần cứng hoặc dùng trình duyệt khác; danh sách trạm vẫn xem được bên cạnh.'
+                ? 'Trình duyệt không bật được WebGL nên không vẽ được bản đồ (thường gặp trên máy ảo). Bật tăng tốc phần cứng hoặc dùng trình duyệt khác; danh sách trụ vẫn xem được bên cạnh.'
                 : 'Không tải được bản đồ Vietmap (khoá sai, hết hạn mức hoặc mất mạng).'}
             </p>
           ) : (
@@ -253,8 +206,8 @@ function MapView({
               <ChargePointMap
                 tileKey={tileKey}
                 sites={sites}
-                selectedId={selectedId}
-                onSelect={setSelectedId}
+                selectedId={sites[0]?.id ?? null}
+                onSelect={() => document.getElementById('map-site-panel')?.focus()}
                 onError={setMapFailed}
               />
             </Suspense>
@@ -267,7 +220,7 @@ function MapView({
             ))}
           </ul>
         </Card>
-        <SitePanel sites={sites} selected={selected} onSelect={setSelectedId} now={now} />
+        <SitePanel items={items} now={now} />
       </div>
     </>
   );
@@ -293,29 +246,15 @@ export function ChargePointListPage() {
   const [online, setOnline] = useState<OnlineFilter>('all');
   const [lifecycle, setLifecycle] = useState<ChargePointLifecycle | ''>('');
   const [page, setPage] = useState(1);
-  const [siteId, setSiteId] = useState('');
   const [activating, setActivating] = useState<OperatorChargePoint | null>(null);
-  const sites = useOperatorSitesQuery();
-  const siteOptions = useMemo(
-    () =>
-      [
-        ['', 'Tất cả trạm'] as const,
-        ...(sites.data?.items ?? []).map((s) => [s.id, `${s.site_code} · ${s.site_name}`] as const),
-      ] as readonly (readonly [string, string])[],
-    [sites.data],
-  );
   const [cpSearch, setCpSearch] = useState('');
-  const [siteSearch, setSiteSearch] = useState('');
   const chargePointQ = useDebounced(cpSearch.trim());
-  const siteQ = useDebounced(siteSearch.trim());
-  const searching = chargePointQ || siteQ || siteId;
+  const searching = chargePointQ;
   const now = useNow();
   const { data, error, isLoading } = useOperatorChargePointsQuery(
     {
       ...(view === 'map' ? { page: 1, pageSize: CHARGE_POINT_MAP_SIZE } : { page }),
       ...(chargePointQ ? { chargePointQ } : {}),
-      ...(siteQ ? { siteQ } : {}),
-      ...(siteId ? { siteId } : {}),
       ...(lifecycle ? { lifecycle } : {}),
       ...(online === 'all' ? {} : { online: online === 'online' }),
     },
@@ -351,24 +290,6 @@ export function ChargePointListPage() {
           placeholder="Mã, số seri hoặc ID trụ"
           onChange={(v) => {
             setCpSearch(v);
-            setPage(1);
-          }}
-        />
-        <SearchInput
-          label="Tìm trạm sạc"
-          value={siteSearch}
-          placeholder="Mã, tên hoặc ID trạm"
-          onChange={(v) => {
-            setSiteSearch(v);
-            setPage(1);
-          }}
-        />
-        <SelectFilter
-          label="Trạm sạc"
-          value={siteId}
-          options={siteOptions}
-          onChange={(v) => {
-            setSiteId(v);
             setPage(1);
           }}
         />

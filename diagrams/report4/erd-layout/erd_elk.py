@@ -72,7 +72,7 @@ if LEVEL.startswith("physical"):
         pk = next(c["cols"] for c in CONS[ch] if c["type"] == "p")
         edges.append(dict(id=f["name"], s=pa, t=ch, sc="1" if all(NN[(ch, c)] for c in f["cols"]) else "0..1",
                           tc="0..1" if UQ(ch, f["cols"]) else "0..N", ident=set(f["cols"]) <= set(pk), label=""))
-    TITLE = "Physical ERD — PowerMe Platform (PostgreSQL 16)"
+    TITLE = "Physical ERD - PowerMe Platform (PostgreSQL 16) - v1.7, migrations 0000-0041"
     LEG = ["Drawn from powerme_physical.dbml. Columns: name · type · PK primary key, FK foreign key, UQ unique (UQ1/UQ2 = parts of one composite unique), NN not null · default.",
            "CHECK constraints, indexes, delete rules, partial indexes and partitions are in the DBML and the DDL. Each line runs from the referenced table (PK) to the table holding the FK."]
 else:

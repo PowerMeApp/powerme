@@ -8,16 +8,18 @@
 #                            của admin.demo / staff.demo@powerme.test = DEMO_STAFF_PASSWORD (T128).
 #                            Idempotent; KHÔNG xoá phiên/meter/sổ cái đã phát sinh.
 #   ./seed.sh --no-app       như trên nhưng bỏ phần dữ liệu app (chỉ seed.sql của demo Review 2).
+#   ./seed.sh --site-staff-only  chỉ thêm Operator cho trạm mẫu còn trống, giữ nguyên tài khoản cũ.
 #   ./seed.sh --reset [--yes]  XOÁ TOÀN BỘ DB, migrate lại, seed — về trạng thái đầu cho kịch bản
 #                            DS-01..DS-10. Mất mọi dữ liệu, cả backup tự động không có.
 #
-# Dữ liệu mẫu nằm ở apps/csms/demo/seed.sql + seed-app.sql; script thực thi: apps/csms/scripts/seed-demo.mjs.
+# Dữ liệu mẫu nằm ở apps/csms/demo/seed*.sql; script thực thi: apps/csms/scripts/seed-demo.mjs.
 set -Eeuo pipefail
 cd "$(dirname "$0")"
 # shellcheck source=lib.sh
 . ./lib.sh
 
 RESET=false
+SITE_STAFF_ONLY=false
 YES=""
 SEED_ARGS=()
 for arg in "$@"; do
@@ -25,8 +27,9 @@ for arg in "$@"; do
     --reset) RESET=true ;;
     --yes) YES="--yes" ;;
     --no-app) SEED_ARGS+=(--no-app) ;;
+    --site-staff-only) SITE_STAFF_ONLY=true ;;
     *)
-      echo "dùng: ./seed.sh [--reset [--yes]] [--no-app]" >&2
+      echo "dùng: ./seed.sh [--reset [--yes]] [--no-app] | ./seed.sh --site-staff-only" >&2
       exit 2
       ;;
   esac
@@ -38,6 +41,11 @@ if command -v flock >/dev/null 2>&1; then
   flock -n 9 || die "đang có một lần deploy/rollback khác chạy"
 fi
 check_env
+if [ "$SITE_STAFF_ONLY" = true ]; then
+  [ "$#" -eq 1 ] || die "--site-staff-only phải dùng riêng"
+  run_csms_script scripts/seed-demo.mjs --site-staff-only
+  exit
+fi
 require_demo_password
 trap 'warn "seed THẤT BẠI (dòng $LINENO, lệnh: $BASH_COMMAND)"' ERR
 

@@ -15,7 +15,6 @@ const SITE_LIST = {
         site_code: 'HCM-Q1',
         site_name: 'Trạm Q1',
         address: '1 Lê Lợi, Quận 1',
-        vinfast_only: false,
         latitude: 10.7,
         longitude: 106.7,
       },
@@ -24,7 +23,6 @@ const SITE_LIST = {
         site_code: 'HCM-Q7',
         site_name: 'Trạm Q7',
         address: null,
-        vinfast_only: true,
         latitude: null,
         longitude: null,
       },
@@ -136,10 +134,6 @@ describe('Trang trạm sạc', () => {
     expect(second.getAllByText('Mất kết nối').length).toBeGreaterThan(0);
     expect(second.getByText('chưa từng kết nối')).toBeInTheDocument();
     const crumbs = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
-    expect(crumbs.getByRole('link', { name: 'Trạm sạc' })).toHaveAttribute(
-      'href',
-      '/operator/stations',
-    );
     // T173: the station's details come from the station list.
     const info = within(screen.getByRole('region', { name: 'Thông tin trạm sạc' }));
     expect(info.getByText('1 Lê Lợi, Quận 1')).toBeInTheDocument();
@@ -178,57 +172,51 @@ describe('Trang trạm sạc', () => {
     expect(filters.queryByRole('searchbox', { name: 'Tìm trạm sạc' })).toBeNull();
   });
 
-  it('a station of another Operator (not in the station list) is not found', async () => {
-    fakeCsms({ [CPS]: page([]), [SITES]: SITE_LIST });
+  it('rejects a link to a different site without requesting site data', async () => {
+    const seen = fakeCsms({ [CPS]: page([]), [SITES]: SITE_LIST });
     renderApp('/operator/stations/99', session(STAFF));
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Không tìm thấy trạm sạc này trong các trạm của đơn vị vận hành',
+      'Không tìm thấy trạm sạc này trong phạm vi tài khoản của bạn',
     );
-    expect(screen.getByRole('link', { name: '← Danh sách trạm sạc' })).toHaveAttribute(
+    expect(
+      seen.some((r) => r.path !== '/api/operator/v1/me' && r.path !== '/api/operator/v1/summary'),
+    ).toBe(false);
+    expect(screen.getByRole('link', { name: 'Về trạm được giao' })).toHaveAttribute(
       'href',
       '/operator/stations',
     );
   });
 
   it('a station without charge points yet still opens, with its details', async () => {
-    fakeCsms({ [CPS]: page([]), [SITES]: SITE_LIST, [REV]: { status: 200, body: revenue } });
+    fakeCsms({
+      [CPS]: page([]),
+      [SITES]: SITE_LIST,
+      [REV]: { status: 200, body: revenue },
+      'GET /api/operator/v1/me': { body: { ...STAFF, site_id: '6' } },
+    });
     renderApp('/operator/stations/6', session(STAFF));
     expect(await screen.findByRole('heading', { level: 1, name: 'Trạm Q7' })).toBeInTheDocument();
-    expect(screen.getByText('Chỉ xe VinFast')).toBeInTheDocument();
     expect(screen.getByText(/Trạm chưa có trụ sạc nào/)).toBeInTheDocument();
   });
 });
 
-describe('Trạm sạc (danh sách của đơn vị)', () => {
-  it('lists stations with connected / total charge points; each opens its page; nav group', async () => {
-    fakeCsms({
-      [CPS]: page([
-        cp('11'),
-        cp('12', {
-          is_online: false,
-          last_message_at: null,
-          connectors: [
-            { ...cp('12').connectors[0]!, status_quality: 'offline', active_session_id: null },
-          ],
+describe('Trạm được giao', () => {
+  it('opens the assigned station directly and preserves report filters', async () => {
+    const seen = fakeCsms({ [CPS]: page([]), [SITES]: SITE_LIST, [REV]: { body: revenue } });
+    renderApp('/operator/stations?from=2026-11-01&to=2026-11-05', session(STAFF));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Trạm Q1' })).toBeVisible();
+    await waitFor(() =>
+      expect(seen).toContainEqual(
+        expect.objectContaining({
+          path: '/api/operator/v1/revenue',
+          search: '?from=2026-11-01&to=2026-11-05&group_by=charge_point&site_id=5',
         }),
-      ]),
-      [SITES]: SITE_LIST,
-    });
-    const { user } = renderApp('/operator/stations', session(STAFF));
-    const q1 = within(await screen.findByRole('row', { name: 'Trạm HCM-Q1' }));
-    expect(q1.getByText('1 Lê Lợi, Quận 1')).toBeInTheDocument();
-    expect(await q1.findByText('1 / 2')).toBeInTheDocument();
-    const q7 = within(screen.getByRole('row', { name: 'Trạm HCM-Q7' }));
-    expect(q7.getByText('0 / 0')).toBeInTheDocument();
-    expect(q7.getByText('Chỉ xe VinFast')).toBeInTheDocument();
+      ),
+    );
     // "Trạm & trụ" groups Trạm sạc and Trụ sạc in the navigation.
     expect(screen.getByRole('link', { name: 'Trụ sạc' })).toHaveAttribute(
       'href',
       '/operator/charge-points',
     );
-    await user.type(screen.getByRole('searchbox', { name: 'Tìm trạm' }), 'le loi');
-    await waitFor(() => expect(screen.queryByRole('row', { name: 'Trạm HCM-Q7' })).toBeNull());
-    await user.click(q1.getByRole('link', { name: 'HCM-Q1' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Trạm Q1' })).toBeInTheDocument();
   });
 });

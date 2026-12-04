@@ -209,7 +209,7 @@ class _QrConnectScreenState extends ConsumerState<QrConnectScreen>
       return ChargeFlowPage(
         key: const Key('qr-start-attempt'),
         title: copy.scanQr,
-        showBack: false,
+        backTooltip: copy.text('Quay lại', 'Back'),
         children: [
           ChargeStartAttemptPanel(
             key: ValueKey(attempt.attempt.request),

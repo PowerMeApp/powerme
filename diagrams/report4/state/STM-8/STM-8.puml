@@ -1,6 +1,6 @@
 @startuml STM-8
 !include _style.iuml
-title STM-8 (System level) — Status of an RfidCard\nrfid_cards.status · v1.2 · 27/11/2026
+title STM-8 (System level) - Status of an RfidCard\nrfid_cards.status - v2.0 - 02/12/2026 - From the code at GitHub main e16713c
 
 [*] --> unlinked : Admin registers an online card\nwithout a Driver (UC-ADM-04)
 [*] --> active : Admin registers a free_vend card,\nor an online card with a Driver
@@ -16,7 +16,7 @@ active --> unlinked : Admin unlinks it
 active --> blocked : Admin blocks it\n(lost or misused)
 unlinked --> blocked : Admin blocks it
 blocked --> active : Admin unblocks it explicitly\n[online card: a Driver is linked; free_vend: no condition]
-active -[dashed]-> blocked : «planned» account closure (UC-ACC-02, T162)\nlinked cards become blocked
+active --> blocked : Driver account closed (UC-ACC-02, T162)\nthe Driver's active cards become blocked,\nthe link is kept
 note right of active
   Only active cards are accepted at the Charge Point.
   A session started offline with an unlinked or blocked

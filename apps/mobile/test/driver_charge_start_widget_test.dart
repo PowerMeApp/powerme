@@ -9,6 +9,7 @@ import 'package:driver_app/core/api/driver_api_session.dart';
 import 'package:driver_app/app/router.dart';
 import 'package:driver_app/features/auth/application/auth_controller.dart';
 import 'package:driver_app/features/auth/domain/auth_scope.dart';
+import 'package:driver_app/features/charging/application/charge_start_controller.dart';
 import 'package:driver_app/features/charging/data/api_charge_start_repository.dart';
 import 'package:driver_app/features/charging/domain/charge_start.dart';
 import 'package:driver_app/features/charging/domain/charging.dart';
@@ -292,6 +293,77 @@ void main() {
     );
     expect(tester.takeException(), isNull);
   });
+
+  for (final priorRoute in [false, true]) {
+    testWidgets('start Back preserves intent pop=$priorRoute', (tester) async {
+      final fixture = _fixture((r) async {
+        if (r.path.startsWith('connectors/')) return reply(200, _connector());
+        if (r.method == 'POST' && r.path == 'charges') {
+          return reply(202, _snapshot('accepted'));
+        }
+        if (r.method == 'GET' && r.path.startsWith('charges/')) {
+          return reply(200, _snapshot('accepted'));
+        }
+        throw StateError('Unexpected ${r.method} ${r.path}');
+      });
+      final camera = await _openQr(tester, fixture);
+      final container = _container(tester);
+      final router = container.read(routerProvider);
+      if (priorRoute) {
+        router.go('/profile');
+        await tester.pumpAndSettle();
+        unawaited(router.push('/scan'));
+        await tester.pumpAndSettle();
+      }
+      await _scan(tester, camera);
+      await _enterLimit(tester, '2');
+      await _tap(tester, 'qr-submit-start');
+      final request = container.read(chargeStartProvider)!.attempt.request;
+      expect(router.canPop(), priorRoute);
+      await tester.tap(find.byTooltip('Quay lại'));
+      await tester.pumpAndSettle();
+      expect(
+        router.routerDelegate.currentConfiguration.last.matchedLocation,
+        priorRoute ? '/profile' : '/discover',
+      );
+      expect(
+        container.read(chargeStartProvider)!.attempt.request,
+        same(request),
+      );
+      await tester.pump(const Duration(seconds: 3));
+      expect(
+        fixture.requests.where((r) => r.path.startsWith('charges/')),
+        isEmpty,
+      );
+      router.go('/scan');
+      await tester.pumpAndSettle();
+      expect(
+        container.read(chargeStartProvider)!.attempt.request,
+        same(request),
+      );
+      expect(_key('qr-start-attempt'), findsOneWidget);
+      expect(_key('qr-submit-start'), findsNothing);
+      expect(_key('qr-manual-reference'), findsNothing);
+      await _scan(tester, camera);
+      await tester.pump(const Duration(milliseconds: 1500));
+      await tester.pumpAndSettle();
+      final posts = fixture.requests.where(
+        (r) => r.method == 'POST' && r.path == 'charges',
+      );
+      expect(posts, hasLength(1));
+      expect(posts.single.headers['Idempotency-Key'], request.key);
+      final reads = fixture.requests.where(
+        (r) => r.path.startsWith('charges/'),
+      );
+      expect(reads, isNotEmpty);
+      expect(reads.map((r) => r.path).toSet(), {'charges/${request.key}'});
+      expect(
+        container.read(chargeStartProvider)!.attempt.request,
+        same(request),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets(
     'an offered cap requires consent for the original vehicle and a new key',

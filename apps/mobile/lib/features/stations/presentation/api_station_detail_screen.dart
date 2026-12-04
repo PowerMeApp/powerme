@@ -1,4 +1,3 @@
-import '../../../core/widgets/charging_capability_readout.dart';
 import '../../../core/widgets/charging_estimate_readout.dart';
 import '../application/connector_lookup_controller.dart';
 import 'tariff_card.dart';
@@ -175,11 +174,6 @@ class ApiStationDetailScreen extends ConsumerWidget {
                       '${connector.type} · ${connectorPower(connector, copy)}',
                     ),
                   ],
-                ),
-                ConnectorCapabilityReadout(
-                  copy: copy,
-                  model: connector.chargerModel,
-                  fit: connector.vehicleFit,
                 ),
                 if (availabilityUnconfirmed(connector))
                   Text(

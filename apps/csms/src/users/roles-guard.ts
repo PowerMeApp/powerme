@@ -3,6 +3,8 @@
  * expired token → 401; valid token of another role (a driver token too) → 403; then the DB is read
  * on every request, so locking a user or Operator, or moving staff, stops a live token at once.
  * The Operator a request is scoped to comes from the DB, never from the request.
+ * T209 (BR-P58): the same read gives the one site an Operator account works on (`siteId`);
+ * routes that need it refuse a missing site with 403 `site_not_assigned` (`requireSite`).
  */
 import type { IncomingMessage } from 'node:http';
 import { jwtVerify, type JWTPayload } from 'jose';
@@ -22,6 +24,14 @@ export interface Principal {
   role: DashboardRole;
   operatorId?: string;
   staffRole?: StaffRole;
+  /** T209: operator_staff.site_id; null = not assigned yet. */
+  siteId?: string | null;
+}
+
+/** T209 (BR-P58): the caller's site, or 403 `site_not_assigned`. Never taken from the request. */
+export function requireSite(p: Principal): string {
+  if (!p.siteId) throw new AuthError(403, 'site_not_assigned');
+  return p.siteId;
 }
 
 const BEARER = /^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/i;
@@ -84,9 +94,11 @@ export async function rolesGuard(
       operator_id: string | null;
       operator_status: string | null;
       staff_role: StaffRole | null;
+      site_id: string | null;
     }>(
       `SELECT u.role,u.account_status,(a.user_id IS NOT NULL) AS is_admin,
-         s.operator_id::text AS operator_id,o.status AS operator_status,s.staff_role
+         s.operator_id::text AS operator_id,o.status AS operator_status,s.staff_role,
+         s.site_id::text AS site_id
        FROM users u LEFT JOIN admins a ON a.user_id=u.id
        LEFT JOIN operator_staff s ON s.user_id=u.id LEFT JOIN operators o ON o.id=s.operator_id
        WHERE u.id=$1`,
@@ -109,5 +121,6 @@ export async function rolesGuard(
     role: 'operator_staff',
     operatorId: row.operator_id,
     staffRole: row.staff_role!,
+    siteId: row.site_id,
   };
 }

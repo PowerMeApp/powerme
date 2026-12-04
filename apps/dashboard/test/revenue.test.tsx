@@ -116,7 +116,7 @@ describe('Doanh thu (màn 25, Operator)', () => {
     renderApp('/operator/revenue', session(STAFF));
     const { from, to } = defaultPeriod();
     await waitFor(() =>
-      expect(seen[0]).toMatchObject({
+      expect(seen.find((r) => r.path === '/api/operator/v1/revenue')).toMatchObject({
         path: '/api/operator/v1/revenue',
         search: `?from=${from}&to=${to}&group_by=charge_point`,
       }),
@@ -131,6 +131,7 @@ describe('Doanh thu (màn 25, Operator)', () => {
     expect(screen.queryByText(/Tính đến lúc/)).toBeNull();
     // Filters in their own card, above the totals (Nghĩa 20/11).
     const filters = screen.getByRole('region', { name: 'Bộ lọc' });
+    expect(within(filters).queryByRole('searchbox', { name: 'Tìm trạm sạc' })).toBeNull();
     expect(
       filters.compareDocumentPosition(screen.getByRole('region', { name: 'Doanh thu' })) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -231,8 +232,8 @@ describe('Doanh thu (màn 25, Operator)', () => {
       row({ key: '5', site_id: '5', site_name: 'Trạm Q1' }),
       row({ key: '6', site_id: '6', site_name: 'Trạm Thủ Đức' }),
     ];
-    fakeCsms({ [OP]: ok(report({ group_by: 'site', rows: sites })) });
-    renderApp(`/operator/revenue${PERIOD}&group_by=site&site_search=tram%20q1`, session(STAFF));
+    fakeCsms({ ['GET /api/admin/v1/revenue']: ok(report({ group_by: 'site', rows: sites })) });
+    renderApp(`/admin/revenue${PERIOD}&group_by=site&site_search=tram%20q1`, session(ADMIN));
     expect(await screen.findByRole('row', { name: 'Trạm Q1' })).toBeInTheDocument();
     expect(screen.queryByRole('row', { name: 'Trạm Thủ Đức' })).toBeNull();
     expect(screen.getByRole('searchbox', { name: 'Tìm trạm sạc' })).toHaveValue('tram q1');
@@ -256,8 +257,8 @@ describe('Doanh thu (màn 25, Operator)', () => {
         site_name: 'Trạm Thủ Đức',
       }),
     ];
-    fakeCsms({ [OP]: ok(report({ rows: cps })) });
-    const { user } = renderApp(`/operator/revenue${PERIOD}`, session(STAFF));
+    fakeCsms({ ['GET /api/admin/v1/revenue']: ok(report({ rows: cps })) });
+    const { user } = renderApp(`/admin/revenue${PERIOD}&group_by=charge_point`, session(ADMIN));
     await screen.findByRole('row', { name: 'RH-1' });
     await user.type(screen.getByRole('searchbox', { name: 'Tìm trạm sạc' }), '6');
     expect(screen.getByRole('row', { name: 'RH-2' })).toBeInTheDocument();

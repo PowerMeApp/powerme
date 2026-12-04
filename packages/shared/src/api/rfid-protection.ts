@@ -7,6 +7,7 @@ export interface RfidCreditProtection {
   items: {
     session_id: string;
     charge_point_id: string;
+    charge_point_code: string;
     connector_no: number;
     session_status: string;
     credit_status: string | null;

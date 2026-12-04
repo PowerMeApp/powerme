@@ -1,8 +1,10 @@
 /**
  * "Trạm & trụ" dialogs (QA-25): create a site with an order of charge points by catalog model,
  * add charge points to a site, edit a site (T207), and the one-time result with every new password.
+ * T210: "Tạo trạm" also attaches the site's one Operator account (OperatorAccount.tsx) after the
+ * site is created; if that fails the site and its passwords still show, with a warning.
  */
-import { Button, Checkbox, Group, Loader, Modal, Stack, Table } from '@mantine/core';
+import { Button, Group, Loader, Modal, Stack, Table } from '@mantine/core';
 import { IconCopy, IconDownload, IconPlus, IconTrash } from '@tabler/icons-react';
 import { lazy, Suspense, useRef, useState } from 'react';
 import type { AdminSite, ProvisionSiteResult, UpdateSiteRequest } from '@powerme/shared';
@@ -20,6 +22,7 @@ import { saveFile } from '../../core/download/saveFile';
 import { Notice } from '../../ui/Notice';
 import type { MapFailure } from '../chargePoints/ChargePointMap';
 import { useSoleOperator } from '../operators/useSoleOperator';
+import { STAFF_ROLE } from '../users/format';
 import {
   credentialsFile,
   credentialsFileName,
@@ -37,6 +40,14 @@ import {
   type SiteFormErrors,
   type SiteFormValues,
 } from './format';
+import {
+  AccountFields,
+  EMPTY_ACCOUNT,
+  useLinkAccount,
+  validateAccount,
+  type AccountErrors,
+  type AccountOutcome,
+} from './OperatorAccount';
 
 const SiteLocationPicker = lazy(() => import('./SiteLocationPicker'));
 
@@ -177,15 +188,14 @@ const EMPTY: SiteFormValues = {
   address: '',
   latitude: '',
   longitude: '',
-  vinfast_only: false,
 };
 
-/** "Tạo trạm": site fields plus an optional order (0–20 charge points). */
+/** "Tạo trạm": site fields, an optional order (0–20 charge points) and the Operator account. */
 export function CreateSiteDialog({
   onDone,
   onCancel,
 }: {
-  onDone: (r: ProvisionSiteResult) => void;
+  onDone: (r: ProvisionSiteResult, account?: AccountOutcome) => void;
   onCancel: () => void;
 }) {
   const { operator, missing } = useSoleOperator();
@@ -196,6 +206,10 @@ export function CreateSiteDialog({
   const [errors, setErrors] = useState<SiteFormErrors>({});
   const [server, setServer] = useState<string>();
   const order = useOrder();
+  const [account, setAccount] = useState(EMPTY_ACCOUNT);
+  const [accountErrors, setAccountErrors] = useState<AccountErrors>({});
+  const [linking, setLinking] = useState(false);
+  const link = useLinkAccount();
   const set = (patch: Partial<SiteFormValues>) => setV((x) => ({ ...x, ...patch }));
 
   async function submit() {
@@ -204,7 +218,9 @@ export function CreateSiteDialog({
     const items = parseOrder(order.rows, 0);
     if (!items.ok) e.order = items.message;
     setErrors(e);
-    if (Object.keys(e).length || !items.ok) return;
+    const ae = validateAccount(account);
+    setAccountErrors(ae);
+    if (Object.keys(e).length || !items.ok || Object.keys(ae).length) return;
     if (!operator) return setServer('Chưa có đơn vị vận hành đang hoạt động để gắn trạm');
     const address = v.address.trim();
     const res = await createSite({
@@ -213,7 +229,6 @@ export function CreateSiteDialog({
       site_name: v.site_name.trim(),
       ...(address ? { address } : {}),
       ...(latitude !== null && longitude !== null ? { latitude, longitude } : {}),
-      vinfast_only: v.vinfast_only,
       charge_points: items.items,
     });
     if ('error' in res) {
@@ -223,15 +238,30 @@ export function CreateSiteDialog({
       else setServer(msg);
       return;
     }
-    onDone(res.data);
+    // Step 2: the site exists now, so whatever happens its passwords go to the result dialog.
+    setLinking(true);
+    const linked = await link(res.data.site, account);
+    setLinking(false);
+    onDone(
+      res.data,
+      linked.ok
+        ? {
+            ok: true,
+            email: linked.account.email,
+            staff_role: linked.account.staff_role ?? account.staff_role,
+            created: account.mode === 'new',
+          }
+        : { ok: false, reason: linked.reason },
+    );
   }
 
   return (
     <ConfirmDialog
       title="Tạo trạm"
       confirmLabel="Tạo trạm"
-      size={showMap ? 760 : 640}
-      busy={isLoading}
+      size={760}
+      scrollBodyHeight="min(65dvh, 620px)"
+      busy={isLoading || linking}
       disabled={missing}
       onCancel={onCancel}
       onConfirm={() => void submit()}
@@ -320,12 +350,12 @@ export function CreateSiteDialog({
           }
         />
       )}
-      <Checkbox
-        label="Chỉ phục vụ xe VinFast"
-        checked={v.vinfast_only}
-        onChange={(e) => set({ vinfast_only: e.currentTarget.checked })}
-      />
       <OrderList order={order} models={models} error={errors.order} />
+      <AccountFields
+        value={account}
+        errors={accountErrors}
+        onChange={(p) => setAccount((x) => ({ ...x, ...p }))}
+      />
       <FieldError message={server} />
     </ConfirmDialog>
   );
@@ -390,9 +420,12 @@ function CopyButton({ label, value }: { label: string; value: string }) {
 /** One-time credentials of the new charge points; closes only on the explicit button. */
 export function ProvisionResultDialog({
   result,
+  account,
   onClose,
 }: {
   result: ProvisionSiteResult;
+  /** T210: step 2 of "Tạo trạm" (attach the Operator account); absent for "Thêm trụ". */
+  account?: AccountOutcome | undefined;
   onClose: () => void;
 }) {
   const cps = result.charge_points;
@@ -415,6 +448,23 @@ export function ProvisionResultDialog({
         <p>
           Trạm <b>{result.site.site_code}</b> · {result.site.site_name}
         </p>
+        {account?.ok && (
+          <p>
+            Tài khoản Operator: <b>{account.email}</b> ({STAFF_ROLE[account.staff_role]})
+            {account.created && (
+              <span className="muted small">
+                {' '}
+                · Giao mật khẩu ban đầu cho người dùng ngoài hệ thống
+              </span>
+            )}
+          </p>
+        )}
+        {account && !account.ok && (
+          <Notice tone="warn">
+            Trạm đã tạo nhưng chưa gắn được tài khoản Operator: {account.reason}. Gắn lại ở trang
+            trạm.
+          </Notice>
+        )}
         {cps.length > 0 && (
           <>
             <Notice tone="error">
@@ -460,10 +510,24 @@ export function ProvisionResultDialog({
                 </Table.Tbody>
               </Table>
             </div>
-            {result.simulator_available && (
+            {result.simulator_available && cps.some((c) => c.simulator_pending) && (
               <Notice tone="ok">
-                Trụ đã hiện &quot;Chờ kích hoạt&quot; ở simulator /sim/ — nhập mật khẩu tại đó để
-                nối.
+                Chờ kết nối trên simulator:{' '}
+                {cps
+                  .filter((c) => c.simulator_pending)
+                  .map((c) => c.display_code)
+                  .join(', ')}
+                . Dùng mật khẩu từng trụ để kết nối.
+              </Notice>
+            )}
+            {result.simulator_available && cps.some((c) => c.simulator_pending === false) && (
+              <Notice tone="warn">
+                Simulator chưa xác nhận:{' '}
+                {cps
+                  .filter((c) => c.simulator_pending === false)
+                  .map((c) => c.display_code)
+                  .join(', ')}
+                . Trụ đã được tạo. Kiểm tra serial trên simulator trước khi kết nối.
               </Notice>
             )}
           </>
@@ -505,7 +569,7 @@ export function ProvisionResultDialog({
 }
 
 /**
- * "Sửa trạm" (T207): name, address, coordinates and the VinFast flag. The site code is shown but
+ * "Sửa trạm" (T207): name, address and coordinates. The site code is shown but
  * read-only (BR-P53: its province part is in every display code). Only changed fields are sent.
  */
 export function EditSiteDialog({
@@ -524,7 +588,6 @@ export function EditSiteDialog({
     address: site.address ?? '',
     latitude: site.latitude === null ? '' : String(site.latitude),
     longitude: site.longitude === null ? '' : String(site.longitude),
-    vinfast_only: site.vinfast_only,
   };
   const [v, setV] = useState<SiteFormValues>(initial);
   const [errors, setErrors] = useState<SiteFormErrors>({});
@@ -545,7 +608,6 @@ export function EditSiteDialog({
       change.latitude = latitude;
       change.longitude = longitude;
     }
-    if (v.vinfast_only !== site.vinfast_only) change.vinfast_only = v.vinfast_only;
     if (Object.keys(change).length === 0) return onCancel();
     const res = await updateSite({ siteId: site.site_id, ...change });
     if ('error' in res) return setServer(siteError(res.error));
@@ -556,7 +618,8 @@ export function EditSiteDialog({
     <ConfirmDialog
       title={`Sửa trạm ${site.site_code}`}
       confirmLabel="Lưu"
-      size={showMap ? 760 : 560}
+      size={760}
+      scrollBodyHeight="min(65dvh, 620px)"
       busy={isLoading}
       onCancel={onCancel}
       onConfirm={() => void submit()}
@@ -629,11 +692,6 @@ export function EditSiteDialog({
           }
         />
       )}
-      <Checkbox
-        label="Chỉ phục vụ xe VinFast"
-        checked={v.vinfast_only}
-        onChange={(e) => set({ vinfast_only: e.currentTarget.checked })}
-      />
       <FieldError message={server} />
     </ConfirmDialog>
   );

@@ -121,6 +121,17 @@ test('QA-17: trang tổng và trang trụ chạy dưới /sim/ (URL tương đ�
     '../',
   ])
     assert.equal((await getOk(new URL(rel, truUrl))).status, 200, rel);
+  for (const [page, html] of [
+    [tongUrl, tong],
+    [truUrl, tru],
+  ]) {
+    const logo = html.match(/src="([^"]*powerme-master-icon\.png)"/)?.[1];
+    assert.ok(logo);
+    const response = await fetch(new URL(logo, page));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'image/png');
+    assert.ok((await response.arrayBuffer()).byteLength > 0);
+  }
   const ev = await getOk(new URL('../events/QA17-0001', truUrl));
   assert.equal(ev.status, 200);
   assert.match(ev.headers.get('content-type') ?? '', /text\/event-stream/);

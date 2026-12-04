@@ -51,6 +51,7 @@ interface Row {
   hash: string | null;
   rated_power_kw: string | null;
   operator_id: string | null;
+  site_id: string | null;
   site_name: string | null;
   address: string | null;
 }
@@ -107,14 +108,19 @@ export async function runSimulatorRoute(
     await db.$client.query<Row>(
       `SELECT cp.serial_number,cp.display_code,cp.lifecycle::text AS lifecycle,
               cp.basic_auth_password_hash AS hash,cp.rated_power_kw::text AS rated_power_kw,
-              st.operator_id::text AS operator_id,st.site_name,st.address
+              st.operator_id::text AS operator_id,st.id::text AS site_id,st.site_name,st.address
          FROM charge_points cp LEFT JOIN sites st ON st.id=cp.site_id
         WHERE cp.id=$1`,
       [chargePointId],
     )
   ).rows[0];
-  // Trụ của Operator khác hay không tồn tại: cùng 404 (không lộ trụ người khác).
-  if (!row || !principal.operatorId || row.operator_id !== principal.operatorId)
+  // Trụ của Operator khác (T209: hay trạm khác) hay không tồn tại: cùng 404 (không lộ trụ người khác).
+  if (
+    !row ||
+    !principal.operatorId ||
+    row.operator_id !== principal.operatorId ||
+    row.site_id !== principal.siteId
+  )
     throw new AuthError(404, 'not_found');
   if (!['awaiting_connection', 'in_service'].includes(row.lifecycle))
     return {

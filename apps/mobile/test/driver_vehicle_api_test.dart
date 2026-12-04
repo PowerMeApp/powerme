@@ -17,6 +17,28 @@ const registration = VehicleRegistration(
 );
 
 void main() {
+  test(
+    'review-53 account and catalog accept vehicles without is_vinfast',
+    () async {
+      final model = {...vf8}..remove('is_vinfast');
+      final fixture = DriverApiFixture(
+        (request) async => switch (request.path) {
+          'auth/login' => reply(200, tokens(accessA)),
+          'me' => reply(200, account(vehicles: [ownVehicle(model: model)])),
+          'vehicle-models' => reply(200, {
+            'items': [model],
+          }),
+          _ => throw StateError('Unexpected route'),
+        },
+      );
+      final session = sessionWith(fixture);
+      final repo = ApiProfileRepository(session);
+      await session.signIn('test@example.invalid', 'fixture password');
+      expect(repo.read().selectedVehicle?.isVinFast, isTrue);
+      expect((await repo.listModels()).single.id, '10');
+    },
+  );
+
   test('catalog and mutations use the BE-34 contract and reload /me', () async {
     final first = ownVehicle(plate: '51K-901.01');
     final second = ownVehicle(

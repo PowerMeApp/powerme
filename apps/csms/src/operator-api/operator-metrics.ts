@@ -1,12 +1,14 @@
 import type { Db } from '../db/db.module.js';
 import { AuthError } from '../users/auth.js';
 
-/** BR-P43: intersect status intervals with live inbound traffic on the CSMS clock. */
-export async function operatorMetrics(db: Db, operator: string, id: string, offlineMs: number) {
+/**
+ * BR-P43: intersect status intervals with live inbound traffic on the CSMS clock. Only a charge
+ * point of the caller's site (T209, BR-P58); another one is 404.
+ */
+export async function operatorMetrics(db: Db, siteId: string, id: string, offlineMs: number) {
   const result = await db.$client.query(
     `WITH cp AS (
-      SELECT p.id FROM charge_points p JOIN sites s ON s.id=p.site_id
-      WHERE p.id=$1 AND s.operator_id=$2
+      SELECT p.id FROM charge_points p WHERE p.id=$1 AND p.site_id=$2
     ), guns AS (
       SELECT c.* FROM connectors c JOIN cp ON cp.id=c.charge_point_id
     ), periods AS (
@@ -51,12 +53,12 @@ export async function operatorMetrics(db: Db, operator: string, id: string, offl
          WHERE f.connector_id IS NULL AND f.raised_at BETWEEN now()-days*interval '1 day' AND now()) ELSE 0 END AS fault_count,
       round(100*sum(failed)/nullif(sum(starts),0),2)::float8 AS failed_start_pct
     FROM measured GROUP BY GROUPING SETS ((days,connector_no),(days)) ORDER BY days,connector_no NULLS FIRST`,
-    [id, operator, offlineMs],
+    [id, siteId, offlineMs],
   );
   if (!result.rowCount) {
     const exists = await db.$client.query(
-      'SELECT 1 FROM charge_points p JOIN sites s ON s.id=p.site_id WHERE p.id=$1 AND s.operator_id=$2',
-      [id, operator],
+      'SELECT 1 FROM charge_points p WHERE p.id=$1 AND p.site_id=$2',
+      [id, siteId],
     );
     if (!exists.rowCount) throw new AuthError(404, 'not_found');
   }

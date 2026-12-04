@@ -2,6 +2,7 @@
  * activate registered devices at their operator's sites. Activation returns credentials once.
  */
 import type { Db } from '../db/db.module.js';
+import type { ConnectionRegistry } from '../ocpp-gateway/connection-registry.js';
 import { parseAssignedRegisterBody } from '../console/console.router.js';
 import {
   OnboardingError,
@@ -21,8 +22,19 @@ const LIFECYCLES: readonly string[] = [
 ];
 
 export interface OnboardingRoute {
-  kind: 'changeSite' | 'register' | 'registry' | 'activate' | 'unassigned' | 'credential';
-  /** `credential` only: the charge point id from the path. */
+  kind:
+    | 'changeSite'
+    | 'register'
+    | 'registry'
+    | 'activate'
+    | 'unassigned'
+    | 'credential'
+    | 'disable'
+    | 'enable'
+    | 'decommission'
+    | 'lifecycle-events'
+    | 'connections';
+  /** The charge point id from the path (`changeSite`, `activate`, `credential`, `disable`, `enable`). */
   chargePointId?: string;
   /** RolesGuard surface. */
   role: DashboardRole;
@@ -57,6 +69,18 @@ export function matchOnboardingRoute(pathname: string, method?: string): Onboard
       methods: ['POST'],
       chargePointId: credential[1]!,
     };
+  // T177 (STM-3 #4 / #5): take a charge point out of service or return it.
+  const toggle =
+    /^\/api\/(admin|operator)\/v1\/charge-points\/([1-9][0-9]{0,15})\/(disable|enable|decommission|lifecycle-events|connections)$/.exec(
+      pathname,
+    );
+  if (toggle && (toggle[1] === 'admin' || !['decommission', 'connections'].includes(toggle[3]!)))
+    return {
+      kind: toggle[3] as 'disable' | 'enable' | 'decommission' | 'lifecycle-events' | 'connections',
+      role: toggle[1] === 'admin' ? 'admin' : 'operator_staff',
+      methods: ['lifecycle-events', 'connections'].includes(toggle[3]!) ? ['GET'] : ['POST'],
+      chargePointId: toggle[2]!,
+    };
   if (pathname !== '/api/admin/v1/charge-points') return null;
   return {
     kind: method === 'GET' ? 'registry' : 'register',
@@ -79,15 +103,36 @@ export async function runOnboardingRoute(
   service: ChargePointOnboardingService | undefined,
   body?: Record<string, unknown>,
   announce: typeof announcePendingToSimulator = announcePendingToSimulator,
+  registry?: ConnectionRegistry,
 ): Promise<OnboardingRouteResult> {
   if (route.kind === 'registry') return { status: 200, body: await listRegistry(db, query) };
   if (route.kind === 'unassigned' && !principal.operatorId) throw new AuthError(403, 'forbidden');
   if (route.kind === 'unassigned')
     return {
       status: 200,
-      body: await listRegistry(db, query, 'registered', principal.operatorId!),
+      // T209 (BR-P58): only the caller's one site.
+      body: await listRegistry(db, query, 'registered', principal.operatorId!, principal.siteId!),
     };
   if ([...query.keys()].length) throw new AuthError(400, 'invalid_input');
+  if (route.kind === 'lifecycle-events' || route.kind === 'connections') {
+    if (route.role === 'operator_staff' && !principal.siteId)
+      throw new AuthError(403, 'site_not_assigned');
+    const parameters = [route.chargePointId, route.role === 'admin' ? null : principal.siteId];
+    const cp = await db.$client.query(
+      'SELECT 1 FROM charge_points WHERE id=$1 AND ($2::bigint IS NULL OR site_id=$2)',
+      parameters,
+    );
+    if (!cp.rowCount) throw new AuthError(404, 'not_found');
+    const result = await db.$client.query(
+      route.kind === 'lifecycle-events'
+        ? `SELECT id::text,"from","to",event,actor_user_id::text,reason,at
+         FROM charge_point_lifecycle_events WHERE charge_point_id=$1 ORDER BY id DESC LIMIT 100`
+        : `SELECT epoch,opened_at,closed_at,remote_address,close_reason
+         FROM charge_point_connections WHERE charge_point_id=$1 ORDER BY epoch DESC LIMIT 100`,
+      [route.chargePointId],
+    );
+    return { status: 200, body: { items: result.rows } };
+  }
   if (!service)
     return {
       status: 503,
@@ -114,6 +159,49 @@ export async function runOnboardingRoute(
       return {
         status: 200,
         body: onboardBody(await service.reissueCredential(actor, Number(route.chargePointId))),
+      };
+    }
+    if (route.kind === 'disable' || route.kind === 'enable' || route.kind === 'decommission') {
+      const keys = Object.keys(body ?? {});
+      // Existing Operator clients send note; both forms now require a reason.
+      const reason = body?.reason ?? (route.role === 'operator_staff' ? body?.note : undefined);
+      if (
+        keys.length !== 1 ||
+        !Number.isSafeInteger(Number(route.chargePointId)) ||
+        typeof reason !== 'string' ||
+        !reason.trim() ||
+        reason.trim().length > 500
+      )
+        throw new AuthError(400, 'invalid_input');
+      const r = await service.setInService(
+        actor,
+        Number(route.chargePointId),
+        route.kind === 'disable' ? 'DISABLE' : route.kind === 'enable' ? 'ENABLE' : 'DECOMMISSION',
+        reason,
+        route.role === 'admin' ? 'admin' : 'operator_staff',
+      );
+      let warnings: string[] = [];
+      if (r.lifecycle === 'decommissioned') {
+        const client = registry?.get(r.serialNumber)?.client;
+        if (client) {
+          try {
+            await client.close({ code: 1008, reason: 'Charge point decommissioned' });
+          } catch {
+            warnings = ['socket_close_failed'];
+          }
+        }
+      } else if (r.lifecycle === 'disabled' || r.lifecycle === 'in_service') {
+        warnings = (await registry
+          ?.syncAvailability(r.chargePointId, r.serialNumber, r.lifecycle, actor)
+          .catch(() => ['change_availability_unconfirmed'])) ?? ['change_availability_timeout'];
+      }
+      return {
+        status: 200,
+        body: {
+          charge_point_id: String(r.chargePointId),
+          lifecycle: r.lifecycle,
+          ...(warnings.length ? { warnings } : {}),
+        },
       };
     }
     if (route.kind === 'register') {
@@ -171,12 +259,21 @@ async function listRegistry(
   query: URLSearchParams,
   fixed?: 'registered',
   operatorId?: string,
+  siteId?: string,
 ) {
   const keys = [...query.keys()];
-  const allowed = fixed ? ['q', 'page', 'page_size'] : ['lifecycle', 'q', 'page', 'page_size'];
+  const allowed = fixed
+    ? ['q', 'page', 'page_size']
+    : ['lifecycle', 'q', 'page', 'page_size', 'site_id'];
   if (keys.some((k) => !allowed.includes(k)) || new Set(keys).size !== keys.length)
     throw new AuthError(400, 'invalid_input');
   const lifecycle = fixed ?? query.get('lifecycle');
+  const selectedSite = query.get('site_id');
+  if (selectedSite !== null) {
+    if (!/^[1-9][0-9]{0,18}$/.test(selectedSite) || BigInt(selectedSite) > 9223372036854775807n)
+      throw new AuthError(400, 'invalid_input');
+    siteId = selectedSite;
+  }
   const q = prefixPattern(query.get('q'));
   const page = intParam(query.get('page'), 1);
   const pageSize = intParam(query.get('page_size'), DEFAULT_PAGE_SIZE);
@@ -186,12 +283,12 @@ async function listRegistry(
     !(pageSize >= 1 && pageSize <= MAX_PAGE_SIZE)
   )
     throw new AuthError(400, 'invalid_input');
-  const filter = { lifecycle, q, operatorId };
+  const filter = { lifecycle, q, operatorId, siteId };
   const total = Number(
     (
       await db.$client.query<{ n: string }>(
         `SELECT count(*)::text AS n FROM charge_points cp LEFT JOIN sites s ON s.id=cp.site_id WHERE ${REGISTRY_WHERE}`,
-        [null, lifecycle, q, operatorId ?? null],
+        [null, lifecycle, q, operatorId ?? null, siteId ?? null],
       )
     ).rows[0]!.n,
   );
@@ -218,16 +315,27 @@ interface RegistryRow {
   created_at: Date;
 }
 
-/** $1 id, $2 lifecycle, $3 serial / display code / model prefix pattern, $4 operator owning the assigned site. */
+/**
+ * $1 id, $2 lifecycle, $3 serial / display code / model prefix pattern, $4 operator owning the
+ * assigned site, $5 the assigned site itself (T209: the Operator account's one site).
+ */
 const REGISTRY_WHERE = `($1::bigint IS NULL OR cp.id=$1)
+  AND cp.lifecycle<>'decommissioned'
   AND ($2::charge_point_lifecycle IS NULL OR cp.lifecycle=$2)
   AND ($3::text IS NULL OR cp.serial_number ILIKE $3 OR cp.display_code ILIKE $3 OR cp.model ILIKE $3)
-  AND ($4::bigint IS NULL OR s.operator_id=$4)`;
+  AND ($4::bigint IS NULL OR s.operator_id=$4)
+  AND ($5::bigint IS NULL OR s.id=$5)`;
 
-/** RegistryChargePoint rows, newest first; `id` picks one row (after register). */
-async function registryRows(
+/** RegistryChargePoint rows, newest first; `id` picks one row (after register, free-vend tag). */
+export async function registryRows(
   db: Db,
-  filter: { id?: string; lifecycle?: string | null; q?: string | null; operatorId?: string },
+  filter: {
+    id?: string;
+    lifecycle?: string | null;
+    q?: string | null;
+    operatorId?: string;
+    siteId?: string;
+  },
   limit: number,
   offset: number,
 ) {
@@ -241,12 +349,13 @@ async function registryRows(
        FROM charge_points cp LEFT JOIN sites s ON s.id=cp.site_id
        LEFT JOIN operators o ON o.id=s.operator_id
        WHERE ${REGISTRY_WHERE}
-       ORDER BY cp.id DESC LIMIT $5 OFFSET $6`,
+       ORDER BY cp.id DESC LIMIT $6 OFFSET $7`,
       [
         filter.id ?? null,
         filter.lifecycle ?? null,
         filter.q ?? null,
         filter.operatorId ?? null,
+        filter.siteId ?? null,
         limit,
         offset,
       ],

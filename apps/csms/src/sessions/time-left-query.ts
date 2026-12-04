@@ -1,3 +1,4 @@
+import { availableConnector, freshConnectorStatus } from './availability.js';
 import { evFit } from './ev-charging-needs.js';
 import type { PoolClient } from 'pg';
 import type { ChargeSettlementService } from './charge-settlement.service.js';
@@ -22,10 +23,8 @@ export async function readTimeLeft(
 ): Promise<TimeLeftEstimate> {
   const r = (
     await c.query(
-      `SELECT now() AS now,c.status AS connector_status,cp.is_online,st.operator_id,
-      cp.lifecycle='in_service' AND cp.last_message_at BETWEEN now()-$2*interval '1 millisecond' AND now()
-        AND c.status_changed_at<=now()
-        AND (cp.online_changed_at IS NULL OR c.status_changed_at>=cp.online_changed_at) AS fresh,cp.current_epoch,cp.id AS cp_id,
+      `SELECT now() AS now,c.status AS connector_status,cp.is_online,st.operator_id,st.id::text AS site_id,
+      ${availableConnector} AND ${freshConnectorStatus('$2')} AS fresh,cp.current_epoch,cp.id AS cp_id,
       s.id,s.status,s.billing_mode,s.limit_value,s.received_started_at,s.received_stopped_at,
       s.meter_stop_wh,s.active_count,n.received_at AS battery_received_at,n.cp_timestamp AS battery_cp_at,n.state_of_charge,n.ev_energy_capacity_wh,n.ev_max_power_w,n.ev_max_voltage_v,n.ev_max_current_a,
       c.max_power_kw,pm.min_voltage_v,pm.max_voltage_v,pm.max_current_a,cp.online_changed_at,vm.battery_capacity_kwh AS model_capacity_kwh,coalesce(vm.battery_capacity_kwh,60)*1000 AS profile_capacity_wh
@@ -172,6 +171,7 @@ export async function readTimeLeft(
             r.operator_id,
             r.received_started_at,
             r.received_started_at,
+            r.site_id,
           );
           if (windows.length === 1)
             input.costMinutes = budgetMinutes(remaining, input.powerW, input.now, [
@@ -183,6 +183,7 @@ export async function readTimeLeft(
             r.operator_id,
             input.now,
             new Date(input.now.getTime() + 86400000),
+            r.site_id,
           );
           input.costMinutes = budgetMinutes(remaining, input.powerW, input.now, windows);
         }

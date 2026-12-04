@@ -1,46 +1,54 @@
 @startuml AD-5
 !include _style.iuml
-title AD-5 (System level) — Get station suggestion\nTrigger: Driver opens "Suggested for You" · Use cases: UC-CHG-07, UC-CHG-01 · Rules: BR-P32, BR-P33, BR-P39, BR-P41
+title AD-5 (System level) - Get station suggestion - v2.0 - 02/12/2026\nTrigger: Driver opens "Station suggestions" - Use cases: UC-CHG-07, UC-CHG-01 - Rules: BR-P32, BR-P39, BR-P41\nFrom the code at GitHub main 17e5616 (ADR-0023, ADR-0024, ADR-0025, MB-03 #340)
 
 |«person»\nDriver|
 |«software system»\nPowerMe Platform|
 |«external system»\nMap & Routing\nService|
 |«person»\nDriver|
 start
-:Enter battery % and target charge\n(default 80%, at most 80%) and share\nlocation (optional);
+:Choose a starting point (current location\nor a point on the map), agree to route\nlookup, enter battery % (optional) and\ntarget % (optional, above battery %, at most 80);
 |«software system»\nPowerMe Platform|
-:Estimate range = rated range\n× battery % × 0.75;
-:Find stations compatible with the\nvehicle within 1.5 × estimated range;
-if ( ) then ([BR-P33: nothing in range])
-  :Take the 3 nearest compatible\nstations, marked risky;
-else ([candidates found])
-endif
-:Label each station by reach: ok, tight\nor risky (10 km reserve; road = straight\nline × 1.3, 30 km/h), nothing dropped;
-:Estimate wait by connector status\n(free 0, freeing soon 5, in use 30 min);
-:Estimate charging time to target\n(85% efficiency) and the cost at\nthe highest tariff of the day;
-:BR-P41: rank by reach, then total time\n(drive + wait + charge), then distance;
-note right
-  Stations with no estimate (e.g. status
-  out of date) are listed last.
-  Cheapest mode, reliability penalty and
-  session-based wait: planned after the MVP.
-end note
-:Keep the top three and show them\nwith reasons (drive, wait, time, cost);
-|«person»\nDriver|
-if ( ) then ([Driver taps Navigate])
-  |«software system»\nPowerMe Platform|
-  :Request the road route\nto the chosen station>
-  |«external system»\nMap & Routing\nService|
-  :Return route (Vietmap)>
+:Keep stations compatible with the vehicle\n(connector type, online, status fresh,\nno open fault, active lifecycle);
+:Take at most 6 of them, nearest by\nstraight line from the starting point;
+if ( ) then ([no starting point or\nno route consent])
+  :Return the ordinary station\nlist (no road ranking);
   |«person»\nDriver|
-  :Open navigation to\nthe chosen station;
   stop
-else ([else])
-  if ( ) then ([Driver taps Reserve on an\nAvailable connector (Should)])
-    :Reserve a charging\nconnector ⋔ (AD-4);
-    stop
-  else ([Driver leaves the list])
-    stop
+else ([starting point and consent])
+endif
+|«software system»\nPowerMe Platform|
+:Request road routes for the\nshortlisted stations>
+|«external system»\nMap & Routing\nService|
+:Return road distance and\ndriving time (Vietmap Route)>
+|«software system»\nPowerMe Platform|
+if ( ) then ([routes missing])
+  :Mark the list as unavailable\n(no straight-line guess);
+else ([routes returned])
+  if ( ) then ([battery % entered])
+    :Smart ranking: arrival battery % from road\ndistance (catalogue capacity and rated range);
+    :Label reach: ok (10% or more), tight (5% or\nmore), risky (above 0); drop unreachable;
+    :Wait at arrival per connector: time left of the\nrunning session minus driving time, else\nby status (free 0, freeing soon 5, in use 30 min);
+    if ( ) then ([target % entered])
+      :Add charging time and highest cost\nto target (85% efficiency; no time above 80%);
+    else ([no target])
+    endif
+    :BR-P41: rank by reach, then total time\n(drive + wait [+ charge]), then road distance;
+  else ([no battery %])
+    :Nearest by road: sort by road\ndistance, then driving time;
   endif
+endif
+note right
+  Estimates are ranges, uncalibrated,
+  never a promise. Unknown values are
+  shown as unknown, never as zero.
+end note
+:Show the top three with reasons\n(drive, wait, charge time, cost, reach);
+|«person»\nDriver|
+if ( ) then ([Driver taps View station])
+  :Open the station page, then\nnavigation or start charging (AD-1);
+  stop
+else ([Driver leaves the list])
+  stop
 endif
 @enduml

@@ -3,7 +3,8 @@
  * behind RolesGuard `admin`: user accounts as `UserAccountPage`. Built now for the driver picker of
  * screen 30 (RFID Cards: `?role=driver&account_status=active&q=…`); the other routes of §3.8
  * (create, update, role, lock / unlock) stay planned (Trí).
- * Filters (all optional, each at most once, others → 400): `role`, `account_status`,
+ * Filters (all optional, each at most once, others → 400): `role` (T228: also `staff_all`),
+ * `account_status`,
  * `operator_id` (staff of that Operator), `q` (2–100 characters: email or name contains it,
  * case-insensitive, `%` `_` `\` literal — or, added for T161, the phone number equals it after
  * BE-30 normalisation), `page`, `page_size` (1–100, default 50). Newest account first.
@@ -15,7 +16,8 @@ import { AuthError } from '../users/auth.js';
 import { DEFAULT_PAGE_SIZE, intParam, MAX_PAGE, MAX_PAGE_SIZE } from './operator-faults.js';
 
 const KEYS = ['role', 'account_status', 'operator_id', 'q', 'page', 'page_size'];
-const ROLES = ['driver', 'operator_staff', 'admin'];
+/** T228: `staff_all` = operator_staff or admin (the staff screen, no drivers). */
+const ROLES = ['driver', 'operator_staff', 'admin', 'staff_all'];
 const STATUSES = ['active', 'suspended', 'closed'];
 
 export interface UserSearch {
@@ -37,6 +39,9 @@ export interface UserRow {
   operator_id: string | null;
   legal_name: string | null;
   staff_role: string | null;
+  /** T209 (BR-P58): the site of an operator_staff account; null = not assigned / not staff. */
+  site_id: string | null;
+  site_code: string | null;
   created_at: Date;
 }
 
@@ -73,7 +78,8 @@ export async function searchUsers(db: Db, s: UserSearch) {
     s.q === null ? null : normalizePhoneNumber(s.q),
   ];
   const where = `${USER_FROM}
-    WHERE ($1::text IS NULL OR u.role::text=$1)
+    WHERE ($1::text IS NULL OR u.role::text=$1
+           OR ($1='staff_all' AND u.role IN ('operator_staff','admin')))
       AND ($2::text IS NULL OR u.account_status::text=$2)
       AND ($3::bigint IS NULL OR os.operator_id=$3)
       AND ($4::text IS NULL OR u.full_name ILIKE $4 ESCAPE E'\\\\' OR u.email ILIKE $4 ESCAPE E'\\\\'
@@ -103,9 +109,10 @@ export async function searchUsers(db: Db, s: UserSearch) {
 /** Columns and joins of one `UserAccount` (OpenAPI), shared with the account actions (FE-19). */
 export const USER_COLUMNS = `SELECT u.id::text AS id,u.email,u.full_name,u.phone_number,u.role::text AS role,
   u.account_status::text AS account_status,o.id::text AS operator_id,o.legal_name,
-  os.staff_role::text AS staff_role,u.created_at`;
+  os.staff_role::text AS staff_role,os.site_id::text AS site_id,st.site_code,u.created_at`;
 export const USER_FROM = ` FROM users u
-  LEFT JOIN operator_staff os ON os.user_id=u.id LEFT JOIN operators o ON o.id=os.operator_id`;
+  LEFT JOIN operator_staff os ON os.user_id=u.id LEFT JOIN operators o ON o.id=os.operator_id
+  LEFT JOIN sites st ON st.id=os.site_id`;
 
 export function presentUser(r: UserRow) {
   return {
@@ -117,6 +124,8 @@ export function presentUser(r: UserRow) {
     account_status: r.account_status,
     operator: r.operator_id ? { id: r.operator_id, legal_name: r.legal_name } : null,
     staff_role: r.staff_role,
+    site_id: r.site_id,
+    site_code: r.site_code,
     created_at: r.created_at.toISOString(),
   };
 }

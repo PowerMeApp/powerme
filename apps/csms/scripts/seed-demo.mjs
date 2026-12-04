@@ -12,7 +12,8 @@
  * #3 sang `in_service` khi kết nối đầu tiên được nhận) và KHÔNG bị đụng khi seed lại.
  *
  * BE-27: sau đó nạp demo/seed-app.sql (11 trạm quanh TP.HCM + 3 trạm trống QA-15, mẫu xe, ba tài xế mẫu app.ds0x@powerme.test
- * theo BM04 DS-01..DS-03) và đặt mật khẩu đăng nhập cho ba tài xế đó từ DEMO_DRIVER_PASSWORD — băm
+ * theo BM04 DS-01..DS-03), seed lịch sử T232, và đặt mật khẩu đăng nhập cho các tài xế mẫu
+ * và app.history@powerme.test từ DEMO_DRIVER_PASSWORD — băm
  * bằng đúng hàm mà BE-21 dùng cho mật khẩu tài xế (driver-account.ts dùng lại
  * hashChargePointPassword). Mật khẩu không bao giờ nằm trong repo (repo public). Thiếu biến thì bỏ
  * qua bước đặt mật khẩu và cảnh báo (tài xế mẫu chưa đăng nhập được); hash luôn được ghi lại khi có
@@ -20,8 +21,8 @@
  *
  * T128 (FE-01a, ADR-0018): seed.sql tạo admin.demo@powerme.test và staff.demo@powerme.test (người thao
  * tác WF-05) không có mật khẩu. Nếu có DEMO_STAFF_PASSWORD, script băm nó bằng cùng hàm scrypt mà
- * StaffAccounts.login (src/users/auth.ts) dùng để kiểm, rồi ghi cho hai tài khoản đó — để đăng nhập
- * dashboard trên staging. Chạy cả khi `--no-app` (hai tài khoản thuộc seed.sql). Thiếu biến thì bỏ qua
+ * StaffAccounts.login (src/users/auth.ts) dùng để kiểm, rồi ghi cho các tài khoản dashboard mẫu.
+ * Với `--no-app`, chỉ tạo dữ liệu cơ bản từ seed.sql. Thiếu biến thì bỏ qua bước đặt mật khẩu
  * và cảnh báo; có biến thì hash luôn được ghi lại (đổi biến rồi seed lại là xoay mật khẩu).
  *
  * Biến môi trường: DATABASE_URL, DEMO_CHARGE_POINT_PASSWORD (bắt buộc, không mặc định, >= 16 ký tự),
@@ -38,6 +39,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const SEED_SQL = path.resolve(here, '..', 'demo', 'seed.sql');
 export const SEED_APP_SQL = path.resolve(here, '..', 'demo', 'seed-app.sql');
+const SEED_HISTORY_SQL = path.resolve(here, '..', 'demo', 'seed-history.sql');
+const HISTORY_DRIVER_EMAIL = 'app.history@powerme.test';
 export const DEMO_SERIAL = 'RH24D1-00001';
 /**
  * BE-41: trụ của seed-app.sql được nối thường trực trên staging (dịch vụ `demo-station` chạy trụ
@@ -57,6 +60,8 @@ export const MAX_DRIVER_PASSWORD_LENGTH = 128;
 /** Tài khoản dashboard mẫu của seed.sql (T128), dùng chung một mật khẩu DEMO_STAFF_PASSWORD. */
 export const ADMIN_DEMO_EMAIL = 'admin.demo@powerme.test';
 export const STAFF_DEMO_EMAIL = 'staff.demo@powerme.test';
+/** T209 (BR-P58): one Operator account per site; this one works on HCM-ONB-FPT-01 (seed-app.sql). */
+export const STAFF_ONBOARD_DEMO_EMAIL = 'staff.onboard.demo@powerme.test';
 
 /**
  * Mật khẩu trụ demo từ môi trường. Tên cũ DEMO_PILLAR_PASSWORD vẫn được đọc khi tên mới trống,
@@ -140,7 +145,7 @@ export async function seedDemo(client, password, log = () => {}) {
 }
 
 /**
- * BE-27: nạp seed-app.sql rồi (nếu có `driverPassword`) đặt mật khẩu cho tài xế mẫu. Cần seed.sql đã
+ * BE-27/T232: nạp seed-app.sql và seed-history.sql, rồi đặt mật khẩu nếu có `driverPassword`. Cần seed.sql đã
  * chạy (operator mẫu). `hash` để test tiêm hàm băm; mặc định là hàm của CSMS đã build.
  * Trả số dòng sau seed (để log và kiểm không nhân đôi).
  */
@@ -152,18 +157,17 @@ export async function seedApp(client, driverPassword, log = () => {}, hash = und
     throw new Error('chưa có operator mẫu 0312345678 — chạy seed.sql trước');
 
   await client.query(readFileSync(SEED_APP_SQL, 'utf8'));
+  await client.query(readFileSync(SEED_HISTORY_SQL, 'utf8'));
   if (driverPassword) {
     const hasher = hash ?? (await loadHasher());
     // Một hash (một salt) cho cả ba: cùng mật khẩu, tài khoản mẫu, không cần salt riêng.
     const passwordHash = await hasher(driverPassword);
-    const upd = await client.query(
+    await client.query(
       `UPDATE users SET password_hash = $1, updated_at = now()
         WHERE email = ANY($2::text[]) AND role = 'driver'`,
-      [passwordHash, APP_DRIVER_EMAILS],
+      [passwordHash, [...APP_DRIVER_EMAILS, HISTORY_DRIVER_EMAIL]],
     );
-    log(
-      `đã đặt mật khẩu cho ${upd.rowCount}/${APP_DRIVER_EMAILS.length} tài xế mẫu (DEMO_DRIVER_PASSWORD)`,
-    );
+    log('đã đặt mật khẩu cho các tài xế mẫu và tài khoản lịch sử (DEMO_DRIVER_PASSWORD)');
   } else {
     log(
       'CẢNH BÁO: DEMO_DRIVER_PASSWORD trống — tài xế mẫu app.ds0x@powerme.test chưa có mật khẩu, ' +
@@ -187,6 +191,38 @@ export async function seedApp(client, driverPassword, log = () => {}, hash = und
   return rows[0];
 }
 
+/** Chỉ thêm tài khoản Operator cho trạm mẫu chưa có người quản lý. */
+export async function seedSiteStaff(client, log = () => {}, passwordHash = null) {
+  const { rowCount } = await client.query(
+    `
+    WITH candidates AS (
+      SELECT s.id AS site_id, s.operator_id, s.site_name,
+             CASE s.site_code
+               WHEN 'HCM-DEMO-01' THEN $2::text
+               WHEN 'HCM-ONB-FPT-01' THEN $3::text
+               ELSE 'staff.' || lower(s.site_code) || '@powerme.test'
+             END AS email
+      FROM sites s JOIN operators o ON o.id = s.operator_id
+      WHERE o.tax_code = '0312345678'
+        AND s.site_code ~ '^(HCM-DEMO-01|HCM-APP-[A-Z0-9]+-[0-9]+|(HCM|DN|CT)-ONB-FPT-01)$'
+        AND NOT EXISTS (SELECT 1 FROM operator_staff os WHERE os.site_id = s.id)
+    ), created AS (
+      INSERT INTO users (email, full_name, role, account_status, password_hash)
+      SELECT email, left('Quản lý ' || site_name, 100), 'operator_staff', 'active', $1
+      FROM candidates
+      ON CONFLICT (email) DO NOTHING
+      RETURNING id, email
+    )
+    INSERT INTO operator_staff (user_id, operator_id, staff_role, site_id)
+    SELECT u.id, s.operator_id, 'manager', s.site_id
+    FROM created u JOIN candidates s USING (email)
+  `,
+    [passwordHash, STAFF_DEMO_EMAIL, STAFF_ONBOARD_DEMO_EMAIL],
+  );
+  log(`đã tạo ${rowCount} tài khoản Operator theo trạm mẫu`);
+  return rowCount;
+}
+
 /**
  * T128: đặt mật khẩu dashboard cho admin/staff mẫu của seed.sql. Cần seed.sql đã chạy. Chỉ ghi dòng có
  * đúng role VÀ dòng admins / operator_staff đi kèm (StaffAccounts.login đòi cả hai). `hash` để test
@@ -195,7 +231,7 @@ export async function seedApp(client, driverPassword, log = () => {}, hash = und
 export async function seedStaff(client, staffPassword, log = () => {}, hash = undefined) {
   const bad = checkStaffPassword(staffPassword);
   if (bad) throw new Error(bad);
-  const emails = `${ADMIN_DEMO_EMAIL}, ${STAFF_DEMO_EMAIL}`;
+  const emails = `${ADMIN_DEMO_EMAIL}, ${STAFF_DEMO_EMAIL}, ${STAFF_ONBOARD_DEMO_EMAIL} và các Operator theo trạm mẫu`;
   if (!staffPassword) {
     log(
       `CẢNH BÁO: DEMO_STAFF_PASSWORD trống — ${emails} chưa có mật khẩu, không đăng nhập dashboard ` +
@@ -204,18 +240,27 @@ export async function seedStaff(client, staffPassword, log = () => {}, hash = un
     return 0;
   }
   const hasher = hash ?? (await loadHasher());
-  // Một hash (một salt) cho cả hai: cùng mật khẩu, tài khoản mẫu.
+  // Các tài khoản dashboard mẫu dùng chung mật khẩu từ biến môi trường.
   const passwordHash = await hasher(staffPassword);
   const upd = await client.query(
     `UPDATE users u SET password_hash = $1, updated_at = now()
       WHERE (u.email = $2 AND u.role = 'admin'
              AND EXISTS (SELECT 1 FROM admins a WHERE a.user_id = u.id))
-         OR (u.email = $3 AND u.role = 'operator_staff'
-             AND EXISTS (SELECT 1 FROM operator_staff s WHERE s.user_id = u.id))`,
-    [passwordHash, ADMIN_DEMO_EMAIL, STAFF_DEMO_EMAIL],
+         OR (u.role = 'operator_staff' AND EXISTS (
+               SELECT 1 FROM operator_staff os
+               LEFT JOIN sites s ON s.id = os.site_id
+               JOIN operators o ON o.id = os.operator_id
+               WHERE os.user_id = u.id AND (
+                 u.email IN ($3, $4)
+                 OR (o.tax_code = '0312345678'
+                     AND s.site_code ~ '^(HCM-APP-[A-Z0-9]+-[0-9]+|(DN|CT)-ONB-FPT-01)$'
+                     AND u.email = 'staff.' || lower(s.site_code) || '@powerme.test')
+               )
+             ))`,
+    [passwordHash, ADMIN_DEMO_EMAIL, STAFF_DEMO_EMAIL, STAFF_ONBOARD_DEMO_EMAIL],
   );
   log(
-    `đã đặt mật khẩu dashboard cho ${upd.rowCount}/2 tài khoản mẫu (${emails}; DEMO_STAFF_PASSWORD)`,
+    `đã đặt mật khẩu dashboard cho ${upd.rowCount} tài khoản mẫu (${emails}; DEMO_STAFF_PASSWORD)`,
   );
   return upd.rowCount;
 }
@@ -249,15 +294,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.error('[seed-demo] Thiếu DATABASE_URL');
     process.exit(2);
   }
-  const bad = checkPassword(demoPassword());
-  if (bad) {
-    console.error(`[seed-demo] ${bad}`);
+  const args = process.argv.slice(2);
+  const siteStaffOnly = args.includes('--site-staff-only');
+  const withApp = !siteStaffOnly && !args.includes('--no-app');
+  if (args.length > 1 || args.some((arg) => arg !== '--no-app' && arg !== '--site-staff-only')) {
+    console.error('[seed-demo] Chỉ nhận một trong hai tham số --no-app hoặc --site-staff-only');
     process.exit(2);
   }
-  const withApp = !process.argv.slice(2).includes('--no-app');
-  const unknown = process.argv.slice(2).filter((a) => a !== '--no-app');
-  if (unknown.length) {
-    console.error(`[seed-demo] tham số lạ: ${unknown.join(' ')} (chỉ nhận --no-app)`);
+  const bad = siteStaffOnly ? null : checkPassword(demoPassword());
+  if (bad) {
+    console.error(`[seed-demo] ${bad}`);
     process.exit(2);
   }
   const driverPassword = process.env.DEMO_DRIVER_PASSWORD || '';
@@ -267,7 +313,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     process.exit(2);
   }
   const staffPassword = process.env.DEMO_STAFF_PASSWORD || '';
-  const badStaff = checkStaffPassword(staffPassword);
+  const badStaff =
+    siteStaffOnly && !staffPassword
+      ? 'Thiếu DEMO_STAFF_PASSWORD để tạo tài khoản Operator mới'
+      : checkStaffPassword(staffPassword);
   if (badStaff) {
     console.error(`[seed-demo] ${badStaff}`);
     process.exit(2);
@@ -277,11 +326,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     await client.connect();
     const log = (m) => console.log(`[seed-demo] ${m}`);
-    await seedDemo(client, demoPassword(), log);
-    await seedStaff(client, staffPassword, log);
-    if (withApp) {
-      await seedApp(client, driverPassword, log);
-      await seedOnlineStation(client, demoPassword(), log);
+    if (siteStaffOnly) {
+      await seedSiteStaff(client, log, await (await loadHasher())(staffPassword));
+    } else {
+      await seedDemo(client, demoPassword(), log);
+      if (withApp) {
+        await seedApp(client, driverPassword, log);
+        await seedOnlineStation(client, demoPassword(), log);
+        await seedSiteStaff(client, log);
+      }
+      await seedStaff(client, staffPassword, log);
     }
   } catch (err) {
     console.error(`[seed-demo] LỖI: ${err instanceof Error ? err.message : String(err)}`);

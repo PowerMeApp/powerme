@@ -69,6 +69,7 @@ const pending: WaitingFaultReport = {
   last_reported_at: '2026-11-13T02:00:00Z',
   expires_at: '2026-11-13T04:00:00Z',
   latest_description: 'Cắm súng vào xe không nhận',
+  latest_report_id: '12',
 };
 const RESET = 'POST /api/operator/v1/faults/7/reset';
 const list = (...faults: OperatorFault[]) => ({
@@ -80,10 +81,8 @@ function pagedCsms(items: OperatorFault[], total: () => number) {
   const seen = fakeCsms({});
   const record = globalThis.fetch as unknown as (r: Request) => Promise<Response>;
   globalThis.fetch = (async (r: Request) => {
-    await record(r);
-    // Only the fault list; anything else (the menu's summary) is not served.
-    if (!new URL(r.url).pathname.endsWith('/operator/v1/faults'))
-      return new Response(JSON.stringify({ error: 'not_found' }), { status: 404 });
+    const response = await record(r);
+    if (!new URL(r.url).pathname.endsWith('/operator/v1/faults')) return response;
     const page = Number(new URL(r.url).searchParams.get('page') ?? 1);
     return new Response(JSON.stringify({ items, total: total(), page, page_size: 10 }), {
       status: 200,
@@ -323,7 +322,11 @@ describe('Cảnh báo sự cố (màn 21)', () => {
   });
 
   it('one table area: switch Sự cố ↔ Báo cáo chờ xác minh, open count only on Sự cố', async () => {
-    const seen = fakeCsms({ [LIST]: list(base, offline), [WAITING]: waiting(pending) });
+    const seen = fakeCsms({
+      [LIST]: list(base, offline),
+      [WAITING]: waiting(pending),
+      'POST /api/operator/v1/fault-reports/12/reject': { status: 200, body: { id: '12' } },
+    });
     const { user } = open();
     const views = within(await screen.findByRole('group', { name: 'Danh sách' }));
     const faults = views.getByRole('button', { name: /Sự cố/ });
@@ -348,7 +351,18 @@ describe('Cảnh báo sự cố (màn 21)', () => {
       'href',
       '/operator/charge-points/1',
     );
-    expect(within(row).queryByRole('button')).toBeNull();
+    await user.click(within(row).getByRole('button', { name: 'Từ chối' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Từ chối báo cáo này?' }));
+    expect(dialog.getByText('Cắm súng vào xe không nhận')).toBeVisible();
+    await user.click(dialog.getByRole('button', { name: 'Từ chối' }));
+    await waitFor(() =>
+      expect(seen).toContainEqual(
+        expect.objectContaining({
+          method: 'POST',
+          path: '/api/operator/v1/fault-reports/12/reject',
+        }),
+      ),
+    );
     expect(seen.find((r) => r.path === '/api/operator/v1/fault-reports')?.search).toBe(
       '?status=waiting&page=1&page_size=10',
     );

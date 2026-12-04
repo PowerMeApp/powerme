@@ -1,7 +1,7 @@
 @startuml SD-5a
 !include ../_style.iuml
-title SD-5a (Software level, CSMS) — Admin registers a Charge Point at a site, Operator staff activate it\nPrecondition: Admin / Operator staff logged in · System view: AD-8 · State: STM-3
-footer Owner: Trần Đức Ân (WP1) · v3.0 · 01/12/2026 · names = code on main cf2d124 (T172, PR #314) · left gate = Admin Console / Operator Dashboard over the REST API
+title SD-5a (Software level, CSMS) - Admin registers a Charge Point at a site, Operator staff activate it\nPrecondition: Admin / Operator staff logged in - System view: AD-8 - State: STM-3
+footer Owner: Tran Duc An (WP1) - v3.1 - 02/12/2026 - names = code on main e16713c (T172, PR #314, T173) - left gate = Admin Console / Operator Dashboard over the REST API
 
 participant "«component»\n<u>:ChargePointOnboardingService</u>" as POS
 participant "«component»\n<u>:ChargePointLifecyclePolicy</u>" as PLP
@@ -32,7 +32,7 @@ end
 POS -> PLP ++ : transition(registered, ONBOARD) : ChargePointLifecycle
 note right of PLP : STM-3 event #2 ACTIVATE\n(code event ONBOARD)
 PLP --> POS -- : awaiting_connection
-POS -> POS : connectors from the model (Unavailable),\nnext display code, generate credential,\nstore its scrypt hash
+POS -> POS : one connector per gun of the model\n(own type, rated kW, Unavailable),\nnext display code, generate credential,\nstore its scrypt hash
 hnote over POS : {chargePoint.lifecycle = awaiting_connection}
 [<-- POS -- : 201 {displayCode, ocppUrl, identity, password}
 note right of POS : the password is shown once (no-store);\nthe technician enters it on the\nCharge Point (SD-5b)

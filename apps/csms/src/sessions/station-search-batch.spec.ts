@@ -14,7 +14,7 @@ it.each(['name', 'distance'] as const)(
   async (sort) => {
     const query = jest
       .fn()
-      .mockResolvedValueOnce({ rows: [{ connector_type: 'ccs2', is_vinfast: false }] })
+      .mockResolvedValueOnce({ rows: [{ model_id: '1' }] })
       .mockResolvedValueOnce({
         rows: [{ items: [{ operator_id: '1', connectors: [{ connector_id: '2' }] }], total: 1 }],
       });

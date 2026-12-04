@@ -9,7 +9,14 @@ import { RfidProtection } from '../../components/RfidProtection';
  * commands come with Trí's `/metrics` and `/commands` routes; no placeholder until then (D36).
  */
 import { Anchor, Button, Card, Group, Loader, SimpleGrid, Table, Text, Title } from '@mantine/core';
-import { IconAdjustments, IconBolt, IconInfoCircle, IconKey } from '@tabler/icons-react';
+import {
+  IconAdjustments,
+  IconBolt,
+  IconInfoCircle,
+  IconKey,
+  IconPlayerPause,
+  IconPlayerPlay,
+} from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import type { RemoteCommandRow } from '@powerme/shared';
@@ -23,6 +30,7 @@ import {
 import { useAppSelector } from '../../core/store/store';
 import { FaultTable } from '../../features/alerts/FaultTable';
 import { ActivateDialog } from '../../features/chargePoints/ActivateDialog';
+import { LifecycleDialog } from '../../features/chargePoints/LifecycleDialog';
 import { SpecsDialog } from '../../features/chargePoints/SpecsDialog';
 import {
   ago,
@@ -76,6 +84,8 @@ export function ChargePointDetailPage() {
   const [days, setDays] = useState(7);
   const [activating, setActivating] = useState(false);
   const [editing, setEditing] = useState(false);
+  // T177: confirm dialog for "Tạm ngừng" / "Hoạt động lại".
+  const [toggling, setToggling] = useState(false);
   // QA-23: chỉ quản lý của đơn vị sửa thông số trụ (CSMS kiểm lại, kỹ thuật viên nhận 403).
   const manager = useAppSelector((s) => s.auth.user?.staff_role === 'manager');
   const { data, error, isLoading } = useOperatorChargePointQuery(id, {
@@ -98,6 +108,9 @@ export function ChargePointDetailPage() {
   }
 
   const canEdit = manager && data.lifecycle !== 'decommissioned';
+  // T177 (STM-3 #4 / #5): any staff of the site; the CSMS checks the state again.
+  const toggle =
+    data.lifecycle === 'in_service' ? 'disable' : data.lifecycle === 'disabled' ? 'enable' : null;
   const offline = !data.is_online || data.connectors.some((c) => c.status_quality === 'offline');
   const [onlineLabel, onlineTone] = onlineBadge(offline);
   const info: [string, string][] = [
@@ -131,7 +144,7 @@ export function ChargePointDetailPage() {
           </>
         }
         actions={
-          canEdit || data.lifecycle === 'awaiting_connection' ? (
+          canEdit || toggle || data.lifecycle === 'awaiting_connection' ? (
             <>
               {canEdit && (
                 <Button
@@ -150,11 +163,35 @@ export function ChargePointDetailPage() {
                   Cấp lại mật khẩu
                 </Button>
               )}
+              {toggle && (
+                <Button
+                  variant={toggle === 'disable' ? 'default' : 'filled'}
+                  color={toggle === 'disable' ? 'danger' : undefined}
+                  leftSection={
+                    toggle === 'disable' ? (
+                      <IconPlayerPause size={16} aria-hidden="true" />
+                    ) : (
+                      <IconPlayerPlay size={16} aria-hidden="true" />
+                    )
+                  }
+                  onClick={() => setToggling(true)}
+                >
+                  {toggle === 'disable' ? 'Tạm ngừng' : 'Hoạt động lại'}
+                </Button>
+              )}
             </>
           ) : undefined
         }
       />
       {editing && <SpecsDialog cp={data} onClose={() => setEditing(false)} />}
+      {toggling && toggle && (
+        <LifecycleDialog
+          chargePointId={data.id}
+          label={data.display_code ?? data.serial_number}
+          action={toggle}
+          onClose={() => setToggling(false)}
+        />
+      )}
       {activating && (
         <ActivateDialog
           chargePointId={data.id}

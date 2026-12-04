@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import type { Db } from '../db/db.module.js';
 import { chargeTransaction } from '../sessions/charge-sql.js';
 import { AuthError } from '../users/auth.js';
+import { lockFreeVendTags } from './admin-free-vend-tag.js';
 import { DEFAULT_PAGE_SIZE, intParam, MAX_PAGE, MAX_PAGE_SIZE } from './operator-faults.js';
 
 type CardKind = 'online' | 'free_vend';
@@ -117,6 +118,13 @@ export async function runRfidRoute(
     try {
       const card = await chargeTransaction(db, async (client) => {
         await requireDriver(client, driverId ?? null);
+        // T196: a card equal to a charge point's free-vend tag would win over the tag in
+        // classifyIdTag, so the tag would silently stop meaning free vend. Same lock as the tag route.
+        await lockFreeVendTags(client);
+        const tagged = await client.query('SELECT 1 FROM charge_points WHERE free_vend_tag=$1', [
+          identifier,
+        ]);
+        if (tagged.rowCount) throw new AuthError(409, 'card_conflicts_with_free_vend_tag');
         const row = (
           await client.query<{ id: string }>(
             `INSERT INTO rfid_cards(card_identifier,card_kind,driver_id,status)

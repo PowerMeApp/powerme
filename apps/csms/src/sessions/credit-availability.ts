@@ -4,6 +4,7 @@ export function heldCreditSql(driver: string, ownSession = 'NULL', ownIntent = '
     WHERE q.driver_id=${driver} AND q.id IS DISTINCT FROM ${ownIntent}::bigint
       AND (${ownSession}::bigint IS NULL OR q.session_id IS DISTINCT FROM ${ownSession}::bigint)
       AND q.state NOT IN ('rejected','settled','released')),0)
+    + (SELECT count(*)*20000 FROM reservations b WHERE b.driver_id=${driver} AND b.status='active')
     + coalesce((SELECT sum(h.amount_vnd) FROM rfid_credit_holds h
       JOIN credit_accounts ca ON ca.id=h.credit_account_id WHERE ca.driver_id=${driver}
       AND h.session_id IS DISTINCT FROM ${ownSession}::bigint AND h.state='held'),0))`;

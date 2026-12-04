@@ -29,6 +29,7 @@ import {
   verifyChargePointPassword,
 } from '../src/stations/charge-point-credential.js';
 import { ChargePointOnboardingService } from '../src/stations/charge-point-onboarding.service.js';
+import { assignStaffSites } from './helpers/staff-sites.js';
 import { resetAndMigrate } from './helpers/apply-migrations.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
@@ -114,6 +115,10 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
         staffRole,
       ]);
 
+    // T209 (BR-P58): one account per site. The technician is the account of HCM-BE44-A, where the
+    // charge points are registered; the manager gets another site of Operator A.
+    await q('UPDATE operator_staff SET site_id=$2 WHERE user_id=$1', [ids['techa'], ids['siteA']]);
+    await assignStaffSites(db.$client);
     const config: CsmsConfig = {
       ...loadConfig({ DATABASE_URL }),
       ocppPort: 0,
@@ -306,7 +311,7 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
     expect(cp.h).toMatch(/^scrypt\$/);
     expect(cp.h).not.toContain(password);
 
-    const again = await call('POST', activate(cpId), tokens['staffa'], {});
+    const again = await call('POST', activate(cpId), tokens['techa'], {});
     expect(again.status).toBe(409);
     expect(again.body.error).toBe('already_onboarded');
     expect(again.text).not.toContain(password);
@@ -376,6 +381,9 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
     expect([other.status, other.body.error]).toEqual([404, 'charge_point_not_found']);
     const missing = await call('POST', credentialPath('999999'), tokens['staffa'], {});
     expect([missing.status, missing.body.error]).toEqual([404, 'charge_point_not_found']);
+    // T209 (BR-P58): the manager of another site of the same Operator does not see it either.
+    const sibling = await call('POST', credentialPath(cpId), tokens['staffa'], {});
+    expect([sibling.status, sibling.body.error]).toEqual([404, 'charge_point_not_found']);
     expect((await call('POST', credentialPath(cpId), tokens['staffa'], { x: 1 })).status).toBe(400);
     expect((await call('POST', `${credentialPath(cpId)}?x=1`, tokens['staffa'], {})).status).toBe(
       400,
@@ -404,7 +412,7 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
     await q(`UPDATE charge_points SET lifecycle='in_service', updated_at=now() WHERE id=$1`, [
       cpId,
     ]);
-    const busy = await call('POST', credentialPath(cpId), tokens['staffa'], {});
+    const busy = await call('POST', credentialPath(cpId), tokens['techa'], {});
     expect([busy.status, busy.body.error]).toEqual([409, 'not_awaiting_connection']);
     expect(busy.text).not.toContain(reissued);
   });
@@ -415,7 +423,7 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
     expect(logs.join('\n')).not.toContain(password);
     expect(logs.join('\n')).not.toContain(reissued);
   });
-  it('T172 assigns a legacy registered serial once; two technicians activating it get one credential', async () => {
+  it('T172 assigns a legacy registered serial once; two activations at once get one credential', async () => {
     await q(
       "INSERT INTO charge_points(serial_number,lifecycle) VALUES('T172-LEGACY','registered')",
     );
@@ -427,7 +435,8 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
     expect(assigned.status).toBe(201);
     const path = activate(assigned.body.id);
     const replies = await Promise.all(
-      ['staffa', 'techa'].map((who) => call('POST', path, tokens[who], {})),
+      // T209: one account per site, so the site's account sends both requests at once.
+      ['techa', 'techa'].map((who) => call('POST', path, tokens[who], {})),
     );
     expect(replies.map((x) => x.status).sort()).toEqual([201, 409]);
     expect(replies.filter((x) => x.body.password)).toHaveLength(1);

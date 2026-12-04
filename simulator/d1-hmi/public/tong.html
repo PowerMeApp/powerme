@@ -14,7 +14,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Trụ giả lập D1</title>
+    <title>Trụ giả lập</title>
     <link rel="stylesheet" href="static/bevel-tokens.css" />
     <style>
       body {
@@ -27,7 +27,6 @@
       /* Đầu trang: thẻ Graphite có ánh teal/gold rất nhạt ở hai góc, hairline */
       .hero {
         margin-top: var(--s3);
-        padding: var(--s5) var(--s5) var(--s4);
         border-radius: var(--r-card);
         background: var(--hero-sky);
         box-shadow:
@@ -35,23 +34,9 @@
           0 0 0 1px var(--hairline),
           var(--shadow-soft);
       }
-      .hero .kicker {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        margin: 0 0 14px;
-        font-size: 0.8125rem;
-        font-weight: 550;
-        letter-spacing: 0.04em;
-        text-transform: uppercase;
-        color: var(--pm-gold);
-      }
-      :root[data-theme='light'] .hero .kicker {
-        color: #7a6418;
-      }
       .hero h1 {
         margin: 0;
-        font-size: clamp(2rem, 3.6vw, 3rem);
+        font-size: clamp(2.5rem, 6vw, 5rem);
         line-height: 1.05;
         letter-spacing: -0.03em;
       }
@@ -68,12 +53,6 @@
         font-size: 0.875rem;
         font-weight: 500;
         overflow-wrap: anywhere;
-      }
-      .sec-label {
-        margin: var(--s6) 0 var(--s3);
-        font-size: 1.25rem;
-        line-height: 1.2;
-        letter-spacing: -0.02em;
       }
       /* QA-20: trụ nhóm theo trạm (tên trạm = phần trước " · " trong tên trụ CSMS gửi) */
       main {
@@ -110,7 +89,7 @@
       }
       .site-cps {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(min(100%, 34rem), 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 32rem), 1fr));
         gap: var(--s4);
         padding: 7px;
       }
@@ -261,70 +240,6 @@
         display: none;
       }
       /* QA-12: form "Thêm trụ đã onboard" — thẻ Graphite như .cp, ô nhập lõm như .gun */
-      .add {
-        margin-top: var(--s4);
-        background: var(--pm-graphite);
-        border-radius: var(--r-card);
-        padding: var(--s4);
-        box-shadow:
-          var(--inset-hi),
-          0 0 0 1px var(--hairline),
-          var(--shadow-soft);
-      }
-      .add summary {
-        cursor: pointer;
-        font-weight: 600;
-        font-size: 1.125rem;
-        letter-spacing: -0.01em;
-      }
-      .add .lead {
-        color: var(--gray);
-        font-size: 0.875rem;
-        line-height: 1.5;
-        margin: var(--s2) 0 var(--s3);
-        max-width: 90ch;
-      }
-      .add form {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
-        gap: 14px 18px;
-      }
-      .add label {
-        display: grid;
-        gap: 6px;
-        font-size: 0.8125rem;
-        color: var(--gray);
-        min-width: 0;
-      }
-      .add label.wide {
-        grid-column: 1 / -1;
-      }
-      .add input {
-        font: inherit;
-        font-size: 0.9375rem;
-        color: var(--ink);
-        background: var(--pm-well);
-        border: 0;
-        border-radius: var(--r-input);
-        box-shadow: inset 0 0 0 1px var(--hairline-strong);
-        padding: 11px 14px;
-        min-width: 0;
-      }
-      .add input.mono {
-        font-family: var(--mono);
-        font-size: 0.875rem;
-      }
-      .add input:focus-visible {
-        outline: none;
-        box-shadow: var(--focus-ring);
-      }
-      .add .row {
-        grid-column: 1 / -1;
-        display: flex;
-        align-items: center;
-        gap: var(--s2);
-        flex-wrap: wrap;
-      }
       .btn {
         font: inherit;
         font-weight: 600;
@@ -348,13 +263,6 @@
       .btn:focus-visible {
         outline: none;
         box-shadow: var(--focus-ring);
-      }
-      #addMsg {
-        font-size: 0.875rem;
-        color: var(--gray);
-      }
-      #addMsg.bad {
-        color: var(--alert);
       }
       /* QA-20: trụ vừa onboard — "đang chờ kết nối", nhập mật khẩu ngay trên thẻ */
       .cp.pending {
@@ -428,9 +336,6 @@
         .hero p {
           font-size: 0.9375rem;
         }
-        .sec-label {
-          margin-top: var(--s5);
-        }
         .cp {
           padding: 20px;
         }
@@ -441,75 +346,180 @@
           grid-template-columns: minmax(0, 1fr);
         }
       }
+      .hero {
+        display: grid;
+        grid-template-columns: 1fr minmax(260px, 1fr);
+        align-items: center;
+        gap: clamp(20px, 5vw, 80px);
+        padding: clamp(24px, 5vw, 64px);
+      }
+      .hero .hero-meta {
+        font-size: 0.875rem;
+      }
+      .fleet {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+        margin: 0;
+      }
+      .fleet div {
+        padding: 12px;
+        border-top: 2px solid var(--hairline);
+        min-width: 0;
+      }
+      .fleet dt {
+        color: var(--gray);
+        font-size: 0.875rem;
+      }
+      .fleet dd {
+        margin: 6px 0 0;
+        font: 700 clamp(1.65rem, 4vw, 3rem)/1 var(--mono);
+        color: var(--ink);
+      }
+      .fleet .online {
+        border-color: var(--net-online);
+      }
+      .fleet .waiting {
+        border-color: var(--pm-warning);
+      }
+      .directory-head {
+        display: flex;
+        align-items: end;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin: var(--s6) 0 var(--s3);
+      }
+      .directory-head h2 {
+        margin: 0;
+        font-size: clamp(1.5rem, 3vw, 2rem);
+      }
+      .directory-head label {
+        display: grid;
+        gap: 5px;
+        width: min(100%, 24rem);
+        color: var(--gray);
+      }
+      .directory-head :is(input, select) {
+        min-width: 0;
+        min-height: 44px;
+        padding: 0 12px;
+        border: 1px solid var(--hairline);
+        border-radius: 10px;
+        background: var(--pm-graphite);
+        color: var(--ink);
+        font: inherit;
+      }
+      .directory-head :is(input, select):focus-visible {
+        outline: 2px solid var(--pm-teal);
+        outline-offset: 2px;
+      }
+      .directory-filters {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .directory-filters label:first-child {
+        width: min(100%, 23rem);
+      }
+      .directory-filters label:last-child {
+        width: auto;
+        min-width: 10rem;
+      }
+      .site-head {
+        border-bottom: 1px solid var(--hairline);
+        padding-bottom: 14px;
+      }
+      .site .cp {
+        box-shadow: var(--inset-hi);
+        border: 1px solid var(--hairline-strong);
+      }
+      .site .cp.pending {
+        border-color: var(--pm-warning);
+      }
+      .site {
+        padding: clamp(16px, 3vw, 30px);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-card);
+      }
+      .site-head h3 {
+        font-size: clamp(1.25rem, 2.5vw, 1.75rem);
+      }
+      .site[hidden],
+      .site-cps > div[hidden] {
+        display: none;
+      }
+      .directory-empty {
+        color: var(--gray);
+        padding-block: 20px;
+      }
+      @media (max-width: 680px) {
+        .hero {
+          grid-template-columns: 1fr;
+        }
+        .fleet div {
+          padding: 10px 0;
+        }
+      }
     </style>
   </head>
   <body>
-    <nav class="bv-nav" aria-label="Trụ giả lập D1">
+    <nav class="bv-nav" aria-label="Trụ giả lập">
       <span class="bv-brand"
-        ><span class="bv-mark" aria-hidden="true"></span>PowerMe · Trụ giả lập D1</span
+        ><img
+          class="bv-mark"
+          src="static/powerme-master-icon.png"
+          alt=""
+          width="28"
+          height="28"
+        />PowerMe · Trụ giả lập</span
       >
       <span class="bv-spacer"></span>
       <span class="bv-badge" id="count" style="--c: var(--pm-teal)">...</span>
     </nav>
     <div class="wrap">
       <header class="hero">
-        <p class="kicker">Công cụ kiểm thử · OCPP 1.6J</p>
-        <h1>Trụ sạc giả lập D1</h1>
-        <p>
-          CSMS <span id="csms">...</span> · onboard trụ ở màn 19 thì trụ hiện ngay dưới trạm của nó,
-          "đang chờ kết nối": chỉ cần nhập mật khẩu trụ rồi bấm Kết nối. Bấm "Mở trang trụ" để xem
-          phiên sạc, kWh, nhật ký OCPP và bảng điều khiển của từng trụ
-        </p>
+        <div>
+          <h1>Trụ giả lập</h1>
+          <p class="hero-meta">CSMS <span id="csms">…</span></p>
+        </div>
+        <dl class="fleet" aria-label="Tổng quan kết nối">
+          <div>
+            <dt>Tổng số trụ</dt>
+            <dd id="fleetTotal">—</dd>
+          </div>
+          <div class="online">
+            <dt>Online</dt>
+            <dd id="fleetOnline">—</dd>
+          </div>
+          <div class="waiting">
+            <dt>Chờ kết nối</dt>
+            <dd id="fleetWaiting">—</dd>
+          </div>
+        </dl>
       </header>
       <div id="err" hidden></div>
-      <details class="add" id="add">
-        <summary>+ Thêm trụ thủ công (khi trụ không tự hiện sau màn 19)</summary>
-        <p class="lead">
-          Admin khai serial (màn 29) → người vận hành onboard trụ vào trạm (màn 19). Dashboard hiện
-          <b>Địa chỉ kết nối</b>, <b>Tên đăng nhập</b>, <b>Mật khẩu</b> một lần — dán vào đây, trụ
-          nối CSMS <span class="csms-inline">...</span> ngay. Cấu hình phải khớp số súng và kW đã
-          khai trên dashboard, dạng <code>dc120:120/60</code> (DC 120 kW, súng 1 120 kW, súng 2 60
-          kW) hoặc <code>ac22:22</code> (AC một súng).
-        </p>
-        <form id="addForm" autocomplete="off">
-          <label class="wide"
-            >Địa chỉ kết nối (dán nguyên dòng, tự điền tên đăng nhập)
-            <input id="fUrl" class="mono" placeholder="wss://…/ocpp/DEMO01" spellcheck="false"
+      <div class="directory-head">
+        <h2>Trụ theo trạm</h2>
+        <div class="directory-filters">
+          <label
+            >Tìm trạm hoặc trụ
+            <input id="stationSearch" type="search" placeholder="Tên trạm, mã trụ hoặc serial"
           /></label>
           <label
-            >Tên đăng nhập của trụ *
-            <input id="fUser" class="mono" required maxlength="48" spellcheck="false"
-          /></label>
-          <label
-            >Mật khẩu *
-            <input
-              id="fPw"
-              class="mono"
-              type="password"
-              required
-              maxlength="128"
-              autocomplete="new-password"
-          /></label>
-          <label
-            >Cấu hình *
-            <input id="fSpec" class="mono" required placeholder="dc120:120/60" spellcheck="false"
-          /></label>
-          <label
-            >Mã trên trụ (tuỳ chọn)
-            <input id="fCode" class="mono" maxlength="160" placeholder="PM-DEMO-HCM-1105"
-          /></label>
-          <label
-            >Tên hiển thị (tuỳ chọn)
-            <input id="fName" maxlength="160" placeholder="PowerMe Metro Lang Dai hoc · DC 120 kW"
-          /></label>
-          <label>Địa chỉ trạm (tuỳ chọn) <input id="fAddr" maxlength="160" /></label>
-          <div class="row">
-            <button class="btn" id="addBtn" type="submit">Thêm và nối CSMS</button>
-            <span id="addMsg" role="status"></span>
-          </div>
-        </form>
-      </details>
-      <h2 class="sec-label">Trụ theo trạm</h2>
+            >Trạng thái
+            <select id="stationStatus">
+              <option value="">Tất cả</option>
+              <option value="online">Online</option>
+              <option value="pending">Chờ kết nối</option>
+              <option value="offline">Mất kết nối</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <p class="directory-empty" id="searchEmpty" role="status" hidden>
+        Không tìm thấy trạm hoặc trụ phù hợp.
+      </p>
       <main id="list"></main>
     </div>
     <footer class="bv-foot">Mô phỏng — hành vi chưa xác nhận bằng firmware Ruihua</footer>
@@ -617,11 +627,42 @@
       function trimTo(parent, n) {
         while (parent.children.length > n) parent.lastElementChild.remove();
       }
+      const searchKey = (value) =>
+        String(value ?? '')
+          .normalize('NFD')
+          .replace(/\p{M}/gu, '')
+          .toLowerCase()
+          .replace(/đ/g, 'd')
+          .trim();
+
+      function filterDirectory() {
+        const query = searchKey($('stationSearch').value);
+        const status = $('stationStatus').value;
+        let visible = 0;
+        for (const section of $('list').children) {
+          const siteMatches = searchKey(section.dataset.site).includes(query);
+          let any = false;
+          for (const cell of section.lastElementChild.children) {
+            cell.hidden =
+              (!siteMatches && !cell.dataset.search.includes(query)) ||
+              (!!status && cell.dataset.status !== status);
+            any ||= !cell.hidden;
+          }
+          section.hidden = !any;
+          if (any) visible++;
+        }
+        $('searchEmpty').hidden = (!query && !status) || visible > 0;
+      }
+      $('stationSearch').addEventListener('input', filterDirectory);
+      $('stationStatus').addEventListener('change', filterDirectory);
+
       function render(d) {
         $('err').hidden = true;
         $('csms').textContent = d.csmsUrl;
-        for (const el of document.querySelectorAll('.csms-inline')) el.textContent = d.csmsUrl;
         $('count').textContent = `${d.stations.length} trụ`;
+        $('fleetTotal').textContent = d.stations.length;
+        $('fleetOnline').textContent = d.stations.filter((st) => st.net.state === 'online').length;
+        $('fleetWaiting').textContent = d.stations.filter((st) => st.pending).length;
         const groups = new Map();
         for (const st of d.stations) {
           const key = siteOf(st);
@@ -659,6 +700,8 @@
               el = document.createElement('div');
               el.dataset.cp = st.cpId;
             }
+            el.dataset.status = st.pending ? 'pending' : st.net.state;
+            el.dataset.search = searchKey([st.cpId, st.displayCode, st.name, st.address].join(' '));
             place(box, el, i);
             const html = card(st);
             if (el._html !== html) el.innerHTML = el._html = html;
@@ -666,8 +709,9 @@
           trimTo(box, g.list.length);
         });
         trimTo(list, ordered.length);
+        filterDirectory();
       }
-      // QA-12: thêm / gỡ trụ đã onboard. Mật khẩu chỉ đi trong thân POST, xoá khỏi ô sau khi gửi.
+      // Kích hoạt hoặc gỡ trụ đã đăng ký.
       async function postJson(method, url, body) {
         const r = await fetch(url, {
           method,
@@ -677,39 +721,6 @@
         const data = await r.json().catch(() => ({ ok: false, message: `HTTP ${r.status}` }));
         return { ok: r.ok && data.ok, message: data.message || `HTTP ${r.status}` };
       }
-      $('fUrl').addEventListener('input', () => {
-        try {
-          const last = new URL($('fUrl').value.trim()).pathname.split('/').filter(Boolean).at(-1);
-          if (last && !$('fUser').value) $('fUser').value = decodeURIComponent(last);
-        } catch {
-          /* chưa phải URL đầy đủ */
-        }
-      });
-      if (location.hash === '#them') $('add').open = true; // link thẳng tới form
-      const msg = (text, bad) => {
-        $('addMsg').textContent = text;
-        $('addMsg').className = bad ? 'bad' : '';
-      };
-      $('addForm').addEventListener('submit', async (ev) => {
-        ev.preventDefault();
-        $('addBtn').disabled = true;
-        msg('Đang thêm...');
-        const res = await postJson('POST', 'api/stations', {
-          url: $('fUrl').value,
-          username: $('fUser').value,
-          password: $('fPw').value,
-          spec: $('fSpec').value,
-          code: $('fCode').value,
-          name: $('fName').value,
-          address: $('fAddr').value,
-        }).catch((e) => ({ ok: false, message: e.message }));
-        $('addBtn').disabled = false;
-        msg(res.message, !res.ok);
-        if (res.ok) {
-          $('addForm').reset();
-          $('fSpec').value = '';
-        } else $('fPw').value = '';
-      });
       $('list').addEventListener('click', async (ev) => {
         const id = ev.target?.dataset?.remove;
         if (!id) return;

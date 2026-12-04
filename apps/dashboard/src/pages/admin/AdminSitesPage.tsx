@@ -5,7 +5,8 @@
  * map) with an optional order of charge points by catalog model; "Thêm trụ" adds more. The CSMS
  * returns each new password once. T173: search by code, name or address, and paging; both run in
  * the browser on the list the CSMS returns (≤ 500 stations) until T171 adds `q` / `page`.
- * "Sửa" (T207) edits name, address, coordinates and the VinFast flag; the site code stays.
+ * "Sửa" (T207) edits name, address and coordinates; the site code stays.
+ * T210: column "Tài khoản Operator" (the site's one account, joined by site_id in the browser).
  */
 import { Button, Group, Loader, Table, VisuallyHidden } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
@@ -21,6 +22,7 @@ import {
   EditSiteDialog,
   ProvisionResultDialog,
 } from '../../features/sites/SiteDialogs';
+import { SiteAccountCell, type AccountOutcome } from '../../features/sites/OperatorAccount';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { FilterBar, SearchInput } from '../../ui/FilterBar';
 import { Notice } from '../../ui/Notice';
@@ -49,11 +51,11 @@ function SiteRow({
           {site.site_code}
         </Link>
       </Table.Td>
-      <Table.Td>
-        {site.site_name}
-        {site.vinfast_only && <div className="muted small">Chỉ xe VinFast</div>}
-      </Table.Td>
+      <Table.Td>{site.site_name}</Table.Td>
       <Table.Td>{site.address ?? dash}</Table.Td>
+      <Table.Td>
+        <SiteAccountCell siteId={site.site_id} />
+      </Table.Td>
       <Table.Td className="nowrap">
         <span title="Đang hoạt động / chờ kết nối / tổng">
           {site.in_service} / {site.awaiting_connection} / {site.charge_points}
@@ -82,16 +84,19 @@ export function AdminSitesPage() {
   const q = useDebounced(search.trim());
   const [page, setPage] = useState(1);
   const [dialog, setDialog] = useState<Dialog>(null);
-  const [result, setResult] = useState<ProvisionSiteResult | null>(null);
+  const [result, setResult] = useState<{
+    r: ProvisionSiteResult;
+    account?: AccountOutcome | undefined;
+  } | null>(null);
   const { data, error, isLoading } = useListAdminSitesQuery();
   const shown = useMemo(() => matchSites(data?.items ?? [], q), [data, q]);
   const pages = pageCount(shown.length, ADMIN_SITE_PAGE_SIZE);
   if (data && shown.length > 0 && page > pages) setPage(pages);
   const first = (page - 1) * ADMIN_SITE_PAGE_SIZE;
   const rows = shown.slice(first, first + ADMIN_SITE_PAGE_SIZE);
-  const done = (r: ProvisionSiteResult) => {
+  const done = (r: ProvisionSiteResult, account?: AccountOutcome) => {
     setDialog(null);
-    setResult(r);
+    setResult({ r, account });
   };
 
   return (
@@ -129,7 +134,7 @@ export function AdminSitesPage() {
         <EmptyState>{q ? 'Không có trạm nào khớp ô tìm kiếm.' : 'Chưa có trạm nào.'}</EmptyState>
       ) : (
         <DataTable
-          minWidth={1040}
+          minWidth={1200}
           footer={
             <Pager
               first={first + 1}
@@ -146,6 +151,7 @@ export function AdminSitesPage() {
               <Table.Th scope="col">Mã trạm</Table.Th>
               <Table.Th scope="col">Tên trạm</Table.Th>
               <Table.Th scope="col">Địa chỉ</Table.Th>
+              <Table.Th scope="col">Tài khoản Operator</Table.Th>
               <Table.Th scope="col">Số trụ (hoạt động / chờ kết nối / tổng)</Table.Th>
               <Table.Th scope="col">Model</Table.Th>
               <Table.Th scope="col">
@@ -178,7 +184,13 @@ export function AdminSitesPage() {
           onCancel={() => setDialog(null)}
         />
       )}
-      {result && <ProvisionResultDialog result={result} onClose={() => setResult(null)} />}
+      {result && (
+        <ProvisionResultDialog
+          result={result.r}
+          account={result.account}
+          onClose={() => setResult(null)}
+        />
+      )}
     </>
   );
 }

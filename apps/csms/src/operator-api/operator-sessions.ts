@@ -1,3 +1,4 @@
+import { collectionPage, filterSql } from '../sessions/session-query.js';
 /**
  * Operator session queues (FE-12, screen 23, UC-OPS-05, WF-03) behind RolesGuard `operator_staff`:
  *   GET  /api/operator/v1/sessions?queue=unattributed|review[&page=1..][&page_size=1..100]
@@ -5,6 +6,7 @@
  *   POST /api/operator/v1/sessions/{id}/assign    { driver_id, note }      (F-12, BR-P06/P08)
  *   POST /api/operator/v1/sessions/{id}/close     { reason, note }         (F-12)
  *   POST /api/operator/v1/sessions/{id}/resolve   { resolution, note }     (STM-1 #17)
+ *   GET  /api/operator/v1/sessions/{id}            chi tiết chỉ đọc + phân rã khung giờ (T221)
  *
  * A thin wrapper: all rules (operator scope, row lock, BR-P08 blockers, idempotency, settlement)
  * stay in Trí's services (BE-18 SessionReviewService, BE-24 UnattributedSessionService). The only
@@ -13,6 +15,9 @@
  * Lists are scoped to the token's Operator. Error codes and HTTP statuses are the console's.
  */
 import { FaultActionError } from '../console/fault-actions.js';
+import type { Db } from '../db/db.module.js';
+import { breakdownFields, loadSessionBreakdown } from '../sessions/session-breakdown.js';
+import { ITEM_SQL, toItem, type Row } from './admin-sessions.js';
 import { DECISION_DETAIL } from '../console/console.commands.js';
 import {
   SessionReviewError,
@@ -30,13 +35,16 @@ export interface SessionQueueDeps {
 }
 
 type Queue = 'unattributed' | 'review';
-type SessionAction = 'assign' | 'close' | 'resolve';
+type SessionAction = 'assign' | 'close' | 'resolve' | 'assignment-options';
 
 export type SessionRoute =
+  | { kind: 'general'; query: URLSearchParams }
   | { kind: 'list'; queue: Queue; page: number; pageSize: number }
-  | { kind: 'action'; id: number; action: SessionAction };
+  | { kind: 'action'; id: number; action: SessionAction }
+  | { kind: 'detail'; id: number };
 
-const SESSION_PATH = /^\/sessions(?:\/([1-9][0-9]{0,14})\/(assign|close|resolve))?$/;
+const SESSION_PATH =
+  /^\/sessions(?:\/([1-9][0-9]{0,14})\/(assign|close|resolve|assignment-options))?$/;
 /** Contract §2.4: page from 1, page_size 1–100 (default 50). */
 const DEFAULT_PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 100;
@@ -48,12 +56,30 @@ const QUEUE_CAP = 500;
 
 /** Matches `rest` (path after /api/operator/v1); null if it is not a session route. */
 export function matchSessionRoute(rest: string, query: URLSearchParams): SessionRoute | null {
+  const keys = [...query.keys()];
+  // T221: GET /sessions/{id}. Một đoạn không phải id hợp lệ → 400, không rơi xuống 404 route lạ.
+  const detail = /^\/sessions\/([^/]+)$/.exec(rest);
+  if (detail) {
+    if (!/^[1-9][0-9]{0,14}$/.test(detail[1]!) || keys.length > 0)
+      throw new FaultActionError(400, 'invalid_input', 'sessionId');
+    return { kind: 'detail', id: Number(detail[1]) };
+  }
   const m = SESSION_PATH.exec(rest);
   if (!m) return null;
-  const keys = [...query.keys()];
   if (m[1]) {
     if (keys.length > 0) throw new FaultActionError(400, 'invalid_input', 'query');
     return { kind: 'action', id: Number(m[1]), action: m[2] as SessionAction };
+  }
+  if (!query.has('queue')) {
+    collectionPage(query, [
+      'status',
+      'payment_mode',
+      'charge_point_id',
+      'connector_id',
+      'from',
+      'to',
+    ]);
+    return { kind: 'general', query };
   }
   if (
     keys.some((k) => !['queue', 'page', 'page_size'].includes(k)) ||
@@ -82,27 +108,81 @@ function intParam(raw: string | null, fallback: number): number {
   return /^[1-9][0-9]{0,5}$/.test(raw) ? Number(raw) : NaN;
 }
 
+/**
+ * T221 — chi tiết một phiên (chỉ đọc) của trạm mình: cùng điều kiện phạm vi với lockOperatorSession
+ * (operator + trạm của token, BR-P58) nhưng không khoá dòng. Phiên trạm khác hay không tồn tại đều
+ * 404, không lộ phiên có tồn tại hay không. Không lộ thêm thông tin tài xế so với list: bỏ `driver`,
+ * các lần sửa (số dư ví, email admin), điểm, trường hành động của admin.
+ */
+export async function getOperatorSession(db: Db, sessionId: number, principal: Principal) {
+  const row = (
+    await db.$client.query(`${ITEM_SQL} WHERE s.id = $1 AND st.operator_id = $2 AND st.id = $3`, [
+      sessionId,
+      principal.operatorId,
+      principal.siteId,
+    ])
+  ).rows[0] as Row | undefined;
+  if (!row) throw new FaultActionError(404, 'not_found', 'Không có phiên này');
+  const { driver: _driver, ...item } = toItem(row);
+  return {
+    ...item,
+    cp_started_at: row['cp_started_at'] as Date,
+    cp_stopped_at: (row['cp_stopped_at'] as Date | null) ?? null,
+    ...breakdownFields(await loadSessionBreakdown(db.$client, sessionId)),
+  };
+}
+
+export async function listOperatorSessions(db: Db, principal: Principal, query: URLSearchParams) {
+  const allowed = ['status', 'payment_mode', 'charge_point_id', 'connector_id', 'from', 'to'];
+  const { page, pageSize, filters } = collectionPage(query, allowed);
+  const params: unknown[] = [principal.operatorId, principal.siteId];
+  const where = filterSql(filters, params);
+  params.push(pageSize, (page - 1) * pageSize);
+  const { rows } = await db.$client.query(
+    `WITH filtered AS (${ITEM_SQL} WHERE st.operator_id=$1 AND st.id=$2
+      ${where.length ? 'AND ' + where.join(' AND ') : ''})
+     SELECT totals.total,p.* FROM (SELECT count(*)::text AS total FROM filtered) totals
+     LEFT JOIN LATERAL (SELECT * FROM filtered ORDER BY started_at DESC,id::bigint DESC
+       LIMIT $${params.length - 1} OFFSET $${params.length}) p ON true
+     ORDER BY p.started_at DESC,p.id::bigint DESC`,
+    params,
+  );
+  return {
+    items: rows
+      .filter((r) => r.id !== null)
+      .map((r) => {
+        const { driver: _driver, ...item } = toItem(r);
+        return item;
+      }),
+    total: Number(rows[0].total),
+    page,
+    page_size: pageSize,
+  };
+}
+
 /** `body` is the parsed JSON object for actions, undefined for the list. */
 export async function runSessionRoute(
-  route: SessionRoute,
+  route: Exclude<SessionRoute, { kind: 'detail' | 'general' }>,
   principal: Principal,
   deps: SessionQueueDeps,
   body?: Record<string, unknown>,
 ): Promise<unknown> {
   const operatorId = Number(principal.operatorId);
+  // T209 (BR-P58): the caller's one site; actions check it again in lockOperatorSession.
+  const siteId = Number(principal.siteId);
   const staffId = Number(principal.userId);
   return mapDecisionErrors(async () => {
     if (route.kind === 'list') {
       const rows =
         route.queue === 'unattributed'
-          ? (await requireUnattributed(deps).listPending(QUEUE_CAP, operatorId)).map(
+          ? (await requireUnattributed(deps).listPending(QUEUE_CAP, operatorId, siteId)).map(
               ({ operator_id: _op, station, ...r }) => ({
                 ...r,
                 session_id: String(r.session_id),
                 charge_point_serial: station,
               }),
             )
-          : (await requireReview(deps).listInReview(QUEUE_CAP, operatorId)).map(
+          : (await requireReview(deps).listInReview(QUEUE_CAP, operatorId, siteId)).map(
               ({ operator_id: _op, station, ...r }) => ({
                 ...r,
                 session_id: String(r.session_id),
@@ -118,10 +198,28 @@ export async function runSessionRoute(
         page_size: route.pageSize,
       };
     }
+    if (route.action === 'assignment-options') {
+      const query = text(body, 'query').trim();
+      if (query.length < 2 || query.length > 254)
+        throw new FaultActionError(400, 'invalid_input', 'query');
+      return requireUnattributed(deps).assignmentOptions(route.id, staffId, query);
+    }
     const note = text(body, 'note');
     switch (route.action) {
       case 'assign': {
-        const r = await requireUnattributed(deps).assign(route.id, staffId, driverId(body), note);
+        const amount = body?.['expected_amount_vnd'];
+        if (
+          amount !== undefined &&
+          (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount < 0)
+        )
+          throw new FaultActionError(400, 'invalid_input', 'expected_amount_vnd');
+        const r = await requireUnattributed(deps).assign(
+          route.id,
+          staffId,
+          driverId(body),
+          note,
+          amount,
+        );
         return {
           session_id: String(r.sessionId),
           decision: r.decision,

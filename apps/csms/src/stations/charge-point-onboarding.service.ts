@@ -16,9 +16,6 @@
  * `POST /api/admin/charge-points` and `POST /api/operator/charge-points/onboard`, acting as the
  * users in CONSOLE_ACTOR_*; the real controller + guard come with RolesGuard (T103).
  *
- * Not here (declared in the PR): audit-log table (rejections are logged with Logger.warn),
- * display-code province rules beyond the site-code prefix, disable/enable/decommission endpoints
- * (STM-3 #4–#6 exist in ChargePointLifecyclePolicy and are unit-tested).
  */
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, eq, like, sql } from 'drizzle-orm';
@@ -35,6 +32,7 @@ import {
   users,
 } from '../db/schema/index.js';
 import { generateChargePointPassword, hashChargePointPassword } from './charge-point-credential.js';
+import { recordChargePointLifecycle } from './charge-point-lifecycle-history.js';
 import {
   ChargePointLifecycle,
   ChargePointLifecyclePolicy,
@@ -55,7 +53,9 @@ export type OnboardingErrorCode =
   | 'not_awaiting_connection'
   | 'operator_not_found'
   | 'operator_not_active'
-  | 'site_code_exists';
+  | 'site_code_exists'
+  | 'invalid_transition'
+  | 'session_running';
 
 /** HTTP status for each error (SD-5a: 403 / 409); used by the console routes (T119). */
 export const ONBOARDING_ERROR_STATUS: Record<OnboardingErrorCode, 400 | 403 | 404 | 409> = {
@@ -74,7 +74,15 @@ export const ONBOARDING_ERROR_STATUS: Record<OnboardingErrorCode, 400 | 403 | 40
   operator_not_found: 404,
   operator_not_active: 409,
   site_code_exists: 409,
+  invalid_transition: 409,
+  session_running: 409,
 };
+
+/** T177: answer of disable / enable (contract LifecycleResult). */
+export interface LifecycleResult {
+  chargePointId: number;
+  lifecycle: ChargePointLifecycle;
+}
 
 /** QA-25: site Admin tạo mới cho một đơn vị vận hành. */
 export interface NewSiteInput {
@@ -84,7 +92,6 @@ export interface NewSiteInput {
   address?: string | null;
   latitude?: number | null;
   longitude?: number | null;
-  vinfastOnly?: boolean;
 }
 
 /** QA-25: tạo site mới (`newSite`) hoặc thêm trụ vào site có sẵn (`siteId`). */
@@ -255,64 +262,84 @@ export class ChargePointOnboardingService {
         .where(eq(sites.id, input.siteId));
       if (!site) throw new OnboardingError('site_not_found', 'Unknown assigned site');
     }
-    let [row] = await this.db
-      .insert(chargePoints)
-      .values(
-        catalog
-          ? {
-              serialNumber,
-              model: catalog.code,
-              modelId: catalog.id,
-              siteId: input.siteId,
-              ratedPowerKw: catalog.ratedPowerKw,
-              lifecycle,
-            }
-          : {
-              serialNumber,
-              model: input.model ?? null,
-              ratedPowerKw: input.ratedPowerKw == null ? null : String(input.ratedPowerKw),
-              lifecycle,
-            },
-      )
-      .onConflictDoNothing({ target: chargePoints.serialNumber })
-      .returning({ id: chargePoints.id, lifecycle: chargePoints.lifecycle });
-    // A legacy unassigned registration can be completed once by an admin.
-    if (!row && catalog && input.siteId) {
-      [row] = await this.db
-        .update(chargePoints)
-        .set({
-          model: catalog.code,
-          modelId: catalog.id,
-          ratedPowerKw: catalog.ratedPowerKw,
-          siteId: input.siteId,
-          updatedAt: new Date(),
-        })
-        .where(
-          and(
-            eq(chargePoints.serialNumber, serialNumber),
-            eq(chargePoints.lifecycle, 'registered'),
-            sql`${chargePoints.siteId} IS NULL`,
-          ),
+    const row = await this.db.transaction(async (tx) => {
+      let [row] = await tx
+        .insert(chargePoints)
+        .values(
+          catalog
+            ? {
+                serialNumber,
+                model: catalog.code,
+                modelId: catalog.id,
+                siteId: input.siteId,
+                ratedPowerKw: catalog.ratedPowerKw,
+                lifecycle,
+              }
+            : {
+                serialNumber,
+                model: input.model ?? null,
+                ratedPowerKw: input.ratedPowerKw == null ? null : String(input.ratedPowerKw),
+                lifecycle,
+              },
         )
+        .onConflictDoNothing({ target: chargePoints.serialNumber })
         .returning({ id: chargePoints.id, lifecycle: chargePoints.lifecycle });
-    }
-    if (!row) {
-      throw new OnboardingError(
-        'serial_already_registered',
-        `${serialNumber} is already registered`,
-      );
-    }
+      if (row) {
+        await recordChargePointLifecycle(tx, {
+          chargePointId: row.id,
+          from: null,
+          to: lifecycle,
+          event: 'REGISTER',
+          actorUserId: adminUserId,
+        });
+        return row;
+      }
+      // A legacy unassigned registration can be completed once by an admin.
+      if (!row && catalog && input.siteId) {
+        [row] = await tx
+          .update(chargePoints)
+          .set({
+            model: catalog.code,
+            modelId: catalog.id,
+            ratedPowerKw: catalog.ratedPowerKw,
+            siteId: input.siteId,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(chargePoints.serialNumber, serialNumber),
+              eq(chargePoints.lifecycle, 'registered'),
+              sql`${chargePoints.siteId} IS NULL`,
+            ),
+          )
+          .returning({ id: chargePoints.id, lifecycle: chargePoints.lifecycle });
+      }
+      if (!row) {
+        throw new OnboardingError(
+          'serial_already_registered',
+          `${serialNumber} is already registered`,
+        );
+      }
+      return row;
+    });
     this.logger.log(`registry: ${serialNumber} registered by admin ${adminUserId}`);
     return { chargePointId: row.id, serialNumber, lifecycle: row.lifecycle };
   }
 
   async activate(staffUserId: number, chargePointId: number): Promise<OnboardResult> {
-    const operatorId = await this.operatorOf(staffUserId);
+    const { operatorId, siteId } = await this.staffScope(staffUserId);
     const [cp] = await this.db
       .select({ serial: chargePoints.serialNumber, siteId: sites.id })
       .from(chargePoints)
       .innerJoin(sites, eq(sites.id, chargePoints.siteId))
-      .where(and(eq(chargePoints.id, chargePointId), eq(sites.operatorId, operatorId)));
+      .where(
+        and(
+          eq(chargePoints.id, chargePointId),
+          eq(sites.operatorId, operatorId),
+          // T209 (BR-P58): an account with a site activates only there.
+          siteId === null ? undefined : eq(sites.id, siteId),
+        ),
+      );
     if (!cp) throw new OnboardingError('charge_point_not_found', 'Unknown assigned charge point');
     return this.onboard(
       staffUserId,
@@ -327,7 +354,7 @@ export class ChargePointOnboardingService {
     input: OnboardInput,
     assignedId?: number,
   ): Promise<OnboardResult> {
-    const operatorId = await this.operatorOf(staffUserId);
+    const { operatorId, siteId: ownSite } = await this.staffScope(staffUserId);
     const serialNumber = input.serialNumber?.trim() ?? '';
     // QA-17: danh sách rỗng chỉ hợp lệ với trụ đăng ký theo model (kiểm trong transaction).
     if (!Array.isArray(input.connectors)) this.validateConnectors(input.connectors);
@@ -342,7 +369,8 @@ export class ChargePointOnboardingService {
       this.reject(staffUserId, serialNumber, 'site_not_found');
       throw new OnboardingError('site_not_found', `site ${input.siteId} does not exist`);
     }
-    if (site.operatorId !== operatorId) {
+    // T209 (BR-P58): an account with a site onboards only into that site.
+    if (site.operatorId !== operatorId || (ownSite !== null && site.id !== ownSite)) {
       this.reject(staffUserId, serialNumber, 'site_of_other_operator');
       throw new OnboardingError('site_of_other_operator', 'site belongs to another operator');
     }
@@ -412,6 +440,13 @@ export class ChargePointOnboardingService {
             status: 'Unavailable' as const,
           })),
         );
+        await recordChargePointLifecycle(tx, {
+          chargePointId: cp.id,
+          from: cp.lifecycle,
+          to: lifecycle,
+          event: 'ACTIVATE',
+          actorUserId: staffUserId,
+        });
         return { chargePointId: cp.id, displayCode, lifecycle };
       })
       .catch((err: unknown) => {
@@ -436,7 +471,7 @@ export class ChargePointOnboardingService {
    * Operator, only `awaiting_connection`: a charge point in service keeps its credential.
    */
   async reissueCredential(staffUserId: number, chargePointId: number): Promise<OnboardResult> {
-    const operatorId = await this.operatorOf(staffUserId);
+    const { operatorId, siteId } = await this.staffScope(staffUserId);
     const password = generateChargePointPassword();
     const passwordHash = await hashChargePointPassword(password);
     const cp = await this.db.transaction(async (tx) => {
@@ -447,14 +482,15 @@ export class ChargePointOnboardingService {
           displayCode: chargePoints.displayCode,
           lifecycle: chargePoints.lifecycle,
           operatorId: sites.operatorId,
+          siteId: sites.id,
         })
         .from(chargePoints)
         .innerJoin(sites, eq(sites.id, chargePoints.siteId))
         .where(eq(chargePoints.id, chargePointId))
         .for('update', { of: chargePoints })
         .limit(1);
-      // Another Operator's charge point looks the same as a missing one.
-      if (!row || row.operatorId !== operatorId)
+      // Another Operator's (T209: or another site's) charge point looks the same as a missing one.
+      if (!row || row.operatorId !== operatorId || (siteId !== null && row.siteId !== siteId))
         throw new OnboardingError(
           'charge_point_not_found',
           `charge point ${chargePointId} not found`,
@@ -481,6 +517,107 @@ export class ChargePointOnboardingService {
       identity: cp.serialNumber,
       password,
     };
+  }
+
+  /**
+   * T177 (UC-OPS-02, STM-3 #4 DISABLE / #5 ENABLE): the caller's site takes a charge point out of
+   * service or returns it. A disabled charge point may stay connected (mayConnect) but drivers no
+   * longer see or start it: station search, QR lookup and start all require `in_service`.
+   *
+   * Locks the charge point's connectors, then the charge point: a driver start locks the connector
+   * row, so a start already in flight finishes first and its intent then blocks DISABLE. DISABLE is
+   * refused while a session is open or an app/dashboard start is pending (409 session_running).
+   * Another site's charge point looks the same as a missing one (404).
+   */
+  async setInService(
+    actorUserId: number,
+    chargePointId: number,
+    event: 'DISABLE' | 'ENABLE' | 'DECOMMISSION',
+    reason: string,
+    role: 'admin' | 'operator_staff',
+  ): Promise<LifecycleResult & { serialNumber: string }> {
+    const trimmed = reason.trim();
+    if (!trimmed || trimmed.length > 500)
+      throw new OnboardingError('invalid_input', 'reason must be 1–500 characters');
+    if (event === 'DECOMMISSION' && role !== 'admin')
+      throw new OnboardingError('forbidden_role', 'Only an admin can retire a charge point');
+    const scope = role === 'operator_staff' ? await this.staffScope(actorUserId) : null;
+    if (!scope) await this.requireRole(actorUserId, 'admin');
+    const result = await this.db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select id from connectors where charge_point_id = ${chargePointId} order by id for update`,
+      );
+      const [row] = await tx
+        .select({
+          id: chargePoints.id,
+          serialNumber: chargePoints.serialNumber,
+          lifecycle: chargePoints.lifecycle,
+          operatorId: sites.operatorId,
+          siteId: sites.id,
+          passwordHash: chargePoints.basicAuthPasswordHash,
+        })
+        .from(chargePoints)
+        .leftJoin(sites, eq(sites.id, chargePoints.siteId))
+        .where(eq(chargePoints.id, chargePointId))
+        .for('update', { of: chargePoints })
+        .limit(1);
+      if (
+        !row ||
+        (scope &&
+          (row.operatorId !== scope.operatorId ||
+            (scope.siteId !== null && row.siteId !== scope.siteId)))
+      )
+        throw new OnboardingError(
+          'charge_point_not_found',
+          `charge point ${chargePointId} not found`,
+        );
+      if (
+        !this.policy.canApply(row.lifecycle, event) ||
+        (event === 'DECOMMISSION' && row.lifecycle === 'registered' && row.passwordHash !== null)
+      )
+        throw new OnboardingError(
+          'invalid_transition',
+          `STM-3: ${event} is not allowed from ${row.lifecycle}`,
+        );
+      if (event !== 'ENABLE') {
+        const busy = await tx.execute(sql`
+          select 1 from sessions
+           where charge_point_id = ${chargePointId} and received_stopped_at is null
+             and status in ('pending','active','paused','stopping','orphaned')
+          union all
+          select 1 from driver_charge_intents i join connectors c on c.id = i.connector_id
+           where c.charge_point_id = ${chargePointId} and i.connector_released_at is null
+             and i.state not in ('rejected','settled','released')
+          limit 1`);
+        if (busy.rows.length)
+          throw new OnboardingError(
+            'session_running',
+            `charge point ${chargePointId} has a running or starting session`,
+          );
+      }
+      const lifecycle = this.policy.transition(row.lifecycle, event);
+      await tx
+        .update(chargePoints)
+        .set({
+          lifecycle,
+          updatedAt: new Date(),
+          ...(event === 'DECOMMISSION' ? { basicAuthPasswordHash: null, isOnline: false } : {}),
+        })
+        .where(eq(chargePoints.id, row.id));
+      await recordChargePointLifecycle(tx, {
+        chargePointId: row.id,
+        from: row.lifecycle,
+        to: lifecycle,
+        event,
+        actorUserId,
+        reason: trimmed,
+      });
+      return { chargePointId: row.id, lifecycle, serialNumber: row.serialNumber };
+    });
+    this.logger.log(
+      `lifecycle ${event}: ${result.serialNumber} (charge point ${result.chargePointId}) → ${result.lifecycle} by user ${actorUserId}`,
+    );
+    return result;
   }
 
   /**
@@ -540,10 +677,8 @@ export class ChargePointOnboardingService {
         for (let k = 0; k < item.count; k++) {
           const cred = credentials[out.length]!;
           const serialNumber = await this.nextSerial(tx, catalog.code);
-          const lifecycle = this.policy.transition(
-            this.policy.transition(null, 'REGISTER'),
-            'ONBOARD',
-          );
+          const registered = this.policy.transition(null, 'REGISTER');
+          const lifecycle = this.policy.transition(registered, 'ONBOARD');
           const displayCode = await this.nextDisplayCode(tx, catalog.displayPrefix, site.siteCode);
           const [cp] = await tx
             .insert(chargePoints)
@@ -558,6 +693,20 @@ export class ChargePointOnboardingService {
               basicAuthPasswordHash: cred.hash,
             })
             .returning({ id: chargePoints.id });
+          await recordChargePointLifecycle(tx, {
+            chargePointId: cp!.id,
+            from: null,
+            to: registered,
+            event: 'REGISTER',
+            actorUserId: adminUserId,
+          });
+          await recordChargePointLifecycle(tx, {
+            chargePointId: cp!.id,
+            from: registered,
+            to: lifecycle,
+            event: 'ACTIVATE',
+            actorUserId: adminUserId,
+          });
           await tx.insert(connectors).values(
             guns.map((c) => ({
               chargePointId: cp!.id,
@@ -612,7 +761,6 @@ export class ChargePointOnboardingService {
         address: s.address ?? null,
         latitude: s.latitude == null ? null : String(s.latitude),
         longitude: s.longitude == null ? null : String(s.longitude),
-        vinfastOnly: s.vinfastOnly ?? false,
       })
       .onConflictDoNothing({ target: sites.siteCode })
       .returning({
@@ -777,8 +925,15 @@ export class ChargePointOnboardingService {
   }
 
   private async operatorOf(staffUserId: number): Promise<number> {
+    return (await this.staffScope(staffUserId)).operatorId;
+  }
+
+  /** The staff's Operator and (T209, BR-P58) assigned site; null site = not assigned yet. */
+  private async staffScope(
+    staffUserId: number,
+  ): Promise<{ operatorId: number; siteId: number | null }> {
     const [row] = await this.db
-      .select({ operatorId: operatorStaff.operatorId })
+      .select({ operatorId: operatorStaff.operatorId, siteId: operatorStaff.siteId })
       .from(operatorStaff)
       .innerJoin(users, eq(users.id, operatorStaff.userId))
       .where(and(eq(operatorStaff.userId, staffUserId), eq(users.accountStatus, 'active')))
@@ -789,7 +944,7 @@ export class ChargePointOnboardingService {
         `user ${staffUserId} is not active operator staff`,
       );
     }
-    return row.operatorId;
+    return row;
   }
 
   private reject(userId: number, serial: string, code: OnboardingErrorCode): void {

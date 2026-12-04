@@ -230,7 +230,7 @@ it('WP3 shows persistent RFID stop reason and held amount beyond recent commands
   expect(region.getByText('Đã hết lượt tự động dừng')).toBeInTheDocument();
   expect(region.getByText('Chạm ngưỡng credit')).toBeInTheDocument();
   expect(region.getByText('200.000 ₫')).toBeInTheDocument();
-  expect(region.getByText('881')).toBeInTheDocument();
+  expect(region.getByText('#881')).toBeInTheDocument();
 });
 
 describe('QA-23 sửa thông số trụ (chỉ quản lý)', () => {
@@ -256,9 +256,11 @@ describe('QA-23 sửa thông số trụ (chỉ quản lý)', () => {
     const kw = dialog.getByLabelText('Công suất súng 2 (kW)');
     await user.clear(kw);
     await user.type(kw, '40');
+    await user.type(dialog.getByLabelText(/Lý do thay đổi/), '  Thay súng 2  ');
     await user.click(dialog.getByRole('button', { name: 'Lưu thông số' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(seen.find((r) => r.method === 'PUT')?.body).toEqual({
+      reason: 'Thay súng 2',
       rated_power_kw: 120,
       connectors: [
         { connector_no: 1, connector_type: 'ccs2', max_power_kw: 60 },
@@ -275,8 +277,24 @@ describe('QA-23 sửa thông số trụ (chỉ quản lý)', () => {
     const kw = dialog.getByLabelText('Công suất súng 1 (kW)');
     await user.clear(kw);
     await user.type(kw, '150');
+    await user.type(dialog.getByLabelText(/Lý do thay đổi/), 'Cập nhật công suất');
     await user.click(dialog.getByRole('button', { name: 'Lưu thông số' }));
     expect(await dialog.findByText('Không vượt công suất trụ (120 kW)')).toBeInTheDocument();
+    expect(seen.some((r) => r.method === 'PUT')).toBe(false);
+  });
+
+  it.each([
+    ['Nhập lý do thay đổi', '   '],
+    ['Lý do tối đa 500 ký tự', 'a'.repeat(501)],
+  ])('chặn lưu thông số và báo lỗi “%s”', async (message, reason) => {
+    const seen = fakeCsms({ [DETAIL_URL]: { status: 200, body: IDLE }, [FAULTS_URL]: faults });
+    const { user } = renderApp('/operator/charge-points/5', session(STAFF));
+    await user.click(await screen.findByRole('button', { name: 'Sửa thông số' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.click(dialog.getByLabelText(/Lý do thay đổi/));
+    await user.paste(reason);
+    await user.click(dialog.getByRole('button', { name: 'Lưu thông số' }));
+    expect(await dialog.findByText(message)).toBeInTheDocument();
     expect(seen.some((r) => r.method === 'PUT')).toBe(false);
   });
 
@@ -307,5 +325,82 @@ describe('QA-23 sửa thông số trụ (chỉ quản lý)', () => {
     // DETAIL có phiên 88 ở súng 2.
     expect(dialog.getByText(/Trụ đang có phiên sạc/)).toBeInTheDocument();
     expect(dialog.getByRole('button', { name: 'Lưu thông số' })).toBeDisabled();
+  });
+});
+
+describe('T177 tạm ngừng / hoạt động lại (STM-3 #4 / #5)', () => {
+  const DISABLE_URL = 'POST /api/operator/v1/charge-points/5/disable';
+  const ENABLE_URL = 'POST /api/operator/v1/charge-points/5/enable';
+
+  it('[TC-STM3-04] trụ đang hoạt động: xác nhận rồi gửi disable kèm lý do, hộp thoại đóng', async () => {
+    const seen = fakeCsms({
+      [DETAIL_URL]: { status: 200, body: DETAIL },
+      [FAULTS_URL]: faults,
+      [DISABLE_URL]: { status: 200, body: { charge_point_id: '5', lifecycle: 'disabled' } },
+    });
+    const { user } = renderApp(
+      '/operator/charge-points/5',
+      session({ ...STAFF, staff_role: 'technician' }),
+    );
+    expect(screen.queryByRole('button', { name: 'Hoạt động lại' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Tạm ngừng' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText(/không bắt đầu sạc được/)).toBeInTheDocument();
+    await user.type(dialog.getByLabelText('Lý do (không bắt buộc)'), '  Thay cáp súng 1 ');
+    await user.click(dialog.getByRole('button', { name: 'Tạm ngừng' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(seen.find((r) => r.path.endsWith('/disable'))).toMatchObject({
+      method: 'POST',
+      body: { note: 'Thay cáp súng 1' },
+    });
+  });
+
+  it('[TC-STM3-05] trụ tạm ngừng: badge "Tạm ngừng", nút Hoạt động lại gửi enable không lý do', async () => {
+    const seen = fakeCsms({
+      [DETAIL_URL]: { status: 200, body: { ...DETAIL, lifecycle: 'disabled' } },
+      [FAULTS_URL]: faults,
+      [ENABLE_URL]: { status: 200, body: { charge_point_id: '5', lifecycle: 'in_service' } },
+    });
+    const { user } = renderApp('/operator/charge-points/5', session(STAFF));
+    await user.click(await screen.findByRole('button', { name: 'Hoạt động lại' }));
+    expect(screen.queryByRole('button', { name: 'Tạm ngừng' })).not.toBeInTheDocument();
+    expect(screen.getAllByText('Tạm ngừng').length).toBeGreaterThan(0);
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Hoạt động lại' }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(seen.find((r) => r.path.endsWith('/enable'))?.body).toEqual({});
+  });
+
+  it('CSMS từ chối vì đang có phiên: hiện câu theo mã session_running, hộp thoại giữ nguyên', async () => {
+    fakeCsms({
+      [DETAIL_URL]: { status: 200, body: DETAIL },
+      [FAULTS_URL]: faults,
+      [DISABLE_URL]: {
+        status: 409,
+        body: { error: 'session_running', detail: 'charge point 5 has a running session' },
+      },
+    });
+    const { user } = renderApp('/operator/charge-points/5', session(STAFF));
+    await user.click(await screen.findByRole('button', { name: 'Tạm ngừng' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'Tạm ngừng' }));
+    expect(
+      await dialog.findByText(
+        'Trụ đang có phiên sạc hoặc lệnh bắt đầu sạc đang chờ, chưa tạm ngừng được',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('trụ chưa đưa vào hoạt động không có nút tạm ngừng', async () => {
+    fakeCsms({
+      [DETAIL_URL]: { status: 200, body: { ...DETAIL, lifecycle: 'awaiting_connection' } },
+      [FAULTS_URL]: faults,
+    });
+    renderApp('/operator/charge-points/5', session(STAFF));
+    expect(await screen.findByRole('button', { name: 'Cấp lại mật khẩu' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tạm ngừng' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Hoạt động lại' })).not.toBeInTheDocument();
   });
 });

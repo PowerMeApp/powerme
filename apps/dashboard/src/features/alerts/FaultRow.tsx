@@ -132,6 +132,16 @@ export function FaultRow({ fault }: { fault: OperatorFault }) {
       <Table.Td miw={240}>
         <div className="cell-title">{kindLabel(fault)}</div>
         <div className="muted small">{fault.hint}</div>
+        {!!fault.report_descriptions?.length && (
+          <details>
+            <summary>Mô tả của tài xế</summary>
+            <ul style={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>
+              {fault.report_descriptions.map((description, index) => (
+                <li key={index}>{description}</li>
+              ))}
+            </ul>
+          </details>
+        )}
         {fault.report_count > 0 && (
           <div>
             <StatusBadge tone="major">{fault.report_count} tài xế báo lỗi</StatusBadge>
@@ -234,17 +244,30 @@ export function FaultRow({ fault }: { fault: OperatorFault }) {
                         type="radio"
                         name={`reset-${fault.id}`}
                         checked={type === t}
+                        aria-labelledby={`reset-label-${fault.id}-${t}`}
+                        aria-describedby={`reset-help-${fault.id}-${t}`}
                         onChange={() => setType(t)}
                       />
-                      {t === 'Soft'
-                        ? 'Khởi động lại phần mềm'
-                        : 'Khởi động lại toàn trụ (tắt rồi bật)'}
+                      <span>
+                        <span id={`reset-label-${fault.id}-${t}`}>
+                          {t === 'Soft' ? 'Khởi động lại phần mềm' : 'Khởi động lại toàn trụ'}
+                        </span>
+                        <span
+                          id={`reset-help-${fault.id}-${t}`}
+                          className="muted small"
+                          style={{ display: 'block' }}
+                        >
+                          {t === 'Soft'
+                            ? 'Yêu cầu trụ khởi động lại phần mềm. Thử cách này trước.'
+                            : 'Yêu cầu trụ khởi động lại cả phần cứng. Dùng khi khởi động lại phần mềm không khắc phục được và hướng dẫn sự cố cho phép.'}
+                        </span>
+                      </span>
                     </label>
                   ))}
                 </fieldset>
                 <p className="muted">
-                  Lệnh này khởi động lại cả trụ sạc. Sự cố chuyển sang "Đang khởi động lại" cho tới
-                  khi súng hoạt động lại hoặc hết hạn chờ.
+                  Cả hai lựa chọn áp dụng cho cả trụ và có thể gián đoạn phiên sạc. Hệ thống chờ
+                  súng báo phục hồi để xác nhận sự cố đã được xử lý.
                 </p>
               </>
             )}

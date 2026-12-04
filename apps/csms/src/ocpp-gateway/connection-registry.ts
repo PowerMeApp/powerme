@@ -19,7 +19,12 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { DB, Db } from '../db/db.module.js';
-import { chargePointConnections, chargePoints } from '../db/schema/index.js';
+import { chargePointConnections, chargePoints, remoteCommands } from '../db/schema/index.js';
+import { ChargePointLifecyclePolicy } from '../stations/charge-point-lifecycle-policy.js';
+import { recordChargePointLifecycle } from '../stations/charge-point-lifecycle-history.js';
+import { dispatchChangeAvailability } from './change-availability.js';
+import { loadChargePolicy } from '../sessions/charge-policy.config.js';
+import { recoveryHoldsConnector } from '../sessions/availability.js';
 
 /** Phần của RPCServerClient mà registry cần — tối thiểu để test thay bằng stub. */
 export interface OcppClientLike {
@@ -47,6 +52,8 @@ export const CLOSE_SUPERSEDED = { code: 1012, reason: 'Thay the boi ket noi moi'
 export class ConnectionRegistry {
   private readonly logger = new Logger(ConnectionRegistry.name);
   private readonly byIdentity = new Map<string, Connection>();
+  private readonly policy = new ChargePointLifecyclePolicy();
+  private readonly availabilityUpdates = new Map<string, Promise<string[]>>();
 
   constructor(@Inject(DB) private readonly db: Db) {}
 
@@ -66,6 +73,103 @@ export class ConnectionRegistry {
 
   get size(): number {
     return this.byIdentity.size;
+  }
+
+  async syncAvailability(
+    chargePointId: number | string,
+    identity: string,
+    lifecycle: 'disabled' | 'in_service' | 'boot',
+    actorUserId: number | string | null,
+    expectedEpoch?: number,
+    target?: { connectorNo: number; status: 'operative' | 'suspended' },
+  ): Promise<string[]> {
+    const key = String(chargePointId);
+    const prior = this.availabilityUpdates.get(key);
+    const next = (prior ?? Promise.resolve([]))
+      .catch(() => [])
+      .then(async () => {
+        const cp = await this.db.$client.query<{ lifecycle: string }>(
+          'SELECT lifecycle FROM charge_points WHERE id=$1',
+          [chargePointId],
+        );
+        const current = cp.rows[0]?.lifecycle;
+        if (target) {
+          if (!current || ['disabled', 'decommissioned'].includes(current)) return [];
+        } else if (lifecycle === 'boot') {
+          if (current !== 'disabled' && current !== 'in_service') return [];
+        } else if (current !== lifecycle) return [];
+        const conn = this.get(identity);
+        if (expectedEpoch !== undefined && conn?.epoch !== expectedEpoch) return [];
+        const rows =
+          current === 'in_service' || target
+            ? (
+                await this.db.$client.query<{
+                  connector_no: number;
+                  operational_status: 'operative' | 'suspended';
+                  protected: boolean;
+                  resume_pending: boolean;
+                }>(
+                  `SELECT c.connector_no,c.operational_status,
+                     (c.operational_status='suspended' OR ${recoveryHoldsConnector()}) AS protected,
+                     ($3 AND EXISTS (
+                       SELECT 1 FROM connector_admin_events e
+                       WHERE e.connector_id=c.id AND e.kind='resume' AND NOT EXISTS (
+                         SELECT 1 FROM remote_commands cmd WHERE cmd.charge_point_id=c.charge_point_id
+                           AND cmd.connector_no=c.connector_no AND cmd.action='ChangeAvailability'
+                           AND cmd.payload->>'type'='Operative' AND cmd.sent_at >= e.at
+                           AND cmd.status='accepted' AND cmd.error IS DISTINCT FROM 'scheduled'
+                       )
+                     )) AS resume_pending
+                   FROM connectors c WHERE c.charge_point_id=$1
+                     AND ($2::smallint IS NULL OR c.connector_no=$2) ORDER BY c.connector_no`,
+                  [chargePointId, target?.connectorNo ?? null, lifecycle === 'boot'],
+                )
+              ).rows
+            : [];
+        // A station-wide Operative command would briefly reopen protected guns.
+        if (target && rows[0]?.operational_status !== target.status) return [];
+        const boot = lifecycle === 'boot' && current === 'in_service';
+        const commands =
+          boot || target || rows.some((row) => row.protected)
+            ? rows
+                .filter((row) => !boot || row.protected || row.resume_pending)
+                .map((row) => ({
+                  connectorId: row.connector_no,
+                  type: row.protected ? 'Inoperative' : 'Operative',
+                }))
+            : [{ connectorId: 0, type: current === 'disabled' ? 'Inoperative' : 'Operative' }];
+        const warnings: string[] = [];
+        if (target?.status === 'operative' && rows[0]?.protected)
+          warnings.push('connector_held_for_recovery');
+        for (const payload of commands) {
+          const [entry] = await this.db
+            .insert(remoteCommands)
+            .values({
+              chargePointId: sql`${chargePointId}::bigint`,
+              connectorNo: payload.connectorId,
+              action: 'ChangeAvailability',
+              payload,
+              status: 'sent',
+              sentAt: sql`now()`,
+              requestedBy: sql`${actorUserId}::bigint`,
+            })
+            .returning({ id: remoteCommands.id });
+          const status = await dispatchChangeAvailability(
+            this.db,
+            entry!.id,
+            conn && this.get(identity) === conn ? conn.client : undefined,
+            loadChargePolicy().commandTimeoutMs,
+          );
+          if (status !== 'accepted') warnings.push(`change_availability_${status}`);
+        }
+        return [...new Set(warnings)];
+      });
+    this.availabilityUpdates.set(key, next);
+    try {
+      return await next;
+    } finally {
+      if (this.availabilityUpdates.get(key) === next) this.availabilityUpdates.delete(key);
+    }
   }
 
   /**
@@ -93,6 +197,17 @@ export class ConnectionRegistry {
     }
 
     const epoch = await this.db.transaction(async (tx) => {
+      const [point] = await tx
+        .select({ lifecycle: chargePoints.lifecycle })
+        .from(chargePoints)
+        .where(eq(chargePoints.id, chargePointId))
+        .for('update');
+      if (!point || point.lifecycle === 'decommissioned') throw new Error('Charge point retired');
+      const lifecycle = this.policy.canApply(point.lifecycle, 'FIRST_CONNECT')
+        ? this.policy.transition(point.lifecycle, 'FIRST_CONNECT')
+        : point.lifecycle === 'offline'
+          ? 'in_service'
+          : point.lifecycle;
       const [agg] = await tx
         .select({ max: sql<number>`coalesce(max(${chargePointConnections.epoch}), 0)` })
         .from(chargePointConnections)
@@ -109,14 +224,22 @@ export class ConnectionRegistry {
         .set({
           currentEpoch: next,
           // STM-3 #3 (FIRST_CONNECT) + legacy offline → in_service; các lifecycle khác giữ nguyên.
-          lifecycle: sql`case when ${chargePoints.lifecycle} in ('awaiting_connection', 'offline')
-            then 'in_service'::charge_point_lifecycle else ${chargePoints.lifecycle} end`,
+          lifecycle,
           isOnline: true,
           onlineChangedAt: openedAt,
           lastMessageAt: openedAt,
           updatedAt: openedAt,
         })
         .where(eq(chargePoints.id, chargePointId));
+      if (lifecycle !== point.lifecycle) {
+        await recordChargePointLifecycle(tx, {
+          chargePointId,
+          from: point.lifecycle,
+          to: lifecycle,
+          event: 'FIRST_CONNECT',
+          at: openedAt,
+        });
+      }
       return next;
     });
 

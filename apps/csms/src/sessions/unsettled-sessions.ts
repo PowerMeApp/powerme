@@ -46,7 +46,7 @@ export interface UnsettledSessions {
 /** D6 (c): phiên / intent / job quyết toán chưa xong của tài xế. Chỉ đọc. */
 export async function findUnsettledSessions(
   c: Client,
-  driverId: number,
+  driverId: number | string,
 ): Promise<UnsettledSessions> {
   const sessions = await c.query<{ id: string }>(
     `SELECT s.id::text AS id FROM sessions s

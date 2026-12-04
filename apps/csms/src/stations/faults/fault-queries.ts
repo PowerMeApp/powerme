@@ -52,6 +52,8 @@ export async function listFaults(
   chargePointId?: number,
   /** Screen 21 "Mức độ" filter: the same severity the row shows (ErrorCodeGuide). */
   severity?: FaultSeverity,
+  /** T209 (BR-P58): only this site's charge points (the Operator account's one site). */
+  siteId?: number,
 ): Promise<FaultListItem[]> {
   const rows = await db
     .select({
@@ -71,6 +73,8 @@ export async function listFaults(
       resetRequestedAt: remoteCommands.requestedAt,
       isOnline: chargePoints.isOnline,
       reportCount: sql<number>`(SELECT count(*)::int FROM fault_reports r WHERE r.fault_event_id = ${faultEvents.id})`,
+      reportDescriptions: sql<string[]>`ARRAY(SELECT r.description FROM fault_reports r
+        WHERE r.fault_event_id = ${faultEvents.id} ORDER BY r.reported_at DESC, r.id DESC LIMIT 10)`,
       siteName: sites.siteName,
     })
     .from(faultEvents)
@@ -78,7 +82,7 @@ export async function listFaults(
     .leftJoin(sites, eq(sites.id, chargePoints.siteId))
     .leftJoin(connectors, eq(connectors.id, faultEvents.connectorId))
     .leftJoin(remoteCommands, eq(remoteCommands.id, faultEvents.resetCommandId))
-    .where(listWhere(filter, operatorId, chargePointId, severity))
+    .where(listWhere(filter, operatorId, chargePointId, severity, siteId))
     .orderBy(
       sql`(${faultEvents.status} = 'resolved')`,
       severityRankSql(faultEvents.errorCode),
@@ -106,13 +110,14 @@ export async function countFaults(
   operatorId?: number,
   chargePointId?: number,
   severity?: FaultSeverity,
+  siteId?: number,
 ): Promise<number> {
   const [row] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(faultEvents)
     .innerJoin(chargePoints, eq(chargePoints.id, faultEvents.chargePointId))
     .leftJoin(sites, eq(sites.id, chargePoints.siteId))
-    .where(listWhere(filter, operatorId, chargePointId, severity));
+    .where(listWhere(filter, operatorId, chargePointId, severity, siteId));
   return row?.n ?? 0;
 }
 
@@ -121,6 +126,7 @@ export function listWhere(
   operatorId?: number,
   chargePointId?: number,
   severity?: FaultSeverity,
+  siteId?: number,
 ) {
   return and(
     filter === 'open'
@@ -129,6 +135,7 @@ export function listWhere(
         ? undefined
         : eq(faultEvents.status, filter),
     operatorId === undefined ? undefined : eq(sites.operatorId, operatorId),
+    siteId === undefined ? undefined : eq(sites.id, siteId),
     chargePointId === undefined ? undefined : eq(faultEvents.chargePointId, chargePointId),
     severity === undefined
       ? undefined
@@ -140,7 +147,13 @@ export function listWhere(
  * Một sự cố (không khoá) — để người gọi kiểm trước khi gửi lệnh. With `operatorId`, a FaultEvent of
  * another Operator's charge point is "not found" (404, never 403: no hint that it exists).
  */
-export async function getFault(db: DbExecutor, faultId: number, operatorId?: number) {
+export async function getFault(
+  db: DbExecutor,
+  faultId: number,
+  operatorId?: number,
+  /** T209: and only this site (another site's fault is 404 as well). */
+  siteId?: number,
+) {
   const [row] = await db
     .select({
       id: faultEvents.id,
@@ -155,6 +168,7 @@ export async function getFault(db: DbExecutor, faultId: number, operatorId?: num
       and(
         eq(faultEvents.id, faultId),
         operatorId === undefined ? undefined : eq(sites.operatorId, operatorId),
+        siteId === undefined ? undefined : eq(sites.id, siteId),
       ),
     );
   if (!row) throw new FaultNotFoundError(faultId);
@@ -190,6 +204,7 @@ export interface WaitingReportGroup {
   firstReportedAt: Date;
   lastReportedAt: Date;
   latestDescription: string;
+  latestReportId: string;
 }
 
 /**
@@ -204,6 +219,8 @@ export async function listWaitingReports(
   offset: number,
   windowMs: number,
   at: Date = new Date(),
+  /** T209: only this site's charge points; undefined = every site of the Operator. */
+  siteId?: number,
 ): Promise<{ items: WaitingReportGroup[]; total: number }> {
   const scope = sql`FROM fault_reports r
     JOIN connectors c ON c.id = r.connector_id
@@ -211,7 +228,8 @@ export async function listWaitingReports(
     JOIN sites st ON st.id = cp.site_id
     WHERE r.fault_event_id IS NULL AND r.cleared_at IS NULL
       AND r.reported_at > ${at}::timestamptz - (${windowMs}::bigint * interval '1 millisecond')
-      AND st.operator_id = ${operatorId}`;
+      AND st.operator_id = ${operatorId}
+      AND (${siteId ?? null}::bigint IS NULL OR st.id = ${siteId ?? null}::bigint)`;
   const [rows, count] = await Promise.all([
     db.execute<{
       connector_id: string;
@@ -226,12 +244,14 @@ export async function listWaitingReports(
       first_reported_at: Date | string;
       last_reported_at: Date | string;
       latest_description: string;
+      latest_report_id: string;
     }>(sql`SELECT c.id::text AS connector_id, cp.id::text AS charge_point_id,
         cp.serial_number AS serial, cp.display_code, st.site_name, c.connector_no,
         c.status AS connector_status,
         count(DISTINCT r.driver_id)::int AS driver_count, count(*)::int AS report_count,
         min(r.reported_at) AS first_reported_at, max(r.reported_at) AS last_reported_at,
-        (array_agg(r.description ORDER BY r.reported_at DESC, r.id DESC))[1] AS latest_description
+        (array_agg(r.description ORDER BY r.reported_at DESC, r.id DESC))[1] AS latest_description,
+        (array_agg(r.id ORDER BY r.reported_at DESC, r.id DESC))[1]::text AS latest_report_id
       ${scope}
       GROUP BY c.id, cp.id, st.site_name
       ORDER BY max(r.reported_at) DESC, c.id DESC
@@ -253,6 +273,7 @@ export async function listWaitingReports(
       firstReportedAt: new Date(r.first_reported_at),
       lastReportedAt: new Date(r.last_reported_at),
       latestDescription: r.latest_description,
+      latestReportId: r.latest_report_id,
     })),
   };
 }

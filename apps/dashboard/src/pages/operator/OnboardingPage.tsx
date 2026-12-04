@@ -1,7 +1,7 @@
 /**
  * Screen 19 "Kích hoạt trụ" (T174, WF-05 phương án A). The admin has already registered each
  * charge point with its serial, catalog model and site. Staff see the registered charge points at
- * their operator's sites, confirm that one is installed, then activate it. The CSMS creates the
+ * their assigned site, confirm that one is installed, then activate it. The CSMS creates the
  * connectors from the model and returns the OCPP password once. No site, serial or connector is
  * typed here. The password is shown once in a dialog (as for "Cấp lại mật khẩu"), with copy and a
  * .txt download.
@@ -72,7 +72,7 @@ export function OnboardingPage() {
       <PageHeader
         crumbs={[{ label: 'Trụ sạc', to: '/operator/charge-points' }, { label: 'Kích hoạt trụ' }]}
         title="Kích hoạt trụ"
-        subtitle="Trụ do Admin đăng ký về trạm của đơn vị. Kích hoạt khi trụ đã lắp đặt xong để nhận mật khẩu kết nối."
+        subtitle="Trụ do Admin đăng ký về trạm được giao. Kích hoạt khi trụ đã lắp đặt xong để nhận mật khẩu kết nối."
       />
       <FilterBar>
         <SearchInput

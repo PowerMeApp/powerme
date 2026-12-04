@@ -2,8 +2,8 @@
 !include ../_style.iuml
 skinparam nodesep 45
 skinparam ranksep 55
-title CD-5 (Software level, CSMS) — Class diagram of WF-05: register, activate and connect a Charge Point\nModules: stations, ocpp-gateway · Behaviour: SD-5a, SD-5b · State: STM-3
-footer Owner: Trần Đức Ân (WP1) · v3.0 · 01/12/2026 · names = code on main cf2d124 (T172, QA-17, QA-25) · main members only
+title CD-5 (Software level, CSMS) - Class diagram of WF-05: register, activate and connect a Charge Point\nModules: stations, ocpp-gateway - Behaviour: SD-5a, SD-5b - State: STM-3
+footer Owner: Tran Duc An (WP1) - v3.1 - 02/12/2026 - names = code on main e16713c (T172, QA-17, QA-25, T173) - main members only
 
 package "ocpp-gateway" {
   class OcppServer <<component>> {
@@ -79,8 +79,14 @@ package "domain (tables)" {
     + code : string {unique}
     + displayPrefix : string
     + ratedPowerKw : number
-    + connectorType : ConnectorType
-    + connectorCount : 1..2
+    + connectors : CatalogConnector [1..2]
+    + specs : map<string, string>
+    + isActive : boolean
+  }
+  class CatalogConnector <<datatype>> {
+    + no : 1..2
+    + type : ccs2 | chademo | gbt | type2
+    + max_current_a : number
   }
   class ChargePoint <<entity>> {
     + serialNumber : string {unique}
@@ -93,6 +99,7 @@ package "domain (tables)" {
   class Connector <<entity>> {
     + connectorNo : 1..2
     + connectorType : ccs2 | chademo | gbt | type2
+    + maxPowerKw : number [0..1]
     + status : ConnectorStatus
   }
 }
@@ -113,17 +120,20 @@ ConnectionRegistry .down.> ChargePoint : <<update>>
 Operator "1" o-down- "0..*" Site : owns >
 Site "0..1" o-down- "0..*" ChargePoint : hosts >
 ChargePointModel "0..1" -right- "0..*" ChargePoint : model of >
+ChargePointModel "1" *-down- "1..2" CatalogConnector
 ChargePoint "1" *-down- "1..2" Connector
 
 note bottom of ConnectionRegistry
-  open() sets lifecycle awaiting_connection → in_service
+  open() sets lifecycle awaiting_connection -> in_service
   (STM-3 #3 FIRST_CONNECT) directly in SQL,
   not through ChargePointLifecyclePolicy.
 end note
 note bottom of Connector
   ChargePoint: model and site are set by the Admin at
-  registration; connectors (from the model) and display
-  code are created at activate(). Online / offline is
+  registration. activate() creates one Connector per
+  entry of the model's connectors array (its own type,
+  max power = model rated power) and the display code
+  (0039, T173). Online / offline is
   isOnline, not a lifecycle value (ADR-0016 D-C).
 end note
 @enduml
