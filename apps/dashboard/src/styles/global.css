@@ -991,6 +991,11 @@ textarea.input {
   touch-action: none;
   user-select: none;
 }
+/* Station page "Thông tin": the same map, only showing the pin. */
+.site-picker-map[data-mode='view'] {
+  height: 240px;
+  cursor: grab;
+}
 .site-picker-map:focus-visible {
   outline: 2px solid var(--teal);
   outline-offset: 2px;

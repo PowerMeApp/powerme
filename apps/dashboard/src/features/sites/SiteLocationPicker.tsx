@@ -7,6 +7,9 @@
  * pin's position fills the Vĩ độ / Kinh độ fields (6 decimals) and typed coordinates move the pin.
  * Keyboard: arrows move the map, + / − zoom, Enter drops the pin at the centre.
  * Web Mercator maths as in every slippy map (256 px tiles).
+ *
+ * Without `onPick` it only shows the pin (station page "Thông tin" tile): drag and zoom still work,
+ * a click drops nothing.
  */
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { MapFailure } from '../chargePoints/ChargePointMap';
@@ -15,8 +18,10 @@ export interface SiteLocationPickerProps {
   tileKey: string;
   /** The coordinates in the form, when both are valid numbers. */
   value: { latitude: number; longitude: number } | null;
-  /** A click or Enter: 6 decimals (about 10 cm). */
-  onPick: (latitude: number, longitude: number) => void;
+  /** A click or Enter: 6 decimals (about 10 cm). Leave out for a map that only shows the pin. */
+  onPick?: (latitude: number, longitude: number) => void;
+  /** Accessible name of a map that only shows the pin. */
+  label?: string;
   onError: (reason: MapFailure) => void;
 }
 
@@ -53,6 +58,7 @@ export default function SiteLocationPicker({
   value,
   onPick,
   onError,
+  label,
 }: SiteLocationPickerProps) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 600, h: 320 });
@@ -105,6 +111,7 @@ export default function SiteLocationPicker({
 
   const zoomTo = (z: number) => setZoom(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z)));
   const pickAt = (px: number, py: number) => {
+    if (!onPick) return;
     const p = unproject(left + px, top + py, zoom);
     picked.current = { latitude: round(p.latitude), longitude: round(p.longitude) };
     onPick(picked.current.latitude, picked.current.longitude);
@@ -142,7 +149,7 @@ export default function SiteLocationPicker({
     if (moves[e.key]) panBy(...moves[e.key]!);
     else if (e.key === '+' || e.key === '=') zoomTo(zoom + 1);
     else if (e.key === '-') zoomTo(zoom - 1);
-    else if (e.key === 'Enter') pickAt(size.w / 2, size.h / 2);
+    else if (e.key === 'Enter' && onPick) pickAt(size.w / 2, size.h / 2);
     else return;
     e.preventDefault();
   }
@@ -151,9 +158,14 @@ export default function SiteLocationPicker({
     <div
       ref={box}
       className="site-picker-map"
+      data-mode={onPick ? 'pick' : 'view'}
       role="application"
       tabIndex={0}
-      aria-label="Bản đồ chọn vị trí trạm. Bấm để đặt ghim; kéo để di chuyển; phím mũi tên di chuyển, + và − phóng to thu nhỏ, Enter đặt ghim ở giữa."
+      aria-label={
+        onPick
+          ? 'Bản đồ chọn vị trí trạm. Bấm để đặt ghim; kéo để di chuyển; phím mũi tên di chuyển, + và − phóng to thu nhỏ, Enter đặt ghim ở giữa.'
+          : `${label ?? 'Vị trí trạm'}. Kéo hoặc phím mũi tên để di chuyển, + và − phóng to thu nhỏ.`
+      }
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
