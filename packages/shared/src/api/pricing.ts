@@ -47,7 +47,14 @@ export interface Promotion {
   valid_to: string;
   /** valid_from ≤ now < valid_to */
   active: boolean;
+  /** T210c: who created / last edited / ended it early; null before migration 0051. */
+  created_by?: PersonRef;
+  updated_by?: PersonRef;
+  ended_by?: PersonRef;
 }
+
+/** T210c: a staff or Admin account named on a record. */
+export type PersonRef = { id: string; full_name: string } | null;
 
 export interface PromotionPage {
   items: Promotion[];
@@ -81,3 +88,80 @@ export interface PromotionCreate {
 
 /** The code never changes. */
 export type PromotionPatch = Partial<Omit<PromotionCreate, 'promotion_code'>>;
+
+// ---- T210c: named tariff plans ("Biểu giá") ------------------------------------------------
+
+/** Derived from the plan's price rows: none · starts later · covers today · all past. */
+export type TariffPlanState = 'draft' | 'upcoming' | 'in_use' | 'ended';
+
+/** A row of GET …/tariff-plans: general fields only (no bands). */
+export interface TariffPlan {
+  id: string;
+  name: string;
+  /** default = the company default set by the Admin; site = one site's own price. */
+  scope: 'default' | 'site';
+  site_id: string | null;
+  site_name: string | null;
+  site_code: string | null;
+  state: TariffPlanState;
+  /** The range in force, else the next one, else the last one; null for a draft. */
+  effective_from: string | null;
+  effective_to: string | null;
+  band_count: number;
+  min_price_vnd: number;
+  max_price_vnd: number;
+  created_by: PersonRef;
+  updated_by: PersonRef;
+  created_at: string;
+  updated_at: string;
+  /** The caller may rename, edit, delete and activate it. */
+  can_edit: boolean;
+  /** It has priced at least one day: bands are fixed and it cannot be deleted. */
+  locked: boolean;
+}
+
+export interface TariffPlanDetail extends TariffPlan {
+  periods: TariffPeriod[];
+  /** Every time it was put in use, by start date. */
+  ranges: { effective_from: string; effective_to: string | null }[];
+}
+
+export interface TariffPlanPage {
+  items: TariffPlan[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface TariffPlanQuery {
+  scope?: '' | 'default' | 'site';
+  site_id?: string;
+  q?: string;
+  state?: '' | TariffPlanState;
+  from?: string;
+  to?: string;
+  page?: number;
+  page_size?: number;
+}
+
+export interface TariffPlanCreate {
+  name: string;
+  /** Omitted / null: the company default (Admin). An Operator account: its own site. */
+  site_id?: string | null;
+  periods: TariffPeriod[];
+}
+
+export type TariffPlanPatch = Partial<Pick<TariffPlanCreate, 'name' | 'periods'>>;
+
+export interface TariffBoardScope {
+  current: TariffPlanDetail | null;
+  upcoming: TariffPlan[];
+}
+
+/** GET …/tariff-plans/current: what prices a site today, and the company default. */
+export interface TariffBoard {
+  site: TariffBoardScope | null;
+  default: TariffBoardScope;
+  /** site: its own price; operator: the company default; null: no price at all. */
+  source: 'site' | 'operator' | null;
+}

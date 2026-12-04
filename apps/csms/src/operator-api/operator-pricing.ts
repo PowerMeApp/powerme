@@ -26,22 +26,33 @@ import type { Db } from '../db/db.module.js';
 import { chargeTransaction } from '../sessions/charge-sql.js';
 import { AuthError } from '../users/auth.js';
 import { DEFAULT_PAGE_SIZE, intParam, MAX_PAGE, MAX_PAGE_SIZE } from './operator-faults.js';
+import {
+  type Band,
+  ID_RE,
+  invalid,
+  matchPlanRoute,
+  onlyKeys,
+  parsePeriods,
+  type PlanRoute,
+  putScheduleAsPlan,
+  type Querier,
+  runPlanRoute,
+  searchText,
+  today,
+  TODAY_SQL,
+  validDate,
+} from './tariff-plans.js';
 
-const BANDS = ['off_peak', 'normal', 'peak'] as const;
-type Band = (typeof BANDS)[number];
-const START_RE = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
-const END_RE = /^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$/;
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+export { coversDay } from './tariff-plans.js';
+
 const CODE_RE = /^[A-Z0-9_-]{3,20}$/;
-const ID_RE = /^[1-9][0-9]{0,18}$/;
-/** Today in the Operator's time zone (all tariff dates are Asia/Ho_Chi_Minh). */
-const TODAY_SQL = `(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date`;
 
 export type PricingRoute = (
   | { kind: 'tariffs'; methods: readonly string[] }
   | { kind: 'promotions'; methods: readonly string[] }
   | { kind: 'promotion'; id: string; methods: readonly string[] }
   | { kind: 'deactivate'; id: string; methods: readonly string[] }
+  | PlanRoute
 ) & {
   /** Admin route only (T209): the Operator from the path. */
   operatorId?: string;
@@ -49,7 +60,7 @@ export type PricingRoute = (
 
 /** T209: `rest` after /api/admin/v1 = /operators/{id}/tariffs|promotions[/{pid}[/deactivate]]. */
 export function matchAdminPricingRoute(rest: string): PricingRoute | null {
-  const m = /^\/operators\/([^/]+)(\/(?:tariffs|promotions)(?:\/.*)?)$/.exec(rest);
+  const m = /^\/operators\/([^/]+)(\/(?:tariffs|tariff-plans|promotions)(?:\/.*)?)$/.exec(rest);
   if (!m) return null;
   const route = matchPricingRoute(m[2]!);
   if (!route) return null;
@@ -66,6 +77,7 @@ export async function requireOperatorExists(db: Db, operatorId: string): Promise
 
 /** Matches `rest` (path after /api/operator/v1); null if it is not a pricing route. */
 export function matchPricingRoute(rest: string): PricingRoute | null {
+  if (rest === '/tariff-plans' || rest.startsWith('/tariff-plans/')) return matchPlanRoute(rest);
   if (rest === '/tariffs') return { kind: 'tariffs', methods: ['GET', 'PUT'] };
   if (rest === '/promotions') return { kind: 'promotions', methods: ['GET', 'POST'] };
   const m = /^\/promotions\/([^/]+)(\/deactivate)?$/.exec(rest);
@@ -74,16 +86,6 @@ export function matchPricingRoute(rest: string): PricingRoute | null {
   return m[2]
     ? { kind: 'deactivate', id: m[1]!, methods: ['POST'] }
     : { kind: 'promotion', id: m[1]!, methods: ['PATCH'] };
-}
-
-function invalid(): never {
-  throw new AuthError(400, 'invalid_input');
-}
-
-/** Only these keys, each at most once. */
-function onlyKeys(query: URLSearchParams, allowed: string[]) {
-  const keys = [...query.keys()];
-  if (keys.some((k) => !allowed.includes(k)) || new Set(keys).size !== keys.length) invalid();
 }
 
 /**
@@ -98,7 +100,17 @@ export async function runPricingRoute(
   method: string,
   query: URLSearchParams,
   body?: Record<string, unknown>,
+  /** T210c: the caller, recorded as creator / editor of plans and promotions. */
+  userId: string | null = null,
 ): Promise<{ status: number; body: unknown }> {
+  if (
+    route.kind === 'plans' ||
+    route.kind === 'plan-board' ||
+    route.kind === 'use-default' ||
+    route.kind === 'plan' ||
+    route.kind === 'activate'
+  )
+    return runPlanRoute(db, { operatorId, ownSite, userId }, route, method, query, body);
   if (route.kind === 'tariffs') {
     onlyKeys(query, method === 'GET' ? ['at', 'site_id'] : ['site_id']);
     const siteId = query.get('site_id');
@@ -122,19 +134,19 @@ export async function runPricingRoute(
       if (at !== null && !validDate(at)) invalid();
       return { status: 200, body: await tariffView(db, operatorId, at, siteId) };
     }
-    return { status: 200, body: await putSchedule(db, operatorId, body!, siteId) };
+    return { status: 200, body: await putSchedule(db, operatorId, body!, siteId, userId) };
   }
   // Promotions stay per Operator: an Operator account reads them, only the Admin writes (T209).
   if (ownSite !== null && method !== 'GET') throw new AuthError(403, 'forbidden');
   if (route.kind === 'promotions') {
     if (method === 'GET') return { status: 200, body: await listPromotions(db, operatorId, query) };
     onlyKeys(query, []);
-    return { status: 201, body: await createPromotion(db, operatorId, body!) };
+    return { status: 201, body: await createPromotion(db, operatorId, body!, userId) };
   }
   onlyKeys(query, []);
   if (route.kind === 'promotion')
-    return { status: 200, body: await patchPromotion(db, operatorId, route.id, body!) };
-  return { status: 200, body: await deactivatePromotion(db, operatorId, route.id) };
+    return { status: 200, body: await patchPromotion(db, operatorId, route.id, body!, userId) };
+  return { status: 200, body: await deactivatePromotion(db, operatorId, route.id, userId) };
 }
 
 // ---- Tariffs -----------------------------------------------------------------------------
@@ -146,12 +158,6 @@ interface PeriodRow {
   time_start: string;
   time_end: string;
   price_per_kwh_vnd: string;
-}
-
-function validDate(v: string) {
-  if (!DATE_RE.test(v)) return false;
-  const d = new Date(`${v}T00:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
 }
 
 const PERIODS_SQL = `SELECT to_char(effective_from,'YYYY-MM-DD') AS effective_from,
@@ -211,117 +217,26 @@ async function tariffView(
   };
 }
 
-type Querier = Pick<PoolClient, 'query'>;
-
-async function today(client: Querier) {
-  return (await client.query<{ d: string }>(`SELECT to_char(${TODAY_SQL},'YYYY-MM-DD') AS d`))
-    .rows[0]!.d;
-}
-
-const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
-
-interface PeriodInput {
-  band: Band;
-  time_start: string;
-  time_end: string;
-  price_per_kwh_vnd: number;
-}
-
-/** Body shape; coverage is checked separately (tariff_gap_or_overlap). */
+/** Body of the old PUT /tariffs: `effective_from` and the bands. */
 function parseSchedule(body: Record<string, unknown>) {
-  const keys = Object.keys(body);
-  if (keys.some((k) => k !== 'effective_from' && k !== 'periods')) invalid();
+  if (Object.keys(body).some((k) => k !== 'effective_from' && k !== 'periods')) invalid();
   const from = body['effective_from'];
-  const list = body['periods'];
   if (typeof from !== 'string' || !validDate(from)) invalid();
-  if (!Array.isArray(list) || list.length < 1 || list.length > 24) invalid();
-  const periods: PeriodInput[] = list.map((p: unknown) => {
-    if (typeof p !== 'object' || p === null || Array.isArray(p)) return invalid();
-    const o = p as Record<string, unknown>;
-    if (
-      Object.keys(o).some(
-        (k) => !['band', 'time_start', 'time_end', 'price_per_kwh_vnd'].includes(k),
-      )
-    )
-      invalid();
-    const { band, time_start, time_end, price_per_kwh_vnd: price } = o;
-    if (
-      !BANDS.includes(band as Band) ||
-      typeof time_start !== 'string' ||
-      !START_RE.test(time_start) ||
-      typeof time_end !== 'string' ||
-      !END_RE.test(time_end) ||
-      typeof price !== 'number' ||
-      !Number.isSafeInteger(price) ||
-      price < 0
-    )
-      invalid();
-    return { band: band as Band, time_start, time_end, price_per_kwh_vnd: price };
-  });
-  return { effective_from: from, periods };
+  return { effective_from: from, periods: parsePeriods(body['periods']) };
 }
 
-/** BR-P02 / settlement: exactly one period at every minute of the day. */
-export function coversDay(periods: { time_start: string; time_end: string }[]) {
-  const sorted = [...periods].sort((a, b) => minutes(a.time_start) - minutes(b.time_start));
-  let at = 0;
-  for (const p of sorted) {
-    const start = minutes(p.time_start);
-    const end = minutes(p.time_end);
-    if (start !== at || end <= start) return false;
-    at = end;
-  }
-  return at === 24 * 60;
-}
-
+/** T210c: the schedule becomes a named plan, applied with the same rules as before. */
 async function putSchedule(
   db: Db,
   operatorId: string,
   body: Record<string, unknown>,
   siteId: string | null,
+  userId: string | null,
 ) {
   const input = parseSchedule(body);
-  if (!coversDay(input.periods)) throw new AuthError(400, 'tariff_gap_or_overlap');
-  await chargeTransaction(db, async (client) => {
-    // One schedule change per Operator at a time.
-    await client.query('SELECT id FROM operators WHERE id=$1 FOR UPDATE', [operatorId]);
-    const day = await today(client);
-    if (input.effective_from < day || (siteId && input.effective_from === day))
-      throw new AuthError(400, 'effective_from_in_past');
-    // Schedules starting on or after the new date are replaced, unless a session already used one
-    // (only possible for a schedule that started today).
-    const used = await client.query(
-      `SELECT 1 FROM tariff_periods tp JOIN session_tariff_segments sts ON sts.tariff_period_id=tp.id
-       WHERE tp.operator_id=$1 AND tp.site_id IS NOT DISTINCT FROM $3::bigint AND tp.effective_from >= $2::date LIMIT 1`,
-      [operatorId, input.effective_from, siteId],
-    );
-    if (used.rowCount) throw new AuthError(409, 'schedule_in_use');
-    await client.query(
-      'DELETE FROM tariff_periods WHERE operator_id=$1 AND site_id IS NOT DISTINCT FROM $3::bigint AND effective_from >= $2::date',
-      [operatorId, input.effective_from, siteId],
-    );
-    // The schedule still in force on the new date ends the day before.
-    await client.query(
-      `UPDATE tariff_periods SET effective_to = $2::date - 1, updated_at = now()
-       WHERE operator_id=$1 AND site_id IS NOT DISTINCT FROM $3::bigint AND effective_from < $2::date
-         AND (effective_to IS NULL OR effective_to >= $2::date)`,
-      [operatorId, input.effective_from, siteId],
-    );
-    for (const p of input.periods)
-      await client.query(
-        `INSERT INTO tariff_periods(operator_id,band,time_start,time_end,price_per_kwh_vnd,effective_from,site_id)
-         VALUES($1,$2,$3::time,$4::time,$5,$6::date,$7)`,
-        [
-          operatorId,
-          p.band,
-          p.time_start,
-          p.time_end,
-          p.price_per_kwh_vnd,
-          input.effective_from,
-          siteId,
-        ],
-      );
-  });
+  await chargeTransaction(db, (client) =>
+    putScheduleAsPlan(client, operatorId, siteId, input.effective_from, input.periods, userId),
+  );
   return tariffView(db, operatorId, null, siteId);
 }
 
@@ -335,11 +250,21 @@ interface PromotionRow {
   valid_from: Date;
   valid_to: Date;
   active: boolean;
+  created_by: Person;
+  updated_by: Person;
+  ended_by: Person;
 }
+
+/** T210c: who created / last edited / ended a promotion; null before migration 0051. */
+type Person = { id: string; full_name: string } | null;
+
+const person = (col: string) =>
+  `(SELECT json_build_object('id',u.id::text,'full_name',u.full_name) FROM users u WHERE u.id=promotions.${col}) AS ${col}`;
 
 const PROMOTION_SQL = `SELECT id::text AS id,promotion_code,discount_type::text AS discount_type,
     discount_value::text AS discount_value,valid_from,valid_to,
-    (valid_from <= now() AND now() < valid_to) AS active
+    (valid_from <= now() AND now() < valid_to) AS active,
+    ${person('created_by')},${person('updated_by')},${person('ended_by')}
   FROM promotions`;
 
 function present(r: PromotionRow) {
@@ -351,16 +276,11 @@ function present(r: PromotionRow) {
     valid_from: r.valid_from.toISOString(),
     valid_to: r.valid_to.toISOString(),
     active: r.active,
+    created_by: r.created_by,
+    updated_by: r.updated_by,
+    ended_by: r.ended_by,
   };
 }
-
-/** Same normalisation as the SQL function `powerme_search_text` (migration 0006). */
-const searchText = (t: string) =>
-  t
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[đĐ]/g, 'd')
-    .toLowerCase();
 
 const PROMOTION_STATES = ['running', 'upcoming', 'ended'];
 const MAX_Q = 100;
@@ -440,7 +360,12 @@ function checkDiscount(type: unknown, value: unknown, from: Date, to: Date) {
   if (!(to.getTime() > from.getTime())) invalid();
 }
 
-async function createPromotion(db: Db, operatorId: string, body: Record<string, unknown>) {
+async function createPromotion(
+  db: Db,
+  operatorId: string,
+  body: Record<string, unknown>,
+  userId: string | null,
+) {
   const allowed = ['promotion_code', 'discount_type', 'discount_value', 'valid_from', 'valid_to'];
   if (Object.keys(body).some((k) => !allowed.includes(k))) invalid();
   const code = body['promotion_code'];
@@ -450,9 +375,9 @@ async function createPromotion(db: Db, operatorId: string, body: Record<string, 
   checkDiscount(body['discount_type'], body['discount_value'], from, to);
   try {
     const { rows } = await db.$client.query<{ id: string }>(
-      `INSERT INTO promotions(promotion_code,operator_id,discount_type,discount_value,valid_from,valid_to)
-       VALUES($1,$2,$3,$4,$5,$6) RETURNING id::text AS id`,
-      [code, operatorId, body['discount_type'], body['discount_value'], from, to],
+      `INSERT INTO promotions(promotion_code,operator_id,discount_type,discount_value,valid_from,valid_to,created_by,updated_by)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$7) RETURNING id::text AS id`,
+      [code, operatorId, body['discount_type'], body['discount_value'], from, to, userId],
     );
     return readPromotion(db.$client, operatorId, rows[0]!.id);
   } catch (error) {
@@ -492,6 +417,7 @@ async function patchPromotion(
   operatorId: string,
   id: string,
   body: Record<string, unknown>,
+  userId: string | null,
 ) {
   const allowed = ['discount_type', 'discount_value', 'valid_from', 'valid_to'];
   const keys = Object.keys(body);
@@ -505,21 +431,22 @@ async function patchPromotion(
     checkDiscount(type, value, from, to);
     await client.query(
       `UPDATE promotions SET discount_type=$3,discount_value=$4,valid_from=$5,valid_to=$6,
-         updated_at=now() WHERE id=$1 AND operator_id=$2`,
-      [id, operatorId, type, value, from, to],
+         updated_by=$7,updated_at=now() WHERE id=$1 AND operator_id=$2`,
+      [id, operatorId, type, value, from, to, userId],
     );
     return readPromotion(client, operatorId, id);
   });
 }
 
 /** Ends the promotion now; one that has not started yet ends before it starts. */
-async function deactivatePromotion(db: Db, operatorId: string, id: string) {
+async function deactivatePromotion(db: Db, operatorId: string, id: string, userId: string | null) {
   return chargeTransaction(db, async (client) => {
     await lockOpen(client, operatorId, id);
     await client.query(
       `UPDATE promotions SET valid_from = least(valid_from, now() - interval '1 millisecond'),
-         valid_to = now(), updated_at = now() WHERE id=$1 AND operator_id=$2`,
-      [id, operatorId],
+         valid_to = now(), ended_by = $3, updated_by = $3, updated_at = now()
+       WHERE id=$1 AND operator_id=$2`,
+      [id, operatorId, userId],
     );
     return readPromotion(client, operatorId, id);
   });

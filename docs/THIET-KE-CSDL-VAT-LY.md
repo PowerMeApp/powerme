@@ -244,7 +244,9 @@ Partition: `meter_values_2026_10` … `_2027_01` + `meter_values_default`. Job B
 
 **`tariff_periods`** — khung giá theo giờ trong ngày của operator. `band` (`off_peak` · `normal` · `peak`), `time_start`/`time_end` (`time`, giờ địa phương; khung qua nửa đêm tách hai dòng), `price_per_kwh_vnd bigint`, `effective_from`/`effective_to` (`date`). `site_id` tùy chọn, tham chiếu `sites`. NULL là biểu giá chung. UNIQUE NULLS NOT DISTINCT `(operator_id, site_id, band, time_start, time_end, effective_from)`; CHECK giá ≥ 0, `effective_to >= effective_from`.
 
-**`promotions`** — `promotion_code` (BK), `operator_id`, `discount_type` (`percent` · `fixed_vnd`), `discount_value` (CHECK: percent ≤ 100), `valid_from`/`valid_to`.
+**`tariff_plans`** (0051, T210c) — biểu giá có tên. `site_id` NULL = biểu giá chung (Admin đặt), có = giá riêng của trạm (Operator đặt). `name varchar(80)` (CHECK đã trim, 1–80 ký tự), UNIQUE INDEX `(operator_id, coalesce(site_id,0), lower(name))`; `periods jsonb` = các khung giờ như người dùng nhập (CHECK mảng 1–24 phần tử; phủ đủ ngày kiểm ở API); `created_by` / `updated_by` FK `users`. Nháp = chưa có dòng `tariff_periods`, nên tính tiền không thấy. Đặt làm đang dùng sinh các dòng `tariff_periods` với `plan_id`; ngày hiệu lực và trạng thái (nháp · sắp áp dụng · đang dùng · đã kết thúc) suy ra từ các dòng đó, không lưu hai lần. `tariff_periods.plan_id` FK `tariff_plans` (thường), index.
+
+**`promotions`** — `promotion_code` (BK), `operator_id`, `discount_type` (`percent` · `fixed_vnd`), `discount_value` (CHECK: percent ≤ 100), `valid_from`/`valid_to`. Từ 0051 có `created_by` / `updated_by` / `ended_by` FK `users` (NULL = trước 0051 hoặc chưa kết thúc sớm), mỗi cột một index.
 
 **`session_tariff_segments`** — phiên cắt theo khung giá. PK `(session_id, tariff_period_id)` theo ERD; `segment_start`/`segment_end`, `energy_wh`, `amount_vnd`. Tổng `amount_vnd` = `sessions.total_cost_vnd` trước khuyến mãi.
 
@@ -447,6 +449,7 @@ Nguồn: hướng dẫn ERD 8.1 quy tắc 5–6 và 9.1 (Ân, file `0011_physica
 | `connectors.charge_point_id` → `charge_points` | CASCADE | gỡ một trụ khỏi hệ thống (đăng ký nhầm, chưa có phiên) kéo theo hai súng |
 | `connector_status_events.charge_point_id` → `charge_points` | CASCADE | nhật ký trạng thái súng chỉ có nghĩa cùng trụ của nó |
 | `tariff_periods.operator_id` → `operators` | CASCADE | bảng giá thuộc về operator; xoá operator thử nghiệm xoá luôn bảng giá |
+| `tariff_plans.operator_id` → `operators` | CASCADE | (0051, T210c) biểu giá có tên thuộc về operator, cùng lý do với `tariff_periods` |
 | `session_pauses.session_id` → `sessions` | CASCADE | khoảng tạm dừng là một phần của phiên |
 | `credit_transactions.credit_account_id` → `credit_accounts` | RESTRICT | sổ cái ví: ví đóng bằng `status = closed`, không xoá |
 | `loyalty_transactions.loyalty_account_id` → `loyalty_accounts` | RESTRICT | sổ cái điểm |
