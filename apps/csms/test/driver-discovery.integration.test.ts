@@ -396,7 +396,7 @@ describeDb('MB03 authenticated Driver discovery over HTTP and dedicated Postgres
     'PM%7FMB03/1',
     'PM%ZZ/1',
     'PM-MB03-0/0',
-    'PM-MB03-0/3',
+    'PM-MB03-0/9',
     'PM-MB03-0/1/extra',
   ])('rejects malformed connector path %s', async (path) => {
     expect((await get(`/connectors/by-code/${path}?vehicle_id=${vehicle}`)).response.status).toBe(

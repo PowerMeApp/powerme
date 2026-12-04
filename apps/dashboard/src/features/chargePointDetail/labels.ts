@@ -9,10 +9,11 @@ import type {
   ConnectorOperationalStatus,
 } from '@powerme/shared';
 import type { StateLabels } from '../../ui/HistoryTable';
+import { gunLabel } from '../chargePoints/connectorPolicy';
 import { CONNECTOR_STATUS, LIFECYCLE } from '../chargePoints/format';
 
 /** Connector 1 → A, 2 → B … (letter printed beside the gun). */
-export const gunLetter = (no: number) => (no >= 1 && no <= 26 ? String.fromCharCode(64 + no) : '?');
+export const gunLetter = gunLabel;
 export const gunName = (c: Pick<ConnectorLive, 'connector_no'>) =>
   `Súng ${gunLetter(c.connector_no)}`;
 

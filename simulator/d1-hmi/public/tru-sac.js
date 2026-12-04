@@ -87,11 +87,12 @@
   //    được đặt riêng (không lật) bằng hàm X() để vẫn đọc được.
   // Toạ độ trong viewBox 1000×400: thân trụ x 330–670; xe A nằm x 20–240, cổng sạc ở (242,296).
   const X = (side, x) => (side === 'B' ? 1000 - x : x);
-  function gunSvg(id) {
-    const side = id === 1 ? 'A' : 'B';
-    const mir = id === 2 ? 'transform="translate(1000 0) scale(-1 1)"' : '';
+  function gunSvg(id, slot = 0) {
+    const side = slot % 2 === 0 ? 'A' : 'B';
+    const label = String.fromCharCode(64 + id);
+    const mir = side === 'B' ? 'transform="translate(1000 0) scale(-1 1)"' : '';
     return `
-      <g class="trg" id="trg${id}" data-side="${side}" data-st="Unavailable">
+      <g class="trg" id="trg${id}" transform="translate(0 ${Math.floor(slot / 2) * 320})" data-side="${side}" data-st="Unavailable">
         <g class="car">
           <g ${mir}><g transform="translate(8 260)">
             <path class="car-body" d="M2 62 L2 50 Q6 38 34 34 L66 12 Q74 6 90 6 L150 6 Q166 6 178 16 L198 34 Q218 38 220 50 L220 62 Z"/>
@@ -113,8 +114,8 @@
           <rect class="gun-head idle-head" x="314" y="236" width="24" height="44" rx="6"/>
           <rect class="ring" x="298" y="212" width="56" height="104" rx="15"/>
         </g>
-        <text class="letter" x="${X(side, 326)}" y="302">${side}</text>
-        <g data-qr-gun="${id}" role="button" tabindex="0" aria-label="Mở mã QR súng ${side}" style="cursor:pointer">
+        <text class="letter" x="${X(side, 326)}" y="302">${label}</text>
+        <g data-qr-gun="${id}" role="button" tabindex="0" aria-label="Mở mã QR súng ${label}" style="cursor:pointer">
         <rect class="badge" x="${side === 'A' ? 55 : 715}" y="70" width="230" height="58" rx="12"/>
         <text class="badge-t1" data-f="t1" x="${side === 'A' ? 170 : 830}" y="95"></text>
         <text class="badge-t2" data-f="t2" x="${side === 'A' ? 170 : 830}" y="117"></text>
@@ -122,35 +123,59 @@
         </g>
       </g>`;
   }
-  $('trGuns').innerHTML = gunSvg(1) + gunSvg(2);
-
-  // ── Màn hình LCD: hai nửa (A | B), mỗi nửa 1 dòng tiêu đề + 4 dòng nội dung.
   const ROW_Y = [186, 210, 230, 250];
-  const CX = { 1: 432, 2: 568 };
-  function lcdHalf(id) {
-    const rows = ROW_Y.map(
-      (y, i) => `<text class="lc" data-r="${i}" x="${CX[id]}" y="${y}"></text>`,
-    );
-    return `<g id="lcd${id}"><circle data-f="dot" cx="${CX[id] - 38}" cy="151" r="5"/>
-      <text class="lc lc-h" x="${CX[id] + 6}" y="156">SÚNG ${id === 1 ? 'A' : 'B'}</text>${rows.join('')}</g>`;
+  function lcdHalf(id, slot) {
+    const x = slot % 2 === 0 ? 432 : 568;
+    const rows = ROW_Y.map((y, i) => `<text class="lc" data-r="${i}" x="${x}" y="${y}"></text>`);
+    return `<g id="lcd${id}" transform="translate(0 ${Math.floor(slot / 2) * 320})">
+      <circle data-f="dot" cx="${x - 38}" cy="151" r="5"/>
+      <text class="lc lc-h" x="${x + 6}" y="156">SÚNG ${String.fromCharCode(64 + id)}</text>${rows.join('')}</g>`;
   }
-  $('trLcd').innerHTML = lcdHalf(1) + lcdHalf(2);
-
   const gun = {};
-  for (const id of [1, 2]) {
-    const g = $('trg' + id);
-    const f = (n) => g.querySelector(`[data-f="${n}"]`);
-    const l = $('lcd' + id);
-    gun[id] = {
-      g,
-      bat: f('bat'),
-      soc: f('soc'),
-      flow: f('flow'),
-      t1: f('t1'),
-      t2: f('t2'),
-      dot: l.querySelector('[data-f="dot"]'),
-      rows: [...l.querySelectorAll('[data-r]')],
-    };
+  let gunKey = '';
+  function layoutGuns(connectors) {
+    const key = connectors.map((c) => c.id).join(',');
+    if (key === gunKey) return;
+    gunKey = key;
+    const extra = Math.max(0, Math.ceil(connectors.length / 2) - 1) * 320;
+    const svg = root.querySelector('.tru-svg');
+    svg.setAttribute('viewBox', `0 0 1000 ${362 + extra}`);
+    svg.setAttribute('aria-label', `Hình minh hoạ trụ sạc ${connectors.length} súng`);
+    svg.style.maxHeight = extra ? 'none' : '';
+    svg.querySelector('.body').setAttribute('height', 290 + extra);
+    svg.querySelector('.lcd-bg').setAttribute('height', 158 + extra);
+    svg.querySelector('.lcd-sep').setAttribute('y2', 256 + extra);
+    svg.querySelector('.d1-ring').setAttribute('height', 182 + extra);
+    svg.querySelector('.yj-panel').setAttribute('height', 178 + extra);
+    svg.querySelector('.yj-plinth').setAttribute('y', 334 + extra);
+    svg.querySelector('.ground').setAttribute('y1', 351 + extra);
+    svg.querySelector('.ground').setAttribute('y2', 351 + extra);
+    svg.querySelectorAll('.vent').forEach((el, i) => {
+      el.setAttribute('y1', 282 + i * 14 + extra);
+      el.setAttribute('y2', 282 + i * 14 + extra);
+    });
+    $('trSerial').setAttribute('y', 338 + extra);
+    svg.querySelectorAll('.yj-tag-txt').forEach((el, i) => {
+      el.textContent = connectors[i] ? String.fromCharCode(64 + connectors[i].id) : '';
+    });
+    $('trGuns').innerHTML = connectors.map((c, i) => gunSvg(c.id, i)).join('');
+    $('trLcd').innerHTML = connectors.map((c, i) => lcdHalf(c.id, i)).join('');
+    for (const id of Object.keys(gun)) delete gun[id];
+    for (const c of connectors) {
+      const g = $('trg' + c.id),
+        l = $('lcd' + c.id);
+      const f = (n) => g.querySelector(`[data-f="${n}"]`);
+      gun[c.id] = {
+        g,
+        bat: f('bat'),
+        soc: f('soc'),
+        flow: f('flow'),
+        t1: f('t1'),
+        t2: f('t2'),
+        dot: l.querySelector('[data-f="dot"]'),
+        rows: [...l.querySelectorAll('[data-r]')],
+      };
+    }
   }
 
   // Nội dung LCD cho một súng theo trạng thái. Trả về tối đa 4 dòng {t: chữ, s: cỡ chữ, c: màu}.
@@ -266,9 +291,7 @@
     const series = s.spec?.series === 'YJ-EU' ? 'YJ-EU' : 'D1';
     root.dataset.series = series;
     $('trBrand').textContent = series === 'YJ-EU' ? 'YJ-EU · DC' : 'D1 · DC';
-    const two = s.connectors.some((c) => c.id === 2);
-    $('trg2').style.display = two ? '' : 'none';
-    $('lcd2').style.display = two ? '' : 'none';
+    layoutGuns(s.connectors);
     $('trNetTxt').textContent =
       { online: 'Mạng: online', offline: 'Mạng: MẤT KẾT NỐI', connecting: 'Mạng: đang nối...' }[
         n.state

@@ -300,7 +300,7 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
       errorCode: 'NoError',
       status: 'Available',
     });
-    await until(async () => triggerCount === 3);
+    await until(async () => triggerCount === 2);
     input = {
       connectorId: connector,
       vehicleId: vehicle,

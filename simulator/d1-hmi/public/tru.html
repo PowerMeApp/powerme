@@ -693,6 +693,15 @@
         border-color: var(--pm-teal);
         box-shadow: var(--focus-ring);
       }
+      @media (min-width: 1280px) {
+        main > .side {
+          grid-column: 3;
+          grid-row: 1 / span 4;
+        }
+        .one-gun main > .side {
+          grid-column: 2;
+        }
+      }
       .side {
         min-width: 0;
         display: grid;
@@ -816,10 +825,6 @@
       }
 
       /* ── QA-11: trụ một súng — ẩn súng B, panel súng A rộng ra ──────────── */
-      .one-gun #gun2,
-      .one-gun #jr2 {
-        display: none;
-      }
       @media (min-width: 1280px) {
         .one-gun main {
           grid-template-columns: minmax(0, 2fr) minmax(0, 27rem);
@@ -837,10 +842,6 @@
       }
 
       /* ── QA-11: trụ một súng — ẩn súng B, panel súng A rộng ra ──────────── */
-      .one-gun #gun2,
-      .one-gun #jr2 {
-        display: none;
-      }
       @media (min-width: 1280px) {
         .one-gun main {
           grid-template-columns: minmax(0, 2fr) minmax(0, 27rem);
@@ -1151,7 +1152,7 @@
 
       <div class="sec-head">
         <h2>Bảng điều khiển</h2>
-        <p>HMI bấm được của hai súng, mạng và nhật ký OCPP</p>
+        <p>HMI bấm được của các súng, mạng và nhật ký OCPP</p>
       </div>
       <main>
         <section class="card" id="gun1"></section>
@@ -1222,7 +1223,7 @@
         if (!state?.displayCode || !state.connectors.some((c) => c.id === gun)) return;
         const code = state.displayCode + '/' + gun;
         qrOpener = opener;
-        $('gunQrTitle').textContent = 'Mã QR súng ' + (gun === 1 ? 'A' : 'B');
+        $('gunQrTitle').textContent = 'Mã QR súng ' + String.fromCharCode(64 + gun);
         $('gunQrCode').textContent = code;
         $('gunQrImage').textContent = 'Đang tải mã QR…';
         if (!qrDialog.open) qrDialog.showModal();
@@ -1365,7 +1366,7 @@
         f('clearBtn').onclick = () => call('clearfault');
         return f;
       }
-      const gunF = { 1: buildGun(1, 'A'), 2: buildGun(2, 'B') };
+      const gunF = {};
       let errFilled = false;
 
       const pad = (n) => String(n).padStart(2, '0');
@@ -1416,7 +1417,45 @@
         const root = $('jr' + id);
         return (n) => root.querySelector(`[data-f="${n}"]`);
       }
-      const jrF = { 1: buildJr(1, 'A'), 2: buildJr(2, 'B') };
+      const jrF = {};
+      let panelKey = '';
+      function ensurePanels(s) {
+        const ids = s.connectors.map((c) => c.id);
+        const key = ids.join(',');
+        if (key === panelKey) return;
+        panelKey = key;
+        for (const el of document.querySelectorAll('main > section[id^="gun"], #phien .jr')) {
+          if (!ids.includes(Number(el.id.replace(/^(gun|jr)/, '')))) el.remove();
+        }
+        for (const id of Object.keys(gunF))
+          if (!ids.includes(Number(id))) {
+            delete gunF[id];
+            delete jrF[id];
+            delete readers[id];
+          }
+        for (const c of s.connectors) {
+          if (gunF[c.id]) continue;
+          let panel = $('gun' + c.id),
+            journal = $('jr' + c.id);
+          if (!panel) {
+            panel = document.createElement('section');
+            panel.className = 'card';
+            panel.id = 'gun' + c.id;
+            document
+              .querySelector('main')
+              .insertBefore(panel, document.querySelector('main > .side'));
+          }
+          if (!journal) {
+            journal = document.createElement('div');
+            journal.className = 'jr';
+            journal.id = 'jr' + c.id;
+            document.querySelector('#phien .grid').append(journal);
+          }
+          gunF[c.id] = buildGun(c.id, c.label);
+          jrF[c.id] = buildJr(c.id, c.label);
+        }
+        errFilled = false;
+      }
 
       // Một bước → [lớp màu, chữ HTML đã escape]
       function stepText(st) {
@@ -1647,6 +1686,7 @@
       }
 
       function render(s) {
+        ensurePanels(s);
         state = s;
         window.__truLast = s; // cho tru-3d.js (module nạp sau) vẽ ngay khung đầu
         hmiConnected = true;

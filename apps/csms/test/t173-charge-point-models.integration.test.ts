@@ -201,7 +201,7 @@ describeDb('T173 charge point model catalog and catalog import', () => {
     expect(bad.status).toBe(400);
     expect(bad.body.detail).toMatch(/Mã model/);
     expect(bad.body.detail).toMatch(/Điện áp thấp nhất phải nhỏ hơn/);
-    expect(bad.body.detail).toMatch(/1 hoặc 2 súng/);
+    expect(bad.body.detail).toMatch(/1 đến 8 súng/);
   });
 
   it('TC-F14-16 activation creates the guns of the model: connector 2 is GB/T', async () => {
@@ -352,5 +352,49 @@ describeDb('T173 charge point model catalog and catalog import', () => {
     ).toEqual([{ kwh: 87.7, by: ids['admin'], cars: 1 }]);
     const again = await admin('POST', `${VEHICLES}/import?dry_run=true`, { rows });
     expect(again.body).toMatchObject({ created: 0, updated: 0, unchanged: 2 });
+  });
+  it.each([1, 4, 8])('T235 creates, imports and activates a model with %i guns', async (n) => {
+    const row = {
+      ...YJ_EUG,
+      code: `DEMO-T235-${n}`,
+      vendor: 'PowerMe demo',
+      connectors: Array.from({ length: n }, (_, i) => ({
+        type: i === 3 ? 'type2' : i === 2 ? 'gbt' : 'ccs2',
+        max_current_a: 200,
+      })),
+    };
+    expect((await admin('POST', IMPORT, { rows: [row] })).status).toBe(200);
+    const reg = await admin('POST', REGISTER, {
+      serial_number: `T235-${n}`,
+      model_code: row.code,
+      site_id: Number(ids['site']),
+    });
+    expect(reg.status).toBe(201);
+    const act = await call(
+      'POST',
+      `/api/operator/v1/charge-points/${reg.body.id}/activate`,
+      tokens['staff'],
+      {},
+    );
+    expect(act.status).toBe(201);
+    const guns = await q(
+      'SELECT connector_no,connector_type::text AS type FROM connectors WHERE charge_point_id=$1 ORDER BY connector_no',
+      [reg.body.id],
+    );
+    expect(guns).toEqual(row.connectors.map((g, i) => ({ connector_no: i + 1, type: g.type })));
+    expect(
+      (await admin('GET', MODELS)).body.items.find((m: { code: string }) => m.code === row.code)
+        .connector_count,
+    ).toBe(n);
+  });
+  it.each([0, 9])('T235 rejects %i guns at model API and import without writing', async (n) => {
+    const row = {
+      ...YJ_EUG,
+      code: `DEMO-BAD-${n}`,
+      connectors: Array.from({ length: n }, () => ({ type: 'ccs2', max_current_a: 200 })),
+    };
+    expect((await admin('POST', MODELS, row)).status).toBe(400);
+    expect((await admin('POST', IMPORT, { rows: [row] })).status).toBe(422);
+    expect(await q('SELECT id FROM charge_point_models WHERE code=$1', [row.code])).toEqual([]);
   });
 });

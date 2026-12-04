@@ -83,10 +83,10 @@ describe('Model trụ', () => {
     await user.type(dialog.getByLabelText('Công suất (kW)'), '200');
     await user.type(dialog.getByLabelText('Điện áp thấp nhất (V)'), '200');
     await user.type(dialog.getByLabelText('Điện áp cao nhất (V)'), '1000');
-    await user.type(dialog.getByLabelText('Súng 1: dòng tối đa (A)'), '200');
-    await user.click(dialog.getByRole('button', { name: 'Thêm súng 2' }));
-    await user.selectOptions(dialog.getByLabelText('Súng 2: loại đầu nối'), 'gbt');
-    await user.type(dialog.getByLabelText('Súng 2: dòng tối đa (A)'), '250');
+    await user.type(dialog.getByLabelText('Súng A: dòng tối đa (A)'), '200');
+    await user.click(dialog.getByRole('button', { name: 'Thêm súng B' }));
+    await user.selectOptions(dialog.getByLabelText('Súng B: loại đầu nối'), 'gbt');
+    await user.type(dialog.getByLabelText('Súng B: dòng tối đa (A)'), '250');
     await user.type(dialog.getByLabelText('Thông số thêm (tuỳ chọn)'), 'Cấp bảo vệ: IP55');
     await user.click(dialog.getByRole('button', { name: 'Thêm' }));
     expect(await screen.findByText('Đã thêm model RHDC200K-YJ-EUG')).toBeInTheDocument();
@@ -142,8 +142,8 @@ describe('Model trụ', () => {
     const dialog = within(screen.getByRole('dialog', { name: 'Sửa model RHDC120K-D1' }));
     expect(dialog.getByText(/3 trụ đang dùng model này/)).toBeInTheDocument();
     expect(dialog.getByLabelText('Công suất (kW)')).toHaveAttribute('readonly');
-    expect(dialog.getByLabelText('Súng 1: loại đầu nối')).toBeDisabled();
-    expect(dialog.queryByRole('button', { name: 'Thêm súng 2' })).toBeNull();
+    expect(dialog.getByLabelText('Súng A: loại đầu nối')).toBeDisabled();
+    expect(dialog.queryByRole('button', { name: 'Thêm súng B' })).toBeNull();
     await user.click(dialog.getByLabelText('Hiện khi đăng ký trụ'));
     await user.click(dialog.getByRole('button', { name: 'Lưu' }));
     expect(await screen.findByText('Đã cập nhật model RHDC120K-D1')).toBeInTheDocument();
@@ -369,3 +369,59 @@ function result2(): ImportResult {
     unchanged: 0,
   };
 }
+
+describe('T235 model guns', () => {
+  it('adds through H, removes only the last row, and saves eight guns without a ninth', async () => {
+    const editable = model({ in_use: 0 });
+    const seen = fakeCsms({
+      [LIST]: list(editable),
+      'PATCH /api/admin/v1/charge-point-models/1': { status: 200, body: editable },
+    });
+    const { user } = renderApp(PAGE, session(ADMIN));
+    const row = within(await screen.findByRole('row', { name: 'Model RHDC120K-D1' }));
+    await user.click(row.getByRole('button', { name: 'Sửa' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Sửa model RHDC120K-D1' }));
+    for (const label of ['C', 'D', 'E', 'F', 'G', 'H']) {
+      await user.click(dialog.getByRole('button', { name: `Thêm súng ${label}` }));
+      await user.type(dialog.getByLabelText(`Súng ${label}: dòng tối đa (A)`), '250');
+    }
+    expect(dialog.queryByRole('button', { name: /Thêm súng/ })).toBeNull();
+    expect(dialog.queryByLabelText('Súng I: loại đầu nối')).toBeNull();
+    await user.click(dialog.getByRole('button', { name: 'Bỏ súng H' }));
+    expect(dialog.queryByLabelText('Súng H: dòng tối đa (A)')).toBeNull();
+    expect(dialog.getByLabelText('Súng G: dòng tối đa (A)')).toHaveValue('250');
+    await user.click(dialog.getByRole('button', { name: 'Thêm súng H' }));
+    await user.type(dialog.getByLabelText('Súng H: dòng tối đa (A)'), '300');
+    await user.selectOptions(dialog.getByLabelText('Súng H: loại đầu nối'), 'gbt');
+    await user.click(dialog.getByRole('button', { name: 'Lưu' }));
+    await screen.findByText('Đã cập nhật model RHDC120K-D1');
+    expect(seen.find((r) => r.method === 'PATCH')?.body).toEqual({
+      connectors: [
+        ...Array.from({ length: 2 }, () => ({ type: 'ccs2', max_current_a: 200 })),
+        ...Array.from({ length: 5 }, () => ({ type: 'ccs2', max_current_a: 250 })),
+        { type: 'gbt', max_current_a: 300 },
+      ],
+    });
+  });
+
+  it.each([
+    ['gun9_type', 'CCS2', /Cột lạ: gun9_type/],
+    ['gun1_type', 'CCS2', /Cột trùng: gun1_type/],
+    ['', 'CCS2', /cột không có tiêu đề/],
+  ])('blocks unexpected or duplicate header %s before dry run', async (header, value, message) => {
+    const seen = fakeCsms({ [LIST]: list(model()) });
+    const { user } = renderApp(PAGE, session(ADMIN));
+    await screen.findByRole('row', { name: 'Model RHDC120K-D1' });
+    await user.click(screen.getByRole('button', { name: 'Nhập từ file' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Nhập model trụ từ file' }));
+    await pasteInto(
+      user,
+      dialog,
+      `code	vendor	series	display_prefix	rated_power_kw	min_voltage_v	max_voltage_v	gun1_type	gun1_max_a	${header}
+` + `X1	Ruihua	D1	D1	120	150	1000	CCS2	200	${value}`,
+    );
+    expect(await dialog.findByText(message)).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Lưu' })).toBeDisabled();
+    expect(seen.some((r) => r.path.endsWith('/import'))).toBe(false);
+  });
+});

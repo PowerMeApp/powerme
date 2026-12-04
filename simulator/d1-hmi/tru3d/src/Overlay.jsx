@@ -115,14 +115,16 @@ function NetPill({ s }) {
   );
 }
 
-export default function Overlay({ store, lite }) {
+export default function Overlay({ store, lite, showGuns = true, gunsOnly = false }) {
   const s = useSyncExternalStore(store.subscribe, store.get);
   if (!s) return null;
-  const [a, b] = s.connectors;
+  const guns = s.connectors.map((c, i) => (
+    <GunPill key={c.id} c={c} side={i % 2 === 0 ? 'a' : 'b'} code={s.displayCode} />
+  ));
+  if (gunsOnly) return <div className="t3-gun-grid">{guns}</div>;
   return (
     <div className="t3-ov" aria-live="off">
-      {a && <GunPill c={a} side="a" code={s.displayCode} />}
-      {b && <GunPill c={b} side="b" code={s.displayCode} />}
+      {showGuns && guns}
       <NetPill s={s} />
       <div className="t3-hint">
         Kéo để xoay · nhấp đúp để về góc ban đầu{lite ? ' · chế độ nhẹ' : ''}

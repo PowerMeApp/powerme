@@ -1,3 +1,4 @@
+import { MAX_CONNECTORS_PER_CP, isConnectorNo } from './connector-policy.js';
 /**
  * ChargePointOnboardingService — WF-05 "Onboard a charge point and bring it into service", back-end half.
  *
@@ -7,7 +8,7 @@
  *
  *   registerDevice  Admin adds a serial to the device registry          → lifecycle `registered`
  *   onboard         Operator staff links it to one of THEIR sites,     → `awaiting_connection`
- *                   creates 1–2 connectors (`Unavailable`), gets the
+ *                   creates 1–8 connectors (`Unavailable`), gets the
  *                   Basic-auth credential once
  *
  * The actor is passed as a user id and resolved from the DB (role, operator), never trusted from
@@ -847,12 +848,13 @@ export class ChargePointOnboardingService {
   private connectorsFromModel(m: CatalogModel, list: ConnectorInput[]): ConnectorInput[] {
     const rated = Number(m.ratedPowerKw);
     const typeOf = (no: number) => m.connectors.find((g) => g.no === no)?.type;
-    if (list.length === 0)
-      return m.connectors.map((g) => ({
-        connectorNo: g.no,
-        connectorType: g.type,
-        maxPowerKw: rated,
-      }));
+    const modelConnectors = m.connectors.map((g) => ({
+      connectorNo: g.no,
+      connectorType: g.type,
+      maxPowerKw: rated,
+    }));
+    this.validateConnectors(modelConnectors);
+    if (list.length === 0) return modelConnectors;
     this.validateConnectors(list);
     const mismatch =
       list.length !== m.connectors.length ||
@@ -875,12 +877,18 @@ export class ChargePointOnboardingService {
   }
 
   private validateConnectors(list: ConnectorInput[] | undefined): void {
-    if (!Array.isArray(list) || list.length < 1 || list.length > 2) {
-      throw new OnboardingError('invalid_input', 'a charge point has 1 or 2 connectors');
+    if (!Array.isArray(list) || list.length < 1 || list.length > MAX_CONNECTORS_PER_CP) {
+      throw new OnboardingError(
+        'invalid_input',
+        `a charge point has 1 to ${MAX_CONNECTORS_PER_CP} connectors`,
+      );
     }
     const nos = list.map((c) => c.connectorNo);
-    if (nos.some((n) => n !== 1 && n !== 2) || new Set(nos).size !== nos.length) {
-      throw new OnboardingError('invalid_input', 'connectorNo must be 1 or 2, without duplicates');
+    if (nos.some((n) => !isConnectorNo(n)) || new Set(nos).size !== nos.length) {
+      throw new OnboardingError(
+        'invalid_input',
+        `connectorNo must be 1 to ${MAX_CONNECTORS_PER_CP}, without duplicates`,
+      );
     }
   }
 

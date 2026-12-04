@@ -1,0 +1,32 @@
+[
+  [
+    2,
+    "t235-1",
+    "StatusNotification",
+    {
+      "status": "Available",
+      "errorCode": "NoError",
+      "connectorId": 0
+    }
+  ],
+  [
+    2,
+    "t235-2",
+    "StatusNotification",
+    {
+      "status": "Available",
+      "errorCode": "NoError",
+      "connectorId": 3
+    }
+  ],
+  [
+    2,
+    "t235-3",
+    "StatusNotification",
+    {
+      "status": "Available",
+      "errorCode": "NoError",
+      "connectorId": 4
+    }
+  ]
+]

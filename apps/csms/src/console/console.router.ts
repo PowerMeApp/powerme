@@ -237,7 +237,7 @@ export function matchRoute(method: string, rawUrl: string): RouteResult {
 
 // ---- WF-05 request bodies (T119) ---------------------------------------------------------------
 // Shape checks on the snake_case body of the T98 contract (OnboardRequest / RegisterDeviceRequest),
-// converted to the service's camelCase input. The business rules (1–2 connectors, connectorNo 1/2,
+// converted to the service's camelCase input. The business rules (1–8 connectors, connectorNo 1–8,
 // role and operator scoping) stay in ChargePointOnboardingService and are not duplicated here.
 
 export type BodyResult<T> = { ok: true; value: T } | ({ ok: false } & RouteError);
@@ -358,7 +358,7 @@ export function parseOnboardBody(v: unknown): BodyResult<OnboardBody> {
   }
   // QA-17: trụ đăng ký theo model thì được bỏ connectors (service sinh súng theo model).
   const list = v['connectors'] === undefined ? [] : v['connectors'];
-  // Upper bound only to keep the work bounded; the 1–2 rule is the service's (invalid_input).
+  // Upper bound only to keep the work bounded; the connector-count rule is the service's (invalid_input).
   if (!Array.isArray(list) || list.length > 8) return badBody('connectors must be an array');
   const connectors: OnboardBody['connectors'] = [];
   for (const c of list) {

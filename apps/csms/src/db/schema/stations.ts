@@ -112,13 +112,13 @@ export const chargePointModels = pgTable(
     unique('charge_point_models_code_key').on(t.code),
     check(
       'charge_point_models_connectors_check',
-      sql`jsonb_typeof(${t.connectors}) = 'array' AND jsonb_array_length(${t.connectors}) BETWEEN 1 AND 2`,
+      sql`jsonb_typeof(${t.connectors}) = 'array' AND jsonb_array_length(${t.connectors}) = ${t.connectorCount}`,
     ),
     check('charge_point_models_specs_check', sql`jsonb_typeof(${t.specs}) = 'object'`),
     check('charge_point_models_code_check', sql`${t.code} ~ '^[A-Za-z0-9._-]{2,20}$'`),
     check('charge_point_models_display_prefix_check', sql`${t.displayPrefix} ~ '^[A-Z0-9]{1,6}$'`),
     check('charge_point_models_rated_power_kw_check', sql`${t.ratedPowerKw} > 0`),
-    check('charge_point_models_connector_count_check', sql`${t.connectorCount} BETWEEN 1 AND 2`),
+    check('charge_point_models_connector_count_check', sql`${t.connectorCount} >= 1`),
     check(
       'charge_point_models_voltage_check',
       sql`${t.minVoltageV} > 0 AND ${t.maxVoltageV} > ${t.minVoltageV}`,
@@ -176,7 +176,7 @@ export const chargePoints = pgTable(
 );
 
 /**
- * Súng sạc. connector_no ∈ {1, 2} — `0` là toàn trụ theo OCPP 1.6 và KHÔNG phải một súng,
+ * Súng sạc. connector_no >= 1 — `0` là toàn trụ theo OCPP 1.6 và KHÔNG phải một súng,
  * nên không có dòng ở đây (xem connector_status_events.connector_no cho sự kiện toàn trụ).
  */
 export const chargePointLifecycleEvents = pgTable(
@@ -244,7 +244,7 @@ export const connectors = pgTable(
       t.chargePointId,
       t.connectorNo,
     ),
-    check('connectors_connector_no_check', sql`${t.connectorNo} IN (1, 2)`),
+    check('connectors_connector_no_check', sql`${t.connectorNo} >= 1`),
   ],
 );
 
@@ -309,7 +309,7 @@ export const connectorStatusEvents = pgTable(
       t.receivedAt,
     ),
     index('connector_status_events_connector_id_received_at_idx').on(t.connectorId, t.receivedAt),
-    check('connector_status_events_connector_no_check', sql`${t.connectorNo} IN (0, 1, 2)`),
+    check('connector_status_events_connector_no_check', sql`${t.connectorNo} >= 0`),
     check(
       'connector_status_events_connector_id_check',
       sql`(${t.connectorNo} = 0) = (${t.connectorId} IS NULL)`,

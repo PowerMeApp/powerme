@@ -1,3 +1,4 @@
+import { MAX_CONNECTORS_PER_CP, isConnectorNo } from '../stations/connector-policy.js';
 /**
  * QA-23 — quản lý của đơn vị vận hành sửa thông số trụ của đơn vị mình:
  *   PUT /api/operator/v1/charge-points/{id}/specs   operator_staff, staff_role = manager
@@ -87,8 +88,8 @@ export function parseSpecsBody(body: unknown): SpecsInput {
   if (extra) throw bad(`trường lạ ${extra}`);
   const reason = connectorAdminReason(b.reason);
   const list = b['connectors'];
-  if (!Array.isArray(list) || list.length < 1 || list.length > 2)
-    throw bad('connectors phải có 1 hoặc 2 súng');
+  if (!Array.isArray(list) || list.length < 1 || list.length > MAX_CONNECTORS_PER_CP)
+    throw bad(`connectors phải có từ 1 đến ${MAX_CONNECTORS_PER_CP} súng`);
   const out: SpecsInput['connectors'] = [];
   for (const c of list) {
     if (!c || typeof c !== 'object' || Array.isArray(c)) throw bad('mỗi súng phải là JSON object');
@@ -98,7 +99,7 @@ export function parseSpecsBody(body: unknown): SpecsInput {
     );
     if (extraC) throw bad(`trường lạ của súng ${extraC}`);
     const no = o['connector_no'];
-    if (no !== 1 && no !== 2) throw bad('connector_no phải là 1 hoặc 2');
+    if (!isConnectorNo(no)) throw bad(`connector_no phải từ 1 đến ${MAX_CONNECTORS_PER_CP}`);
     const type = o['connector_type'];
     if (typeof type !== 'string' || !CONNECTOR_TYPES.includes(type as ConnectorType))
       throw bad(`connector_type phải là một trong ${CONNECTOR_TYPES.join(', ')}`);

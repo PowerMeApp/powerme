@@ -5,6 +5,7 @@
  * stays open with its values; "Khởi động lại trụ" has no form, only the confirmation. A button that
  * cannot be used now is disabled and says why.
  */
+import { gunLabel } from '../../features/chargePoints/connectorPolicy';
 import { Button, Group, Modal, NumberInput, Select, Stack, Text } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { useState, type ReactNode } from 'react';
@@ -282,7 +283,10 @@ function StartForm({
           onChange={setGunId}
           allowDeselect={false}
           placeholder="Chọn súng đang rảnh"
-          data={guns.map((g) => ({ value: g.connector_id, label: `Súng ${g.connector_no}` }))}
+          data={guns.map((g) => ({
+            value: g.connector_id,
+            label: `Súng ${gunLabel(g.connector_no)}`,
+          }))}
         />
         <NumberInput
           label="Điện năng mục tiêu (kWh)"
@@ -305,7 +309,7 @@ function StartForm({
                       energy_limit_wh: Math.round(kwh * 1000),
                     },
                     title: 'Bắt đầu sạc hộ?',
-                    text: `Sạc ${kwh} kWh ở súng ${gun.connector_no} cho ${driver.full_name} · ${vehicle.plate_number}. Hệ thống sẽ giữ tín dụng của tài xế.`,
+                    text: `Sạc ${kwh} kWh ở súng ${gunLabel(gun.connector_no)} cho ${driver.full_name} · ${vehicle.plate_number}. Hệ thống sẽ giữ tín dụng của tài xế.`,
                   })
               : null
           }
@@ -340,7 +344,7 @@ function StopForm({
           allowDeselect={false}
           data={guns.map((g) => ({
             value: g.connector_id,
-            label: `Súng ${g.connector_no} · phiên #${g.active_session_id}`,
+            label: `Súng ${gunLabel(g.connector_no)} · phiên #${g.active_session_id}`,
           }))}
         />
         <Footer
@@ -352,7 +356,7 @@ function StopForm({
                     action: 'stop',
                     body: { session_id: gun.active_session_id },
                     title: `Dừng phiên #${gun.active_session_id}?`,
-                    text: `Gửi lệnh dừng tới súng ${gun.connector_no}. Phiên chỉ kết thúc khi trụ báo kết thúc.`,
+                    text: `Gửi lệnh dừng tới súng ${gunLabel(gun.connector_no)}. Phiên chỉ kết thúc khi trụ báo kết thúc.`,
                   })
               : null
           }

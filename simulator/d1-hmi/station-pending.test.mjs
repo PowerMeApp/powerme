@@ -235,3 +235,39 @@ test('serial cũ offline: thay cấu hình giả lập bằng trụ chờ mới,
   );
   assert.equal(readFileSync(file, 'utf8').includes(oldPassword), false);
 });
+
+for (const n of [4, 8])
+  test(`T235 ${n}-gun pending JSON restores before activation and retains AC override`, async (t) => {
+    const csms = await fakeCsms();
+    const file = path.join(mkdtempSync(path.join(tmpdir(), 't235-pending-')), 'added.json');
+    let hmi = await startHmi(csms.url, file);
+    t.after(async () => {
+      await hmi.stop();
+      await csms.server.close({ force: true });
+    });
+    const spec = {
+      kind: 'dc',
+      ratedKw: 240,
+      guns: Array.from({ length: n }, (_, i) => ({
+        id: i + 1,
+        type: i === 3 ? 'type2' : 'ccs2',
+        maxKw: i === 3 ? 22 : 60,
+      })),
+    };
+    assert.equal((await post(hmi.base, '/api/stations/pending', { ...PENDING, spec })).status, 201);
+    assert.equal(readFileSync(file, 'utf8').includes(PW), false);
+    await hmi.stop();
+    hmi = await startHmi(csms.url, file);
+    const before = await (await fetch(hmi.base + `/api/${ID}/state`)).json();
+    assert.equal(before.pending, true);
+    assert.equal(before.connectors.length, n);
+    assert.equal(before.connectors[3].reportsSoc, false);
+    assert.equal(
+      (await post(hmi.base, `/api/stations/${ID}/activate`, { password: PW })).status,
+      200,
+    );
+    await waitOnline(hmi.base);
+    const after = await (await fetch(hmi.base + `/api/${ID}/state`)).json();
+    assert.equal(after.connectors.length, n);
+    assert.equal(after.connectors[3].kind, 'ac');
+  });

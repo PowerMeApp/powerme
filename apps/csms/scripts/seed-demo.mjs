@@ -279,6 +279,12 @@ export async function seedOnlineStation(client, password, log = () => {}, hash =
       WHERE serial_number = $2`,
     [await hasher(password), ONLINE_APP_SERIAL],
   );
+  // T235 uses the configured demo credential with a fresh salt, never a SQL secret.
+  await client.query(
+    `UPDATE charge_points SET basic_auth_password_hash=$1,updated_at=now()
+       WHERE serial_number='PM-DEMO-MIXED-4'`,
+    [await hasher(password)],
+  );
   log(
     upd.rowCount === 1
       ? `trụ ${ONLINE_APP_SERIAL} đã có credential (để dịch vụ demo-station nối thường trực)`

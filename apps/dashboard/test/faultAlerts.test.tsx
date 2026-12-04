@@ -98,12 +98,12 @@ describe('Cảnh báo sự cố (màn 21)', () => {
   it('lists the three kinds with labels; buttons only from allowed_actions; nav link', async () => {
     const seen = fakeCsms({ [LIST]: list(base, offline, report) });
     open();
-    expect(await screen.findByText('Trụ báo lỗi · GroundFailure · Súng 1')).toBeInTheDocument();
+    expect(await screen.findByText('Trụ báo lỗi · GroundFailure · Súng A')).toBeInTheDocument();
     expect(screen.getByText('Mất kết nối · toàn trụ sạc')).toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
-    expect(screen.getByText('Tài xế báo lỗi · Súng 2')).toBeInTheDocument();
+    expect(screen.getByText('Tài xế báo lỗi · Súng B')).toBeInTheDocument();
     expect(kindLabel({ ...report, error_code: 'GroundFailure' })).toBe(
-      'Tài xế báo lỗi · GroundFailure · Súng 2',
+      'Tài xế báo lỗi · GroundFailure · Súng B',
     );
     expect(screen.getByText('2 tài xế báo lỗi')).toBeInTheDocument();
     const a = within(await alert(1007));
@@ -278,7 +278,7 @@ describe('Cảnh báo sự cố (màn 21)', () => {
     await user.click(screen.getByRole('radio', { name: /toàn trụ/ }));
     await user.click(screen.getByRole('button', { name: 'Gửi lệnh' }));
     const second = await screen.findByRole('dialog', { name: 'RH24D1-00001 đang có phiên sạc' });
-    expect(within(second).getByText('Súng 2 — phiên 55')).toBeInTheDocument();
+    expect(within(second).getByText('Súng B — phiên 55')).toBeInTheDocument();
     await user.click(within(second).getByRole('button', { name: 'Vẫn gửi lệnh' }));
     expect(
       await screen.findByText('Trụ sạc nhận lệnh khởi động lại toàn trụ (đã cắt phiên đang sạc)'),
@@ -344,7 +344,7 @@ describe('Cảnh báo sự cố (màn 21)', () => {
     expect(screen.queryByRole('row', { name: 'Sự cố #1007' })).toBeNull();
     expect(screen.getByText(new RegExp(WAITING_HINT))).toBeVisible();
     const row = await screen.findByRole('row', { name: /PM-D1-HCM-0001/ });
-    expect(row).toHaveTextContent('Súng 2');
+    expect(row).toHaveTextContent('Súng B');
     expect(row).toHaveTextContent('Cắm súng vào xe không nhận');
     expect(row).toHaveTextContent('1/2');
     expect(within(row).getByRole('link', { name: 'PM-D1-HCM-0001' })).toHaveAttribute(
