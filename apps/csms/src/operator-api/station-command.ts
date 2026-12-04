@@ -20,15 +20,7 @@ export async function stationCommand(
     )
   ).rows[0];
   if (!p) throw new AuthError(404, 'not_found');
-  if (action === 'driver') {
-    if (Object.keys(body).length !== 1 || typeof body.email !== 'string' || body.email.length > 254)
-      throw new AuthError(400, 'invalid_input');
-    const vehicles = await db.$client.query(
-      `SELECT u.id::text AS driver_id,u.full_name,v.id::text AS vehicle_id,v.plate_number,m.model_name FROM users u JOIN vehicles v ON v.driver_id=u.id JOIN vehicle_models m ON m.id=v.vehicle_model_id WHERE u.role='driver' AND lower(u.email)=lower($1) AND u.account_status='active' AND v.removed_at IS NULL ORDER BY v.is_default DESC,v.id`,
-      [body.email.trim()],
-    );
-    return { vehicles: vehicles.rows };
-  }
+  if (action === 'driver') return driverSearch(db, body);
   if (
     typeof body.request_id !== 'string' ||
     !/^[a-f0-9-]{36}$/i.test(body.request_id) ||
@@ -90,4 +82,76 @@ export async function stationCommand(
     [inserted.id, status, response],
   );
   return { command_id: String(inserted.id), status };
+}
+
+const VEHICLE_SQL = `SELECT u.id::text AS driver_id,u.full_name,u.email,v.id::text AS vehicle_id,
+    v.plate_number,m.model_name,v.is_default
+  FROM users u JOIN vehicles v ON v.driver_id=u.id AND v.removed_at IS NULL
+  JOIN vehicle_models m ON m.id=v.vehicle_model_id
+  WHERE u.role='driver' AND u.account_status='active'`;
+
+/**
+ * FR-10 "Bắt đầu sạc hộ": find the driver and their vehicles.
+ * - `{ query }` (T226, autosuggest): part of the name or email, 2–254 characters; active drivers
+ *   with at least one vehicle; at most 10 drivers, same rules as the assign-driver search
+ *   (`UnattributedSessionService.assignmentOptions`). → `{ items: [{driver, vehicles[]}] }`.
+ * - `{ email }` (before T226): exact email. → `{ vehicles: [...] }`, one row per vehicle.
+ */
+async function driverSearch(db: Db, body: Record<string, unknown>) {
+  const keys = Object.keys(body);
+  if (keys.length === 1 && typeof body.email === 'string' && body.email.length <= 254) {
+    const vehicles = await db.$client.query(
+      `SELECT driver_id,full_name,vehicle_id,plate_number,model_name FROM (${VEHICLE_SQL}
+         AND lower(u.email)=lower($1) ORDER BY v.is_default DESC,v.id) x`,
+      [body.email.trim()],
+    );
+    return { vehicles: vehicles.rows };
+  }
+  const query = typeof body.query === 'string' ? body.query.trim() : '';
+  if (keys.length !== 1 || query.length < 2 || query.length > 254)
+    throw new AuthError(400, 'invalid_input');
+  const { rows } = await db.$client.query<{
+    driver_id: string;
+    full_name: string;
+    email: string;
+    vehicle_id: string;
+    plate_number: string;
+    model_name: string;
+    is_default: boolean;
+  }>(
+    `WITH found AS (
+       SELECT u.id FROM users u
+       WHERE u.role='driver' AND u.account_status='active'
+         AND (strpos(lower(u.full_name),lower($1))>0 OR strpos(lower(u.email),lower($1))>0)
+         AND EXISTS (SELECT 1 FROM vehicles v WHERE v.driver_id=u.id AND v.removed_at IS NULL)
+       ORDER BY u.full_name,u.id LIMIT 10)
+     ${VEHICLE_SQL} AND u.id IN (SELECT id FROM found)
+     ORDER BY u.full_name,u.id,v.is_default DESC,v.id`,
+    [query],
+  );
+  const items: {
+    driver_id: string;
+    full_name: string;
+    email: string;
+    vehicles: {
+      vehicle_id: string;
+      plate_number: string;
+      model_name: string;
+      is_default: boolean;
+    }[];
+  }[] = [];
+  for (const r of rows) {
+    let d = items.at(-1);
+    if (d?.driver_id !== r.driver_id) {
+      d = { driver_id: r.driver_id, full_name: r.full_name, email: r.email, vehicles: [] };
+      items.push(d);
+    }
+    d.vehicles.push({
+      vehicle_id: r.vehicle_id,
+      plate_number: r.plate_number,
+      model_name: r.model_name,
+      is_default: r.is_default,
+    });
+  }
+  return { items };
 }

@@ -37,6 +37,11 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  *        …/billing/top-ups/{id}/recheck|exception-reviewed, …/billing/payment-conflicts/{id}/review
  *        (T32 Phần 10a, admin-billing.ts); …/billing/top-ups/{id}/refund|late-refund,
  *        GET …/billing/refunds, POST …/billing/refunds/{id}/confirm|fail|redo (hoàn thủ công)
+ *   GET  /api/admin/v1/billing/top-ups[/{id}], …/billing/refunds/all, …/billing/ledger  admin
+ *        (T233 màn Giao dịch thanh toán, admin-payments.ts → billing/payments.query.ts)
+ *   POST /api/admin/v1/users/{id}/credit-adjustments, GET …/credit-adjustments,
+ *        POST …/credit-adjustments/{id}/approve|reject  admin  (T233, admin-credit-adjustments.ts →
+ *        CreditAdjustmentService)
  *   GET  /api/admin/v1/me     admin
  *   GET  /api/admin/v1/summary  admin  (FE-14, screen 27, admin-platform.ts)
  *   GET  /api/admin/v1/users?role=driver&q=  admin  (T161 driver search for screen 30, admin-users.ts)
@@ -122,6 +127,14 @@ import {
 } from './admin-charge-point-models.js';
 import { assertEditableProfile, matchUserAction, runUserAction } from './admin-user-actions.js';
 import { matchCustomerRoute, runCustomerRoute } from './admin-customers.js';
+import {
+  creditAdjustmentKey,
+  creditAdjustmentRouteHasBody,
+  creditAdjustmentRouteMethod,
+  matchCreditAdjustmentRoute,
+  runCreditAdjustmentRoute,
+} from './admin-credit-adjustments.js';
+import { matchPaymentsRoute, runPaymentsRoute } from './admin-payments.js';
 import { listNetwork, matchNetworkRoute } from './admin-network.js';
 import { listOperators, matchOperatorsRoute } from './admin-operators.js';
 import {
@@ -171,7 +184,7 @@ export const OPERATOR_API_PATH = /^\/api\/(auth|operator|admin)\/v1(?:\/|\?|$)/;
 
 /** Paths that take a query string (contract §2.2a: RolesGuard runs first, then the parameters). */
 const QUERY_PATHS =
-  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults\/stats|users|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events)|operators|network\/charge-points|billing\/refunds|sites|sessions|charge-point-models(?:\/import)?|vehicle-models(?:\/[1-9][0-9]{0,18}(?:\/(?:connector-types|compatible-sites|vehicles|stats|spec-events))?|\/import)?|operators\/[1-9][0-9]{0,18}\/(?:tariffs|promotions)))$/;
+  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults\/stats|users|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events)|operators|network\/charge-points|billing\/(?:refunds(?:\/all)?|top-ups|ledger)|credit-adjustments|sites|sessions|charge-point-models(?:\/import)?|vehicle-models(?:\/[1-9][0-9]{0,18}(?:\/(?:connector-types|compatible-sites|vehicles|stats|spec-events))?|\/import)?|operators\/[1-9][0-9]{0,18}\/(?:tariffs|promotions)))$/;
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const BODY_LIMIT = 16 * 1024;
 /** T173: catalog imports carry up to 100 rows. */
@@ -789,6 +802,32 @@ export function createOperatorApiListener(
         url.searchParams,
       );
       return send(res, result.status, result.body);
+    }
+    // T233: manual credit adjustments (before the customer page: same /users/{id}/… shape).
+    const adjustmentRoute =
+      surface === 'admin' ? matchCreditAdjustmentRoute(rest ?? '', url.searchParams) : null;
+    if (adjustmentRoute) {
+      allow(req, res, creditAdjustmentRouteMethod(adjustmentRoute));
+      const key = creditAdjustmentKey(adjustmentRoute, req);
+      const body = creditAdjustmentRouteHasBody(adjustmentRoute)
+        ? await readJsonObject(req, res)
+        : undefined;
+      const reply = await runCreditAdjustmentRoute(
+        adjustmentRoute,
+        Number(principal.userId),
+        billing?.creditAdjustments,
+        body,
+        key,
+      );
+      return send(res, reply.status, reply.body);
+    }
+    // T233: the "Giao dịch thanh toán" screen (read only, before the billing actions).
+    const paymentsRoute =
+      surface === 'admin' ? matchPaymentsRoute(rest ?? '', url.searchParams) : null;
+    if (paymentsRoute) {
+      allow(req, res, 'GET');
+      const reply = await runPaymentsRoute(db, paymentsRoute);
+      return send(res, reply.status, reply.body);
     }
     // T228: the customer page (one driver's credit, top-ups, refunds, points, cards, vehicles) and
     // any account's status history. GET only, `page` / `page_size`.

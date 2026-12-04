@@ -9,6 +9,7 @@
  */
 import { Loader, Table } from '@mantine/core';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import type { ChargePointLifecycle, NetworkChargePoint } from '@powerme/shared';
 import { CountBadge } from '../../components/CountBadge';
 import {
@@ -22,7 +23,7 @@ import { ConnectorList, isOffline, OnlineCell } from '../../features/chargePoint
 import { LIFECYCLE, useNow } from '../../features/chargePoints/format';
 import { formatCount } from '../../features/revenue/revenueModel';
 import { DataTable, EmptyState } from '../../ui/DataTable';
-import { FilterBar, SearchInput, SelectFilter } from '../../ui/FilterBar';
+import { ClearFiltersButton, FilterBar, SearchInput, SelectFilter } from '../../ui/FilterBar';
 import { Notice } from '../../ui/Notice';
 import { PageHeader } from '../../ui/PageHeader';
 import { Pager, pageCount } from '../../ui/Pager';
@@ -64,7 +65,10 @@ export function NetworkRow({
   return (
     <Table.Tr aria-label={`Trụ sạc ${cp.display_code ?? cp.serial_number}`} data-tone={tone}>
       <Table.Td>
-        <span className="cell-title">{cp.display_code ?? cp.serial_number}</span>
+        {/* T226: the Admin charge point page. */}
+        <Link className="cell-title" to={`/admin/charge-points/${cp.id}`}>
+          {cp.display_code ?? cp.serial_number}
+        </Link>
         <div className="muted small">
           {cp.serial_number}
           {cp.model ? ` · ${cp.model}` : ''}
@@ -209,6 +213,16 @@ export function NetworkMonitorPage() {
           options={LIFECYCLE_FILTERS}
           onChange={(v) => {
             setLifecycle(v);
+            reset();
+          }}
+        />
+        <ClearFiltersButton
+          active={online !== 'all' || !!lifecycle || !!cpSearch || !!siteSearch}
+          onClear={() => {
+            setOnline('all');
+            setLifecycle('');
+            setCpSearch('');
+            setSiteSearch('');
             reset();
           }}
         />
