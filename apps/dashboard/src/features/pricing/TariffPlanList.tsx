@@ -6,8 +6,15 @@
  * paging. Shared by the Admin (company default + every site) and an Operator account (its site,
  * and the default read-only, which it can copy into a site plan).
  */
-import { Button, Group, Loader, Stack, Table, Text } from '@mantine/core';
-import { IconPlus } from '@tabler/icons-react';
+import { ActionIcon, Button, Loader, Menu, Stack, Table, Text } from '@mantine/core';
+import {
+  IconCalendarCheck,
+  IconCopy,
+  IconDots,
+  IconPencil,
+  IconPlus,
+  IconTrash,
+} from '@tabler/icons-react';
 import { useState, type MouseEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { TariffPlan, TariffPlanDetail, TariffPlanState } from '@powerme/shared';
@@ -217,7 +224,7 @@ export function TariffPlanList({
       ) : (
         <DataTable
           label="Danh sách biểu giá"
-          minWidth={1180}
+          minWidth={1080}
           aria-busy={isFetching}
           footer={
             total > PLAN_PAGE_SIZE ? (
@@ -343,7 +350,10 @@ export function TariffPlanList({
   );
 }
 
-/** Row buttons: Sửa · Đặt làm đang dùng / giá chung · Nhân bản · Xoá, each only when allowed. */
+/**
+ * Row actions in one "⋯" menu: Sửa · Đặt làm đang dùng / giá chung · Nhân bản · Xoá, each only
+ * when allowed. No menu at all when nothing is allowed.
+ */
 function PlanRowActions({
   plan,
   can,
@@ -361,28 +371,39 @@ function PlanRowActions({
   onActivate: () => void;
   onDelete: () => void;
 }) {
+  if (!can.edit && !can.activate && !canCopy && !can.remove) return null;
   return (
-    <Group gap="xs" wrap="nowrap">
-      {can.edit && (
-        <Button type="button" size="compact-sm" variant="light" onClick={onEdit}>
-          Sửa
-        </Button>
-      )}
-      {can.activate && (
-        <Button type="button" size="compact-sm" variant="light" onClick={onActivate}>
-          {activateLabel(plan)}
-        </Button>
-      )}
-      {canCopy && (
-        <Button type="button" size="compact-sm" variant="default" onClick={onCopy}>
-          Nhân bản
-        </Button>
-      )}
-      {can.remove && (
-        <Button type="button" size="compact-sm" variant="light" color="danger" onClick={onDelete}>
-          Xoá
-        </Button>
-      )}
-    </Group>
+    <Menu position="bottom-end" withinPortal shadow="md">
+      <Menu.Target>
+        <ActionIcon variant="subtle" color="slate" aria-label={`Thao tác cho ${plan.name}`}>
+          <IconDots size={18} aria-hidden="true" />
+        </ActionIcon>
+      </Menu.Target>
+      <Menu.Dropdown>
+        {can.edit && (
+          <Menu.Item leftSection={<IconPencil size={16} />} onClick={onEdit}>
+            Sửa
+          </Menu.Item>
+        )}
+        {can.activate && (
+          <Menu.Item leftSection={<IconCalendarCheck size={16} />} onClick={onActivate}>
+            {activateLabel(plan)}
+          </Menu.Item>
+        )}
+        {canCopy && (
+          <Menu.Item leftSection={<IconCopy size={16} />} onClick={onCopy}>
+            Nhân bản
+          </Menu.Item>
+        )}
+        {can.remove && (
+          <>
+            <Menu.Divider />
+            <Menu.Item color="danger" leftSection={<IconTrash size={16} />} onClick={onDelete}>
+              Xoá
+            </Menu.Item>
+          </>
+        )}
+      </Menu.Dropdown>
+    </Menu>
   );
 }
