@@ -129,7 +129,7 @@ export function AdminPriceSimulatorPage() {
   const [session, setSession] = useState<AdminSessionItem | null>(null);
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
-  const [energyKwh, setEnergyKwh] = useState<number | string>('');
+  const [powerKw, setPowerKw] = useState<number | string>('');
   const [templates, setTemplates] = useState<string[]>([]);
   const [useSite, setUseSite] = useState(true);
   const [profileSite, setProfileSite] = useState<string | null>(null);
@@ -148,11 +148,20 @@ export function AdminPriceSimulatorPage() {
     inputVersion.current += 1;
     setResult(null);
     setFailure(undefined);
-  }, [tab, session, start, end, energyKwh, templates, useSite, profileSite]);
+  }, [tab, session, start, end, powerKw, templates, useSite, profileSite]);
 
   // Bảng giá thật của trạm: trạm của phiên (mặc định bật), hoặc trạm chọn cho đơn hàng giả định.
   const siteId = tab === 'session' ? (useSite ? (session?.site_id ?? null) : null) : profileSite;
   const count = templates.length + (siteId ? 1 : 0);
+
+  const profileStart = vnInputToIso(start);
+  const profileEnd = vnInputToIso(end);
+  const durationHours = (Date.parse(profileEnd) - Date.parse(profileStart)) / 3_600_000;
+  const calculatedWh =
+    start && end && typeof powerKw === 'number' && powerKw > 0 && durationHours > 0
+      ? Math.round(powerKw * durationHours * 1000)
+      : 0;
+  const energyWh = Number.isSafeInteger(calculatedWh) && calculatedWh > 0 ? calculatedWh : null;
 
   const request = useMemo((): SimulatePricingRequest | null => {
     const tariffs: SimulateTariffRef[] = [...templates];
@@ -160,20 +169,12 @@ export function AdminPriceSimulatorPage() {
     if (tariffs.length === 0 || tariffs.length > MAX_TARIFFS) return null;
     if (tab === 'session')
       return session ? { source: { session_id: Number(session.id) }, tariffs } : null;
-    const kwhValue = typeof energyKwh === 'number' ? energyKwh : Number.NaN;
-    if (!start || !end || !(kwhValue > 0)) return null;
-    // Chỉ đổi đơn vị kWh → Wh; mọi phép tính giá ở CSMS.
+    if (energyWh === null) return null;
     return {
-      source: {
-        profile: {
-          start: vnInputToIso(start),
-          end: vnInputToIso(end),
-          energy_wh: Math.round(kwhValue * 1000),
-        },
-      },
+      source: { profile: { start: profileStart, end: profileEnd, energy_wh: energyWh } },
       tariffs,
     };
-  }, [tab, session, start, end, energyKwh, templates, siteId]);
+  }, [tab, session, energyWh, profileStart, profileEnd, templates, siteId]);
 
   const submit = async () => {
     if (!request) return;
@@ -270,14 +271,18 @@ export function AdminPriceSimulatorPage() {
                   onChange={(e) => setEnd(e.currentTarget.value)}
                 />
                 <NumberInput
-                  label="Điện năng (kWh)"
+                  label="Công suất trụ (kW)"
                   min={0.001}
                   decimalScale={3}
-                  value={energyKwh}
-                  onChange={setEnergyKwh}
+                  value={powerKw}
+                  onChange={setPowerKw}
                 />
               </SimpleGrid>
-              <p className="muted small">Giả định công suất đều trong suốt khoảng thời gian.</p>
+              <p className="muted small">
+                Điện năng ước tính = công suất trụ (kW) × thời lượng (giờ). Giả định trụ cấp đều ở
+                công suất đã nhập.
+              </p>
+              {energyWh !== null && <output>Điện năng ước tính · {kwh(energyWh)}</output>}
             </Tabs.Panel>
           </Tabs>
         </StatCard>
@@ -357,9 +362,10 @@ export function AdminPriceSimulatorPage() {
             thực của phiên (phút) × đơn giá (₫/phút) và làm tròn khoản phí riêng.
           </p>
           <p className="muted small">
-            Phiên đã dừng dùng dữ liệu công tơ để chia điện năng theo khung. Phiên nhập tay giả định
-            công suất đều. Với bảng giá thật, hệ thống ưu tiên biểu giá có hiệu lực của trạm, sau đó
-            dùng biểu giá mặc định của đơn vị vận hành nếu trạm chưa có biểu giá riêng.
+            Phiên đã dừng dùng dữ liệu công tơ để chia điện năng theo khung. Phiên nhập tay tính kWh
+            từ công suất trụ × thời lượng. Với bảng giá thật, hệ thống ưu tiên biểu giá có hiệu lực
+            của trạm, sau đó dùng biểu giá mặc định của đơn vị vận hành nếu trạm chưa có biểu giá
+            riêng.
           </p>
           <p className="muted small">
             <Anchor
