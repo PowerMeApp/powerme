@@ -36,21 +36,25 @@ const OPS: PlatformOperatorPage = {
   page: 1,
   page_size: 100,
 };
-const site = (id: string, code: string): AdminSite => ({
-  site_id: id,
-  site_code: code,
-  site_name: `Trạm ${code}`,
-  operator_id: '1',
-  operator_name: 'An Phát EV',
-  address: null,
-  latitude: null,
-  longitude: null,
-  charge_points: 0,
-  in_service: 0,
-  awaiting_connection: 0,
-  models: [],
-  created_at: CREATED,
-});
+// `status` / `has_operator` come with T224 (#366); `as` lets the fixture compile before and after it.
+const site = (id: string, code: string) =>
+  ({
+    site_id: id,
+    site_code: code,
+    site_name: `Trạm ${code}`,
+    operator_id: '1',
+    operator_name: 'An Phát EV',
+    address: null,
+    latitude: null,
+    longitude: null,
+    charge_points: 0,
+    in_service: 0,
+    awaiting_connection: 0,
+    models: [],
+    created_at: CREATED,
+    status: 'active',
+    has_operator: id === '7',
+  }) as AdminSite;
 // Site 7 already has user 5; site 8 has no Operator account yet.
 const SITE_LIST = { items: [site('7', 'HCM-Q1-01'), site('8', 'HCM-Q3-02')] };
 const routes = (extra = {}) => ({

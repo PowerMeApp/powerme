@@ -22,21 +22,25 @@ const VIEW: TariffScheduleView = {
   },
   upcoming: [],
 };
-const site = (id: string, code: string, name: string): AdminSite => ({
-  site_id: id,
-  site_code: code,
-  site_name: name,
-  operator_id: '1',
-  operator_name: 'SaiGon EV Partners',
-  address: null,
-  latitude: null,
-  longitude: null,
-  charge_points: 1,
-  in_service: 1,
-  awaiting_connection: 0,
-  models: [],
-  created_at: '2026-11-20T03:00:00.000Z',
-});
+// `status` / `has_operator` come with T224 (#366); `as` lets the fixture compile before and after it.
+const site = (id: string, code: string, name: string) =>
+  ({
+    site_id: id,
+    site_code: code,
+    site_name: name,
+    operator_id: '1',
+    operator_name: 'SaiGon EV Partners',
+    address: null,
+    latitude: null,
+    longitude: null,
+    charge_points: 1,
+    in_service: 1,
+    awaiting_connection: 0,
+    models: [],
+    created_at: '2026-11-20T03:00:00.000Z',
+    status: 'active',
+    has_operator: true,
+  }) as AdminSite;
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString();
 const promo = (id: string, over: Partial<Promotion> = {}): Promotion => ({
   id,
