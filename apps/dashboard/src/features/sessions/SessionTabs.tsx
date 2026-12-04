@@ -289,6 +289,7 @@ export function EnergyTab({ s }: { s: S }) {
     return <EmptyState>Chưa có số đo điện năng của phiên này.</EmptyState>;
   return (
     <Stack gap="md">
+      <PartialNote shown={s.meter_values?.length} total={s.meter_values_total} what="số đo" />
       {replayed > 0 && (
         <Notice tone="warn">{replayed} số đo được trụ gửi lại sau khi nối lại (gửi bù).</Notice>
       )}
@@ -331,26 +332,40 @@ export function HistoryTab({ id, scope }: { id: string; scope: SessionScope }) {
   const { data, error, isLoading } = useSessionStatusHistoryQuery({ scope, id });
   const missing = (error as ApiError | undefined)?.status === 404;
   return (
-    <HistoryTable
-      label="Lịch sử trạng thái phiên"
-      loading={isLoading}
-      error={
-        error && !data
-          ? missing
-            ? 'Máy chủ chưa trả lịch sử trạng thái của phiên này.'
-            : errorMessage(error)
-          : undefined
-      }
-      labels={SESSION_STATUS}
-      rows={data?.items.map((h) => ({
-        id: h.id,
-        at: h.occurred_at,
-        from: h.from_status,
-        to: h.to_status,
-        actor: actorText(h.actor, h.actor_email),
-        reason: [SESSION_EVENT[h.event] ?? h.event, h.note].filter(Boolean).join(' — '),
-      }))}
-    />
+    <Stack gap="md">
+      <PartialNote shown={data?.items.length} total={data?.total} what="lần đổi trạng thái" />
+      <HistoryTable
+        label="Lịch sử trạng thái phiên"
+        loading={isLoading}
+        error={
+          error && !data
+            ? missing
+              ? 'Máy chủ chưa trả lịch sử trạng thái của phiên này.'
+              : errorMessage(error)
+            : undefined
+        }
+        labels={SESSION_STATUS}
+        rows={data?.items.map((h) => ({
+          id: h.id,
+          at: h.occurred_at,
+          from: h.from_status,
+          to: h.to_status,
+          actor: actorText(h.actor, h.actor_email),
+          reason: [SESSION_EVENT[h.event] ?? h.event, h.note].filter(Boolean).join(' — '),
+        }))}
+      />
+    </Stack>
+  );
+}
+
+/** T222 returns at most the newest 100 rows of a list; say so when there are more. */
+function PartialNote({ shown, total, what }: { shown?: number; total?: number; what: string }) {
+  if (shown === undefined || total === undefined || total <= shown) return null;
+  return (
+    <Text size="sm" c="dimmed">
+      Đang hiện {shown.toLocaleString('vi-VN')} {what} mới nhất trên tổng{' '}
+      {total.toLocaleString('vi-VN')}.
+    </Text>
   );
 }
 
@@ -361,6 +376,8 @@ export const openRecords = (s: S) =>
   (s.reconciliation_records ?? []).filter((r) => !r.reviewed).length;
 
 export function ReconciliationTab({ s }: { s: S }) {
+  // T222 sends pauses and records on the Admin route only.
+  const telemetry = s.pauses !== undefined || s.reconciliation_records !== undefined;
   const pauses = s.pauses ?? [];
   const records = s.reconciliation_records ?? [];
   return (
@@ -378,74 +395,84 @@ export function ReconciliationTab({ s }: { s: S }) {
           Không có cờ offline hay xung đột số đo.
         </Text>
       )}
-      <Section label="Tạm dừng">
-        {pauses.length === 0 ? (
-          <EmptyState>Phiên không có lần tạm dừng nào.</EmptyState>
-        ) : (
-          <DataTable label="Các lần tạm dừng" minWidth={600} maxHeight="none">
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th scope="col">Tạm dừng lúc</Table.Th>
-                <Table.Th scope="col">Sạc lại lúc</Table.Th>
-                <Table.Th scope="col">Thời gian</Table.Th>
-                <Table.Th scope="col">Nguyên nhân</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {pauses.map((p) => (
-                <Table.Tr key={p.paused_at}>
-                  <Table.Td className="nowrap">{when(p.paused_at)}</Table.Td>
-                  <Table.Td className="nowrap">
-                    {p.resumed_at ? when(p.resumed_at) : 'Chưa sạc lại'}
-                  </Table.Td>
-                  <Table.Td className="nowrap">{duration(p.paused_at, p.resumed_at)}</Table.Td>
-                  <Table.Td>{PAUSE[p.pause_cause] ?? p.pause_cause}</Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </DataTable>
-        )}
-      </Section>
-      <Section label="Bản ghi đối soát">
-        {records.length === 0 ? (
-          <EmptyState>Chưa có bản ghi đối soát.</EmptyState>
-        ) : (
-          <DataTable label="Bản ghi đối soát" minWidth={860} maxHeight="none">
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th scope="col">Thời điểm</Table.Th>
-                <Table.Th scope="col">Loại</Table.Th>
-                <Table.Th scope="col">Khoảng mất số đo</Table.Th>
-                <Table.Th scope="col">Chênh lệch</Table.Th>
-                <Table.Th scope="col">Đã xem</Table.Th>
-                <Table.Th scope="col">Kết luận</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {records.map((r) => (
-                <Table.Tr key={r.id} data-tone={r.reviewed ? undefined : 'major'}>
-                  <Table.Td className="nowrap">{when(r.created_at)}</Table.Td>
-                  <Table.Td title={r.kind}>{RECORD[r.kind] ?? r.kind}</Table.Td>
-                  <Table.Td className="nowrap">
-                    {r.gap_start ? `${when(r.gap_start)} – ${when(r.gap_end)}` : '—'}
-                  </Table.Td>
-                  <Table.Td className="nowrap">
-                    {r.energy_difference_wh === null || r.energy_difference_wh === undefined
-                      ? '—'
-                      : `${r.energy_difference_wh.toLocaleString('vi-VN')} Wh`}
-                  </Table.Td>
-                  <Table.Td>
-                    <StatusBadge tone={r.reviewed ? 'ok' : 'major'} size="sm">
-                      {r.reviewed ? 'Đã xem' : 'Chưa xem'}
-                    </StatusBadge>
-                  </Table.Td>
-                  <Table.Td>{r.resolution ?? '—'}</Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </DataTable>
-        )}
-      </Section>
+      {telemetry && (
+        <>
+          <Section label="Tạm dừng">
+            <PartialNote shown={s.pauses?.length} total={s.pauses_total} what="lần tạm dừng" />
+            {pauses.length === 0 ? (
+              <EmptyState>Phiên không có lần tạm dừng nào.</EmptyState>
+            ) : (
+              <DataTable label="Các lần tạm dừng" minWidth={600} maxHeight="none">
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th scope="col">Tạm dừng lúc</Table.Th>
+                    <Table.Th scope="col">Sạc lại lúc</Table.Th>
+                    <Table.Th scope="col">Thời gian</Table.Th>
+                    <Table.Th scope="col">Nguyên nhân</Table.Th>
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {pauses.map((p) => (
+                    <Table.Tr key={p.paused_at}>
+                      <Table.Td className="nowrap">{when(p.paused_at)}</Table.Td>
+                      <Table.Td className="nowrap">
+                        {p.resumed_at ? when(p.resumed_at) : 'Chưa sạc lại'}
+                      </Table.Td>
+                      <Table.Td className="nowrap">{duration(p.paused_at, p.resumed_at)}</Table.Td>
+                      <Table.Td>{PAUSE[p.pause_cause] ?? p.pause_cause}</Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </DataTable>
+            )}
+          </Section>
+          <Section label="Bản ghi đối soát">
+            <PartialNote
+              shown={s.reconciliation_records?.length}
+              total={s.reconciliation_records_total}
+              what="bản ghi"
+            />
+            {records.length === 0 ? (
+              <EmptyState>Chưa có bản ghi đối soát.</EmptyState>
+            ) : (
+              <DataTable label="Bản ghi đối soát" minWidth={860} maxHeight="none">
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th scope="col">Thời điểm</Table.Th>
+                    <Table.Th scope="col">Loại</Table.Th>
+                    <Table.Th scope="col">Khoảng mất số đo</Table.Th>
+                    <Table.Th scope="col">Chênh lệch</Table.Th>
+                    <Table.Th scope="col">Đã xem</Table.Th>
+                    <Table.Th scope="col">Kết luận</Table.Th>
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {records.map((r) => (
+                    <Table.Tr key={r.id} data-tone={r.reviewed ? undefined : 'major'}>
+                      <Table.Td className="nowrap">{when(r.created_at)}</Table.Td>
+                      <Table.Td title={r.kind}>{RECORD[r.kind] ?? r.kind}</Table.Td>
+                      <Table.Td className="nowrap">
+                        {r.gap_start ? `${when(r.gap_start)} – ${when(r.gap_end)}` : '—'}
+                      </Table.Td>
+                      <Table.Td className="nowrap">
+                        {r.energy_difference_wh === null || r.energy_difference_wh === undefined
+                          ? '—'
+                          : `${r.energy_difference_wh.toLocaleString('vi-VN')} Wh`}
+                      </Table.Td>
+                      <Table.Td>
+                        <StatusBadge tone={r.reviewed ? 'ok' : 'major'} size="sm">
+                          {r.reviewed ? 'Đã xem' : 'Chưa xem'}
+                        </StatusBadge>
+                      </Table.Td>
+                      <Table.Td>{r.resolution ?? '—'}</Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </DataTable>
+            )}
+          </Section>
+        </>
+      )}
     </Stack>
   );
 }

@@ -27,6 +27,7 @@ import type {
   AddSiteChargePointsRequest,
   CreditCorrectionRequest,
   CreditCorrectionResult,
+  AdminSessionPage,
   AdminSite,
   AdminSiteList,
   CreateSiteRequest,
@@ -729,12 +730,21 @@ export const api = createApi({
     simulatePricing: b.mutation<SimulatePricingResponse, SimulatePricingRequest>({
       query: (body) => ({ url: 'admin/v1/pricing/simulate', method: 'POST', body }),
     }),
+    // T234 (Giả lập giá) picks a settled session from the plain Admin search list.
+    listAdminSessions: b.query<AdminSessionPage, { q: string }>({
+      query: ({ q }) =>
+        q.trim()
+          ? `admin/v1/sessions?${new URLSearchParams({ q: q.trim() })}`
+          : 'admin/v1/sessions',
+      providesTags: ['AdminSession'],
+    }),
     sessionDetail: b.query<SessionDetailView, { scope: SessionScope; id: string }>({
       query: ({ scope, id }) => `${scope}/v1/sessions/${id}`,
       providesTags: ['Session', 'AdminSession'],
     }),
     sessionStatusHistory: b.query<SessionStatusHistory, { scope: SessionScope; id: string }>({
-      query: ({ scope, id }) => `${scope}/v1/sessions/${id}/status-history`,
+      // T222 pages it (max 100); one page covers a normal session, the tab says when it does not.
+      query: ({ scope, id }) => `${scope}/v1/sessions/${id}/status-history?page_size=100`,
       providesTags: ['Session', 'AdminSession'],
     }),
     // T151: Admin sửa số tiền phiên bằng bút toán bù (contract §3.9a). The key is generated once
@@ -1075,6 +1085,7 @@ export const {
   useImportCatalogMutation,
   // T223
   useSessionListQuery,
+  useListAdminSessionsQuery,
   useSessionDetailQuery,
   useSessionStatusHistoryQuery,
   useCorrectSessionCreditMutation,

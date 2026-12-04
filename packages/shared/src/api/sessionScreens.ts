@@ -131,9 +131,16 @@ export interface SessionDetailView extends SessionRow, Partial<SessionBreakdownF
   billing_mode?: SessionChargeMode | null;
   limit_value?: number | null;
   vehicle?: { model_name: string | null; plate_number?: string | null } | null;
+  /**
+   * T222, Admin route only: at most the 100 newest rows of each, with the full count in
+   * `*_total`. The Operator detail has no telemetry (fields absent).
+   */
   meter_values?: SessionMeterValue[];
+  meter_values_total?: number;
   pauses?: SessionPause[];
+  pauses_total?: number;
   reconciliation_records?: SessionReconciliationRecord[];
+  reconciliation_records_total?: number;
   /** T221: why the whole session was priced in one band (charger clock not trusted). */
   pricing_note?: string | null;
   /** T221: amount edits of the session (same shape as the Admin `corrections`). */
@@ -163,7 +170,13 @@ export interface SessionStatusChange {
   occurred_at: string;
 }
 
-/** GET /api/{operator|admin}/v1/sessions/{id}/status-history — oldest first, whole history. */
+/**
+ * GET /api/{operator|admin}/v1/sessions/{id}/status-history (T222): newest first, paged
+ * (page_size default 50, max 100). No `actor_email` on the wire yet.
+ */
 export interface SessionStatusHistory {
   items: SessionStatusChange[];
+  total: number;
+  page: number;
+  page_size: number;
 }

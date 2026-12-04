@@ -207,7 +207,10 @@ export function SessionDetailPage({ scope }: { scope: SessionScope }) {
           { value: 'overview', label: 'Tổng quan', content: <OverviewTab s={s} scope={scope} /> },
           { value: 'cost', label: 'Chi phí theo khung giờ', content: <CostTab s={s} /> },
           { value: 'payment', label: 'Thanh toán', content: <PaymentTab s={s} scope={scope} /> },
-          { value: 'energy', label: 'Biểu đồ điện năng', content: <EnergyTab s={s} /> },
+          // T222 gives meter values to the Admin only; the Operator has no chart to show.
+          ...(scope === 'admin'
+            ? [{ value: 'energy', label: 'Biểu đồ điện năng', content: <EnergyTab s={s} /> }]
+            : []),
           {
             value: 'history',
             label: 'Lịch sử trạng thái',

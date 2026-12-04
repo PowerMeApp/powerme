@@ -189,6 +189,9 @@ const HISTORY: SessionStatusHistory = {
       occurred_at: '2026-12-01T03:00:10.000Z',
     },
   ],
+  total: 3,
+  page: 1,
+  page_size: 100,
 };
 
 /** Query of the last request to `path`, as an object. */
@@ -345,9 +348,13 @@ describe('T223 danh sách phiên sạc', () => {
 });
 
 describe('T223 trang chi tiết phiên', () => {
-  it('Operator: header, six tabs and each tab shows its data', async () => {
+  it('Operator: header, five tabs and each tab shows its data (no telemetry, T222)', async () => {
+    const operatorDetail = detail();
+    // T222: the Operator detail has no meter values, pauses or reconciliation records.
+    for (const k of ['meter_values', 'pauses', 'reconciliation_records'] as const)
+      delete operatorDetail[k];
     const seen = fakeCsms({
-      'GET /api/operator/v1/sessions/41': { status: 200, body: detail() },
+      'GET /api/operator/v1/sessions/41': { status: 200, body: operatorDetail },
       'GET /api/operator/v1/sessions/41/status-history': { status: 200, body: HISTORY },
     });
     const { user } = renderApp('/operator/sessions/41', session(STAFF));
@@ -356,9 +363,8 @@ describe('T223 trang chi tiết phiên', () => {
       'Tổng quan',
       'Chi phí theo khung giờ',
       'Thanh toán',
-      'Biểu đồ điện năng',
       'Lịch sử trạng thái',
-      'Đối soát1',
+      'Đối soát',
     ]);
     // Tổng quan
     const overview = screen.getByRole('tabpanel', { name: 'Tổng quan' });
@@ -395,6 +401,54 @@ describe('T223 trang chi tiết phiên', () => {
     expect(within(pay).getByText('Chưa có lần sửa nào.')).toBeInTheDocument();
     expect(within(pay).queryByRole('button', { name: 'Sửa số tiền phiên' })).toBeNull();
 
+    await user.click(screen.getByRole('tab', { name: 'Lịch sử trạng thái' }));
+    const history = await screen.findByRole('table', { name: 'Lịch sử trạng thái phiên' });
+    expect(within(history).getAllByRole('row')).toHaveLength(4);
+    expect(within(history).getAllByRole('row')[1]).toHaveTextContent('Đối soát khớp');
+    expect(lastQuery(seen, '/api/operator/v1/sessions/41/status-history')).toEqual({
+      page_size: '100',
+    });
+    // All 3 changes fit in the page: no "newest N of M" note.
+    expect(screen.queryByText(/mới nhất trên tổng/)).toBeNull();
+    // History filters (shared HistoryTable): by resulting state.
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Trạng thái sau' }), 'closed');
+    expect(within(history).getAllByRole('row')).toHaveLength(2);
+
+    await user.click(screen.getByRole('tab', { name: /Đối soát/ }));
+    const rec = screen.getByRole('tabpanel', { name: /Đối soát/ });
+    expect(within(rec).queryByRole('table')).toBeNull();
+  });
+
+  it('Admin: energy chart, pauses and records from T222, with a note when only the newest are shown', async () => {
+    fakeCsms({
+      'GET /api/admin/v1/sessions/41': {
+        status: 200,
+        body: {
+          ...detail(),
+          meter_values_total: 240,
+          pauses_total: 1,
+          reconciliation_records_total: 1,
+          correctable_vnd: 80_000,
+          correction_blocked_reason: null,
+          corrections: [],
+        },
+      },
+      'GET /api/admin/v1/sessions/41/status-history': {
+        status: 200,
+        body: { ...HISTORY, total: 130 },
+      },
+    });
+    const { user } = renderApp('/admin/sessions/41', session(ADMIN));
+    expect(await screen.findByRole('heading', { name: 'Phiên #41' })).toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'Tổng quan',
+      'Chi phí theo khung giờ',
+      'Thanh toán',
+      'Biểu đồ điện năng',
+      'Lịch sử trạng thái',
+      'Đối soát1',
+    ]);
+
     await user.click(screen.getByRole('tab', { name: 'Biểu đồ điện năng' }));
     const energy = screen.getByRole('tabpanel', { name: 'Biểu đồ điện năng' });
     expect(
@@ -402,15 +456,12 @@ describe('T223 trang chi tiết phiên', () => {
     ).toHaveTextContent('2 số đo · cuối cùng 10 kWh');
     expect(within(energy).getByRole('region', { name: 'Công suất (kW)' })).toBeInTheDocument();
     expect(within(energy).getByText(/1 số đo được trụ gửi lại/)).toBeInTheDocument();
+    expect(within(energy).getByText('Đang hiện 3 số đo mới nhất trên tổng 240.')).toBeVisible();
 
     await user.click(screen.getByRole('tab', { name: 'Lịch sử trạng thái' }));
-    const history = await screen.findByRole('table', { name: 'Lịch sử trạng thái phiên' });
-    expect(within(history).getAllByRole('row')).toHaveLength(4);
-    expect(within(history).getAllByRole('row')[1]).toHaveTextContent('Đối soát khớp');
-    expect(seen.some((r) => r.path === '/api/operator/v1/sessions/41/status-history')).toBe(true);
-    // History filters (shared HistoryTable): by resulting state.
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Trạng thái sau' }), 'closed');
-    expect(within(history).getAllByRole('row')).toHaveLength(2);
+    expect(
+      await screen.findByText('Đang hiện 3 lần đổi trạng thái mới nhất trên tổng 130.'),
+    ).toBeVisible();
 
     await user.click(screen.getByRole('tab', { name: /Đối soát/ }));
     const rec = screen.getByRole('tabpanel', { name: /Đối soát/ });
@@ -420,6 +471,7 @@ describe('T223 trang chi tiết phiên', () => {
     expect(within(rec).getByRole('table', { name: 'Các lần tạm dừng' })).toHaveTextContent(
       'Xe tạm dừng',
     );
+    expect(within(rec).queryByText(/mới nhất trên tổng/)).toBeNull();
   });
 
   it('shows the credit-capped line so the total equals the amount debited (T221)', async () => {
@@ -451,8 +503,6 @@ describe('T223 trang chi tiết phiên', () => {
     fakeCsms({ 'GET /api/operator/v1/sessions/41': { status: 200, body: bare } });
     const { user } = renderApp('/operator/sessions/41?tab=cost', session(STAFF));
     expect(await screen.findByText(/Chưa có chi phí theo khung giờ/)).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: 'Biểu đồ điện năng' }));
-    expect(screen.getByText('Chưa có số đo điện năng của phiên này.')).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Lịch sử trạng thái' }));
     expect(
       await screen.findByText('Máy chủ chưa trả lịch sử trạng thái của phiên này.'),
