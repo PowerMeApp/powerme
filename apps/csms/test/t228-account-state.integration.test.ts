@@ -6,9 +6,15 @@
  *   GET  /api/admin/v1/users?role=staff_all, GET /billing/exceptions, GET /summary
  * Mỗi chuyển hợp lệ ghi đúng một dòng `user_status_events` (from, to, actor, reason); mỗi chuyển cấm
  * trả 409 và không ghi gì. self_close (tài xế tự đóng, T162): `account-closure.integration.test.ts`.
+ * Đồng thời (T228-20…22): một transaction "cổng" giữ khoá dòng (`credit_accounts` hoặc `users`) để hai
+ * request chắc chắn chồng nhau, thứ tự vào hàng chờ khoá do test ép (`waitForLockWaiters`), không dựa
+ * vào may rủi thời gian. T228-23 (Admin đóng ‖ quyết toán phiên cuối) không dựng: xem khối `đồng thời`.
  * Phiên đang chạy khi bị khoá: `wf01-driver-charging.integration.test.ts`. Cần DATABASE_URL.
  */
 import { Logger } from '@nestjs/common';
+import { AccountClosureService } from '../src/billing/account-closure.service.js';
+import { LoyaltyService } from '../src/billing/loyalty.service.js';
+import { RefundService } from '../src/billing/refund.service.js';
 import {
   AccountTransitionRejected,
   transitionAccount,
@@ -499,5 +505,220 @@ describeDb('T228 state machine tài khoản, Admin đóng tài khoản', () => {
       expect(roles).toEqual(new Set(['admin', 'operator_staff']));
       expect((await h.call('GET', `${U}?role=staff`, h.adminToken)).status).toBe(400);
     });
+  });
+  describe('đồng thời: Admin đóng / khoá / mở chồng lên nhau', () => {
+    const LOCK_WAIT_TIMEOUT_MS = 5000;
+    // T228-23 (Admin đóng ‖ quyết toán phiên cuối) không dựng ở đây: file này không có trụ / phiên,
+    // helper phiên chỉ nằm trong account-closure.integration.test.ts, và quyết toán thật cần phiên
+    // reconciled + biểu giá + charge_settlement_jobs; ghi tay bảng kê thì không kiểm được thứ tự khoá
+    // thật của ChargeSettlementService (phiên → job → ví).
+
+    /** Chờ tới khi có ít nhất `n` backend đứng chờ khoá (trong DB này). */
+    async function waitForLockWaiters(n: number): Promise<void> {
+      const deadline = Date.now() + LOCK_WAIT_TIMEOUT_MS;
+      for (;;) {
+        const waiting = Number(
+          (
+            await q(
+              `SELECT count(*)::int AS n FROM pg_stat_activity
+               WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+            )
+          )[0].n,
+        );
+        if (waiting >= n) return;
+        if (Date.now() > deadline) throw new Error(`chỉ ${waiting}/${n} backend chờ khoá`);
+        await new Promise((res) => setTimeout(res, 20));
+      }
+    }
+
+    /** Transaction "cổng" giữ khoá một dòng tới khi `release` (COMMIT). */
+    async function gate(table: 'credit_accounts' | 'users', id: string | number) {
+      const c = await db.$client.connect();
+      await c.query('BEGIN');
+      await c.query(`SELECT 1 FROM ${table} WHERE id=$1 FOR UPDATE`, [id]);
+      return {
+        release: async () => {
+          await c.query('COMMIT');
+          c.release();
+        },
+      };
+    }
+
+    /**
+     * Chạy `first` rồi `second` sao cho cả hai cùng đứng chờ sau cổng (first vào hàng trước), mở
+     * cổng, trả hai kết quả theo thứ tự gọi.
+     */
+    async function overlap<A, B>(
+      g: { release: () => Promise<void> },
+      first: () => Promise<A>,
+      second: () => Promise<B>,
+    ): Promise<[A, B]> {
+      const a = first();
+      await waitForLockWaiters(1);
+      const b = second();
+      await waitForLockWaiters(2);
+      await g.release();
+      return Promise.all([a, b]);
+    }
+
+    const swap = <A, B>([a, b]: [A, B]): [B, A] => [b, a];
+
+    const closureService = () =>
+      new AccountClosureService(
+        db,
+        h.ledger,
+        new LoyaltyService({ pointsExpiryMonths: 12 }),
+        new RefundService(db),
+      );
+    /** Tài xế tự đóng (T162); lỗi trả về thay vì ném. */
+    const selfClose = (d: { id: string }) =>
+      closureService()
+        .requestClosure(Number(d.id), { waiveBalance: false })
+        .then(
+          (r) => ({ ok: true as const, r }),
+          (e: unknown) => ({ ok: false as const, e }),
+        );
+    const cardStatus = async (id: string) =>
+      (await q('SELECT status::text AS s FROM rfid_cards WHERE id=$1', [id]))[0].s as string;
+    const reviews = (userId: string) =>
+      q('SELECT balance_vnd::text AS b FROM account_closure_reviews WHERE user_id=$1', [userId]);
+    const walletStatus = async (account: number) =>
+      (await q('SELECT status::text AS s FROM credit_accounts WHERE id=$1', [account]))[0]
+        .s as string;
+    const ledgerRows = async (account: number) =>
+      (
+        await q(
+          `SELECT transaction_type::text AS t, amount_vnd::text AS a FROM credit_transactions
+           WHERE credit_account_id=$1 ORDER BY entry_no`,
+          [account],
+        )
+      ).map((x: any) => [x.t, Number(x.a)]);
+
+    it('T228-20 hai Admin cùng đóng một tài xế suspended có số dư > 0 → 200 + 409; một lịch sử, một review, thẻ blocked một lần', async () => {
+      const d = await driver(70_000);
+      const c = await card(d.id);
+      await lock(d.id);
+      const g = await gate('credit_accounts', d.account);
+      const [r1, r2] = await overlap(
+        g,
+        () => close(d.id),
+        () => close(d.id, 'Admin thứ hai cũng bấm đóng'),
+      );
+      expect([r1.status, r2.status]).toEqual([200, 409]);
+      expect(r2.body.error).toBe('invalid_transition');
+      expect(r1.body).toMatchObject({ balance_vnd: 70_000, cards_blocked: 1 });
+      expect((await events(d.id)).map((e) => e.event)).toEqual(['lock', 'admin_close']);
+      expect(await reviews(d.id)).toEqual([{ b: '70000' }]);
+      expect(await cardStatus(c)).toBe('blocked');
+      // Đóng không ghi sổ (T228): ví giữ nguyên.
+      expect(await ledgerRows(d.account)).toEqual([['top_up', 70_000]]);
+    });
+
+    it.each([
+      ['self_close vào hàng trước', true],
+      ['lock vào hàng trước', false],
+    ])(
+      'T228-21 Admin lock ‖ tài xế self_close (%s): một bên thắng, không trạng thái lai',
+      async (_label, selfFirst) => {
+        const d = await driver(40_000);
+        const c = await card(d.id);
+        const g = await gate('users', d.id);
+        const [closed, locked] = selfFirst
+          ? await overlap(
+              g,
+              () => selfClose(d),
+              () => lock(d.id),
+            )
+          : (swap(
+              await overlap(
+                g,
+                () => lock(d.id),
+                () => selfClose(d),
+              ),
+            ) as [Awaited<ReturnType<typeof selfClose>>, Awaited<ReturnType<typeof lock>>]);
+        const history = await events(d.id);
+        expect(history).toHaveLength(1);
+        if (selfFirst) {
+          expect(closed.ok).toBe(true);
+          expect([locked.status, locked.body.error]).toEqual([409, 'invalid_transition']);
+          expect(history[0].event).toBe('self_close');
+          expect(await status(d.id)).toBe('closed');
+          expect(await walletStatus(d.account)).toBe('closed');
+          expect(await cardStatus(c)).toBe('blocked');
+          expect(await ledgerRows(d.account)).toEqual([
+            ['top_up', 40_000],
+            ['refund', -40_000],
+          ]);
+          expect(
+            await q(
+              `SELECT 1 FROM refunds f JOIN top_ups t ON t.id=f.top_up_id
+                     WHERE t.credit_account_id=$1 AND f.kind='account_closure'`,
+              [d.account],
+            ),
+          ).toHaveLength(1);
+        } else {
+          expect(locked.status).toBe(200);
+          expect(closed.ok).toBe(false);
+          expect(!closed.ok && closed.e).toBeInstanceOf(AccountTransitionRejected);
+          expect(history[0].event).toBe('lock');
+          expect(await status(d.id)).toBe('suspended');
+          // self_close rollback cả: ví, sổ, refund, thẻ như trước.
+          expect(await walletStatus(d.account)).toBe('active');
+          expect(await cardStatus(c)).toBe('active');
+          expect(await ledgerRows(d.account)).toEqual([['top_up', 40_000]]);
+          expect(
+            await q(
+              `SELECT 1 FROM refunds f JOIN top_ups t ON t.id=f.top_up_id
+                     WHERE t.credit_account_id=$1`,
+              [d.account],
+            ),
+          ).toEqual([]);
+        }
+      },
+    );
+
+    it.each([
+      ['close vào hàng trước', true],
+      ['unlock vào hàng trước', false],
+    ])(
+      'T228-22 Admin close ‖ Admin unlock trên tài khoản suspended (%s): bên thắng 200, bên kia 409',
+      async (_label, closeFirst) => {
+        const d = await driver(30_000);
+        const c = await card(d.id);
+        await lock(d.id);
+        const g = await gate('users', d.id);
+        const [closed, unlocked] = closeFirst
+          ? await overlap(
+              g,
+              () => close(d.id),
+              () => unlock(d.id),
+            )
+          : swap(
+              await overlap(
+                g,
+                () => unlock(d.id),
+                () => close(d.id),
+              ),
+            );
+        const history = (await events(d.id)).map((e) => e.event);
+        if (closeFirst) {
+          expect([closed.status, unlocked.status]).toEqual([200, 409]);
+          expect(unlocked.body.error).toBe('invalid_transition');
+          expect(history).toEqual(['lock', 'admin_close']);
+          expect(await status(d.id)).toBe('closed');
+          expect(await cardStatus(c)).toBe('blocked');
+          expect(await reviews(d.id)).toEqual([{ b: '30000' }]);
+        } else {
+          expect([unlocked.status, closed.status]).toEqual([200, 409]);
+          expect(closed.body.error).toBe('invalid_transition');
+          expect(history).toEqual(['lock', 'unlock']);
+          expect(await status(d.id)).toBe('active');
+          // Đóng bị từ chối dưới khoá users → thẻ đã khoá trong transaction đó cũng rollback.
+          expect(await cardStatus(c)).toBe('active');
+          expect(await reviews(d.id)).toEqual([]);
+        }
+        expect(await ledgerRows(d.account)).toEqual([['top_up', 30_000]]);
+      },
+    );
   });
 });
