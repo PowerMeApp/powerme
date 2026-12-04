@@ -7170,13 +7170,22 @@ components:
       allOf:
         - $ref: '#/components/schemas/SessionListItem'
         - type: object
-          required: [site_id, site_name, corrected_vnd, cp_started_at, cp_stopped_at]
+          required:
+            [site_id, site_name, corrected_vnd, cp_started_at, cp_stopped_at, needs_action, not_assignable_reason]
           properties:
             site_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
             site_name: { type: [string, 'null'] }
             corrected_vnd: { type: integer, minimum: 0, description: 'Σ các lần sửa (session_correction)' }
             cp_started_at: { $ref: '#/components/schemas/Timestamp' }
             cp_stopped_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
+            needs_action:
+              description: T223. Như dòng danh sách Operator (`assign` / `resolve`; rỗng = không còn gì cần quyết).
+              type: array
+              items: { type: string, enum: [assign, resolve] }
+            not_assignable_reason:
+              description: T223. Như dòng danh sách Operator; khác null thì chỉ đóng được.
+              type: [string, 'null']
+              enum: [free_vend_not_billable, wallet_card_not_billable, null]
         - $ref: '#/components/schemas/SessionBreakdown'
       example:
         id: '812'

@@ -817,6 +817,49 @@ describe('T223 trang chi tiết phiên', () => {
     });
   });
 
+  it('Operator: the page buttons follow needs_action — gone after "Đóng", free vend only closes', async () => {
+    const DETAIL = 'GET /api/operator/v1/sessions/41';
+    const routes: Record<string, FakeResponse> = {
+      [DETAIL]: {
+        status: 200,
+        body: detail({
+          status: 'reconciled',
+          payment_mode: 'unattributed',
+          origin: 'free_vend',
+          driver: null,
+          needs_action: ['assign'],
+          not_assignable_reason: 'free_vend_not_billable',
+        }),
+      },
+      'POST /api/operator/v1/sessions/41/close': {
+        status: 200,
+        body: { session_id: '41', decision: 'closed', reason: 'free_vend_ok' },
+      },
+    };
+    fakeCsms(routes);
+    const { user } = renderApp('/operator/sessions/41', session(STAFF));
+    expect(await screen.findByRole('button', { name: 'Gán tài xế' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Đóng' }));
+    const dialog = within(await screen.findByRole('dialog', { name: /Đóng phiên #41/ }));
+    await user.type(dialog.getByLabelText('Ghi chú (bắt buộc)'), 'Sạc miễn phí');
+    // The CSMS now reports the decision taken; payment_mode stays unattributed.
+    routes[DETAIL] = {
+      status: 200,
+      body: detail({
+        status: 'reconciled',
+        payment_mode: 'unattributed',
+        origin: 'free_vend',
+        driver: null,
+        needs_action: [],
+        not_assignable_reason: 'free_vend_not_billable',
+      }),
+    };
+    await user.click(dialog.getByRole('button', { name: 'Đóng phiên' }));
+    expect(await screen.findByText(/Đã đóng phiên #41/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Đóng' })).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Gán tài xế' })).toBeNull();
+  });
+
   it('Operator: a charging session has "Dừng sạc" (with confirmation)', async () => {
     const seen = fakeCsms({
       'GET /api/operator/v1/sessions/41': {

@@ -561,6 +561,16 @@ describeDb('FE-12 operator session queues (screen 23; UC-OPS-05, F-12, STM-1 #17
     expect(byId[ids['Areview']!].needs_action).toEqual(['assign']);
     const pending = (await get('/sessions?needs_action=true', tokens['a'])).body;
     expect(pending.items.map((x: any) => x.id).sort()).toEqual([ids['A2'], ids['Areview']].sort());
+    // The session page gets the same fields: no more Gán / Đóng after "Đóng".
+    expect((await get(`/sessions/${ids['Afree']}`, tokens['a'])).body).toMatchObject({
+      payment_mode: 'unattributed',
+      needs_action: [],
+      not_assignable_reason: 'free_vend_not_billable',
+    });
+    expect((await get(`/sessions/${ids['A2']}`, tokens['a'])).body).toMatchObject({
+      needs_action: ['assign'],
+      not_assignable_reason: null,
+    });
   });
 
   it('the console queue (no login) still lists every Operator', async () => {

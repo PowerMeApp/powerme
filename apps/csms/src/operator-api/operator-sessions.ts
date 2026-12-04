@@ -129,8 +129,22 @@ export async function getOperatorSession(db: Db, sessionId: number, principal: P
   ).rows[0] as Row | undefined;
   if (!row) throw new FaultActionError(404, 'not_found', 'Không có phiên này');
   const { driver: _driver, ...item } = toItem(row);
+  // T223: same decision fields as the list, so the page's buttons follow the decisions taken.
+  const [decision] = (
+    await db.$client.query(
+      `SELECT array_remove(ARRAY[
+           CASE WHEN ${ASSIGN_SQL} THEN 'assign' END,
+           CASE WHEN ${RESOLVE_SQL} THEN 'resolve' END
+         ], NULL) AS needs_action,
+         ${NOT_ASSIGNABLE_SQL} AS not_assignable_reason
+       FROM sessions s LEFT JOIN rfid_cards rc ON rc.id=s.rfid_card_id WHERE s.id=$3`,
+      [STOPPED_STATUSES, DECISION_EVENTS, sessionId],
+    )
+  ).rows;
   return {
     ...item,
+    needs_action: (decision?.needs_action as string[] | undefined) ?? [],
+    not_assignable_reason: (decision?.not_assignable_reason as string | null | undefined) ?? null,
     cp_started_at: row['cp_started_at'] as Date,
     cp_stopped_at: (row['cp_stopped_at'] as Date | null) ?? null,
     ...breakdownFields(await loadSessionBreakdown(db.$client, sessionId)),

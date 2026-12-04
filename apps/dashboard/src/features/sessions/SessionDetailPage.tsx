@@ -53,9 +53,15 @@ function OperatorActions({
   const subject = decisionSubject(s);
   const stopped = !RUNNING.has(s.status) && s.status !== 'failed';
   const blocked = s.not_assignable_reason ? NOT_ASSIGNABLE[s.not_assignable_reason] : undefined;
+  // The CSMS says which decisions are still open (a closed session stays `unattributed`, so the
+  // payment mode alone would keep the buttons after "Đóng"). Older CSMS without the field: as before.
+  const assign = s.needs_action
+    ? s.needs_action.includes('assign')
+    : s.payment_mode === 'unattributed' && stopped;
+  const resolve = s.needs_action ? s.needs_action.includes('resolve') : s.status === 'review';
   return (
     <>
-      {s.payment_mode === 'unattributed' && stopped && (
+      {assign && (
         <>
           <Button
             disabled={!!blocked}
@@ -69,7 +75,7 @@ function OperatorActions({
           </Button>
         </>
       )}
-      {s.status === 'review' && (
+      {resolve && (
         <Button onClick={() => onDecide({ kind: 'resolve', s: subject })}>Chốt đối soát</Button>
       )}
       {(s.status === 'active' || s.status === 'paused') && (
