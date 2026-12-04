@@ -11,10 +11,13 @@ import {
   Group,
   Loader,
   NumberInput,
+  Paper,
+  Progress,
   Select,
   SimpleGrid,
   Table,
   Tabs,
+  Text,
   TextInput,
   VisuallyHidden,
 } from '@mantine/core';
@@ -243,6 +246,121 @@ export function AdminPriceSimulatorPage() {
         }
       />
       <div className="no-print">
+        <StatCard label="Công thức và nguồn">
+          <p>
+            <strong>
+              Tổng tiền giả lập = tiền điện làm tròn đến đồng + phí theo phút (nếu có).
+            </strong>
+          </p>
+          <Paper component="figure" m={0} p="sm" withBorder>
+            <Text component="figcaption" fw={600} size="sm">
+              Ví dụ minh họa với hai khung giờ
+            </Text>
+            <Text size="sm" mt="xs">
+              60 kW × 0,5 giờ = <strong>30 kWh</strong>
+            </Text>
+            <Progress.Root mt="xs" size="sm" aria-hidden="true">
+              <Progress.Section value={100 / 3} color="teal" />
+              <Progress.Section value={200 / 3} color="orange" />
+            </Progress.Root>
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs" mt="xs">
+              <div>
+                <Text fw={600} size="sm">
+                  Bình thường
+                </Text>
+                <Text size="sm">10 kWh × 3.000 ₫/kWh = 30.000 ₫</Text>
+              </div>
+              <div>
+                <Text fw={600} size="sm">
+                  Cao điểm
+                </Text>
+                <Text size="sm">20 kWh × 5.000 ₫/kWh = 100.000 ₫</Text>
+              </div>
+            </SimpleGrid>
+            <Text mt="sm" size="sm">
+              Tổng tiền điện <strong>130.000 ₫</strong>
+            </Text>
+          </Paper>
+          <p className="muted small">
+            Tiền điện là tổng của điện năng (kWh) × đơn giá (₫/kWh) ở từng khung giờ. Hệ thống cộng
+            các phần trước khi làm tròn. Với bảng giá mẫu có phí theo phút, hệ thống lấy thời lượng
+            thực của phiên (phút) × đơn giá (₫/phút) và làm tròn khoản phí riêng.
+          </p>
+          <p className="muted small">
+            Phiên đã dừng dùng dữ liệu công tơ để chia điện năng theo khung. Phiên nhập tay tính kWh
+            từ công suất trụ × thời lượng. Với bảng giá thật, hệ thống ưu tiên biểu giá có hiệu lực
+            của trạm, sau đó dùng biểu giá mặc định của đơn vị vận hành nếu trạm chưa có biểu giá
+            riêng.
+          </p>
+          <p className="muted small">
+            <Anchor
+              href="https://github.com/PowerMeApp/powerme/blob/fbba6c7a9653505d72b72c7972dde2586ff2013c/apps/csms/src/operator-api/admin-pricing-simulator.ts#L216-L241"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Cách CSMS tính tiền trong Price Simulator
+            </Anchor>
+          </p>
+          {catalog.data && templates.length > 0 && (
+            <ul aria-label="Nguồn bảng giá mẫu đã chọn">
+              {catalog.data.templates
+                .filter((template) => templates.includes(template.id))
+                .map((template) => (
+                  <li key={template.id}>
+                    <Anchor href={template.source} target="_blank" rel="noreferrer">
+                      {template.name}
+                    </Anchor>
+                  </li>
+                ))}
+            </ul>
+          )}
+          <details>
+            <summary>Mô hình chi phí Việt Nam (tham chiếu nghiên cứu)</summary>
+            <p className="muted small">
+              Giá vốn mỗi kWh = giá điện bình quân theo khung ÷ hiệu suất trạm + chi phí cố định quy
+              năm ÷ kWh bán dự kiến trong năm + chi phí biến đổi ngoài điện mỗi kWh.
+            </p>
+            <p className="muted small">
+              Giá điện bình quân là tổng giá điện từng khung nhân tỷ trọng kWh mua vào của khung đó.
+              Khi chưa có số đo, có thể mô phỏng tải đều theo lịch tuần: thấp điểm 25,00%, bình
+              thường 57,14%, cao điểm 17,86%.
+            </p>
+            <p className="muted small">
+              Đơn giá đề xuất cho một khung = giá vốn + lãi mục tiêu mỗi kWh + λ × chênh lệch giá
+              điện của khung so với bình quân ÷ hiệu suất trạm. λ = 0,5 là kịch bản chuyển một nửa
+              chênh lệch. Kết quả trên màn này vẫn dùng đơn giá từ bảng được chọn.
+            </p>
+            <ul aria-label="Nguồn mô hình chi phí Việt Nam">
+              <li>
+                <Anchor
+                  href="https://evn.com.vn/d/vi-VN/news/Quyet-dinh-so-2892QD-BCT-ngay-31102026-cua-Bo-Cong-Thuong-quy-dinh-ve-gia-ban-dien-60-3566-510199"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Quyết định 2892/QĐ-BCT · Biểu giá điện đầu vào
+                </Anchor>
+              </li>
+              <li>
+                <Anchor
+                  href="https://www.evn.com.vn/d/vi-VN/news/Quyet-dinh-so-963QD-BCT-ve-khung-gio-cao-diem-thap-diem-va-gio-binh-thuong-cua-he-thong-dien-quoc-gia--60-3569-507803"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Quyết định 963/QĐ-BCT · Lịch khung giờ Việt Nam
+                </Anchor>
+              </li>
+              <li>
+                <Anchor
+                  href="https://doi.org/10.1016/j.adapen.2025.100257"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Borlaug và cộng sự (2026) · Chi phí trạm sạc nhanh
+                </Anchor>
+              </li>
+            </ul>
+          </details>
+        </StatCard>
         <StatCard label="Đơn hàng mẫu">
           <Tabs
             value={tab}
@@ -349,92 +467,6 @@ export function AdminPriceSimulatorPage() {
               Giả lập
             </Button>
           </Group>
-        </StatCard>
-        <StatCard label="Công thức và nguồn">
-          <p>
-            <strong>
-              Tổng tiền giả lập = tiền điện làm tròn đến đồng + phí theo phút (nếu có).
-            </strong>
-          </p>
-          <p className="muted small">
-            Tiền điện là tổng của điện năng (kWh) × đơn giá (₫/kWh) ở từng khung giờ. Hệ thống cộng
-            các phần trước khi làm tròn. Với bảng giá mẫu có phí theo phút, hệ thống lấy thời lượng
-            thực của phiên (phút) × đơn giá (₫/phút) và làm tròn khoản phí riêng.
-          </p>
-          <p className="muted small">
-            Phiên đã dừng dùng dữ liệu công tơ để chia điện năng theo khung. Phiên nhập tay tính kWh
-            từ công suất trụ × thời lượng. Với bảng giá thật, hệ thống ưu tiên biểu giá có hiệu lực
-            của trạm, sau đó dùng biểu giá mặc định của đơn vị vận hành nếu trạm chưa có biểu giá
-            riêng.
-          </p>
-          <p className="muted small">
-            <Anchor
-              href="https://github.com/PowerMeApp/powerme/blob/fbba6c7a9653505d72b72c7972dde2586ff2013c/apps/csms/src/operator-api/admin-pricing-simulator.ts#L216-L241"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Cách CSMS tính tiền trong Price Simulator
-            </Anchor>
-          </p>
-          {catalog.data && templates.length > 0 && (
-            <ul aria-label="Nguồn bảng giá mẫu đã chọn">
-              {catalog.data.templates
-                .filter((template) => templates.includes(template.id))
-                .map((template) => (
-                  <li key={template.id}>
-                    <Anchor href={template.source} target="_blank" rel="noreferrer">
-                      {template.name}
-                    </Anchor>
-                  </li>
-                ))}
-            </ul>
-          )}
-          <details>
-            <summary>Mô hình chi phí Việt Nam (tham chiếu nghiên cứu)</summary>
-            <p className="muted small">
-              Giá vốn mỗi kWh = giá điện bình quân theo khung ÷ hiệu suất trạm + chi phí cố định quy
-              năm ÷ kWh bán dự kiến trong năm + chi phí biến đổi ngoài điện mỗi kWh.
-            </p>
-            <p className="muted small">
-              Giá điện bình quân là tổng giá điện từng khung nhân tỷ trọng kWh mua vào của khung đó.
-              Khi chưa có số đo, có thể mô phỏng tải đều theo lịch tuần: thấp điểm 25,00%, bình
-              thường 57,14%, cao điểm 17,86%.
-            </p>
-            <p className="muted small">
-              Đơn giá đề xuất cho một khung = giá vốn + lãi mục tiêu mỗi kWh + λ × chênh lệch giá
-              điện của khung so với bình quân ÷ hiệu suất trạm. λ = 0,5 là kịch bản chuyển một nửa
-              chênh lệch. Kết quả trên màn này vẫn dùng đơn giá từ bảng được chọn.
-            </p>
-            <ul aria-label="Nguồn mô hình chi phí Việt Nam">
-              <li>
-                <Anchor
-                  href="https://evn.com.vn/d/vi-VN/news/Quyet-dinh-so-2892QD-BCT-ngay-31102026-cua-Bo-Cong-Thuong-quy-dinh-ve-gia-ban-dien-60-3566-510199"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Quyết định 2892/QĐ-BCT · Biểu giá điện đầu vào
-                </Anchor>
-              </li>
-              <li>
-                <Anchor
-                  href="https://www.evn.com.vn/d/vi-VN/news/Quyet-dinh-so-963QD-BCT-ve-khung-gio-cao-diem-thap-diem-va-gio-binh-thuong-cua-he-thong-dien-quoc-gia--60-3569-507803"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Quyết định 963/QĐ-BCT · Lịch khung giờ Việt Nam
-                </Anchor>
-              </li>
-              <li>
-                <Anchor
-                  href="https://doi.org/10.1016/j.adapen.2025.100257"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Borlaug và cộng sự (2026) · Chi phí trạm sạc nhanh
-                </Anchor>
-              </li>
-            </ul>
-          </details>
         </StatCard>
       </div>
       {failure && !run.isLoading && <Notice tone="error">{simulatorError(failure)}</Notice>}

@@ -175,7 +175,15 @@ describe('T234 Giả lập giá (admin)', () => {
 
   it('giải thích công thức và hiển thị nguồn của đúng bảng giá mẫu được chọn', async () => {
     const { user } = setup();
-    const methodology = within(screen.getByRole('region', { name: 'Công thức và nguồn' }));
+    const formula = screen.getByRole('region', { name: 'Công thức và nguồn' });
+    const inputs = screen.getByRole('region', { name: 'Đơn hàng mẫu' });
+    expect(formula.compareDocumentPosition(inputs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const methodology = within(formula);
+    const example = within(methodology.getByRole('figure'));
+    expect(example.getByText('Ví dụ minh họa với hai khung giờ')).toBeInTheDocument();
+    expect(example.getByText('10 kWh × 3.000 ₫/kWh = 30.000 ₫')).toBeInTheDocument();
+    expect(example.getByText('20 kWh × 5.000 ₫/kWh = 100.000 ₫')).toBeInTheDocument();
+    expect(example.getByText('130.000 ₫')).toBeInTheDocument();
     expect(methodology.getByText(/cộng các phần trước khi làm tròn/)).toBeInTheDocument();
     expect(methodology.queryByRole('list', { name: 'Nguồn bảng giá mẫu đã chọn' })).toBeNull();
 
