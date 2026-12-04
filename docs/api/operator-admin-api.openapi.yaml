@@ -10111,6 +10111,12 @@ components:
           type: array
           items: { $ref: '#/components/schemas/RefundQueueItem' }
     RefundQueueItem:
+      allOf:
+        - $ref: '#/components/schemas/RefundItemBase'
+        - type: object
+          properties:
+            status: { type: string, enum: [requested, failed] }
+    RefundItemBase:
       type: object
       required:
         [
@@ -10134,7 +10140,7 @@ components:
         kind: { type: string, enum: [top_up, late_payment, account_closure] }
         top_up_id: { $ref: '#/components/schemas/Id' }
         amount_vnd: { type: integer, minimum: 1 }
-        status: { type: string, enum: [requested, failed] }
+        status: { type: string, enum: [requested, done, failed] }
         requested_by:
           type: [string, 'null']
           description: Admin tạo yêu cầu; null = hệ thống (account_closure)
@@ -10300,13 +10306,12 @@ components:
               type: array
               items: { $ref: '#/components/schemas/PaymentTopUp' }
     PaymentRefund:
-      description: '`RefundQueueItem` với `status` mọi giá trị, thêm `completed_at`, `gateway_refund_no`'
+      description: 'Hoàn tiền ở mọi trạng thái, gồm thời điểm hoàn tất và mã hoàn trên cổng'
       allOf:
-        - $ref: '#/components/schemas/RefundQueueItem'
+        - $ref: '#/components/schemas/RefundItemBase'
         - type: object
           required: [completed_at, gateway_refund_no]
           properties:
-            status: { type: string, enum: [requested, done, failed] }
             completed_at: { type: [string, 'null'], format: date-time }
             gateway_refund_no: { type: [string, 'null'] }
     PaymentRefundPage:
