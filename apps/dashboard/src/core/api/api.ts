@@ -13,6 +13,17 @@ import {
   type FetchArgs,
 } from '@reduxjs/toolkit/query/react';
 import type {
+  AccountClosureResolved,
+  ClosureBlocker,
+  CloseAccountResult,
+  CustomerCreditTransaction,
+  CustomerLoyalty,
+  CustomerPage,
+  CustomerPageQuery,
+  CustomerRefund,
+  CustomerTopUp,
+  CustomerVehicle,
+  UserStatusEvent,
   ChargePointLifecycleResult,
   AddSiteChargePointsRequest,
   AdminSessionDetail,
@@ -117,6 +128,12 @@ export const TRANSACTION_PAGE_SIZE = 10;
 export const RFID_PAGE_SIZE = 10;
 /** Rows per page on screen 28. */
 export const USER_PAGE_SIZE = 10;
+/** T228: rows per page of each customer-page tab. */
+export const CUSTOMER_PAGE_SIZE = 10;
+
+function customerPath({ id, page = 1 }: CustomerPageQuery, view: string) {
+  return `admin/v1/users/${id}/${view}?page=${page}&page_size=${CUSTOMER_PAGE_SIZE}`;
+}
 /** Rows per page on screen 31. */
 export const NETWORK_PAGE_SIZE = 10;
 /** Rows per page of the device registry. */
@@ -163,6 +180,8 @@ export interface ApiError {
   detail?: string;
   /** T173: 422 `import_invalid` still lists each row's result and errors. */
   importResult?: ImportResult;
+  /** T228: 409 `account_closure_blocked` lists what still blocks closing the account. */
+  blockers?: ClosureBlocker[];
 }
 
 const SESSION_ENDED = new Set(['account_locked', 'operator_inactive', 'forbidden']);
@@ -230,6 +249,10 @@ const baseQuery: BaseQueryFn<string | FetchArgs, unknown, ApiError> = async (arg
     ...(body?.error === 'import_invalid' && Array.isArray((body as Partial<ImportResult>).rows)
       ? { importResult: body as unknown as ImportResult }
       : {}),
+    ...(body?.error === 'account_closure_blocked' &&
+    Array.isArray((body as { blockers?: unknown }).blockers)
+      ? { blockers: (body as { blockers: ClosureBlocker[] }).blockers }
+      : {}),
   };
   if (
     !url.startsWith('auth/') &&
@@ -261,6 +284,7 @@ export const api = createApi({
     'VehicleModel',
     'ChargePointModel',
     'AdminSession',
+    'Customer',
   ],
   endpoints: (b) => ({
     login: b.mutation<LoginResponse, LoginRequest>({
@@ -761,7 +785,10 @@ export const api = createApi({
       },
       providesTags: ['User'],
     }),
-    adminUser: b.query<UserAccount, string>({ query: (id) => `admin/v1/users/${id}` }),
+    adminUser: b.query<UserAccount, string>({
+      query: (id) => `admin/v1/users/${id}`,
+      providesTags: ['User'],
+    }),
     createUser: b.mutation<UserAccount, CreateStaffUserRequest>({
       query: (body) => ({ url: 'admin/v1/users', method: 'POST', body }),
       invalidatesTags: ['User', 'AdminSummary'],
@@ -780,7 +807,53 @@ export const api = createApi({
         method: 'POST',
         body: { note },
       }),
-      invalidatesTags: ['User', 'AdminSummary'],
+      invalidatesTags: ['User', 'AdminSummary', 'Customer'],
+    }),
+    // T228: Admin closes a suspended driver's account; a balance goes to Billing Exceptions.
+    closeUser: b.mutation<CloseAccountResult, { id: string; note: string }>({
+      query: ({ id, note }) => ({
+        url: `admin/v1/users/${id}/close`,
+        method: 'POST',
+        body: { note },
+      }),
+      invalidatesTags: ['User', 'AdminSummary', 'Customer', 'Billing'],
+    }),
+    // T228 customer page: one tab = one route, each paged on its own (CUSTOMER_PAGE_SIZE).
+    customerCreditTransactions: b.query<CustomerPage<CustomerCreditTransaction>, CustomerPageQuery>(
+      {
+        query: (q) => customerPath(q, 'credit-transactions'),
+        providesTags: ['Customer'],
+      },
+    ),
+    customerTopUps: b.query<CustomerPage<CustomerTopUp>, CustomerPageQuery>({
+      query: (q) => customerPath(q, 'top-ups'),
+      providesTags: ['Customer'],
+    }),
+    customerRefunds: b.query<CustomerPage<CustomerRefund>, CustomerPageQuery>({
+      query: (q) => customerPath(q, 'refunds'),
+      providesTags: ['Customer'],
+    }),
+    customerLoyalty: b.query<CustomerLoyalty, CustomerPageQuery>({
+      query: (q) => customerPath(q, 'loyalty'),
+      providesTags: ['Customer'],
+    }),
+    customerRfidCards: b.query<RfidCardPage, CustomerPageQuery>({
+      query: (q) => customerPath(q, 'rfid-cards'),
+      providesTags: ['Customer', 'RfidCard'],
+    }),
+    customerVehicles: b.query<CustomerPage<CustomerVehicle>, CustomerPageQuery>({
+      query: (q) => customerPath(q, 'vehicles'),
+      providesTags: ['Customer'],
+    }),
+    userStatusEvents: b.query<CustomerPage<UserStatusEvent>, CustomerPageQuery>({
+      query: (q) => customerPath(q, 'status-events'),
+      providesTags: ['Customer'],
+    }),
+    // T222: sessions filtered by the current customer ID.
+    customerSessions: b.query<AdminSessionPage, CustomerPageQuery>({
+      query: ({ id, page = 1 }) =>
+        `admin/v1/sessions?${new URLSearchParams({ driver_id: id, page: String(page), page_size: String(CUSTOMER_PAGE_SIZE) })}`,
+      providesTags: ['AdminSession', 'Customer'],
     }),
     // Screens 32 / 33 (FE-09, UC-ADM-08) on Khang's #212 routes. Each action also moves the
     // billing counts of screen 27.
@@ -803,6 +876,15 @@ export const api = createApi({
     reviewConflict: b.mutation<unknown, { id: string; note: string }>({
       query: ({ id, note }) => ({
         url: `admin/v1/billing/payment-conflicts/${id}/review`,
+        method: 'POST',
+        body: { note },
+      }),
+      invalidatesTags: ['Billing', 'AdminSummary'],
+    }),
+    // T228: customer care has dealt with a closed account's balance (records only, no money moves).
+    resolveAccountClosure: b.mutation<AccountClosureResolved, { id: string; note: string }>({
+      query: ({ id, note }) => ({
+        url: `admin/v1/billing/account-closures/${id}/resolve`,
         method: 'POST',
         body: { note },
       }),
@@ -949,6 +1031,7 @@ export const {
   useRecheckTopUpMutation,
   useMarkExceptionReviewedMutation,
   useReviewConflictMutation,
+  useResolveAccountClosureMutation,
   useRefundQueueQuery,
   useRefundTopUpMutation,
   useRefundLatePaymentMutation,
@@ -962,6 +1045,16 @@ export const {
   useUpdateUserMutation,
   useSetUserRoleMutation,
   useSetUserLockMutation,
+  useCloseUserMutation,
+  useCustomerCreditTransactionsQuery,
+  useCustomerTopUpsQuery,
+  useCustomerRefundsQuery,
+  useCustomerLoyaltyQuery,
+  useCustomerRfidCardsQuery,
+  useCustomerVehiclesQuery,
+  useUserStatusEventsQuery,
+  useCustomerSessionsQuery,
+  useAdminUserQuery,
   useAdminRegistryQuery,
   useAdminNetworkQuery,
   useAdminOperatorsQuery,
