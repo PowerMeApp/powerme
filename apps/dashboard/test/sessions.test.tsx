@@ -891,6 +891,11 @@ describe('T223 trang chi tiết phiên', () => {
     expect(screen.queryByRole('button', { name: /Dừng/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Gán tài xế' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Trạm Q1' })).toHaveAttribute('href', '/admin/sites/5');
+    // T228: the driver opens the customer page.
+    expect(screen.getByRole('link', { name: /tai.xe@powerme.test/ })).toHaveAttribute(
+      'href',
+      '/admin/customers/7',
+    );
   });
 
   it('Admin: a session id that does not exist shows not found', async () => {

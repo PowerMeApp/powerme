@@ -104,9 +104,18 @@ export function OverviewTab({ s, scope }: { s: S; scope: SessionScope }) {
       )}
     </>
   );
-  const driver = s.driver
+  const driverName = s.driver
     ? [s.driver.full_name, s.driver.email].filter(Boolean).join(' · ') || `#${s.driver.id}`
     : 'Chưa gắn tài xế';
+  // T228: the Admin opens the customer page from here (the Operator never gets the driver).
+  const driver =
+    s.driver && scope === 'admin' ? (
+      <Anchor key="driver" component={Link} to={`/admin/customers/${s.driver.id}`}>
+        {driverName}
+      </Anchor>
+    ) : (
+      driverName
+    );
   const meter =
     s.meter_start_wh !== undefined
       ? ` (công tơ ${kwh(s.meter_start_wh)} → ${kwh(s.meter_stop_wh ?? null)})`
