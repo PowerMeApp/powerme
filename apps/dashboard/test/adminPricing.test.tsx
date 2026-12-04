@@ -139,7 +139,7 @@ describe('Admin > Giá & khuyến mãi', () => {
       [TARIFFS]: { status: 200, body: { ...VIEW, source: 'operator' } },
     });
     const { user } = renderApp('/admin/pricing', session(ADMIN));
-    const scope = await screen.findByRole('textbox', { name: 'Phạm vi biểu giá' });
+    const scope = await screen.findByRole('combobox', { name: 'Phạm vi biểu giá' });
     expect(scope).toHaveValue('Mặc định công ty');
     await user.click(scope);
     await user.clear(scope);
