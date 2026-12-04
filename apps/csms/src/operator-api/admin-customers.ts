@@ -21,6 +21,7 @@ import { creditTransactions } from '../driver/driver-credit.js';
 import { loyaltyEntryJson, loyaltySummaryJson, readSnapshot } from '../driver/loyalty.http.js';
 import { VEHICLE_JSON } from '../driver/vehicles.http.js';
 import { AuthError } from '../users/auth.js';
+import { maskEmail, maskName, maskPlate } from '../users/pii-mask.js';
 import { runRfidRoute } from './admin-rfid-cards.js';
 import { DEFAULT_PAGE_SIZE, intParam, MAX_PAGE, MAX_PAGE_SIZE } from './operator-faults.js';
 
@@ -215,6 +216,7 @@ async function vehicles(db: Db, r: CustomerRoute) {
   ).rows;
   const items = rows.map((x) => ({
     ...x.vehicle,
+    plate_number: maskPlate(x.vehicle['plate_number'] as string), // T236
     removed_at: x.vehicle['removed_at']
       ? new Date(String(x.vehicle['removed_at'])).toISOString()
       : null,
@@ -228,7 +230,8 @@ async function statusEvents(db: Db, r: CustomerRoute) {
     await db.$client.query(
       `SELECT e.id::text AS id, e.event::text AS event, e.from_status::text AS from_status,
          e.to_status::text AS to_status, e.reason, e.created_at, u.id::text AS actor_id,
-         u.email AS actor_email, u.full_name AS actor_full_name, count(*) OVER()::text AS total
+         u.email AS actor_email, u.full_name AS actor_full_name, u.role::text AS actor_role,
+         count(*) OVER()::text AS total
        FROM user_status_events e JOIN users u ON u.id = e.actor_user_id
        WHERE e.user_id = $1 ORDER BY e.created_at DESC, e.id DESC LIMIT $2 OFFSET $3`,
       [r.userId, r.pageSize, (r.page - 1) * r.pageSize],
@@ -240,11 +243,19 @@ async function statusEvents(db: Db, r: CustomerRoute) {
     from_status: x.from_status as string,
     to_status: x.to_status as string,
     reason: x.reason as string,
-    actor: {
-      id: x.actor_id as string,
-      email: x.actor_email as string,
-      full_name: x.actor_full_name as string,
-    },
+    // T236: staff / admin actors stay readable; a driver acting on their own account is masked.
+    actor:
+      x.actor_role === 'driver'
+        ? {
+            id: x.actor_id as string,
+            email: maskEmail(x.actor_email as string),
+            full_name: maskName(x.actor_full_name as string),
+          }
+        : {
+            id: x.actor_id as string,
+            email: x.actor_email as string,
+            full_name: x.actor_full_name as string,
+          },
     created_at: iso(x.created_at),
   }));
   return page(

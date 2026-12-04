@@ -117,9 +117,10 @@ describeDb('T161 GET /api/admin/v1/users (driver picker of screen 30)', () => {
     Logger.overrideLogger(['log', 'error', 'warn', 'debug', 'verbose']);
   });
 
+  // T236: a driver account comes masked (name, email, phone); staff accounts below do not.
   const account = (key: string, over: Record<string, unknown> = {}) => ({
     id: ids[key],
-    email: `${key}@t161.test`,
+    email: `${key[0]}***@t161.test`,
     phone_number: null,
     role: 'driver',
     account_status: 'active',
@@ -137,8 +138,8 @@ describeDb('T161 GET /api/admin/v1/users (driver picker of screen 30)', () => {
     expect(r.status).toBe(200);
     expect(r.body).toEqual({
       items: [
-        account('khoa', { full_name: 'Nguyen Van Khoa', account_status: 'suspended' }),
-        account('lan', { full_name: 'Nguyen Thi Lan', phone_number: '+84901234567' }),
+        account('khoa', { full_name: 'N*** V*** K***', account_status: 'suspended' }),
+        account('lan', { full_name: 'N*** T*** L***', phone_number: '***567' }),
       ],
       total: 2,
       page: 1,
@@ -173,10 +174,17 @@ describeDb('T161 GET /api/admin/v1/users (driver picker of screen 30)', () => {
     ]);
   });
 
-  it('finds by email and by phone in any BE-30 form', async () => {
-    expect((await get('?role=driver&q=MINH%40T161', tokens['admin'])).body.items[0].id).toBe(
+  it('finds by the whole email (any case) and by phone in any BE-30 form; part of an email finds no driver (T236)', async () => {
+    expect((await get('?role=driver&q=MINH%40T161.TEST', tokens['admin'])).body.items[0].id).toBe(
       ids['minh'],
     );
+    expect((await get('?role=driver&q=MINH%40T161', tokens['admin'])).body.total).toBe(0);
+    // Staff keep the old rule: part of the email is enough.
+    expect(
+      (await get('?role=staff_all&q=STAFF%40T161', tokens['admin'])).body.items.map(
+        (u: any) => u.id,
+      ),
+    ).toEqual([ids['staff']]);
     for (const phone of ['0901234567', '%2B84%20901%20234%20567', '84901234567']) {
       const r = await get(`?role=driver&q=${phone}`, tokens['admin']);
       expect(r.body.items.map((d: any) => d.id)).toEqual([ids['lan']]);

@@ -277,7 +277,7 @@ describeDb('T151 route Admin sửa số tiền phiên', () => {
       payment_mode: 'csms_billed',
       from: (row['received_started_at'] as Date).toISOString(),
       to: new Date((row['received_started_at'] as Date).getTime() + 1).toISOString(),
-      q: 't222@',
+      q: 'T222@t151.test', // T236: email đầy đủ (một phần email không còn khớp)
     };
     for (const [key, value] of Object.entries(filters)) {
       const result = await admin('GET', LIST + '?' + new URLSearchParams({ [key]: value }));
@@ -346,12 +346,12 @@ describeDb('T151 route Admin sửa số tiền phiên', () => {
     expect(next.body.items).toHaveLength(5);
   });
 
-  it('GET /sessions: tìm theo mã phiên, theo email (hoa thường, LIKE nghĩa đen), mới nhất trước; query sai → 400', async () => {
+  it('GET /sessions: tìm theo mã phiên, email đầy đủ (hoa thường), idTag chính xác; một phần email không ra (T236); query sai → 400', async () => {
     const a = await billedSession('Tim.Kiem_01@t151.test', 50_000);
     const b = await billedSession('timxkiem-02@t151.test', 60_000);
     const byId = await admin('GET', `${LIST}?q=${a.session}`);
     expect(byId.status).toBe(200);
-    // q toàn số: mã phiên bằng q, hoặc email chứa q.
+    // q toàn số: mã phiên bằng q. T236: email và idTag trả bản che.
     const hit = byId.body.items.find((i: { id: string }) => i.id === String(a.session));
     expect(hit).toMatchObject({
       id: String(a.session),
@@ -360,19 +360,26 @@ describeDb('T151 route Admin sửa số tiền phiên', () => {
       energy_wh: 15_000,
       debit_vnd: 50_000,
       corrected_vnd: 0,
-      driver: { id: String(a.driver), email: 'Tim.Kiem_01@t151.test' },
+      driver: { id: String(a.driver), email: 'T***@t151.test' },
+      id_tag: '***',
       site_name: 'Trạm T151',
       serial_number: expect.stringMatching(/^RT-CP-/),
     });
 
-    const byEmail = await admin('GET', `${LIST}?q=${encodeURIComponent('TIM.KIEM_')}`);
+    const byEmail = await admin(
+      'GET',
+      `${LIST}?q=${encodeURIComponent(' TIM.KIEM_01@T151.TEST ')}`,
+    );
     expect(byEmail.body.items.map((i: { id: string }) => i.id)).toEqual([String(a.session)]);
-    const broad = await admin('GET', `${LIST}?q=kiem`);
-    expect(broad.body.items.map((i: { id: string }) => i.id)).toEqual([
-      String(b.session),
-      String(a.session),
-    ]);
-    expect(broad.body).toMatchObject({ total: 2, page: 1, page_size: 50 });
+    // Một phần email (kể cả `_` / `%`) không ra gì.
+    for (const part of ['TIM.KIEM_', 'kiem', 'tim%'])
+      expect((await admin('GET', `${LIST}?q=${encodeURIComponent(part)}`)).body.total).toBe(0);
+    const tagB = String(
+      (await q('SELECT id_tag FROM sessions WHERE id = $1', [b.session]))[0]!.id_tag,
+    );
+    const byTag = await admin('GET', `${LIST}?q=${encodeURIComponent(tagB)}`);
+    expect(byTag.body.items.map((i: { id: string }) => i.id)).toEqual([String(b.session)]);
+    expect(byTag.body).toMatchObject({ total: 1, page: 1, page_size: 50 });
     expect((await admin('GET', LIST)).body.items.length).toBeGreaterThanOrEqual(2);
 
     for (const bad of ['?operator_id=1', '?q=', '?page_size=51', '?page=0', '?q=a&q=b'])

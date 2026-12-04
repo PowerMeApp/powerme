@@ -23,6 +23,7 @@ import {
 import { InvalidTransition } from '../billing/invalid-transition.js';
 import { isDatabaseId } from '../db/database-id.js';
 import { AuthError } from '../users/auth.js';
+import { maskEmail, maskName } from '../users/pii-mask.js';
 import { correctionIdempotencyKey } from './admin-sessions.js';
 import { DEFAULT_PAGE_SIZE, intParam, MAX_PAGE, MAX_PAGE_SIZE } from './operator-faults.js';
 
@@ -126,7 +127,12 @@ function parseReject(body: Record<string, unknown>) {
 export function creditAdjustmentJson(v: CreditAdjustmentView) {
   return {
     id: String(v.id),
-    driver: { id: String(v.driver.id), full_name: v.driver.fullName, email: v.driver.email },
+    // T236: tài xế che; created_by / decided_by là staff, giữ nguyên.
+    driver: {
+      id: String(v.driver.id),
+      full_name: maskName(v.driver.fullName),
+      email: maskEmail(v.driver.email),
+    },
     amount_vnd: v.amountVnd,
     reason_code: v.reasonCode,
     note: v.note,

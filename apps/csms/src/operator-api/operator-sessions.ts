@@ -33,6 +33,7 @@ import {
   type UnattributedSessionService,
 } from '../sessions/unattributed-session.service.js';
 import type { Principal } from '../users/roles-guard.js';
+import { maskDriver, maskTag } from '../users/pii-mask.js';
 
 export interface SessionQueueDeps {
   review?: SessionReviewService;
@@ -249,6 +250,7 @@ export async function runSessionRoute(
           ? (await requireUnattributed(deps).listPending(QUEUE_CAP, operatorId, siteId)).map(
               ({ operator_id: _op, station, ...r }) => ({
                 ...r,
+                id_tag: maskTag(r.id_tag)!, // T236
                 session_id: String(r.session_id),
                 charge_point_serial: station,
               }),
@@ -256,6 +258,7 @@ export async function runSessionRoute(
           : (await requireReview(deps).listInReview(QUEUE_CAP, operatorId, siteId)).map(
               ({ operator_id: _op, station, ...r }) => ({
                 ...r,
+                id_tag: maskTag(r.id_tag)!, // T236
                 session_id: String(r.session_id),
                 charge_point_serial: station,
               }),
@@ -273,7 +276,9 @@ export async function runSessionRoute(
       const query = text(body, 'query').trim();
       if (query.length < 2 || query.length > 254)
         throw new FaultActionError(400, 'invalid_input', 'query');
-      return requireUnattributed(deps).assignmentOptions(route.id, staffId, query);
+      const options = await requireUnattributed(deps).assignmentOptions(route.id, staffId, query);
+      // T236: Operator chỉ thấy bản che của tài xế tìm được.
+      return { ...options, items: options.items.map(maskDriver) };
     }
     const note = text(body, 'note');
     switch (route.action) {

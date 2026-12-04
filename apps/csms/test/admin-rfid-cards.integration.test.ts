@@ -97,10 +97,12 @@ describeDb('WP3/T146 admin RFID registry over HTTP and isolated PostgreSQL', () 
       },
     );
   }
+  /** T236: a linked card comes back masked; `uid` keeps the identifier sent, for OCPP calls. */
   async function register(input: Record<string, unknown> = {}) {
-    const r = await call('POST', ROOT, { card_identifier: uid(), card_kind: 'online', ...input });
+    const id = (input['card_identifier'] as string | undefined) ?? uid();
+    const r = await call('POST', ROOT, { card_kind: 'online', ...input, card_identifier: id });
     expect(r.status).toBe(201);
-    return r.body;
+    return { ...r.body, uid: id };
   }
   const patch = (card: { id: string }, body: unknown) => call('PATCH', ROOT + '/' + card.id, body);
   const expectError = (
@@ -347,7 +349,9 @@ describeDb('WP3/T146 admin RFID registry over HTTP and isolated PostgreSQL', () 
 
   it('keeps bigint IDs exact through registration, linking, filtering and response', async () => {
     const card = await register({ driver_id: BIG });
-    expect(card.driver).toEqual({ id: BIG, email: 'big@t146.invalid', full_name: 'big' });
+    // T236: the driver and the UID of a linked card are masked.
+    expect(card.driver).toEqual({ id: BIG, email: 'b***@t146.invalid', full_name: 'b***' });
+    expect(card.card_identifier).toBe('***' + card.uid.slice(-4));
     const r = await call('GET', ROOT + '?driver_id=' + BIG);
     expect(r.body.items.map((v: any) => v.id)).toContain(card.id);
     expect((await patch(card, { driver_id: null })).body.status).toBe('unlinked');
@@ -419,7 +423,7 @@ describeDb('WP3/T146 admin RFID registry over HTTP and isolated PostgreSQL', () 
   it('free_vend is active without a driver and never permits a driver link', async () => {
     const card = await register({ card_kind: 'free_vend' });
     expect(card).toMatchObject({ card_kind: 'free_vend', status: 'active', driver: null });
-    expect(await svc.authorize(card.card_identifier)).toBe('Accepted');
+    expect(await svc.authorize(card.uid)).toBe('Accepted');
     expectError(
       await call('POST', ROOT, {
         card_identifier: uid(),
@@ -435,40 +439,36 @@ describeDb('WP3/T146 admin RFID registry over HTTP and isolated PostgreSQL', () 
     expect((await patch(card, { status: 'active' })).body.status).toBe('active');
   });
 
-  it('lists combined filters, deterministic pages and literal prefix wildcards', async () => {
+  it('lists combined filters, deterministic pages; q is the whole UID, never a prefix (T236)', async () => {
     const prefix = 'P146-';
-    const a = await register({ card_identifier: prefix + 'A', driver_id: ids['owner'] });
-    const b = await register({ card_identifier: prefix + 'B' });
-    const c = await register({ card_identifier: prefix + 'C', card_kind: 'free_vend' });
-    const all = await call('GET', ROOT + '?q=' + prefix);
-    expect(all.body).toMatchObject({ total: 3, page: 1, page_size: 50 });
+    const base = (await call('GET', ROOT + '?driver_id=' + BIG)).body.total as number;
+    const a = await register({ card_identifier: prefix + 'A', driver_id: BIG });
+    const b = await register({ card_identifier: prefix + 'B', driver_id: BIG });
+    const c = await register({ card_identifier: prefix + 'C', driver_id: BIG });
+    const all = await call('GET', ROOT + '?driver_id=' + BIG);
+    expect(all.body).toMatchObject({ total: base + 3, page: 1, page_size: 50 });
     expect(all.headers.get('cache-control')).toBe('no-store');
-    expect(all.body.items.map((v: any) => v.id)).toEqual([c.id, b.id, a.id]);
-    for (let page = 1; page <= 4; page++) {
-      const r = await call('GET', ROOT + `?q=${prefix}&page_size=1&page=${page}`);
-      expect(r.body.total).toBe(3);
-      expect(r.body.items.map((v: any) => v.id)).toEqual(
-        page <= 3 ? [all.body.items[page - 1].id] : [],
-      );
+    expect(all.body.items.slice(0, 3).map((v: any) => v.id)).toEqual([c.id, b.id, a.id]);
+    for (let page = 1; page <= 3; page++) {
+      const r = await call('GET', ROOT + `?driver_id=${BIG}&page_size=1&page=${page}`);
+      expect(r.body.total).toBe(base + 3);
+      expect(r.body.items.map((v: any) => v.id)).toEqual([all.body.items[page - 1].id]);
     }
     expect(
       (
-        await call(
-          'GET',
-          ROOT + `?q=${prefix}&card_kind=online&status=active&driver_id=${ids['owner']}`,
-        )
+        await call('GET', ROOT + `?q=${prefix}A&card_kind=online&status=active&driver_id=${BIG}`)
       ).body.items.map((v: any) => v.id),
     ).toEqual([a.id]);
-    expect(
-      (await call('GET', ROOT + '?q=' + prefix + '&status=unlinked')).body.items.map(
-        (v: any) => v.id,
-      ),
-    ).toEqual([b.id]);
+    expect((await call('GET', ROOT + `?q=${prefix}B&status=unlinked`)).body.items).toEqual([]);
+    // A prefix (or a case variant) finds nothing: a masked UID cannot be completed by guessing.
+    expect((await call('GET', ROOT + '?q=' + prefix)).body.total).toBe(0);
+    expect((await call('GET', ROOT + '?q=p146-a')).body.total).toBe(0);
     for (const literal of ['L146%', 'L146_', 'L146\\', "L146'OR1=1"]) {
       const literalCard = await register({ card_identifier: literal + 'X' });
       await register({ card_identifier: literal.replace(/[%_\\']/g, 'Z') + uid() });
-      const r = await call('GET', ROOT + '?q=' + encodeURIComponent(literal));
+      const r = await call('GET', ROOT + '?q=' + encodeURIComponent(literal + 'X'));
       expect(r.body.items.map((v: any) => v.id)).toEqual([literalCard.id]);
+      expect((await call('GET', ROOT + '?q=' + encodeURIComponent(literal))).body.total).toBe(0);
     }
     expect((await call('GET', ROOT + '?q=DOES-NOT-EXIST')).body.total).toBe(0);
   });
@@ -490,16 +490,20 @@ describeDb('WP3/T146 admin RFID registry over HTTP and isolated PostgreSQL', () 
     const writes = Array.from({ length: 8 }, (_, n) =>
       register({ card_identifier: 'SNAP146-' + n }),
     );
-    const reads = Array.from({ length: 8 }, () => call('GET', ROOT + '?q=SNAP146-'));
+    const reads = Array.from({ length: 8 }, () =>
+      call('GET', ROOT + '?status=unlinked&page_size=100'),
+    );
     const results = await Promise.all(reads);
     await Promise.all(writes);
     for (const r of results) expect(r.body.total).toBe(r.body.items.length);
-    expect((await call('GET', ROOT + '?q=SNAP146-')).body.total).toBe(8);
+    // T236: q is the whole UID.
+    for (let n = 0; n < 8; n++)
+      expect((await call('GET', ROOT + '?q=SNAP146-' + n)).body.total).toBe(1);
   });
 
   it('Authorize reflects admin changes; an already active session keeps its captured owner and no stop/billing side effects', async () => {
     const card = await register({ driver_id: ids['owner'] });
-    expect(await svc.authorize(card.card_identifier)).toBe('Accepted');
+    expect(await svc.authorize(card.uid)).toBe('Accepted');
     const cp = (
       await q(
         "INSERT INTO charge_points(serial_number,lifecycle) VALUES('T146-CP','in_service') RETURNING id",
@@ -521,7 +525,7 @@ describeDb('WP3/T146 admin RFID registry over HTTP and isolated PostgreSQL', () 
     const started = await svc.onStartTransaction(
       {
         connectorId: 1,
-        idTag: card.card_identifier,
+        idTag: card.uid,
         meterStart: 1000,
         timestamp: at.toISOString(),
       },
@@ -550,14 +554,14 @@ describeDb('WP3/T146 admin RFID registry over HTTP and isolated PostgreSQL', () 
     const initialHold = await q('SELECT * FROM rfid_credit_holds WHERE session_id=$1', [before.id]);
     await patch(card, { driver_id: ids['other'] });
     await patch(card, { status: 'blocked' });
-    expect(await svc.authorize(card.card_identifier)).toBe('Blocked');
+    expect(await svc.authorize(card.uid)).toBe('Blocked');
     await patch(card, { driver_id: null });
-    expect(await svc.authorize(card.card_identifier)).toBe('Blocked');
+    expect(await svc.authorize(card.uid)).toBe('Blocked');
     await patch(card, { driver_id: ids['owner'], status: 'active' });
     // WP3: this physical Start lacks a verified epoch; its captured debt blocks a new authorization.
-    expect(await svc.authorize(card.card_identifier)).toBe('Blocked');
+    expect(await svc.authorize(card.uid)).toBe('Blocked');
     await patch(card, { driver_id: null });
-    expect(await svc.authorize(card.card_identifier)).toBe('Invalid');
+    expect(await svc.authorize(card.uid)).toBe('Invalid');
     expect(
       (await q('SELECT * FROM sessions WHERE transaction_no=$1', [started.transactionId]))[0],
     ).toEqual(before);

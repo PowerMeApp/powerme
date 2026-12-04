@@ -3,7 +3,7 @@ import { FILTER_KEYS, filterSql, sessionFilters } from '../sessions/session-quer
 /**
  * T151 — Admin tra phiên và sửa số tiền phiên bằng bút toán bù (contract §3.9 / §3.9a), RolesGuard
  * `admin`, dưới /api/admin/v1:
- *   GET  /sessions[?q=&page=&page_size=]              tìm phiên theo mã phiên hoặc email tài xế
+ *   GET  /sessions[?q=&page=&page_size=]              tìm phiên theo mã phiên / tài xế / idTag (T236)
  *   GET  /sessions/{sessionId}                        chi tiết chỉ đọc + các lần sửa
  *   POST /sessions/{sessionId}/credit-corrections     { amount_vnd, note } + Idempotency-Key
  *                                                     → SessionCorrectionService.correct (201 / 200)
@@ -24,6 +24,7 @@ import type {
 } from '../billing/session-correction.service.js';
 import { breakdownFields, loadSessionBreakdown } from '../sessions/session-breakdown.js';
 import { AuthError } from '../users/auth.js';
+import { driverMatchParams, driverMatchSql, maskEmail, maskTag } from '../users/pii-mask.js';
 import { intParam } from './operator-faults.js';
 
 export type AdminSessionsRoute =
@@ -81,7 +82,7 @@ export function toItem(r: Row) {
     charge_point_id: r['charge_point_id'] as string,
     serial_number: r['serial_number'] as string,
     connector_no: Number(r['connector_no']),
-    id_tag: r['id_tag'] as string,
+    id_tag: maskTag(r['id_tag'] as string)!, // T236: Operator và Admin chỉ thấy 4 ký tự cuối
     origin: r['origin'] as string,
     payment_mode: r['payment_mode'] as string,
     status: r['status'] as string,
@@ -97,7 +98,10 @@ export function toItem(r: Row) {
     driver:
       r['driver_id'] === null
         ? null
-        : { id: r['driver_id'] as string, email: (r['driver_email'] as string | null) ?? null },
+        : {
+            id: r['driver_id'] as string,
+            email: maskEmail((r['driver_email'] as string | null) ?? null),
+          },
     site_id: (r['site_id'] as string | null) ?? null,
     site_name: (r['site_name'] as string | null) ?? null,
     corrected_vnd: Number(r['corrected_vnd']),
@@ -127,16 +131,18 @@ export function parseSessionSearch(query: URLSearchParams): {
 }
 
 /**
- * Phiên mới nhất trước. `q` toàn chữ số → mã phiên bằng `q` hoặc email chứa `q`; còn lại → email chứa
- * `q` (không phân biệt hoa thường, `%` `_` `\` theo nghĩa đen, như admin-users.ts).
+ * Phiên mới nhất trước. T236: `q` khớp mã phiên (`q` toàn chữ số), idTag đúng bằng `q`, hoặc tài xế
+ * của phiên theo `driverMatchSql` (email / SĐT / biển số / UID thẻ chính xác, họ tên chứa `q`). Một
+ * phần email không còn ra kết quả — để không dò được email đầy đủ từ bản che.
  */
 export async function listAdminSessions(db: Db, query: URLSearchParams) {
   const { q, page, pageSize } = parseSessionSearch(query);
-  const like = q === null ? null : '%' + q.replace(/[\\%_]/g, '\\$&') + '%';
   const id = q !== null && /^[0-9]{1,15}$/.test(q) ? q : null;
-  const params: unknown[] = q === null ? [] : [id, like];
+  const params: unknown[] = q === null ? [] : [id, ...driverMatchParams(q)];
   const filters = filterSql(sessionFilters(query, LIST_KEYS), params);
-  if (q !== null) filters.push("(s.id = $1::bigint OR u.email ILIKE $2 ESCAPE E'\\\\')");
+  // $5 = q nguyên văn (tham số UID của driverMatchParams) — dùng lại cho idTag.
+  if (q !== null)
+    filters.push(`(s.id = $1::bigint OR s.id_tag = $5::text OR ${driverMatchSql('u', 2)})`);
   const where = filters.length ? filters.join(' AND ') : 'TRUE';
   params.push(pageSize, (page - 1) * pageSize);
   const { rows } = await db.$client.query(

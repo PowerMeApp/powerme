@@ -2,6 +2,13 @@ import { createHash } from 'node:crypto';
 import type { Db } from '../db/db.module.js';
 import type { ConnectionRegistry } from '../ocpp-gateway/connection-registry.js';
 import { AuthError } from '../users/auth.js';
+import {
+  driverMatchParams,
+  driverMatchSql,
+  maskEmail,
+  maskName,
+  maskPlate,
+} from '../users/pii-mask.js';
 import type { Principal } from '../users/roles-guard.js';
 
 export async function stationCommand(
@@ -92,10 +99,12 @@ const VEHICLE_SQL = `SELECT u.id::text AS driver_id,u.full_name,u.email,v.id::te
 
 /**
  * FR-10 "Bắt đầu sạc hộ": find the driver and their vehicles.
- * - `{ query }` (T226, autosuggest): part of the name or email, 2–254 characters; active drivers
- *   with at least one vehicle; at most 10 drivers, same rules as the assign-driver search
+ * - `{ query }` (T226, autosuggest): 2–254 characters; active drivers with at least one vehicle;
+ *   at most 10 drivers, same rules as the assign-driver search
  *   (`UnattributedSessionService.assignmentOptions`). → `{ items: [{driver, vehicles[]}] }`.
+ *   T236: exact email / phone / plate / RFID UID or part of the name (`driverMatchSql`).
  * - `{ email }` (before T226): exact email. → `{ vehicles: [...] }`, one row per vehicle.
+ * T236: name, email and plate in both answers are masked (pii-mask.ts).
  */
 async function driverSearch(db: Db, body: Record<string, unknown>) {
   const keys = Object.keys(body);
@@ -105,7 +114,13 @@ async function driverSearch(db: Db, body: Record<string, unknown>) {
          AND lower(u.email)=lower($1) ORDER BY v.is_default DESC,v.id) x`,
       [body.email.trim()],
     );
-    return { vehicles: vehicles.rows };
+    return {
+      vehicles: vehicles.rows.map((v) => ({
+        ...v,
+        full_name: maskName(v.full_name),
+        plate_number: maskPlate(v.plate_number),
+      })),
+    };
   }
   const query = typeof body.query === 'string' ? body.query.trim() : '';
   if (keys.length !== 1 || query.length < 2 || query.length > 254)
@@ -122,12 +137,12 @@ async function driverSearch(db: Db, body: Record<string, unknown>) {
     `WITH found AS (
        SELECT u.id FROM users u
        WHERE u.role='driver' AND u.account_status='active'
-         AND (strpos(lower(u.full_name),lower($1))>0 OR strpos(lower(u.email),lower($1))>0)
+         AND ${driverMatchSql('u', 1)}
          AND EXISTS (SELECT 1 FROM vehicles v WHERE v.driver_id=u.id AND v.removed_at IS NULL)
        ORDER BY u.full_name,u.id LIMIT 10)
      ${VEHICLE_SQL} AND u.id IN (SELECT id FROM found)
      ORDER BY u.full_name,u.id,v.is_default DESC,v.id`,
-    [query],
+    driverMatchParams(query),
   );
   const items: {
     driver_id: string;
@@ -143,12 +158,17 @@ async function driverSearch(db: Db, body: Record<string, unknown>) {
   for (const r of rows) {
     let d = items.at(-1);
     if (d?.driver_id !== r.driver_id) {
-      d = { driver_id: r.driver_id, full_name: r.full_name, email: r.email, vehicles: [] };
+      d = {
+        driver_id: r.driver_id,
+        full_name: maskName(r.full_name)!,
+        email: maskEmail(r.email)!,
+        vehicles: [],
+      };
       items.push(d);
     }
     d.vehicles.push({
       vehicle_id: r.vehicle_id,
-      plate_number: r.plate_number,
+      plate_number: maskPlate(r.plate_number)!,
       model_name: r.model_name,
       is_default: r.is_default,
     });
