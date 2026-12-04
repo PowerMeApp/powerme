@@ -6,15 +6,18 @@
  *       `GET /billing/refunds` giữ nguyên cho Billing Exceptions)
  *   GET /billing/ledger[?transaction_type&adjustment_reason&from&to&page&page_size]
  *   GET /billing/top-ups/{id}   chi tiết: lịch sử trạng thái, cổng thanh toán, hoá đơn, refund, bút toán
+ *   GET /billing/refunds/{id}   chi tiết refund: top-up gốc, đợt đóng tài khoản, lịch sử, hoá đơn điều
+ *       chỉnh, bút toán, hành động được phép (T233b)
  * Danh sách `{items,total,page,page_size}`, mới nhất trước; `page` 1–10000, `page_size` 1–100 (mặc
  * định 50). `from` / `to` = ngày giờ Việt Nam `YYYY-MM-DD`, mỗi đầu tuỳ chọn, from ≤ to, tối đa 366
  * ngày khi có cả hai. Tham số lạ, lặp, sai giá trị → 400 `invalid_input`; from > to → 400
- * `invalid_period`. Top-up không có → 404.
+ * `invalid_period`. Top-up / refund không có → 404.
  */
 import {
   listAllRefunds,
   listLedger,
   listTopUps,
+  refundDetail,
   topUpDetail,
   type DayRange,
   type InvoiceFilter,
@@ -43,7 +46,8 @@ export type PaymentsRoute =
   | { kind: 'top_ups'; query: URLSearchParams }
   | { kind: 'refunds'; query: URLSearchParams }
   | { kind: 'ledger'; query: URLSearchParams }
-  | { kind: 'top_up'; id: string };
+  | { kind: 'top_up'; id: string }
+  | { kind: 'refund'; id: string };
 
 const LIST_KEYS = ['from', 'to', 'page', 'page_size'];
 
@@ -52,11 +56,11 @@ export function matchPaymentsRoute(rest: string, query: URLSearchParams): Paymen
   if (rest === '/billing/top-ups') return { kind: 'top_ups', query };
   if (rest === '/billing/refunds/all') return { kind: 'refunds', query };
   if (rest === '/billing/ledger') return { kind: 'ledger', query };
-  const m = /^\/billing\/top-ups\/([^/]+)$/.exec(rest);
+  const m = /^\/billing\/(top-ups|refunds)\/([^/]+)$/.exec(rest);
   if (!m) return null;
   if ([...query.keys()].length) throw new AuthError(400, 'invalid_input');
-  if (!isDatabaseId(m[1])) throw new AuthError(404, 'not_found');
-  return { kind: 'top_up', id: m[1]! };
+  if (!isDatabaseId(m[2])) throw new AuthError(404, 'not_found');
+  return { kind: m[1] === 'refunds' ? 'refund' : 'top_up', id: m[2]! };
 }
 
 function invalid(): never {
@@ -159,6 +163,12 @@ export async function runPaymentsRoute(
       const detail = await topUpDetail(db, route.id);
       if (!detail)
         return { status: 404, body: { error: 'not_found', detail: 'Không có top-up này' } };
+      return { status: 200, body: detail };
+    }
+    case 'refund': {
+      const detail = await refundDetail(db, route.id);
+      if (!detail)
+        return { status: 404, body: { error: 'not_found', detail: 'Không có refund này' } };
       return { status: 200, body: detail };
     }
   }

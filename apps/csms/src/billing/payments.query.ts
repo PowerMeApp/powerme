@@ -21,6 +21,8 @@ import {
   type ExceptionDriver,
   type RefundQueueItem,
 } from './billing-exceptions.query.js';
+import { closureRef } from './account-closure.js';
+import { RefundStateMachine, type RefundStatus } from './refund-state-machine.js';
 
 export interface PageQuery {
   page: number;
@@ -337,6 +339,33 @@ export async function listLedger(db: Db, f: LedgerFilter): Promise<Page<PaymentL
   return { items: rows.map(ledgerItem), total, page: f.page, page_size: f.pageSize };
 }
 
+/** Lịch sử trạng thái (`payment_status_events`, T233) theo điều kiện `cond` trên `ev`; tham số $1. */
+const eventsSql = (cond: string) =>
+  `SELECT ev.ref_id::text AS ref_id, ev.from_status, ev.to_status, ev.source::text AS source,
+     ev.actor_user_id::text AS actor_user_id, au.email AS actor_email, ev.at
+   FROM payment_status_events ev LEFT JOIN users au ON au.id = ev.actor_user_id
+   WHERE ${cond} ORDER BY ev.at, ev.id`;
+
+/** Một dòng lịch sử: `actor` null = hệ thống / cổng (email của staff, không che). */
+const statusEventJson = (e: Row) => ({
+  from_status: (e['from_status'] as string | null) ?? null,
+  to_status: e['to_status'] as string,
+  source: e['source'] as string,
+  actor: e['actor_user_id']
+    ? { id: e['actor_user_id'] as string, email: e['actor_email'] as string }
+    : null,
+  at: iso(e['at']),
+});
+
+const adjustmentJson = (a: Row) => ({
+  id: a['id'] as string,
+  refund_id: a['refund_id'] as string,
+  status: a['status'] as string,
+  adjustment_no: a['adjustment_no'] === null ? null : Number(a['adjustment_no']),
+  amount_vnd: Number(a['amount_vnd']),
+  created_at: iso(a['created_at']),
+});
+
 /** Điều kiện "Kiểm tra lại" của `TopUpService.recheckTopUp`, tính ở BE để FE chỉ hiển thị. */
 const RECHECK_ELIGIBLE_SQL = `(t.status = 'expired'
   AND t.exception_kind IN ('unresolved_04', 'unresolved_07', 'retry_exhausted')
@@ -364,12 +393,7 @@ export async function topUpDetail(db: Db, topUpId: string) {
       await client.query('COMMIT');
       return null;
     }
-    const events = await q(
-      `SELECT ev.id::text AS id, ev.from_status, ev.to_status, ev.source::text AS source,
-         ev.actor_user_id::text AS actor_user_id, au.email AS actor_email, ev.at
-       FROM payment_status_events ev LEFT JOIN users au ON au.id = ev.actor_user_id
-       WHERE ev.kind = 'top_up' AND ev.ref_id = $1 ORDER BY ev.at, ev.id`,
-    );
+    const events = await q(eventsSql(`ev.kind = 'top_up' AND ev.ref_id = $1`));
     const conflicts = await q(
       `SELECT p.id::text AS id, p.gateway_transaction_no, p.amount_vnd::text AS amount_vnd,
          p.paid_at, p.source::text AS source, p.reason::text AS reason, p.created_at,
@@ -397,24 +421,13 @@ export async function topUpDetail(db: Db, topUpId: string) {
        ${REFUND_ROW_FROM} WHERE f.top_up_id = $1 ORDER BY f.created_at, f.id`,
     );
     const refundEvents = await q(
-      `SELECT ev.ref_id::text AS refund_id, ev.from_status, ev.to_status, ev.source::text AS source,
-         ev.actor_user_id::text AS actor_user_id, au.email AS actor_email, ev.at
-       FROM payment_status_events ev LEFT JOIN users au ON au.id = ev.actor_user_id
-       WHERE ev.kind = 'refund' AND ev.ref_id IN (SELECT id FROM refunds WHERE top_up_id = $1)
-       ORDER BY ev.at, ev.id`,
+      eventsSql(
+        `ev.kind = 'refund' AND ev.ref_id IN (SELECT id FROM refunds WHERE top_up_id = $1)`,
+      ),
     );
     const ledger = await q(`SELECT ${LEDGER_COLS} ${LEDGER_FROM} WHERE c.top_up_id = $1
       ORDER BY c.created_at, c.id`);
     await client.query('COMMIT');
-    const event = (e: Row) => ({
-      from_status: (e['from_status'] as string | null) ?? null,
-      to_status: e['to_status'] as string,
-      source: e['source'] as string,
-      actor: e['actor_user_id']
-        ? { id: e['actor_user_id'] as string, email: e['actor_email'] as string }
-        : null,
-      at: iso(e['at']),
-    });
     return {
       top_up: {
         ...topUpItem(head),
@@ -434,7 +447,7 @@ export async function topUpDetail(db: Db, topUpId: string) {
               },
       },
       recheck_eligible: head['recheck_eligible'] === true,
-      status_events: events.map(event),
+      status_events: events.map(statusEventJson),
       payment_conflicts: conflicts.map((p) => ({
         id: p['id'] as string,
         gateway_transaction_no: p['gateway_transaction_no'] as string,
@@ -458,23 +471,178 @@ export async function topUpDetail(db: Db, topUpId: string) {
             last_error_kind: (invoice['last_error_kind'] as string | null) ?? null,
             last_error_message: (invoice['last_error_message'] as string | null) ?? null,
             created_at: iso(invoice['created_at']),
-            adjustments: adjustments.map((a) => ({
-              id: a['id'] as string,
-              refund_id: a['refund_id'] as string,
-              status: a['status'] as string,
-              adjustment_no: a['adjustment_no'] === null ? null : Number(a['adjustment_no']),
-              amount_vnd: Number(a['amount_vnd']),
-              created_at: iso(a['created_at']),
-            })),
+            adjustments: adjustments.map(adjustmentJson),
           }
         : null,
       refunds: refunds.map((r) => ({
         ...refundRowJson(r),
         completed_at: iso(r['completed_at']),
         gateway_refund_no: (r['gateway_refund_no'] as string | null) ?? null,
-        status_events: refundEvents.filter((e) => e['refund_id'] === r['refund_id']).map(event),
+        status_events: refundEvents
+          .filter((e) => e['ref_id'] === r['refund_id'])
+          .map(statusEventJson),
       })),
       ledger_entries: ledger.map(ledgerItem),
+    };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+const refundStm = new RefundStateMachine();
+
+/** Ghi chú tab "Bút toán" theo cách nối dòng sổ ↔ refund (`ledger_scope`). */
+const LEDGER_NOTE = {
+  late_payment: 'Khoản trả trễ không vào ví, không có bút toán',
+  closure:
+    'Bút toán chung của cả đợt đóng tài khoản (ghi một lần cho mọi refund của đợt); số tiền có thể khác refund này',
+  top_up_failed:
+    'Bút toán ghi lúc quyết định hoàn; refund thất bại không đảo bút toán, Admin cần làm lại hoặc xử lý tay.',
+} as const;
+
+/**
+ * Chi tiết một refund cho trang `/admin/payments/refunds/:id`. null = không có. Một snapshot
+ * REPEATABLE READ READ ONLY. Bút toán nối theo loại (không có cột refund_id trên sổ cái):
+ * - `top_up`: dòng `refund` của chính top-up (ghi lúc Admin quyết định hoàn, không phải lúc done);
+ * - `account_closure`: dòng `refund` không top-up + dòng `adjustment` `closure_*` ghi trong
+ *   transaction đóng tài khoản (`created_at` = `credit_accounts.closed_at`, cùng `now()`), chung
+ *   cho mọi refund của đợt;
+ * - `late_payment`: tiền chưa vào ví → không có bút toán.
+ * `actions` lấy từ `RefundStateMachine.canApply`, FE chỉ hiển thị.
+ */
+export async function refundDetail(db: Db, refundId: string) {
+  const client = await db.$client.connect();
+  try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const q = async (sql: string, params: unknown[] = [refundId]) =>
+      (await client.query<Row>(sql, params)).rows;
+    const head = (
+      await q(
+        `SELECT ${REFUND_ROW_COLS}, f.completed_at, f.gateway_refund_no,
+           ra.email AS requester_email, u.email, a.closed_at, a.closure_refunded_at,
+           a.id::text AS credit_account_id, t.amount_vnd::text AS top_up_amount_vnd,
+           t.amount_paid_vnd::text AS top_up_amount_paid_vnd, t.status::text AS top_up_status,
+           t.gateway_transaction_no AS top_up_gateway_transaction_no,
+           t.created_at AS top_up_created_at, t.completed_at AS top_up_completed_at
+         ${REFUND_ROW_FROM} LEFT JOIN users ra ON ra.id = f.requested_by WHERE f.id = $1`,
+      )
+    )[0];
+    if (!head) {
+      await client.query('COMMIT');
+      return null;
+    }
+    const kind = head['kind'] as string;
+    const events = await q(eventsSql(`ev.kind = 'refund' AND ev.ref_id = $1`));
+    const adjustment = (
+      await q(
+        `SELECT ia.id::text AS id, ia.refund_id::text AS refund_id, ia.status::text AS status,
+           ia.adjustment_no, ia.amount_vnd::text AS amount_vnd, ia.created_at, ia.issued_at,
+           ia.provider_adjustment_no, ia.last_error_kind::text AS last_error_kind,
+           ia.last_error_message, e.id::text AS e_invoice_id, e.invoice_no
+         FROM invoice_adjustments ia JOIN e_invoices e ON e.id = ia.e_invoice_id
+         WHERE ia.refund_id = $1`,
+      )
+    )[0];
+    const closedAt = head['closed_at'] as Date | null;
+    let ledger: Row[] = [];
+    if (kind === 'top_up') {
+      ledger = await q(
+        `SELECT ${LEDGER_COLS} ${LEDGER_FROM}
+         WHERE c.top_up_id = $1 AND c.transaction_type = 'refund' ORDER BY c.created_at, c.id`,
+        [head['top_up_id']],
+      );
+    } else if (kind === 'account_closure' && closedAt) {
+      ledger = await q(
+        `SELECT ${LEDGER_COLS} ${LEDGER_FROM}
+         WHERE c.credit_account_id = $1 AND c.created_at = a.closed_at
+           AND ((c.transaction_type = 'refund' AND c.top_up_id IS NULL)
+             OR c.adjustment_reason IN ('closure_non_refundable', 'closure_waiver'))
+         ORDER BY c.entry_no`,
+        // So trong SQL: `Date` của JS mất phần micro giây của closed_at.
+        [head['credit_account_id']],
+      );
+    }
+    const siblings =
+      kind === 'account_closure'
+        ? await q(
+            `SELECT f.id::text AS refund_id, f.top_up_id::text AS top_up_id,
+               f.amount_vnd::text AS amount_vnd, f.status::text AS status
+             FROM refunds f JOIN top_ups t ON t.id = f.top_up_id
+             WHERE t.credit_account_id = $1 AND f.kind = 'account_closure' ORDER BY f.id`,
+            [head['credit_account_id']],
+          )
+        : [];
+    await client.query('COMMIT');
+
+    const status = head['status'] as RefundStatus;
+    const scope =
+      kind === 'top_up' ? 'refund' : kind === 'account_closure' ? 'closure' : ('none' as const);
+    const note =
+      kind === 'late_payment'
+        ? LEDGER_NOTE.late_payment
+        : kind === 'account_closure'
+          ? LEDGER_NOTE.closure
+          : status === 'failed'
+            ? LEDGER_NOTE.top_up_failed
+            : null;
+    return {
+      refund: {
+        ...refundRowJson(head),
+        completed_at: iso(head['completed_at']),
+        gateway_refund_no: str(head['gateway_refund_no']),
+        driver: { ...driverOf(head), email: maskEmail(head['email'] as string)! },
+      },
+      /** Admin quyết định hoàn; null = hệ thống (account_closure). */
+      requester: head['requested_by']
+        ? { id: head['requested_by'] as string, email: head['requester_email'] as string }
+        : null,
+      top_up: {
+        top_up_id: head['top_up_id'] as string,
+        status: head['top_up_status'] as string,
+        amount_vnd: Number(head['top_up_amount_vnd']),
+        amount_paid_vnd: Number(head['top_up_amount_paid_vnd']),
+        gateway_reference: head['gateway_reference'] as string,
+        gateway_transaction_no: str(head['top_up_gateway_transaction_no']),
+        created_at: iso(head['top_up_created_at']),
+        completed_at: iso(head['top_up_completed_at']),
+      },
+      closure:
+        kind === 'account_closure' && closedAt
+          ? {
+              closed_at: iso(closedAt),
+              closure_refunded_at: iso(head['closure_refunded_at']),
+              closure_ref: closureRef(Number(head['driver_id']), closedAt),
+              refunds: siblings.map((x) => ({
+                refund_id: x['refund_id'] as string,
+                top_up_id: x['top_up_id'] as string,
+                amount_vnd: Number(x['amount_vnd']),
+                status: x['status'] as string,
+              })),
+            }
+          : null,
+      status_events: events.map(statusEventJson),
+      invoice_adjustment: adjustment
+        ? {
+            ...adjustmentJson(adjustment),
+            e_invoice_id: adjustment['e_invoice_id'] as string,
+            invoice_no: str(adjustment['invoice_no']),
+            issued_at: iso(adjustment['issued_at']),
+            provider_adjustment_no: str(adjustment['provider_adjustment_no']),
+            last_error_kind: str(adjustment['last_error_kind']),
+            last_error_message: str(adjustment['last_error_message']),
+          }
+        : null,
+      ledger_scope: scope,
+      ledger_note: note,
+      ledger_entries: ledger.map(ledgerItem),
+      actions: {
+        confirm: refundStm.canApply(status, 'ADMIN_CONFIRMED'),
+        fail: refundStm.canApply(status, 'ADMIN_MARKED_FAILED'),
+        redo: refundStm.canApply(status, 'ADMIN_REDO'),
+      },
     };
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);

@@ -1,12 +1,15 @@
 /**
  * T233 (A3) — route đọc của màn "Giao dịch thanh toán" qua HTTP thật (ConsoleServer → operator-api →
  * billing/payments.query.ts) + Postgres: GET /admin/v1/billing/top-ups, /billing/refunds/all,
- * /billing/ledger, /billing/top-ups/{id}. Mỗi route: 200 (lọc từng tham số, ngày giờ VN, phân trang,
- * mới nhất trước), 400 query sai, 401, 403 token staff, 404 (chi tiết). Hàng chờ CSKH
- * `GET /billing/refunds` không đổi.
+ * /billing/ledger, /billing/top-ups/{id}, /billing/refunds/{id} (T233b). Mỗi route: 200 (lọc từng
+ * tham số, ngày giờ VN, phân trang, mới nhất trước), 400 query sai, 401, 403 token staff, 404 (chi
+ * tiết). Hàng chờ CSKH `GET /billing/refunds` không đổi.
  * Cần DATABASE_URL.
  */
 import { Logger } from '@nestjs/common';
+import { AccountClosureService } from '../src/billing/account-closure.service.js';
+import { LoyaltyService } from '../src/billing/loyalty.service.js';
+import { RefundService } from '../src/billing/refund.service.js';
 import { createDb, type Db } from '../src/db/db.module.js';
 import { startAdminConsole, type AdminConsole } from './helpers/admin-console.js';
 import { resetAndMigrate } from './helpers/apply-migrations.js';
@@ -336,5 +339,196 @@ describeDb('T233 màn Giao dịch thanh toán: GET /admin/v1/billing/…', () =>
     expect((await get(`/billing/top-ups/${t['T1']}?x=1`)).status).toBe(400);
     expect((await get(`/billing/top-ups/${t['T1']}`, '')).status).toBe(401);
     expect((await get(`/billing/top-ups/${t['T1']}`, h.staffToken)).status).toBe(403);
+  });
+
+  describe('chi tiết hoàn tiền GET /billing/refunds/{id} (T233b)', () => {
+    let seq = 0;
+    const post = (path: string, body?: unknown) =>
+      h.call('POST', `/admin/v1${path}`, h.adminToken, body);
+    /** Tài xế mới có ví, kèm top-up credited đã ghi sổ (và hoá đơn issued nếu `invoice`). */
+    async function credited(amount: number, invoice = false) {
+      const d = await h.registerDriver();
+      const { creditAccountId } = await h.ledger.ensureAccounts(Number(d.id));
+      seq += 1;
+      const id = await topUp(`D${seq}`, creditAccountId, {
+        at: new Date(Date.now() - 3_600_000).toISOString(),
+        status: 'credited',
+        amount,
+        txn: String(7_100 + seq),
+      });
+      await h.ledger.post(db.$client, creditAccountId, 'top_up', amount, { topUpId: Number(id) });
+      if (invoice)
+        await q(
+          `INSERT INTO e_invoices (top_up_id, status, invoice_no, amount_vnd, vat_amount_vnd, vat_rate,
+             issued_at) VALUES ($1, 'issued', $2, $3, 0, 8, now())`,
+          [id, `HD-T233B-${seq}`, amount],
+        );
+      return { driver: d.id, account: creditAccountId, topUp: id };
+    }
+    const actions = async (id: string) => (await get(`/billing/refunds/${id}`)).body.actions;
+
+    it('T233-40 refund top_up đã done: thông tin, người yêu cầu, top-up gốc, lịch sử, hoá đơn điều chỉnh, bút toán', async () => {
+      const c = await credited(120_000, true);
+      const created = await post(`/billing/top-ups/${c.topUp}/refund`);
+      expect(created.status).toBe(202);
+      const id = created.body.refund_id as string;
+      expect(
+        (await post(`/billing/refunds/${id}/confirm`, { gateway_refund_no: 'RF-T233B-40' })).status,
+      ).toBe(200);
+
+      const res = await get(`/billing/refunds/${id}`);
+      expect(res.status).toBe(200);
+      expect(res.body.refund).toMatchObject({
+        refund_id: id,
+        kind: 'top_up',
+        top_up_id: c.topUp,
+        amount_vnd: 120_000,
+        status: 'done',
+        requested_by: h.adminId,
+        gateway_refund_no: 'RF-T233B-40',
+        completed_at: expect.any(String),
+        failure_reason: null,
+        driver: { driver_id: c.driver, email: expect.any(String) },
+      });
+      // T236: tài xế ở bản che.
+      expect(res.body.refund.driver.email).toContain('*');
+      expect(res.body.requester).toEqual({ id: h.adminId, email: expect.any(String) });
+      expect(res.body.top_up).toMatchObject({
+        top_up_id: c.topUp,
+        status: 'refunded',
+        amount_vnd: 120_000,
+        gateway_transaction_no: expect.any(String),
+      });
+      expect(res.body.closure).toBeNull();
+      expect(
+        res.body.status_events.map((e: any) => [e.from_status, e.to_status, e.actor?.id ?? null]),
+      ).toEqual([
+        [null, 'requested', h.adminId],
+        ['requested', 'done', h.adminId],
+      ]);
+      expect(res.body.invoice_adjustment).toMatchObject({
+        refund_id: id,
+        amount_vnd: -120_000,
+        invoice_no: expect.stringMatching(/^HD-T233B-/),
+      });
+      expect(res.body.ledger_scope).toBe('refund');
+      expect(res.body.ledger_note).toBeNull();
+      expect(
+        res.body.ledger_entries.map((e: any) => [e.transaction_type, e.amount_vnd, e.top_up_id]),
+      ).toEqual([['refund', -120_000, c.topUp]]);
+      expect(res.body.actions).toEqual({ confirm: false, fail: false, redo: false });
+    });
+
+    it('T233-41 refund account_closure (tài xế tự đóng): requester null, đợt đóng, bút toán chung của đợt', async () => {
+      const c = await credited(80_000);
+      seq += 1;
+      const second = await topUp(`D${seq}`, c.account, {
+        at: new Date(Date.now() - 1_800_000).toISOString(),
+        status: 'credited',
+        amount: 50_000,
+        txn: String(7_100 + seq),
+      });
+      await h.ledger.post(db.$client, c.account, 'top_up', 50_000, { topUpId: Number(second) });
+      const closure = new AccountClosureService(
+        db,
+        h.ledger,
+        new LoyaltyService({ pointsExpiryMonths: 12 }),
+        new RefundService(db),
+      );
+      const out = (await closure.requestClosure(Number(c.driver), { waiveBalance: false })).result;
+      expect(out.refundIds.length).toBe(2);
+      const id = out.refundIds[0]!;
+
+      const res = await get(`/billing/refunds/${id}`);
+      expect(res.status).toBe(200);
+      expect(res.body.refund).toMatchObject({
+        refund_id: id,
+        kind: 'account_closure',
+        status: 'requested',
+        requested_by: null,
+      });
+      expect(res.body.requester).toBeNull();
+      const closedAt = (
+        await q('SELECT closed_at FROM credit_accounts WHERE id = $1', [c.account])
+      )[0].closed_at as Date;
+      expect(res.body.closure).toEqual({
+        closed_at: closedAt.toISOString(),
+        closure_refunded_at: null,
+        closure_ref: out.closureRef,
+        refunds: out.refundIds.map((rid) => expect.objectContaining({ refund_id: rid })),
+      });
+      expect(res.body.ledger_scope).toBe('closure');
+      expect(res.body.ledger_note).toEqual(expect.stringContaining('chung của cả đợt'));
+      // Một dòng `refund` tổng cho cả hai refund, ghi trong transaction đóng (created_at = closed_at).
+      expect(res.body.ledger_entries).toHaveLength(1);
+      expect(res.body.ledger_entries[0]).toMatchObject({
+        transaction_type: 'refund',
+        amount_vnd: -130_000,
+        top_up_id: null,
+        created_at: closedAt.toISOString(),
+      });
+      expect(res.body.actions).toEqual({ confirm: true, fail: true, redo: false });
+      // Refund kia của cùng đợt thấy cùng đợt và cùng bút toán.
+      const other = (await get(`/billing/refunds/${out.refundIds[1]}`)).body;
+      expect(other.closure.closure_ref).toBe(out.closureRef);
+      expect(other.ledger_entries.map((e: any) => e.transaction_id)).toEqual(
+        res.body.ledger_entries.map((e: any) => e.transaction_id),
+      );
+    });
+
+    it('T233-42 failed → làm lại → done: chuỗi lịch sử, actions từng bước, ghi chú bút toán; late_payment không có bút toán', async () => {
+      const c = await credited(60_000);
+      const id = (await post(`/billing/top-ups/${c.topUp}/refund`)).body.refund_id as string;
+      expect(await actions(id)).toEqual({ confirm: true, fail: true, redo: false });
+
+      expect((await post(`/billing/refunds/${id}/fail`, { reason: 'Cổng từ chối' })).status).toBe(
+        200,
+      );
+      const failed = (await get(`/billing/refunds/${id}`)).body;
+      expect(failed.actions).toEqual({ confirm: false, fail: false, redo: true });
+      expect(failed.refund.failure_reason).toBe('Cổng từ chối');
+      // Bút toán ghi lúc quyết định hoàn vẫn còn: refund thất bại không đảo bút toán.
+      expect(failed.ledger_entries.map((e: any) => e.amount_vnd)).toEqual([-60_000]);
+      expect(failed.ledger_note).toBe(
+        'Bút toán ghi lúc quyết định hoàn; refund thất bại không đảo bút toán, Admin cần làm lại hoặc xử lý tay.',
+      );
+
+      expect((await post(`/billing/refunds/${id}/redo`)).status).toBe(200);
+      expect(await actions(id)).toEqual({ confirm: true, fail: true, redo: false });
+      expect(
+        (await post(`/billing/refunds/${id}/confirm`, { gateway_refund_no: 'RF-T233B-42' })).status,
+      ).toBe(200);
+      const done = (await get(`/billing/refunds/${id}`)).body;
+      expect(done.actions).toEqual({ confirm: false, fail: false, redo: false });
+      expect(done.ledger_note).toBeNull();
+      expect(done.status_events.map((e: any) => [e.from_status, e.to_status])).toEqual([
+        [null, 'requested'],
+        ['requested', 'failed'],
+        ['failed', 'requested'],
+        ['requested', 'done'],
+      ]);
+      // Không có hoá đơn gốc → không có hoá đơn điều chỉnh.
+      expect(done.invoice_adjustment).toBeNull();
+
+      // R2 (fixture): late_payment done — tiền chưa vào ví.
+      const late = (await get(`/billing/refunds/${r['R2']}`)).body;
+      expect(late.refund.kind).toBe('late_payment');
+      expect(late.ledger_scope).toBe('none');
+      expect(late.ledger_entries).toEqual([]);
+      expect(late.ledger_note).toBe('Khoản trả trễ không vào ví, không có bút toán');
+    });
+
+    it('T233-43 404 không có / id sai dạng, 400 có query, 401, 403', async () => {
+      expect((await get('/billing/refunds/987654321')).status).toBe(404);
+      expect((await get('/billing/refunds/abc')).status).toBe(404);
+      expect((await get('/billing/refunds/0')).status).toBe(404);
+      expect((await get(`/billing/refunds/${r['R1']}?x=1`)).status).toBe(400);
+      expect((await get(`/billing/refunds/${r['R1']}`, '')).status).toBe(401);
+      expect((await get(`/billing/refunds/${r['R1']}`, h.staffToken)).status).toBe(403);
+      // Route hành động cũ vẫn đi đúng chỗ.
+      expect(
+        (await h.call('POST', `/admin/v1/billing/refunds/${r['R1']}/redo`, h.adminToken)).status,
+      ).toBe(409);
+    });
   });
 });

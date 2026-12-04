@@ -757,6 +757,7 @@ Test: `test/t173-charge-point-models.integration.test.ts`.
 | `GET /admin/v1/billing/exceptions` | admin | UC-ADM-08, BR-P13, BR-P44, WF-02 D4 | **done** · Khang · `admin-billing.ts` | màn Billing Exceptions, chỉ đọc: `{generated_at, limit, late_payments, invoices_needs_review, top_up_exceptions, payment_conflicts, closed_account_balances}` (mục cuối: T228, §3.8f), mỗi mục `{total, items}` (tối đa 200 dòng). Thay hai route planned `GET …/top-ups/late-payments` và `GET …/e-invoices?status=needs_review` (đã bỏ ở 0.14.0, T189) |
 | `GET /admin/v1/billing/top-ups` | admin | UC-ADM-08, BR-P21 | **done** T233 · Khang · `admin-payments.ts` | màn Giao dịch thanh toán, tab Nạp tiền: mọi top-up, lọc `status`, `from`, `to`, `used_points`, `invoice_status`, `q`; phân trang (§3.9d). Thay mục planned `?status=credited` |
 | `GET /admin/v1/billing/top-ups/{id}` | admin | UC-ADM-08, STM-4 | **done** T233 · Khang · `admin-payments.ts` | chi tiết nạp tiền: lịch sử trạng thái, cổng thanh toán, hoá đơn, refund, bút toán, `recheck_eligible` (§3.9d) |
+| `GET /admin/v1/billing/refunds/{id}` | admin | STM-10, BR-P51 | **done** T233b · Khang · `admin-payments.ts` | chi tiết hoàn tiền: top-up gốc, đợt đóng tài khoản, lịch sử, hoá đơn điều chỉnh, bút toán, `actions` (§3.9f) |
 | `GET /admin/v1/billing/refunds/all` | admin | STM-10, BR-P51 | **done** T233 · Khang · `admin-payments.ts` | refund mọi trạng thái, lọc `status`, `kind`, `from`, `to`; phân trang, mới nhất trước (§3.9d). Hàng chờ CSKH `GET …/billing/refunds` giữ nguyên |
 | `GET /admin/v1/billing/ledger` | admin | FR-07, BR-P54 | **done** T233 · Khang · `admin-payments.ts` | sổ cái toàn hệ thống, lọc `transaction_type`, `adjustment_reason`, `from`, `to` (§3.9d) |
 | `POST /admin/v1/users/{id}/credit-adjustments` | admin | BR-P54 | **done** T233 · Khang · `admin-credit-adjustments.ts` | điều chỉnh credit thủ công + `Idempotency-Key`; 201 ghi sổ / 202 chờ duyệt (§3.9d) |
@@ -984,6 +985,24 @@ Các route:
   - `refunds[]` (mỗi refund kèm `status_events[]`);
   - `ledger_entries[]`.
 
+### 3.9f T233b — chi tiết hoàn tiền, lọc sổ cái tài xế (04/12/2026, OpenAPI 0.27.0)
+
+Code: `operator-api/admin-payments.ts`, `billing/payments.query.ts` (`refundDetail`).
+
+- `GET /admin/v1/billing/refunds/{id}` (chỉ Admin, không query; không có / id sai dạng → 404) trả:
+  - `refund`: item của `GET …/billing/refunds/all` + `driver.email` (bản che T236); `requested_by` vẫn là
+    id như hàng chờ CSKH, thêm `requester: {id, email}` hoặc `null` (hệ thống);
+  - `top_up`: tóm tắt top-up gốc (để mở `…/top-ups/{id}`);
+  - `closure`: chỉ `kind = account_closure` — `closed_at`, `closure_refunded_at`, `closure_ref` và mọi
+    refund của đợt đóng. Refund `account_closure` chỉ sinh khi tài xế tự đóng (T162); Admin đóng (T228)
+    không tạo refund mà tạo `account_closure_reviews`, nên refund không có review để nối;
+  - `status_events[]` (`payment_status_events`, `kind = refund`), `invoice_adjustment` hoặc `null`;
+  - `ledger_entries[]` theo `ledger_scope`: `refund` = dòng `refund` của chính top-up (ghi lúc quyết định
+    hoàn; refund `failed` không đảo — `ledger_note` nói rõ); `closure` = dòng `refund` không top-up +
+    `adjustment` `closure_*` có `created_at` = `credit_accounts.closed_at` (cùng `now()` của transaction
+    đóng), chung cho cả đợt; `none` = khoản trả trễ, không vào ví;
+  - `actions: {confirm, fail, redo}` theo STM-10 (`RefundStateMachine.canApply`).
+
 ### 3.9e T236 — Admin xem đầy đủ thông tin cá nhân tài xế có lý do (04/12/2026, OpenAPI 0.26.0)
 
 Code: `operator-api/admin-pii.ts`; bảng mới `pii_access_log` (migration 0051). Quy tắc che và tìm ở mục
@@ -1104,6 +1123,9 @@ không đổi. Bảng dưới cộng 10 route vào nhóm "Biểu giá & khuyến
 04/12 (T236, OpenAPI 0.26.0): thêm 2 route đã chạy (§3.9e): `POST …/users/{id}/pii-reveal`,
 `GET …/users/{id}/pii-access-log`. Bảng dưới chỉ cộng nhóm T236.
 
+04/12 (T233b, OpenAPI 0.27.0): thêm 1 route đã chạy (§3.9f): `GET …/billing/refunds/{id}`. Bảng dưới
+chỉ cộng nhóm T233.
+
 **86 endpoint** (bản 02/12 trước QA-29: 85; trước T209: 83; bản 01/12 trước T189: 81; bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
 công khai — hai route công khai duy nhất), 41 dưới `/api/operator/v1`, 40 dưới `/api/admin/v1`. So
 với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
@@ -1122,9 +1144,9 @@ với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 | Tổng quan nền tảng | 5 | 0 | 5 | 0 | 0 | 0 |
 | Ngoại lệ thanh toán | 12 | 12 | 0 | 0 | 0 | 0 |
 | Giả lập giá (T234) | 2 | 2 | 0 | 0 | 0 | 0 |
-| Điều chỉnh credit & giao dịch thanh toán (T233) | 7 | 7 | 0 | 0 | 0 | 0 |
+| Điều chỉnh credit & giao dịch thanh toán (T233) | 8 | 8 | 0 | 0 | 0 | 0 |
 | Xem đầy đủ PII tài xế (T236) | 2 | 2 | 0 | 0 | 0 | 0 |
-| **Cộng** | **107** | **67** | **14** | **9** | **2** | **15** |
+| **Cộng** | **108** | **68** | **14** | **9** | **2** | **15** |
 
 ## 4. Doanh thu theo BR-P46
 
@@ -1524,6 +1546,7 @@ sửa test.
 | 69 | `GET /api/admin/v1/billing/top-ups` | 401 | 403 | 403 | ✓ | implemented (T233) |
 | 69a | `GET /api/admin/v1/billing/top-ups/{topUpId}` | 401 | 403 | 403 | ✓ | implemented (T233) |
 | 69b | `GET /api/admin/v1/billing/refunds/all` | 401 | 403 | 403 | ✓ | implemented (T233) |
+| 69b1 | `GET /api/admin/v1/billing/refunds/{refundId}` | 401 | 403 | 403 | ✓ | implemented (T233b) |
 | 69c | `GET /api/admin/v1/billing/ledger` | 401 | 403 | 403 | ✓ | implemented (T233) |
 | 69d | `POST /api/admin/v1/users/{userId}/credit-adjustments` | 401 | 403 | 403 | ✓ | implemented (T233) |
 | 69e | `GET /api/admin/v1/credit-adjustments` | 401 | 403 | 403 | ✓ | implemented (T233) |
