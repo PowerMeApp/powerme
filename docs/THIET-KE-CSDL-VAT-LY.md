@@ -598,3 +598,11 @@ for the correct fulfilled owner/vehicle/connector within three minutes and consu
 once into sessions.reservation_id. Existing sessions FK/unique, physical replay,
 RFID and billing behavior remain intact. No full mapping of the preexisting raw
 SQL driver_charge_intents table is introduced.
+
+
+### Lịch sử thông số dòng xe (T229)
+
+`vehicle_model_spec_events` (migration 0048) tham chiếu `vehicle_models` và `users`.
+Quan hệ model 1–N event lưu các lần sửa scalar và mapping; actor nullable cho seed/system.
+Trigger ghi trước/sau, nguồn và thời điểm trong cùng transaction; append-only để giữ dấu vết.
+Mapping loại súng tiếp tục dùng bảng T220 `vehicle_model_connector_types`, không thêm bảng tương thích khác.

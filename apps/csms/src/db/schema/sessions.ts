@@ -15,6 +15,7 @@ import {
   index,
   integer,
   numeric,
+  jsonb,
   pgTable,
   primaryKey,
   smallint,
@@ -404,5 +405,29 @@ export const sessionEvChargingNeeds = pgTable(
       'session_ev_charging_needs_soc_check',
       sql`(${t.stateOfCharge} IS NULL OR ${t.stateOfCharge} BETWEEN 0 AND 100) AND (${t.fullSoc} IS NULL OR ${t.fullSoc} BETWEEN 0 AND 100) AND (${t.bulkSoc} IS NULL OR ${t.bulkSoc} BETWEEN 0 AND 100)`,
     ),
+  ],
+);
+
+export const vehicleModelSpecEvents = pgTable(
+  'vehicle_model_spec_events',
+  {
+    id: bigint('id', { mode: 'bigint' }).primaryKey().generatedAlwaysAsIdentity(),
+    vehicleModelId: bigint('vehicle_model_id', { mode: 'bigint' })
+      .notNull()
+      .references(() => vehicleModels.id),
+    field: text('field').notNull(),
+    beforeValue: jsonb('before_value'),
+    afterValue: jsonb('after_value'),
+    source: jsonb('source').notNull(),
+    actorId: bigint('actor_id', { mode: 'bigint' }).references(() => users.id),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('vehicle_model_spec_events_model_time').on(
+      t.vehicleModelId,
+      t.occurredAt.desc(),
+      t.id.desc(),
+    ),
+    index('vehicle_model_spec_events_actor_idx').on(t.actorId),
   ],
 );
