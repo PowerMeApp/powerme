@@ -186,3 +186,12 @@ export interface ChargePointSpecs {
   model_code: string | null;
   connectors: ChargePointSpecsConnector[];
 }
+
+/** FR-10 / T226: a driver found for "Bắt đầu sạc hộ" (POST …/commands/driver `{query}`). */
+export interface RemoteStartDriver {
+  driver_id: string;
+  full_name: string;
+  email: string;
+  /** Default vehicle first. */
+  vehicles: { vehicle_id: string; plate_number: string; model_name: string; is_default: boolean }[];
+}

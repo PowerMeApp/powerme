@@ -1432,6 +1432,12 @@ Operator CP detail và Admin summary có `rfid_credit_protection` độc lập r
 
 Từ màn 20, staff gọi POST dưới `/operator/v1/charge-points/{id}/commands/`. CSMS xác định đơn vị và nhân viên qua phiên đăng nhập.
 
+T226 (04/12/2026): `POST …/commands/driver` nhận `{query}` (2–254 ký tự, một phần tên hoặc email) cho ô gợi ý
+tài xế của tab "Lệnh": tối đa 10 tài xế `active` có ít nhất một xe, cùng luật với ô tìm tài xế khi gán phiên
+(`assignmentOptions`), trả `{items: [{driver_id, full_name, email, vehicles: [{vehicle_id, plate_number,
+model_name, is_default}]}]}`, xe mặc định đứng đầu. Dạng cũ `{email}` (khớp đúng email) vẫn trả `{vehicles}`.
+Sai dạng → 400; trụ không thuộc trạm của tài khoản → 404.
+
 | Đường dẫn con | Dữ liệu | Kết quả |
 | --- | --- | --- |
 | `driver` | Email chính xác | Danh sách xe đang dùng, tên và biển số để xác nhận |
