@@ -43,3 +43,6 @@ class TestResizeObserver {
 }
 window.ResizeObserver = TestResizeObserver;
 window.HTMLElement.prototype.scrollIntoView = () => {};
+
+// Mantine autosize subscribes to font loading, which jsdom does not implement.
+if (!document.fonts) Object.defineProperty(document, 'fonts', { value: new EventTarget() });

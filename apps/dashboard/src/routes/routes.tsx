@@ -1,3 +1,4 @@
+import { VehicleModelDetailPage } from '../pages/admin/VehicleModelDetailPage';
 /**
  * Routes = the states of Fig 10 (Operator Dashboard) and Fig 11 (Admin Console), numbered as SRS
  * Table 5. Each later slice adds its screen as a child of its area.
@@ -13,11 +14,13 @@ import { AdminSitePage } from '../pages/admin/AdminSitePage';
 import { AdminSitesPage } from '../pages/admin/AdminSitesPage';
 import { AdminSessionsPage } from '../pages/admin/AdminSessionsPage';
 import { BillingExceptionsPage } from '../pages/admin/BillingExceptionsPage';
+import { CustomerDetailPage } from '../pages/admin/CustomerDetailPage';
+import { CustomersPage } from '../pages/admin/CustomersPage';
 import { ChargePointModelsPage } from '../pages/admin/ChargePointModelsPage';
 import { DeviceRegistryPage } from '../pages/admin/DeviceRegistryPage';
 import { NetworkMonitorPage } from '../pages/admin/NetworkMonitorPage';
 import { RfidCardsPage } from '../pages/admin/RfidCardsPage';
-import { UsersPage } from '../pages/admin/UsersPage';
+import { StaffPage } from '../pages/admin/StaffPage';
 import { VehicleModelsPage } from '../pages/admin/VehicleModelsPage';
 import { LoginPage } from '../pages/LoginPage';
 import { ChargePointDetailPage } from '../pages/operator/ChargePointDetailPage';
@@ -71,7 +74,11 @@ export const routes: RouteObject[] = [
     ),
     children: [
       { index: true, element: <AdminHomePage /> }, // 27
-      { path: 'users', element: <UsersPage /> }, // 28
+      // T228: screen 28 split into Customers (drivers) and Staff accounts; the old path redirects.
+      { path: 'customers', element: <CustomersPage /> },
+      { path: 'customers/:id', element: <CustomerDetailPage /> },
+      { path: 'staff', element: <StaffPage /> },
+      { path: 'users', element: <Navigate to="/admin/staff" replace /> }, // 28 (old path)
       { path: 'charge-points', element: <DeviceRegistryPage /> }, // 29
       { path: 'sites', element: <AdminSitesPage /> }, // QA-25 Trạm sạc (nhóm "Trạm & trụ")
       { path: 'sites/:id', element: <AdminSitePage /> }, // T173 trang một trạm
@@ -79,6 +86,7 @@ export const routes: RouteObject[] = [
       { path: 'sessions', element: <AdminSessionsPage /> }, // T151 Phiên sạc, sửa số tiền phiên
       { path: 'price-simulator', element: <AdminPriceSimulatorPage /> }, // T234 Giả lập giá
       { path: 'rfid-cards', element: <RfidCardsPage /> }, // 30
+      { path: 'vehicle-models/:id', element: <VehicleModelDetailPage /> },
       { path: 'vehicle-models', element: <VehicleModelsPage /> }, // QA-24
       { path: 'network', element: <NetworkMonitorPage /> }, // 31
       { path: 'billing', element: <BillingExceptionsPage /> }, // 32 (+ 33 sheets)

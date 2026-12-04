@@ -157,6 +157,26 @@ BEGIN
   END IF;
 END $seed$;
 
+-- T229: nguồn cho phần AC mới; các số pin/range/DC cũ vẫn là ước lượng demo.
+-- Không nâng toàn bộ model thành manufacturer chỉ vì một thông số được xác minh.
+DO $t229$
+BEGIN
+ IF EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema()
+           AND table_name='vehicle_models' AND column_name='max_ac_kw') THEN
+ UPDATE vehicle_models m SET max_ac_kw=v.kw, spec_source='estimate',
+   spec_source_url=v.url, spec_source_note=v.note
+ FROM (VALUES
+ ('Hyundai','Ioniq 5',10.5::numeric,'https://www.hyundai.news/newsroom/dam/eu/uk/20210507_ioniq_5/hyundai-uk-ioniq-5-specs-tech.pdf','AC 10.5 kW: hãng, bản UK 72.6 kWh; pin/range/DC còn là seed ước lượng.'),
+ ('BYD','Atto 3',7::numeric,'https://www.byd.com/content/dam/byd-site/vn/proudct-specs/new-catalogue-2024/Brochure%20Catalogue_BYD_ATTO%203_VN_view.pdf','AC Type 2 7 kW: brochure VN; các thông số demo khác cần xác minh đúng phiên bản.'),
+ ('Nissan','Leaf',6.6::numeric,'https://www.nissan.ph/content/dam/Nissan/ph/brochures/leaf_brochure.pdf','AC 6.6 kW: brochure 40 kWh; mapping Type 2 theo cấu hình demo, cần xác minh thị trường.'),
+ ('VinFast','VF 5 Plus',6.6::numeric,'https://vinfastauto.com/vn_vi/dat-coc-xe-dien-vf5','AC 6.6 kW: thông số hãng; các thông số demo còn lại chưa xác minh phiên bản.')
+ ) AS v(brand,name,kw,url,note)
+ WHERE m.brand=v.brand AND m.model_name=v.name AND m.specs_updated_by IS NULL
+   AND m.spec_source IN ('unverified','estimate')
+   AND (m.max_ac_kw IS DISTINCT FROM v.kw OR m.spec_source_url IS DISTINCT FROM v.url);
+ END IF;
+END $t229$;
+
 -- Ảnh mẫu xe (BE-38, migration 0022): ảnh trên Wikimedia Commons, giấy phép CC BY-SA 4.0, kèm dòng
 -- ghi công phải hiện cạnh ảnh. `Special:FilePath/<tên file>?width=640` chuyển hướng tới ảnh thu nhỏ.
 -- Chỉ điền khi mẫu xe CHƯA có ảnh: chạy lại seed không ghi đè ảnh đã đổi tay.

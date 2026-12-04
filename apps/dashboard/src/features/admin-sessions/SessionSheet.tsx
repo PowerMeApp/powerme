@@ -4,8 +4,9 @@
  * retry after an error resends the same key, so the CSMS writes the correction once. A confirmation
  * names the amount and the driver before anything is sent.
  */
-import { Button, Group, Loader, Stack, Table } from '@mantine/core';
-import { useState } from 'react';
+import { Anchor, Button, Group, Loader, Stack, Table } from '@mantine/core';
+import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import type { AdminSessionDetail, CreditCorrectionResult } from '@powerme/shared';
 import { useCorrectSessionCreditMutation, useGetAdminSessionQuery } from '../../core/api/api';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -27,8 +28,17 @@ const kwh = (wh: number | null) =>
   wh === null ? '—' : `${(wh / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 3 })} kWh`;
 
 function Info({ s }: { s: AdminSessionDetail }) {
-  const rows: [string, string][] = [
-    ['Tài xế', s.driver?.email ?? '—'],
+  const rows: [string, ReactNode][] = [
+    [
+      'Tài xế',
+      s.driver ? (
+        <Anchor key="driver" component={Link} to={`/admin/customers/${s.driver.id}`}>
+          {s.driver.email ?? `#${s.driver.id}`}
+        </Anchor>
+      ) : (
+        '—'
+      ),
+    ],
     ['Trạm / trụ', `${s.site_name ?? '—'} · ${s.serial_number} súng ${s.connector_no}`],
     ['Bắt đầu – kết thúc', `${when(s.started_at)} – ${when(s.ended_at)}`],
     ['Điện năng', kwh(s.energy_wh)],
