@@ -116,6 +116,7 @@ import type {
   PricingTemplatesResponse,
   SimulatePricingRequest,
   SimulatePricingResponse,
+  RemoteStartDriver,
   SessionDetailView,
   SessionListQuery,
   SessionRowPage,
@@ -433,23 +434,14 @@ export const api = createApi({
       }),
       invalidatesTags: ['ChargePoint'],
     }),
-    operatorDriverLookup: b.mutation<
-      {
-        vehicles: {
-          driver_id: string;
-          full_name: string;
-          vehicle_id: string;
-          plate_number: string;
-          model_name: string;
-        }[];
-      },
-      { id: string; email: string }
-    >({
-      query: ({ id, email }) => ({
+    // FR-10 "Bắt đầu sạc hộ" (T226): driver autosuggest, part of the name or email (≥ 2 chars).
+    remoteStartDrivers: b.query<{ items: RemoteStartDriver[] }, { id: string; query: string }>({
+      query: ({ id, query }) => ({
         url: `operator/v1/charge-points/${id}/commands/driver`,
         method: 'POST',
-        body: { email },
+        body: { query },
       }),
+      keepUnusedDataFor: 0,
     }),
     operatorMetrics: b.query<OperatorMetrics, string>({
       query: (id) => `operator/v1/charge-points/${id}/metrics`,
@@ -1131,7 +1123,7 @@ export const {
   useOperatorChargePointsQuery,
   useOperatorChargePointQuery,
   useOperatorCommandMutation,
-  useOperatorDriverLookupMutation,
+  useRemoteStartDriversQuery,
   useOperatorMetricsQuery,
   useOperatorSitesQuery,
   useActivateChargePointMutation,

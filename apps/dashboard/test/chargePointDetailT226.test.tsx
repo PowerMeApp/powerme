@@ -53,10 +53,40 @@ const DETAIL: OperatorChargePointDetail = {
 const OP_DETAIL = 'GET /api/operator/v1/charge-points/5';
 const ADMIN_DETAIL = 'GET /api/admin/v1/charge-points/5/detail';
 const ok = (body: unknown) => ({ status: 200, body });
+/** One session row of the T223 list (only what the table shows). */
+const sessionRow = (id: string, over: Record<string, unknown> = {}) => ({
+  id,
+  transaction_no: 1000 + Number(id),
+  charge_point_id: '5',
+  serial_number: 'RH24D1-00001',
+  display_code: 'PM-D1-HCM-0001',
+  connector_no: 2,
+  connector_id: '12',
+  id_tag: 'TAG',
+  origin: 'rfid',
+  payment_mode: 'csms_billed',
+  status: 'reconciled',
+  started_at: '2026-12-01T02:00:00.000Z',
+  ended_at: '2026-12-01T03:00:00.000Z',
+  energy_wh: 5000,
+  delivered_offline: false,
+  has_conflict: false,
+  debit_vnd: 20000,
+  site_id: '1',
+  site_name: 'Trạm sạc demo Quận 1',
+  ...over,
+});
+const sessionPage = (...items: unknown[]) =>
+  ok({ items, total: items.length, page: 1, page_size: 20 });
+const query = (seen: { path: string; search: string }[], path: string) =>
+  Object.fromEntries(new URLSearchParams(seen.filter((r) => r.path === path).at(-1)?.search));
 
 describe('T226 trang chi tiết trụ — Admin', () => {
   it('Admin: đọc route admin, chỉ có Tạm ngừng; không có thao tác của Operator', async () => {
-    const seen = fakeCsms({ [ADMIN_DETAIL]: ok(DETAIL) });
+    const seen = fakeCsms({
+      [ADMIN_DETAIL]: ok(DETAIL),
+      'GET /api/admin/v1/sessions': sessionPage(sessionRow('77')),
+    });
     const { user } = renderApp('/admin/charge-points/5', session(ADMIN));
     expect(await screen.findByRole('heading', { name: 'PM-D1-HCM-0001' })).toBeInTheDocument();
     expect(seen.some((r) => r.path === '/api/operator/v1/charge-points/5')).toBe(false);
@@ -88,12 +118,15 @@ describe('T226 trang chi tiết trụ — Admin', () => {
     await user.click(screen.getByRole('tab', { name: 'Lệnh' }));
     expect(screen.queryByText('Điều khiển từ xa')).toBeNull();
     expect(screen.getByText('Chưa có lệnh nào.')).toBeInTheDocument();
-    // Sessions tab: a link to the admin session list filtered by charge point (T223 swaps it).
+    // Sessions tab: the T223 table pinned to this charge point (no station / charge point filter).
     await user.click(screen.getByRole('tab', { name: 'Phiên sạc' }));
-    expect(screen.getByRole('link', { name: /Xem phiên sạc của trụ/ })).toHaveAttribute(
-      'href',
-      '/admin/sessions?charge_point_id=5',
-    );
+    expect(await screen.findByRole('row', { name: 'Phiên 77' })).toBeInTheDocument();
+    expect(query(seen, '/api/admin/v1/sessions')).toMatchObject({
+      charge_point_id: '5',
+      page: '1',
+    });
+    expect(screen.queryByRole('combobox', { name: 'Trụ' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Trạm' })).toBeNull();
   });
 
   it('Admin tạm ngừng qua route admin kèm lý do; trụ từ chối ChangeAvailability → cảnh báo', async () => {
@@ -261,7 +294,8 @@ describe('T226 drawer súng', () => {
   const STATUS = 'GET /api/operator/v1/connectors/12/status-history';
 
   it('bấm card mở drawer: thông tin, QR, lịch sử trạng thái có lọc, phiên sạc theo súng', async () => {
-    fakeCsms({
+    const seen = fakeCsms({
+      'GET /api/operator/v1/sessions': sessionPage(sessionRow('78')),
       [OP_DETAIL]: ok({
         ...DETAIL,
         connectors: [gun(1), gun(2, { status: 'Faulted', error_code: 'GroundFailure' })],
@@ -314,10 +348,12 @@ describe('T226 drawer súng', () => {
     expect(within(drawer.getByRole('table')).getAllByRole('row')).toHaveLength(3);
 
     await user.click(drawer.getByRole('tab', { name: 'Phiên sạc' }));
-    expect(drawer.getByRole('link', { name: /Xem phiên sạc của súng/ })).toHaveAttribute(
-      'href',
-      '/operator/sessions?connector_id=12',
-    );
+    expect(await drawer.findByRole('row', { name: 'Phiên 78' })).toBeInTheDocument();
+    expect(query(seen, '/api/operator/v1/sessions')).toMatchObject({
+      charge_point_id: '5',
+      connector_id: '12',
+    });
+    expect(drawer.queryByRole('combobox', { name: 'Súng' })).toBeNull();
   });
 
   it('Operator tạm ngừng súng kèm lý do; trụ không nhận lệnh → cảnh báo', async () => {
@@ -497,5 +533,130 @@ describe('T226 liên kết và sổ đăng ký', () => {
     await waitFor(() => expect(seen.some((r) => r.search.includes('site_id=7'))).toBe(true));
     await user.click(screen.getByRole('button', { name: 'Xóa lọc' }));
     expect(screen.getByLabelText('Trạm')).toHaveValue('');
+  });
+});
+
+describe('T226 tab Lệnh: nút → form popup → xác nhận chồng lên', () => {
+  const DRIVER = 'POST /api/operator/v1/charge-points/5/commands/driver';
+  const LAN = {
+    driver_id: '9',
+    full_name: 'Nguyễn Thị Lan',
+    email: 'lan@powerme.test',
+    vehicles: [
+      { vehicle_id: '31', plate_number: '51F-00002', model_name: 'VF 8', is_default: true },
+      { vehicle_id: '30', plate_number: '51F-00001', model_name: 'VF e34', is_default: false },
+    ],
+  };
+
+  it('offline: every command button is off and says why', async () => {
+    fakeCsms({ [OP_DETAIL]: ok({ ...DETAIL, is_online: false, connected: false }) });
+    renderApp('/operator/charge-points/5?tab=commands', session(STAFF));
+    for (const name of ['Bắt đầu sạc hộ', 'Dừng sạc', 'Khởi động lại trụ'])
+      expect(await screen.findByRole('button', { name })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Khởi động lại trụ' })).toHaveAttribute(
+      'title',
+      'Trụ đang mất kết nối',
+    );
+    // The form is not on the page until a button opens it.
+    expect(screen.queryByLabelText('Tài xế')).toBeNull();
+  });
+
+  it('start: driver autosuggest (no search button), vehicle, confirmation above the form', async () => {
+    const seen = fakeCsms({
+      [OP_DETAIL]: ok(DETAIL),
+      [DRIVER]: ok({ items: [LAN] }),
+      'POST /api/operator/v1/charge-points/5/commands/start': ok({ status: 'accepted' }),
+    });
+    const { user } = renderApp('/operator/charge-points/5?tab=commands', session(STAFF));
+    await user.click(await screen.findByRole('button', { name: 'Bắt đầu sạc hộ' }));
+    const form = within(await screen.findByRole('dialog', { name: 'Bắt đầu sạc hộ' }));
+    expect(form.queryByRole('button', { name: /Tìm/ })).toBeNull();
+    expect(form.getByRole('button', { name: 'Tiếp tục' })).toBeDisabled();
+    await user.type(form.getByLabelText('Tài xế'), 'lan');
+    await user.click(await form.findByRole('button', { name: /Nguyễn Thị Lan.*lan@powerme.test/ }));
+    expect(seen.find((r) => r.path.endsWith('/commands/driver'))?.body).toEqual({ query: 'lan' });
+    // Two vehicles: "Xe" with the default one picked; no separate "Tài xế và xe".
+    expect(form.getByRole('combobox', { name: 'Xe' })).toHaveValue('VF 8 · 51F-00002 (mặc định)');
+    expect(form.queryByLabelText('Tài xế và xe')).toBeNull();
+    await user.click(form.getByRole('combobox', { name: 'Súng' }));
+    await user.click(await screen.findByRole('option', { name: 'Súng 2' }));
+    await user.click(form.getByRole('button', { name: 'Tiếp tục' }));
+
+    // The confirmation is a second dialog; the form stays open behind it.
+    const confirm = within(await screen.findByRole('dialog', { name: 'Bắt đầu sạc hộ?' }));
+    expect(screen.getByRole('dialog', { name: 'Bắt đầu sạc hộ' })).toBeInTheDocument();
+    expect(confirm.getByText(/Nguyễn Thị Lan · 51F-00002/)).toBeInTheDocument();
+    await user.click(confirm.getByRole('button', { name: 'Huỷ' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Bắt đầu sạc hộ?' })).toBeNull(),
+    );
+    expect(form.getByRole('combobox', { name: 'Súng' })).toHaveValue('Súng 2');
+
+    await user.click(form.getByRole('button', { name: 'Tiếp tục' }));
+    await user.click(
+      within(await screen.findByRole('dialog', { name: 'Bắt đầu sạc hộ?' })).getByRole('button', {
+        name: 'Bắt đầu sạc',
+      }),
+    );
+    expect(await screen.findByText('Trụ đã nhận lệnh')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(seen.find((r) => r.path.endsWith('/commands/start'))?.body).toMatchObject({
+      driver_id: 9,
+      vehicle_id: 31,
+      connector_id: 12,
+      energy_limit_wh: 10000,
+      request_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    });
+  });
+
+  it('reset: only a confirmation, over the page; stop is off when nothing charges', async () => {
+    const seen = fakeCsms({
+      [OP_DETAIL]: ok(DETAIL),
+      'POST /api/operator/v1/charge-points/5/commands/reset': ok({ status: 'accepted' }),
+    });
+    const { user } = renderApp('/operator/charge-points/5?tab=commands', session(STAFF));
+    expect(await screen.findByRole('button', { name: 'Dừng sạc' })).toHaveAttribute(
+      'title',
+      'Không có súng nào đang sạc',
+    );
+    await user.click(screen.getByRole('button', { name: 'Khởi động lại trụ' }));
+    const confirm = within(await screen.findByRole('dialog', { name: 'Khởi động lại trụ?' }));
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    // The buttons stay on the page under the dialog.
+    expect(
+      screen.getByRole('button', { name: 'Bắt đầu sạc hộ', hidden: true }),
+    ).toBeInTheDocument();
+    await user.click(confirm.getByRole('button', { name: 'Khởi động lại' }));
+    expect(await screen.findByText('Trụ đã nhận lệnh')).toBeInTheDocument();
+    expect(seen.find((r) => r.path.endsWith('/commands/reset'))?.body).toEqual({
+      request_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+    });
+  });
+
+  it('stop: the charging connector is preset; sends the session id', async () => {
+    const seen = fakeCsms({
+      [OP_DETAIL]: ok({
+        ...DETAIL,
+        connectors: [gun(1, { status: 'Charging', active_session_id: '501' }), gun(2)],
+      }),
+      'POST /api/operator/v1/charge-points/5/commands/stop': ok({ status: 'accepted' }),
+    });
+    const { user } = renderApp('/operator/charge-points/5?tab=commands', session(STAFF));
+    expect(await screen.findByRole('button', { name: 'Khởi động lại trụ' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Dừng sạc' }));
+    const form = within(await screen.findByRole('dialog', { name: 'Dừng sạc' }));
+    expect(form.getByRole('combobox', { name: 'Súng đang sạc' })).toHaveValue(
+      'Súng 1 · phiên #501',
+    );
+    await user.click(form.getByRole('button', { name: 'Tiếp tục' }));
+    await user.click(
+      within(await screen.findByRole('dialog', { name: 'Dừng phiên #501?' })).getByRole('button', {
+        name: 'Dừng sạc',
+      }),
+    );
+    expect(await screen.findByText('Trụ đã nhận lệnh')).toBeInTheDocument();
+    expect(seen.find((r) => r.path.endsWith('/commands/stop'))?.body).toMatchObject({
+      session_id: '501',
+    });
   });
 });

@@ -46,7 +46,7 @@ import {
 } from '../../features/chargePointDetail/ChargePointPanels';
 import { ConnectorCards } from '../../features/chargePointDetail/ConnectorCards';
 import { ConnectorDrawer } from '../../features/chargePointDetail/ConnectorDrawer';
-import { SessionsLink } from '../../features/chargePointDetail/SessionsLink';
+import { ChargePointSessions } from '../../features/chargePointDetail/ChargePointSessions';
 import { DetailTabs } from '../../ui/DetailTabs';
 import { Notice, type Note } from '../../ui/Notice';
 import { PageHeader, Section } from '../../ui/PageHeader';
@@ -306,7 +306,7 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
           {
             value: 'sessions',
             label: 'Phiên sạc',
-            content: <SessionsLink scope={scope} chargePointId={data.id} />,
+            content: <ChargePointSessions scope={scope} chargePointId={data.id} />,
           },
           {
             value: 'faults',
@@ -324,7 +324,9 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
             content: (
               <Stack gap="md">
                 {!admin && (
-                  <StationControls key={id} id={id} online={!offline} guns={data.connectors} />
+                  <Section label="Điều khiển từ xa">
+                    <StationControls key={id} id={id} online={!offline} guns={data.connectors} />
+                  </Section>
                 )}
                 <Section label="Lệnh gần đây">
                   <CommandsTable commands={data.recent_commands} />

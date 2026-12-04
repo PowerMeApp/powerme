@@ -30,7 +30,7 @@ import {
   ConnectorStatusHistory,
 } from './ConnectorHistory';
 import { gunLetter, gunName, OPERATIONAL } from './labels';
-import { SessionsLink } from './SessionsLink';
+import { ChargePointSessions } from './ChargePointSessions';
 
 /** Vietnamese text for the refusals of suspend / resume (T227). */
 export function connectorOperationError(err: unknown): string {
@@ -221,7 +221,7 @@ export function ConnectorDrawer({
             {
               value: 'sessions',
               label: 'Phiên sạc',
-              content: <SessionsLink scope={scope} connectorId={id} />,
+              content: <ChargePointSessions scope={scope} chargePointId={cp.id} connectorId={id} />,
             },
             {
               value: 'reports',
