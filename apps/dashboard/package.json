@@ -18,7 +18,7 @@
     "@mantine/core": "9.8.2",
     "@mantine/dates": "9.8.2",
     "@mantine/dropzone": "9.8.2",
-    "@mantine/hooks": "9.8.2",
+    "@mantine/hooks": "9.8.3",
     "@powerme/shared": "*",
     "@reduxjs/toolkit": "2.15.0",
     "@tabler/icons-react": "3.53.0",
