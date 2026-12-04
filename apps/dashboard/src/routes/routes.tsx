@@ -27,14 +27,13 @@ import { ChargePointListPage } from '../pages/operator/ChargePointListPage';
 import { OnboardingPage } from '../pages/operator/OnboardingPage';
 import { FaultAlertsPage } from '../pages/operator/FaultAlertsPage';
 import { OperatorHomePage } from '../pages/operator/OperatorHomePage';
-import { SessionQueuePage } from '../pages/operator/SessionQueuePage';
 import { PricingPage } from '../pages/operator/PricingPage';
 import { RevenuePage } from '../pages/operator/RevenuePage';
 import { AssignedStationRedirect, StationPage } from '../pages/operator/StationPage';
 import { RequireRole } from './RequireRole';
 // T223 Phiên sạc (list + detail page, Operator and Admin)
 import { SessionDetailPage } from '../features/sessions/SessionDetailPage';
-import { SessionsPage } from '../pages/operator/SessionsPage';
+import { SessionQueueRedirect, SessionsPage } from '../pages/operator/SessionsPage';
 
 function RootRedirect() {
   const user = useAppSelector((s) => s.auth.user);
@@ -58,10 +57,10 @@ export const routes: RouteObject[] = [
       { path: 'charge-points/onboard', element: <OnboardingPage /> }, // 19
       { path: 'charge-points/:id', element: <ChargePointDetailPage /> }, // 20
       { path: 'faults', element: <FaultAlertsPage /> }, // 21
-      // T223: "Phiên sạc" list + session page; screen 23 keeps the exception queues.
+      // T223: "Phiên sạc" — one table with the sessions to decide (was screen 23) + session page.
       { path: 'sessions', element: <SessionsPage /> },
       { path: 'sessions/:id', element: <SessionDetailPage scope="operator" /> },
-      { path: 'session-queue', element: <SessionQueuePage /> }, // 23
+      { path: 'session-queue', element: <SessionQueueRedirect /> }, // 23 → Phiên sạc, Cần xử lý
       { path: 'pricing', element: <PricingPage /> }, // 24
       { path: 'revenue', element: <RevenuePage /> }, // 25
       // Station detail (FE-07): outside Table 5, reached from screens 18, 20 and 25.

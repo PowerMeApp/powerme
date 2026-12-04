@@ -43,9 +43,14 @@ export interface SessionListQuery {
   from?: string;
   to?: string;
   q?: string;
+  /** T223, Operator only: just the sessions waiting for a staff decision. */
+  needs_action?: boolean;
   page?: number;
   page_size?: number;
 }
+
+/** T223: a decision the Operator still has to take on a session (rules of screen 23's queues). */
+export type SessionNeededAction = 'assign' | 'resolve';
 
 /** One row of either list (openapi `SessionListItem`; the Admin route adds driver / site / money). */
 export interface SessionRow {
@@ -76,6 +81,13 @@ export interface SessionRow {
   site_name?: string | null;
   /** Sum of the amount corrections so far. */
   corrected_vnd?: number;
+  /**
+   * T223, Operator list only: `assign` = stopped without a driver and not decided yet (Gán tài xế /
+   * Đóng); `resolve` = in review (Chốt đối soát). Empty = nothing to decide.
+   */
+  needs_action?: SessionNeededAction[];
+  /** T223, Operator list: set = the session can only be closed, not assigned (BR-P08). */
+  not_assignable_reason?: 'free_vend_not_billable' | 'wallet_card_not_billable' | null;
 }
 
 export interface SessionRowPage {
@@ -146,8 +158,6 @@ export interface SessionDetailView extends SessionRow, Partial<SessionBreakdownF
   /** T221: amount edits of the session (same shape as the Admin `corrections`). */
   adjustments?: CreditCorrection[];
   points_earned?: number | null;
-  /** Unattributed sessions that can only be closed (BR-P08), as in the screen 23 queue. */
-  not_assignable_reason?: 'free_vend_not_billable' | 'wallet_card_not_billable' | null;
   /** Admin route (T151). */
   correctable_vnd?: number;
   correction_blocked_reason?: CorrectionBlockedReason | null;

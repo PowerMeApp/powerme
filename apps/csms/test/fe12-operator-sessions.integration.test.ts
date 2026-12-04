@@ -233,6 +233,52 @@ describeDb('FE-12 operator session queues (screen 23; UC-OPS-05, F-12, STM-1 #17
     expect(page2.items.map((s: any) => s.session_id)).toEqual([ids['Afree'], ids['Areview']]);
   });
 
+  it('T223 general list marks sessions waiting for a decision and filters them (needs_action)', async () => {
+    const all = (await get('/sessions', tokens['a'])).body;
+    const byId = Object.fromEntries(all.items.map((x: any) => [x.id, x]));
+    // Same rules as the two queues: unattributed + stopped + undecided → assign; review → resolve.
+    expect(byId[ids['A1']!]).toMatchObject({
+      needs_action: ['assign'],
+      not_assignable_reason: null,
+    });
+    expect(byId[ids['Afree']!]).toMatchObject({
+      needs_action: ['assign'],
+      not_assignable_reason: 'free_vend_not_billable',
+    });
+    expect(byId[ids['Areview']!].needs_action).toEqual(['assign', 'resolve']);
+    // A billed session that needs nothing.
+    txNo += 1;
+    const [billed] = await q(
+      `INSERT INTO sessions(transaction_no,charge_point_id,connector_id,connector_no,id_tag,origin,payment_mode,
+         status,meter_start_wh,meter_stop_wh,energy_wh,cp_started_at,received_started_at,cp_stopped_at,received_stopped_at)
+       VALUES($1,$2,$3,1,'FE12-billed','rfid','csms_billed','reconciled',0,1000,1000,now()-interval '3 hours',
+         now()-interval '3 hours',now()-interval '2 hours',now()-interval '2 hours') RETURNING id::text AS id`,
+      [txNo, ids['cpA'], ids['cA']],
+    );
+    try {
+      const listed = (await get('/sessions', tokens['a'])).body.items.find(
+        (x: any) => x.id === billed.id,
+      );
+      expect(listed).toMatchObject({ needs_action: [], not_assignable_reason: null });
+      const pending = (await get('/sessions?needs_action=true', tokens['a'])).body;
+      expect(pending.total).toBe(4);
+      expect(pending.items.map((x: any) => x.id)).not.toContain(billed.id);
+      expect(
+        (await get('/sessions?needs_action=true&status=review', tokens['a'])).body.items.map(
+          (x: any) => x.id,
+        ),
+      ).toEqual([ids['Areview']]);
+      // Another Operator's site is never counted.
+      expect((await get('/sessions?needs_action=true', tokens['b'])).body.total).toBe(2);
+      for (const bad of ['needs_action=yes', 'needs_action=true&needs_action=true'])
+        expect((await get('/sessions?' + bad, tokens['a'])).status).toBe(400);
+    } finally {
+      // Inserting a reconciled session queues its settlement job; remove both.
+      await q('DELETE FROM charge_settlement_jobs WHERE session_id=$1', [billed.id]);
+      await q('DELETE FROM sessions WHERE id=$1', [billed.id]);
+    }
+  });
+
   it('T222 general list filters all own-site sessions with uncapped totals and stable database paging', async () => {
     const all = await get('/sessions', tokens['a']);
     expect(all.status).toBe(200);
@@ -504,6 +550,17 @@ describeDb('FE-12 operator session queues (screen 23; UC-OPS-05, F-12, STM-1 #17
       note: 'x',
     });
     expect(again).toMatchObject({ status: 409, body: { error: 'not_in_review' } });
+  });
+
+  it('T223 needs_action follows the decisions: assigned, closed and resolved sessions drop out', async () => {
+    const all = (await get('/sessions', tokens['a'])).body;
+    const byId = Object.fromEntries(all.items.map((x: any) => [x.id, x]));
+    expect(byId[ids['A1']!].needs_action).toEqual([]); // assigned → csms_billed
+    expect(byId[ids['Afree']!].needs_action).toEqual([]); // closed, still unattributed
+    // Resolved (reconciled) but still without a driver: only the assign decision is left.
+    expect(byId[ids['Areview']!].needs_action).toEqual(['assign']);
+    const pending = (await get('/sessions?needs_action=true', tokens['a'])).body;
+    expect(pending.items.map((x: any) => x.id).sort()).toEqual([ids['A2'], ids['Areview']].sort());
   });
 
   it('the console queue (no login) still lists every Operator', async () => {

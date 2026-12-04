@@ -205,12 +205,6 @@ export function AppShell() {
                   icon="charging"
                   label="Phiên sạc"
                   onNavigate={close}
-                />
-                <Item
-                  to="/operator/session-queue"
-                  icon="sessions"
-                  label="Phiên cần xử lý"
-                  onNavigate={close}
                   badge={<CountBadge count={pendingSessions} label="phiên cần xử lý" />}
                 />
                 <Item

@@ -12,7 +12,7 @@ import { Providers } from '../src/App';
 import { SessionList } from '../src/features/sessions/SessionList';
 import {
   ADMIN,
-  currentPath,
+  currentUrl,
   fakeCsms,
   renderApp,
   session,
@@ -274,15 +274,27 @@ describe('T223 danh sách phiên sạc', () => {
     expect(await screen.findByText('Chưa có phiên sạc nào.')).toBeInTheDocument();
   });
 
-  it('old screen 23 links (?queue=) go to the queue page', async () => {
-    fakeCsms({
-      [OP_LIST]: {
-        status: 200,
-        body: { queue: 'review', items: [], total: 0, page: 1, page_size: 10 },
-      },
-    });
+  it('old screen 23 links (?queue= and /operator/session-queue) open the list filtered "Cần xử lý"', async () => {
+    const seen = fakeCsms({ [OP_LIST]: page([]) });
     renderApp('/operator/sessions?queue=review', session(STAFF));
-    await waitFor(() => expect(currentPath()).toBe('/operator/session-queue'));
+    await waitFor(() =>
+      expect(currentUrl()).toBe('/operator/sessions?needs_action=1&status=review'),
+    );
+    expect(await screen.findByText('Không có phiên nào khớp bộ lọc.')).toBeInTheDocument();
+    expect(lastQuery(seen, '/api/operator/v1/sessions')).toEqual({
+      status: 'review',
+      needs_action: 'true',
+      page: '1',
+      page_size: '20',
+    });
+  });
+
+  it('/operator/session-queue redirects to the unattributed sessions to decide', async () => {
+    fakeCsms({ [OP_LIST]: page([]) });
+    renderApp('/operator/session-queue', session(STAFF));
+    await waitFor(() =>
+      expect(currentUrl()).toBe('/operator/sessions?needs_action=1&payment_mode=unattributed'),
+    );
   });
 
   it('Admin: station filter and search; site_id from the URL; the pager asks for page 2', async () => {
@@ -344,6 +356,257 @@ describe('T223 danh sách phiên sạc', () => {
         page_size: '20',
       }),
     );
+  });
+});
+
+const SUMMARY: FakeResponse = {
+  status: 200,
+  body: {
+    charge_points: { total: 1, online: 1, offline: 0, by_lifecycle: {} },
+    connectors: { available: 1, in_use: 0, freeing_soon: 0, unavailable: 0, offline: 0 },
+    open_faults: { total: 0, critical: 0, major: 0, minor: 0, none: 0 },
+    sessions_to_review: 1,
+    unattributed_sessions: 2,
+    uncertain_starts: 0,
+  },
+};
+const opRow = (over: Partial<SessionRow> = {}) => {
+  const { driver: _driver, ...r } = row({ needs_action: [], not_assignable_reason: null, ...over });
+  return r as SessionRow;
+};
+/** One of each kind of row the Operator must notice (screen 23 merged into the list). */
+const PROBLEMS = [
+  opRow({
+    id: '1',
+    transaction_no: 101,
+    payment_mode: 'unattributed',
+    status: 'closed',
+    id_tag: 'TAG-1',
+    needs_action: ['assign'],
+  }),
+  opRow({
+    id: '2',
+    transaction_no: 102,
+    origin: 'free_vend',
+    payment_mode: 'unattributed',
+    status: 'closed',
+    needs_action: ['assign'],
+    not_assignable_reason: 'free_vend_not_billable',
+  }),
+  opRow({
+    id: '7',
+    transaction_no: 107,
+    status: 'review',
+    has_conflict: true,
+    needs_action: ['resolve'],
+  }),
+  opRow({ id: '8', transaction_no: 108, status: 'active', ended_at: null }),
+  opRow({ id: '9', transaction_no: 109, status: 'orphaned', ended_at: null }),
+  opRow({ id: '10', transaction_no: 110 }),
+];
+
+describe('T223 một bảng phiên sạc: nhãn và xử lý ngay trên dòng (thay màn 23)', () => {
+  it('labels problem rows, shows their actions, and the menu badge sits on "Phiên sạc"', async () => {
+    fakeCsms({ [OP_LIST]: page(PROBLEMS), 'GET /api/operator/v1/summary': SUMMARY });
+    renderApp('/operator/sessions', session(STAFF));
+    const r1 = within(await screen.findByRole('row', { name: 'Phiên 1' }));
+    // The session id, as everywhere; the OCPP number only as "Mã GD".
+    expect(r1.getByRole('link', { name: '#1' })).toHaveAttribute('href', '/operator/sessions/1');
+    expect(r1.getByText('Mã GD 101')).toBeInTheDocument();
+    expect(r1.getByText('Chưa gắn tài xế')).toBeInTheDocument();
+    expect(r1.getByRole('button', { name: 'Gán tài xế' })).toBeEnabled();
+    expect(r1.getByRole('button', { name: 'Đóng' })).toBeEnabled();
+    expect(screen.getByRole('row', { name: 'Phiên 1' })).toHaveAttribute('data-tone', 'major');
+
+    const free = within(screen.getByRole('row', { name: 'Phiên 2' }));
+    expect(free.getByRole('button', { name: 'Gán tài xế' })).toBeDisabled();
+    expect(free.getByRole('button', { name: 'Gán tài xế' })).toHaveAttribute(
+      'title',
+      expect.stringMatching(/Sạc miễn phí/),
+    );
+    expect(free.getByRole('button', { name: 'Đóng' })).toBeEnabled();
+
+    const review = within(screen.getByRole('row', { name: 'Phiên 7' }));
+    expect(review.getByText('Cần xem lại')).toBeInTheDocument();
+    expect(review.getByText('Xung đột số đo')).toBeInTheDocument();
+    expect(review.getByRole('button', { name: 'Chốt đối soát' })).toBeInTheDocument();
+    expect(review.queryByRole('button', { name: 'Gán tài xế' })).toBeNull();
+
+    expect(
+      within(screen.getByRole('row', { name: 'Phiên 8' })).getByRole('button', {
+        name: 'Dừng sạc',
+      }),
+    ).toBeInTheDocument();
+    // Lost connection: labelled; no stop (the station cannot receive it).
+    const lost = within(screen.getByRole('row', { name: 'Phiên 9' }));
+    expect(lost.getByText('Mất kết nối')).toBeInTheDocument();
+    expect(lost.queryByRole('button', { name: 'Dừng sạc' })).toBeNull();
+    expect(screen.getByRole('row', { name: 'Phiên 9' })).toHaveAttribute('data-tone', 'major');
+    // A normal finished session: just "Xem".
+    const ok = within(screen.getByRole('row', { name: 'Phiên 10' }));
+    expect(ok.queryAllByRole('button')).toEqual([]);
+    expect(ok.getByRole('link', { name: 'Xem' })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: 'Phiên 10' })).not.toHaveAttribute('data-tone');
+
+    const menu = within(screen.getByRole('navigation', { name: 'Vận hành' }));
+    expect(menu.queryByRole('link', { name: /Phiên cần xử lý/ })).toBeNull();
+    expect(
+      within(menu.getByRole('link', { name: /Phiên sạc/ })).getByLabelText('3 phiên cần xử lý'),
+    ).toHaveClass('count-badge');
+  });
+
+  it('"Cần xử lý" filter shows the count, asks for needs_action=true from page 1', async () => {
+    const seen = fakeCsms({
+      [OP_LIST]: page(PROBLEMS, 45),
+      'GET /api/operator/v1/summary': SUMMARY,
+    });
+    const { user } = renderApp('/operator/sessions?page=2', session(STAFF));
+    const filter = await screen.findByRole('combobox', { name: 'Cần xử lý' });
+    await waitFor(() =>
+      expect(
+        within(filter)
+          .getAllByRole('option')
+          .map((o) => o.textContent),
+      ).toEqual(['Tất cả phiên', 'Cần xử lý (3)']),
+    );
+    await user.selectOptions(filter, '1');
+    await waitFor(() =>
+      expect(lastQuery(seen, '/api/operator/v1/sessions')).toEqual({
+        needs_action: 'true',
+        page: '1',
+        page_size: '20',
+      }),
+    );
+    await waitFor(() => expect(currentUrl()).toBe('/operator/sessions?needs_action=1'));
+    await user.click(screen.getByRole('button', { name: 'Xóa lọc' }));
+    await waitFor(() => expect(filter).toHaveValue(''));
+  });
+
+  it('nothing to decide: says so', async () => {
+    fakeCsms({ [OP_LIST]: page([]) });
+    renderApp('/operator/sessions?needs_action=1', session(STAFF));
+    expect(await screen.findByText('Không có phiên nào cần xử lý.')).toBeInTheDocument();
+  });
+
+  it('assign from the row: driver and price before submitting, then a notice and a fresh list', async () => {
+    const seen = fakeCsms({
+      [OP_LIST]: page(PROBLEMS),
+      'POST /api/operator/v1/sessions/1/assignment-options': {
+        status: 200,
+        body: {
+          items: [{ id: '5', full_name: 'Tài xế Demo', email: 'demo@example.test' }],
+          amount_vnd: 935,
+        },
+      },
+      'POST /api/operator/v1/sessions/1/assign': {
+        status: 200,
+        body: { session_id: '1', decision: 'assigned', records_reviewed: 1, settlement: 'posted' },
+      },
+    });
+    const { user } = renderApp('/operator/sessions', session(STAFF));
+    const r1 = within(await screen.findByRole('row', { name: 'Phiên 1' }));
+    await user.click(r1.getByRole('button', { name: 'Gán tài xế' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Gán phiên #1 cho tài xế' }));
+    expect(dialog.getByRole('button', { name: 'Gán và tính tiền' })).toBeDisabled();
+    await user.type(dialog.getByLabelText('Tài xế'), 'demo@example.test');
+    await user.click(await dialog.findByRole('button', { name: /Tài xế Demo.*demo@example.test/ }));
+    expect(dialog.getByText('935 ₫')).toBeInTheDocument();
+    await user.type(dialog.getByLabelText('Ghi chú (bắt buộc)'), 'Tài xế gọi điện xác nhận');
+    const lists = seen.filter((r) => r.path === '/api/operator/v1/sessions').length;
+    await user.click(dialog.getByRole('button', { name: 'Gán và tính tiền' }));
+    expect(
+      await screen.findByText('Đã gán phiên #1 cho tài xế Tài xế Demo · quyết toán: đã trừ tiền'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const post = seen.find((r) => r.path === '/api/operator/v1/sessions/1/assign')!;
+    expect(post.body).toEqual({
+      driver_id: '5',
+      expected_amount_vnd: 935,
+      note: 'Tài xế gọi điện xác nhận',
+    });
+    await waitFor(() =>
+      expect(seen.filter((r) => r.path === '/api/operator/v1/sessions').length).toBeGreaterThan(
+        lists,
+      ),
+    );
+  });
+
+  it('close from the row posts the reason; a server rule error stays in the dialog', async () => {
+    const seen = fakeCsms({
+      [OP_LIST]: page(PROBLEMS),
+      'POST /api/operator/v1/sessions/2/close': {
+        status: 409,
+        body: { error: 'already_resolved', detail: 'x' },
+      },
+    });
+    const { user } = renderApp('/operator/sessions', session(STAFF));
+    const free = within(await screen.findByRole('row', { name: 'Phiên 2' }));
+    await user.click(free.getByRole('button', { name: 'Đóng' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Đóng phiên #2 không tính tiền' }));
+    await user.selectOptions(dialog.getByLabelText('Lý do'), 'free_vend_ok');
+    await user.type(dialog.getByLabelText('Ghi chú (bắt buộc)'), 'Khuyến mãi khai trương');
+    await user.click(dialog.getByRole('button', { name: 'Đóng phiên' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Phiên đã có quyết định khác');
+    expect(seen.find((r) => r.method === 'POST')?.body).toEqual({
+      reason: 'free_vend_ok',
+      note: 'Khuyến mãi khai trương',
+    });
+  });
+
+  it('resolve and stop from the row', async () => {
+    const seen = fakeCsms({
+      [OP_LIST]: page(PROBLEMS),
+      'POST /api/operator/v1/sessions/7/resolve': {
+        status: 200,
+        body: { session_id: '7', status: 'reconciled', records_reviewed: 1, settlement: 'pending' },
+      },
+      'POST /api/operator/v1/charge-points/1/commands/stop': {
+        status: 200,
+        body: { status: 'accepted' },
+      },
+    });
+    const { user } = renderApp('/operator/sessions', session(STAFF));
+    const review = within(await screen.findByRole('row', { name: 'Phiên 7' }));
+    await user.click(review.getByRole('button', { name: 'Chốt đối soát' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Chốt đối soát phiên #7' }));
+    await user.type(dialog.getByLabelText('Ghi chú (bắt buộc)'), 'Đã xem ảnh công tơ');
+    await user.click(dialog.getByRole('button', { name: 'Chốt đối soát' }));
+    expect(
+      await screen.findByText('Phiên #7 đã chốt đối soát · quyết toán: đang chờ'),
+    ).toBeInTheDocument();
+    expect(seen.find((r) => r.path.endsWith('/resolve'))?.body).toEqual({
+      resolution: 'meter_confirmed',
+      note: 'Đã xem ảnh công tơ',
+    });
+
+    const active = within(screen.getByRole('row', { name: 'Phiên 8' }));
+    await user.click(active.getByRole('button', { name: 'Dừng sạc' }));
+    const stop = within(await screen.findByRole('dialog', { name: 'Dừng phiên #8?' }));
+    await user.click(stop.getByRole('button', { name: 'Dừng sạc' }));
+    expect(await screen.findByText(/Đã gửi lệnh dừng phiên #8/)).toBeInTheDocument();
+    expect(seen.find((r) => r.path.endsWith('/commands/stop'))?.body).toMatchObject({
+      session_id: '8',
+    });
+  });
+
+  it('Admin sees the labels but no actions and no "Cần xử lý" filter', async () => {
+    fakeCsms({
+      [ADMIN_LIST]: page([
+        row({ id: '8', status: 'active', ended_at: null }),
+        row({ id: '7', status: 'review' }),
+      ]),
+    });
+    renderApp('/admin/sessions', session(ADMIN));
+    const review = within(await screen.findByRole('row', { name: 'Phiên 7' }));
+    expect(review.getByText('Cần xem lại')).toBeInTheDocument();
+    expect(review.queryAllByRole('button')).toEqual([]);
+    expect(review.getByRole('link', { name: 'Xem' })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('row', { name: 'Phiên 8' })).queryByRole('button', {
+        name: 'Dừng sạc',
+      }),
+    ).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Cần xử lý' })).toBeNull();
   });
 });
 

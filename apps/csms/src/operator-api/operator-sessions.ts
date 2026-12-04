@@ -18,6 +18,11 @@ import { FaultActionError } from '../console/fault-actions.js';
 import type { Db } from '../db/db.module.js';
 import { breakdownFields, loadSessionBreakdown } from '../sessions/session-breakdown.js';
 import { ITEM_SQL, toItem, type Row } from './admin-sessions.js';
+import {
+  DECISION_EVENTS,
+  NOT_ASSIGNABLE_SQL,
+  STOPPED_STATUSES,
+} from '../sessions/unattributed-session.service.js';
 import { DECISION_DETAIL } from '../console/console.commands.js';
 import {
   SessionReviewError,
@@ -71,7 +76,7 @@ export function matchSessionRoute(rest: string, query: URLSearchParams): Session
     return { kind: 'action', id: Number(m[1]), action: m[2] as SessionAction };
   }
   if (!query.has('queue')) {
-    collectionPage(query, [
+    collectionPage(takeNeedsAction(query).rest, [
       'status',
       'payment_mode',
       'charge_point_id',
@@ -132,18 +137,66 @@ export async function getOperatorSession(db: Db, sessionId: number, principal: P
   };
 }
 
+/** Operator list keys besides `needs_action` (T222). */
+const GENERAL_KEYS = ['status', 'payment_mode', 'charge_point_id', 'connector_id', 'from', 'to'];
+
+/**
+ * T223: `needs_action=true` keeps only sessions waiting for a staff decision. Taken out before
+ * `collectionPage`, which rejects unknown keys; any other value (or a repeat) is 400.
+ */
+export function takeNeedsAction(query: URLSearchParams): {
+  needsAction: boolean;
+  rest: URLSearchParams;
+} {
+  const values = query.getAll('needs_action');
+  if (values.length === 0) return { needsAction: false, rest: query };
+  if (values.length > 1 || values[0] !== 'true')
+    throw new FaultActionError(400, 'invalid_input', 'needs_action');
+  const rest = new URLSearchParams(query);
+  rest.delete('needs_action');
+  return { needsAction: true, rest };
+}
+
+/**
+ * The same rules as the two decision queues (screen 23), per session `s`:
+ * - assign: UnattributedSessionService.listPending (stopped, no driver, no decision yet);
+ * - resolve: SessionReviewService.listInReview (status `review`).
+ * $1 = STOPPED_STATUSES, $2 = DECISION_EVENTS.
+ */
+const ASSIGN_SQL = `(s.payment_mode='unattributed' AND s.received_stopped_at IS NOT NULL
+  AND s.status = ANY($1::session_status[])
+  AND NOT EXISTS (SELECT 1 FROM session_status_history h
+    WHERE h.session_id=s.id AND h.event = ANY($2::text[])))`;
+const RESOLVE_SQL = `(s.status='review')`;
+
 export async function listOperatorSessions(db: Db, principal: Principal, query: URLSearchParams) {
-  const allowed = ['status', 'payment_mode', 'charge_point_id', 'connector_id', 'from', 'to'];
-  const { page, pageSize, filters } = collectionPage(query, allowed);
-  const params: unknown[] = [principal.operatorId, principal.siteId];
+  const { needsAction, rest } = takeNeedsAction(query);
+  const { page, pageSize, filters } = collectionPage(rest, GENERAL_KEYS);
+  const params: unknown[] = [
+    STOPPED_STATUSES,
+    DECISION_EVENTS,
+    principal.operatorId,
+    principal.siteId,
+  ];
   const where = filterSql(filters, params);
+  if (needsAction) where.push(`(${ASSIGN_SQL} OR ${RESOLVE_SQL})`);
   params.push(pageSize, (page - 1) * pageSize);
   const { rows } = await db.$client.query(
-    `WITH filtered AS (${ITEM_SQL} WHERE st.operator_id=$1 AND st.id=$2
+    `WITH filtered AS (${ITEM_SQL} WHERE st.operator_id=$3 AND st.id=$4
       ${where.length ? 'AND ' + where.join(' AND ') : ''})
      SELECT totals.total,p.* FROM (SELECT count(*)::text AS total FROM filtered) totals
-     LEFT JOIN LATERAL (SELECT * FROM filtered ORDER BY started_at DESC,id::bigint DESC
-       LIMIT $${params.length - 1} OFFSET $${params.length}) p ON true
+     LEFT JOIN LATERAL (
+       SELECT f.*,
+         array_remove(ARRAY[
+           CASE WHEN ${ASSIGN_SQL} THEN 'assign' END,
+           CASE WHEN ${RESOLVE_SQL} THEN 'resolve' END
+         ], NULL) AS needs_action,
+         ${NOT_ASSIGNABLE_SQL} AS not_assignable_reason
+       FROM (SELECT * FROM filtered ORDER BY started_at DESC,id::bigint DESC
+         LIMIT $${params.length - 1} OFFSET $${params.length}) f
+       JOIN sessions s ON s.id=f.id::bigint
+       LEFT JOIN rfid_cards rc ON rc.id=s.rfid_card_id
+     ) p ON true
      ORDER BY p.started_at DESC,p.id::bigint DESC`,
     params,
   );
@@ -152,7 +205,11 @@ export async function listOperatorSessions(db: Db, principal: Principal, query: 
       .filter((r) => r.id !== null)
       .map((r) => {
         const { driver: _driver, ...item } = toItem(r);
-        return item;
+        return {
+          ...item,
+          needs_action: (r['needs_action'] as string[] | null) ?? [],
+          not_assignable_reason: (r['not_assignable_reason'] as string | null) ?? null,
+        };
       }),
     total: Number(rows[0].total),
     page,

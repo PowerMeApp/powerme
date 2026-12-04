@@ -174,6 +174,7 @@ export function sessionListSearch(q: SessionListQuery): string {
     const v = q[k]?.trim();
     if (v) p.set(k, v);
   }
+  if (q.needs_action) p.set('needs_action', 'true');
   p.set('page', String(q.page ?? 1));
   p.set('page_size', String(q.page_size ?? SESSION_LIST_PAGE_SIZE));
   return p.toString();

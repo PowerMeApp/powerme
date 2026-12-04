@@ -14,11 +14,8 @@ import { useState } from 'react';
 import { useParams } from 'react-router';
 import type { SessionDetailView } from '@powerme/shared';
 import { Breadcrumbs } from '../../components/Breadcrumbs';
-import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { FieldError } from '../../components/Field';
 import {
   errorMessage,
-  useOperatorCommandMutation,
   useSessionDetailQuery,
   type ApiError,
   type SessionScope,
@@ -29,6 +26,7 @@ import { PageHeader } from '../../ui/PageHeader';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { DecisionDialog, type Decision } from './DecisionDialog';
 import { NOT_ASSIGNABLE, RUNNING, SESSION_STATUS } from './format';
+import { decisionSubject, StopDialog } from './SessionActions';
 import { sessionsPath } from './SessionList';
 import {
   CostTab,
@@ -52,15 +50,7 @@ function OperatorActions({
   onDecide: (d: Decision) => void;
   onStop: () => void;
 }) {
-  const subject = {
-    session_id: s.id,
-    transaction_no: s.transaction_no,
-    site_name: s.site_name ?? '—',
-    charge_point_serial: s.serial_number,
-    connector_no: s.connector_no,
-    id_tag: s.id_tag ?? '—',
-    energy_wh: s.energy_wh,
-  };
+  const subject = decisionSubject(s);
   const stopped = !RUNNING.has(s.status) && s.status !== 'failed';
   const blocked = s.not_assignable_reason ? NOT_ASSIGNABLE[s.not_assignable_reason] : undefined;
   return (
@@ -88,45 +78,6 @@ function OperatorActions({
         </Button>
       )}
     </>
-  );
-}
-
-function StopDialog({
-  s,
-  onDone,
-  onCancel,
-}: {
-  s: SessionDetailView;
-  onDone: (text: string) => void;
-  onCancel: () => void;
-}) {
-  const [command, { isLoading }] = useOperatorCommandMutation();
-  const [requestId] = useState(() => crypto.randomUUID());
-  const [error, setError] = useState<string>();
-  async function send() {
-    const res = await command({
-      id: s.charge_point_id,
-      action: 'stop',
-      body: { session_id: s.id, request_id: requestId },
-    });
-    if ('error' in res) return setError(errorMessage(res.error));
-    onDone(`Đã gửi lệnh dừng phiên #${s.id}; trạng thái cập nhật khi trụ báo kết thúc.`);
-  }
-  return (
-    <ConfirmDialog
-      title={`Dừng phiên #${s.id}?`}
-      confirmLabel="Dừng sạc"
-      danger
-      busy={isLoading}
-      onCancel={onCancel}
-      onConfirm={() => void send()}
-    >
-      <p>
-        Gửi lệnh dừng tới trụ {s.display_code ?? s.serial_number}, súng {s.connector_no}. Phiên chỉ
-        kết thúc khi trụ báo kết thúc.
-      </p>
-      <FieldError message={error} />
-    </ConfirmDialog>
   );
 }
 

@@ -20,6 +20,9 @@ export const SESSION_STATUS: StateLabels & Record<SessionStatus, readonly [strin
   failed: ['Không bắt đầu được', 'critical'],
 };
 
+/** Operator session list / page refresh while focused (new sessions to decide show up). */
+export const SESSION_POLL_MS = 10_000;
+
 /** States the session can still be charging in (no "Kết thúc" yet). */
 export const RUNNING = new Set(['pending', 'active', 'paused', 'stopping', 'orphaned']);
 
