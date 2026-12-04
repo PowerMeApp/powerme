@@ -540,10 +540,30 @@ describe('Sổ cái lọc theo tài xế (T233b)', () => {
 
     await u.clear(screen.getByLabelText('ID tài xế'));
     await u.type(screen.getByLabelText('ID tài xế'), 'abc');
-    expect(await screen.findByText('ID tài xế là số nguyên dương')).toBeInTheDocument();
+    expect(
+      await screen.findByText('ID tài xế phải từ 1 đến 9223372036854775807'),
+    ).toBeInTheDocument();
     // The filter is dropped (that page is already cached, so it may not be asked again).
     await waitFor(() => expect(currentUrl()).not.toContain('driver_id'));
     expect(seen.some((x) => x.search?.includes('driver_id=abc'))).toBe(false);
+  });
+
+  it('uses the CSMS bigint limit for driver IDs', async () => {
+    const seen = fakeCsms({ [LEDGER]: { status: 200, body: page([entry]) } });
+    const { user: u } = renderApp('/admin/payments?tab=ledger', session(ADMIN));
+    const input = screen.getByLabelText('ID tài xế');
+    await u.click(input);
+    await u.paste('9223372036854775808');
+    expect(
+      await screen.findByText('ID tài xế phải từ 1 đến 9223372036854775807'),
+    ).toBeInTheDocument();
+    expect(currentUrl()).not.toContain('driver_id');
+    expect(seen.some((r) => r.search?.includes('driver_id=9223372036854775808'))).toBe(false);
+    await u.clear(input);
+    await u.paste('9223372036854775807');
+    await waitFor(() =>
+      expect(seen.some((r) => r.search?.includes('driver_id=9223372036854775807'))).toBe(true),
+    );
   });
 
   it('opening the page with ?driver_id= sends it at once', async () => {

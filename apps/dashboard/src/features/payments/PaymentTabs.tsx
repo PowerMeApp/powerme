@@ -384,6 +384,8 @@ const signed = (n: number) => `${n > 0 ? '+' : ''}${vnd(n)}`;
 
 /** A driver ID as the CSMS takes it; anything else is not sent (shown as an input error). */
 const DRIVER_ID = /^[1-9][0-9]{0,18}$/;
+const MAX_DRIVER_ID = 9223372036854775807n;
+const isDriverId = (value: string) => DRIVER_ID.test(value) && BigInt(value) <= MAX_DRIVER_ID;
 
 export function LedgerTab() {
   const f = useUrlFilters();
@@ -394,10 +396,10 @@ export function LedgerTab() {
   const urlDriver = f.get('driver_id');
   // The settled ID goes to the URL like the other filters (only a well-formed one).
   useEffect(() => {
-    const next = DRIVER_ID.test(typed) ? typed : '';
+    const next = isDriverId(typed) ? typed : '';
     if (next !== urlDriver) f.update({ driver_id: next });
   }, [typed]);
-  const driverId = DRIVER_ID.test(urlDriver) ? urlDriver : '';
+  const driverId = isDriverId(urlDriver) ? urlDriver : '';
   const query = compact<PaymentLedgerQuery>({
     driver_id: driverId || undefined,
     transaction_type: type || undefined,
@@ -415,7 +417,9 @@ export function LedgerTab() {
           placeholder="Ví dụ 1024"
           value={driverInput}
           onChange={setDriverInput}
-          error={typed && !DRIVER_ID.test(typed) ? 'ID tài xế là số nguyên dương' : undefined}
+          error={
+            typed && !isDriverId(typed) ? 'ID tài xế phải từ 1 đến 9223372036854775807' : undefined
+          }
         />
         <DateRangeFilter value={f.range.value} onChange={f.range.onChange} />
         <SelectFilter
