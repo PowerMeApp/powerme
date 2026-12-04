@@ -66,3 +66,7 @@ COMMIT;
 ```
 
 Mất tên biểu giá, nháp và người tạo; giá đang tính không đổi.
+
+## Dòng giá ghi ngoài API (bổ sung)
+
+Dòng `tariff_periods` ghi sau migration mà không qua route biểu giá (`demo/seed.sql`, script lab, SQL tay) có `plan_id` NULL. Trước mỗi route `…/tariff-plans…`, `adoptLooseRows` (`operator-api/tariff-plans.ts`) gom các dòng đó theo (trạm, `effective_from`) thành biểu giá đặt tên như backfill ("Biểu giá chung từ dd/mm/yyyy", "Biểu giá <mã trạm> từ …", thêm " (n)" nếu trùng tên), nên trang Biểu giá luôn thấy đúng giá mà tính tiền đang dùng. Không có dòng nào thì chỉ tốn một truy vấn `EXISTS`. Cách tính tiền không đổi.

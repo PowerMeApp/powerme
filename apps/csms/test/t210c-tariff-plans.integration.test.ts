@@ -476,4 +476,49 @@ describeDb('T210c named tariff plans', () => {
       ).toBe(403);
     });
   });
+
+  it('rows written outside the API (seed SQL) are adopted as named plans before any plan route', async () => {
+    const op = ids['opB']!;
+    // A draft already holds the name the adopted default would get.
+    const draft = await call(
+      'admin',
+      'POST',
+      '/tariff-plans',
+      {
+        name: `Biểu giá chung từ ${today.split('-').reverse().join('/')}`,
+        site_id: null,
+        periods: bands(1000),
+      },
+      op,
+    );
+    expect(draft.status).toBe(201);
+    for (const site of [null, ids['sB']])
+      await q(
+        `INSERT INTO tariff_periods(operator_id,site_id,band,time_start,time_end,price_per_kwh_vnd,effective_from)
+         VALUES($1,$2,'normal','00:00','24:00',$3,$4::date)`,
+        [op, site, site ? 4200 : 3900, today],
+      );
+    const list = await call('admin', 'GET', '/tariff-plans', undefined, op);
+    expect(list.status).toBe(200);
+    const dmy = today.split('-').reverse().join('/');
+    // (Plans made by earlier cases for this Operator are left out.)
+    const named = list.body.items.filter((p: any) => p.name.startsWith('Biểu giá'));
+    expect(named.map((p: any) => [p.name, p.state]).sort()).toEqual(
+      [
+        [`Biểu giá B1 từ ${dmy}`, 'in_use'],
+        [`Biểu giá chung từ ${dmy}`, 'draft'],
+        [`Biểu giá chung từ ${dmy} (2)`, 'in_use'],
+      ].sort(),
+    );
+    expect(
+      await q(
+        'SELECT count(*)::int AS n FROM tariff_periods WHERE operator_id=$1 AND plan_id IS NULL',
+        [op],
+      ),
+    ).toEqual([{ n: 0 }]);
+    // Idempotent: a second read adds nothing.
+    expect((await call('admin', 'GET', '/tariff-plans', undefined, op)).body.total).toBe(
+      list.body.total,
+    );
+  });
 });

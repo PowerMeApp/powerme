@@ -252,6 +252,73 @@ export async function putScheduleAsPlan(
   });
 }
 
+/**
+ * Rows written outside these routes (demo/seed.sql, lab scripts, SQL by hand on a DB migrated
+ * before it was seeded) have no plan. Before any plan route runs, each such group
+ * (site, effective_from) becomes a plan named like the 0051 backfill ("Biểu giá chung từ
+ * dd/mm/yyyy", "Biểu giá <mã trạm> từ …", " (n)" if the name is taken), so the pages show what
+ * billing uses. One cheap EXISTS when there is nothing to adopt.
+ */
+export async function adoptLooseRows(db: Db, operatorId: string) {
+  const loose = await db.$client.query(
+    'SELECT 1 FROM tariff_periods WHERE operator_id=$1 AND plan_id IS NULL LIMIT 1',
+    [operatorId],
+  );
+  if (loose.rowCount === 0) return;
+  await chargeTransaction(db, async (client) => {
+    await client.query('SELECT id FROM operators WHERE id=$1 FOR UPDATE', [operatorId]);
+    const groups = await client.query<{
+      site_id: string | null;
+      site_code: string | null;
+      from: string;
+      periods: PeriodInput[];
+      created_at: Date;
+    }>(
+      `SELECT tp.site_id::text AS site_id, s.site_code, to_char(tp.effective_from,'YYYY-MM-DD') AS "from",
+              min(tp.created_at) AS created_at,
+              jsonb_agg(jsonb_build_object(
+                'band', tp.band::text,
+                'time_start', to_char(tp.time_start,'HH24:MI'),
+                'time_end', CASE WHEN tp.time_end='24:00:00' THEN '24:00' ELSE to_char(tp.time_end,'HH24:MI') END,
+                'price_per_kwh_vnd', tp.price_per_kwh_vnd
+              ) ORDER BY tp.time_start) AS periods
+       FROM tariff_periods tp LEFT JOIN sites s ON s.id=tp.site_id
+       WHERE tp.operator_id=$1 AND tp.plan_id IS NULL
+       GROUP BY tp.site_id, s.site_code, tp.effective_from
+       ORDER BY tp.site_id NULLS FIRST, tp.effective_from`,
+      [operatorId],
+    );
+    for (const g of groups.rows) {
+      const base = `Biểu giá ${g.site_id ? g.site_code : 'chung'} từ ${dmy(g.from)}`;
+      let id: string | undefined;
+      for (let n = 1; !id; n++) {
+        id = (
+          await client.query<{ id: string }>(
+            `INSERT INTO tariff_plans(operator_id,site_id,name,periods,created_at,updated_at)
+             SELECT $1::bigint,$2::bigint,$3::varchar,$4::jsonb,$5::timestamptz,$5::timestamptz
+             WHERE NOT EXISTS(SELECT 1 FROM tariff_plans WHERE operator_id=$1
+               AND coalesce(site_id,0)=coalesce($2::bigint,0) AND lower(name)=lower($3))
+             RETURNING id::text AS id`,
+            [
+              operatorId,
+              g.site_id,
+              n === 1 ? base : `${base} (${n})`,
+              JSON.stringify(g.periods),
+              g.created_at,
+            ],
+          )
+        ).rows[0]?.id;
+      }
+      await client.query(
+        `UPDATE tariff_periods SET plan_id=$1, updated_at=now()
+         WHERE operator_id=$2 AND plan_id IS NULL AND site_id IS NOT DISTINCT FROM $3::bigint
+           AND effective_from=$4::date`,
+        [id, operatorId, g.site_id, g.from],
+      );
+    }
+  });
+}
+
 // ---- Reading plans -------------------------------------------------------------------------
 
 interface PlanRow {
@@ -678,6 +745,7 @@ export async function runPlanRoute(
   query: URLSearchParams,
   body?: Record<string, unknown>,
 ): Promise<{ status: number; body: unknown }> {
+  await adoptLooseRows(db, caller.operatorId);
   if (route.kind === 'plans') {
     if (method === 'GET') return { status: 200, body: await listPlans(db, caller, query) };
     onlyKeys(query, []);
