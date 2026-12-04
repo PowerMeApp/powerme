@@ -290,7 +290,7 @@ export function RfidCardsPage() {
           label="Tìm thẻ"
           value={search}
           maxLength={MAX_CARD_ID}
-          placeholder="Mã thẻ (phần đầu, phân biệt hoa thường)"
+          placeholder="UID thẻ đầy đủ (phân biệt hoa thường)"
           onChange={(v) => {
             setSearch(v);
             setPage(1);

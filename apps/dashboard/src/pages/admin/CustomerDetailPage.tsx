@@ -6,6 +6,9 @@
  * call their own route when opened: profile, vehicles, sessions (T222), credit, top-ups and
  * invoices, refunds and adjustments, points, RFID cards, account history. "Điều chỉnh credit" (T233)
  * shows for every status: the CSMS decides (a closed account only takes a debit, 409 otherwise).
+ * T236: the CSMS sends the driver's PII masked. "Xem đầy đủ" asks for chosen fields with a reason
+ * (logged, tab "Nhật ký xem dữ liệu"); the full values live in this component's state only and are
+ * gone when the Admin leaves the page or presses "Ẩn lại".
  */
 import { Anchor, Button, Loader } from '@mantine/core';
 import { useState } from 'react';
@@ -14,11 +17,14 @@ import { Breadcrumbs } from '../../components/Breadcrumbs';
 import { useAdminUserQuery, type ApiError } from '../../core/api/api';
 import { CreditAdjustmentDialog } from '../../features/credit-adjustments/CreditAdjustmentDialog';
 import { CloseAccountDialog } from '../../features/customers/CloseAccountDialog';
+import { PiiRevealDialog } from '../../features/customers/PiiRevealDialog';
+import { mergeReveal, type Revealed } from '../../features/customers/pii';
 import {
   CreditTab,
   CUSTOMER_TABS,
   HistoryTab,
   LoyaltyTab,
+  PiiLogTab,
   ProfileTab,
   RefundsTab,
   RfidTab,
@@ -47,8 +53,10 @@ function CustomerDetail({ id }: { id: string }) {
   const tab = (CUSTOMER_TABS.find(([k]) => k === params.get('tab'))?.[0] ??
     'profile') as CustomerTab;
   const { currentData: user, error, isFetching, refetch } = useAdminUserQuery(id);
-  const [dialog, setDialog] = useState<'lock' | 'close' | 'credit' | null>(null);
+  const [dialog, setDialog] = useState<'lock' | 'close' | 'credit' | 'reveal' | null>(null);
   const [note, setNote] = useState<Note>(null);
+  // T236: full values from pii-reveal; state only (not the RTK cache), lost on leaving the page.
+  const [revealed, setRevealed] = useState<Revealed | null>(null);
 
   if (isFetching && !user) return <Loader size="sm" aria-label="Đang tải…" />;
   if ((error as ApiError | undefined)?.status === 404 || (user && user.role !== 'driver'))
@@ -84,11 +92,36 @@ function CustomerDetail({ id }: { id: string }) {
     <>
       <PageHeader
         crumbs={[LIST, { label: user.full_name }]}
-        title={user.full_name}
-        badges={<StatusBadge tone={tone}>{label}</StatusBadge>}
-        subtitle={[user.email, user.phone_number].filter(Boolean).join(' · ')}
+        title={revealed?.full_name ?? user.full_name}
+        badges={
+          <>
+            <StatusBadge tone={tone}>{label}</StatusBadge>
+            {revealed && <StatusBadge tone="major">Đang hiện bản đầy đủ</StatusBadge>}
+          </>
+        }
+        subtitle={[
+          revealed?.email ?? user.email,
+          revealed?.phone_number !== undefined ? revealed.phone_number : user.phone_number,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
         actions={
           <>
+            {revealed ? (
+              <Button type="button" variant="default" onClick={() => setRevealed(null)}>
+                Ẩn lại
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="default"
+              onClick={() => {
+                setNote(null);
+                setDialog('reveal');
+              }}
+            >
+              Xem đầy đủ
+            </Button>
             <Button
               type="button"
               variant="default"
@@ -135,9 +168,9 @@ function CustomerDetail({ id }: { id: string }) {
         items={CUSTOMER_TABS.map(([key, text]) => ({ key, label: text }))}
       />
       {tab === 'profile' ? (
-        <ProfileTab user={user} />
+        <ProfileTab user={user} revealed={revealed} />
       ) : tab === 'vehicles' ? (
-        <VehiclesTab id={id} />
+        <VehiclesTab id={id} plates={revealed?.plates} />
       ) : tab === 'sessions' ? (
         <SessionsTab id={id} />
       ) : tab === 'credit' ? (
@@ -149,9 +182,21 @@ function CustomerDetail({ id }: { id: string }) {
       ) : tab === 'loyalty' ? (
         <LoyaltyTab id={id} />
       ) : tab === 'rfid' ? (
-        <RfidTab id={id} />
+        <RfidTab id={id} uids={revealed?.uids} />
+      ) : tab === 'pii-log' ? (
+        <PiiLogTab id={id} />
       ) : (
         <HistoryTab id={id} />
+      )}
+      {dialog === 'reveal' && (
+        <PiiRevealDialog
+          userId={id}
+          onCancel={() => setDialog(null)}
+          onRevealed={(r) => {
+            setDialog(null);
+            setRevealed((prev) => mergeReveal(prev, r));
+          }}
+        />
       )}
       {dialog === 'lock' && (
         <LockDialog

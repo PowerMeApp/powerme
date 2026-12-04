@@ -376,7 +376,7 @@ export function SessionList({
           <SearchInput
             label="Tìm phiên"
             value={search}
-            placeholder="Mã phiên hoặc email tài xế"
+            placeholder="Mã phiên, idTag, hoặc email / SĐT / biển số / UID đầy đủ, hoặc một phần họ tên"
             maxLength={254}
             onChange={(v) => {
               setSearch(v);

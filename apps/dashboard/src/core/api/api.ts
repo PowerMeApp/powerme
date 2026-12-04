@@ -24,6 +24,9 @@ import type {
   CustomerTopUp,
   CustomerVehicle,
   UserStatusEvent,
+  PiiAccessLogEntry,
+  PiiReveal,
+  PiiRevealRequest,
   CreditAdjustment,
   CreditAdjustmentListQuery,
   CreditAdjustmentPage,
@@ -371,6 +374,8 @@ export const api = createApi({
     'ChargePointModel',
     'AdminSession',
     'Customer',
+    // T236
+    'PiiAccessLog',
     // T226
     'ChargePointHistory',
     'ConnectorHistory',
@@ -1025,6 +1030,20 @@ export const api = createApi({
       query: (q) => customerPath(q, 'vehicles'),
       providesTags: ['Customer'],
     }),
+    // T236: full PII of one driver. A mutation, not a query: the values stay in the page's state
+    // only (never in the RTK cache), and each call writes one access-log row (hence the tag).
+    revealDriverPii: b.mutation<PiiReveal, { id: string } & PiiRevealRequest>({
+      query: ({ id, ...body }) => ({
+        url: `admin/v1/users/${encodeURIComponent(id)}/pii-reveal`,
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['PiiAccessLog'],
+    }),
+    piiAccessLog: b.query<CustomerPage<PiiAccessLogEntry>, CustomerPageQuery>({
+      query: (q) => customerPath(q, 'pii-access-log'),
+      providesTags: ['PiiAccessLog'],
+    }),
     userStatusEvents: b.query<CustomerPage<UserStatusEvent>, CustomerPageQuery>({
       query: (q) => customerPath(q, 'status-events'),
       providesTags: ['Customer'],
@@ -1367,6 +1386,8 @@ export const {
   useCustomerRfidCardsQuery,
   useCustomerVehiclesQuery,
   useUserStatusEventsQuery,
+  useRevealDriverPiiMutation,
+  usePiiAccessLogQuery,
   useCustomerSessionsQuery,
   useAdminUserQuery,
   useAdminRegistryQuery,
