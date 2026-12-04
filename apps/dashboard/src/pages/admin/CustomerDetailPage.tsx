@@ -20,6 +20,7 @@ import { CloseAccountDialog } from '../../features/customers/CloseAccountDialog'
 import { PiiRevealDialog } from '../../features/customers/PiiRevealDialog';
 import { mergeReveal, type Revealed } from '../../features/customers/pii';
 import {
+  CREDIT_FILTER_KEYS,
   CreditTab,
   CUSTOMER_TABS,
   HistoryTab,
@@ -83,6 +84,8 @@ function CustomerDetail({ id }: { id: string }) {
       (p) => {
         if (next === 'profile') p.delete('tab');
         else p.set('tab', next);
+        // T233b: the credit tab's filters belong to that tab only.
+        for (const k of CREDIT_FILTER_KEYS) p.delete(k);
         return p;
       },
       { replace: true },

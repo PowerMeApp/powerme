@@ -1,8 +1,11 @@
-/** T228 — Customers list and customer page (tabs, lock, close) against a fake CSMS. */
+/**
+ * T228 — Customers list and customer page (tabs, lock, close) against a fake CSMS; T233b — ledger
+ * filters on "Giao dịch credit".
+ */
 import { screen, waitFor, within } from '@testing-library/react';
 import { Link } from 'react-router';
 import type { UserAccount } from '@powerme/shared';
-import { ADMIN, currentPath, fakeCsms, renderApp, session } from './render';
+import { ADMIN, currentPath, currentUrl, fakeCsms, renderApp, session } from './render';
 
 const AT = '2026-12-01T03:00:00.000Z';
 const driver = (over: Partial<UserAccount> = {}): UserAccount => ({
@@ -243,5 +246,53 @@ describe('Khách hàng (T228)', () => {
     fakeCsms({ [USER]: { status: 200, body: driver({ role: 'operator_staff' }) } });
     renderApp('/admin/customers/42', session(ADMIN));
     expect(await screen.findByText('Không tìm thấy khách hàng này.')).toBeInTheDocument();
+  });
+
+  it('T233b Giao dịch credit: type and VN days go to the URL and to the CSMS; another tab drops them', async () => {
+    const CREDIT = '/api/admin/v1/users/42/credit-transactions';
+    const seen = fakeCsms({
+      [USER]: { status: 200, body: driver() },
+      [`GET ${CREDIT}`]: {
+        status: 200,
+        body: page([
+          {
+            transaction_id: '900',
+            entry_no: 3,
+            transaction_type: 'top_up',
+            amount_vnd: 100_000,
+            balance_after_vnd: 100_000,
+            session_id: null,
+            top_up_id: '31',
+            reservation_id: null,
+            adjustment_reason: null,
+            created_at: AT,
+          },
+        ]),
+      },
+      'GET /api/admin/v1/users/42/vehicles': { status: 200, body: page([]) },
+    });
+    const { user: u } = renderApp(
+      '/admin/customers/42?tab=credit&from=2026-11-01&to=2026-11-30',
+      session(ADMIN),
+    );
+    const row = await screen.findByRole('row', { name: 'Giao dịch 3' });
+    expect(within(row).getByRole('link', { name: 'Nạp #31' })).toHaveAttribute(
+      'href',
+      '/admin/payments/top-ups/31',
+    );
+    expect(seen.filter((r) => r.path === CREDIT).at(-1)?.search).toBe(
+      '?page=1&page_size=10&from=2026-11-01&to=2026-11-30',
+    );
+    await u.selectOptions(screen.getByLabelText('Loại giao dịch'), 'top_up');
+    await waitFor(() =>
+      expect(seen.filter((r) => r.path === CREDIT).at(-1)?.search).toBe(
+        '?page=1&page_size=10&transaction_type=top_up&from=2026-11-01&to=2026-11-30',
+      ),
+    );
+    expect(currentUrl()).toContain('transaction_type=top_up');
+    const tabs = within(screen.getByRole('group', { name: 'Thông tin khách hàng' }));
+    await u.click(tabs.getByRole('button', { name: 'Xe' }));
+    await waitFor(() => expect(currentUrl()).not.toContain('transaction_type'));
+    expect(currentUrl()).not.toContain('from=');
   });
 });

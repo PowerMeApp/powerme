@@ -324,7 +324,19 @@ export function LateRefundSheet({
   );
 }
 
-function RefundSummary({ item }: { item: RefundQueueItem }) {
+/** What the refund dialogs read: a queue row, or the refund page's row (T233b), any status. */
+type RefundSheetItem = Pick<
+  RefundQueueItem,
+  | 'refund_id'
+  | 'kind'
+  | 'top_up_id'
+  | 'amount_vnd'
+  | 'driver'
+  | 'gateway_transaction_no'
+  | 'failure_reason'
+>;
+
+function RefundSummary({ item }: { item: RefundSheetItem }) {
   return (
     <p>
       {REFUND_KIND[item.kind]} #{item.top_up_id} · {vnd(item.amount_vnd)} · {item.driver.full_name}
@@ -348,7 +360,7 @@ export function ConfirmRefundSheet({
   onDone,
   onCancel,
 }: {
-  item: RefundQueueItem;
+  item: RefundSheetItem;
   onDone: Done;
   onCancel: () => void;
 }) {
@@ -415,7 +427,7 @@ export function FailRefundSheet({
   onDone,
   onCancel,
 }: {
-  item: RefundQueueItem;
+  item: RefundSheetItem;
   onDone: Done;
   onCancel: () => void;
 }) {
@@ -465,7 +477,7 @@ export function RedoRefundSheet({
   onDone,
   onCancel,
 }: {
-  item: RefundQueueItem;
+  item: RefundSheetItem;
   onDone: Done;
   onCancel: () => void;
 }) {

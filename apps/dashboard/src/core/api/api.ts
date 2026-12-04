@@ -19,6 +19,7 @@ import type {
   CustomerCreditTransaction,
   CustomerLoyalty,
   CustomerPage,
+  CustomerCreditTransactionsQuery,
   CustomerPageQuery,
   CustomerRefund,
   CustomerTopUp,
@@ -34,6 +35,7 @@ import type {
   PaymentLedgerEntry,
   PaymentLedgerQuery,
   PaymentRefund,
+  PaymentRefundDetail,
   PaymentRefundsQuery,
   PaymentTopUp,
   PaymentTopUpDetail,
@@ -1004,12 +1006,19 @@ export const api = createApi({
       invalidatesTags: ['User', 'AdminSummary', 'Customer', 'Billing'],
     }),
     // T228 customer page: one tab = one route, each paged on its own (CUSTOMER_PAGE_SIZE).
-    customerCreditTransactions: b.query<CustomerPage<CustomerCreditTransaction>, CustomerPageQuery>(
-      {
-        query: (q) => customerPath(q, 'credit-transactions'),
-        providesTags: ['Customer'],
-      },
-    ),
+    // T233b: plus the ledger filters (type, VN days), sent as they are.
+    customerCreditTransactions: b.query<
+      CustomerPage<CustomerCreditTransaction>,
+      CustomerCreditTransactionsQuery
+    >({
+      query: ({ transaction_type, from, to, ...q }) =>
+        customerPath(q, 'credit-transactions') +
+        Object.entries({ transaction_type, from, to })
+          .filter(([, v]) => v)
+          .map(([k, v]) => `&${k}=${encodeURIComponent(v!)}`)
+          .join(''),
+      providesTags: ['Customer'],
+    }),
     customerTopUps: b.query<CustomerPage<CustomerTopUp>, CustomerPageQuery>({
       query: (q) => customerPath(q, 'top-ups'),
       providesTags: ['Customer'],
@@ -1173,6 +1182,11 @@ export const api = createApi({
     }),
     paymentTopUp: b.query<PaymentTopUpDetail, string>({
       query: (id) => `admin/v1/billing/top-ups/${id}`,
+      providesTags: ['Billing'],
+    }),
+    // T233b: refund page; confirm / fail / redo invalidate 'Billing', so it reloads after each.
+    paymentRefund: b.query<PaymentRefundDetail, string>({
+      query: (id) => `admin/v1/billing/refunds/${id}`,
       providesTags: ['Billing'],
     }),
     // QA-24: vehicle model catalog and where each spec comes from (all models, hidden ones too).
@@ -1369,6 +1383,7 @@ export const {
   useRejectCreditAdjustmentMutation,
   usePaymentTopUpsQuery,
   usePaymentRefundsQuery,
+  usePaymentRefundQuery,
   usePaymentLedgerQuery,
   usePaymentTopUpQuery,
   useAdminUsersQuery,

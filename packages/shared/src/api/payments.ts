@@ -2,10 +2,11 @@
  * T233 — Admin manual credit adjustments (four-eyes above a threshold), payment status history and
  * the "Giao dịch thanh toán" screen. Types only, snake_case as on the wire.
  * Sources: apps/csms/src/operator-api/admin-credit-adjustments.ts, admin-payments.ts,
- * apps/csms/src/billing/payments.query.ts (OpenAPI 0.25.0).
+ * apps/csms/src/billing/payments.query.ts (OpenAPI 0.25.0; refund detail and ledger filters: 0.27.0,
+ * T233b).
  */
 import type { ExceptionDriver, RefundKind, RefundQueueItem } from './billing.js';
-import type { CustomerPage, CustomerTopUp } from './customers.js';
+import type { CustomerPage, CustomerPageQuery, CustomerTopUp } from './customers.js';
 
 export type CreditAdjustmentStatus = 'pending_approval' | 'applied' | 'rejected';
 export type ManualAdjustmentReason = 'compensation' | 'cs_promotion' | 'correction' | 'other';
@@ -83,8 +84,13 @@ export interface PaymentRefund extends Omit<RefundQueueItem, 'status'> {
   gateway_refund_no: string | null;
 }
 
+export type CreditTransactionType =
+  'top_up' | 'session_debit' | 'refund' | 'adjustment' | 'reservation_fee';
+
 export interface PaymentLedgerQuery extends PaymentPageQuery {
-  transaction_type?: 'top_up' | 'session_debit' | 'refund' | 'adjustment' | 'reservation_fee';
+  /** T233b: one driver (none → empty page). */
+  driver_id?: string;
+  transaction_type?: CreditTransactionType;
   adjustment_reason?: 'manual' | 'closure_non_refundable' | 'closure_waiver' | 'session_correction';
 }
 
@@ -167,4 +173,70 @@ export interface PaymentTopUpDetail {
   } | null;
   refunds: (PaymentRefund & { status_events: PaymentStatusEvent[] })[];
   ledger_entries: PaymentLedgerEntry[];
+}
+
+/** T233b: GET /users/{id}/credit-transactions filters (same as the Driver API). */
+export interface CustomerCreditTransactionsQuery extends CustomerPageQuery {
+  transaction_type?: CreditTransactionType;
+  from?: string;
+  to?: string;
+}
+
+/**
+ * T233b: how the ledger rows of a refund were found. `refund` = the top-up's own `refund` row
+ * (written when Admin decided, not reversed when the refund fails) · `closure` = the one row of the
+ * whole account closure, shared by all its refunds · `none` = late payment, never in the wallet.
+ */
+export type RefundLedgerScope = 'refund' | 'closure' | 'none';
+
+/** GET /billing/refunds/{id} (T233b) */
+export interface PaymentRefundDetail {
+  /** Same shape as the list row, so the Billing Exceptions dialogs take it as is. */
+  refund: PaymentRefund & { driver: ExceptionDriver & { email: string } };
+  /** Admin who asked for the refund; null = the system (account closure). */
+  requester: { id: string; email: string } | null;
+  top_up: {
+    top_up_id: string;
+    status: CustomerTopUp['status'];
+    amount_vnd: number;
+    amount_paid_vnd: number;
+    gateway_reference: string;
+    gateway_transaction_no: string | null;
+    created_at: string;
+    completed_at: string | null;
+  };
+  /** Only for `account_closure` (the driver closed the account, T162). */
+  closure: {
+    closed_at: string;
+    closure_refunded_at: string | null;
+    closure_ref: string;
+    refunds: {
+      refund_id: string;
+      top_up_id: string;
+      amount_vnd: number;
+      status: PaymentRefund['status'];
+    }[];
+  } | null;
+  status_events: PaymentStatusEvent[];
+  invoice_adjustment: {
+    id: string;
+    refund_id: string;
+    status: string;
+    adjustment_no: number | null;
+    amount_vnd: number;
+    created_at: string;
+    e_invoice_id: string;
+    /** Number of the original invoice. */
+    invoice_no: string | null;
+    issued_at: string | null;
+    provider_adjustment_no: string | null;
+    last_error_kind: string | null;
+    last_error_message: string | null;
+  } | null;
+  ledger_scope: RefundLedgerScope;
+  /** Text to show on the ledger tab (closure, late payment, failed top-up refund). */
+  ledger_note: string | null;
+  ledger_entries: PaymentLedgerEntry[];
+  /** Which recording buttons apply now (STM-10, decided by the CSMS). */
+  actions: { confirm: boolean; fail: boolean; redo: boolean };
 }
