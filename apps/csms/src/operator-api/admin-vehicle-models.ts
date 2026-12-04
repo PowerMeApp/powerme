@@ -20,6 +20,7 @@
  *     trống ở mẫu đã có thì giữ giá trị cũ. `dry_run=1` chỉ báo
  *     kết quả từng dòng; không có thì ghi tất cả trong một transaction, có dòng lỗi thì không ghi (422).
  */
+import { vehicleModelDetailRoute, listVehicleModelCatalog } from './vehicle-model-detail.js';
 import { Logger } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 import type { Db } from '../db/db.module.js';
@@ -36,6 +37,7 @@ const FIELDS = [
   'battery_capacity_kwh',
   'rated_range_km',
   'max_dc_kw',
+  'max_ac_kw',
   'spec_source',
   'spec_source_url',
   'spec_source_note',
@@ -45,7 +47,20 @@ type Field = (typeof FIELDS)[number];
 const REQUIRED_ON_CREATE: Field[] = ['brand', 'model_name', 'connector_type', 'spec_source'];
 
 export interface VehicleModelsRoute {
-  kind: 'list' | 'create' | 'update' | 'import';
+  kind:
+    | 'list'
+    | 'create'
+    | 'update'
+    | 'import'
+    | 'detail'
+    | 'connector-types'
+    | 'compatible-sites'
+    | 'vehicles'
+    | 'stats'
+    | 'spec-events';
+  operation?: string;
+  connector?: string;
+  current?: string;
   id?: string;
   methods: readonly string[];
 }
@@ -55,8 +70,30 @@ export function matchVehicleModelsRoute(rest: string, method?: string): VehicleM
   if (rest === '/vehicle-models')
     return { kind: method === 'POST' ? 'create' : 'list', methods: ['GET', 'POST'] };
   if (rest === '/vehicle-models/import') return { kind: 'import', methods: ['POST'] };
+  const child =
+    /^\/vehicle-models\/([1-9][0-9]{0,18})\/(connector-types|compatible-sites|vehicles|stats|spec-events)(?:\/(ccs2|chademo|gbt|type2)\/(ac|dc))?$/.exec(
+      rest,
+    );
+  if (child) {
+    if (child[3] && child[2] !== 'connector-types') return null;
+    return {
+      operation: method,
+      kind: child[2] as VehicleModelsRoute['kind'],
+      id: child[1]!,
+      connector: child[3],
+      current: child[4],
+      methods:
+        child[2] === 'connector-types'
+          ? child[3]
+            ? ['PATCH', 'DELETE']
+            : ['GET', 'POST']
+          : ['GET'],
+    };
+  }
   const m = /^\/vehicle-models\/([1-9][0-9]{0,18})$/.exec(rest);
-  return m ? { kind: 'update', id: m[1]!, methods: ['PATCH'] } : null;
+  return m
+    ? { kind: method === 'GET' ? 'detail' : 'update', id: m[1]!, methods: ['GET', 'PATCH'] }
+    : null;
 }
 
 class InputError extends Error {}
@@ -114,6 +151,7 @@ export function parseVehicleModelBody(
       case 'rated_range_km':
         out[k] = num(v, k, 2000, true);
         break;
+      case 'max_ac_kw':
       case 'max_dc_kw':
         out[k] = num(v, k, 1000);
         break;
@@ -166,14 +204,19 @@ export async function runVehicleModelsRoute(
   body: Record<string, unknown> | undefined,
   query: URLSearchParams = new URLSearchParams(),
 ): Promise<VehicleModelsResult> {
-  if (route.kind === 'import') return runVehicleImport(db, adminUserId, body ?? {}, query);
-  if ([...query.keys()].length) return { status: 400, body: { error: 'invalid_input' } };
-  if (route.kind === 'list') {
-    const rows = (
-      await db.$client.query(`${SELECT} ORDER BY m.is_active DESC,m.brand,m.model_name,m.id`)
-    ).rows;
-    return { status: 200, body: { items: rows.map(row) } };
+  if (route.kind === 'import') {
+    try {
+      return await runVehicleImport(db, adminUserId, body ?? {}, query);
+    } catch (e) {
+      if (e instanceof InputError)
+        return { status: 422, body: { error: 'import_invalid', detail: e.message } };
+      throw e;
+    }
   }
+  if (route.kind === 'list') return listVehicleModelCatalog(db, query, SELECT, row);
+  if (!['create', 'update'].includes(route.kind))
+    return vehicleModelDetailRoute(db, adminUserId, route, body, query, SELECT, row);
+  if ([...query.keys()].length) return { status: 400, body: { error: 'invalid_input' } };
   let values: Partial<Record<Field, unknown>>;
   try {
     values = parseVehicleModelBody(body, route.kind === 'create');
@@ -184,11 +227,14 @@ export async function runVehicleModelsRoute(
   }
   const cols = Object.keys(values) as Field[];
   const params = cols.map((c) => values[c]);
+  const client = await db.$client.connect();
   try {
+    await client.query('BEGIN');
+    await client.query("SELECT set_config('powerme.actor',$1,true)", [adminUserId]);
     let id: string | undefined;
     if (route.kind === 'create') {
       id = (
-        await db.$client.query<{ id: string }>(
+        await client.query<{ id: string }>(
           `INSERT INTO vehicle_models(${cols.join(',')},specs_updated_at,specs_updated_by)
            VALUES(${cols.map((c, i) => `$${i + 1}${c === 'connector_type' ? '::connector_type' : ''}`).join(',')},now(),$${cols.length + 1})
            RETURNING id::text AS id`,
@@ -199,23 +245,27 @@ export async function runVehicleModelsRoute(
       const sets = cols.map(
         (c, i) => `${c}=$${i + 1}${c === 'connector_type' ? '::connector_type' : ''}`,
       );
-      const r = await db.$client.query<{ id: string }>(
+      const r = await client.query<{ id: string }>(
         `UPDATE vehicle_models SET ${sets.join(',')},specs_updated_at=now(),
            specs_updated_by=$${cols.length + 1},updated_at=now()
          WHERE id=$${cols.length + 2} RETURNING id::text AS id`,
         [...params, adminUserId, route.id],
       );
-      if (!r.rowCount)
+      if (!r.rowCount) {
+        await client.query('ROLLBACK');
         return {
           status: 404,
           body: { error: 'vehicle_model_not_found', detail: 'Không có mẫu xe này' },
         };
+      }
       id = r.rows[0]!.id;
     }
     logger.log(`vehicle model ${id} ${route.kind}d by admin ${adminUserId}: ${cols.join(',')}`);
-    const saved = (await db.$client.query(`${SELECT} WHERE m.id=$1`, [id])).rows[0]!;
+    const saved = (await client.query(`${SELECT} WHERE m.id=$1`, [id])).rows[0]!;
+    await client.query('COMMIT');
     return { status: route.kind === 'create' ? 201 : 200, body: row(saved) };
   } catch (e) {
+    await client.query('ROLLBACK');
     const err = e as { code?: string; constraint?: string };
     if (err.code === '23505')
       return {
@@ -233,6 +283,8 @@ export async function runVehicleModelsRoute(
     if (err.code === '23514')
       return { status: 400, body: { error: 'invalid_input', detail: 'Giá trị không hợp lệ' } };
     throw e;
+  } finally {
+    client.release();
   }
 }
 
@@ -246,7 +298,41 @@ export function checkVehicleRow(r: Record<string, unknown>): {
 } {
   const errors: string[] = [];
   const values: Partial<Record<Field, unknown>> = {};
-  const extra = Object.keys(r).filter((k) => !(FIELDS as readonly string[]).includes(k));
+  const extra = Object.keys(r).filter(
+    (k) => k !== 'connector_mappings' && !(FIELDS as readonly string[]).includes(k),
+  );
+  if (r.connector_mappings !== undefined) {
+    const maps = r.connector_mappings;
+    if (!Array.isArray(maps) || maps.length > 8)
+      errors.push('connector_mappings phải là mảng tối đa 8 mapping');
+    else {
+      const seen = new Set<string>();
+      for (const m of maps) {
+        if (
+          !m ||
+          typeof m !== 'object' ||
+          Object.keys(m).some((k) => !['connector_type', 'current', 'max_kw'].includes(k)) ||
+          !CONNECTOR_TYPES.includes(m.connector_type) ||
+          !['ac', 'dc'].includes(m.current) ||
+          (m.connector_type === 'type2') !== (m.current === 'ac') ||
+          (m.max_kw !== null &&
+            (typeof m.max_kw !== 'number' ||
+              !Number.isFinite(m.max_kw) ||
+              m.max_kw <= 0 ||
+              m.max_kw > 1000))
+        ) {
+          errors.push('Mapping không hợp lệ');
+          continue;
+        }
+        const key = m.connector_type + '/' + m.current;
+        if (seen.has(key)) errors.push('Mapping trùng khóa');
+        seen.add(key);
+        const cap = r[m.current === 'ac' ? 'max_ac_kw' : 'max_dc_kw'];
+        if (typeof cap === 'number' && typeof m.max_kw === 'number' && m.max_kw > cap)
+          errors.push('Mapping vượt giới hạn mẫu xe');
+      }
+    }
+  }
   if (extra.length) errors.push(`Trường lạ: ${extra.join(', ')}`);
   for (const k of REQUIRED_ON_CREATE) if (r[k] === undefined) errors.push(`Thiếu ${k}`);
   for (const k of FIELDS) {
@@ -271,6 +357,7 @@ const VEHICLE_DEFAULTS: Partial<Record<Field, unknown>> = {
   battery_capacity_kwh: null,
   rated_range_km: null,
   max_dc_kw: null,
+  max_ac_kw: null,
   spec_source_url: null,
   spec_source_note: null,
   is_active: true,
@@ -287,18 +374,34 @@ async function runVehicleImport(
   if (typeof rows === 'string')
     return { status: 400, body: { error: 'invalid_input', detail: rows } };
   return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT set_config('powerme.actor',${adminUserId},true)`);
     await tx.execute(sql`LOCK TABLE vehicle_models IN SHARE ROW EXCLUSIVE MODE`);
     const existing = new Map<string, Record<string, unknown>>(
       (
         await tx.execute<Record<string, unknown>>(
           sql`SELECT id::text AS id,brand,model_name,connector_type::text AS connector_type,
-                battery_capacity_kwh::float8 AS battery_capacity_kwh,rated_range_km,max_dc_kw::float8 AS max_dc_kw,
+                battery_capacity_kwh::float8 AS battery_capacity_kwh,rated_range_km,max_dc_kw::float8 AS max_dc_kw,max_ac_kw::float8 AS max_ac_kw,
                 is_active,spec_source,spec_source_url,spec_source_note FROM vehicle_models`,
         )
       ).rows.map((r) => [`${String(r['brand'])}\u0000${String(r['model_name'])}`, r] as const),
     );
+    const mappingRows = (
+      await tx.execute<{
+        vehicle_model_id: string;
+        connector_type: string;
+        current: string;
+        max_kw: number | null;
+      }>(
+        sql`SELECT vehicle_model_id::text,connector_type::text,current,max_kw::float8 AS max_kw FROM vehicle_model_connector_types ORDER BY connector_type,current`,
+      )
+    ).rows;
     const seen = new Map<string, number>();
-    const plan: { id?: string; values: Partial<Record<Field, unknown>>; action: string }[] = [];
+    const plan: {
+      id?: string;
+      values: Partial<Record<Field, unknown>>;
+      action: string;
+      mappings?: { connector_type: string; current: string; max_kw: number | null }[];
+    }[] = [];
     const results = rows.map((raw, i) => {
       const row = i + 1;
       const r =
@@ -323,9 +426,35 @@ async function runVehicleImport(
         const diff = cur
           ? FIELDS.filter((f) => f in full && JSON.stringify(full[f]) !== JSON.stringify(cur[f]))
           : [];
+        const mappings = r?.connector_mappings as
+          { connector_type: string; current: string; max_kw: number | null }[] | undefined;
+        if (mappings)
+          for (const m of mappings) {
+            const cap = Number({ ...cur, ...full }[m.current === 'ac' ? 'max_ac_kw' : 'max_dc_kw']);
+            if (cap > 0 && m.max_kw !== null && m.max_kw > cap)
+              errors.push('Mapping vượt giới hạn mẫu xe');
+          }
+        const previous = mappingRows
+          .filter((m) => m.vehicle_model_id === cur?.id)
+          .map(({ connector_type, current, max_kw }) => ({ connector_type, current, max_kw }));
+        const normalize = (ms: typeof previous) =>
+          JSON.stringify(
+            [...ms].sort((a, b) =>
+              (a.connector_type + '/' + a.current).localeCompare(
+                b.connector_type + '/' + b.current,
+              ),
+            ),
+          );
+        const mappingChanged =
+          mappings !== undefined && normalize(previous) !== normalize(mappings);
         if (!errors.length) {
-          action = !cur ? 'create' : diff.length ? 'update' : 'unchanged';
-          plan.push({ id: cur?.['id'] as string | undefined, values: full, action });
+          action = !cur ? 'create' : diff.length || mappingChanged ? 'update' : 'unchanged';
+          plan.push({
+            id: cur?.['id'] as string | undefined,
+            values: cur ? Object.fromEntries(diff.map((f) => [f, full[f]])) : full,
+            action,
+            mappings: mappingChanged ? mappings : undefined,
+          });
         }
       }
       return { row, key: label, action, errors };
@@ -355,19 +484,43 @@ async function runVehicleImport(
       const vals = cols.map((c) =>
         c === 'connector_type' ? sql`${p.values[c]}::connector_type` : sql`${p.values[c]}`,
       );
-      if (p.action === 'create')
-        await tx.execute(
+      if (p.action === 'create') {
+        const inserted = await tx.execute<{ id: string }>(
           sql`INSERT INTO vehicle_models(${sql.raw(cols.join(','))},specs_updated_at,specs_updated_by)
-              VALUES(${sql.join(vals, sql`,`)},now(),${adminUserId})`,
+              VALUES(${sql.join(vals, sql`,`)},now(),${adminUserId}) RETURNING id::text`,
         );
-      else
+        p.id = inserted.rows[0]!.id;
+      } else
         await tx.execute(
-          sql`UPDATE vehicle_models SET updated_at=now(),specs_updated_at=now(),${sql.join(
-            cols.map((c, i) => sql`${sql.raw(c)}=${vals[i]}`),
-            sql`,`,
-          )},specs_updated_by=${adminUserId}
+          sql`UPDATE vehicle_models SET updated_at=now(),specs_updated_at=now(),${
+            cols.length
+              ? sql.join(
+                  cols.map((c, i) => sql`${sql.raw(c)}=${vals[i]}`),
+                  sql`,`,
+                )
+              : sql`specs_updated_by=${adminUserId}`
+          }${cols.length ? sql`,specs_updated_by=${adminUserId}` : sql``}
               WHERE id=${p.id}`,
         );
+      if (p.mappings) {
+        const caps = (
+          await tx.execute<{ max_ac_kw: string | null; max_dc_kw: string | null }>(
+            sql`SELECT max_ac_kw,max_dc_kw FROM vehicle_models WHERE id=${p.id}`,
+          )
+        ).rows[0]!;
+        for (const m of p.mappings) {
+          const cap = Number(m.current === 'ac' ? caps.max_ac_kw : caps.max_dc_kw);
+          if (cap > 0 && m.max_kw !== null && m.max_kw > cap)
+            throw new InputError('Mapping vượt giới hạn mẫu xe');
+        }
+        await tx.execute(
+          sql`DELETE FROM vehicle_model_connector_types WHERE vehicle_model_id=${p.id} AND NOT ((connector_type::text||'/'||current)=ANY(${sql.param(p.mappings.map((m) => m.connector_type + '/' + m.current))}::text[]))`,
+        );
+        for (const m of p.mappings)
+          await tx.execute(
+            sql`INSERT INTO vehicle_model_connector_types(vehicle_model_id,connector_type,current,max_kw) VALUES(${p.id},${m.connector_type}::connector_type,${m.current},${m.max_kw}) ON CONFLICT(vehicle_model_id,connector_type,current) DO UPDATE SET max_kw=excluded.max_kw`,
+          );
+      }
     }
     logger.log(
       `vehicle models imported by admin ${adminUserId}: ${result.created} created, ${result.updated} updated`,

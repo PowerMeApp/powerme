@@ -1,3 +1,4 @@
+import { VehicleModelDetailPage } from '../pages/admin/VehicleModelDetailPage';
 /**
  * Routes = the states of Fig 10 (Operator Dashboard) and Fig 11 (Admin Console), numbered as SRS
  * Table 5. Each later slice adds its screen as a child of its area.
@@ -79,6 +80,7 @@ export const routes: RouteObject[] = [
       { path: 'sessions', element: <AdminSessionsPage /> }, // T151 Phiên sạc, sửa số tiền phiên
       { path: 'price-simulator', element: <AdminPriceSimulatorPage /> }, // T234 Giả lập giá
       { path: 'rfid-cards', element: <RfidCardsPage /> }, // 30
+      { path: 'vehicle-models/:id', element: <VehicleModelDetailPage /> },
       { path: 'vehicle-models', element: <VehicleModelsPage /> }, // QA-24
       { path: 'network', element: <NetworkMonitorPage /> }, // 31
       { path: 'billing', element: <BillingExceptionsPage /> }, // 32 (+ 33 sheets)

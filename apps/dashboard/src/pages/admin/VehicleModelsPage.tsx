@@ -1,3 +1,5 @@
+import { Link } from 'react-router';
+import { Pagination, TextInput, Select } from '@mantine/core';
 /**
  * Mẫu xe (QA-24, admin only): the vehicle model catalog drivers pick from, with each model's specs,
  * where they come from and the confidence the CSMS computes from source + completeness. "Thêm mẫu
@@ -42,13 +44,12 @@ function ModelRow({ m, onEdit }: { m: AdminVehicleModel; onEdit: () => void }) {
   return (
     <Table.Tr aria-label={`Mẫu xe ${name}`} data-tone={m.is_active ? undefined : 'muted'}>
       <Table.Td className="cell-title">
-        {name}{' '}
+        <Link to={`/admin/vehicle-models/${m.vehicle_model_id}`}>{name}</Link>{' '}
         {!m.is_active && (
           <StatusBadge tone="muted" size="sm">
             Đã ẩn
           </StatusBadge>
         )}
-        {m.is_vinfast && <div className="muted small">VinFast</div>}
       </Table.Td>
       <Table.Td>{CONNECTOR_LABEL[m.connector_type] ?? m.connector_type}</Table.Td>
       <Table.Td>{amount(m.battery_capacity_kwh)}</Table.Td>
@@ -84,7 +85,17 @@ function ModelRow({ m, onEdit }: { m: AdminVehicleModel; onEdit: () => void }) {
 }
 
 export function VehicleModelsPage() {
-  const { data, error, isLoading, refetch } = useAdminVehicleModelsQuery();
+  const [page, setPage] = useState(1),
+    [query, setQuery] = useState(''),
+    [active, setActive] = useState('');
+  const { data, error, isLoading, refetch } = useAdminVehicleModelsQuery(
+    new URLSearchParams({
+      page: String(page),
+      page_size: '20',
+      ...(query ? { q: query } : {}),
+      ...(active ? { is_active: active } : {}),
+    }).toString(),
+  );
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [note, setNote] = useState<Note>(null);
 
@@ -108,7 +119,7 @@ export function VehicleModelsPage() {
                 )
               }
             >
-              Xuất danh sách
+              Xuất trang hiện tại
             </Button>
             <Button
               variant="default"
@@ -132,6 +143,29 @@ export function VehicleModelsPage() {
           </Group>
         }
       />
+      <Group mb="md" align="end">
+        <TextInput
+          label="Tìm mẫu xe"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setPage(1);
+          }}
+        />
+        <Select
+          label="Hiển thị"
+          value={active}
+          onChange={(v) => {
+            setActive(v ?? '');
+            setPage(1);
+          }}
+          data={[
+            { value: '', label: 'Tất cả' },
+            { value: 'true', label: 'Đang hiển thị' },
+            { value: 'false', label: 'Đã ẩn' },
+          ]}
+        />
+      </Group>
       {note && <Notice tone={note.tone}>{note.text}</Notice>}
       {isLoading ? (
         <Loader size="sm" aria-label="Đang tải…" />
@@ -168,6 +202,18 @@ export function VehicleModelsPage() {
             ))}
           </Table.Tbody>
         </DataTable>
+      )}
+      {data && (
+        <Group justify="space-between" mt="md">
+          <span>
+            {data.total} mẫu xe · Trang {page}
+          </span>
+          <Pagination
+            value={page}
+            onChange={setPage}
+            total={Math.max(1, Math.ceil(data.total / 20))}
+          />
+        </Group>
       )}
       {dialog?.kind === 'import' && (
         <ImportDialog

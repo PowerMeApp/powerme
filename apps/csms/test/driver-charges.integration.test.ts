@@ -606,6 +606,8 @@ describeDb('BE-22 driver charges and credit over HTTP, real OCPP and dedicated P
   });
 
   it('runs start → poll → progress → stop → statement, scoped to the owner, with idempotent replays', async () => {
+    // T229: hiding only prevents selecting the model for a new vehicle.
+    await q('UPDATE vehicle_models SET is_active=false WHERE id=(SELECT vehicle_model_id FROM vehicles WHERE id=$1)',[vehicle]);
     // Start (D4): 202 ngay khi intent ghi bền và lệnh đã có kết quả.
     const started = await call('POST', '/charges', { key: 'start-main-0001', body: startBody() });
     expect(started.status).toBe(202);

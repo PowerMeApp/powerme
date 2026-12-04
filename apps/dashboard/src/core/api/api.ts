@@ -1,3 +1,4 @@
+import type { VehicleModelPage, VehicleModelStats, VehicleModelMapping } from '@powerme/shared';
 /**
  * RTK Query against the real CSMS operator API (PKG-2: core/api; D2, D17). Adds the Bearer token,
  * normalises errors to `ApiError`, and signs the user out when a protected call says the session
@@ -842,8 +843,8 @@ export const api = createApi({
       invalidatesTags: ['Billing', 'AdminSummary'],
     }),
     // QA-24: vehicle model catalog and where each spec comes from (all models, hidden ones too).
-    adminVehicleModels: b.query<{ items: AdminVehicleModel[] }, void>({
-      query: () => 'admin/v1/vehicle-models',
+    adminVehicleModels: b.query<VehicleModelPage<AdminVehicleModel>, string | void>({
+      query: (query) => 'admin/v1/vehicle-models' + (query ? '?' + query : ''),
       providesTags: ['VehicleModel'],
     }),
     createVehicleModel: b.mutation<AdminVehicleModel, VehicleModelInput>({
@@ -854,6 +855,37 @@ export const api = createApi({
       query: ({ id, ...body }) => ({
         url: `admin/v1/vehicle-models/${id}`,
         method: 'PATCH',
+        body,
+      }),
+      invalidatesTags: ['VehicleModel'],
+    }),
+    adminVehicleModelDetail: b.query<AdminVehicleModel, string>({
+      query: (id) => `admin/v1/vehicle-models/${id}`,
+      providesTags: ['VehicleModel'],
+    }),
+    adminVehicleModelRelated: b.query<
+      VehicleModelPage<Record<string, unknown>>,
+      { id: string; tab: string; query: string }
+    >({
+      query: ({ id, tab, query }) => `admin/v1/vehicle-models/${id}/${tab}?${query}`,
+      providesTags: ['VehicleModel'],
+    }),
+    adminVehicleModelStats: b.query<VehicleModelStats, { id: string; query: string }>({
+      query: ({ id, query }) => `admin/v1/vehicle-models/${id}/stats${query ? '?' + query : ''}`,
+      providesTags: ['VehicleModel'],
+    }),
+    vehicleModelMapping: b.mutation<
+      VehicleModelMapping | null,
+      {
+        id: string;
+        method: 'POST' | 'PATCH' | 'DELETE';
+        key?: string;
+        body?: Partial<VehicleModelMapping>;
+      }
+    >({
+      query: ({ id, method, key, body }) => ({
+        url: `admin/v1/vehicle-models/${id}/connector-types${key ? '/' + key : ''}`,
+        method,
         body,
       }),
       invalidatesTags: ['VehicleModel'],
@@ -950,6 +982,10 @@ export const {
   useGetAdminSessionQuery,
   useCorrectSessionCreditMutation,
   useAdminVehicleModelsQuery,
+  useAdminVehicleModelDetailQuery,
+  useAdminVehicleModelRelatedQuery,
+  useAdminVehicleModelStatsQuery,
+  useVehicleModelMappingMutation,
   useCreateVehicleModelMutation,
   useUpdateVehicleModelMutation,
 } = api;

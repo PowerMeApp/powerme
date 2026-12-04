@@ -149,6 +149,11 @@ export function VehicleModelDialog({
             <input {...a11y} {...register('max_dc_kw')} className="input" inputMode="decimal" />
           )}
         </Field>
+        <Field label="Công suất AC tối đa (kW)" error={errors.max_ac_kw?.message}>
+          {(a11y) => (
+            <input {...a11y} {...register('max_ac_kw')} className="input" inputMode="decimal" />
+          )}
+        </Field>
       </SimpleGrid>
       <Field label="Nguồn thông số" error={errors.spec_source?.message}>
         {(a11y) => (
@@ -187,9 +192,7 @@ export function VehicleModelDialog({
           />
         )}
       </Field>
-      <label className="field-check">
-        <input type="checkbox" {...register('is_vinfast')} /> Xe VinFast
-      </label>
+
       <label className="field-check">
         <input type="checkbox" {...register('is_active')} /> Hiện trong danh sách chọn xe
       </label>
