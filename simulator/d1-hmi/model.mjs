@@ -83,7 +83,72 @@ export const STATION_KW = 120;
  * Trống → trụ D1 gốc: DC 120 kW, hai súng chia đều, không trần riêng (hành vi trước QA-11).
  * Trụ AC không biết SoC của xe nên KHÔNG gửi measurand SoC (charge_points.reports_soc = false).
  */
+// Simulator input contract mirrors the backend connector policy (1–8 physical guns).
+export const MAX_CONNECTORS_PER_CP = 8;
+
+function objectSpec(raw) {
+  const fail = () => {
+    throw new Error('cấu hình trụ không hợp lệ');
+  };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return fail();
+  if (
+    !['ac', 'dc'].includes(raw.kind) ||
+    !Number.isFinite(raw.ratedKw) ||
+    raw.ratedKw <= 0 ||
+    raw.ratedKw > 9999 ||
+    !Array.isArray(raw.guns) ||
+    raw.guns.length < 1 ||
+    raw.guns.length > MAX_CONNECTORS_PER_CP
+  )
+    return fail();
+  const seen = new Set();
+  const guns = raw.guns.map((g) => {
+    if (
+      !g ||
+      typeof g !== 'object' ||
+      Array.isArray(g) ||
+      !Number.isInteger(g.id) ||
+      g.id < 1 ||
+      g.id > MAX_CONNECTORS_PER_CP ||
+      seen.has(g.id) ||
+      !(g.maxKw > 0) ||
+      (g.maxKw !== Infinity && (!Number.isFinite(g.maxKw) || g.maxKw > 9999))
+    )
+      return fail();
+    seen.add(g.id);
+    if (g.type !== undefined && !['ccs2', 'gbt', 'chademo', 'type2'].includes(g.type))
+      return fail();
+    const kind = g.type ? (g.type === 'type2' ? 'ac' : 'dc') : (g.kind ?? raw.kind);
+    if (
+      !['ac', 'dc'].includes(kind) ||
+      (g.kind !== undefined && g.kind !== kind) ||
+      (g.reportsSoc !== undefined && typeof g.reportsSoc !== 'boolean')
+    )
+      return fail();
+    return {
+      id: g.id,
+      maxKw: g.maxKw,
+      ...(g.type ? { type: g.type } : {}),
+      kind,
+      reportsSoc: kind === 'dc' && g.reportsSoc !== false,
+    };
+  });
+  return {
+    kind: raw.kind,
+    ratedKw: raw.ratedKw,
+    model: `${raw.kind.toUpperCase()}-${raw.ratedKw}`,
+    series: 'D1',
+    reportsSoc: guns.some((g) => g.reportsSoc),
+    guns,
+  };
+}
+
 export function parseSpec(raw) {
+  if (raw && typeof raw === 'object') {
+    const spec = objectSpec(raw);
+    return withModel(spec, raw.model, raw.series);
+  }
+  if (typeof raw === 'string' && raw.trim().startsWith('{')) return parseSpec(JSON.parse(raw));
   const text = String(raw ?? '').trim();
   if (!text)
     return {
@@ -98,15 +163,13 @@ export function parseSpec(raw) {
       ],
     };
   const m =
-    /^(ac|dc)(\d{1,4}(?:\.\d{1,2})?):(\d{1,4}(?:\.\d{1,2})?)(?:\/(\d{1,4}(?:\.\d{1,2})?))?$/i.exec(
+    /^(ac|dc)(\d{1,4}(?:\.\d{1,2})?):(\d{1,4}(?:\.\d{1,2})?(?:\/\d{1,4}(?:\.\d{1,2})?){0,7})$/i.exec(
       text,
     );
   if (!m) throw new Error(`cấu hình trụ không hợp lệ: "${text}" (vd. dc120:120/60, ac22:22)`);
   const kind = m[1].toLowerCase();
   const ratedKw = Number(m[2]);
-  const guns = [m[3], m[4]]
-    .filter((v) => v !== undefined)
-    .map((v, i) => ({ id: i + 1, maxKw: Number(v) }));
+  const guns = m[3].split('/').map((v, i) => ({ id: i + 1, maxKw: Number(v) }));
   if (!(ratedKw > 0) || guns.some((g) => !(g.maxKw > 0)))
     throw new Error(`công suất phải > 0: "${text}"`);
   return {

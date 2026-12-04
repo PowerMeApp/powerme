@@ -1,3 +1,4 @@
+import { gunLabel } from '../../features/chargePoints/connectorPolicy';
 import { useState } from 'react';
 import { Button, Card, Group, Select, TextInput, NumberInput, Text, Title } from '@mantine/core';
 import { useOperatorCommandMutation, useOperatorDriverLookupMutation } from '../../core/api/api';
@@ -126,7 +127,10 @@ export function StationControls({
             label="Chọn súng"
             value={gunId}
             onChange={selectGun}
-            data={guns.map((c) => ({ value: c.connector_id, label: 'Súng ' + c.connector_no }))}
+            data={guns.map((c) => ({
+              value: c.connector_id,
+              label: 'Súng ' + gunLabel(c.connector_no),
+            }))}
           />
           <NumberInput
             label="Điện năng mục tiêu (kWh)"
@@ -150,7 +154,7 @@ export function StationControls({
                       connector_id: Number(gun.connector_id),
                       energy_limit_wh: Math.round(Number(energy) * 1000),
                     },
-                    `Bắt đầu sạc ${energy} kWh ở súng ${gun.connector_no} cho ${vehicle.full_name} · ${vehicle.plate_number}? Hệ thống sẽ giữ tín dụng của tài xế.`,
+                    `Bắt đầu sạc ${energy} kWh ở súng ${gunLabel(gun.connector_no)} cho ${vehicle.full_name} · ${vehicle.plate_number}? Hệ thống sẽ giữ tín dụng của tài xế.`,
                   );
               }}
             >
@@ -163,7 +167,11 @@ export function StationControls({
                 prepare(
                   'stop',
                   { session_id: gun.active_session_id },
-                  'Dừng phiên ' + gun.active_session_id + ' ở súng ' + gun.connector_no + '?',
+                  'Dừng phiên ' +
+                    gun.active_session_id +
+                    ' ở súng ' +
+                    gunLabel(gun.connector_no) +
+                    '?',
                 )
               }
             >

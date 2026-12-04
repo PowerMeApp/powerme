@@ -372,3 +372,28 @@ WHERE u.id = la.driver_id
                 AND lt.transaction_type = 'earn' AND lt.points = 600);
 
 COMMIT;
+
+-- T235: fictional four-gun demonstration, not manufacturer specifications.
+DO $t235$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname='charge_point_models_connectors_check'
+             AND pg_get_constraintdef(oid) LIKE '%connector_count%') THEN
+    INSERT INTO charge_point_models(code,vendor,series,display_prefix,rated_power_kw,connector_type,
+      connector_count,min_voltage_v,max_voltage_v,max_current_a,connectors,specs)
+    VALUES ('DEMO-MIXED-4','PowerMe demo','D1','DEMO',120,'ccs2',4,150,1000,200,
+      '[{"no":1,"type":"ccs2","max_current_a":200},{"no":2,"type":"ccs2","max_current_a":200},
+        {"no":3,"type":"gbt","max_current_a":200},{"no":4,"type":"type2","max_current_a":32}]',
+      '{"Source":"Fictional demo; not manufacturer specifications"}') ON CONFLICT (code) DO NOTHING;
+    INSERT INTO charge_points(serial_number,display_code,site_id,model,model_id,rated_power_kw,
+      lifecycle,reports_soc,supports_reservation)
+    SELECT 'PM-DEMO-MIXED-4','PM-DEMO-HCM-0235',s.id,m.code,m.id,120,'in_service',true,true
+      FROM sites s CROSS JOIN charge_point_models m
+      WHERE s.site_code='HCM-DEMO-01' AND m.code='DEMO-MIXED-4'
+      ON CONFLICT (serial_number) DO NOTHING;
+    INSERT INTO connectors(charge_point_id,connector_no,connector_type,max_power_kw)
+    SELECT cp.id,g.no,g.kind::connector_type,g.kw FROM charge_points cp
+      CROSS JOIN (VALUES(1,'ccs2',60),(2,'ccs2',60),(3,'gbt',60),(4,'type2',22)) g(no,kind,kw)
+      WHERE cp.serial_number='PM-DEMO-MIXED-4'
+      ON CONFLICT (charge_point_id,connector_no) DO NOTHING;
+  END IF;
+END $t235$;

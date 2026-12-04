@@ -1,3 +1,4 @@
+import { MAX_CONNECTORS_PER_CP, isConnectorNo } from '../stations/connector-policy.js';
 /**
  * QA-13 — "Nối bằng simulator" ngay sau onboarding (màn 19), CHỈ khi môi trường có simulator:
  *   POST /api/operator/v1/charge-points/{id}/simulator   operator_staff   body {password}
@@ -68,7 +69,14 @@ const kw = (n: number) => String(Math.round(n * 100) / 100);
  * mọi súng type2 → AC, còn lại DC; súng không khai công suất → bằng công suất trụ.
  */
 export function simulatorSpec(ratedKw: number | null, connectors: ConnectorRow[]): string {
-  const sorted = [...connectors].sort((a, b) => a.connector_no - b.connector_no).slice(0, 2);
+  const sorted = [...connectors].sort((a, b) => a.connector_no - b.connector_no);
+  if (
+    !sorted.length ||
+    sorted.length > MAX_CONNECTORS_PER_CP ||
+    sorted.some((c) => !isConnectorNo(c.connector_no)) ||
+    new Set(sorted.map((c) => c.connector_no)).size !== sorted.length
+  )
+    throw new Error('invalid simulator connectors');
   const ac = sorted.length > 0 && sorted.every((c) => c.connector_type === 'type2');
   const gunMax = sorted.map((c) => (c.max_power_kw === null ? NaN : Number(c.max_power_kw)));
   const rated =
@@ -76,6 +84,23 @@ export function simulatorSpec(ratedKw: number | null, connectors: ConnectorRow[]
       ? ratedKw
       : Math.max(...gunMax.filter((n) => n > 0), 0) || (ac ? 22 : 120);
   const guns = gunMax.map((n) => kw(n > 0 ? Math.min(n, 9999) : rated));
+  const kinds = new Set(sorted.map((c) => c.connector_type));
+  if (
+    kinds.size > 1 ||
+    sorted.some((c) => !['ccs2', 'type2'].includes(c.connector_type)) ||
+    sorted.some((c, i) => c.connector_no !== i + 1)
+  )
+    return JSON.stringify({
+      kind: ac ? 'ac' : 'dc',
+      ratedKw: Number(kw(Math.min(rated, 9999))),
+      guns: sorted.map((c, i) => ({
+        id: c.connector_no,
+        type: c.connector_type,
+        maxKw: Number(guns[i]),
+        kind: c.connector_type === 'type2' ? 'ac' : 'dc',
+        reportsSoc: c.connector_type !== 'type2',
+      })),
+    });
   return `${ac ? 'ac' : 'dc'}${kw(Math.min(rated, 9999))}:${guns.join('/')}`;
 }
 
@@ -187,8 +212,11 @@ async function stationInfo(db: Db, chargePointId: string, row: StationRow): Prom
     row.rated_power_kw === null ? null : Number(row.rated_power_kw),
     connectors,
   );
-  const kind = spec.startsWith('ac') ? 'AC' : 'DC';
-  const rated = /^(?:ac|dc)([\d.]+):/.exec(spec)![1];
+  const jsonSpec = spec.startsWith('{')
+    ? (JSON.parse(spec) as { kind: string; ratedKw: number })
+    : null;
+  const kind = (jsonSpec?.kind ?? (spec.startsWith('ac') ? 'ac' : 'dc')).toUpperCase();
+  const rated = jsonSpec?.ratedKw ?? /^(?:ac|dc)([\d.]+):/.exec(spec)![1];
   const model = (
     await db.$client.query<{ code: string; series: string }>(
       `SELECT m.code,m.series FROM charge_points cp JOIN charge_point_models m ON m.id=cp.model_id

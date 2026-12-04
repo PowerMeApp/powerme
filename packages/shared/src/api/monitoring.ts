@@ -163,7 +163,7 @@ export interface OperatorSummary {
 
 /** QA-23 — PUT /api/operator/v1/charge-points/{id}/specs (operator_staff, staff_role = manager). */
 export interface ChargePointSpecsConnector {
-  connector_no: 1 | 2;
+  connector_no: number;
   connector_type: ConnectorType;
   /** null = không rõ (dùng kW trụ). */
   max_power_kw: number | null;

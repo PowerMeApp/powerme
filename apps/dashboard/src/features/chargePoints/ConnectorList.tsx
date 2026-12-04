@@ -1,3 +1,4 @@
+import { gunLabel } from './connectorPolicy';
 /**
  * The connectors (súng) of one charge point: raw OCPP status (D21), Offline overriding it (D20),
  * error code when Faulted, "possibly out of date" when stale (D22, BR-P39), the session charging.
@@ -14,7 +15,7 @@ export function ConnectorList({ cp }: { cp: OperatorChargePoint }) {
     <ul className="connector-list">
       {cp.connectors.map((c) => (
         <li key={c.connector_id}>
-          <span className="muted small">Súng {c.connector_no}</span>
+          <span className="muted small">Súng {gunLabel(c.connector_no)}</span>
           <StatusBadge tone={connectorTone(c)} title={c.status}>
             {c.status_quality === 'offline' ? 'Mất kết nối' : statusLabel(c.status)}
             {c.status === 'Faulted' && c.error_code ? ` · ${c.error_code}` : ''}

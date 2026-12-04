@@ -84,10 +84,10 @@ export function createStation(options = {}) {
     throw new Error(
       `OFFLINE_AUTH không hợp lệ: "${opt.offlineAuth}" (normal | rejected | notsupported)`,
     );
-  const spec = opt.spec && typeof opt.spec === 'object' ? opt.spec : parseSpec(opt.spec);
+  const spec = parseSpec(opt.spec);
   /** SoC chỉ trụ DC biết (giao tiếp với BMS xe); trụ AC hiện/gửi null. */
   const socOut = (c) =>
-    !spec.reportsSoc || c.vehicleSoc == null ? null : Math.round(c.vehicleSoc * 10) / 10;
+    !c.reportsSoc || c.vehicleSoc == null ? null : Math.round(c.vehicleSoc * 10) / 10;
   const events = new EventEmitter();
   const log = [];
   const timeline = [];
@@ -196,7 +196,18 @@ export function createStation(options = {}) {
     journeys: [], // tối đa 2: [phiên trước, phiên hiện tại]
     last: { kw: 0, v: 0, a: 0 },
   });
-  const conns = new Map(spec.guns.map((g) => [g.id, { ...mkConn(g.id), maxKw: g.maxKw }]));
+  const conns = new Map(
+    spec.guns.map((g) => [
+      g.id,
+      {
+        ...mkConn(g.id),
+        maxKw: g.maxKw,
+        type: g.type ?? (spec.kind === 'ac' ? 'type2' : 'ccs2'),
+        kind: g.kind ?? spec.kind,
+        reportsSoc: (g.kind ?? spec.kind) === 'dc' && (g.reportsSoc ?? spec.reportsSoc),
+      },
+    ]),
+  );
 
   // ── Mạng ──────────────────────────────────────────────────────────────────
   const net = {
@@ -595,13 +606,13 @@ export function createStation(options = {}) {
       const tx = c.tx;
       // Công suất trụ chia đều cho súng đang sạc, không vượt trần của súng (connectors.max_power_kw)
       // và profile Smart Charging. AC: bộ sạc trên xe nhận công suất cố định (không giảm theo SoC).
-      const dc = spec.kind === 'dc';
+      const dc = c.kind === 'dc';
       const kw = Math.min(
         (spec.ratedKw / active.length) * (dc ? taper(c.vehicleSoc) : 1),
         c.maxKw,
         profileCapKw(c),
       );
-      const v = dc ? 350 + c.vehicleSoc * 0.7 : spec.ratedKw > 7.4 ? 400 : 230;
+      const v = dc ? 350 + c.vehicleSoc * 0.7 : Math.min(c.maxKw, spec.ratedKw) > 7.4 ? 400 : 230;
       const dWh = (kw * 1000 * dtSim) / 3600;
       tx.whF += dWh;
       c.vehicleSoc = Math.min(100, c.vehicleSoc + (dWh / (BATTERY_KWH * 1000)) * 100);
@@ -633,7 +644,7 @@ export function createStation(options = {}) {
             sampledValue: [
               { value: String(reg), measurand: 'Energy.Active.Import.Register', unit: 'Wh' },
               // Trụ AC không biết SoC của xe (reports_soc = false ở CSMS).
-              ...(spec.reportsSoc
+              ...(c.reportsSoc
                 ? [{ value: String(Math.round(c.vehicleSoc)), measurand: 'SoC', unit: 'Percent' }]
                 : []),
               {
@@ -676,7 +687,7 @@ export function createStation(options = {}) {
    * không hỗ trợ (CSMS khác) → bỏ qua, không ảnh hưởng phiên.
    */
   function sendEvInfo(c, tx) {
-    if (!opt.evInfo || spec.kind !== 'dc' || c.vehicleSoc == null) return;
+    if (!opt.evInfo || c.kind !== 'dc' || !c.reportsSoc || c.vehicleSoc == null) return;
     const data = evChargingNeeds(c.id, c.vehicleSoc, simIso(), opt.ev);
     emit(
       'DataTransfer',
@@ -890,8 +901,11 @@ export function createStation(options = {}) {
         (type === 'time' && elapsed >= value * 60) || (type === 'kwh' && tx.wh >= value * 1000);
     }
     return {
+      type: c.type,
+      kind: c.kind,
+      reportsSoc: c.reportsSoc,
       id: c.id,
-      label: c.id === 1 ? 'A' : 'B',
+      label: String.fromCharCode(64 + c.id),
       status: c.status,
       errorCode: c.errorCode,
       plugged: c.plugged,

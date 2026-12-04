@@ -1,3 +1,4 @@
+import { gunLabel } from '../chargePoints/connectorPolicy';
 /**
  * "Phiên sạc" (admin, T151): read-only session detail in a side sheet, the list of corrections and
  * the "Sửa số tiền phiên" form. The form gets one Idempotency-Key when it opens; a double click or a
@@ -39,7 +40,7 @@ function Info({ s }: { s: AdminSessionDetail }) {
         '—'
       ),
     ],
-    ['Trạm / trụ', `${s.site_name ?? '—'} · ${s.serial_number} súng ${s.connector_no}`],
+    ['Trạm / trụ', `${s.site_name ?? '—'} · ${s.serial_number} súng ${gunLabel(s.connector_no)}`],
     ['Bắt đầu – kết thúc', `${when(s.started_at)} – ${when(s.ended_at)}`],
     ['Điện năng', kwh(s.energy_wh)],
     ['Thanh toán', PAYMENT_MODE[s.payment_mode] ?? s.payment_mode],

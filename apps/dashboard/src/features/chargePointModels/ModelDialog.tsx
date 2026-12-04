@@ -1,6 +1,6 @@
 /**
  * Create or edit one charge point model (T173). React Hook Form + Zod (D43): errors in red under each
- * field. Guns are 1–2 rows of type + current. A model that charge points already use only changes
+ * field. Guns are 1–8 rows of type + current. A model that charge points already use only changes
  * "Hiện khi đăng ký trụ" and the extras; the other fields are read-only, as the CSMS enforces.
  * Editing sends only the fields that changed; nothing changed = just close.
  */
@@ -15,6 +15,7 @@ import {
   useUpdateChargePointModelMutation,
   type ApiError,
 } from '../../core/api/api';
+import { gunLabel, MAX_CONNECTORS_PER_CP } from '../chargePoints/connectorPolicy';
 import { CONNECTOR_TYPES } from '../chargePoints/onboardSchema';
 import { CONNECTOR_LABEL } from '../vehicleModels/format';
 import { modelError } from './format';
@@ -160,7 +161,7 @@ export function ModelDialog({
         <legend>Súng sạc</legend>
         {guns.fields.map((g, i) => (
           <SimpleGrid key={g.id} cols={{ base: 1, sm: 2 }} spacing="md">
-            <Field label={`Súng ${i + 1}: loại đầu nối`}>
+            <Field label={`Súng ${gunLabel(i + 1)}: loại đầu nối`}>
               {(a11y) => (
                 <select {...a11y} {...register(`guns.${i}.type`)} className="input">
                   {CONNECTOR_TYPES.map((t) => (
@@ -172,7 +173,7 @@ export function ModelDialog({
               )}
             </Field>
             <Field
-              label={`Súng ${i + 1}: dòng tối đa (A)`}
+              label={`Súng ${gunLabel(i + 1)}: dòng tối đa (A)`}
               error={errors.guns?.[i]?.max_current_a?.message}
             >
               {(a11y) => (
@@ -188,23 +189,24 @@ export function ModelDialog({
         ))}
         {!locked && (
           <Group gap="sm">
-            {guns.fields.length < 2 ? (
+            {guns.fields.length < MAX_CONNECTORS_PER_CP && (
               <Button
                 type="button"
                 size="compact-sm"
                 variant="default"
                 onClick={() => guns.append({ type: 'ccs2', max_current_a: '' })}
               >
-                Thêm súng 2
+                Thêm súng {gunLabel(guns.fields.length + 1)}
               </Button>
-            ) : (
+            )}
+            {guns.fields.length > 1 && (
               <Button
                 type="button"
                 size="compact-sm"
                 variant="default"
-                onClick={() => guns.remove(1)}
+                onClick={() => guns.remove(guns.fields.length - 1)}
               >
-                Bỏ súng 2
+                Bỏ súng {gunLabel(guns.fields.length)}
               </Button>
             )}
           </Group>

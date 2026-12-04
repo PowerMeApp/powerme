@@ -1,3 +1,4 @@
+import { gunLabel } from '../../features/chargePoints/connectorPolicy';
 /**
  * "Phiên sạc" (admin, T151): search sessions by session id or driver email, open one read-only in a
  * side sheet and, when a csms_billed session was charged wrongly, give money back with a
@@ -27,7 +28,7 @@ function SessionRow({ s, onOpen }: { s: AdminSessionItem; onOpen: () => void }) 
       <Table.Td>
         {s.site_name ?? dash}
         <div className="muted small">
-          {s.serial_number} · súng {s.connector_no}
+          {s.serial_number} · súng {gunLabel(s.connector_no)}
         </div>
       </Table.Td>
       <Table.Td className="nowrap">{when(s.started_at)}</Table.Td>

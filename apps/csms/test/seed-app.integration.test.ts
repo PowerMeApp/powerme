@@ -344,9 +344,16 @@ describeDb('Seed app và lịch sử tài xế (BE-27, T232)', () => {
       'HCM-APP-Q3-01',
       'HCM-APP-TD-01',
       'HCM-APP-TD-02',
+      'HCM-DEMO-01',
     ]);
     const mini = (await search(DS03, '51K-903.02')).items.map((s) => s.site_code).sort();
-    expect(mini).toEqual(['HCM-APP-Q1-01', 'HCM-APP-Q10-01', 'HCM-APP-TD-01', 'HCM-APP-TD-02']);
+    expect(mini).toEqual([
+      'HCM-APP-Q1-01',
+      'HCM-APP-Q10-01',
+      'HCM-APP-TD-01',
+      'HCM-APP-TD-02',
+      'HCM-DEMO-01',
+    ]);
   });
 
   it('BE-30: tài xế mẫu có số điện thoại E.164 khác nhau (cả hai tài xế demo của seed.sql)', async () => {

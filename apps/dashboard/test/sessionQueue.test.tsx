@@ -88,7 +88,7 @@ describe('Phiên cần xử lý (màn 23)', () => {
     // Top-level page: no breadcrumb; Vietnamese names.
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
     expect(screen.getByRole('columnheader', { name: 'Trụ sạc · trạm sạc' })).toBeInTheDocument();
-    expect(row.getByText(/Súng 1/)).toBeInTheDocument();
+    expect(row.getByText(/Súng A/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Phiên cần xử lý' })).toHaveAttribute(
       'href',
       '/operator/sessions',

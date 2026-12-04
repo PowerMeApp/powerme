@@ -1,3 +1,4 @@
+import { gunLabel } from '../../features/chargePoints/connectorPolicy';
 import { StationControls } from './StationControls';
 import { RfidProtection } from '../../components/RfidProtection';
 /**
@@ -247,7 +248,7 @@ export function ChargePointDetailPage() {
               <Card
                 key={c.connector_id}
                 component="section"
-                aria-label={`Súng ${c.connector_no}`}
+                aria-label={`Súng ${gunLabel(c.connector_no)}`}
                 className="tile"
                 data-tone={
                   tone === 'critical' ? 'critical' : tone === 'major' ? 'major' : undefined
@@ -256,7 +257,7 @@ export function ChargePointDetailPage() {
                 <Group gap="xs" className="tile-head">
                   <IconBolt size={18} aria-hidden="true" />
                   <Title order={2} className="tile-title">
-                    Súng {c.connector_no}
+                    Súng {gunLabel(c.connector_no)}
                   </Title>
                 </Group>
                 <div>
@@ -321,7 +322,7 @@ export function ChargePointDetailPage() {
                   .map((r) => (
                     <Table.Tr key={r.connector_no ?? 'all'}>
                       <Table.Td>
-                        {r.connector_no === null ? 'Toàn trụ' : `Súng ${r.connector_no}`}
+                        {r.connector_no === null ? 'Toàn trụ' : `Súng ${gunLabel(r.connector_no)}`}
                       </Table.Td>
                       <Table.Td>{pct(r.uptime_pct)}</Table.Td>
                       <Table.Td>{pct(r.utilisation_pct)}</Table.Td>
@@ -362,7 +363,9 @@ export function ChargePointDetailPage() {
                     <Table.Td className="cell-title">
                       <span title={cmd.action}>{COMMAND_ACTION[cmd.action] ?? cmd.action}</span>
                     </Table.Td>
-                    <Table.Td>{cmd.connector_no ? `Súng ${cmd.connector_no}` : 'Cả trụ'}</Table.Td>
+                    <Table.Td>
+                      {cmd.connector_no ? `Súng ${gunLabel(cmd.connector_no)}` : 'Cả trụ'}
+                    </Table.Td>
                     <Table.Td>
                       <StatusBadge tone={tone}>{label}</StatusBadge>
                     </Table.Td>

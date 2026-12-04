@@ -1616,3 +1616,11 @@ Import nhận `connector_mappings` (mảng JSON); bỏ cột giữ mapping cũ, 
 Trạm tương thích dùng T220: site active, trụ in_service, cổng operative và đúng loại súng/dòng điện. Không bảo đảm cổng đang trống. Xe đang dùng trả ID, biển số, mặc định/ngày gỡ; không mở rộng email/số điện thoại. Che dữ liệu theo T236 khi task đó hoàn tất.
 Thống kê lọc theo giờ bắt đầu phiên: kWh trung bình trên mẫu có công tơ và thời lượng hợp lệ; công suất = tổng kWh / tổng giờ, không phải công suất tức thời. Thiếu mẫu trả null.
 Migration 0048 thêm lịch sử append-only; thay đổi và event cùng transaction, no-op không tạo event. Không dựng lại lịch sử trước migration.
+
+## T235 — nhiều súng trên một trụ (API 0.25.0)
+
+API hỗ trợ 1–8 súng (A–H), model chuẩn hoá số súng theo vị trí 1..count và không nhận 0/9.
+Số súng của trụ tự do có thể không liên tiếp: QR và gateway tra đúng connector_no hiện có.
+Connector 0 giữ nghĩa toàn trụ của OCPP, không phải súng hay mã QR. T220/T227, phạm vi trạm,
+phân quyền, trạng thái vận hành và bảo vệ phiên giữ nguyên. Không thêm đường dẫn API.
+Mobile T230 vẫn cần mở regex QR từ 1/2 sang 1..8; T235 này không xác nhận sạc gun 3 trên điện thoại.

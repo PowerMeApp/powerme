@@ -1,3 +1,4 @@
+import { gunLabel } from '../../features/chargePoints/connectorPolicy';
 /**
  * Screen 23 — Unattributed Sessions (UC-OPS-05, F-12, WF-03; FE-12). Two queues of the signed-in
  * staff's Operator, from GET /api/operator/v1/sessions:
@@ -240,7 +241,7 @@ function DecisionDialog({
       onConfirm={() => void submit()}
     >
       <p className="muted small">
-        {s.site_name} · {s.charge_point_serial} · Súng {s.connector_no} · {s.id_tag} ·{' '}
+        {s.site_name} · {s.charge_point_serial} · Súng {gunLabel(s.connector_no)} · {s.id_tag} ·{' '}
         {kwh(s.energy_wh)}
       </p>
       <p>
@@ -332,7 +333,8 @@ function UnattributedRow({
           {s.charge_point_serial}
         </Link>
         <div className="muted small">
-          Súng {s.connector_no} · <Link to={`/operator/stations/${s.site_id}`}>{s.site_name}</Link>
+          Súng {gunLabel(s.connector_no)} ·{' '}
+          <Link to={`/operator/stations/${s.site_id}`}>{s.site_name}</Link>
         </div>
         {s.delivered_offline && (
           <div>
@@ -385,7 +387,8 @@ function ReviewRow({ s, onDecide }: { s: ReviewSession; onDecide: (d: Decision) 
           {s.charge_point_serial}
         </Link>
         <div className="muted small">
-          Súng {s.connector_no} · <Link to={`/operator/stations/${s.site_id}`}>{s.site_name}</Link>
+          Súng {gunLabel(s.connector_no)} ·{' '}
+          <Link to={`/operator/stations/${s.site_id}`}>{s.site_name}</Link>
         </div>
       </Table.Td>
       <Table.Td>

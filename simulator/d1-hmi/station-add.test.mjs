@@ -1,3 +1,5 @@
+import { Script } from 'node:vm';
+import { JSDOM } from 'jsdom';
 // QA-12 — thêm trụ ĐÃ onboard từ trang tổng: dán tên đăng nhập + mật khẩu → trụ nối CSMS bằng Basic
 // Auth, lưu file (0600) để khởi động lại vẫn nối, gỡ được; chặn dữ liệu sai và yêu cầu khác origin.
 import test from 'node:test';
@@ -193,3 +195,80 @@ test('sai mật khẩu: trụ vẫn được thêm nhưng ở OFFLINE (CSMS tr�
     false,
   );
 });
+
+for (const n of [4, 8])
+  test(`T235 mixed ${n}-gun config survives API add/restart and renders every HMI control`, async (t) => {
+    const csms = await fakeCsms();
+    const dir = mkdtempSync(path.join(tmpdir(), 't235-add-'));
+    const file = path.join(dir, 'added.json');
+    let hmi = await startHmi(csms.url, file);
+    t.after(async () => {
+      await hmi.stop();
+      await csms.server.close({ force: true });
+    });
+    const guns = Array.from({ length: n }, (_, i) => ({
+      id: i + 1,
+      type: i === 3 ? 'type2' : i === 2 ? 'gbt' : 'ccs2',
+      maxKw: i === 3 ? 22 : 60,
+    }));
+    const body = {
+      username: 'DEMO01',
+      password: PW,
+      code: 'PM-T235-DEMO',
+      spec: { kind: 'dc', ratedKw: 240, guns },
+    };
+    for (const bad of [[], [...guns, guns[0]], [{ id: 0, maxKw: 60 }], [{ id: 9, maxKw: 60 }]])
+      assert.equal(
+        (await post(hmi.base, '/api/stations', { ...body, spec: { ...body.spec, guns: bad } }))
+          .status,
+        400,
+      );
+    assert.equal((await post(hmi.base, '/api/stations', body)).status, 201);
+    await waitOnline(hmi.base, 'DEMO01');
+    await hmi.stop();
+    hmi = await startHmi(csms.url, file);
+    await waitOnline(hmi.base, 'DEMO01');
+    const state = await (await fetch(hmi.base + '/api/DEMO01/state')).json();
+    assert.equal(state.connectors.length, n);
+    assert.equal(state.connectors[3].type, 'type2');
+    assert.equal(state.connectors[3].reportsSoc, false);
+    assert.equal(state.connectors[2].type, 'gbt');
+    const html = await (await fetch(hmi.base + '/tru/DEMO01')).text();
+    const dom = new JSDOM(html, {
+      url: hmi.base + '/tru/DEMO01?3d=off',
+      runScripts: 'outside-only',
+      pretendToBeVisual: true,
+    });
+    t.after(() => dom.window.close());
+    const events = {};
+    const errors = [];
+    dom.window.console.error = (...args) => errors.push(args.join(' '));
+    dom.window.EventSource = class {
+      addEventListener(name, fn) {
+        events[name] = fn;
+      }
+    };
+    dom.window.matchMedia = () => ({ matches: false });
+    dom.window.fetch = (url, options) => fetch(new URL(url, dom.window.location), options);
+    for (const name of ['rfid-reader.js', 'tru-sac.js'])
+      new Script(readFileSync(new URL('./public/' + name, import.meta.url), 'utf8')).runInContext(
+        dom.getInternalVMContext(),
+      );
+    for (const script of dom.window.document.querySelectorAll('script:not([src])'))
+      if (script.type !== 'importmap')
+        new Script(script.textContent).runInContext(dom.getInternalVMContext());
+    events.state({ data: JSON.stringify(state) });
+    assert.equal(dom.window.document.querySelectorAll('main > section[id^="gun"]').length, n);
+    assert.equal(dom.window.document.querySelectorAll('#phien .jr').length, n);
+    assert.equal(dom.window.document.querySelectorAll('#trGuns .trg').length, n);
+    assert.ok(
+      dom.window.document
+        .querySelector(`#gun${n}`)
+        .textContent.includes(`Súng ${String.fromCharCode(64 + n)}`),
+    );
+    assert.ok(
+      dom.window.document.querySelector(`#gun${n} input[data-f="reader"]`) ||
+        dom.window.document.querySelector(`#gun${n} input`),
+    );
+    assert.deepEqual(errors, []);
+  });

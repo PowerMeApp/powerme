@@ -7,7 +7,7 @@ import { MODEL_COLUMNS, modelRowOf } from '../src/features/chargePointModels/imp
 import { vehicleRowOf } from '../src/features/vehicleModels/importSpec';
 import { project, unproject } from '../src/features/sites/SiteLocationPicker';
 
-const HEAD = MODEL_COLUMNS.join('\t');
+const HEAD = MODEL_COLUMNS.filter((h) => !/^gun[3-8]_/.test(h)).join('\t');
 const EUG =
   'RHDC200K-YJ-EUG\tRuihua\tYJ-EU\tYJ\t200\t200\t1000\tCCS2\t200\tGB/T\t250\ttrue\tCấp bảo vệ: IP55';
 const L7 = 'RHAC7K-L7-EU\tRuihua\tL7-EU\tL7\t7\t200\t250\tType 2\t32\t\t\ttrue\t';
