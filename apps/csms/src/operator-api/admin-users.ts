@@ -3,7 +3,8 @@
  * behind RolesGuard `admin`: user accounts as `UserAccountPage`. Built now for the driver picker of
  * screen 30 (RFID Cards: `?role=driver&account_status=active&q=…`); the other routes of §3.8
  * (create, update, role, lock / unlock) stay planned (Trí).
- * Filters (all optional, each at most once, others → 400): `role`, `account_status`,
+ * Filters (all optional, each at most once, others → 400): `role` (T228: also `staff_all`),
+ * `account_status`,
  * `operator_id` (staff of that Operator), `q` (2–100 characters: email or name contains it,
  * case-insensitive, `%` `_` `\` literal — or, added for T161, the phone number equals it after
  * BE-30 normalisation), `page`, `page_size` (1–100, default 50). Newest account first.
@@ -15,7 +16,8 @@ import { AuthError } from '../users/auth.js';
 import { DEFAULT_PAGE_SIZE, intParam, MAX_PAGE, MAX_PAGE_SIZE } from './operator-faults.js';
 
 const KEYS = ['role', 'account_status', 'operator_id', 'q', 'page', 'page_size'];
-const ROLES = ['driver', 'operator_staff', 'admin'];
+/** T228: `staff_all` = operator_staff or admin (the staff screen, no drivers). */
+const ROLES = ['driver', 'operator_staff', 'admin', 'staff_all'];
 const STATUSES = ['active', 'suspended', 'closed'];
 
 export interface UserSearch {
@@ -76,7 +78,8 @@ export async function searchUsers(db: Db, s: UserSearch) {
     s.q === null ? null : normalizePhoneNumber(s.q),
   ];
   const where = `${USER_FROM}
-    WHERE ($1::text IS NULL OR u.role::text=$1)
+    WHERE ($1::text IS NULL OR u.role::text=$1
+           OR ($1='staff_all' AND u.role IN ('operator_staff','admin')))
       AND ($2::text IS NULL OR u.account_status::text=$2)
       AND ($3::bigint IS NULL OR os.operator_id=$3)
       AND ($4::text IS NULL OR u.full_name ILIKE $4 ESCAPE E'\\\\' OR u.email ILIKE $4 ESCAPE E'\\\\'

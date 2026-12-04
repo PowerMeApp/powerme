@@ -190,6 +190,7 @@ export class SessionsService {
           duration_minutes: string | null;
           amount_limit_vnd: string | null;
           session_id: string | null;
+          reservation_id: string | null;
           state: string;
           connector_released_at: Date | null;
         }>(sql`SELECT i.* FROM driver_charge_intents i JOIN remote_commands r ON r.id=i.command_id
@@ -342,6 +343,17 @@ export class SessionsService {
         }
       }
       if (appStart) {
+        if (appStart.reservation_id) {
+          // A duplicate claim must not discard a physical session. Only the first verified link wins.
+          const claim = (
+            await tx.execute(sql`SELECT id FROM reservations WHERE id=${appStart.reservation_id}
+            AND driver_id=${appStart.driver_id} AND connector_id=${connector.id} AND vehicle_id=${appStart.vehicle_id}
+            AND status='fulfilled' FOR UPDATE`)
+          ).rows[0];
+          if (claim)
+            await tx.execute(sql`UPDATE sessions SET reservation_id=${appStart.reservation_id},updated_at=now()
+            WHERE id=${created.id} AND NOT EXISTS(SELECT 1 FROM sessions WHERE reservation_id=${appStart.reservation_id})`);
+        }
         // WP3: late restoration serializes with RFID holds and refunds; physical evidence always persists.
         await tx.execute(
           sql`SELECT id FROM credit_accounts WHERE driver_id=${appStart.driver_id} FOR UPDATE`,

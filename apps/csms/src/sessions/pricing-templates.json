@@ -1,0 +1,450 @@
+{
+  "fx": {
+    "as_of": "2026-12-03",
+    "CNY": 3850,
+    "USD": 25900,
+    "EUR": 29000,
+    "note": "Tỷ giá tham khảo (làm tròn từ giá bán Vietcombank giữa tháng 11/2026), cố định, không cập nhật"
+  },
+  "templates": [
+    {
+      "id": "vn-3-khung",
+      "name": "VN — giá điện trạm sạc 3 khung (hạ áp)",
+      "region": "VN",
+      "source": "https://24hmoney.vn/news/gia-dien-rieng-voi-tram-tru-sac-xe-dien-cao-nhat-gan-4-300-dong-kwh-c25a2581854",
+      "note": "Tham khảo: biểu giá trạm sạc theo QĐ 14/2025/QĐ-TTg, cấp hạ áp, chưa VAT; có thể đã điều chỉnh. Giờ cao điểm thực tế áp thứ Hai–thứ Bảy, ở đây đơn giản hoá thành thứ Hai–thứ Sáu",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "bands": [
+        {
+          "label": "Thấp điểm",
+          "start": "22:00",
+          "end": "04:00",
+          "price_per_kwh_vnd": 1653,
+          "days": "all"
+        },
+        {
+          "label": "Bình thường",
+          "start": "04:00",
+          "end": "09:30",
+          "price_per_kwh_vnd": 2755,
+          "days": "weekday"
+        },
+        {
+          "label": "Cao điểm",
+          "start": "09:30",
+          "end": "11:30",
+          "price_per_kwh_vnd": 4298,
+          "days": "weekday"
+        },
+        {
+          "label": "Bình thường",
+          "start": "11:30",
+          "end": "17:00",
+          "price_per_kwh_vnd": 2755,
+          "days": "weekday"
+        },
+        {
+          "label": "Cao điểm",
+          "start": "17:00",
+          "end": "20:00",
+          "price_per_kwh_vnd": 4298,
+          "days": "weekday"
+        },
+        {
+          "label": "Bình thường",
+          "start": "20:00",
+          "end": "22:00",
+          "price_per_kwh_vnd": 2755,
+          "days": "weekday"
+        },
+        {
+          "label": "Bình thường",
+          "start": "04:00",
+          "end": "22:00",
+          "price_per_kwh_vnd": 2755,
+          "days": "weekend"
+        }
+      ]
+    },
+    {
+      "id": "vn-dong-gia",
+      "name": "VN — đồng giá trạm sạc công cộng",
+      "region": "VN",
+      "source": "https://news.tuoitre.vn/vietnams-ev-charging-boom-creates-dynamic-pricing-maze-103260722143451717.htm",
+      "note": "Ước lượng tham khảo: mức đồng giá 3.858 đ/kWh được báo chí nêu cho mạng sạc lớn nhất VN",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "bands": [
+        {
+          "label": "Đồng giá",
+          "start": "00:00",
+          "end": "24:00",
+          "price_per_kwh_vnd": 3858,
+          "days": "all"
+        }
+      ]
+    },
+    {
+      "id": "cn-2-khung",
+      "name": "TQ — 2 khung peak / valley",
+      "region": "CN",
+      "source": "https://autonews.gasgoo.com/articles/market-industry/4440-public-charging-piles-in-beijing-will-apply-tou-tariff-scheme-40007856",
+      "note": "Ước lượng tham khảo: giá điện 峰/谷 dân dụng phổ biến (0,617 / 0,307 CNY) cộng phí dịch vụ sạc 0,8 CNY/kWh như ở Bắc Kinh",
+      "timezone": "Asia/Shanghai",
+      "bands": [
+        {
+          "label": "Valley",
+          "start": "22:00",
+          "end": "06:00",
+          "price_per_kwh_vnd": 4262,
+          "original": "1,107 CNY/kWh",
+          "days": "all"
+        },
+        {
+          "label": "Peak",
+          "start": "06:00",
+          "end": "22:00",
+          "price_per_kwh_vnd": 5455,
+          "original": "1,417 CNY/kWh",
+          "days": "all"
+        }
+      ]
+    },
+    {
+      "id": "cn-4-khung",
+      "name": "TQ — 4 khung 尖峰 / 高峰 / 平段 / 低谷",
+      "region": "CN",
+      "source": "https://autonews.gasgoo.com/articles/market-industry/4440-public-charging-piles-in-beijing-will-apply-tou-tariff-scheme-40007856",
+      "note": "Ước lượng tham khảo: giá peak / flat / valley của trụ State Grid Bắc Kinh (1,0044 / 0,6950 / 0,3946 CNY) + phí dịch vụ 0,8 CNY; 尖峰 = peak +20% lúc 19:00–21:00 như quy định mùa đông ở An Huy (en.solarbe.com/news/50015954); khung giờ theo bảng của Hải Nam",
+      "timezone": "Asia/Shanghai",
+      "bands": [
+        {
+          "label": "低谷 Valley",
+          "start": "23:00",
+          "end": "07:00",
+          "price_per_kwh_vnd": 4599,
+          "original": "1,1946 CNY/kWh",
+          "days": "all"
+        },
+        {
+          "label": "平段 Flat",
+          "start": "07:00",
+          "end": "10:00",
+          "price_per_kwh_vnd": 5756,
+          "original": "1,4950 CNY/kWh",
+          "days": "all"
+        },
+        {
+          "label": "高峰 Peak",
+          "start": "10:00",
+          "end": "12:00",
+          "price_per_kwh_vnd": 6947,
+          "original": "1,8044 CNY/kWh",
+          "days": "all"
+        },
+        {
+          "label": "平段 Flat",
+          "start": "12:00",
+          "end": "16:00",
+          "price_per_kwh_vnd": 5756,
+          "original": "1,4950 CNY/kWh",
+          "days": "all"
+        },
+        {
+          "label": "高峰 Peak",
+          "start": "16:00",
+          "end": "19:00",
+          "price_per_kwh_vnd": 6947,
+          "original": "1,8044 CNY/kWh",
+          "days": "all"
+        },
+        {
+          "label": "尖峰 Critical peak",
+          "start": "19:00",
+          "end": "21:00",
+          "price_per_kwh_vnd": 7720,
+          "original": "2,0053 CNY/kWh",
+          "days": "all"
+        },
+        {
+          "label": "高峰 Peak",
+          "start": "21:00",
+          "end": "22:00",
+          "price_per_kwh_vnd": 6947,
+          "original": "1,8044 CNY/kWh",
+          "days": "all"
+        },
+        {
+          "label": "平段 Flat",
+          "start": "22:00",
+          "end": "23:00",
+          "price_per_kwh_vnd": 5756,
+          "original": "1,4950 CNY/kWh",
+          "days": "all"
+        }
+      ]
+    },
+    {
+      "id": "us-tou",
+      "name": "Mỹ — TOU cho xe điện, cao điểm chiều tối (kiểu PG&E EV2-A)",
+      "region": "US",
+      "source": "https://www.energysage.com/electricity/pge-peak-hours/",
+      "note": "Tham khảo: khung giờ EV2-A (peak 16–21h, partial peak 15–16h và 21–24h); giá mùa hè peak 0,54 USD và off-peak 0,23 USD theo EnergySage; partial peak 0,42 USD là ước lượng theo tỷ lệ biểu giá PG&E 2021",
+      "timezone": "America/Los_Angeles",
+      "bands": [
+        {
+          "label": "Off-peak",
+          "start": "00:00",
+          "end": "15:00",
+          "price_per_kwh_vnd": 5957,
+          "original": "0,23 USD/kWh",
+          "days": "all"
+        },
+        {
+          "label": "Partial peak",
+          "start": "15:00",
+          "end": "16:00",
+          "price_per_kwh_vnd": 10878,
+          "original": "0,42 USD/kWh",
+          "days": "all"
+        },
+        {
+          "label": "Peak",
+          "start": "16:00",
+          "end": "21:00",
+          "price_per_kwh_vnd": 13986,
+          "original": "0,54 USD/kWh",
+          "days": "all"
+        },
+        {
+          "label": "Partial peak",
+          "start": "21:00",
+          "end": "24:00",
+          "price_per_kwh_vnd": 10878,
+          "original": "0,42 USD/kWh",
+          "days": "all"
+        }
+      ]
+    },
+    {
+      "id": "eu-flat-per-minute",
+      "name": "EU — đồng giá + phí theo phút",
+      "region": "EU",
+      "source": "https://www.electrive.com/2026/06/23/ionity-raises-charging-prices-by-an-average-of-4-per-cent/",
+      "note": "Tham khảo: giá sạc nhanh ad-hoc 0,69 EUR/kWh ở Đức (Electrive 06/2026). Phí 0,10 EUR/phút là ước lượng theo mức phí chiếm chỗ của nhiều thành phố Đức (emove360.com), chỉ để mô phỏng, tính từ phút đầu",
+      "timezone": "Europe/Berlin",
+      "per_minute_vnd": 2900,
+      "bands": [
+        {
+          "label": "Đồng giá",
+          "start": "00:00",
+          "end": "24:00",
+          "price_per_kwh_vnd": 20010,
+          "original": "0,69 EUR/kWh",
+          "days": "all"
+        }
+      ]
+    },
+    {
+      "id": "eu-hourly-24",
+      "name": "EU — giá động theo giờ (24 mức)",
+      "region": "EU",
+      "source": "https://www.electricitymaps.com/grid-in-review-2025/germany",
+      "note": "Ước lượng tham khảo: dạng đường giá day-ahead trung bình theo giờ ở Đức năm 2025 (trung bình ~89 EUR/MWh theo Bundesnetzagentur, thấp ~46 lúc trưa, cao ~141 lúc 18h) cộng 0,25 EUR/kWh phí lưới, thuế và lãi",
+      "timezone": "Europe/Berlin",
+      "bands": [
+        {
+          "label": "00h",
+          "start": "00:00",
+          "end": "01:00",
+          "price_per_kwh_vnd": 9802,
+          "original": "0,338 EUR/kWh",
+          "days": "all"
+        },
+        {
+          "label": "01h",
+          "start": "01:00",
+          "end": "02:00",
+          "price_per_kwh_vnd": 9628,
+          "original": "0,332 EUR/kWh",
+          "days": "all"
+        },
+        {
+          "label": "02h",
+          "start": "02:00",
+          "end": "03:00",
+          "price_per_kwh_vnd": 9512,
+          "original": "0,328 EUR/kWh",
+          "days": "all"
+        },
+        {
+          "label": "03h",
+          "start": "03:00",
+          "end": "04:00",
+          "price_per_kwh_vnd": 9454,
+          "original": "0,326 EUR/kWh",
+          "days": "all"
+        },
+        {
+          "label": "04h",
+          "start": "04:00",
+          "end": "05:00",
+          "price_per_kwh_vnd": 9512,
+          "original": "0,328 EUR/kWh",
+          "days": "all"
+        },
+        {
+          "label": "05h",
+          "start": "05:00",
+          "end": "06:00",
+          "price_per_kwh_vnd": 9802,
+          "original": "0,338 EUR/kWh",
+          "days": "all"
+        },
+        {
+          "label": "06h",
+          "start": "06:00",
+          "end": "07:00",
+          "price_per_kwh_vnd": 10382,
+          "original": "0,358 EUR/kWh",
+          "days": "all"
+        },
+        {
+          "label": "07h",
+          "start": "07:00",
+          "end": "08:00",
+          "price_per_kwh_vnd": 10875,
+          "original": "0,375 EUR/kWh",
+          "days": "all"
+        },
+        {
+          "label": "08h",
+          "start": "08:00",
+          "end": "09:00",
+          "price_per_kwh_vnd": 10498,
+          "original": "0,362 EUR/kWh",
+          "days": "all"
+        },
+        {
+          "label": "09h",
+          "start": "09:00",
+          "end": "10:00",
+          "price_per_kwh_vnd": 9715,
+          "original": "0,335 EUR/kWh",
+          "days": "all"
+        },
+        {
+          "label": "10h",
+          "start": "10:00",
+          "end": "11:00",
+          "price_per_kwh_vnd": 9135,
+          "original": "0,315 EUR/kWh",
+          "days": "all"
+        },
+        {
+          "label": "11h",
+          "start": "11:00",
+          "end": "12:00",
+          "price_per_kwh_vnd": 8758,
+          "original": "0,302 EUR/kWh",
+          "days": "all"
+        },
+        {
+          "label": "12h",
+          "start": "12:00",
+          "end": "13:00",
+          "price_per_kwh_vnd": 8584,
+          "original": "0,296 EUR/kWh",
+          "days": "all"
+        },
+        {
+          "label": "13h",
+          "start": "13:00",
+          "end": "14:00",
+          "price_per_kwh_vnd": 8642,
+          "original": "0,298 EUR/kWh",
+          "days": "all"
+        },
+        {
+          "label": "14h",
+          "start": "14:00",
+          "end": "15:00",
+          "price_per_kwh_vnd": 8932,
+          "original": "0,308 EUR/kWh",
+          "days": "all"
+        },
+        {
+          "label": "15h",
+          "start": "15:00",
+          "end": "16:00",
+          "price_per_kwh_vnd": 9512,
+          "original": "0,328 EUR/kWh",
+          "days": "all"
+        },
+        {
+          "label": "16h",
+          "start": "16:00",
+          "end": "17:00",
+          "price_per_kwh_vnd": 10295,
+          "original": "0,355 EUR/kWh",
+          "days": "all"
+        },
+        {
+          "label": "17h",
+          "start": "17:00",
+          "end": "18:00",
+          "price_per_kwh_vnd": 11165,
+          "original": "0,385 EUR/kWh",
+          "days": "all"
+        },
+        {
+          "label": "18h",
+          "start": "18:00",
+          "end": "19:00",
+          "price_per_kwh_vnd": 11339,
+          "original": "0,391 EUR/kWh",
+          "days": "all"
+        },
+        {
+          "label": "19h",
+          "start": "19:00",
+          "end": "20:00",
+          "price_per_kwh_vnd": 11078,
+          "original": "0,382 EUR/kWh",
+          "days": "all"
+        },
+        {
+          "label": "20h",
+          "start": "20:00",
+          "end": "21:00",
+          "price_per_kwh_vnd": 10585,
+          "original": "0,365 EUR/kWh",
+          "days": "all"
+        },
+        {
+          "label": "21h",
+          "start": "21:00",
+          "end": "22:00",
+          "price_per_kwh_vnd": 10208,
+          "original": "0,352 EUR/kWh",
+          "days": "all"
+        },
+        {
+          "label": "22h",
+          "start": "22:00",
+          "end": "23:00",
+          "price_per_kwh_vnd": 10034,
+          "original": "0,346 EUR/kWh",
+          "days": "all"
+        },
+        {
+          "label": "23h",
+          "start": "23:00",
+          "end": "24:00",
+          "price_per_kwh_vnd": 9918,
+          "original": "0,342 EUR/kWh",
+          "days": "all"
+        }
+      ]
+    }
+  ]
+}

@@ -1,3 +1,15 @@
+import {
+  reservationCollection,
+  type ReservationCollection,
+} from '../sessions/reservation-collections.js';
+import {
+  listReservations,
+  managementReservation,
+  scopedReservation,
+  updateReservationNote,
+} from './reservations.js';
+import { requestCancellation } from '../sessions/reservation-cancellation.js';
+import { sessionCollection, type SessionCollection } from '../sessions/session-collections.js';
 import { stationCommand } from './station-command.js';
 import type { DriverChargingService } from '../sessions/driver-charging.service.js';
 import { ChargingError } from '../sessions/charging-error.js';
@@ -29,7 +41,9 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  *   GET  /api/admin/v1/summary  admin  (FE-14, screen 27, admin-platform.ts)
  *   GET  /api/admin/v1/users?role=driver&q=  admin  (T161 driver search for screen 30, admin-users.ts)
  *   POST /api/admin/v1/users, GET|PATCH …/users/{id}, PUT …/users/{id}/role, POST …/lock|unlock
- *        admin  (FE-19, screen 28, admin-user-actions.ts)
+ *        admin  (FE-19, screen 28, admin-user-actions.ts); POST …/users/{id}/close (T228)
+ *   GET  /api/admin/v1/users/{id}/credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|
+ *        status-events  admin  (T228 customer page, admin-customers.ts)
  *   GET  /api/admin/v1/network/charge-points, GET /api/admin/v1/operators  admin  (FE-18, screen 31,
  *        admin-network.ts, admin-operators.ts)
  *   GET|POST /api/admin/v1/sites, POST /api/admin/v1/sites/{id}/charge-points  admin  (QA-25, admin-sites.ts)
@@ -56,6 +70,7 @@ import type { ChargePointOnboardingService } from '../stations/charge-point-onbo
 import { matchOnboardingRoute, runOnboardingRoute } from './charge-point-onboarding.js';
 import { matchSimulatorRoute, runSimulatorRoute } from './charge-point-simulator.js';
 import { matchSpecsRoute, runSpecsRoute } from './charge-point-specs.js';
+import { matchConnectorOperations, runConnectorOperation } from './connector-operations.js';
 import { matchFreeVendTagRoute, runFreeVendTagRoute } from './admin-free-vend-tag.js';
 import { BillingExceptionsQuery } from '../billing/billing-exceptions.query.js';
 import {
@@ -75,6 +90,7 @@ import {
 } from './operator-faults.js';
 import {
   getOperatorSession,
+  listOperatorSessions,
   matchSessionRoute,
   runSessionRoute,
   type SessionQueueDeps,
@@ -91,6 +107,12 @@ import {
   matchTransactionsRoute,
 } from './admin-transactions.js';
 import { matchRfidRoute, runRfidRoute } from './admin-rfid-cards.js';
+import {
+  listPricingTemplates,
+  matchPricingSimulatorRoute,
+  runPricingSimulation,
+} from './admin-pricing-simulator.js';
+import type { ChargeSettlementService } from '../sessions/charge-settlement.service.js';
 import { matchUsersRoute, searchUsers } from './admin-users.js';
 import { matchVehicleModelsRoute, runVehicleModelsRoute } from './admin-vehicle-models.js';
 import {
@@ -98,7 +120,8 @@ import {
   matchChargePointModelsRoute,
   runChargePointModelsRoute,
 } from './admin-charge-point-models.js';
-import { matchUserAction, runUserAction } from './admin-user-actions.js';
+import { assertEditableProfile, matchUserAction, runUserAction } from './admin-user-actions.js';
+import { matchCustomerRoute, runCustomerRoute } from './admin-customers.js';
 import { listNetwork, matchNetworkRoute } from './admin-network.js';
 import { listOperators, matchOperatorsRoute } from './admin-operators.js';
 import {
@@ -133,6 +156,8 @@ export interface MonitoringDeps {
   registry?: ConnectionRegistry;
   /** BE-44 (WF-05). Missing → onboarding POST routes answer 503 `onboarding_unavailable`. */
   onboarding?: ChargePointOnboardingService;
+  /** T234: Price Simulator dùng đúng đường tính giá của quyết toán. Thiếu → 503 `simulator_unavailable`. */
+  pricing?: ChargeSettlementService;
 }
 
 /** Same thresholds as the Driver API (`loadChargePolicy`): 2 × heartbeat, 900 s. */
@@ -146,7 +171,7 @@ export const OPERATOR_API_PATH = /^\/api\/(auth|operator|admin)\/v1(?:\/|\?|$)/;
 
 /** Paths that take a query string (contract §2.2a: RolesGuard runs first, then the parameters). */
 const QUERY_PATHS =
-  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults\/stats|users|operators|network\/charge-points|billing\/refunds|sites|sessions|charge-point-models(?:\/import)?|vehicle-models\/import|operators\/[1-9][0-9]{0,18}\/(?:tariffs|promotions)))$/;
+  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults\/stats|users|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events)|operators|network\/charge-points|billing\/refunds|sites|sessions|charge-point-models(?:\/import)?|vehicle-models\/import|operators\/[1-9][0-9]{0,18}\/(?:tariffs|promotions)))$/;
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const BODY_LIMIT = 16 * 1024;
 /** T173: catalog imports carry up to 100 rows. */
@@ -202,6 +227,83 @@ export function createOperatorApiListener(
       return;
     }
     const url = new URL(req.url ?? '', 'http://operator-api.local');
+    const bookingRoute =
+      /^\/api\/(operator|admin)\/v1\/reservations(?:\/([^/]+)(\/(?:cancel|events|actions|transactions|sessions|connectors))?)?$/.exec(
+        url.pathname,
+      );
+    if (bookingRoute) {
+      const principal = await rolesGuard(
+        req,
+        bookingRoute[1] === 'admin' ? 'admin' : 'operator_staff',
+        db,
+        config,
+        driverConfig,
+      );
+      if (principal.role === 'operator_staff') requireSite(principal);
+      const number = bookingRoute[2];
+      if (!number) {
+        allow(req, res, 'GET');
+        if (req.headers['transfer-encoding'] || Number(req.headers['content-length'] ?? 0) > 0)
+          throw new AuthError(400, 'invalid_input');
+        return send(res, 200, await listReservations(db, principal, url.searchParams));
+      }
+      // Scope is checked before query/body validation, including mutation requests.
+      const scoped = await scopedReservation(db, principal, number);
+      if (bookingRoute[3] === '/cancel') {
+        if (principal.role === 'admin') {
+          res.setHeader('Allow', 'OPTIONS');
+          throw new AuthError(405, 'method_not_allowed');
+        }
+        allow(req, res, 'POST');
+        if (url.search) throw new AuthError(400, 'invalid_input');
+        const body = await readJsonObject(req, res);
+        const key = req.headers['idempotency-key'];
+        if (
+          Object.keys(body).some((k) => k !== 'reason') ||
+          typeof body.reason !== 'string' ||
+          !body.reason.trim() ||
+          [...body.reason].length > 2000 ||
+          typeof key !== 'string' ||
+          !/^[A-Za-z0-9._:-]{1,128}$/.test(key) ||
+          req.rawHeaders.filter((v, i) => i % 2 === 0 && v.toLowerCase() === 'idempotency-key')
+            .length !== 1
+        )
+          throw new AuthError(400, 'invalid_input');
+        return send(
+          res,
+          202,
+          await requestCancellation(db, monitoring.registry, {
+            cause: 'operator',
+            actor: principal.userId,
+            operatorId: principal.operatorId,
+            siteId: principal.siteId!,
+            number,
+            reason: body.reason.trim(),
+            key,
+          }),
+        );
+      }
+      if (bookingRoute[3]) {
+        allow(req, res, 'GET');
+        if (req.headers['transfer-encoding'] || Number(req.headers['content-length'] ?? 0) > 0)
+          throw new AuthError(400, 'invalid_input');
+        const kind = bookingRoute[3].slice(1) as ReservationCollection;
+        const result = await reservationCollection(db, scoped.id, kind, url.searchParams, true);
+        return send(res, 200, result);
+      }
+      if (url.search) throw new AuthError(400, 'invalid_input');
+
+      if (req.method === 'PATCH')
+        return send(
+          res,
+          200,
+          await updateReservationNote(db, principal, number, await readJsonObject(req, res)),
+        );
+      allow(req, res, 'GET');
+      if (req.headers['transfer-encoding'] || Number(req.headers['content-length'] ?? 0) > 0)
+        throw new AuthError(400, 'invalid_input');
+      return send(res, 200, await managementReservation(db, principal, number));
+    }
     // WP3/T146: keep RFID method/query/body validation behind the admin guard.
     const rfidRoute = matchRfidRoute(url.pathname);
     if (rfidRoute) {
@@ -244,6 +346,21 @@ export function createOperatorApiListener(
       const body = await readJsonObject(req, res);
       const result = await runSimulatorRoute(simulatorRoute.chargePointId, principal, db, body);
       return send(res, result.status, result.body);
+    }
+    const connectorRoute = matchConnectorOperations(url.pathname);
+    if (connectorRoute) {
+      const principal = await rolesGuard(req, connectorRoute.role, db, config, driverConfig);
+      if (url.search) throw new AuthError(400, 'invalid_input');
+      allow(req, res, connectorRoute.method);
+      const body = connectorRoute.method === 'POST' ? await readJsonObject(req, res) : undefined;
+      const result = await runConnectorOperation(
+        db,
+        connectorRoute,
+        principal,
+        body,
+        monitoring.registry,
+      );
+      return send(res, 200, result);
     }
     // QA-23: manager sửa thông số trụ của Operator mình (chỉ DB CSMS, không gửi lệnh xuống trụ).
     const specsRoute = matchSpecsRoute(url.pathname);
@@ -305,9 +422,12 @@ export function createOperatorApiListener(
     const [, surface, rest] = /^\/api\/(auth|operator|admin)\/v1(\/.*)?$/.exec(url.pathname) ?? [];
     // Only the fault, charge point, session, site, revenue, transactions, users and billing refund
     // list routes take a query; elsewhere it is 400.
-    if (url.search && !QUERY_PATHS.test(url.pathname)) throw new AuthError(400, 'invalid_input');
 
+    const isSessionPath = /^\/api\/(operator|admin)\/v1\/sessions(?:\/|$)/.test(url.pathname);
+    if (url.search && !isSessionPath && !QUERY_PATHS.test(url.pathname))
+      throw new AuthError(400, 'invalid_input');
     if (surface === 'auth') {
+      if (url.search) throw new AuthError(400, 'invalid_input');
       if (rest !== '/login' && rest !== '/refresh') throw new AuthError(404, 'not_found');
       allow(req, res, 'POST');
       const body = await readJsonObject(req, res);
@@ -323,6 +443,12 @@ export function createOperatorApiListener(
     if (surface !== 'operator' && surface !== 'admin') throw new AuthError(404, 'not_found');
     const role = surface === 'operator' ? 'operator_staff' : 'admin';
     const principal = await rolesGuard(req, role, db, config, driverConfig);
+    const sessionCollectionPath =
+      /^\/sessions\/[^/]+\/(status-history|meter-values|pauses|reconciliation-records)$/.test(
+        rest ?? '',
+      );
+    if (url.search && !QUERY_PATHS.test(url.pathname) && !sessionCollectionPath)
+      throw new AuthError(400, 'invalid_input');
     if (surface === 'operator' && rest !== '/me') requireSite(principal);
     const stationAction =
       surface === 'operator' &&
@@ -420,10 +546,30 @@ export function createOperatorApiListener(
       send(res, 200, await runFaultRoute(faultRoute, principal, faults, body));
       return;
     }
+    const collection =
+      /^\/sessions\/([^/]+)\/(status-history|meter-values|pauses|reconciliation-records)$/.exec(
+        rest ?? '',
+      );
+    if (collection && (surface === 'admin' || collection[2] === 'status-history')) {
+      allow(req, res, 'GET');
+      return send(
+        res,
+        200,
+        await sessionCollection(
+          db,
+          collection[1]!,
+          collection[2] as SessionCollection,
+          url.searchParams,
+          surface === 'admin' ? { admin: true } : { principal },
+        ),
+      );
+    }
     const sessionRoute =
       surface === 'operator' ? matchSessionRoute(rest ?? '', url.searchParams) : null;
     if (sessionRoute) {
       allow(req, res, sessionRoute.kind === 'action' ? 'POST' : 'GET');
+      if (sessionRoute.kind === 'general')
+        return send(res, 200, await listOperatorSessions(db, principal, sessionRoute.query));
       if (sessionRoute.kind === 'detail')
         return send(res, 200, await getOperatorSession(db, sessionRoute.id, principal));
       const body = sessionRoute.kind === 'action' ? await readJsonObject(req, res) : undefined;
@@ -557,6 +703,18 @@ export function createOperatorApiListener(
       );
       return send(res, result.status, result.body);
     }
+    // T234: Price Simulator — danh mục bảng giá mẫu, giả lập giá (admin-pricing-simulator.ts).
+    const simulatorPricing = surface === 'admin' ? matchPricingSimulatorRoute(rest ?? '') : null;
+    if (simulatorPricing) {
+      allow(req, res, simulatorPricing.methods[0]);
+      if (simulatorPricing.kind === 'templates') return send(res, 200, listPricingTemplates());
+      const reply = await runPricingSimulation(
+        db,
+        monitoring.pricing,
+        await readJsonObject(req, res),
+      );
+      return send(res, reply.status, reply.body);
+    }
     // T151: Admin tra phiên, sửa số tiền phiên (admin-sessions.ts).
     const adminSessions = surface === 'admin' ? matchAdminSessionsRoute(rest ?? '') : null;
     if (adminSessions) {
@@ -632,6 +790,15 @@ export function createOperatorApiListener(
       );
       return send(res, result.status, result.body);
     }
+    // T228: the customer page (one driver's credit, top-ups, refunds, points, cards, vehicles) and
+    // any account's status history. GET only, `page` / `page_size`.
+    const customerRoute =
+      surface === 'admin' ? matchCustomerRoute(rest ?? '', url.searchParams) : null;
+    if (customerRoute) {
+      allow(req, res, 'GET');
+      const reply = await runCustomerRoute(db, customerRoute, billing?.loyalty);
+      return send(res, reply.status, reply.body);
+    }
     const userAction = surface === 'admin' ? matchUserAction(rest ?? '', req.method) : null;
     if (userAction) {
       if (!userAction.methods.includes(req.method ?? '')) {
@@ -640,6 +807,9 @@ export function createOperatorApiListener(
       }
       // Only the list (GET /users) takes a query string.
       if (url.search) throw new AuthError(400, 'invalid_input');
+      // T228 (A4): a driver's profile is the driver's own; refused before the body is read.
+      if (userAction.kind === 'user' && req.method === 'PATCH')
+        await assertEditableProfile(db, userAction.id);
       const body = req.method === 'GET' ? undefined : await readJsonObject(req, res);
       const result = await runUserAction(db, principal.userId, userAction, req.method!, body);
       return send(res, result.status, result.body);
@@ -671,6 +841,7 @@ export function createOperatorApiListener(
         billing,
         billingExceptions,
         body,
+        db,
       );
       return send(res, reply.status, reply.body);
     }

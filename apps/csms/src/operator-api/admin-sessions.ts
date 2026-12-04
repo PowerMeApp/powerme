@@ -1,3 +1,5 @@
+import { adminTelemetry } from '../sessions/session-collections.js';
+import { FILTER_KEYS, filterSql, sessionFilters } from '../sessions/session-query.js';
 /**
  * T151 — Admin tra phiên và sửa số tiền phiên bằng bút toán bù (contract §3.9 / §3.9a), RolesGuard
  * `admin`, dưới /api/admin/v1:
@@ -39,7 +41,7 @@ export function matchAdminSessionsRoute(rest: string): AdminSessionsRoute | null
     : { kind: 'detail', sessionId: Number(m[1]), methods: ['GET'] };
 }
 
-const LIST_KEYS = ['q', 'page', 'page_size'];
+const LIST_KEYS = ['q', 'page', 'page_size', ...FILTER_KEYS.filter((k) => k !== 'vehicle_id')];
 export const SESSION_PAGE_SIZE = 50;
 const MAX_PAGE = 10_000;
 const NOTE_MIN = 10;
@@ -108,6 +110,7 @@ export function parseSessionSearch(query: URLSearchParams): {
   page: number;
   pageSize: number;
 } {
+  sessionFilters(query, LIST_KEYS);
   const keys = [...query.keys()];
   const q = query.has('q') ? query.get('q')!.trim() : null;
   const page = intParam(query.get('page'), 1);
@@ -131,29 +134,25 @@ export async function listAdminSessions(db: Db, query: URLSearchParams) {
   const { q, page, pageSize } = parseSessionSearch(query);
   const like = q === null ? null : '%' + q.replace(/[\\%_]/g, '\\$&') + '%';
   const id = q !== null && /^[0-9]{1,15}$/.test(q) ? q : null;
-  const where = q === null ? 'TRUE' : `(s.id = $1::bigint OR u.email ILIKE $2 ESCAPE E'\\\\')`;
   const params: unknown[] = q === null ? [] : [id, like];
-  const rows = (
-    await db.$client.query(
-      `SELECT x.*, count(*) OVER () AS total FROM (${ITEM_SQL} WHERE ${where}) x
-       ORDER BY x.id::bigint DESC LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
-      params,
-    )
-  ).rows as Row[];
-  let total = rows.length ? Number(rows[0]!['total']) : 0;
-  if (!rows.length && page > 1)
-    total = Number(
-      (
-        (
-          await db.$client.query(
-            `SELECT count(*) AS total FROM sessions s LEFT JOIN users u ON u.id = s.driver_id
-             WHERE ${where}`,
-            params,
-          )
-        ).rows[0] as Row
-      )['total'],
-    );
-  return { items: rows.map(toItem), total, page, page_size: pageSize };
+  const filters = filterSql(sessionFilters(query, LIST_KEYS), params);
+  if (q !== null) filters.push("(s.id = $1::bigint OR u.email ILIKE $2 ESCAPE E'\\\\')");
+  const where = filters.length ? filters.join(' AND ') : 'TRUE';
+  params.push(pageSize, (page - 1) * pageSize);
+  const { rows } = await db.$client.query(
+    `WITH filtered AS (${ITEM_SQL} WHERE ${where})
+     SELECT totals.total,p.* FROM (SELECT count(*)::text AS total FROM filtered) totals
+     LEFT JOIN LATERAL (SELECT * FROM filtered ORDER BY started_at DESC,id::bigint DESC
+       LIMIT $${params.length - 1} OFFSET $${params.length}) p ON true
+     ORDER BY p.started_at DESC,p.id::bigint DESC`,
+    params,
+  );
+  return {
+    items: rows.filter((r) => r.id !== null).map(toItem),
+    total: Number(rows[0].total),
+    page,
+    page_size: pageSize,
+  };
 }
 
 /** Chi tiết phiên (chỉ đọc) + các lần sửa; null = không có phiên. */
@@ -192,6 +191,7 @@ export async function getAdminSession(db: Db, sessionId: number) {
           : null;
   return {
     ...item,
+    ...(await adminTelemetry(db, sessionId)),
     cp_started_at: row['cp_started_at'] as Date,
     cp_stopped_at: (row['cp_stopped_at'] as Date | null) ?? null,
     points_earned: num(extra['points_earned']),

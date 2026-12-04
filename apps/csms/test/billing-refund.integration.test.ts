@@ -314,7 +314,7 @@ describeDb('billing: hoàn tiền thủ công (SD-2e, STM-10, BR-P51)', () => {
 
   // ---------------------------------------------------------------------------------------------
   describe('confirmDone (STM-10 #2)', () => {
-    it('top_up: requested → done, mã + completed_at, log admin_id; thiếu EInvoiceService → log error', async () => {
+    it('TC-STM4-25 top_up: requested → done, mã + completed_at, log admin_id; thiếu EInvoiceService → log error', async () => {
       const { t, refundId } = await requested();
       const no = code();
       const out = await refunds.confirmDone(refundId, `  ${no} `, admin);

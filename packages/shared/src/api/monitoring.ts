@@ -169,6 +169,7 @@ export interface ChargePointSpecsConnector {
   max_power_kw: number | null;
 }
 export interface ChargePointSpecsInput {
+  reason: string;
   /** Bỏ trống = giữ nguyên; trụ theo danh mục model không đổi được. */
   rated_power_kw?: number | null;
   /** Đúng các súng hiện có của trụ (không thêm / bớt súng). */

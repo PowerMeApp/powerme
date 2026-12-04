@@ -41,6 +41,12 @@ TC-F13-03,Features,Nghĩa,CI,Locked account cannot log in
 TC-F14-01,Features,Ân,CI,Only an Admin registers a serial
 TC-F14-02,Features,Ân,CI,Authorize follows card status (STM-8)
 TC-F14-03,Features,Ân,CI,Free-vend card never debits
+TC-F14-14,Features,Nghĩa,CI,Admin sets the free-vend tag; a session started with it is free vend
+TC-F14-15,Features,Nghĩa,CI,Free-vend tag refusals
+TC-F14-16,Features,Nghĩa,CI,Admin creates a two-gun model (CCS2 + GB/T) and activation creates its guns
+TC-F14-17,Features,Nghĩa,CI,A model in use changes only is_active and specs; a hidden model takes no new charge point
+TC-F14-18,Features,Nghĩa,CI,"Model import: dry run per row, a bad row blocks the whole save"
+TC-F14-19,Features,Nghĩa,CI,Vehicle model import matches on brand and model name and keeps drivers' vehicles
 TC-F15-01,Features,Trí,CI,Disconnect trace: no duplicate or lost transactions
 TC-F15-02,Features,Trí,CI,Duplicate StartTransaction returns the same id (ADR-0010)
 TC-F15-03,Features,Trí,CI,"Stale meterStop conflict → review, billing held"

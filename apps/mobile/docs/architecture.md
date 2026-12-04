@@ -1,5 +1,9 @@
 # Coding reference 2 — class, package và ranh giới WP3
 
+## T237 — tương thích Driver API sau T220
+
+`DriverVehicleModelResponse` đọc `is_vinfast` như dữ liệu tùy chọn. `ApiProfileRepository` chuyển giá trị sang `Vehicle` vốn đã có mặc định theo hãng. `ApiStationRepository` và `DriverApiSession` gửi query theo Driver API của review-53, không gửi `include_vinfast_only`. Các chữ ký domain, auth scope và điều kiện bắt đầu/dừng sạc giữ nguyên.
+
 ## Ordinary discovery card — 01/12/2026
 
 Presentation-only removal of the busy-connector selection and connector/time-left subtree from `ApiDiscoveryScreen._StationResult`, plus unused imports. Existing station title/address, availability count and `InlineStationRoad` remain. No class/interface/signature, PKG-3 dependency, CD-1/SD-1a/b flow, controller, adapter or API change. Latest user override narrows the older compact-list time-left display rule; suggestion/detail/charging readouts retain their existing behavior. Verification trace: screens.md, Ordinary discovery card.

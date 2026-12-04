@@ -98,7 +98,6 @@ class ApiStationRepository
       'page': query.page,
       'page_size': pageSize,
       'availability': query.availability.apiValue,
-      'include_vinfast_only': query.includeVinFastOnly,
       if (sharedOrigin != null) ..._coordinates(sharedOrigin.location),
       if (smart != null) ...{
         'sort': 'smart',
@@ -280,11 +279,7 @@ class ApiStationRepository
     final json = await _read(
       'stations/${Uri.encodeComponent(stationId)}/route',
       vehicleId,
-      {
-        ..._coordinates(origin.location),
-        'location_consent': consentToVietmap,
-        'include_vinfast_only': includeVinFastOnly,
-      },
+      {..._coordinates(origin.location), 'location_consent': consentToVietmap},
       cancelled: cancelled,
     );
     final geometry = _object(json['geometry']);

@@ -480,17 +480,25 @@ GET `/operator/v1/tariffs` và cả hai route tariffs của Admin nhận `site_i
 Định nghĩa ở §4; danh sách giao dịch ở §4.1. Chỉ Admin: màn 35 "Transactions & Revenue" (Table 5)
 thuộc Platform Administration; Operator xem doanh thu trạm mình qua `/operator/v1/revenue`.
 
-### 3.8 Tài khoản, role, thẻ RFID (11)
+### 3.8 Tài khoản, role, thẻ RFID (19)
 
 | Endpoint | Role | UC / FR / BR | Trạng thái · người làm | Ghi chú |
 |---|---|---|---|---|
-| `GET /admin/v1/users` | admin | UC-ADM-01, FR-14, BR-P05 | **implemented** T161 · Nghĩa · `admin-users.ts` | lọc `role`, `account_status`, `operator_id`, `q`; xem §3.8b |
+| `GET /admin/v1/users` | admin | UC-ADM-01, FR-14, BR-P05 | **implemented** T161 · Nghĩa · `admin-users.ts` | lọc `role`, `account_status`, `operator_id`, `q`; xem §3.8b. T228: `role=staff_all` = `operator_staff` hoặc `admin` (màn Tài khoản nhân sự) |
 | `POST /admin/v1/users` | admin | UC-ADM-01/02, BR-P16, BR-P58 | **implemented** FE-19 · Nghĩa · `admin-user-actions.ts` | chỉ `operator_staff`/`admin`; tài xế tự đăng ký (consent BR-P05). T209: `operator_staff` bắt buộc `site_id` (trạm đã có tài khoản → 409 `site_has_operator`, không có → 404 `site_not_found`); đơn vị lấy theo trạm |
 | `GET /admin/v1/users/{id}` | admin | UC-ADM-01 | **implemented** FE-19 · Nghĩa | |
-| `PATCH /admin/v1/users/{id}` | admin | UC-ADM-01, BR-P58 | **implemented** FE-19 · Nghĩa | họ tên, điện thoại (chuẩn hoá BE-30, `null` xoá; trùng → 409 `phone_taken`). T209: `site_id` giao / đổi / bỏ (`null`) trạm của tài khoản Operator, 409 `site_has_operator` |
+| `PATCH /admin/v1/users/{id}` | admin | UC-ADM-01, BR-P58 | **implemented** FE-19 · Nghĩa | họ tên, điện thoại (chuẩn hoá BE-30, `null` xoá; trùng → 409 `phone_taken`). T209: `site_id` giao / đổi / bỏ (`null`) trạm của tài khoản Operator, 409 `site_has_operator`. T228: tài khoản tài xế → 403 `driver_profile_self_only` (kiểm trước body) |
 | `PUT /admin/v1/users/{id}/role` | admin | UC-ADM-02, BR-P16 | **implemented** FE-19 · Nghĩa | một role mỗi user; tài xế không đổi role được (409) |
 | `POST /admin/v1/users/{id}/lock` | admin | UC-ADM-01, F-13 | **implemented** FE-19 · Nghĩa | `active → suspended`, có hiệu lực ở request kế tiếp |
 | `POST /admin/v1/users/{id}/unlock` | admin | UC-ADM-01, F-13 | **implemented** FE-19 · Nghĩa | `closed` không mở lại |
+| `POST /admin/v1/users/{id}/close` | admin | UC-ADM-01, F-13, WF-02 D6 | **implemented** T228 · Khang · `admin-user-actions.ts` → `billing/admin-account-closure.ts` | tài xế `suspended → closed`, body `{note}`; xem §3.8f |
+| `GET /admin/v1/users/{id}/status-events` | admin | UC-ADM-01, F-13 | **implemented** T228 · Khang · `admin-customers.ts` | lịch sử khoá / mở khoá / đóng, mọi role; §3.8f |
+| `GET /admin/v1/users/{id}/credit-transactions` | admin | UC-ADM-01 | **implemented** T228 · Khang · `admin-customers.ts` | trang khách hàng, chỉ tài xế; §3.8f |
+| `GET /admin/v1/users/{id}/top-ups` | admin | UC-ADM-01, UC-ADM-08 | **implemented** T228 · Khang · `admin-customers.ts` | kèm refund và hoá đơn điện tử; §3.8f |
+| `GET /admin/v1/users/{id}/refunds` | admin | UC-ADM-01, WF-02 D1 | **implemented** T228 · Khang · `admin-customers.ts` | refund + điều chỉnh credit, `type`; §3.8f |
+| `GET /admin/v1/users/{id}/loyalty` | admin | UC-ADM-01, UC-PAY-04 | **implemented** T228 · Khang · `admin-customers.ts` | tóm tắt điểm + lịch sử; §3.8f |
+| `GET /admin/v1/users/{id}/rfid-cards` | admin | UC-ADM-01, UC-ADM-04 | **implemented** T228 · Khang · `admin-customers.ts` | §3.8f |
+| `GET /admin/v1/users/{id}/vehicles` | admin | UC-ADM-01 | **implemented** T228 · Khang · `admin-customers.ts` | gồm xe đã gỡ; §3.8f |
 | `GET /admin/v1/operators` | admin | UC-ADM-02, BR-P11 | **implemented** FE-18 · Nghĩa · `admin-operators.ts` | để gán nhân viên và lọc báo cáo (màn 31, 28); `status`, `page`/`page_size` (1–100, mặc định 50), sắp theo tên; không có operator lab (LOADTEST01) |
 | `GET /admin/v1/rfid-cards` | admin | UC-ADM-04, FR-15, BR-P15 | **implemented local (chưa merge/deploy)** WP3/T146 · `admin-rfid-cards.ts` | |
 | `POST /admin/v1/rfid-cards` | admin | UC-ADM-04, BR-P15, BR-P23 | **implemented local (chưa merge/deploy)** WP3/T146 · `admin-rfid-cards.ts` | `card_kind` ∈ `online`, `free_vend` |
@@ -578,9 +586,60 @@ Làm cho màn 28 (Users & Roles), đúng OpenAPI. Admin chỉ tạo `operator_st
 - `POST /users/{id}/lock` / `unlock`: body `{note}` 1–500 ký tự; `active → suspended` /
   `suspended → active`, sai trạng thái (kể cả `closed`) → 409 `invalid_transition`; khoá chính mình
   → 409 `cannot_lock_self`. Có hiệu lực ở request kế tiếp (403 `account_locked`), cả Driver API.
-  **Ghi chú chỉ ghi vào log** kèm id Admin: chưa có bảng audit (như WF-02 D10).
+  ~~Ghi chú chỉ ghi vào log~~ — từ T228 ghi chú lưu vào `user_status_events` kèm Admin và thời điểm
+  (§3.8f).
 - Route hành động không nhận query string (400); chỉ `GET /users` (danh sách) nhận query.
 - Test: `test/fe19-admin-user-actions.integration.test.ts` (9 ca HTTP / Postgres).
+
+### 3.8f T228 — state machine tài khoản, Admin đóng tài khoản, trang khách hàng (03/12/2026)
+
+OpenAPI 0.23.0. Mọi chuyển `users.account_status` đi qua **một** hàm
+(`users/account-state-machine.ts`, `transitionAccount`), trong transaction của bên gọi, khoá dòng
+`users` sau ví (thứ tự khoá của T162 giữ nguyên), và ghi một dòng `user_status_events` (migration 0044)
+cùng transaction.
+
+Đường dẫn `/users/{id}` và các route con của khách hàng dùng ID thập phân dương trong miền
+PostgreSQL `bigint` (tối đa `9223372036854775807`). ID ngoài miền trả `404 not_found`.
+
+| Sự kiện | Từ → đến | Ai | Lý do (`reason`) |
+|---|---|---|---|
+| `lock` | `active → suspended` | Admin, mọi role (không tự khoá: 409 `cannot_lock_self`) | body `note` |
+| `unlock` | `suspended → active` | Admin, mọi role | body `note` |
+| `self_close` | `active → closed` | tài xế tự đóng (T162, giữ D-AF / D-AG) | `driver_self_close` (cố định) |
+| `admin_close` | `suspended → closed` | Admin, chỉ tài khoản tài xế | body `note` |
+
+Mọi cặp khác (vd. `closed →` bất kỳ, Admin đóng tài khoản `active`, đóng tài khoản staff, khoá khi
+đã `suspended`) → 409 `invalid_transition`. Đóng (`self_close` / `admin_close`) tăng `token_version`:
+token cũ của app 401 ngay.
+
+- `POST /users/{id}/close` `{note}` (1–500): chỉ tài xế `suspended`. Chặn bởi lý do của T162
+  `session_unsettled`, `top_up_pending`, `rfid_hold` → 409 `{error: 'account_closure_blocked', detail,
+  blockers[]}` (cùng dạng với preview của app). Số dư âm và refund đang mở **không** chặn. Thẻ
+  `active → blocked` (D-AF). **Không** ghi sổ, không tạo refund, không huỷ điểm. **Ví giữ nguyên trạng
+  thái** (`active` / `in_shortfall`): ledger từ chối gần hết bút toán trên ví `closed`, nên đóng ví sẽ
+  chặn CSKH ghi sổ về sau. Số dư ≠ 0 → một dòng `account_closure_reviews`, hiện ở
+  `GET /billing/exceptions` mục `closed_account_balances` và được đếm vào
+  `GET /summary` → `billing_exceptions.closed_account_balances` (cùng điều kiện). 200
+  `{user, balance_vnd, closure_review_id, cards_blocked}`.
+- `POST /billing/account-closures/{id}/resolve` `{note}` (1–1000): CSKH đã xử lý tiền; chỉ ghi người,
+  lúc, ghi chú, không động vào tiền. Đã xử lý → 409 `already_reviewed`; id lạ → 404. Dòng ra khỏi danh
+  sách mở. (Đặt dưới `/billing/…` như các route Billing Exceptions khác.)
+- `PATCH /users/{id}` với tài khoản tài xế → 403 `driver_profile_self_only`, kiểm trước khi đọc body.
+- Trang khách hàng `GET /users/{id}/credit-transactions | top-ups | refunds | loyalty | rfid-cards |
+  vehicles`: chỉ tài xế (id không có, hoặc là staff / admin → 404 `not_found`); `status-events` dùng
+  cho mọi role. Query chỉ `page` (1–10000), `page_size` (1–100, mặc định 50); key lạ / lặp → 400;
+  RolesGuard chạy trước (401 / 403). `{items, total, page, page_size}`, mới nhất trước.
+  - `credit-transactions`: dùng lại `creditTransactions` của Driver API (cùng dạng item).
+  - `top-ups`: kèm `refund_status` (refund `top_up`) và `invoice {status, invoice_no, issued_at}`.
+  - `refunds`: `refunds` + `credit_transactions.adjustment_reason IS NOT NULL` bằng UNION ALL, mỗi dòng
+    `type: refund | adjustment`.
+  - `loyalty`: `{summary, items, …}` như `GET /api/driver/v1/loyalty` + `/loyalty/transactions`.
+  - `rfid-cards`: như `GET /rfid-cards?driver_id=`. `vehicles`: gồm xe đã gỡ (`removed`, `removed_at`).
+  - Phiên của khách: `GET /sessions?driver_id=` (T222), không ở đây.
+- Test: `test/t228-account-state.integration.test.ts` (19 ca), `test/t228-admin-customers.integration.test.ts`
+  (21 ca), `test/migration-0044.integration.test.ts`; self_close trong
+  `account-closure.integration.test.ts`; phiên đang chạy khi bị khoá trong
+  `wf01-driver-charging.integration.test.ts`.
 
 ### 3.8b T161 — danh sách tài khoản `GET /admin/v1/users` (27/11/2026)
 
@@ -683,19 +742,20 @@ Test: `test/t173-charge-point-models.integration.test.ts`.
 
 | Endpoint | Role | UC / FR / BR | Trạng thái · người làm | Ghi chú |
 |---|---|---|---|---|
-| `GET /admin/v1/summary` | admin | UC-ADM-07, Table 5 #27 | **done** FE-14 · `admin-platform.ts` · Nghĩa | thống kê chung (20/11): số Operator (đang hoạt động), số trạm, mạng lưới (trụ đang hoạt động online / offline, súng theo nhóm BR-P38, sự cố đang mở theo mức); user theo vai trò (+ bị khoá), trụ theo vòng đời + online (luật offline như operator API), thẻ theo trạng thái, ngoại lệ thanh toán mở theo UC-ADM-08 (khoản trễ chưa hoàn, hoá đơn `needs_review`, refund `failed`) |
-| `GET /admin/v1/sessions?q=` | admin | UC-ADM-07, FR-19, BR-P54 | **done** T151 · Khang · `admin-sessions.ts` | chỉ đọc; tìm theo mã phiên / email tài xế (§3.9a). Lọc `operator_id` / `status` / `payment_mode` / `from` / `to` của Trí: **planned, chưa làm** |
-| `GET /admin/v1/sessions/{id}` | admin | UC-ADM-07, BR-P54 | **done** T151 · Khang · `admin-sessions.ts` | chỉ đọc + số đã trừ / đã sửa / còn sửa được + các lần sửa (§3.9a); phân rã khung giờ T221 (§3.9b); `meter_values` / `pauses` / `reconciliation_records` của `SessionDetail`: planned. Admin không giải quyết phiên của operator |
+| `GET /admin/v1/summary` | admin | UC-ADM-07, Table 5 #27 | **done** FE-14 · `admin-platform.ts` · Nghĩa | thống kê chung (20/11): số Operator (đang hoạt động), số trạm, mạng lưới (trụ đang hoạt động online / offline, súng theo nhóm BR-P38, sự cố đang mở theo mức); user theo vai trò (+ bị khoá), trụ theo vòng đời + online (luật offline như operator API), thẻ theo trạng thái, ngoại lệ thanh toán mở theo UC-ADM-08 (khoản trễ chưa hoàn, hoá đơn `needs_review`, refund `failed`; T228: tài khoản Admin đóng còn số dư chưa xử lý, `closed_account_balances`) |
+| `GET /admin/v1/sessions?q=` | admin | UC-ADM-07, FR-19, BR-P54 | **done** T151 · Khang · `admin-sessions.ts` | chỉ đọc; tìm theo mã phiên / email tài xế (§3.9a). T222 thêm lọc `status`, `site_id`, `charge_point_id`, `connector_id`, `driver_id`, `payment_mode`, `from`, `to` và phân trang; `operator_id` chưa được hỗ trợ. |
+| `GET /admin/v1/sessions/{id}` | admin | UC-ADM-07, BR-P54 | **done** T151 · Khang · `admin-sessions.ts` | chỉ đọc + số đã trừ / đã sửa / còn sửa được + các lần sửa (§3.9a); phân rã khung giờ T221 (§3.9b); T222 trả `meter_values` / `pauses` / `reconciliation_records` thật, tối đa 100 dòng mỗi mảng kèm tổng; xem đầy đủ bằng collection có filter và phân trang (§T222). Admin không giải quyết phiên của operator |
 | `POST /admin/v1/sessions/{id}/credit-corrections` | admin | BR-P54, BR-P37, R3 Table 13 #11 | **done** T151 · Khang · `admin-sessions.ts` | bút toán bù cho phiên đã trừ sai (§3.9a) |
 | `GET /admin/v1/reconciliation-records` | admin | UC-ADM-07, FR-16 | **console** · Trí | |
 | `GET /admin/v1/ocpp-messages` | admin | UC-ADM-07, FE-08 | **console** · Nghĩa | |
-| `GET /admin/v1/billing/exceptions` | admin | UC-ADM-08, BR-P13, BR-P44, WF-02 D4 | **done** · Khang · `admin-billing.ts` | màn Billing Exceptions, chỉ đọc: `{generated_at, limit, late_payments, invoices_needs_review, top_up_exceptions, payment_conflicts}`, mỗi mục `{total, items}` (tối đa 200 dòng). Thay hai route planned `GET …/top-ups/late-payments` và `GET …/e-invoices?status=needs_review` (đã bỏ ở 0.14.0, T189) |
+| `GET /admin/v1/billing/exceptions` | admin | UC-ADM-08, BR-P13, BR-P44, WF-02 D4 | **done** · Khang · `admin-billing.ts` | màn Billing Exceptions, chỉ đọc: `{generated_at, limit, late_payments, invoices_needs_review, top_up_exceptions, payment_conflicts, closed_account_balances}` (mục cuối: T228, §3.8f), mỗi mục `{total, items}` (tối đa 200 dòng). Thay hai route planned `GET …/top-ups/late-payments` và `GET …/e-invoices?status=needs_review` (đã bỏ ở 0.14.0, T189) |
 | `GET /admin/v1/billing/top-ups?status=credited` | admin | UC-ADM-08, BR-P21 | planned · Khang | hình dạng phần tử: WF-02 D10 |
 | `POST /admin/v1/billing/top-ups/{id}/refund` | admin | SD-2e, BR-P21, BR-P51 | **done** · Khang · `admin-billing.ts` | 202 `{refund_id, status: requested, amount_vnd}`; 404 `not_found`; 409 `not_refundable` / `account_closed`; 422 `insufficient_available_balance` (WF-02 D10) |
 | `POST /admin/v1/billing/top-ups/{id}/late-refund` | admin | SD-2e, BR-P13, BR-P51 | **done** · Khang · `admin-billing.ts` | 202 như trên (`amount_vnd` = khoản trễ); 404; 409 `no_late_payment` / `already_requested` |
 | `POST /admin/v1/billing/top-ups/{id}/recheck` | admin | SD-2b, STM-4, BR-P13, WF-02 D4 | **done** · Khang · `admin-billing.ts` | "Kiểm tra lại" top-up `expired` còn ngoại lệ chưa ngã ngũ (querydr một lần). 200 `{top_up_id, result}`; `still_unresolved` thêm `reason`, `response_code?`, `transaction_status?`, `retry_after_minutes: 15`, `hint` (trường body, **không** có header `Retry-After`); 404; 409 `not_eligible` + `reason`; 503 `payment_unconfigured` |
 | `POST /admin/v1/billing/top-ups/{id}/exception-reviewed` | admin | BR-P13, WF-02 D4 | **done** · Khang · `admin-billing.ts` | 200 `{top_up_id, exception_kind, exception_reviewed_at, already_reviewed}`; 404; 409 `no_exception` |
 | `POST /admin/v1/billing/payment-conflicts/{id}/review` | admin | BR-P13, WF-02 D10 | **done** · Khang · `admin-billing.ts` | body `{note}` (1–1000 ký tự) → 200 `{conflict_id, reviewed_at, reviewed_by, review_note}`; 404; 409 `already_reviewed` |
+| `POST /admin/v1/billing/account-closures/{id}/resolve` | admin | UC-ADM-08, WF-02 D6 | **done** T228 · Khang · `admin-billing.ts` | body `{note}` (1–1000) → 200 `{review_id, resolved_at, resolved_by, resolution_note}`; 404; 409 `already_reviewed`; không động vào tiền (§3.8f) |
 | `POST /admin/v1/billing/e-invoices/{id}/retry` | admin | SD-2c, STM-7, BR-P44 | **done** · Khang · `admin-billing.ts` | `needs_review → requested`, giữ `attempt_count`, worker gửi ở lượt sau. 202 `{e_invoice_id, status: requested, attempt_count}`; 404; 409 `invalid_state` |
 | `GET /admin/v1/billing/refunds?status=requested\|failed` | admin | STM-10, BR-P51, WF-02 D1 | **done** · Khang · `admin-billing.ts` | danh sách chờ CSKH: mặc định `requested` + `failed` (gồm `account_closure`), cũ nhất trước, `{generated_at, limit, total, items}`; item đủ để tra giao dịch trên cổng (WF-02 D10). ⊕ T162 (29/11, OpenAPI 0.7.0): item thêm `blocks_account_closure` (boolean, suy ra, không cột) = refund `requested` / `failed`, kind khác `account_closure`, tài khoản chưa `closed` — refund này đang chặn tài xế đóng tài khoản (lý do `refund_open`, WF-02 D6). Mã `closure_ref` (`DC-{driver_id}-{giờ VN}`) tài xế báo CSKH: tra tài xế bằng `GET /admin/v1/users/{driver_id}`; chưa có route tra theo nguyên mã |
 | `POST /admin/v1/billing/refunds/{id}/confirm` | admin | SD-2e, STM-10 #2, BR-P51 | **done** · Khang · `admin-billing.ts` | body `{gateway_refund_no}` → 200 `{refund_id, status: done, gateway_refund_no, completed_at, already_done}`; 409 `refund_no_used` / `invalid_transition` |
@@ -835,6 +895,58 @@ chốt lúc quyết toán (`session_tariff_segments`, `charging_statements`), **
 }
 ```
 
+### 3.9c T234 — Price Simulator (03/12/2026, OpenAPI 0.21.0)
+
+| Endpoint | Role | UC / FR / BR | Trạng thái · người làm | Ghi chú |
+|---|---|---|---|---|
+| `GET /admin/v1/pricing/templates` | admin | T234, BR-P45 | **done** T234 · Khang · `admin-pricing-simulator.ts` | `{fx, templates}`: 7 bảng giá mẫu (`sessions/pricing-templates.json`), tỷ giá tham khảo cố định |
+| `POST /admin/v1/pricing/simulate` | admin | T234, T221, T134, BR-P45, BR-P02 | **done** T234 · Khang · `admin-pricing-simulator.ts` | body `{source, tariffs}` → `{source, results[]}`; chỉ đọc |
+
+**Không có công thức thứ hai.** Phiên thật đi qua `ChargeSettlementService.priceStoppedSession`: cùng
+trục giờ (`pricingTimeline`, đồng hồ `cp` / `cp_offset` / `csms`), cùng chuỗi số đo, cùng
+`splitByWindows`; nguồn bảng giá là tham số (`TariffSource`), mặc định là bảng giá trạm của phiên
+**có** bằng chứng biên — đúng đường quyết toán dùng. Profile đi thẳng `splitByWindows` với hai điểm số đo
+(start, 0) → (end, `energy_wh`) (công suất đều). Route chạy trong transaction `READ ONLY`.
+
+- `source`: đúng một trong `{session_id}` (phiên phải có `charging_statements`, không thì 409
+  `session_not_settled`) hoặc `{profile: {start, end, energy_wh}}` (thời điểm có múi giờ, `end > start`,
+  ≤ 366 ngày, `energy_wh` nguyên dương ≤ 10 000 000).
+- `tariffs`: 1–8 phần tử không trùng, mỗi phần tử là id mẫu hoặc `{site: id}` (bảng giá thật của trạm).
+  Trạm của chính phiên: dùng bằng chứng biên như quyết toán. Trạm khác và mẫu: không dùng bằng chứng
+  biên (gắn với biên của trạm phiên), số đo tại biên nội suy. Đồng hồ `csms`: cả phiên một khung lúc
+  bắt đầu (T134), mẫu cũng vậy.
+- Band của mẫu đặt theo **giờ Việt Nam**, như thể trạm ở VN áp bảng giá đó (để giờ cao điểm so được
+  trên cùng một phiên); `timezone` của mẫu chỉ để hiển thị. `days` xét theo ngày VN; band vắt ngày
+  (22:00–06:00) chỉ được với `days: all`.
+- Mỗi kết quả: `tariff {kind, id, name}` (`id` = id mẫu hoặc `site:<id>`), `segments[]` (cùng hình dạng
+  §3.9b; `amount_vnd` làm tròn riêng từng dòng), `energy_total_vnd` (= `grossOf`, làm tròn một lần),
+  `rounding_vnd`, `time_fee_vnd` (round(số phút thực × `per_minute_vnd`), tách khỏi tiền điện, 0 khi mẫu
+  không có), `total_vnd`. Nguồn phiên thêm `actual_billed_vnd`, `diff_vnd` = `total_vnd −
+  actual_billed_vnd`, `credit_capped_vnd` (như §3.9b): phiên bị kẹp credit có `diff_vnd ≠ 0` kể cả với
+  chính bảng giá trạm.
+- Lỗi: 400 `invalid_input` (mọi body sai, trường lạ) · 401 / 403 (Operator 403) · 404
+  `session_not_found` / `site_not_found` · 409 `session_not_settled` / `tariff_not_priceable` (bảng giá
+  trạm hở hoặc chồng trên khoảng thời gian, kèm `tariff`) · 503 `simulator_unavailable`.
+
+```json
+{
+  "source": { "kind": "profile", "start": "2026-12-02T14:00:00.000Z",
+    "end": "2026-12-03T00:00:00.000Z", "energy_wh": 10000 },
+  "results": [
+    { "tariff": { "kind": "template", "id": "cn-2-khung", "name": "TQ — 2 khung peak / valley" },
+      "segments": [
+        { "label": "Peak", "from": "2026-12-02T14:00:00.000Z", "to": "2026-12-02T15:00:00.000Z",
+          "energy_wh": 1000, "price_per_kwh_vnd": 5455, "amount_vnd": 5455 },
+        { "label": "Valley", "from": "2026-12-02T15:00:00.000Z", "to": "2026-12-02T23:00:00.000Z",
+          "energy_wh": 8000, "price_per_kwh_vnd": 4262, "amount_vnd": 34096 },
+        { "label": "Peak", "from": "2026-12-02T23:00:00.000Z", "to": "2026-12-03T00:00:00.000Z",
+          "energy_wh": 1000, "price_per_kwh_vnd": 5455, "amount_vnd": 5455 }
+      ],
+      "energy_total_vnd": 45006, "rounding_vnd": 0, "time_fee_vnd": 0, "total_vnd": 45006 }
+  ]
+}
+```
+
 ### 3.10 Số liệu
 
 Cập nhật 23/11/2026 theo x-status của YAML sau T108b (#200) và FE-07: đã chạy 9 → 13 (auth +1, giám sát +3).
@@ -865,6 +977,9 @@ Bảng dưới chưa sửa theo dòng này (còn 85 / 42); sửa ở T177.
 02/12 (T177, OpenAPI 0.16.0): `POST /operator/v1/charge-points/{id}/disable` và `…/enable` planned → done.
 Vẫn 86 endpoint; dòng "Biểu giá & khuyến mãi" 8 → 9 (bản QA-29 ở trên), đã chạy 43 → 45, planned 18 → 16.
 
+03/12 (T234, OpenAPI 0.21.0): thêm `GET /admin/v1/pricing/templates` và `POST /admin/v1/pricing/simulate`
+(đã chạy, §3.9c); 86 → 88, đã chạy 45 → 47. Chưa đếm lại các route T221 / T225 trong bảng.
+
 **86 endpoint** (bản 02/12 trước QA-29: 85; trước T209: 83; bản 01/12 trước T189: 81; bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
 công khai — hai route công khai duy nhất), 41 dưới `/api/operator/v1`, 40 dưới `/api/admin/v1`. So
 với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
@@ -882,7 +997,8 @@ với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 | Thẻ RFID | 3 | 3 | 0 | 0 | 0 | 0 |
 | Tổng quan nền tảng | 5 | 0 | 5 | 0 | 0 | 0 |
 | Ngoại lệ thanh toán | 12 | 11 | 0 | 0 | 0 | 1 |
-| **Cộng** | **86** | **45** | **14** | **9** | **2** | **16** |
+| Giả lập giá (T234) | 2 | 2 | 0 | 0 | 0 | 0 |
+| **Cộng** | **88** | **47** | **14** | **9** | **2** | **16** |
 
 ## 4. Doanh thu theo BR-P46
 
@@ -1260,6 +1376,14 @@ sửa test.
 | 57 | `PUT /api/admin/v1/users/{userId}/role` | 401 | 403 | 403 | ✓ | implemented (FE-19) |
 | 58 | `POST /api/admin/v1/users/{userId}/lock` | 401 | 403 | 403 | ✓ | implemented (FE-19) |
 | 59 | `POST /api/admin/v1/users/{userId}/unlock` | 401 | 403 | 403 | ✓ | implemented (FE-19) |
+| 59a | `POST /api/admin/v1/users/{userId}/close` | 401 | 403 | 403 | ✓ | implemented (T228) |
+| 59b | `GET /api/admin/v1/users/{userId}/status-events` | 401 | 403 | 403 | ✓ | implemented (T228) |
+| 59c | `GET /api/admin/v1/users/{userId}/credit-transactions` | 401 | 403 | 403 | ✓ | implemented (T228) |
+| 59d | `GET /api/admin/v1/users/{userId}/top-ups` | 401 | 403 | 403 | ✓ | implemented (T228) |
+| 59e | `GET /api/admin/v1/users/{userId}/refunds` | 401 | 403 | 403 | ✓ | implemented (T228) |
+| 59f | `GET /api/admin/v1/users/{userId}/loyalty` | 401 | 403 | 403 | ✓ | implemented (T228) |
+| 59g | `GET /api/admin/v1/users/{userId}/rfid-cards` | 401 | 403 | 403 | ✓ | implemented (T228) |
+| 59h | `GET /api/admin/v1/users/{userId}/vehicles` | 401 | 403 | 403 | ✓ | implemented (T228) |
 | 60 | `GET /api/admin/v1/operators` | 401 | 403 | 403 | ✓ | implemented (FE-18) |
 | 60a | `GET /api/admin/v1/network/charge-points` | 401 | 403 | 403 | ✓ | implemented (FE-18) |
 | 61 | `GET /api/admin/v1/rfid-cards` | 401 | 403 | 403 | ✓ | implemented local (chưa merge/deploy) · WP3/T146 |
@@ -1278,6 +1402,7 @@ sửa test.
 | 73 | `POST /api/admin/v1/billing/top-ups/{topUpId}/recheck` | 401 | 403 | 403 | ✓ | implemented (T189: thay `e-invoices` planned) |
 | 73a | `POST /api/admin/v1/billing/top-ups/{topUpId}/exception-reviewed` | 401 | 403 | 403 | ✓ | implemented |
 | 73b | `POST /api/admin/v1/billing/payment-conflicts/{conflictId}/review` | 401 | 403 | 403 | ✓ | implemented |
+| 73c | `POST /api/admin/v1/billing/account-closures/{reviewId}/resolve` | 401 | 403 | 403 | ✓ | implemented (T228) |
 | 74 | `POST /api/admin/v1/billing/e-invoices/{invoiceId}/retry` | 401 | 403 | 403 | ✓ | implemented |
 | 75 | `GET /api/admin/v1/billing/refunds` | 401 | 403 | 403 | ✓ | implemented (hoàn thủ công) |
 | 76 | `POST /api/admin/v1/billing/refunds/{refundId}/confirm` | 401 | 403 | 403 | ✓ | implemented (hoàn thủ công) |
@@ -1289,6 +1414,8 @@ sửa test.
 | 82 | `GET /api/admin/v1/operators/{operatorId}/tariffs` | 401 | 403 | 403 | ✓ | implemented (T209) |
 | 83 | `GET /api/admin/v1/operators/{operatorId}/promotions` | 401 | 403 | 403 | ✓ | implemented (T209) |
 | 84 | `PUT /api/operator/v1/tariffs` | 401 | 403 | ✓ | 403 | implemented (QA-29 + T209: chỉ `site_id` của trạm mình) |
+| 85 | `GET /api/admin/v1/pricing/templates` | 401 | 403 | 403 | ✓ | implemented (T234) |
+| 86 | `POST /api/admin/v1/pricing/simulate` | 401 | 403 | 403 | ✓ | implemented (T234) |
 
 T209 (BR-P58): ✓ ở cột `operator_staff` nghĩa là tài khoản **đã được giao trạm**; tài khoản chưa giao
 trạm nhận 403 `site_not_assigned` ở mọi dòng `operator_staff` trừ `/me`. Test NFR-05 vì vậy giao cho
@@ -1350,3 +1477,129 @@ Admin: `POST /admin/v1/users` với `role = operator_staff` bắt buộc `site_i
 - Admin xem kết nối qua `GET /admin/v1/charge-points/{id}/connections`. Admin và Operator xem lifecycle qua `GET /api/{admin|operator}/v1/charge-points/{id}/lifecycle-events`. Các route lịch sử trả tối đa 100 dòng gần nhất trong `items` và vẫn có dữ liệu khi trụ đã gỡ.
 - Lịch sử ghi REGISTER, ACTIVATE, FIRST_CONNECT, DISABLE, ENABLE và DECOMMISSION. FIRST_CONNECT do hệ thống ghi nên actor là null. Tạm ngừng, mở lại và gỡ trụ ghi người thực hiện, thời điểm và lý do trong cùng transaction với trạng thái.
 - OCPP trả Scheduled, Rejected hoặc không xác nhận thì API giữ thay đổi vòng đời và trả `warnings`. Trụ disabled gửi BootNotification sẽ nhận lại lệnh Inoperative. Khi có súng tạm ngừng hoặc được T72 giữ Inoperative, CSMS gửi lệnh theo từng súng để tránh mở các súng đó dù chỉ trong chốc lát.
+
+### T227 — Quản lý trạng thái vận hành từng súng (Operator/Admin API 0.20.0)
+
+- Operator gọi `POST /operator/v1/connectors/{id}/suspend` hoặc `/resume` với body `{reason}` (1–500 ký tự). Admin gọi thao tác ghi trả 403. Ngoài trạm được giao hoặc không thấy súng trả 404. Trụ đã tạm ngừng/gỡ, trạng thái súng không cho phép chuyển hoặc súng đang có phiên/lệnh bắt đầu chờ trả 409.
+- `operational_status` là trạng thái quản trị, độc lập với `status` do OCPP báo. Súng tạm ngừng vẫn xuất hiện cho tài xế theo T220. CSMS chỉ gửi ChangeAvailability cho đúng số súng và không gửi Operative cho súng đang bị giữ bởi T72. Phản hồi trụ từ chối, hẹn hoặc im lặng được ghi và trả trong `warnings`, trạng thái quản trị đã lưu. Khi trụ Boot lại, CSMS đồng bộ lại lệnh tạm ngừng và yêu cầu hoạt động lại của từng súng theo trạng thái quản trị, vòng đời trụ và điều kiện giữ súng T72.
+- Admin và Operator đọc `GET /{admin|operator}/v1/connectors/{id}/status-history`, `/admin-events`, `/fault-reports`. Trả tối đa 100 mục mới nhất. Operator chỉ đọc được lịch sử súng thuộc cả trạm được giao và đơn vị của tài khoản; ngoài phạm vi trả 404. Báo lỗi theo súng không trả định danh tài xế.
+- `PUT /operator/v1/charge-points/{id}/specs` yêu cầu `reason`, giữ quyền manager. Cùng transaction, ghi lý do, người thao tác và thông số trước/sau vào `connector_admin_events`. Khi đổi kW trụ, lịch sử thể hiện ảnh hưởng trên tất cả súng.
+
+## T238 — booking management and delivery recovery
+
+Driver create persists `delivery_state=pending_dispatch` and the 20000 VND hold
+before ReserveNow. Active Accepted returns 201; an exception, timeout or malformed
+response after dispatch returns 202 `delivery_unknown`, including
+reservation_no/expires_at/held_vnd/outcome and a one-time PIN. Inspect the existing
+reservation instead of blindly creating another. Explicit Rejected, Faulted,
+Occupied or Unavailable, or definitely offline before dispatch, voids/releases.
+No plaintext PIN is persisted or returned by reads/history/logs. A terminal state
+observed during dispatch returns 202 with that actual status/outcome and no PIN.
+
+`delivery_state` and `expiry_reason` are visible in driver/staff lists and detail.
+Existing ChargeRecoveryService runs on bootstrap and every 10 seconds, at most
+100 due rows per tick, using DB time and credit-account then reservation locks;
+locked work can be skipped and retried. It sends no RPC and does not resend
+ReserveNow. Pending/unknown delivery expires voided, releases the hold and charges
+no no-show fee (`reserve_unconfirmed_expiry`). An absent receipt cannot penalize
+an unconfirmed reservation. Legacy rows default accepted, preserving old fees.
+Database state never fabricates physical availability; actual OCPP status still
+controls station discovery.
+
+`POST /api/operator/v1/reservations/{number}/cancel` requires an active Operator
+with exact current operator/site, JSON `{reason}` (trimmed nonempty, <=2000 Unicode
+characters) and `Idempotency-Key` (1–128 ASCII letters/digits/`._:-`). Guard and
+scope precede body/query validation; the mutation transaction rechecks and locks
+the account, operator and current assignment. Wrong scope is 404; wrong role 403;
+missing auth 401. Admin cancellation remains 405, `Allow: OPTIONS`.
+
+The server records actor, operator/driver cause, reason, key and requested_at
+before network dispatch. A dedicated durable cancellation table leaves the
+existing immutable note audit table unchanged. Driver and Operator cancellation
+share one pending-intent constraint: first pending intent wins. Same key replays
+the same action without another RPC; changed payload conflicts. Only definitely
+rejected/offline actions may be retried with a new key. Unknown/accepted driver
+intents keep their origin until evidence; Operator cannot adopt an old driver
+receipt merely because its timestamp is recent.
+
+Operator cancellation requires PowerMe vendor DataTransfer `Cancel` under
+`vn.powerme.reservation`, carrying `{actionId,number,gun}`. Compatible simulator
+or firmware must return Accepted with JSON `{actionId,number,gun,outcome:"cancelled",at}`
+or emit a custom Outcome `{number,gun,outcome:"cancelled",at,cancelActionId}`.
+All identifiers and valid event times must match the durable intent. This is a
+project-owned protocol, not an extra standard OCPP CancelReservation field.
+UnknownVendorId/UnknownMessageId/Rejected is rejection; a bare Accepted, invalid
+evidence or transport failure is unknown. There is no generic-command fallback.
+Unsupported hardware cannot be reported as successfully cancelled.
+
+Confirmed Operator cancellation voids without reservation_fee and releases the
+hold. Rejected/offline requests do not claim physical cancellation or waive normal
+fees. An uncertain/pending Operator request keeps the hold until matching evidence
+or expires_at; at expiry it voids without a fee, with result expired_unconfirmed
+and expiry_reason operator_cancel_unconfirmed_expiry. This is an explicit
+operational no-fee expiry policy, not proof the device cancelled. No endless hold,
+blind resend or refund of settled fees. Arrived evidence can fulfill while an
+intent is pending; terminal states cannot be regressed by late replies/events.
+Driver 60-second grace, late last-five-minute 10000 VND and accepted no-show
+20000 VND rules, ETA and tariff logic remain unchanged.
+
+Driver cancellation summaries/history expose only cause/result/requested_at and
+stable message_code, never freeform staff reason or actor PII. Staff detail/list
+may include the reason. These fields support an **in-app/server message**; UI
+delivery and actual push notification/SDK are not implemented. Alternatives use
+existing station search, with no new ranking.
+
+Staff list filters: status/site_id/driver_id/date_from/date_to. Driver list:
+status/site_id/vehicle_id/date_from/date_to. All lists/collections retain
+`{items,total,page,page_size}`: page default 1, maximum 10000; size default 50,
+1–100; offset <=100000; no repeated/unknown filters. Calendar dates are inclusive
+ICT dates, converted by DB to UTC bounds. Detail arrays remain ten-item previews
+with collection_pages metadata. Separate reads can observe concurrent total changes.
+
+| Collection | Preview | Type filter | Status filter | Date |
+|---|---|---|---|---|
+| events | timeline | created/status_changed/cancellation_requested; staff also note_updated | booking status | occurred_at |
+| actions (staff only) | management_actions | note | none | recorded_at |
+| transactions | fee_transactions | credit transaction enum | none | created_at |
+| sessions | sessions | app_qr/rfid/hmi_password/free_vend | session status | received_started_at |
+| connectors | guns | ccs2/chademo/gbt/type2 | real OCPP status | created_at |
+
+Collections retain bounded paging/date/type filters, status where supported,
+scope-before-filter validation, id DESC (connectors number ASC/id ASC), and actual
+FK associations. Driver /actions is always 404. Legacy vehicle/policy snapshots
+remain nullable and history_complete=false rather than fabricated. Verified QR
+owner/vehicle/connector/session FK and replay/single claim remain intact. No
+credential/PIN/hash/idTag/token/GPS is exposed. Driver fee_vnd stays bigint string;
+management fee_vnd stays integer. Notes only change note/version/time and retain
+their audit, without extending PIN/cooldown deadlines.
+
+## T222 — session lists and durable status history (03/12/2026)
+
+OpenAPI 0.22.0 is the T222 contract. See [the write audit and research](../tasks/t222-session-history.md).
+Session date filters use RFC 3339 timestamps with a timezone, uppercase `T` and `Z`,
+seconds 00–59 and up to 3 fractional digits. The input and normalized UTC year must both be
+0001–9999. List filters use inclusive `from` and exclusive `to` against CSMS `received_started_at`.
+Both supplied with `from >= to` are 400; unknown or duplicate query keys are 400.
+ID combinations with no matching rows return an empty page, not an existence oracle.
+
+Operator: absent `queue` lists all sessions of the currently assigned site, newest `started_at`,
+then ID descending, with status/payment_mode/charge_point_id/connector_id/from/to/page/page_size.
+Default page_size 50, maximum 100, page 1–100000; totals are not capped at 500.
+Explicit `queue=unattributed|review` preserves the existing decision projection, 500-row ceiling,
+and accepts only queue/page/page_size (combining general filters with queue is 400).
+Admin: q/status/site_id/charge_point_id/connector_id/driver_id/payment_mode/from/to/page/page_size;
+page_size defaults/maxes at 50 and page max is 10000. No operator_id filter.
+
+GET `/api/operator|admin/v1/sessions/{id}/status-history` returns items/total/page/page_size.
+Operator is scoped to the current assigned site; admin sees all. Filters: from_status/to_status/event/
+from/to, with time against occurred_at; page 1–100000, page_size default 50/max 100.
+Owner/site check precedes query validation, so foreign/missing sessions are 404 even for bad queries.
+Same-status decision/evidence events are preserved; old sessions without rows return empty history.
+
+Admin detail now includes real meter_values/pauses/reconciliation_records, each at most 100 rows,
+newest timestamp then ID first, and corresponding *_total. GET sibling `/meter-values`, `/pauses`,
+`/reconciliation-records` pages through full data with default page_size 50/max 100, page max 100000.
+All accept from/to against received_at/paused_at/created_at respectively and a measurand/pause_cause/
+record_type exact filter. No driver notes/actor exposure is introduced. Operator detail telemetry
+remains unimplemented; T222 does not claim otherwise. Auth errors remain 401/403; invalid input 400,
+foreign/missing session 404, unsupported method 405. These are read routes with no state transitions.
