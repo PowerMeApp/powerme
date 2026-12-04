@@ -4,7 +4,7 @@
  * queries run when it is opened. An unknown `?tab=` falls back to the first tab. `param` names
  * another query key, for tabs inside a drawer on a page that already has tabs (T226).
  */
-import { Badge, Tabs } from '@mantine/core';
+import { Badge, Stack, Tabs } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 
@@ -63,8 +63,8 @@ export function DetailTabs({
         ))}
       </Tabs.List>
       {tabs.map((t) => (
-        <Tabs.Panel key={t.value} value={t.value} pt="md">
-          {t.content}
+        <Tabs.Panel key={t.value} value={t.value} pt="lg">
+          <Stack gap="md">{t.content}</Stack>
         </Tabs.Panel>
       ))}
     </Tabs>

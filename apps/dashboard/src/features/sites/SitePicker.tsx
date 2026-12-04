@@ -2,7 +2,7 @@
  * Choose a station (T173, "Đăng ký trụ"): a searchable dropdown over the admin station list,
  * matched on code, name or address (accents ignored: "thu duc" finds "Thủ Đức").
  */
-import { useListAdminSitesQuery } from '../../core/api/api';
+import { SITE_PICKER_SIZE, useListAdminSitesQuery } from '../../core/api/api';
 import { SearchSelect } from '../../ui/SearchSelect';
 
 export function SitePicker({
@@ -17,7 +17,7 @@ export function SitePicker({
   label?: string;
   error?: string | undefined;
 }) {
-  const sites = useListAdminSitesQuery();
+  const sites = useListAdminSitesQuery({ page_size: SITE_PICKER_SIZE });
   return (
     <SearchSelect
       label={label}

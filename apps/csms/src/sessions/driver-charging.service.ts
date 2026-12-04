@@ -223,9 +223,13 @@ export class DriverChargingService {
           site_status: string;
           operational_status: string;
         }>(
+          // T224: FOR SHARE OF st holds the site row until this intent commits. A site suspend
+          // (FOR UPDATE of the same row, then counts open intents) either waits for this start and
+          // sees its intent (409 site_has_running_session), or commits first and this read waits,
+          // then sees `suspended` (site_suspended). Never both.
           `SELECT c.*,cp.serial_number,st.status AS site_status,st.operator_id,st.id AS site_id,o.status AS operator_status FROM connectors c
         JOIN charge_points cp ON cp.id=c.charge_point_id JOIN sites st ON st.id=cp.site_id JOIN operators o ON o.id=st.operator_id
-        WHERE c.id=$1 FOR UPDATE OF c`,
+        WHERE c.id=$1 FOR UPDATE OF c FOR SHARE OF st`,
           [input.connectorId],
         )
       ).rows[0];

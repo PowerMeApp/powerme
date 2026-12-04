@@ -3,18 +3,19 @@
  * point counts by model. PowerMe runs one operating company, so stations belong to it and the
  * screen has no Operator filter. "Tạo trạm" creates a station (coordinates typed or picked on the
  * map) with an optional order of charge points by catalog model; "Thêm trụ" adds more. The CSMS
- * returns each new password once. T173: search by code, name or address, and paging; both run in
- * the browser on the list the CSMS returns (≤ 500 stations) until T171 adds `q` / `page`.
+ * returns each new password once. T224: search by code, name or address (marks ignored), filters
+ * "Trạng thái" and "Tài khoản Operator", "Xóa lọc", and paging (10 a page) all run on the CSMS
+ * (GET /api/admin/v1/sites?q=&status=&has_operator=&page=&page_size=).
  * "Sửa" (T207) edits name, address and coordinates; the site code stays.
  * T210: column "Tài khoản Operator" (the site's one account, joined by site_id in the browser).
  */
 import { Button, Group, Loader, Table, VisuallyHidden } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router';
-import type { AdminSite, ProvisionSiteResult } from '@powerme/shared';
+import type { AdminSite, ProvisionSiteResult, SiteStatus } from '@powerme/shared';
 import { ADMIN_SITE_PAGE_SIZE, useListAdminSitesQuery } from '../../core/api/api';
-import { matchesSearch, useDebounced } from '../../core/search/search';
+import { useDebounced } from '../../core/search/search';
 import { modelsSummary, siteError } from '../../features/sites/format';
 import {
   AddChargePointsDialog,
@@ -23,17 +24,25 @@ import {
   ProvisionResultDialog,
 } from '../../features/sites/SiteDialogs';
 import { SiteAccountCell, type AccountOutcome } from '../../features/sites/OperatorAccount';
+import { SiteStatusBadge } from '../../features/sites/SiteStatus';
 import { DataTable, EmptyState } from '../../ui/DataTable';
-import { FilterBar, SearchInput } from '../../ui/FilterBar';
+import { ClearFiltersButton, FilterBar, SearchInput, SelectFilter } from '../../ui/FilterBar';
 import { Notice } from '../../ui/Notice';
 import { PageHeader } from '../../ui/PageHeader';
 import { Pager, pageCount } from '../../ui/Pager';
 
 const dash = <span className="muted">—</span>;
 
-/** Sites whose code, name or address contains `q` (marks and case ignored). */
-const matchSites = (sites: AdminSite[], q: string) =>
-  sites.filter((s) => matchesSearch(q, [s.site_code, s.site_name, s.address]));
+const STATUS_OPTIONS: readonly (readonly ['' | SiteStatus, string])[] = [
+  ['', 'Tất cả'],
+  ['active', 'Hoạt động'],
+  ['suspended', 'Tạm ngừng'],
+];
+const OPERATOR_OPTIONS: readonly (readonly ['' | 'true' | 'false', string])[] = [
+  ['', 'Tất cả'],
+  ['true', 'Đã có Operator'],
+  ['false', 'Chưa có Operator'],
+];
 
 function SiteRow({
   site,
@@ -52,6 +61,9 @@ function SiteRow({
         </Link>
       </Table.Td>
       <Table.Td>{site.site_name}</Table.Td>
+      <Table.Td>
+        <SiteStatusBadge status={site.status} />
+      </Table.Td>
       <Table.Td>{site.address ?? dash}</Table.Td>
       <Table.Td>
         <SiteAccountCell siteId={site.site_id} />
@@ -83,17 +95,26 @@ export function AdminSitesPage() {
   const [search, setSearch] = useState('');
   const q = useDebounced(search.trim());
   const [page, setPage] = useState(1);
+  const [status, setStatus] = useState<'' | SiteStatus>('');
+  const [hasOperator, setHasOperator] = useState<'' | 'true' | 'false'>('');
   const [dialog, setDialog] = useState<Dialog>(null);
   const [result, setResult] = useState<{
     r: ProvisionSiteResult;
     account?: AccountOutcome | undefined;
   } | null>(null);
-  const { data, error, isLoading } = useListAdminSitesQuery();
-  const shown = useMemo(() => matchSites(data?.items ?? [], q), [data, q]);
-  const pages = pageCount(shown.length, ADMIN_SITE_PAGE_SIZE);
-  if (data && shown.length > 0 && page > pages) setPage(pages);
+  const { data, error, isLoading } = useListAdminSitesQuery({
+    ...(q ? { q } : {}),
+    ...(status ? { status } : {}),
+    ...(hasOperator ? { has_operator: hasOperator === 'true' } : {}),
+    page,
+    page_size: ADMIN_SITE_PAGE_SIZE,
+  });
+  const filtered = !!(q || status || hasOperator);
+  const pages = pageCount(data?.total ?? 0, ADMIN_SITE_PAGE_SIZE);
+  // Rows left the last page (a filter elsewhere, a change): go back to the last one.
+  if (data && data.total > 0 && page > pages) setPage(pages);
   const first = (page - 1) * ADMIN_SITE_PAGE_SIZE;
-  const rows = shown.slice(first, first + ADMIN_SITE_PAGE_SIZE);
+  const rows = data?.items ?? [];
   const done = (r: ProvisionSiteResult, account?: AccountOutcome) => {
     setDialog(null);
     setResult({ r, account });
@@ -125,13 +146,40 @@ export function AdminSitesPage() {
             setPage(1);
           }}
         />
+        <SelectFilter
+          label="Trạng thái"
+          value={status}
+          options={STATUS_OPTIONS}
+          onChange={(v) => {
+            setStatus(v);
+            setPage(1);
+          }}
+        />
+        <SelectFilter
+          label="Tài khoản Operator"
+          value={hasOperator}
+          options={OPERATOR_OPTIONS}
+          onChange={(v) => {
+            setHasOperator(v);
+            setPage(1);
+          }}
+        />
+        <ClearFiltersButton
+          active={filtered || !!search}
+          onClear={() => {
+            setSearch('');
+            setStatus('');
+            setHasOperator('');
+            setPage(1);
+          }}
+        />
       </FilterBar>
       {isLoading ? (
         <Loader size="sm" aria-label="Đang tải…" />
       ) : error && !data ? (
         <Notice tone="error">{siteError(error)}</Notice>
-      ) : !data || shown.length === 0 ? (
-        <EmptyState>{q ? 'Không có trạm nào khớp ô tìm kiếm.' : 'Chưa có trạm nào.'}</EmptyState>
+      ) : !data || rows.length === 0 ? (
+        <EmptyState>{filtered ? 'Không có trạm nào khớp bộ lọc.' : 'Chưa có trạm nào.'}</EmptyState>
       ) : (
         <DataTable
           minWidth={1200}
@@ -139,7 +187,7 @@ export function AdminSitesPage() {
             <Pager
               first={first + 1}
               last={first + rows.length}
-              total={shown.length}
+              total={data.total}
               page={page}
               pages={pages}
               onPage={setPage}
@@ -150,6 +198,7 @@ export function AdminSitesPage() {
             <Table.Tr>
               <Table.Th scope="col">Mã trạm</Table.Th>
               <Table.Th scope="col">Tên trạm</Table.Th>
+              <Table.Th scope="col">Trạng thái</Table.Th>
               <Table.Th scope="col">Địa chỉ</Table.Th>
               <Table.Th scope="col">Tài khoản Operator</Table.Th>
               <Table.Th scope="col">Số trụ (hoạt động / chờ kết nối / tổng)</Table.Th>

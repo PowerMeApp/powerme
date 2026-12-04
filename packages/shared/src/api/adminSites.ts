@@ -3,6 +3,7 @@
  * Source: apps/csms/src/operator-api/admin-sites.ts (contract §3.2b).
  */
 import type { ChargePointLifecycle } from './monitoring.js';
+import type { SiteStatus } from './siteStatus.js';
 
 /** One site in GET /api/admin/v1/sites (decommissioned charge points not counted). */
 export interface AdminSite {
@@ -14,6 +15,10 @@ export interface AdminSite {
   address: string | null;
   latitude: number | null;
   longitude: number | null;
+  /** T224: Hoạt động / Tạm ngừng. */
+  status: SiteStatus;
+  /** T224: the site has its Operator account (BR-P58). */
+  has_operator: boolean;
   charge_points: number;
   in_service: number;
   awaiting_connection: number;
@@ -21,8 +26,23 @@ export interface AdminSite {
   created_at: string;
 }
 
+/** GET /api/admin/v1/sites — filtered and paged on the server (T224). */
 export interface AdminSiteList {
   items: AdminSite[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+/** T224: query of GET /api/admin/v1/sites; `q` matches code, name or address, marks ignored. */
+export interface AdminSiteQuery {
+  q?: string;
+  status?: SiteStatus;
+  has_operator?: boolean;
+  operator_id?: string;
+  page?: number;
+  /** 1–500, default 50. */
+  page_size?: number;
 }
 
 /** One line of the order: a catalog model and how many charge points of it (total ≤ 20). */

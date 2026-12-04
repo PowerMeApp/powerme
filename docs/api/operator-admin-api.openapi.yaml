@@ -323,6 +323,146 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /operator/v1/sites/{siteId}/suspend:
+    post:
+      tags: [onboarding]
+      operationId: suspendOperatorSite
+      x-roles: [operator_staff]
+      x-status: implemented
+      x-source: 'operator-api/site-status.ts changeSiteStatus (T224)'
+      summary: Tạm ngừng trạm (lý do bắt buộc); vòng đời trụ không đổi
+      description: >-
+        Chuyển `active → suspended` qua máy trạng thái duy nhất `siteTransition`, ghi một dòng
+        `site_status_events` (người thực hiện lấy từ token). Từ chối khi trạm còn phiên
+        `pending | active | paused | stopping` hoặc lệnh bắt đầu sạc chưa thành phiên. Operator chỉ trạm của tài khoản (T209), trạm khác → 404.
+      parameters:
+        - { name: siteId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SiteStatusRequest' }
+      responses:
+        '200':
+          description: Trạng thái mới và dòng lịch sử vừa ghi
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SiteStatusResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`site_not_found` (trạm khác của tài khoản)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: '`site_already_suspended` hoặc `site_has_running_session` (kèm `running_sessions`)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /operator/v1/sites/{siteId}/resume:
+    post:
+      tags: [onboarding]
+      operationId: resumeOperatorSite
+      x-roles: [operator_staff]
+      x-status: implemented
+      x-source: 'operator-api/site-status.ts changeSiteStatus (T224)'
+      summary: Cho trạm hoạt động lại (lý do bắt buộc)
+      parameters:
+        - { name: siteId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SiteStatusRequest' }
+      responses:
+        '200':
+          description: Trạng thái mới và dòng lịch sử vừa ghi
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SiteStatusResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`site_not_found` (trạm khác của tài khoản)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: '`site_already_active`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /operator/v1/sites/{siteId}/status-events:
+    get:
+      tags: [onboarding]
+      operationId: listOperatorSiteStatusEvents
+      x-roles: [operator_staff]
+      x-status: implemented
+      x-source: 'operator-api/site-status.ts listSiteStatusEvents (T224)'
+      summary: Lịch sử Hoạt động / Tạm ngừng của trạm, mới trước (cả lịch sử, không phân trang)
+      parameters:
+        - { name: siteId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: Mọi lần đổi trạng thái
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SiteStatusEventList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`site_not_found` (trạm khác của tài khoản)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /operator/v1/sites/{siteId}/faults:
+    get:
+      tags: [faults]
+      operationId: listOperatorSiteFaults
+      x-roles: [operator_staff]
+      x-status: implemented
+      x-source: 'operator-api/site-status.ts listSiteFaults (T224)'
+      summary: Lịch sử sự cố của mọi trụ trong trạm, mới trước, phân trang
+      parameters:
+        - { name: siteId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [all, open, raised, acknowledged, resetting, resolved], default: all }
+        - name: from
+          in: query
+          required: false
+          description: Ngày theo giờ Việt Nam (YYYY-MM-DD, năm 0001–9999), tính từ 00:00
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: false
+          description: Ngày theo giờ Việt Nam (YYYY-MM-DD, năm 0001–9999), gồm cả ngày này và to ≥ from
+          schema: { type: string, format: date }
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: Một trang sự cố của trạm
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SiteFaultPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`site_not_found` (trạm khác của tài khoản)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
   /operator/v1/charge-points:
     get:
       tags: [monitoring]
@@ -1338,20 +1478,43 @@ paths:
       operationId: listAdminSites
       x-roles: [admin]
       x-status: implemented
-      x-source: 'operator-api/admin-sites.ts (QA-25)'
-      summary: Trạm của mọi đơn vị kèm số trụ theo model
+      x-source: 'operator-api/admin-sites.ts (QA-25; T224 lọc và phân trang ở server)'
+      summary: Trạm của mọi đơn vị kèm số trụ theo model, lọc và phân trang ở server
+      description: >-
+        T224: mọi bộ lọc chạy ở CSMS (dashboard không lọc trong trình duyệt nữa). Tham số lạ (kể cả
+        `vinfast_only`, T231), lặp lại hoặc sai dạng → 400.
       parameters:
         - { name: operator_id, in: query, required: false, schema: { $ref: '#/components/schemas/Id' } }
+        - name: q
+          in: query
+          required: false
+          description: Chuỗi con của mã, tên hoặc địa chỉ trạm, không phân biệt dấu / hoa thường (≤ 100 ký tự)
+          schema: { type: string, maxLength: 100 }
+        - { name: status, in: query, required: false, schema: { $ref: '#/components/schemas/SiteStatus' } }
+        - name: has_operator
+          in: query
+          required: false
+          description: true = trạm đã có tài khoản Operator (BR-P58), false = chưa có
+          schema: { type: boolean }
+        - $ref: '#/components/parameters/page'
+        - name: page_size
+          in: query
+          required: false
+          description: Tối đa 500 (ô chọn trạm tải mọi trạm một lần)
+          schema: { type: integer, minimum: 1, maximum: 500, default: 50 }
       responses:
         '200':
-          description: Mới nhất trước, tối đa 500
+          description: Mới nhất trước
           content:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, total, page, page_size]
                 properties:
                   items: { type: array, items: { $ref: '#/components/schemas/AdminSite' } }
+                  total: { type: integer, minimum: 0 }
+                  page: { type: integer, minimum: 1 }
+                  page_size: { type: integer, minimum: 1, maximum: 500 }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -1392,6 +1555,29 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
 
   /admin/v1/sites/{siteId}:
+    get:
+      tags: [onboarding]
+      operationId: getAdminSite
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-sites.ts getAdminSite (T224)'
+      summary: Một trạm (trang trạm), cùng hình dạng với một dòng của danh sách
+      parameters:
+        - { name: siteId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: Trạm
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminSite' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`site_not_found`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
     patch:
       tags: [onboarding]
       operationId: updateAdminSite
@@ -1461,6 +1647,146 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404':
           description: '`site_not_found`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/v1/sites/{siteId}/suspend:
+    post:
+      tags: [onboarding]
+      operationId: suspendAdminSite
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/site-status.ts changeSiteStatus (T224)'
+      summary: Tạm ngừng trạm (lý do bắt buộc); vòng đời trụ không đổi
+      description: >-
+        Chuyển `active → suspended` qua máy trạng thái duy nhất `siteTransition`, ghi một dòng
+        `site_status_events` (người thực hiện lấy từ token). Từ chối khi trạm còn phiên
+        `pending | active | paused | stopping` hoặc lệnh bắt đầu sạc chưa thành phiên. Admin: mọi trạm.
+      parameters:
+        - { name: siteId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SiteStatusRequest' }
+      responses:
+        '200':
+          description: Trạng thái mới và dòng lịch sử vừa ghi
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SiteStatusResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`site_not_found` (trạm không có)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: '`site_already_suspended` hoặc `site_has_running_session` (kèm `running_sessions`)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/v1/sites/{siteId}/resume:
+    post:
+      tags: [onboarding]
+      operationId: resumeAdminSite
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/site-status.ts changeSiteStatus (T224)'
+      summary: Cho trạm hoạt động lại (lý do bắt buộc)
+      parameters:
+        - { name: siteId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SiteStatusRequest' }
+      responses:
+        '200':
+          description: Trạng thái mới và dòng lịch sử vừa ghi
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SiteStatusResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`site_not_found` (trạm không có)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: '`site_already_active`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/v1/sites/{siteId}/status-events:
+    get:
+      tags: [onboarding]
+      operationId: listAdminSiteStatusEvents
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/site-status.ts listSiteStatusEvents (T224)'
+      summary: Lịch sử Hoạt động / Tạm ngừng của trạm, mới trước (cả lịch sử, không phân trang)
+      parameters:
+        - { name: siteId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: Mọi lần đổi trạng thái
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SiteStatusEventList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`site_not_found` (trạm không có)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/v1/sites/{siteId}/faults:
+    get:
+      tags: [faults]
+      operationId: listAdminSiteFaults
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/site-status.ts listSiteFaults (T224)'
+      summary: Lịch sử sự cố của mọi trụ trong trạm, mới trước, phân trang
+      parameters:
+        - { name: siteId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [all, open, raised, acknowledged, resetting, resolved], default: all }
+        - name: from
+          in: query
+          required: false
+          description: Ngày theo giờ Việt Nam (YYYY-MM-DD, năm 0001–9999), tính từ 00:00
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          required: false
+          description: Ngày theo giờ Việt Nam (YYYY-MM-DD, năm 0001–9999), gồm cả ngày này và to ≥ from
+          schema: { type: string, format: date }
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: Một trang sự cố của trạm
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SiteFaultPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`site_not_found` (trạm không có)'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -7660,12 +7986,13 @@ components:
       enum: [Available, Preparing, Charging, SuspendedEV, SuspendedEVSE, Finishing, Reserved, Unavailable, Faulted]
     Site:
       type: object
-      required: [id, site_code, site_name]
+      required: [id, site_code, site_name, status]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         site_code: { type: string, maxLength: 20 }
         site_name: { type: string }
         address: { type: [string, 'null'] }
+        status: { $ref: '#/components/schemas/SiteStatus' }
         latitude: { type: [number, 'null'] }
         longitude: { type: [number, 'null'] }
     SitePage:
@@ -8175,7 +8502,7 @@ components:
         charge_points: { type: array, maxItems: 8, items: { $ref: '#/components/schemas/ProvisionItem' }, description: 'Mỗi model một dòng; tổng 0–20 trụ' }
     AdminSite:
       type: object
-      required: [site_id, site_code, site_name, operator_id, operator_name, address, latitude, longitude, charge_points, in_service, awaiting_connection, models, created_at]
+      required: [site_id, site_code, site_name, operator_id, operator_name, address, latitude, longitude, status, has_operator, charge_points, in_service, awaiting_connection, models, created_at]
       properties:
         site_id: { $ref: '#/components/schemas/Id' }
         site_code: { type: string }
@@ -8185,6 +8512,8 @@ components:
         address: { type: [string, 'null'] }
         latitude: { type: [number, 'null'] }
         longitude: { type: [number, 'null'] }
+        status: { $ref: '#/components/schemas/SiteStatus' }
+        has_operator: { type: boolean, description: 'T224: trạm đã có tài khoản Operator (BR-P58)' }
         charge_points: { type: integer, minimum: 0, description: 'Không tính trụ decommissioned' }
         in_service: { type: integer, minimum: 0 }
         awaiting_connection: { type: integer, minimum: 0 }
@@ -8197,6 +8526,66 @@ components:
               model_code: { type: string }
               count: { type: integer, minimum: 1 }
         created_at: { type: string, format: date-time }
+    SiteStatus:
+      type: string
+      enum: [active, suspended]
+      description: 'T224: Hoạt động / Tạm ngừng; đổi qua lại, trạm không bị xoá'
+    SiteStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500, description: 'Cắt khoảng trắng hai đầu; rỗng → 400' }
+    SiteStatusEvent:
+      type: object
+      required: [id, from_status, to_status, actor_user_id, actor_name, actor_email, reason, at]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        from_status: { $ref: '#/components/schemas/SiteStatus' }
+        to_status: { $ref: '#/components/schemas/SiteStatus' }
+        actor_user_id: { $ref: '#/components/schemas/Id' }
+        actor_name: { type: string }
+        actor_email: { type: string }
+        reason: { type: string }
+        at: { type: string, format: date-time }
+    SiteStatusEventList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/SiteStatusEvent' } }
+    SiteStatusResult:
+      type: object
+      required: [site_id, status, event]
+      properties:
+        site_id: { $ref: '#/components/schemas/Id' }
+        status: { $ref: '#/components/schemas/SiteStatus' }
+        event: { $ref: '#/components/schemas/SiteStatusEvent' }
+    SiteFault:
+      type: object
+      required: [id, event_no, kind, charge_point_id, charge_point_serial, display_code, connector_no, error_code, severity, hint, status, raised_at, acknowledged_at, resolved_at, report_count]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        event_no: { type: integer }
+        kind: { type: string, enum: [faulted, offline, driver_report] }
+        charge_point_id: { $ref: '#/components/schemas/Id' }
+        charge_point_serial: { type: string }
+        display_code: { type: [string, 'null'] }
+        connector_no: { type: [integer, 'null'], description: '0 = toàn trụ' }
+        error_code: { type: [string, 'null'] }
+        severity: { type: string, enum: [critical, major, minor, none] }
+        hint: { type: string }
+        status: { $ref: '#/components/schemas/FaultStatus' }
+        raised_at: { type: string, format: date-time }
+        acknowledged_at: { type: [string, 'null'], format: date-time }
+        resolved_at: { type: [string, 'null'], format: date-time }
+        report_count: { type: integer, minimum: 0 }
+    SiteFaultPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/SiteFault' } }
     UpdateSiteRequest:
       type: object
       additionalProperties: false

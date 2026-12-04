@@ -19,6 +19,8 @@ interface SiteRow {
   site_code: string;
   site_name: string;
   address: string | null;
+  /** T224: active | suspended. */
+  status: string;
   latitude: string | null;
   longitude: string | null;
 }
@@ -43,7 +45,7 @@ export async function listSites(db: Db, siteId: string, r: SitesRoute) {
   const [count, rows] = await Promise.all([
     db.$client.query<{ n: string }>('SELECT count(*)::text AS n FROM sites WHERE id=$1', [siteId]),
     db.$client.query<SiteRow>(
-      `SELECT id::text AS id,site_code,site_name,address,
+      `SELECT id::text AS id,site_code,site_name,address,status,
          latitude::text AS latitude,longitude::text AS longitude
        FROM sites WHERE id=$1 ORDER BY site_code LIMIT $2 OFFSET $3`,
       [siteId, r.pageSize, (r.page - 1) * r.pageSize],

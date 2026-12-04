@@ -50,7 +50,10 @@ export function TariffPlanDialog({
 }) {
   const admin = scope.role === 'admin';
   const op = scope.operatorId ? { operatorId: scope.operatorId } : {};
-  const sites = useListAdminSitesQuery(op, { skip: !admin });
+  const sites = useListAdminSitesQuery(
+    { operator_id: scope.operatorId, page_size: 500 },
+    { skip: !admin },
+  );
   const [create, created] = useCreateTariffPlanMutation();
   const [siteId, setSiteId] = useState(admin ? (initialSite ?? DEFAULT) : DEFAULT);
   const target = admin ? (siteId === DEFAULT ? null : siteId) : (scope.ownSite?.id ?? null);

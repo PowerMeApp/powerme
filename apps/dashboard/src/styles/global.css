@@ -530,6 +530,9 @@ p {
 .filters .select-field {
   min-width: 180px;
 }
+.filters .date-range-field {
+  min-width: 240px;
+}
 /* In a filter row the switch sits on the inputs' line (below their labels) at their 36 px height. */
 .filters .queue-switch {
   align-self: flex-end;
@@ -770,8 +773,8 @@ textarea.input {
 /* ---- detail pages ---- */
 .info-list {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px 20px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 20px 40px;
   margin: 0;
 }
 .info-list dt {

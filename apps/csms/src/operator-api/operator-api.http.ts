@@ -52,7 +52,9 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  *   GET  /api/admin/v1/network/charge-points, GET /api/admin/v1/operators  admin  (FE-18, screen 31,
  *        admin-network.ts, admin-operators.ts)
  *   GET|POST /api/admin/v1/sites, POST /api/admin/v1/sites/{id}/charge-points  admin  (QA-25, admin-sites.ts)
- *   PATCH /api/admin/v1/sites/{id}  admin  (T207, admin-sites.ts)
+ *   PATCH /api/admin/v1/sites/{id}  admin  (T207, admin-sites.ts); GET …/sites/{id}  (T224)
+ *   POST /api/{admin|operator}/v1/sites/{id}/suspend|resume, GET …/sites/{id}/status-events|faults
+ *        (T224, site-status.ts: admin any site, operator its own site, other → 404)
  *   GET  /api/admin/v1/sessions?q=, GET …/sessions/{id}, POST …/sessions/{id}/credit-corrections
  *        admin  (T151 sửa số tiền phiên bằng bút toán bù, admin-sessions.ts → SessionCorrectionService)
  *   POST /api/operator/v1/charge-points/{id}/activate, GET|POST /api/admin/v1/charge-points  (BE-44, WF-05,
@@ -142,6 +144,7 @@ import {
   listAdminSites,
   matchAdminSitesRoute,
   runAdminSitesRoute,
+  getAdminSite,
   updateAdminSite,
 } from './admin-sites.js';
 import {
@@ -152,6 +155,13 @@ import {
   runSessionCorrection,
 } from './admin-sessions.js';
 import { listSites, matchSitesRoute } from './operator-sites.js';
+import {
+  changeSiteStatus,
+  listSiteFaults,
+  listSiteStatusEvents,
+  matchSiteStatusRoute,
+  SITE_QUERY_PATH,
+} from './site-status.js';
 import {
   matchAdminPricingRoute,
   matchPricingRoute,
@@ -438,7 +448,8 @@ export function createOperatorApiListener(
     // list routes take a query; elsewhere it is 400.
 
     const isSessionPath = /^\/api\/(operator|admin)\/v1\/sessions(?:\/|$)/.test(url.pathname);
-    if (url.search && !isSessionPath && !QUERY_PATHS.test(url.pathname))
+    const isSiteQueryPath = SITE_QUERY_PATH.test(url.pathname);
+    if (url.search && !isSessionPath && !isSiteQueryPath && !QUERY_PATHS.test(url.pathname))
       throw new AuthError(400, 'invalid_input');
     if (surface === 'auth') {
       if (url.search) throw new AuthError(400, 'invalid_input');
@@ -461,7 +472,7 @@ export function createOperatorApiListener(
       /^\/sessions\/[^/]+\/(status-history|meter-values|pauses|reconciliation-records)$/.test(
         rest ?? '',
       );
-    if (url.search && !QUERY_PATHS.test(url.pathname) && !sessionCollectionPath)
+    if (url.search && !QUERY_PATHS.test(url.pathname) && !sessionCollectionPath && !isSiteQueryPath)
       throw new AuthError(400, 'invalid_input');
     if (surface === 'operator' && rest !== '/me') requireSite(principal);
     const stationAction =
@@ -641,6 +652,25 @@ export function createOperatorApiListener(
       }
       return send(res, result.status, result.body);
     }
+    // T224: suspend / resume a site, its status history and faults (both surfaces, site-status.ts).
+    const siteStatusRoute = matchSiteStatusRoute(rest ?? '');
+    if (siteStatusRoute) {
+      allow(req, res, siteStatusRoute.method);
+      const { siteId } = siteStatusRoute;
+      const result =
+        siteStatusRoute.kind === 'action'
+          ? await changeSiteStatus(
+              db,
+              principal,
+              siteId,
+              siteStatusRoute.action,
+              await readJsonObject(req, res),
+            )
+          : siteStatusRoute.kind === 'events'
+            ? await listSiteStatusEvents(db, principal, siteId)
+            : await listSiteFaults(db, principal, siteId, url.searchParams);
+      return send(res, result.status, result.body);
+    }
     const sitesRoute =
       surface === 'operator' ? matchSitesRoute(rest ?? '', url.searchParams) : null;
     if (sitesRoute) {
@@ -704,8 +734,14 @@ export function createOperatorApiListener(
         throw new AuthError(405, 'method_not_allowed');
       }
       if (adminSites.kind === 'list')
-        return send(res, 200, { items: await listAdminSites(db, url.searchParams) });
+        return send(res, 200, await listAdminSites(db, url.searchParams));
       if (url.search) throw new AuthError(400, 'invalid_input');
+      if (adminSites.kind === 'update' && req.method === 'GET') {
+        const site = await getAdminSite(db, adminSites.siteId);
+        if (!site)
+          return send(res, 404, { error: 'site_not_found', detail: 'Không tìm thấy trạm' });
+        return send(res, 200, site);
+      }
       const body = await readJsonObject(req, res);
       if (adminSites.kind === 'update') {
         const updated = await updateAdminSite(

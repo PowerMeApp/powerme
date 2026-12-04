@@ -32,6 +32,7 @@ import type {
 import {
   useGetPricingTemplatesQuery,
   useListAdminSessionsQuery,
+  SITE_PICKER_SIZE,
   useListAdminSitesQuery,
   useSimulatePricingMutation,
 } from '../../core/api/api';
@@ -140,7 +141,7 @@ export function AdminPriceSimulatorPage() {
   const [exportedAt, setExportedAt] = useState(() => new Date());
 
   const catalog = useGetPricingTemplatesQuery();
-  const sites = useListAdminSitesQuery();
+  const sites = useListAdminSitesQuery({ page_size: SITE_PICKER_SIZE });
   const [simulate, run] = useSimulatePricingMutation();
   const [failure, setFailure] = useState<typeof run.error>(undefined);
 

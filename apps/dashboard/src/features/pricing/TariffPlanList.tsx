@@ -70,7 +70,7 @@ export function TariffPlanList({
   const [params, setParams] = useSearchParams();
   const admin = scope.role === 'admin';
   const sites = useListAdminSitesQuery(
-    { ...(scope.operatorId ? { operatorId: scope.operatorId } : {}) },
+    { operator_id: scope.operatorId, page_size: 500 },
     { skip: !admin },
   );
   const rawState = params.get('state');

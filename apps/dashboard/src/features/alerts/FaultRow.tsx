@@ -45,7 +45,7 @@ const where = (no: number | null) => (no ? `Súng ${gunLabel(no)}` : 'toàn tr�
  * D39 kind label: Faulted · code · Connector, Offline · whole charge point, Driver report · Connector.
  * A driver report that also got a hardware code (T131) shows it: Driver report · code · Connector.
  */
-export function kindLabel(f: OperatorFault): string {
+export function kindLabel(f: Pick<OperatorFault, 'kind' | 'error_code' | 'connector_no'>): string {
   if (f.kind === 'offline') return 'Mất kết nối · toàn trụ sạc';
   if (f.kind === 'driver_report')
     return `Tài xế báo lỗi · ${f.error_code ? `${f.error_code} · ` : ''}${where(f.connector_no)}`;

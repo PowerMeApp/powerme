@@ -6,6 +6,7 @@
  * station's details come from the Operator's station list (GET /operator/v1/sites), so a station
  * without charge points opens too; one of another Operator is "not found". The only
  * search is in the revenue filters below (Nghĩa 20/11); the charge point list always shows all.
+ * T224: the shared tabs; the Operator suspends / resumes its own station and sees its account.
  */
 import { Anchor, Loader } from '@mantine/core';
 import { Link, Navigate, useLocation, useParams } from 'react-router';
@@ -67,6 +68,13 @@ export function StationPage() {
       chargePoints={data?.items ?? []}
       crumbs={CRUMBS}
       chargePointHref={(cpId) => `/operator/charge-points/${cpId}`}
+      pricingHref="/operator/pricing"
+      infoRows={[
+        [
+          'Tài khoản Operator',
+          me ? `${me.email} · ${me.full_name}` : <span className="muted">—</span>,
+        ],
+      ]}
       emptyText="Trạm chưa có trụ sạc nào. Trụ hiện ở đây sau khi được kích hoạt."
     />
   );
