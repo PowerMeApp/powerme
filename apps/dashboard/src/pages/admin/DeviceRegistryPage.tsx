@@ -8,11 +8,14 @@
  * T196 (UC-ADM-05): the "Sạc miễn phí" column has one button per onboarded charge point (not
  * registered, not decommissioned): "Đặt mã" when no free-vend idTag is set, "Sửa mã" when one is.
  * The code itself is never shown in the table, only in the dialog the button opens.
+ * T226: each serial links to the Admin charge point page; filter by station; "Xóa lọc"; "Hủy
+ * đăng ký" (with a reason) on charge points never activated (T225: registered → decommissioned).
  */
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button, Loader, Table } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { Controller, useForm } from 'react-hook-form';
 import type { ChargePointLifecycle, RegistryChargePoint } from '@powerme/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -22,11 +25,13 @@ import {
   REGISTRY_PAGE_SIZE,
   useAdminRegistryQuery,
   useChangeChargePointSiteMutation,
+  useListAdminSitesQuery,
   useRegisterDeviceMutation,
   useSetFreeVendTagMutation,
   type ApiError,
 } from '../../core/api/api';
 import { LIFECYCLE } from '../../features/chargePoints/format';
+import { LifecycleDialog } from '../../features/chargePoints/LifecycleDialog';
 import { FREE_VEND_TAG, freeVendError, registryError } from '../../features/registry/format';
 import { ModelPicker } from '../../features/chargePointModels/ModelPicker';
 import { SitePicker } from '../../features/sites/SitePicker';
@@ -36,7 +41,7 @@ import {
   type RegisterValues,
 } from '../../features/registry/schema';
 import { DataTable, EmptyState } from '../../ui/DataTable';
-import { FilterBar, SearchInput, SelectFilter } from '../../ui/FilterBar';
+import { ClearFiltersButton, FilterBar, SearchInput, SelectFilter } from '../../ui/FilterBar';
 import { Notice, type Note } from '../../ui/Notice';
 import { PageHeader } from '../../ui/PageHeader';
 import { Pager, pageCount } from '../../ui/Pager';
@@ -247,14 +252,20 @@ function RegistryRow({
   cp,
   onChange,
   onFreeVend,
+  onUnregister,
 }: {
   cp: RegistryChargePoint;
   onChange: () => void;
   onFreeVend: () => void;
+  onUnregister: () => void;
 }) {
   return (
     <Table.Tr aria-label={`Trụ ${cp.serial_number}`}>
-      <Table.Td className="cell-title">{cp.serial_number}</Table.Td>
+      <Table.Td>
+        <Link className="cell-title" to={`/admin/charge-points/${cp.id}`}>
+          {cp.serial_number}
+        </Link>
+      </Table.Td>
       <Table.Td>
         {cp.display_code ??
           (cp.lifecycle === 'registered' ? (
@@ -301,9 +312,19 @@ function RegistryRow({
       <Table.Td className="nowrap">
         {day(cp.created_at)}{' '}
         {cp.lifecycle === 'registered' && (
-          <Button variant="subtle" onClick={onChange}>
-            Đổi site
-          </Button>
+          <>
+            <Button variant="subtle" onClick={onChange}>
+              Đổi site
+            </Button>
+            <Button
+              variant="subtle"
+              color="danger"
+              aria-label={`Hủy đăng ký trụ ${cp.serial_number}`}
+              onClick={onUnregister}
+            >
+              Hủy đăng ký
+            </Button>
+          </>
         )}
       </Table.Td>
     </Table.Tr>
@@ -320,6 +341,9 @@ export function DeviceRegistryPage() {
   const [page, setPage] = useState(1);
   const [moving, setMoving] = useState<RegistryChargePoint | null>(null);
   const [freeVend, setFreeVend] = useState<RegistryChargePoint | null>(null);
+  const [unregistering, setUnregistering] = useState<RegistryChargePoint | null>(null);
+  const [siteId, setSiteId] = useState('');
+  const sites = useListAdminSitesQuery();
   const [dialog, setDialog] = useState(false);
   const [note, setNote] = useState<Note>(null);
   const shown = view === 'pending' ? 'registered' : lifecycle;
@@ -327,6 +351,7 @@ export function DeviceRegistryPage() {
     page,
     ...(shown ? { lifecycle: shown } : {}),
     ...(q ? { q } : {}),
+    ...(siteId ? { siteId } : {}),
   });
   const pending = useAdminRegistryQuery({ page: 1, lifecycle: 'registered' }).data?.total;
   const total = data?.total ?? 0;
@@ -380,6 +405,20 @@ export function DeviceRegistryPage() {
             setPage(1);
           }}
         />
+        <SelectFilter
+          label="Trạm"
+          value={siteId}
+          options={[
+            ['', 'Tất cả'],
+            ...(sites.data?.items ?? []).map(
+              (s) => [s.site_id, `${s.site_code} · ${s.site_name}`] as const,
+            ),
+          ]}
+          onChange={(v) => {
+            setSiteId(v);
+            setPage(1);
+          }}
+        />
         {view === 'all' && (
           <SelectFilter
             label="Vòng đời"
@@ -396,6 +435,15 @@ export function DeviceRegistryPage() {
             }}
           />
         )}
+        <ClearFiltersButton
+          active={!!(search || lifecycle || siteId)}
+          onClear={() => {
+            setSearch('');
+            setLifecycle('');
+            setSiteId('');
+            setPage(1);
+          }}
+        />
       </FilterBar>
       {note && <Notice tone={note.tone}>{note.text}</Notice>}
       {isLoading ? (
@@ -404,7 +452,7 @@ export function DeviceRegistryPage() {
         <Notice tone="error">{registryError(error)}</Notice>
       ) : !data || data.items.length === 0 ? (
         <EmptyState>
-          {q || lifecycle
+          {q || lifecycle || siteId
             ? 'Không có trụ nào khớp ô tìm kiếm và bộ lọc.'
             : view === 'pending'
               ? 'Không có trụ nào chờ kích hoạt.'
@@ -447,6 +495,10 @@ export function DeviceRegistryPage() {
                   setNote(null);
                   setFreeVend(cp);
                 }}
+                onUnregister={() => {
+                  setNote(null);
+                  setUnregistering(cp);
+                }}
               />
             ))}
           </Table.Tbody>
@@ -460,6 +512,17 @@ export function DeviceRegistryPage() {
             setMoving(null);
             setNote({ tone: 'ok', text: 'Đã cập nhật trạm được giao.' });
           }}
+        />
+      )}
+      {unregistering && (
+        <LifecycleDialog
+          chargePointId={unregistering.id}
+          label={unregistering.serial_number}
+          action="decommission"
+          scope="admin"
+          registered
+          onClose={() => setUnregistering(null)}
+          onDone={setNote}
         />
       )}
       {freeVend && (

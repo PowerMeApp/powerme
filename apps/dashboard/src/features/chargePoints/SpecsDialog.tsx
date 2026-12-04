@@ -5,6 +5,8 @@
  *
  * Trụ theo danh mục model: công suất trụ và loại đầu nối khoá theo model, chỉ hạ được kW từng súng.
  * Trụ đang có phiên sạc: không lưu được (CSMS trả 409), nút Lưu tắt sẵn.
+ * T227: lý do bắt buộc (ghi vào lịch sử vận hành của súng); mở từ drawer súng thì chỉ hiện súng đó
+ * (`only`), các súng khác giữ nguyên giá trị.
  */
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button, Group, Modal, Stack } from '@mantine/core';
@@ -65,9 +67,12 @@ const toKw = (v: string) => (v.trim() === '' ? null : Math.round(Number(v) * 100
 
 export function SpecsDialog({
   cp,
+  only,
   onClose,
 }: {
   cp: OperatorChargePointDetail;
+  /** connector_no: show only this connector's fields (opened from the connector drawer). */
+  only?: number;
   onClose: () => void;
 }) {
   const [save, { error, isLoading }] = useUpdateChargePointSpecsMutation();
@@ -134,53 +139,57 @@ export function SpecsDialog({
               Trụ đang có phiên sạc. Chờ phiên kết thúc rồi sửa.
             </Notice>
           )}
-          <Field label="Công suất trụ (kW)" error={errors.rated_power_kw?.message}>
-            {(a11y) => (
-              <input
-                {...a11y}
-                {...register('rated_power_kw')}
-                className="input"
-                inputMode="decimal"
-                disabled={!!catalog}
-              />
-            )}
-          </Field>
+          {only === undefined && (
+            <Field label="Công suất trụ (kW)" error={errors.rated_power_kw?.message}>
+              {(a11y) => (
+                <input
+                  {...a11y}
+                  {...register('rated_power_kw')}
+                  className="input"
+                  inputMode="decimal"
+                  disabled={!!catalog}
+                />
+              )}
+            </Field>
+          )}
           <fieldset className="connectors">
             <legend>Súng</legend>
-            {cp.connectors.map((c, i) => (
-              <div key={c.connector_no} className="connector-row">
-                <span>Súng {c.connector_no}</span>
-                <Field label={`Loại súng ${c.connector_no}`}>
-                  {(a11y) => (
-                    <select
-                      {...a11y}
-                      {...register(`connectors.${i}.connector_type`)}
-                      className="input"
-                      disabled={!!catalog}
-                    >
-                      {CONNECTOR_TYPES.map((t) => (
-                        <option key={t} value={t}>
-                          {CONNECTOR_LABEL[t]}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </Field>
-                <Field
-                  label={`Công suất súng ${c.connector_no} (kW)`}
-                  error={errors.connectors?.[i]?.max_power_kw?.message}
-                >
-                  {(a11y) => (
-                    <input
-                      {...a11y}
-                      {...register(`connectors.${i}.max_power_kw`)}
-                      className="input"
-                      inputMode="decimal"
-                    />
-                  )}
-                </Field>
-              </div>
-            ))}
+            {cp.connectors.map((c, i) =>
+              only !== undefined && c.connector_no !== only ? null : (
+                <div key={c.connector_no} className="connector-row">
+                  <span>Súng {c.connector_no}</span>
+                  <Field label={`Loại súng ${c.connector_no}`}>
+                    {(a11y) => (
+                      <select
+                        {...a11y}
+                        {...register(`connectors.${i}.connector_type`)}
+                        className="input"
+                        disabled={!!catalog}
+                      >
+                        {CONNECTOR_TYPES.map((t) => (
+                          <option key={t} value={t}>
+                            {CONNECTOR_LABEL[t]}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </Field>
+                  <Field
+                    label={`Công suất súng ${c.connector_no} (kW)`}
+                    error={errors.connectors?.[i]?.max_power_kw?.message}
+                  >
+                    {(a11y) => (
+                      <input
+                        {...a11y}
+                        {...register(`connectors.${i}.max_power_kw`)}
+                        className="input"
+                        inputMode="decimal"
+                      />
+                    )}
+                  </Field>
+                </div>
+              ),
+            )}
           </fieldset>
           <Field label="Lý do thay đổi (bắt buộc)" error={errors.reason?.message}>
             {(a11y) => (
