@@ -684,6 +684,10 @@ describe('Trạm & trụ', () => {
           status: 200,
           body: { items: [site({ latitude: 10.7769, longitude: 106.7009 })] },
         },
+        'GET /api/admin/v1/sites/7': {
+          status: 200,
+          body: site({ latitude: 10.7769, longitude: 106.7009 }),
+        },
         'GET /api/admin/v1/operators/1/tariff-plans/current': {
           status: 200,
           body: {
