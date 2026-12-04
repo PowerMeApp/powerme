@@ -85,7 +85,8 @@ export function DecisionDialog({
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const { s } = decision;
-  const no = `#${s.transaction_no}`;
+  // Same number as the session list and page (#id); the OCPP transaction number is "Mã GD".
+  const no = `#${s.session_id}`;
 
   async function submit() {
     const text = note.trim();

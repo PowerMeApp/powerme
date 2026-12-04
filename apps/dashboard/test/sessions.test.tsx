@@ -544,10 +544,10 @@ describe('T223 trang chi tiết phiên', () => {
     expect(await screen.findByRole('button', { name: 'Gán tài xế' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Đóng' })).toBeEnabled();
     await user.click(screen.getByRole('button', { name: 'Chốt đối soát' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Chốt đối soát phiên #1041' });
+    const dialog = await screen.findByRole('dialog', { name: 'Chốt đối soát phiên #41' });
     await user.type(within(dialog).getByLabelText('Ghi chú (bắt buộc)'), 'Đã đối chiếu');
     await user.click(within(dialog).getByRole('button', { name: 'Chốt đối soát' }));
-    expect(await screen.findByText('Phiên #1041 đã chốt đối soát')).toBeInTheDocument();
+    expect(await screen.findByText('Phiên #41 đã chốt đối soát')).toBeInTheDocument();
     expect(seen.find((r) => r.method === 'POST')?.body).toEqual({
       resolution: 'meter_confirmed',
       note: 'Đã đối chiếu',

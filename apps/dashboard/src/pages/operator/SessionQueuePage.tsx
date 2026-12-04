@@ -76,11 +76,12 @@ function UnattributedRow({
 }) {
   const blocked = s.not_assignable_reason ? NOT_ASSIGNABLE[s.not_assignable_reason] : null;
   return (
-    <Table.Tr aria-label={`Phiên #${s.transaction_no}`} data-tone={blocked ? 'muted' : 'major'}>
+    <Table.Tr aria-label={`Phiên #${s.session_id}`} data-tone={blocked ? 'muted' : 'major'}>
       <Table.Td>
         <Link className="cell-title" to={`/operator/sessions/${s.session_id}`}>
-          #{s.transaction_no}
+          #{s.session_id}
         </Link>
+        <div className="muted small">Mã GD {s.transaction_no}</div>
         <div className="muted small">dừng {ago(s.stopped_at, now)}</div>
       </Table.Td>
       <Table.Td>
@@ -131,11 +132,12 @@ function UnattributedRow({
 
 function ReviewRow({ s, onDecide }: { s: ReviewSession; onDecide: (d: Decision) => void }) {
   return (
-    <Table.Tr aria-label={`Phiên #${s.transaction_no}`} data-tone="major">
+    <Table.Tr aria-label={`Phiên #${s.session_id}`} data-tone="major">
       <Table.Td>
         <Link className="cell-title" to={`/operator/sessions/${s.session_id}`}>
-          #{s.transaction_no}
+          #{s.session_id}
         </Link>
+        <div className="muted small">Mã GD {s.transaction_no}</div>
         <div className="muted small">{s.stopped ? 'đã dừng' : 'trụ chưa báo kết thúc phiên'}</div>
       </Table.Td>
       <Table.Td>
