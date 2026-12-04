@@ -103,18 +103,18 @@ export interface UnattributedQueueItem {
 }
 
 /** Trạng thái STM-1 có StopTransaction đã tới (đi qua #9–#12). */
-const STOPPED_STATUSES = ['closed', 'review', 'reconciled'];
+export const STOPPED_STATUSES = ['closed', 'review', 'reconciled'];
 
 /**
  * Vì sao phiên không gán được cho tài xế (null = gán được). So sánh `card_kind::text` thay vì giá trị
  * enum để câu lệnh vẫn chạy nếu enum rfid_card_kind đổi (T110 dự kiến bỏ `wallet`).
  */
-const NOT_ASSIGNABLE_SQL = `CASE WHEN s.origin='free_vend' THEN 'free_vend_not_billable'
+export const NOT_ASSIGNABLE_SQL = `CASE WHEN s.origin='free_vend' THEN 'free_vend_not_billable'
   WHEN rc.id IS NOT NULL AND rc.card_kind::text <> 'online' THEN
     CASE WHEN rc.card_kind::text='free_vend' THEN 'free_vend_not_billable' ELSE 'wallet_card_not_billable' END
   END`;
 
-const DECISION_EVENTS = [UNATTRIBUTED_ASSIGNED, UNATTRIBUTED_CLOSED];
+export const DECISION_EVENTS = [UNATTRIBUTED_ASSIGNED, UNATTRIBUTED_CLOSED];
 
 @Injectable()
 export class UnattributedSessionService {

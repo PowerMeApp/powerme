@@ -1,4 +1,7 @@
-/** "Phiên sạc" (admin, T151): search, detail sheet and session credit correction against a fake CSMS. */
+/**
+ * "Phiên sạc" (admin, T151 → T223): search on the list, then the session page's "Thanh toán" tab
+ * with the session credit correction, against a fake CSMS.
+ */
 import { screen, waitFor, within } from '@testing-library/react';
 import type { AdminSessionDetail, AdminSessionItem, CreditCorrectionResult } from '@powerme/shared';
 import { ADMIN, fakeCsms, renderApp, session, type FakeResponse } from './render';
@@ -6,6 +9,7 @@ import { ADMIN, fakeCsms, renderApp, session, type FakeResponse } from './render
 const LIST = 'GET /api/admin/v1/sessions';
 const DETAIL = 'GET /api/admin/v1/sessions/41';
 const POST = 'POST /api/admin/v1/sessions/41/credit-corrections';
+const PAYMENT = '/admin/sessions/41?tab=payment';
 const NOTE = 'Trụ báo sai kWh, trả lại theo biên bản';
 
 const item = (over: Partial<AdminSessionItem> = {}): AdminSessionItem => ({
@@ -71,29 +75,24 @@ const result = (over: Partial<CreditCorrectionResult> = {}): CreditCorrectionRes
   ...over,
 });
 
-function setup(extra: Record<string, FakeResponse | 'network'> = {}) {
+function setup(extra: Record<string, FakeResponse | 'network'> = {}, path = PAYMENT) {
   const routes: Record<string, FakeResponse | 'network'> = {
     [LIST]: { status: 200, body: { items: [item()], total: 1, page: 1, page_size: 50 } },
     [DETAIL]: { status: 200, body: detail() },
     ...extra,
   };
   const seen = fakeCsms(routes);
-  return { routes, seen, ...renderApp('/admin/sessions', session(ADMIN)) };
+  return { routes, seen, ...renderApp(path, session(ADMIN)) };
 }
 
 async function openForm(user: ReturnType<typeof setup>['user']) {
-  await user.click(
-    within(await screen.findByRole('row', { name: 'Phiên 41' })).getByRole('button', {
-      name: 'Xem',
-    }),
-  );
   await user.click(await screen.findByRole('button', { name: 'Sửa số tiền phiên' }));
   return screen.getByRole('region', { name: 'Sửa số tiền phiên' });
 }
 
 describe('T151 Phiên sạc (admin)', () => {
   it('TC-F06-16 menu Admin có "Phiên sạc"; tìm theo email gửi q sau khi gõ', async () => {
-    const { seen, user } = setup();
+    const { seen, user } = setup({}, '/admin/sessions');
     expect(await screen.findByRole('link', { name: 'Phiên sạc' })).toHaveAttribute(
       'href',
       '/admin/sessions',
@@ -104,19 +103,22 @@ describe('T151 Phiên sạc (admin)', () => {
     await user.type(screen.getByRole('searchbox', { name: 'Tìm phiên' }), 'Tai.Xe');
     await waitFor(() =>
       expect(seen.filter((r) => r.path === '/api/admin/v1/sessions').at(-1)?.search).toBe(
-        '?q=Tai.Xe',
+        '?q=Tai.Xe&page=1&page_size=20',
       ),
     );
   });
 
   it('TC-F06-16 chi tiết: số đã trừ / đã sửa / còn sửa được và các lần sửa', async () => {
-    const { user } = setup();
+    const { user } = setup({}, '/admin/sessions');
+    // The row opens the session page; its "Thanh toán" tab holds the money.
     await user.click(
-      within(await screen.findByRole('row', { name: 'Phiên 41' })).getByRole('button', {
+      within(await screen.findByRole('row', { name: 'Phiên 41' })).getByRole('link', {
         name: 'Xem',
       }),
     );
-    const sheet = await screen.findByRole('dialog', { name: 'Phiên #41' });
+    expect(await screen.findByRole('heading', { name: 'Phiên #41' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Thanh toán' }));
+    const sheet = await screen.findByRole('tabpanel', { name: 'Thanh toán' });
     const correctable = await within(sheet).findByText('Còn sửa được');
     expect(correctable.nextSibling).toHaveTextContent('50.000 ₫');
     const rows = within(within(sheet).getByRole('table', { name: 'Các lần sửa' })).getAllByRole(
@@ -127,17 +129,12 @@ describe('T151 Phiên sạc (admin)', () => {
   });
 
   it('TC-F06-16 nút sửa khoá khi không còn sửa được, kèm lý do', async () => {
-    const { user } = setup({
+    setup({
       [DETAIL]: {
         status: 200,
         body: detail({ correctable_vnd: 0, correction_blocked_reason: 'account_closed' }),
       },
     });
-    await user.click(
-      within(await screen.findByRole('row', { name: 'Phiên 41' })).getByRole('button', {
-        name: 'Xem',
-      }),
-    );
     expect(await screen.findByRole('button', { name: 'Sửa số tiền phiên' })).toBeDisabled();
     expect(screen.getByText(/Ví tài xế đã đóng/)).toBeInTheDocument();
   });

@@ -171,7 +171,7 @@ export const OPERATOR_API_PATH = /^\/api\/(auth|operator|admin)\/v1(?:\/|\?|$)/;
 
 /** Paths that take a query string (contract §2.2a: RolesGuard runs first, then the parameters). */
 const QUERY_PATHS =
-  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults\/stats|users|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events)|operators|network\/charge-points|billing\/refunds|sites|sessions|charge-point-models(?:\/import)?|vehicle-models\/import|operators\/[1-9][0-9]{0,18}\/(?:tariffs|promotions)))$/;
+  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults\/stats|users|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events)|operators|network\/charge-points|billing\/refunds|sites|sessions|charge-point-models(?:\/import)?|vehicle-models(?:\/[1-9][0-9]{0,18}(?:\/(?:connector-types|compatible-sites|vehicles|stats|spec-events))?|\/import)?|operators\/[1-9][0-9]{0,18}\/(?:tariffs|promotions)))$/;
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const BODY_LIMIT = 16 * 1024;
 /** T173: catalog imports carry up to 100 rows. */
@@ -774,7 +774,7 @@ export function createOperatorApiListener(
         throw new AuthError(405, 'method_not_allowed');
       }
       const body =
-        req.method === 'GET'
+        req.method === 'GET' || req.method === 'DELETE'
           ? undefined
           : await readJsonObject(
               req,

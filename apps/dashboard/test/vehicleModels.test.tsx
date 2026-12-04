@@ -15,7 +15,7 @@ const vm = (id: string, over: Partial<AdminVehicleModel> = {}): AdminVehicleMode
   battery_capacity_kwh: 87.7,
   rated_range_km: 471,
   max_dc_kw: 150,
-  is_vinfast: true,
+  max_ac_kw: 11,
   is_active: true,
   spec_source: 'manufacturer',
   spec_source_url: 'https://vinfastauto.com/vf8',
@@ -28,12 +28,15 @@ const vm = (id: string, over: Partial<AdminVehicleModel> = {}): AdminVehicleMode
 });
 
 const ROWS = {
+  total: 2,
+  page: 1,
+  page_size: 20,
   items: [
     vm('8'),
     vm('2', {
       brand: 'BYD',
       model_name: 'Atto 3',
-      is_vinfast: false,
+
       is_active: false,
       battery_capacity_kwh: null,
       spec_source: 'third_party',
@@ -73,7 +76,10 @@ describe('Mẫu xe', () => {
       'Nguồn bên thứ ba, Thiếu dung lượng pin',
     );
     expect(screen.getByText(/Tài xế chọn một mẫu xe trong danh sách/)).toBeInTheDocument();
-    expect(seen[0]).toMatchObject({ path: '/api/admin/v1/vehicle-models', search: '' });
+    expect(seen[0]).toMatchObject({
+      path: '/api/admin/v1/vehicle-models',
+      search: '?page=1&page_size=20',
+    });
     expect(screen.getByRole('link', { name: 'Mẫu xe' })).toHaveAttribute(
       'href',
       '/admin/vehicle-models',
@@ -107,7 +113,7 @@ describe('Mẫu xe', () => {
       battery_capacity_kwh: 13.4,
       rated_range_km: null,
       max_dc_kw: null,
-      is_vinfast: false,
+      max_ac_kw: null,
       spec_source: 'estimate',
       spec_source_url: null,
       spec_source_note: null,

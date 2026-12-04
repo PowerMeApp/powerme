@@ -30,7 +30,7 @@ export interface VehicleModelInput {
   battery_capacity_kwh?: number | null;
   rated_range_km?: number | null;
   max_dc_kw?: number | null;
-  is_vinfast?: boolean;
+  max_ac_kw?: number | null;
   spec_source: SpecSource;
   /** https; bắt buộc khi manufacturer / third_party. */
   spec_source_url?: string | null;
@@ -47,7 +47,7 @@ export interface AdminVehicleModel {
   battery_capacity_kwh: number | null;
   rated_range_km: number | null;
   max_dc_kw: number | null;
-  is_vinfast: boolean;
+  max_ac_kw: number | null;
   is_active: boolean;
   spec_source: SpecSource;
   spec_source_url: string | null;
@@ -57,4 +57,50 @@ export interface AdminVehicleModel {
   /** Số xe tài xế đang dùng mẫu này. */
   vehicles_in_use: number;
   spec_confidence: SpecConfidence;
+}
+
+export interface VehicleModelPage<T> {
+  items: T[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+export interface VehicleModelMapping {
+  connector_type: ConnectorType;
+  current: 'ac' | 'dc';
+  max_kw: number | null;
+}
+export interface VehicleModelStats {
+  sessions_total: number;
+  measured_sessions: number;
+  average_kwh: number | null;
+  average_power_kw: number | null;
+}
+export interface VehicleModelSpecEvent {
+  id: string;
+  field: string;
+  before_value: unknown;
+  after_value: unknown;
+  source: { type: SpecSource; url: string | null; note: string | null };
+  actor_id: string | null;
+  occurred_at: string;
+}
+export interface VehicleModelRelatedVehicle {
+  vehicle_id: string;
+  driver_id: string;
+  plate_number: string;
+  is_default: boolean;
+  removed_at: string | null;
+}
+export interface VehicleModelCompatibleConnector {
+  site_id: string;
+  site_name: string;
+  charge_point_id: string;
+  display_code: string;
+  connector_id: string;
+  connector_no: number;
+  connector_type: ConnectorType;
+  status: string;
+  max_power_kw: number | null;
+  vehicle_max_kw: number | null;
 }
