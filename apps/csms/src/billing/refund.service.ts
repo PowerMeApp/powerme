@@ -24,6 +24,7 @@ import { DB, Db } from '../db/db.module.js';
 import { RefundNoUsed, RefundNotFound } from './billing-errors.js';
 import type { LedgerClient } from './credit-ledger.service.js';
 import { EInvoiceService } from './e-invoice.service.js';
+import { recordPaymentStatusEvent } from './payment-status-events.js';
 import { RefundStateMachine, RefundStatus } from './refund-state-machine.js';
 
 export type RefundKind = 'top_up' | 'late_payment' | 'account_closure';
@@ -130,6 +131,15 @@ export class RefundService {
         [input.topUpId, input.kind, input.amountVnd, this.stm.initial(), input.requestedBy],
       )
     ).rows[0]!;
+    // T233: refund đóng tài khoản (requested_by NULL) là `system`, còn lại do Admin quyết.
+    await recordPaymentStatusEvent(c, {
+      kind: 'refund',
+      refId: Number(row.id),
+      from: null,
+      to: this.stm.initial(),
+      source: input.requestedBy === null ? 'system' : 'admin',
+      actorUserId: input.requestedBy,
+    });
     return Number(row.id);
   }
 
@@ -154,7 +164,7 @@ export class RefundService {
     if (refundNo === null) throw new Error('refund_invalid_gateway_refund_no');
     let out: ConfirmOutcome;
     try {
-      out = await this.transaction((c) => this.confirmLocked(c, refundId, refundNo));
+      out = await this.transaction((c) => this.confirmLocked(c, refundId, refundNo, adminId));
     } catch (error) {
       // Hai refund khác nhau cùng mã ghi đồng thời: kiểm trước trong tx không thấy nhau.
       if (uniqueViolation(error) === 'refunds_gateway_refund_no_key')
@@ -207,6 +217,14 @@ export class RefundService {
          WHERE id = $1`,
         [refundId, step.to, failureReason],
       );
+      await recordPaymentStatusEvent(c, {
+        kind: 'refund',
+        refId: refundId,
+        from: locked.status,
+        to: step.to,
+        source: 'admin',
+        actorUserId: adminId,
+      });
       return locked;
     });
     this.log('log', 'refund_marked_failed', {
@@ -234,6 +252,14 @@ export class RefundService {
         `UPDATE refunds SET status = $2::refund_status, updated_at = now() WHERE id = $1`,
         [refundId, step.to],
       );
+      await recordPaymentStatusEvent(c, {
+        kind: 'refund',
+        refId: refundId,
+        from: locked.status,
+        to: step.to,
+        source: 'admin',
+        actorUserId: adminId,
+      });
       return locked;
     });
     this.log('log', 'refund_redo', {
@@ -249,6 +275,7 @@ export class RefundService {
     c: PoolClient,
     refundId: number,
     refundNo: string,
+    adminId: number,
   ): Promise<ConfirmOutcome> {
     // 1. Đọc không khoá: kind / top_up_id / tài khoản không đổi sau khi tạo.
     const head = (
@@ -300,6 +327,14 @@ export class RefundService {
         [refundId, step.to, refundNo],
       )
     ).rows[0]!;
+    await recordPaymentStatusEvent(c, {
+      kind: 'refund',
+      refId: refundId,
+      from: locked.status,
+      to: step.to,
+      source: 'admin',
+      actorUserId: adminId,
+    });
     // 6. Mốc trên bảng cha.
     if (locked.kind === 'late_payment')
       await c.query(

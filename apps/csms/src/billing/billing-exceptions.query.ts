@@ -142,10 +142,43 @@ const DRIVER_JOIN = `JOIN credit_accounts a ON a.id = t.credit_account_id
   JOIN users u ON u.id = a.driver_id`;
 
 const iso = (v: unknown) => (v === null ? null : (v as Date).toISOString());
-const driver = (r: Row): ExceptionDriver => ({
+const driver = (r: Record<string, unknown>): ExceptionDriver => ({
   driver_id: r['driver_id'] as string,
   full_name: r['full_name'] as string,
   phone_number: (r['phone_number'] as string | null) ?? null,
+});
+
+/**
+ * Cột / FROM / map JSON của một dòng refund (`RefundQueueItem`), dùng chung cho `listRefunds` và
+ * màn Giao dịch thanh toán (T233, `payments.query.ts`). Alias: `f` refunds, `t` top_ups, `a` ví,
+ * `u` tài xế.
+ */
+export const REFUND_ROW_COLS = `f.id::text AS refund_id, f.kind::text AS kind,
+  f.top_up_id::text AS top_up_id, f.amount_vnd::text AS amount_vnd, f.status::text AS status,
+  f.requested_by::text AS requested_by, f.created_at, f.updated_at, f.failure_reason,
+  t.gateway_reference,
+  CASE WHEN f.kind = 'late_payment' THEN t.late_gateway_ref
+       ELSE t.gateway_transaction_no END AS gateway_transaction_no,
+  CASE WHEN f.kind = 'late_payment' THEN t.late_paid_at ELSE t.completed_at END AS paid_at,
+  (f.kind <> 'account_closure' AND f.status IN ('requested', 'failed')
+    AND a.status <> 'closed' AND u.account_status <> 'closed') AS blocks_account_closure,
+  ${DRIVER_COLS}`;
+export const REFUND_ROW_FROM = `FROM refunds f JOIN top_ups t ON t.id = f.top_up_id ${DRIVER_JOIN}`;
+export const refundRowJson = (r: Record<string, unknown>): RefundQueueItem => ({
+  refund_id: r['refund_id'] as string,
+  kind: r['kind'] as string,
+  top_up_id: r['top_up_id'] as string,
+  amount_vnd: Number(r['amount_vnd']),
+  status: r['status'] as string,
+  requested_by: (r['requested_by'] as string | null) ?? null,
+  created_at: iso(r['created_at'])!,
+  updated_at: iso(r['updated_at'])!,
+  failure_reason: (r['failure_reason'] as string | null) ?? null,
+  gateway_reference: r['gateway_reference'] as string,
+  gateway_transaction_no: (r['gateway_transaction_no'] as string | null) ?? null,
+  paid_at: iso(r['paid_at']),
+  blocks_account_closure: r['blocks_account_closure'] === true,
+  driver: driver(r),
 });
 
 /** Không phải provider Nest: operator-api dựng từ `Db` (như `revenueReport`). */
@@ -274,17 +307,8 @@ export class BillingExceptionsQuery {
     return this.snapshot(async (c) => {
       const generatedAt = (await c.query<{ now: Date }>('SELECT now() AS now')).rows[0]!.now;
       const { rows } = await c.query<Row>(
-        `SELECT f.id::text AS refund_id, f.kind::text AS kind, f.top_up_id::text AS top_up_id,
-           f.amount_vnd::text AS amount_vnd, f.status::text AS status,
-           f.requested_by::text AS requested_by, f.created_at, f.updated_at, f.failure_reason,
-           t.gateway_reference,
-           CASE WHEN f.kind = 'late_payment' THEN t.late_gateway_ref
-                ELSE t.gateway_transaction_no END AS gateway_transaction_no,
-           CASE WHEN f.kind = 'late_payment' THEN t.late_paid_at ELSE t.completed_at END AS paid_at,
-           (f.kind <> 'account_closure' AND f.status IN ('requested', 'failed')
-             AND a.status <> 'closed' AND u.account_status <> 'closed') AS blocks_account_closure,
-           ${DRIVER_COLS}, count(*) OVER()::int AS total
-         FROM refunds f JOIN top_ups t ON t.id = f.top_up_id ${DRIVER_JOIN}
+        `SELECT ${REFUND_ROW_COLS}, count(*) OVER()::int AS total
+         ${REFUND_ROW_FROM}
          WHERE f.status = ANY($1::refund_status[])
          ORDER BY f.created_at, f.id LIMIT $2`,
         [statuses, limit],
@@ -293,22 +317,7 @@ export class BillingExceptionsQuery {
         generated_at: generatedAt.toISOString(),
         limit,
         total: rows[0]?.total ?? 0,
-        items: rows.map((r) => ({
-          refund_id: r['refund_id'] as string,
-          kind: r['kind'] as string,
-          top_up_id: r['top_up_id'] as string,
-          amount_vnd: Number(r['amount_vnd']),
-          status: r['status'] as string,
-          requested_by: (r['requested_by'] as string | null) ?? null,
-          created_at: iso(r['created_at'])!,
-          updated_at: iso(r['updated_at'])!,
-          failure_reason: (r['failure_reason'] as string | null) ?? null,
-          gateway_reference: r['gateway_reference'] as string,
-          gateway_transaction_no: (r['gateway_transaction_no'] as string | null) ?? null,
-          paid_at: iso(r['paid_at']),
-          blocks_account_closure: r['blocks_account_closure'] === true,
-          driver: driver(r),
-        })),
+        items: rows.map(refundRowJson),
       };
     });
   }

@@ -22,6 +22,7 @@ import { ConsoleCommands } from './console.commands.js';
 import { ConsoleError, createConsoleListener } from './console.http.js';
 import { ConsoleQueries } from './console.queries.js';
 import { AccountClosureService } from '../billing/account-closure.service.js';
+import { CreditAdjustmentService } from '../billing/credit-adjustment.service.js';
 import { LoyaltyService } from '../billing/loyalty.service.js';
 import { EInvoiceService } from '../billing/e-invoice.service.js';
 import { RefundService } from '../billing/refund.service.js';
@@ -65,6 +66,8 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly sessionCorrections?: SessionCorrectionService,
     /** T234: Price Simulator (OcppGatewayModule) — cùng đường tính giá của quyết toán. */
     @Optional() private readonly settlement?: ChargeSettlementService,
+    /** T233: Admin điều chỉnh credit thủ công (BillingModule). */
+    @Optional() private readonly creditAdjustments?: CreditAdjustmentService,
   ) {}
 
   /** WF-05 (T119): the onboarding service, or 503 when this server was built without it (tests). */
@@ -195,6 +198,7 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
                 sessionCorrections: this.sessionCorrections,
                 // T228: điểm của khách ở trang khách hàng Admin (admin-customers.ts).
                 loyalty: this.loyalty,
+                creditAdjustments: this.creditAdjustments,
               }
             : undefined,
         )

@@ -14,6 +14,7 @@
  */
 import { LoyaltyLedgerCorrupt } from '../billing/billing-errors.js';
 import type { LoyaltyService } from '../billing/loyalty.service.js';
+import { listTopUps } from '../billing/payments.query.js';
 import { isDatabaseId } from '../db/database-id.js';
 import type { Db } from '../db/db.module.js';
 import { creditTransactions } from '../driver/driver-credit.js';
@@ -147,53 +148,16 @@ async function loyaltyView(db: Db, r: CustomerRoute, loyalty?: LoyaltyService): 
 }
 
 /** Top-ups of the driver's wallet, with the `top_up` refund and the e-invoice (one per top-up). */
-async function topUps(db: Db, r: CustomerRoute) {
-  const from = `FROM top_ups t JOIN credit_accounts a ON a.id = t.credit_account_id
-    WHERE a.driver_id = $1`;
-  const rows = (
-    await db.$client.query(
-      `SELECT t.id::text AS id, t.status::text AS status, t.amount_vnd::text AS amount_vnd,
-         t.points_redeemed, t.points_discount_vnd::text AS points_discount_vnd,
-         t.amount_paid_vnd::text AS amount_paid_vnd, t.gateway_reference, t.created_at,
-         t.completed_at, t.exception_kind::text AS exception_kind,
-         (SELECT f.status::text FROM refunds f WHERE f.top_up_id = t.id AND f.kind = 'top_up')
-           AS refund_status,
-         e.status::text AS invoice_status, e.invoice_no, e.issued_at,
-         count(*) OVER()::text AS total
-       FROM top_ups t JOIN credit_accounts a ON a.id = t.credit_account_id
-       LEFT JOIN e_invoices e ON e.top_up_id = t.id
-       WHERE a.driver_id = $1
-       ORDER BY t.created_at DESC, t.id DESC LIMIT $2 OFFSET $3`,
-      [r.userId, r.pageSize, (r.page - 1) * r.pageSize],
-    )
-  ).rows;
-  const items = rows.map((x) => ({
-    top_up_id: x.id as string,
-    status: x.status as string,
-    amount_vnd: Number(x.amount_vnd),
-    points_redeemed: Number(x.points_redeemed),
-    points_discount_vnd: Number(x.points_discount_vnd),
-    amount_paid_vnd: Number(x.amount_paid_vnd),
-    gateway_reference: x.gateway_reference as string,
-    created_at: iso(x.created_at),
-    completed_at: iso(x.completed_at),
-    exception_kind: (x.exception_kind as string | null) ?? null,
-    refund_status: (x.refund_status as string | null) ?? null,
-    invoice:
-      x.invoice_status === null
-        ? null
-        : {
-            status: x.invoice_status as string,
-            invoice_no: (x.invoice_no as string | null) ?? null,
-            issued_at: iso(x.issued_at),
-          },
-  }));
-  return page(r, items, await total(db, rows, `SELECT count(*)::text AS n ${from}`, r.userId));
+/** T233: same query as the "Giao dịch thanh toán" screen (`billing/payments.query.ts`), one driver. */
+function topUps(db: Db, r: CustomerRoute) {
+  return listTopUps(db, { driverId: r.userId, page: r.page, pageSize: r.pageSize });
 }
 
 /**
  * Refunds (of the wallet's top-ups) and credit adjustments (`adjustment_reason` set: manual,
  * closure_*, session_correction) in ONE list: UNION ALL then ORDER / LIMIT, so pages stay right.
+ * T233: a `manual` row takes its note / creator from `credit_adjustments` (the ledger row cannot
+ * carry them, CHECK of 0038).
  */
 async function refunds(db: Db, r: CustomerRoute) {
   const union = `SELECT 'refund' AS type, f.id, f.kind::text AS reason, f.amount_vnd,
@@ -203,8 +167,10 @@ async function refunds(db: Db, r: CustomerRoute) {
     JOIN credit_accounts a ON a.id = t.credit_account_id WHERE a.driver_id = $1
     UNION ALL
     SELECT 'adjustment', c.id, c.adjustment_reason::text, c.amount_vnd, NULL, c.top_up_id,
-      c.session_id, c.note, c.created_by_user_id, c.created_at
+      c.session_id, COALESCE(c.note, ca.note), COALESCE(c.created_by_user_id, ca.created_by),
+      c.created_at
     FROM credit_transactions c JOIN credit_accounts a ON a.id = c.credit_account_id
+    LEFT JOIN credit_adjustments ca ON ca.credit_transaction_id = c.id
     WHERE a.driver_id = $1 AND c.adjustment_reason IS NOT NULL`;
   const rows = (
     await db.$client.query(

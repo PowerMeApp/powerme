@@ -1,7 +1,8 @@
 /**
  * Module chủ: `billing` (WP5).
  * credit_accounts, credit_transactions, top_ups, refunds (0015), e_invoices, invoice_adjustments,
- * loyalty_accounts, loyalty_transactions, top_up_payment_conflicts (0024).
+ * loyalty_accounts, loyalty_transactions, top_up_payment_conflicts (0024), credit_adjustments và
+ * payment_status_events (0050, T233).
  *
  * Việc nền (refund, e-invoice, điều chỉnh) chạy bằng quét DB (WF-02 decisions D7): `status` +
  * `next_attempt_at` nằm trên dòng nghiệp vụ, có index `(status, next_attempt_at)`.
@@ -28,11 +29,15 @@ import {
 import {
   creditAccountStatusEnum,
   creditAdjustmentReasonEnum,
+  creditAdjustmentStatusEnum,
   creditTransactionTypeEnum,
   eInvoiceErrorKindEnum,
   eInvoiceStatusEnum,
   loyaltyTransactionTypeEnum,
+  manualAdjustmentReasonEnum,
   paymentResultSourceEnum,
+  paymentStatusEventKindEnum,
+  paymentStatusEventSourceEnum,
   refundKindEnum,
   refundStatusEnum,
   topUpExceptionKindEnum,
@@ -659,6 +664,134 @@ export const accountClosureReviews = pgTable(
       sql`(${t.resolvedAt} IS NULL AND ${t.resolvedBy} IS NULL AND ${t.resolutionNote} IS NULL)
         OR (${t.resolvedAt} IS NOT NULL AND ${t.resolvedBy} IS NOT NULL
           AND btrim(coalesce(${t.resolutionNote}, '')) <> '')`,
+    ),
+  ],
+);
+
+/**
+ * T233 (migration 0050): điều chỉnh credit thủ công của Admin. Dưới ngưỡng ghi sổ ngay (`applied`,
+ * `decided_*` NULL); trên ngưỡng chờ Admin khác duyệt. Dòng sổ (`adjustment`, `manual`) chỉ ghi qua
+ * `CreditLedgerService.post`, nối bằng `credit_transaction_id`. Khoá bảng này trước `credit_accounts`.
+ */
+export const creditAdjustments = pgTable(
+  'credit_adjustments',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    userId: bigint('user_id', { mode: 'number' })
+      .notNull()
+      .references(() => users.id),
+    creditAccountId: bigint('credit_account_id', { mode: 'number' })
+      .notNull()
+      .references(() => creditAccounts.id),
+    /** Dương = cộng, âm = trừ; |amount| > ngưỡng → chờ duyệt. */
+    amountVnd: bigint('amount_vnd', { mode: 'number' }).notNull(),
+    reasonCode: manualAdjustmentReasonEnum('reason_code').notNull(),
+    note: text('note').notNull(),
+    status: creditAdjustmentStatusEnum('status').notNull(),
+    idempotencyKey: text('idempotency_key').notNull(),
+    createdBy: bigint('created_by', { mode: 'number' })
+      .notNull()
+      .references(() => admins.userId),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Admin duyệt / từ chối; duyệt phải khác người tạo, tự từ chối được (= huỷ). */
+    decidedBy: bigint('decided_by', { mode: 'number' }).references(() => admins.userId),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    decisionNote: text('decision_note'),
+    creditTransactionId: bigint('credit_transaction_id', { mode: 'number' }).references(
+      () => creditTransactions.id,
+    ),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    unique('credit_adjustments_idempotency_key_key').on(t.idempotencyKey),
+    unique('credit_adjustments_credit_transaction_id_key').on(t.creditTransactionId),
+    index('credit_adjustments_user_id_idx').on(t.userId, t.createdAt),
+    index('credit_adjustments_credit_account_id_idx').on(t.creditAccountId),
+    index('credit_adjustments_created_by_idx').on(t.createdBy),
+    index('credit_adjustments_decided_by_idx')
+      .on(t.decidedBy)
+      .where(sql`${t.decidedBy} IS NOT NULL`),
+    index('credit_adjustments_status_created_idx').on(t.status, t.createdAt),
+    check('credit_adjustments_amount_check', sql`${t.amountVnd} <> 0`),
+    check(
+      'credit_adjustments_note_check',
+      sql`${t.note} = btrim(${t.note}) AND char_length(${t.note}) BETWEEN 10 AND 500`,
+    ),
+    check(
+      'credit_adjustments_decision_note_check',
+      sql`${t.decisionNote} IS NULL OR (${t.decisionNote} = btrim(${t.decisionNote})
+        AND char_length(${t.decisionNote}) BETWEEN 1 AND 500)`,
+    ),
+    check(
+      'credit_adjustments_idempotency_key_check',
+      sql`char_length(${t.idempotencyKey}) BETWEEN 8 AND 64`,
+    ),
+    check(
+      'credit_adjustments_applied_check',
+      sql`(${t.status} = 'applied') = (${t.creditTransactionId} IS NOT NULL)`,
+    ),
+    check(
+      'credit_adjustments_decided_check',
+      sql`(${t.decidedBy} IS NULL) = (${t.decidedAt} IS NULL)
+        AND (${t.status} <> 'pending_approval' OR ${t.decidedBy} IS NULL)
+        AND (${t.status} <> 'rejected' OR (${t.decidedBy} IS NOT NULL AND ${t.decisionNote} IS NOT NULL))
+        AND (${t.decisionNote} IS NULL OR ${t.status} = 'rejected')`,
+    ),
+    check(
+      'credit_adjustments_four_eyes_check',
+      sql`${t.status} <> 'applied' OR ${t.decidedBy} IS NULL OR ${t.decidedBy} <> ${t.createdBy}`,
+    ),
+  ],
+);
+
+/**
+ * T233 (migration 0050): mỗi chuyển `top_ups.status` / `refunds.status` một dòng, cùng transaction
+ * (billing/payment-status-events.ts). Chỉ thêm, không sửa (không `updated_at`). `ref_id` đa hình nên
+ * không có FK.
+ */
+export const paymentStatusEvents = pgTable(
+  'payment_status_events',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    kind: paymentStatusEventKindEnum('kind').notNull(),
+    refId: bigint('ref_id', { mode: 'number' }).notNull(),
+    /** NULL khi tạo. Text + CHECK theo `kind` vì `top_up_status` và `refund_status` khác enum. */
+    fromStatus: text('from_status'),
+    toStatus: text('to_status').notNull(),
+    source: paymentStatusEventSourceEnum('source').notNull(),
+    actorUserId: bigint('actor_user_id', { mode: 'number' }).references(() => users.id),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('payment_status_events_ref_idx').on(t.kind, t.refId, t.at),
+    index('payment_status_events_actor_user_id_idx')
+      .on(t.actorUserId)
+      .where(sql`${t.actorUserId} IS NOT NULL`),
+    check(
+      'payment_status_events_status_check',
+      sql`(${t.kind} = 'top_up'
+          AND ${t.toStatus} IN ('pending', 'credited', 'failed', 'expired', 'refunded')
+          AND (${t.fromStatus} IS NULL
+            OR ${t.fromStatus} IN ('pending', 'credited', 'failed', 'expired', 'refunded')))
+        OR (${t.kind} = 'refund'
+          AND ${t.toStatus} IN ('requested', 'done', 'failed')
+          AND (${t.fromStatus} IS NULL OR ${t.fromStatus} IN ('requested', 'done', 'failed')))`,
+    ),
+    check(
+      'payment_status_events_change_check',
+      sql`${t.fromStatus} IS NULL OR ${t.fromStatus} <> ${t.toStatus}`,
+    ),
+    check(
+      'payment_status_events_create_check',
+      sql`${t.fromStatus} IS NOT NULL OR ${t.source} IN ('create', 'admin', 'system')`,
+    ),
+    check(
+      'payment_status_events_actor_check',
+      sql`CASE WHEN ${t.source} IN ('create', 'admin') THEN ${t.actorUserId} IS NOT NULL
+        ELSE ${t.actorUserId} IS NULL END`,
     ),
   ],
 );

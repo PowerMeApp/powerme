@@ -260,6 +260,14 @@ describeDb('billing: tạo top-up VNPay — TopUpService (T32 Phần 5, SD-2a)',
       ).toBe(30_000);
       const after = await counts();
       expect(after).toEqual({ ...before, top_ups: Number(before['top_ups']) + 1 });
+      // T233: STM-4 #1 → đúng một dòng payment_status_events, nguồn create, actor = tài xế.
+      expect(
+        await q(
+          `SELECT from_status, to_status, source::text AS source, actor_user_id::int AS actor
+           FROM payment_status_events WHERE kind = 'top_up' AND ref_id = $1`,
+          [topUp.topUpId],
+        ),
+      ).toEqual([{ from_status: null, to_status: 'pending', source: 'create', actor: d }]);
 
       const url = new URL(topUp.paymentUrl!);
       expect(url.origin + url.pathname).toBe(VNPAY.payUrl);
@@ -612,6 +620,12 @@ describeDb('billing: tạo top-up VNPay — TopUpService (T32 Phần 5, SD-2a)',
       expect([v1.created, v2.created].sort()).toEqual([false, true]);
       expect(
         await q('SELECT 1 FROM top_ups WHERE credit_account_id=$1', [await creditAccount(d)]),
+      ).toHaveLength(1);
+      // T233: request trả lại top-up cũ không ghi thêm dòng event.
+      expect(
+        await q(`SELECT 1 FROM payment_status_events WHERE kind = 'top_up' AND ref_id = $1`, [
+          v1.topUp.topUpId,
+        ]),
       ).toHaveLength(1);
     });
 
