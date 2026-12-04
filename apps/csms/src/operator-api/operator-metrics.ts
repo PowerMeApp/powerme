@@ -3,12 +3,18 @@ import { AuthError } from '../users/auth.js';
 
 /**
  * BR-P43: intersect status intervals with live inbound traffic on the CSMS clock. Only a charge
- * point of the caller's site (T209, BR-P58); another one is 404.
+ * point of the caller's site (T209, BR-P58); another one is 404. T226: the Admin passes `siteId`
+ * null for any charge point (a missing one is still 404).
  */
-export async function operatorMetrics(db: Db, siteId: string, id: string, offlineMs: number) {
+export async function operatorMetrics(
+  db: Db,
+  siteId: string | null,
+  id: string,
+  offlineMs: number,
+) {
   const result = await db.$client.query(
     `WITH cp AS (
-      SELECT p.id FROM charge_points p WHERE p.id=$1 AND p.site_id=$2
+      SELECT p.id FROM charge_points p WHERE p.id=$1 AND ($2::bigint IS NULL OR p.site_id=$2)
     ), guns AS (
       SELECT c.* FROM connectors c JOIN cp ON cp.id=c.charge_point_id
     ), periods AS (
@@ -57,7 +63,7 @@ export async function operatorMetrics(db: Db, siteId: string, id: string, offlin
   );
   if (!result.rowCount) {
     const exists = await db.$client.query(
-      'SELECT 1 FROM charge_points p WHERE p.id=$1 AND p.site_id=$2',
+      'SELECT 1 FROM charge_points p WHERE p.id=$1 AND ($2::bigint IS NULL OR p.site_id=$2)',
       [id, siteId],
     );
     if (!exists.rowCount) throw new AuthError(404, 'not_found');

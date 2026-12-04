@@ -226,9 +226,15 @@ function Row({
 export function SessionList({
   scope,
   fixed = {},
+  guns,
 }: {
   scope: SessionScope;
   fixed?: SessionListFixed;
+  /**
+   * T226: the guns of the pinned charge point (from its page), for the "Súng" select. Without it
+   * the options come from the first 100 charge points of the list, which may not hold this one.
+   */
+  guns?: readonly { connector_id: string; connector_no: number }[];
 }) {
   const admin = scope === 'admin';
   const [params, setParams] = useSearchParams();
@@ -298,7 +304,7 @@ export function SessionList({
 
   // Options of the Trạm / Trụ / Súng selects.
   const sites = useListAdminSitesQuery(undefined, { skip: !showSite });
-  const needCps = showCp || showConnector;
+  const needCps = showCp || (showConnector && !guns);
   const opCps = useOperatorChargePointsQuery(
     { page: 1, pageSize: 100 },
     { skip: admin || !needCps },
@@ -313,11 +319,13 @@ export function SessionList({
     ...cps.map((c) => [c.id, cpName(c)] as [string, string]),
   ];
   if (cp && !cps.some((c) => c.id === cp)) cpOptions.push([cp, `Trụ #${cp}`]);
-  const chosenCp = cps.find((c) => c.id === cp);
+  // A chosen charge point only ever offers its own guns (none while they are unknown), never the
+  // guns of every other charge point.
+  const ownGuns = guns ?? cps.find((c) => c.id === cp)?.connectors;
   const connectorOptions: [string, string][] = [
     ['', 'Tất cả'],
-    ...(chosenCp
-      ? chosenCp.connectors.map(
+    ...(cp
+      ? (ownGuns ?? []).map(
           (g) => [g.connector_id, `Súng ${gunLabel(g.connector_no)}`] as [string, string],
         )
       : cps.flatMap((c) =>

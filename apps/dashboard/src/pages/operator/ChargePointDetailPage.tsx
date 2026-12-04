@@ -39,11 +39,7 @@ import {
   ConnectionHistory,
   LifecycleHistory,
 } from '../../features/chargePointDetail/ChargePointHistory';
-import {
-  CommandsTable,
-  MetricsPanel,
-  OpenFaultsTable,
-} from '../../features/chargePointDetail/ChargePointPanels';
+import { CommandsTable, MetricsPanel } from '../../features/chargePointDetail/ChargePointPanels';
 import { ConnectorCards } from '../../features/chargePointDetail/ConnectorCards';
 import { ConnectorDrawer } from '../../features/chargePointDetail/ConnectorDrawer';
 import { ChargePointSessions } from '../../features/chargePointDetail/ChargePointSessions';
@@ -94,7 +90,14 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
   }
 
   const label = data.display_code ?? data.serial_number;
-  const sitePath = admin ? `/admin/sites/${data.site.id}` : `/operator/stations/${data.site.id}`;
+  // T226: an Admin can open a registered charge point that has no site yet (site null).
+  const site = data.site;
+  const sitePath = site
+    ? admin
+      ? `/admin/sites/${site.id}`
+      : `/operator/stations/${site.id}`
+    : null;
+  const siteCrumb = site && sitePath ? [{ label: site.site_name, to: sitePath }] : [];
   const canEdit = !admin && manager && data.lifecycle !== 'decommissioned';
   // T177 (STM-3 #4 / #5): any staff of the site, or Admin (T225); the CSMS checks the state again.
   const toggle =
@@ -136,14 +139,10 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
             ? [
                 { label: 'Trạm & trụ' },
                 { label: 'Sổ đăng ký trụ', to: '/admin/charge-points' },
-                { label: data.site.site_name, to: sitePath },
+                ...siteCrumb,
                 { label },
               ]
-            : [
-                { label: 'Trụ sạc', to: '/operator/charge-points' },
-                { label: data.site.site_name, to: sitePath },
-                { label },
-              ]
+            : [{ label: 'Trụ sạc', to: '/operator/charge-points' }, ...siteCrumb, { label }]
         }
         title={label}
         badges={
@@ -154,8 +153,14 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
         }
         subtitle={
           <>
-            <Link to={sitePath}>{data.site.site_name}</Link> · {data.site.site_code} · Lần cuối nhận
-            bản tin: {ago(data.last_message_at, now)}
+            {site && sitePath ? (
+              <>
+                <Link to={sitePath}>{site.site_name}</Link> · {site.site_code}
+              </>
+            ) : (
+              'Chưa gán trạm'
+            )}{' '}
+            · Lần cuối nhận bản tin: {ago(data.last_message_at, now)}
           </>
         }
         actions={
@@ -306,17 +311,16 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
           {
             value: 'sessions',
             label: 'Phiên sạc',
-            content: <ChargePointSessions scope={scope} chargePointId={data.id} />,
+            content: (
+              <ChargePointSessions scope={scope} chargePointId={data.id} guns={data.connectors} />
+            ),
           },
           {
             value: 'faults',
             label: 'Sự cố',
             count: data.open_faults.length,
-            content: admin ? (
-              <OpenFaultsTable faults={data.open_faults} />
-            ) : (
-              <FaultTable chargePointId={data.id} defaultStatus="all" />
-            ),
+            // T226: Admin sees closed faults too (read only, GET /admin/v1/faults).
+            content: <FaultTable chargePointId={data.id} defaultStatus="all" scope={scope} />,
           },
           {
             value: 'commands',

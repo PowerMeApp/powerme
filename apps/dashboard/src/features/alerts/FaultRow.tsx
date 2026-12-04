@@ -19,6 +19,7 @@ import {
   useCloseFaultMutation,
   useResetFaultMutation,
   type ApiError,
+  type DetailScope,
 } from '../../core/api/api';
 import { Notice, type Note } from '../../ui/Notice';
 import { StatusBadge } from '../../ui/StatusBadge';
@@ -75,7 +76,14 @@ function Countdown({ deadline }: { deadline: string }) {
   );
 }
 
-export function FaultRow({ fault }: { fault: OperatorFault }) {
+export function FaultRow({
+  fault,
+  scope = 'operator',
+}: {
+  fault: OperatorFault;
+  /** T226: `admin` is read only: no actions cell, the link opens the Admin charge point page. */
+  scope?: DetailScope;
+}) {
   const [pending, setPending] = useState<Pending>(null);
   const [type, setType] = useState<ResetType>('Soft');
   const [sessions, setSessions] = useState<ApiError['sessions']>([]);
@@ -150,7 +158,7 @@ export function FaultRow({ fault }: { fault: OperatorFault }) {
         )}
       </Table.Td>
       <Table.Td>
-        <Link className="nowrap" to={`/operator/charge-points/${fault.charge_point_id}`}>
+        <Link className="nowrap" to={`/${scope}/charge-points/${fault.charge_point_id}`}>
           {fault.charge_point_serial}
         </Link>
         {fault.station_name && <div className="muted small">{fault.station_name}</div>}
@@ -180,114 +188,116 @@ export function FaultRow({ fault }: { fault: OperatorFault }) {
         )}
       </Table.Td>
       <Table.Td className="nowrap">{time(fault.raised_at)}</Table.Td>
-      <Table.Td>
-        {fault.allowed_actions.length > 0 && (
-          <Group gap={6} wrap="wrap">
-            {fault.allowed_actions.map((a) => (
-              <Button
-                key={a}
-                type="button"
-                size="compact-sm"
-                variant={a === 'acknowledge' ? 'filled' : 'default'}
-                disabled={busy}
-                onClick={() => {
-                  setNote(null);
-                  setType('Soft');
-                  setPending(a);
-                }}
-              >
-                {BUTTON[a]}
-              </Button>
-            ))}
-          </Group>
-        )}
-        {note && (
-          <Notice tone={note.tone} className="note">
-            {note.text}
-          </Notice>
-        )}
-        {pending && (
-          <ConfirmDialog
-            title={
-              pending === 'acknowledge'
-                ? `Xác nhận sự cố ${no}?`
-                : pending === 'close'
-                  ? `Đóng sự cố ${no}?`
-                  : pending === 'reset'
-                    ? `Khởi động lại ${fault.charge_point_serial}?`
-                    : `${fault.charge_point_serial} đang có phiên sạc`
-            }
-            confirmLabel={
-              pending === 'acknowledge'
-                ? 'Xác nhận'
-                : pending === 'close'
-                  ? 'Đóng sự cố'
-                  : pending === 'reset'
-                    ? 'Gửi lệnh'
-                    : 'Vẫn gửi lệnh'
-            }
-            danger={pending === 'force'}
-            busy={busy}
-            onCancel={() => setPending(null)}
-            onConfirm={run}
-          >
-            {pending === 'acknowledge' && <p>Bạn đã thấy cảnh báo này và sẽ xử lý.</p>}
-            {pending === 'close' && (
-              <p>Chỉ đóng sau khi kỹ thuật đã kiểm tra tại chỗ. Trạng thái súng do trụ báo.</p>
-            )}
-            {pending === 'reset' && (
-              <>
-                <fieldset className="field">
-                  <legend>Kiểu khởi động lại</legend>
-                  {(['Soft', 'Hard'] as const).map((t) => (
-                    <label key={t} className="radio-row">
-                      <input
-                        type="radio"
-                        name={`reset-${fault.id}`}
-                        checked={type === t}
-                        aria-labelledby={`reset-label-${fault.id}-${t}`}
-                        aria-describedby={`reset-help-${fault.id}-${t}`}
-                        onChange={() => setType(t)}
-                      />
-                      <span>
-                        <span id={`reset-label-${fault.id}-${t}`}>
-                          {t === 'Soft' ? 'Khởi động lại phần mềm' : 'Khởi động lại toàn trụ'}
+      {scope !== 'admin' && (
+        <Table.Td>
+          {fault.allowed_actions.length > 0 && (
+            <Group gap={6} wrap="wrap">
+              {fault.allowed_actions.map((a) => (
+                <Button
+                  key={a}
+                  type="button"
+                  size="compact-sm"
+                  variant={a === 'acknowledge' ? 'filled' : 'default'}
+                  disabled={busy}
+                  onClick={() => {
+                    setNote(null);
+                    setType('Soft');
+                    setPending(a);
+                  }}
+                >
+                  {BUTTON[a]}
+                </Button>
+              ))}
+            </Group>
+          )}
+          {note && (
+            <Notice tone={note.tone} className="note">
+              {note.text}
+            </Notice>
+          )}
+          {pending && (
+            <ConfirmDialog
+              title={
+                pending === 'acknowledge'
+                  ? `Xác nhận sự cố ${no}?`
+                  : pending === 'close'
+                    ? `Đóng sự cố ${no}?`
+                    : pending === 'reset'
+                      ? `Khởi động lại ${fault.charge_point_serial}?`
+                      : `${fault.charge_point_serial} đang có phiên sạc`
+              }
+              confirmLabel={
+                pending === 'acknowledge'
+                  ? 'Xác nhận'
+                  : pending === 'close'
+                    ? 'Đóng sự cố'
+                    : pending === 'reset'
+                      ? 'Gửi lệnh'
+                      : 'Vẫn gửi lệnh'
+              }
+              danger={pending === 'force'}
+              busy={busy}
+              onCancel={() => setPending(null)}
+              onConfirm={run}
+            >
+              {pending === 'acknowledge' && <p>Bạn đã thấy cảnh báo này và sẽ xử lý.</p>}
+              {pending === 'close' && (
+                <p>Chỉ đóng sau khi kỹ thuật đã kiểm tra tại chỗ. Trạng thái súng do trụ báo.</p>
+              )}
+              {pending === 'reset' && (
+                <>
+                  <fieldset className="field">
+                    <legend>Kiểu khởi động lại</legend>
+                    {(['Soft', 'Hard'] as const).map((t) => (
+                      <label key={t} className="radio-row">
+                        <input
+                          type="radio"
+                          name={`reset-${fault.id}`}
+                          checked={type === t}
+                          aria-labelledby={`reset-label-${fault.id}-${t}`}
+                          aria-describedby={`reset-help-${fault.id}-${t}`}
+                          onChange={() => setType(t)}
+                        />
+                        <span>
+                          <span id={`reset-label-${fault.id}-${t}`}>
+                            {t === 'Soft' ? 'Khởi động lại phần mềm' : 'Khởi động lại toàn trụ'}
+                          </span>
+                          <span
+                            id={`reset-help-${fault.id}-${t}`}
+                            className="muted small"
+                            style={{ display: 'block' }}
+                          >
+                            {t === 'Soft'
+                              ? 'Yêu cầu trụ khởi động lại phần mềm. Thử cách này trước.'
+                              : 'Yêu cầu trụ khởi động lại cả phần cứng. Dùng khi khởi động lại phần mềm không khắc phục được và hướng dẫn sự cố cho phép.'}
+                          </span>
                         </span>
-                        <span
-                          id={`reset-help-${fault.id}-${t}`}
-                          className="muted small"
-                          style={{ display: 'block' }}
-                        >
-                          {t === 'Soft'
-                            ? 'Yêu cầu trụ khởi động lại phần mềm. Thử cách này trước.'
-                            : 'Yêu cầu trụ khởi động lại cả phần cứng. Dùng khi khởi động lại phần mềm không khắc phục được và hướng dẫn sự cố cho phép.'}
-                        </span>
-                      </span>
-                    </label>
-                  ))}
-                </fieldset>
-                <p className="muted">
-                  Cả hai lựa chọn áp dụng cho cả trụ và có thể gián đoạn phiên sạc. Hệ thống chờ
-                  súng báo phục hồi để xác nhận sự cố đã được xử lý.
-                </p>
-              </>
-            )}
-            {pending === 'force' && (
-              <Notice tone="warn" role="note" className="note">
-                <p>Khởi động lại sẽ dừng giữa chừng các phiên sạc này:</p>
-                <ul>
-                  {(sessions ?? []).map((s) => (
-                    <li key={s.session_id}>
-                      Súng {gunLabel(s.connector_no)} — phiên {s.session_id}
-                    </li>
-                  ))}
-                </ul>
-                <p>Chỉ tiếp tục khi không thể chờ các phiên kết thúc.</p>
-              </Notice>
-            )}
-          </ConfirmDialog>
-        )}
-      </Table.Td>
+                      </label>
+                    ))}
+                  </fieldset>
+                  <p className="muted">
+                    Cả hai lựa chọn áp dụng cho cả trụ và có thể gián đoạn phiên sạc. Hệ thống chờ
+                    súng báo phục hồi để xác nhận sự cố đã được xử lý.
+                  </p>
+                </>
+              )}
+              {pending === 'force' && (
+                <Notice tone="warn" role="note" className="note">
+                  <p>Khởi động lại sẽ dừng giữa chừng các phiên sạc này:</p>
+                  <ul>
+                    {(sessions ?? []).map((s) => (
+                      <li key={s.session_id}>
+                        Súng {gunLabel(s.connector_no)} — phiên {s.session_id}
+                      </li>
+                    ))}
+                  </ul>
+                  <p>Chỉ tiếp tục khi không thể chờ các phiên kết thúc.</p>
+                </Notice>
+              )}
+            </ConfirmDialog>
+          )}
+        </Table.Td>
+      )}
     </Table.Tr>
   );
 }

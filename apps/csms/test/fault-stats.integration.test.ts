@@ -176,4 +176,111 @@ describeDb('Fault statistics routes (home page charts; BR-P16)', () => {
     expect(await bad(`${NOV}&operator_id=${ids['opB']}`)).toBe('invalid_input');
     expect(await bad(`${NOV}&operator_id=abc`, 'admin', 'admin')).toBe('invalid_input');
   });
+
+  // T226: the Admin charge point page shows closed faults too (status=all), over every Operator.
+  describe('GET /api/admin/v1/faults (T226, list only)', () => {
+    it('lists every Operator, filters by charge point and keeps resolved faults', async () => {
+      const all = await call('/admin/v1/faults?status=all', tokens['admin']);
+      expect(all.status).toBe(200);
+      expect(all.body.total).toBe(6);
+      const a1 = await call(
+        `/admin/v1/faults?status=all&charge_point_id=${ids['cpA1']}`,
+        tokens['admin'],
+      );
+      expect(a1.body.total).toBe(3);
+      expect(a1.body.items.map((f: any) => f.status).sort()).toEqual([
+        'raised',
+        'resolved',
+        'resolved',
+      ]);
+      expect(a1.body.items.every((f: any) => f.charge_point_id === ids['cpA1'])).toBe(true);
+      const resolved = await call(
+        `/admin/v1/faults?status=resolved&charge_point_id=${ids['cpA1']}`,
+        tokens['admin'],
+      );
+      expect(resolved.body.total).toBe(2);
+      // Operator B's fault is visible to the Admin, never to staff A.
+      const b1 = await call(
+        `/admin/v1/faults?status=all&charge_point_id=${ids['cpB1']}`,
+        tokens['admin'],
+      );
+      expect(b1.body.total).toBe(1);
+      // Staff A: its site's A1 (3) and A2 (1); the Operator route keeps its scope.
+      const staff = await call('/operator/v1/faults?status=all', tokens['staffa']);
+      expect(staff.body.total).toBe(4);
+    });
+
+    it('401 / 403, bad query 400, and no Admin action on a fault', async () => {
+      expect((await call('/admin/v1/faults')).status).toBe(401);
+      expect((await call('/admin/v1/faults', tokens['staffa'])).status).toBe(403);
+      expect((await call('/admin/v1/faults?status=closed', tokens['admin'])).status).toBe(400);
+      expect((await call('/admin/v1/faults?charge_point_id=x', tokens['admin'])).status).toBe(400);
+      const fault = (await call('/admin/v1/faults?status=all', tokens['admin'])).body.items[0];
+      for (const action of ['acknowledge', 'close']) {
+        const r = await fetch(`${base}/api/admin/v1/faults/${fault.id}/${action}`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${tokens['admin']}` },
+        });
+        expect(r.status).toBe(404);
+      }
+    });
+  });
+
+  // T226: the registry links every charge point to its page, including one registered with no site.
+  describe('Admin detail of a charge point with no site (T226)', () => {
+    let id = '';
+    beforeAll(async () => {
+      id = (
+        await db.$client.query<{ id: string }>(
+          `INSERT INTO charge_points(serial_number,site_id,lifecycle)
+           VALUES('FE16-NOSITE',NULL,'registered') RETURNING id::text`,
+        )
+      ).rows[0]!.id;
+    });
+
+    it('Admin gets the page with site null; Operators and the network list never see it', async () => {
+      const r = await call(`/admin/v1/charge-points/${id}/detail`, tokens['admin']);
+      expect(r.status).toBe(200);
+      expect(r.body).toMatchObject({
+        id,
+        serial_number: 'FE16-NOSITE',
+        lifecycle: 'registered',
+        site: null,
+        connectors: [],
+        open_faults: [],
+      });
+      expect((await call(`/operator/v1/charge-points/${id}`, tokens['staffa'])).status).toBe(404);
+      const network = await call('/admin/v1/network/charge-points?page_size=100', tokens['admin']);
+      expect(network.status).toBe(200);
+      expect(network.body.items.map((c: any) => c.serial_number)).not.toContain('FE16-NOSITE');
+      // A charge point with a site is unchanged.
+      const a1 = await call(`/admin/v1/charge-points/${ids['cpA1']}/detail`, tokens['admin']);
+      expect(a1.body.site).toMatchObject({ site_code: expect.any(String) });
+    });
+
+    it('Admin Hiệu suất: metrics of any charge point, with or without a site', async () => {
+      const a1 = await call(`/admin/v1/charge-points/${ids['cpA1']}/metrics`, tokens['admin']);
+      expect(a1.status).toBe(200);
+      expect(a1.body.items.map((r: any) => r.days)).toEqual(expect.arrayContaining([7, 30]));
+      // Same numbers as the Operator route of that site.
+      const staff = await call(
+        `/operator/v1/charge-points/${ids['cpA1']}/metrics`,
+        tokens['staffa'],
+      );
+      expect(a1.body).toEqual(staff.body);
+      const noSite = await call(`/admin/v1/charge-points/${id}/metrics`, tokens['admin']);
+      expect(noSite.status).toBe(200);
+      expect(noSite.body.items).toEqual([]);
+      expect((await call('/admin/v1/charge-points/999999/metrics', tokens['admin'])).status).toBe(
+        404,
+      );
+      expect((await call(`/admin/v1/charge-points/${id}/metrics`)).status).toBe(401);
+      expect((await call(`/admin/v1/charge-points/${id}/metrics`, tokens['staffa'])).status).toBe(
+        403,
+      );
+      expect(
+        (await call(`/admin/v1/charge-points/${id}/metrics?days=7`, tokens['admin'])).status,
+      ).toBe(400);
+    });
+  });
 });

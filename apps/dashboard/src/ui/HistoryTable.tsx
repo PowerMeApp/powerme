@@ -22,9 +22,11 @@ export interface HistoryRow {
   to: string;
   /** Who did it (name / email), or the system source ("Trụ báo", "Hệ thống"). */
   actor?: string | null;
-  reason?: string | null;
+  reason?: ReactNode;
   /** Replaces the "from → to" cell when the change is not a state (e.g. edited specs). */
   change?: ReactNode;
+  /** A warning badge after the change, e.g. "Bất thường" for an off-table OCPP status (T226). */
+  flag?: { label: string; title: string } | null;
 }
 
 /** state → [label, tone] */
@@ -126,6 +128,11 @@ export function HistoryTable({
                       )}
                       <IconArrowRight size={14} aria-label="sang" />
                       <State value={r.to} labels={labels} />
+                      {r.flag && (
+                        <StatusBadge tone="major" size="sm" title={r.flag.title}>
+                          {r.flag.label}
+                        </StatusBadge>
+                      )}
                     </Group>
                   )}
                 </Table.Td>

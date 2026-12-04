@@ -32,6 +32,8 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  *        operator-sessions.ts; logic in Trí's SessionReviewService / UnattributedSessionService)
  *   GET  /api/operator/v1/revenue[.csv], GET /api/admin/v1/revenue[.csv]  (T108a, revenue-report.ts)
  *   GET  /api/operator/v1/faults/stats, GET /api/admin/v1/faults/stats  (home page charts, fault-stats.ts)
+ *   GET  /api/admin/v1/faults  admin, list only, every Operator  (T226, operator-faults.ts)
+ *   GET  /api/admin/v1/charge-points/{id}/metrics  admin, any site  (T226, operator-metrics.ts)
  *   GET  /api/admin/v1/transactions[.csv]  (T108b, admin-transactions.ts)
  *   GET  /api/admin/v1/billing/exceptions, POST …/billing/e-invoices/{id}/retry,
  *        …/billing/top-ups/{id}/recheck|exception-reviewed, …/billing/payment-conflicts/{id}/review
@@ -88,6 +90,7 @@ import {
   type AdminBillingDeps,
 } from './admin-billing.js';
 import { faultStats, matchFaultStatsRoute } from './fault-stats.js';
+import { operatorMetrics } from './operator-metrics.js';
 import {
   matchFaultReportRoute,
   rejectWaitingFaultReport,
@@ -195,7 +198,7 @@ export const OPERATOR_API_PATH = /^\/api\/(auth|operator|admin)\/v1(?:\/|\?|$)/;
 
 /** Paths that take a query string (contract §2.2a: RolesGuard runs first, then the parameters). */
 const QUERY_PATHS =
-  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|tariff-plans(?:\/current)?|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults\/stats|users|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events|pii-access-log)|operators|network\/charge-points|billing\/(?:refunds(?:\/all)?|top-ups|ledger)|credit-adjustments|sites|sessions|charge-point-models(?:\/import)?|vehicle-models(?:\/[1-9][0-9]{0,18}(?:\/(?:connector-types|compatible-sites|vehicles|stats|spec-events))?|\/import)?|operators\/[1-9][0-9]{0,18}\/(?:tariffs|tariff-plans(?:\/current)?|promotions)))$/;
+  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|tariff-plans(?:\/current)?|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults(?:\/stats)?|users|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events|pii-access-log)|operators|network\/charge-points|billing\/(?:refunds(?:\/all)?|top-ups|ledger)|credit-adjustments|sites|sessions|charge-point-models(?:\/import)?|vehicle-models(?:\/[1-9][0-9]{0,18}(?:\/(?:connector-types|compatible-sites|vehicles|stats|spec-events))?|\/import)?|operators\/[1-9][0-9]{0,18}\/(?:tariffs|tariff-plans(?:\/current)?|promotions)))$/;
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const BODY_LIMIT = 16 * 1024;
 /** T173: catalog imports carry up to 100 rows. */
@@ -418,6 +421,21 @@ export function createOperatorApiListener(
         ),
       );
     }
+    // T226: Hiệu suất tab of the Admin charge point page; same numbers as the Operator route, any site.
+    const adminMetrics = /^\/api\/admin\/v1\/charge-points\/([1-9][0-9]{0,18})\/metrics$/.exec(
+      url.pathname,
+    );
+    if (adminMetrics) {
+      await rolesGuard(req, 'admin', db, config, driverConfig);
+      if (url.search || BigInt(adminMetrics[1]!) > 9223372036854775807n)
+        throw new AuthError(400, 'invalid_input');
+      allow(req, res, 'GET');
+      return send(
+        res,
+        200,
+        await operatorMetrics(db, null, adminMetrics[1]!, monitoring.thresholds.offlineAfterMs),
+      );
+    }
     // BE-44 (WF-05): own block, RolesGuard first, then method, body and query (contract §2.2a).
     const onboardingRoute = matchOnboardingRoute(url.pathname, req.method);
     if (onboardingRoute) {
@@ -558,8 +576,10 @@ export function createOperatorApiListener(
       allow(req, res, 'GET');
       return send(res, 200, await runFaultReportRoute(faultReportRoute, principal, db));
     }
-    const faultRoute =
-      surface === 'operator' ? matchFaultRoute(rest ?? '', url.searchParams) : null;
+    // T226: Admin reads the same list over every Operator (closed faults of a charge point page);
+    // acknowledge / reset / close stay with the Operator (an Admin action path falls through to 404).
+    const faultMatch = matchFaultRoute(rest ?? '', url.searchParams);
+    const faultRoute = surface === 'operator' || faultMatch?.kind === 'list' ? faultMatch : null;
     if (faultRoute) {
       allow(req, res, faultRoute.kind === 'list' ? 'GET' : 'POST');
       if (!faults)

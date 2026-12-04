@@ -394,13 +394,20 @@ export const api = createApi({
       providesTags: ['AdminSummary'],
     }),
     // Screen 21 (FE-04b, UC-OPS-03): FaultEvents of the signed-in staff's Operator.
-    // One page of the server's order (D39); `page` is 1-based.
+    // One page of the server's order (D39); `page` is 1-based. T226: `scope: 'admin'` reads the
+    // same list over every Operator (Admin charge point page, read only).
     operatorFaults: b.query<
       OperatorFaultList,
-      { status: FaultListStatus; page: number; chargePointId?: string; severity?: FaultSeverity }
+      {
+        status: FaultListStatus;
+        page: number;
+        chargePointId?: string;
+        severity?: FaultSeverity;
+        scope?: DetailScope;
+      }
     >({
-      query: ({ status, page, chargePointId, severity }) =>
-        `operator/v1/faults?status=${status}&page=${page}&page_size=${FAULT_PAGE_SIZE}` +
+      query: ({ status, page, chargePointId, severity, scope = 'operator' }) =>
+        `${scope}/v1/faults?status=${status}&page=${page}&page_size=${FAULT_PAGE_SIZE}` +
         (chargePointId ? `&charge_point_id=${chargePointId}` : '') +
         (severity ? `&severity=${severity}` : ''),
       providesTags: ['Fault'],

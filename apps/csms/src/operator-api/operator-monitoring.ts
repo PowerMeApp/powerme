@@ -187,8 +187,13 @@ const FILTERED_CTE = `WITH cps AS (
   SELECT cp.*,st.site_code,st.site_name,op.id AS operator_id,op.legal_name AS operator_name,
     st.latitude AS site_latitude,st.longitude AS site_longitude,
     ${OFFLINE_SQL} AS offline
-  FROM charge_points cp JOIN sites st ON st.id=cp.site_id JOIN operators op ON op.id=st.operator_id
-  WHERE ($1::bigint IS NULL AND op.tax_code<>'${TEST_OPERATOR_TAX_CODE}' OR st.operator_id=$1)
+  FROM charge_points cp LEFT JOIN sites st ON st.id=cp.site_id
+    LEFT JOIN operators op ON op.id=st.operator_id
+  -- T226: a charge point with no site yet (registered from the registry) only for the Admin detail
+  -- of that one id; lists and Operators never see it (NULL op / site never matches the rest).
+  WHERE (st.operator_id=$1
+    OR $1::bigint IS NULL AND (op.tax_code<>'${TEST_OPERATOR_TAX_CODE}'
+      OR $6::bigint IS NOT NULL AND cp.site_id IS NULL))
     AND cp.lifecycle<>'decommissioned'
     AND ($3::text IS NULL OR cp.lifecycle::text=$3)
     AND ($4::bigint IS NULL OR st.id=$4)
@@ -337,11 +342,11 @@ export async function chargePoints(
     lifecycle: Lifecycle;
     is_online: boolean;
     last_message_at: Date | null;
-    site_id: string;
-    site_code: string;
-    site_name: string;
-    operator_id: string;
-    operator_name: string;
+    site_id: string | null;
+    site_code: string | null;
+    site_name: string | null;
+    operator_id: string | null;
+    operator_name: string | null;
     open_fault_codes: (string | null)[];
     site_latitude: number | null;
     site_longitude: number | null;
@@ -421,14 +426,18 @@ export async function chargePoints(
       connected: registry?.get(r.serial_number) !== undefined,
       is_online: r.is_online,
       last_message_at: r.last_message_at?.toISOString() ?? null,
-      site: {
-        id: r.site_id,
-        site_code: r.site_code,
-        site_name: r.site_name,
-        // FE-03c: one map pin per Charging Station (screen 18); null when the site has no coordinates.
-        latitude: r.site_latitude,
-        longitude: r.site_longitude,
-      },
+      // T226: null only on the Admin detail of a charge point with no site yet (never in a list).
+      site:
+        r.site_id === null
+          ? null
+          : {
+              id: r.site_id,
+              site_code: r.site_code!,
+              site_name: r.site_name!,
+              // FE-03c: one map pin per Charging Station (screen 18); null without coordinates.
+              latitude: r.site_latitude,
+              longitude: r.site_longitude,
+            },
       connectors: r.connectors.map((c) => ({
         ...c,
         status_updated_at: c['status_updated_at']
