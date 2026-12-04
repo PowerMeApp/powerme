@@ -51,7 +51,7 @@ const errorUnder = (input: HTMLElement) => {
 
 /** The search box of a searchable dropdown (its option list shares the label). */
 const box = (dialog: ReturnType<typeof within>, label: string) =>
-  dialog.getByRole('textbox', { name: label });
+  dialog.getByRole('combobox', { name: label });
 
 /** Types into a searchable dropdown and clicks the option whose text starts with `name`. */
 async function pick(
