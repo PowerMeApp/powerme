@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Driver API
-  version: 0.32.0
+  version: 0.33.0
   summary: Hợp đồng REST cho app tài xế (T77, phiếu v1.3 §3.2g)
   description: |
     Hợp đồng giữa CSMS (WP2) và app tài xế Flutter (WP3) cho trạng thái súng sạc, thời gian còn lại,
@@ -1837,6 +1837,10 @@ paths:
         Các dòng `credit_transactions` của ví tài xế, sắp `entry_no` giảm dần. Dòng `session_debit`
         có `session_id` → app mở `GET /sessions/{id}/statement` để xem bảng kê. Trang vượt cuối →
         `items` rỗng, `total` vẫn đúng.
+
+        T233b (0.33.0): lọc tuỳ chọn `transaction_type`, `from`, `to` (ngày giờ Việt Nam), cùng luật
+        với `GET /admin/v1/billing/ledger`; không truyền = như cũ, app hiện tại không cần đổi. `total`
+        đếm theo bộ lọc. Mỗi dòng giữ tham chiếu `session_id` / `top_up_id` / `reservation_id`.
       parameters:
         - name: page
           in: query
@@ -1844,13 +1848,29 @@ paths:
         - name: page_size
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: transaction_type
+          in: query
+          description: T233b, tuỳ chọn
+          schema: { type: string, enum: [top_up, session_debit, refund, adjustment, reservation_fee] }
+        - name: from
+          in: query
+          description: T233b, tuỳ chọn. Ngày giờ Việt Nam `YYYY-MM-DD` (từ 00:00)
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: T233b, tuỳ chọn. Ngày giờ Việt Nam `YYYY-MM-DD` (hết ngày); from ≤ to, tối đa 366 ngày
+          schema: { type: string, format: date }
       responses:
         '200':
           description: Một trang sổ cái
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CreditTransactionPage' }
-        '400': { $ref: '#/components/responses/BadRequest' }
+        '400':
+          description: '`invalid_input` (tham số lạ / lặp / sai giá trị) · `invalid_period` (from > to, quá 366 ngày)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '405': { $ref: '#/components/responses/MethodNotAllowed' }

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.26.0
+  version: 0.27.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -4881,18 +4881,36 @@ paths:
       x-owner: Khang (T228)
       x-refs: [UC-ADM-01]
       summary: Sổ cái credit của một tài xế (như app thấy), mới nhất trước
-      description: Chỉ tài xế; id không có hoặc là staff / admin → 404 `not_found`.
+      description: |
+        Chỉ tài xế; id không có hoặc là staff / admin → 404 `not_found`. T233b: lọc tuỳ chọn
+        `transaction_type`, `from`, `to` giống hệt Driver API `GET /credit/transactions` (cùng hàm).
       parameters:
         - $ref: '#/components/parameters/userId'
         - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/pageSize'
+        - name: transaction_type
+          in: query
+          description: T233b, tuỳ chọn
+          schema: { type: string, enum: [top_up, session_debit, refund, adjustment, reservation_fee] }
+        - name: from
+          in: query
+          description: T233b, tuỳ chọn. Ngày giờ Việt Nam `YYYY-MM-DD` (từ 00:00)
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: T233b, tuỳ chọn. Ngày giờ Việt Nam `YYYY-MM-DD` (hết ngày); from ≤ to, tối đa 366 ngày
+          schema: { type: string, format: date }
       responses:
         '200':
           description: Trang sổ cái
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CustomerCreditTransactionPage' }
-        '400': { $ref: '#/components/responses/BadRequest' }
+        '400':
+          description: '`invalid_input` (tham số lạ / lặp / sai giá trị) · `invalid_period` (from > to, quá 366 ngày)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -5624,6 +5642,36 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /admin/v1/billing/refunds/{refundId}:
+    get:
+      tags: [billing-exceptions]
+      operationId: getPaymentRefund
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-payments.ts → billing/payments.query.ts refundDetail (T233b)'
+      x-owner: Khang
+      x-refs: [UC-ADM-08, STM-10, BR-P51]
+      summary: Chi tiết hoàn tiền — top-up gốc, đợt đóng tài khoản, lịch sử, hoá đơn điều chỉnh, bút toán
+      description: |
+        Một snapshot (REPEATABLE READ). `actions` là câu trả lời của BE cho ba nút ghi nhận
+        (`confirm` / `fail` / `redo`), cùng bảng chuyển STM-10 với `RefundService`. Bút toán nối theo
+        `kind` (`ledger_scope`): `top_up` → dòng `refund` của chính top-up (ghi lúc quyết định hoàn,
+        không đảo khi refund `failed`); `account_closure` → dòng `refund` không top-up + dòng
+        `adjustment` `closure_*` ghi trong transaction đóng tài khoản, chung cho mọi refund của đợt;
+        `late_payment` → không có (tiền chưa vào ví). Không nhận query.
+      parameters:
+        - $ref: '#/components/parameters/refundId'
+      responses:
+        '200':
+          description: Chi tiết refund
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentRefundDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /admin/v1/billing/refunds/all:
     get:
       tags: [billing-exceptions]
@@ -5679,6 +5727,10 @@ paths:
       x-refs: [FR-07, BR-P54]
       summary: Màn Giao dịch thanh toán — tab Sổ cái (credit_transactions toàn hệ thống)
       parameters:
+        - name: driver_id
+          in: query
+          description: T233b. Một tài xế; sai dạng → 400, không có tài xế → trang rỗng (không 404)
+          schema: { $ref: '#/components/schemas/Id' }
         - name: transaction_type
           in: query
           schema: { type: string, enum: [top_up, session_debit, refund, adjustment, reservation_fee] }
@@ -10059,6 +10111,12 @@ components:
           type: array
           items: { $ref: '#/components/schemas/RefundQueueItem' }
     RefundQueueItem:
+      allOf:
+        - $ref: '#/components/schemas/RefundItemBase'
+        - type: object
+          properties:
+            status: { type: string, enum: [requested, failed] }
+    RefundItemBase:
       type: object
       required:
         [
@@ -10082,7 +10140,7 @@ components:
         kind: { type: string, enum: [top_up, late_payment, account_closure] }
         top_up_id: { $ref: '#/components/schemas/Id' }
         amount_vnd: { type: integer, minimum: 1 }
-        status: { type: string, enum: [requested, failed] }
+        status: { type: string, enum: [requested, done, failed] }
         requested_by:
           type: [string, 'null']
           description: Admin tạo yêu cầu; null = hệ thống (account_closure)
@@ -10248,13 +10306,12 @@ components:
               type: array
               items: { $ref: '#/components/schemas/PaymentTopUp' }
     PaymentRefund:
-      description: '`RefundQueueItem` với `status` mọi giá trị, thêm `completed_at`, `gateway_refund_no`'
+      description: 'Hoàn tiền ở mọi trạng thái, gồm thời điểm hoàn tất và mã hoàn trên cổng'
       allOf:
-        - $ref: '#/components/schemas/RefundQueueItem'
+        - $ref: '#/components/schemas/RefundItemBase'
         - type: object
           required: [completed_at, gateway_refund_no]
           properties:
-            status: { type: string, enum: [requested, done, failed] }
             completed_at: { type: [string, 'null'], format: date-time }
             gateway_refund_no: { type: [string, 'null'] }
     PaymentRefundPage:
@@ -10327,6 +10384,105 @@ components:
                 id: { $ref: '#/components/schemas/Id' }
                 email: { type: string }
         at: { type: string, format: date-time }
+    PaymentRefundDetail:
+      type: object
+      required:
+        [refund, requester, top_up, closure, status_events, invoice_adjustment, ledger_scope, ledger_note, ledger_entries, actions]
+      properties:
+        refund:
+          allOf:
+            - $ref: '#/components/schemas/PaymentRefund'
+            - type: object
+              properties:
+                driver:
+                  allOf:
+                    - $ref: '#/components/schemas/BillingDriver'
+                    - type: object
+                      required: [email]
+                      properties:
+                        email: { type: string, description: Bản che (T236) }
+        requester:
+          description: Admin quyết định hoàn; `null` = hệ thống (`account_closure`)
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [id, email]
+              properties:
+                id: { $ref: '#/components/schemas/Id' }
+                email: { type: string }
+        top_up:
+          type: object
+          required:
+            [top_up_id, status, amount_vnd, amount_paid_vnd, gateway_reference, gateway_transaction_no, created_at, completed_at]
+          properties:
+            top_up_id: { $ref: '#/components/schemas/Id' }
+            status: { type: string, enum: [pending, credited, failed, expired, refunded] }
+            amount_vnd: { type: integer, minimum: 0 }
+            amount_paid_vnd: { type: integer, minimum: 0 }
+            gateway_reference: { type: string }
+            gateway_transaction_no: { type: [string, 'null'] }
+            created_at: { type: string, format: date-time }
+            completed_at: { type: [string, 'null'], format: date-time }
+        closure:
+          description: Chỉ `kind = account_closure` (tài xế tự đóng, T162); khác → `null`
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [closed_at, closure_refunded_at, closure_ref, refunds]
+              properties:
+                closed_at: { type: string, format: date-time }
+                closure_refunded_at: { type: [string, 'null'], format: date-time }
+                closure_ref: { type: string, description: 'Mã đợt đóng, như app nhận (`closureRef`)' }
+                refunds:
+                  type: array
+                  description: Mọi refund `account_closure` của đợt (kể cả refund này)
+                  items:
+                    type: object
+                    required: [refund_id, top_up_id, amount_vnd, status]
+                    properties:
+                      refund_id: { $ref: '#/components/schemas/Id' }
+                      top_up_id: { $ref: '#/components/schemas/Id' }
+                      amount_vnd: { type: integer, minimum: 1 }
+                      status: { type: string, enum: [requested, done, failed] }
+        status_events:
+          type: array
+          items: { $ref: '#/components/schemas/PaymentStatusEvent' }
+        invoice_adjustment:
+          oneOf:
+            - type: 'null'
+            - type: object
+              required:
+                [id, refund_id, status, adjustment_no, amount_vnd, created_at, e_invoice_id, invoice_no, issued_at, provider_adjustment_no, last_error_kind, last_error_message]
+              properties:
+                id: { $ref: '#/components/schemas/Id' }
+                refund_id: { $ref: '#/components/schemas/Id' }
+                status: { type: string }
+                adjustment_no: { type: [integer, 'null'] }
+                amount_vnd: { type: integer }
+                created_at: { type: string, format: date-time }
+                e_invoice_id: { $ref: '#/components/schemas/Id' }
+                invoice_no: { type: [string, 'null'], description: Số hoá đơn gốc }
+                issued_at: { type: [string, 'null'], format: date-time }
+                provider_adjustment_no: { type: [string, 'null'] }
+                last_error_kind: { type: [string, 'null'] }
+                last_error_message: { type: [string, 'null'] }
+        ledger_scope:
+          type: string
+          enum: [refund, closure, none]
+          description: '`refund` = dòng của chính top-up · `closure` = bút toán chung của đợt đóng · `none` = khoản trả trễ'
+        ledger_note:
+          type: [string, 'null']
+          description: Ghi chú cho tab Bút toán (đợt đóng, khoản trả trễ, refund `top_up` thất bại)
+        ledger_entries:
+          type: array
+          items: { $ref: '#/components/schemas/PaymentLedgerEntry' }
+        actions:
+          type: object
+          required: [confirm, fail, redo]
+          properties:
+            confirm: { type: boolean }
+            fail: { type: boolean }
+            redo: { type: boolean }
     PaymentTopUpDetail:
       type: object
       required:

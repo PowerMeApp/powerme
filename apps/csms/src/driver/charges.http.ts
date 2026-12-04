@@ -297,7 +297,12 @@ export async function handleChargeRoute(
       throw error;
     }
   }
-  noQuery(ctx.q, route.name === 'credit_transactions' ? ['page', 'page_size'] : []);
+  noQuery(
+    ctx.q,
+    route.name === 'credit_transactions'
+      ? ['page', 'page_size', 'transaction_type', 'from', 'to']
+      : [],
+  );
   const driver = safeId(ctx.driverId);
   switch (route.name) {
     case 'time_left':
