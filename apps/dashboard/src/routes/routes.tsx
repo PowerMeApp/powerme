@@ -87,6 +87,8 @@ export const routes: RouteObject[] = [
       { path: 'staff', element: <StaffPage /> },
       { path: 'users', element: <Navigate to="/admin/staff" replace /> }, // 28 (old path)
       { path: 'charge-points', element: <DeviceRegistryPage /> }, // 29
+      // T226: the charge point page in Admin mode (any site).
+      { path: 'charge-points/:id', element: <ChargePointDetailPage scope="admin" /> },
       { path: 'sites', element: <AdminSitesPage /> }, // QA-25 Trạm sạc (nhóm "Trạm & trụ")
       { path: 'sites/:id', element: <AdminSitePage /> }, // T173 trang một trạm
       { path: 'charge-point-models', element: <ChargePointModelsPage /> }, // T173 Model trụ

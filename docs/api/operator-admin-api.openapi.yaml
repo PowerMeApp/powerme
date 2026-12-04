@@ -841,7 +841,11 @@ paths:
   /operator/v1/charge-points/{chargePointId}/commands/driver:
     post:
       tags: [monitoring]
-      summary: Tra xe theo email tài xế
+      summary: Tìm tài xế và xe để bắt đầu sạc hộ
+      description: >-
+        T226: `{query}` (2–254 ký tự, một phần tên hoặc email) cho ô gợi ý của tab "Lệnh": tối đa 10
+        tài xế đang hoạt động có ít nhất một xe, xe mặc định đứng đầu → `{items}`. Dạng cũ `{email}`
+        (khớp đúng email) vẫn nhận → `{vehicles}`, mỗi xe một dòng.
       x-roles: [operator_staff]
       parameters:
         - $ref: '#/components/parameters/chargePointId'
@@ -850,13 +854,61 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              additionalProperties: false
-              required: [email]
-              properties:
-                email: {type: string}
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [query]
+                  properties:
+                    query: { type: string, minLength: 2, maxLength: 254 }
+                - type: object
+                  additionalProperties: false
+                  required: [email]
+                  properties:
+                    email: { type: string, maxLength: 254 }
       responses:
-        '200': {description: Kết quả xử lý}
+        '200':
+          description: '`{items}` cho `query`, `{vehicles}` cho `email`'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        maxItems: 10
+                        items:
+                          type: object
+                          required: [driver_id, full_name, email, vehicles]
+                          properties:
+                            driver_id: { $ref: '#/components/schemas/Id' }
+                            full_name: { type: string }
+                            email: { type: string }
+                            vehicles:
+                              type: array
+                              items:
+                                type: object
+                                required: [vehicle_id, plate_number, model_name, is_default]
+                                properties:
+                                  vehicle_id: { $ref: '#/components/schemas/Id' }
+                                  plate_number: { type: string }
+                                  model_name: { type: string }
+                                  is_default: { type: boolean }
+                  - type: object
+                    required: [vehicles]
+                    properties:
+                      vehicles:
+                        type: array
+                        items:
+                          type: object
+                          required: [driver_id, full_name, vehicle_id, plate_number, model_name]
+                          properties:
+                            driver_id: { $ref: '#/components/schemas/Id' }
+                            full_name: { type: string }
+                            vehicle_id: { $ref: '#/components/schemas/Id' }
+                            plate_number: { type: string }
+                            model_name: { type: string }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
