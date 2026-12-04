@@ -774,7 +774,7 @@ export function createOperatorApiListener(
         throw new AuthError(405, 'method_not_allowed');
       }
       const body =
-        (req.method === 'GET' || req.method === 'DELETE')
+        req.method === 'GET' || req.method === 'DELETE'
           ? undefined
           : await readJsonObject(
               req,
