@@ -1,4 +1,7 @@
-/** Screen 28 — Users & Roles (FE-19, UC-ADM-01/02) against a fake CSMS. */
+/**
+ * Staff accounts (T228; was screen 28 Users & Roles, FE-19, UC-ADM-01/02) against a fake CSMS. The
+ * cases moved from users.test.tsx; drivers are on the Customers screen (customers.test.tsx).
+ */
 import { screen, waitFor, within } from '@testing-library/react';
 import type { AdminSite, PlatformOperatorPage, UserAccount } from '@powerme/shared';
 import { ADMIN, currentPath, fakeCsms, renderApp, session, STAFF } from './render';
@@ -24,7 +27,7 @@ const USERS = {
     user('1', { email: 'admin@powerme.test', role: 'admin', operator: null, staff_role: null }),
     user('5', { site_id: '7', site_code: 'HCM-Q1-01' }),
     user('6', { account_status: 'suspended', site_id: null, site_code: null }),
-    user('7', { role: 'driver', operator: null, staff_role: null, phone_number: '+84901234567' }),
+    user('7', { role: 'admin', operator: null, staff_role: null, phone_number: '+84901234567' }),
   ],
   total: 4,
   page: 1,
@@ -71,10 +74,10 @@ const buttons = (email: string) =>
 const errorUnder = (input: HTMLElement) =>
   document.getElementById(input.getAttribute('aria-describedby') ?? '');
 
-describe('Tài khoản & vai trò (màn 28)', () => {
+describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
   it('lists accounts with role and status; only valid actions; own row is protected', async () => {
     const seen = fakeCsms(routes());
-    renderApp('/admin/users', session(ADMIN)); // ADMIN.user_id = '1'
+    renderApp('/admin/staff', session(ADMIN)); // ADMIN.user_id = '1'
     const staff = within(await screen.findByRole('row', { name: 'Tài khoản user5@powerme.test' }));
     expect(staff.getByText('Nhân viên vận hành')).toBeInTheDocument();
     expect(staff.getByText('Kỹ thuật viên')).toBeInTheDocument();
@@ -88,22 +91,26 @@ describe('Tài khoản & vai trò (màn 28)', () => {
     const unassigned = within(screen.getByRole('row', { name: 'Tài khoản user6@powerme.test' }));
     expect(unassigned.getByText('Chưa gán trạm')).toBeInTheDocument();
     expect(buttons('user6@powerme.test')).toEqual(['Sửa', 'Đổi vai trò', 'Mở khoá']);
-    expect(buttons('user7@powerme.test')).toEqual(['Sửa', 'Khoá']); // driver: no role change
+    expect(buttons('user7@powerme.test')).toEqual(['Sửa', 'Đổi vai trò', 'Khoá']); // another admin
     expect(buttons('admin@powerme.test')).toEqual(['Sửa']); // yourself
-    expect(
-      seen.find((r) => r.path === '/api/admin/v1/users' && r.search.endsWith('page_size=10'))!
-        .search,
-    ).toBe('?page=1&page_size=10');
-    expect(screen.getByRole('link', { name: 'Tài khoản & vai trò' })).toHaveAttribute(
+    // T228: the CSMS filters staff + admins (`staff_all`); no driver ever reaches this screen.
+    expect(seen.find((r) => r.path === '/api/admin/v1/users')!.search).toBe(
+      '?role=staff_all&page=1&page_size=10',
+    );
+    expect(screen.getByRole('link', { name: 'Tài khoản nhân sự' })).toHaveAttribute(
       'href',
-      '/admin/users',
+      '/admin/staff',
     );
   });
 
   it('filters by role, status and search (2+ characters); no Operator filter', async () => {
     const seen = fakeCsms(routes());
-    const { user: u } = renderApp('/admin/users', session(ADMIN));
+    const { user: u } = renderApp('/admin/staff', session(ADMIN));
     await screen.findByRole('row', { name: 'Tài khoản user5@powerme.test' });
+    // Only staff roles to pick: drivers are not on this screen.
+    expect(
+      [...(screen.getByLabelText('Vai trò') as HTMLSelectElement).options].map((o) => o.value),
+    ).toEqual(['', 'operator_staff', 'admin']);
     await u.selectOptions(screen.getByLabelText('Vai trò'), 'operator_staff');
     await u.selectOptions(screen.getByLabelText('Trạng thái'), 'suspended');
     expect(screen.queryByRole('combobox', { name: 'Đơn vị vận hành' })).toBeNull();
@@ -126,7 +133,7 @@ describe('Tài khoản & vai trò (màn 28)', () => {
         },
       }),
     );
-    const { user: u } = renderApp('/admin/users', session(ADMIN));
+    const { user: u } = renderApp('/admin/staff', session(ADMIN));
     await u.click(await screen.findByRole('button', { name: 'Tạo tài khoản' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Tạo tài khoản' }));
     expect(dialog.queryByLabelText('Đơn vị vận hành')).toBeNull();
@@ -234,7 +241,7 @@ describe('Tài khoản & vai trò (màn 28)', () => {
         'POST /api/admin/v1/users': { status: 201, body: user('9', { role: 'admin' }) },
       }),
     );
-    const { user: u } = renderApp('/admin/users', session(ADMIN));
+    const { user: u } = renderApp('/admin/staff', session(ADMIN));
     await u.click(await screen.findByRole('button', { name: 'Tạo tài khoản' }));
     const dialog = within(screen.getByRole('dialog'));
     await u.selectOptions(dialog.getByLabelText('Vai trò'), 'admin');
@@ -262,7 +269,7 @@ describe('Tài khoản & vai trò (màn 28)', () => {
         'PUT /api/admin/v1/users/5/role': { status: 200, body: user('5', { role: 'admin' }) },
       }),
     );
-    const { user: u } = renderApp('/admin/users', session(ADMIN));
+    const { user: u } = renderApp('/admin/staff', session(ADMIN));
     const row = within(await screen.findByRole('row', { name: 'Tài khoản user5@powerme.test' }));
     await u.click(row.getByRole('button', { name: 'Khoá' }));
     const lock = within(screen.getByRole('dialog', { name: 'Khoá tài khoản user5@powerme.test' }));
@@ -285,7 +292,14 @@ describe('Tài khoản & vai trò (màn 28)', () => {
 
   it('operator staff cannot open the screen', async () => {
     fakeCsms({});
-    renderApp('/admin/users', session(STAFF));
-    await waitFor(() => expect(currentPath()).not.toBe('/admin/users'));
+    renderApp('/admin/staff', session(STAFF));
+    await waitFor(() => expect(currentPath()).not.toBe('/admin/staff'));
+  });
+
+  it('T228 the old path /admin/users redirects to /admin/staff', async () => {
+    fakeCsms(routes());
+    renderApp('/admin/users', session(ADMIN));
+    await waitFor(() => expect(currentPath()).toBe('/admin/staff'));
+    expect(await screen.findByRole('heading', { name: 'Tài khoản nhân sự' })).toBeInTheDocument();
   });
 });

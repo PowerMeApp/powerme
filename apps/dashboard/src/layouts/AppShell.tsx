@@ -217,12 +217,8 @@ export function AppShell() {
             )}
             {admin && (
               <>
-                <Item
-                  to="/admin/users"
-                  icon="users"
-                  label="Tài khoản & vai trò"
-                  onNavigate={close}
-                />
+                <Item to="/admin/customers" icon="users" label="Khách hàng" onNavigate={close} />
+                <Item to="/admin/staff" icon="users" label="Tài khoản nhân sự" onNavigate={close} />
                 <Item
                   to="/admin/network"
                   icon="network"

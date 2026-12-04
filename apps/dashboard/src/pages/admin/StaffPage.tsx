@@ -1,12 +1,11 @@
 /**
- * Screen 28 — Users & Roles (FE-19, UC-ADM-01/02, BR-P05, BR-P16, F-13), Admin only. Every account
- * of the platform (GET /api/admin/v1/users) with role and status; filters by role, status and a
- * search (name / email contains, or phone). One operating company: new staff join it, no Operator
- * picker or filter. "Tạo tài khoản" creates operator staff or
- * an admin (drivers sign up themselves). Per row: Sửa, Đổi vai trò (not for drivers), Khoá / Mở
- * khoá with a note. The signed-in Admin cannot change their own role or lock themselves. No delete.
- * T210 (BR-P58): column "Trạm" links an operator staff account to its one site ("Chưa gán trạm"
- * otherwise); "Bỏ gán trạm" clears it. The site is picked in "Tạo tài khoản" / "Sửa".
+ * Staff accounts (T228; was screen 28 Users & Roles, FE-19, UC-ADM-01/02, BR-P16, F-13), Admin only:
+ * operator staff and admins (GET /api/admin/v1/users?role=staff_all — the CSMS filters, drivers are
+ * on the Customers screen), with role and status; filters by role, status and a search (name / email
+ * contains, or phone). One operating company: new staff join it, no Operator picker or filter.
+ * "Tạo tài khoản" creates operator staff or an admin. Per row: Sửa, Đổi vai trò, Khoá / Mở khoá with
+ * a note. The signed-in Admin cannot change their own role or lock themselves. No delete.
+ * T210 (BR-P58): operator staff can be assigned or unassigned from their one site.
  */
 import { Button, Group, Loader, Table } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
@@ -31,6 +30,9 @@ import { Notice, type Note } from '../../ui/Notice';
 import { PageHeader } from '../../ui/PageHeader';
 import { Pager, pageCount } from '../../ui/Pager';
 import { StatusBadge } from '../../ui/StatusBadge';
+
+type StaffRole = Exclude<UserAccount['role'], 'driver'>;
+const STAFF_ROLES: StaffRole[] = ['operator_staff', 'admin'];
 
 type Action = 'edit' | 'role' | 'lock' | 'unassign';
 type Dialog = { kind: 'create' } | { kind: Action; user: UserAccount };
@@ -93,7 +95,7 @@ function Row({
           <Button type="button" size="compact-sm" variant="light" onClick={() => onAction('edit')}>
             Sửa
           </Button>
-          {u.role !== 'driver' && !self && (
+          {!self && (
             <Button
               type="button"
               size="compact-sm"
@@ -129,9 +131,9 @@ function Row({
   );
 }
 
-export function UsersPage() {
+export function StaffPage() {
   const selfId = useAppSelector((s) => s.auth.user?.user_id);
-  const [role, setRole] = useState<UserAccount['role'] | ''>('');
+  const [role, setRole] = useState<StaffRole | ''>('');
   const [status, setStatus] = useState<UserAccount['account_status'] | ''>('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -144,7 +146,7 @@ export function UsersPage() {
   const query = q.trim().length >= 2 ? q : '';
   const { data, error, isLoading, refetch } = useAdminUsersQuery({
     page,
-    ...(role ? { role } : {}),
+    role: role || 'staff_all',
     ...(status ? { account_status: status } : {}),
     ...(query ? { q: query } : {}),
   });
@@ -162,8 +164,8 @@ export function UsersPage() {
   return (
     <>
       <PageHeader
-        crumbs={[{ label: 'Tài khoản & vai trò' }]}
-        title="Tài khoản & vai trò"
+        crumbs={[{ label: 'Tài khoản nhân sự' }]}
+        title="Tài khoản nhân sự"
         actions={
           <Button
             leftSection={<IconPlus size={16} aria-hidden="true" />}
@@ -189,10 +191,7 @@ export function UsersPage() {
         <SelectFilter
           label="Vai trò"
           value={role}
-          options={[
-            ['', 'Tất cả'],
-            ...(Object.keys(ROLE) as UserAccount['role'][]).map((r) => [r, ROLE[r]] as const),
-          ]}
+          options={[['', 'Tất cả'], ...STAFF_ROLES.map((r) => [r, ROLE[r]] as const)]}
           onChange={(v) => {
             setRole(v);
             setPage(1);
@@ -220,7 +219,7 @@ export function UsersPage() {
         <Notice tone="error">{userError(error)}</Notice>
       ) : !data || data.items.length === 0 ? (
         <EmptyState>
-          {filtered ? 'Không có tài khoản nào khớp bộ lọc.' : 'Chưa có tài khoản nào.'}
+          {filtered ? 'Không có tài khoản nào khớp bộ lọc.' : 'Chưa có tài khoản nhân sự nào.'}
         </EmptyState>
       ) : (
         <DataTable

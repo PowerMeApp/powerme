@@ -2,6 +2,7 @@
 import { render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { DashboardUser } from '@powerme/shared';
+import type { ReactNode } from 'react';
 import { MemoryRouter, useLocation } from 'react-router';
 import { vi } from 'vitest';
 import { AppRoutes, Providers } from '../src/App';
@@ -90,13 +91,14 @@ function LocationProbe() {
 export const currentPath = () =>
   document.querySelector('[data-testid="location"]')?.textContent ?? '';
 
-export function renderApp(path: string, auth?: AuthState) {
+export function renderApp(path: string, auth?: AuthState, controls?: ReactNode) {
   const store = createStore(auth ?? { token: null, user: null, expiresAt: null });
   const utils = render(
     <Providers store={store}>
       <MemoryRouter initialEntries={[path]}>
         <AppRoutes />
         <LocationProbe />
+        {controls}
       </MemoryRouter>
     </Providers>,
   );
