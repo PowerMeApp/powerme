@@ -44,6 +44,13 @@ import type {
   RefundRedone,
   RefundRequested,
   ApiErrorBody,
+  // T226: charge point / connector detail (T225, T227 contracts).
+  ChargePointConnectionList,
+  ChargePointLifecycleEventList,
+  ConnectorAdminEventList,
+  ConnectorFaultReportList,
+  ConnectorOperationResult,
+  ConnectorStatusEventList,
   ChargePointLifecycle,
   ChargePointPage,
   ChargePointSpecs,
@@ -113,13 +120,6 @@ import type {
   SessionListQuery,
   SessionRowPage,
   SessionStatusHistory,
-  // T226: charge point / connector detail (T225, T227 contracts).
-  ChargePointConnectionList,
-  ChargePointLifecycleEventList,
-  ConnectorAdminEventList,
-  ConnectorFaultReportList,
-  ConnectorOperationResult,
-  ConnectorStatusEventList,
 } from '@powerme/shared';
 import { loggedOut, tokenRefreshed, type AuthState } from '../auth/authSlice';
 import { env } from '../config/env';
