@@ -2,12 +2,13 @@
  * T233 top-up page (`/admin/payments/top-ups/:id`), Admin only, one call (GET
  * /api/admin/v1/billing/top-ups/{id}): Thông tin (link to the customer page) · Lịch sử trạng thái
  * (`payment_status_events`) · Cổng thanh toán ("Kiểm tra lại" when the CSMS says
- * `recheck_eligible`, payment conflicts) · Hoá đơn VAT · Hoàn tiền · Bút toán. Display only.
+ * `recheck_eligible`, payment conflicts) · Hoá đơn VAT · Hoàn tiền (each links to its page, T233b) ·
+ * Bút toán. Display only.
  */
 import { Anchor, Button, Group, Loader, Stack, Table } from '@mantine/core';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Link, useParams } from 'react-router';
-import type { PaymentStatusEvent, PaymentTopUpDetail } from '@powerme/shared';
+import type { PaymentTopUpDetail } from '@powerme/shared';
 import { Breadcrumbs } from '../../components/Breadcrumbs';
 import { usePaymentTopUpQuery, useRecheckTopUpMutation, type ApiError } from '../../core/api/api';
 import {
@@ -19,13 +20,8 @@ import {
   vnd,
   when,
 } from '../../features/billing/format';
-import {
-  ADJUSTMENT_REASON,
-  CREDIT_TX,
-  INVOICE_STATUS,
-  REFUND_STATUS,
-  TOP_UP_STATUS,
-} from '../../features/customers/format';
+import { INVOICE_STATUS, REFUND_STATUS, TOP_UP_STATUS } from '../../features/customers/format';
+import { Head, InfoList, LedgerEntriesTable, sourceOf } from '../../features/payments/detail';
 import { CONFLICT_REASON, EVENT_SOURCE } from '../../features/payments/format';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { DetailTabs } from '../../ui/DetailTabs';
@@ -36,37 +32,6 @@ import { StatusBadge } from '../../ui/StatusBadge';
 
 const LIST = { label: 'Giao dịch thanh toán', to: '/admin/payments' };
 type D = PaymentTopUpDetail;
-
-function InfoList({ rows }: { rows: [string, ReactNode][] }) {
-  return (
-    <dl className="info-list">
-      {rows.map(([k, v]) => (
-        <div key={k}>
-          <dt>{k}</dt>
-          <dd>{v}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-function Head({ cols }: { cols: string[] }) {
-  return (
-    <Table.Thead>
-      <Table.Tr>
-        {cols.map((c) => (
-          <Table.Th key={c} scope="col">
-            {c}
-          </Table.Th>
-        ))}
-      </Table.Tr>
-    </Table.Thead>
-  );
-}
-
-const signed = (n: number) => `${n > 0 ? '+' : ''}${vnd(n)}`;
-/** Where a status change came from (VNPay IPN, Admin…), and who when a person did it. */
-const sourceOf = (e: PaymentStatusEvent) => EVENT_SOURCE[e.source] ?? e.source;
 
 export function PaymentTopUpPage() {
   const { id = '' } = useParams();
@@ -300,11 +265,16 @@ function RefundsTab({ d }: { d: D }) {
   if (d.refunds.length === 0) return <EmptyState>Lần nạp này chưa có yêu cầu hoàn.</EmptyState>;
   return (
     <DataTable label="Hoàn tiền của lần nạp" minWidth={900}>
-      <Head cols={['Tạo lúc', 'Loại', 'Số tiền', 'Trạng thái', 'Mã hoàn VNPay', 'Lịch sử']} />
+      <Head cols={['Hoàn tiền', 'Loại', 'Số tiền', 'Trạng thái', 'Mã hoàn VNPay', 'Lịch sử']} />
       <Table.Tbody>
         {d.refunds.map((r) => (
           <Table.Tr key={r.refund_id} aria-label={`Hoàn tiền #${r.refund_id}`}>
-            <Table.Td className="nowrap">{when(r.created_at)}</Table.Td>
+            <Table.Td className="nowrap">
+              <Anchor component={Link} to={`/admin/payments/refunds/${r.refund_id}`}>
+                #{r.refund_id}
+              </Anchor>
+              <div className="muted small">{when(r.created_at)}</div>
+            </Table.Td>
             <Table.Td className="small">{REFUND_KIND[r.kind]}</Table.Td>
             <Table.Td className="nowrap">{vnd(r.amount_vnd)}</Table.Td>
             <Table.Td className="small">
@@ -331,26 +301,5 @@ function RefundsTab({ d }: { d: D }) {
 function LedgerTab({ d }: { d: D }) {
   if (d.ledger_entries.length === 0)
     return <EmptyState>Lần nạp này chưa có bút toán nào.</EmptyState>;
-  return (
-    <DataTable label="Bút toán của lần nạp" minWidth={640}>
-      <Head cols={['Thời điểm', 'Loại', 'Số tiền', 'Số dư sau']} />
-      <Table.Tbody>
-        {d.ledger_entries.map((e) => (
-          <Table.Tr key={e.transaction_id} aria-label={`Bút toán #${e.transaction_id}`}>
-            <Table.Td className="nowrap">{when(e.created_at)}</Table.Td>
-            <Table.Td className="small">
-              {CREDIT_TX[e.transaction_type] ?? e.transaction_type}
-              {e.adjustment_reason && (
-                <div className="muted small">
-                  {ADJUSTMENT_REASON[e.adjustment_reason] ?? e.adjustment_reason}
-                </div>
-              )}
-            </Table.Td>
-            <Table.Td className="nowrap">{signed(e.amount_vnd)}</Table.Td>
-            <Table.Td className="nowrap">{vnd(e.balance_after_vnd)}</Table.Td>
-          </Table.Tr>
-        ))}
-      </Table.Tbody>
-    </DataTable>
-  );
+  return <LedgerEntriesTable label="Bút toán của lần nạp" entries={d.ledger_entries} />;
 }

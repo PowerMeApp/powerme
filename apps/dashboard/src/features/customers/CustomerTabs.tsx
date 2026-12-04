@@ -3,11 +3,13 @@
  * opened, and pages on its own (CUSTOMER_PAGE_SIZE). The CSMS filters and decides; tabs only show
  * what it returns. T236: the CSMS masks the driver's PII; after "Xem đầy đủ" the page passes the full
  * values (`revealed`) down, and only then do the email / phone links and copy buttons appear.
+ * T233b: "Giao dịch credit" filters by type and VN days, kept in the URL and sent to the CSMS.
  */
 import { Anchor, Button, Group, Loader, Table } from '@mantine/core';
 import { IconCopy } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
-import type { CustomerPage, UserAccount } from '@powerme/shared';
+import { Link } from 'react-router';
+import type { CustomerCreditTransactionsQuery, CustomerPage, UserAccount } from '@powerme/shared';
 import {
   CUSTOMER_PAGE_SIZE,
   errorMessage,
@@ -22,8 +24,10 @@ import {
   useUserStatusEventsQuery,
 } from '../../core/api/api';
 import { REFUND_KIND, vnd, when } from '../billing/format';
+import { compact, TX_TYPES, usePage, useUrlFilters } from '../payments/PaymentTabs';
 import { STATUS } from '../users/format';
 import { DataTable, EmptyState } from '../../ui/DataTable';
+import { ClearFiltersButton, DateRangeFilter, FilterBar, SelectFilter } from '../../ui/FilterBar';
 import { Notice } from '../../ui/Notice';
 import { Pager, pageCount } from '../../ui/Pager';
 import { StatusBadge } from '../../ui/StatusBadge';
@@ -253,35 +257,74 @@ export function SessionsTab({ id }: { id: string }) {
   );
 }
 
+/** URL keys of the credit tab filters (cleared when another tab opens). */
+export const CREDIT_FILTER_KEYS = ['transaction_type', 'from', 'to'] as const;
+
 export function CreditTab({ id }: { id: string }) {
-  const [page, setPage] = useState(1);
+  const f = useUrlFilters();
+  const type = f.pick('transaction_type', TX_TYPES);
+  const filters = compact<Omit<CustomerCreditTransactionsQuery, 'id'>>({
+    transaction_type: type || undefined,
+    from: f.get('from') || undefined,
+    to: f.get('to') || undefined,
+  });
+  const [page, setPage] = usePage(filters);
+  const result = useCustomerCreditTransactionsQuery({ id, page, ...filters });
+  const filtered = Object.keys(filters).length > 0;
   return (
-    <Paged
-      label="Giao dịch credit"
-      result={useCustomerCreditTransactionsQuery({ id, page })}
-      page={page}
-      onPage={setPage}
-      head={['Lúc', 'Loại', 'Số tiền', 'Số dư sau', 'Liên quan']}
-      empty="Chưa có giao dịch nào."
-      row={(t) => (
-        <Table.Tr key={t.transaction_id} aria-label={`Giao dịch ${t.entry_no}`}>
-          <Table.Td className="nowrap">{when(t.created_at)}</Table.Td>
-          <Table.Td>
-            {CREDIT_TX[t.transaction_type] ?? t.transaction_type}
-            {t.adjustment_reason && (
-              <div className="muted small">
-                {ADJUSTMENT_REASON[t.adjustment_reason] ?? t.adjustment_reason}
-              </div>
-            )}
-          </Table.Td>
-          <Table.Td className="nowrap">{signed(t.amount_vnd)}</Table.Td>
-          <Table.Td className="nowrap">{vnd(t.balance_after_vnd)}</Table.Td>
-          <Table.Td className="small">
-            {t.session_id ? `Phiên #${t.session_id}` : t.top_up_id ? `Nạp #${t.top_up_id}` : '—'}
-          </Table.Td>
-        </Table.Tr>
-      )}
-    />
+    <>
+      <FilterBar>
+        <DateRangeFilter value={f.range.value} onChange={f.range.onChange} />
+        <SelectFilter
+          label="Loại giao dịch"
+          value={type}
+          options={[['', 'Tất cả'], ...TX_TYPES.map((t) => [t, CREDIT_TX[t]!] as const)]}
+          onChange={(v) => f.update({ transaction_type: v })}
+        />
+        <ClearFiltersButton
+          active={filtered}
+          onClear={() => f.update({ transaction_type: '', from: '', to: '' })}
+        />
+      </FilterBar>
+      <Paged
+        label="Giao dịch credit"
+        result={result}
+        page={page}
+        onPage={setPage}
+        head={['Lúc', 'Loại', 'Số tiền', 'Số dư sau', 'Liên quan']}
+        empty={filtered ? 'Không có giao dịch nào khớp bộ lọc.' : 'Chưa có giao dịch nào.'}
+        row={(t) => (
+          <Table.Tr key={t.transaction_id} aria-label={`Giao dịch ${t.entry_no}`}>
+            <Table.Td className="nowrap">{when(t.created_at)}</Table.Td>
+            <Table.Td>
+              {CREDIT_TX[t.transaction_type] ?? t.transaction_type}
+              {t.adjustment_reason && (
+                <div className="muted small">
+                  {ADJUSTMENT_REASON[t.adjustment_reason] ?? t.adjustment_reason}
+                </div>
+              )}
+            </Table.Td>
+            <Table.Td className="nowrap">{signed(t.amount_vnd)}</Table.Td>
+            <Table.Td className="nowrap">{vnd(t.balance_after_vnd)}</Table.Td>
+            <Table.Td className="small">
+              {t.session_id ? (
+                <Anchor component={Link} to={`/admin/sessions/${t.session_id}`}>
+                  Phiên #{t.session_id}
+                </Anchor>
+              ) : t.top_up_id ? (
+                <Anchor component={Link} to={`/admin/payments/top-ups/${t.top_up_id}`}>
+                  Nạp #{t.top_up_id}
+                </Anchor>
+              ) : t.reservation_id ? (
+                `Giữ chỗ #${t.reservation_id}`
+              ) : (
+                '—'
+              )}
+            </Table.Td>
+          </Table.Tr>
+        )}
+      />
+    </>
   );
 }
 

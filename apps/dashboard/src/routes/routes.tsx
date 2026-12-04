@@ -15,6 +15,7 @@ import { AdminSitesPage } from '../pages/admin/AdminSitesPage';
 import { AdminSessionsPage } from '../pages/admin/AdminSessionsPage';
 import { BillingExceptionsPage } from '../pages/admin/BillingExceptionsPage';
 import { PaymentsPage } from '../pages/admin/PaymentsPage';
+import { PaymentRefundPage } from '../pages/admin/PaymentRefundPage';
 import { PaymentTopUpPage } from '../pages/admin/PaymentTopUpPage';
 import { CustomerDetailPage } from '../pages/admin/CustomerDetailPage';
 import { CustomersPage } from '../pages/admin/CustomersPage';
@@ -123,6 +124,7 @@ export const routes: RouteObject[] = [
       { path: 'pricing', element: <PricingRedirect base="/admin" /> },
       { path: 'payments', element: <PaymentsPage /> }, // T233 Giao dịch thanh toán
       { path: 'payments/top-ups/:id', element: <PaymentTopUpPage /> }, // T233 chi tiết nạp tiền
+      { path: 'payments/refunds/:id', element: <PaymentRefundPage /> }, // T233b chi tiết hoàn tiền
       { path: 'revenue', element: <AdminRevenuePage /> }, // 35
       { path: '*', element: <Navigate to="/admin" replace /> },
     ],

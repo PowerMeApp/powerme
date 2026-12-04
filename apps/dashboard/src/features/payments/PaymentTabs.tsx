@@ -2,6 +2,7 @@
  * T233 "Giao dịch thanh toán" tabs: top-ups, refunds (every status) and the credit ledger, across all
  * drivers. Filters live in the URL and go to the CSMS as they are; the CSMS pages (20 rows, newest
  * first). A filter change goes back to page 1, and a response for another page is not shown.
+ * T233b: a refund row opens the refund page; the ledger filters by driver ID.
  */
 import { Anchor, Loader, Table } from '@mantine/core';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -40,7 +41,7 @@ import {
 import { INVOICE_FILTER, PAYMENTS_PAGE_SIZE, serverPage } from './format';
 
 /** Filters of the open tab, read from and written to the URL (`?tab=` is kept). */
-function useUrlFilters() {
+export function useUrlFilters() {
   const [params, setParams] = useSearchParams();
   const get = (k: string) => params.get(k) ?? '';
   /** A value from the URL, or '' when it is not one of `allowed`. */
@@ -66,7 +67,7 @@ function useUrlFilters() {
 }
 
 /** Page of the current filters: back to 1 whenever they change. */
-function usePage(query: object) {
+export function usePage(query: object) {
   const key = JSON.stringify(query);
   const [paging, setPaging] = useState({ key, page: 1 });
   const page = paging.key === key ? paging.page : 1;
@@ -74,7 +75,7 @@ function usePage(query: object) {
 }
 
 /** Only the set values: the API takes no empty parameter. */
-function compact<T extends object>(q: T): T {
+export function compact<T extends object>(q: T): T {
   return Object.fromEntries(Object.entries(q).filter(([, v]) => v !== '' && v !== undefined)) as T;
 }
 
@@ -276,6 +277,7 @@ const REFUND_KINDS = ['top_up', 'late_payment', 'account_closure'] as const;
 
 export function RefundsTab() {
   const f = useUrlFilters();
+  const navigate = useNavigate();
   const status = f.pick('status', REFUND_STATUSES);
   const kind = f.pick('kind', REFUND_KINDS);
   const query = compact<PaymentRefundsQuery>({
@@ -312,10 +314,25 @@ export function RefundsTab() {
         result={result}
         page={page}
         onPage={setPage}
-        head={['Ngày tạo', 'Tài xế', 'Lần nạp', 'Loại', 'Số tiền', 'Trạng thái', 'Hoàn xong']}
+        head={['Hoàn tiền', 'Tài xế', 'Lần nạp', 'Loại', 'Số tiền', 'Trạng thái', 'Hoàn xong']}
         row={(r) => (
-          <Table.Tr key={r.refund_id} aria-label={`Hoàn tiền #${r.refund_id}`}>
-            <Table.Td className="nowrap">{when(r.created_at)}</Table.Td>
+          <Table.Tr
+            key={r.refund_id}
+            aria-label={`Hoàn tiền #${r.refund_id}`}
+            className="row-link"
+            onClick={() => void navigate(`/admin/payments/refunds/${r.refund_id}`)}
+          >
+            <Table.Td className="nowrap">
+              <Anchor
+                component={Link}
+                to={`/admin/payments/refunds/${r.refund_id}`}
+                className="cell-title"
+                onClick={(e) => e.stopPropagation()}
+              >
+                #{r.refund_id}
+              </Anchor>
+              <div className="muted small">{when(r.created_at)}</div>
+            </Table.Td>
             <Table.Td>
               <DriverLink d={r.driver} />
             </Table.Td>
@@ -323,7 +340,7 @@ export function RefundsTab() {
               <Anchor
                 component={Link}
                 to={`/admin/payments/top-ups/${r.top_up_id}`}
-                className="cell-title"
+                onClick={(e) => e.stopPropagation()}
               >
                 #{r.top_up_id}
               </Anchor>
@@ -349,7 +366,13 @@ export function RefundsTab() {
   );
 }
 
-const TX_TYPES = ['top_up', 'session_debit', 'refund', 'adjustment', 'reservation_fee'] as const;
+export const TX_TYPES = [
+  'top_up',
+  'session_debit',
+  'refund',
+  'adjustment',
+  'reservation_fee',
+] as const;
 const TX_REASONS = [
   'manual',
   'closure_non_refundable',
@@ -359,11 +382,24 @@ const TX_REASONS = [
 
 const signed = (n: number) => `${n > 0 ? '+' : ''}${vnd(n)}`;
 
+/** A driver ID as the CSMS takes it; anything else is not sent (shown as an input error). */
+const DRIVER_ID = /^[1-9][0-9]{0,18}$/;
+
 export function LedgerTab() {
   const f = useUrlFilters();
   const type = f.pick('transaction_type', TX_TYPES);
   const reason = f.pick('adjustment_reason', TX_REASONS);
+  const [driverInput, setDriverInput] = useState(f.get('driver_id'));
+  const typed = useDebounced(driverInput.trim());
+  const urlDriver = f.get('driver_id');
+  // The settled ID goes to the URL like the other filters (only a well-formed one).
+  useEffect(() => {
+    const next = DRIVER_ID.test(typed) ? typed : '';
+    if (next !== urlDriver) f.update({ driver_id: next });
+  }, [typed]);
+  const driverId = DRIVER_ID.test(urlDriver) ? urlDriver : '';
   const query = compact<PaymentLedgerQuery>({
+    driver_id: driverId || undefined,
     transaction_type: type || undefined,
     adjustment_reason: reason || undefined,
     from: f.get('from') || undefined,
@@ -374,6 +410,13 @@ export function LedgerTab() {
   return (
     <>
       <FilterBar>
+        <SearchInput
+          label="ID tài xế"
+          placeholder="Ví dụ 1024"
+          value={driverInput}
+          onChange={setDriverInput}
+          error={typed && !DRIVER_ID.test(typed) ? 'ID tài xế là số nguyên dương' : undefined}
+        />
         <DateRangeFilter value={f.range.value} onChange={f.range.onChange} />
         <SelectFilter
           label="Loại bút toán"
@@ -389,9 +432,16 @@ export function LedgerTab() {
         />
         <ClearFiltersButton
           active={Object.keys(query).length > 0}
-          onClear={() =>
-            f.update({ transaction_type: '', adjustment_reason: '', from: '', to: '' })
-          }
+          onClear={() => {
+            setDriverInput('');
+            f.update({
+              driver_id: '',
+              transaction_type: '',
+              adjustment_reason: '',
+              from: '',
+              to: '',
+            });
+          }}
         />
       </FilterBar>
       <Paged

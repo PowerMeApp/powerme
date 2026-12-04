@@ -26,12 +26,15 @@ export function SearchInput({
   onChange,
   placeholder,
   maxLength = MAX_SEARCH,
+  error,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
   maxLength?: number;
+  /** Shown under the field (T233b: a driver ID that is not a number). */
+  error?: string | undefined;
 }) {
   return (
     <TextInput
@@ -41,6 +44,7 @@ export function SearchInput({
       value={value}
       maxLength={maxLength}
       placeholder={placeholder}
+      error={error}
       leftSection={<IconSearch size={16} aria-hidden="true" />}
       onChange={(e) => onChange(e.currentTarget.value)}
     />
