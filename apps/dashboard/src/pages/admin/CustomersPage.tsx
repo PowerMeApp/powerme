@@ -45,7 +45,7 @@ export function CustomersPage() {
         <SearchInput
           label="Tìm khách hàng"
           value={search}
-          placeholder="Tên, email hoặc số điện thoại"
+          placeholder="Email / SĐT / biển số / UID đầy đủ, hoặc một phần họ tên"
           onChange={(v) => {
             setSearch(v);
             setPage(1);

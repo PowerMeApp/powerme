@@ -173,8 +173,8 @@ export function DecisionDialog({
                 <b>{item.full_name}</b> · {item.email}
               </>
             )}
-            placeholder="Nhập tên hoặc email (ít nhất 2 ký tự)"
-            emptyText="Không tìm thấy tài xế đủ điều kiện."
+            placeholder="Email / SĐT / biển số / UID đầy đủ, hoặc một phần họ tên (ít nhất 2 ký tự)"
+            emptyText="Không tìm thấy tài xế đủ điều kiện. Email / SĐT phải nhập chính xác."
             resultsLabel="Kết quả tìm tài xế"
             maxLength={254}
           />

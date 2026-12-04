@@ -1,9 +1,11 @@
 /**
  * T228 customer page tabs. Each tab mounts only while selected, so it calls its own route when
  * opened, and pages on its own (CUSTOMER_PAGE_SIZE). The CSMS filters and decides; tabs only show
- * what it returns (masking by role is T236).
+ * what it returns. T236: the CSMS masks the driver's PII; after "Xem đầy đủ" the page passes the full
+ * values (`revealed`) down, and only then do the email / phone links and copy buttons appear.
  */
-import { Button, Loader, Table } from '@mantine/core';
+import { Anchor, Button, Group, Loader, Table } from '@mantine/core';
+import { IconCopy } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
 import type { CustomerPage, UserAccount } from '@powerme/shared';
 import {
@@ -16,6 +18,7 @@ import {
   useCustomerSessionsQuery,
   useCustomerTopUpsQuery,
   useCustomerVehiclesQuery,
+  usePiiAccessLogQuery,
   useUserStatusEventsQuery,
 } from '../../core/api/api';
 import { REFUND_KIND, vnd, when } from '../billing/format';
@@ -33,6 +36,7 @@ import {
   STATUS_EVENT,
   TOP_UP_STATUS,
 } from './format';
+import { PII_LABEL, type Revealed } from './pii';
 
 export const CUSTOMER_TABS = [
   ['profile', 'Hồ sơ'],
@@ -44,6 +48,7 @@ export const CUSTOMER_TABS = [
   ['loyalty', 'Điểm'],
   ['rfid', 'Thẻ RFID'],
   ['history', 'Lịch sử tài khoản'],
+  ['pii-log', 'Nhật ký xem dữ liệu'],
 ] as const;
 export type CustomerTab = (typeof CUSTOMER_TABS)[number][0];
 
@@ -128,12 +133,51 @@ const signed = (n: number) => (n > 0 ? `+${vnd(n)}` : vnd(n));
 const kwh = (wh: number | null) =>
   wh === null ? '—' : `${(wh / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 3 })} kWh`;
 
-export function ProfileTab({ user }: { user: UserAccount }) {
+/** Copy a full value; only rendered for values the Admin has revealed (T236). */
+function CopyValue({ label, value }: { label: string; value: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Button
+      type="button"
+      size="compact-sm"
+      variant="subtle"
+      color="slate"
+      leftSection={<IconCopy size={14} aria-hidden="true" />}
+      aria-label={label}
+      onClick={() => void navigator.clipboard?.writeText(value).then(() => setCopied(true))}
+    >
+      {copied ? 'Đã chép' : 'Chép'}
+    </Button>
+  );
+}
+
+/** Masked: plain text. Revealed: a `mailto:` / `tel:` link and a copy button. */
+function Contact({ kind, value }: { kind: 'mailto' | 'tel'; value: string | null | undefined }) {
+  if (value === null || value === undefined) return <>{'—'}</>;
+  return (
+    <Group gap={4} wrap="nowrap">
+      <Anchor href={`${kind}:${value}`}>{value}</Anchor>
+      <CopyValue label={`Chép ${kind === 'mailto' ? 'email' : 'số điện thoại'}`} value={value} />
+    </Group>
+  );
+}
+
+export function ProfileTab({ user, revealed }: { user: UserAccount; revealed?: Revealed | null }) {
   const rows: [string, ReactNode][] = [
     ['Mã khách hàng', user.id],
-    ['Họ tên', user.full_name],
-    ['Email', user.email],
-    ['Số điện thoại', user.phone_number ?? '—'],
+    ['Họ tên', revealed?.full_name ?? user.full_name],
+    [
+      'Email',
+      revealed?.email !== undefined ? <Contact kind="mailto" value={revealed.email} /> : user.email,
+    ],
+    [
+      'Số điện thoại',
+      revealed?.phone_number !== undefined ? (
+        <Contact kind="tel" value={revealed.phone_number} />
+      ) : (
+        (user.phone_number ?? '—')
+      ),
+    ],
     ['Trạng thái', STATUS[user.account_status][0]],
     ['Ngày đăng ký', when(user.created_at)],
   ];
@@ -152,7 +196,7 @@ export function ProfileTab({ user }: { user: UserAccount }) {
   );
 }
 
-export function VehiclesTab({ id }: { id: string }) {
+export function VehiclesTab({ id, plates }: { id: string; plates?: Record<string, string> }) {
   const [page, setPage] = useState(1);
   return (
     <Paged
@@ -163,8 +207,8 @@ export function VehiclesTab({ id }: { id: string }) {
       head={['Biển số', 'Mẫu xe', 'Mặc định', 'Trạng thái']}
       empty="Khách chưa thêm xe nào."
       row={(v) => (
-        <Table.Tr key={v.vehicle_id} aria-label={`Xe ${v.plate_number}`}>
-          <Table.Td className="cell-title">{v.plate_number}</Table.Td>
+        <Table.Tr key={v.vehicle_id} aria-label={`Xe ${plates?.[v.vehicle_id] ?? v.plate_number}`}>
+          <Table.Td className="cell-title">{plates?.[v.vehicle_id] ?? v.plate_number}</Table.Td>
           <Table.Td>
             {v.brand} {v.model_name}
           </Table.Td>
@@ -354,7 +398,7 @@ const CARD_STATUS: Record<string, [string, string]> = {
   unlinked: ['Chưa gắn', 'muted'],
 };
 
-export function RfidTab({ id }: { id: string }) {
+export function RfidTab({ id, uids }: { id: string; uids?: Record<string, string> }) {
   const [page, setPage] = useState(1);
   return (
     <Paged
@@ -366,9 +410,10 @@ export function RfidTab({ id }: { id: string }) {
       empty="Khách chưa có thẻ RFID nào."
       row={(c) => {
         const [label, tone] = CARD_STATUS[c.status] ?? [c.status, ''];
+        const uid = uids?.[c.id] ?? c.card_identifier;
         return (
-          <Table.Tr key={c.id} aria-label={`Thẻ ${c.card_identifier}`}>
-            <Table.Td className="cell-title">{c.card_identifier}</Table.Td>
+          <Table.Tr key={c.id} aria-label={`Thẻ ${uid}`}>
+            <Table.Td className="cell-title">{uid}</Table.Td>
             <Table.Td>
               <StatusBadge tone={tone}>{label}</StatusBadge>
             </Table.Td>
@@ -401,6 +446,29 @@ export function HistoryTab({ id }: { id: string }) {
             {e.actor.full_name}
             <div className="muted small">{e.actor.email}</div>
           </Table.Td>
+          <Table.Td className="small">{e.reason}</Table.Td>
+        </Table.Tr>
+      )}
+    />
+  );
+}
+
+/** T236: who saw this driver's full PII, which fields and why (GET …/pii-access-log). */
+export function PiiLogTab({ id }: { id: string }) {
+  const [page, setPage] = useState(1);
+  return (
+    <Paged
+      label="Nhật ký xem dữ liệu"
+      result={usePiiAccessLogQuery({ id, page })}
+      page={page}
+      onPage={setPage}
+      head={['Lúc', 'Người xem', 'Trường', 'Lý do']}
+      empty="Chưa ai xem đầy đủ thông tin của khách này."
+      row={(e) => (
+        <Table.Tr key={e.id} aria-label={`Lần xem ${e.id}`}>
+          <Table.Td className="nowrap">{when(e.created_at)}</Table.Td>
+          <Table.Td>{e.admin.email}</Table.Td>
+          <Table.Td>{e.fields.map((f) => PII_LABEL[f]).join(', ')}</Table.Td>
           <Table.Td className="small">{e.reason}</Table.Td>
         </Table.Tr>
       )}

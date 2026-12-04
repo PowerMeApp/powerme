@@ -137,3 +137,35 @@ export interface CloseAccountResult {
   closure_review_id: string | null;
   cards_blocked: number;
 }
+
+/**
+ * T236 — the only way to a driver's full PII: Admin, with a reason, logged in `pii_access_log`
+ * (apps/csms/src/operator-api/admin-pii.ts). Every other Operator / Admin route sends it masked.
+ */
+export type PiiField = 'full_name' | 'email' | 'phone_number' | 'plate_numbers' | 'rfid_uids';
+
+/** POST /api/admin/v1/users/{id}/pii-reveal body: `reason` 10–500 characters after trim. */
+export interface PiiRevealRequest {
+  fields: PiiField[];
+  reason: string;
+}
+
+/** → 200: only the fields asked for, plus the log row just written. */
+export interface PiiReveal {
+  driver_id: string;
+  full_name?: string;
+  email?: string;
+  phone_number?: string | null;
+  plate_numbers?: { vehicle_id: string; plate_number: string; removed_at: string | null }[];
+  rfid_uids?: { card_id: string; card_identifier: string }[];
+  access_log: { id: string; created_at: string };
+}
+
+/** GET /api/admin/v1/users/{id}/pii-access-log, newest first. */
+export interface PiiAccessLogEntry {
+  id: string;
+  admin: { id: string; email: string };
+  fields: PiiField[];
+  reason: string;
+  created_at: string;
+}
