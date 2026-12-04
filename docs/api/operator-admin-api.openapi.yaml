@@ -2580,8 +2580,9 @@ paths:
         của tài khoản; thiếu → 400 `site_id_required`; trạm khác → 404 `not_found`). Biểu giá chung của
         đơn vị do Admin đặt ở `/admin/v1/operators/{operatorId}/tariffs`. Biểu giá riêng của trạm có
         hiệu lực sớm nhất từ ngày mai, giờ Việt Nam (`effective_from` hôm nay → 400
-        `effective_from_in_past`). Các khung phải phủ kín 24 giờ, không chồng nhau. Bản mới thay mọi
-        bản của trạm bắt đầu từ ngày đó trở đi; bản đang hiệu lực được đặt `effective_to` = ngày trước.
+        `effective_from_in_past`). Các khung phải phủ kín 24 giờ, không chồng nhau. T210c: đi cùng đường
+        `POST …/tariff-plans` — bản cùng ngày bắt đầu bị thay (giữ trong lịch sử), bản đang mở được đặt
+        `effective_to` = ngày trước, bản sắp áp dụng khác ngày được giữ.
       parameters:
         - $ref: '#/components/parameters/idempotencyKey'
       requestBody:
@@ -2663,10 +2664,10 @@ paths:
       x-source: 'operator-api/tariff-plans.ts (T210c)'
       x-owner: Nghĩa (T210c)
       x-refs: [UC-OPS-06, BR-P02, BR-P58]
-      summary: Danh sách biểu giá có tên (lọc, phân trang ở server)
+      summary: Lịch sử biểu giá (lọc, phân trang ở server, mới nhất trước)
       description: |
-        T210c. Operator: giá riêng của trạm mình (`site_id` bỏ trống hoặc bằng trạm mình; trạm khác → 404) và xem biểu giá chung (`can_edit: false`; ghi → 403). Trạng thái suy ra từ các dòng giá: draft (nháp, chưa tính tiền) · upcoming · in_use ·
-        ended. Ngày hiển thị: khoảng đang dùng, không thì khoảng sắp tới gần nhất, không thì khoảng cuối.
+        T210c. Operator: giá riêng của trạm mình (`site_id` bỏ trống hoặc bằng trạm mình; trạm khác → 404) và xem biểu giá chung (tạo → 403). Mỗi mục là một lần tạo giá mới (không sửa, không xoá). Trạng thái: upcoming · in_use · ended (từ
+        các dòng giá) · replaced (bị giá mới cùng ngày bắt đầu thay trước khi áp dụng).
       parameters:
         - name: scope
           in: query
@@ -2674,13 +2675,9 @@ paths:
         - name: site_id
           in: query
           schema: { $ref: '#/components/schemas/Id' }
-        - name: q
-          in: query
-          description: Một phần tên, bỏ dấu và hoa thường (≤ 100 ký tự)
-          schema: { type: string, maxLength: 100 }
         - name: state
           in: query
-          schema: { type: string, enum: [draft, upcoming, in_use, ended] }
+          schema: { type: string, enum: [upcoming, in_use, ended, replaced] }
         - name: from
           in: query
           description: Ngày; giữ biểu giá có khoảng áp dụng chồng [from, to]
@@ -2708,7 +2705,7 @@ paths:
       x-source: 'operator-api/tariff-plans.ts (T210c)'
       x-owner: Nghĩa (T210c)
       x-refs: [UC-OPS-06, BR-P02, BR-P58]
-      summary: Tạo biểu giá nháp (chưa tính tiền)
+      summary: Tạo giá mới từ một ngày (áp dụng ngay)
       requestBody:
         required: true
         content:
@@ -2721,7 +2718,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/TariffPlanDetail' }
         '400':
-          description: '`invalid_input`, `tariff_gap_or_overlap`'
+          description: '`invalid_input`, `tariff_gap_or_overlap`, `effective_from_in_past`'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -2729,7 +2726,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
-          description: '`tariff_plan_name_taken` (trùng tên trong cùng phạm vi, không phân biệt hoa thường)'
+          description: '`schedule_in_use` (giá cùng ngày bắt đầu đã được dùng để tính tiền)'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -2773,8 +2770,9 @@ paths:
       x-refs: [UC-OPS-06, BR-P02, BR-P58]
       summary: Trạm thôi dùng giá riêng, dùng giá chung từ một ngày (≥ ngày mai)
       description: |
-        T210c. Giá riêng đang dùng kết thúc ngày trước `effective_from`; giá riêng bắt đầu từ ngày đó trở
-        đi bị bỏ. Cần biểu giá chung phủ ngày đó (409 `no_default_tariff`). Admin phải gửi `site_id`.
+        T210c. Giá riêng đang mở kết thúc ngày trước `effective_from`; giá riêng bắt đầu đúng ngày đó bị
+        thay (giữ trong lịch sử, `replaced_by` null); giá riêng bắt đầu sau đó được giữ. Cần biểu giá
+        chung phủ ngày đó (409 `no_default_tariff`). Admin phải gửi `site_id`.
       requestBody:
         required: true
         content:
@@ -2815,7 +2813,7 @@ paths:
       x-source: 'operator-api/tariff-plans.ts (T210c)'
       x-owner: Nghĩa (T210c)
       x-refs: [UC-OPS-06, BR-P02, BR-P58]
-      summary: Chi tiết biểu giá (khung giờ, các lần áp dụng, người tạo / sửa)
+      summary: Chi tiết biểu giá (khung giờ, ngày áp dụng, người tạo)
       parameters:
         - $ref: '#/components/parameters/tariffPlanId'
       responses:
@@ -2827,116 +2825,6 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-    patch:
-      tags: [tariffs]
-      operationId: operatorUpdateTariffPlan
-      x-roles: [operator_staff]
-      x-status: implemented
-      x-source: 'operator-api/tariff-plans.ts (T210c)'
-      x-owner: Nghĩa (T210c)
-      x-refs: [UC-OPS-06, BR-P02, BR-P58]
-      summary: Đổi tên (luôn được) hoặc khung giờ (chỉ khi chưa tính tiền ngày nào)
-      description: |
-        T210c. Đổi khung giờ của biểu giá sắp áp dụng thì các dòng giá sắp tới được viết lại; biểu giá đã
-        áp dụng (đang dùng / đã kết thúc) giữ khung giờ vì là lịch sử tính tiền → 409 `tariff_plan_locked`.
-      parameters:
-        - $ref: '#/components/parameters/tariffPlanId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/TariffPlanPatch' }
-      responses:
-        '200':
-          description: Sau khi sửa
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/TariffPlanDetail' }
-        '400':
-          description: '`invalid_input`, `tariff_gap_or_overlap`'
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '409':
-          description: '`tariff_plan_locked`, `tariff_plan_name_taken`'
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-    delete:
-      tags: [tariffs]
-      operationId: operatorDeleteTariffPlan
-      x-roles: [operator_staff]
-      x-status: implemented
-      x-source: 'operator-api/tariff-plans.ts (T210c)'
-      x-owner: Nghĩa (T210c)
-      x-refs: [UC-OPS-06, BR-P02, BR-P58]
-      summary: Xoá biểu giá nháp hoặc sắp áp dụng
-      description: |
-        T210c. Biểu giá sắp áp dụng: các dòng giá sắp tới bị xoá, biểu giá trước đó lấy lại ngày kết thúc
-        (ngày bắt đầu kế tiếp − 1, hoặc mở). Đã tính tiền ngày nào → 409 `tariff_plan_in_use`.
-      parameters:
-        - $ref: '#/components/parameters/tariffPlanId'
-      responses:
-        '204':
-          description: Đã xoá
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '409':
-          description: '`tariff_plan_in_use`'
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-
-  /operator/v1/tariff-plans/{tariffPlanId}/activate:
-    post:
-      tags: [tariffs]
-      operationId: operatorActivateTariffPlan
-      x-roles: [operator_staff]
-      x-status: implemented
-      x-source: 'operator-api/tariff-plans.ts (T210c)'
-      x-owner: Nghĩa (T210c)
-      x-refs: [UC-OPS-06, BR-P02, BR-P58]
-      summary: Đặt làm đang dùng từ một ngày (00:00 giờ Việt Nam)
-      description: |
-        T210c. Cùng quy tắc với PUT `tariffs`: không ngày quá khứ; giá riêng của trạm sớm nhất từ ngày mai
-        (biểu giá chung được từ hôm nay); biểu giá đang dùng kết thúc ngày trước; các biểu giá bắt đầu từ
-        ngày đó trở đi bị thay (trở về nháp) trừ khi đã có phiên dùng (409 `schedule_in_use`).
-      parameters:
-        - $ref: '#/components/parameters/tariffPlanId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [effective_from]
-              properties:
-                effective_from: { type: string, format: date }
-      responses:
-        '200':
-          description: Biểu giá sau khi đặt
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/TariffPlanDetail' }
-        '400':
-          description: '`invalid_input`, `effective_from_in_past`'
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '409':
-          description: '`schedule_in_use`'
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-
   # ============================================================================================
   # TARIFFS & PROMOTIONS (admin) — T209: Admin đặt giá cho từng Operator
   # ============================================================================================
@@ -2989,8 +2877,9 @@ paths:
         Các khung phải phủ kín 24 giờ, không chồng nhau; khung qua nửa đêm tách hai dòng (như bảng
         `tariff_periods`). `effective_from` ≥ hôm nay; bản cũ được đặt `effective_to` = ngày trước
         đó. Phiên đã quyết toán không đổi vì giá đã nằm trong `session_tariff_segments`.
-        FE-06: bản mới thay mọi bản bắt đầu từ ngày đó trở đi (bản chưa hiệu lực bị xoá); nếu một
-        bản đã bắt đầu hôm nay và đã có phiên dùng thì 409 `schedule_in_use`. Biểu giá theo
+        T210c: bản mới chỉ thay bản bắt đầu ĐÚNG ngày đó (giữ trong lịch sử biểu giá, `replaced`);
+        bản sắp áp dụng khác ngày được giữ và bản mới kết thúc trước nó. Bản cùng ngày đã có phiên dùng
+        (giá chung bắt đầu hôm nay) → 409 `schedule_in_use`. Biểu giá theo
         operator, 3 band (contract §6 #3). `Idempotency-Key` được nhận nhưng không lưu: gửi lại
         cùng body cho cùng kết quả, không có `idempotency_conflict`.
       parameters:
@@ -3187,10 +3076,10 @@ paths:
       x-source: 'operator-api/tariff-plans.ts (T210c)'
       x-owner: Nghĩa (T210c)
       x-refs: [UC-OPS-06, BR-P02, BR-P58]
-      summary: Danh sách biểu giá có tên (lọc, phân trang ở server)
+      summary: Lịch sử biểu giá (lọc, phân trang ở server, mới nhất trước)
       description: |
-        T210c. Admin: biểu giá chung (không `site_id`) và giá riêng của mọi trạm của đơn vị. Trạng thái suy ra từ các dòng giá: draft (nháp, chưa tính tiền) · upcoming · in_use ·
-        ended. Ngày hiển thị: khoảng đang dùng, không thì khoảng sắp tới gần nhất, không thì khoảng cuối.
+        T210c. Admin: biểu giá chung (không `site_id`) và giá riêng của mọi trạm của đơn vị. Mỗi mục là một lần tạo giá mới (không sửa, không xoá). Trạng thái: upcoming · in_use · ended (từ
+        các dòng giá) · replaced (bị giá mới cùng ngày bắt đầu thay trước khi áp dụng).
       parameters:
         - $ref: '#/components/parameters/operatorId'
         - name: scope
@@ -3199,13 +3088,9 @@ paths:
         - name: site_id
           in: query
           schema: { $ref: '#/components/schemas/Id' }
-        - name: q
-          in: query
-          description: Một phần tên, bỏ dấu và hoa thường (≤ 100 ký tự)
-          schema: { type: string, maxLength: 100 }
         - name: state
           in: query
-          schema: { type: string, enum: [draft, upcoming, in_use, ended] }
+          schema: { type: string, enum: [upcoming, in_use, ended, replaced] }
         - name: from
           in: query
           description: Ngày; giữ biểu giá có khoảng áp dụng chồng [from, to]
@@ -3233,7 +3118,7 @@ paths:
       x-source: 'operator-api/tariff-plans.ts (T210c)'
       x-owner: Nghĩa (T210c)
       x-refs: [UC-OPS-06, BR-P02, BR-P58]
-      summary: Tạo biểu giá nháp (chưa tính tiền)
+      summary: Tạo giá mới từ một ngày (áp dụng ngay)
       parameters:
         - $ref: '#/components/parameters/operatorId'
       requestBody:
@@ -3248,7 +3133,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/TariffPlanDetail' }
         '400':
-          description: '`invalid_input`, `tariff_gap_or_overlap`'
+          description: '`invalid_input`, `tariff_gap_or_overlap`, `effective_from_in_past`'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -3256,7 +3141,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
-          description: '`tariff_plan_name_taken` (trùng tên trong cùng phạm vi, không phân biệt hoa thường)'
+          description: '`schedule_in_use` (giá cùng ngày bắt đầu đã được dùng để tính tiền)'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -3301,8 +3186,9 @@ paths:
       x-refs: [UC-OPS-06, BR-P02, BR-P58]
       summary: Trạm thôi dùng giá riêng, dùng giá chung từ một ngày (≥ ngày mai)
       description: |
-        T210c. Giá riêng đang dùng kết thúc ngày trước `effective_from`; giá riêng bắt đầu từ ngày đó trở
-        đi bị bỏ. Cần biểu giá chung phủ ngày đó (409 `no_default_tariff`). Admin phải gửi `site_id`.
+        T210c. Giá riêng đang mở kết thúc ngày trước `effective_from`; giá riêng bắt đầu đúng ngày đó bị
+        thay (giữ trong lịch sử, `replaced_by` null); giá riêng bắt đầu sau đó được giữ. Cần biểu giá
+        chung phủ ngày đó (409 `no_default_tariff`). Admin phải gửi `site_id`.
       parameters:
         - $ref: '#/components/parameters/operatorId'
       requestBody:
@@ -3345,7 +3231,7 @@ paths:
       x-source: 'operator-api/tariff-plans.ts (T210c)'
       x-owner: Nghĩa (T210c)
       x-refs: [UC-OPS-06, BR-P02, BR-P58]
-      summary: Chi tiết biểu giá (khung giờ, các lần áp dụng, người tạo / sửa)
+      summary: Chi tiết biểu giá (khung giờ, ngày áp dụng, người tạo)
       parameters:
         - $ref: '#/components/parameters/operatorId'
         - $ref: '#/components/parameters/tariffPlanId'
@@ -3358,119 +3244,6 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-    patch:
-      tags: [tariffs]
-      operationId: adminUpdateTariffPlan
-      x-roles: [admin]
-      x-status: implemented
-      x-source: 'operator-api/tariff-plans.ts (T210c)'
-      x-owner: Nghĩa (T210c)
-      x-refs: [UC-OPS-06, BR-P02, BR-P58]
-      summary: Đổi tên (luôn được) hoặc khung giờ (chỉ khi chưa tính tiền ngày nào)
-      description: |
-        T210c. Đổi khung giờ của biểu giá sắp áp dụng thì các dòng giá sắp tới được viết lại; biểu giá đã
-        áp dụng (đang dùng / đã kết thúc) giữ khung giờ vì là lịch sử tính tiền → 409 `tariff_plan_locked`.
-      parameters:
-        - $ref: '#/components/parameters/operatorId'
-        - $ref: '#/components/parameters/tariffPlanId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/TariffPlanPatch' }
-      responses:
-        '200':
-          description: Sau khi sửa
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/TariffPlanDetail' }
-        '400':
-          description: '`invalid_input`, `tariff_gap_or_overlap`'
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '409':
-          description: '`tariff_plan_locked`, `tariff_plan_name_taken`'
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-    delete:
-      tags: [tariffs]
-      operationId: adminDeleteTariffPlan
-      x-roles: [admin]
-      x-status: implemented
-      x-source: 'operator-api/tariff-plans.ts (T210c)'
-      x-owner: Nghĩa (T210c)
-      x-refs: [UC-OPS-06, BR-P02, BR-P58]
-      summary: Xoá biểu giá nháp hoặc sắp áp dụng
-      description: |
-        T210c. Biểu giá sắp áp dụng: các dòng giá sắp tới bị xoá, biểu giá trước đó lấy lại ngày kết thúc
-        (ngày bắt đầu kế tiếp − 1, hoặc mở). Đã tính tiền ngày nào → 409 `tariff_plan_in_use`.
-      parameters:
-        - $ref: '#/components/parameters/operatorId'
-        - $ref: '#/components/parameters/tariffPlanId'
-      responses:
-        '204':
-          description: Đã xoá
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '409':
-          description: '`tariff_plan_in_use`'
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-
-  /admin/v1/operators/{operatorId}/tariff-plans/{tariffPlanId}/activate:
-    post:
-      tags: [tariffs]
-      operationId: adminActivateTariffPlan
-      x-roles: [admin]
-      x-status: implemented
-      x-source: 'operator-api/tariff-plans.ts (T210c)'
-      x-owner: Nghĩa (T210c)
-      x-refs: [UC-OPS-06, BR-P02, BR-P58]
-      summary: Đặt làm đang dùng từ một ngày (00:00 giờ Việt Nam)
-      description: |
-        T210c. Cùng quy tắc với PUT `tariffs`: không ngày quá khứ; giá riêng của trạm sớm nhất từ ngày mai
-        (biểu giá chung được từ hôm nay); biểu giá đang dùng kết thúc ngày trước; các biểu giá bắt đầu từ
-        ngày đó trở đi bị thay (trở về nháp) trừ khi đã có phiên dùng (409 `schedule_in_use`).
-      parameters:
-        - $ref: '#/components/parameters/operatorId'
-        - $ref: '#/components/parameters/tariffPlanId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [effective_from]
-              properties:
-                effective_from: { type: string, format: date }
-      responses:
-        '200':
-          description: Biểu giá sau khi đặt
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/TariffPlanDetail' }
-        '400':
-          description: '`invalid_input`, `effective_from_in_past`'
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '409':
-          description: '`schedule_in_use`'
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-
   # ============================================================================================
   # REVENUE (operator + admin) — BR-P46
   # ============================================================================================
@@ -9185,59 +8958,42 @@ components:
             items: { type: array, items: { $ref: '#/components/schemas/Promotion' } }
     TariffPlan:
       type: object
-      description: T210c. Biểu giá có tên (danh sách, không có khung giờ).
-      required: [id, name, scope, site_id, state, effective_from, effective_to, band_count, min_price_vnd, max_price_vnd, created_by, updated_by, created_at, updated_at, can_edit, locked]
+      description: T210c. Một lần tạo giá mới (lịch sử; danh sách, không có khung giờ). Không sửa, không xoá.
+      required: [id, scope, site_id, state, effective_from, effective_to, band_count, min_price_vnd, max_price_vnd, created_by, created_at, replaced_at, replaced_by]
       properties:
         id: { $ref: '#/components/schemas/Id' }
-        name: { type: string, maxLength: 80 }
         scope: { type: string, enum: [default, site] }
         site_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
         site_name: { type: [string, 'null'] }
         site_code: { type: [string, 'null'] }
-        state: { type: string, enum: [draft, upcoming, in_use, ended] }
-        effective_from: { type: [string, 'null'], format: date }
-        effective_to: { type: [string, 'null'], format: date }
+        state: { type: string, enum: [upcoming, in_use, ended, replaced] }
+        effective_from: { type: string, format: date, description: 'Ngày bắt đầu, 00:00 giờ VN' }
+        effective_to: { type: [string, 'null'], format: date, description: 'Ngày cuối; null = chưa có giá sau, hoặc đã bị thay' }
         band_count: { type: integer, minimum: 1 }
         min_price_vnd: { type: integer, minimum: 0 }
         max_price_vnd: { type: integer, minimum: 0 }
         created_by: { $ref: '#/components/schemas/PersonRef' }
-        updated_by: { $ref: '#/components/schemas/PersonRef' }
         created_at: { $ref: '#/components/schemas/Timestamp' }
-        updated_at: { $ref: '#/components/schemas/Timestamp' }
-        can_edit: { type: boolean, description: 'Người gọi được sửa / xoá / đặt làm đang dùng' }
-        locked: { type: boolean, description: 'Đã tính tiền ít nhất một ngày: khung giờ cố định, không xoá' }
+        replaced_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
+        replaced_by:
+          description: 'Biểu giá cùng ngày bắt đầu đã thay nó; null khi trạm chuyển về giá chung từ ngày đó'
+          oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }]
     TariffPlanDetail:
       allOf:
         - $ref: '#/components/schemas/TariffPlan'
         - type: object
-          required: [periods, ranges]
+          required: [periods]
           properties:
             periods: { type: array, minItems: 1, maxItems: 24, items: { $ref: '#/components/schemas/TariffPeriod' } }
-            ranges:
-              type: array
-              description: Các lần áp dụng, theo ngày bắt đầu
-              items:
-                type: object
-                required: [effective_from, effective_to]
-                properties:
-                  effective_from: { type: string, format: date }
-                  effective_to: { type: [string, 'null'], format: date }
     TariffPlanCreate:
       type: object
       additionalProperties: false
-      required: [name, periods]
+      required: [effective_from, periods]
       properties:
-        name: { type: string, minLength: 1, maxLength: 80 }
         site_id:
           description: 'Bỏ trống / null: biểu giá chung (Admin). Operator: trạm của mình.'
           oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }]
-        periods: { type: array, minItems: 1, maxItems: 24, items: { $ref: '#/components/schemas/TariffPeriod' } }
-    TariffPlanPatch:
-      type: object
-      additionalProperties: false
-      minProperties: 1
-      properties:
-        name: { type: string, minLength: 1, maxLength: 80 }
+        effective_from: { type: string, format: date, description: 'Trạm: từ ngày mai; giá chung: từ hôm nay (giờ VN)' }
         periods: { type: array, minItems: 1, maxItems: 24, items: { $ref: '#/components/schemas/TariffPeriod' } }
     TariffPlanPage:
       allOf:

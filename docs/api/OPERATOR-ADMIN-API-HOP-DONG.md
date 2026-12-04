@@ -463,12 +463,11 @@ gọi); đơn vị không có → 404 `operator_not_found`. Cách tính giá kh�
 | `POST /admin/v1/operators/{id}/promotions` (trước T209: `POST /operator/v1/promotions`) | admin | UC-OPS-07, BR-P58 | **implemented** FE-06 · Nghĩa | mã duy nhất toàn nền tảng (409 `promotion_code_taken`); chỉ lưu, chưa áp dụng khi tính tiền (K6) |
 | `PATCH /admin/v1/operators/{id}/promotions/{pid}` (trước T209: `PATCH /operator/v1/promotions/{id}`) | admin | UC-OPS-07, BR-P58 | **implemented** FE-06 · Nghĩa | loại, giá trị, thời gian; không đổi mã; đã hết hạn → 409 `promotion_expired`; của operator khác → 404 |
 | `POST /admin/v1/operators/{id}/promotions/{pid}/deactivate` (trước T209: `POST /operator/v1/promotions/{id}/deactivate`) | admin | UC-OPS-07, BR-P58 | **implemented** FE-06 · Nghĩa | `valid_to = now()` (bảng không có cột active); chưa bắt đầu thì `valid_from` lùi về trước đó; đã hết hạn → 409 `promotion_expired` |
-| `GET /operator/v1/tariff-plans`, `GET /admin/v1/operators/{id}/tariff-plans` | operator_staff / admin | UC-OPS-06, BR-P58 | **implemented** T210c · Nghĩa · `tariff-plans.ts` | biểu giá có tên; lọc `scope=default\|site`, `site_id`, `q` (tên, bỏ dấu), `state=draft\|upcoming\|in_use\|ended`, `from`/`to` (ngày, chồng khoảng áp dụng), `page`/`page_size`; Operator thấy trạm mình + biểu giá chung (`can_edit: false`), `site_id` trạm khác → 404 |
-| `POST …/tariff-plans` | operator_staff / admin | UC-OPS-06, BR-P02 | **implemented** T210c · Nghĩa | `{name, site_id?, periods}` → 201 nháp (không có dòng `tariff_periods`, tính tiền không thấy); trùng tên trong phạm vi → 409 `tariff_plan_name_taken`; Operator: chỉ trạm mình (`site_id: null` → 403) |
+| `GET /operator/v1/tariff-plans`, `GET /admin/v1/operators/{id}/tariff-plans` | operator_staff / admin | UC-OPS-06, BR-P58 | **implemented** T210c · Nghĩa · `tariff-plans.ts` | lịch sử biểu giá (mới nhất trước); lọc `scope=default\|site`, `site_id`, `state=upcoming\|in_use\|ended\|replaced`, `from`/`to` (ngày, chồng khoảng áp dụng; biểu giá bị thay tính ngày bắt đầu), `page`/`page_size`; Operator thấy trạm mình + biểu giá chung, `site_id` trạm khác → 404 |
+| `POST …/tariff-plans` | operator_staff / admin | UC-OPS-06, BR-P02, BR-P45 | **implemented** T210c · Nghĩa | `{site_id?, effective_from, periods}` → 201, tạo **và áp dụng ngay** từ ngày đó (00:00 giờ VN; trạm từ ngày mai, giá chung từ hôm nay, 400 `effective_from_in_past`); giá cùng phạm vi bắt đầu đúng ngày đó bị thay (giữ trong lịch sử, `state: replaced`; đã có phiên dùng → 409 `schedule_in_use`); giá đang mở kết thúc ngày trước; giá sắp áp dụng khác ngày được giữ; Operator: chỉ trạm mình (`site_id: null` → 403) |
 | `GET …/tariff-plans/current?site_id=` | operator_staff / admin | UC-OPS-06, QA-29 | **implemented** T210c · Nghĩa | giá đang áp dụng của trạm và biểu giá chung (`source` `site`\|`operator`, như `tariffScope`) |
-| `POST …/tariff-plans/use-default` | operator_staff / admin | UC-OPS-06, QA-29 | **implemented** T210c · Nghĩa | `{site_id?, effective_from ≥ ngày mai}`: giá riêng kết thúc ngày trước, trạm dùng giá chung; không có giá chung ngày đó → 409 `no_default_tariff` |
-| `GET / PATCH / DELETE …/tariff-plans/{pid}` | operator_staff / admin | UC-OPS-06, BR-P02 | **implemented** T210c · Nghĩa | chi tiết (khung giờ, các lần áp dụng, người tạo / sửa); PATCH tên luôn được, khung giờ chỉ khi chưa tính tiền ngày nào (409 `tariff_plan_locked`); DELETE nháp / sắp áp dụng → 204 (biểu giá trước lấy lại ngày kết thúc), đã áp dụng → 409 `tariff_plan_in_use`; Operator ghi biểu giá chung → 403 |
-| `POST …/tariff-plans/{pid}/activate` | operator_staff / admin | UC-OPS-06, BR-P02, BR-P45 | **implemented** T210c · Nghĩa | `{effective_from}`: cùng quy tắc với PUT `tariffs` (trạm từ ngày mai, chung từ hôm nay, 409 `schedule_in_use`); ghi dòng `tariff_periods` có `plan_id` |
+| `POST …/tariff-plans/use-default` | operator_staff / admin | UC-OPS-06, QA-29 | **implemented** T210c · Nghĩa | `{site_id?, effective_from ≥ ngày mai}`: giá riêng bắt đầu đúng ngày đó bị thay, giá riêng đang mở kết thúc ngày trước, giá riêng sau đó giữ nguyên; trạm dùng giá chung; không có giá chung ngày đó → 409 `no_default_tariff` |
+| `GET …/tariff-plans/{pid}` | operator_staff / admin | UC-OPS-06, BR-P02 | **implemented** T210c · Nghĩa | chi tiết: khung giờ, ngày bắt đầu / kết thúc, trạng thái, người tạo, `replaced_at` / `replaced_by`. Không có sửa, xoá hay áp dụng lại: biểu giá chỉ được tạo mới |
 
 GET `/operator/v1/tariffs` và cả hai route tariffs của Admin nhận `site_id` tùy chọn; PUT của Operator bắt buộc `site_id` bằng trạm của tài khoản (T209). Trạm khác (khác đơn vị, hoặc với Operator là trạm khác trạm mình) trả 404. Giá riêng chỉ bắt đầu từ ngày mai (giờ Việt Nam). Khi chọn trạm, `source` cho biết giá đang dùng là giá của trạm hay giá chung.
 
@@ -1074,12 +1073,13 @@ Vẫn 86 endpoint; dòng "Biểu giá & khuyến mãi" 8 → 9 (bản QA-29 ở 
 `POST …/users/{id}/credit-adjustments`, `GET …/credit-adjustments`, `POST …/credit-adjustments/{id}/approve`
 và `…/reject`. Bảng dưới chỉ cộng nhóm T233.
 
-04/12 (T210c, OpenAPI 0.26.0, migration 0051): biểu giá có tên. Thêm 8 route cho mỗi phía (Operator
-`/operator/v1/tariff-plans…`, Admin `/admin/v1/operators/{id}/tariff-plans…`), đã chạy: danh sách, tạo
-nháp, chi tiết, sửa, xoá, đặt làm đang dùng, bảng giá đang áp dụng (`current`), dùng giá chung
-(`use-default`). PUT `tariffs` cũ vẫn chạy và tạo biểu giá tên "Biểu giá chung / <mã trạm> từ dd/mm/yyyy".
+04/12 (T210c, OpenAPI 0.26.0, migration 0051): lịch sử biểu giá. Thêm 5 route cho mỗi phía (Operator
+`/operator/v1/tariff-plans…`, Admin `/admin/v1/operators/{id}/tariff-plans…`), đã chạy: danh sách (lịch
+sử), tạo giá mới từ một ngày (áp dụng ngay), chi tiết, bảng giá đang áp dụng (`current`), dùng giá chung
+(`use-default`). Không sửa, không xoá, không dùng lại biểu giá; giá mới cùng ngày bắt đầu thay giá sắp
+áp dụng (giữ trong lịch sử). PUT `tariffs` cũ vẫn chạy và đi cùng đường tạo giá mới.
 `Promotion` thêm `created_by` / `updated_by` / `ended_by` (`PersonRef`, null trước 0051). Cách tính tiền
-không đổi. Bảng dưới cộng 16 route vào nhóm "Biểu giá & khuyến mãi".
+không đổi. Bảng dưới cộng 10 route vào nhóm "Biểu giá & khuyến mãi".
 
 **86 endpoint** (bản 02/12 trước QA-29: 85; trước T209: 83; bản 01/12 trước T189: 81; bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
 công khai — hai route công khai duy nhất), 41 dưới `/api/operator/v1`, 40 dưới `/api/admin/v1`. So
@@ -1092,7 +1092,7 @@ với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 | Giám sát & lệnh | 7 | 3 | 2 | 0 | 0 | 2 |
 | Sự cố | 7 | 3 | 4 | 0 | 0 | 0 |
 | Phiên, đối soát, T72 | 15 | 0 | 3 | 9 | 2 | 1 |
-| Biểu giá & khuyến mãi | 25 | 25 | 0 | 0 | 0 | 0 |
+| Biểu giá & khuyến mãi | 19 | 19 | 0 | 0 | 0 | 0 |
 | Doanh thu & giao dịch | 6 | 6 | 0 | 0 | 0 | 0 |
 | Tài khoản & role | 8 | 0 | 0 | 0 | 0 | 8 |
 | Thẻ RFID | 3 | 3 | 0 | 0 | 0 | 0 |
@@ -1100,7 +1100,7 @@ với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 | Ngoại lệ thanh toán | 12 | 12 | 0 | 0 | 0 | 0 |
 | Giả lập giá (T234) | 2 | 2 | 0 | 0 | 0 | 0 |
 | Điều chỉnh credit & giao dịch thanh toán (T233) | 7 | 7 | 0 | 0 | 0 | 0 |
-| **Cộng** | **111** | **71** | **14** | **9** | **2** | **15** |
+| **Cộng** | **105** | **65** | **14** | **9** | **2** | **15** |
 
 ## 4. Doanh thu theo BR-P46
 
@@ -1525,8 +1525,8 @@ sửa test.
 | 84 | `PUT /api/operator/v1/tariffs` | 401 | 403 | ✓ | 403 | implemented (QA-29 + T209: chỉ `site_id` của trạm mình) |
 | 85 | `GET /api/admin/v1/pricing/templates` | 401 | 403 | 403 | ✓ | implemented (T234) |
 | 86 | `POST /api/admin/v1/pricing/simulate` | 401 | 403 | 403 | ✓ | implemented (T234) |
-| 87–94 | `GET/POST /api/operator/v1/tariff-plans`, `GET …/current`, `POST …/use-default`, `GET/PATCH/DELETE …/{id}`, `POST …/{id}/activate` | 401 | 403 | ✓ | 403 | implemented (T210c; ghi biểu giá chung → 403, trạm khác → 404) |
-| 95–102 | cùng 8 route dưới `/api/admin/v1/operators/{operatorId}/tariff-plans…` | 401 | 403 | 403 | ✓ | implemented (T210c) |
+| 87–91 | `GET/POST /api/operator/v1/tariff-plans`, `GET …/current`, `POST …/use-default`, `GET …/{id}` | 401 | 403 | ✓ | 403 | implemented (T210c; tạo biểu giá chung → 403, trạm khác → 404) |
+| 92–96 | cùng 5 route dưới `/api/admin/v1/operators/{operatorId}/tariff-plans…` | 401 | 403 | 403 | ✓ | implemented (T210c) |
 
 T209 (BR-P58): ✓ ở cột `operator_staff` nghĩa là tài khoản **đã được giao trạm**; tài khoản chưa giao
 trạm nhận 403 `site_not_assigned` ở mọi dòng `operator_staff` trừ `/me`. Test NFR-05 vì vậy giao cho

@@ -1,6 +1,6 @@
 /**
- * Test tích hợp migration 0051 (T210c): bảng `tariff_plans`, `tariff_periods.plan_id`, backfill mỗi
- * lịch có sẵn thành một biểu giá có tên, và `promotions.created_by / updated_by / ended_by`.
+ * Test tích hợp migration 0051 (T210c): bảng `tariff_plans` (lịch sử biểu giá), `tariff_periods.plan_id`,
+ * backfill mỗi lịch có sẵn thành một biểu giá, và `promotions.created_by / updated_by / ended_by`.
  * Nâng cấp từ DB có mọi migration trước 0051, một biểu giá chung hai lần đổi giá và một giá riêng
  * của trạm: mỗi nhóm (operator, trạm, effective_from) thành một biểu giá, dòng cũ trỏ về nó, giá
  * không đổi. Luồng nghiệp vụ ở `t210c-tariff-plans.integration.test.ts`.
@@ -30,20 +30,20 @@ describe('migration 0051 — tĩnh', () => {
     expect(plans.columns.filter((c) => c.notNull).map((c) => c.name)).toEqual([
       'id',
       'operator_id',
-      'name',
       'periods',
+      'effective_from',
       'created_at',
       'updated_at',
     ]);
     expect(plans.checks.map((c) => c.name).sort()).toEqual([
-      'tariff_plans_name_check',
       'tariff_plans_periods_check',
+      'tariff_plans_replaced_check',
     ]);
     expect(plans.indexes.map((i) => i.config.name).sort()).toEqual([
       'tariff_plans_created_by_idx',
-      'tariff_plans_name_key',
+      'tariff_plans_replaced_by_idx',
+      'tariff_plans_scope_idx',
       'tariff_plans_site_id_idx',
-      'tariff_plans_updated_by_idx',
     ]);
     expect(getTableConfig(tariffPeriods).indexes.map((i) => i.config.name)).toContain(
       'tariff_periods_plan_id_idx',
@@ -111,22 +111,26 @@ describeDb('migration 0051 — nâng cấp DB có dữ liệu', () => {
     await db?.$client.end();
   });
 
-  it('mỗi lịch có sẵn thành một biểu giá có tên, khung giờ như cũ', async () => {
+  it('mỗi lịch có sẵn thành một biểu giá, khung giờ và ngày bắt đầu như cũ', async () => {
     const plans = await q(
-      `SELECT name, site_id::text AS site_id, periods FROM tariff_plans WHERE operator_id=$1 ORDER BY id`,
+      `SELECT to_char(effective_from,'YYYY-MM-DD') AS f, site_id::text AS site_id, periods,
+         replaced_at, created_by
+       FROM tariff_plans WHERE operator_id=$1 ORDER BY id`,
       [op],
     );
     expect(plans).toEqual([
       {
-        name: 'Biểu giá chung từ 01/01/2026',
+        f: '2026-01-01',
         site_id: null,
+        replaced_at: null,
+        created_by: null,
         periods: [
           { band: 'off_peak', time_start: '00:00', time_end: '06:00', price_per_kwh_vnd: 2000 },
           { band: 'normal', time_start: '06:00', time_end: '24:00', price_per_kwh_vnd: 3000 },
         ],
       },
-      expect.objectContaining({ name: 'Biểu giá chung từ 01/06/2026', site_id: null }),
-      expect.objectContaining({ name: 'Biểu giá Q1 từ 01/07/2026', site_id: site }),
+      expect.objectContaining({ f: '2026-06-01', site_id: null }),
+      expect.objectContaining({ f: '2026-07-01', site_id: site }),
     ]);
   });
 
@@ -135,15 +139,15 @@ describeDb('migration 0051 — nâng cấp DB có dữ liệu', () => {
       { n: 0 },
     ]);
     const rows = await q(
-      `SELECT p.name, to_char(t.effective_from,'YYYY-MM-DD') AS f, to_char(t.effective_to,'YYYY-MM-DD') AS t,
+      `SELECT to_char(p.effective_from,'YYYY-MM-DD') AS plan, to_char(t.effective_from,'YYYY-MM-DD') AS f, to_char(t.effective_to,'YYYY-MM-DD') AS t,
          t.price_per_kwh_vnd::int AS price
        FROM tariff_periods t JOIN tariff_plans p ON p.id=t.plan_id
        WHERE t.band='off_peak' ORDER BY t.effective_from`,
     );
     expect(rows).toEqual([
-      { name: 'Biểu giá chung từ 01/01/2026', f: '2026-01-01', t: '2026-05-31', price: 2000 },
-      { name: 'Biểu giá chung từ 01/06/2026', f: '2026-06-01', t: null, price: 2500 },
-      { name: 'Biểu giá Q1 từ 01/07/2026', f: '2026-07-01', t: null, price: 3000 },
+      { plan: '2026-01-01', f: '2026-01-01', t: '2026-05-31', price: 2000 },
+      { plan: '2026-06-01', f: '2026-06-01', t: null, price: 2500 },
+      { plan: '2026-07-01', f: '2026-07-01', t: null, price: 3000 },
     ]);
   });
 
@@ -155,22 +159,20 @@ describeDb('migration 0051 — nâng cấp DB có dữ liệu', () => {
     ).toEqual([{ created_by: null, updated_by: null, ended_by: null }]);
   });
 
-  it('tên không trùng trong một phạm vi (không phân biệt hoa thường); trạm khác thì được', async () => {
-    const add = (name: string, siteId: string | null) =>
+  it('CHECK: khung giờ 1–24 phần tử; replaced_by cần replaced_at', async () => {
+    const add = (periods: string, extra = '', values = '') =>
       code(
         q(
-          `INSERT INTO tariff_plans(operator_id,site_id,name,periods) VALUES($1,$2,$3,'[{"band":"normal"}]'::jsonb)`,
-          [op, siteId, name],
+          `INSERT INTO tariff_plans(operator_id,periods,effective_from${extra})
+           VALUES($1,$2::jsonb,'2027-01-01'${values})`,
+          [op, periods],
         ),
       );
-    expect(await add('biểu giá chung từ 01/01/2026', null)).toBe('tariff_plans_name_key');
-    expect(await add('Biểu giá chung từ 01/01/2026', site)).toBe('ok');
-    expect(await add(' có khoảng trắng', null)).toBe('tariff_plans_name_check');
-    expect(await add('', null)).toBe('tariff_plans_name_check');
-    expect(
-      await code(
-        q(`INSERT INTO tariff_plans(operator_id,name,periods) VALUES($1,'Rỗng','[]'::jsonb)`, [op]),
-      ),
-    ).toBe('tariff_plans_periods_check');
+    expect(await add('[{"band":"normal"}]')).toBe('ok');
+    expect(await add('[]')).toBe('tariff_plans_periods_check');
+    const [{ id }] = await q('SELECT id::text AS id FROM tariff_plans ORDER BY id LIMIT 1');
+    expect(await add('[{"band":"normal"}]', ',replaced_by', `,${id}`)).toBe(
+      'tariff_plans_replaced_check',
+    );
   });
 });

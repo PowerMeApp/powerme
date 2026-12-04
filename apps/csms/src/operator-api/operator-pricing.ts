@@ -34,7 +34,7 @@ import {
   onlyKeys,
   parsePeriods,
   type PlanRoute,
-  putScheduleAsPlan,
+  createSchedule,
   type Querier,
   runPlanRoute,
   searchText,
@@ -107,8 +107,7 @@ export async function runPricingRoute(
     route.kind === 'plans' ||
     route.kind === 'plan-board' ||
     route.kind === 'use-default' ||
-    route.kind === 'plan' ||
-    route.kind === 'activate'
+    route.kind === 'plan'
   )
     return runPlanRoute(db, { operatorId, ownSite, userId }, route, method, query, body);
   if (route.kind === 'tariffs') {
@@ -235,7 +234,7 @@ async function putSchedule(
 ) {
   const input = parseSchedule(body);
   await chargeTransaction(db, (client) =>
-    putScheduleAsPlan(client, operatorId, siteId, input.effective_from, input.periods, userId),
+    createSchedule(client, operatorId, siteId, input.effective_from, input.periods, userId),
   );
   return tariffView(db, operatorId, null, siteId);
 }

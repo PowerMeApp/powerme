@@ -4,6 +4,7 @@
  */
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   bigint,
   check,
   date,
@@ -33,9 +34,9 @@ export interface TariffPlanPeriod {
 }
 
 /**
- * T210c (0051): biểu giá có tên. `siteId` NULL = biểu giá chung (Admin), có = giá riêng của trạm
- * (Operator). Nháp = chưa có dòng `tariff_periods`; ngày hiệu lực và trạng thái suy ra từ các dòng
- * đó (`tariff_periods.plan_id`), không lưu ở đây.
+ * T210c (0051): lịch sử biểu giá, chỉ thêm. `siteId` NULL = biểu giá chung (Admin), có = giá riêng
+ * của trạm (Operator). Mỗi lần tạo giá mới là một dòng, không sửa / xoá / dùng lại. Ngày kết thúc
+ * và trạng thái suy ra từ `tariff_periods.plan_id`; `replacedAt` = bị thay trước khi bắt đầu.
  */
 export const tariffPlans = pgTable(
   'tariff_plans',
@@ -45,10 +46,13 @@ export const tariffPlans = pgTable(
       .notNull()
       .references(() => operators.id, { onDelete: 'cascade' }),
     siteId: bigint('site_id', { mode: 'number' }).references(() => sites.id),
-    name: varchar('name', { length: 80 }).notNull(),
     periods: jsonb('periods').$type<TariffPlanPeriod[]>().notNull(),
+    effectiveFrom: date('effective_from').notNull(),
+    replacedAt: timestamp('replaced_at', { withTimezone: true }),
+    replacedBy: bigint('replaced_by', { mode: 'number' }).references(
+      (): AnyPgColumn => tariffPlans.id,
+    ),
     createdBy: bigint('created_by', { mode: 'number' }).references(() => users.id),
-    updatedBy: bigint('updated_by', { mode: 'number' }).references(() => users.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
@@ -56,21 +60,17 @@ export const tariffPlans = pgTable(
       .$onUpdate(() => new Date()),
   },
   (t) => [
-    uniqueIndex('tariff_plans_name_key').on(
-      t.operatorId,
-      sql`coalesce(${t.siteId}, 0)`,
-      sql`lower(${t.name})`,
-    ),
+    index('tariff_plans_scope_idx').on(t.operatorId, t.siteId, t.effectiveFrom),
     index('tariff_plans_site_id_idx').on(t.siteId),
+    index('tariff_plans_replaced_by_idx').on(t.replacedBy),
     index('tariff_plans_created_by_idx').on(t.createdBy),
-    index('tariff_plans_updated_by_idx').on(t.updatedBy),
-    check(
-      'tariff_plans_name_check',
-      sql`btrim(${t.name}) = ${t.name} AND length(${t.name}) BETWEEN 1 AND 80`,
-    ),
     check(
       'tariff_plans_periods_check',
       sql`jsonb_typeof(${t.periods}) = 'array' AND jsonb_array_length(${t.periods}) BETWEEN 1 AND 24`,
+    ),
+    check(
+      'tariff_plans_replaced_check',
+      sql`${t.replacedBy} IS NULL OR ${t.replacedAt} IS NOT NULL`,
     ),
   ],
 );

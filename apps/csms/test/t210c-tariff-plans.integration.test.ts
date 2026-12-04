@@ -1,8 +1,9 @@
 /**
- * T210c — named tariff plans ("Biểu giá") over real HTTP and Postgres. The Admin writes the company
- * default and any site's plans (/api/admin/v1/operators/{id}/tariff-plans…); an Operator account
- * writes its own site's plans and reads the default (/api/operator/v1/tariff-plans…). A draft never
- * reaches billing; activating writes `tariff_periods` with the old PUT /tariffs rules, and billing
+ * T210c — price history ("Biểu giá") over real HTTP and Postgres. The Admin creates the company
+ * default and any site's prices (/api/admin/v1/operators/{id}/tariff-plans…); an Operator account
+ * creates its own site's prices and reads the default (/api/operator/v1/tariff-plans…). Prices are
+ * only created (applied at once from a date), never edited or deleted. A price with the same start
+ * date replaces an upcoming one (kept as `replaced`); other dates slot into the timeline. Billing
  * (`tariffScope`) picks the site price, else the default, exactly as before.
  * Also: promotions record who created / ended them. Needs DATABASE_URL; resets its schema.
  */
@@ -38,6 +39,8 @@ describeDb('T210c named tariff plans', () => {
   let tomorrow = '';
   let d2 = '';
   let d3 = '';
+  let d4 = '';
+  let d5 = '';
   const tokens: Record<string, string> = {};
   const ids: Record<string, string> = {};
   const q = async (sql: string, params: unknown[] = []) =>
@@ -66,11 +69,10 @@ describeDb('T210c named tariff plans', () => {
     const text = await r.text();
     return { status: r.status, body: (text ? JSON.parse(text) : null) as any };
   }
-  /** The price billing uses for `site` at 12:00 on `day`, and which plan it comes from. */
+  /** The price billing uses for `site` at 12:00 on `day`, and which plan it comes from (`#id`). */
   async function billed(site: string, day: string) {
     const r = await q(
-      `SELECT t.price_per_kwh_vnd::int AS price, p.name FROM tariff_periods t
-       LEFT JOIN tariff_plans p ON p.id=t.plan_id
+      `SELECT t.price_per_kwh_vnd::int AS price, '#' || t.plan_id AS name FROM tariff_periods t
        WHERE t.operator_id=$1 AND ${tariffScope('$2::bigint', '$3::date')}
          AND t.time_start <= '12:00' AND t.time_end > '12:00'`,
       [ids['opA'], site, day],
@@ -123,10 +125,11 @@ describeDb('T210c named tariff plans', () => {
       )
     )[0].id;
     await q('INSERT INTO admins(user_id) VALUES($1)', [admin]);
-    ({ today, tomorrow, d2, d3 } = (
+    ({ today, tomorrow, d2, d3, d4, d5 } = (
       await q(
         `SELECT to_char(t,'YYYY-MM-DD') AS today,to_char(t+1,'YYYY-MM-DD') AS tomorrow,
-           to_char(t+2,'YYYY-MM-DD') AS d2,to_char(t+3,'YYYY-MM-DD') AS d3
+           to_char(t+2,'YYYY-MM-DD') AS d2,to_char(t+3,'YYYY-MM-DD') AS d3,
+           to_char(t+4,'YYYY-MM-DD') AS d4,to_char(t+5,'YYYY-MM-DD') AS d5
          FROM (SELECT (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS t) x`,
       )
     )[0]);
@@ -163,249 +166,184 @@ describeDb('T210c named tariff plans', () => {
     Logger.overrideLogger(['log', 'error', 'warn', 'debug', 'verbose']);
   });
 
+  const create = (who: 'admin' | 'staff', from: string, price: number, extra = {}, op?: string) =>
+    call(
+      who,
+      'POST',
+      '/tariff-plans',
+      { effective_from: from, periods: bands(price), ...extra },
+      op,
+    );
+  const get = async (id: string, who: 'admin' | 'staff' = 'admin') =>
+    (await call(who, 'GET', `/tariff-plans/${id}`)).body;
+  const plan: Record<string, string> = {};
+
   describe('Admin: company default', () => {
-    it('creates a draft that billing never sees, with its creator', async () => {
-      const r = await call('admin', 'POST', '/tariff-plans', {
-        name: '  Giá điện   chung 2027 ',
-        periods: bands(2000),
-      });
+    it('creates a price applied at once from its date, with its creator', async () => {
+      const r = await create('admin', today, 3000);
       expect(r.status).toBe(201);
       expect(r.body).toMatchObject({
-        name: 'Giá điện chung 2027',
         scope: 'default',
         site_id: null,
-        state: 'draft',
-        effective_from: null,
-        band_count: 3,
-        min_price_vnd: 2000,
-        max_price_vnd: 4000,
-        created_by: { full_name: 'Quản trị A' },
-        can_edit: true,
-        locked: false,
-        ranges: [],
-      });
-      ids['def'] = r.body.id;
-      expect(await q('SELECT 1 FROM tariff_periods WHERE plan_id=$1', [ids['def']])).toEqual([]);
-      expect(await billed(ids['s1']!, today)).toEqual([]);
-    });
-
-    it('rejects a name taken in the same scope (any case), gaps and unknown keys', async () => {
-      expect(
-        (
-          await call('admin', 'POST', '/tariff-plans', {
-            name: 'giá điện chung 2027',
-            periods: bands(1),
-          })
-        ).body,
-      ).toMatchObject({ error: 'tariff_plan_name_taken' });
-      expect(
-        (
-          await call('admin', 'POST', '/tariff-plans', {
-            name: 'Thiếu giờ',
-            periods: bands(1).slice(0, 2),
-          })
-        ).body,
-      ).toMatchObject({ error: 'tariff_gap_or_overlap' });
-      expect(
-        (await call('admin', 'POST', '/tariff-plans', { name: 'X', periods: bands(1), extra: 1 }))
-          .status,
-      ).toBe(400);
-      expect(
-        (await call('admin', 'POST', '/tariff-plans', { name: ' ', periods: bands(1) })).status,
-      ).toBe(400);
-    });
-
-    it('sets it in use from today; billing uses it; bands and delete are then locked', async () => {
-      const r = await call('admin', 'POST', `/tariff-plans/${ids['def']}/activate`, {
-        effective_from: today,
-      });
-      expect(r.status).toBe(200);
-      expect(r.body).toMatchObject({
         state: 'in_use',
         effective_from: today,
         effective_to: null,
-        locked: true,
-        ranges: [{ effective_from: today, effective_to: null }],
+        band_count: 3,
+        min_price_vnd: 3000,
+        max_price_vnd: 5000,
+        created_by: { full_name: 'Quản trị A' },
+        replaced_at: null,
+        replaced_by: null,
       });
-      expect(await billed(ids['s1']!, today)).toEqual(['Giá điện chung 2027 3000']);
-      expect(
-        (await call('admin', 'PATCH', `/tariff-plans/${ids['def']}`, { periods: bands(9) })).body,
-      ).toMatchObject({ error: 'tariff_plan_locked' });
-      expect((await call('admin', 'DELETE', `/tariff-plans/${ids['def']}`)).body).toMatchObject({
-        error: 'tariff_plan_in_use',
-      });
-      const renamed = await call('admin', 'PATCH', `/tariff-plans/${ids['def']}`, {
-        name: 'Giá chung EVN 2027',
-      });
-      expect(renamed.status).toBe(200);
-      expect(renamed.body.name).toBe('Giá chung EVN 2027');
-      expect(await billed(ids['s1']!, today)).toEqual(['Giá chung EVN 2027 3000']);
+      expect(r.body).not.toHaveProperty('name');
+      expect(r.body.periods).toHaveLength(3);
+      plan['A1'] = r.body.id;
+      expect(await billed(ids['s1']!, today)).toEqual([`#${plan['A1']} 4000`]);
     });
 
-    it('the old PUT /tariffs makes a named plan; the same PUT twice gives the same plan', async () => {
-      const body = { effective_from: d3, periods: bands(2100) };
-      expect((await call('admin', 'PUT', '/tariffs', body)).status).toBe(200);
-      expect((await call('admin', 'PUT', '/tariffs', body)).status).toBe(200);
-      const name = `Biểu giá chung từ ${d3.split('-').reverse().join('/')}`;
-      const plans = await q('SELECT id FROM tariff_plans WHERE name=$1', [name]);
-      expect(plans).toHaveLength(1);
-      expect(await billed(ids['s1']!, d3)).toEqual([`${name} 3100`]);
-      // Clean up: deleting the upcoming plan gives the default its open end back.
-      const del = await call('admin', 'DELETE', `/tariff-plans/${plans[0].id}`);
-      expect(del.status).toBe(204);
-      expect(await billed(ids['s1']!, d3)).toEqual(['Giá chung EVN 2027 3000']);
-      expect(
-        (await call('admin', 'GET', `/tariff-plans/${ids['def']}`)).body.effective_to,
-      ).toBeNull();
+    it('rejects gaps, past dates, a name and missing fields', async () => {
+      const gap = await call('admin', 'POST', '/tariff-plans', {
+        effective_from: d5,
+        periods: [{ band: 'normal', time_start: '00:00', time_end: '12:00', price_per_kwh_vnd: 1 }],
+      });
+      expect(gap.body).toMatchObject({ error: 'tariff_gap_or_overlap' });
+      const past = await create('admin', '2020-01-01', 1);
+      expect(past.body).toMatchObject({ error: 'effective_from_in_past' });
+      for (const body of [
+        { name: 'X', effective_from: d5, periods: bands(1) },
+        { periods: bands(1) },
+        { effective_from: 'mai', periods: bands(1) },
+      ])
+        expect((await call('admin', 'POST', '/tariff-plans', body)).status).toBe(400);
+    });
+
+    it('the same start date replaces an upcoming price; it stays in the history', async () => {
+      plan['A2'] = (await create('admin', d2, 6000)).body.id;
+      const r = await create('admin', d2, 7000);
+      expect(r.status).toBe(201);
+      plan['A3'] = r.body.id;
+      expect(await get(plan['A2']!)).toMatchObject({
+        state: 'replaced',
+        replaced_by: plan['A3'],
+        effective_from: d2,
+        effective_to: null,
+      });
+      expect((await get(plan['A2']!)).replaced_at).toEqual(expect.any(String));
+      expect(await get(plan['A3']!)).toMatchObject({ state: 'upcoming', effective_to: null });
+      expect(await get(plan['A1']!)).toMatchObject({ state: 'in_use', effective_to: tomorrow });
+      expect(await billed(ids['s1']!, d2)).toEqual([`#${plan['A3']} 8000`]);
+    });
+
+    it('another start date keeps the upcoming prices and slots in between', async () => {
+      plan['A4'] = (await create('admin', d4, 9000)).body.id;
+      plan['A5'] = (await create('admin', tomorrow, 2000)).body.id;
+      expect(await get(plan['A1']!)).toMatchObject({ effective_to: today });
+      expect(await get(plan['A5']!)).toMatchObject({ state: 'upcoming', effective_to: tomorrow });
+      expect(await get(plan['A3']!)).toMatchObject({ state: 'upcoming', effective_to: d3 });
+      expect(await get(plan['A4']!)).toMatchObject({ state: 'upcoming', effective_to: null });
+      expect(await billed(ids['s1']!, today)).toEqual([`#${plan['A1']} 4000`]);
+      expect(await billed(ids['s1']!, tomorrow)).toEqual([`#${plan['A5']} 3000`]);
+      expect(await billed(ids['s1']!, d3)).toEqual([`#${plan['A3']} 8000`]);
+      expect(await billed(ids['s1']!, d4)).toEqual([`#${plan['A4']} 10000`]);
+    });
+
+    it('the old PUT /tariffs creates a price the same way', async () => {
+      const r = await call('admin', 'PUT', '/tariffs', { effective_from: d5, periods: bands(500) });
+      expect(r.status).toBe(200);
+      const [row] = await q(
+        `SELECT id::text AS id, created_by IS NOT NULL AS by FROM tariff_plans
+         WHERE operator_id=$1 AND site_id IS NULL AND effective_from=$2::date`,
+        [ids['opA'], d5],
+      );
+      expect(row.by).toBe(true);
+      expect(await get(plan['A4']!)).toMatchObject({ effective_to: d4 });
+      expect(await billed(ids['s1']!, d5)).toEqual([`#${row.id} 1500`]);
+    });
+
+    it('nothing can be edited, deleted or re-applied', async () => {
+      for (const [method, path] of [
+        ['PATCH', `/tariff-plans/${plan['A3']}`],
+        ['DELETE', `/tariff-plans/${plan['A3']}`],
+        ['POST', `/tariff-plans/${plan['A3']}/activate`],
+      ] as const)
+        expect([404, 405]).toContain((await call('admin', method, path, {})).status);
     });
   });
 
   describe('Operator: its own site', () => {
-    it('lists its site and the default (read-only) but not another site', async () => {
-      const other = await call('admin', 'POST', '/tariff-plans', {
-        name: 'Giá Q2',
-        site_id: ids['s2'],
-        periods: bands(2600),
+    it('cannot create the default, another site, or a site price for today', async () => {
+      expect((await create('staff', d2, 1, { site_id: null })).body).toMatchObject({
+        error: 'forbidden',
       });
-      expect(other.status).toBe(201);
-      ids['q2'] = other.body.id;
-      const r = await call('staff', 'GET', '/tariff-plans');
-      expect(r.status).toBe(200);
-      expect(r.body.items.map((p: any) => [p.name, p.can_edit])).toEqual([
-        ['Giá chung EVN 2027', false],
-      ]);
-      expect((await call('staff', 'GET', `/tariff-plans/${ids['q2']}`)).status).toBe(404);
-      expect((await call('staff', 'GET', `/tariff-plans?site_id=${ids['s2']}`)).status).toBe(404);
-      // The Admin sees every scope.
-      const all = await call('admin', 'GET', '/tariff-plans');
-      expect(all.body.items.map((p: any) => p.name)).toEqual(['Giá chung EVN 2027', 'Giá Q2']);
+      expect((await create('staff', d2, 1, { site_id: ids['s2'] })).status).toBe(404);
+      expect((await create('staff', today, 1)).body).toMatchObject({
+        error: 'effective_from_in_past',
+      });
     });
 
-    it('cannot write the default', async () => {
-      expect(
-        (await call('staff', 'PATCH', `/tariff-plans/${ids['def']}`, { name: 'Đổi' })).status,
-      ).toBe(403);
-      expect((await call('staff', 'DELETE', `/tariff-plans/${ids['def']}`)).status).toBe(403);
-      expect(
-        (
-          await call('staff', 'POST', '/tariff-plans', {
-            name: 'Chung',
-            site_id: null,
-            periods: bands(1),
-          })
-        ).status,
-      ).toBe(403);
-      expect(
-        (
-          await call('staff', 'POST', '/tariff-plans', {
-            name: 'Trạm khác',
-            site_id: ids['s2'],
-            periods: bands(1),
-          })
-        ).status,
-      ).toBe(404);
-    });
-
-    it('creates and activates its site plan from tomorrow (never today)', async () => {
-      const r = await call('staff', 'POST', '/tariff-plans', {
-        name: 'Giá trạm Q1',
-        periods: bands(3000),
-      });
-      expect(r.status).toBe(201);
-      expect(r.body).toMatchObject({
+    it('creates its site price from tomorrow; the same day again replaces it', async () => {
+      const first = await create('staff', tomorrow, 4100);
+      expect(first.status).toBe(201);
+      expect(first.body).toMatchObject({
         scope: 'site',
         site_id: ids['s1'],
         site_code: 'Q1',
-        can_edit: true,
+        state: 'upcoming',
         created_by: { full_name: 'Nhân viên Q1' },
       });
-      ids['q1'] = r.body.id;
-      const path = `/tariff-plans/${ids['q1']}/activate`;
-      expect((await call('staff', 'POST', path, { effective_from: today })).body).toMatchObject({
-        error: 'effective_from_in_past',
+      const second = await create('staff', tomorrow, 4200);
+      plan['O1'] = first.body.id;
+      plan['O2'] = second.body.id;
+      expect(await get(plan['O1']!, 'staff')).toMatchObject({
+        state: 'replaced',
+        replaced_by: plan['O2'],
       });
-      const on = await call('staff', 'POST', path, { effective_from: tomorrow });
-      expect(on.body).toMatchObject({ state: 'upcoming', effective_from: tomorrow });
-      expect(await billed(ids['s1']!, today)).toEqual(['Giá chung EVN 2027 3000']);
-      expect(await billed(ids['s1']!, tomorrow)).toEqual(['Giá trạm Q1 4000']);
-      // Another site keeps the default.
-      expect(await billed(ids['s2']!, tomorrow)).toEqual(['Giá chung EVN 2027 3000']);
-    });
-
-    it('editing an upcoming plan rewrites its rows', async () => {
-      const r = await call('staff', 'PATCH', `/tariff-plans/${ids['q1']}`, {
-        periods: bands(3300),
-      });
-      expect(r.status).toBe(200);
-      expect(r.body).toMatchObject({ state: 'upcoming', min_price_vnd: 3300 });
-      expect(await billed(ids['s1']!, tomorrow)).toEqual(['Giá trạm Q1 4300']);
+      expect(await billed(ids['s1']!, today)).toEqual([`#${plan['A1']} 4000`]);
+      expect(await billed(ids['s1']!, tomorrow)).toEqual([`#${plan['O2']} 5200`]);
+      // The Admin's price for another site is not visible to this account.
+      const other = await create('admin', tomorrow, 100, { site_id: ids['s2'] });
+      expect((await call('staff', 'GET', `/tariff-plans/${other.body.id}`)).status).toBe(404);
+      const list = await call('staff', 'GET', '/tariff-plans?page_size=100');
+      expect(list.body.items.some((p: any) => p.site_id === ids['s2'])).toBe(false);
+      expect(list.body.items.some((p: any) => p.scope === 'default')).toBe(true);
     });
 
     it('board: what the site uses today and next, and the default', async () => {
-      const r = await call('staff', 'GET', '/tariff-plans/current');
-      expect(r.status).toBe(200);
-      expect(r.body).toMatchObject({
+      const b = await call('staff', 'GET', '/tariff-plans/current');
+      expect(b.status).toBe(200);
+      expect(b.body).toMatchObject({
         source: 'operator',
-        site: { current: null, upcoming: [{ name: 'Giá trạm Q1', effective_from: tomorrow }] },
-        default: {
-          current: { name: 'Giá chung EVN 2027', periods: bands(2000) },
-          upcoming: [],
-        },
+        site: { current: null, upcoming: [{ id: plan['O2'] }] },
+        default: { current: { id: plan['A1'] } },
       });
-      expect(
-        (await call('staff', 'GET', `/tariff-plans/current?site_id=${ids['s2']}`)).status,
-      ).toBe(404);
-      // The Admin asks for any site.
-      const q2 = await call('admin', 'GET', `/tariff-plans/current?site_id=${ids['s2']}`);
-      expect(q2.body).toMatchObject({ source: 'operator', site: { current: null } });
+      expect(b.body.default.upcoming.map((p: any) => p.id)).toEqual([
+        plan['A5'],
+        plan['A3'],
+        plan['A4'],
+        expect.any(String),
+      ]);
     });
 
-    it('a later plan ends the previous one; deleting it gives the end back', async () => {
-      const r = await call('staff', 'POST', '/tariff-plans', {
-        name: 'Giá Q1 mùa hè',
-        periods: bands(3500),
+    it('"use the default" replaces the same-day own price, ends the open one, keeps later ones', async () => {
+      plan['O3'] = (await create('staff', d3, 4300)).body.id;
+      plan['O4'] = (await create('staff', d5, 4500)).body.id;
+      const r = await call('staff', 'POST', '/tariff-plans/use-default', { effective_from: d3 });
+      expect(r.status).toBe(200);
+      expect(await get(plan['O3']!, 'staff')).toMatchObject({
+        state: 'replaced',
+        replaced_by: null,
       });
-      ids['q1b'] = r.body.id;
-      await call('staff', 'POST', `/tariff-plans/${ids['q1b']}/activate`, { effective_from: d3 });
-      expect((await call('staff', 'GET', `/tariff-plans/${ids['q1']}`)).body.effective_to).toBe(d2);
-      expect(await billed(ids['s1']!, d3)).toEqual(['Giá Q1 mùa hè 4500']);
-      expect((await call('staff', 'DELETE', `/tariff-plans/${ids['q1b']}`)).status).toBe(204);
-      expect((await call('staff', 'GET', `/tariff-plans/${ids['q1b']}`)).status).toBe(404);
-      expect(
-        (await call('staff', 'GET', `/tariff-plans/${ids['q1']}`)).body.effective_to,
-      ).toBeNull();
-      expect(await billed(ids['s1']!, d3)).toEqual(['Giá trạm Q1 4300']);
-    });
-
-    it('"use the default" ends the site price the day before; billing falls back', async () => {
+      expect(await get(plan['O2']!, 'staff')).toMatchObject({ effective_to: d2 });
+      expect(await billed(ids['s1']!, d2)).toEqual([`#${plan['O2']} 5200`]);
+      expect(await billed(ids['s1']!, d3)).toEqual([`#${plan['A3']} 8000`]);
+      expect(await billed(ids['s1']!, d5)).toEqual([`#${plan['O4']} 5500`]);
       expect(
         (await call('staff', 'POST', '/tariff-plans/use-default', { effective_from: today })).body,
       ).toMatchObject({ error: 'effective_from_in_past' });
-      const r = await call('staff', 'POST', '/tariff-plans/use-default', { effective_from: d2 });
-      expect(r.status).toBe(200);
-      expect((await call('staff', 'GET', `/tariff-plans/${ids['q1']}`)).body).toMatchObject({
-        effective_from: tomorrow,
-        effective_to: tomorrow,
-      });
-      expect(await billed(ids['s1']!, tomorrow)).toEqual(['Giá trạm Q1 4300']);
-      expect(await billed(ids['s1']!, d2)).toEqual(['Giá chung EVN 2027 3000']);
     });
 
     it('"use the default" needs a default in force (409 no_default_tariff)', async () => {
-      const plan = await call(
-        'admin',
-        'POST',
-        '/tariff-plans',
-        { name: 'B riêng', site_id: ids['sB'], periods: bands(1) },
-        ids['opB'],
-      );
-      await call(
-        'admin',
-        'POST',
-        `/tariff-plans/${plan.body.id}/activate`,
-        { effective_from: tomorrow },
-        ids['opB'],
-      );
+      await create('admin', tomorrow, 1, { site_id: ids['sB'] }, ids['opB']);
       expect(
         (
           await call(
@@ -418,32 +356,35 @@ describeDb('T210c named tariff plans', () => {
         ).body,
       ).toMatchObject({ error: 'no_default_tariff' });
       // Another Operator's site is not found from operator A's path.
-      expect(
-        (
-          await call('admin', 'POST', '/tariff-plans', {
-            name: 'X',
-            site_id: ids['sB'],
-            periods: bands(1),
-          })
-        ).status,
-      ).toBe(404);
+      expect((await create('admin', d2, 1, { site_id: ids['sB'] })).status).toBe(404);
     });
   });
 
   describe('list filters', () => {
-    it('search ignores accents and case; scope, state and site filters; paging', async () => {
-      const names = async (query: string) =>
-        (await call('admin', 'GET', `/tariff-plans?${query}`)).body.items.map((p: any) => p.name);
-      expect(await names('q=GIA CHUNG')).toEqual(['Giá chung EVN 2027']);
-      expect(await names('scope=default')).toEqual(['Giá chung EVN 2027']);
-      expect(await names(`scope=site&site_id=${ids['s1']}`)).toEqual(['Giá trạm Q1']);
-      expect(await names('state=draft')).toEqual(['Giá Q2']);
-      expect(await names('state=upcoming')).toEqual(['Giá trạm Q1']);
-      expect(await names(`from=${d2}&to=${d3}`)).toEqual(['Giá chung EVN 2027']);
-      const page = await call('admin', 'GET', '/tariff-plans?page_size=1&page=2');
-      expect(page.body).toMatchObject({ total: 3, page: 2, page_size: 1 });
-      expect(page.body.items).toHaveLength(1);
-      for (const bad of ['state=x', 'scope=x', 'from=2026-13-01', `from=${d3}&to=${today}`, 'x=1'])
+    it('scope, site, state and date filters; newest first; paging; bad input', async () => {
+      const ids2 = async (query: string) =>
+        (await call('admin', 'GET', `/tariff-plans?page_size=100&${query}`)).body.items.map(
+          (p: any) => p.id,
+        );
+      expect(await ids2('state=replaced')).toEqual([plan['O3'], plan['A2'], plan['O1']]);
+      expect(await ids2(`scope=site&site_id=${ids['s1']}&state=upcoming`)).toEqual([
+        plan['O4'],
+        plan['O2'],
+      ]);
+      expect(await ids2('scope=default&state=in_use')).toEqual([plan['A1']]);
+      // In force (or replaced) on a day of the range.
+      expect(await ids2(`scope=default&from=${d3}&to=${d3}`)).toEqual([plan['A3']]);
+      expect(await ids2(`scope=default&from=${d2}&to=${d2}`)).toEqual([plan['A3'], plan['A2']]);
+      const page = await call('admin', 'GET', '/tariff-plans?scope=default&page_size=2&page=2');
+      expect(page.body).toMatchObject({ total: 6, page: 2, page_size: 2 });
+      expect(page.body.items).toHaveLength(2);
+      for (const bad of [
+        'state=draft',
+        'scope=x',
+        'q=gia',
+        'from=2026-13-01',
+        `from=${d3}&to=${today}`,
+      ])
         expect((await call('admin', 'GET', `/tariff-plans?${bad}`)).status).toBe(400);
     });
   });
@@ -477,37 +418,25 @@ describeDb('T210c named tariff plans', () => {
     });
   });
 
-  it('rows written outside the API (seed SQL) are adopted as named plans before any plan route', async () => {
+  it('rows written outside the API (seed SQL) become prices before any plan route', async () => {
     const op = ids['opB']!;
-    // A draft already holds the name the adopted default would get.
-    const draft = await call(
-      'admin',
-      'POST',
-      '/tariff-plans',
-      {
-        name: `Biểu giá chung từ ${today.split('-').reverse().join('/')}`,
-        site_id: null,
-        periods: bands(1000),
-      },
-      op,
-    );
-    expect(draft.status).toBe(201);
     for (const site of [null, ids['sB']])
       await q(
         `INSERT INTO tariff_periods(operator_id,site_id,band,time_start,time_end,price_per_kwh_vnd,effective_from)
          VALUES($1,$2,'normal','00:00','24:00',$3,$4::date)`,
-        [op, site, site ? 4200 : 3900, today],
+        [op, site, site ? 4200 : 3900, d4],
       );
-    const list = await call('admin', 'GET', '/tariff-plans', undefined, op);
+    const list = await call('admin', 'GET', `/tariff-plans?from=${d4}&to=${d4}`, undefined, op);
     expect(list.status).toBe(200);
-    const dmy = today.split('-').reverse().join('/');
-    // (Plans made by earlier cases for this Operator are left out.)
-    const named = list.body.items.filter((p: any) => p.name.startsWith('Biểu giá'));
-    expect(named.map((p: any) => [p.name, p.state]).sort()).toEqual(
+    expect(
+      list.body.items
+        .filter((p: any) => p.effective_from === d4)
+        .map((p: any) => [p.scope, p.min_price_vnd, p.created_by])
+        .sort(),
+    ).toEqual(
       [
-        [`Biểu giá B1 từ ${dmy}`, 'in_use'],
-        [`Biểu giá chung từ ${dmy}`, 'draft'],
-        [`Biểu giá chung từ ${dmy} (2)`, 'in_use'],
+        ['default', 3900, null],
+        ['site', 4200, null],
       ].sort(),
     );
     expect(
@@ -517,8 +446,8 @@ describeDb('T210c named tariff plans', () => {
       ),
     ).toEqual([{ n: 0 }]);
     // Idempotent: a second read adds nothing.
-    expect((await call('admin', 'GET', '/tariff-plans', undefined, op)).body.total).toBe(
-      list.body.total,
-    );
+    expect(
+      (await call('admin', 'GET', `/tariff-plans?from=${d4}&to=${d4}`, undefined, op)).body.total,
+    ).toBe(list.body.total);
   });
 });

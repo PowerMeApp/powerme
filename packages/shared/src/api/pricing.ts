@@ -89,41 +89,39 @@ export interface PromotionCreate {
 /** The code never changes. */
 export type PromotionPatch = Partial<Omit<PromotionCreate, 'promotion_code'>>;
 
-// ---- T210c: named tariff plans ("Biểu giá") ------------------------------------------------
+// ---- T210c: price history ("Biểu giá") ---------------------------------------------------
 
-/** Derived from the plan's price rows: none · starts later · covers today · all past. */
-export type TariffPlanState = 'draft' | 'upcoming' | 'in_use' | 'ended';
+/**
+ * upcoming: starts later · in_use: covers today · ended: all past · replaced: a new price with the
+ * same start date took its place before it started (it never priced a day).
+ */
+export type TariffPlanState = 'upcoming' | 'in_use' | 'ended' | 'replaced';
 
-/** A row of GET …/tariff-plans: general fields only (no bands). */
+/** A row of GET …/tariff-plans: one price created from a date (no bands). Never edited or deleted. */
 export interface TariffPlan {
   id: string;
-  name: string;
   /** default = the company default set by the Admin; site = one site's own price. */
   scope: 'default' | 'site';
   site_id: string | null;
   site_name: string | null;
   site_code: string | null;
   state: TariffPlanState;
-  /** The range in force, else the next one, else the last one; null for a draft. */
-  effective_from: string | null;
+  /** First day (00:00 Vietnam time). */
+  effective_from: string;
+  /** Last day; null when no later price follows it, or when it was replaced. */
   effective_to: string | null;
   band_count: number;
   min_price_vnd: number;
   max_price_vnd: number;
   created_by: PersonRef;
-  updated_by: PersonRef;
   created_at: string;
-  updated_at: string;
-  /** The caller may rename, edit, delete and activate it. */
-  can_edit: boolean;
-  /** It has priced at least one day: bands are fixed and it cannot be deleted. */
-  locked: boolean;
+  replaced_at: string | null;
+  /** The price that replaced it; null when the site went back to the default from that day. */
+  replaced_by: string | null;
 }
 
 export interface TariffPlanDetail extends TariffPlan {
   periods: TariffPeriod[];
-  /** Every time it was put in use, by start date. */
-  ranges: { effective_from: string; effective_to: string | null }[];
 }
 
 export interface TariffPlanPage {
@@ -136,7 +134,6 @@ export interface TariffPlanPage {
 export interface TariffPlanQuery {
   scope?: '' | 'default' | 'site';
   site_id?: string;
-  q?: string;
   state?: '' | TariffPlanState;
   from?: string;
   to?: string;
@@ -145,13 +142,12 @@ export interface TariffPlanQuery {
 }
 
 export interface TariffPlanCreate {
-  name: string;
   /** Omitted / null: the company default (Admin). An Operator account: its own site. */
   site_id?: string | null;
+  /** Site: tomorrow at the earliest; default: today at the earliest (Vietnam time). */
+  effective_from: string;
   periods: TariffPeriod[];
 }
-
-export type TariffPlanPatch = Partial<Pick<TariffPlanCreate, 'name' | 'periods'>>;
 
 export interface TariffBoardScope {
   current: TariffPlanDetail | null;
