@@ -5,7 +5,7 @@
 CSV — T108) · **sửa 20/11/2026** (T108a: 4 route doanh thu đã chạy, `unsettled`, K2 / K3 / K6, §4)
 **Task:** T98 — hợp đồng API Operator/Admin, cần có trước T97 (Nghĩa nối dashboard) và T108 (màn hình doanh thu)
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2) — hợp đồng; route theo cột "Người làm" ở §3
-**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.24.0)
+**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.25.0 — T233, 04/12/2026)
 **Mẫu theo:** [`DRIVER-API-HOP-DONG.md`](DRIVER-API-HOP-DONG.md) và [`driver-api.openapi.yaml`](driver-api.openapi.yaml)
 — cùng quy ước JSON, lỗi, id chuỗi, phân trang.
 **Trạng thái trên `main` 9c90f34:** đăng nhập và RolesGuard **đã chạy** (FE-01a #118,
@@ -902,11 +902,11 @@ chốt lúc quyết toán (`session_tariff_segments`, `charging_statements`), **
 }
 ```
 
-### 3.9d T233 — điều chỉnh credit có duyệt, lịch sử trạng thái thanh toán, Giao dịch thanh toán (04/12/2026, OpenAPI 0.24.0)
+### 3.9d T233 — điều chỉnh credit có duyệt, lịch sử trạng thái thanh toán, Giao dịch thanh toán (04/12/2026, OpenAPI 0.25.0)
 
 Code: `operator-api/admin-credit-adjustments.ts` → `billing/credit-adjustment.service.ts`;
 `operator-api/admin-payments.ts` → `billing/payments.query.ts`. Bảng mới `credit_adjustments`,
-`payment_status_events` (migration 0048). Logic quyền và trạng thái ở BE; dashboard chỉ hiển thị.
+`payment_status_events` (migration 0050). Logic quyền và trạng thái ở BE; dashboard chỉ hiển thị.
 
 **Điều chỉnh credit thủ công** (state machine `billing/credit-adjustment-state-machine.ts`):
 - `POST /admin/v1/users/{id}/credit-adjustments`:
@@ -951,7 +951,7 @@ Code: `operator-api/admin-credit-adjustments.ts` → `billing/credit-adjustment.
   - `system`: refund do đóng tài khoản.
   - `recheck`, `return` có trong enum nhưng không có đường ghi.
 - Không ghi khi không đổi trạng thái (IPN lặp, khoản trễ, mâu thuẫn).
-- Không có lịch sử trước 0048.
+- Không có lịch sử trước 0050.
 
 **Màn Giao dịch thanh toán** — mọi danh sách:
 - query lạ / lặp / sai giá trị → 400 `invalid_input`;
@@ -1063,7 +1063,7 @@ Vẫn 86 endpoint; dòng "Biểu giá & khuyến mãi" 8 → 9 (bản QA-29 ở 
 03/12 (T234, OpenAPI 0.21.0): thêm `GET /admin/v1/pricing/templates` và `POST /admin/v1/pricing/simulate`
 (đã chạy, §3.9c); 86 → 88, đã chạy 45 → 47. Chưa đếm lại các route T221 / T225 trong bảng.
 
-04/12 (T233, OpenAPI 0.24.0): `GET /admin/v1/billing/top-ups` planned → done; thêm 7 route đã chạy
+04/12 (T233, OpenAPI 0.25.0): `GET /admin/v1/billing/top-ups` planned → done; thêm 7 route đã chạy
 (§3.9d): `GET …/billing/top-ups/{id}`, `GET …/billing/refunds/all`, `GET …/billing/ledger`,
 `POST …/users/{id}/credit-adjustments`, `GET …/credit-adjustments`, `POST …/credit-adjustments/{id}/approve`
 và `…/reject`. Bảng dưới chỉ cộng nhóm T233.

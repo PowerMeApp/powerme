@@ -1,8 +1,9 @@
-# Nhật ký migration 0048 — điều chỉnh credit có duyệt, lịch sử trạng thái thanh toán (T233)
+# Nhật ký migration 0050 — điều chỉnh credit có duyệt, lịch sử trạng thái thanh toán (T233)
 
-Ngày 04/12/2026. File `0048_credit-adjustments-payment-events.sql`, sau 0046 (T238). Số 0047 do PR
+Ngày 04/12/2026. File `0050_credit-adjustments-payment-events.sql`, sau 0048 (T229). Ban đầu đánh
+số 0048, đổi sang 0050 khi gộp main vì T229 (#374) đã dùng 0048; 0047 (#366) và 0049 (#376) do PR
 khác giữ chỗ, chưa merge. `scripts/migrate.mjs` sắp theo tên file và chỉ bỏ qua file đã có trong
-`_migrations`, nên 0048 áp trước 0047 vẫn được, và 0047 áp sau cũng được.
+`_migrations`, nên 0050 áp trước 0047 / 0049 vẫn được, và hai số đó áp sau cũng được.
 
 ## Thêm
 
@@ -62,8 +63,8 @@ Hai giá trị này có trong enum nhưng không có đường ghi:
 
 ## Không backfill
 
-Lịch sử trạng thái trước 0048 chỉ có trong log, không có nguồn để dựng lại. Hai bảng bắt đầu rỗng.
-Top-up và refund cũ chỉ có dòng event cho các chuyển xảy ra sau khi áp 0048.
+Lịch sử trạng thái trước 0050 chỉ có trong log, không có nguồn để dựng lại. Hai bảng bắt đầu rỗng.
+Top-up và refund cũ chỉ có dòng event cho các chuyển xảy ra sau khi áp 0050.
 
 ## Code và tài liệu đi kèm
 
@@ -73,8 +74,8 @@ Top-up và refund cũ chỉ có dòng event cho các chuyển xảy ra sau khi �
 
 ## Kiểm
 
-- `test/migration-0048.integration.test.ts`:
-  - nâng cấp DB 0000…0046 có top-up sẵn, không backfill;
+- `test/migration-0050.integration.test.ts`:
+  - nâng cấp DB có mọi migration trước 0050 (đến 0048) và một top-up sẵn, không backfill;
   - enum;
   - từng CHECK / UNIQUE / FK, gồm người tạo tự từ chối hợp lệ;
   - index của FK, FK để NO ACTION;

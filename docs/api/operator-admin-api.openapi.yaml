@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.24.0
+  version: 0.25.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -4757,7 +4757,7 @@ paths:
       summary: Chi tiết nạp tiền — lịch sử trạng thái, cổng thanh toán, hoá đơn, refund, bút toán
       description: |
         Một snapshot. `recheck_eligible` là câu trả lời của BE cho nút "Kiểm tra lại"
-        (`POST …/top-ups/{id}/recheck`). Lịch sử chỉ có từ migration 0048 (không backfill). Không nhận
+        (`POST …/top-ups/{id}/recheck`). Lịch sử chỉ có từ migration 0050 (không backfill). Không nhận
         query.
       parameters:
         - $ref: '#/components/parameters/topUpId'

@@ -1,11 +1,12 @@
 -- =============================================================================
--- PowerMe CSMS — migration 0048_credit-adjustments-payment-events (T233: điều chỉnh credit thủ
+-- PowerMe CSMS — migration 0050_credit-adjustments-payment-events (T233: điều chỉnh credit thủ
 -- công có duyệt, lịch sử trạng thái thanh toán)
 --
--- Migration VIẾT TAY (ADR-0008), áp LÊN DB đã có 0000 … 0046. Số 0047 do PR khác giữ chỗ (chưa
--- merge); migrate.mjs sắp theo tên file, nên 0048 vào trước 0047 vẫn áp được và ngược lại.
+-- Migration VIẾT TAY (ADR-0008), áp LÊN DB đã có 0000 … 0048. Số 0047 (#366) và 0049 (#376) do PR
+-- khác giữ chỗ, chưa merge; migrate.mjs sắp theo tên file và chỉ bỏ qua file đã áp, nên 0050 vào
+-- trước hai số đó vẫn áp được và ngược lại.
 -- Schema Drizzle (apps/csms/src/db/schema/enums.ts, billing.ts) phải khớp với file này.
--- Nhật ký từng thay đổi + cách kiểm: docs/NHAT-KY-MIGRATION-0048.md.
+-- Nhật ký từng thay đổi + cách kiểm: docs/NHAT-KY-MIGRATION-0050.md.
 --
 -- 1. Enum credit_adjustment_status, manual_adjustment_reason, payment_status_event_kind,
 --    payment_status_event_source.
@@ -136,7 +137,7 @@ CREATE INDEX payment_status_events_actor_user_id_idx ON payment_status_events (a
   WHERE actor_user_id IS NOT NULL;
 
 COMMENT ON TABLE payment_status_events IS
-  'T233: mỗi chuyển top_ups.status / refunds.status một dòng, cùng transaction (billing/payment-status-events.ts). Chỉ thêm, không sửa. Không backfill lịch sử trước 0048.';
+  'T233: mỗi chuyển top_ups.status / refunds.status một dòng, cùng transaction (billing/payment-status-events.ts). Chỉ thêm, không sửa. Không backfill lịch sử trước 0050.';
 COMMENT ON COLUMN payment_status_events.ref_id IS
   'top_ups.id (kind = top_up) hoặc refunds.id (kind = refund). Đa hình nên không có FK; hai bảng đó không xoá dòng.';
 COMMENT ON COLUMN payment_status_events.from_status IS

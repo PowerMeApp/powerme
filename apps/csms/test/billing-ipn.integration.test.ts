@@ -1431,7 +1431,7 @@ describeDb('billing: IPN VNPay — TopUpService.applyPaymentResult (T32 Phần 6
     });
   });
 
-  // T233 (migration 0048): mỗi chuyển STM-4 một dòng payment_status_events, cùng transaction; kết quả
+  // T233 (migration 0050): mỗi chuyển STM-4 một dòng payment_status_events, cùng transaction; kết quả
   // không đổi trạng thái (IPN lặp, khoản trễ, mâu thuẫn, chưa ngã ngũ) không thêm dòng.
   describe('T233: payment_status_events của IPN (STM-4 #1 #2 #3 #8)', () => {
     const events = (topUpId: number) =>

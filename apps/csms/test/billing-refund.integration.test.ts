@@ -860,7 +860,7 @@ describeDb('billing: hoàn tiền thủ công (SD-2e, STM-10, BR-P51)', () => {
     });
   });
 
-  // T233 (migration 0048): STM-4 #7 và mọi chuyển STM-10 do Admin → nguồn `admin`, actor = Admin;
+  // T233 (migration 0050): STM-4 #7 và mọi chuyển STM-10 do Admin → nguồn `admin`, actor = Admin;
   // gọi lặp / chuyển bị chặn không thêm dòng.
   describe('T233: payment_status_events của hoàn tiền (STM-4 #7, STM-10 #1–#4)', () => {
     const events = (kind: 'top_up' | 'refund', refId: number) =>

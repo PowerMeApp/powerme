@@ -190,7 +190,7 @@ export const refundKindEnum = pgEnum('refund_kind', ['top_up', 'late_payment', '
  */
 export const refundStatusEnum = pgEnum('refund_status', ['requested', 'done', 'failed']);
 /**
- * T233 (migration 0048): điều chỉnh credit thủ công. `pending_approval` (vượt ngưỡng, chờ Admin khác
+ * T233 (migration 0050): điều chỉnh credit thủ công. `pending_approval` (vượt ngưỡng, chờ Admin khác
  * duyệt) → `applied` | `rejected` (billing/credit-adjustment-state-machine.ts).
  */
 export const creditAdjustmentStatusEnum = pgEnum('credit_adjustment_status', [

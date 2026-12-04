@@ -2,7 +2,7 @@
  * Module chủ: `billing` (WP5).
  * credit_accounts, credit_transactions, top_ups, refunds (0015), e_invoices, invoice_adjustments,
  * loyalty_accounts, loyalty_transactions, top_up_payment_conflicts (0024), credit_adjustments và
- * payment_status_events (0048, T233).
+ * payment_status_events (0050, T233).
  *
  * Việc nền (refund, e-invoice, điều chỉnh) chạy bằng quét DB (WF-02 decisions D7): `status` +
  * `next_attempt_at` nằm trên dòng nghiệp vụ, có index `(status, next_attempt_at)`.
@@ -669,7 +669,7 @@ export const accountClosureReviews = pgTable(
 );
 
 /**
- * T233 (migration 0048): điều chỉnh credit thủ công của Admin. Dưới ngưỡng ghi sổ ngay (`applied`,
+ * T233 (migration 0050): điều chỉnh credit thủ công của Admin. Dưới ngưỡng ghi sổ ngay (`applied`,
  * `decided_*` NULL); trên ngưỡng chờ Admin khác duyệt. Dòng sổ (`adjustment`, `manual`) chỉ ghi qua
  * `CreditLedgerService.post`, nối bằng `credit_transaction_id`. Khoá bảng này trước `credit_accounts`.
  */
@@ -748,7 +748,7 @@ export const creditAdjustments = pgTable(
 );
 
 /**
- * T233 (migration 0048): mỗi chuyển `top_ups.status` / `refunds.status` một dòng, cùng transaction
+ * T233 (migration 0050): mỗi chuyển `top_ups.status` / `refunds.status` một dòng, cùng transaction
  * (billing/payment-status-events.ts). Chỉ thêm, không sửa (không `updated_at`). `ref_id` đa hình nên
  * không có FK.
  */

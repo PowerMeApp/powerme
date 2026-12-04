@@ -1397,7 +1397,7 @@ describeDb('billing: quét top-up quá hạn + querydr (T32 Phần 8, SD-2d)', (
     );
   });
 
-  // T233 (migration 0048): nguồn của chuyển pending → … từ querydr: kết quả dứt khoát là `querydr`;
+  // T233 (migration 0050): nguồn của chuyển pending → … từ querydr: kết quả dứt khoát là `querydr`;
   // hết lịch (unresolved_04/07) và hết lượt giữ chỗ (retry_exhausted) là `expire`. Recheck không đổi
   // trạng thái nên không thêm dòng.
   describe('T233: payment_status_events của querydr / hết hạn / recheck', () => {

@@ -1,5 +1,5 @@
 /**
- * Lịch sử trạng thái thanh toán (T233, migration 0048): mỗi chuyển `top_ups.status` (STM-4) và
+ * Lịch sử trạng thái thanh toán (T233, migration 0050): mỗi chuyển `top_ups.status` (STM-4) và
  * `refunds.status` (STM-10) một dòng `payment_status_events`, ghi trong CÙNG transaction với câu
  * UPDATE / INSERT trạng thái (không dùng trigger). Chỉ thêm, không sửa.
  *

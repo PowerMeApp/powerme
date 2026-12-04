@@ -2,7 +2,7 @@
  * T233 — Admin manual credit adjustments (four-eyes above a threshold), payment status history and
  * the "Giao dịch thanh toán" screen. Types only, snake_case as on the wire.
  * Sources: apps/csms/src/operator-api/admin-credit-adjustments.ts, admin-payments.ts,
- * apps/csms/src/billing/payments.query.ts (OpenAPI 0.24.0).
+ * apps/csms/src/billing/payments.query.ts (OpenAPI 0.25.0).
  */
 import type { ExceptionDriver, RefundKind, RefundQueueItem } from './billing.js';
 import type { CustomerPage, CustomerTopUp } from './customers.js';

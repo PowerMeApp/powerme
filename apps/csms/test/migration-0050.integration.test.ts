@@ -1,7 +1,7 @@
 /**
- * Test tích hợp migration 0048 (T233): enum + bảng `credit_adjustments` (điều chỉnh credit thủ công
+ * Test tích hợp migration 0050 (T233): enum + bảng `credit_adjustments` (điều chỉnh credit thủ công
  * có duyệt) và `payment_status_events` (lịch sử trạng thái top-up / refund).
- * Nâng cấp từ DB có 0000…0046 và một top-up sẵn: không backfill, hai bảng rỗng. Kiểm từng CHECK,
+ * Nâng cấp từ DB có mọi migration trước 0050 và một top-up sẵn: không backfill, hai bảng rỗng. Kiểm từng CHECK,
  * UNIQUE, FK và index của FK (A5). Luồng nghiệp vụ ở `t233-credit-adjustments.integration.test.ts`.
  *
  * Cần DATABASE_URL (DB test riêng — test DROP SCHEMA public); thiếu thì describe DB bị skip.
@@ -16,13 +16,13 @@ import { listMigrations, migrate, MIGRATIONS_DIR } from './helpers/apply-migrati
 const DATABASE_URL = process.env['DATABASE_URL'];
 const describeDb = DATABASE_URL ? describe : describe.skip;
 
-const M0048 = '0048_credit-adjustments-payment-events';
-const BEFORE = listMigrations().filter((n) => n < M0048);
+const M0050 = '0050_credit-adjustments-payment-events';
+const BEFORE = listMigrations().filter((n) => n < M0050);
 
-describe('migration 0048 — tĩnh', () => {
-  it('chỉ một file mang số 0048, đứng sau 0046 (0047 có thể chưa có)', () => {
-    expect(listMigrations().filter((n) => n.startsWith('0048'))).toEqual([M0048]);
-    expect(BEFORE.filter((n) => n.startsWith('0046'))).toEqual(['0046_booking-management']);
+describe('migration 0050 — tĩnh', () => {
+  it('chỉ một file mang số 0050, đứng sau 0048 của T229 (0047 / 0049 có thể chưa có)', () => {
+    expect(listMigrations().filter((n) => n.startsWith('0050'))).toEqual([M0050]);
+    expect(BEFORE.filter((n) => n.startsWith('0048'))).toEqual(['0048_vehicle_model_spec_events']);
   });
 
   it('schema TS khai khớp: cột NOT NULL, CHECK, UNIQUE, index', () => {
@@ -82,7 +82,7 @@ describe('migration 0048 — tĩnh', () => {
   });
 });
 
-describeDb('migration 0048 — DB thật', () => {
+describeDb('migration 0050 — DB thật', () => {
   let db: Db;
   let driver = '';
   let admin = '';
@@ -146,7 +146,7 @@ describeDb('migration 0048 — DB thật', () => {
          now() + interval '15 minutes')`,
       [account],
     );
-    expect((await migrate(db.$client))[0]).toBe(M0048);
+    expect((await migrate(db.$client))[0]).toBe(M0050);
   });
   afterAll(async () => {
     await db?.$client.end();
