@@ -356,7 +356,7 @@ describe('Mẫu xe: nhập và xuất', () => {
         { brand: 'BYD', model_name: 'Atto 3', connector_type: 'ccs2', spec_source: 'estimate' },
       ],
     });
-    expect(screen.getByRole('button', { name: 'Xuất danh sách' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Xuất trang hiện tại' })).toBeDisabled();
   });
 });
 

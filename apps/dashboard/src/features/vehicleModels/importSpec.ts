@@ -13,7 +13,8 @@ export const VEHICLE_COLUMNS = [
   'battery_capacity_kwh',
   'rated_range_km',
   'max_dc_kw',
-  'is_vinfast',
+  'max_ac_kw',
+  'connector_mappings',
   'spec_source',
   'spec_source_url',
   'spec_source_note',
@@ -41,7 +42,10 @@ export function vehicleRowOf(r: Record<string, string>): Record<string, unknown>
     battery_capacity_kwh: numberCell(r['battery_capacity_kwh']),
     rated_range_km: numberCell(r['rated_range_km']),
     max_dc_kw: numberCell(r['max_dc_kw']),
-    is_vinfast: booleanCell(r['is_vinfast']),
+    max_ac_kw: numberCell(r['max_ac_kw']),
+    ...(r['connector_mappings']?.trim()
+      ? { connector_mappings: parseMappings(r['connector_mappings']) }
+      : {}),
     spec_source: sourceCell(r['spec_source']),
     spec_source_url: textCell(r['spec_source_url']),
     spec_source_note: textCell(r['spec_source_note']),
@@ -56,7 +60,8 @@ export const vehicleCells = (m: AdminVehicleModel): (string | number | boolean |
   m.battery_capacity_kwh,
   m.rated_range_km,
   m.max_dc_kw,
-  m.is_vinfast,
+  m.max_ac_kw,
+  '',
   m.spec_source,
   m.spec_source_url,
   m.spec_source_note,
@@ -80,7 +85,8 @@ export const VEHICLE_IMPORT: CatalogImportSpec = {
       60,
       400,
       100,
-      false,
+      '',
+      '',
       'unverified',
       '',
       'Dòng ví dụ: sửa hoặc xoá trước khi nhập',
@@ -88,3 +94,11 @@ export const VEHICLE_IMPORT: CatalogImportSpec = {
     ],
   ],
 };
+
+function parseMappings(value: string): unknown {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+}

@@ -94,7 +94,7 @@ describe('catalog import readers', () => {
     ]);
   });
 
-  it('vehicle rows: Vietnamese source labels and yes/no, empty cells left out', () => {
+  it('vehicle rows: Vietnamese source labels, ignores legacy is_vinfast and empty cells', () => {
     const grid = parseDelimited(
       'brand\tmodel_name\tconnector_type\tbattery_capacity_kwh\tis_vinfast\tspec_source\tspec_source_url\n' +
         'VinFast\tVF 8\tCCS2\t87,7\tcó\tHãng công bố\thttps://vinfastauto.com\n' +
@@ -106,7 +106,6 @@ describe('catalog import readers', () => {
         model_name: 'VF 8',
         connector_type: 'ccs2',
         battery_capacity_kwh: 87.7,
-        is_vinfast: true,
         spec_source: 'manufacturer',
         spec_source_url: 'https://vinfastauto.com',
       },
@@ -114,7 +113,6 @@ describe('catalog import readers', () => {
         brand: 'BYD',
         model_name: 'Atto 3',
         connector_type: 'ccs2',
-        is_vinfast: false,
         spec_source: 'estimate',
       },
     ]);

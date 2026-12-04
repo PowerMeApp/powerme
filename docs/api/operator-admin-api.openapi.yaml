@@ -2337,6 +2337,12 @@ paths:
         - name: connector_id
           in: query
           schema: { $ref: '#/components/schemas/Id' }
+        - name: needs_action
+          in: query
+          description: >-
+            T223. Chỉ `true`: chỉ phiên đang chờ nhân viên quyết định (cùng luật hai hàng đợi màn 23).
+            Không dùng chung với `queue`. Giá trị khác → 400.
+          schema: { type: string, enum: ['true'] }
         - $ref: '#/components/parameters/from'
         - $ref: '#/components/parameters/to'
         - $ref: '#/components/parameters/page'
@@ -3439,11 +3445,12 @@ paths:
   # ============================================================================================
   /admin/v1/vehicle-models:
     get:
-      tags: [admin]
+      tags:
+      - admin
       operationId: listVehicleModels
       x-roles: [admin]
       x-status: implemented
-      x-source: 'operator-api/admin-vehicle-models.ts (QA-24)'
+      x-source: operator-api/admin-vehicle-models.ts (QA-24)
       summary: Danh mục mẫu xe (cả mẫu đã ẩn) kèm nguồn và mức tin cậy
       responses:
         '200':
@@ -3452,96 +3459,207 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required:
+                - items
+                - total
+                - page
+                - page_size
                 properties:
-                  items: { type: array, items: { $ref: '#/components/schemas/AdminVehicleModel' } }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/Forbidden' }
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminVehicleModel'
+                  total:
+                    type: integer
+                  page:
+                    type: integer
+                  page_size:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      parameters:
+      - &id002
+        name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100000
+          default: 1
+      - &id003
+        name: page_size
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: brand
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: is_active
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: connector_type
+        in: query
+        required: false
+        schema:
+          type: string
     post:
-      tags: [admin]
+      tags:
+      - admin
       operationId: createVehicleModel
       x-roles: [admin]
       x-status: implemented
-      x-source: 'operator-api/admin-vehicle-models.ts (QA-24)'
+      x-source: operator-api/admin-vehicle-models.ts (QA-24)
       summary: Thêm mẫu xe
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/VehicleModelInput' }
+            schema:
+              $ref: '#/components/schemas/VehicleModelInput'
       responses:
         '201':
           description: Mẫu xe vừa thêm
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/AdminVehicleModel' }
+              schema:
+                $ref: '#/components/schemas/AdminVehicleModel'
         '400':
           description: '`invalid_input` hoặc `source_url_required`'
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/Forbidden' }
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '409':
           description: '`vehicle_model_exists`'
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-
+              schema:
+                $ref: '#/components/schemas/Error'
   /admin/v1/vehicle-models/{vehicleModelId}:
     patch:
-      tags: [admin]
+      tags:
+      - admin
       operationId: updateVehicleModel
       x-roles: [admin]
       x-status: implemented
-      x-source: 'operator-api/admin-vehicle-models.ts (QA-24)'
+      x-source: operator-api/admin-vehicle-models.ts (QA-24)
       summary: Sửa thông số, nguồn hoặc ẩn/hiện mẫu xe (gửi một tập con các trường)
       parameters:
-        - { name: vehicleModelId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      - name: vehicleModelId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/VehicleModelPatch' }
+            schema:
+              $ref: '#/components/schemas/VehicleModelPatch'
       responses:
         '200':
           description: Mẫu xe sau khi sửa
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/AdminVehicleModel' }
+              schema:
+                $ref: '#/components/schemas/AdminVehicleModel'
         '400':
           description: '`invalid_input` hoặc `source_url_required`'
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/Forbidden' }
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           description: '`vehicle_model_not_found`'
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Error' }
+              schema:
+                $ref: '#/components/schemas/Error'
         '409':
           description: '`vehicle_model_exists`'
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-
+              schema:
+                $ref: '#/components/schemas/Error'
+    get:
+      tags:
+      - admin
+      operationId: getVehicleModel
+      x-roles: [admin]
+      summary: Chi tiết mẫu xe và nguồn thông số
+      parameters:
+      - &id001
+        name: vehicleModelId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminVehicleModel'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: vehicle_model_not_found hoặc mapping_not_found
   /admin/v1/vehicle-models/import:
     post:
-      tags: [admin]
+      tags:
+      - admin
       operationId: importVehicleModels
       x-roles: [admin]
       x-status: implemented
-      x-source: 'operator-api/admin-vehicle-models.ts (T173)'
+      x-source: operator-api/admin-vehicle-models.ts (T173)
       summary: Nhập nhiều mẫu xe từ file
-      description: |
-        Khớp mẫu theo (`brand`, `model_name`); mỗi dòng kiểm như POST (gồm luật cần link nguồn). Trường
+      description: 'Khớp mẫu theo (`brand`, `model_name`); mỗi dòng kiểm như POST (gồm luật cần link nguồn). Trường
+
         tuỳ chọn bỏ trống lấy giá trị mặc định. `dry_run` và 422 `import_invalid` như nhập model trụ.
+
         Ghi `specs_updated_at` / `specs_updated_by` như POST. Tối đa 100 dòng.
+
+        '
       parameters:
-        - { name: dry_run, in: query, required: false, schema: { type: string, enum: ['1', 'true'] } }
+      - name: dry_run
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - '1'
+          - 'true'
       requestBody:
         required: true
         content:
@@ -3549,24 +3667,432 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [rows]
+              required:
+              - rows
               properties:
-                rows: { type: array, minItems: 1, maxItems: 100, items: { $ref: '#/components/schemas/VehicleModelInput' } }
+                rows:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    allOf:
+                    - $ref: '#/components/schemas/VehicleModelInput'
+                    - type: object
+                      properties:
+                        connector_mappings:
+                          type: array
+                          maxItems: 8
+                          items: { $ref: '#/components/schemas/VehicleModelMapping' }
       responses:
         '200':
           description: Kết quả từng dòng
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ImportResult' }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '413': { description: 'Thân yêu cầu quá 256 KB' }
+              schema:
+                $ref: '#/components/schemas/ImportResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          description: Thân yêu cầu quá 256 KB
         '422':
           description: '`import_invalid`'
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ImportResult' }
+              schema:
+                $ref: '#/components/schemas/ImportResult'
+  /admin/v1/vehicle-models/{vehicleModelId}/connector-types:
+    get:
+      tags:
+      - admin
+      operationId: vehicleModelConnectorTypes
+      x-roles: [admin]
+      summary: T229 connector-types
+      description: Filter kết hợp AND; from bao gồm, to không bao gồm, RFC3339 có múi giờ. Không chấp nhận query lạ/trùng.
+        Phạm vi Admin.
+      parameters:
+      - *id001
+      - *id002
+      - *id003
+      - name: connector_type
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: current
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                - total
+                - page
+                - page_size
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/VehicleModelMapping'
+                  total:
+                    type: integer
+                  page:
+                    type: integer
+                  page_size:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: vehicle_model_not_found hoặc mapping_not_found
+    post:
+      tags:
+      - admin
+      operationId: createVehicleModelMapping
+      x-roles: [admin]
+      parameters:
+      - *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VehicleModelMapping'
+      responses:
+        '201':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleModelMapping'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: vehicle_model_not_found hoặc mapping_not_found
+        '409':
+          description: mapping_exists
+        '422':
+          description: mapping_power_exceeds_model
+  /admin/v1/vehicle-models/{vehicleModelId}/compatible-sites:
+    get:
+      tags:
+      - admin
+      operationId: vehicleModelCompatibleSites
+      x-roles: [admin]
+      summary: T229 compatible-sites
+      description: Filter kết hợp AND; from bao gồm, to không bao gồm, RFC3339 có múi giờ. Không chấp nhận query lạ/trùng.
+        Phạm vi Admin.
+      parameters:
+      - *id001
+      - *id002
+      - *id003
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: site_id
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: charge_point_id
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                - total
+                - page
+                - page_size
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/VehicleModelCompatibleConnector'
+                  total:
+                    type: integer
+                  page:
+                    type: integer
+                  page_size:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: vehicle_model_not_found hoặc mapping_not_found
+  /admin/v1/vehicle-models/{vehicleModelId}/vehicles:
+    get:
+      tags:
+      - admin
+      operationId: vehicleModelVehicles
+      x-roles: [admin]
+      summary: T229 vehicles
+      description: Filter kết hợp AND; from bao gồm, to không bao gồm, RFC3339 có múi giờ. Không chấp nhận query lạ/trùng.
+        Phạm vi Admin.
+      parameters:
+      - *id001
+      - *id002
+      - *id003
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: driver_id
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: removed
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                - total
+                - page
+                - page_size
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/VehicleModelRelatedVehicle'
+                  total:
+                    type: integer
+                  page:
+                    type: integer
+                  page_size:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: vehicle_model_not_found hoặc mapping_not_found
+  /admin/v1/vehicle-models/{vehicleModelId}/spec-events:
+    get:
+      tags:
+      - admin
+      operationId: vehicleModelSpecEvents
+      x-roles: [admin]
+      summary: T229 spec-events
+      description: Filter kết hợp AND; from bao gồm, to không bao gồm, RFC3339 có múi giờ. Không chấp nhận query lạ/trùng.
+        Phạm vi Admin.
+      parameters:
+      - *id001
+      - *id002
+      - *id003
+      - name: field
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: source
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                - total
+                - page
+                - page_size
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/VehicleModelSpecEvent'
+                  total:
+                    type: integer
+                  page:
+                    type: integer
+                  page_size:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: vehicle_model_not_found hoặc mapping_not_found
+  /admin/v1/vehicle-models/{vehicleModelId}/stats:
+    get:
+      tags:
+      - admin
+      operationId: vehicleModelStats
+      x-roles: [admin]
+      summary: Thống kê theo thời điểm bắt đầu phiên
+      parameters:
+      - *id001
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+      description: average_kwh = trung bình điện năng của phiên có công tơ hợp lệ và thời lượng dương. average_power_kw
+        = tổng kWh / tổng giờ các phiên đó; null nếu không có mẫu. sessions_total gồm mọi phiên trong khoảng; measured_sessions
+        là mẫu số đủ dữ liệu.
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleModelStats'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: vehicle_model_not_found hoặc mapping_not_found
+  /admin/v1/vehicle-models/{vehicleModelId}/connector-types/{connectorType}/{current}:
+    patch:
+      tags:
+      - admin
+      operationId: patchVehicleModelMapping
+      x-roles: [admin]
+      parameters:
+      - *id001
+      - name: connectorType
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: current
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Thành công
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VehicleModelMapping'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: vehicle_model_not_found hoặc mapping_not_found
+        '422':
+          description: mapping_power_exceeds_model
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - max_kw
+              additionalProperties: false
+              properties:
+                max_kw:
+                  type:
+                  - number
+                  - 'null'
+                  exclusiveMinimum: 0
+                  maximum: 1000
+    delete:
+      tags:
+      - admin
+      operationId: deleteVehicleModelMapping
+      x-roles: [admin]
+      parameters:
+      - *id001
+      - name: connectorType
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: current
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Thành công
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: vehicle_model_not_found hoặc mapping_not_found
 
   /admin/v1/users:
     get:
@@ -6788,58 +7314,236 @@ components:
     VehicleModelInput:
       type: object
       additionalProperties: false
-      required: [brand, model_name, connector_type, spec_source]
+      required:
+      - brand
+      - model_name
+      - connector_type
+      - spec_source
       properties:
-        brand: { type: string, minLength: 1, maxLength: 60 }
-        model_name: { type: string, minLength: 1, maxLength: 80 }
-        connector_type: { type: string, enum: [ccs2, chademo, gbt, type2] }
-        battery_capacity_kwh: { type: [number, 'null'], exclusiveMinimum: 0, maximum: 1000 }
-        rated_range_km: { type: [integer, 'null'], exclusiveMinimum: 0, maximum: 2000 }
-        max_dc_kw: { type: [number, 'null'], exclusiveMinimum: 0, maximum: 1000 }
-        is_active: { type: boolean, description: 'false = ẩn khỏi danh sách chọn xe; xe đã thêm vẫn giữ' }
-        spec_source: { type: string, enum: [manufacturer, third_party, estimate, unverified] }
-        spec_source_url: { type: [string, 'null'], maxLength: 500, description: 'https; bắt buộc khi manufacturer / third_party' }
-        spec_source_note: { type: [string, 'null'], maxLength: 300 }
+        brand:
+          type: string
+          minLength: 1
+          maxLength: 60
+        model_name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        connector_type:
+          type: string
+          enum:
+          - ccs2
+          - chademo
+          - gbt
+          - type2
+        battery_capacity_kwh:
+          type:
+          - number
+          - 'null'
+          exclusiveMinimum: 0
+          maximum: 1000
+        rated_range_km:
+          type:
+          - integer
+          - 'null'
+          exclusiveMinimum: 0
+          maximum: 2000
+        max_dc_kw:
+          type:
+          - number
+          - 'null'
+          exclusiveMinimum: 0
+          maximum: 1000
+        is_active:
+          type: boolean
+          description: false = ẩn khỏi danh sách chọn xe; xe đã thêm vẫn giữ
+        spec_source:
+          type: string
+          enum:
+          - manufacturer
+          - third_party
+          - estimate
+          - unverified
+        spec_source_url:
+          type:
+          - string
+          - 'null'
+          maxLength: 500
+          description: https; bắt buộc khi manufacturer / third_party
+        spec_source_note:
+          type:
+          - string
+          - 'null'
+          maxLength: 300
+        max_ac_kw:
+          type:
+          - number
+          - 'null'
+          exclusiveMinimum: 0
+          maximum: 1000
+
     VehicleModelPatch:
       type: object
       additionalProperties: false
       minProperties: 1
       properties:
-        brand: { type: string, minLength: 1, maxLength: 60 }
-        model_name: { type: string, minLength: 1, maxLength: 80 }
-        connector_type: { type: string, enum: [ccs2, chademo, gbt, type2] }
-        battery_capacity_kwh: { type: [number, 'null'], exclusiveMinimum: 0, maximum: 1000 }
-        rated_range_km: { type: [integer, 'null'], exclusiveMinimum: 0, maximum: 2000 }
-        max_dc_kw: { type: [number, 'null'], exclusiveMinimum: 0, maximum: 1000 }
-        is_active: { type: boolean, description: 'false = ẩn khỏi danh sách chọn xe; xe đã thêm vẫn giữ' }
-        spec_source: { type: string, enum: [manufacturer, third_party, estimate, unverified] }
-        spec_source_url: { type: [string, 'null'], maxLength: 500, description: 'https; bắt buộc khi manufacturer / third_party' }
-        spec_source_note: { type: [string, 'null'], maxLength: 300 }
+        brand:
+          type: string
+          minLength: 1
+          maxLength: 60
+        model_name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        connector_type:
+          type: string
+          enum:
+          - ccs2
+          - chademo
+          - gbt
+          - type2
+        battery_capacity_kwh:
+          type:
+          - number
+          - 'null'
+          exclusiveMinimum: 0
+          maximum: 1000
+        rated_range_km:
+          type:
+          - integer
+          - 'null'
+          exclusiveMinimum: 0
+          maximum: 2000
+        max_dc_kw:
+          type:
+          - number
+          - 'null'
+          exclusiveMinimum: 0
+          maximum: 1000
+        is_active:
+          type: boolean
+          description: false = ẩn khỏi danh sách chọn xe; xe đã thêm vẫn giữ
+        spec_source:
+          type: string
+          enum:
+          - manufacturer
+          - third_party
+          - estimate
+          - unverified
+        spec_source_url:
+          type:
+          - string
+          - 'null'
+          maxLength: 500
+          description: https; bắt buộc khi manufacturer / third_party
+        spec_source_note:
+          type:
+          - string
+          - 'null'
+          maxLength: 300
+        max_ac_kw:
+          type:
+          - number
+          - 'null'
+          exclusiveMinimum: 0
+          maximum: 1000
+
     AdminVehicleModel:
       type: object
-      required: [vehicle_model_id, brand, model_name, connector_type, battery_capacity_kwh, rated_range_km, max_dc_kw, max_ac_kw, is_active, spec_source, spec_source_url, spec_source_note, specs_updated_at, specs_updated_by_name, vehicles_in_use, spec_confidence]
+      required:
+      - vehicle_model_id
+      - brand
+      - model_name
+      - connector_type
+      - battery_capacity_kwh
+      - rated_range_km
+      - max_dc_kw
+      - max_ac_kw
+      - is_active
+      - spec_source
+      - spec_source_url
+      - spec_source_note
+      - specs_updated_at
+      - specs_updated_by_name
+      - vehicles_in_use
+      - spec_confidence
       properties:
-        vehicle_model_id: { $ref: '#/components/schemas/Id' }
-        brand: { type: string }
-        model_name: { type: string }
-        connector_type: { type: string, enum: [ccs2, chademo, gbt, type2] }
-        battery_capacity_kwh: { type: [number, 'null'] }
-        rated_range_km: { type: [integer, 'null'] }
-        max_dc_kw: { type: [number, 'null'] }
-        max_ac_kw: { type: [number, 'null'] }
-        is_active: { type: boolean }
-        spec_source: { type: string, enum: [manufacturer, third_party, estimate, unverified] }
-        spec_source_url: { type: [string, 'null'] }
-        spec_source_note: { type: [string, 'null'] }
-        specs_updated_at: { type: [string, 'null'], format: date-time }
-        specs_updated_by_name: { type: [string, 'null'] }
-        vehicles_in_use: { type: integer, minimum: 0 }
+        vehicle_model_id:
+          $ref: '#/components/schemas/Id'
+        brand:
+          type: string
+        model_name:
+          type: string
+        connector_type:
+          type: string
+          enum:
+          - ccs2
+          - chademo
+          - gbt
+          - type2
+        battery_capacity_kwh:
+          type:
+          - number
+          - 'null'
+        rated_range_km:
+          type:
+          - integer
+          - 'null'
+        max_dc_kw:
+          type:
+          - number
+          - 'null'
+        max_ac_kw:
+          type:
+          - number
+          - 'null'
+          exclusiveMinimum: 0
+          maximum: 1000
+        is_active:
+          type: boolean
+        spec_source:
+          type: string
+          enum:
+          - manufacturer
+          - third_party
+          - estimate
+          - unverified
+        spec_source_url:
+          type:
+          - string
+          - 'null'
+        spec_source_note:
+          type:
+          - string
+          - 'null'
+        specs_updated_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        specs_updated_by_name:
+          type:
+          - string
+          - 'null'
+        vehicles_in_use:
+          type: integer
+          minimum: 0
         spec_confidence:
           type: object
-          required: [level, reasons]
+          required:
+          - level
+          - reasons
           properties:
-            level: { type: string, enum: [high, medium, low] }
-            reasons: { type: array, items: { type: string } }
+            level:
+              type: string
+              enum:
+              - high
+              - medium
+              - low
+            reasons:
+              type: array
+              items:
+                type: string
+
     ConnectorOperationalStatus:
       type: string
       enum: [operative, suspended]
@@ -7553,13 +8257,22 @@ components:
       allOf:
         - $ref: '#/components/schemas/SessionListItem'
         - type: object
-          required: [site_id, site_name, corrected_vnd, cp_started_at, cp_stopped_at]
+          required:
+            [site_id, site_name, corrected_vnd, cp_started_at, cp_stopped_at, needs_action, not_assignable_reason]
           properties:
             site_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
             site_name: { type: [string, 'null'] }
             corrected_vnd: { type: integer, minimum: 0, description: 'Σ các lần sửa (session_correction)' }
             cp_started_at: { $ref: '#/components/schemas/Timestamp' }
             cp_stopped_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
+            needs_action:
+              description: T223. Như dòng danh sách Operator (`assign` / `resolve`; rỗng = không còn gì cần quyết).
+              type: array
+              items: { type: string, enum: [assign, resolve] }
+            not_assignable_reason:
+              description: T223. Như dòng danh sách Operator; khác null thì chỉ đóng được.
+              type: [string, 'null']
+              enum: [free_vend_not_billable, wallet_card_not_billable, null]
         - $ref: '#/components/schemas/SessionBreakdown'
       example:
         id: '812'
@@ -10032,8 +10745,121 @@ components:
       allOf:
         - $ref: '#/components/schemas/SessionListItem'
         - type: object
-          required: [site_id, site_name, corrected_vnd]
+          required: [site_id, site_name, corrected_vnd, needs_action, not_assignable_reason]
           properties:
+            needs_action:
+              description: >-
+                T223. Quyết định còn chờ: `assign` = phiên unattributed đã dừng, chưa gán / đóng
+                (hàng đợi unattributed); `resolve` = trạng thái review. Rỗng = không cần xử lý.
+              type: array
+              items: { type: string, enum: [assign, resolve] }
+            not_assignable_reason:
+              description: T223. Như hàng đợi unattributed; khác null thì chỉ đóng được (BR-P08).
+              type: [string, 'null']
+              enum: [free_vend_not_billable, wallet_card_not_billable, null]
             site_id: { type: [string, 'null'] }
             site_name: { type: [string, 'null'] }
             corrected_vnd: { type: integer }
+
+    VehicleModelMapping:
+      type: object
+      additionalProperties: false
+      required:
+      - connector_type
+      - current
+      - max_kw
+      properties:
+        connector_type:
+          type: string
+          enum:
+          - ccs2
+          - chademo
+          - gbt
+          - type2
+        current:
+          type: string
+          enum:
+          - ac
+          - dc
+        max_kw:
+          type:
+          - number
+          - 'null'
+          exclusiveMinimum: 0
+          maximum: 1000
+    VehicleModelCompatibleConnector:
+      type: object
+      properties:
+        site_id:
+          type: string
+        site_name:
+          type: string
+        charge_point_id:
+          type: string
+        display_code:
+          type: string
+        connector_id:
+          type: string
+        connector_type:
+          type: string
+        status:
+          type: string
+        connector_no:
+          type: integer
+        max_power_kw:
+          type:
+          - number
+          - 'null'
+        vehicle_max_kw:
+          type:
+          - number
+          - 'null'
+    VehicleModelRelatedVehicle:
+      type: object
+      properties:
+        vehicle_id:
+          type: string
+        driver_id:
+          type: string
+        plate_number:
+          type: string
+        is_default:
+          type: boolean
+        removed_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+    VehicleModelStats:
+      type: object
+      properties:
+        sessions_total:
+          type: integer
+        measured_sessions:
+          type: integer
+        average_kwh:
+          type:
+          - number
+          - 'null'
+        average_power_kw:
+          type:
+          - number
+          - 'null'
+    VehicleModelSpecEvent:
+      type: object
+      properties:
+        id:
+          type: string
+        field:
+          type: string
+        before_value: {}
+        after_value: {}
+        source:
+          type: object
+        actor_id:
+          type:
+          - string
+          - 'null'
+        occurred_at:
+          type: string
+          format: date-time

@@ -5,7 +5,7 @@
 CSV — T108) · **sửa 20/11/2026** (T108a: 4 route doanh thu đã chạy, `unsettled`, K2 / K3 / K6, §4)
 **Task:** T98 — hợp đồng API Operator/Admin, cần có trước T97 (Nghĩa nối dashboard) và T108 (màn hình doanh thu)
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2) — hợp đồng; route theo cột "Người làm" ở §3
-**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.3.0)
+**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.24.0)
 **Mẫu theo:** [`DRIVER-API-HOP-DONG.md`](DRIVER-API-HOP-DONG.md) và [`driver-api.openapi.yaml`](driver-api.openapi.yaml)
 — cùng quy ước JSON, lỗi, id chuỗi, phân trang.
 **Trạng thái trên `main` 9c90f34:** đăng nhập và RolesGuard **đã chạy** (FE-01a #118,
@@ -666,7 +666,7 @@ nguồn đó (migration 0037, `docs/NHAT-KY-MIGRATION-0037.md`). Màn dashboard 
 
 | Endpoint | Role | Trạng thái | Ghi chú |
 |---|---|---|---|
-| `GET /admin/v1/vehicle-models` | admin | **done** QA-24 · `admin-vehicle-models.ts` | trả `{items: AdminVehicleModel[]}`, gồm cả mẫu đã ẩn, mẫu đang hiện xếp trước. Mỗi dòng có `vehicles_in_use`, `spec_confidence` và người/thời điểm sửa gần nhất. Không nhận query |
+| `GET /admin/v1/vehicle-models` | admin | **done** QA-24 · `admin-vehicle-models.ts` | trả `{items,total,page,page_size}`, gồm cả mẫu đã ẩn, mẫu đang hiện xếp trước. Mỗi dòng có `vehicles_in_use`, `spec_confidence` và người/thời điểm sửa gần nhất. T229: nhận `q,brand,is_active,connector_type,page,page_size` |
 | `POST /admin/v1/vehicle-models` | admin | **done** QA-24 | xem body và lỗi bên dưới |
 | `PATCH /admin/v1/vehicle-models/{id}` | admin | **done** QA-24 | sửa bất kỳ tập con nào của các trường; `{}` → 400; id không có → 404 `vehicle_model_not_found` |
 
@@ -675,7 +675,7 @@ Các trường tuỳ chọn:
 
 - `battery_capacity_kwh`: (0, 1000];
 - `rated_range_km`: số nguyên trong (0, 2000];
-- `max_dc_kw`: (0, 1000];
+- `max_dc_kw`, `max_ac_kw`: (0, 1000] hoặc null;
 - `is_active`;
 - `spec_source_url`: https, tối đa 500 ký tự;
 - `spec_source_note`: tối đa 300 ký tự.
@@ -1588,6 +1588,11 @@ then ID descending, with status/payment_mode/charge_point_id/connector_id/from/t
 Default page_size 50, maximum 100, page 1–100000; totals are not capped at 500.
 Explicit `queue=unattributed|review` preserves the existing decision projection, 500-row ceiling,
 and accepts only queue/page/page_size (combining general filters with queue is 400).
+T223 (03/12/2026): each general row also has `needs_action` (`assign` = the unattributed queue rule,
+`resolve` = `review`; empty = nothing to decide) and `not_assignable_reason` (as in the queue), and
+`needs_action=true` keeps only those rows (any other value → 400). `GET /operator/v1/sessions/{id}`
+returns the same two fields, so the session page shows only the decisions still open. The dashboard shows one
+"Phiên sạc" table with these labels and actions; `/operator/session-queue` redirects to it.
 Admin: q/status/site_id/charge_point_id/connector_id/driver_id/payment_mode/from/to/page/page_size;
 page_size defaults/maxes at 50 and page max is 10000. No operator_id filter.
 
@@ -1624,3 +1629,15 @@ Phạm vi: người thực hiện lấy từ token. Operator gọi trạm khác 
 `site_not_found` (kể cả khi bộ lọc hoặc các trường JSON sai); Admin gọi trạm không có → 404. Sai role → 403, không token → 401.
 `GET /operator/v1/sites` trả thêm `status`. Test: `apps/csms/test/t224-site-status.integration.test.ts`,
 `src/operator-api/site-status.spec.ts`, `test/migration-0047.integration.test.ts`.
+
+## T229 — Dòng xe, mapping và lịch sử (OpenAPI 0.24.0)
+
+Admin đọc `/api/admin/v1/vehicle-models/{id}`. Danh sách thêm `q,brand,is_active,connector_type,page,page_size`, trả `items,total,page,page_size`.
+Các collection `/connector-types`, `/compatible-sites`, `/vehicles`, `/spec-events` có filter và paging (20 mặc định, tối đa 100).
+`from` bao gồm, `to` không bao gồm; RFC3339 có múi giờ. Query lạ/trùng bị 400.
+Mapping: POST collection; PATCH/DELETE `/{connector_type}/{current}`. Type 2 là AC, còn lại DC. `max_kw` nullable; số dương không quá 1000 và không vượt giới hạn model đã biết. Trùng khóa 409; vượt công suất 422; thiếu model/mapping 404. DELETE không cần body.
+Import nhận `connector_mappings` (mảng JSON); bỏ cột giữ mapping cũ, `[]` xóa mapping. Dry-run không ghi; batch lỗi không ghi dòng nào. CSV/Excel dùng JSON trong ô mapping.
+Ẩn mẫu xe chỉ chặn thêm mới; xe tài xế đã thêm vẫn sạc được.
+Trạm tương thích dùng T220: site active, trụ in_service, cổng operative và đúng loại súng/dòng điện. Không bảo đảm cổng đang trống. Xe đang dùng trả ID, biển số, mặc định/ngày gỡ; không mở rộng email/số điện thoại. Che dữ liệu theo T236 khi task đó hoàn tất.
+Thống kê lọc theo giờ bắt đầu phiên: kWh trung bình trên mẫu có công tơ và thời lượng hợp lệ; công suất = tổng kWh / tổng giờ, không phải công suất tức thời. Thiếu mẫu trả null.
+Migration 0048 thêm lịch sử append-only; thay đổi và event cùng transaction, no-op không tạo event. Không dựng lại lịch sử trước migration.
