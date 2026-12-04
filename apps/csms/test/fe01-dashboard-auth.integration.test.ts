@@ -17,6 +17,7 @@ import { createDb, type Db } from '../src/db/db.module.js';
 import { ConnectionRegistry } from '../src/ocpp-gateway/connection-registry.js';
 import { createOperatorApiListener } from '../src/operator-api/operator-api.http.js';
 import { hashChargePointPassword } from '../src/stations/charge-point-credential.js';
+import { assignStaffSites } from './helpers/staff-sites.js';
 import { resetAndMigrate } from './helpers/apply-migrations.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
@@ -131,6 +132,8 @@ describeDb('FE-01a dashboard login and RolesGuard (F-13, ADR-0018)', () => {
           key === 'tech' ? 'technician' : 'manager',
         ]);
     }
+    // T209 (BR-P58): every Operator account needs its one site.
+    await assignStaffSites(db.$client);
     const config: CsmsConfig = {
       ...loadConfig({ DATABASE_URL }),
       consolePort: 0,

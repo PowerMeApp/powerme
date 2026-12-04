@@ -101,8 +101,8 @@ describeDb('QA-24 vehicle model specs and confidence', () => {
     // Mẫu xe "seed": có trước 0037 → nguồn mặc định unverified.
     ids['seeded'] = (
       await q(
-        `INSERT INTO vehicle_models(brand,model_name,connector_type,battery_capacity_kwh,rated_range_km,max_dc_kw,is_vinfast)
-         VALUES('VinFast','VF 8 Plus','ccs2',87.7,457,150,true) RETURNING id::text AS id`,
+        `INSERT INTO vehicle_models(brand,model_name,connector_type,battery_capacity_kwh,rated_range_km,max_dc_kw)
+         VALUES('VinFast','VF 8 Plus','ccs2',87.7,457,150) RETURNING id::text AS id`,
       )
     )[0].id;
     ids['vehicle'] = (

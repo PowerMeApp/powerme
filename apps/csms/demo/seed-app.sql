@@ -25,7 +25,6 @@
 --     DEMO_CHARGE_POINT_PASSWORD) và dịch vụ `demo-station` của infra/staging chạy trụ kịch bản `app`
 --     với serial này, nên app thấy trụ online và bấm sạc thử được. Không có dịch vụ đó (local, test)
 --     thì nó cũng mất kết nối như các trụ khác.
---   * VinFast-only là cờ của SITE (sites.vinfast_only, BR-P03), không phải của trụ.
 --   * Toạ độ là vị trí gần đúng của các địa danh có thật; tên trạm, địa chỉ, công suất là GIẢ.
 --     Thông số mẫu xe lấy gần đúng từ công bố của hãng — đủ cho smart search, không dùng làm số liệu.
 --   * Không thẻ ví / station_wallet (đang bị bỏ ở PR #110). Không thẻ RFID: app bắt đầu bằng QR/súng.
@@ -33,22 +32,22 @@
 BEGIN;
 
 -- Trạm (site) quanh TP.HCM ---------------------------------------------------------------
-INSERT INTO sites (site_code, operator_id, site_name, vinfast_only, address, latitude, longitude)
-SELECT v.code, o.id, v.name, v.vinfast_only, v.address, v.lat, v.lng
+INSERT INTO sites (site_code, operator_id, site_name, address, latitude, longitude)
+SELECT v.code, o.id, v.name, v.address, v.lat, v.lng
 FROM operators o
 CROSS JOIN (VALUES
-  ('HCM-APP-Q1-01',  'PowerMe Ben Thanh',           false, 'Le Loi, Phuong Ben Thanh, Quan 1, TP.HCM',          10.772500, 106.698000),
-  ('HCM-APP-Q3-01',  'PowerMe Ho Con Rua',          false, 'Vo Van Tan, Phuong Vo Thi Sau, Quan 3, TP.HCM',     10.782700, 106.695900),
-  ('HCM-APP-Q10-01', 'PowerMe Van Hanh Mall',       false, 'Su Van Hanh, Phuong 12, Quan 10, TP.HCM',           10.770600, 106.669400),
-  ('HCM-APP-PN-01',  'PowerMe Phan Xich Long',      false, 'Phan Xich Long, Phuong 2, Phu Nhuan, TP.HCM',       10.800600, 106.689800),
-  ('HCM-APP-BT-01',  'PowerMe Landmark 81',         false, 'Dien Bien Phu, Phuong 22, Binh Thanh, TP.HCM',      10.795000, 106.721900),
-  ('HCM-APP-TD-01',  'PowerMe Thao Dien',           false, 'Xuan Thuy, Phuong Thao Dien, TP Thu Duc, TP.HCM',   10.803400, 106.733600),
-  ('HCM-APP-Q7-01',  'VinFast Crescent Mall',       true,  'Ton Dat Tien, Phuong Tan Phu, Quan 7, TP.HCM',      10.729300, 106.718900),
-  ('HCM-APP-TD-02',  'VinFast Vinhomes Grand Park', true,  'Nguyen Xien, Phuong Long Binh, TP Thu Duc, TP.HCM', 10.842900, 106.838200),
-  ('HCM-APP-TB-01',  'VinFast Cong Hoa',            true,  'Cong Hoa, Phuong 4, Tan Binh, TP.HCM',              10.801200, 106.652700),
-  ('HCM-APP-TD-03',  'PowerMe Nha Van hoa Sinh vien', false, 'Khu do thi DHQG-HCM, Phuong Dong Hoa, Di An, Binh Duong', 10.875200, 106.800900),
-  ('HCM-APP-TD-04',  'PowerMe Metro Lang Dai hoc',  false, 'Ga Dai hoc Quoc gia (metro so 1), Xa lo Ha Noi, TP Thu Duc, TP.HCM', 10.866000, 106.801000)
-) AS v(code, name, vinfast_only, address, lat, lng)
+  ('HCM-APP-Q1-01',  'PowerMe Ben Thanh', 'Le Loi, Phuong Ben Thanh, Quan 1, TP.HCM',          10.772500, 106.698000),
+  ('HCM-APP-Q3-01',  'PowerMe Ho Con Rua', 'Vo Van Tan, Phuong Vo Thi Sau, Quan 3, TP.HCM',     10.782700, 106.695900),
+  ('HCM-APP-Q10-01', 'PowerMe Van Hanh Mall', 'Su Van Hanh, Phuong 12, Quan 10, TP.HCM',           10.770600, 106.669400),
+  ('HCM-APP-PN-01',  'PowerMe Phan Xich Long', 'Phan Xich Long, Phuong 2, Phu Nhuan, TP.HCM',       10.800600, 106.689800),
+  ('HCM-APP-BT-01',  'PowerMe Landmark 81', 'Dien Bien Phu, Phuong 22, Binh Thanh, TP.HCM',      10.795000, 106.721900),
+  ('HCM-APP-TD-01',  'PowerMe Thao Dien', 'Xuan Thuy, Phuong Thao Dien, TP Thu Duc, TP.HCM',   10.803400, 106.733600),
+  ('HCM-APP-Q7-01',  'VinFast Crescent Mall', 'Ton Dat Tien, Phuong Tan Phu, Quan 7, TP.HCM',      10.729300, 106.718900),
+  ('HCM-APP-TD-02',  'VinFast Vinhomes Grand Park', 'Nguyen Xien, Phuong Long Binh, TP Thu Duc, TP.HCM', 10.842900, 106.838200),
+  ('HCM-APP-TB-01',  'VinFast Cong Hoa', 'Cong Hoa, Phuong 4, Tan Binh, TP.HCM',              10.801200, 106.652700),
+  ('HCM-APP-TD-03',  'PowerMe Nha Van hoa Sinh vien', 'Khu do thi DHQG-HCM, Phuong Dong Hoa, Di An, Binh Duong', 10.875200, 106.800900),
+  ('HCM-APP-TD-04',  'PowerMe Metro Lang Dai hoc', 'Ga Dai hoc Quoc gia (metro so 1), Xa lo Ha Noi, TP Thu Duc, TP.HCM', 10.866000, 106.801000)
+) AS v(code, name, address, lat, lng)
 WHERE o.tax_code = '0312345678'
 ON CONFLICT ON CONSTRAINT sites_site_code_key DO NOTHING;
 
@@ -60,8 +59,8 @@ ON CONFLICT ON CONSTRAINT sites_site_code_key DO NOTHING;
 --   Chưa có chức năng gỡ trụ, nên mỗi lần diễn tập trên staging "dùng hết" một trạm: ĐH FPT TP.HCM
 --   để dành cho buổi hội đồng; Đà Nẵng và Cần Thơ cho các lần diễn tập. Không có trụ / súng nào ở đây.
 --   Mã site mở đầu bằng tỉnh (HCM/DN/CT) vì mã in trên trụ lấy tỉnh từ đó (PM-<model>-<tỉnh>-<nnnn>).
-INSERT INTO sites (site_code, operator_id, site_name, vinfast_only, address, latitude, longitude)
-SELECT v.code, o.id, v.name, false, v.address, v.lat, v.lng
+INSERT INTO sites (site_code, operator_id, site_name, address, latitude, longitude)
+SELECT v.code, o.id, v.name, v.address, v.lat, v.lng
 FROM operators o
 CROSS JOIN (VALUES
   ('HCM-ONB-FPT-01', 'PowerMe Dai hoc FPT TP.HCM', 'Lo E2a-7, Duong D1, Khu Cong nghe cao, Phuong Long Thanh My, TP Thu Duc, TP.HCM', 10.841100, 106.809800),
@@ -132,20 +131,31 @@ ON CONFLICT ON CONSTRAINT connectors_charge_point_id_connector_no_key DO NOTHING
 
 -- Mẫu xe (thông số gần đúng; NULL max_dc_kw = xe chỉ sạc AC) ---------------------------------
 INSERT INTO vehicle_models (
-  brand, model_name, connector_type, battery_capacity_kwh, rated_range_km, max_dc_kw, is_vinfast
+  brand, model_name, connector_type, battery_capacity_kwh, rated_range_km, max_dc_kw
 )
-SELECT v.brand, v.model, v.kind::connector_type, v.kwh, v.km, v.dc_kw, v.vinfast
+SELECT v.brand, v.model, v.kind::connector_type, v.kwh, v.km, v.dc_kw
 FROM (VALUES
-  ('VinFast', 'VF 3',          'ccs2',    18.64, 210,  30::numeric, true),
-  ('VinFast', 'VF 5 Plus',     'ccs2',    37.23, 326,  50::numeric, true),
-  ('VinFast', 'VF e34',        'ccs2',    41.90, 318,  60::numeric, true),
-  ('VinFast', 'VF 8 Plus',     'ccs2',    87.70, 457, 150::numeric, true),
-  ('Hyundai', 'Ioniq 5',       'ccs2',    72.60, 451, 220::numeric, false),
-  ('BYD',     'Atto 3',        'ccs2',    60.48, 410,  88::numeric, false),
-  ('Nissan',  'Leaf',          'chademo', 40.00, 270,  50::numeric, false),
-  ('Wuling',  'HongGuang MiniEV', 'type2', 14.50, 170, NULL::numeric, false)
-) AS v(brand, model, kind, kwh, km, dc_kw, vinfast)
+  ('VinFast', 'VF 3',          'ccs2',    18.64, 210,  30::numeric),
+  ('VinFast', 'VF 5 Plus',     'ccs2',    37.23, 326,  50::numeric),
+  ('VinFast', 'VF e34',        'ccs2',    41.90, 318,  60::numeric),
+  ('VinFast', 'VF 8 Plus',     'ccs2',    87.70, 457, 150::numeric),
+  ('Hyundai', 'Ioniq 5',       'ccs2',    72.60, 451, 220::numeric),
+  ('BYD',     'Atto 3',        'ccs2',    60.48, 410,  88::numeric),
+  ('Nissan',  'Leaf',          'chademo', 40.00, 270,  50::numeric),
+  ('Wuling',  'HongGuang MiniEV', 'type2', 14.50, 170, NULL::numeric)
+) AS v(brand, model, kind, kwh, km, dc_kw)
 ON CONFLICT ON CONSTRAINT vehicle_models_brand_model_name_key DO NOTHING;
+
+-- Demo Leaf có cả CHAdeMO DC và Type 2 AC. Còn hỗ trợ test seed ở migration cũ.
+DO $seed$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = current_schema() AND table_name = 'vehicle_models'
+               AND column_name = 'max_ac_kw') THEN
+    UPDATE vehicle_models SET max_ac_kw = 6.6
+      WHERE brand = 'Nissan' AND model_name = 'Leaf' AND max_ac_kw IS NULL;
+  END IF;
+END $seed$;
 
 -- Ảnh mẫu xe (BE-38, migration 0022): ảnh trên Wikimedia Commons, giấy phép CC BY-SA 4.0, kèm dòng
 -- ghi công phải hiện cạnh ảnh. `Special:FilePath/<tên file>?width=640` chuyển hướng tới ảnh thu nhỏ.
@@ -300,6 +310,35 @@ JOIN users u ON u.id = la.driver_id
 WHERE u.email = 'app.ds03@powerme.test'
   AND NOT EXISTS (SELECT 1 FROM loyalty_transactions lt WHERE lt.loyalty_account_id = la.id)
 ON CONFLICT ON CONSTRAINT loyalty_transactions_account_entry_no_key DO NOTHING;
+
+-- T209 (BR-P58, migration 0040): one Operator account per site, so the WF-05 rehearsal (QA-15:
+-- onboard a charge point into the empty site HCM-ONB-FPT-01) needs its own account. Same operator
+-- as staff.demo; no password here (public repo): scripts/seed-demo.mjs sets DEMO_STAFF_PASSWORD.
+INSERT INTO users (email, full_name, role, account_status)
+VALUES ('staff.onboard.demo@powerme.test', 'Staff Onboard Demo', 'operator_staff', 'active')
+ON CONFLICT ON CONSTRAINT users_email_key DO NOTHING;
+
+INSERT INTO operator_staff (user_id, operator_id, staff_role)
+SELECT u.id, o.id, 'manager'
+FROM users u CROSS JOIN operators o
+WHERE u.email = 'staff.onboard.demo@powerme.test' AND o.tax_code = '0312345678'
+ON CONFLICT (user_id) DO NOTHING;
+
+DO $seed$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = current_schema() AND table_name = 'operator_staff'
+               AND column_name = 'site_id') THEN
+    EXECUTE $sql$
+UPDATE operator_staff os SET site_id = s.id
+FROM users u, sites s
+WHERE u.id = os.user_id AND u.email = 'staff.onboard.demo@powerme.test'
+  AND s.site_code = 'HCM-ONB-FPT-01' AND os.site_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM operator_staff o2 WHERE o2.site_id = s.id);
+    $sql$;
+  END IF;
+END
+$seed$;
 
 UPDATE loyalty_accounts la
 SET points_balance = 600, updated_at = now()

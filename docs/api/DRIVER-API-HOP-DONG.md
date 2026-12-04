@@ -37,6 +37,9 @@ file_available}`, chỉ ở GET {id}); thêm `POST /billing/top-ups/{id}/invoice
 `GET /billing/e-invoices/file?t=…` (trình duyệt mở, không JWT) — xem §2, §7 và §14 bước 7.
 **T162 (29/11/2026, OpenAPI 0.23.0, WP5 — Khang):** đóng tài khoản (UC-ACC-02, WF-02 D6):
 `GET /me/account/close-preview`, `POST /me/account/close {waive_balance?}` — xem §6 (cuối) và §7.
+**T221 (03/12/2026, OpenAPI 0.29.0, WP5 — Khang):** `GET /sessions/{id}/statement` trả thêm phân rã
+khung giờ (`segments[]`), `gross_vnd`, `rounding_vnd`, `credit_capped_vnd`, các lần sửa tiền, chuỗi số đo
+và thông tin phiên; trường cũ giữ nguyên — xem §12a.
 
 **T148 sync main (25/11/2026, chuẩn bị PR; chưa staging):** quyết toán RFID online có chủ và
 `csms_billed` dùng chung ledger/loyalty sau đối soát; không cần intent/xe mặc định.
@@ -419,6 +422,59 @@ available dương. Không biến chi phí chưa biết thành tiền giữ. [RFI
 
 Id của tài xế khác, key của tài xế khác và id không tồn tại đều trả 404 `not_found` như nhau.
 
+### 12a. T221 — bảng kê có phân rã khung giờ (OpenAPI 0.29.0)
+
+`GET /sessions/{id}/statement` giữ mọi trường cũ và điều kiện cũ (chưa quyết toán hoặc phiên của tài
+xế khác → 404). Mọi số đọc từ dữ liệu đã chốt lúc quyết toán (`session_tariff_segments`,
+`charging_statements`), **không tính lại giá**: sửa biểu giá sau đó không đổi bảng kê.
+
+| Trường | Ý nghĩa / nguồn |
+|---|---|
+| `started_at`, `stopped_at` | giờ CSMS nhận start / stop (như `GET /sessions`) |
+| `stop_reason` | lý do dừng trụ báo (OCPP), có thể `null` |
+| `site {id, name}`, `charge_point_display_code`, `connector_no` | trạm, mã in trên trụ, số súng |
+| `vehicle {id, label}` | xe của phiên; `label` = biển số (cùng nguồn `vehicle_label` của `GET /sessions`); phiên không gắn xe (RFID) → `null` |
+| `segments[] {label, from, to, energy_wh, price_per_kwh_vnd, amount_vnd}` | một dòng mỗi phần phiên nằm trong một khung giá, sắp theo `from`; `label` = `off_peak` / `normal` / `peak` (app tự dịch); phiên qua nửa đêm có hai dòng cùng `label` |
+| `gross_vnd` | tiền cả phiên làm tròn **một lần** trên tổng (BR-P45), trước khi giới hạn theo credit |
+| `rounding_vnd` | `gross_vnd − Σ segments[].amount_vnd`; có thể âm, độ lớn không quá số dòng |
+| `credit_capped_vnd` | `gross_vnd − amount_vnd`: phần không trừ vì khoản giữ / số dư khả dụng không đủ lúc quyết toán; phiên thường = 0 |
+| `adjustments[] {id, amount_vnd, created_at}` | các lần Admin sửa tiền phiên (T151, `session_correction`, số dương = trả lại); không đổi các số ở trên. Không có ghi chú của Admin (nội bộ, Admin xem ở chi tiết phiên; lịch sử credit cũng không trả) |
+| `pricing_note` | một câu cho tài xế khi cả phiên tính theo một khung vì đồng hồ trụ không tin được; còn lại `null` |
+| `meter_values[] {at, wh}` | số công tơ tích luỹ của phiên (Wh, số nguyên) theo giờ đã dùng để tính giá, tối đa 200 điểm lấy mẫu đều, giữ điểm đầu và cuối; chỉ để vẽ biểu đồ |
+
+`segments[].amount_vnd` = điện × giá của chính dòng, **làm tròn riêng từng dòng**
+(`round_half_up(exact_amount_milli_vnd / 1000)`). Dòng quyết toán trước khi có cột
+`exact_amount_milli_vnd` dùng `amount_vnd` đã lưu của dòng.
+
+Bất biến: `Σ segments[].amount_vnd + rounding_vnd − credit_capped_vnd = amount_vnd` (số đã trừ).
+
+```json
+{
+  "session_id": "812", "driver_id": "41", "energy_wh": 2000, "amount_vnd": 8400,
+  "earned_points": 8, "debit_id": "5120", "loyalty_entry_id": "733",
+  "created_at": "2026-12-03T05:31:02.114Z",
+  "started_at": "2026-12-03T04:30:00.000Z", "stopped_at": "2026-12-03T05:30:00.000Z",
+  "stop_reason": "Remote",
+  "site": { "id": "3", "name": "Trạm Quận 7" },
+  "charge_point_display_code": "Q7-01", "connector_no": 1,
+  "vehicle": { "id": "17", "label": "51K-123.45" },
+  "segments": [
+    { "label": "normal", "from": "2026-12-03T04:30:00.000Z", "to": "2026-12-03T05:00:00.000Z",
+      "energy_wh": 800, "price_per_kwh_vnd": 3000, "amount_vnd": 2400 },
+    { "label": "peak", "from": "2026-12-03T05:00:00.000Z", "to": "2026-12-03T05:30:00.000Z",
+      "energy_wh": 1200, "price_per_kwh_vnd": 5000, "amount_vnd": 6000 }
+  ],
+  "gross_vnd": 8400, "rounding_vnd": 0, "credit_capped_vnd": 0,
+  "adjustments": [],
+  "pricing_note": null,
+  "meter_values": [
+    { "at": "2026-12-03T04:30:00.000Z", "wh": 1000 },
+    { "at": "2026-12-03T05:00:00.000Z", "wh": 1800 },
+    { "at": "2026-12-03T05:30:00.000Z", "wh": 3000 }
+  ]
+}
+```
+
 ## 13. BE-34 — quản lý xe (cho Sơn, màn hình 13 Profile & Vehicles)
 
 Bốn route, cùng đảm bảo chung như các route khác: `Authorization: Bearer`, id là **chuỗi**, lỗi
@@ -427,7 +483,7 @@ lạ → 400 `invalid_input`. Phần tử xe trả về **cùng hình dạng** p
 
 | Route | Body | Thành công | Lỗi |
 |---|---|---|---|
-| `GET /vehicle-models` | — | 200 `{items: [{vehicle_model_id, brand, model_name, connector_type, is_vinfast, battery_capacity_kwh, rated_range_km, max_dc_kw, image_url, image_credit}]}` sắp theo hãng, tên mẫu | — |
+| `GET /vehicle-models` | — | 200 `{items: [{vehicle_model_id, brand, model_name, connector_type, max_ac_kw, battery_capacity_kwh, rated_range_km, max_dc_kw, image_url, image_credit}]}` sắp theo hãng, tên mẫu | — |
 | `POST /vehicles` | `{plate_number, vehicle_model_id, is_default?}` | 201 + xe vừa thêm | 400 `invalid_input`, `invalid_plate_number`, `unknown_vehicle_model`; 409 `plate_taken` |
 | `PATCH /vehicles/{id}` | đúng `{"is_default": true}` | 200 + xe | 400 `invalid_input`; 404 `not_found` |
 | `DELETE /vehicles/{id}` | — | 204 (không body) | 404 `not_found`; 409 `vehicle_in_use` |
@@ -439,7 +495,7 @@ Content-Type: application/json
 
 {"plate_number": "51k-901.01", "vehicle_model_id": "4", "is_default": true}
 → 201 {"vehicle_id":"6","plate_number":"51K-901.01","is_default":true,"vehicle_model_id":"4",
-       "brand":"VinFast","model_name":"VF 8 Plus","connector_type":"ccs2","is_vinfast":true,
+       "brand":"VinFast","model_name":"VF 8 Plus","connector_type":"ccs2","max_ac_kw":null,
        "battery_capacity_kwh":87.7,"rated_range_km":457,"max_dc_kw":150,
        "image_url":"https://commons.wikimedia.org/wiki/Special:FilePath/VinFast_VF_8_DSC_8474.jpg?width=640",
        "image_credit":"Alexander Migl / Wikimedia Commons, CC BY-SA 4.0"}
@@ -598,13 +654,13 @@ Luật (WF-04-PLAN Q75–Q81, 11/11/2026):
 Supersedes the suggestion target80/brief-road/range-reserve policy only; active-session time-left bulk80 remains unchanged (ADR-0023).
 `sort=smart` accepts optional finite `soc_percent` 0..100 inclusive. Optional finite `target_soc_percent` has no default, requires current SoC and must satisfy current SoC < target <= 100; absent current SoC ignores the target for old APK compatibility; with current SoC, target <= current is invalid_search. Current SoC 80..100 without target remains valid. The erroneous uncommitted desired_energy_kwh input is retired and rejected. SoC alone ranks drive + arrival wait; an explicit target adds supported charging duration. Neither input means road_nearest. Target 80 is only an explicit user choice.
 
-Filter ownership, connector type, existing VinFast policy, operational/fresh state, faults and lifecycle first. For both suggestion modes select at most six coordinate-bearing candidates by straight-line distance/numeric ID before routing and pagination; retain explicit radius only, no SoC-derived radius or implicit expansion. Existing DB release, bounded concurrency/cache/quota/deadline/cancellation guards remain. Each successful real Vietmap route independently calculates arrival, wait and charging. Missing routes are excluded, never replaced with aerial distance or zero wait. route_coverage reports candidates/succeeded/unavailable/partial before reach filtering and pagination. Any valid route sets ranking_source=vietmap_route; all routes unavailable returns items=[] and provider_unavailable. Valid routes that are all unreachable return an empty list without a provider error. `total` counts the bounded post-feasibility candidates.
+Filter ownership, connector type, operational/fresh state, faults and lifecycle first. For both suggestion modes select at most six coordinate-bearing candidates by straight-line distance/numeric ID before routing and pagination; retain explicit radius only, no SoC-derived radius or implicit expansion. Existing DB release, bounded concurrency/cache/quota/deadline/cancellation guards remain. Each successful real Vietmap route independently calculates arrival, wait and charging. Missing routes are excluded, never replaced with aerial distance or zero wait. route_coverage reports candidates/succeeded/unavailable/partial before reach filtering and pagination. Any valid route sets ranking_source=vietmap_route; all routes unavailable returns items=[] and provider_unavailable. Valid routes that are all unreachable return an empty list without a provider error. `total` counts the bounded post-feasibility candidates.
 
 Catalog capacity is nominal, not verified usable. Low-confidence baseline: consumption = catalog capacity / (rated range × range_factor); default range_factor=.75 once. Road energy = actual road km × baseline consumption; arrival SoC = current SoC − road energy / nominal capacity ×100. Missing/invalid capacity, range or route means unknown, never a default battery/zero consumption. Provenance is catalog_nominal_proxy/catalog_capacity_range_conservative, quality=uncalibrated. No measured/manufacturer accuracy claim. No separate road_factor, reserve_km, traffic or accessory energy multiplier is applied. Legacy config keys remain accepted for compatibility but do not drive forecasts. Configurable SMART_SEARCH_ARRIVAL_OK_SOC=10 and SMART_SEARCH_ARRIVAL_TIGHT_SOC=5 define >=10 ok, >=5 tight, >0 risky, <=0 unreachable; classify unrounded. These are uncalibrated policy thresholds, not an optimal Vietnam policy. Unreachable is excluded. Order reach first, then known total before incomplete duration, total, congestion only with batch-wide coverage, distance, numeric ID. Unknown is its own class, never zero.
 
 For each actual Vietmap route, battery need = nominal capacity * (target - arrival SoC) / 100; metered need = battery need / configured charge_efficiency (.85 policy assumption). est_energy_kwh is this computed metered need, never the target input. Duration = metered need / min(known vehicle max DC kW, connector kW or pillar fallback) * 60. Upper cost uses computed metered need and the canonical tariff maximum. Missing arrival/capacity means null energy/cost/duration; missing power means null duration. Target >80 is accepted, with null duration/total and taper_model_unavailable; no invented full curve. No target means null energy/cost/charge duration, with drive+wait ranking. Rank/classify unrounded. Voltage compatibility remains unknown.
 
-Mobile shows a collapsed optional Muốn sạc tới (%) / Target battery (%) field, initially blank. Current SoC is optional 0..100. Target requires current SoC, must exceed it and be <=100; validation explains this. Display the requested target even when energy is unknown. Editing either field invalidates results; auth/vehicle/origin/request guards remain. No VinFast override control is shown. Target is forecast intent only: no provider/router/lookup/charging-form prefill, stop mode or automatic limit. All four charging modes remain independently selected and validated.
+Mobile shows a collapsed optional Muốn sạc tới (%) / Target battery (%) field, initially blank. Current SoC is optional 0..100. Target requires current SoC, must exceed it and be <=100; validation explains this. Display the requested target even when energy is unknown. Editing either field invalidates results; auth/vehicle/origin/request guards remain. Target is forecast intent only: no provider/router/lookup/charging-form prefill, stop mode or automatic limit. All four charging modes remain independently selected and validated.
 
 Existing provider ranking budgets: 24/30 per driver, 108/120 global per minute; concurrency admission 3/4, two route workers, four-second batch deadline, two-minute cache. Cache/coalesced hits do not spend calls. Selected routes retain reserved budget. No new provider call or database mutation in local tests.
 
@@ -613,7 +669,7 @@ Existing provider ranking budgets: 24/30 per driver, 108/120 global per minute; 
 Vẫn `sort=smart`, bỏ soc_percent; chỉ để trống được Flutter gửi như vậy; 80..100 vẫn gửi SoC. Response mới tách
 selection_mode=smart/road_nearest khỏi ranking_source. No-SoC không còn dùng brief list như nearest.
 
-Candidate policy `nearest_six_by_straight_line`: giữ ownership/compatibility/VinFast/text/status/fault/lifecycle
+Candidate policy `nearest_six_by_straight_line`: giữ ownership/compatibility/text/status/fault/lifecycle
 filters và radius_km nếu nhập; lấy tối đa 6 trạm có tọa độ + ít nhất một súng online fresh available/in_use/
 freeing_soon, theo Haversine rồi numeric site ID, trước pagination. Không có SoC/radius thì không có bán kính
 suy diễn: shortlist có thể lấy từ toàn bộ DB matching. Đây không phải bảo đảm 3 trạm gần nhất toàn mạng.
@@ -753,7 +809,7 @@ không port source; attribution bằng URL/commit/license trên, không phát si
 ## 18. BE-50 — giá trước khi sạc (cho Sơn, Screen 5 và Screen 8)
 
 OpenAPI 0.18.0. Mỗi item của `GET /stations` và response `GET /connectors/by-code/{code}/{no}` có thêm
-trường `tariff` (schema `DriverTariffPreview`): biểu giá **hôm nay** của operator sở hữu trạm. Không có
+trường `tariff` (schema `DriverTariffPreview`): biểu giá **hôm nay** của trạm. CSMS ưu tiên giá riêng đang hiệu lực và dùng giá chung của operator khi trạm chưa có giá riêng. Không có
 route mới; client cũ bỏ qua trường lạ nên không vỡ.
 
 ```json
@@ -926,8 +982,9 @@ Nếu có `spec_source_url`, màn chọn xe có thể hiện link "Nguồn".
 **Dữ liệu sau deploy.** Mọi mẫu có sẵn đều ở `unverified` (mức thấp) cho tới khi Admin điền nguồn ở màn
 "Mẫu xe" trên dashboard. Migration không tự gán nguồn cho dữ liệu seed.
 
-**Trạm chỉ dành cho VinFast.** Staging đã ẩn 3 trạm loại này (30/11), nên nút "Hiện thêm trạm VinFast" trên
-app không còn tác dụng và có thể bỏ.
+**T220 — Hiệu lực và tương thích.** Tìm trạm, tra theo mã súng và tìm tuyến dùng mapping dòng xe–đầu nối theo AC/DC. Trạm tạm ngừng và trụ ngoài vận hành bị ẩn. Súng tạm ngừng vẫn hiện trong tìm kiếm thông thường và tra mã với `suspended: true`; bắt đầu sạc trả `409 connector_suspended`. Bắt đầu ở trạm tạm ngừng trả `409 site_suspended`. Công suất giới hạn theo mapping. ETA sạc AC dùng công suất súng nếu thiếu giới hạn AC của xe. ETA sạc DC cần giới hạn DC đã biết.
+
+OCPP 1.6 `Authorize` qua RFID trả `Invalid` khi trạm tạm ngừng, trụ ngoài `in_service` hoặc trụ không còn súng hoạt động. Khung `Authorize` qua RFID chỉ mang mã thẻ. Với trụ có cả súng hoạt động và súng tạm ngừng, việc vô hiệu hóa đúng súng tại trụ thuộc T227.
 
 ## 19. T96 — Navigation SDK Android foreground
 
@@ -945,7 +1002,7 @@ Giữ Route v4 preview và external maps; không tự bắt đầu sạc khi đ�
 Create chỉ nhận object JSON ≤16 KiB, đúng các field sau (tất cả bắt buộc):
 
 ```json
-{"vehicle_id":"2","site_id":"3","location_consent":true,"include_vinfast_only":false}
+{"vehicle_id":"2","site_id":"3","location_consent":true}
 ```
 
 Destination do server resolve bằng cùng lookup sở hữu xe/connector compatibility/operator active
@@ -1076,3 +1133,121 @@ Local checks: 7 RoadDiscovery unit tests (real 4/6-second deadlines), 82 HTTP in
 tests against a dedicated embedded Postgres lab, 31 Flutter tests and the final one-shot
 retry regression passed. TypeScript and Flutter analyzer passed. Vietmap responses were
 controlled fixtures; no live provider, staging DB mutation or deployment in this slice.
+
+### Đặt chỗ trên đường tới trạm
+
+Các route dưới /api/driver/v1 dùng JWT tài xế. POST /reservations và POST /reservations/preview nhận vehicle_id, connector_id dạng chuỗi, latitude, longitude dạng số và location_consent=true. CSMS lấy ETA đường bộ cho đúng trạm. Preview trả eta_seconds, buffer_minutes, hold_minutes và eligible. CSMS làm tròn ETA lên phút, cộng 3 phút hoặc 5 phút nếu biểu giá hiệu lực của trạm đang cao điểm (giờ Việt Nam), giữ tối thiểu 5 phút. Tổng trên 15 phút thì tạo lượt trả 409 reservation_too_far, chưa giữ tiền. Thiếu ETA thì chưa cho đặt. App đếm ngược theo expires_at được chốt khi tạo lượt. Sau khi trụ nhận ReserveNow, API trả mã pin 6 chữ số một lần, reservation_no, expires_at và held_vnd. Trên màn hình trụ, chọn số súng và nhập mã trước expires_at. Trụ ghi nhận theo giờ thực ngay cả khi mất kết nối. Khi có mạng, bản ghi đến đúng giờ giải tỏa 20.000 ₫; thời điểm CSMS nhận bản ghi không quyết định phí. GET /reservations?status=active và GET /reservations/{number} tra cứu. POST /reservations/{number}/cancel yêu cầu trụ xác nhận hủy. Hủy sớm miễn phí, 60 giây đầu miễn phí; từ giây 60, hủy trong 5 phút cuối thu 10.000 ₫, vắng mặt có xác nhận thu 20.000 ₫. Lịch sử được lưu để đối soát.
+
+
+## T238 — booking management and delivery recovery
+
+Driver create persists `delivery_state=pending_dispatch` and the 20000 VND hold
+before ReserveNow. Active Accepted returns 201; an exception, timeout or malformed
+response after dispatch returns 202 `delivery_unknown`, including
+reservation_no/expires_at/held_vnd/outcome and a one-time PIN. Inspect the existing
+reservation instead of blindly creating another. Explicit Rejected, Faulted,
+Occupied or Unavailable, or definitely offline before dispatch, voids/releases.
+No plaintext PIN is persisted or returned by reads/history/logs. A terminal state
+observed during dispatch returns 202 with that actual status/outcome and no PIN.
+
+`delivery_state` and `expiry_reason` are visible in driver/staff lists and detail.
+Existing ChargeRecoveryService runs on bootstrap and every 10 seconds, at most
+100 due rows per tick, using DB time and credit-account then reservation locks;
+locked work can be skipped and retried. It sends no RPC and does not resend
+ReserveNow. Pending/unknown delivery expires voided, releases the hold and charges
+no no-show fee (`reserve_unconfirmed_expiry`). An absent receipt cannot penalize
+an unconfirmed reservation. Legacy rows default accepted, preserving old fees.
+Database state never fabricates physical availability; actual OCPP status still
+controls station discovery.
+
+`POST /api/operator/v1/reservations/{number}/cancel` requires an active Operator
+with exact current operator/site, JSON `{reason}` (trimmed nonempty, <=2000 Unicode
+characters) and `Idempotency-Key` (1–128 ASCII letters/digits/`._:-`). Guard and
+scope precede body/query validation; the mutation transaction rechecks and locks
+the account, operator and current assignment. Wrong scope is 404; wrong role 403;
+missing auth 401. Admin cancellation remains 405, `Allow: OPTIONS`.
+
+The server records actor, operator/driver cause, reason, key and requested_at
+before network dispatch. A dedicated durable cancellation table leaves the
+existing immutable note audit table unchanged. Driver and Operator cancellation
+share one pending-intent constraint: first pending intent wins. Same key replays
+the same action without another RPC; changed payload conflicts. Only definitely
+rejected/offline actions may be retried with a new key. Unknown/accepted driver
+intents keep their origin until evidence; Operator cannot adopt an old driver
+receipt merely because its timestamp is recent.
+
+Operator cancellation requires PowerMe vendor DataTransfer `Cancel` under
+`vn.powerme.reservation`, carrying `{actionId,number,gun}`. Compatible simulator
+or firmware must return Accepted with JSON `{actionId,number,gun,outcome:"cancelled",at}`
+or emit a custom Outcome `{number,gun,outcome:"cancelled",at,cancelActionId}`.
+All identifiers and valid event times must match the durable intent. This is a
+project-owned protocol, not an extra standard OCPP CancelReservation field.
+UnknownVendorId/UnknownMessageId/Rejected is rejection; a bare Accepted, invalid
+evidence or transport failure is unknown. There is no generic-command fallback.
+Unsupported hardware cannot be reported as successfully cancelled.
+
+Confirmed Operator cancellation voids without reservation_fee and releases the
+hold. Rejected/offline requests do not claim physical cancellation or waive normal
+fees. An uncertain/pending Operator request keeps the hold until matching evidence
+or expires_at; at expiry it voids without a fee, with result expired_unconfirmed
+and expiry_reason operator_cancel_unconfirmed_expiry. This is an explicit
+operational no-fee expiry policy, not proof the device cancelled. No endless hold,
+blind resend or refund of settled fees. Arrived evidence can fulfill while an
+intent is pending; terminal states cannot be regressed by late replies/events.
+If the charge point accepts a driver's cancellation and no timestamped receipt
+arrives by expiry, the reservation is voided without a fee with
+`expiry_reason=driver_cancel_receipt_missing`. With a receipt, the 60-second
+grace and 10000 VND late cancellation rules still apply. The 20000 VND no-show
+rule applies to accepted holds without a confirmed cancellation. Cancellation
+receipts tolerate up to one second of charge point clock lag.
+
+Driver cancellation summaries/history expose only cause/result/requested_at and
+stable message_code, never freeform staff reason or actor PII. Staff detail/list
+may include the reason. These fields support an **in-app/server message**; UI
+delivery and actual push notification/SDK are not implemented. Alternatives use
+existing station search, with no new ranking.
+
+Staff list filters: status/site_id/driver_id/date_from/date_to. Driver list:
+status/site_id/vehicle_id/date_from/date_to. All lists/collections retain
+`{items,total,page,page_size}`: page default 1, maximum 10000; size default 50,
+1–100; offset <=100000; no repeated/unknown filters. Calendar dates are inclusive
+ICT dates, converted by DB to UTC bounds. Detail arrays remain ten-item previews
+with collection_pages metadata. Separate reads can observe concurrent total changes.
+
+| Collection | Preview | Type filter | Status filter | Date |
+|---|---|---|---|---|
+| events | timeline | created/status_changed/cancellation_requested; staff also note_updated | booking status | occurred_at |
+| actions (staff only) | management_actions | note | none | recorded_at |
+| transactions | fee_transactions | credit transaction enum | none | created_at |
+| sessions | sessions | app_qr/rfid/hmi_password/free_vend | session status | received_started_at |
+| connectors | guns | ccs2/chademo/gbt/type2 | real OCPP status | created_at |
+
+Collections retain bounded paging/date/type filters, status where supported,
+scope-before-filter validation, id DESC (connectors number ASC/id ASC), and actual
+FK associations. Driver /actions is always 404. Legacy vehicle/policy snapshots
+remain nullable and history_complete=false rather than fabricated. Verified QR
+owner/vehicle/connector/session FK and replay/single claim remain intact. No
+credential/PIN/hash/idTag/token/GPS is exposed. Driver fee_vnd stays bigint string;
+management fee_vnd stays integer. Notes only change note/version/time and retain
+their audit, without extending PIN/cooldown deadlines.
+
+## T222 — session lists and durable status history (03/12/2026)
+
+OpenAPI 0.31.0 is the T222 contract. See [the write audit and research](../tasks/t222-session-history.md).
+Session date filters use RFC 3339 timestamps with a timezone, uppercase `T` and `Z`,
+seconds 00–59 and up to 3 fractional digits. The input and normalized UTC year must both be
+0001–9999. List filters use inclusive `from` and exclusive `to` against CSMS `received_started_at`.
+Both supplied with `from >= to` are 400; unknown or duplicate query keys are 400.
+ID combinations with no matching rows return an empty page, not an existence oracle.
+
+GET `/api/driver/v1/sessions` adds from/to/site_id/vehicle_id to view/page/page_size.
+It retains owner-only rows, default page_size 20/max 100, page max 100000, one MVCC snapshot for
+count/page, and active-view checks including received_stopped_at IS NULL (bad meterStop stays stopped).
+Vehicle filters only match a vehicle owned by the session owner.
+
+GET `/api/driver/v1/sessions/{id}/status-history` returns items/total/page/page_size, owner-only.
+Filters from_status/to_status/event/from/to, with time against occurred_at; default page_size 50,
+maximum 100, page max 100000; occurred_at DESC then ID DESC. Never returns actor or freeform notes.
+Existing same-status decisions/evidence are retained; no rows means an empty history, no backfill.
+Owner check precedes query validation: foreign/missing session is 404 even with invalid query.
+401/403 are unchanged; malformed IDs/query 400, unsupported method 405, auth unavailable 503.

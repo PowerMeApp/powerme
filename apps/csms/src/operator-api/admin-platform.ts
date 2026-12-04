@@ -68,6 +68,7 @@ export async function runAdminSummary(db: Db, { offlineAfterMs }: MonitoringThre
       late_payments: number;
       invoices_needs_review: number;
       failed_refunds: number;
+      closed_account_balances: number;
     }>(
       `SELECT
          (SELECT count(*)::int FROM users u WHERE role='driver' AND NOT ${TEST_EMAIL('u.email')}) AS driver,
@@ -89,7 +90,11 @@ export async function runAdminSummary(db: Db, { offlineAfterMs }: MonitoringThre
          (SELECT count(*)::int FROM e_invoices e JOIN top_ups t ON t.id=e.top_up_id
             WHERE e.status='needs_review' AND ${REAL_TOP_UP}) AS invoices_needs_review,
          (SELECT count(*)::int FROM refunds f JOIN top_ups t ON t.id=f.top_up_id
-            WHERE f.status='failed' AND ${REAL_TOP_UP}) AS failed_refunds`,
+            WHERE f.status='failed' AND ${REAL_TOP_UP}) AS failed_refunds,
+         -- T228: accounts closed by an Admin with a balance, not yet resolved by customer care.
+         -- Same condition as the Billing Exceptions section (no lab filter), so the numbers match.
+         (SELECT count(*)::int FROM account_closure_reviews WHERE resolved_at IS NULL)
+           AS closed_account_balances`,
       [offlineAfterMs],
     )
   ).rows;
@@ -167,6 +172,7 @@ export async function runAdminSummary(db: Db, { offlineAfterMs }: MonitoringThre
       late_payments: row!.late_payments,
       invoices_needs_review: row!.invoices_needs_review,
       failed_refunds: row!.failed_refunds,
+      closed_account_balances: row!.closed_account_balances,
     },
   };
 }

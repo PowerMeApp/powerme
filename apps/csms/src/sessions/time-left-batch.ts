@@ -1,3 +1,4 @@
+import { availableConnector, freshConnectorStatus } from './availability.js';
 import type { PoolClient } from 'pg';
 import {
   estimateTimeLeft,
@@ -20,15 +21,14 @@ export async function readTimeLeftBatch(
     await c.query(
       `SELECT c.id::text AS connector_id,c.status AS connector_status,cp.id AS cp_id,cp.is_online,
       now() AS now,cp.current_epoch,cp.online_changed_at,e.opened_at,
-      cp.lifecycle='in_service' AND cp.last_message_at BETWEEN now()-$2*interval '1 millisecond' AND now()
-        AND c.status_changed_at<=now()
-        AND (cp.online_changed_at IS NULL OR c.status_changed_at>=cp.online_changed_at) AS fresh,
+      ${availableConnector} AND ${freshConnectorStatus('$2')} AS fresh,
       s.id::text AS session_id,s.status,s.billing_mode,s.limit_value,s.received_started_at,s.cp_started_at,s.meter_start_wh,s.active_count,
       NOT EXISTS(SELECT 1 FROM session_status_history h WHERE h.session_id=s.id AND h.event='METER_EVIDENCE_CONFLICT') AS energy_valid,
       n.received_at AS battery_at,n.cp_timestamp AS battery_cp_at,n.state_of_charge,n.ev_energy_capacity_wh,
       n.ev_max_voltage_v,n.ev_max_current_a,n.ev_max_power_w,c.max_power_kw,pm.min_voltage_v,pm.max_voltage_v,pm.max_current_a,
       vm.battery_capacity_kwh AS model_capacity_kwh
      FROM connectors c JOIN charge_points cp ON cp.id=c.charge_point_id
+     JOIN sites st ON st.id=cp.site_id
      LEFT JOIN charge_point_connections e ON e.charge_point_id=cp.id AND e.epoch=cp.current_epoch AND e.closed_at IS NULL
      LEFT JOIN charge_point_models pm ON pm.id=cp.model_id
      LEFT JOIN LATERAL (SELECT s.*,count(*) OVER () AS active_count FROM sessions s

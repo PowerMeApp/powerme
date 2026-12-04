@@ -24,6 +24,7 @@ export interface TariffSchedule {
 
 /** GET /api/operator/v1/tariffs */
 export interface TariffScheduleView {
+  source?: 'site' | 'operator';
   current: TariffSchedule | null;
   upcoming: TariffSchedule[];
 }

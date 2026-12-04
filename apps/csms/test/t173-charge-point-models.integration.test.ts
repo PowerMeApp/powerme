@@ -17,6 +17,7 @@ import { createDb, type Db } from '../src/db/db.module.js';
 import { ConnectionRegistry } from '../src/ocpp-gateway/connection-registry.js';
 import { hashChargePointPassword } from '../src/stations/charge-point-credential.js';
 import { ChargePointOnboardingService } from '../src/stations/charge-point-onboarding.service.js';
+import { assignStaffSites } from './helpers/staff-sites.js';
 import { resetAndMigrate } from './helpers/apply-migrations.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
@@ -106,6 +107,8 @@ describeDb('T173 charge point model catalog and catalog import', () => {
       [ids['driver']],
     );
 
+    // T209 (BR-P58): every Operator account needs its one site.
+    await assignStaffSites(db.$client);
     const config: CsmsConfig = {
       ...loadConfig({ DATABASE_URL }),
       ocppPort: 0,
@@ -171,7 +174,7 @@ describeDb('T173 charge point model catalog and catalog import', () => {
     expect((await admin('POST', `${IMPORT}?dry_run=maybe`, { rows: [] })).status).toBe(400);
   });
 
-  it('creates a two-gun model (CCS2 + GB/T); summary columns follow the guns', async () => {
+  it('TC-F14-16 creates a two-gun model (CCS2 + GB/T); summary columns follow the guns', async () => {
     const r = await admin('POST', MODELS, YJ_EUG);
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({
@@ -201,7 +204,7 @@ describeDb('T173 charge point model catalog and catalog import', () => {
     expect(bad.body.detail).toMatch(/1 hoặc 2 súng/);
   });
 
-  it('activation creates the guns of the model: connector 2 is GB/T', async () => {
+  it('TC-F14-16 activation creates the guns of the model: connector 2 is GB/T', async () => {
     const reg = await admin('POST', REGISTER, {
       serial_number: 'T173-EUG-01',
       model_code: YJ_EUG.code,
@@ -227,7 +230,7 @@ describeDb('T173 charge point model catalog and catalog import', () => {
     ]);
   });
 
-  it('a model in use only changes is_active and specs; a hidden model takes no new charge point', async () => {
+  it('TC-F14-17 a model in use only changes is_active and specs; a hidden model takes no new charge point', async () => {
     const id = await modelId(YJ_EUG.code);
     const locked = await admin('PATCH', `${MODELS}/${id}`, { rated_power_kw: 180 });
     expect(locked.status).toBe(409);
@@ -250,7 +253,7 @@ describeDb('T173 charge point model catalog and catalog import', () => {
     expect((await admin('PATCH', `${MODELS}/999999`, { is_active: true })).status).toBe(404);
   });
 
-  it('import: dry run reports each row; a bad row blocks the whole save', async () => {
+  it('TC-F14-18 import: dry run reports each row; a bad row blocks the whole save', async () => {
     const L7 = { ...YJ_EUG, code: 'RHAC7K-L7-EU', series: 'L7-EU', display_prefix: 'L7' };
     const rows = [
       { ...L7, rated_power_kw: 7, connectors: [{ type: 'type2', max_current_a: 32 }], specs: {} },
@@ -301,7 +304,7 @@ describeDb('T173 charge point model catalog and catalog import', () => {
     expect(l7[0]).toEqual({ t: 'type2', n: 1, a: 32 });
   });
 
-  it('vehicle model import: matches on brand + model name, keeps drivers vehicles', async () => {
+  it('TC-F14-19 vehicle model import: matches on brand + model name, keeps drivers vehicles', async () => {
     const vm = (
       await q(
         `INSERT INTO vehicle_models(brand,model_name,connector_type,battery_capacity_kwh,spec_source)

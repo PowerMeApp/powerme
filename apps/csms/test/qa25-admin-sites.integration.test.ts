@@ -107,6 +107,9 @@ describeDb('QA-25 Admin dựng trạm và trụ theo model', () => {
         staffRole,
       ]);
 
+    // T209 (BR-P58): one site per Operator account; techa (no route here uses it) stays unassigned.
+    await q('UPDATE operator_staff SET site_id=$2 WHERE user_id=$1', [ids['staffa'], ids['siteA']]);
+    await q('UPDATE operator_staff SET site_id=$2 WHERE user_id=$1', [ids['staffb'], ids['siteB']]);
     const config: CsmsConfig = {
       ...loadConfig({ DATABASE_URL }),
       ocppPort: 0,
@@ -259,6 +262,11 @@ describeDb('QA-25 Admin dựng trạm và trụ theo model', () => {
   });
 
   it('đơn vị nhận trụ: thấy trong danh sách trụ của mình và cấp lại được mật khẩu', async () => {
+    // T209 (BR-P58): the Admin gives the new site to Operator A's account (it held HCM-QA25-A).
+    const moved = await call('PATCH', `/api/admin/v1/users/${ids['staffa']}`, tokens['admin'], {
+      site_id: siteId,
+    });
+    expect(moved.status).toBe(200);
     const mine = await call('GET', '/api/operator/v1/charge-points', tokens['staffa']);
     expect(mine.status).toBe(200);
     expect(mine.text).toContain('PM-D1-HCM-0001');
@@ -355,7 +363,7 @@ describeDb('QA-25 Admin dựng trạm và trụ theo model', () => {
     expect(await q('SELECT site_name,updated_at FROM sites WHERE id=$1', [siteId])).toEqual(before);
   });
 
-  it('TC-F14-09 200: Admin edits name, address, coordinates and VinFast flag; site code and charge points stay', async () => {
+  it('TC-F14-09 200: Admin edits name, address, coordinates; site code and charge points stay', async () => {
     const cpsBefore = await q(
       'SELECT id,display_code,site_id,lifecycle FROM charge_points WHERE site_id=$1 ORDER BY id',
       [siteId],
@@ -367,7 +375,6 @@ describeDb('QA-25 Admin dựng trạm và trụ theo model', () => {
       address: '2 Võ Văn Ngân, Thủ Đức',
       latitude: 10.851,
       longitude: 106.772,
-      vinfast_only: true,
     });
     expect(r.status).toBe(200);
     expect(r.headers.get('cache-control')).toBe('no-store');
@@ -378,7 +385,6 @@ describeDb('QA-25 Admin dựng trạm và trụ theo model', () => {
       address: '2 Võ Văn Ngân, Thủ Đức',
       latitude: 10.851,
       longitude: 106.772,
-      vinfast_only: true,
       operator_id: ids['opA'],
       charge_points: cpsBefore.length,
     });
@@ -408,7 +414,6 @@ describeDb('QA-25 Admin dựng trạm và trụ theo model', () => {
       address: null,
       latitude: null,
       longitude: null,
-      vinfast_only: true,
     });
   });
 

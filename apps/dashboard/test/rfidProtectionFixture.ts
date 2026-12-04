@@ -7,6 +7,7 @@ export const RFID_PROTECTION = {
     {
       session_id: '881',
       charge_point_id: '5',
+      charge_point_code: 'PM-DC120-HCM-1101',
       connector_no: 1,
       session_status: 'review',
       credit_status: 'closed',

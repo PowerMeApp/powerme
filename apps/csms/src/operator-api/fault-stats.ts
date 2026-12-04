@@ -19,6 +19,8 @@ export interface FaultStatsQuery {
   to: string;
   /** Operator route: from RolesGuard; admin route: the optional filter. */
   operatorId: string | null;
+  /** T209 (BR-P58): operator route = the caller's one site; admin route: null. */
+  siteId?: string | null;
   /** Admin route: lab stations are left out (an Operator always sees its own). */
   realOnly: boolean;
 }
@@ -59,6 +61,10 @@ export async function faultStats(db: Db, q: FaultStatsQuery) {
   if (q.operatorId !== null) {
     params.push(q.operatorId);
     scope.push(`st.operator_id=$${params.length}::bigint`);
+  }
+  if (q.siteId) {
+    params.push(q.siteId);
+    scope.push(`st.id=$${params.length}::bigint`);
   }
   /** Faults raised in [from 00:00, to + 1 day 00:00) Vietnam time, of charge points in scope. */
   const from = `FROM fault_events f

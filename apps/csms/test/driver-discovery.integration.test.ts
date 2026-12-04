@@ -126,15 +126,15 @@ describeDb('MB03 authenticated Driver discovery over HTTP and dedicated Postgres
         "INSERT INTO operators(tax_code,legal_name) VALUES('MB03-TEST','MB03 Operator') RETURNING id",
       )
     )[0]!.id;
-    for (const [index, name, vinfast] of [
-      [0, 'Đông Hòa A', false],
-      [1, 'Đông Hòa B', false],
-      [2, 'VinFast only', true],
+    for (const [index, name] of [
+      [0, 'Đông Hòa A'],
+      [1, 'Đông Hòa B'],
+      [2, 'Trạm C'],
     ] as const) {
       const site = (
         await q(
-          'INSERT INTO sites(site_code,operator_id,site_name,vinfast_only,latitude,longitude) VALUES($1,$2,$3,$4,10.888,106.8) RETURNING id',
-          [`MB03-${index}`, op, name, vinfast],
+          'INSERT INTO sites(site_code,operator_id,site_name,latitude,longitude) VALUES($1,$2,$3,10.888,106.8) RETURNING id',
+          [`MB03-${index}`, op, name],
         )
       )[0]!.id;
       const cp = (
@@ -303,11 +303,11 @@ describeDb('MB03 authenticated Driver discovery over HTTP and dedicated Postgres
     ).toBe('Đông Hòa B');
     expect((await get(`/stations?vehicle_id=${vehicle}&page=20`)).body).toMatchObject({
       items: [],
-      total: 2,
+      total: 3,
     });
     expect(
-      (await get(`/stations?vehicle_id=${vehicle}&include_vinfast_only=true`)).body.total,
-    ).toBe(3);
+      (await get(`/stations?vehicle_id=${vehicle}&include_vinfast_only=true`)).response.status,
+    ).toBe(400);
     const result = await get(
       `/stations?vehicle_id=${vehicle}&latitude=10.888&longitude=106.8&sort=distance&radius_km=1`,
     );

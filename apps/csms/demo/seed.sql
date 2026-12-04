@@ -147,6 +147,25 @@ CROSS JOIN operators o
 WHERE u.email = 'staff.demo@powerme.test' AND o.tax_code = '0312345678'
 ON CONFLICT (user_id) DO NOTHING;
 
+-- T209 (BR-P58, migration 0040): one Operator account per site. The demo staff works on site
+-- HCM-DEMO-01 (the simulator charge point). Wrapped in DO + EXECUTE: this file is still loaded on
+-- schemas before 0040 (tests of older migrations), where the column does not exist yet.
+DO $seed$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = current_schema() AND table_name = 'operator_staff'
+               AND column_name = 'site_id') THEN
+    EXECUTE $sql$
+UPDATE operator_staff os SET site_id = s.id
+FROM users u, sites s
+WHERE u.id = os.user_id AND u.email = 'staff.demo@powerme.test'
+  AND s.site_code = 'HCM-DEMO-01' AND os.site_id IS NULL
+  AND NOT EXISTS (SELECT 1 FROM operator_staff o2 WHERE o2.site_id = s.id);
+    $sql$;
+  END IF;
+END
+$seed$;
+
 -- SIM-0005: what registerDevice() writes (Admin registry step, STM-3 #1): lifecycle 'registered',
 -- no site, no display code, no credential, no connectors. DS-09 onboards it through the console.
 INSERT INTO charge_points (serial_number, model, rated_power_kw, lifecycle)

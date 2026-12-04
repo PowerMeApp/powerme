@@ -169,6 +169,10 @@ test('chờ kích hoạt → sai mật khẩu quay lại chờ → đúng mật 
     409,
   );
   assert.equal((await post(hmi.base, '/api/stations/pending', PENDING)).status, 409);
+  assert.equal(
+    (await post(hmi.base, '/api/stations/pending', { ...PENDING, code: 'PM-D1-HCM-0100' })).status,
+    409,
+  );
   assert.equal((await (await fetch(hmi.base + '/api/tong')).text()).includes(PW), false);
   assert.equal(hmi.output().includes(PW), false);
 
@@ -193,4 +197,41 @@ test('nút cũ "Nối bằng simulator" (POST /api/stations kèm mật khẩu) g
   assert.equal(r.status, 201, await r.clone().text());
   await waitOnline(hmi.base);
   assert.equal((await station(hmi.base)).pending, false);
+});
+
+test('serial cũ offline: thay cấu hình giả lập bằng trụ chờ mới, giữ trụ thứ hai cùng trạm', async (t) => {
+  const csms = await fakeCsms();
+  const dir = mkdtempSync(path.join(tmpdir(), 'qa16-stale-'));
+  const file = path.join(dir, 'added.json');
+  const hmi = await startHmi(csms.url, file);
+  t.after(async () => {
+    await hmi.stop();
+    await csms.server.close({ force: true });
+  });
+  const oldPassword = 'old-demo-pw';
+  assert.equal(
+    (await post(hmi.base, '/api/stations', { ...PENDING, password: oldPassword })).status,
+    201,
+  );
+  for (let i = 0; i < 60 && (await station(hmi.base)).net.state !== 'offline'; i++) await sleep(50);
+  assert.equal((await station(hmi.base)).net.state, 'offline');
+  assert.equal((await post(hmi.base, '/api/stations/pending', PENDING)).status, 409);
+  const updated = {
+    ...PENDING,
+    code: 'PM-D1-HCM-1107',
+    name: 'DEMO2 · DC 60 kW',
+    spec: 'dc60:60/60',
+  };
+  const second = { ...updated, username: 'QA16-CP-02', code: 'PM-YJ-HCM-1108' };
+  assert.equal((await post(hmi.base, '/api/stations/pending', updated)).status, 200);
+  assert.equal((await post(hmi.base, '/api/stations/pending', second)).status, 201);
+  const list = (await (await fetch(hmi.base + '/api/tong')).json()).stations;
+  assert.deepEqual(
+    list.filter((s) => s.name === updated.name).map((s) => [s.displayCode, s.pending]),
+    [
+      [updated.code, true],
+      [second.code, true],
+    ],
+  );
+  assert.equal(readFileSync(file, 'utf8').includes(oldPassword), false);
 });

@@ -26,6 +26,7 @@ import {
   connectorTypeEnum,
   operatorStatusEnum,
 } from './enums.js';
+import { users } from './users.js';
 
 export const operators = pgTable(
   'operators',
@@ -53,7 +54,9 @@ export const sites = pgTable(
       .notNull()
       .references(() => operators.id),
     siteName: text('site_name').notNull(),
-    vinfastOnly: boolean('vinfast_only').notNull().default(false),
+    status: text('status', { enum: ['active', 'suspended'] })
+      .notNull()
+      .default('active'),
     address: text('address'),
     latitude: numeric('latitude', { precision: 9, scale: 6 }),
     longitude: numeric('longitude', { precision: 9, scale: 6 }),
@@ -65,6 +68,7 @@ export const sites = pgTable(
   },
   (t) => [
     unique('sites_site_code_key').on(t.siteCode),
+    check('sites_status_check', sql`${t.status} IN ('active', 'suspended')`),
     index('sites_operator_id_idx').on(t.operatorId),
   ],
 );
@@ -175,6 +179,37 @@ export const chargePoints = pgTable(
  * Súng sạc. connector_no ∈ {1, 2} — `0` là toàn trụ theo OCPP 1.6 và KHÔNG phải một súng,
  * nên không có dòng ở đây (xem connector_status_events.connector_no cho sự kiện toàn trụ).
  */
+export const chargePointLifecycleEvents = pgTable(
+  'charge_point_lifecycle_events',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    chargePointId: bigint('charge_point_id', { mode: 'number' })
+      .notNull()
+      .references(() => chargePoints.id),
+    from: chargePointLifecycleEnum('from'),
+    to: chargePointLifecycleEnum('to').notNull(),
+    event: text('event', {
+      enum: ['REGISTER', 'ACTIVATE', 'FIRST_CONNECT', 'DISABLE', 'ENABLE', 'DECOMMISSION'],
+    }).notNull(),
+    actorUserId: bigint('actor_user_id', { mode: 'number' }).references(() => users.id),
+    reason: text('reason'),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('charge_point_lifecycle_events_history_idx').on(t.chargePointId, t.id.desc()),
+    index('charge_point_lifecycle_events_actor_idx').on(t.actorUserId),
+    check(
+      'charge_point_lifecycle_events_event_check',
+      sql`${t.event} IN ('REGISTER','ACTIVATE','FIRST_CONNECT','DISABLE','ENABLE','DECOMMISSION')`,
+    ),
+    check(
+      'charge_point_lifecycle_events_reason_check',
+      sql`${t.event} NOT IN ('DISABLE','ENABLE','DECOMMISSION') OR
+        (${t.reason} IS NOT NULL AND char_length(btrim(${t.reason})) BETWEEN 1 AND 500)`,
+    ),
+  ],
+);
+
 export const connectors = pgTable(
   'connectors',
   {
@@ -184,6 +219,9 @@ export const connectors = pgTable(
       .references(() => chargePoints.id, { onDelete: 'cascade' }),
     connectorNo: smallint('connector_no').notNull(),
     connectorType: connectorTypeEnum('connector_type').notNull().default('ccs2'),
+    operationalStatus: text('operational_status', { enum: ['operative', 'suspended'] })
+      .notNull()
+      .default('operative'),
     maxPowerKw: numeric('max_power_kw', { precision: 7, scale: 2 }),
     status: connectorStatusEnum('status').notNull().default('Unavailable'),
     statusChangedAt: timestamp('status_changed_at', { withTimezone: true }),
@@ -194,6 +232,10 @@ export const connectors = pgTable(
       .$onUpdate(() => new Date()),
   },
   (t) => [
+    check(
+      'connectors_operational_status_check',
+      sql`${t.operationalStatus} IN ('operative', 'suspended')`,
+    ),
     unique('connectors_charge_point_id_connector_no_key').on(t.chargePointId, t.connectorNo),
     // Siêu khoá để sessions tham chiếu bộ ba (connector_id, charge_point_id, connector_no)
     // và đảm bảo ba cột ấy luôn nhất quán (khoá ADR-0010 dùng charge_point_id + connector_no).
@@ -211,6 +253,36 @@ export const connectors = pgTable(
  * so với bảng OCPP được ghi và gắn cờ `unexpected_transition` (T13).
  * connector_no = 0 là sự kiện toàn trụ → connector_id NULL.
  */
+export const connectorAdminEvents = pgTable(
+  'connector_admin_events',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    connectorId: bigint('connector_id', { mode: 'number' })
+      .notNull()
+      .references(() => connectors.id),
+    kind: text('kind', { enum: ['suspend', 'resume', 'specs_change'] }).notNull(),
+    before: jsonb('before').notNull(),
+    after: jsonb('after').notNull(),
+    actorUserId: bigint('actor_user_id', { mode: 'number' })
+      .notNull()
+      .references(() => users.id),
+    reason: text('reason').notNull(),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('connector_admin_events_history_idx').on(t.connectorId, t.id.desc()),
+    index('connector_admin_events_actor_idx').on(t.actorUserId),
+    check(
+      'connector_admin_events_kind_check',
+      sql`${t.kind} IN ('suspend','resume','specs_change')`,
+    ),
+    check(
+      'connector_admin_events_reason_check',
+      sql`char_length(btrim(${t.reason})) BETWEEN 1 AND 500`,
+    ),
+  ],
+);
+
 export const connectorStatusEvents = pgTable(
   'connector_status_events',
   {

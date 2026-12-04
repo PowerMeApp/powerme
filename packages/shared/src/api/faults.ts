@@ -36,6 +36,7 @@ export interface OperatorFault {
   charge_point_online: boolean;
   /** Driver reports attached to this FaultEvent (F-05, BR-P42). */
   report_count: number;
+  report_descriptions?: string[];
   /** Server-computed from STM-6 (D38); the dashboard keeps no copy of the state machine. */
   allowed_actions: FaultAction[];
 }
@@ -148,6 +149,7 @@ export interface WaitingFaultReport {
   /** When the row leaves the list if nothing else happens (newest report + 2 h). */
   expires_at: string;
   latest_description: string;
+  latest_report_id?: string;
 }
 
 export interface WaitingFaultReportList {

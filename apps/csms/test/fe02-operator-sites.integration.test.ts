@@ -63,11 +63,11 @@ describeDb('FE-02 GET /api/operator/v1/sites (station picker of screen 19)', () 
     const other = await operator('0400000202', 'Other Operator');
     // Inserted out of order to check ORDER BY site_code; one site has no address or coordinates.
     await q(
-      `INSERT INTO sites(site_code,operator_id,site_name,address,latitude,longitude,vinfast_only) VALUES
-         ('HCM-B',$1,'Tram B','12 Le Loi',10.776001,106.700002,true),
-         ('HCM-A',$1,'Tram A',NULL,NULL,NULL,false),
-         ('HN-C',$1,'Tram C','1 Trang Tien',21.024,105.857,false),
-         ('OTHER-1',$2,'Tram khac','x',10.7,106.7,false)`,
+      `INSERT INTO sites(site_code,operator_id,site_name,address,latitude,longitude) VALUES
+         ('HCM-B',$1,'Tram B','12 Le Loi',10.776001,106.700002),
+         ('HCM-A',$1,'Tram A',NULL,NULL,NULL),
+         ('HN-C',$1,'Tram C','1 Trang Tien',21.024,105.857),
+         ('OTHER-1',$2,'Tram khac','x',10.7,106.7)`,
       [mine, other],
     );
     const staff = await user('staff@fe02.test', 'operator_staff');
@@ -78,6 +78,11 @@ describeDb('FE-02 GET /api/operator/v1/sites (station picker of screen 19)', () 
     const admin = await user('admin@fe02.test', 'admin');
     await q('INSERT INTO admins(user_id) VALUES($1)', [admin]);
 
+    // T209 (BR-P58): the account works on one site, HCM-B; HCM-A and HN-C are its Operator's too.
+    await q(
+      "UPDATE operator_staff SET site_id=(SELECT id FROM sites WHERE site_code='HCM-B') WHERE user_id=$1",
+      [staff],
+    );
     const config: CsmsConfig = {
       ...loadConfig({ DATABASE_URL }),
       consolePort: 0,
@@ -111,32 +116,21 @@ describeDb('FE-02 GET /api/operator/v1/sites (station picker of screen 19)', () 
     Logger.overrideLogger(['log', 'error', 'warn', 'debug', 'verbose']);
   });
 
-  it("lists only the caller's Operator's sites, ordered by site_code (SitePage)", async () => {
+  it("lists only the caller's site (T209: one site per Operator account), as a SitePage", async () => {
     const r = await get('', tokens['staff']);
     expect(r.status).toBe(200);
     expect(r.body).toEqual({
       items: [
         {
           id: expect.any(String),
-          site_code: 'HCM-A',
-          site_name: 'Tram A',
-          address: null,
-          vinfast_only: false,
-          latitude: null,
-          longitude: null,
-        },
-        {
-          id: expect.any(String),
           site_code: 'HCM-B',
           site_name: 'Tram B',
           address: '12 Le Loi',
-          vinfast_only: true,
           latitude: 10.776001,
           longitude: 106.700002,
         },
-        expect.objectContaining({ site_code: 'HN-C' }),
       ],
-      total: 3,
+      total: 1,
       page: 1,
       page_size: 50,
     });
@@ -144,8 +138,8 @@ describeDb('FE-02 GET /api/operator/v1/sites (station picker of screen 19)', () 
 
   it('pages with page / page_size', async () => {
     const r = await get('?page=2&page_size=2', tokens['staff']);
-    expect(r.body).toMatchObject({ total: 3, page: 2, page_size: 2 });
-    expect(r.body.items.map((s: any) => s.site_code)).toEqual(['HN-C']);
+    expect(r.body).toMatchObject({ total: 1, page: 2, page_size: 2 });
+    expect(r.body.items).toEqual([]);
   });
 
   it('400 invalid_input for any other or repeated key and bad paging', async () => {

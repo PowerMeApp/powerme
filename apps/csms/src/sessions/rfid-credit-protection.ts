@@ -1,3 +1,4 @@
+import { tariffScope } from './tariff-scope.js';
 import { Logger } from '@nestjs/common';
 import type { Db } from '../db/db.module.js';
 import { ConnectionRegistry } from '../ocpp-gateway/connection-registry.js';
@@ -98,8 +99,7 @@ export class RfidCreditProtection {
           await c.query(
             `SELECT max(t.price_per_kwh_vnd) AS price FROM tariff_periods t
           JOIN sites st ON st.operator_id=t.operator_id JOIN charge_points cp ON cp.site_id=st.id
-          WHERE cp.id=$1 AND t.effective_from<=(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
-          AND (t.effective_to IS NULL OR t.effective_to>=(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)`,
+          WHERE cp.id=$1 AND ${tariffScope('st.id')}`,
             [s.charge_point_id],
           )
         ).rows[0]?.price;

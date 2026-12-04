@@ -35,6 +35,7 @@ import { SessionStateMachine } from '../src/sessions/session-state-machine.js';
 import { SessionsService } from '../src/sessions/sessions.service.js';
 import { hashChargePointPassword } from '../src/stations/charge-point-credential.js';
 import { FaultService } from '../src/stations/faults/fault.service.js';
+import { assignStaffSites } from './helpers/staff-sites.js';
 import { resetAndMigrate } from './helpers/apply-migrations.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
@@ -159,6 +160,8 @@ describeDb('FE-04a operator fault API (D37–D42, BR-P16)', () => {
       ]);
     }
 
+    // T209 (BR-P58): every Operator account needs its one site.
+    await assignStaffSites(db.$client);
     const config: CsmsConfig = {
       ...loadConfig({ DATABASE_URL }),
       ocppPort: 0,
@@ -298,8 +301,20 @@ describeDb('FE-04a operator fault API (D37–D42, BR-P16)', () => {
   });
 
   it('acknowledge records the technician as actor; allowed_actions becomes reset + close', async () => {
+    // T209 (BR-P58): one account per site, so the technician can act on site A only while it is
+    // the account of site A (an Admin would move the site; done here in SQL, then moved back).
+    const swap = async (from: string, to: string) => {
+      await q('UPDATE operator_staff SET site_id=NULL WHERE user_id=$1', [ids[from]]);
+      await q('UPDATE operator_staff SET site_id=$2 WHERE user_id=$1', [ids[to], ids['siteA']]);
+    };
+    const own = (await q('SELECT site_id FROM operator_staff WHERE user_id=$1', [ids['techA']]))[0]
+      .site_id;
+    await q('UPDATE operator_staff SET site_id=NULL WHERE user_id=$1', [ids['techA']]);
+    await swap('staffA', 'techA');
     const [fa] = await list('techA');
     const r = await call('POST', `/faults/${fa.id}/acknowledge`, tokens['techA']);
+    await swap('techA', 'staffA');
+    await q('UPDATE operator_staff SET site_id=$2 WHERE user_id=$1', [ids['techA'], own]);
     expect(r).toEqual({ status: 200, body: { id: fa.id, status: 'acknowledged' } });
     const [row] = await db
       .select()

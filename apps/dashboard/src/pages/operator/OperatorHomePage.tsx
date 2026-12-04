@@ -73,8 +73,8 @@ export function OperatorHomePage() {
             <span role="alert">{errorMessage(me.error)}</span>
           ) : me.data ? (
             <>
-              Xin chào {me.data.full_name}. Bạn đang xem dữ liệu của Operator{' '}
-              <b>{me.data.operator_name}</b>.
+              Xin chào {me.data.full_name}. Bạn đang xem dữ liệu của trạm{' '}
+              <b>{me.data.site_name ?? me.data.site_code ?? me.data.site_id}</b>.
             </>
           ) : null
         }

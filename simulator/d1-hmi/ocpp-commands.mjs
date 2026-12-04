@@ -43,10 +43,33 @@ export function registerHandlers(c, s) {
           : x.status === 'Finishing'
             ? 'súng đang Finishing, chờ rút súng'
             : null;
+  c.handle('ReserveNow', async ({ params: p }) => {
+    const gun = connOf(p.connectorId);
+    if (!gun || gun.status !== 'Available' || gun.remoteWait || !/^[a-f0-9]{20}$/.test(p.idTag))
+      return { status: 'Rejected' };
+    if (!s.book.reserve(gun.id, p.reservationId, p.idTag, Date.parse(p.expiryDate), Date.now()))
+      return { status: 'Occupied' };
+    void setStatus(gun, 'Reserved');
+    return { status: 'Accepted' };
+  });
+  c.handle('CancelReservation', async ({ params: p }) => {
+    const row = s.book.rows.find((r) => r.number === p.reservationId && !r.outcome);
+    if (!row || Date.now() >= row.expires) return { status: 'Rejected' };
+    s.book.finish(row, 'cancelled', Date.now());
+    const gun = connOf(row.gun);
+    void setStatus(gun, s.idleStatus(gun));
+    return { status: 'Accepted' };
+  });
   c.handle('RemoteStartTransaction', async ({ params }) => {
     const cand = params.connectorId ? [connOf(params.connectorId)] : [...conns.values()];
     const target = cand.find(
-      (x) => x && !x.tx && !x.fault && !x.inoperative && x.status !== 'Finishing',
+      (x) =>
+        x &&
+        !s.book.active(x.id) &&
+        !x.tx &&
+        !x.fault &&
+        !x.inoperative &&
+        x.status !== 'Finishing',
     );
     if (!target) {
       for (const x of cand)
@@ -200,7 +223,52 @@ export function registerHandlers(c, s) {
     if (k.tx) setImmediate(() => stopTx(k, 'UnlockCommand').catch(() => {}));
     return { status: 'Unlocked' };
   });
-  c.handle('DataTransfer', async () => ({ status: 'Accepted' }));
+  c.handle('DataTransfer', async ({ params: p }) => {
+    if (p?.vendorId !== 'vn.powerme.reservation') return { status: 'UnknownVendorId' };
+    if (p.messageId !== 'Cancel') return { status: 'UnknownMessageId' };
+    let data;
+    try {
+      data = JSON.parse(p.data);
+    } catch {
+      return { status: 'Rejected' };
+    }
+    if (
+      !data ||
+      Object.keys(data).some((k) => !['actionId', 'number', 'gun'].includes(k)) ||
+      typeof data.actionId !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+        data.actionId,
+      ) ||
+      !Number.isSafeInteger(data.number) ||
+      data.number <= 0 ||
+      data.number > 2147483647 ||
+      !Number.isSafeInteger(data.gun) ||
+      data.gun <= 0
+    )
+      return { status: 'Rejected' };
+    const row = s.book.rows.find((r) => r.number === data.number && r.gun === data.gun);
+    if (
+      !row ||
+      (row.outcome && row.cancelActionId !== data.actionId) ||
+      (!row.outcome && Date.now() >= row.expires)
+    )
+      return { status: 'Rejected' };
+    if (!row.outcome) {
+      s.book.finish(row, 'cancelled', Date.now(), data.actionId);
+      const gun = connOf(row.gun);
+      void setStatus(gun, s.idleStatus(gun));
+    }
+    return {
+      status: 'Accepted',
+      data: JSON.stringify({
+        actionId: row.cancelActionId,
+        number: row.number,
+        gun: row.gun,
+        outcome: row.outcome,
+        at: row.at,
+      }),
+    };
+  });
   c.handle(({ method }) => {
     throw createRPCError('NotImplemented', `${method} không được hỗ trợ`);
   });

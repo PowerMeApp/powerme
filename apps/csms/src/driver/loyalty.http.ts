@@ -14,7 +14,11 @@ import type { IncomingMessage } from 'node:http';
 import { Logger } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { LoyaltyLedgerCorrupt } from '../billing/billing-errors.js';
-import type { LoyaltyService } from '../billing/loyalty.service.js';
+import type {
+  LoyaltyHistoryRow,
+  LoyaltyService,
+  LoyaltySummary,
+} from '../billing/loyalty.service.js';
 import type { Db } from '../db/db.module.js';
 import { safeId } from './charges.http.js';
 import { DriverApiError } from './driver-auth.js';
@@ -53,7 +57,7 @@ function pageParam(q: URLSearchParams, name: string, fallback: number, max: numb
 }
 
 /** Một transaction chỉ đọc, REPEATABLE READ: mọi câu trong `work` thấy cùng một snapshot. */
-async function readSnapshot<T>(db: Db, work: (c: PoolClient) => Promise<T>): Promise<T> {
+export async function readSnapshot<T>(db: Db, work: (c: PoolClient) => Promise<T>): Promise<T> {
   const c = await db.$client.connect();
   try {
     await c.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
@@ -66,6 +70,37 @@ async function readSnapshot<T>(db: Db, work: (c: PoolClient) => Promise<T>): Pro
   } finally {
     c.release();
   }
+}
+
+/** JSON của một dòng lịch sử điểm (app T149, Admin T228). */
+export function loyaltyEntryJson(i: LoyaltyHistoryRow) {
+  return {
+    transaction_id: i.id,
+    entry_no: i.entryNo,
+    transaction_type: i.type,
+    points: i.points,
+    expires_at: i.expiresAt?.toISOString() ?? null,
+    session_id: i.sessionId,
+    top_up_id: i.topUpId,
+    created_at: i.createdAt.toISOString(),
+  };
+}
+
+/** JSON tóm tắt điểm (app T149, Admin T228). */
+export function loyaltySummaryJson(s: LoyaltySummary) {
+  return {
+    status: s.status,
+    points_available: s.pointsAvailable,
+    points_expiring_soon: s.pointsExpiringSoon,
+    expiring_within_days: s.expiringWithinDays,
+    expiring_soon: s.expiringSoon.map((l) => ({
+      expires_at: l.expiresAt.toISOString(),
+      points: l.points,
+    })),
+    points_earned_total: s.pointsEarnedTotal,
+    points_redeemed_total: s.pointsRedeemedTotal,
+    as_of: s.asOf.toISOString(),
+  };
 }
 
 export interface LoyaltyRouteContext {
@@ -99,16 +134,7 @@ export async function handleLoyaltyRoute(
     return {
       status: 200,
       body: {
-        items: r.items.map((i) => ({
-          transaction_id: i.id,
-          entry_no: i.entryNo,
-          transaction_type: i.type,
-          points: i.points,
-          expires_at: i.expiresAt?.toISOString() ?? null,
-          session_id: i.sessionId,
-          top_up_id: i.topUpId,
-          created_at: i.createdAt.toISOString(),
-        })),
+        items: r.items.map(loyaltyEntryJson),
         total: r.total,
         page,
         page_size: pageSize,
@@ -120,19 +146,7 @@ export async function handleLoyaltyRoute(
     const s = await readSnapshot(ctx.db, (c) => loyalty.summary(c, driver));
     return {
       status: 200,
-      body: {
-        status: s.status,
-        points_available: s.pointsAvailable,
-        points_expiring_soon: s.pointsExpiringSoon,
-        expiring_within_days: s.expiringWithinDays,
-        expiring_soon: s.expiringSoon.map((l) => ({
-          expires_at: l.expiresAt.toISOString(),
-          points: l.points,
-        })),
-        points_earned_total: s.pointsEarnedTotal,
-        points_redeemed_total: s.pointsRedeemedTotal,
-        as_of: s.asOf.toISOString(),
-      },
+      body: loyaltySummaryJson(s),
     };
   } catch (error) {
     if (!(error instanceof LoyaltyLedgerCorrupt)) throw error;

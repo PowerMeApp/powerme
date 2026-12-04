@@ -1,31 +1,15 @@
-/**
- * Screen 24 — Pricing & Promotions (FE-06, UC-OPS-06/07, BR-P02), Operator staff (manager and
- * technician, contract N5). Two tabs, kept in the URL (`?tab=promotions`):
- *   - Biểu giá: the Operator's time-of-day tariff in force and the upcoming ones (3 bands, per
- *     Operator, contract §6 #3); "Lập biểu giá mới" sets a new schedule from a date (TariffEditor).
- *   - Khuyến mãi: the Operator's promotions; create, edit, end. They are stored only: settlement does
- *     not apply them yet (decision K6), which the screen says.
- * The reservation hold window / no-show fee of Table 5 #24 wait for reservation (Should).
- */
+/** Screen 24: site tariffs (with Operator default fallback) and read-only promotions (T209). */
 import { Button, Card, Group, Loader, SimpleGrid, Table, Text, Title } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
-import type { Promotion, TariffSchedule } from '@powerme/shared';
-import { ConfirmDialog } from '../../components/ConfirmDialog';
+import type { TariffSchedule } from '@powerme/shared';
 import {
-  useDeactivatePromotionMutation,
   useOperatorPromotionsQuery,
   useOperatorTariffsQuery,
+  useOperatorMeQuery,
 } from '../../core/api/api';
-import {
-  BAND,
-  pricingError,
-  promotionEnded,
-  promotionStatus,
-  vnd,
-} from '../../features/pricing/format';
-import { PromotionDialog } from '../../features/pricing/PromotionDialog';
+import { BAND, pricingError, promotionStatus, vnd } from '../../features/pricing/format';
 import { TariffEditor } from '../../features/pricing/TariffEditor';
 import { Notice, type Note } from '../../ui/Notice';
 import { PageHeader } from '../../ui/PageHeader';
@@ -73,15 +57,23 @@ function ScheduleTable({ schedule, label }: { schedule: TariffSchedule; label: s
 }
 
 function TariffTab({ onNote }: { onNote: (n: Note) => void }) {
-  const { data, error, isLoading } = useOperatorTariffsQuery();
+  const { data: me } = useOperatorMeQuery();
+  const siteId = me?.site_id ?? undefined;
+  const siteName = me?.site_name ?? me?.site_code ?? siteId;
+  const {
+    currentData: data,
+    error,
+    isFetching,
+  } = useOperatorTariffsQuery(siteId, { skip: !siteId });
   const [editing, setEditing] = useState(false);
   return (
     <>
-      <Group justify="flex-end">
+      <Group justify="space-between" align="end">
+        <Text size="sm">Trạm sạc · {siteName}</Text>
         <Button
           type="button"
           leftSection={<IconPlus size={16} aria-hidden="true" />}
-          disabled={!data}
+          disabled={!siteId || !data}
           onClick={() => {
             onNote(null);
             setEditing(true);
@@ -90,24 +82,30 @@ function TariffTab({ onNote }: { onNote: (n: Note) => void }) {
           Lập biểu giá mới
         </Button>
       </Group>
-      {isLoading ? (
+      {isFetching && !data ? (
         <Loader size="sm" aria-label="Đang tải…" />
       ) : error && !data ? (
         <Notice tone="error">{pricingError(error)}</Notice>
       ) : !data?.current && !data?.upcoming.length ? (
         <Notice tone="warn" role="note">
-          Operator chưa có biểu giá. Tài xế chưa bắt đầu sạc được cho tới khi có biểu giá.
+          Trạm chưa có biểu giá. Tài xế chưa bắt đầu sạc được cho tới khi có biểu giá.
         </Notice>
       ) : (
         <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="md">
-          {data.current && <ScheduleTable schedule={data.current} label="Đang áp dụng" />}
+          {data.current && (
+            <ScheduleTable
+              schedule={data.current}
+              label={data.source === 'operator' ? 'Đang dùng biểu giá chung' : 'Đang áp dụng'}
+            />
+          )}
           {data.upcoming.map((s) => (
             <ScheduleTable key={s.effective_from} schedule={s} label="Sắp áp dụng" />
           ))}
         </SimpleGrid>
       )}
-      {editing && data && (
+      {editing && siteId && data && (
         <TariffEditor
+          siteId={siteId}
           current={data.upcoming.at(-1) ?? data.current}
           onCancel={() => setEditing(false)}
           onDone={(text) => {
@@ -120,41 +118,16 @@ function TariffTab({ onNote }: { onNote: (n: Note) => void }) {
   );
 }
 
-function PromotionTab({ onNote }: { onNote: (n: Note) => void }) {
-  const { data, error, isLoading, refetch } = useOperatorPromotionsQuery();
-  const [deactivate, d] = useDeactivatePromotionMutation();
-  const [dialog, setDialog] = useState<{ promotion?: Promotion } | null>(null);
-  const [ending, setEnding] = useState<Promotion | null>(null);
-  const [endError, setEndError] = useState<string | null>(null);
+function PromotionTab() {
+  const { data, error, isLoading } = useOperatorPromotionsQuery();
   const { pageRows, paged, pagerProps } = useClientPage(data?.items ?? []);
-
-  async function end(p: Promotion) {
-    const res = await deactivate(p.id);
-    if ('error' in res) {
-      void refetch();
-      return setEndError(pricingError(res.error));
-    }
-    setEnding(null);
-    onNote({ tone: 'ok', text: `Đã kết thúc khuyến mãi ${p.promotion_code}` });
-  }
 
   return (
     <>
-      <Group justify="space-between" wrap="wrap">
-        <Text size="sm" c="dimmed">
-          Mã khuyến mãi được lưu nhưng chưa được áp dụng khi tính tiền phiên sạc.
-        </Text>
-        <Button
-          type="button"
-          leftSection={<IconPlus size={16} aria-hidden="true" />}
-          onClick={() => {
-            onNote(null);
-            setDialog({});
-          }}
-        >
-          Tạo khuyến mãi
-        </Button>
-      </Group>
+      <Text size="sm" c="dimmed">
+        Quản trị viên quản lý khuyến mãi của đơn vị. Mã khuyến mãi chưa được áp dụng khi tính tiền
+        phiên sạc.
+      </Text>
       {isLoading ? (
         <Loader size="sm" aria-label="Đang tải…" />
       ) : error && !data ? (
@@ -172,7 +145,6 @@ function PromotionTab({ onNote }: { onNote: (n: Note) => void }) {
               <Table.Th scope="col">Giảm</Table.Th>
               <Table.Th scope="col">Thời gian</Table.Th>
               <Table.Th scope="col">Trạng thái</Table.Th>
-              <Table.Th scope="col">Thao tác</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -190,61 +162,11 @@ function PromotionTab({ onNote }: { onNote: (n: Note) => void }) {
                   <Table.Td>
                     <StatusBadge tone={tone}>{label}</StatusBadge>
                   </Table.Td>
-                  <Table.Td>
-                    {!promotionEnded(p) && (
-                      <Group gap={6} wrap="nowrap">
-                        <Button
-                          type="button"
-                          size="compact-sm"
-                          variant="light"
-                          onClick={() => {
-                            onNote(null);
-                            setDialog({ promotion: p });
-                          }}
-                        >
-                          Sửa
-                        </Button>
-                        <Button
-                          type="button"
-                          size="compact-sm"
-                          variant="default"
-                          onClick={() => {
-                            setEndError(null);
-                            setEnding(p);
-                          }}
-                        >
-                          Kết thúc
-                        </Button>
-                      </Group>
-                    )}
-                  </Table.Td>
                 </Table.Tr>
               );
             })}
           </Table.Tbody>
         </DataTable>
-      )}
-      {dialog && (
-        <PromotionDialog
-          {...(dialog.promotion ? { promotion: dialog.promotion } : {})}
-          onCancel={() => setDialog(null)}
-          onDone={(text) => {
-            setDialog(null);
-            onNote({ tone: 'ok', text });
-          }}
-        />
-      )}
-      {ending && (
-        <ConfirmDialog
-          title={`Kết thúc khuyến mãi ${ending.promotion_code}`}
-          confirmLabel="Kết thúc"
-          busy={d.isLoading}
-          onCancel={() => setEnding(null)}
-          onConfirm={() => void end(ending)}
-        >
-          <p>Khuyến mãi kết thúc ngay bây giờ và không sửa được nữa.</p>
-          {endError && <p className="form-error">{endError}</p>}
-        </ConfirmDialog>
       )}
     </>
   );
@@ -278,7 +200,7 @@ export function PricingPage() {
         ]}
       />
       {note && <Notice tone={note.tone}>{note.text}</Notice>}
-      {tab === 'tariffs' ? <TariffTab onNote={setNote} /> : <PromotionTab onNote={setNote} />}
+      {tab === 'tariffs' ? <TariffTab onNote={setNote} /> : <PromotionTab />}
     </>
   );
 }

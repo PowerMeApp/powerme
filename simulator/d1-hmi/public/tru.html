@@ -882,7 +882,6 @@
           padding: 8px 8px 8px 16px;
           gap: 8px 10px;
         }
-        .bv-nav .bv-brand,
         .bv-nav .bv-spacer,
         .seg-lbl {
           display: none;
@@ -927,12 +926,54 @@
           height: 20rem;
         }
       }
+      #gunQr {
+        width: min(88vw, 380px);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-card);
+        padding: 20px;
+        color: var(--ink);
+        background: var(--pm-graphite);
+      }
+      #gunQr::backdrop {
+        background: rgb(0 0 0 / 75%);
+      }
+      .qr-dialog-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 16px;
+      }
+      .qr-dialog-head h2 {
+        margin: 0;
+      }
+      #gunQrImage {
+        width: 100%;
+        background: #fff;
+        color: #101010;
+      }
+      #gunQrImage svg {
+        width: 100%;
+        height: auto;
+      }
+      #gunQrCode {
+        text-align: center;
+        overflow-wrap: anywhere;
+      }
     </style>
   </head>
   <body>
     <header class="bv-nav">
       <a class="back" href="../">← Tất cả trụ</a>
-      <span class="bv-brand"><span class="bv-mark" aria-hidden="true"></span>PowerMe</span>
+      <span class="bv-brand"
+        ><img
+          class="bv-mark"
+          src="../static/powerme-master-icon.png"
+          alt=""
+          width="28"
+          height="28"
+        />PowerMe</span
+      >
       <span class="bv-spacer"></span>
       <span id="netChip" class="chip">...</span>
       <span class="seg-lbl" id="speedLbl">Tốc độ mô phỏng</span>
@@ -956,6 +997,14 @@
 
       <!-- QA-16: trụ vừa onboard ở màn 19, chưa nối CSMS. Người demo đóng vai kỹ thuật viên nhập
            mật khẩu dashboard vừa cấp vào trụ. Mật khẩu chỉ đi trong thân POST, xoá khỏi ô sau khi gửi. -->
+      <form id="checkIn" class="card">
+        <label>Súng <input name="connector" type="number" min="1" value="1" required /></label>
+        <label
+          >Mã nhận chỗ
+          <input name="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" required
+        /></label>
+        <button>Nhận chỗ</button><output></output>
+      </form>
       <form class="card activate" id="activate" hidden autocomplete="off">
         <h2>Chờ kích hoạt</h2>
         <p>
@@ -976,12 +1025,8 @@
       <section class="card" id="tru" aria-label="Hình minh hoạ trụ sạc">
         <div class="tru-head">
           <div class="hero-title">
-            <div class="eyebrow" id="cpEyebrow">Trụ sạc PowerMe · DC 120 kW, hai súng</div>
-            <h1 id="cpTitle">Trụ <span id="cpId">...</span></h1>
-            <div class="sub">
-              CSMS <span id="csms">...</span> · đồng hồ trụ (mô phỏng)
-              <span id="simTime">...</span> · <span id="clockAhead">...</span>
-            </div>
+            <div class="eyebrow">Trụ giả lập</div>
+            <h1 id="cpTitle">Trụ giả lập</h1>
           </div>
           <div class="tru-tools">
             <button id="tru3dBtn" type="button" hidden>Hình 2D</button>
@@ -1083,14 +1128,14 @@
         </div>
       </section>
 
-      <!-- QA-09: tem QR như dán trên trụ thật — app PowerMe quét "powerme:connector:<mã>/<súng>". -->
-      <section id="temqr" aria-label="Tem QR trên trụ" hidden>
-        <div class="sec-head">
-          <h2>Tem QR trên trụ</h2>
-          <p>mở app PowerMe → Sạc → quét mã của súng muốn dùng</p>
-        </div>
-        <div class="qr-grid" id="qrGrid"></div>
-      </section>
+      <dialog id="gunQr" aria-labelledby="gunQrTitle">
+        <form method="dialog" class="qr-dialog-head">
+          <h2 id="gunQrTitle">Mã QR</h2>
+          <button type="submit" autofocus>Đóng</button>
+        </form>
+        <div id="gunQrImage" class="qr-img"></div>
+        <p id="gunQrCode" class="mono"></p>
+      </dialog>
 
       <!-- QA-03: hành trình phiên cho người test app tài xế. Dựng bằng JS (buildJr). -->
       <section id="phien" aria-label="Phiên sạc trên trụ này">
@@ -1132,8 +1177,13 @@
               >
                 Rớt kiểu half-open
               </button>
-              <button id="rebootBtn" style="flex: 1">Khởi động lại</button>
+              <button id="rebootBtn" style="flex: 1" aria-describedby="rebootHelp">
+                Khởi động lại
+              </button>
             </div>
+            <p id="rebootHelp" class="muted">
+              Mô phỏng trụ tự khởi động lại, dừng phiên đang chạy và kết nối lại với CSMS.
+            </p>
             <div class="msg" id="netMsg"></div>
             <ul id="timeline"></ul>
           </section>
@@ -1164,36 +1214,43 @@
       const CP = decodeURIComponent(location.pathname.split('/').filter(Boolean).at(-1) ?? '');
       const API = '../api/' + encodeURIComponent(CP) + '/';
       document.title = 'Trụ ' + CP;
-      // QA-09: dựng tem QR một lần cho mỗi trụ (mã cố định). Thư viện thiếu → chỉ hiện mã chữ.
-      let qrDone = false;
-      async function renderQr(s) {
-        if (qrDone || !s.displayCode) return;
-        qrDone = true;
-        let qr = null;
-        try {
-          qr = (await import('../vendor/qrcode.mjs')).default;
-        } catch {
-          /* không có thư viện QR */
+      const qrDialog = $('gunQr');
+      let qrLibrary;
+      let qrOpener;
+      async function openGunQr(opener) {
+        const gun = Number(opener.dataset.qrGun);
+        if (!state?.displayCode || !state.connectors.some((c) => c.id === gun)) return;
+        const code = state.displayCode + '/' + gun;
+        qrOpener = opener;
+        $('gunQrTitle').textContent = 'Mã QR súng ' + (gun === 1 ? 'A' : 'B');
+        $('gunQrCode').textContent = code;
+        $('gunQrImage').textContent = 'Đang tải mã QR…';
+        if (!qrDialog.open) qrDialog.showModal();
+        qrLibrary ??= import('../vendor/qrcode.mjs')
+          .then((module) => module.default)
+          .catch(() => null);
+        const createQr = await qrLibrary;
+        if (!qrDialog.open || $('gunQrCode').textContent !== code) return;
+        if (!createQr) {
+          $('gunQrImage').textContent = 'Nhập mã cổng bên dưới trong app PowerMe.';
+          return;
         }
-        const guns = s.guns === 1 ? [1] : [1, 2];
-        $('qrGrid').innerHTML = guns
-          .map((n) => {
-            const text = `powerme:connector:${s.displayCode}/${n}`;
-            let svg = '';
-            if (qr) {
-              const q = qr(0, 'M');
-              q.addData(text);
-              q.make();
-              svg = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
-            }
-            return `<figure class="qr-card">
-              <div class="qr-img" aria-label="Mã QR súng ${n}">${svg || '<span class="muted">(chưa có thư viện QR — nhập mã bên dưới)</span>'}</div>
-              <figcaption><b>Súng ${n === 1 ? 'A' : 'B'}</b><span>${esc(s.displayCode)}/${n}</span></figcaption>
-            </figure>`;
-          })
-          .join('');
-        $('temqr').hidden = false;
+        const qr = createQr(0, 'M');
+        qr.addData('powerme:connector:' + code);
+        qr.make();
+        $('gunQrImage').innerHTML = qr.createSvgTag({ cellSize: 6, margin: 24, scalable: true });
       }
+      $('tru').addEventListener('click', (e) => {
+        const opener = e.target.closest('[data-qr-gun]');
+        if (opener) void openGunQr(opener);
+      });
+      $('tru').addEventListener('keydown', (e) => {
+        const opener = e.target.closest('g[data-qr-gun]');
+        if (!opener || !['Enter', ' '].includes(e.key)) return;
+        e.preventDefault();
+        void openGunQr(opener);
+      });
+      qrDialog.addEventListener('close', () => qrOpener?.focus());
       const esc = (v) =>
         String(v ?? '').replace(
           /[&<>"']/g,
@@ -1599,34 +1656,23 @@
         } catch (e) {
           console.error(e);
         }
-        if (s.name) {
-          // QA-08: có tên trạm → tên làm tiêu đề, identity OCPP thành dòng nhỏ.
-          $('cpTitle').innerHTML = `${esc(s.name)} <span class="cp-serial">${
-            s.displayCode
-              ? `Mã trên trụ (nhập/quét trên app): <b>${esc(s.displayCode)}</b>${s.connectors
-                  .map((c) => '/' + c.id)
-                  .join(', ')} · `
-              : ''
-          }OCPP ${esc(s.cpId)}</span>`;
-          document.title = `${s.name} · ${s.cpId}`;
-          if (s.address)
-            $('cpTitle').insertAdjacentHTML(
-              'beforeend',
-              `<span class="cp-address">${esc(s.address)}</span>`,
-            );
-          renderQr(s);
-        } else $('cpId').textContent = s.cpId;
-        // QA-11: nhãn theo phần cứng thật của trụ (spec), không cố định "DC 120 kW, hai súng".
-        if (s.spec) {
-          const hw = `${s.spec.kind.toUpperCase()} ${s.spec.ratedKw} kW, ${s.spec.guns === 1 ? 'một súng' : 'hai súng'}`;
-          $('cpEyebrow').textContent = s.name
-            ? `Trụ sạc giả lập · ${s.spec.model} · ${hw}`
-            : `Trụ sạc PowerMe · ${hw}`;
-          document.documentElement.classList.toggle('one-gun', s.spec.guns === 1);
+        const title = s.name?.replace(/\s*·\s*(?:AC|DC)\s*\d+(?:[.,]\d+)?\s*kW\s*$/i, '') || s.cpId;
+        const titleEl = $('cpTitle');
+        titleEl.innerHTML = esc(title);
+        if (s.displayCode) {
+          const codes = s.connectors.map((c) => esc(s.displayCode) + '/' + c.id).join(', ');
+          titleEl.insertAdjacentHTML(
+            'beforeend',
+            `<span class="cp-serial">Mã trên trụ (nhập/quét trên app): <b>${codes}</b></span>`,
+          );
         }
-        $('csms').textContent = s.csmsUrl;
-        $('simTime').textContent = s.simTime.replace('T', ' ').slice(0, 19) + ' UTC';
-        $('clockAhead').textContent = ahead(s.clockAheadSec);
+        if (s.address)
+          titleEl.insertAdjacentHTML(
+            'beforeend',
+            `<span class="cp-address">${esc(s.address)}</span>`,
+          );
+        document.title = title;
+        document.documentElement.classList.toggle('one-gun', s.spec?.guns === 1);
         for (const b of $('speedSeg').querySelectorAll('button'))
           b.setAttribute('aria-pressed', String(Number(b.dataset.speed) === s.speed));
         $('syncBtn').disabled =
@@ -1780,6 +1826,22 @@
       const post = (p, b) =>
         fetch(API + p, { method: 'POST', body: JSON.stringify(b ?? {}) }).then((r) => r.json());
       // QA-16: kích hoạt trụ chờ. Thành công → server thay station, SSE tự nối lại và vẽ trạng thái mới.
+      $('checkIn').onsubmit = async (e) => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        const data = Object.fromEntries(new FormData(form));
+        form.elements.pin.value = '';
+        try {
+          const reply = await fetch(API + 'checkIn', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data),
+          });
+          form.querySelector('output').textContent = (await reply.json()).message;
+        } catch {
+          form.querySelector('output').textContent = 'Chưa kết nối được màn hình trụ';
+        }
+      };
       $('activate').addEventListener('submit', async (ev) => {
         ev.preventDefault();
         const say = (text, bad) => {

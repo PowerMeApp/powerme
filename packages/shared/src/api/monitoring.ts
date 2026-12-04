@@ -19,6 +19,11 @@ export type ConnectorStatus =
   | 'Faulted';
 export type ChargePointLifecycle =
   'registered' | 'awaiting_connection' | 'in_service' | 'disabled' | 'decommissioned';
+/** T177: answer of POST /operator/v1/charge-points/{id}/disable | enable (contract LifecycleResult). */
+export interface ChargePointLifecycleResult {
+  charge_point_id: string;
+  lifecycle: ChargePointLifecycle;
+}
 /** BR-P39 / D20: `offline` overrides the status; `stale` = possibly out of date. */
 export type StatusQuality = 'fresh' | 'stale' | 'offline';
 
@@ -164,6 +169,7 @@ export interface ChargePointSpecsConnector {
   max_power_kw: number | null;
 }
 export interface ChargePointSpecsInput {
+  reason: string;
   /** Bỏ trống = giữ nguyên; trụ theo danh mục model không đổi được. */
   rated_power_kw?: number | null;
   /** Đúng các súng hiện có của trụ (không thêm / bớt súng). */

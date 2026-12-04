@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Driver API
-  version: 0.28.0
+  version: 0.31.0
   summary: Hợp đồng REST cho app tài xế (T77, phiếu v1.3 §3.2g)
   description: |
     Hợp đồng giữa CSMS (WP2) và app tài xế Flutter (WP3) cho trạng thái súng sạc, thời gian còn lại,
@@ -19,7 +19,7 @@ info:
       đường `sessions/*` trả cả phiên đó nếu `driver_id` khớp; `charges/*` chỉ có với phiên bắt đầu
       từ app.
   x-owner: Trí (WP2) — hợp đồng; Sơn (WP3) — route và client Dart
-  x-status: MB03 — brief 07/11 smart station search, address search and canonical road routes implemented locally; BE-21 email/password register, login and refresh implemented; BE-30 login by email or phone number (E.164); BE-22 charges, sessions (progress/stop/statement) and credit implemented; T146 owned-session list and origin/payment/capabilities implemented; Flutter discovery/history locally integrated and fixture-verified, pending deployment/device proof; T148 deferred; BE-34 vehicle models and add/set-default/remove vehicles (soft delete) implemented; T32 Phần 5 billing/top-ups implemented, usable by the app since T32 Phần 8 (IPN and return page since T32 Phần 6, documented as paths at the CSMS root since 0.28.0); T149 loyalty summary and points history implemented; time-left phase 1 implemented locally, uncalibrated; station arrival-wait batch integration implemented locally with explicit canonical-cost batch fallback; T32 Phần 14 driver e-invoice PDF view (invoice field, invoice-link, e-invoices/file) implemented
+  x-status: MB03 — brief 07/11 smart station search, address search and canonical road routes implemented locally; BE-21 email/password register, login and refresh implemented; BE-30 login by email or phone number (E.164); BE-22 charges, sessions (progress/stop/statement) and credit implemented; T146 owned-session list and origin/payment/capabilities implemented; Flutter discovery/history locally integrated and fixture-verified, pending deployment/device proof; T148 deferred; BE-34 vehicle models and add/set-default/remove vehicles (soft delete) implemented; T32 Phần 5 billing/top-ups implemented, usable by the app since T32 Phần 8 (IPN and return page since T32 Phần 6, documented as paths at the CSMS root since 0.28.0); T149 loyalty summary and points history implemented; time-left phase 1 implemented locally, uncalibrated; station arrival-wait batch integration implemented locally with explicit canonical-cost batch fallback; T32 Phần 14 driver e-invoice PDF view (invoice field, invoice-link, e-invoices/file) implemented; T221 statement tariff-window breakdown (segments, gross/rounding/credit_capped, adjustments, meter_values) implemented
 servers:
   - url: http://localhost:3000/api/driver/v1
     description: CSMS cục bộ (cùng tiến trình với console /api/admin)
@@ -52,6 +52,417 @@ security:
   - bearerAuth: []
 
 paths:
+  /reservations/preview:
+    post:
+      summary: Xem thời gian giữ dự kiến theo ETA đường bộ và biểu giờ của trạm
+      requestBody:
+        $ref: '#/components/requestBodies/ReservationRequest'
+      responses:
+        '200':
+          description: 'eta_seconds, buffer_minutes, hold_minutes và eligible; chưa giữ tiền hoặc súng.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingPreview'
+        '400':
+          description: >-
+            invalid_input: malformed, duplicate, unknown query; invalid int32/date/enum/page or
+            offset over 100000
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '401':
+          description: 'unauthorized: missing, expired or invalid authentication'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '403':
+          description: forbidden/account_locked/operator_inactive/site_not_assigned as applicable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '409':
+          description: Trạm hoặc súng không hoạt động (connector_unavailable)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '405':
+          description: method_not_allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '413':
+          description: payload_too_large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '415':
+          description: unsupported_media_type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '500':
+          description: internal_error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '503':
+          description: Dịch vụ tính ETA chưa khả dụng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+      x-roles:
+        - driver
+      x-status: implemented
+  /reservations:
+    post:
+      summary: Giữ súng tương thích từ 5 đến 15 phút theo ETA
+      requestBody:
+        $ref: '#/components/requestBodies/ReservationRequest'
+      responses:
+        '201':
+          description: >-
+            Trụ đã nhận lệnh. Trả reservation_no, expires_at, held_vnd, eta_seconds, buffer_minutes,
+            hold_minutes, eligible và pin một lần.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingCreated'
+        '202':
+          description: >-
+            Uncertain delivery or actual terminal outcome observed during dispatch; inspect existing
+            reservation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingCreated'
+        '400':
+          description: >-
+            invalid_input: malformed, duplicate, unknown query; invalid int32/date/enum/page or
+            offset over 100000
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '401':
+          description: 'unauthorized: missing, expired or invalid authentication'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '403':
+          description: forbidden/account_locked/operator_inactive/site_not_assigned as applicable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '405':
+          description: method_not_allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '409':
+          description: ETA quá xa (reservation_too_far)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '413':
+          description: payload_too_large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '415':
+          description: unsupported_media_type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '500':
+          description: internal_error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '503':
+          description: Dịch vụ tính ETA chưa khả dụng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+      x-roles:
+        - driver
+      x-status: implemented
+      description: >-
+        Persist pending_dispatch and the credit hold before ReserveNow. Accepted active delivery
+        returns 201. Sent-but-timeout, exception or malformed response returns bounded 202
+        delivery_unknown with reservation_no/expires_at/held_vnd/outcome and one-time PIN. Inspect
+        the existing booking; do not retry creation blindly. Explicit
+        Rejected/Faulted/Occupied/Unavailable or definitely not dispatched offline voids/releases.
+        Unconfirmed delivery expires without a no-show fee; late RPC cannot regress terminal state.
+        Terminal outcome observed during dispatch returns 202 with actual status/outcome and no PIN.
+        Physical charger status continues to control discovery.
+    get:
+      summary: Danh sách lượt đặt của tài xế có filter và phân trang
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - active
+              - fulfilled
+              - cancelled_free
+              - cancelled_late
+              - expired_no_show
+              - voided
+        - name: site_id
+          in: query
+          schema:
+            type: string
+            pattern: '^[1-9][0-9]{0,14}$'
+        - name: vehicle_id
+          in: query
+          schema:
+            type: string
+            pattern: '^[1-9][0-9]{0,14}$'
+        - name: date_from
+          in: query
+          schema:
+            type: string
+            format: date
+          description: Ngày ICT bao gồm theo created_at
+        - name: date_to
+          in: query
+          schema:
+            type: string
+            format: date
+          description: Ngày ICT bao gồm theo created_at
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: >-
+            Giữ items hiện hữu; thêm total,page,page_size. fee_vnd chuỗi bigint. Chỉ owner; id DESC;
+            offset tối đa 100000.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingPage'
+        '400':
+          description: Query sai hoặc lặp; enum/date/id/page không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '401':
+          description: 'unauthorized: missing, expired or invalid authentication'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '403':
+          description: forbidden/account_locked/operator_inactive/site_not_assigned as applicable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '405':
+          description: method_not_allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '500':
+          description: internal_error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '503':
+          description: service/provider unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+      x-roles:
+        - driver
+      x-status: implemented
+  '/reservations/{number}':
+    parameters:
+      - name: number
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+    get:
+      summary: T238 — reservation detail with bounded array previews and collection_pages metadata
+      responses:
+        '200':
+          description: >-
+            Owner/site-scoped detail; each preview <=10, physical connectors <=2, unique fee/session
+            FK <=1; full filtered pages via collection endpoint
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingDetail'
+        '400':
+          description: >-
+            invalid_input: malformed, duplicate, unknown query; invalid int32/date/enum/page or
+            offset over 100000
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '401':
+          description: 'unauthorized: missing, expired or invalid authentication'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '403':
+          description: forbidden/account_locked/operator_inactive/site_not_assigned as applicable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '404':
+          description: reservation_not_found or out-of-scope; driver actions always hidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '405':
+          description: method_not_allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '500':
+          description: internal_error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '503':
+          description: service/provider unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+      x-roles:
+        - driver
+      x-status: implemented
+  '/reservations/{number}/cancel':
+    parameters:
+      - name: number
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+    post:
+      summary: Cancel owned reservation; existing fee policy
+      responses:
+        '202':
+          description: Accepted command or existing ended reservation
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/BookingDriverCancelAccepted'
+                  - $ref: '#/components/schemas/BookingDetail'
+        '400':
+          description: >-
+            invalid_input: malformed, duplicate, unknown query; invalid int32/date/enum/page or
+            offset over 100000
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '401':
+          description: 'unauthorized: missing, expired or invalid authentication'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '403':
+          description: forbidden/account_locked/operator_inactive/site_not_assigned as applicable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '404':
+          description: reservation_not_found or out-of-scope; driver actions always hidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '405':
+          description: method_not_allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '409':
+          description: cancel_unconfirmed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '413':
+          description: payload_too_large
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '415':
+          description: unsupported_media_type
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '500':
+          description: internal_error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '503':
+          description: service/provider unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+      x-roles:
+        - driver
+      x-status: implemented
   /navigation-sessions:
     post:
       tags:
@@ -512,7 +923,6 @@ paths:
           in: query
           required: true
           schema: { type: number, minimum: -180, maximum: 180 }
-        - $ref: '#/components/parameters/roadVinfastOverride'
       responses:
         '200':
           description: Provider road estimate
@@ -698,8 +1108,7 @@ paths:
       summary: Danh mục mẫu xe để chọn khi thêm xe
       description: |
         Mọi mẫu trong `vehicle_models`, sắp theo hãng rồi tên mẫu. Không nhận query (có → 400
-        `invalid_input`). `is_vinfast` quyết định bộ lọc trạm VinFast-only (BR-P03);
-        `connector_type` quyết định súng tương thích. Số đo có thể null (mẫu thiếu thông số →
+        `invalid_input`). `connector_type` là đầu nối chính. Tương thích được tra theo mapping loại đầu nối và AC/DC. Số đo có thể null (mẫu thiếu thông số →
         gợi ý trạm trả `smart_unavailable_reason = missing_vehicle_specs`).
       responses:
         '200':
@@ -864,8 +1273,8 @@ paths:
       summary: Tìm và gợi ý trạm theo pin, loại xe và tổng thời gian sạc xong
       description: |
         Ánh xạ `DriverChargingService.findStations` → `searchStations` (station-search.ts).
-        Chỉ trả súng cùng chuẩn đầu cắm với xe `vehicle_id`. Trạm chỉ dành VinFast bị ẩn khi
-        xe không phải VinFast, trừ khi `include_vinfast_only=true` (BR-P03).
+        Chỉ trả súng có mapping tương thích với xe `vehicle_id`. Trạm tạm ngừng và trụ ngoài vận hành bị ẩn.
+        Súng tạm ngừng vẫn hiện trong tìm kiếm thông thường với `suspended=true` và `available_now=false`.
         `driver_status` theo BR-P38; `status_quality` theo BR-P39 (quá 2 chu kỳ heartbeat là
         `stale`, mặc định 600 s; quá ngưỡng offline 900 s là `offline`).
         Khi truyền sort=smart và location_consent=true, CSMS dùng Vietmap Route v4
@@ -939,9 +1348,6 @@ paths:
         - name: page_size
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
-        - name: include_vinfast_only
-          in: query
-          schema: { type: boolean, default: false }
       responses:
         '200':
           description: Trang kết quả
@@ -1115,7 +1521,7 @@ paths:
         '409':
           description: |
             `idempotency_conflict` (cùng key khác body); `credit_unavailable` (tài xế **chưa có ví**
-            hoặc ví không `active` — số dư thấp đi qua 202 `topuprequired`); `connector_unavailable`
+            hoặc ví không `active` — số dư thấp đi qua 202 `topuprequired`); `site_suspended`, `connector_suspended`; `connector_unavailable`
             (không có súng đó, trụ offline / không `in_service`, operator ngừng, hoặc súng không ở
             Available/Preparing — kể cả đang Charging); `connector_busy_or_unknown` (BR-P12: còn
             intent/phiên mở trên súng, hoặc chưa có Available sau phiên trước); `tariff_unavailable`
@@ -1163,10 +1569,12 @@ paths:
       description: |
         Principal chỉ từ bearer và DB active-driver check; không nhận driver_id/id_tag filter.
         Mọi origin có driver_id khớp đều được đọc, không phụ thuộc intent hay ledger.
-        view=active yêu cầu meter_stop_wh null và status pending/active/paused/stopping/orphaned/review.
+        view=active yêu cầu meter_stop_wh và received_stopped_at null, status pending/active/paused/stopping/orphaned/review.
         view=all gồm phiên đã dừng/chưa quyết toán. Sắp received_started_at DESC, id DESC.
         Một SQL snapshot cho cả items và total; trang vượt cuối trả items rỗng, total giữ đúng.
-        Chỉ nhận view/page/page_size, mỗi key đúng một lần. Từ chối key lạ, trùng, số không nguyên,
+        T222: thêm from/to/site_id/vehicle_id; mỗi key đúng một lần.
+        from/to có múi giờ theo RFC 3339 và tối đa 3 chữ số phần giây. Năm 0001–9999 ở đầu vào và UTC.
+        [from,to) theo received_started_at; from >= to là 400. Cặp ID không khớp trả trang rỗng. Từ chối key lạ, trùng, số không nguyên,
         khoảng trắng/control, quá giới hạn hoặc SQL-shaped input với 400 invalid_input.
         can_stop là eligibility; POST stop vẫn kiểm lại. Không tạo billing, statement hay OCPP command.
         amount_vnd chỉ từ bảng kê thực sự thuộc tài xế; không dùng ước tính hay sessions.total_cost_vnd.
@@ -1181,6 +1589,18 @@ paths:
         - name: page_size
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: site_id
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: vehicle_id
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
       responses:
         '200':
           description: Một trang phiên thuộc tài xế
@@ -1210,6 +1630,56 @@ paths:
           headers:
             Access-Control-Allow-Methods: { schema: { type: string, const: 'GET, OPTIONS' } }
         '403': { $ref: '#/components/responses/Forbidden' }
+
+  /sessions/{sessionId}/status-history:
+    get:
+      tags: [sessions]
+      operationId: driverSessionStatusHistory
+      summary: T222 — owner-only status history
+      description: |
+        Owner check precedes query validation; foreign/missing session is 404, including bad queries.
+        No actor or freeform note is returned. Existing same-status evidence/decision events remain;
+        no legacy history is fabricated. occurred_at DESC, id DESC, consistent snapshot total/page.
+        RFC 3339 timestamps with timezone and up to 3 fractional digits. Input and UTC years 0001–9999.
+        [from,to) against occurred_at, from >= to is 400. Unknown/duplicate query keys are 400.
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: from_status
+          in: query
+          schema: { type: string, enum: [pending, active, paused, stopping, closed, review, reconciled, orphaned, failed] }
+        - name: to_status
+          in: query
+          schema: { type: string, enum: [pending, active, paused, stopping, closed, review, reconciled, orphaned, failed] }
+        - name: event
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 50, pattern: '^[A-Za-z][A-Za-z0-9_.-]{0,49}$' }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100000, default: 1 }
+        - name: page_size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: History page
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DriverSessionHistoryPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '503': { $ref: '#/components/responses/AuthUnavailable' }
 
   /sessions/{sessionId}/progress:
     get:
@@ -1289,6 +1759,10 @@ paths:
         Ánh xạ `DriverChargingService.statement`. Chỉ có sau khi quyết toán xong; trước đó 404
         `not_found` và app hiển thị theo `settlement_state` trong progress. Phiên đang `review`
         (đối soát mâu thuẫn, WF-03) chưa có bảng kê cho đến khi operator quyết.
+
+        T221 (0.29.0): thêm phân rã khung giờ và thông tin phiên, giữ mọi trường cũ. Mọi số đọc từ
+        dữ liệu đã chốt lúc quyết toán, không tính lại giá. Bất biến:
+        `Σ segments[].amount_vnd + rounding_vnd − credit_capped_vnd = amount_vnd`.
       parameters:
         - $ref: '#/components/parameters/sessionId'
       responses:
@@ -1297,6 +1771,34 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ChargingStatement' }
+              example:
+                session_id: '812'
+                driver_id: '41'
+                energy_wh: 2000
+                amount_vnd: 8400
+                earned_points: 8
+                debit_id: '5120'
+                loyalty_entry_id: '733'
+                created_at: '2026-12-03T05:31:02.114Z'
+                started_at: '2026-12-03T04:30:00.000Z'
+                stopped_at: '2026-12-03T05:30:00.000Z'
+                stop_reason: Remote
+                site: { id: '3', name: Trạm Quận 7 }
+                charge_point_display_code: Q7-01
+                connector_no: 1
+                vehicle: { id: '17', label: 51K-123.45 }
+                segments:
+                  - { label: normal, from: '2026-12-03T04:30:00.000Z', to: '2026-12-03T05:00:00.000Z', energy_wh: 800, price_per_kwh_vnd: 3000, amount_vnd: 2400 }
+                  - { label: peak, from: '2026-12-03T05:00:00.000Z', to: '2026-12-03T05:30:00.000Z', energy_wh: 1200, price_per_kwh_vnd: 5000, amount_vnd: 6000 }
+                gross_vnd: 8400
+                rounding_vnd: 0
+                credit_capped_vnd: 0
+                adjustments: []
+                pricing_note: null
+                meter_values:
+                  - { at: '2026-12-03T04:30:00.000Z', wh: 1000 }
+                  - { at: '2026-12-03T05:00:00.000Z', wh: 1800 }
+                  - { at: '2026-12-03T05:30:00.000Z', wh: 3000 }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -1776,7 +2278,181 @@ paths:
         '405':
           description: 'Method khác GET; header `Allow: GET`, body `{error: method_not_allowed}`'
 
+  '/reservations/{number}/{collection}':
+    parameters:
+      - name: number
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+      - name: collection
+        in: path
+        required: true
+        schema:
+          type: string
+          enum:
+            - events
+            - transactions
+            - sessions
+            - connectors
+    get:
+      summary: T238 — collection đặt chỗ có filter và phân trang trong phạm vi quyền
+      description: >-
+        Scope before query validation. All collections support bounded
+        page/page_size/date_from/date_to/type. Events support status and include created,
+        status_changed, cancellation_requested; staff additionally see note_updated. Note actions
+        remain staff-only, type=note, date=recorded_at, no status filter. Transactions, sessions and
+        physical connectors retain their existing type/status filters and FK associations. Driver
+        projections omit staff notes, freeform cancellation reasons, actors, PIN, idTag, credentials
+        and GPS. Cancellation cause/result/message_code support in-app server messages; push
+        delivery is not implemented.
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10000
+            default: 1
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: date_from
+          in: query
+          schema:
+            type: string
+            format: date
+          description: Ngày lịch ICT bao gồm
+        - name: date_to
+          in: query
+          schema:
+            type: string
+            format: date
+          description: Ngày lịch ICT bao gồm
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum:
+              - created
+              - status_changed
+              - top_up
+              - session_debit
+              - refund
+              - adjustment
+              - reservation_fee
+              - app_qr
+              - rfid
+              - hmi_password
+              - free_vend
+              - ccs2
+              - chademo
+              - gbt
+              - type2
+              - cancellation_requested
+          description: Enum theo collection nêu trên
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - active
+              - fulfilled
+              - cancelled_free
+              - cancelled_late
+              - expired_no_show
+              - voided
+              - pending
+              - paused
+              - stopping
+              - closed
+              - review
+              - reconciled
+              - orphaned
+              - failed
+              - Available
+              - Preparing
+              - Charging
+              - SuspendedEVSE
+              - SuspendedEV
+              - Finishing
+              - Reserved
+              - Unavailable
+              - Faulted
+          description: Enum theo collection; transactions không hỗ trợ
+      responses:
+        '200':
+          description: Trang trong phạm vi quyền; driver events thêm history_complete
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingCollectionPage'
+        '400':
+          description: Query hoặc number không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '401':
+          description: Thiếu hoặc sai token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '403':
+          description: Role hoặc tài khoản không đủ quyền
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '404':
+          description: Không tồn tại hoặc ngoài phạm vi; driver actions luôn 404
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '405':
+          description: method_not_allowed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '500':
+          description: internal_error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+        '503':
+          description: service/provider unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingError'
+      x-roles:
+        - driver
+      x-status: implemented
 components:
+  requestBodies:
+    ReservationRequest:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [vehicle_id, connector_id, location_consent, latitude, longitude]
+            properties:
+              vehicle_id: {type: string}
+              connector_id: {type: string}
+              latitude: {type: number, minimum: -90, maximum: 90}
+              longitude: {type: number, minimum: -180, maximum: 180}
+              location_consent: {type: boolean, enum: [true]}
   examples:
     TopUpPending:
       value:
@@ -1869,15 +2545,11 @@ components:
       name: longitude
       in: query
       schema: { type: number, minimum: -180, maximum: 180 }
-    roadVinfastOverride:
-      name: include_vinfast_only
-      in: query
-      schema: { type: boolean, default: false }
     vehicleId:
       name: vehicle_id
       in: query
       required: true
-      description: Xe tài xế chọn (UC-ACC-03); quyết định chuẩn đầu cắm và bộ lọc VinFast
+      description: Xe tài xế chọn (UC-ACC-03); quyết định đầu nối và dòng điện tương thích
       schema: { $ref: '#/components/schemas/Id' }
     sessionId:
       name: sessionId
@@ -2043,7 +2715,6 @@ components:
         - vehicle_id
         - site_id
         - location_consent
-        - include_vinfast_only
       properties:
         vehicle_id:
           $ref: '#/components/schemas/Id'
@@ -2052,8 +2723,6 @@ components:
         location_consent:
           type: boolean
           const: true
-        include_vinfast_only:
-          type: boolean
     NavigationLease:
       type: object
       additionalProperties: false
@@ -2498,7 +3167,7 @@ components:
 
     VehicleModel:
       type: object
-      required: [vehicle_model_id, brand, model_name, connector_type, is_vinfast, battery_capacity_kwh, rated_range_km, max_dc_kw, image_url, image_credit, spec_source, spec_source_url, spec_confidence]
+      required: [vehicle_model_id, brand, model_name, connector_type, max_ac_kw, battery_capacity_kwh, rated_range_km, max_dc_kw, image_url, image_credit, spec_source, spec_source_url, spec_confidence]
       description: QA-24 (0.26.0) — chỉ mẫu còn hiệu lực (Admin ẩn được); tài xế chọn thẳng một mẫu, không có cấp phiên bản.
       properties:
         spec_source: { $ref: '#/components/schemas/SpecSource' }
@@ -2508,7 +3177,7 @@ components:
         brand: { type: string }
         model_name: { type: string }
         connector_type: { $ref: '#/components/schemas/ConnectorType' }
-        is_vinfast: { type: boolean }
+        max_ac_kw: { type: [number, 'null'] }
         battery_capacity_kwh: { type: [number, 'null'] }
         rated_range_km: { type: [integer, 'null'] }
         max_dc_kw: { type: [number, 'null'] }
@@ -2548,7 +3217,7 @@ components:
 
     OwnVehicle:
       type: object
-      required: [vehicle_id, plate_number, is_default, vehicle_model_id, brand, model_name, connector_type, is_vinfast, battery_capacity_kwh, rated_range_km, max_dc_kw, image_url, image_credit, spec_source, spec_confidence]
+      required: [vehicle_id, plate_number, is_default, vehicle_model_id, brand, model_name, connector_type, max_ac_kw, battery_capacity_kwh, rated_range_km, max_dc_kw, image_url, image_credit, spec_source, spec_confidence]
       properties:
         spec_source: { $ref: '#/components/schemas/SpecSource' }
         spec_confidence: { $ref: '#/components/schemas/SpecConfidence' }
@@ -2559,7 +3228,7 @@ components:
         brand: { type: string }
         model_name: { type: string }
         connector_type: { $ref: '#/components/schemas/ConnectorType' }
-        is_vinfast: { type: boolean }
+        max_ac_kw: { type: [number, 'null'] }
         battery_capacity_kwh: { type: [number, 'null'] }
         rated_range_km: { type: [integer, 'null'] }
         max_dc_kw: { type: [number, 'null'] }
@@ -2598,7 +3267,7 @@ components:
 
     Connector:
       type: object
-      required: [connector_id, connector_no, charge_point_id, connector_type, driver_status, status_quality, is_online, available_now]
+      required: [connector_id, connector_no, charge_point_id, connector_type, driver_status, status_quality, is_online, suspended, available_now]
       properties:
         connector_id: { $ref: '#/components/schemas/Id' }
         connector_no: { type: integer, enum: [1, 2], description: '1 = súng A, 2 = súng B (BR-P10)' }
@@ -2617,6 +3286,7 @@ components:
         lifecycle:
           type: string
           enum: [registered, awaiting_connection, in_service, disabled, decommissioned]
+        suspended: { type: boolean, description: Súng bị tạm ngừng vận hành }
         available_now:
           type: boolean
           description: '`driver_status = available`, fresh, online, in_service và không có bằng chứng đang bị chiếm; không bảo đảm lệnh Start sẽ thành công'
@@ -2646,8 +3316,8 @@ components:
       type: object
       description: |
         QA-17 — súng này với xe `vehicle_id` đang chọn. `/stations` và `/connectors/by-code` chỉ trả súng
-        cùng đầu nối với xe nên `compatible` luôn true ở hai route này. `effective_kw` = min(công suất súng
-        — `max_power_kw`, thiếu thì `rated_power_kw` —, `max_dc_kw` của xe).
+        có mapping tương thích nên `compatible` luôn true. `effective_kw` lấy mức nhỏ hơn giữa công suất súng
+        và giới hạn kW của mapping AC/DC. Khi thiếu giới hạn xe thì dùng công suất súng.
       required: [compatible, effective_kw, limited_by]
       properties:
         compatible: { type: boolean }
@@ -2655,11 +3325,11 @@ components:
         limited_by:
           type: [string, 'null']
           enum: [vehicle, charger, null]
-          description: '`vehicle` = xe nhận chậm hơn súng; `charger` = súng chậm hơn xe; null = bằng nhau / xe không có max_dc_kw / không rõ'
+          description: '`vehicle` = xe nhận chậm hơn súng; `charger` = súng chậm hơn xe; null = bằng nhau / xe chưa có giới hạn trên mapping / không rõ'
 
     Station:
       type: object
-      required: [site_id, site_code, site_name, operator_id, operator_name, vinfast_only, connectors, tariff]
+      required: [site_id, site_code, site_name, operator_id, operator_name, connectors, tariff]
       properties:
         site_id: { $ref: '#/components/schemas/Id' }
         site_code: { type: string }
@@ -2667,7 +3337,6 @@ components:
         address: { type: [string, 'null'] }
         operator_id: { $ref: '#/components/schemas/Id' }
         operator_name: { type: string, description: Nhà vận hành sở hữu trạm (BR-P11) }
-        vinfast_only: { type: boolean }
         latitude: { type: [number, 'null'] }
         longitude: { type: [number, 'null'] }
         distance_m: { type: [integer, 'null'], description: 'Haversine làm tròn mét cho bộ lọc và client cũ. App không dùng làm quãng đường bộ.' }
@@ -2838,7 +3507,7 @@ components:
 
     ResolvedConnector:
       type: object
-      required: [connector_id, connector_no, status, serial_number, lifecycle, is_online, site_name, vinfast_only, tariff, charger_model, vehicle_fit]
+      required: [connector_id, connector_no, status, serial_number, lifecycle, is_online, site_name, suspended, tariff, charger_model, vehicle_fit]
       properties:
         connector_id: { $ref: '#/components/schemas/Id' }
         connector_no: { type: integer, enum: [1, 2] }
@@ -2850,7 +3519,7 @@ components:
         online_changed_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
         last_message_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
         site_name: { type: string }
-        vinfast_only: { type: boolean }
+        suspended: { type: boolean }
         reported_issue:
           type: boolean
           description: |
@@ -3171,7 +3840,7 @@ components:
     ChargingStatement:
       type: object
       description: Một dòng `charging_statements`; một phiên một bảng kê, một lần trừ (BR-P45)
-      required: [session_id, driver_id, energy_wh, amount_vnd, earned_points, debit_id, loyalty_entry_id, created_at]
+      required: [session_id, driver_id, energy_wh, amount_vnd, earned_points, debit_id, loyalty_entry_id, created_at, started_at, stopped_at, stop_reason, site, charge_point_display_code, connector_no, vehicle, segments, gross_vnd, rounding_vnd, credit_capped_vnd, adjustments, pricing_note, meter_values]
       properties:
         session_id: { $ref: '#/components/schemas/Id' }
         driver_id: { $ref: '#/components/schemas/Id' }
@@ -3180,6 +3849,66 @@ components:
         earned_points: { type: integer, minimum: 0, description: 'BR-P34, 1 điểm / 1.000 ₫' }
         debit_id: { $ref: '#/components/schemas/Id' }
         loyalty_entry_id: { $ref: '#/components/schemas/Id' }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        started_at: { $ref: '#/components/schemas/Timestamp' }
+        stopped_at: { type: [string, 'null'], format: date-time }
+        stop_reason: { type: [string, 'null'], description: Lý do dừng trụ báo (OCPP StopTransaction.reason) }
+        site:
+          type: [object, 'null']
+          required: [id, name]
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            name: { type: string }
+        charge_point_display_code: { type: [string, 'null'], description: Mã in trên trụ }
+        connector_no: { type: integer, minimum: 1 }
+        vehicle:
+          type: [object, 'null']
+          description: Xe của phiên; null khi phiên không gắn xe (RFID)
+          required: [id, label]
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            label: { type: string, description: Biển số, cùng nguồn vehicle_label của GET /sessions }
+        segments:
+          type: array
+          description: Một dòng mỗi phần phiên trong một khung giá, sắp theo from. Phiên qua nửa đêm có hai dòng cùng label
+          items: { $ref: '#/components/schemas/StatementSegment' }
+        gross_vnd: { type: integer, minimum: 0, description: 'Tiền cả phiên làm tròn một lần trên tổng milli-VND (BR-P45), trước khi giới hạn theo credit' }
+        rounding_vnd: { type: integer, description: 'gross_vnd − Σ segments[].amount_vnd; có thể âm, độ lớn không quá số dòng' }
+        credit_capped_vnd: { type: integer, minimum: 0, description: 'gross_vnd − amount_vnd: phần không trừ vì khoản giữ / số dư không đủ lúc quyết toán; phiên thường = 0' }
+        adjustments:
+          type: array
+          description: Các lần Admin sửa tiền phiên (T151); không đổi các số tiền ở trên
+          items: { $ref: '#/components/schemas/StatementAdjustment' }
+        pricing_note: { type: [string, 'null'], description: Một câu cho tài xế khi cả phiên tính theo một khung vì đồng hồ trụ không tin được; còn lại null }
+        meter_values:
+          type: array
+          maxItems: 200
+          description: Số công tơ tích luỹ theo giờ đã dùng để tính giá, lấy mẫu đều tối đa 200 điểm, giữ điểm đầu và cuối. Chỉ để hiển thị
+          items:
+            type: object
+            required: [at, wh]
+            properties:
+              at: { $ref: '#/components/schemas/Timestamp' }
+              wh: { type: integer, minimum: 0 }
+
+    StatementSegment:
+      type: object
+      required: [label, from, to, energy_wh, price_per_kwh_vnd, amount_vnd]
+      properties:
+        label: { type: string, enum: [off_peak, normal, peak], description: tariff_periods.band }
+        from: { $ref: '#/components/schemas/Timestamp' }
+        to: { $ref: '#/components/schemas/Timestamp' }
+        energy_wh: { type: integer, minimum: 0 }
+        price_per_kwh_vnd: { type: integer, minimum: 0 }
+        amount_vnd: { type: integer, minimum: 0, description: 'round_half_up(energy_wh × price_per_kwh_vnd / 1000), làm tròn riêng từng dòng' }
+
+    StatementAdjustment:
+      type: object
+      description: Không có ghi chú của Admin (nội bộ, chỉ ở chi tiết phiên Admin); lịch sử credit cũng không trả
+      required: [id, amount_vnd, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        amount_vnd: { type: integer, minimum: 1, description: Số dương = trả lại cho tài xế }
         created_at: { $ref: '#/components/schemas/Timestamp' }
 
     CreditSummary:
@@ -3425,3 +4154,887 @@ components:
         error: { type: string, enum: [invoice_not_issued] }
         detail: { type: string }
         status: { type: string, enum: [requested, failed, needs_review] }
+
+    BookingError:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+        - detail
+      properties:
+        error:
+          type: string
+        detail:
+          type: string
+    BookingSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - reservation_no
+        - status
+        - created_at
+        - expires_at
+        - display_code
+        - connector_no
+        - held_vnd
+        - fee_vnd
+        - policy_version
+        - eta_seconds
+        - tariff_band
+        - buffer_minutes
+        - hold_minutes
+      properties:
+        id:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+        reservation_no:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        status:
+          type: string
+          enum:
+            - active
+            - fulfilled
+            - cancelled_free
+            - cancelled_late
+            - expired_no_show
+            - voided
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        display_code:
+          type:
+            - string
+            - 'null'
+        connector_no:
+          type: integer
+          enum:
+            - 1
+            - 2
+        held_vnd:
+          type: integer
+          minimum: 0
+        fee_vnd:
+          type: string
+          pattern: '^-?[0-9]+$'
+          description: Existing pg bigint response type is preserved.
+        policy_version:
+          type:
+            - string
+            - 'null'
+        eta_seconds:
+          type:
+            - number
+            - 'null'
+        tariff_band:
+          type:
+            - string
+            - 'null'
+          enum:
+            - normal
+            - peak
+            - off_peak
+            - null
+        buffer_minutes:
+          type:
+            - integer
+            - 'null'
+        hold_minutes:
+          type:
+            - integer
+            - 'null'
+        delivery_state:
+          type: string
+          enum:
+            - pending_dispatch
+            - unknown
+            - accepted
+            - rejected
+            - offline
+        expiry_reason:
+          type:
+            - string
+            - 'null'
+          enum:
+            - reserve_rejected
+            - reserve_offline
+            - reserve_unconfirmed_expiry
+            - operator_cancel_unconfirmed_expiry
+            - driver_cancel_receipt_missing
+            - null
+        cancellation:
+          $ref: '#/components/schemas/BookingCancellationSummary'
+    BookingPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - page_size
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/BookingSummary'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+    BookingEvent:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - event
+        - from_status
+        - to_status
+        - occurred_at
+      properties:
+        id:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+        event:
+          type: string
+          enum:
+            - created
+            - status_changed
+            - cancellation_requested
+        from_status:
+          type:
+            - string
+            - 'null'
+          enum:
+            - active
+            - fulfilled
+            - cancelled_free
+            - cancelled_late
+            - expired_no_show
+            - voided
+            - null
+        to_status:
+          type:
+            - string
+            - 'null'
+          enum:
+            - active
+            - fulfilled
+            - cancelled_free
+            - cancelled_late
+            - expired_no_show
+            - voided
+            - null
+        occurred_at:
+          type: string
+          format: date-time
+        expiry_reason:
+          type:
+            - string
+            - 'null'
+        cancellation:
+          $ref: '#/components/schemas/BookingCancellationSummary'
+    BookingTransaction:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - type
+        - amount_vnd
+        - created_at
+      properties:
+        id:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+        type:
+          type: string
+          enum:
+            - top_up
+            - session_debit
+            - refund
+            - adjustment
+            - reservation_fee
+        amount_vnd:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+    BookingSession:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - transaction_no
+        - status
+        - origin
+        - payment_mode
+        - started_at
+        - ended_at
+        - statement
+      properties:
+        id:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+        transaction_no:
+          type: integer
+        status:
+          type: string
+          enum:
+            - pending
+            - active
+            - paused
+            - stopping
+            - closed
+            - review
+            - reconciled
+            - orphaned
+            - failed
+        origin:
+          type: string
+          enum:
+            - app_qr
+            - rfid
+            - hmi_password
+            - free_vend
+        payment_mode:
+          type: string
+          enum:
+            - csms_billed
+            - unattributed
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        statement:
+          type:
+            - object
+            - 'null'
+          additionalProperties: false
+          required:
+            - session_id
+            - energy_wh
+            - amount_vnd
+            - created_at
+          properties:
+            session_id:
+              type: string
+              pattern: '^[1-9][0-9]*$'
+            energy_wh:
+              type: integer
+            amount_vnd:
+              type: integer
+            created_at:
+              type: string
+              format: date-time
+    BookingConnector:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - number
+        - type
+        - status
+      properties:
+        id:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+        number:
+          type: integer
+          enum:
+            - 1
+            - 2
+        type:
+          type: string
+          enum:
+            - ccs2
+            - chademo
+            - gbt
+            - type2
+        status:
+          type: string
+          enum:
+            - Available
+            - Preparing
+            - Charging
+            - SuspendedEVSE
+            - SuspendedEV
+            - Finishing
+            - Reserved
+            - Unavailable
+            - Faulted
+    BookingCollectionMetadata:
+      type: object
+      additionalProperties: false
+      required:
+        - total
+        - page
+        - page_size
+        - collection
+      properties:
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        collection:
+          type: string
+          enum:
+            - events
+            - transactions
+            - sessions
+            - connectors
+    BookingDetail:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - reservation_no
+        - status
+        - created_at
+        - expires_at
+        - display_code
+        - connector_no
+        - held_vnd
+        - fee_vnd
+        - policy_version
+        - eta_seconds
+        - tariff_band
+        - buffer_minutes
+        - hold_minutes
+        - vehicle
+        - site
+        - charge_point
+        - connector
+        - history_complete
+        - guns
+        - fee_transactions
+        - sessions
+        - timeline
+        - collection_pages
+      properties:
+        id:
+          type: string
+          pattern: '^[1-9][0-9]*$'
+        reservation_no:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        status:
+          type: string
+          enum:
+            - active
+            - fulfilled
+            - cancelled_free
+            - cancelled_late
+            - expired_no_show
+            - voided
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        display_code:
+          type:
+            - string
+            - 'null'
+        connector_no:
+          type: integer
+          enum:
+            - 1
+            - 2
+        held_vnd:
+          type: integer
+          minimum: 0
+        fee_vnd:
+          type: string
+          pattern: '^-?[0-9]+$'
+          description: Existing pg bigint response type is preserved.
+        policy_version:
+          type:
+            - string
+            - 'null'
+        eta_seconds:
+          type:
+            - number
+            - 'null'
+        tariff_band:
+          type:
+            - string
+            - 'null'
+          enum:
+            - normal
+            - peak
+            - off_peak
+            - null
+        buffer_minutes:
+          type:
+            - integer
+            - 'null'
+        hold_minutes:
+          type:
+            - integer
+            - 'null'
+        vehicle:
+          type:
+            - object
+            - 'null'
+          additionalProperties: false
+          required:
+            - id
+            - brand
+            - model_name
+          properties:
+            id:
+              type: string
+              pattern: '^[1-9][0-9]*$'
+            brand:
+              type: string
+            model_name:
+              type: string
+        site:
+          type: object
+          additionalProperties: false
+          required:
+            - id
+            - name
+            - address
+          properties:
+            id:
+              type: string
+              pattern: '^[1-9][0-9]*$'
+            name:
+              type: string
+            address:
+              type:
+                - string
+                - 'null'
+        charge_point:
+          type: object
+          additionalProperties: false
+          required:
+            - id
+            - display_code
+          properties:
+            id:
+              type: string
+              pattern: '^[1-9][0-9]*$'
+            display_code:
+              type:
+                - string
+                - 'null'
+        connector:
+          type: object
+          additionalProperties: false
+          required:
+            - id
+            - number
+            - type
+          properties:
+            id:
+              type: string
+              pattern: '^[1-9][0-9]*$'
+            number:
+              type: integer
+              enum:
+                - 1
+                - 2
+            type:
+              type: string
+              enum:
+                - ccs2
+                - chademo
+                - gbt
+                - type2
+        history_complete:
+          type: boolean
+        guns:
+          type: array
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/BookingConnector'
+        fee_transactions:
+          type: array
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/BookingTransaction'
+        sessions:
+          type: array
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/BookingSession'
+        timeline:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/BookingEvent'
+        collection_pages:
+          type: object
+          additionalProperties: false
+          required:
+            - guns
+            - fee_transactions
+            - sessions
+            - timeline
+          properties:
+            guns:
+              $ref: '#/components/schemas/BookingCollectionMetadata'
+            fee_transactions:
+              $ref: '#/components/schemas/BookingCollectionMetadata'
+            sessions:
+              $ref: '#/components/schemas/BookingCollectionMetadata'
+            timeline:
+              $ref: '#/components/schemas/BookingCollectionMetadata'
+        delivery_state:
+          type: string
+          enum:
+            - pending_dispatch
+            - unknown
+            - accepted
+            - rejected
+            - offline
+        expiry_reason:
+          type:
+            - string
+            - 'null'
+          enum:
+            - reserve_rejected
+            - reserve_offline
+            - reserve_unconfirmed_expiry
+            - operator_cancel_unconfirmed_expiry
+            - driver_cancel_receipt_missing
+            - null
+        cancellation:
+          $ref: '#/components/schemas/BookingCancellationSummary'
+    BookingEventPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - page_size
+        - history_complete
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/BookingEvent'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+        history_complete:
+          type: boolean
+    BookingTransactionPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - page_size
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/BookingTransaction'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+    BookingSessionPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - page_size
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/BookingSession'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+    BookingConnectorPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - total
+        - page
+        - page_size
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/BookingConnector'
+        total:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        page_size:
+          type: integer
+          minimum: 1
+          maximum: 100
+    BookingCollectionPage:
+      description: >-
+        Schema selected by collection path: events/actions/transactions/sessions/connectors. Driver
+        excludes actions.
+      anyOf:
+        - $ref: '#/components/schemas/BookingEventPage'
+        - $ref: '#/components/schemas/BookingTransactionPage'
+        - $ref: '#/components/schemas/BookingSessionPage'
+        - $ref: '#/components/schemas/BookingConnectorPage'
+    BookingPreview:
+      type: object
+      additionalProperties: false
+      required:
+        - eta_seconds
+        - buffer_minutes
+        - hold_minutes
+        - eligible
+      properties:
+        eta_seconds:
+          type: number
+          minimum: 0
+        buffer_minutes:
+          type: integer
+          enum:
+            - 3
+            - 5
+        hold_minutes:
+          type: integer
+          minimum: 5
+        eligible:
+          type: boolean
+    BookingCreated:
+      type: object
+      additionalProperties: false
+      required:
+        - eta_seconds
+        - buffer_minutes
+        - hold_minutes
+        - eligible
+        - reservation_no
+        - expires_at
+        - held_vnd
+        - status
+        - outcome
+        - delivery_state
+        - expiry_reason
+      properties:
+        eta_seconds:
+          type: number
+          minimum: 0
+        buffer_minutes:
+          type: integer
+          enum:
+            - 3
+            - 5
+        hold_minutes:
+          type: integer
+          minimum: 5
+        eligible:
+          type: boolean
+        reservation_no:
+          type: integer
+        expires_at:
+          type: string
+          format: date-time
+        held_vnd:
+          type: integer
+          enum:
+            - 0
+            - 20000
+        pin:
+          type: string
+          pattern: '^[0-9]{6}$'
+          description: Returned once only by create.
+        status:
+          type: string
+          enum:
+            - active
+            - fulfilled
+            - cancelled_free
+            - cancelled_late
+            - expired_no_show
+            - voided
+        outcome:
+          type: string
+          enum:
+            - accepted
+            - delivery_unknown
+            - active
+            - fulfilled
+            - cancelled_free
+            - cancelled_late
+            - expired_no_show
+            - voided
+        delivery_state:
+          type: string
+          enum:
+            - pending_dispatch
+            - unknown
+            - accepted
+            - rejected
+            - offline
+        expiry_reason:
+          type:
+            - string
+            - 'null'
+          enum:
+            - reserve_rejected
+            - reserve_offline
+            - reserve_unconfirmed_expiry
+            - operator_cancel_unconfirmed_expiry
+            - driver_cancel_receipt_missing
+            - null
+    BookingDriverCancelAccepted:
+      type: object
+      additionalProperties: false
+      required:
+        - reservation_no
+        - outcome
+      properties:
+        reservation_no:
+          type: integer
+        outcome:
+          type: string
+          enum:
+            - cancel_accepted
+            - cancelled
+            - superseded
+        action:
+          type: object
+          additionalProperties: false
+          required:
+            - id
+            - cause
+            - result
+            - requested_at
+          properties:
+            id:
+              type: string
+              format: uuid
+            cause:
+              type: string
+              enum:
+                - driver
+            result:
+              type: string
+              enum:
+                - pending
+                - unknown
+                - accepted
+                - rejected
+                - offline
+                - cancelled
+                - expired_unconfirmed
+                - superseded
+            requested_at:
+              type: string
+              format: date-time
+    BookingCancellationSummary:
+      type:
+        - object
+        - 'null'
+      additionalProperties: false
+      required:
+        - cause
+        - result
+      properties:
+        cause:
+          type: string
+          enum:
+            - driver
+            - operator
+        result:
+          type: string
+          enum:
+            - pending
+            - unknown
+            - accepted
+            - rejected
+            - offline
+            - cancelled
+            - expired_unconfirmed
+            - superseded
+        requested_at:
+          type: string
+          format: date-time
+        message_code:
+          type: string
+
+    DriverSessionHistoryItem:
+      type: object
+      additionalProperties: false
+      required: [id, from_status, to_status, event, occurred_at]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        from_status: { type: [string, 'null'] }
+        to_status: { type: string }
+        event: { type: string }
+        occurred_at: { type: string, format: date-time }
+    DriverSessionHistoryPage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/DriverSessionHistoryItem' } }
+        total: { type: integer, minimum: 0 }
+        page: { type: integer, minimum: 1, maximum: 100000 }
+        page_size: { type: integer, minimum: 1, maximum: 100 }

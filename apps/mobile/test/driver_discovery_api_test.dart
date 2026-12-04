@@ -162,7 +162,6 @@ void main() {
           'vehicle_id': '9',
           'q': 'Điện & Sạc',
           'availability': 'available',
-          'include_vinfast_only': 'true',
           'page': '2',
           'page_size': '20',
         });
@@ -330,7 +329,6 @@ void main() {
         'latitude': '10.77',
         'longitude': '106.66',
         'location_consent': 'true',
-        'include_vinfast_only': 'true',
       });
       expect(valid.distanceM, 2400.5);
       expect(valid.instructions, isEmpty);

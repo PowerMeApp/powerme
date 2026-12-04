@@ -1,3 +1,4 @@
+import { tariffScope } from './tariff-scope.js';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { LedgerPostRejected } from '../billing/billing-errors.js';
@@ -23,6 +24,13 @@ import {
 import { ChargePolicy, validateChargePolicy } from './charge-start-policy.js';
 import { availableCreditSql } from './credit-availability.js';
 import { chargeTransaction } from './charge-sql.js';
+import {
+  allocateAmounts,
+  grossOf,
+  splitByWindows,
+  type PricedSession,
+  type TariffSource,
+} from './pricing-core.js';
 import {
   meteredCostBounds,
   scaledInteger,
@@ -51,6 +59,7 @@ interface BillableSession {
   cp_stopped_at: Date | null;
   promotion_id: string | null;
   operator_id: string;
+  site_id: string;
 }
 
 type StoppedSession = BillableSession & { received_stopped_at: Date; meter_stop_wh: string };
@@ -62,21 +71,6 @@ type PricingTimeline = { start: Date; end: Date } & (
   | { clock: 'cp_offset'; offsetMs: number; epoch: number | null; liveFrames: number }
   | { clock: 'csms'; reason: string }
 );
-
-interface PricedSegment {
-  tariffId: string;
-  start: Date;
-  end: Date;
-  energy: bigint;
-  numerator: bigint;
-}
-
-/** Các phần giá của phiên, kèm số biên khung giá phải nội suy số đo (0 = không biên nào). */
-interface PricedSession {
-  segments: PricedSegment[];
-  interpolated: number;
-  maxGapMs: number;
-}
 
 @Injectable()
 export class ChargeSettlementService {
@@ -98,7 +92,7 @@ export class ChargeSettlementService {
   } | null> {
     const session = (
       await c.query<BillableSession>(
-        `SELECT s.*,st.operator_id FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id
+        `SELECT s.*,st.operator_id,st.id AS site_id FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id
        JOIN sites st ON st.id=cp.site_id WHERE s.id=$1`,
         [sessionId],
       )
@@ -178,7 +172,13 @@ export class ChargeSettlementService {
       pricingClock,
     };
     if (end < start || end.getTime() - start.getTime() > 366 * 86400000) return unknown;
-    const tariffs = await this.tariffWindows(c, session.operator_id, start, fallback ? start : end);
+    const tariffs = await this.tariffWindows(
+      c,
+      session.operator_id,
+      start,
+      fallback ? start : end,
+      session.site_id,
+    );
     if (fallback) {
       if (tariffs.length !== 1 || !/^\d+$/.test(tariffs[0]!.price)) return unknown;
       const amount = (consumedMilliWh * BigInt(tariffs[0]!.price) + 500000n) / 1000000n;
@@ -231,6 +231,38 @@ export class ChargeSettlementService {
   }
 
   // WP3/T72: stop evidence already owns a durable job; a billing failure must not reject its ACK.
+  async previewUnattributedAmount(c: PoolClient, sessionId: number): Promise<number | null> {
+    const session = (
+      await c.query<BillableSession>(
+        `SELECT s.*, st.operator_id,st.id AS site_id FROM sessions s
+       JOIN charge_points cp ON cp.id=s.charge_point_id JOIN sites st ON st.id=cp.site_id
+       WHERE s.id=$1`,
+        [sessionId],
+      )
+    ).rows[0];
+    if (
+      !session ||
+      session.status !== 'reconciled' ||
+      !session.received_stopped_at ||
+      session.meter_stop_wh === null ||
+      session.energy_wh === null ||
+      session.promotion_id ||
+      !this.policy
+    )
+      return null;
+    const energy = BigInt(session.meter_stop_wh) - BigInt(session.meter_start_wh);
+    if (energy < 0n || energy !== BigInt(session.energy_wh)) return null;
+    const timeline = await this.pricingTimeline(c, {
+      ...session,
+      received_stopped_at: session.received_stopped_at,
+      meter_stop_wh: session.meter_stop_wh,
+    });
+    const priced = await this.pricedSegments(c, session, timeline);
+    if (!priced) return null;
+    const amount = grossOf(priced.segments);
+    return amount <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(amount) : null;
+  }
+
   async settle(sessionId: number): Promise<'posted' | 'already_posted' | 'pending' | 'ineligible'> {
     if (!Number.isSafeInteger(sessionId) || sessionId < 1) throw new Error('invalid_session_id');
     try {
@@ -303,7 +335,7 @@ export class ChargeSettlementService {
     await chargeTransaction(this.db, async (c) => {
       const row = (
         await c.query<BillableSession>(
-          `SELECT s.*,st.operator_id FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id
+          `SELECT s.*,st.operator_id,st.id AS site_id FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id
         JOIN sites st ON st.id=cp.site_id JOIN operator_staff staff ON staff.operator_id=st.operator_id
         JOIN users u ON u.id=staff.user_id AND u.role='operator_staff' AND u.account_status='active'
         JOIN operators o ON o.id=st.operator_id AND o.status='active'
@@ -393,7 +425,7 @@ export class ChargeSettlementService {
       const session = (
         await c.query<BillableSession>(
           `
-        SELECT s.*, st.operator_id FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id
+        SELECT s.*, st.operator_id,st.id AS site_id FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id
         JOIN sites st ON st.id=cp.site_id WHERE s.id=$1 AND (
           (s.origin='app_qr'
             AND EXISTS(SELECT 1 FROM driver_charge_intents i WHERE i.session_id=s.id AND i.driver_id=s.driver_id))
@@ -464,9 +496,7 @@ export class ChargeSettlementService {
       const priced = await this.pricedSegments(c, session, timeline);
       if (!priced) return pending('tariff_coverage_or_boundary_meter_required');
       const { segments } = priced;
-      const numerator = segments.reduce((sum, segment) => sum + segment.numerator, 0n);
-      // WP3/T72: BR-P45 rounds the exact total once, never each tariff portion independently.
-      const gross = (numerator + 500n) / 1000n;
+      const gross = grossOf(segments);
       if (gross > BigInt(Number.MAX_SAFE_INTEGER)) return pending('amount_out_of_range');
       if (!account) return pending('credit_account_missing');
       if (
@@ -507,12 +537,8 @@ export class ChargeSettlementService {
         sessionId,
         Number(points),
       );
-      let cumulative = 0n;
-      let allocated = 0n;
-      for (const segment of segments) {
-        cumulative += segment.numerator;
-        const grossRounded = (cumulative + 500n) / 1000n;
-        const rounded = grossRounded > amount ? amount : grossRounded;
+      const parts = allocateAmounts(segments, amount);
+      for (const [i, segment] of segments.entries()) {
         await c.query(
           `INSERT INTO session_tariff_segments(session_id,tariff_period_id,segment_start,
           segment_end,energy_wh,amount_vnd,exact_amount_milli_vnd) VALUES($1,$2,$3,$4,$5,$6,$7)`,
@@ -522,11 +548,10 @@ export class ChargeSettlementService {
             segment.start,
             segment.end,
             segment.energy.toString(),
-            (rounded - allocated).toString(),
+            parts[i]!.toString(),
             segment.numerator.toString(),
           ],
         );
-        allocated = rounded;
       }
       await c.query(
         `UPDATE sessions SET total_cost_vnd=$2,priced_clock=$3,priced_ended_at=$4,updated_at=now()
@@ -618,29 +643,19 @@ export class ChargeSettlementService {
     c: PoolClient,
     session: BillableSession,
     timeline: PricingTimeline,
+    source: TariffSource,
   ): Promise<PricedSession | undefined> {
-    const { rows } = await c.query<{ id: string; price: string }>(
-      `SELECT t.id,t.price_per_kwh_vnd AS price
-       FROM tariff_periods t
-       CROSS JOIN (SELECT ($2::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day) d
-       WHERE t.operator_id=$1 AND t.effective_from<=d.day
-         AND (t.effective_to IS NULL OR t.effective_to>=d.day)
-         AND ((d.day+t.time_start) AT TIME ZONE 'Asia/Ho_Chi_Minh') <= $2
-         AND ((d.day+t.time_end) AT TIME ZONE 'Asia/Ho_Chi_Minh') > $2
-       LIMIT 2`,
-      [session.operator_id, timeline.start],
-    );
-    // Không có hoặc có hai khung giá cùng lúc là lỗi cấu hình giá, không phải lỗi đồng hồ.
-    if (rows.length !== 1) return undefined;
+    const tariff = await source.receipt(c, timeline.start);
+    if (!tariff) return undefined;
     const energy = BigInt(session.energy_wh!);
     return {
       segments: [
         {
-          tariffId: rows[0]!.id,
+          tariffId: tariff.id,
           start: timeline.start,
           end: timeline.end,
           energy,
-          numerator: energy * BigInt(rows[0]!.price),
+          numerator: energy * BigInt(tariff.price),
         },
       ],
       interpolated: 0,
@@ -676,6 +691,7 @@ export class ChargeSettlementService {
     c: PoolClient,
     session: BillableSession,
     timeline: PricingTimeline,
+    source: TariffSource = this.stationTariffSource(session.operator_id, session.site_id),
   ): Promise<PricedSession | undefined> {
     const { start, end, clock } = timeline;
     if (
@@ -685,73 +701,113 @@ export class ChargeSettlementService {
       end.getTime() - start.getTime() > 366 * 86400000
     )
       return undefined;
-    if (timeline.clock === 'csms') return this.receiptSegment(c, session, timeline);
+    if (timeline.clock === 'csms') return this.receiptSegment(c, session, timeline, source);
     const offsetMs = timeline.clock === 'cp_offset' ? timeline.offsetMs : 0;
-    const rows = await this.tariffWindows(c, session.operator_id, start, end);
-    let cursor = start.getTime();
-    let previous = BigInt(session.meter_start_wh);
-    const stop = BigInt(session.meter_stop_wh!);
-    const result: PricedSegment[] = [];
-    let points: MeterPoint[] | undefined;
-    let interpolated = 0;
-    let maxGapMs = 0;
-    for (const tariff of rows) {
-      const left = Math.max(start.getTime(), tariff.starts.getTime());
-      const right = Math.min(end.getTime(), tariff.ends.getTime());
-      if (right < left || (right === left && start.getTime() !== end.getTime())) continue;
-      if (left !== cursor) return undefined;
-      let meter: bigint;
-      if (right === end.getTime()) meter = stop;
-      else {
-        // Số đo tại biên, theo thứ tự ưu tiên: bằng chứng của operator → mẫu công tơ đúng biên →
-        // nội suy tuyến tính giữa hai số đo kề biên (quyết định 17/11: không giữ phiên vì thiếu mẫu).
-        const evidence = (
-          await c.query<{ meter_wh: string }>(
-            `SELECT meter_wh FROM charge_tariff_boundary_evidence
-          WHERE session_id=$1 AND boundary_at=$2 AND pricing_clock=$3`,
-            [session.id, new Date(right), clock],
-          )
-        ).rows[0];
-        if (evidence) meter = BigInt(evidence.meter_wh);
-        else {
-          points ??= await this.meterPoints(c, session, start, end, offsetMs);
-          const reading = meterAt(points, right);
-          if (!reading || !Number.isFinite(reading.wh)) return undefined;
-          meter = BigInt(Math.round(reading.wh));
-          if (reading.gapMs) {
-            interpolated++;
-            maxGapMs = Math.max(maxGapMs, reading.gapMs);
-          }
-        }
-        // Làm tròn Wh tại biên và chuỗi đo không đơn điệu không được làm một phần âm hay vượt
-        // meterStop: tổng các phần luôn đúng bằng điện năng của phiên (BR-P45 làm tròn tiền một lần).
-        if (meter < previous) meter = previous;
-        if (meter > stop) meter = stop;
+    const windows = await source.windows(c, start, end);
+    // Một cửa sổ thì không có biên bên trong: không cần bằng chứng hay chuỗi số đo (T221).
+    const boundaryEvidence = new Map<number, bigint>();
+    let points: MeterPoint[] = [];
+    if (windows.length > 1) {
+      if (source.boundaryEvidence) {
+        const { rows } = await c.query<{ boundary_at: Date; meter_wh: string }>(
+          `SELECT boundary_at,meter_wh FROM charge_tariff_boundary_evidence
+           WHERE session_id=$1 AND pricing_clock=$2`,
+          [session.id, clock],
+        );
+        for (const row of rows)
+          boundaryEvidence.set(row.boundary_at.getTime(), BigInt(row.meter_wh));
       }
-      const energy = meter - previous;
-      result.push({
-        tariffId: tariff.id,
-        start: new Date(left),
-        end: new Date(right),
-        energy,
-        numerator: energy * BigInt(tariff.price),
-      });
-      previous = meter;
-      cursor = right;
+      points = await this.meterPoints(c, session, start, end, offsetMs);
     }
-    if (
-      !result.length ||
-      cursor !== end.getTime() ||
-      result.reduce((sum, portion) => sum + portion.energy, 0n) !== BigInt(session.energy_wh!)
-    )
-      return undefined;
-    return { segments: result, interpolated, maxGapMs };
+    return splitByWindows({
+      start,
+      end,
+      meterStartWh: BigInt(session.meter_start_wh),
+      meterStopWh: BigInt(session.meter_stop_wh!),
+      energyWh: BigInt(session.energy_wh!),
+      windows,
+      boundaryEvidence,
+      meterPoints: points,
+    });
   }
+
+  /**
+   * Bảng giá thật của một trạm làm `TariffSource`: cửa sổ = `tariffWindows`, giờ CSMS = khung có hiệu
+   * lực tại `at` (T134). Mặc định của quyết toán: trạm của phiên, có bằng chứng biên.
+   */
+  stationTariffSource(
+    operatorId: string,
+    siteId: string | null,
+    boundaryEvidence = true,
+  ): TariffSource {
+    return {
+      boundaryEvidence,
+      windows: (c, start, end) => this.tariffWindows(c, operatorId, start, end, siteId),
+      receipt: async (c, at) => {
+        const { rows } = await c.query<{ id: string; price: string }>(
+          `SELECT t.id,t.price_per_kwh_vnd AS price
+           FROM tariff_periods t
+           CROSS JOIN (SELECT ($2::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day) d
+           WHERE t.operator_id=$1 AND ${tariffScope('$3::bigint', 'd.day')}
+             AND ((d.day+t.time_start) AT TIME ZONE 'Asia/Ho_Chi_Minh') <= $2
+             AND ((d.day+t.time_end) AT TIME ZONE 'Asia/Ho_Chi_Minh') > $2
+           LIMIT 2`,
+          [operatorId, at, siteId],
+        );
+        // Không có hoặc có hai khung giá cùng lúc là lỗi cấu hình giá, không phải lỗi đồng hồ.
+        return rows.length === 1 ? rows[0] : undefined;
+      },
+    };
+  }
+
+  /**
+   * T234 — tính giá một phiên đã dừng theo `source`, CHỈ ĐỌC (không khoá, không ghi): cùng trục giờ
+   * (`pricingTimeline`), cùng chuỗi số đo và `splitByWindows` như quyết toán. Mặc định `source` là
+   * bảng giá trạm của phiên → đúng các phần quyết toán đã chốt. null = không có phiên hoặc phiên chưa
+   * dừng đủ số liệu; `priced` undefined = bảng giá không phủ kín / chồng trên trục giờ.
+   */
+  async priceStoppedSession(
+    c: PoolClient,
+    sessionId: number,
+    source?: TariffSource,
+  ): Promise<{
+    energyWh: bigint;
+    timeline: { clock: 'cp' | 'cp_offset' | 'csms'; start: Date; end: Date };
+    priced: PricedSession | undefined;
+  } | null> {
+    const session = (
+      await c.query<BillableSession>(
+        `SELECT s.*, st.operator_id,st.id AS site_id FROM sessions s
+       JOIN charge_points cp ON cp.id=s.charge_point_id JOIN sites st ON st.id=cp.site_id
+       WHERE s.id=$1`,
+        [sessionId],
+      )
+    ).rows[0];
+    if (
+      !session ||
+      !session.received_stopped_at ||
+      session.meter_stop_wh === null ||
+      session.energy_wh === null
+    )
+      return null;
+    const timeline = await this.pricingTimeline(c, {
+      ...session,
+      received_stopped_at: session.received_stopped_at,
+      meter_stop_wh: session.meter_stop_wh,
+    });
+    return {
+      energyWh: BigInt(session.energy_wh),
+      timeline: { clock: timeline.clock, start: timeline.start, end: timeline.end },
+      priced: await this.pricedSegments(c, session, timeline, source),
+    };
+  }
+
   async tariffWindows(
     c: PoolClient,
     operatorId: string,
     start: Date,
     end: Date,
+    siteId: string | null = null,
   ): Promise<TariffWindow[]> {
     const { rows } = await c.query<TariffWindow>(
       `
@@ -761,12 +817,11 @@ export class ChargeSettlementService {
       FROM tariff_periods t CROSS JOIN generate_series(
         ($2::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh')::date::timestamp,
         ($3::timestamptz AT TIME ZONE 'Asia/Ho_Chi_Minh')::date::timestamp,interval '1 day') d(day)
-      WHERE t.operator_id=$1 AND t.effective_from<=d.day::date
-        AND (t.effective_to IS NULL OR t.effective_to>=d.day::date)
+      WHERE t.operator_id=$1 AND ${tariffScope('$4::bigint', 'd.day::date')}
         AND ((d.day::date+t.time_start) AT TIME ZONE 'Asia/Ho_Chi_Minh') <= $3
         AND ((d.day::date+t.time_end) AT TIME ZONE 'Asia/Ho_Chi_Minh') > $2
       ORDER BY starts,t.id`,
-      [operatorId, start, end],
+      [operatorId, start, end, siteId],
     );
     return rows;
   }

@@ -1,5 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import { jwtVerify } from 'jose';
+import { isDatabaseId } from '../db/database-id.js';
 import type { Db } from '../db/db.module.js';
 
 export interface DriverApiConfig {
@@ -54,12 +55,7 @@ export function isSessionId(raw: unknown): raw is string {
 }
 
 export function databaseId(raw: unknown): string {
-  if (
-    typeof raw !== 'string' ||
-    !/^[1-9][0-9]{0,18}$/.test(raw) ||
-    BigInt(raw) > 9223372036854775807n
-  )
-    throw new DriverApiError(400, 'invalid_input');
+  if (!isDatabaseId(raw)) throw new DriverApiError(400, 'invalid_input');
   return raw;
 }
 

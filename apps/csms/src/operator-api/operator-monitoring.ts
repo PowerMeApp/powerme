@@ -179,8 +179,8 @@ export const OFFLINE_SQL = `(NOT cp.is_online OR cp.last_message_at IS NULL
  * The Operator's charge points after the list filters ($1 operator — null = every Operator but the
  * lab one (FE-18, Admin only), $2 offline ms, $3 lifecycle,
  * $4 site, $5 online, $6 one charge point id, $7 charge point search, $8 station search; both
- * normalised). `decommissioned` only when asked for (D24) or when one charge point is asked for by
- * id (screen 20). Each search matches a substring of the code / serial (charge point) or code /
+ * normalised). Retired charge points are exposed through history endpoints. Each search matches a
+ * substring of the code / serial (charge point) or code /
  * name (station), or the exact id.
  */
 const FILTERED_CTE = `WITH cps AS (
@@ -189,8 +189,8 @@ const FILTERED_CTE = `WITH cps AS (
     ${OFFLINE_SQL} AS offline
   FROM charge_points cp JOIN sites st ON st.id=cp.site_id JOIN operators op ON op.id=st.operator_id
   WHERE ($1::bigint IS NULL AND op.tax_code<>'${TEST_OPERATOR_TAX_CODE}' OR st.operator_id=$1)
-    AND (($3::text IS NULL AND ($6::bigint IS NOT NULL OR cp.lifecycle<>'decommissioned'))
-      OR cp.lifecycle::text=$3)
+    AND cp.lifecycle<>'decommissioned'
+    AND ($3::text IS NULL OR cp.lifecycle::text=$3)
     AND ($4::bigint IS NULL OR st.id=$4)
     AND ($6::bigint IS NULL OR cp.id=$6)
     AND ($7::text IS NULL OR cp.id::text=$7
@@ -210,14 +210,17 @@ export async function runMonitoringRoute(
   faults?: FaultActions,
 ): Promise<unknown> {
   const operatorId = principal.operatorId!;
-  if (route.kind === 'summary') return summary(db, operatorId, thresholds);
+  // T209 (BR-P58): the caller's one site; a `site_id` filter naming another site is 404.
+  const siteId = principal.siteId!;
+  if (route.kind === 'summary') return summary(db, siteId, thresholds);
   if (route.kind === 'charge-points') {
-    const page = await chargePoints(db, operatorId, route, thresholds, registry);
+    if (route.siteId !== null && route.siteId !== siteId) throw new AuthError(404, 'not_found');
+    const page = await chargePoints(db, operatorId, { ...route, siteId }, thresholds, registry);
     return { ...page, items: page.items.map(({ extra: _extra, admin: _admin, ...cp }) => cp) };
   }
   if (route.kind === 'metrics')
-    return operatorMetrics(db, operatorId, route.id, thresholds.offlineAfterMs);
-  return detail(db, principal, route.id, thresholds, registry, faults);
+    return operatorMetrics(db, siteId, route.id, thresholds.offlineAfterMs);
+  return chargePointDetail(db, principal, route.id, thresholds, registry, faults);
 }
 
 const DETAIL_PAGE = {
@@ -231,7 +234,7 @@ const DETAIL_PAGE = {
 } as const;
 
 /** Screen 20 (FE-05): one charge point of the Operator, its open faults and latest commands. */
-async function detail(
+export async function chargePointDetail(
   db: Db,
   principal: Principal,
   id: string,
@@ -239,19 +242,27 @@ async function detail(
   registry?: ConnectionRegistry,
   faults?: FaultActions,
 ) {
-  const operatorId = principal.operatorId!;
+  const operatorId = principal.operatorId ?? null;
+  const siteId = principal.siteId ?? null;
   const page = await chargePoints(
     db,
     operatorId,
-    { kind: 'charge-points', ...DETAIL_PAGE },
+    { kind: 'charge-points', ...DETAIL_PAGE, siteId },
     thresholds,
     registry,
     id,
   );
   const cp = page.items[0];
-  if (!cp) throw new AuthError(404, 'not_found');
+  if (!cp || cp.lifecycle === 'decommissioned') throw new AuthError(404, 'not_found');
   if (!faults) throw new FaultActionError(503, 'faults_unavailable', 'FaultService chưa được nạp');
-  const actor: FaultActor = { userId: Number(principal.userId), operatorId: Number(operatorId) };
+  const actor: FaultActor | null =
+    operatorId === null
+      ? null
+      : {
+          userId: Number(principal.userId),
+          operatorId: Number(operatorId),
+          siteId: Number(siteId),
+        };
   const [open, commands] = await Promise.all([
     faults.list('open', 50, actor, 0, Number(id)),
     db.$client.query<{
@@ -271,8 +282,8 @@ async function detail(
   ]);
   const protection = await rfidProtectionOverview(
     db,
-    's.charge_point_id=$1 AND st.operator_id=$2',
-    [id, operatorId],
+    's.charge_point_id=$1 AND ($2::bigint IS NULL OR st.id=$2)',
+    [id, siteId],
   );
   const { extra, admin: _admin, ...base } = cp;
   return {
@@ -365,6 +376,7 @@ export async function chargePoints(
        oa.fallback_profile_status AS oa_fallback,
        coalesce((SELECT jsonb_agg(jsonb_build_object(
          'connector_id',c.id::text,'connector_no',c.connector_no,'connector_type',c.connector_type,
+         'operational_status',c.operational_status,
          'max_power_kw',c.max_power_kw::float8,'status',c.status,'status_updated_at',c.status_changed_at,
          'status_quality',CASE WHEN f.offline THEN 'offline'
            WHEN c.status_changed_at IS NULL OR f.last_message_at>now() OR c.status_changed_at>now()
@@ -461,7 +473,8 @@ export async function chargePoints(
   };
 }
 
-async function summary(db: Db, operatorId: string, { offlineAfterMs }: MonitoringThresholds) {
+/** Home page counters of the caller's site (T209: `siteId`, was the whole Operator). */
+async function summary(db: Db, siteId: string, { offlineAfterMs }: MonitoringThresholds) {
   const [cp] = (
     await db.$client.query<{
       total: number;
@@ -476,7 +489,7 @@ async function summary(db: Db, operatorId: string, { offlineAfterMs }: Monitorin
       `WITH cps AS (
          SELECT cp.id,cp.lifecycle,${OFFLINE_SQL} AS offline
          FROM charge_points cp JOIN sites st ON st.id=cp.site_id
-         WHERE st.operator_id=$1 AND cp.lifecycle<>'decommissioned'
+         WHERE st.id=$1 AND cp.lifecycle<>'decommissioned'
        ), lc AS (SELECT lifecycle,count(*)::int AS n FROM cps GROUP BY lifecycle),
        grouped AS (
          SELECT CASE WHEN cps.offline THEN 'offline' WHEN c.status='Available' THEN 'available'
@@ -493,14 +506,14 @@ async function summary(db: Db, operatorId: string, { offlineAfterMs }: Monitorin
          count(*) FILTER (WHERE g='unavailable')::int AS unavailable,
          count(*) FILTER (WHERE g='offline')::int AS conn_offline
        FROM grouped`,
-      [operatorId, offlineAfterMs],
+      [siteId, offlineAfterMs],
     )
   ).rows;
   const faults = (
     await db.$client.query<{ error_code: string | null }>(
       `SELECT f.error_code FROM fault_events f JOIN charge_points cp ON cp.id=f.charge_point_id
-       JOIN sites st ON st.id=cp.site_id WHERE st.operator_id=$1 AND f.status<>'resolved'`,
-      [operatorId],
+       JOIN sites st ON st.id=cp.site_id WHERE st.id=$1 AND f.status<>'resolved'`,
+      [siteId],
     )
   ).rows;
   const open_faults = { total: faults.length, critical: 0, major: 0, minor: 0, none: 0 };
@@ -510,20 +523,20 @@ async function summary(db: Db, operatorId: string, { offlineAfterMs }: Monitorin
       `SELECT
          (SELECT count(*)::int FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id
             JOIN sites st ON st.id=cp.site_id
-          WHERE st.operator_id=$1 AND s.status='review') AS review,
+          WHERE st.id=$1 AND s.status='review') AS review,
          -- Same queue as UnattributedSessionService.listPending (BE-24): stopped, not yet decided.
          (SELECT count(*)::int FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id
             JOIN sites st ON st.id=cp.site_id
-          WHERE st.operator_id=$1 AND s.payment_mode='unattributed' AND s.received_stopped_at IS NOT NULL
+          WHERE st.id=$1 AND s.payment_mode='unattributed' AND s.received_stopped_at IS NOT NULL
             AND s.status IN ('closed','review','reconciled')
             AND NOT EXISTS (SELECT 1 FROM session_status_history h WHERE h.session_id=s.id
               AND h.event IN ('UNATTRIBUTED_ASSIGNED','UNATTRIBUTED_CLOSED'))) AS unattributed,
          -- T72: a driver start whose outcome is unknown and is not yet settled by the Operator.
          (SELECT count(*)::int FROM driver_charge_intents i JOIN connectors c ON c.id=i.connector_id
             JOIN charge_points cp ON cp.id=c.charge_point_id JOIN sites st ON st.id=cp.site_id
-          WHERE st.operator_id=$1 AND i.state='unknown' AND i.session_id IS NULL
+          WHERE st.id=$1 AND i.state='unknown' AND i.session_id IS NULL
             AND i.connector_released_at IS NULL) AS uncertain`,
-      [operatorId],
+      [siteId],
     )
   ).rows;
   return {

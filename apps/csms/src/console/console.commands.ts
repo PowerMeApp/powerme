@@ -46,6 +46,7 @@ export const DECISION_DETAIL: Record<SessionReviewErrorCode | UnattributedErrorC
   wallet_card_not_billable: 'Phiên của thẻ ví đã trả tiền tại trụ (BR-P08) — chỉ đóng được',
   driver_not_eligible: 'Tài xế không hoạt động hoặc không có Charging Credit đang mở',
   already_resolved: 'Phiên đã có quyết định khác',
+  assignment_amount_changed: 'Số tiền dự kiến của phiên đã thay đổi',
 };
 
 /** Trạng thái phiên còn "sống" — RemoteStop chỉ có nghĩa với các trạng thái này. */

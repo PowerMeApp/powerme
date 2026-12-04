@@ -11,7 +11,8 @@
  * the staff user as actor. Manager and technician may both act (D42). Logic: console/fault-actions.ts.
  */
 import { FaultActionError, type FaultActions, type FaultActor } from '../console/fault-actions.js';
-import type { DbExecutor } from '../db/db.module.js';
+import { sql } from 'drizzle-orm';
+import type { Db, DbExecutor } from '../db/db.module.js';
 import { OFFLINE_ERROR_CODE, type FaultSeverity } from '../stations/faults/error-code-guide.js';
 import { listWaitingReports } from '../stations/faults/fault-queries.js';
 import { REPORT_WINDOW_MS } from '../stations/faults/fault.types.js';
@@ -117,6 +118,8 @@ export async function runFaultRoute(
   const actor: FaultActor = {
     userId: Number(principal.userId),
     operatorId: Number(principal.operatorId),
+    // T209 (BR-P58): the caller's one site.
+    siteId: Number(principal.siteId),
   };
   if (route.kind === 'list') {
     const [rows, total] = await Promise.all([
@@ -210,6 +213,7 @@ export function toDto(f: FaultListItem, actions: FaultActions) {
     charge_point_online: f.isOnline,
     /** Driver reports attached to this FaultEvent (F-05). */
     report_count: f.reportCount,
+    report_descriptions: f.reportDescriptions ?? [],
     allowed_actions: actions.allowedActions(f.status),
   };
 }
@@ -265,6 +269,7 @@ export async function runFaultReportRoute(
     (route.page - 1) * route.pageSize,
     REPORT_WINDOW_MS,
     at,
+    Number(principal.siteId),
   );
   return {
     items: items.map((g) => ({
@@ -282,9 +287,32 @@ export async function runFaultReportRoute(
       /** The row leaves the list when its newest report leaves the 2 h window (BR-P42). */
       expires_at: new Date(g.lastReportedAt.getTime() + REPORT_WINDOW_MS).toISOString(),
       latest_description: g.latestDescription,
+      latest_report_id: g.latestReportId,
     })),
     total,
     page: route.page,
     page_size: route.pageSize,
   };
+}
+
+export async function rejectWaitingFaultReport(db: Db, principal: Principal, id: string) {
+  return db.transaction(async (tx) => {
+    const report = (
+      await tx.execute<{ connector_id: string }>(sql`
+      SELECT r.connector_id::text FROM fault_reports r
+      JOIN connectors c ON c.id=r.connector_id
+      JOIN charge_points cp ON cp.id=c.charge_point_id JOIN sites st ON st.id=cp.site_id
+      WHERE r.id=${id} AND st.operator_id=${principal.operatorId} AND st.id=${principal.siteId}
+      FOR NO KEY UPDATE OF c
+    `)
+    ).rows[0];
+    if (!report) throw new FaultActionError(404, 'not_found', 'fault_report');
+    const changed = await tx.execute(sql`
+      UPDATE fault_reports SET cleared_at=now(), cleared_by=${principal.userId}, updated_at=now()
+      WHERE id=${id} AND fault_event_id IS NULL AND cleared_at IS NULL
+      RETURNING id
+    `);
+    if (!changed.rows.length) throw new FaultActionError(409, 'report_not_waiting', 'fault_report');
+    return { id };
+  });
 }

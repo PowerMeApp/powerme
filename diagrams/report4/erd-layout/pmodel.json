@@ -185,6 +185,15 @@
         "nn": true,
         "default": "",
         "raw_default": ""
+      },
+      {
+        "key": "UQ",
+        "planned": false,
+        "name": "site_id",
+        "type": "bigint",
+        "nn": false,
+        "default": "",
+        "raw_default": ""
       }
     ],
     "drivers": [
@@ -586,7 +595,7 @@
     ],
     "sites": [
       {
-        "key": "PK",
+        "key": "PK,FK",
         "planned": false,
         "name": "id",
         "type": "bigint",
@@ -793,6 +802,33 @@
         "nn": true,
         "default": "now()",
         "raw_default": "`now()`"
+      },
+      {
+        "key": "",
+        "planned": false,
+        "name": "connectors",
+        "type": "jsonb",
+        "nn": true,
+        "default": "",
+        "raw_default": ""
+      },
+      {
+        "key": "",
+        "planned": false,
+        "name": "specs",
+        "type": "jsonb",
+        "nn": true,
+        "default": "'{}'::jsonb",
+        "raw_default": "`'{}'::jsonb`"
+      },
+      {
+        "key": "",
+        "planned": false,
+        "name": "is_active",
+        "type": "boolean",
+        "nn": true,
+        "default": "true",
+        "raw_default": "true"
       }
     ],
     "charge_points": [
@@ -1590,6 +1626,15 @@
         "name": "operator_id",
         "type": "bigint",
         "nn": true,
+        "default": "",
+        "raw_default": ""
+      },
+      {
+        "key": "FK,UQ1",
+        "planned": false,
+        "name": "site_id",
+        "type": "bigint",
+        "nn": false,
         "default": "",
         "raw_default": ""
       },
@@ -5110,8 +5155,18 @@
   },
   "CONS": {
     "users": [
-      { "type": "p", "name": "users_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
-      { "type": "u", "name": "users_email_key", "defn": "UNIQUE (email)", "cols": ["email"] },
+      {
+        "type": "p",
+        "name": "users_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": ["id"]
+      },
+      {
+        "type": "u",
+        "name": "users_email_key",
+        "defn": "UNIQUE (email)",
+        "cols": ["email"]
+      },
       {
         "type": "u",
         "name": "users_phone_number_key",
@@ -5126,7 +5181,12 @@
       }
     ],
     "admins": [
-      { "type": "p", "name": "admins_pkey", "defn": "PRIMARY KEY (user_id)", "cols": ["user_id"] },
+      {
+        "type": "p",
+        "name": "admins_pkey",
+        "defn": "PRIMARY KEY (user_id)",
+        "cols": ["user_id"]
+      },
       {
         "type": "f",
         "name": "admins_user_id_fkey",
@@ -5142,6 +5202,12 @@
         "cols": ["user_id"]
       },
       {
+        "type": "u",
+        "name": "operator_staff_site_id_key",
+        "defn": "UNIQUE (site_id)",
+        "cols": ["site_id"]
+      },
+      {
         "type": "f",
         "name": "operator_staff_operator_id_fkey",
         "defn": "FOREIGN KEY (operator_id) REFERENCES operators(id)",
@@ -5155,7 +5221,12 @@
       }
     ],
     "drivers": [
-      { "type": "p", "name": "drivers_pkey", "defn": "PRIMARY KEY (user_id)", "cols": ["user_id"] },
+      {
+        "type": "p",
+        "name": "drivers_pkey",
+        "defn": "PRIMARY KEY (user_id)",
+        "cols": ["user_id"]
+      },
       {
         "type": "f",
         "name": "drivers_user_id_fkey",
@@ -5164,7 +5235,12 @@
       }
     ],
     "vehicles": [
-      { "type": "p", "name": "vehicles_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "vehicles_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": ["id"]
+      },
       {
         "type": "c",
         "name": "vehicles_removed_not_default",
@@ -5185,7 +5261,12 @@
       }
     ],
     "vehicle_models": [
-      { "type": "p", "name": "vehicle_models_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "vehicle_models_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": ["id"]
+      },
       {
         "type": "u",
         "name": "vehicle_models_brand_model_name_key",
@@ -5236,7 +5317,12 @@
       }
     ],
     "rfid_cards": [
-      { "type": "p", "name": "rfid_cards_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "rfid_cards_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": ["id"]
+      },
       {
         "type": "u",
         "name": "rfid_cards_card_identifier_key",
@@ -5251,7 +5337,12 @@
       }
     ],
     "operators": [
-      { "type": "p", "name": "operators_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "operators_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": ["id"]
+      },
       {
         "type": "u",
         "name": "operators_tax_code_key",
@@ -5260,12 +5351,23 @@
       }
     ],
     "sites": [
-      { "type": "p", "name": "sites_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "sites_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": ["id"]
+      },
       {
         "type": "u",
         "name": "sites_site_code_key",
         "defn": "UNIQUE (site_code)",
         "cols": ["site_code"]
+      },
+      {
+        "type": "f",
+        "name": "operator_staff_site_id_fkey",
+        "defn": "FOREIGN KEY (id) REFERENCES operator_staff(site_id)",
+        "cols": ["id"]
       },
       {
         "type": "f",
@@ -5286,6 +5388,18 @@
         "name": "charge_point_models_code_key",
         "defn": "UNIQUE (code)",
         "cols": ["code"]
+      },
+      {
+        "type": "c",
+        "name": "charge_point_models_connectors_check",
+        "defn": "CHECK (((jsonb_typeof(connectors) = 'array'::text) AND (jsonb_array_length(connectors) >= 1) AND (jsonb_array_length(connectors) <= 2)))",
+        "cols": []
+      },
+      {
+        "type": "c",
+        "name": "charge_point_models_specs_check",
+        "defn": "CHECK ((jsonb_typeof(specs) = 'object'::text))",
+        "cols": []
       },
       {
         "type": "c",
@@ -5325,7 +5439,12 @@
       }
     ],
     "charge_points": [
-      { "type": "p", "name": "charge_points_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "charge_points_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": ["id"]
+      },
       {
         "type": "u",
         "name": "charge_points_serial_number_key",
@@ -5352,7 +5471,12 @@
       }
     ],
     "connectors": [
-      { "type": "p", "name": "connectors_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "connectors_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": ["id"]
+      },
       {
         "type": "u",
         "name": "connectors_charge_point_id_connector_no_key",
@@ -5417,7 +5541,12 @@
       }
     ],
     "remote_commands": [
-      { "type": "p", "name": "remote_commands_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "remote_commands_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": ["id"]
+      },
       {
         "type": "c",
         "name": "remote_commands_connector_no_check",
@@ -5450,7 +5579,12 @@
       }
     ],
     "fault_events": [
-      { "type": "p", "name": "fault_events_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "fault_events_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": ["id"]
+      },
       {
         "type": "u",
         "name": "fault_events_event_no_key",
@@ -5483,7 +5617,12 @@
       }
     ],
     "fault_reports": [
-      { "type": "p", "name": "fault_reports_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "fault_reports_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": ["id"]
+      },
       {
         "type": "u",
         "name": "fault_reports_report_no_key",
@@ -5548,12 +5687,17 @@
       }
     ],
     "tariff_periods": [
-      { "type": "p", "name": "tariff_periods_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "tariff_periods_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": ["id"]
+      },
       {
         "type": "u",
         "name": "tariff_periods_operator_band_range_key",
-        "defn": "UNIQUE (operator_id, band, time_start, time_end, effective_from)",
-        "cols": ["operator_id", "band", "time_start", "time_end", "effective_from"]
+        "defn": "UNIQUE (operator_id, site_id, band, time_start, time_end, effective_from)",
+        "cols": ["operator_id", "site_id", "band", "time_start", "time_end", "effective_from"]
       },
       {
         "type": "c",
@@ -5572,10 +5716,21 @@
         "name": "tariff_periods_operator_id_fkey",
         "defn": "FOREIGN KEY (operator_id) REFERENCES operators(id)",
         "cols": ["operator_id"]
+      },
+      {
+        "type": "f",
+        "name": "tariff_periods_site_id_fkey",
+        "defn": "FOREIGN KEY (site_id) REFERENCES sites(id)",
+        "cols": ["site_id"]
       }
     ],
     "promotions": [
-      { "type": "p", "name": "promotions_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "promotions_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": ["id"]
+      },
       {
         "type": "u",
         "name": "promotions_promotion_code_key",
@@ -5602,7 +5757,12 @@
       }
     ],
     "policy_templates": [
-      { "type": "p", "name": "policy_templates_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "policy_templates_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": ["id"]
+      },
       {
         "type": "u",
         "name": "policy_templates_template_code_key",
@@ -5617,7 +5777,12 @@
       }
     ],
     "reservations": [
-      { "type": "p", "name": "reservations_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "reservations_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": ["id"]
+      },
       {
         "type": "u",
         "name": "reservations_reservation_no_key",
@@ -5644,7 +5809,12 @@
       }
     ],
     "sessions": [
-      { "type": "p", "name": "sessions_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "sessions_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": ["id"]
+      },
       {
         "type": "u",
         "name": "sessions_transaction_no_key",
@@ -5757,7 +5927,12 @@
       }
     ],
     "session_pauses": [
-      { "type": "p", "name": "session_pauses_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "session_pauses_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": ["id"]
+      },
       {
         "type": "u",
         "name": "session_pauses_session_id_paused_at_key",
@@ -5876,7 +6051,12 @@
       }
     ],
     "credit_accounts": [
-      { "type": "p", "name": "credit_accounts_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "credit_accounts_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": ["id"]
+      },
       {
         "type": "u",
         "name": "credit_accounts_driver_id_key",
@@ -5989,7 +6169,12 @@
       }
     ],
     "top_ups": [
-      { "type": "p", "name": "top_ups_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "top_ups_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": ["id"]
+      },
       {
         "type": "u",
         "name": "top_ups_gateway_reference_key",
@@ -6126,7 +6311,12 @@
       }
     ],
     "e_invoices": [
-      { "type": "p", "name": "e_invoices_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "e_invoices_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": ["id"]
+      },
       {
         "type": "u",
         "name": "e_invoices_invoice_no_key",
@@ -6251,7 +6441,12 @@
       }
     ],
     "refunds": [
-      { "type": "p", "name": "refunds_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "refunds_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": ["id"]
+      },
       {
         "type": "u",
         "name": "refunds_gateway_refund_no_key",
@@ -6332,7 +6527,12 @@
       }
     ],
     "loyalty_accounts": [
-      { "type": "p", "name": "loyalty_accounts_pkey", "defn": "PRIMARY KEY (id)", "cols": ["id"] },
+      {
+        "type": "p",
+        "name": "loyalty_accounts_pkey",
+        "defn": "PRIMARY KEY (id)",
+        "cols": ["id"]
+      },
       {
         "type": "u",
         "name": "loyalty_accounts_driver_id_key",
@@ -6969,12 +7169,24 @@
     "users": [],
     "admins": [],
     "operator_staff": [
-      { "name": "operator_staff_operator_id_idx", "defn": "(operator_id)", "unique": false }
+      {
+        "name": "operator_staff_operator_id_idx",
+        "defn": "(operator_id)",
+        "unique": false
+      }
     ],
     "drivers": [],
     "vehicles": [
-      { "name": "vehicles_driver_id_idx", "defn": "(driver_id)", "unique": false },
-      { "name": "vehicles_vehicle_model_id_idx", "defn": "(vehicle_model_id)", "unique": false }
+      {
+        "name": "vehicles_driver_id_idx",
+        "defn": "(driver_id)",
+        "unique": false
+      },
+      {
+        "name": "vehicles_vehicle_model_id_idx",
+        "defn": "(vehicle_model_id)",
+        "unique": false
+      }
     ],
     "vehicle_models": [
       {
@@ -6983,13 +7195,33 @@
         "unique": false
       }
     ],
-    "rfid_cards": [{ "name": "rfid_cards_driver_id_idx", "defn": "(driver_id)", "unique": false }],
+    "rfid_cards": [
+      {
+        "name": "rfid_cards_driver_id_idx",
+        "defn": "(driver_id)",
+        "unique": false
+      }
+    ],
     "operators": [],
-    "sites": [{ "name": "sites_operator_id_idx", "defn": "(operator_id)", "unique": false }],
+    "sites": [
+      {
+        "name": "sites_operator_id_idx",
+        "defn": "(operator_id)",
+        "unique": false
+      }
+    ],
     "charge_point_models": [],
     "charge_points": [
-      { "name": "charge_points_site_id_idx", "defn": "(site_id)", "unique": false },
-      { "name": "charge_points_model_id_idx", "defn": "(model_id)", "unique": false }
+      {
+        "name": "charge_points_site_id_idx",
+        "defn": "(site_id)",
+        "unique": false
+      },
+      {
+        "name": "charge_points_model_id_idx",
+        "defn": "(model_id)",
+        "unique": false
+      }
     ],
     "connectors": [],
     "connector_status_events": [
@@ -7000,38 +7232,88 @@
       }
     ],
     "remote_commands": [
-      { "name": "remote_commands_requested_by_idx", "defn": "(requested_by)", "unique": false }
+      {
+        "name": "remote_commands_requested_by_idx",
+        "defn": "(requested_by)",
+        "unique": false
+      }
     ],
     "fault_events": [
-      { "name": "fault_events_acknowledged_by_idx", "defn": "(acknowledged_by)", "unique": false },
+      {
+        "name": "fault_events_acknowledged_by_idx",
+        "defn": "(acknowledged_by)",
+        "unique": false
+      },
       {
         "name": "fault_events_charge_point_id_raised_at_idx",
         "defn": "(charge_point_id, raised_at)",
         "unique": false
       },
-      { "name": "fault_events_connector_id_idx", "defn": "(connector_id)", "unique": false },
-      { "name": "fault_events_reset_command_id_idx", "defn": "(reset_command_id)", "unique": false }
+      {
+        "name": "fault_events_connector_id_idx",
+        "defn": "(connector_id)",
+        "unique": false
+      },
+      {
+        "name": "fault_events_reset_command_id_idx",
+        "defn": "(reset_command_id)",
+        "unique": false
+      }
     ],
     "fault_reports": [
-      { "name": "fault_reports_cleared_by_idx", "defn": "(cleared_by)", "unique": false },
-      { "name": "fault_reports_connector_id_idx", "defn": "(connector_id)", "unique": false },
-      { "name": "fault_reports_driver_id_idx", "defn": "(driver_id)", "unique": false },
-      { "name": "fault_reports_fault_event_id_idx", "defn": "(fault_event_id)", "unique": false }
+      {
+        "name": "fault_reports_cleared_by_idx",
+        "defn": "(cleared_by)",
+        "unique": false
+      },
+      {
+        "name": "fault_reports_connector_id_idx",
+        "defn": "(connector_id)",
+        "unique": false
+      },
+      {
+        "name": "fault_reports_driver_id_idx",
+        "defn": "(driver_id)",
+        "unique": false
+      },
+      {
+        "name": "fault_reports_fault_event_id_idx",
+        "defn": "(fault_event_id)",
+        "unique": false
+      }
     ],
     "maintenance_tickets": [
-      { "name": "maintenance_tickets_assigned_to_idx", "defn": "(assigned_to)", "unique": false },
+      {
+        "name": "maintenance_tickets_assigned_to_idx",
+        "defn": "(assigned_to)",
+        "unique": false
+      },
       {
         "name": "maintenance_tickets_fault_event_id_idx",
         "defn": "(fault_event_id)",
         "unique": false
       }
     ],
-    "tariff_periods": [],
+    "tariff_periods": [
+      {
+        "name": "tariff_periods_site_id_idx",
+        "defn": "(site_id)",
+        "unique": false
+      }
+    ],
     "promotions": [
-      { "name": "promotions_operator_id_idx", "defn": "(operator_id)", "unique": false }
+      {
+        "name": "promotions_operator_id_idx",
+        "defn": "(operator_id)",
+        "unique": false
+      }
     ],
     "policy_templates": [
-      { "name": "policy_templates_created_by_idx", "defn": "(created_by)", "unique": false }
+      {
+        "name": "policy_templates_created_by_idx",
+        "defn": "(created_by)",
+        "unique": false
+      }
     ],
     "reservations": [],
     "sessions": [
@@ -7040,11 +7322,31 @@
         "defn": "(connector_id, received_started_at)",
         "unique": false
       },
-      { "name": "sessions_driver_id_idx", "defn": "(driver_id)", "unique": false },
-      { "name": "sessions_promotion_id_idx", "defn": "(promotion_id)", "unique": false },
-      { "name": "sessions_rfid_card_id_idx", "defn": "(rfid_card_id)", "unique": false },
-      { "name": "sessions_status_idx", "defn": "(status)", "unique": false },
-      { "name": "sessions_vehicle_id_idx", "defn": "(vehicle_id)", "unique": false }
+      {
+        "name": "sessions_driver_id_idx",
+        "defn": "(driver_id)",
+        "unique": false
+      },
+      {
+        "name": "sessions_promotion_id_idx",
+        "defn": "(promotion_id)",
+        "unique": false
+      },
+      {
+        "name": "sessions_rfid_card_id_idx",
+        "defn": "(rfid_card_id)",
+        "unique": false
+      },
+      {
+        "name": "sessions_status_idx",
+        "defn": "(status)",
+        "unique": false
+      },
+      {
+        "name": "sessions_vehicle_id_idx",
+        "defn": "(vehicle_id)",
+        "unique": false
+      }
     ],
     "session_ev_charging_needs": [],
     "session_pauses": [],
@@ -7070,12 +7372,20 @@
       }
     ],
     "reconciliation_records": [
-      { "name": "reconciliation_records_reviewed_by_idx", "defn": "(reviewed_by)", "unique": false }
+      {
+        "name": "reconciliation_records_reviewed_by_idx",
+        "defn": "(reviewed_by)",
+        "unique": false
+      }
     ],
     "credit_accounts": [],
     "credit_transactions": [],
     "top_ups": [
-      { "name": "top_ups_status_expires_at_idx", "defn": "(status, expires_at)", "unique": false }
+      {
+        "name": "top_ups_status_expires_at_idx",
+        "defn": "(status, expires_at)",
+        "unique": false
+      }
     ],
     "top_up_payment_conflicts": [
       {
@@ -7099,18 +7409,34 @@
       }
     ],
     "refunds": [
-      { "name": "refunds_requested_by_idx", "defn": "(requested_by)", "unique": false },
+      {
+        "name": "refunds_requested_by_idx",
+        "defn": "(requested_by)",
+        "unique": false
+      },
       {
         "name": "refunds_status_next_attempt_at_idx",
         "defn": "(status, next_attempt_at)",
         "unique": false
       },
-      { "name": "refunds_top_up_id_idx", "defn": "(top_up_id)", "unique": false }
+      {
+        "name": "refunds_top_up_id_idx",
+        "defn": "(top_up_id)",
+        "unique": false
+      }
     ],
     "loyalty_accounts": [],
     "loyalty_transactions": [
-      { "name": "loyalty_transactions_session_id_idx", "defn": "(session_id)", "unique": false },
-      { "name": "loyalty_transactions_top_up_id_idx", "defn": "(top_up_id)", "unique": false }
+      {
+        "name": "loyalty_transactions_session_id_idx",
+        "defn": "(session_id)",
+        "unique": false
+      },
+      {
+        "name": "loyalty_transactions_top_up_id_idx",
+        "defn": "(top_up_id)",
+        "unique": false
+      }
     ],
     "charge_point_connections": [
       {
@@ -7120,7 +7446,11 @@
       }
     ],
     "ocpp_message_log": [
-      { "name": "ocpp_message_log_action_idx", "defn": "(action, received_at)", "unique": false },
+      {
+        "name": "ocpp_message_log_action_idx",
+        "defn": "(action, received_at)",
+        "unique": false
+      },
       {
         "name": "ocpp_message_log_cp_received_at_idx",
         "defn": "(charge_point_id, received_at)",
@@ -7133,11 +7463,23 @@
       }
     ],
     "driver_charge_intents": [
-      { "name": "driver_charge_intents_driver", "defn": "(driver_id)", "unique": false },
-      { "name": "driver_charge_intents_vehicle_id_idx", "defn": "(vehicle_id)", "unique": false }
+      {
+        "name": "driver_charge_intents_driver",
+        "defn": "(driver_id)",
+        "unique": false
+      },
+      {
+        "name": "driver_charge_intents_vehicle_id_idx",
+        "defn": "(vehicle_id)",
+        "unique": false
+      }
     ],
     "driver_charge_intent_events": [
-      { "name": "driver_charge_intent_events_actor_id_idx", "defn": "(actor_id)", "unique": false },
+      {
+        "name": "driver_charge_intent_events_actor_id_idx",
+        "defn": "(actor_id)",
+        "unique": false
+      },
       {
         "name": "driver_charge_intent_events_intent_id_idx",
         "defn": "(intent_id)",
@@ -7169,7 +7511,11 @@
     ],
     "charging_statements": [],
     "driver_refresh_revocations": [
-      { "name": "driver_refresh_revocations_user_id_idx", "defn": "(user_id)", "unique": false }
+      {
+        "name": "driver_refresh_revocations_user_id_idx",
+        "defn": "(user_id)",
+        "unique": false
+      }
     ],
     "charge_point_offline_auth_checks": [
       {
@@ -7179,13 +7525,24 @@
       }
     ],
     "rfid_credit_holds": [
-      { "name": "rfid_credit_holds_account_idx", "defn": "(credit_account_id)", "unique": false }
+      {
+        "name": "rfid_credit_holds_account_idx",
+        "defn": "(credit_account_id)",
+        "unique": false
+      }
     ],
     "rfid_stop_jobs": [
-      { "name": "rfid_stop_jobs_command_idx", "defn": "(current_command_id)", "unique": false }
+      {
+        "name": "rfid_stop_jobs_command_idx",
+        "defn": "(current_command_id)",
+        "unique": false
+      }
     ]
   },
-  "PART": { "meter_values": "RANGE (received_at)", "ocpp_message_log": "RANGE (received_at)" },
+  "PART": {
+    "meter_values": "RANGE (received_at)",
+    "ocpp_message_log": "RANGE (received_at)"
+  },
   "TRIG": {
     "driver_stop_attempts": ["driver_stop_attempts_no_update_delete"],
     "ocpp_message_log": ["ocpp_message_log_no_update_delete"],
@@ -7998,6 +8355,14 @@
     },
     {
       "table": "sites",
+      "name": "operator_staff_site_id_fkey",
+      "cols": ["id"],
+      "ref": "operator_staff",
+      "ref_cols": ["site_id"],
+      "on_delete": "NO ACTION"
+    },
+    {
+      "table": "sites",
       "name": "sites_operator_id_fkey",
       "cols": ["operator_id"],
       "ref": "operators",
@@ -8011,6 +8376,14 @@
       "ref": "operators",
       "ref_cols": ["id"],
       "on_delete": "CASCADE"
+    },
+    {
+      "table": "tariff_periods",
+      "name": "tariff_periods_site_id_fkey",
+      "cols": ["site_id"],
+      "ref": "sites",
+      "ref_cols": ["id"],
+      "on_delete": "NO ACTION"
     },
     {
       "table": "top_up_payment_conflicts",

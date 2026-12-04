@@ -40,7 +40,12 @@ import {
 import type { InboundContext } from '../ocpp-gateway/inbound-context.js';
 import { CHARGE_POLICY } from './charge-settlement.service.js';
 import { loadChargePolicy } from './charge-policy.config.js';
-import { CardDenyReason, evaluateOnlineCard, isBillableWhenDenied } from './card-eligibility.js';
+import {
+  CardDenyReason,
+  chargePointAcceptsCards,
+  evaluateOnlineCard,
+  isBillableWhenDenied,
+} from './card-eligibility.js';
 import type { ChargePolicy } from './charge-start-policy.js';
 import type {
   MeterValue,
@@ -135,7 +140,9 @@ export class SessionsService {
    * Thẻ `free_vend` không cần tài xế. Không còn thẻ ví (`wallet` bỏ ở migration 0016, T109):
    * thẻ ví cũ thành `online`, chưa gắn tài xế thì Invalid như mọi thẻ online (BR-P23).
    */
-  async authorize(idTag: string): Promise<AuthorizeStatus> {
+  async authorize(idTag: string, chargePointId?: number): Promise<AuthorizeStatus> {
+    if (chargePointId !== undefined && !(await chargePointAcceptsCards(this.db, chargePointId)))
+      return 'Invalid';
     const [card] = await this.db
       .select({
         status: rfidCards.status,
@@ -183,6 +190,7 @@ export class SessionsService {
           duration_minutes: string | null;
           amount_limit_vnd: string | null;
           session_id: string | null;
+          reservation_id: string | null;
           state: string;
           connector_released_at: Date | null;
         }>(sql`SELECT i.* FROM driver_charge_intents i JOIN remote_commands r ON r.id=i.command_id
@@ -335,6 +343,17 @@ export class SessionsService {
         }
       }
       if (appStart) {
+        if (appStart.reservation_id) {
+          // A duplicate claim must not discard a physical session. Only the first verified link wins.
+          const claim = (
+            await tx.execute(sql`SELECT id FROM reservations WHERE id=${appStart.reservation_id}
+            AND driver_id=${appStart.driver_id} AND connector_id=${connector.id} AND vehicle_id=${appStart.vehicle_id}
+            AND status='fulfilled' FOR UPDATE`)
+          ).rows[0];
+          if (claim)
+            await tx.execute(sql`UPDATE sessions SET reservation_id=${appStart.reservation_id},updated_at=now()
+            WHERE id=${created.id} AND NOT EXISTS(SELECT 1 FROM sessions WHERE reservation_id=${appStart.reservation_id})`);
+        }
         // WP3: late restoration serializes with RFID holds and refunds; physical evidence always persists.
         await tx.execute(
           sql`SELECT id FROM credit_accounts WHERE driver_id=${appStart.driver_id} FOR UPDATE`,

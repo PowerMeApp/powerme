@@ -13,7 +13,6 @@ interface Lease {
   driver: string;
   vehicle: string;
   site: string;
-  includeVinfastOnly: boolean;
   destination: Coordinate;
   until: number;
   abort: AbortController;
@@ -30,24 +29,15 @@ export class NavigationSessions {
   ) {}
   async create(driver: string, body: Record<string, unknown>) {
     if (
-      Object.keys(body).some(
-        (k) => !['vehicle_id', 'site_id', 'location_consent', 'include_vinfast_only'].includes(k),
-      ) ||
-      body.location_consent !== true ||
-      typeof body.include_vinfast_only !== 'boolean'
+      Object.keys(body).some((k) => !['vehicle_id', 'site_id', 'location_consent'].includes(k)) ||
+      body.location_consent !== true
     )
       throw new DriverApiError(400, 'invalid_input');
     const vehicle = databaseId(body.vehicle_id);
     const site = databaseId(body.site_id);
     this.provider.assertConfigured();
     this.sweep();
-    const destination = await resolveRoadDestination(
-      this.db,
-      driver,
-      vehicle,
-      site,
-      body.include_vinfast_only,
-    );
+    const destination = await resolveRoadDestination(this.db, driver, vehicle, site);
     this.sweep();
     for (const lease of this.leases.values()) if (lease.driver === driver) this.revoke(lease);
     if (this.leases.size >= 512) throw new DriverApiError(429, 'navigation_busy');
@@ -58,7 +48,6 @@ export class NavigationSessions {
       driver,
       vehicle,
       site,
-      includeVinfastOnly: body.include_vinfast_only,
       destination,
       until: this.now() + LEASE_MS,
       abort: new AbortController(),
@@ -139,13 +128,7 @@ export class NavigationSessions {
     }
   }
   private async eligible(lease: Lease) {
-    const point = await resolveRoadDestination(
-      this.db,
-      lease.driver,
-      lease.vehicle,
-      lease.site,
-      lease.includeVinfastOnly,
-    );
+    const point = await resolveRoadDestination(this.db, lease.driver, lease.vehicle, lease.site);
     if (
       point.latitude !== lease.destination.latitude ||
       point.longitude !== lease.destination.longitude

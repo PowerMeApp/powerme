@@ -51,7 +51,7 @@ export const PLATE_KEY_SQL = `upper(regexp_replace(plate_number, '[^A-Za-z0-9]',
 /** Phần tử `vehicles[]` của `/me` và kết quả POST/PATCH; `v` = vehicles, `m` = vehicle_models. */
 export const VEHICLE_JSON = `jsonb_build_object('vehicle_id',v.id::text,'plate_number',v.plate_number,
   'is_default',v.is_default,'vehicle_model_id',m.id::text,'brand',m.brand,'model_name',m.model_name,
-  'connector_type',m.connector_type,'is_vinfast',m.is_vinfast,
+  'connector_type',m.connector_type,'max_ac_kw',m.max_ac_kw::float8,
   'battery_capacity_kwh',m.battery_capacity_kwh::float8,'rated_range_km',m.rated_range_km,
   'max_dc_kw',m.max_dc_kw::float8,'image_url',m.image_url,'image_credit',m.image_credit,
   'spec_source',m.spec_source,'spec_confidence',${SPEC_CONFIDENCE_SQL})`;
@@ -149,7 +149,7 @@ async function listModels(db: Db) {
   return (
     await db.$client.query(
       // QA-24: chỉ mẫu còn hiệu lực; kèm nguồn thông số và mức tin cậy.
-      `SELECT m.id::text AS vehicle_model_id,m.brand,m.model_name,m.connector_type,m.is_vinfast,
+      `SELECT m.id::text AS vehicle_model_id,m.brand,m.model_name,m.connector_type,m.max_ac_kw::float8 AS max_ac_kw,
          m.battery_capacity_kwh::float8 AS battery_capacity_kwh,m.rated_range_km,m.max_dc_kw::float8 AS max_dc_kw,
          m.image_url,m.image_credit,m.spec_source,m.spec_source_url,
          ${SPEC_CONFIDENCE_SQL} AS spec_confidence

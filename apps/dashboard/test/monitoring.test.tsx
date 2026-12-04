@@ -190,36 +190,14 @@ describe('Danh sách trụ sạc (màn 18)', () => {
     expect(safe.queryByText('Rủi ro thẻ khi mất kết nối')).toBeNull();
   });
 
-  it('the station filter sends site_id from page 1', async () => {
-    const station = (id: string, code: string, name: string) => ({
-      id,
-      site_code: code,
-      site_name: name,
-      address: null,
-      vinfast_only: false,
-      latitude: null,
-      longitude: null,
-    });
-    const seen = fakeCsms({
-      [LIST_URL]: page([cp()]),
-      'GET /api/operator/v1/sites': {
-        status: 200,
-        body: {
-          items: [station('1', 'Q1', 'Trạm Q1'), station('2', 'Q7', 'Trạm Q7')],
-          total: 2,
-          page: 1,
-          page_size: 100,
-        },
-      },
-    });
-    const { user } = renderApp('/operator/charge-points', session(STAFF));
+  it('shows charge points without a site selector or site search', async () => {
+    const seen = fakeCsms({ [LIST_URL]: page([cp()]) });
+    renderApp('/operator/charge-points', session(STAFF));
     await screen.findByRole('row', { name: 'Trụ sạc PM-D1-HCM-0001' });
-    await user.selectOptions(
-      screen.getByRole('combobox', { name: 'Trạm sạc' }),
-      await screen.findByRole('option', { name: 'Q7 · Trạm Q7' }),
-    );
-    await waitFor(() =>
-      expect(seen.some((r) => r.search === '?site_id=2&page=1&page_size=10')).toBe(true),
+    expect(screen.queryByRole('combobox', { name: 'Trạm sạc' })).toBeNull();
+    expect(screen.queryByRole('searchbox', { name: 'Tìm trạm sạc' })).toBeNull();
+    expect(seen.find((r) => r.path === '/api/operator/v1/charge-points')?.search).toBe(
+      '?page=1&page_size=10',
     );
   });
 
@@ -242,29 +220,18 @@ describe('Danh sách trụ sạc (màn 18)', () => {
     );
   });
 
-  it('separate charge point and station searches go to the API (debounced) from page 1 (FE-07)', async () => {
+  it('debounces charge point search and sends it from page 1', async () => {
     const seen = fakeCsms({ [LIST_URL]: page([]) });
     const { user } = renderApp('/operator/charge-points', session(STAFF));
-    await screen.findByText('Không có trụ sạc nào khớp bộ lọc.');
-    await user.type(screen.getByRole('searchbox', { name: 'Tìm trạm sạc' }), 'Trạm Q1');
+    await user.type(await screen.findByRole('searchbox', { name: 'Tìm trụ sạc' }), '0001');
     await waitFor(() =>
-      expect(seen.some((r) => r.search === '?site_q=Tr%E1%BA%A1m+Q1&page=1&page_size=10')).toBe(
-        true,
-      ),
-    );
-    // One request for the whole word, not one per key.
-    expect(seen.filter((r) => r.search.includes('site_q=')).length).toBe(1);
-    await user.type(screen.getByRole('searchbox', { name: 'Tìm trụ sạc' }), '0001');
-    await waitFor(() =>
-      expect(
-        seen.some(
-          (r) => r.search === '?charge_point_q=0001&site_q=Tr%E1%BA%A1m+Q1&page=1&page_size=10',
-        ),
-      ).toBe(true),
+      expect(seen.filter((r) => r.search.includes('charge_point_q='))).toEqual([
+        expect.objectContaining({ search: '?charge_point_q=0001&page=1&page_size=10' }),
+      ]),
     );
     expect(
       await screen.findByText('Không có trụ sạc nào khớp ô tìm kiếm và bộ lọc.'),
-    ).toBeInTheDocument();
+    ).toBeVisible();
   });
 
   it('empty result shows the empty state', async () => {

@@ -130,6 +130,7 @@ export interface FaultListItem {
   isOnline: boolean;
   /** Số báo cáo của tài xế gắn vào sự cố (F-05: Operator thấy báo cáo). */
   reportCount: number;
+  reportDescriptions?: string[];
   /** Charging Station name (`sites.site_name`); null for a charge point not yet on a site. */
   siteName: string | null;
 }

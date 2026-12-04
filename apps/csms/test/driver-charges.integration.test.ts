@@ -543,6 +543,48 @@ describeDb('BE-22 driver charges and credit over HTTP, real OCPP and dedicated P
     expect(startCount).toBe(0);
   });
 
+  it('T220 returns a distinct 409 for a suspended site or connector', async () => {
+    const start = (key: string) => call('POST', '/charges', { key, body: startBody() });
+    const reserve = (path: string) =>
+      call('POST', path, {
+        body: {
+          connector_id: connector,
+          vehicle_id: vehicle,
+          location_consent: true,
+          latitude: 10.77,
+          longitude: 106.7,
+        },
+      });
+    try {
+      await q("UPDATE sites SET status='suspended' WHERE site_code='BE22'");
+      expect(await start('t220-suspended-site')).toMatchObject({
+        status: 409,
+        body: { error: 'site_suspended' },
+      });
+      for (const path of ['/reservations', '/reservations/preview']) {
+        expect(await reserve(path)).toMatchObject({
+          status: 409,
+          body: { error: 'connector_unavailable' },
+        });
+      }
+      await q("UPDATE sites SET status='active' WHERE site_code='BE22'");
+      await q("UPDATE connectors SET operational_status='suspended' WHERE id=$1", [connector]);
+      expect(await start('t220-suspended-connector')).toMatchObject({
+        status: 409,
+        body: { error: 'connector_suspended' },
+      });
+      for (const path of ['/reservations', '/reservations/preview']) {
+        expect(await reserve(path)).toMatchObject({
+          status: 409,
+          body: { error: 'connector_unavailable' },
+        });
+      }
+    } finally {
+      await q("UPDATE sites SET status='active' WHERE site_code='BE22'");
+      await q("UPDATE connectors SET operational_status='operative' WHERE id=$1", [connector]);
+    }
+  });
+
   it('records insufficient credit as a rejected intent (202 topuprequired), idempotently, without RemoteStart', async () => {
     const auth = await jwt(poor);
     const body = startBody({ vehicle_id: poorVehicle });
@@ -1156,6 +1198,11 @@ describeDb('BE-22 driver charges and credit over HTTP, real OCPP and dedicated P
     await meter(meterStop);
     const payable = mode.mode === 'timed' ? 2500 : 490000;
     await oneStatement(id, payable);
+    // T221: phiên giới hạn theo credit vẫn giữ bất biến Σ dòng + rounding − credit_capped = số đã trừ.
+    const statement = (await call('GET', `/sessions/${id}/statement`)).body;
+    const lines = statement.segments.reduce((sum: number, s: any) => sum + s.amount_vnd, 0);
+    expect(lines + statement.rounding_vnd - statement.credit_capped_vnd).toBe(payable);
+    expect(statement.gross_vnd - statement.credit_capped_vnd).toBe(payable);
     expect(stopCount).toBe(before + 1);
     expect((await call('GET', '/credit')).body).toMatchObject({
       balance_vnd: 500000 - payable,
@@ -1272,6 +1319,24 @@ describeDb('BE-22 driver charges and credit over HTTP, real OCPP and dedicated P
       reason: 'Remote',
     });
     await oneStatement(id, 600);
+    // T221: statement phân rã đúng hai khung đã chốt lúc quyết toán, mỗi dòng = Wh × giá của khung.
+    const statement = (await call('GET', `/sessions/${id}/statement`)).body;
+    expect(statement.segments).toEqual([
+      expect.objectContaining({
+        label: 'normal',
+        energy_wh: 100,
+        price_per_kwh_vnd: 1000,
+        amount_vnd: 100,
+      }),
+      expect.objectContaining({
+        label: 'peak',
+        energy_wh: 100,
+        price_per_kwh_vnd: 5000,
+        amount_vnd: 500,
+      }),
+    ]);
+    expect(statement.segments[0].to).toBe(statement.segments[1].from);
+    expect(statement).toMatchObject({ gross_vnd: 600, rounding_vnd: 0, credit_capped_vnd: 0 });
   });
 
   async function tierBoundary(boundary: Date) {

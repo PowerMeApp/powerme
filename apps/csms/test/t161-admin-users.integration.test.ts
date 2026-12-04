@@ -13,6 +13,7 @@ import { ConsoleServer } from '../src/console/console.server.js';
 import { createDb, type Db } from '../src/db/db.module.js';
 import { ConnectionRegistry } from '../src/ocpp-gateway/connection-registry.js';
 import { hashChargePointPassword } from '../src/stations/charge-point-credential.js';
+import { assignStaffSites } from './helpers/staff-sites.js';
 import { resetAndMigrate } from './helpers/apply-migrations.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
@@ -81,6 +82,8 @@ describeDb('T161 GET /api/admin/v1/users (driver picker of screen 30)', () => {
     await driver('khoa', 'Nguyen Van Khoa', null, 'suspended');
     await driver('pct', '100% Pin', null);
 
+    // T209 (BR-P58): every Operator account needs its one site.
+    await assignStaffSites(db.$client);
     const config: CsmsConfig = {
       ...loadConfig({ DATABASE_URL }),
       consolePort: 0,
@@ -122,6 +125,9 @@ describeDb('T161 GET /api/admin/v1/users (driver picker of screen 30)', () => {
     account_status: 'active',
     operator: null,
     staff_role: null,
+    // T209: UserAccount carries the site of a staff account (null otherwise).
+    site_id: null,
+    site_code: null,
     created_at: expect.any(String),
     ...over,
   });
@@ -160,6 +166,8 @@ describeDb('T161 GET /api/admin/v1/users (driver picker of screen 30)', () => {
         account_status: 'active',
         operator: { id: operatorId, legal_name: 'T161 Operator' },
         staff_role: 'manager',
+        site_id: expect.any(String),
+        site_code: expect.any(String),
         created_at: expect.any(String),
       },
     ]);

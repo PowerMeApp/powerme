@@ -13,7 +13,6 @@ const input = {
   vehicle_id: '2',
   site_id: '3',
   location_consent: true,
-  include_vinfast_only: false,
 };
 const result = {
   code: 'Ok',

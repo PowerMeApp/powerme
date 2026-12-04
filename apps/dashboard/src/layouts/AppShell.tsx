@@ -8,6 +8,9 @@
 import {
   AppShell as Shell,
   Burger,
+  Button,
+  Loader,
+  Stack,
   Group,
   NavLink,
   ScrollArea,
@@ -19,10 +22,13 @@ import { useState, type ReactNode } from 'react';
 import { NavLink as RouterNavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { CountBadge } from '../components/CountBadge';
 import { Icon } from '../components/Icon';
-import { useOperatorSummaryQuery } from '../core/api/api';
+import { api, errorMessage, useOperatorMeQuery, useOperatorSummaryQuery } from '../core/api/api';
 import { loggedOut, loginPath } from '../core/auth/authSlice';
 import { useAppDispatch, useAppSelector } from '../core/store/store';
 import { ROLE, STAFF_ROLE } from '../features/users/format';
+
+import { Notice } from '../ui/Notice';
+import { PageHeader } from '../ui/PageHeader';
 
 function Item({
   to,
@@ -97,15 +103,29 @@ export function AppShell() {
   const navigate = useNavigate();
   const [opened, { toggle, close }] = useDisclosure(false);
   const admin = user?.role === 'admin';
+  const me = useOperatorMeQuery(undefined, {
+    skip: admin || !user,
+    refetchOnMountOrArgChange: true,
+  });
+  const assigned = Boolean(me.data?.site_id);
   // Pending work on the menu: same summary as the home page, refreshed every 10 s.
-  const { data: summary } = useOperatorSummaryQuery(undefined, {
-    skip: !user || admin,
+  const {
+    data: summary,
+    error: summaryError,
+    refetch: refetchSummary,
+  } = useOperatorSummaryQuery(undefined, {
+    skip: !assigned || admin,
+    refetchOnMountOrArgChange: true,
     pollingInterval: 10_000,
     skipPollingIfUnfocused: true,
   });
   if (!user) return null;
   const pendingSessions =
     (summary?.sessions_to_review ?? 0) + (summary?.unattributed_sessions ?? 0);
+  const unassigned =
+    me.data?.site_id === null ||
+    (me.isError && me.error && 'code' in me.error && me.error.code === 'site_not_assigned') ||
+    (summaryError && 'code' in summaryError && summaryError.code === 'site_not_assigned');
   const home = admin ? '/admin' : '/operator';
   const area = admin ? 'Quản trị nền tảng' : 'Vận hành';
 
@@ -235,6 +255,14 @@ export function AppShell() {
                 />
               </>
             )}
+            {admin && (
+              <Item
+                to="/admin/price-simulator"
+                icon="revenue"
+                label="Giả lập giá"
+                onNavigate={close}
+              />
+            )}
             <Item
               to={admin ? '/admin/revenue' : '/operator/revenue'}
               icon="revenue"
@@ -259,7 +287,39 @@ export function AppShell() {
       </Shell.Navbar>
       <Shell.Main className="main">
         <div className="content">
-          <Outlet />
+          {admin || (assigned && !me.isError && !unassigned) ? (
+            <Outlet />
+          ) : me.isFetching ? (
+            <Loader size="sm" aria-label="Đang kiểm tra trạm được giao" />
+          ) : (
+            <Stack align="start">
+              <PageHeader
+                title={unassigned ? 'Chưa được giao trạm sạc' : 'Chưa tải được thông tin trạm'}
+              />
+              <Notice tone={unassigned ? 'warn' : 'error'} role="alert">
+                {unassigned
+                  ? 'Liên hệ quản trị viên để được giao trạm sạc. Sau khi được giao, chọn Kiểm tra lại để tiếp tục.'
+                  : me.error
+                    ? errorMessage(me.error)
+                    : 'Không xác định được trạm của tài khoản này.'}
+              </Notice>
+              <Button
+                variant="default"
+                onClick={async () => {
+                  const result = await me.refetch();
+                  if (!result.data?.site_id) return;
+                  if (me.data?.site_id !== result.data.site_id) {
+                    // Queries without a site parameter must reload for the new assignment.
+                    dispatch(api.util.resetApiState());
+                  } else {
+                    void refetchSummary();
+                  }
+                }}
+              >
+                Kiểm tra lại
+              </Button>
+            </Stack>
+          )}
         </div>
       </Shell.Main>
     </Shell>

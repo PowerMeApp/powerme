@@ -143,10 +143,17 @@ describeDb('NFR-05 endpoint × role matrix (TC-NFR-05, NFR-SEC-01)', () => {
       ids.driver,
     ]);
     // Manager: the widest staff role, so a manager-only route still shows the role, not 403.
-    await q("INSERT INTO operator_staff(user_id,operator_id,staff_role) VALUES($1,$2,'manager')", [
-      ids.operator_staff,
-      operatorId,
-    ]);
+    // T209 (BR-P58): with a site, else every operator route is 403 site_not_assigned.
+    const siteId = (
+      await q(
+        `INSERT INTO sites(site_code,operator_id,site_name) VALUES('NFR05-1',$1,'NFR-05') RETURNING id`,
+        [operatorId],
+      )
+    )[0].id;
+    await q(
+      "INSERT INTO operator_staff(user_id,operator_id,staff_role,site_id) VALUES($1,$2,'manager',$3)",
+      [ids.operator_staff, operatorId, siteId],
+    );
 
     const config: CsmsConfig = {
       ...loadConfig({ DATABASE_URL }),

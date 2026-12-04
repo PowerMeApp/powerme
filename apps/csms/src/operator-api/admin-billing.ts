@@ -6,6 +6,8 @@
  *   POST /billing/top-ups/{id}/recheck              → TopUpService.recheckTopUp (200)
  *   POST /billing/top-ups/{id}/exception-reviewed   → TopUpService.markExceptionReviewed (200)
  *   POST /billing/payment-conflicts/{id}/review     { note } → TopUpService.markConflictReviewed (200)
+ *   POST /billing/account-closures/{id}/resolve     { note } → resolveClosureReview (200, T228: số dư
+ *        của tài khoản Admin đã đóng, chỉ ghi nhận, không động vào tiền)
  * Manual refunds (WF-02 D1, D-AC / SRS BR-P51; SD-2e v3.0): customer care refunds on the VNPay
  * merchant portal, the Admin records the result here:
  *   POST /billing/top-ups/{id}/refund               → TopUpService.refund (202)
@@ -34,8 +36,12 @@ import {
   TopUpRejected,
 } from '../billing/billing-errors.js';
 import type { EInvoiceService } from '../billing/e-invoice.service.js';
+import type { LoyaltyService } from '../billing/loyalty.service.js';
 import type { SessionCorrectionService } from '../billing/session-correction.service.js';
 import { InvalidTransition } from '../billing/invalid-transition.js';
+import { resolveClosureReview } from '../billing/admin-account-closure.js';
+import { isDatabaseId } from '../db/database-id.js';
+import type { Db } from '../db/db.module.js';
 import {
   parseFailureReason,
   parseGatewayRefundNo,
@@ -52,6 +58,8 @@ export interface AdminBillingDeps {
   refunds: RefundService;
   /** T151: Admin sửa số tiền phiên (`admin-sessions.ts`). Thiếu → POST trả 503. */
   sessionCorrections?: SessionCorrectionService;
+  /** T228: điểm của khách (`admin-customers.ts`, GET …/users/{id}/loyalty). Thiếu → 503. */
+  loyalty?: LoyaltyService;
 }
 
 export type BillingRoute =
@@ -60,6 +68,7 @@ export type BillingRoute =
   | { kind: 'recheck'; id: number }
   | { kind: 'exception_reviewed'; id: number }
   | { kind: 'conflict_review'; id: number }
+  | { kind: 'closure_resolve'; id: string }
   | { kind: 'refund_top_up'; id: number }
   | { kind: 'refund_late'; id: number }
   | { kind: 'refunds'; statuses: RefundQueueStatus[] }
@@ -74,6 +83,7 @@ const ACTIONS: Record<string, ActionKind> = {
   'top-ups/recheck': 'recheck',
   'top-ups/exception-reviewed': 'exception_reviewed',
   'payment-conflicts/review': 'conflict_review',
+  'account-closures/resolve': 'closure_resolve',
   'top-ups/refund': 'refund_top_up',
   'top-ups/late-refund': 'refund_late',
   'refunds/confirm': 'refund_confirm',
@@ -102,6 +112,10 @@ export function matchBillingRoute(
   if (!m) return null;
   const kind = ACTIONS[`${m[1]}/${m[3]}`];
   if (!kind) return null;
+  if (kind === 'closure_resolve') {
+    if (!isDatabaseId(m[2])) throw new AuthError(400, 'invalid_input');
+    return { kind, id: m[2] };
+  }
   if (!ID.test(m[2]!)) throw new AuthError(400, 'invalid_input');
   return { kind, id: Number(m[2]) };
 }
@@ -119,7 +133,10 @@ export const billingRouteMethod = (r: BillingRoute) =>
   r.kind === 'exceptions' || r.kind === 'refunds' ? 'GET' : 'POST';
 /** Routes with a JSON body (the others take none and do not read it). */
 export const billingRouteHasBody = (r: BillingRoute) =>
-  r.kind === 'conflict_review' || r.kind === 'refund_confirm' || r.kind === 'refund_fail';
+  r.kind === 'conflict_review' ||
+  r.kind === 'closure_resolve' ||
+  r.kind === 'refund_confirm' ||
+  r.kind === 'refund_fail';
 
 export interface RouteReply {
   status: number;
@@ -148,7 +165,8 @@ export async function runBillingRoute(
   principal: Principal,
   deps: AdminBillingDeps,
   exceptions: BillingExceptionsQuery,
-  body?: Record<string, unknown>,
+  body: Record<string, unknown> | undefined,
+  db: Db,
 ): Promise<RouteReply> {
   const adminId = Number(principal.userId);
   switch (route.kind) {
@@ -224,6 +242,28 @@ export async function runBillingRoute(
             : err(409, 'already_reviewed', 'Lần trả mâu thuẫn này đã được xử lý');
         throw error;
       }
+    }
+    case 'closure_resolve': {
+      const note = onlyString(body, 'note').trim();
+      if (note === '' || note.length > REVIEW_NOTE_MAX) throw new AuthError(400, 'invalid_input');
+      const r = await resolveClosureReview(db, route.id, principal.userId, note);
+      if (r.kind === 'not_found') return err(404, 'not_found', 'Không có việc đóng tài khoản này');
+      if (r.kind === 'already_resolved')
+        return err(409, 'already_reviewed', 'Số dư của tài khoản này đã được xử lý');
+      log('log', 'account_closure_review_resolved', {
+        review_id: route.id,
+        admin_id: principal.userId,
+        note,
+      });
+      return {
+        status: 200,
+        body: {
+          review_id: route.id,
+          resolved_at: r.resolvedAt.toISOString(),
+          resolved_by: r.resolvedBy,
+          resolution_note: r.note,
+        },
+      };
     }
     case 'refund_top_up':
     case 'refund_late':
