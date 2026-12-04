@@ -1,3 +1,4 @@
+import { MAX_CONNECTORS_PER_CP } from '../stations/connector-policy.js';
 /**
  * T173 — Admin quản lý danh mục model trụ (RolesGuard `admin`, migration 0039):
  *   GET   /api/admin/v1/charge-point-models[?active=true]  mọi model (hoặc chỉ model đang dùng được)
@@ -130,8 +131,8 @@ export function checkModel(b: Record<string, unknown>): {
 
   const guns: CatalogConnector[] = [];
   const list = b['connectors'];
-  if (!Array.isArray(list) || list.length < 1 || list.length > 2)
-    errors.push('Model có 1 hoặc 2 súng');
+  if (!Array.isArray(list) || list.length < 1 || list.length > MAX_CONNECTORS_PER_CP)
+    errors.push(`Model có từ 1 đến ${MAX_CONNECTORS_PER_CP} súng`);
   else
     list.forEach((g, i) => {
       const no = i + 1;

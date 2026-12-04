@@ -1,7 +1,8 @@
 /**
  * Tabs of a detail page (station, charge point, session…): Mantine Tabs whose active tab lives in
  * `?tab=` so a link or a reload opens the same tab. Panels mount only when shown, so a tab's
- * queries run when it is opened. An unknown `?tab=` falls back to the first tab.
+ * queries run when it is opened. An unknown `?tab=` falls back to the first tab. `param` names
+ * another query key, for tabs inside a drawer on a page that already has tabs (T226).
  */
 import { Badge, Stack, Tabs } from '@mantine/core';
 import type { ReactNode } from 'react';
@@ -15,9 +16,17 @@ export interface DetailTab {
   content: ReactNode;
 }
 
-export function DetailTabs({ tabs, label }: { tabs: DetailTab[]; label: string }) {
+export function DetailTabs({
+  tabs,
+  label,
+  param = 'tab',
+}: {
+  tabs: DetailTab[];
+  label: string;
+  param?: string;
+}) {
   const [params, setParams] = useSearchParams();
-  const asked = params.get('tab');
+  const asked = params.get(param);
   const active = tabs.some((t) => t.value === asked) ? asked! : tabs[0]?.value;
   return (
     <Tabs
@@ -29,7 +38,7 @@ export function DetailTabs({ tabs, label }: { tabs: DetailTab[]; label: string }
         setParams(
           (p) => {
             const next = new URLSearchParams(p);
-            next.set('tab', v);
+            next.set(param, v);
             return next;
           },
           { replace: true },

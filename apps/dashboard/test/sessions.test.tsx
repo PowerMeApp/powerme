@@ -226,7 +226,7 @@ describe('T223 danh sách phiên sạc', () => {
       within(gun)
         .getAllByRole('option')
         .map((o) => o.textContent),
-    ).toEqual(['Tất cả', 'Súng 1', 'Súng 2']);
+    ).toEqual(['Tất cả', 'Súng A', 'Súng B']);
     await user.selectOptions(gun, '12');
     await waitFor(() =>
       expect(lastQuery(seen, '/api/operator/v1/sessions')).toEqual({

@@ -189,6 +189,35 @@ export const refundKindEnum = pgEnum('refund_kind', ['top_up', 'late_payment', '
  * không có nghĩa tiền đã về tài khoản tài xế (VNPay / ngân hàng chuyển sau, ta không có kênh báo về).
  */
 export const refundStatusEnum = pgEnum('refund_status', ['requested', 'done', 'failed']);
+/**
+ * T233 (migration 0050): điều chỉnh credit thủ công. `pending_approval` (vượt ngưỡng, chờ Admin khác
+ * duyệt) → `applied` | `rejected` (billing/credit-adjustment-state-machine.ts).
+ */
+export const creditAdjustmentStatusEnum = pgEnum('credit_adjustment_status', [
+  'pending_approval',
+  'applied',
+  'rejected',
+]);
+/** T233: lý do nội bộ của điều chỉnh thủ công, không trả cho app (khác `credit_adjustment_reason`). */
+export const manualAdjustmentReasonEnum = pgEnum('manual_adjustment_reason', [
+  'compensation',
+  'cs_promotion',
+  'correction',
+  'other',
+]);
+/** T233: lịch sử trạng thái `top_ups` (STM-4) / `refunds` (STM-10). */
+export const paymentStatusEventKindEnum = pgEnum('payment_status_event_kind', ['top_up', 'refund']);
+/** T233. `recheck`, `return` có trong enum nhưng không có đường ghi (billing/payment-status-events.ts). */
+export const paymentStatusEventSourceEnum = pgEnum('payment_status_event_source', [
+  'create',
+  'ipn',
+  'querydr',
+  'expire',
+  'admin',
+  'recheck',
+  'return',
+  'system',
+]);
 
 // ---- ops ----
 export const faultSourceEnum = pgEnum('fault_source', ['ocpp', 'driver_report', 'operator']);

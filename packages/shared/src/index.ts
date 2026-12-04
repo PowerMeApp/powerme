@@ -1,6 +1,7 @@
 export type * from './api/auth.js';
 export type * from './api/faults.js';
 export type * from './api/monitoring.js';
+export type * from './api/chargePointHistory.js';
 export type * from './api/rfid-protection.js';
 export type * from './api/sessions.js';
 export type * from './api/revenue.js';
@@ -15,6 +16,7 @@ export type * from './api/siteStatus.js';
 export type * from './api/adminSessions.js';
 export type * from './api/pricing.js';
 export type * from './api/billing.js';
+export type * from './api/payments.js';
 export type * from './api/vehicleModels.js';
 export type * from './api/chargePointModels.js';
 export type * from './api/catalogImport.js';

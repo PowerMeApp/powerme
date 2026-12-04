@@ -1,3 +1,4 @@
+import { gunLabel } from '../chargePoints/connectorPolicy';
 /**
  * Transaction list of screen 35 Transactions & Revenue (Admin, UC-ADM-10), on T108b's
  * GET /api/admin/v1/transactions and transactions.csv (Khang, contract §4.1). One row is one stopped
@@ -286,7 +287,7 @@ export function TransactionList() {
                   <Table.Td>
                     <span className="cell-title">{r.site_name}</span>
                     <div className="muted small">
-                      {r.serial_number} · Súng {r.connector_no}
+                      {r.serial_number} · Súng {gunLabel(r.connector_no)}
                     </div>
                   </Table.Td>
                   <Table.Td>{ORIGIN_LABEL[r.origin] ?? r.origin}</Table.Td>

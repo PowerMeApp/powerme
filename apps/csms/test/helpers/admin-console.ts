@@ -2,11 +2,14 @@
  * T228: harness dùng chung cho test route Admin tài khoản / trang khách hàng. Dựng `ConsoleServer`
  * THẬT với đủ dịch vụ billing như production (`topUps`, `eInvoices`, `refunds`, `loyalty` →
  * `ConsoleServer` → `createOperatorApiListener`), một Admin, một tài khoản Operator (có trạm) và
- * đăng ký tài xế qua Driver API (token có claim `ver`, như app).
+ * đăng ký tài xế qua Driver API (token có claim `ver`, như app). T233: thêm `CreditAdjustmentService`
+ * (ngưỡng duyệt qua `options`) và hai Admin nữa để kiểm duyệt 4 mắt.
  */
 import { randomBytes } from 'node:crypto';
 import type { BackgroundWorkRunner } from '../../src/billing/background-work.js';
 import type { BackgroundWorkConfig } from '../../src/billing/background-work.config.js';
+import { CreditAdjustmentService } from '../../src/billing/credit-adjustment.service.js';
+import { DEFAULT_APPROVAL_THRESHOLD_VND } from '../../src/billing/credit-adjustment.config.js';
 import { CreditLedgerService } from '../../src/billing/credit-ledger.service.js';
 import type { EInvoiceProviderAdapter } from '../../src/billing/e-invoice-provider.js';
 import { EInvoiceService } from '../../src/billing/e-invoice.service.js';
@@ -45,8 +48,19 @@ export interface AdminConsole {
   adminToken: string;
   staffId: string;
   staffToken: string;
+  /** T233: Admin thứ hai / thứ ba (duyệt yêu cầu của Admin đầu, duyệt song song). */
+  admin2Id: string;
+  admin2Token: string;
+  admin3Id: string;
+  admin3Token: string;
   /** `path` sau `/api`, vd. `/admin/v1/users/1/close`. */
-  call(method: string, path: string, token?: string, body?: unknown): Promise<Reply>;
+  call(
+    method: string,
+    path: string,
+    token?: string,
+    body?: unknown,
+    headers?: Record<string, string>,
+  ): Promise<Reply>;
   /** Đăng ký tài xế qua Driver API; trả id và access token. */
   registerDriver(): Promise<{ id: string; access: string }>;
   /** Một request Driver API bằng token tài xế (để kiểm token cũ sau khi đóng). */
@@ -54,7 +68,16 @@ export interface AdminConsole {
   stop(): Promise<void>;
 }
 
-export async function startAdminConsole(db: Db, tag: string): Promise<AdminConsole> {
+export interface AdminConsoleOptions {
+  /** T233: `CREDIT_ADJUSTMENT_APPROVAL_THRESHOLD_VND`; mặc định như production (500.000). */
+  creditAdjustmentThresholdVnd?: number;
+}
+
+export async function startAdminConsole(
+  db: Db,
+  tag: string,
+  options: AdminConsoleOptions = {},
+): Promise<AdminConsole> {
   const secret = randomBytes(32);
   const config: CsmsConfig = {
     ...loadConfig({
@@ -81,6 +104,19 @@ export async function startAdminConsole(db: Db, tag: string): Promise<AdminConso
     )
   )[0].id as string;
   await q('INSERT INTO admins(user_id) VALUES($1)', [adminId]);
+  const extraAdmin = async (n: number) => {
+    const id = (
+      await q(
+        `INSERT INTO users(email,full_name,role,password_hash) VALUES($1,$2,'admin',$3)
+         RETURNING id::text AS id`,
+        [`admin${n}@${tag}.test`, `Admin ${n}`, hash],
+      )
+    )[0].id as string;
+    await q('INSERT INTO admins(user_id) VALUES($1)', [id]);
+    return id;
+  };
+  const admin2Id = await extraAdmin(2);
+  const admin3Id = await extraAdmin(3);
   const op = (
     await q(`INSERT INTO operators(tax_code,legal_name) VALUES($1,'T228 Operator') RETURNING id`, [
       '0400000228',
@@ -126,6 +162,9 @@ export async function startAdminConsole(db: Db, tag: string): Promise<AdminConso
     }) as unknown as typeof fetch,
   );
   const topUps = new TopUpService(db, ledger, loyalty, vnpay, runner, WORK, eInvoices, refunds);
+  const creditAdjustments = new CreditAdjustmentService(db, ledger, {
+    approvalThresholdVnd: options.creditAdjustmentThresholdVnd ?? DEFAULT_APPROVAL_THRESHOLD_VND,
+  });
   const registry = new ConnectionRegistry(db);
   const policy = loadChargePolicy({});
   // Driver API (đăng ký, token tài xế) cần DriverChargingService, như production.
@@ -148,16 +187,27 @@ export async function startAdminConsole(db: Db, tag: string): Promise<AdminConso
     loyalty,
     eInvoices,
     refunds,
+    undefined, // accountClosure
+    undefined, // sessionCorrections
+    undefined, // settlement
+    creditAdjustments,
   );
   await server.start();
   const base = `http://127.0.0.1:${server.port}`;
 
-  async function call(method: string, path: string, token?: string, body?: unknown) {
+  async function call(
+    method: string,
+    path: string,
+    token?: string,
+    body?: unknown,
+    headers: Record<string, string> = {},
+  ) {
     const r = await fetch(`${base}/api${path}`, {
       method,
       headers: {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...headers,
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
@@ -176,6 +226,10 @@ export async function startAdminConsole(db: Db, tag: string): Promise<AdminConso
     adminToken: await login(`admin@${tag}.test`),
     staffId,
     staffToken: await login(`staff@${tag}.test`),
+    admin2Id,
+    admin2Token: await login(`admin2@${tag}.test`),
+    admin3Id,
+    admin3Token: await login(`admin3@${tag}.test`),
     call,
     async registerDriver() {
       seq += 1;

@@ -1,9 +1,10 @@
 /**
  * Screen 19 form rules (FE-02, D43: zod), the same as the CSMS (`parseOnboardBody` and
  * `ChargePointOnboardingService.validateConnectors`): serial 3–25 of [A-Za-z0-9._-] after trimming,
- * one of the Operator's stations, 1–2 connectors numbered 1 / 2, optional power in kW.
+ * one of the Operator's stations, 1–8 connectors with unique physical IDs, optional power in kW.
  */
 import { z } from 'zod';
+import { MAX_CONNECTORS_PER_CP } from './connectorPolicy';
 
 /** OCPP identity = Basic-auth user name (`serialField` in console.router.ts). */
 export const SERIAL_RE = /^[A-Za-z0-9._-]{3,25}$/;
@@ -36,19 +37,35 @@ export const CONNECTOR_LABEL: Record<(typeof CONNECTOR_TYPES)[number], string> =
   type2: 'Loại 2 (châu Âu)',
 };
 
+export const connectorNoSchema = z.number().int().min(1).max(MAX_CONNECTORS_PER_CP);
+
+export const connectorListSchema = z
+  .array(
+    z.object({
+      connector_no: connectorNoSchema,
+      connector_type: z.enum(CONNECTOR_TYPES),
+      max_power_kw: optionalKw('Công suất phải lớn hơn 0 kW'),
+    }),
+  )
+  .min(1, 'Trụ có ít nhất 1 súng')
+  .max(MAX_CONNECTORS_PER_CP, `Trụ có tối đa ${MAX_CONNECTORS_PER_CP} súng`)
+  .superRefine((connectors, ctx) => {
+    const seen = new Set<number>();
+    connectors.forEach((c, i) => {
+      if (seen.has(c.connector_no))
+        ctx.addIssue({
+          code: 'custom',
+          path: [i, 'connector_no'],
+          message: 'Số súng không được trùng',
+        });
+      seen.add(c.connector_no);
+    });
+  });
+
 export const onboardSchema = z.object({
   serial_number: serialField,
   site_id: z.string().min(1, 'Chọn một trạm sạc'),
-  connectors: z
-    .array(
-      z.object({
-        connector_no: z.union([z.literal(1), z.literal(2)]),
-        connector_type: z.enum(CONNECTOR_TYPES),
-        max_power_kw: optionalKw('Công suất phải lớn hơn 0 kW'),
-      }),
-    )
-    .min(1, 'Trụ có 1 hoặc 2 súng')
-    .max(2, 'Trụ có 1 hoặc 2 súng'),
+  connectors: connectorListSchema,
 });
 
 export type OnboardForm = z.input<typeof onboardSchema>;

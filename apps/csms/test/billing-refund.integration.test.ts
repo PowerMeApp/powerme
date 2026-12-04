@@ -859,4 +859,55 @@ describeDb('billing: hoàn tiền thủ công (SD-2e, STM-10, BR-P51)', () => {
       }
     });
   });
+
+  // T233 (migration 0050): STM-4 #7 và mọi chuyển STM-10 do Admin → nguồn `admin`, actor = Admin;
+  // gọi lặp / chuyển bị chặn không thêm dòng.
+  describe('T233: payment_status_events của hoàn tiền (STM-4 #7, STM-10 #1–#4)', () => {
+    const events = (kind: 'top_up' | 'refund', refId: number) =>
+      q(
+        `SELECT from_status, to_status, source::text AS source, actor_user_id::int AS actor
+         FROM payment_status_events WHERE kind = $1::payment_status_event_kind AND ref_id = $2
+         ORDER BY id`,
+        [kind, refId],
+      );
+    const ev = (from: string | null, to: string) => ({
+      from_status: from,
+      to_status: to,
+      source: 'admin',
+      actor: admin,
+    });
+
+    it('T233-E20 TopUpService.refund: top-up credited → refunded và refund ● → requested, cùng Admin', async () => {
+      const t = await topUp();
+      const { refundId } = await topUps.refund(t.id, admin);
+      expect(await events('top_up', t.id)).toEqual([ev('credited', 'refunded')]);
+      expect(await events('refund', refundId)).toEqual([ev(null, 'requested')]);
+    });
+
+    it('T233-E21 fail → redo → confirm: một dòng mỗi chuyển; confirm lặp cùng mã và chuyển bị chặn không thêm', async () => {
+      const { refundId } = await requested();
+      await refunds.markFailed(refundId, 'lần 1', admin);
+      await expect(refunds.confirmDone(refundId, code(), admin)).rejects.toBeInstanceOf(
+        InvalidTransition,
+      );
+      await refunds.redo(refundId, admin);
+      const no = code();
+      await refunds.confirmDone(refundId, no, admin);
+      await refunds.confirmDone(refundId, no, admin);
+      await expect(refunds.redo(refundId, admin)).rejects.toBeInstanceOf(InvalidTransition);
+      expect(await events('refund', refundId)).toEqual([
+        ev(null, 'requested'),
+        ev('requested', 'failed'),
+        ev('failed', 'requested'),
+        ev('requested', 'done'),
+      ]);
+    });
+
+    it('T233-E22 refundLatePayment: refund late_payment ● → requested (admin); top-up không đổi nên không có dòng', async () => {
+      const t = await topUp({ late: 90_000 });
+      const { refundId } = await topUps.refundLatePayment(t.id, admin);
+      expect(await events('refund', refundId)).toEqual([ev(null, 'requested')]);
+      expect(await events('top_up', t.id)).toEqual([]);
+    });
+  });
 });

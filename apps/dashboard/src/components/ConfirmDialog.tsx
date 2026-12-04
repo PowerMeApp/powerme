@@ -13,6 +13,7 @@ export function ConfirmDialog({
   danger,
   size = 480,
   scrollBodyHeight,
+  zIndex,
   onConfirm,
   onCancel,
   children,
@@ -26,6 +27,8 @@ export function ConfirmDialog({
   danger?: boolean;
   size?: number | string;
   scrollBodyHeight?: string;
+  /** Above another open dialog (e.g. the confirmation of a form shown in a modal). */
+  zIndex?: number;
   onConfirm: () => void;
   onCancel: () => void;
   children?: ReactNode;
@@ -39,6 +42,7 @@ export function ConfirmDialog({
       closeOnEscape={!busy}
       closeOnClickOutside={!busy}
       withCloseButton={false}
+      {...(zIndex === undefined ? {} : { zIndex })}
       classNames={{ title: 'dialog-title', body: 'dialog-body' }}
     >
       <Stack gap="md">

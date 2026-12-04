@@ -129,7 +129,7 @@ export const remoteCommands = pgTable(
       .where(sql`${t.idempotencyKey} IS NOT NULL`),
     check(
       'remote_commands_connector_no_check',
-      sql`${t.connectorNo} IS NULL OR ${t.connectorNo} IN (0, 1, 2)`,
+      sql`${t.connectorNo} IS NULL OR ${t.connectorNo} >= 0`,
     ),
     check(
       'remote_commands_sent_check',

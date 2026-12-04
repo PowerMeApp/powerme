@@ -1,3 +1,4 @@
+import { gunLabel } from '../features/chargePoints/connectorPolicy';
 import { Badge, Table } from '@mantine/core';
 import type { RfidCreditProtection } from '@powerme/shared';
 import { DataTable } from '../ui/DataTable';
@@ -50,7 +51,7 @@ export function RfidProtection({ data }: { data?: RfidCreditProtection }) {
               <Table.Td className="cell-title nowrap">#{row.session_id}</Table.Td>
               <Table.Td>
                 <div className="cell-title">{row.charge_point_code ?? 'Chưa có mã trụ'}</div>
-                <div className="muted small">Súng {row.connector_no}</div>
+                <div className="muted small">Súng {gunLabel(row.connector_no)}</div>
               </Table.Td>
               <Table.Td className="nowrap">
                 {row.hold_state === 'released'

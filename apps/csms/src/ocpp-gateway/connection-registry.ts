@@ -67,6 +67,14 @@ export class ConnectionRegistry {
     return row?.id ?? null;
   }
 
+  async connectorNumbers(chargePointId: number): Promise<number[]> {
+    const result = await this.db.$client.query<{ connector_no: number }>(
+      'SELECT connector_no FROM connectors WHERE charge_point_id=$1 ORDER BY connector_no',
+      [chargePointId],
+    );
+    return result.rows.map((row) => row.connector_no);
+  }
+
   get(identity: string): Connection | undefined {
     return this.byIdentity.get(identity);
   }

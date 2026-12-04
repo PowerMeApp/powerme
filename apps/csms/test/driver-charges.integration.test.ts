@@ -324,9 +324,9 @@ describeDb('BE-22 driver charges and credit over HTTP, real OCPP and dedicated P
       strictMode: true,
       reconnect: false,
     } as unknown as ConstructorParameters<typeof RPCClient>[0]);
-    let triggers = 0;
-    station.handle('TriggerMessage', async () => {
-      triggers++;
+    const triggerConnectorIds: number[] = [];
+    station.handle('TriggerMessage', async ({ params }) => {
+      triggerConnectorIds.push((params as { connectorId: number }).connectorId);
       return { status: 'Accepted' };
     });
     station.handle('ChangeAvailability', async () => ({ status: 'Accepted' }));
@@ -378,9 +378,10 @@ describeDb('BE-22 driver charges and credit over HTTP, real OCPP and dedicated P
       status: 'Available',
     });
     await until(
-      async () => triggers,
-      (n) => n >= 3,
+      async () => triggerConnectorIds.length,
+      (n) => n >= 2,
     );
+    expect(triggerConnectorIds).toEqual([0, 1]);
     token = await jwt(driver);
     otherToken = await jwt(other);
   });

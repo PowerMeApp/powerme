@@ -1435,3 +1435,8 @@ textarea.input {
     break-inside: avoid;
   }
 }
+
+/* T233: a list row that opens its detail page on click (the first cell keeps a real link). */
+.data-table tr.row-link {
+  cursor: pointer;
+}

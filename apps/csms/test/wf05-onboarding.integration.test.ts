@@ -214,7 +214,7 @@ describeDb('WF-05 — onboard a charge point and bring it into service (SD-5a, S
       400,
     );
     await expectOnboardingError(
-      onboarding.onboard(staffAId, { ...ok, connectors: [{ connectorNo: 3 }] }),
+      onboarding.onboard(staffAId, { ...ok, connectors: [{ connectorNo: 9 }] }),
       'invalid_input',
       400,
     );

@@ -97,6 +97,62 @@ describe('Kích hoạt trụ (màn 19)', () => {
     expect(screen.queryByText(RESULT.password)).toBeNull();
   });
 
+  it.each([4, 8])(
+    'T235 activates a %i-gun catalog model and renders every returned gun',
+    async (count) => {
+      const cp = { ...registered('42', 'SIM-0005'), model: `T235-${count}` };
+      const live = {
+        ...cp,
+        display_code: RESULT.display_code,
+        lifecycle: 'awaiting_connection',
+        last_message_at: null,
+        offline_card_risk: false,
+        offline_card_risk_reason: null,
+        connectors: Array.from({ length: count }, (_, i) => ({
+          connector_id: String(100 + i),
+          connector_no: i + 1,
+          connector_type: 'ccs2',
+          max_power_kw: 60,
+          status: 'Unavailable',
+          status_updated_at: null,
+          status_quality: 'offline',
+          error_code: null,
+          active_session_id: null,
+        })),
+      };
+      const routes = {
+        [UNASSIGNED]: pending(cp),
+        [LIST]: { status: 200, body: { ...emptyList.body, items: [live], total: 1 } },
+        [ONBOARD]: { status: 201, body: RESULT },
+        [SITES]: { status: 200, body: SITE_PAGE },
+      };
+      const seen = fakeCsms(routes);
+      const { user } = renderApp(PAGE, session(STAFF));
+      const row = within(await screen.findByRole('row', { name: 'Trụ chờ kích hoạt SIM-0005' }));
+      expect(row.getByText(`T235-${count}`)).toBeInTheDocument();
+      expect(screen.queryByRole('combobox')).toBeNull();
+      await user.click(row.getByRole('button', { name: 'Kích hoạt SIM-0005' }));
+      const dialog = within(screen.getByRole('dialog', { name: 'Trụ đã lắp đặt xong tại trạm?' }));
+      expect(dialog.getByText(/Hệ thống tạo súng theo model/)).toBeInTheDocument();
+      expect(seen.some((r) => r.method === 'POST')).toBe(false);
+      await user.click(dialog.getByRole('button', { name: 'Kích hoạt' }));
+      await screen.findByText(RESULT.password);
+      expect(seen.find((r) => r.method === 'POST')).toMatchObject({
+        path: '/api/operator/v1/charge-points/42/activate',
+        body: {},
+      });
+      routes[UNASSIGNED] = pending();
+      await user.click(screen.getByRole('button', { name: 'Đã lưu, về danh sách' }));
+      const list = within(
+        await screen.findByRole('row', { name: `Trụ sạc ${RESULT.display_code}` }),
+      );
+      for (let i = 0; i < count; i++)
+        expect(list.getByText(`Súng ${String.fromCharCode(65 + i)}`)).toBeInTheDocument();
+      expect(list.queryAllByText(/^Súng [A-H]$/)).toHaveLength(count);
+      expect(screen.queryByText(RESULT.password)).toBeNull();
+    },
+  );
+
   it('shows a refusal in Vietnamese inside the dialog', async () => {
     fakeCsms({
       [UNASSIGNED]: pending(registered('42', 'SIM-0005')),

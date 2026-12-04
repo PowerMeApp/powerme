@@ -22,7 +22,12 @@ const dur = (s) =>
 function half(c, lt) {
   const col = lt[c.status] ?? lt.Unavailable;
   const soc = c.soc == null ? null : c.soc;
-  const base = { col, status: VI[c.status] ?? c.status, soc };
+  const base = {
+    col,
+    status: VI[c.status] ?? c.status,
+    soc,
+    label: c.label ?? String.fromCharCode(64 + c.id),
+  };
   switch (c.status) {
     case 'Charging':
     case 'SuspendedEV':
@@ -85,7 +90,7 @@ export function drawScreen(ctx, s, lt, prevKey) {
             lt.Faulted,
           ]
         : ['● ĐANG NỐI LẠI', lt.SuspendedEV];
-  const halves = s.connectors.slice(0, 2).map((c) => half(c, lt));
+  const halves = s.connectors.map((c) => half(c, lt));
   const clock = `${s.simTime.slice(11, 16)} UTC`;
   const key = JSON.stringify([strip, clock, s.speed, halves]);
   if (key === prevKey) return prevKey;
@@ -114,13 +119,18 @@ export function drawScreen(ctx, s, lt, prevKey) {
   ctx.fillStyle = 'rgba(255,255,255,0.1)';
   if (!one) ctx.fillRect(W / 2 - 1, 116, 2, H - 140);
 
+  const rows = Math.max(1, Math.ceil(halves.length / 2));
   halves.forEach((h, i) => {
-    const x0 = i === 0 ? 30 : W / 2 + 30;
+    ctx.save();
+    ctx.translate(0, 88 + Math.floor(i / 2) * ((H - 88) / rows));
+    ctx.scale(1, 1 / rows);
+    ctx.translate(0, -88);
+    const x0 = i % 2 === 0 ? 30 : W / 2 + 30;
     const w = one ? W - 60 : W / 2 - 60;
     ctx.textAlign = 'left';
     ctx.font = `800 34px ${FONT}`;
     ctx.fillStyle = INK;
-    ctx.fillText(i === 0 ? 'A' : 'B', x0, 146);
+    ctx.fillText(h.label, x0, 146);
     // nhãn trạng thái dạng viên thuốc
     ctx.font = `700 30px ${FONT}`;
     const label = h.status.split(' · ')[0];
@@ -171,6 +181,7 @@ export function drawScreen(ctx, s, lt, prevKey) {
       ctx.fillStyle = h.col;
       ctx.fill();
     }
+    ctx.restore();
   });
   return key;
 }

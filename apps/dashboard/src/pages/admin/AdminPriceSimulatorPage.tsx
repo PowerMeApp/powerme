@@ -5,15 +5,19 @@
  * `@media print` ẩn menu và form), xuất CSV các dòng phân rã.
  */
 import {
+  Anchor,
   Button,
   Checkbox,
   Group,
   Loader,
   NumberInput,
+  Paper,
+  Progress,
   Select,
   SimpleGrid,
   Table,
   Tabs,
+  Text,
   TextInput,
   VisuallyHidden,
 } from '@mantine/core';
@@ -129,7 +133,7 @@ export function AdminPriceSimulatorPage() {
   const [session, setSession] = useState<AdminSessionItem | null>(null);
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
-  const [energyKwh, setEnergyKwh] = useState<number | string>('');
+  const [powerKw, setPowerKw] = useState<number | string>('');
   const [templates, setTemplates] = useState<string[]>([]);
   const [useSite, setUseSite] = useState(true);
   const [profileSite, setProfileSite] = useState<string | null>(null);
@@ -148,11 +152,20 @@ export function AdminPriceSimulatorPage() {
     inputVersion.current += 1;
     setResult(null);
     setFailure(undefined);
-  }, [tab, session, start, end, energyKwh, templates, useSite, profileSite]);
+  }, [tab, session, start, end, powerKw, templates, useSite, profileSite]);
 
   // Bảng giá thật của trạm: trạm của phiên (mặc định bật), hoặc trạm chọn cho đơn hàng giả định.
   const siteId = tab === 'session' ? (useSite ? (session?.site_id ?? null) : null) : profileSite;
   const count = templates.length + (siteId ? 1 : 0);
+
+  const profileStart = vnInputToIso(start);
+  const profileEnd = vnInputToIso(end);
+  const durationHours = (Date.parse(profileEnd) - Date.parse(profileStart)) / 3_600_000;
+  const calculatedWh =
+    start && end && typeof powerKw === 'number' && powerKw > 0 && durationHours > 0
+      ? Math.round(powerKw * durationHours * 1000)
+      : 0;
+  const energyWh = Number.isSafeInteger(calculatedWh) && calculatedWh > 0 ? calculatedWh : null;
 
   const request = useMemo((): SimulatePricingRequest | null => {
     const tariffs: SimulateTariffRef[] = [...templates];
@@ -160,20 +173,12 @@ export function AdminPriceSimulatorPage() {
     if (tariffs.length === 0 || tariffs.length > MAX_TARIFFS) return null;
     if (tab === 'session')
       return session ? { source: { session_id: Number(session.id) }, tariffs } : null;
-    const kwhValue = typeof energyKwh === 'number' ? energyKwh : Number.NaN;
-    if (!start || !end || !(kwhValue > 0)) return null;
-    // Chỉ đổi đơn vị kWh → Wh; mọi phép tính giá ở CSMS.
+    if (energyWh === null) return null;
     return {
-      source: {
-        profile: {
-          start: vnInputToIso(start),
-          end: vnInputToIso(end),
-          energy_wh: Math.round(kwhValue * 1000),
-        },
-      },
+      source: { profile: { start: profileStart, end: profileEnd, energy_wh: energyWh } },
       tariffs,
     };
-  }, [tab, session, start, end, energyKwh, templates, siteId]);
+  }, [tab, session, energyWh, profileStart, profileEnd, templates, siteId]);
 
   const submit = async () => {
     if (!request) return;
@@ -242,6 +247,121 @@ export function AdminPriceSimulatorPage() {
         }
       />
       <div className="no-print">
+        <StatCard label="Công thức và nguồn">
+          <p>
+            <strong>
+              Tổng tiền giả lập = tiền điện làm tròn đến đồng + phí theo phút (nếu có).
+            </strong>
+          </p>
+          <Paper component="figure" m={0} p="sm" withBorder>
+            <Text component="figcaption" fw={600} size="sm">
+              Ví dụ minh họa với hai khung giờ
+            </Text>
+            <Text size="sm" mt="xs">
+              60 kW × 0,5 giờ = <strong>30 kWh</strong>
+            </Text>
+            <Progress.Root mt="xs" size="sm" aria-hidden="true">
+              <Progress.Section value={100 / 3} color="teal" />
+              <Progress.Section value={200 / 3} color="orange" />
+            </Progress.Root>
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs" mt="xs">
+              <div>
+                <Text fw={600} size="sm">
+                  Bình thường
+                </Text>
+                <Text size="sm">10 kWh × 3.000 ₫/kWh = 30.000 ₫</Text>
+              </div>
+              <div>
+                <Text fw={600} size="sm">
+                  Cao điểm
+                </Text>
+                <Text size="sm">20 kWh × 5.000 ₫/kWh = 100.000 ₫</Text>
+              </div>
+            </SimpleGrid>
+            <Text mt="sm" size="sm">
+              Tổng tiền điện <strong>130.000 ₫</strong>
+            </Text>
+          </Paper>
+          <p className="muted small">
+            Tiền điện là tổng của điện năng (kWh) × đơn giá (₫/kWh) ở từng khung giờ. Hệ thống cộng
+            các phần trước khi làm tròn. Với bảng giá mẫu có phí theo phút, hệ thống lấy thời lượng
+            thực của phiên (phút) × đơn giá (₫/phút) và làm tròn khoản phí riêng.
+          </p>
+          <p className="muted small">
+            Phiên đã dừng dùng dữ liệu công tơ để chia điện năng theo khung. Phiên nhập tay tính kWh
+            từ công suất trụ × thời lượng. Với bảng giá thật, hệ thống ưu tiên biểu giá có hiệu lực
+            của trạm, sau đó dùng biểu giá mặc định của đơn vị vận hành nếu trạm chưa có biểu giá
+            riêng.
+          </p>
+          <p className="muted small">
+            <Anchor
+              href="https://github.com/PowerMeApp/powerme/blob/fbba6c7a9653505d72b72c7972dde2586ff2013c/apps/csms/src/operator-api/admin-pricing-simulator.ts#L216-L241"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Cách CSMS tính tiền trong Price Simulator
+            </Anchor>
+          </p>
+          {catalog.data && templates.length > 0 && (
+            <ul aria-label="Nguồn bảng giá mẫu đã chọn">
+              {catalog.data.templates
+                .filter((template) => templates.includes(template.id))
+                .map((template) => (
+                  <li key={template.id}>
+                    <Anchor href={template.source} target="_blank" rel="noreferrer">
+                      {template.name}
+                    </Anchor>
+                  </li>
+                ))}
+            </ul>
+          )}
+          <details>
+            <summary>Mô hình chi phí Việt Nam (tham chiếu nghiên cứu)</summary>
+            <p className="muted small">
+              Giá vốn mỗi kWh = giá điện bình quân theo khung ÷ hiệu suất trạm + chi phí cố định quy
+              năm ÷ kWh bán dự kiến trong năm + chi phí biến đổi ngoài điện mỗi kWh.
+            </p>
+            <p className="muted small">
+              Giá điện bình quân là tổng giá điện từng khung nhân tỷ trọng kWh mua vào của khung đó.
+              Khi chưa có số đo, có thể mô phỏng tải đều theo lịch tuần: thấp điểm 25,00%, bình
+              thường 57,14%, cao điểm 17,86%.
+            </p>
+            <p className="muted small">
+              Đơn giá đề xuất cho một khung = giá vốn + lãi mục tiêu mỗi kWh + λ × chênh lệch giá
+              điện của khung so với bình quân ÷ hiệu suất trạm. λ = 0,5 là kịch bản chuyển một nửa
+              chênh lệch. Kết quả trên màn này vẫn dùng đơn giá từ bảng được chọn.
+            </p>
+            <ul aria-label="Nguồn mô hình chi phí Việt Nam">
+              <li>
+                <Anchor
+                  href="https://evn.com.vn/d/vi-VN/news/Quyet-dinh-so-2892QD-BCT-ngay-31102026-cua-Bo-Cong-Thuong-quy-dinh-ve-gia-ban-dien-60-3566-510199"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Quyết định 2892/QĐ-BCT · Biểu giá điện đầu vào
+                </Anchor>
+              </li>
+              <li>
+                <Anchor
+                  href="https://www.evn.com.vn/d/vi-VN/news/Quyet-dinh-so-963QD-BCT-ve-khung-gio-cao-diem-thap-diem-va-gio-binh-thuong-cua-he-thong-dien-quoc-gia--60-3569-507803"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Quyết định 963/QĐ-BCT · Lịch khung giờ Việt Nam
+                </Anchor>
+              </li>
+              <li>
+                <Anchor
+                  href="https://doi.org/10.1016/j.adapen.2025.100257"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Borlaug và cộng sự (2026) · Chi phí trạm sạc nhanh
+                </Anchor>
+              </li>
+            </ul>
+          </details>
+        </StatCard>
         <StatCard label="Đơn hàng mẫu">
           <Tabs
             value={tab}
@@ -270,14 +390,18 @@ export function AdminPriceSimulatorPage() {
                   onChange={(e) => setEnd(e.currentTarget.value)}
                 />
                 <NumberInput
-                  label="Điện năng (kWh)"
+                  label="Công suất trụ (kW)"
                   min={0.001}
                   decimalScale={3}
-                  value={energyKwh}
-                  onChange={setEnergyKwh}
+                  value={powerKw}
+                  onChange={setPowerKw}
                 />
               </SimpleGrid>
-              <p className="muted small">Giả định công suất đều trong suốt khoảng thời gian.</p>
+              <p className="muted small">
+                Điện năng ước tính = công suất trụ (kW) × thời lượng (giờ). Giả định trụ cấp đều ở
+                công suất đã nhập.
+              </p>
+              {energyWh !== null && <output>Điện năng ước tính · {kwh(energyWh)}</output>}
             </Tabs.Panel>
           </Tabs>
         </StatCard>

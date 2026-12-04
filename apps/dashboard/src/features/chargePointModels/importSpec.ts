@@ -1,10 +1,11 @@
 /**
  * T173: file layout of the charge point model catalog, for "Nhập từ file", "Tải file mẫu" and
- * "Xuất danh sách". One row per model; guns are columns gun1_* / gun2_*; extras are
+ * "Xuất danh sách". One row per model; guns are columns gun1_* through gun8_*; extras are
  * "Tên: giá trị; Tên: giá trị" in one cell.
  */
 import type { AdminChargePointModel } from '@powerme/shared';
 import { booleanCell, compact, connectorCell, numberCell, textCell } from '../../core/import/table';
+import { MAX_CONNECTORS_PER_CP } from '../chargePoints/connectorPolicy';
 import type { CatalogImportSpec } from '../../ui/ImportDialog';
 
 export const MODEL_COLUMNS = [
@@ -15,10 +16,10 @@ export const MODEL_COLUMNS = [
   'rated_power_kw',
   'min_voltage_v',
   'max_voltage_v',
-  'gun1_type',
-  'gun1_max_a',
-  'gun2_type',
-  'gun2_max_a',
+  ...Array.from({ length: MAX_CONNECTORS_PER_CP }, (_, i) => [
+    `gun${i + 1}_type`,
+    `gun${i + 1}_max_a`,
+  ]).flat(),
   'is_active',
   'specs',
 ] as const;
@@ -43,13 +44,16 @@ function parseSpecsCell(cell: string | undefined): Record<string, string> | stri
 }
 
 export function modelRowOf(r: Record<string, string>): Record<string, unknown> {
-  const guns = [1, 2]
-    .map((n) => ({
-      type: connectorCell(r[`gun${n}_type`]),
-      max_current_a: numberCell(r[`gun${n}_max_a`]),
-    }))
-    .filter((g) => g.type !== undefined || g.max_current_a !== undefined)
-    .map((g) => compact(g));
+  const unknown = Object.keys(r).filter((h) => /^gun/i.test(h) && !MODEL_COLUMNS.includes(h));
+  if (unknown.length) throw new Error(`Cột lạ: ${unknown.join(', ')}`);
+  const guns = Array.from({ length: MAX_CONNECTORS_PER_CP }, (_, i) => ({
+    type: connectorCell(r[`gun${i + 1}_type`]),
+    max_current_a: numberCell(r[`gun${i + 1}_max_a`]),
+  }));
+  while (guns.length && guns.at(-1)?.type === undefined && guns.at(-1)?.max_current_a === undefined)
+    guns.pop();
+  if (!guns.length || guns.some((g) => g.type === undefined || g.max_current_a === undefined))
+    throw new Error('Mỗi súng cần loại và dòng tối đa; không để trống súng ở giữa');
   return compact({
     code: textCell(r['code']),
     vendor: textCell(r['vendor']),
@@ -58,7 +62,7 @@ export function modelRowOf(r: Record<string, string>): Record<string, unknown> {
     rated_power_kw: numberCell(r['rated_power_kw']),
     min_voltage_v: numberCell(r['min_voltage_v']),
     max_voltage_v: numberCell(r['max_voltage_v']),
-    connectors: guns,
+    connectors: guns.map((g) => compact(g)),
     is_active: booleanCell(r['is_active']),
     specs: parseSpecsCell(r['specs']),
   });
@@ -66,7 +70,8 @@ export function modelRowOf(r: Record<string, string>): Record<string, unknown> {
 
 /** One model as a file row, in MODEL_COLUMNS order. */
 export function modelCells(m: AdminChargePointModel): (string | number | boolean | null)[] {
-  const [g1, g2] = m.connectors;
+  if (m.connectors.length < 1 || m.connectors.length > MAX_CONNECTORS_PER_CP)
+    throw new Error(`Model có từ 1 đến ${MAX_CONNECTORS_PER_CP} súng`);
   return [
     m.code,
     m.vendor,
@@ -75,10 +80,10 @@ export function modelCells(m: AdminChargePointModel): (string | number | boolean
     m.rated_power_kw,
     m.min_voltage_v,
     m.max_voltage_v,
-    g1?.type ?? '',
-    g1?.max_current_a ?? '',
-    g2?.type ?? '',
-    g2?.max_current_a ?? '',
+    ...Array.from({ length: MAX_CONNECTORS_PER_CP }, (_, i) => [
+      m.connectors[i]?.type ?? '',
+      m.connectors[i]?.max_current_a ?? '',
+    ]).flat(),
     m.is_active,
     specsCell(m.specs),
   ];
@@ -139,5 +144,10 @@ export const MODEL_IMPORT: CatalogImportSpec = {
   ],
   toRow: modelRowOf,
   templateName: 'mau-model-tru.csv',
-  templateRows: SEED,
+  // Seed rows retain their original two-gun layout; pad before is_active and specs.
+  templateRows: SEED.map((row) => [
+    ...row.slice(0, 11),
+    ...Array((MAX_CONNECTORS_PER_CP - 2) * 2).fill(''),
+    ...row.slice(11),
+  ]),
 };

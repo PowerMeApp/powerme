@@ -229,7 +229,7 @@ describe('T224 trang trạm: trạng thái và các tab', () => {
       'href',
       '/admin/charge-points/31',
     );
-    expect(row.getByText('Trụ báo lỗi · GroundFailure · Súng 1')).toBeInTheDocument();
+    expect(row.getByText('Trụ báo lỗi · GroundFailure · Súng A')).toBeInTheDocument();
     expect(row.getByText('Đã xử lý')).toBeInTheDocument();
     const faultSearch = () =>
       seen.filter((r) => r.path === '/api/admin/v1/sites/7/faults').at(-1)!.search;

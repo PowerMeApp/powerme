@@ -74,29 +74,34 @@ class Guard extends Component {
 function App({ store, quality, active, onFail, light }) {
   const level = useSyncExternalStore(quality.subscribe, quality.get);
   const high = level === 'high';
+  const state = useSyncExternalStore(store.subscribe, store.get);
+  const multi = (state?.connectors?.length ?? 2) > 2;
   return (
-    <div className="t3-stage">
-      <Guard onFail={onFail}>
-        <Canvas
-          className="t3-canvas"
-          frameloop={active ? 'always' : 'never'}
-          dpr={high ? [1, 2] : 1}
-          gl={{ antialias: true, alpha: light, powerPreference: 'high-performance' }}
-          camera={{ fov: 30, near: 0.1, far: 80, position: [0, 3.4, 17] }}
-          onCreated={({ gl }) => {
-            gl.toneMapping = THREE.ACESFilmicToneMapping;
-            gl.toneMappingExposure = light ? 1.05 : 1.0;
-            gl.outputColorSpace = THREE.SRGBColorSpace;
-            // cảnh sáng: xoá về trong suốt để lộ gradient Hero Sky của khung CSS phía sau canvas
-            if (light) gl.setClearColor(0x000000, 0);
-          }}
-        >
-          <Scene store={store} high={high} light={light} />
-          <Effects quality={quality} high={high} light={light} />
-        </Canvas>
-      </Guard>
-      <Overlay store={store} lite={!high} />
-    </div>
+    <>
+      <div className="t3-stage">
+        <Guard onFail={onFail}>
+          <Canvas
+            className="t3-canvas"
+            frameloop={active ? 'always' : 'never'}
+            dpr={high ? [1, 2] : 1}
+            gl={{ antialias: true, alpha: light, powerPreference: 'high-performance' }}
+            camera={{ fov: 30, near: 0.1, far: 80, position: [0, 3.4, 17] }}
+            onCreated={({ gl }) => {
+              gl.toneMapping = THREE.ACESFilmicToneMapping;
+              gl.toneMappingExposure = light ? 1.05 : 1.0;
+              gl.outputColorSpace = THREE.SRGBColorSpace;
+              // cảnh sáng: xoá về trong suốt để lộ gradient Hero Sky của khung CSS phía sau canvas
+              if (light) gl.setClearColor(0x000000, 0);
+            }}
+          >
+            <Scene store={store} high={high} light={light} />
+            <Effects quality={quality} high={high} light={light} />
+          </Canvas>
+        </Guard>
+        <Overlay store={store} lite={!high} showGuns={!multi} />
+      </div>
+      {multi && <Overlay store={store} lite={!high} gunsOnly />}
+    </>
   );
 }
 

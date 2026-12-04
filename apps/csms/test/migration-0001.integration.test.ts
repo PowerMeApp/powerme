@@ -324,11 +324,11 @@ describeDb('migration 0001 — nâng cấp DB đã có 0000 và ràng buộc m�
       });
     });
 
-    it('connector_no ngoài {null,0,1,2} bị CHECK chặn; 0/1/2/null cho qua', async () => {
-      const err = await rejection(insert('connector_no', '$2', [3]));
+    it('connector_no âm bị CHECK chặn; 0 và số súng sau migration 0049 cho qua', async () => {
+      const err = await rejection(insert('connector_no', '$2', [-1]));
       expect(err.code).toBe('23514');
       expect(err.constraint).toBe('remote_commands_connector_no_check');
-      for (const n of [0, 1, 2]) await insert('connector_no', '$2', [n]);
+      for (const n of [0, 1, 2, 3, 8]) await insert('connector_no', '$2', [n]);
     });
 
     it('trình tự thời gian: sent_at < requested_at và responded_at < sent_at bị chặn; responded_at khi chưa gửi bị chặn', async () => {

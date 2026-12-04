@@ -55,7 +55,7 @@ const ACTION: Record<NonNullable<ImportRowResult['action']>, readonly [string, s
 };
 
 /** Grid of cells → rows for the CSMS, or a message when the header line is unusable. */
-function rowsOf(
+export function rowsOf(
   spec: CatalogImportSpec,
   grid: string[][],
 ): { rows: Record<string, unknown>[] } | { error: string } {
@@ -64,10 +64,22 @@ function rowsOf(
   const missing = spec.required.filter((h) => !headers.includes(h));
   if (missing.length)
     return { error: `Thiếu cột: ${missing.join(', ')}. Hãy dùng đúng tiêu đề của file mẫu.` };
+  const duplicates = headers.filter((h, i) => h && headers.indexOf(h) !== i);
+  if (duplicates.length) return { error: `Cột trùng: ${duplicates.join(', ')}` };
+  if (grid.slice(1).some((r) => r.some((cell, i) => cell.trim() && !headers[i])))
+    return { error: 'Có dữ liệu ở cột không có tiêu đề' };
   const unknown = headers.filter((h) => h && !spec.columns.includes(h));
   if (unknown.length) return { error: `Cột lạ: ${unknown.join(', ')}` };
   if (records.length > MAX_ROWS) return { error: `Tối đa ${MAX_ROWS} dòng mỗi lần nhập` };
-  return { rows: records.map(spec.toRow) };
+  const rows: Record<string, unknown>[] = [];
+  for (const [i, record] of records.entries()) {
+    try {
+      rows.push(spec.toRow(record));
+    } catch (e) {
+      return { error: `Dòng ${i + 2}: ${e instanceof Error ? e.message : 'Dữ liệu không hợp lệ'}` };
+    }
+  }
+  return { rows };
 }
 
 export function ImportDialog({

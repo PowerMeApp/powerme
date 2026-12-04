@@ -1,3 +1,4 @@
+import { gunLabel } from '../chargePoints/connectorPolicy';
 /**
  * One FaultEvent (a table row) on screen 21 with its STM-6 actions (WF-04): Xác nhận (t2) → Reset (t4) → wait for
  * the connector to recover (t5) or the wait to expire (t6) → Đóng after a site visit (t7).
@@ -38,7 +39,7 @@ const BUTTON: Record<FaultAction, string> = {
   close: 'Đóng',
 };
 
-const where = (no: number | null) => (no ? `Súng ${no}` : 'toàn trụ sạc');
+const where = (no: number | null) => (no ? `Súng ${gunLabel(no)}` : 'toàn trụ sạc');
 
 /**
  * D39 kind label: Faulted · code · Connector, Offline · whole charge point, Driver report · Connector.
@@ -277,7 +278,7 @@ export function FaultRow({ fault }: { fault: OperatorFault }) {
                 <ul>
                   {(sessions ?? []).map((s) => (
                     <li key={s.session_id}>
-                      Súng {s.connector_no} — phiên {s.session_id}
+                      Súng {gunLabel(s.connector_no)} — phiên {s.session_id}
                     </li>
                   ))}
                 </ul>

@@ -1,5 +1,6 @@
 import type { RfidCreditProtection } from './rfid-protection.js';
 import type { ConnectorType } from './onboarding.js';
+import type { AvailabilityWarningCode, ConnectorOperationalStatus } from './chargePointHistory.js';
 /**
  * Operator charge point monitoring (FE-03, screens 17 and 18) — types only, snake_case as on the
  * wire. Source: apps/csms/src/operator-api/operator-monitoring.ts.
@@ -23,6 +24,8 @@ export type ChargePointLifecycle =
 export interface ChargePointLifecycleResult {
   charge_point_id: string;
   lifecycle: ChargePointLifecycle;
+  /** T225: the charge point did not accept ChangeAvailability; the lifecycle changed anyway. */
+  warnings?: AvailabilityWarningCode[];
 }
 /** BR-P39 / D20: `offline` overrides the status; `stale` = possibly out of date. */
 export type StatusQuality = 'fresh' | 'stale' | 'offline';
@@ -38,6 +41,8 @@ export interface ConnectorLive {
   /** Latest ChargePointErrorCode while Faulted. */
   error_code: string | null;
   active_session_id: string | null;
+  /** T227: set by the Operator, separate from the OCPP status; absent = operative. */
+  operational_status?: ConnectorOperationalStatus;
 }
 
 /**
@@ -163,7 +168,7 @@ export interface OperatorSummary {
 
 /** QA-23 — PUT /api/operator/v1/charge-points/{id}/specs (operator_staff, staff_role = manager). */
 export interface ChargePointSpecsConnector {
-  connector_no: 1 | 2;
+  connector_no: number;
   connector_type: ConnectorType;
   /** null = không rõ (dùng kW trụ). */
   max_power_kw: number | null;
@@ -180,4 +185,13 @@ export interface ChargePointSpecs {
   rated_power_kw: number | null;
   model_code: string | null;
   connectors: ChargePointSpecsConnector[];
+}
+
+/** FR-10 / T226: a driver found for "Bắt đầu sạc hộ" (POST …/commands/driver `{query}`). */
+export interface RemoteStartDriver {
+  driver_id: string;
+  full_name: string;
+  email: string;
+  /** Default vehicle first. */
+  vehicles: { vehicle_id: string; plate_number: string; model_name: string; is_default: boolean }[];
 }

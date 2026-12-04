@@ -4,13 +4,15 @@
  * decides what is allowed; a refusal shows its message). No profile edit: the driver edits it in
  * the app (the CSMS answers 403 `driver_profile_self_only`). Tabs, kept in the URL (`?tab=`), each
  * call their own route when opened: profile, vehicles, sessions (T222), credit, top-ups and
- * invoices, refunds and adjustments, points, RFID cards, account history.
+ * invoices, refunds and adjustments, points, RFID cards, account history. "Điều chỉnh credit" (T233)
+ * shows for every status: the CSMS decides (a closed account only takes a debit, 409 otherwise).
  */
 import { Anchor, Button, Loader } from '@mantine/core';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { Breadcrumbs } from '../../components/Breadcrumbs';
 import { useAdminUserQuery, type ApiError } from '../../core/api/api';
+import { CreditAdjustmentDialog } from '../../features/credit-adjustments/CreditAdjustmentDialog';
 import { CloseAccountDialog } from '../../features/customers/CloseAccountDialog';
 import {
   CreditTab,
@@ -45,7 +47,7 @@ function CustomerDetail({ id }: { id: string }) {
   const tab = (CUSTOMER_TABS.find(([k]) => k === params.get('tab'))?.[0] ??
     'profile') as CustomerTab;
   const { currentData: user, error, isFetching, refetch } = useAdminUserQuery(id);
-  const [dialog, setDialog] = useState<'lock' | 'close' | null>(null);
+  const [dialog, setDialog] = useState<'lock' | 'close' | 'credit' | null>(null);
   const [note, setNote] = useState<Note>(null);
 
   if (isFetching && !user) return <Loader size="sm" aria-label="Đang tải…" />;
@@ -86,8 +88,18 @@ function CustomerDetail({ id }: { id: string }) {
         badges={<StatusBadge tone={tone}>{label}</StatusBadge>}
         subtitle={[user.email, user.phone_number].filter(Boolean).join(' · ')}
         actions={
-          user.account_status === 'closed' ? undefined : (
-            <>
+          <>
+            <Button
+              type="button"
+              variant="default"
+              onClick={() => {
+                setNote(null);
+                setDialog('credit');
+              }}
+            >
+              Điều chỉnh credit
+            </Button>
+            {user.account_status !== 'closed' && (
               <Button
                 type="button"
                 variant={user.account_status === 'active' ? 'light' : 'default'}
@@ -99,20 +111,20 @@ function CustomerDetail({ id }: { id: string }) {
               >
                 {user.account_status === 'active' ? 'Khoá' : 'Mở khoá'}
               </Button>
-              {user.account_status === 'suspended' && (
-                <Button
-                  type="button"
-                  color="red"
-                  onClick={() => {
-                    setNote(null);
-                    setDialog('close');
-                  }}
-                >
-                  Đóng tài khoản
-                </Button>
-              )}
-            </>
-          )
+            )}
+            {user.account_status === 'suspended' && (
+              <Button
+                type="button"
+                color="red"
+                onClick={() => {
+                  setNote(null);
+                  setDialog('close');
+                }}
+              >
+                Đóng tài khoản
+              </Button>
+            )}
+          </>
         }
       />
       {note && <Notice tone={note.tone}>{note.text}</Notice>}
@@ -148,6 +160,9 @@ function CustomerDetail({ id }: { id: string }) {
           onCancel={() => setDialog(null)}
           onStale={() => void refetch()}
         />
+      )}
+      {dialog === 'credit' && (
+        <CreditAdjustmentDialog user={user} onDone={done} onCancel={() => setDialog(null)} />
       )}
       {dialog === 'close' && (
         <CloseAccountDialog

@@ -139,7 +139,8 @@ describe('Trang trạm sạc', () => {
     expect(first.getByText('Đang sạc')).toBeInTheDocument();
     expect(first.getByText('Lỗi · GroundFailure')).toBeInTheDocument();
     expect(first.getByText(/phiên 77/)).toBeInTheDocument();
-    expect(first.getAllByText(/Súng \d/)).toHaveLength(2);
+    expect(first.getByText('Súng A')).toBeInTheDocument();
+    expect(first.getByText('Súng B')).toBeInTheDocument();
     const second = within(list.getByRole('row', { name: 'Trụ sạc PM-12' }));
     expect(second.getAllByText('Mất kết nối').length).toBeGreaterThan(0);
     expect(second.getByText('chưa từng kết nối')).toBeInTheDocument();

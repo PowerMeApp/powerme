@@ -1,3 +1,4 @@
+import { isConnectorNo } from '../stations/connector-policy.js';
 import { dispatchChangeAvailability } from '../ocpp-gateway/change-availability.js';
 import { DriverReservations } from './driver-reservations.js';
 import {
@@ -1429,7 +1430,7 @@ export class DriverChargingService {
       typeof displayCode !== 'string' ||
       !displayCode ||
       displayCode.length > 100 ||
-      ![1, 2].includes(connectorNo)
+      !isConnectorNo(connectorNo)
     )
       throw new ChargingError('invalid_connector_reference');
     return chargeTransaction(this.db, async (c) => {

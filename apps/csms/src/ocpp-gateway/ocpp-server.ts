@@ -371,7 +371,7 @@ export class OcppServer implements OnApplicationBootstrap, OnApplicationShutdown
 
   /** T13 2.4: epoch mới → đồng bộ trạng thái súng bằng TriggerMessage, lỗi thì chỉ log. */
   async syncConnectorStatus(conn: Connection): Promise<void> {
-    for (const connectorId of [0, 1, 2]) {
+    for (const connectorId of [0, ...(await this.registry.connectorNumbers(conn.chargePointId))]) {
       try {
         const res = await conn.client.call('TriggerMessage', {
           requestedMessage: 'StatusNotification',

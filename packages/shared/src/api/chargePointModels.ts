@@ -24,7 +24,7 @@ export interface ChargePointModelInput {
   rated_power_kw: number;
   min_voltage_v: number;
   max_voltage_v: number;
-  /** 1–2 guns; `no` is the position (1, 2). */
+  /** 1–8 guns; `no` is the position (1 through 8). */
   connectors: Omit<CatalogConnector, 'no'>[];
   /** Display-only catalogue extras. */
   specs?: Record<string, string>;
