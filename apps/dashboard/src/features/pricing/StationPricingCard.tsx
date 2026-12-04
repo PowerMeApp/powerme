@@ -98,7 +98,12 @@ export function StationPricingCard({
                 return (
                   <li key={p.id}>
                     <Group gap="xs" wrap="wrap">
-                      <b>{p.promotion_code}</b>
+                      <Link
+                        className="cell-title"
+                        to={`${base}/promotions?q=${encodeURIComponent(p.promotion_code)}&promo=${p.id}`}
+                      >
+                        {p.promotion_code}
+                      </Link>
                       <span>giảm {discountText(p)}</span>
                       <StatusBadge tone={tone} size="sm">
                         {label}

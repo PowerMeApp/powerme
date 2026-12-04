@@ -5,7 +5,7 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import type { Promotion } from '@powerme/shared';
-import { ADMIN, currentPath, fakeCsms, renderApp, session, STAFF } from './render';
+import { ADMIN, currentPath, currentUrl, fakeCsms, renderApp, session, STAFF } from './render';
 
 const PROMOS = 'GET /api/admin/v1/operators/1/promotions';
 const OP_PROMOS = 'GET /api/operator/v1/promotions';
@@ -193,11 +193,22 @@ describe('Bảng giá & khuyến mãi > Khuyến mãi (Admin)', () => {
     fakeCsms(BASE);
     const { user } = renderApp('/admin/promotions', session(ADMIN));
     const row = within(await screen.findByRole('row', { name: 'Khuyến mãi CODE3' }));
-    await user.click(row.getByRole('button', { name: 'Chi tiết' }));
+    expect(row.queryByRole('button', { name: 'Chi tiết' })).toBeNull();
+    await user.click(row.getByRole('link', { name: 'CODE3' }));
+    expect(currentUrl()).toBe('/admin/promotions?promo=3');
     const sheet = within(await screen.findByRole('dialog', { name: 'Khuyến mãi CODE3' }));
     expect(sheet.getByText('Toàn công ty (mọi trạm)')).toBeVisible();
     expect(sheet.getByText('Người kết thúc sớm')).toBeVisible();
     expect(sheet.getByText(/Chưa có lịch sử áp dụng/)).toBeVisible();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(currentUrl()).toBe('/admin/promotions');
+  });
+
+  it('a shared link with ?promo= opens that promotion', async () => {
+    fakeCsms(BASE);
+    renderApp('/admin/promotions?promo=1', session(ADMIN));
+    expect(await screen.findByRole('dialog', { name: 'Khuyến mãi CODE1' })).toBeVisible();
   });
 
   it('an Operator account cannot open the Admin page', async () => {
@@ -213,8 +224,12 @@ describe('Bảng giá & khuyến mãi > Khuyến mãi (Operator)', () => {
     const { user } = renderApp('/operator/promotions', session(STAFF));
     const row = within(await screen.findByRole('row', { name: 'Khuyến mãi CODE1' }));
     expect(row.getByText('PowerMe Admin')).toBeVisible();
-    expect(row.getByRole('button', { name: 'Chi tiết' })).toBeVisible();
-    expect(row.queryByRole('button', { name: /Sửa|Ngừng/ })).toBeNull();
+    expect(row.getByRole('link', { name: 'CODE1' })).toHaveAttribute(
+      'href',
+      '/operator/promotions?promo=1',
+    );
+    expect(row.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: 'Thao tác' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Tạo khuyến mãi' })).toBeNull();
     expect(screen.getByText(/Quản trị viên tạo, sửa và ngừng khuyến mãi/)).toBeVisible();
     await user.selectOptions(screen.getByLabelText('Trạng thái'), 'running');

@@ -3,12 +3,13 @@
  * full-width table with search, state and date filters in the URL, run on the server with server
  * paging (T210 review). The Admin creates, edits and ends them early; an Operator account searches,
  * filters and reads (T209: promotions stay the Admin's). Each row says who created it and, when it
- * was ended early, who ended it (migration 0051; older rows show "Không rõ").
+ * was ended early, who ended it (migration 0051; older rows show "Không rõ"). The code is a link
+ * (`?promo=<id>`) that opens the detail sheet, so a detail can be shared and Back closes it.
  */
 import { Button, Group, Loader, Stack, Table, Text } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import type { Promotion } from '@powerme/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { useDeactivatePromotionMutation, usePromotionsQuery } from '../../core/api/api';
@@ -53,8 +54,7 @@ export const PROMOTION_PAGE_SIZE = 20;
 type Dialog =
   | { kind: 'create' }
   | { kind: 'edit'; promotion: Promotion }
-  | { kind: 'deactivate'; promotion: Promotion }
-  | { kind: 'detail'; promotion: Promotion };
+  | { kind: 'deactivate'; promotion: Promotion };
 
 function PromotionDetail({ p, onClose }: { p: Promotion; onClose: () => void }) {
   const [label, tone] = PROMOTION_STATE[promotionState(p)];
@@ -169,6 +169,15 @@ export function PromotionList({
     page_size: PROMOTION_PAGE_SIZE,
   });
   const rows = data?.items ?? [];
+  const shown = rows.find((r) => r.id === params.get('promo'));
+  /** The current query with `promo` set (or removed): the code link and closing the sheet. */
+  const withPromo = (id: string | null) => {
+    const next = new URLSearchParams(params);
+    if (id) next.set('promo', id);
+    else next.delete('promo');
+    const qs = next.toString();
+    return qs ? `?${qs}` : '?';
+  };
   const total = data?.total ?? 0;
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const set = (values: Record<string, string | null>, keepPage = false) =>
@@ -180,6 +189,7 @@ export function PromotionList({
           else next.delete(k);
         }
         if (!keepPage) next.delete('page');
+        next.delete('promo');
         return next;
       },
       { replace: true },
@@ -267,7 +277,7 @@ export function PromotionList({
               <Table.Th scope="col">Trạng thái</Table.Th>
               <Table.Th scope="col">Người tạo</Table.Th>
               <Table.Th scope="col">Người kết thúc</Table.Th>
-              <Table.Th scope="col">Thao tác</Table.Th>
+              {admin && <Table.Th scope="col">Thao tác</Table.Th>}
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -280,7 +290,11 @@ export function PromotionList({
                   aria-label={`Khuyến mãi ${p.promotion_code}`}
                   data-tone={ended ? 'muted' : undefined}
                 >
-                  <Table.Td className="cell-title">{p.promotion_code}</Table.Td>
+                  <Table.Td className="nowrap">
+                    <Link className="cell-title" to={withPromo(p.id)}>
+                      {p.promotion_code}
+                    </Link>
+                  </Table.Td>
                   <Table.Td className="nowrap">{discountText(p)}</Table.Td>
                   <Table.Td className="small">
                     {when(p.valid_from)} – {when(p.valid_to)}
@@ -290,18 +304,10 @@ export function PromotionList({
                   </Table.Td>
                   <Table.Td>{personName(p.created_by)}</Table.Td>
                   <Table.Td>{p.ended_by ? p.ended_by.full_name : '—'}</Table.Td>
-                  <Table.Td>
-                    <Group gap="xs" wrap="nowrap">
-                      <Button
-                        type="button"
-                        size="compact-sm"
-                        variant="default"
-                        onClick={() => open({ kind: 'detail', promotion: p })}
-                      >
-                        Chi tiết
-                      </Button>
-                      {admin && !ended && (
-                        <>
+                  {admin && (
+                    <Table.Td>
+                      {!ended && (
+                        <Group gap="xs" wrap="nowrap">
                           <Button
                             type="button"
                             size="compact-sm"
@@ -319,10 +325,10 @@ export function PromotionList({
                           >
                             Ngừng
                           </Button>
-                        </>
+                        </Group>
                       )}
-                    </Group>
-                  </Table.Td>
+                    </Table.Td>
+                  )}
                 </Table.Tr>
               );
             })}
@@ -346,9 +352,7 @@ export function PromotionList({
           onDone={done}
         />
       )}
-      {dialog?.kind === 'detail' && (
-        <PromotionDetail p={dialog.promotion} onClose={() => setDialog(null)} />
-      )}
+      {shown && <PromotionDetail p={shown} onClose={() => setParams(withPromo(null))} />}
     </Stack>
   );
 }

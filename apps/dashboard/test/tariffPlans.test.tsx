@@ -413,7 +413,10 @@ describe('Bảng giá & khuyến mãi > Biểu giá (Operator)', () => {
     );
     expect(tile.getByText('Giá chung công ty')).toBeVisible();
     expect(tile.getByRole('table', { name: 'Khung giờ giá của trạm' })).toBeVisible();
-    expect(await tile.findByText('TET2027')).toBeVisible();
+    expect(await tile.findByRole('link', { name: 'TET2027' })).toHaveAttribute(
+      'href',
+      '/operator/promotions?q=TET2027&promo=9',
+    );
     expect(tile.getByRole('link', { name: 'Xem tất cả khuyến mãi' })).toHaveAttribute(
       'href',
       '/operator/promotions',
