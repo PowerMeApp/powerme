@@ -3,12 +3,15 @@
  * point). One table in the server's order (open → severity → newest, D39), filtered by status and
  * (on screen 21) by charge point, paged on the server (FAULT_PAGE_SIZE rows). Polling (D5): 3 s, 1 s while a fault on the page is
  * resetting so t5 / t6 show quickly. Realtime push is a known gap (W2).
+ * T226: `scope="admin"` is the Admin charge point page: same list over every Operator, read only
+ * (no actions column).
  */
 import { Loader, Table } from '@mantine/core';
 import { useMemo, useState } from 'react';
 import type { FaultListStatus, FaultSeverity } from '@powerme/shared';
 import {
   CHARGE_POINT_MAP_SIZE,
+  type DetailScope,
   errorMessage,
   FAULT_PAGE_SIZE,
   useOperatorChargePointsQuery,
@@ -42,11 +45,14 @@ const SEVERITIES: readonly (readonly ['' | FaultSeverity, string])[] = [
 export function FaultTable({
   chargePointId,
   defaultStatus = 'open',
+  scope = 'operator',
 }: {
   /** Screen 20: only this charge point's faults (its fault history). */
   chargePointId?: string;
   defaultStatus?: FaultListStatus;
+  scope?: DetailScope;
 }) {
+  const admin = scope === 'admin';
   const [status, setStatus] = useState<FaultListStatus>(defaultStatus);
   const [picked, setPicked] = useState('');
   const [severity, setSeverity] = useState<'' | FaultSeverity>('');
@@ -55,7 +61,7 @@ export function FaultTable({
   // Screen 21 only: the charge points to filter by (up to the contract maximum, one request).
   const cps = useOperatorChargePointsQuery(
     { page: 1, pageSize: CHARGE_POINT_MAP_SIZE },
-    { skip: !!chargePointId },
+    { skip: !!chargePointId || admin },
   );
   const cpOptions = useMemo(
     () =>
@@ -74,6 +80,7 @@ export function FaultTable({
       page,
       ...(cpFilter ? { chargePointId: cpFilter } : {}),
       ...(severity ? { severity } : {}),
+      ...(admin ? { scope } : {}),
     },
     { pollingInterval: fast ? FAST_POLL_MS : POLL_MS, skipPollingIfUnfocused: true },
   );
@@ -160,12 +167,12 @@ export function FaultTable({
               <Table.Th scope="col">Mức độ</Table.Th>
               <Table.Th scope="col">Trạng thái</Table.Th>
               <Table.Th scope="col">Phát sinh</Table.Th>
-              <Table.Th scope="col">Thao tác</Table.Th>
+              {!admin && <Table.Th scope="col">Thao tác</Table.Th>}
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
             {faults.map((f) => (
-              <FaultRow key={f.id} fault={f} />
+              <FaultRow key={f.id} fault={f} scope={scope} />
             ))}
           </Table.Tbody>
         </DataTable>

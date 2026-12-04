@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.27.0
+  version: 0.28.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -989,6 +989,47 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+
+  /admin/v1/charge-points/{chargePointId}/metrics:
+    get:
+      tags: [monitoring]
+      operationId: getAdminChargePointMetrics
+      x-roles: [admin]
+      x-status: implemented
+      x-owner: Nghĩa
+      x-refs: [UC-OPS-02, FR-10, BR-P43, ADR-0015]
+      summary: (Admin, mọi trạm, T226) Uptime, utilisation, số sự cố, tỉ lệ khởi động hỏng trong 7 hoặc 30 ngày
+      description: |
+        Tính từ `connector_status_events` trên đồng hồ CSMS (BR-P43). Uptime = phần thời gian không
+        `Faulted`, `Unavailable` hoặc offline; utilisation = phần thời gian "In use" (BR-P38).
+        Phần trăm từ 0 đến 100. Trả cả hai cửa sổ; null khi thiếu mẫu.
+      parameters:
+        - $ref: '#/components/parameters/chargePointId'
+      responses:
+        '200':
+          description: Chỉ số theo trụ và từng súng
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [days, connector_no, uptime_pct, utilisation_pct, fault_count, failed_start_pct]
+                      properties:
+                        days: {type: integer, enum: [7,30]}
+                        connector_no: {type: [integer,'null'], minimum: 1, maximum: 8, description: 'null = toàn trụ'}
+                        uptime_pct: {type: [number,'null']}
+                        utilisation_pct: {type: [number,'null']}
+                        failed_start_pct: {type: [number,'null']}
+                        fault_count: {type: integer}
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /operator/v1/charge-points/{chargePointId}/commands/driver:
     post:
       tags: [monitoring]
@@ -1943,6 +1984,9 @@ paths:
       x-roles: [admin]
       x-status: implemented
       summary: Chi tiết trụ thuộc mọi trạm
+      description: >-
+        T226: gồm cả trụ `registered` chưa gán trạm (`site: null`) để Sổ đăng ký mở được trang trụ và
+        Hủy đăng ký. Danh sách (`/admin/v1/network/charge-points`) và route Operator không có trụ này.
       parameters:
         - $ref: '#/components/parameters/chargePointId'
       responses:
@@ -2219,6 +2263,46 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/FaultPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/v1/faults:
+    get:
+      tags: [faults]
+      operationId: adminListFaults
+      x-roles: [admin]
+      x-status: done
+      x-source: 'operator-faults.ts runFaultRoute (không giới hạn Operator)'
+      x-owner: Nghĩa
+      x-refs: [UC-OPS-03, STM-6, T226]
+      summary: Sự cố của mọi Operator (chỉ xem), cho tab Sự cố trang trụ của Admin
+      description: >-
+        Cùng tham số và kết quả với `GET /operator/v1/faults` nhưng không giới hạn Operator / trạm.
+        Admin chỉ xem: `POST /admin/v1/faults/{id}/acknowledge|reset|close` → 404.
+      parameters:
+        - name: status
+          in: query
+          schema:
+            {
+              type: string,
+              enum: [open, all, raised, acknowledged, resetting, resolved],
+              default: open,
+            }
+        - name: charge_point_id
+          in: query
+          schema: { type: string, pattern: '^[1-9][0-9]{0,14}$' }
+        - name: severity
+          in: query
+          schema: { type: string, enum: [critical, major, minor, none] }
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: Sự cố
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminFaultPage' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -8957,6 +9041,68 @@ components:
           required: [items]
           properties:
             items: { type: array, items: { $ref: '#/components/schemas/Fault' } }
+    AdminFaultPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/AdminFaultListItem' } }
+    AdminFaultListItem:
+      type: object
+      required:
+        [
+          id,
+          charge_point_id,
+          event_no,
+          kind,
+          charge_point_serial,
+          station_name,
+          connector_no,
+          error_code,
+          severity,
+          hint,
+          status,
+          raised_at,
+          acknowledged_at,
+          resolved_at,
+          reset,
+          charge_point_online,
+          report_count,
+          report_descriptions,
+          allowed_actions,
+        ]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        charge_point_id: { $ref: '#/components/schemas/Id' }
+        event_no: { type: integer }
+        kind: { type: string, enum: [faulted, offline, driver_report] }
+        charge_point_serial: { type: string }
+        station_name: { type: [string, 'null'] }
+        connector_no: { type: [integer, 'null'], minimum: 0, maximum: 8 }
+        error_code: { type: [string, 'null'] }
+        severity: { type: string, enum: [critical, major, minor, none] }
+        hint: { type: string }
+        status: { $ref: '#/components/schemas/FaultStatus' }
+        raised_at: { $ref: '#/components/schemas/Timestamp' }
+        acknowledged_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
+        resolved_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
+        reset:
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [command_id, status, deadline]
+              properties:
+                command_id: { $ref: '#/components/schemas/Id' }
+                status: { $ref: '#/components/schemas/RemoteCommandStatus' }
+                deadline: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
+        charge_point_online: { type: boolean }
+        report_count: { type: integer, minimum: 0 }
+        report_descriptions: { type: array, items: { type: string } }
+        allowed_actions:
+          description: Các chuyển trạng thái dành cho Operator. Admin chỉ đọc.
+          type: array
+          items: { type: string, enum: [acknowledge, reset, close] }
     WaitingFaultReport:
       type: object
       required:

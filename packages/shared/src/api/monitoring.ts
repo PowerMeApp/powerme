@@ -109,7 +109,9 @@ export interface RemoteCommandRow {
 }
 
 /** GET /api/operator/v1/charge-points/{id} (FE-05, screen 20). */
-export interface OperatorChargePointDetail extends OperatorChargePoint {
+export interface OperatorChargePointDetail extends Omit<OperatorChargePoint, 'site'> {
+  /** T226: null on the Admin detail of a charge point with no site yet (registered, "Chưa gán trạm"). */
+  site: OperatorChargePoint['site'] | null;
   rfid_credit_protection?: RfidCreditProtection;
   firmware_version: string | null;
   rated_power_kw: number | null;

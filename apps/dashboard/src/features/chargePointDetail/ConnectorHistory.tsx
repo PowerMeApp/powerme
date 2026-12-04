@@ -6,7 +6,11 @@
  */
 import { Loader, Table } from '@mantine/core';
 import { useState } from 'react';
-import type { ConnectorAdminEvent, ConnectorFaultReport } from '@powerme/shared';
+import type {
+  ConnectorAdminEvent,
+  ConnectorFaultReport,
+  ConnectorStatusEvent,
+} from '@powerme/shared';
 import {
   errorMessage,
   useConnectorAdminEventsQuery,
@@ -38,18 +42,50 @@ export function ConnectorStatusHistory({ scope, id }: { scope: DetailScope; id: 
         from: sorted[i - 1]?.status ?? null,
         to: e.status,
         actor: 'Trụ báo',
-        reason: e.error_code && e.error_code !== 'NoError' ? e.error_code : null,
+        reason: ocppDetail(e),
+        // T226: the CSMS flags a StatusNotification off the OCPP 1.6 transition table (T13).
+        flag: e.unexpected_transition ? UNEXPECTED : null,
       }))
     : undefined;
+  const unexpected = data?.items.filter((e) => e.unexpected_transition).length ?? 0;
   return (
-    <HistoryTable
-      label="Lịch sử trạng thái súng"
-      rows={rows}
-      labels={CONNECTOR_STATES}
-      loading={isLoading}
-      error={error && !data ? errorMessage(error) : undefined}
-      actorLabel="Nguồn"
-    />
+    <>
+      {unexpected > 0 && (
+        <Notice tone="warn">
+          {unexpected} lần chuyển trạng thái bất thường: trụ báo trạng thái không đúng bảng chuyển
+          OCPP 1.6. Kiểm tra trụ hoặc firmware nếu lặp lại.
+        </Notice>
+      )}
+      <HistoryTable
+        label="Lịch sử trạng thái súng"
+        rows={rows}
+        labels={CONNECTOR_STATES}
+        loading={isLoading}
+        error={error && !data ? errorMessage(error) : undefined}
+        actorLabel="Nguồn"
+        reasonLabel="Chi tiết OCPP"
+      />
+    </>
+  );
+}
+
+const UNEXPECTED = {
+  label: 'Bất thường',
+  title: 'Chuyển trạng thái không có trong bảng OCPP 1.6 (vẫn ghi nhận như trụ báo)',
+};
+
+/** errorCode (NoError hidden), vendorErrorCode and info of the StatusNotification; null if none. */
+function ocppDetail(e: ConnectorStatusEvent) {
+  const code = e.error_code && e.error_code !== 'NoError' ? e.error_code : null;
+  const vendor = e.vendor_error_code || null;
+  const info = e.info || null;
+  if (!code && !vendor && !info) return null;
+  return (
+    <>
+      {code && <div>{code}</div>}
+      {vendor && <div className="muted small">Mã hãng: {vendor}</div>}
+      {info && <div className="muted small">{info}</div>}
+    </>
   );
 }
 

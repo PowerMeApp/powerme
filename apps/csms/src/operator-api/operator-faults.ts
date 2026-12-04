@@ -7,7 +7,8 @@
  *   POST /api/operator/v1/faults/{id}/reset                   { type: Soft|Hard, force?: boolean }
  *   GET  /api/operator/v1/fault-reports?status=waiting[&page=1..][&page_size=1..100]
  *        → { items, total, page, page_size }: driver reports still below BR-P42, one row per connector
- * Every call is scoped to the token's Operator (a FaultEvent of another Operator is 404) and records
+ * T226: GET /api/admin/v1/faults takes the same query and lists every Operator (list only).
+ * Every Operator call is scoped to the token's Operator (a FaultEvent of another Operator is 404) and records
  * the staff user as actor. Manager and technician may both act (D42). Logic: console/fault-actions.ts.
  */
 import { FaultActionError, type FaultActions, type FaultActor } from '../console/fault-actions.js';
@@ -115,12 +116,16 @@ export async function runFaultRoute(
   actions: FaultActions,
   body?: Record<string, unknown>,
 ): Promise<unknown> {
-  const actor: FaultActor = {
-    userId: Number(principal.userId),
-    operatorId: Number(principal.operatorId),
-    // T209 (BR-P58): the caller's one site.
-    siteId: Number(principal.siteId),
-  };
+  // T226: an Admin lists every Operator's faults (no scope) and never acts on one.
+  const actor: FaultActor | null =
+    principal.role === 'admin'
+      ? null
+      : {
+          userId: Number(principal.userId),
+          operatorId: Number(principal.operatorId),
+          // T209 (BR-P58): the caller's one site.
+          siteId: Number(principal.siteId),
+        };
   if (route.kind === 'list') {
     const [rows, total] = await Promise.all([
       actions.list(
@@ -140,6 +145,7 @@ export async function runFaultRoute(
       page_size: route.pageSize,
     };
   }
+  if (!actor) throw new FaultActionError(404, 'not_found', 'fault');
   switch (route.action) {
     case 'acknowledge':
       return ids(await actions.acknowledge(route.id, actor));

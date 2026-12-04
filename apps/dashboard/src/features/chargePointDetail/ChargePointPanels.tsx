@@ -1,23 +1,20 @@
 /**
  * T226 — panels of the charge point page moved out of the page into tabs: "Lệnh" (20 latest
- * remote commands), "Hiệu suất" (uptime / use over 7 or 30 days) and the Admin's read-only
- * "Sự cố" (open faults from the detail body; Operators keep the screen 21 table with actions).
+ * remote commands) and "Hiệu suất" (uptime / use over 7 or 30 days). "Sự cố" uses the screen 21
+ * table for both roles (Admin read only, T226).
  */
 import { gunLabel } from '../chargePoints/connectorPolicy';
 import { Button, Group, Loader, Table } from '@mantine/core';
 import { useState } from 'react';
-import type { OperatorFault, RemoteCommandRow } from '@powerme/shared';
+import type { RemoteCommandRow } from '@powerme/shared';
 import {
   useAdminChargePointMetricsQuery,
   useOperatorMetricsQuery,
   type DetailScope,
 } from '../../core/api/api';
-import { when } from '../../core/format/time';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { Notice } from '../../ui/Notice';
 import { StatusBadge } from '../../ui/StatusBadge';
-import { SEVERITY_TONE } from '../../ui/tones';
-import { kindLabel } from '../alerts/FaultRow';
 
 /** Remote command names in Vietnamese; the OCPP action name stays in the tooltip. */
 const COMMAND_ACTION: Record<string, string> = {
@@ -141,44 +138,5 @@ export function MetricsPanel({ scope, id }: { scope: DetailScope; id: string }) 
         </Table.ScrollContainer>
       )}
     </>
-  );
-}
-
-const FAULT_STATUS = {
-  raised: 'Mới',
-  acknowledged: 'Đã xác nhận',
-  resetting: 'Đang khởi động lại',
-  resolved: 'Đã xử lý',
-} as const;
-const SEVERITY = { critical: 'Nghiêm trọng', major: 'Nặng', minor: 'Nhẹ', none: '—' } as const;
-
-/** Admin: open faults of the charge point, read-only (the Operator of the site acts on them). */
-export function OpenFaultsTable({ faults }: { faults: OperatorFault[] }) {
-  if (faults.length === 0) return <EmptyState>Trụ sạc này không có sự cố đang mở.</EmptyState>;
-  return (
-    <DataTable label="Sự cố đang mở" minWidth={720}>
-      <Table.Thead>
-        <Table.Tr>
-          <Table.Th scope="col">#</Table.Th>
-          <Table.Th scope="col">Sự cố</Table.Th>
-          <Table.Th scope="col">Mức độ</Table.Th>
-          <Table.Th scope="col">Trạng thái</Table.Th>
-          <Table.Th scope="col">Phát sinh</Table.Th>
-        </Table.Tr>
-      </Table.Thead>
-      <Table.Tbody>
-        {faults.map((f) => (
-          <Table.Tr key={f.id} aria-label={`Sự cố #${f.event_no}`}>
-            <Table.Td>{f.event_no}</Table.Td>
-            <Table.Td className="cell-title">{kindLabel(f)}</Table.Td>
-            <Table.Td>
-              <StatusBadge tone={SEVERITY_TONE[f.severity]}>{SEVERITY[f.severity]}</StatusBadge>
-            </Table.Td>
-            <Table.Td>{FAULT_STATUS[f.status]}</Table.Td>
-            <Table.Td className="nowrap">{when(f.raised_at)}</Table.Td>
-          </Table.Tr>
-        ))}
-      </Table.Tbody>
-    </DataTable>
   );
 }

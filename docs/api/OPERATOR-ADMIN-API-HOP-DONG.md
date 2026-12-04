@@ -424,6 +424,7 @@ simulator (`SIMULATOR_HMI_URL`) thì như QA-16: từng trụ hiện "Chờ kíc
 | `POST /operator/v1/faults/{id}/close` | operator_staff | STM-6 t7, BR-P42 | **console** · Nghĩa | |
 | `GET /operator/v1/faults/stats` | operator_staff | UC-OPS-02, UC-OPS-03 | **đã chạy** (thống kê trang tổng quan, màn 17) | `from`, `to` (ngày, tối đa 366 ngày, như `revenue`); sự cố **phát sinh** trong kỳ của trụ thuộc Operator người gọi: theo ngày (UTC+7) × mức độ, theo nguồn (`faulted` / `offline` / `driver_report`), số đã `resolved`, thời gian xử lý trung bình (giây), 5 trụ nhiều sự cố nhất. Mức độ tính từ `error_code` như danh sách. `operator_id` → 400 |
 | `GET /admin/v1/faults/stats` | admin | UC-ADM-07 | **đã chạy** (thống kê trang tổng quan, màn 27) | như route operator, toàn nền tảng (bỏ trạm lab như `/admin/v1/summary`), lọc `operator_id` |
+| `GET /admin/v1/faults` | admin | UC-OPS-03, STM-6 | **đã chạy** (T226, tab Sự cố trang trụ Admin) · Nghĩa · `operator-faults.ts` | như `GET /operator/v1/faults` (cùng tham số, cùng kết quả) nhưng mọi Operator; chỉ xem: `POST /admin/v1/faults/{id}/…` → 404 |
 
 ### 3.5 Phiên, đối soát, phiên review / unattributed, khôi phục T72 (15)
 
@@ -1867,3 +1868,13 @@ chứa `q` (ILIKE, `%` `_` `\` là ký tự thường). Một phần email khôn
 khớp mã phiên và `id_tag` chính xác; `rfid-cards?q` là UID chính xác (trước là tiền tố);
 `vehicle-models/{id}/vehicles?q` là biển số theo khoá. Tài khoản staff / admin (`role=staff_all`, …)
 giữ cách tìm cũ (email / tên chứa, SĐT chính xác).
+
+## T226 bổ sung — sự cố đã đóng cho Admin, cờ OCPP bất thường (API 0.28.0)
+
+Thêm `GET /admin/v1/faults` (chỉ xem, mọi Operator) để tab Sự cố trang trụ của Admin xem cả sự cố đã đóng,
+không chỉ `open_faults`. Xác nhận / khởi động lại / đóng sự cố vẫn chỉ Operator. Lịch sử trạng thái súng
+không đổi route: dashboard hiện thêm cờ `unexpected_transition`, `vendor_error_code`, `info` mà route đã trả.
+`GET /admin/v1/charge-points/{id}/detail` nay trả cả trụ `registered` chưa gán trạm với `site: null`
+(trước đây 404 dù Sổ đăng ký có link tới); danh sách mạng lưới và route Operator không đổi.
+Thêm `GET /admin/v1/charge-points/{id}/metrics` (Admin, mọi trạm, cả trụ chưa gán trạm): cùng số liệu
+với route Operator, cho tab Hiệu suất trang trụ của Admin (trước đây dashboard gọi route chưa có → 404).
