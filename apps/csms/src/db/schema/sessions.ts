@@ -428,5 +428,6 @@ export const vehicleModelSpecEvents = pgTable(
       t.occurredAt.desc(),
       t.id.desc(),
     ),
+    index('vehicle_model_spec_events_actor_idx').on(t.actorId),
   ],
 );

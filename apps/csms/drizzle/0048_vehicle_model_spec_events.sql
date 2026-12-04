@@ -10,6 +10,7 @@ CREATE TABLE vehicle_model_spec_events (
  occurred_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX vehicle_model_spec_events_model_time ON vehicle_model_spec_events(vehicle_model_id,occurred_at DESC,id DESC);
+CREATE INDEX vehicle_model_spec_events_actor_idx ON vehicle_model_spec_events(actor_id);
 CREATE FUNCTION audit_vehicle_model_specs() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE prior jsonb; next jsonb; k text; model vehicle_models; actor bigint;
 BEGIN
