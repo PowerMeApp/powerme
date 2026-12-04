@@ -5,7 +5,7 @@
 CSV — T108) · **sửa 20/11/2026** (T108a: 4 route doanh thu đã chạy, `unsettled`, K2 / K3 / K6, §4)
 **Task:** T98 — hợp đồng API Operator/Admin, cần có trước T97 (Nghĩa nối dashboard) và T108 (màn hình doanh thu)
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2) — hợp đồng; route theo cột "Người làm" ở §3
-**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.24.0)
+**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.25.0 — T233, 04/12/2026)
 **Mẫu theo:** [`DRIVER-API-HOP-DONG.md`](DRIVER-API-HOP-DONG.md) và [`driver-api.openapi.yaml`](driver-api.openapi.yaml)
 — cùng quy ước JSON, lỗi, id chuỗi, phân trang.
 **Trạng thái trên `main` 9c90f34:** đăng nhập và RolesGuard **đã chạy** (FE-01a #118,
@@ -749,7 +749,14 @@ Test: `test/t173-charge-point-models.integration.test.ts`.
 | `GET /admin/v1/reconciliation-records` | admin | UC-ADM-07, FR-16 | **console** · Trí | |
 | `GET /admin/v1/ocpp-messages` | admin | UC-ADM-07, FE-08 | **console** · Nghĩa | |
 | `GET /admin/v1/billing/exceptions` | admin | UC-ADM-08, BR-P13, BR-P44, WF-02 D4 | **done** · Khang · `admin-billing.ts` | màn Billing Exceptions, chỉ đọc: `{generated_at, limit, late_payments, invoices_needs_review, top_up_exceptions, payment_conflicts, closed_account_balances}` (mục cuối: T228, §3.8f), mỗi mục `{total, items}` (tối đa 200 dòng). Thay hai route planned `GET …/top-ups/late-payments` và `GET …/e-invoices?status=needs_review` (đã bỏ ở 0.14.0, T189) |
-| `GET /admin/v1/billing/top-ups?status=credited` | admin | UC-ADM-08, BR-P21 | planned · Khang | hình dạng phần tử: WF-02 D10 |
+| `GET /admin/v1/billing/top-ups` | admin | UC-ADM-08, BR-P21 | **done** T233 · Khang · `admin-payments.ts` | màn Giao dịch thanh toán, tab Nạp tiền: mọi top-up, lọc `status`, `from`, `to`, `used_points`, `invoice_status`, `q`; phân trang (§3.9d). Thay mục planned `?status=credited` |
+| `GET /admin/v1/billing/top-ups/{id}` | admin | UC-ADM-08, STM-4 | **done** T233 · Khang · `admin-payments.ts` | chi tiết nạp tiền: lịch sử trạng thái, cổng thanh toán, hoá đơn, refund, bút toán, `recheck_eligible` (§3.9d) |
+| `GET /admin/v1/billing/refunds/all` | admin | STM-10, BR-P51 | **done** T233 · Khang · `admin-payments.ts` | refund mọi trạng thái, lọc `status`, `kind`, `from`, `to`; phân trang, mới nhất trước (§3.9d). Hàng chờ CSKH `GET …/billing/refunds` giữ nguyên |
+| `GET /admin/v1/billing/ledger` | admin | FR-07, BR-P54 | **done** T233 · Khang · `admin-payments.ts` | sổ cái toàn hệ thống, lọc `transaction_type`, `adjustment_reason`, `from`, `to` (§3.9d) |
+| `POST /admin/v1/users/{id}/credit-adjustments` | admin | BR-P54 | **done** T233 · Khang · `admin-credit-adjustments.ts` | điều chỉnh credit thủ công + `Idempotency-Key`; 201 ghi sổ / 202 chờ duyệt (§3.9d) |
+| `GET /admin/v1/credit-adjustments` | admin | BR-P54 | **done** T233 · Khang · `admin-credit-adjustments.ts` | danh sách / hàng chờ duyệt (`status`), phân trang |
+| `POST /admin/v1/credit-adjustments/{id}/approve` | admin | BR-P54 | **done** T233 · Khang · `admin-credit-adjustments.ts` | Admin khác người tạo duyệt → ghi sổ; 409 `self_approval_forbidden` / `invalid_transition` / `account_closed` / `closed_account_overdraw` |
+| `POST /admin/v1/credit-adjustments/{id}/reject` | admin | BR-P54 | **done** T233 · Khang · `admin-credit-adjustments.ts` | body `{note}`; người tạo được tự từ chối (= huỷ); 409 `invalid_transition` |
 | `POST /admin/v1/billing/top-ups/{id}/refund` | admin | SD-2e, BR-P21, BR-P51 | **done** · Khang · `admin-billing.ts` | 202 `{refund_id, status: requested, amount_vnd}`; 404 `not_found`; 409 `not_refundable` / `account_closed`; 422 `insufficient_available_balance` (WF-02 D10) |
 | `POST /admin/v1/billing/top-ups/{id}/late-refund` | admin | SD-2e, BR-P13, BR-P51 | **done** · Khang · `admin-billing.ts` | 202 như trên (`amount_vnd` = khoản trễ); 404; 409 `no_late_payment` / `already_requested` |
 | `POST /admin/v1/billing/top-ups/{id}/recheck` | admin | SD-2b, STM-4, BR-P13, WF-02 D4 | **done** · Khang · `admin-billing.ts` | "Kiểm tra lại" top-up `expired` còn ngoại lệ chưa ngã ngũ (querydr một lần). 200 `{top_up_id, result}`; `still_unresolved` thêm `reason`, `response_code?`, `transaction_status?`, `retry_after_minutes: 15`, `hint` (trường body, **không** có header `Retry-After`); 404; 409 `not_eligible` + `reason`; 503 `payment_unconfigured` |
@@ -895,6 +902,82 @@ chốt lúc quyết toán (`session_tariff_segments`, `charging_statements`), **
 }
 ```
 
+### 3.9d T233 — điều chỉnh credit có duyệt, lịch sử trạng thái thanh toán, Giao dịch thanh toán (04/12/2026, OpenAPI 0.25.0)
+
+Code: `operator-api/admin-credit-adjustments.ts` → `billing/credit-adjustment.service.ts`;
+`operator-api/admin-payments.ts` → `billing/payments.query.ts`. Bảng mới `credit_adjustments`,
+`payment_status_events` (migration 0050). Logic quyền và trạng thái ở BE; dashboard chỉ hiển thị.
+
+**Điều chỉnh credit thủ công** (state machine `billing/credit-adjustment-state-machine.ts`):
+- `POST /admin/v1/users/{id}/credit-adjustments`:
+  - body `{amount_vnd, reason_code, note}`, không trường lạ;
+  - `amount_vnd`: số nguyên ≠ 0, |giá trị| ≤ 1.000.000.000, âm = trừ ví;
+  - `reason_code`: `compensation` · `cs_promotion` · `correction` · `other`;
+  - `note`: 10–500 ký tự sau trim;
+  - header `Idempotency-Key` bắt buộc, đúng một header, 8–64 ký tự `[A-Za-z0-9._:-]` (như T151);
+    sai → 400 `invalid_idempotency_key`;
+  - `{id}` phải là tài xế; không có / staff / admin → 404.
+  - |`amount_vnd`| ≤ `CREDIT_ADJUSTMENT_APPROVAL_THRESHOLD_VND` (mặc định 500.000) → **201**, đã ghi
+    đúng một dòng sổ `adjustment` lý do `manual`, `status = applied`.
+  - Lớn hơn → **202** `status = pending_approval`, chưa ghi sổ.
+  - Gửi lại cùng key + cùng (tài xế, số tiền, lý do, ghi chú) → cùng mã HTTP và cùng yêu cầu (trạng thái
+    hiện tại), không ghi thêm. Cùng key khác nội dung → 409 `idempotency_conflict`.
+  - Tài xế chưa có ví → tạo ví rồi ghi.
+  - Ví `active` / `in_shortfall` được trừ xuống âm (`in_shortfall`). Ví `closed`: cộng → 409
+    `account_closed`; trừ quá số dư → 409 `closed_account_overdraw`; không tạo dòng nào.
+- `POST /admin/v1/credit-adjustments/{id}/approve` (không body) → 200, ghi sổ lúc duyệt.
+  - Người tạo tự duyệt → 409 `self_approval_forbidden`.
+  - Đã `applied` / `rejected` → 409 `invalid_transition` + `from`.
+  - Ví đổi trạng thái / số dư trước lúc duyệt → 409 `account_closed` / `closed_account_overdraw`;
+    yêu cầu vẫn chờ.
+- `POST /admin/v1/credit-adjustments/{id}/reject` body `{note}` (1–500 ký tự sau trim) → 200 `rejected`.
+  - Người tạo được tự từ chối (= huỷ yêu cầu của mình).
+  - Đã xử lý → 409 `invalid_transition`.
+- `GET /admin/v1/credit-adjustments?status=pending_approval|applied|rejected&page&page_size` →
+  `{items, total, page, page_size}`, mới nhất trước.
+- Item `CreditAdjustment`: `{id, driver: {id, full_name, email}, amount_vnd, reason_code, note, status,
+  created_by: {id, email}, created_at, decided_by, decided_at, decision_note, credit_transaction_id,
+  balance_after_vnd}`.
+- App tài xế chỉ thấy dòng sổ `adjustment_reason = manual` (DRIVER-API-HOP-DONG, "Điều chỉnh từ CSKH").
+- Trang khách hàng `GET …/users/{id}/refunds`: dòng `manual` do T233 ghi có `note` / `created_by`.
+
+**Lịch sử trạng thái thanh toán:** mỗi chuyển `top_ups.status` / `refunds.status` là một dòng
+`payment_status_events` `{from_status, to_status, source, actor, at}`, ghi cùng transaction.
+- `source`:
+  - `create`: tài xế tạo top-up;
+  - `ipn` / `querydr`: kết quả thanh toán;
+  - `expire`: hết lịch querydr / hết lượt giữ chỗ;
+  - `admin`: thao tác Admin;
+  - `system`: refund do đóng tài khoản.
+  - `recheck`, `return` có trong enum nhưng không có đường ghi.
+- Không ghi khi không đổi trạng thái (IPN lặp, khoản trễ, mâu thuẫn).
+- Không có lịch sử trước 0050.
+
+**Màn Giao dịch thanh toán** — mọi danh sách:
+- query lạ / lặp / sai giá trị → 400 `invalid_input`;
+- `page` 1–10000, `page_size` 1–100 (mặc định 50), mới nhất trước;
+- `from` / `to`: ngày giờ Việt Nam `YYYY-MM-DD`, mỗi đầu tuỳ chọn; có cả hai mà from > to hoặc quá 366
+  ngày → 400 `invalid_period`.
+
+Các route:
+- `GET /admin/v1/billing/top-ups`:
+  - lọc `status`, `from`, `to` (theo `created_at`), `used_points=true|false`,
+    `invoice_status=requested|issued|failed|needs_review|none`, `q` (1–100 ký tự: khớp đúng
+    `gateway_reference` / mã giao dịch VNPay, hoặc email tài xế chứa `q`);
+  - item = `CustomerTopUp` + `gateway_transaction_no` + `driver` (`ExceptionDriver`).
+- `GET /admin/v1/billing/refunds/all?status=requested|done|failed&kind&from&to`: item = `RefundQueueItem`
+  + `completed_at`, `gateway_refund_no`. `GET …/billing/refunds` (hàng chờ CSKH) không đổi.
+- `GET /admin/v1/billing/ledger?transaction_type&adjustment_reason&from&to`: item như sổ cái của app +
+  `credit_adjustment_id` + `driver`.
+- `GET /admin/v1/billing/top-ups/{id}` (không query; không có → 404) trả:
+  - `top_up`: item ở trên + `expires_at`, `refunded_at`, `exception_reviewed_at`, `late_payment`,
+    `driver.email`;
+  - `recheck_eligible`: BE trả lời nút "Kiểm tra lại" có được bấm không;
+  - `status_events[]`, `payment_conflicts[]`;
+  - `invoice` (kèm `adjustments[]`) hoặc `null`;
+  - `refunds[]` (mỗi refund kèm `status_events[]`);
+  - `ledger_entries[]`.
+
 ### 3.9c T234 — Price Simulator (03/12/2026, OpenAPI 0.21.0)
 
 | Endpoint | Role | UC / FR / BR | Trạng thái · người làm | Ghi chú |
@@ -980,6 +1063,11 @@ Vẫn 86 endpoint; dòng "Biểu giá & khuyến mãi" 8 → 9 (bản QA-29 ở 
 03/12 (T234, OpenAPI 0.21.0): thêm `GET /admin/v1/pricing/templates` và `POST /admin/v1/pricing/simulate`
 (đã chạy, §3.9c); 86 → 88, đã chạy 45 → 47. Chưa đếm lại các route T221 / T225 trong bảng.
 
+04/12 (T233, OpenAPI 0.25.0): `GET /admin/v1/billing/top-ups` planned → done; thêm 7 route đã chạy
+(§3.9d): `GET …/billing/top-ups/{id}`, `GET …/billing/refunds/all`, `GET …/billing/ledger`,
+`POST …/users/{id}/credit-adjustments`, `GET …/credit-adjustments`, `POST …/credit-adjustments/{id}/approve`
+và `…/reject`. Bảng dưới chỉ cộng nhóm T233.
+
 **86 endpoint** (bản 02/12 trước QA-29: 85; trước T209: 83; bản 01/12 trước T189: 81; bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
 công khai — hai route công khai duy nhất), 41 dưới `/api/operator/v1`, 40 dưới `/api/admin/v1`. So
 với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
@@ -996,9 +1084,10 @@ với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 | Tài khoản & role | 8 | 0 | 0 | 0 | 0 | 8 |
 | Thẻ RFID | 3 | 3 | 0 | 0 | 0 | 0 |
 | Tổng quan nền tảng | 5 | 0 | 5 | 0 | 0 | 0 |
-| Ngoại lệ thanh toán | 12 | 11 | 0 | 0 | 0 | 1 |
+| Ngoại lệ thanh toán | 12 | 12 | 0 | 0 | 0 | 0 |
 | Giả lập giá (T234) | 2 | 2 | 0 | 0 | 0 | 0 |
-| **Cộng** | **88** | **47** | **14** | **9** | **2** | **16** |
+| Điều chỉnh credit & giao dịch thanh toán (T233) | 7 | 7 | 0 | 0 | 0 | 0 |
+| **Cộng** | **95** | **55** | **14** | **9** | **2** | **15** |
 
 ## 4. Doanh thu theo BR-P46
 
@@ -1395,7 +1484,14 @@ sửa test.
 | 66a | `POST /api/admin/v1/sessions/{sessionId}/credit-corrections` | 401 | 403 | 403 | ✓ | implemented (T151) |
 | 67 | `GET /api/admin/v1/reconciliation-records` | 401 | 403 | 403 | ✓ | console |
 | 68 | `GET /api/admin/v1/ocpp-messages` | 401 | 403 | 403 | ✓ | console |
-| 69 | `GET /api/admin/v1/billing/top-ups` | 401 | 403 | 403 | ✓ | planned |
+| 69 | `GET /api/admin/v1/billing/top-ups` | 401 | 403 | 403 | ✓ | implemented (T233) |
+| 69a | `GET /api/admin/v1/billing/top-ups/{topUpId}` | 401 | 403 | 403 | ✓ | implemented (T233) |
+| 69b | `GET /api/admin/v1/billing/refunds/all` | 401 | 403 | 403 | ✓ | implemented (T233) |
+| 69c | `GET /api/admin/v1/billing/ledger` | 401 | 403 | 403 | ✓ | implemented (T233) |
+| 69d | `POST /api/admin/v1/users/{userId}/credit-adjustments` | 401 | 403 | 403 | ✓ | implemented (T233) |
+| 69e | `GET /api/admin/v1/credit-adjustments` | 401 | 403 | 403 | ✓ | implemented (T233) |
+| 69f | `POST /api/admin/v1/credit-adjustments/{adjustmentId}/approve` | 401 | 403 | 403 | ✓ | implemented (T233) |
+| 69g | `POST /api/admin/v1/credit-adjustments/{adjustmentId}/reject` | 401 | 403 | 403 | ✓ | implemented (T233) |
 | 70 | `POST /api/admin/v1/billing/top-ups/{topUpId}/refund` | 401 | 403 | 403 | ✓ | implemented (hoàn thủ công) |
 | 71 | `GET /api/admin/v1/billing/exceptions` | 401 | 403 | 403 | ✓ | implemented (T189: thay `top-ups/late-payments` planned) |
 | 72 | `POST /api/admin/v1/billing/top-ups/{topUpId}/late-refund` | 401 | 403 | 403 | ✓ | implemented (hoàn thủ công) |
@@ -1431,6 +1527,12 @@ Operator CP detail và Admin summary có `rfid_credit_protection` độc lập r
 ### Điều khiển trụ khi nhân viên hỗ trợ tài xế (FR-10/11)
 
 Từ màn 20, staff gọi POST dưới `/operator/v1/charge-points/{id}/commands/`. CSMS xác định đơn vị và nhân viên qua phiên đăng nhập.
+
+T226 (04/12/2026): `POST …/commands/driver` nhận `{query}` (2–254 ký tự, một phần tên hoặc email) cho ô gợi ý
+tài xế của tab "Lệnh": tối đa 10 tài xế `active` có ít nhất một xe, cùng luật với ô tìm tài xế khi gán phiên
+(`assignmentOptions`), trả `{items: [{driver_id, full_name, email, vehicles: [{vehicle_id, plate_number,
+model_name, is_default}]}]}`, xe mặc định đứng đầu. Dạng cũ `{email}` (khớp đúng email) vẫn trả `{vehicles}`.
+Sai dạng → 400; trụ không thuộc trạm của tài khoản → 404.
 
 | Đường dẫn con | Dữ liệu | Kết quả |
 | --- | --- | --- |

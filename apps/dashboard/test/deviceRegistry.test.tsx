@@ -62,8 +62,10 @@ async function pick(
   name: string,
 ) {
   await user.type(box(dialog, label), query);
-  // The list opens in a portal, outside the dialog.
-  await user.click(await screen.findByRole('option', { name: new RegExp(`^${name}`) }));
+  // The list opens in a portal, outside the dialog (the station filter's native <option>s share
+  // the names, so skip those).
+  const options = await screen.findAllByRole('option', { name: new RegExp(`^${name}`) });
+  await user.click(options.find((o) => o.tagName !== 'OPTION')!);
 }
 
 describe('Sổ đăng ký trụ', () => {
@@ -86,7 +88,9 @@ describe('Sổ đăng ký trụ', () => {
     expect(bare.getByText('Đã đăng ký')).toBeInTheDocument();
     expect(bare.getByText('Cấp khi kích hoạt')).toBeInTheDocument();
     expect(bare.getAllByText('—')).toHaveLength(5);
-    expect(seen[0]).toMatchObject({ search: '?page=1&page_size=10' });
+    expect(seen.find((r) => r.path === '/api/admin/v1/charge-points')).toMatchObject({
+      search: '?page=1&page_size=10',
+    });
     expect(screen.getByRole('link', { name: 'Sổ đăng ký trụ' })).toHaveAttribute(
       'href',
       '/admin/charge-points',

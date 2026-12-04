@@ -250,6 +250,12 @@ export function AppShell() {
                   onNavigate={close}
                 />
                 <Item to="/admin/pricing" icon="tag" label="Giá & khuyến mãi" onNavigate={close} />
+                <Item
+                  to="/admin/payments"
+                  icon="cash"
+                  label="Giao dịch thanh toán"
+                  onNavigate={close}
+                />
               </>
             )}
             {admin && (

@@ -1,6 +1,7 @@
 /** Screens 32 / 33 — Billing Exceptions (FE-09, UC-ADM-08) against a fake CSMS with #212's shapes. */
 import { screen, waitFor, within } from '@testing-library/react';
 import type { BillingExceptions, RefundQueue } from '@powerme/shared';
+import { adjustment } from './fixtures/creditAdjustment';
 import { ADMIN, currentPath, fakeCsms, renderApp, session, STAFF } from './render';
 
 const LIST = 'GET /api/admin/v1/billing/exceptions';
@@ -442,5 +443,115 @@ describe('Ngoại lệ thanh toán (màn 32 / 33)', () => {
     fakeCsms({});
     renderApp('/admin/billing', session(STAFF));
     await waitFor(() => expect(currentPath()).not.toBe('/admin/billing'));
+  });
+});
+
+describe('Điều chỉnh credit chờ duyệt (T233)', () => {
+  const PENDING = 'GET /api/admin/v1/credit-adjustments';
+  const pending = adjustment({
+    id: '8',
+    amount_vnd: 600_000,
+    reason_code: 'compensation',
+    note: 'Bồi thường sự cố trụ kéo dài',
+    status: 'pending_approval',
+    created_by: { id: '2', email: 'other@powerme.test' },
+    credit_transaction_id: null,
+    balance_after_vnd: null,
+  });
+  const base = {
+    [LIST]: { status: 200, body: DATA },
+    [REFUNDS]: { status: 200, body: QUEUE },
+    [PENDING]: { status: 200, body: { items: [pending], total: 1, page: 1, page_size: 20 } },
+  };
+  const row = async () =>
+    within(await screen.findByRole('row', { name: 'Điều chỉnh #8 của Nguyễn Thị Lan' }));
+
+  it('lists the pending adjustments with customer link, amount, reason, note, creator and time', async () => {
+    const seen = fakeCsms(base);
+    renderApp('/admin/billing?tab=adjustments', session(ADMIN));
+    const r = await row();
+    expect(seen.find((x) => x.path === '/api/admin/v1/credit-adjustments')!.search).toBe(
+      '?status=pending_approval&page=1&page_size=20',
+    );
+    expect(r.getByRole('link', { name: 'Nguyễn Thị Lan' })).toHaveAttribute(
+      'href',
+      '/admin/customers/42',
+    );
+    expect(r.getByText('+600.000 ₫')).toBeInTheDocument();
+    expect(r.getByText('Bồi thường')).toBeInTheDocument();
+    expect(r.getByText('Bồi thường sự cố trụ kéo dài')).toBeInTheDocument();
+    expect(r.getByText('other@powerme.test')).toBeInTheDocument();
+    const tabs = within(screen.getByRole('group', { name: 'Danh sách' }));
+    expect(tabs.getByRole('button', { name: /Điều chỉnh credit chờ duyệt/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+
+  it('"Duyệt" POSTs the approve route; 409 self_approval_forbidden is shown in the dialog', async () => {
+    const routes: Parameters<typeof fakeCsms>[0] = {
+      ...base,
+      'POST /api/admin/v1/credit-adjustments/8/approve': {
+        status: 409,
+        body: { error: 'self_approval_forbidden', detail: 'x' },
+      },
+    };
+    const seen = fakeCsms(routes);
+    const { user: u } = renderApp('/admin/billing?tab=adjustments', session(ADMIN));
+    await u.click((await row()).getByRole('button', { name: 'Duyệt' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Duyệt điều chỉnh #8' }));
+    await u.click(dialog.getByRole('button', { name: 'Duyệt và ghi sổ' }));
+    expect(
+      await dialog.findByText(
+        'Bạn là người tạo yêu cầu này nên không được tự duyệt; cần một Admin khác duyệt.',
+      ),
+    ).toBeInTheDocument();
+
+    routes['POST /api/admin/v1/credit-adjustments/8/approve'] = {
+      status: 200,
+      body: {
+        ...pending,
+        status: 'applied',
+        credit_transaction_id: '901',
+        balance_after_vnd: 800_000,
+      },
+    };
+    await u.click(dialog.getByRole('button', { name: 'Duyệt và ghi sổ' }));
+    expect(
+      await screen.findByText(
+        'Đã duyệt và ghi sổ +600.000 ₫ cho lan@powerme.test, số dư sau điều chỉnh 800.000 ₫.',
+      ),
+    ).toBeInTheDocument();
+    expect(seen.filter((r) => r.method === 'POST').map((r) => [r.path, r.body])).toEqual([
+      ['/api/admin/v1/credit-adjustments/8/approve', null],
+      ['/api/admin/v1/credit-adjustments/8/approve', null],
+    ]);
+  });
+
+  it('"Từ chối" without a note sends nothing; with a note POSTs the reject route', async () => {
+    const seen = fakeCsms({
+      ...base,
+      'POST /api/admin/v1/credit-adjustments/8/reject': {
+        status: 200,
+        body: { ...pending, status: 'rejected', decision_note: 'Không đủ căn cứ' },
+      },
+    });
+    const { user: u } = renderApp('/admin/billing?tab=adjustments', session(ADMIN));
+    await u.click((await row()).getByRole('button', { name: 'Từ chối' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Từ chối điều chỉnh #8' }));
+    await u.click(dialog.getByRole('button', { name: 'Từ chối' }));
+    expect(dialog.getByLabelText('Lý do từ chối (bắt buộc)')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    expect(seen.some((r) => r.method === 'POST')).toBe(false);
+    await u.type(dialog.getByLabelText('Lý do từ chối (bắt buộc)'), '  Không đủ căn cứ ');
+    await u.click(dialog.getByRole('button', { name: 'Từ chối' }));
+    expect(
+      await screen.findByText('Đã từ chối điều chỉnh #8 của lan@powerme.test.'),
+    ).toBeInTheDocument();
+    expect(seen.filter((r) => r.method === 'POST').map((r) => [r.path, r.body])).toEqual([
+      ['/api/admin/v1/credit-adjustments/8/reject', { note: 'Không đủ căn cứ' }],
+    ]);
   });
 });

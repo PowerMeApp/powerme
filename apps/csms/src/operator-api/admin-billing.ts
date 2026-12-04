@@ -35,6 +35,7 @@ import {
   RefundNoUsed,
   TopUpRejected,
 } from '../billing/billing-errors.js';
+import type { CreditAdjustmentService } from '../billing/credit-adjustment.service.js';
 import type { EInvoiceService } from '../billing/e-invoice.service.js';
 import type { LoyaltyService } from '../billing/loyalty.service.js';
 import type { SessionCorrectionService } from '../billing/session-correction.service.js';
@@ -60,6 +61,8 @@ export interface AdminBillingDeps {
   sessionCorrections?: SessionCorrectionService;
   /** T228: điểm của khách (`admin-customers.ts`, GET …/users/{id}/loyalty). Thiếu → 503. */
   loyalty?: LoyaltyService;
+  /** T233: điều chỉnh credit thủ công (`admin-credit-adjustments.ts`). Thiếu → POST / GET trả 503. */
+  creditAdjustments?: CreditAdjustmentService;
 }
 
 export type BillingRoute =

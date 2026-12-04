@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.24.0
+  version: 0.25.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -841,7 +841,11 @@ paths:
   /operator/v1/charge-points/{chargePointId}/commands/driver:
     post:
       tags: [monitoring]
-      summary: Tra xe theo email tài xế
+      summary: Tìm tài xế và xe để bắt đầu sạc hộ
+      description: >-
+        T226: `{query}` (2–254 ký tự, một phần tên hoặc email) cho ô gợi ý của tab "Lệnh": tối đa 10
+        tài xế đang hoạt động có ít nhất một xe, xe mặc định đứng đầu → `{items}`. Dạng cũ `{email}`
+        (khớp đúng email) vẫn nhận → `{vehicles}`, mỗi xe một dòng.
       x-roles: [operator_staff]
       parameters:
         - $ref: '#/components/parameters/chargePointId'
@@ -850,13 +854,61 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              additionalProperties: false
-              required: [email]
-              properties:
-                email: {type: string}
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [query]
+                  properties:
+                    query: { type: string, minLength: 2, maxLength: 254 }
+                - type: object
+                  additionalProperties: false
+                  required: [email]
+                  properties:
+                    email: { type: string, maxLength: 254 }
       responses:
-        '200': {description: Kết quả xử lý}
+        '200':
+          description: '`{items}` cho `query`, `{vehicles}` cho `email`'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        maxItems: 10
+                        items:
+                          type: object
+                          required: [driver_id, full_name, email, vehicles]
+                          properties:
+                            driver_id: { $ref: '#/components/schemas/Id' }
+                            full_name: { type: string }
+                            email: { type: string }
+                            vehicles:
+                              type: array
+                              items:
+                                type: object
+                                required: [vehicle_id, plate_number, model_name, is_default]
+                                properties:
+                                  vehicle_id: { $ref: '#/components/schemas/Id' }
+                                  plate_number: { type: string }
+                                  model_name: { type: string }
+                                  is_default: { type: boolean }
+                  - type: object
+                    required: [vehicles]
+                    properties:
+                      vehicles:
+                        type: array
+                        items:
+                          type: object
+                          required: [driver_id, full_name, vehicle_id, plate_number, model_name]
+                          properties:
+                            driver_id: { $ref: '#/components/schemas/Id' }
+                            full_name: { type: string }
+                            vehicle_id: { $ref: '#/components/schemas/Id' }
+                            plate_number: { type: string }
+                            model_name: { type: string }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -4734,27 +4786,311 @@ paths:
   /admin/v1/billing/top-ups:
     get:
       tags: [billing-exceptions]
-      operationId: listRefundableTopUps
+      operationId: listPaymentTopUps
       x-roles: [admin]
-      x-status: planned
+      x-status: implemented
+      x-source: 'operator-api/admin-payments.ts → billing/payments.query.ts listTopUps (T233)'
       x-owner: Khang
-      x-refs: [UC-ADM-08, FR-07, BR-P21, WF-02 D10]
-      summary: Top-up có thể hoàn (`status=credited`)
+      x-refs: [UC-ADM-08, FR-07, BR-P21, BR-P35]
+      summary: Màn Giao dịch thanh toán — tab Nạp tiền (mọi top-up, lọc ở server)
+      description: |
+        Mới nhất trước (`created_at`). Thay mục planned `listRefundableTopUps` (`status=credited`).
+        `q`: khớp đúng `gateway_reference` / mã giao dịch VNPay, hoặc email tài xế chứa `q` (không phân
+        biệt hoa thường, `%` `_` theo nghĩa đen).
       parameters:
         - name: status
           in: query
-          schema: { type: string, enum: [credited], default: credited }
+          schema: { type: string, enum: [pending, credited, failed, expired, refunded] }
+        - name: used_points
+          in: query
+          schema: { type: string, enum: ['true', 'false'] }
+        - name: invoice_status
+          in: query
+          description: '`none` = chưa có hoá đơn'
+          schema: { type: string, enum: [requested, issued, failed, needs_review, none] }
+        - name: q
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 100 }
+        - name: from
+          in: query
+          description: Ngày giờ Việt Nam `YYYY-MM-DD` (từ 00:00), tuỳ chọn
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: Ngày giờ Việt Nam `YYYY-MM-DD` (hết ngày), tuỳ chọn; from ≤ to, tối đa 366 ngày
+          schema: { type: string, format: date }
         - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/pageSize'
       responses:
         '200':
-          description: Trang top-up; phần tử theo WF-02 D10
+          description: Trang top-up
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/BillingItemPage' }
+              schema: { $ref: '#/components/schemas/PaymentTopUpPage' }
+        '400':
+          description: '`invalid_input` (tham số lạ / lặp / sai giá trị) · `invalid_period` (from > to, quá 366 ngày)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/v1/billing/top-ups/{topUpId}:
+    get:
+      tags: [billing-exceptions]
+      operationId: getPaymentTopUp
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-payments.ts → billing/payments.query.ts topUpDetail (T233)'
+      x-owner: Khang
+      x-refs: [UC-ADM-08, STM-4, STM-10, BR-P13]
+      summary: Chi tiết nạp tiền — lịch sử trạng thái, cổng thanh toán, hoá đơn, refund, bút toán
+      description: |
+        Một snapshot. `recheck_eligible` là câu trả lời của BE cho nút "Kiểm tra lại"
+        (`POST …/top-ups/{id}/recheck`). Lịch sử chỉ có từ migration 0050 (không backfill). Không nhận
+        query.
+      parameters:
+        - $ref: '#/components/parameters/topUpId'
+      responses:
+        '200':
+          description: Chi tiết top-up
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentTopUpDetail' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/billing/refunds/all:
+    get:
+      tags: [billing-exceptions]
+      operationId: listPaymentRefunds
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-payments.ts → billing/payments.query.ts listAllRefunds (T233)'
+      x-owner: Khang
+      x-refs: [UC-ADM-08, STM-10, BR-P51]
+      summary: Màn Giao dịch thanh toán — tab Hoàn tiền (mọi trạng thái)
+      description: |
+        Mới nhất trước, phân trang. Hàng chờ CSKH `GET …/billing/refunds` (Billing Exceptions) giữ
+        nguyên hình dạng; route này là route riêng để không đổi hợp đồng của nó.
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [requested, done, failed] }
+        - name: kind
+          in: query
+          schema: { type: string, enum: [top_up, late_payment, account_closure] }
+        - name: from
+          in: query
+          description: Ngày giờ Việt Nam `YYYY-MM-DD` (từ 00:00), tuỳ chọn
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: Ngày giờ Việt Nam `YYYY-MM-DD` (hết ngày), tuỳ chọn; from ≤ to, tối đa 366 ngày
+          schema: { type: string, format: date }
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: Trang refund
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentRefundPage' }
+        '400':
+          description: '`invalid_input` (tham số lạ / lặp / sai giá trị) · `invalid_period` (from > to, quá 366 ngày)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/v1/billing/ledger:
+    get:
+      tags: [billing-exceptions]
+      operationId: listPaymentLedger
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-payments.ts → billing/payments.query.ts listLedger (T233)'
+      x-owner: Khang
+      x-refs: [FR-07, BR-P54]
+      summary: Màn Giao dịch thanh toán — tab Sổ cái (credit_transactions toàn hệ thống)
+      parameters:
+        - name: transaction_type
+          in: query
+          schema: { type: string, enum: [top_up, session_debit, refund, adjustment, reservation_fee] }
+        - name: adjustment_reason
+          in: query
+          schema:
+            { type: string, enum: [manual, closure_non_refundable, closure_waiver, session_correction] }
+        - name: from
+          in: query
+          description: Ngày giờ Việt Nam `YYYY-MM-DD` (từ 00:00), tuỳ chọn
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: Ngày giờ Việt Nam `YYYY-MM-DD` (hết ngày), tuỳ chọn; from ≤ to, tối đa 366 ngày
+          schema: { type: string, format: date }
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: Trang sổ cái, mới nhất trước
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentLedgerPage' }
+        '400':
+          description: '`invalid_input` (tham số lạ / lặp / sai giá trị) · `invalid_period` (from > to, quá 366 ngày)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/v1/users/{userId}/credit-adjustments:
+    post:
+      tags: [billing-exceptions]
+      operationId: createCreditAdjustment
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-credit-adjustments.ts → CreditAdjustmentService.create (T233)'
+      x-owner: Khang
+      x-refs: [BR-P54]
+      summary: Điều chỉnh credit thủ công cho tài xế (vượt ngưỡng → chờ Admin khác duyệt)
+      description: |
+        |`amount_vnd`| ≤ `CREDIT_ADJUSTMENT_APPROVAL_THRESHOLD_VND` (mặc định 500.000) → 201, ghi đúng
+        một dòng sổ `adjustment` lý do `manual`. Lớn hơn → 202 `pending_approval`, chưa ghi sổ.
+        Idempotency-Key **được lưu** trên `credit_adjustments` (UNIQUE, không hết hạn): cùng key + cùng
+        (tài xế, số tiền, lý do, ghi chú) → cùng mã HTTP, trạng thái hiện tại, không ghi thêm; khác →
+        409 `idempotency_conflict`. Thiếu / sai / lặp header → 400 `invalid_idempotency_key`.
+        `{userId}` không có, là staff hoặc admin → 404. Tài xế chưa có ví → tạo ví.
+      parameters:
+        - $ref: '#/components/parameters/userId'
+        - $ref: '#/components/parameters/idempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreditAdjustmentRequest' }
+      responses:
+        '201':
+          description: Đã ghi sổ (`applied`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreditAdjustment' }
+        '202':
+          description: Vượt ngưỡng — chờ Admin khác duyệt (`pending_approval`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreditAdjustment' }
+        '400':
+          description: '`invalid_input` (body sai, trường lạ) · `invalid_idempotency_key`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            `idempotency_conflict` · `account_closed` (ví đã đóng: không nhận cộng) ·
+            `closed_account_overdraw` (ví đã đóng: trừ quá số dư)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+
+  /admin/v1/credit-adjustments:
+    get:
+      tags: [billing-exceptions]
+      operationId: listCreditAdjustments
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-credit-adjustments.ts → CreditAdjustmentService.list (T233)'
+      x-owner: Khang
+      x-refs: [BR-P54]
+      summary: Điều chỉnh credit — danh sách / hàng chờ duyệt (`status=pending_approval`)
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending_approval, applied, rejected] }
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: Trang điều chỉnh, mới nhất trước
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreditAdjustmentPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/v1/credit-adjustments/{adjustmentId}/approve:
+    post:
+      tags: [billing-exceptions]
+      operationId: approveCreditAdjustment
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-credit-adjustments.ts → CreditAdjustmentService.approve (T233)'
+      x-owner: Khang
+      x-refs: [BR-P54]
+      summary: Duyệt điều chỉnh chờ duyệt → ghi sổ (`pending_approval → applied`)
+      description: |
+        Không có body. Admin duyệt phải khác người tạo. Khoá `credit_adjustments` rồi ví (trong
+        `CreditLedgerService.post`); hai Admin duyệt song song → một bên 200, bên kia 409
+        `invalid_transition`. Ví đổi trước lúc duyệt → 409 theo quy tắc ví, yêu cầu vẫn chờ.
+      parameters:
+        - $ref: '#/components/parameters/adjustmentId'
+      responses:
+        '200':
+          description: Đã ghi sổ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreditAdjustment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: |
+            `self_approval_forbidden` · `invalid_transition` (đã `applied` / `rejected`, kèm `from`) ·
+            `account_closed` · `closed_account_overdraw`
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/v1/credit-adjustments/{adjustmentId}/reject:
+    post:
+      tags: [billing-exceptions]
+      operationId: rejectCreditAdjustment
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-credit-adjustments.ts → CreditAdjustmentService.reject (T233)'
+      x-owner: Khang
+      x-refs: [BR-P54]
+      summary: Từ chối điều chỉnh chờ duyệt (`pending_approval → rejected`)
+      description: Người tạo được tự từ chối (= huỷ yêu cầu của mình). Không ghi sổ.
+      parameters:
+        - $ref: '#/components/parameters/adjustmentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NoteRequest' }
+      responses:
+        '200':
+          description: Đã từ chối
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreditAdjustment' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InvalidTransition' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
 
   /admin/v1/billing/top-ups/{topUpId}/refund:
     post:
@@ -6550,6 +6886,11 @@ components:
       schema: { $ref: '#/components/schemas/Id' }
     refundId:
       name: refundId
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+    adjustmentId:
+      name: adjustmentId
       in: path
       required: true
       schema: { $ref: '#/components/schemas/Id' }
@@ -8839,6 +9180,277 @@ components:
         e_invoice_id: { $ref: '#/components/schemas/Id' }
         status: { type: string, const: requested }
         attempt_count: { type: integer, minimum: 0, description: Giữ nguyên số lượt đã thử }
+    CreditAdjustmentRequest:
+      type: object
+      additionalProperties: false
+      required: [amount_vnd, reason_code, note]
+      properties:
+        amount_vnd:
+          type: integer
+          minimum: -1000000000
+          maximum: 1000000000
+          not: { const: 0 }
+          description: Số nguyên ≠ 0; âm = trừ ví
+        reason_code:
+          type: string
+          enum: [compensation, cs_promotion, correction, other]
+          description: Lý do nội bộ, không trả cho app tài xế
+        note: { type: string, minLength: 10, maxLength: 500, description: 'Bắt buộc, 10–500 ký tự sau trim' }
+    CreditAdjustment:
+      type: object
+      required:
+        [
+          id,
+          driver,
+          amount_vnd,
+          reason_code,
+          note,
+          status,
+          created_by,
+          created_at,
+          decided_by,
+          decided_at,
+          decision_note,
+          credit_transaction_id,
+          balance_after_vnd,
+        ]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        driver:
+          type: object
+          required: [id, full_name, email]
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            full_name: { type: string }
+            email: { type: string }
+        amount_vnd: { type: integer }
+        reason_code: { type: string, enum: [compensation, cs_promotion, correction, other] }
+        note: { type: string }
+        status: { type: string, enum: [pending_approval, applied, rejected] }
+        created_by:
+          type: object
+          required: [id, email]
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            email: { type: string }
+        created_at: { type: string, format: date-time }
+        decided_by:
+          description: Người duyệt / từ chối; null khi ghi ngay dưới ngưỡng hoặc còn chờ
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [id, email]
+              properties:
+                id: { $ref: '#/components/schemas/Id' }
+                email: { type: string }
+        decided_at: { type: [string, 'null'], format: date-time }
+        decision_note: { type: [string, 'null'], description: 'Ghi chú lúc từ chối' }
+        credit_transaction_id:
+          oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }]
+          description: Dòng sổ `adjustment` `manual`, có ⇔ `applied`
+        balance_after_vnd: { type: [integer, 'null'], description: 'Số dư sau dòng sổ (khi `applied`)' }
+    CreditAdjustmentPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/CreditAdjustment' }
+    PaymentTopUp:
+      allOf:
+        - $ref: '#/components/schemas/CustomerTopUp'
+        - type: object
+          required: [gateway_transaction_no, driver]
+          properties:
+            gateway_transaction_no: { type: [string, 'null'], description: 'Mã giao dịch VNPay đã cộng' }
+            driver: { $ref: '#/components/schemas/BillingDriver' }
+    PaymentTopUpPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/PaymentTopUp' }
+    PaymentRefund:
+      description: '`RefundQueueItem` với `status` mọi giá trị, thêm `completed_at`, `gateway_refund_no`'
+      allOf:
+        - $ref: '#/components/schemas/RefundQueueItem'
+        - type: object
+          required: [completed_at, gateway_refund_no]
+          properties:
+            status: { type: string, enum: [requested, done, failed] }
+            completed_at: { type: [string, 'null'], format: date-time }
+            gateway_refund_no: { type: [string, 'null'] }
+    PaymentRefundPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/PaymentRefund' }
+    PaymentLedgerEntry:
+      type: object
+      required:
+        [
+          transaction_id,
+          entry_no,
+          transaction_type,
+          amount_vnd,
+          balance_after_vnd,
+          session_id,
+          top_up_id,
+          reservation_id,
+          adjustment_reason,
+          credit_adjustment_id,
+          created_at,
+          driver,
+        ]
+      properties:
+        transaction_id: { $ref: '#/components/schemas/Id' }
+        entry_no: { type: integer, minimum: 1 }
+        transaction_type:
+          { type: string, enum: [top_up, session_debit, refund, adjustment, reservation_fee] }
+        amount_vnd: { type: integer }
+        balance_after_vnd: { type: integer }
+        session_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
+        top_up_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
+        reservation_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
+        adjustment_reason: { type: [string, 'null'] }
+        credit_adjustment_id:
+          oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }]
+          description: Dòng `manual` do T233 ghi
+        created_at: { type: string, format: date-time }
+        driver: { $ref: '#/components/schemas/BillingDriver' }
+    PaymentLedgerPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/PaymentLedgerEntry' }
+    PaymentStatusEvent:
+      type: object
+      required: [from_status, to_status, source, actor, at]
+      properties:
+        from_status: { type: [string, 'null'], description: 'null khi tạo' }
+        to_status: { type: string }
+        source:
+          type: string
+          enum: [create, ipn, querydr, expire, admin, recheck, return, system]
+          description: '`recheck`, `return` có trong enum nhưng không có đường ghi'
+        actor:
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [id, email]
+              properties:
+                id: { $ref: '#/components/schemas/Id' }
+                email: { type: string }
+        at: { type: string, format: date-time }
+    PaymentTopUpDetail:
+      type: object
+      required:
+        [top_up, recheck_eligible, status_events, payment_conflicts, invoice, refunds, ledger_entries]
+      properties:
+        top_up:
+          allOf:
+            - $ref: '#/components/schemas/PaymentTopUp'
+            - type: object
+              required: [expires_at, refunded_at, exception_reviewed_at, late_payment]
+              properties:
+                driver:
+                  allOf:
+                    - $ref: '#/components/schemas/BillingDriver'
+                    - type: object
+                      required: [email]
+                      properties:
+                        email: { type: string }
+                expires_at: { type: string, format: date-time }
+                refunded_at: { type: [string, 'null'], format: date-time }
+                exception_reviewed_at: { type: [string, 'null'], format: date-time }
+                late_payment:
+                  oneOf:
+                    - type: 'null'
+                    - type: object
+                      required: [gateway_transaction_no, amount_vnd, paid_at, refunded_at]
+                      properties:
+                        gateway_transaction_no: { type: string }
+                        amount_vnd: { type: integer, minimum: 0 }
+                        paid_at: { type: string, format: date-time }
+                        refunded_at: { type: [string, 'null'], format: date-time }
+        recheck_eligible:
+          type: boolean
+          description: BE trả lời nút "Kiểm tra lại" có được bấm không (cùng điều kiện với `recheck`)
+        status_events:
+          type: array
+          items: { $ref: '#/components/schemas/PaymentStatusEvent' }
+        payment_conflicts:
+          type: array
+          items:
+            type: object
+            required:
+              [id, gateway_transaction_no, amount_vnd, paid_at, source, reason, created_at, reviewed_at, review_note]
+            properties:
+              id: { $ref: '#/components/schemas/Id' }
+              gateway_transaction_no: { type: string }
+              amount_vnd: { type: integer, minimum: 0 }
+              paid_at: { type: string, format: date-time }
+              source: { type: string, enum: [ipn, querydr, recheck] }
+              reason: { type: string, enum: [extra_payment, amount_differs] }
+              created_at: { type: string, format: date-time }
+              reviewed_at: { type: [string, 'null'], format: date-time }
+              review_note: { type: [string, 'null'] }
+        invoice:
+          oneOf:
+            - type: 'null'
+            - type: object
+              required:
+                [id, status, invoice_no, amount_vnd, vat_amount_vnd, vat_rate, issued_at, last_error_kind, last_error_message, created_at, adjustments]
+              properties:
+                id: { $ref: '#/components/schemas/Id' }
+                status: { type: string }
+                invoice_no: { type: [string, 'null'] }
+                amount_vnd: { type: integer }
+                vat_amount_vnd: { type: integer }
+                vat_rate: { type: integer }
+                issued_at: { type: [string, 'null'], format: date-time }
+                last_error_kind: { type: [string, 'null'] }
+                last_error_message: { type: [string, 'null'] }
+                created_at: { type: string, format: date-time }
+                adjustments:
+                  type: array
+                  items:
+                    type: object
+                    required: [id, refund_id, status, adjustment_no, amount_vnd, created_at]
+                    properties:
+                      id: { $ref: '#/components/schemas/Id' }
+                      refund_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
+                      status: { type: string }
+                      adjustment_no: { type: [integer, 'null'] }
+                      amount_vnd: { type: integer }
+                      created_at: { type: string, format: date-time }
+        refunds:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/PaymentRefund'
+              - type: object
+                required: [status_events]
+                properties:
+                  status_events:
+                    type: array
+                    items: { $ref: '#/components/schemas/PaymentStatusEvent' }
+        ledger_entries:
+          type: array
+          items: { $ref: '#/components/schemas/PaymentLedgerEntry' }
     BillingDriver:
       type: object
       required: [driver_id, full_name, phone_number]

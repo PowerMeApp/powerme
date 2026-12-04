@@ -454,6 +454,23 @@ describeDb('đóng tài khoản tài xế (T162, D6)', () => {
         },
       ]);
       expect(await num('SELECT count(*)::int FROM refunds WHERE top_up_id=$1', [old])).toBe(0);
+      // T233: refund do tài xế đóng tài khoản → payment_status_events nguồn system, actor NULL.
+      expect(
+        await q(
+          `SELECT ref_id::text AS ref, from_status, to_status, source::text AS source, actor_user_id
+           FROM payment_status_events WHERE kind = 'refund' AND ref_id = ANY($1::bigint[])
+           ORDER BY id`,
+          [result.refundIds],
+        ),
+      ).toEqual(
+        result.refundIds.map((ref) => ({
+          ref,
+          from_status: null,
+          to_status: 'requested',
+          source: 'system',
+          actor_user_id: null,
+        })),
+      );
       const acc = await accountRow(d);
       expect(acc).toMatchObject({ status: 'closed', balance: 0, closure_refunded_at: null });
       expect(acc['closed_at']).toBeInstanceOf(Date);

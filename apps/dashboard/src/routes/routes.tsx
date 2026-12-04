@@ -15,6 +15,8 @@ import { AdminSitePage } from '../pages/admin/AdminSitePage';
 import { AdminSitesPage } from '../pages/admin/AdminSitesPage';
 import { AdminSessionsPage } from '../pages/admin/AdminSessionsPage';
 import { BillingExceptionsPage } from '../pages/admin/BillingExceptionsPage';
+import { PaymentsPage } from '../pages/admin/PaymentsPage';
+import { PaymentTopUpPage } from '../pages/admin/PaymentTopUpPage';
 import { CustomerDetailPage } from '../pages/admin/CustomerDetailPage';
 import { CustomersPage } from '../pages/admin/CustomersPage';
 import { ChargePointModelsPage } from '../pages/admin/ChargePointModelsPage';
@@ -86,6 +88,8 @@ export const routes: RouteObject[] = [
       { path: 'staff', element: <StaffPage /> },
       { path: 'users', element: <Navigate to="/admin/staff" replace /> }, // 28 (old path)
       { path: 'charge-points', element: <DeviceRegistryPage /> }, // 29
+      // T226: the charge point page in Admin mode (any site).
+      { path: 'charge-points/:id', element: <ChargePointDetailPage scope="admin" /> },
       { path: 'sites', element: <AdminSitesPage /> }, // QA-25 Trạm sạc (nhóm "Trạm & trụ")
       { path: 'sites/:id', element: <AdminSitePage /> }, // T173 trang một trạm
       { path: 'charge-point-models', element: <ChargePointModelsPage /> }, // T173 Model trụ
@@ -98,6 +102,8 @@ export const routes: RouteObject[] = [
       { path: 'network', element: <NetworkMonitorPage /> }, // 31
       { path: 'billing', element: <BillingExceptionsPage /> }, // 32 (+ 33 sheets)
       { path: 'pricing', element: <AdminPricingPage /> }, // T210 Giá & khuyến mãi (biểu giá, khuyến mãi)
+      { path: 'payments', element: <PaymentsPage /> }, // T233 Giao dịch thanh toán
+      { path: 'payments/top-ups/:id', element: <PaymentTopUpPage /> }, // T233 chi tiết nạp tiền
       { path: 'revenue', element: <AdminRevenuePage /> }, // 35
       { path: '*', element: <Navigate to="/admin" replace /> },
     ],
