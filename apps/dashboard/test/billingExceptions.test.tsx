@@ -54,6 +54,18 @@ const DATA: BillingExceptions = {
     ],
   },
   payment_conflicts: { total: 0, items: [] },
+  closed_account_balances: {
+    total: 1,
+    items: [
+      {
+        review_id: '71',
+        balance_vnd: 120000,
+        closed_at: AT,
+        closed_by: { user_id: '1', full_name: 'PowerMe Admin', email: 'admin@powerme.test' },
+        driver,
+      },
+    ],
+  },
 };
 const refundRow = {
   kind: 'top_up' as const,
@@ -94,7 +106,7 @@ const QUEUE: RefundQueue = {
 };
 
 describe('Ngoại lệ thanh toán (màn 32 / 33)', () => {
-  it('shows five tabs with counts; late payments first; menu link', async () => {
+  it('shows six tabs with counts (T228: closed accounts); late payments first; menu link', async () => {
     fakeCsms({ [LIST]: { status: 200, body: DATA }, [REFUNDS]: { status: 200, body: QUEUE } });
     renderApp('/admin/billing', session(ADMIN));
     const late = within(await screen.findByRole('row', { name: 'Trả muộn lần nạp #11' }));
@@ -103,7 +115,7 @@ describe('Ngoại lệ thanh toán (màn 32 / 33)', () => {
     expect(late.getByText('VNP-LATE-1')).toBeInTheDocument();
     const tabs = within(screen.getByRole('group', { name: 'Danh sách' }));
     expect(tabs.getByRole('button', { name: /Trả muộn/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(tabs.getAllByLabelText('1 mục')).toHaveLength(3);
+    expect(tabs.getAllByLabelText('1 mục')).toHaveLength(4);
     expect(await tabs.findByLabelText('2 mục')).toBeInTheDocument();
     expect(late.getByRole('button', { name: 'Hoàn' })).toBeInTheDocument();
     expect(screen.getByText(/không cộng vào tín dụng sạc/)).toBeInTheDocument();
@@ -382,6 +394,48 @@ describe('Ngoại lệ thanh toán (màn 32 / 33)', () => {
     await screen.findByRole('row', { name: 'Hoàn tiền lần nạp #15' });
     expect(screen.queryByText('Chặn đóng tài khoản')).not.toBeInTheDocument();
     expect(screen.queryByText(/đang chặn tài xế đóng tài khoản/)).not.toBeInTheDocument();
+  });
+
+  it('T228 closed account with a balance: customer link; "Đã xử lý" needs a note, then POSTs the resolve route', async () => {
+    const seen = fakeCsms({
+      [LIST]: { status: 200, body: DATA },
+      [REFUNDS]: { status: 200, body: QUEUE },
+      'POST /api/admin/v1/billing/account-closures/71/resolve': {
+        status: 200,
+        body: {
+          review_id: '71',
+          resolved_at: AT,
+          resolved_by: '1',
+          resolution_note: 'Đã hoàn qua chuyển khoản',
+        },
+      },
+    });
+    const { user: u } = renderApp('/admin/billing?tab=closures', session(ADMIN));
+    const row = within(
+      await screen.findByRole('row', { name: 'Tài khoản đóng của Nguyễn Thị Lan' }),
+    );
+    expect(row.getByRole('link', { name: 'Nguyễn Thị Lan' })).toHaveAttribute(
+      'href',
+      '/admin/customers/42',
+    );
+    expect(row.getByText('120.000 ₫')).toBeInTheDocument();
+    expect(row.getByText('PowerMe Admin')).toBeInTheDocument();
+    await u.click(row.getByRole('button', { name: 'Đã xử lý' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await u.click(dialog.getByRole('button', { name: 'Đã xử lý' }));
+    expect(dialog.getByLabelText('Ghi chú xử lý (bắt buộc)')).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    expect(seen.some((r) => r.method === 'POST')).toBe(false);
+    await u.type(dialog.getByLabelText('Ghi chú xử lý (bắt buộc)'), 'Đã hoàn qua chuyển khoản');
+    await u.click(dialog.getByRole('button', { name: 'Đã xử lý' }));
+    expect(
+      await screen.findByText('Đã ghi nhận xử lý số dư của Nguyễn Thị Lan'),
+    ).toBeInTheDocument();
+    expect(seen.filter((r) => r.method === 'POST').map((r) => [r.path, r.body])).toEqual([
+      ['/api/admin/v1/billing/account-closures/71/resolve', { note: 'Đã hoàn qua chuyển khoản' }],
+    ]);
   });
 
   it('operator staff cannot open the screen', async () => {
