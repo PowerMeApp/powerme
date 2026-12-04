@@ -1,7 +1,7 @@
 /**
  * T210c "Bảng giá & khuyến mãi > Biểu giá" (Admin /admin/tariffs, Operator /operator/tariffs):
  * the board on top (Admin: which company default is in use; Operator: its site's price and the
- * company default it can fall back to) and the full-width list of named plans.
+ * company default it can fall back to) and the full-width price history.
  */
 import { Loader } from '@mantine/core';
 import { useState } from 'react';

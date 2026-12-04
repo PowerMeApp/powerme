@@ -1,4 +1,4 @@
-/** Screen 24: labels, pills and error text (FE-06, T210c named plans). */
+/** Screen 24: labels, pills and error text (FE-06, T210c price history). */
 import type {
   PersonRef,
   Promotion,
@@ -47,21 +47,26 @@ export function toLocalInput(iso: string) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-// ---- T210c: named tariff plans ----------------------------------------------------------------
+// ---- T210c: price history ----------------------------------------------------------------------
 
 export const PLAN_STATE: Record<TariffPlanState, [string, string]> = {
   in_use: ['Đang dùng', 'ok'],
   upcoming: ['Sắp áp dụng', 'gold'],
-  draft: ['Nháp', 'muted'],
   ended: ['Đã kết thúc', 'muted'],
+  replaced: ['Đã bị thay thế', 'muted'],
 };
+
+/** "#12": how a price is named in lists and links. */
+export const planCode = (p: Pick<TariffPlan, 'id'>) => `#${p.id}`;
+
+/** "Biểu giá #12". */
+export const planTitle = (p: Pick<TariffPlan, 'id'>) => `Biểu giá ${planCode(p)}`;
 
 /** dd/mm/yyyy from YYYY-MM-DD. */
 export const dayLabel = (ymd: string) => ymd.split('-').reverse().join('/');
 
-/** "01/12/2026 – nay", "từ 05/12/2026", "—" for a draft. */
+/** "01/12/2026 – 04/12/2026", "từ 05/12/2026". */
 export function effectiveText(p: Pick<TariffPlan, 'effective_from' | 'effective_to'>) {
-  if (!p.effective_from) return '—';
   return p.effective_to
     ? `${dayLabel(p.effective_from)} – ${dayLabel(p.effective_to)}`
     : `từ ${dayLabel(p.effective_from)}`;
@@ -89,22 +94,16 @@ export function localDate(offsetDays: number) {
 
 export function pricingError(err: unknown): string {
   switch ((err as Partial<ApiError> | undefined)?.code) {
-    case 'tariff_plan_name_taken':
-      return 'Tên biểu giá đã được dùng trong phạm vi này';
-    case 'tariff_plan_locked':
-      return 'Biểu giá đã được dùng để tính tiền nên không sửa được khung giờ. Hãy nhân bản thành biểu giá mới';
-    case 'tariff_plan_in_use':
-      return 'Biểu giá đã được dùng để tính tiền nên không xoá được';
     case 'no_default_tariff':
       return 'Công ty chưa có giá chung vào ngày đó, trạm chưa thể dùng giá chung';
     case 'forbidden':
-      return 'Bạn không có quyền thay đổi mục này';
+      return 'Bạn không có quyền tạo giá này';
     case 'tariff_gap_or_overlap':
       return 'Các khung giờ phải phủ kín 00:00–24:00 và không chồng nhau';
     case 'effective_from_in_past':
       return 'Ngày áp dụng không được ở quá khứ';
     case 'schedule_in_use':
-      return 'Biểu giá bắt đầu hôm nay đã có phiên sạc dùng, hãy chọn từ ngày mai';
+      return 'Biểu giá bắt đầu ngày đó đã có phiên sạc dùng nên không thay được, hãy chọn ngày khác';
     case 'promotion_code_taken':
       return 'Mã khuyến mãi đã được dùng';
     case 'promotion_expired':

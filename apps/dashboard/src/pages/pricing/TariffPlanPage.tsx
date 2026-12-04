@@ -1,11 +1,12 @@
 /**
- * T210c one tariff plan (/admin/tariffs/:id, /operator/tariffs/:id): general information (scope,
- * state, dates, who created / changed it), its bands, every time it was put in use, and the same
- * actions as its list row (edit, put in use, copy, delete), each explained when not allowed.
+ * T210c one price of the history (/admin/tariffs/:id, /operator/tariffs/:id): general information
+ * (scope, state, dates, who created it and when) and its bands. Read-only — prices are never
+ * edited, deleted or reused; a replaced one links to the price that replaced it. "Xuất PDF" prints
+ * it on one A4 sheet (browser print dialog).
  */
-import { Button, Card, Group, Loader, SimpleGrid, Table, Text, Title } from '@mantine/core';
-import { useState } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router';
+import { Button, Card, Loader, SimpleGrid, Title } from '@mantine/core';
+import { IconFileTypePdf } from '@tabler/icons-react';
+import { Link, useParams } from 'react-router';
 import { useTariffPlanQuery } from '../../core/api/api';
 import { when } from '../../core/format/time';
 import {
@@ -13,46 +14,29 @@ import {
   effectiveText,
   personName,
   PLAN_STATE,
+  planCode,
   planScope,
+  planTitle,
   priceRange,
   pricingError,
 } from '../../features/pricing/format';
-import {
-  ActivatePlanDialog,
-  activateLabel,
-  DeletePlanDialog,
-} from '../../features/pricing/PlanDialogs';
 import { ScheduleTable } from '../../features/pricing/ScheduleTable';
-import { TariffPlanDialog, type PlanDialogMode } from '../../features/pricing/TariffPlanDialog';
-import { planActions } from '../../features/pricing/TariffPlanList';
+import { TariffPrintSheet } from '../../features/pricing/TariffPrintSheet';
 import { usePricingScope, type PricingRole } from '../../features/pricing/usePricingScope';
-import { DataTable } from '../../ui/DataTable';
-import { Notice, type Note } from '../../ui/Notice';
+import { Notice } from '../../ui/Notice';
 import { PageHeader, Section } from '../../ui/PageHeader';
+import { usePrintPdf } from '../../ui/print';
 import { StatusBadge } from '../../ui/StatusBadge';
-
-type Dialog = { kind: 'form'; mode: PlanDialogMode } | { kind: 'activate' } | { kind: 'delete' };
 
 export function TariffPlanPage({ role }: { role: PricingRole }) {
   const { id = '' } = useParams();
-  // A new id (copy, link) starts a fresh page: dialogs and notes do not carry over.
-  return <PlanPage key={id} id={id} role={role} />;
-}
-
-function PlanPage({ id, role }: { id: string; role: PricingRole }) {
-  const navigate = useNavigate();
-  const location = useLocation();
   const scope = usePricingScope(role);
   const ready = !scope.loading && !scope.missing;
   const { data: plan, error } = useTariffPlanQuery(
     { id, ...(scope.operatorId ? { operatorId: scope.operatorId } : {}) },
     { skip: !ready },
   );
-  const [note, setNote] = useState<Note>(null);
-  // A copy saved with "Lưu và áp dụng…" lands here with its "put in use" dialog open.
-  const [dialog, setDialog] = useState<Dialog | null>(() =>
-    (location.state as { activate?: boolean } | null)?.activate ? { kind: 'activate' } : null,
-  );
+  const pdf = usePrintPdf();
   const crumbs = [
     { label: 'Bảng giá & khuyến mãi' },
     { label: 'Biểu giá', to: `${scope.base}/tariffs` },
@@ -68,91 +52,56 @@ function PlanPage({ id, role }: { id: string; role: PricingRole }) {
   if (!plan) return <Loader size="sm" aria-label="Đang tải…" />;
 
   const [label, tone] = PLAN_STATE[plan.state];
-  const can = planActions(plan);
-  const done = (text: string) => {
-    setDialog(null);
-    setNote({ tone: 'ok', text });
-  };
-  const open = (d: Dialog) => {
-    setNote(null);
-    setDialog(d);
-  };
+  const replaced = plan.state === 'replaced';
   const info: [string, string][] = [
+    ['Mã', planCode(plan)],
     ['Phạm vi', planScope(plan)],
-    ['Hiệu lực', effectiveText(plan)],
+    [
+      'Hiệu lực',
+      replaced
+        ? `từ ${dayLabel(plan.effective_from)} (không áp dụng)`
+        : `${effectiveText(plan)} · từ 00:00 giờ Việt Nam`,
+    ],
     ['Số khung giờ', String(plan.band_count)],
     ['Giá', priceRange(plan)],
     ['Người tạo', `${personName(plan.created_by)} · ${when(plan.created_at)}`],
-    ['Sửa lần cuối', `${personName(plan.updated_by)} · ${when(plan.updated_at)}`],
   ];
-  // Why an action is missing, so the page never just hides it silently.
-  const reasons = [
-    !plan.can_edit &&
-      (plan.scope === 'default'
-        ? 'Biểu giá chung do quản trị viên đặt, trạm chỉ xem (có thể nhân bản thành giá riêng).'
-        : 'Bạn không sửa được biểu giá này.'),
-    plan.can_edit &&
-      plan.locked &&
-      'Biểu giá đã được dùng để tính tiền: chỉ đổi được tên, không đổi khung giờ và không xoá.',
-  ].filter((r): r is string => !!r);
 
   return (
     <>
       <PageHeader
-        crumbs={[...crumbs, { label: plan.name }]}
-        title={plan.name}
+        crumbs={[...crumbs, { label: planCode(plan) }]}
+        title={planTitle(plan)}
+        subtitle={`${planScope(plan)} · từ ${dayLabel(plan.effective_from)}`}
         badges={<StatusBadge tone={tone}>{label}</StatusBadge>}
         actions={
-          <Group gap="xs">
-            {can.edit && (
-              <Button
-                type="button"
-                variant="light"
-                onClick={() => open({ kind: 'form', mode: { kind: 'edit', plan } })}
-              >
-                Sửa
-              </Button>
-            )}
-            {can.activate && (
-              <Button type="button" onClick={() => open({ kind: 'activate' })}>
-                {activateLabel(plan)}
-              </Button>
-            )}
-            <Button
-              type="button"
-              variant="default"
-              onClick={() =>
-                open({
-                  kind: 'form',
-                  mode: {
-                    kind: 'create',
-                    from: plan,
-                    siteId: role === 'admin' ? plan.site_id : null,
-                  },
-                })
-              }
-            >
-              Nhân bản
-            </Button>
-            {can.remove && (
-              <Button
-                type="button"
-                variant="light"
-                color="danger"
-                onClick={() => open({ kind: 'delete' })}
-              >
-                Xoá
-              </Button>
-            )}
-          </Group>
+          <Button
+            type="button"
+            variant="default"
+            leftSection={<IconFileTypePdf size={16} aria-hidden="true" />}
+            onClick={() => pdf.print(`bieu-gia-${plan.id}_${plan.effective_from}`)}
+          >
+            Xuất PDF
+          </Button>
         }
       />
-      {note && <Notice tone={note.tone}>{note.text}</Notice>}
-      {reasons.map((r) => (
-        <Notice key={r} tone="info">
-          {r}
+      {replaced && (
+        <Notice tone="info">
+          Biểu giá này bị thay trước ngày bắt đầu nên chưa từng được dùng để tính tiền
+          {plan.replaced_at ? ` (lúc ${when(plan.replaced_at)})` : ''}:{' '}
+          {plan.replaced_by ? (
+            <>
+              biểu giá{' '}
+              <Link to={`${scope.base}/tariffs/${plan.replaced_by}`} className="cell-title">
+                #{plan.replaced_by}
+              </Link>{' '}
+              bắt đầu cùng ngày.
+            </>
+          ) : (
+            'trạm chuyển về giá chung từ ngày đó.'
+          )}
         </Notice>
-      ))}
+      )}
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="md">
         <Card component="section" className="tile" aria-label="Thông tin biểu giá">
           <Title order={2} className="tile-title">
@@ -175,60 +124,11 @@ function PlanPage({ id, role }: { id: string; role: PricingRole }) {
           />
         </Section>
       </SimpleGrid>
-      <Section label="Các lần áp dụng">
-        {plan.ranges.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            Chưa áp dụng lần nào (nháp). Bấm "{activateLabel(plan)}" để chọn ngày bắt đầu.
-          </Text>
-        ) : (
-          <DataTable label="Các lần áp dụng" minWidth={420} maxHeight="none">
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th scope="col">Từ ngày</Table.Th>
-                <Table.Th scope="col">Đến ngày</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {plan.ranges.map((r) => (
-                <Table.Tr key={r.effective_from}>
-                  <Table.Td>{dayLabel(r.effective_from)}</Table.Td>
-                  <Table.Td>{r.effective_to ? dayLabel(r.effective_to) : 'nay'}</Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </DataTable>
-        )}
-      </Section>
-      {dialog?.kind === 'form' && (
-        <TariffPlanDialog
-          scope={scope}
-          mode={dialog.mode}
-          onCancel={() => setDialog(null)}
-          onDone={(saved, apply, text) => {
-            if (saved.id !== plan.id) {
-              // A copy: go to the new plan (its "put in use" dialog opens there if asked).
-              setDialog(null);
-              return navigate(`${scope.base}/tariffs/${saved.id}`, { state: { activate: apply } });
-            }
-            if (apply) return setDialog({ kind: 'activate' });
-            done(text);
-          }}
-        />
-      )}
-      {dialog?.kind === 'activate' && (
-        <ActivatePlanDialog
-          scope={scope}
-          plan={plan}
-          onCancel={() => setDialog(null)}
-          onDone={done}
-        />
-      )}
-      {dialog?.kind === 'delete' && (
-        <DeletePlanDialog
-          scope={scope}
-          plan={plan}
-          onCancel={() => setDialog(null)}
-          onDone={() => navigate(`${scope.base}/tariffs`)}
+      {pdf.job && (
+        <TariffPrintSheet
+          job={pdf.job}
+          title={planTitle(plan)}
+          items={[{ heading: planTitle(plan), plan }]}
         />
       )}
     </>

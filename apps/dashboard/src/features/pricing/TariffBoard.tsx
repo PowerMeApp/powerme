@@ -4,27 +4,74 @@
  *   "Giá chung của công ty" (the default the Admin set, with its bands). A site with its own price
  *   can go back to the default from a date ("Dùng giá chung cho trạm").
  * - Admin: one line, which company default is in use and which one is queued.
+ * "Xuất PDF giá hiện tại" prints the price in force (with its bands) and the queued ones.
  * The team rule (04/12/2026): the Admin sets the general electricity price; an Operator sets its own
  * site's price (regional prices differ); a site without its own price uses the Admin's.
  */
 import { Button, Card, Group, SimpleGrid, Stack, Text, Title } from '@mantine/core';
-import { useState } from 'react';
+import { IconFileTypePdf } from '@tabler/icons-react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { TariffBoard as Board, TariffPlan } from '@powerme/shared';
 import { useTariffBoardQuery } from '../../core/api/api';
 import { Notice, type Note } from '../../ui/Notice';
+import { usePrintPdf } from '../../ui/print';
 import { StatusBadge } from '../../ui/StatusBadge';
-import { dayLabel, effectiveText, PLAN_STATE, priceRange, pricingError } from './format';
+import {
+  dayLabel,
+  effectiveText,
+  localDate,
+  PLAN_STATE,
+  planCode,
+  priceRange,
+  pricingError,
+} from './format';
 import { UseDefaultDialog } from './PlanDialogs';
 import { ScheduleTable } from './ScheduleTable';
+import { TariffPrintSheet, type PrintItem } from './TariffPrintSheet';
 import type { PricingScope } from './usePricingScope';
+
+function PdfButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
+  return (
+    <Button
+      type="button"
+      size="compact-sm"
+      variant="default"
+      leftSection={<IconFileTypePdf size={16} aria-hidden="true" />}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      Xuất PDF giá hiện tại
+    </Button>
+  );
+}
+
+/** What "Xuất PDF giá hiện tại" prints: the price in force with its bands, then the queued ones. */
+function printItems(board: Board, siteLabel: string | null): PrintItem[] {
+  const own = board.site?.current;
+  const current = own ?? board.default.current;
+  const items: PrintItem[] = [];
+  if (current)
+    items.push({
+      heading: siteLabel
+        ? `Giá đang áp dụng tại ${siteLabel} (${own ? 'giá riêng của trạm' : 'giá chung công ty'})`
+        : 'Giá chung đang áp dụng',
+      plan: current,
+    });
+  for (const p of board.site?.upcoming ?? [])
+    items.push({ heading: 'Giá riêng của trạm sắp áp dụng', plan: p });
+  if (!own)
+    for (const p of board.default.upcoming)
+      items.push({ heading: 'Giá chung sắp áp dụng', plan: p });
+  return items;
+}
 
 function PlanLine({ plan, base }: { plan: TariffPlan; base: string }) {
   const [label, tone] = PLAN_STATE[plan.state];
   return (
     <Group gap="xs" wrap="wrap">
       <Link to={`${base}/tariffs/${plan.id}`} className="cell-title">
-        {plan.name}
+        {planCode(plan)}
       </Link>
       <StatusBadge tone={tone}>{label}</StatusBadge>
       <Text size="sm" c="dimmed">
@@ -42,8 +89,10 @@ function Upcoming({ plans, base }: { plans: TariffPlan[]; base: string }) {
       {plans.map((p, i) => (
         <span key={p.id}>
           {i > 0 && ', '}
-          <Link to={`${base}/tariffs/${p.id}`}>{p.name}</Link>
-          {p.effective_from ? ` từ ${dayLabel(p.effective_from)}` : ''}
+          <Link to={`${base}/tariffs/${p.id}`} className="cell-title">
+            {planCode(p)}
+          </Link>
+          {` từ ${dayLabel(p.effective_from)}`}
         </span>
       ))}
     </Text>
@@ -56,18 +105,46 @@ export function TariffBoard({ scope, onNote }: { scope: PricingScope; onNote: (n
     ...(scope.ownSite ? { siteId: scope.ownSite.id } : {}),
   });
   const [confirm, setConfirm] = useState(false);
+  const pdf = usePrintPdf();
   if (error && !data) return <Notice tone="error">{pricingError(error)}</Notice>;
   if (!data) return null;
-  if (scope.role === 'admin') return <AdminSummary board={data} base={scope.base} />;
+  const siteLabel = scope.ownSite?.label ?? null;
+  const items = printItems(data, siteLabel);
+  const sheet = pdf.job && (
+    <TariffPrintSheet
+      job={pdf.job}
+      title={siteLabel ? `Giá hiện tại · ${siteLabel}` : 'Giá chung hiện tại'}
+      items={items}
+    />
+  );
+  const exportPdf = () =>
+    pdf.print(
+      `bang-gia-hien-tai_${scope.ownSite ? scope.ownSite.label.split(' · ')[0] : 'gia-chung'}_${localDate(0)}`,
+    );
+  if (scope.role === 'admin')
+    return (
+      <>
+        <AdminSummary
+          board={data}
+          base={scope.base}
+          pdf={<PdfButton disabled={!items.length} onClick={exportPdf} />}
+        />
+        {sheet}
+      </>
+    );
   const site = data.site;
   const ownSite = scope.ownSite!;
   return (
     <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="md">
+      {sheet}
       <Card component="section" className="tile" aria-label="Giá đang áp dụng tại trạm">
         <Stack gap="xs">
-          <Title order={2} className="tile-title">
-            Giá đang áp dụng tại trạm
-          </Title>
+          <Group justify="space-between" gap="xs">
+            <Title order={2} className="tile-title">
+              Giá đang áp dụng tại trạm
+            </Title>
+            <PdfButton disabled={!items.length} onClick={exportPdf} />
+          </Group>
           <Text size="sm" c="dimmed">
             {ownSite.label}
           </Text>
@@ -78,7 +155,11 @@ export function TariffBoard({ scope, onNote }: { scope: PricingScope; onNote: (n
             </>
           ) : data.default.current ? (
             <Text size="sm">
-              Trạm chưa có giá riêng nên <b>đang dùng giá chung</b> "{data.default.current.name}".
+              Trạm chưa có giá riêng nên <b>đang dùng giá chung</b>{' '}
+              <Link to={`${scope.base}/tariffs/${data.default.current.id}`} className="cell-title">
+                {planCode(data.default.current)}
+              </Link>
+              .
             </Text>
           ) : (
             <Notice tone="warn" role="note">
@@ -143,22 +224,25 @@ export function TariffBoard({ scope, onNote }: { scope: PricingScope; onNote: (n
   );
 }
 
-function AdminSummary({ board, base }: { board: Board; base: string }) {
+function AdminSummary({ board, base, pdf }: { board: Board; base: string; pdf: ReactNode }) {
   const { current, upcoming } = board.default;
   return (
     <Card component="section" className="tile" aria-label="Giá chung đang dùng">
       <Stack gap={4}>
         {current ? (
-          <Group gap="xs">
-            <Text size="sm" fw={600}>
-              Giá chung đang dùng:
-            </Text>
-            <PlanLine plan={current} base={base} />
+          <Group gap="xs" justify="space-between">
+            <Group gap="xs">
+              <Text size="sm" fw={600}>
+                Giá chung đang dùng:
+              </Text>
+              <PlanLine plan={current} base={base} />
+            </Group>
+            {pdf}
           </Group>
         ) : (
           <Notice tone="warn" role="note">
-            Công ty chưa có giá chung đang dùng: trạm không có giá riêng chưa sạc được. Tạo một biểu
-            giá chung rồi bấm "Đặt làm giá chung".
+            Công ty chưa có giá chung đang dùng: trạm không có giá riêng chưa sạc được. Bấm "Tạo
+            biểu giá" và chọn phạm vi "Giá chung công ty".
           </Notice>
         )}
         <Upcoming plans={upcoming} base={base} />

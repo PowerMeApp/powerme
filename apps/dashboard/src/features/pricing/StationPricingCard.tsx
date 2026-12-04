@@ -13,7 +13,14 @@ import { when } from '../../core/format/time';
 import { Notice } from '../../ui/Notice';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { useSoleOperator } from '../operators/useSoleOperator';
-import { dayLabel, discountText, effectiveText, pricingError, promotionStatus } from './format';
+import {
+  dayLabel,
+  discountText,
+  effectiveText,
+  planCode,
+  pricingError,
+  promotionStatus,
+} from './format';
 import { ScheduleTable } from './ScheduleTable';
 
 export function StationPricingCard({
@@ -61,7 +68,7 @@ export function StationPricingCard({
             <Group gap="xs" wrap="wrap">
               <Text size="sm">Giá đang áp dụng:</Text>
               <Link to={`${base}/tariffs/${plan.id}`} className="cell-title">
-                {plan.name}
+                {planCode(plan)}
               </Link>
               <StatusBadge tone={own ? 'ok' : 'muted'}>
                 {own ? 'Giá riêng của trạm' : 'Giá chung công ty'}
@@ -73,8 +80,11 @@ export function StationPricingCard({
             <ScheduleTable periods={plan.periods} label="Khung giờ giá của trạm" highlightNow />
             {next && (
               <Text size="sm">
-                Sắp áp dụng: <Link to={`${base}/tariffs/${next.id}`}>{next.name}</Link>
-                {next.effective_from ? ` từ ${dayLabel(next.effective_from)}` : ''}
+                Sắp áp dụng:{' '}
+                <Link to={`${base}/tariffs/${next.id}`} className="cell-title">
+                  {planCode(next)}
+                </Link>{' '}
+                từ {dayLabel(next.effective_from)}
               </Text>
             )}
           </>

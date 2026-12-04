@@ -80,7 +80,8 @@ function checkCoverage(v: PeriodsValue, ctx: z.RefinementCtx) {
  */
 export const tariffPlanSchema = z
   .object({
-    name: z.string().trim().min(1, 'Nhập tên biểu giá').max(80, 'Tên tối đa 80 ký tự'),
+    /** Earliest day depends on the scope (site: tomorrow, default: today); checked in the sheet. */
+    effective_from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Chọn ngày áp dụng'),
     periods: periodsSchema,
   })
   .superRefine(checkCoverage);

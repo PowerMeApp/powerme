@@ -117,7 +117,6 @@ import type {
   TariffPlanCreate,
   TariffPlanDetail,
   TariffPlanPage,
-  TariffPlanPatch,
   TariffPlanQuery,
   TransactionPage,
   TransactionQuery,
@@ -533,7 +532,7 @@ export const api = createApi({
       }),
       invalidatesTags: ['ChargePoint', 'ConnectorHistory'],
     }),
-    // T210c "Bảng giá & khuyến mãi": named tariff plans and promotions. `operatorId` set = the
+    // T210c "Bảng giá & khuyến mãi": price history (create only) and promotions. `operatorId` set = the
     // Admin route of that Operator (company default + every site); absent = the Operator account's
     // own route (its site, and the default read-only).
     tariffPlans: b.query<TariffPlanPage, TariffPlanQuery & { operatorId?: string }>({
@@ -559,35 +558,6 @@ export const api = createApi({
         url: `${pricingBase(operatorId)}/tariff-plans`,
         method: 'POST',
         body,
-      }),
-      invalidatesTags: ['Tariff'],
-    }),
-    updateTariffPlan: b.mutation<
-      TariffPlanDetail,
-      TariffPlanPatch & { operatorId?: string; id: string }
-    >({
-      query: ({ operatorId, id, ...body }) => ({
-        url: `${pricingBase(operatorId)}/tariff-plans/${id}`,
-        method: 'PATCH',
-        body,
-      }),
-      invalidatesTags: ['Tariff'],
-    }),
-    deleteTariffPlan: b.mutation<null, { operatorId?: string; id: string }>({
-      query: ({ operatorId, id }) => ({
-        url: `${pricingBase(operatorId)}/tariff-plans/${id}`,
-        method: 'DELETE',
-      }),
-      invalidatesTags: ['Tariff'],
-    }),
-    activateTariffPlan: b.mutation<
-      TariffPlanDetail,
-      { operatorId?: string; id: string; effective_from: string }
-    >({
-      query: ({ operatorId, id, effective_from }) => ({
-        url: `${pricingBase(operatorId)}/tariff-plans/${id}/activate`,
-        method: 'POST',
-        body: { effective_from },
       }),
       invalidatesTags: ['Tariff'],
     }),
@@ -1280,12 +1250,8 @@ export const {
   useSetConnectorOperationMutation,
   useTariffPlansQuery,
   useTariffPlanQuery,
-  useLazyTariffPlanQuery,
   useTariffBoardQuery,
   useCreateTariffPlanMutation,
-  useUpdateTariffPlanMutation,
-  useDeleteTariffPlanMutation,
-  useActivateTariffPlanMutation,
   useUseDefaultTariffMutation,
   usePromotionsQuery,
   useCreatePromotionMutation,

@@ -1,10 +1,11 @@
 /**
  * T210c "Bảng giá & khuyến mãi > Biểu giá" against a fake CSMS: the menu group and old links, the
- * full-width list of named plans (filters in the query, row → plan page), create / put in use /
- * delete, the Operator's board (company default, "Dùng giá chung cho trạm"), and the price tile on
- * the station page.
+ * full-width price history (#id link → detail page, filters in the query, no edit / delete / copy),
+ * creating a price from a date (confirm; the same-day upcoming one is named as replaced), the
+ * Operator's board (company default, "Dùng giá chung cho trạm"), "Xuất PDF" on the board and the
+ * detail page, and the price tile on the station page.
  */
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import type { TariffBoard, TariffPlanDetail } from '@powerme/shared';
 import { ADMIN, currentPath, fakeCsms, renderApp, session, STAFF } from './render';
 
@@ -20,9 +21,15 @@ const PERIODS = [
   { band: 'normal', time_start: '20:00', time_end: '24:00', price_per_kwh_vnd: 3800 },
 ] as const;
 const admin = { id: '1', full_name: 'PowerMe Admin' };
+/** YYYY-MM-DD `offset` days from today (browser calendar). */
+const day = (offset: number) => {
+  const d = new Date(Date.now() + offset * 86_400_000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+const dmy = (ymd: string) => ymd.split('-').reverse().join('/');
 const plan = (id: string, over: Partial<TariffPlanDetail> = {}): TariffPlanDetail => ({
   id,
-  name: `Giá ${id}`,
   scope: 'default',
   site_id: null,
   site_name: null,
@@ -34,26 +41,21 @@ const plan = (id: string, over: Partial<TariffPlanDetail> = {}): TariffPlanDetai
   min_price_vnd: 2800,
   max_price_vnd: 5500,
   created_by: admin,
-  updated_by: admin,
   created_at: '2026-12-01T01:00:00.000Z',
-  updated_at: '2026-12-01T01:00:00.000Z',
-  can_edit: true,
-  locked: true,
+  replaced_at: null,
+  replaced_by: null,
   periods: PERIODS.map((p) => ({ ...p })),
-  ranges: [{ effective_from: '2026-12-01', effective_to: null }],
   ...over,
 });
-const IN_USE = plan('1', { name: 'Giá điện chung 2026' });
-const DRAFT = plan('2', {
-  name: 'Giá điện chung 2027',
-  state: 'draft',
-  effective_from: null,
-  locked: false,
-  ranges: [],
-  created_by: null,
+const IN_USE = plan('1');
+const UPCOMING = plan('2', { state: 'upcoming', effective_from: day(1), created_by: null });
+const REPLACED = plan('3', {
+  state: 'replaced',
+  effective_from: day(1),
+  replaced_at: '2026-12-04T03:00:00.000Z',
+  replaced_by: '2',
 });
-const SITE_PLAN = plan('3', {
-  name: 'Giá trạm Q1',
+const SITE_PLAN = plan('4', {
   scope: 'site',
   site_id: '5',
   site_code: 'HCM-Q1',
@@ -61,6 +63,8 @@ const SITE_PLAN = plan('3', {
   min_price_vnd: 3000,
   max_price_vnd: 6000,
 });
+/** A list / board item: no bands. */
+const summary = ({ periods: _periods, ...rest }: TariffPlanDetail) => rest;
 const page = (items: TariffPlanDetail[]) => ({
   status: 200,
   body: { items, total: items.length, page: 1, page_size: 20 },
@@ -69,7 +73,7 @@ const board = (over: Partial<TariffBoard> = {}): { status: number; body: TariffB
   status: 200,
   body: {
     site: null,
-    default: { current: IN_USE, upcoming: [DRAFT] },
+    default: { current: IN_USE, upcoming: [UPCOMING] },
     source: null,
     ...over,
   },
@@ -85,34 +89,16 @@ const ADMIN_BASE = {
     },
   },
   'GET /api/admin/v1/sites': { status: 200, body: { items: [] } },
-  [PLANS]: page([IN_USE, DRAFT]),
+  [PLANS]: page([UPCOMING, REPLACED, IN_USE]),
   [BOARD]: board(),
   [`GET ${A}/tariff-plans/1`]: { status: 200, body: IN_USE },
-  [`GET ${A}/tariff-plans/2`]: { status: 200, body: DRAFT },
+  [`GET ${A}/tariff-plans/3`]: { status: 200, body: REPLACED },
 };
 /** Query of the last plan list request on `route`. */
 const lastQuery = (seen: ReturnType<typeof fakeCsms>, route = PLANS) =>
   Object.fromEntries(
     new URLSearchParams(seen.filter((r) => `${r.method} ${r.path}` === route).at(-1)?.search),
   );
-/** Opens the row's "⋯" menu and returns its item names; Escape closes it again. */
-async function menuItems(user: ReturnType<typeof renderApp>['user'], name: string) {
-  await user.click(screen.getByRole('button', { name: `Thao tác cho ${name}` }));
-  const items = (await screen.findAllByRole('menuitem')).map((i) => i.textContent);
-  await user.keyboard('{Escape}');
-  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
-  return items;
-}
-/** Opens the row's "⋯" menu and picks `item`. */
-async function pick(user: ReturnType<typeof renderApp>['user'], name: string, item: string) {
-  await user.click(screen.getByRole('button', { name: `Thao tác cho ${name}` }));
-  await user.click(await screen.findByRole('menuitem', { name: item }));
-}
-const tomorrow = () => {
-  const d = new Date(Date.now() + 86_400_000);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-};
 
 describe('Bảng giá & khuyến mãi > Biểu giá (Admin)', () => {
   it('menu group with two pages; old /pricing links go to the new pages', async () => {
@@ -133,60 +119,50 @@ describe('Bảng giá & khuyến mãi > Biểu giá (Admin)', () => {
     await waitFor(() => expect(currentPath()).toBe('/admin/promotions'));
   });
 
-  it('lists plans with general fields only; the default in use is summarised on top', async () => {
+  it('the history: #id links, general fields, no actions; the default in use on top', async () => {
     const seen = fakeCsms(ADMIN_BASE);
-    const { user } = renderApp('/admin/tariffs', session(ADMIN));
+    renderApp('/admin/tariffs', session(ADMIN));
     const table = within(await screen.findByRole('table', { name: 'Danh sách biểu giá' }));
     expect(table.getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
-      'Tên biểu giá',
+      'Mã',
       'Phạm vi',
       'Trạng thái',
       'Hiệu lực',
       'Khung giờ',
       'Giá',
       'Người tạo',
-      'Cập nhật',
-      'Thao tác',
+      'Tạo lúc',
     ]);
-    const used = within(table.getByRole('row', { name: 'Biểu giá Giá điện chung 2026' }));
+    const used = within(table.getByRole('row', { name: 'Biểu giá #1' }));
+    expect(used.getByRole('link', { name: '#1' })).toHaveAttribute('href', '/admin/tariffs/1');
     expect(used.getByText('Đang dùng')).toBeVisible();
     expect(used.getByText('từ 01/12/2026')).toBeVisible();
     expect(used.getByText('2.800 – 5.500 ₫/kWh')).toBeVisible();
     expect(used.getByText('PowerMe Admin')).toBeVisible();
-    // Actions sit in one "⋯" menu. In use and billed: edit (name only) and copy only.
-    expect(used.queryByRole('button', { name: /^(Sửa|Xoá|Nhân bản)$/ })).toBeNull();
-    expect(await menuItems(user, 'Giá điện chung 2026')).toEqual(['Sửa', 'Nhân bản']);
-    const draft = within(table.getByRole('row', { name: 'Biểu giá Giá điện chung 2027' }));
-    expect(draft.getByText('Nháp')).toBeVisible();
-    expect(draft.getByText('Không rõ')).toBeVisible();
-    expect(await menuItems(user, 'Giá điện chung 2027')).toEqual([
-      'Sửa',
-      'Đặt làm giá chung',
-      'Nhân bản',
-      'Xoá',
-    ]);
-    // No bands in the list.
-    expect(table.queryByText('Cao điểm')).toBeNull();
+    const replaced = within(table.getByRole('row', { name: 'Biểu giá #3' }));
+    expect(replaced.getByText('Đã bị thay thế')).toBeVisible();
+    expect(replaced.getByText(`từ ${dmy(day(1))} (không áp dụng)`)).toBeVisible();
+    expect(
+      within(table.getByRole('row', { name: 'Biểu giá #2' })).getByText('Không rõ'),
+    ).toBeVisible();
+    // A log: nothing to edit, delete, copy or re-apply.
+    expect(table.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('searchbox')).toBeNull();
     const summary = within(screen.getByRole('region', { name: 'Giá chung đang dùng' }));
-    expect(summary.getByRole('link', { name: 'Giá điện chung 2026' })).toHaveAttribute(
-      'href',
-      '/admin/tariffs/1',
-    );
-    // The Admin's own plans (company default) are the default view.
+    expect(summary.getByRole('link', { name: '#1' })).toHaveAttribute('href', '/admin/tariffs/1');
     expect(lastQuery(seen)).toEqual({ scope: 'default', page: '1', page_size: '20' });
   });
 
   it('filters run on the server from the URL; "Xóa lọc" goes back to the default view', async () => {
     const seen = fakeCsms(ADMIN_BASE);
     const { user } = renderApp(
-      '/admin/tariffs?scope=site:7&state=upcoming&from=2026-12-01&to=2026-12-31&q=Q1',
+      '/admin/tariffs?scope=site:7&state=upcoming&from=2026-12-01&to=2026-12-31',
       session(ADMIN),
     );
     await screen.findByRole('table', { name: 'Danh sách biểu giá' });
     expect(lastQuery(seen)).toEqual({
       scope: 'site',
       site_id: '7',
-      q: 'Q1',
       state: 'upcoming',
       from: '2026-12-01',
       to: '2026-12-31',
@@ -197,47 +173,86 @@ describe('Bảng giá & khuyến mãi > Biểu giá (Admin)', () => {
     await waitFor(() =>
       expect(lastQuery(seen)).toEqual({ scope: 'default', page: '1', page_size: '20' }),
     );
-    await user.selectOptions(screen.getByLabelText('Trạng thái'), 'draft');
-    await waitFor(() => expect(lastQuery(seen).state).toBe('draft'));
+    await user.selectOptions(screen.getByLabelText('Trạng thái'), 'replaced');
+    await waitFor(() => expect(lastQuery(seen).state).toBe('replaced'));
   });
 
-  it('a row opens the plan page: information, bands, times applied, why it is locked', async () => {
+  it('the #id opens the detail page: information and bands, read-only', async () => {
     fakeCsms(ADMIN_BASE);
     const { user } = renderApp('/admin/tariffs', session(ADMIN));
-    await user.click(await screen.findByRole('row', { name: 'Biểu giá Giá điện chung 2026' }));
+    const row = within(await screen.findByRole('row', { name: 'Biểu giá #1' }));
+    await user.click(row.getByRole('link', { name: '#1' }));
     expect(currentPath()).toBe('/admin/tariffs/1');
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'Giá điện chung 2026' }),
-    ).toBeVisible();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Biểu giá #1' })).toBeVisible();
     const info = within(screen.getByRole('region', { name: 'Thông tin biểu giá' }));
     expect(info.getByText('Giá chung công ty')).toBeVisible();
-    // Created and last changed by the same Admin.
-    expect(info.getAllByText(/PowerMe Admin ·/, { selector: 'dd' })).toHaveLength(2);
+    expect(info.getByText(/PowerMe Admin ·/)).toBeVisible();
+    expect(info.getByText('từ 01/12/2026 · từ 00:00 giờ Việt Nam')).toBeVisible();
     const bands = within(screen.getByRole('table', { name: 'Khung giờ của biểu giá' }));
     expect(bands.getByText('5.500 ₫/kWh')).toBeVisible();
-    expect(screen.getByRole('table', { name: 'Các lần áp dụng' })).toHaveTextContent('nay');
-    expect(screen.getByText(/chỉ đổi được tên/)).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Xoá' })).toBeNull();
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).not.toEqual(
+      expect.arrayContaining(['Sửa', 'Xoá', 'Nhân bản']),
+    );
   });
 
-  it('creates a draft (company default) with a name and its bands', async () => {
+  it('a replaced price links to the one that replaced it', async () => {
+    fakeCsms(ADMIN_BASE);
+    renderApp('/admin/tariffs/3', session(ADMIN));
+    expect(await screen.findByText(/bị thay trước ngày bắt đầu/)).toBeVisible();
+    expect(screen.getByRole('link', { name: '#2' })).toHaveAttribute('href', '/admin/tariffs/2');
+  });
+
+  it('"Xuất PDF" on the detail page prints that price on its own sheet', async () => {
+    const print = vi.fn();
+    vi.stubGlobal('print', print);
+    fakeCsms(ADMIN_BASE);
+    const { user } = renderApp('/admin/tariffs/1', session(ADMIN));
+    await user.click(await screen.findByRole('button', { name: 'Xuất PDF' }));
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+    const sheet = within(screen.getByTestId('tariff-print-sheet'));
+    expect(sheet.getByRole('heading', { level: 1 })).toHaveTextContent('PowerMe — Biểu giá #1');
+    expect(sheet.getByText('Cao điểm')).toBeInTheDocument();
+    expect(sheet.getByText('5.500 ₫')).toBeInTheDocument();
+    expect(document.title).toBe('bieu-gia-1_2026-12-01');
+    act(() => {
+      window.dispatchEvent(new Event('afterprint'));
+    });
+    expect(screen.queryByTestId('tariff-print-sheet')).toBeNull();
+    expect(document.title).not.toBe('bieu-gia-1_2026-12-01');
+    vi.unstubAllGlobals();
+  });
+
+  it('creates a company default price from a date after confirming', async () => {
     const seen = fakeCsms({
       ...ADMIN_BASE,
-      [`POST ${A}/tariff-plans`]: { status: 201, body: { ...DRAFT, name: 'Giá Tết' } },
+      [`POST ${A}/tariff-plans`]: {
+        status: 201,
+        body: plan('9', { state: 'upcoming', effective_from: day(2) }),
+      },
     });
     const { user } = renderApp('/admin/tariffs', session(ADMIN));
     await user.click(await screen.findByRole('button', { name: 'Tạo biểu giá' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Tạo biểu giá' }));
-    await user.click(dialog.getByRole('button', { name: 'Lưu nháp' }));
-    expect(await dialog.findByText('Nhập tên biểu giá')).toBeVisible();
-    await user.type(dialog.getByLabelText('Tên biểu giá'), 'Giá Tết');
+    expect(dialog.queryByLabelText(/Tên/)).toBeNull();
+    expect(dialog.getByLabelText('Áp dụng từ ngày')).toHaveValue(day(1));
+    // The upcoming default #2 starts tomorrow: choosing that day says it will be replaced.
+    expect(dialog.getByText(/#2 cũng bắt đầu ngày/)).toBeVisible();
+    const date = dialog.getByLabelText('Áp dụng từ ngày');
+    await user.clear(date);
+    await user.type(date, day(2));
+    expect(dialog.queryByText(/#2 cũng bắt đầu ngày/)).toBeNull();
     const price = dialog.getByLabelText('Giá khung 1 (₫/kWh)');
     await user.clear(price);
     await user.type(price, '3000');
-    await user.click(dialog.getByRole('button', { name: 'Lưu nháp' }));
-    expect(await screen.findByText('Đã tạo biểu giá nháp "Giá Tết"')).toBeVisible();
+    await user.click(dialog.getByRole('button', { name: 'Tạo biểu giá' }));
+    const confirm = within(await screen.findByRole('dialog', { name: 'Tạo biểu giá mới?' }));
+    expect(confirm.getByText(/không sửa hay xoá được/)).toBeVisible();
+    await user.click(confirm.getByRole('button', { name: 'Tạo và áp dụng' }));
+    expect(
+      await screen.findByText(`Đã tạo #9, áp dụng từ 00:00 ngày ${dmy(day(2))}`),
+    ).toBeVisible();
     expect(seen.find((r) => r.method === 'POST')!.body).toEqual({
-      name: 'Giá Tết',
+      effective_from: day(2),
       site_id: null,
       periods: [
         { band: 'normal', time_start: '00:00', time_end: '24:00', price_per_kwh_vnd: 3000 },
@@ -245,81 +260,39 @@ describe('Bảng giá & khuyến mãi > Biểu giá (Admin)', () => {
     });
   });
 
-  it('a name already used shows under the name field', async () => {
-    fakeCsms({
-      ...ADMIN_BASE,
-      [`POST ${A}/tariff-plans`]: {
-        status: 409,
-        body: { error: 'tariff_plan_name_taken', detail: 'tariff_plan_name_taken' },
-      },
-    });
+  it('a past date shows under the date field and sends nothing', async () => {
+    const seen = fakeCsms(ADMIN_BASE);
     const { user } = renderApp('/admin/tariffs', session(ADMIN));
     await user.click(await screen.findByRole('button', { name: 'Tạo biểu giá' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Tạo biểu giá' }));
-    await user.type(dialog.getByLabelText('Tên biểu giá'), 'Giá điện chung 2026');
-    await user.click(dialog.getByRole('button', { name: 'Lưu nháp' }));
-    expect(await dialog.findByText('Tên biểu giá đã được dùng trong phạm vi này')).toBeVisible();
-  });
-
-  it('"Đặt làm giá chung" asks for a start date (tomorrow by default), then applies', async () => {
-    const seen = fakeCsms({
-      ...ADMIN_BASE,
-      [`POST ${A}/tariff-plans/2/activate`]: {
-        status: 200,
-        body: { ...DRAFT, state: 'upcoming', effective_from: tomorrow() },
-      },
-    });
-    const { user } = renderApp('/admin/tariffs', session(ADMIN));
-    await screen.findByRole('row', { name: 'Biểu giá Giá điện chung 2027' });
-    await pick(user, 'Giá điện chung 2027', 'Đặt làm giá chung');
-    const dialog = within(
-      await screen.findByRole('dialog', { name: 'Đặt làm giá chung: Giá điện chung 2027' }),
-    );
-    expect(dialog.getByLabelText('Áp dụng từ ngày')).toHaveValue(tomorrow());
-    await user.click(dialog.getByRole('button', { name: 'Áp dụng' }));
-    expect(await screen.findByText(/áp dụng từ 00:00 ngày/)).toBeVisible();
-    const post = seen.find((r) => r.method === 'POST')!;
-    expect(post.path).toBe(`${A}/tariff-plans/2/activate`);
-    expect(post.body).toEqual({ effective_from: tomorrow() });
-  });
-
-  it('deletes a draft only after confirmation', async () => {
-    const seen = fakeCsms({
-      ...ADMIN_BASE,
-      // The CSMS answers 204 with no body; the fake can only send a body, so 200 + null.
-      [`DELETE ${A}/tariff-plans/2`]: { status: 200, body: null },
-    });
-    const { user } = renderApp('/admin/tariffs', session(ADMIN));
-    await screen.findByRole('row', { name: 'Biểu giá Giá điện chung 2027' });
-    await pick(user, 'Giá điện chung 2027', 'Xoá');
-    const dialog = within(
-      await screen.findByRole('dialog', { name: 'Xoá biểu giá "Giá điện chung 2027"?' }),
-    );
-    await user.click(dialog.getByRole('button', { name: 'Xoá biểu giá' }));
-    expect(await screen.findByText('Đã xoá biểu giá "Giá điện chung 2027"')).toBeVisible();
-    expect(seen.some((r) => r.method === 'DELETE' && r.path === `${A}/tariff-plans/2`)).toBe(true);
+    const date = dialog.getByLabelText('Áp dụng từ ngày');
+    await user.clear(date);
+    await user.type(date, day(-1));
+    await user.click(dialog.getByRole('button', { name: 'Tạo biểu giá' }));
+    expect(await dialog.findByText(/Chọn từ hôm nay/)).toBeVisible();
+    expect(seen.some((r) => r.method === 'POST')).toBe(false);
   });
 });
 
 describe('Bảng giá & khuyến mãi > Biểu giá (Operator)', () => {
   const OP_BASE = {
-    [OP_PLANS]: page([SITE_PLAN, { ...IN_USE, can_edit: false }]),
+    [OP_PLANS]: page([SITE_PLAN, IN_USE]),
     [OP_BOARD]: board({
       site: { current: SITE_PLAN, upcoming: [] },
       source: 'site',
     }),
   };
 
-  it('same table; the company default is read-only but can be copied', async () => {
+  it('same history table; the company default rows are listed too', async () => {
     const seen = fakeCsms(OP_BASE);
-    const { user } = renderApp('/operator/tariffs', session(STAFF));
+    renderApp('/operator/tariffs', session(STAFF));
     const table = within(await screen.findByRole('table', { name: 'Danh sách biểu giá' }));
-    const own = within(table.getByRole('row', { name: 'Biểu giá Giá trạm Q1' }));
+    const own = within(table.getByRole('row', { name: 'Biểu giá #4' }));
     expect(own.getByText('HCM-Q1 · Trạm Q1')).toBeVisible();
-    expect(await menuItems(user, 'Giá trạm Q1')).toEqual(['Sửa', 'Nhân bản']);
-    const def = within(table.getByRole('row', { name: 'Biểu giá Giá điện chung 2026' }));
+    expect(own.getByRole('link', { name: '#4' })).toHaveAttribute('href', '/operator/tariffs/4');
+    const def = within(table.getByRole('row', { name: 'Biểu giá #1' }));
     expect(def.getByText('Giá chung công ty')).toBeVisible();
-    expect(await menuItems(user, 'Giá điện chung 2026')).toEqual(['Nhân bản']);
+    expect(table.queryByRole('button')).toBeNull();
     expect(lastQuery(seen, OP_PLANS)).toEqual({ page: '1', page_size: '20' });
   });
 
@@ -330,12 +303,9 @@ describe('Bảng giá & khuyến mãi > Biểu giá (Operator)', () => {
     });
     const { user } = renderApp('/operator/tariffs', session(STAFF));
     const site = within(await screen.findByRole('region', { name: 'Giá đang áp dụng tại trạm' }));
-    expect(site.getByRole('link', { name: 'Giá trạm Q1' })).toHaveAttribute(
-      'href',
-      '/operator/tariffs/3',
-    );
+    expect(site.getByRole('link', { name: '#4' })).toHaveAttribute('href', '/operator/tariffs/4');
     const def = within(screen.getByRole('region', { name: 'Giá chung của công ty' }));
-    expect(def.getByRole('link', { name: 'Giá điện chung 2026' })).toBeVisible();
+    expect(def.getByRole('link', { name: '#1' })).toBeVisible();
     expect(def.getByRole('table', { name: 'Khung giờ giá chung' })).toHaveTextContent('Cao điểm');
     await user.click(site.getByRole('button', { name: 'Dùng giá chung cho trạm' }));
     const dialog = within(
@@ -344,9 +314,47 @@ describe('Bảng giá & khuyến mãi > Biểu giá (Operator)', () => {
     await user.click(dialog.getByRole('button', { name: 'Dùng giá chung' }));
     expect(await screen.findByText(/dùng giá chung từ 00:00 ngày/)).toBeVisible();
     expect(seen.find((r) => r.method === 'POST')!.body).toEqual({
-      effective_from: tomorrow(),
+      effective_from: day(1),
       site_id: '5',
     });
+  });
+
+  it('"Xuất PDF giá hiện tại" prints the price in force at the station and the queued ones', async () => {
+    const print = vi.fn();
+    vi.stubGlobal('print', print);
+    fakeCsms({
+      ...OP_BASE,
+      [OP_BOARD]: board({
+        site: {
+          current: null,
+          upcoming: [summary({ ...SITE_PLAN, id: '6', state: 'upcoming', effective_from: day(3) })],
+        },
+        default: { current: IN_USE, upcoming: [summary(UPCOMING)] },
+        source: 'operator',
+      }),
+    });
+    const { user } = renderApp('/operator/tariffs', session(STAFF));
+    const site = within(await screen.findByRole('region', { name: 'Giá đang áp dụng tại trạm' }));
+    await user.click(site.getByRole('button', { name: 'Xuất PDF giá hiện tại' }));
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+    const sheet = within(screen.getByTestId('tariff-print-sheet'));
+    expect(
+      sheet.getByRole('heading', {
+        name: 'Giá đang áp dụng tại HCM-Q1 · Trạm Q1 (giá chung công ty)',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      sheet.getByRole('heading', { name: 'Giá riêng của trạm sắp áp dụng' }),
+    ).toBeInTheDocument();
+    expect(sheet.getByText('#6')).toBeInTheDocument();
+    expect(sheet.getByRole('heading', { name: 'Giá chung sắp áp dụng' })).toBeInTheDocument();
+    // Only the price in force prints its bands; queued ones print as one line.
+    expect(sheet.getAllByRole('table')).toHaveLength(1);
+    expect(document.title).toBe(`bang-gia-hien-tai_HCM-Q1_${day(0)}`);
+    act(() => {
+      window.dispatchEvent(new Event('afterprint'));
+    });
+    vi.unstubAllGlobals();
   });
 
   it('a site still on the default says so and has nothing to go back from', async () => {
@@ -360,20 +368,37 @@ describe('Bảng giá & khuyến mãi > Biểu giá (Operator)', () => {
     expect(site.queryByRole('button', { name: 'Dùng giá chung cho trạm' })).toBeNull();
   });
 
-  it('creates its site plan without a scope choice (the server uses its own site)', async () => {
+  it('creates its site price from a date without a scope choice', async () => {
     const seen = fakeCsms({
       ...OP_BASE,
-      'POST /api/operator/v1/tariff-plans': { status: 201, body: SITE_PLAN },
+      'POST /api/operator/v1/tariff-plans': {
+        status: 201,
+        body: { ...SITE_PLAN, id: '7', state: 'upcoming', effective_from: day(1) },
+      },
     });
     const { user } = renderApp('/operator/tariffs', session(STAFF));
     await user.click(await screen.findByRole('button', { name: 'Tạo biểu giá' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Tạo biểu giá' }));
     expect(dialog.queryByLabelText('Phạm vi')).toBeNull();
     expect(dialog.getByText('Giá riêng · HCM-Q1 · Trạm Q1')).toBeVisible();
-    await user.type(dialog.getByLabelText('Tên biểu giá'), 'Giá trạm Q1');
-    await user.click(dialog.getByRole('button', { name: 'Lưu nháp' }));
-    await screen.findByText(/Đã tạo biểu giá nháp/);
-    expect(seen.find((r) => r.method === 'POST')!.body).not.toHaveProperty('site_id');
+    // A site price never starts today.
+    const date = dialog.getByLabelText('Áp dụng từ ngày');
+    await user.clear(date);
+    await user.type(date, day(0));
+    await user.click(dialog.getByRole('button', { name: 'Tạo biểu giá' }));
+    expect(await dialog.findByText(/sớm nhất từ ngày mai/)).toBeVisible();
+    await user.clear(date);
+    await user.type(date, day(1));
+    await user.click(dialog.getByRole('button', { name: 'Tạo biểu giá' }));
+    await user.click(
+      within(await screen.findByRole('dialog', { name: 'Tạo biểu giá mới?' })).getByRole('button', {
+        name: 'Tạo và áp dụng',
+      }),
+    );
+    await screen.findByText(/Đã tạo #7/);
+    const body = seen.find((r) => r.method === 'POST')!.body;
+    expect(body).not.toHaveProperty('site_id');
+    expect(body).toMatchObject({ effective_from: day(1) });
   });
 
   it('the station page shows the price in force and the running promotions', async () => {
@@ -423,7 +448,7 @@ describe('Bảng giá & khuyến mãi > Biểu giá (Operator)', () => {
     });
     renderApp('/operator/stations/5', session(STAFF));
     const tile = within(await screen.findByRole('region', { name: 'Giá và khuyến mãi của trạm' }));
-    expect(await tile.findByRole('link', { name: 'Giá điện chung 2026' })).toHaveAttribute(
+    expect(await tile.findByRole('link', { name: '#1' })).toHaveAttribute(
       'href',
       '/operator/tariffs/1',
     );
