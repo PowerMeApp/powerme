@@ -70,11 +70,8 @@ export interface BillingExceptions {
   invoices_needs_review: BillingSection<InvoiceNeedsReviewItem>;
   top_up_exceptions: BillingSection<TopUpExceptionItem>;
   payment_conflicts: BillingSection<PaymentConflictItem>;
-  /**
-   * T228: accounts an Admin closed while the wallet still had a balance. Always sent by the API;
-   * optional here until the dashboard PR of T228 (fixtures) makes it required.
-   */
-  closed_account_balances?: BillingSection<ClosedAccountBalanceItem>;
+  /** T228: accounts an Admin closed while the wallet still had a balance. */
+  closed_account_balances: BillingSection<ClosedAccountBalanceItem>;
 }
 
 /** T228: one account closed by an Admin with a non-zero balance, for customer care. */

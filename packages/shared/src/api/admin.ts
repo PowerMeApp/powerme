@@ -37,11 +37,8 @@ export interface AdminSummary {
     late_payments: number;
     invoices_needs_review: number;
     failed_refunds: number;
-    /**
-     * T228: accounts an Admin closed with a balance, not yet resolved (same as Billing Exceptions).
-     * Always sent by the API; optional here until the dashboard PR of T228 (fixtures) makes it required.
-     */
-    closed_account_balances?: number;
+    /** T228: accounts an Admin closed with a balance, not yet resolved (same as Billing Exceptions). */
+    closed_account_balances: number;
   };
 }
 

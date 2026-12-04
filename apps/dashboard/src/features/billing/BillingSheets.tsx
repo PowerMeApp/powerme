@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import type {
+  ClosedAccountBalanceItem,
   InvoiceNeedsReviewItem,
   LatePaymentItem,
   PaymentConflictItem,
@@ -25,6 +26,7 @@ import {
   useRedoRefundMutation,
   useRefundLatePaymentMutation,
   useRefundTopUpMutation,
+  useResolveAccountClosureMutation,
   useRetryInvoiceMutation,
   useReviewConflictMutation,
   type ApiError,
@@ -148,6 +150,58 @@ export function ConflictReviewSheet({
         {vnd(item.amount_vnd)} · mã giao dịch {item.gateway_transaction_no} · {item.reason}
       </p>
       <p className="muted small">Việc xử lý (hoàn tiền, liên hệ VNPay) làm ngoài hệ thống.</p>
+      <Field label="Ghi chú xử lý (bắt buộc)" error={errors.note?.message}>
+        {(a11y) => (
+          <textarea {...a11y} {...register('note')} className="input" rows={3} maxLength={1000} />
+        )}
+      </Field>
+      <FieldError message={errors.root?.server?.message} />
+    </ConfirmDialog>
+  );
+}
+
+/**
+ * T228: customer care has dealt with the balance of an account an Admin closed. Records who, when
+ * and a required note; the CSMS moves no money here.
+ */
+export function AccountClosureResolveSheet({
+  item,
+  onDone,
+  onCancel,
+}: {
+  item: ClosedAccountBalanceItem;
+  onDone: Done;
+  onCancel: () => void;
+}) {
+  const [resolve, { isLoading }] = useResolveAccountClosureMutation();
+  const {
+    register,
+    handleSubmit,
+    setError,
+    formState: { errors, isSubmitting },
+  } = useForm<NoteForm>({
+    resolver: zodResolver(noteSchema),
+    mode: 'onTouched',
+    defaultValues: { note: '' },
+  });
+  async function onValid(v: NoteForm) {
+    const res = await resolve({ id: item.review_id, note: v.note.trim() });
+    if ('error' in res)
+      return setError('root.server', { type: 'server', message: billingError(res.error) });
+    onDone(`Đã ghi nhận xử lý số dư của ${item.driver.full_name}`);
+  }
+  return (
+    <ConfirmDialog
+      title={`Xử lý số dư tài khoản đã đóng của ${item.driver.full_name}`}
+      confirmLabel="Đã xử lý"
+      busy={isLoading || isSubmitting}
+      onCancel={onCancel}
+      onConfirm={() => void handleSubmit(onValid)()}
+    >
+      <p>Số dư lúc đóng: {vnd(item.balance_vnd)}</p>
+      <p className="muted small">
+        Việc hoàn hay thu số dư làm ngoài màn này; nút này chỉ ghi nhận đã xử lý.
+      </p>
       <Field label="Ghi chú xử lý (bắt buộc)" error={errors.note?.message}>
         {(a11y) => (
           <textarea {...a11y} {...register('note')} className="input" rows={3} maxLength={1000} />

@@ -5,15 +5,18 @@
  * payment conflicts. One tab each, kept in the URL (`?tab=`), with a count badge.
  * Actions (screen 33 sheets): retry an e-invoice; "Kiểm tra lại" then "Đã xem" on a top-up exception
  * (D10 order); resolve a payment conflict with a note.
+ * T228: a sixth list, accounts an Admin closed with a balance (`closed_account_balances`): customer
+ * link, balance at closing, who closed it and when; "Đã xử lý" records customer care's note.
  * Manual refunds (D-AC, BR-P51, Khang's #257): a fifth tab lists the refunds customer service still
  * has to make (GET /api/admin/v1/billing/refunds, oldest first) with "Đã hoàn" (gateway refund
  * number), "Cổng từ chối" (reason) and "Làm lại"; a late payment gets "Hoàn"; "Tạo yêu cầu hoàn" asks
  * for a top-up refund by its number. Error codes show as plain Vietnamese (`billingError`).
  */
-import { Button, Group, Loader, Table } from '@mantine/core';
+import { Anchor, Button, Group, Loader, Table } from '@mantine/core';
 import { Children, useState, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import type {
+  ClosedAccountBalanceItem,
   InvoiceNeedsReviewItem,
   LatePaymentItem,
   PaymentConflictItem,
@@ -27,6 +30,7 @@ import {
   useRefundQueueQuery,
 } from '../../core/api/api';
 import {
+  AccountClosureResolveSheet,
   ConfirmRefundSheet,
   ConflictReviewSheet,
   CreateTopUpRefundSheet,
@@ -57,6 +61,7 @@ const TABS = [
   ['invoices', 'Hoá đơn cần xem lại', 'invoices_needs_review'],
   ['exceptions', 'Ngoại lệ nạp tiền', 'top_up_exceptions'],
   ['conflicts', 'Trả mâu thuẫn', 'payment_conflicts'],
+  ['closures', 'Tài khoản đóng còn số dư', 'closed_account_balances'],
   ['refunds', 'Hoàn tiền', null],
 ] as const;
 type Tab = (typeof TABS)[number][0];
@@ -64,6 +69,7 @@ type Sheet =
   | { kind: 'retry'; item: InvoiceNeedsReviewItem }
   | { kind: 'reviewed'; item: TopUpExceptionItem }
   | { kind: 'conflict'; item: PaymentConflictItem }
+  | { kind: 'closure'; item: ClosedAccountBalanceItem }
   | { kind: 'create-refund' }
   | { kind: 'late-refund'; item: LatePaymentItem }
   | { kind: 'confirm-refund'; item: RefundQueueItem }
@@ -300,6 +306,54 @@ export function BillingExceptionsPage() {
             ))}
           </ListTable>
         )
+      ) : tab === 'closures' ? (
+        <>
+          <p className="muted small">
+            Tài khoản Admin đã đóng khi ví còn số dư. CSKH xử lý số dư ngoài hệ thống rồi bấm
+            &quot;Đã xử lý&quot;.
+          </p>
+          {data.closed_account_balances.items.length === 0 ? (
+            empty
+          ) : (
+            <ListTable
+              key={tab}
+              head={['Khách hàng', 'Số dư lúc đóng', 'Người đóng', 'Thời điểm', 'Xử lý']}
+            >
+              {data.closed_account_balances.items.map((c) => (
+                <Table.Tr
+                  data-tone="major"
+                  key={c.review_id}
+                  aria-label={`Tài khoản đóng của ${c.driver.full_name}`}
+                >
+                  <Table.Td>
+                    <Anchor component={Link} to={`/admin/customers/${c.driver.driver_id}`}>
+                      {c.driver.full_name}
+                    </Anchor>
+                    {c.driver.phone_number && (
+                      <div className="muted small">{c.driver.phone_number}</div>
+                    )}
+                  </Table.Td>
+                  <Table.Td className="nowrap">{vnd(c.balance_vnd)}</Table.Td>
+                  <Table.Td>
+                    {c.closed_by.full_name}
+                    <div className="muted small">{c.closed_by.email}</div>
+                  </Table.Td>
+                  <Table.Td className="nowrap">{when(c.closed_at)}</Table.Td>
+                  <Table.Td>
+                    <Button
+                      type="button"
+                      size="compact-sm"
+                      variant="light"
+                      onClick={() => setSheet({ kind: 'closure', item: c })}
+                    >
+                      Đã xử lý
+                    </Button>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </ListTable>
+          )}
+        </>
       ) : data.payment_conflicts.items.length === 0 ? (
         empty
       ) : (
@@ -342,6 +396,13 @@ export function BillingExceptionsPage() {
       )}
       {sheet?.kind === 'conflict' && (
         <ConflictReviewSheet item={sheet.item} onDone={done} onCancel={() => setSheet(null)} />
+      )}
+      {sheet?.kind === 'closure' && (
+        <AccountClosureResolveSheet
+          item={sheet.item}
+          onDone={done}
+          onCancel={() => setSheet(null)}
+        />
       )}
       {sheet?.kind === 'create-refund' && (
         <CreateTopUpRefundSheet onDone={done} onCancel={() => setSheet(null)} />

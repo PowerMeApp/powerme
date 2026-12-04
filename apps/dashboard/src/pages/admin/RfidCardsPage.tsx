@@ -9,9 +9,10 @@
  *     (sent together, as the API requires).
  * Each change refreshes the list and the card counts of screen 27 (tags RfidCard, AdminSummary).
  */
-import { Button, Group, Loader, NativeSelect, Table, TextInput } from '@mantine/core';
+import { Anchor, Button, Group, Loader, NativeSelect, Table, TextInput } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import type { UserAccount, RfidCard, RfidCardKind, RfidCardStatus } from '@powerme/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { FieldError } from '../../components/Field';
@@ -202,7 +203,9 @@ function CardRow({ card, onAction }: { card: RfidCard; onAction: (a: CardAction)
       <Table.Td>
         {card.driver ? (
           <>
-            {card.driver.full_name}
+            <Anchor component={Link} to={`/admin/customers/${card.driver.id}`}>
+              {card.driver.full_name}
+            </Anchor>
             <div className="muted small">{card.driver.email}</div>
           </>
         ) : (
