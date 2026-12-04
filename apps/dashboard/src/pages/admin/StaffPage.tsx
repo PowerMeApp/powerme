@@ -5,10 +5,12 @@
  * contains, or phone). One operating company: new staff join it, no Operator picker or filter.
  * "Tạo tài khoản" creates operator staff or an admin. Per row: Sửa, Đổi vai trò, Khoá / Mở khoá with
  * a note. The signed-in Admin cannot change their own role or lock themselves. No delete.
+ * T210 (BR-P58): operator staff can be assigned or unassigned from their one site.
  */
 import { Button, Group, Loader, Table } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import type { UserAccount } from '@powerme/shared';
 import { useAdminUsersQuery, USER_PAGE_SIZE } from '../../core/api/api';
 import { useSoleOperator } from '../../features/operators/useSoleOperator';
@@ -20,6 +22,7 @@ import {
   EditUserDialog,
   LockDialog,
   RoleDialog,
+  UnassignSiteDialog,
 } from '../../features/users/UserDialogs';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { FilterBar, SearchInput, SelectFilter } from '../../ui/FilterBar';
@@ -31,7 +34,8 @@ import { StatusBadge } from '../../ui/StatusBadge';
 type StaffRole = Exclude<UserAccount['role'], 'driver'>;
 const STAFF_ROLES: StaffRole[] = ['operator_staff', 'admin'];
 
-type Dialog = { kind: 'create' } | { kind: 'edit' | 'role' | 'lock'; user: UserAccount };
+type Action = 'edit' | 'role' | 'lock' | 'unassign';
+type Dialog = { kind: 'create' } | { kind: Action; user: UserAccount };
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('vi-VN');
 
@@ -42,7 +46,7 @@ function Row({
 }: {
   u: UserAccount;
   self: boolean;
-  onAction: (kind: 'edit' | 'role' | 'lock') => void;
+  onAction: (kind: Action) => void;
 }) {
   const [label, tone] = STATUS[u.account_status];
   return (
@@ -72,6 +76,17 @@ function Row({
         )}
       </Table.Td>
       <Table.Td>
+        {u.role !== 'operator_staff' ? (
+          <span className="muted">—</span>
+        ) : u.site_id ? (
+          <Link to={`/admin/sites/${u.site_id}`}>{u.site_code ?? u.site_id}</Link>
+        ) : (
+          <StatusBadge tone="major" size="sm">
+            Chưa gán trạm
+          </StatusBadge>
+        )}
+      </Table.Td>
+      <Table.Td>
         <StatusBadge tone={tone}>{label}</StatusBadge>
       </Table.Td>
       <Table.Td className="nowrap">{day(u.created_at)}</Table.Td>
@@ -88,6 +103,16 @@ function Row({
               onClick={() => onAction('role')}
             >
               Đổi vai trò
+            </Button>
+          )}
+          {u.role === 'operator_staff' && u.site_id && (
+            <Button
+              type="button"
+              size="compact-sm"
+              variant="default"
+              onClick={() => onAction('unassign')}
+            >
+              Bỏ gán trạm
             </Button>
           )}
           {!self && u.account_status !== 'closed' && (
@@ -198,7 +223,7 @@ export function StaffPage() {
         </EmptyState>
       ) : (
         <DataTable
-          minWidth={900}
+          minWidth={1040}
           footer={
             <Pager
               first={first}
@@ -215,6 +240,7 @@ export function StaffPage() {
               <Table.Th scope="col">Họ tên</Table.Th>
               <Table.Th scope="col">Email · điện thoại</Table.Th>
               <Table.Th scope="col">Vai trò</Table.Th>
+              <Table.Th scope="col">Trạm</Table.Th>
               <Table.Th scope="col">Trạng thái</Table.Th>
               <Table.Th scope="col">Ngày tạo</Table.Th>
               <Table.Th scope="col">Thao tác</Table.Th>
@@ -240,6 +266,9 @@ export function StaffPage() {
       )}
       {dialog?.kind === 'edit' && (
         <EditUserDialog user={dialog.user} onDone={done} onCancel={() => setDialog(null)} />
+      )}
+      {dialog?.kind === 'unassign' && (
+        <UnassignSiteDialog user={dialog.user} onDone={done} onCancel={() => setDialog(null)} />
       )}
       {dialog?.kind === 'role' && (
         <RoleDialog

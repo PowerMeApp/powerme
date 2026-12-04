@@ -3,7 +3,7 @@ import { VehicleModelDetailPage } from '../pages/admin/VehicleModelDetailPage';
  * Routes = the states of Fig 10 (Operator Dashboard) and Fig 11 (Admin Console), numbered as SRS
  * Table 5. Each later slice adds its screen as a child of its area.
  */
-import { Navigate, type RouteObject } from 'react-router';
+import { Navigate, useLocation, type RouteObject } from 'react-router';
 import { homePath } from '../core/auth/authSlice';
 import { useAppSelector } from '../core/store/store';
 import { AppShell } from '../layouts/AppShell';
@@ -30,13 +30,25 @@ import { ChargePointListPage } from '../pages/operator/ChargePointListPage';
 import { OnboardingPage } from '../pages/operator/OnboardingPage';
 import { FaultAlertsPage } from '../pages/operator/FaultAlertsPage';
 import { OperatorHomePage } from '../pages/operator/OperatorHomePage';
-import { PricingPage } from '../pages/operator/PricingPage';
+import { PromotionsPage } from '../pages/pricing/PromotionsPage';
+import { TariffPlanPage } from '../pages/pricing/TariffPlanPage';
+import { TariffsPage } from '../pages/pricing/TariffsPage';
 import { RevenuePage } from '../pages/operator/RevenuePage';
 import { AssignedStationRedirect, StationPage } from '../pages/operator/StationPage';
 import { RequireRole } from './RequireRole';
 // T223 Phiên sạc (list + detail page, Operator and Admin)
 import { SessionDetailPage } from '../features/sessions/SessionDetailPage';
 import { SessionQueueRedirect, SessionsPage } from '../pages/operator/SessionsPage';
+
+/**
+ * T210c: "Giá & khuyến mãi" (one page with tabs) became the "Bảng giá & khuyến mãi" group with
+ * two pages. Old links keep working: `?tab=promotions` → Khuyến mãi, anything else → Biểu giá.
+ */
+function PricingRedirect({ base }: { base: '/admin' | '/operator' }) {
+  const { search } = useLocation();
+  const promotions = new URLSearchParams(search).get('tab') === 'promotions';
+  return <Navigate to={`${base}/${promotions ? 'promotions' : 'tariffs'}`} replace />;
+}
 
 function RootRedirect() {
   const user = useAppSelector((s) => s.auth.user);
@@ -64,7 +76,11 @@ export const routes: RouteObject[] = [
       { path: 'sessions', element: <SessionsPage /> },
       { path: 'sessions/:id', element: <SessionDetailPage scope="operator" /> },
       { path: 'session-queue', element: <SessionQueueRedirect /> }, // 23 → Phiên sạc, Cần xử lý
-      { path: 'pricing', element: <PricingPage /> }, // 24
+      // 24 → T210c "Bảng giá & khuyến mãi": Biểu giá (list + plan page) and Khuyến mãi.
+      { path: 'tariffs', element: <TariffsPage role="operator" /> },
+      { path: 'tariffs/:id', element: <TariffPlanPage role="operator" /> },
+      { path: 'promotions', element: <PromotionsPage role="operator" /> },
+      { path: 'pricing', element: <PricingRedirect base="/operator" /> },
       { path: 'revenue', element: <RevenuePage /> }, // 25
       // Station detail (FE-07): outside Table 5, reached from screens 18, 20 and 25.
       { path: 'stations', element: <AssignedStationRedirect /> }, // T173 Trạm sạc (nhóm "Trạm & trụ")
@@ -100,6 +116,11 @@ export const routes: RouteObject[] = [
       { path: 'vehicle-models', element: <VehicleModelsPage /> }, // QA-24
       { path: 'network', element: <NetworkMonitorPage /> }, // 31
       { path: 'billing', element: <BillingExceptionsPage /> }, // 32 (+ 33 sheets)
+      // T210 → T210c "Bảng giá & khuyến mãi": Biểu giá (list + plan page) and Khuyến mãi.
+      { path: 'tariffs', element: <TariffsPage role="admin" /> },
+      { path: 'tariffs/:id', element: <TariffPlanPage role="admin" /> },
+      { path: 'promotions', element: <PromotionsPage role="admin" /> },
+      { path: 'pricing', element: <PricingRedirect base="/admin" /> },
       { path: 'payments', element: <PaymentsPage /> }, // T233 Giao dịch thanh toán
       { path: 'payments/top-ups/:id', element: <PaymentTopUpPage /> }, // T233 chi tiết nạp tiền
       { path: 'revenue', element: <AdminRevenuePage /> }, // 35

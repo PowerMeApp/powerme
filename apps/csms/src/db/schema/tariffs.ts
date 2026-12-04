@@ -1,13 +1,15 @@
 /**
  * Module chủ: `tariffs` (WP5).
- * tariff_periods, promotions, session_tariff_segments.
+ * tariff_plans, tariff_periods, promotions, session_tariff_segments.
  */
 import { sql } from 'drizzle-orm';
 import {
+  type AnyPgColumn,
   bigint,
   check,
   date,
   index,
+  jsonb,
   numeric,
   pgTable,
   primaryKey,
@@ -15,11 +17,63 @@ import {
   time,
   timestamp,
   unique,
+  uniqueIndex,
   varchar,
 } from 'drizzle-orm/pg-core';
 import { discountTypeEnum, tariffBandEnum } from './enums.js';
 import { sessions } from './sessions.js';
 import { operators, sites } from './stations.js';
+import { users } from './users.js';
+
+/** Khung giờ của một biểu giá như người dùng nhập (T210c). */
+export interface TariffPlanPeriod {
+  band: 'off_peak' | 'normal' | 'peak';
+  time_start: string;
+  time_end: string;
+  price_per_kwh_vnd: number;
+}
+
+/**
+ * T210c (0052): lịch sử biểu giá, chỉ thêm. `siteId` NULL = biểu giá chung (Admin), có = giá riêng
+ * của trạm (Operator). Mỗi lần tạo giá mới là một dòng, không sửa / xoá / dùng lại. Ngày kết thúc
+ * và trạng thái suy ra từ `tariff_periods.plan_id`; `replacedAt` = bị thay trước khi bắt đầu.
+ */
+export const tariffPlans = pgTable(
+  'tariff_plans',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    operatorId: bigint('operator_id', { mode: 'number' })
+      .notNull()
+      .references(() => operators.id, { onDelete: 'cascade' }),
+    siteId: bigint('site_id', { mode: 'number' }).references(() => sites.id),
+    periods: jsonb('periods').$type<TariffPlanPeriod[]>().notNull(),
+    effectiveFrom: date('effective_from').notNull(),
+    replacedAt: timestamp('replaced_at', { withTimezone: true }),
+    replacedBy: bigint('replaced_by', { mode: 'number' }).references(
+      (): AnyPgColumn => tariffPlans.id,
+    ),
+    createdBy: bigint('created_by', { mode: 'number' }).references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    index('tariff_plans_scope_idx').on(t.operatorId, t.siteId, t.effectiveFrom),
+    index('tariff_plans_site_id_idx').on(t.siteId),
+    index('tariff_plans_replaced_by_idx').on(t.replacedBy),
+    index('tariff_plans_created_by_idx').on(t.createdBy),
+    check(
+      'tariff_plans_periods_check',
+      sql`jsonb_typeof(${t.periods}) = 'array' AND jsonb_array_length(${t.periods}) BETWEEN 1 AND 24`,
+    ),
+    check(
+      'tariff_plans_replaced_check',
+      sql`${t.replacedBy} IS NULL OR ${t.replacedAt} IS NOT NULL`,
+    ),
+  ],
+);
 
 /** Khung giá theo giờ trong ngày của một operator. Giá VND/kWh integer (ADR-0009). */
 export const tariffPeriods = pgTable(
@@ -37,6 +91,8 @@ export const tariffPeriods = pgTable(
     pricePerKwhVnd: bigint('price_per_kwh_vnd', { mode: 'number' }).notNull(),
     effectiveFrom: date('effective_from').notNull(),
     effectiveTo: date('effective_to'),
+    /** T210c (0052): biểu giá sinh ra dòng này khi được đặt làm đang dùng. */
+    planId: bigint('plan_id', { mode: 'number' }).references(() => tariffPlans.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
@@ -45,6 +101,7 @@ export const tariffPeriods = pgTable(
   },
   (t) => [
     index('tariff_periods_site_id_idx').on(t.siteId),
+    index('tariff_periods_plan_id_idx').on(t.planId),
     unique('tariff_periods_operator_band_range_key')
       .on(t.operatorId, t.siteId, t.band, t.timeStart, t.timeEnd, t.effectiveFrom)
       .nullsNotDistinct(),
@@ -69,6 +126,10 @@ export const promotions = pgTable(
     discountValue: bigint('discount_value', { mode: 'number' }).notNull(),
     validFrom: timestamp('valid_from', { withTimezone: true }).notNull(),
     validTo: timestamp('valid_to', { withTimezone: true }).notNull(),
+    /** T210c (0052): người tạo / sửa lần cuối / kết thúc sớm; NULL = trước 0052 hoặc không có. */
+    createdBy: bigint('created_by', { mode: 'number' }).references(() => users.id),
+    updatedBy: bigint('updated_by', { mode: 'number' }).references(() => users.id),
+    endedBy: bigint('ended_by', { mode: 'number' }).references(() => users.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
@@ -78,6 +139,9 @@ export const promotions = pgTable(
   (t) => [
     unique('promotions_promotion_code_key').on(t.promotionCode),
     index('promotions_operator_id_idx').on(t.operatorId),
+    index('promotions_created_by_idx').on(t.createdBy),
+    index('promotions_updated_by_idx').on(t.updatedBy),
+    index('promotions_ended_by_idx').on(t.endedBy),
     check(
       'promotions_discount_value_check',
       sql`${t.discountValue} >= 0 AND (${t.discountType} <> 'percent' OR ${t.discountValue} <= 100)`,

@@ -436,6 +436,8 @@ describeDb('migration 0010–0012 — ERD alignment (Physical ERD v1.0)', () => 
         ['connectors', 'connectors_charge_point_id_fkey'],
         ['connector_status_events', 'connector_status_events_charge_point_id_fkey'],
         ['tariff_periods', 'tariff_periods_operator_id_fkey'],
+        // T210c (0051): biểu giá có tên cũng thuộc về operator, như tariff_periods.
+        ['tariff_plans', 'tariff_plans_operator_id_fkey'],
         ['session_pauses', 'session_pauses_session_id_fkey'],
       ];
       const restrict: [string, string][] = [

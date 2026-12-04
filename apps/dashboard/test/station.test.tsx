@@ -173,6 +173,31 @@ describe('Trang trạm sạc', () => {
     expect(filters.queryByRole('searchbox', { name: 'Tìm trạm sạc' })).toBeNull();
   });
 
+  it('"Thông tin" shows the station on the Vietmap map (view only: a click drops no pin)', async () => {
+    vi.stubEnv('VITE_VIETMAP_TILE_KEY', 'test-key');
+    try {
+      fakeCsms({
+        [CPS]: page([cp('11')]),
+        [REV]: { status: 200, body: revenue },
+        [SITES]: SITE_LIST,
+      });
+      const { user } = renderApp('/operator/stations/5', session(STAFF));
+      const info = within(await screen.findByRole('region', { name: 'Thông tin trạm sạc' }));
+      const map = await info.findByRole('application', { name: /^Vị trí trạm HCM-Q1 trên bản đồ/ });
+      const pin = () => map.querySelector<HTMLElement>('.site-picker-pin')!;
+      const before = pin().style.cssText;
+      await user.click(map);
+      map.focus();
+      await user.keyboard('{Enter}');
+      expect(pin().style.cssText).toBe(before);
+      expect(
+        screen.getByRole('region', { name: 'Giá và khuyến mãi của trạm' }),
+      ).toBeInTheDocument();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('rejects a link to a different site without requesting site data', async () => {
     const seen = fakeCsms({ [CPS]: page([]), [SITES]: SITE_LIST });
     renderApp('/operator/stations/99', session(STAFF));

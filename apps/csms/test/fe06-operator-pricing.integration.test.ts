@@ -412,6 +412,49 @@ describeDb('FE-06 operator pricing (screen 24, UC-OPS-06/07)', () => {
       expect(r.status).toBe(200);
       expect(r.body.active).toBe(false);
     });
+
+    it('T210 review: search, state and day filters run over every promotion, not the first page', async () => {
+      // 105 promotions for operator B: P-000 is the oldest, so it sits on page 2 of 100.
+      await q(
+        `INSERT INTO promotions(promotion_code,operator_id,discount_type,discount_value,valid_from,valid_to)
+         SELECT 'P-'||lpad(i::text,3,'0'),$1,'percent',5,
+                now()-interval '200 days'+i*interval '1 day',now()-interval '199 days'+i*interval '1 day'
+         FROM generate_series(0,104) i`,
+        [ops['b']],
+      );
+      const admin = (query: string) =>
+        fetch(`${base}/api/admin/v1/operators/${ops['b']}/promotions?${query}`, {
+          headers: { Authorization: `Bearer ${tokens['admin']}` },
+        }).then(async (r) => ({ status: r.status, body: (await r.json()) as any }));
+      try {
+        const first = await admin('page_size=100');
+        expect(first.body.total).toBe(105);
+        expect(first.body.items.map((p: any) => p.promotion_code)).not.toContain('P-000');
+        const second = await admin('page=2&page_size=100');
+        expect(second.body.items.map((p: any) => p.promotion_code)).toEqual([
+          'P-004',
+          'P-003',
+          'P-002',
+          'P-001',
+          'P-000',
+        ]);
+        // The exact code from page 2 is found by search (case ignored).
+        const found = await admin('q=p-000&page_size=10');
+        expect([found.body.total, found.body.items[0]?.promotion_code]).toEqual([1, 'P-000']);
+        expect((await admin('state=ended')).body.total).toBe(105);
+        expect((await admin('state=running')).body.total).toBe(0);
+        // Validity of P-000 is [now-200d, now-199d): a window inside it finds only that one.
+        const day = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
+        const ranged = await admin(
+          `from=${encodeURIComponent(day(199.8))}&to=${encodeURIComponent(day(199.5))}`,
+        );
+        expect(ranged.body.items.map((p: any) => p.promotion_code)).toEqual(['P-000']);
+        for (const bad of ['state=done', `from=x`, `from=${day(1)}&to=${day(2)}`, 'q=a&q=b'])
+          expect((await admin(bad)).status).toBe(400);
+      } finally {
+        await q('DELETE FROM promotions WHERE operator_id=$1', [ops['b']]);
+      }
+    });
   });
 
   it('operator staff only: 401 without a token, 403 for an admin, 405 for a wrong method', async () => {

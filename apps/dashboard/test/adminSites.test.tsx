@@ -634,4 +634,55 @@ describe('Trạm & trụ', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: 'Sửa trạm HCM-Q1-01' })).toBeInTheDocument();
   });
+
+  it('station page: same tiles as the Operator — the map in "Thông tin" and the price tile', async () => {
+    vi.stubEnv('VITE_VIETMAP_TILE_KEY', 'test-key');
+    try {
+      fakeCsms({
+        ...BASE,
+        [LIST]: {
+          status: 200,
+          body: { items: [site({ latitude: 10.7769, longitude: 106.7009 })] },
+        },
+        'GET /api/admin/v1/operators/1/tariff-plans/current': {
+          status: 200,
+          body: {
+            site: { current: null, upcoming: [] },
+            default: { current: null, upcoming: [] },
+            source: null,
+          },
+        },
+      });
+      renderApp('/admin/sites/7', session(ADMIN));
+      const info = within(await screen.findByRole('region', { name: 'Thông tin trạm sạc' }));
+      const map = await info.findByRole('application', {
+        name: /^Vị trí trạm HCM-Q1-01 trên bản đồ/,
+      });
+      expect(map.querySelector('img')?.getAttribute('src')).toMatch(
+        /^https:\/\/maps\.vietmap\.vn\/api\/dm\/16\/\d+\/\d+\.png\?apikey=test-key$/,
+      );
+      expect(map.querySelector('.site-picker-pin')).not.toBeNull();
+      const price = within(screen.getByRole('region', { name: 'Giá và khuyến mãi của trạm' }));
+      expect(await price.findByText(/chưa sạc được/)).toBeVisible();
+      expect(price.getByRole('link', { name: 'Quản lý biểu giá' })).toHaveAttribute(
+        'href',
+        '/admin/tariffs?scope=site:7',
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('station page without coordinates says so instead of a map', async () => {
+    vi.stubEnv('VITE_VIETMAP_TILE_KEY', 'test-key');
+    try {
+      fakeCsms(BASE);
+      renderApp('/admin/sites/7', session(ADMIN));
+      const info = within(await screen.findByRole('region', { name: 'Thông tin trạm sạc' }));
+      expect(info.getByText('Trạm chưa có toạ độ nên chưa hiện trên bản đồ.')).toBeVisible();
+      expect(info.queryByRole('application')).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

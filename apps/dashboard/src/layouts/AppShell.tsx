@@ -96,6 +96,17 @@ function NavGroup({
 
 const ADMIN_STATIONS = /^\/admin\/(sites|charge-points|charge-point-models)(\/|$)/;
 const OPERATOR_STATIONS = /^\/operator\/(stations|charge-points)(\/|$)/;
+/** T210c "Bảng giá & khuyến mãi": Biểu giá (and a plan's page) and Khuyến mãi. */
+const PRICING = /^\/(admin|operator)\/(tariffs|promotions)(\/|$)/;
+
+function PricingGroup({ base, onNavigate }: { base: string; onNavigate: () => void }) {
+  return (
+    <NavGroup label="Bảng giá & khuyến mãi" icon="tag" match={PRICING}>
+      <Item to={`${base}/tariffs`} icon="revenue" label="Biểu giá" onNavigate={onNavigate} />
+      <Item to={`${base}/promotions`} icon="tag" label="Khuyến mãi" onNavigate={onNavigate} />
+    </NavGroup>
+  );
+}
 
 export function AppShell() {
   const user = useAppSelector((s) => s.auth.user);
@@ -207,12 +218,7 @@ export function AppShell() {
                   onNavigate={close}
                   badge={<CountBadge count={pendingSessions} label="phiên cần xử lý" />}
                 />
-                <Item
-                  to="/operator/pricing"
-                  icon="tag"
-                  label="Giá & khuyến mãi"
-                  onNavigate={close}
-                />
+                <PricingGroup base="/operator" onNavigate={close} />
               </>
             )}
             {admin && (
@@ -249,6 +255,7 @@ export function AppShell() {
                   label="Ngoại lệ thanh toán"
                   onNavigate={close}
                 />
+                <PricingGroup base="/admin" onNavigate={close} />
                 <Item
                   to="/admin/payments"
                   icon="cash"
