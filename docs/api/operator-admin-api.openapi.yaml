@@ -9660,9 +9660,6 @@ components:
         - type: object
           required: [site_id, site_name, corrected_vnd, needs_action, not_assignable_reason]
           properties:
-            site_id: { type: [string, 'null'] }
-            site_name: { type: [string, 'null'] }
-            corrected_vnd: { type: integer }
             needs_action:
               description: >-
                 T223. Quyết định còn chờ: `assign` = phiên unattributed đã dừng, chưa gán / đóng
@@ -9673,3 +9670,6 @@ components:
               description: T223. Như hàng đợi unattributed; khác null thì chỉ đóng được (BR-P08).
               type: [string, 'null']
               enum: [free_vend_not_billable, wallet_card_not_billable, null]
+            site_id: { type: [string, 'null'] }
+            site_name: { type: [string, 'null'] }
+            corrected_vnd: { type: integer }
