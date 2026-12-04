@@ -6,8 +6,8 @@
  * was ended early, who ended it (migration 0051; older rows show "Không rõ"). The code is a link
  * (`?promo=<id>`) that opens the detail sheet, so a detail can be shared and Back closes it.
  */
-import { Button, Group, Loader, Stack, Table, Text } from '@mantine/core';
-import { IconPlus } from '@tabler/icons-react';
+import { ActionIcon, Button, Group, Loader, Menu, Stack, Table, Text } from '@mantine/core';
+import { IconDots, IconPencil, IconPlayerStop, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import type { Promotion } from '@powerme/shared';
@@ -307,25 +307,33 @@ export function PromotionList({
                   {admin && (
                     <Table.Td>
                       {!ended && (
-                        <Group gap="xs" wrap="nowrap">
-                          <Button
-                            type="button"
-                            size="compact-sm"
-                            variant="light"
-                            onClick={() => open({ kind: 'edit', promotion: p })}
-                          >
-                            Sửa
-                          </Button>
-                          <Button
-                            type="button"
-                            size="compact-sm"
-                            variant="light"
-                            color="danger"
-                            onClick={() => open({ kind: 'deactivate', promotion: p })}
-                          >
-                            Ngừng
-                          </Button>
-                        </Group>
+                        <Menu position="bottom-end" withinPortal shadow="md">
+                          <Menu.Target>
+                            <ActionIcon
+                              variant="subtle"
+                              color="slate"
+                              aria-label={`Thao tác cho ${p.promotion_code}`}
+                            >
+                              <IconDots size={18} aria-hidden="true" />
+                            </ActionIcon>
+                          </Menu.Target>
+                          <Menu.Dropdown>
+                            <Menu.Item
+                              leftSection={<IconPencil size={16} />}
+                              onClick={() => open({ kind: 'edit', promotion: p })}
+                            >
+                              Sửa
+                            </Menu.Item>
+                            <Menu.Divider />
+                            <Menu.Item
+                              color="danger"
+                              leftSection={<IconPlayerStop size={16} />}
+                              onClick={() => open({ kind: 'deactivate', promotion: p })}
+                            >
+                              Ngừng
+                            </Menu.Item>
+                          </Menu.Dropdown>
+                        </Menu>
                       )}
                     </Table.Td>
                   )}

@@ -103,9 +103,10 @@ describe('Bảng giá & khuyến mãi > Khuyến mãi (Admin)', () => {
     });
     const { user } = renderApp('/admin/promotions', session(ADMIN));
     const ended = within(await screen.findByRole('row', { name: 'Khuyến mãi CODE3' }));
-    expect(ended.queryByRole('button', { name: /Sửa|Ngừng/ })).toBeNull();
+    expect(ended.queryByRole('button', { name: 'Thao tác cho CODE3' })).toBeNull();
     const row = within(screen.getByRole('row', { name: 'Khuyến mãi CODE1' }));
-    await user.click(row.getByRole('button', { name: 'Sửa' }));
+    await user.click(row.getByRole('button', { name: 'Thao tác cho CODE1' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Sửa' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Sửa khuyến mãi CODE1' }));
     expect(dialog.getByLabelText('Mã khuyến mãi')).toBeDisabled();
     const value = dialog.getByLabelText('Giá trị (%)');
@@ -130,12 +131,14 @@ describe('Bảng giá & khuyến mãi > Khuyến mãi (Admin)', () => {
     });
     const { user } = renderApp('/admin/promotions', session(ADMIN));
     const row = within(await screen.findByRole('row', { name: 'Khuyến mãi CODE1' }));
-    await user.click(row.getByRole('button', { name: 'Ngừng' }));
+    await user.click(row.getByRole('button', { name: 'Thao tác cho CODE1' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Ngừng' }));
     const confirm = within(await screen.findByRole('dialog', { name: 'Ngừng khuyến mãi CODE1?' }));
     await user.click(confirm.getByRole('button', { name: 'Huỷ' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(seen.some((r) => r.method === 'POST')).toBe(false);
-    await user.click(row.getByRole('button', { name: 'Ngừng' }));
+    await user.click(row.getByRole('button', { name: 'Thao tác cho CODE1' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Ngừng' }));
     await user.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: 'Ngừng khuyến mãi' }),
     );
