@@ -11,6 +11,8 @@
  * hoá đơn khi hoàn tiền); `RefundService` được tiêm `EInvoiceService` để tạo điều chỉnh trong
  * transaction ghi nhận `done`. Phần 13: `LoyaltyService` tự đăng ký việc nền `loyalty-expire` (hết
  * hạn điểm, D11). T151: `SessionCorrectionService` (Admin sửa số tiền phiên bằng bút toán bù).
+ * T233: `CreditAdjustmentService` (điều chỉnh credit thủ công, duyệt khi vượt
+ * `CREDIT_ADJUSTMENT_APPROVAL_THRESHOLD_VND`; sai cấu hình thì không khởi động).
  *
  * DbModule không @Global nên phải import (giống SessionsModule, StationsModule).
  */
@@ -19,6 +21,11 @@ import { DbModule } from '../db/db.module.js';
 import { AccountClosureService } from './account-closure.service.js';
 import { BackgroundWorkRunner } from './background-work.js';
 import { BACKGROUND_WORK_CONFIG, loadBackgroundWorkConfig } from './background-work.config.js';
+import {
+  CREDIT_ADJUSTMENT_CONFIG,
+  loadCreditAdjustmentConfig,
+} from './credit-adjustment.config.js';
+import { CreditAdjustmentService } from './credit-adjustment.service.js';
 import { CreditLedgerService } from './credit-ledger.service.js';
 import { E_INVOICE_PROVIDER } from './e-invoice-provider.js';
 import { EInvoiceService } from './e-invoice.service.js';
@@ -50,9 +57,11 @@ import {
     RefundService,
     AccountClosureService,
     SessionCorrectionService,
+    CreditAdjustmentService,
     { provide: E_INVOICE_PROVIDER, useFactory: () => createEInvoiceProvider() },
     { provide: LOYALTY_POLICY, useFactory: () => loadLoyaltyPolicy() },
     { provide: BACKGROUND_WORK_CONFIG, useFactory: () => loadBackgroundWorkConfig() },
+    { provide: CREDIT_ADJUSTMENT_CONFIG, useFactory: () => loadCreditAdjustmentConfig() },
     { provide: VNPAY_CONFIG, useFactory: () => loadVnpayConfig() },
     { provide: VNPAY_API_CONFIG, useFactory: () => loadVnpayApiConfig() },
   ],
@@ -73,6 +82,8 @@ import {
     AccountClosureService,
     // T151: Admin sửa số tiền phiên (operator-api/admin-sessions.ts).
     SessionCorrectionService,
+    // T233: Admin điều chỉnh credit thủ công (operator-api/admin-credit-adjustments.ts).
+    CreditAdjustmentService,
   ],
 })
 export class BillingModule {}

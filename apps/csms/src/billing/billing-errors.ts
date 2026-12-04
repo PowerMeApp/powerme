@@ -281,3 +281,26 @@ export class SessionCorrectionRejected extends Error {
     this.name = 'SessionCorrectionRejected';
   }
 }
+
+/**
+ * Mã từ chối điều chỉnh credit thủ công (T233, `CreditAdjustmentService`). Route
+ * `operator-api/admin-credit-adjustments.ts` đổi sang HTTP; mã là giá trị `error` của hợp đồng.
+ */
+export type CreditAdjustmentRejectCode =
+  /** Không có tài xế này (hoặc là staff / admin), hoặc không có yêu cầu này. → 404 */
+  | 'not_found'
+  /** Cùng Idempotency-Key, khác tài xế / số tiền / lý do / ghi chú. → 409 */
+  | 'idempotency_conflict'
+  /** Người tạo duyệt yêu cầu của chính mình. → 409 */
+  | 'self_approval_forbidden'
+  /** Ví đã đóng: không nhận cộng (`CLOSED_ALLOWED` chỉ cho số âm). → 409 */
+  | 'account_closed'
+  /** Ví đã đóng: trừ quá số dư. → 409 */
+  | 'closed_account_overdraw';
+
+export class CreditAdjustmentRejected extends Error {
+  constructor(readonly code: CreditAdjustmentRejectCode) {
+    super(`credit_adjustment_rejected: ${code}`);
+    this.name = 'CreditAdjustmentRejected';
+  }
+}

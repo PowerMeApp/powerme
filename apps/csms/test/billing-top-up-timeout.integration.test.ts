@@ -1396,4 +1396,65 @@ describeDb('billing: quét top-up quá hạn + querydr (T32 Phần 8, SD-2d)', (
       },
     );
   });
+
+  // T233 (migration 0048): nguồn của chuyển pending → … từ querydr: kết quả dứt khoát là `querydr`;
+  // hết lịch (unresolved_04/07) và hết lượt giữ chỗ (retry_exhausted) là `expire`. Recheck không đổi
+  // trạng thái nên không thêm dòng.
+  describe('T233: payment_status_events của querydr / hết hạn / recheck', () => {
+    const events = (topUpId: number) =>
+      q(
+        `SELECT from_status, to_status, source::text AS source, actor_user_id::int AS actor
+         FROM payment_status_events WHERE kind = 'top_up' AND ref_id = $1 ORDER BY id`,
+        [topUpId],
+      );
+    const after = (t: Made, to: string, source: string) => [
+      { from_status: null, to_status: 'pending', source: 'create', actor: t.driverId },
+      { from_status: 'pending', to_status: to, source, actor: null },
+    ];
+
+    it.each([
+      ['paid → credited', () => PAID, 'credited'],
+      ['failed → failed', () => FAILED, 'failed'],
+      ['not_found (RC 91) → expired (#4)', () => NOT_FOUND, 'expired'],
+    ])('T233-E10 querydr %s: nguồn querydr, actor NULL', async (_name, h, to) => {
+      const t = await dueTopUp();
+      script.set(t.ref, h());
+      await run();
+      expect(await events(t.topUpId)).toEqual(after(t, to, 'querydr'));
+    });
+
+    it('T233-E11 chưa ngã ngũ (TS 01) không thêm dòng; hết lịch TS 04 → expired, nguồn expire; recheck paid (khoản trễ) không thêm dòng', async () => {
+      const waiting = await dueTopUp(3);
+      script.set(waiting.ref, TS('01'));
+      await run();
+      expect(await events(waiting.topUpId)).toHaveLength(1);
+
+      const t = await dueTopUp(61);
+      script.set(t.ref, TS('04'));
+      await run();
+      expect(await events(t.topUpId)).toEqual(after(t, 'expired', 'expire'));
+      script.set(t.ref, PAID);
+      expect(await service.recheckTopUp(t.topUpId)).toEqual({ result: 'late_payment_recorded' });
+      expect(await events(t.topUpId)).toEqual(after(t, 'expired', 'expire'));
+    });
+
+    it('T233-E12 hết lượt giữ chỗ (retry_exhausted) → expired, nguồn expire', async () => {
+      const t = await dueTopUp(3);
+      script.set(t.ref, TS('01'));
+      const spy = jest
+        .spyOn(service as unknown as { timeoutResult: () => Promise<unknown> }, 'timeoutResult')
+        .mockRejectedValue(new Error('lỗi lặp ở tx2'));
+      for (let i = 1; i <= 6; i++) {
+        expect(await run()).toBe(1);
+        if (i <= 5)
+          await q(
+            "UPDATE top_ups SET next_attempt_at = now() - interval '1 second' WHERE id = $1",
+            [t.topUpId],
+          );
+      }
+      spy.mockRestore();
+      expect((await topUpRow(t.topUpId))['exception_kind']).toBe('retry_exhausted');
+      expect(await events(t.topUpId)).toEqual(after(t, 'expired', 'expire'));
+    });
+  });
 });
