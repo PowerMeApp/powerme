@@ -553,7 +553,8 @@ export function createStation(options = {}) {
     retryTimer = setTimeout(async () => {
       if (stopped) return;
       try {
-        await connectOnce({ boot: false });
+        // Skip Boot on reconnect only after CSMS has accepted this station's boot.
+        await connectOnce({ boot: !net.booted });
         retryTimer = null;
         net.nextRetryAt = 0;
       } catch (e) {
