@@ -3,10 +3,10 @@
  *   GET|POST /api/admin/v1/sites, POST /api/admin/v1/sites/{id}/charge-points  (admin-sites.ts →
  *   ChargePointOnboardingService.provisionSite)
  *
- * Chứng minh: chỉ admin; tạo site + N trụ theo model trong một transaction (serial `{model}-{nnnnn}`,
- * mã in `PM-{prefix}-{tỉnh}-{nnnn}`, súng theo danh mục, `awaiting_connection`); mật khẩu từng trụ
- * khớp bản băm, chỉ có trong response tạo (không ở log, danh sách); đơn vị khách thấy trụ và cấp lại
- * được mật khẩu; mọi lỗi (trùng mã site, model lạ, đơn vị không có / bị khoá, thân sai) không để lại
+ * Chứng minh: chỉ admin; tạo site + N trụ theo model trong một transaction (serial `{model}-{nnnnn}`);
+ * WF-05 phương án A: trụ chỉ `registered` (chưa mật khẩu, mã in, súng), đơn vị thấy ở "Chờ kích hoạt"
+ * chứ không ở danh sách trụ, kích hoạt ở màn 19 mới có mã in `PM-{prefix}-{tỉnh}-{nnnn}`, súng theo
+ * danh mục và mật khẩu một lần (khớp bản băm, không ở log); mọi lỗi (trùng mã site, model lạ, đơn vị không có / bị khoá, thân sai) không để lại
  * dòng nào.
  *
  * Cần DATABASE_URL (DB test riêng — schema bị drop); thiếu thì skip.
@@ -190,7 +190,7 @@ describeDb('QA-25 Admin dựng trạm và trụ theo model', () => {
   let siteId = '';
   const created: any[] = [];
 
-  it('tạo site + 3 trụ theo model: serial, mã in, súng theo danh mục, mật khẩu một lần', async () => {
+  it('tạo site + 3 trụ theo model: serial theo model, trụ chỉ `registered` (chưa mật khẩu, mã in, súng)', async () => {
     const r = await call('POST', SITES, tokens['admin'], createBody());
     expect(r.status).toBe(201);
     expect(r.headers.get('cache-control')).toBe('no-store');
@@ -203,7 +203,7 @@ describeDb('QA-25 Admin dựng trạm và trụ theo model', () => {
       latitude: 10.85,
       longitude: 106.77,
       charge_points: 3,
-      awaiting_connection: 3,
+      awaiting_connection: 0,
       in_service: 0,
       models: [
         { model_code: 'RHDC120K-D1', count: 2 },
@@ -213,68 +213,126 @@ describeDb('QA-25 Admin dựng trạm và trụ theo model', () => {
     siteId = r.body.site.site_id;
     const cps = r.body.charge_points;
     created.push(...cps);
-    expect(cps.map((c: any) => [c.serial_number, c.display_code, c.lifecycle])).toEqual([
-      ['RHDC120K-D1-00001', 'PM-D1-HCM-0001', 'awaiting_connection'],
-      ['RHDC120K-D1-00002', 'PM-D1-HCM-0002', 'awaiting_connection'],
-      ['RHDC60K-YJ-EU-00001', 'PM-YJ-HCM-0003', 'awaiting_connection'],
+    // WF-05 phương án A: Admin chỉ đăng ký; đơn vị kích hoạt ở màn 19.
+    expect(cps.map((c: any) => [c.serial_number, c.model_code, c.lifecycle])).toEqual([
+      ['RHDC120K-D1-00001', 'RHDC120K-D1', 'registered'],
+      ['RHDC120K-D1-00002', 'RHDC120K-D1', 'registered'],
+      ['RHDC60K-YJ-EU-00001', 'RHDC60K-YJ-EU', 'registered'],
     ]);
-    expect(cps[0].ocpp_url).toBe('ws://127.0.0.1:19644/ocpp/RHDC120K-D1-00001');
-    expect(cps[0].identity).toBe('RHDC120K-D1-00001');
-    expect(cps.every((c: any) => !('simulator_pending' in c))).toBe(true);
+    for (const c of cps)
+      expect(Object.keys(c).sort()).toEqual([
+        'charge_point_id',
+        'lifecycle',
+        'model_code',
+        'serial_number',
+      ]);
 
     const rows = await q(
       `SELECT cp.id::text AS id,cp.site_id::text AS site_id,cp.model,cp.rated_power_kw::text AS kw,
-         cp.basic_auth_password_hash AS hash,
-         (SELECT json_agg(json_build_object('no',c.connector_no,'type',c.connector_type,'kw',c.max_power_kw::float8,'status',c.status) ORDER BY c.connector_no)
-            FROM connectors c WHERE c.charge_point_id=cp.id) AS guns
+         cp.lifecycle,cp.display_code,cp.basic_auth_password_hash AS hash,
+         (SELECT count(*)::int FROM connectors c WHERE c.charge_point_id=cp.id) AS guns,
+         (SELECT string_agg(h.event::text,',' ORDER BY h.id) FROM charge_point_lifecycle_events h
+            WHERE h.charge_point_id=cp.id) AS events
        FROM charge_points cp ORDER BY cp.id`,
     );
-    expect(rows.map((x) => [x.site_id, x.model, x.kw])).toEqual([
-      [siteId, 'RHDC120K-D1', '120.00'],
-      [siteId, 'RHDC120K-D1', '120.00'],
-      [siteId, 'RHDC60K-YJ-EU', '60.00'],
+    expect(rows.map((x) => [x.id, x.site_id, x.model, x.kw, x.lifecycle])).toEqual([
+      [cps[0].charge_point_id, siteId, 'RHDC120K-D1', '120.00', 'registered'],
+      [cps[1].charge_point_id, siteId, 'RHDC120K-D1', '120.00', 'registered'],
+      [cps[2].charge_point_id, siteId, 'RHDC60K-YJ-EU', '60.00', 'registered'],
     ]);
-    expect(rows[2].guns).toEqual([
-      { no: 1, type: 'ccs2', kw: 60, status: 'Unavailable' },
-      { no: 2, type: 'ccs2', kw: 60, status: 'Unavailable' },
-    ]);
-    for (const [i, c] of cps.entries()) {
-      expect(c.charge_point_id).toBe(rows[i].id);
-      expect(await verifyChargePointPassword(c.password, rows[i].hash)).toBe(true);
+    for (const x of rows) {
+      expect(x).toMatchObject({ display_code: null, hash: null, guns: 0, events: 'REGISTER' });
     }
-    expect(new Set(cps.map((c: any) => c.password)).size).toBe(3);
-    // Mật khẩu không nằm trong log hay danh sách.
-    for (const c of cps) expect(logs.join('\n')).not.toContain(c.password);
-    const list = await call('GET', SITES, tokens['admin']);
-    for (const c of cps) expect(list.text).not.toContain(c.password);
   });
 
-  it('thêm trụ vào site có sẵn: số serial và mã in chạy tiếp', async () => {
+  it('thêm trụ vào site có sẵn: số serial chạy tiếp, trụ `registered`', async () => {
     const r = await call('POST', addPath(siteId), tokens['admin'], {
       charge_points: [{ model_code: 'RHDC120K-D1', count: 1 }],
     });
     expect(r.status).toBe(201);
     expect(r.body.created).toBe(false);
-    expect(r.body.site).toMatchObject({ charge_points: 4, awaiting_connection: 4 });
-    expect(r.body.charge_points.map((c: any) => [c.serial_number, c.display_code])).toEqual([
-      ['RHDC120K-D1-00003', 'PM-D1-HCM-0004'],
+    expect(r.body.site).toMatchObject({ charge_points: 4, awaiting_connection: 0 });
+    expect(r.body.charge_points.map((c: any) => [c.serial_number, c.lifecycle])).toEqual([
+      ['RHDC120K-D1-00003', 'registered'],
     ]);
   });
 
-  it('đơn vị nhận trụ: thấy trong danh sách trụ của mình và cấp lại được mật khẩu', async () => {
+  it('đơn vị nhận trụ ở "Chờ kích hoạt", không ở danh sách; kích hoạt mới có mã in, súng, mật khẩu', async () => {
     // T209 (BR-P58): the Admin gives the new site to Operator A's account (it held HCM-QA25-A).
     const moved = await call('PATCH', `/api/admin/v1/users/${ids['staffa']}`, tokens['admin'], {
       site_id: siteId,
     });
     expect(moved.status).toBe(200);
-    const mine = await call('GET', '/api/operator/v1/charge-points', tokens['staffa']);
-    expect(mine.status).toBe(200);
-    expect(mine.text).toContain('PM-D1-HCM-0001');
-    const other = await call('GET', '/api/operator/v1/charge-points', tokens['staffb']);
-    expect(other.text).not.toContain('PM-D1-HCM-0001');
+    const LIST = '/api/operator/v1/charge-points';
+    // Chưa kích hoạt: không ở danh sách trụ (trừ khi lọc "Đã đăng ký"), có ở "Chờ kích hoạt".
+    const before = await call('GET', LIST, tokens['staffa']);
+    expect(before.status).toBe(200);
+    expect(before.body.total).toBe(0);
+    // Trang tổng quan: trụ chưa kích hoạt không tính vào tổng / mất kết nối.
+    const home = await call('GET', '/api/operator/v1/summary', tokens['staffa']);
+    expect(home.status).toBe(200);
+    expect(home.body.charge_points).toMatchObject({ total: 0, offline: 0 });
+    expect(home.body.charge_points.by_lifecycle).toEqual({ registered: 4 });
+    const asked = await call('GET', `${LIST}?lifecycle=registered`, tokens['staffa']);
+    expect(asked.body.total).toBe(4);
+    const pending = await call('GET', `${LIST}/unassigned`, tokens['staffa']);
+    expect(pending.status).toBe(200);
+    expect(pending.body.items.map((c: any) => c.serial_number).sort()).toEqual([
+      'RHDC120K-D1-00001',
+      'RHDC120K-D1-00002',
+      'RHDC120K-D1-00003',
+      'RHDC60K-YJ-EU-00001',
+    ]);
+    const other = await call('GET', `${LIST}/unassigned`, tokens['staffb']);
+    expect(other.text).not.toContain('RHDC120K-D1-00001');
+
+    // Đơn vị khác không kích hoạt được.
+    const activate = (id: string, who: string) =>
+      call('POST', `${LIST}/${id}/activate`, tokens[who], {});
+    expect((await activate(created[0].charge_point_id, 'staffb')).status).toBe(404);
+
+    const a = await activate(created[0].charge_point_id, 'staffa');
+    expect(a.status).toBe(201);
+    expect(a.body).toMatchObject({
+      display_code: 'PM-D1-HCM-0001',
+      lifecycle: 'awaiting_connection',
+      identity: 'RHDC120K-D1-00001',
+      ocpp_url: 'ws://127.0.0.1:19644/ocpp/RHDC120K-D1-00001',
+    });
+    const yj = await activate(created[2].charge_point_id, 'staffa');
+    expect(yj.body.display_code).toBe('PM-YJ-HCM-0002');
+    const rows = await q(
+      `SELECT cp.id::text AS id,cp.basic_auth_password_hash AS hash,
+         (SELECT json_agg(json_build_object('no',c.connector_no,'type',c.connector_type,'kw',c.max_power_kw::float8,'status',c.status) ORDER BY c.connector_no)
+            FROM connectors c WHERE c.charge_point_id=cp.id) AS guns,
+         (SELECT h.actor_user_id::text FROM charge_point_lifecycle_events h
+            WHERE h.charge_point_id=cp.id AND h.event='ACTIVATE') AS activated_by
+       FROM charge_points cp WHERE cp.id IN ($1,$2) ORDER BY cp.id`,
+      [created[0].charge_point_id, created[2].charge_point_id],
+    );
+    expect(await verifyChargePointPassword(a.body.password, rows[0].hash)).toBe(true);
+    expect(await verifyChargePointPassword(yj.body.password, rows[1].hash)).toBe(true);
+    expect(rows[1].guns).toEqual([
+      { no: 1, type: 'ccs2', kw: 60, status: 'Unavailable' },
+      { no: 2, type: 'ccs2', kw: 60, status: 'Unavailable' },
+    ]);
+    // Người kích hoạt là nhân sự của đơn vị, không phải Admin.
+    expect(rows.map((x) => x.activated_by)).toEqual([ids['staffa'], ids['staffa']]);
+    // Mật khẩu không nằm trong log hay danh sách trạm.
+    expect(logs.join('\n')).not.toContain(a.body.password);
+    expect((await call('GET', SITES, tokens['admin'])).text).not.toContain(a.body.password);
+
+    // Đã kích hoạt: vào danh sách trụ; cấp lại được mật khẩu (trụ chưa từng kết nối).
+    const after = await call('GET', LIST, tokens['staffa']);
+    expect(after.body.items.map((c: any) => c.display_code).sort()).toEqual([
+      'PM-D1-HCM-0001',
+      'PM-YJ-HCM-0002',
+    ]);
+    const home2 = await call('GET', '/api/operator/v1/summary', tokens['staffa']);
+    expect(home2.body.charge_points).toMatchObject({ total: 2, offline: 2 });
     const re = await call('POST', credentialPath(created[0].charge_point_id), tokens['staffa'], {});
     expect(re.status).toBe(200);
-    expect(re.body.password).not.toBe(created[0].password);
+    expect(re.body.password).not.toBe(a.body.password);
     expect(
       (await call('POST', credentialPath(created[0].charge_point_id), tokens['staffb'], {})).status,
     ).toBe(404);

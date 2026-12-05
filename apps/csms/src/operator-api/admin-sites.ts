@@ -10,13 +10,13 @@
  *                                                  không đổi (BR-P53), trụ và mã in không đụng tới
  *
  * VÌ SAO: bên vận hành nền tảng là bên nhập trụ Ruihua về bán. Khách (đơn vị vận hành) mua, ví dụ, 3 trụ
- * RHDC120K-D1 cho trạm Thủ Đức → Admin tạo site, chọn model + số lượng, CSMS sinh serial, mã in trên
- * trụ, súng theo danh mục model (QA-17) và mật khẩu Basic Auth từng trụ (trả MỘT lần). Trụ ở
- * `awaiting_connection`; có simulator thì trụ hiện "Chờ kích hoạt" ở /sim/ như sau onboard (QA-16).
- * Màn 19 (đơn vị tự onboard serial lẻ) vẫn giữ.
+ * RHDC120K-D1 cho trạm Thủ Đức → Admin tạo site, chọn model + số lượng, CSMS sinh serial theo model.
+ * WF-05 phương án A: trụ ở `registered` (như "Đăng ký trụ"), chưa có mật khẩu / mã in / súng. Đơn vị
+ * vận hành kích hoạt từng trụ ở màn 19: lúc đó mới sinh mã in, súng theo model (QA-17) và mật khẩu
+ * Basic Auth (hiện MỘT lần cho đơn vị), và simulator mới hiện trụ "Chờ kích hoạt" (QA-16).
  *
  * Công suất, loại súng, số súng khoá theo model: Admin không khai tay. Đơn vị (quản lý) chỉnh sau ở
- * trang trụ (QA-23). Mật khẩu không bao giờ log; mọi response `Cache-Control: no-store` (router).
+ * trang trụ (QA-23).
  */
 import { Logger } from '@nestjs/common';
 import type { Db } from '../db/db.module.js';
@@ -29,7 +29,6 @@ import {
 } from '../stations/charge-point-onboarding.service.js';
 import { AuthError } from '../users/auth.js';
 import { intParam, MAX_PAGE } from './operator-faults.js';
-import { announcePendingToSimulator, simulatorHmiUrl } from './charge-point-simulator.js';
 
 export type AdminSitesRoute =
   | { kind: 'list'; methods: readonly ['GET', 'POST'] }
@@ -387,14 +386,13 @@ export interface AdminSitesResult {
   body: unknown;
 }
 
-/** POST routes; `body` is the parsed JSON object. Announces each new charge point to the simulator. */
+/** POST routes; `body` is the parsed JSON object. */
 export async function runAdminSitesRoute(
   route: AdminSitesRoute,
   adminUserId: number,
   db: Db,
   service: ChargePointOnboardingService | undefined,
   body: unknown,
-  announce: typeof announcePendingToSimulator = announcePendingToSimulator,
 ): Promise<AdminSitesResult> {
   const input =
     route.kind === 'add' ? parseAddChargePointsBody(route.siteId, body) : parseCreateSiteBody(body);
@@ -412,30 +410,18 @@ export async function runAdminSitesRoute(
       return { status: error.status, body: { error: error.code, detail: error.message } };
     throw error;
   }
-  // Như onboard (QA-16): DB đã ghi xong → báo simulator từng trụ; lỗi simulator không làm hỏng 201.
-  const simulator = simulatorHmiUrl();
-  const pending = simulator
-    ? await Promise.all(
-        r.chargePoints.map((cp) => announce(db, String(cp.chargePointId), simulator)),
-      )
-    : [];
+  // Trụ chỉ `registered`: simulator được báo khi đơn vị kích hoạt (màn 19), không phải ở đây.
   const site = await getAdminSite(db, r.siteId);
   return {
     status: 201,
     body: {
       site,
       created: r.created,
-      ...(simulator ? { simulator_available: true } : {}),
-      charge_points: r.chargePoints.map((cp, i) => ({
+      charge_points: r.chargePoints.map((cp) => ({
         charge_point_id: String(cp.chargePointId),
         serial_number: cp.serialNumber,
         model_code: cp.modelCode,
-        display_code: cp.displayCode,
         lifecycle: cp.lifecycle,
-        ocpp_url: cp.ocppUrl,
-        identity: cp.identity,
-        password: cp.password,
-        ...(simulator ? { simulator_pending: pending[i] ?? false } : {}),
       })),
     },
   };

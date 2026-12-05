@@ -4,6 +4,8 @@ import { Link } from 'react-router';
 import type { ReservationQuery, ReservationScope, ReservationRow } from '@powerme/shared';
 import { useAppSelector } from '../../core/store/store';
 import { errorMessage } from '../../core/api/api';
+import { AdminEntityFilter } from '../filters/AdminEntityFilter';
+import { useDebounced } from '../../core/search/search';
 import { when } from '../../core/format/time';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { FilterBar, SelectFilter, ClearFiltersButton } from '../../ui/FilterBar';
@@ -104,6 +106,11 @@ function BookingList({
     );
   }
   const [query, setQuery] = useState<ReservationQuery>({ page: 1, page_size: BOOKING_PAGE_SIZE });
+  const [driverText, setDriverText] = useState('');
+  const driverQ = useDebounced(driverText.trim());
+  const driverSearch = [...driverQ].length >= 2 ? driverQ : '';
+  const [pageSearch, setPageSearch] = useState('');
+  const effectivePage = scope === 'operator' && pageSearch !== driverSearch ? 1 : query.page;
   const invalidId = [query.driver_id, query.site_id].some(
     (v) => v && !/^[1-9][0-9]{0,14}$/.test(v),
   );
@@ -114,7 +121,16 @@ function BookingList({
     error,
     refetch,
   } = useReservationsQuery(
-    { scope, principal, query: { ...query, ...(siteId ? { site_id: siteId } : {}) } },
+    {
+      scope,
+      principal,
+      query: {
+        ...query,
+        page: effectivePage,
+        ...(siteId ? { site_id: siteId } : {}),
+        ...(scope === 'operator' && driverSearch ? { driver_q: driverSearch } : {}),
+      },
+    },
     { skip: invalidId || invalidRange },
   );
   const change = (key: keyof ReservationQuery, value: string) =>
@@ -150,12 +166,25 @@ function BookingList({
           options={[['', 'Tất cả'], ...Object.entries(BOOKING_STATUS)] as [string, string][]}
           onChange={(v) => change('status', v)}
         />
-        <TextInput
-          label="ID tài xế"
-          inputMode="numeric"
-          value={query.driver_id ?? ''}
-          onChange={(e) => change('driver_id', e.currentTarget.value)}
-        />
+        {scope === 'admin' ? (
+          <AdminEntityFilter
+            kind="driver"
+            value={query.driver_id ?? ''}
+            onChange={(v) => change('driver_id', v)}
+          />
+        ) : (
+          <TextInput
+            type="search"
+            label="Tên tài xế"
+            placeholder="Gõ ít nhất 2 chữ trong tên tài xế"
+            maxLength={100}
+            value={driverText}
+            onChange={(e) => {
+              setDriverText(e.currentTarget.value);
+              setQuery((q) => ({ ...q, page: 1 }));
+            }}
+          />
+        )}
         <TextInput
           type="date"
           label="Từ ngày"
@@ -170,9 +199,19 @@ function BookingList({
         />
         <ClearFiltersButton
           active={
-            !!(query.status || query.site_id || query.driver_id || query.date_from || query.date_to)
+            !!(
+              driverText ||
+              query.status ||
+              query.site_id ||
+              query.driver_id ||
+              query.date_from ||
+              query.date_to
+            )
           }
-          onClear={() => setQuery({ page: 1, page_size: BOOKING_PAGE_SIZE })}
+          onClear={() => {
+            setDriverText('');
+            setQuery({ page: 1, page_size: BOOKING_PAGE_SIZE });
+          }}
         />
       </FilterBar>
       {(invalidId || invalidRange) && (
@@ -197,7 +236,13 @@ function BookingList({
               label="Danh sách đặt chỗ"
               minWidth={1100}
               footer={
-                <BookingPager data={data} onPage={(page) => setQuery((q) => ({ ...q, page }))} />
+                <BookingPager
+                  data={data}
+                  onPage={(page) => {
+                    setPageSearch(driverSearch);
+                    setQuery((q) => ({ ...q, page }));
+                  }}
+                />
               }
             >
               <Table.Thead>
@@ -226,7 +271,9 @@ function BookingList({
                       </Link>
                     </Table.Td>
                     <Table.Td>{BOOKING_STATUS[r.status] ?? r.status}</Table.Td>
-                    <Table.Td>ID {r.driver_id}</Table.Td>
+                    <Table.Td>
+                      {r.driver_name ?? 'Tài xế'} · #{r.driver_id}
+                    </Table.Td>
                     <Table.Td>
                       {siteName ?? assignedSiteName ?? 'Trạm được phân công'} ·{' '}
                       {chargePointLabel(r)} · Súng {r.connector_no}
@@ -242,7 +289,13 @@ function BookingList({
             </DataTable>
           )}
           {data.items.length === 0 && (
-            <BookingPager data={data} onPage={(page) => setQuery((q) => ({ ...q, page }))} />
+            <BookingPager
+              data={data}
+              onPage={(page) => {
+                setPageSearch(driverSearch);
+                setQuery((q) => ({ ...q, page }));
+              }}
+            />
           )}
         </>
       )}

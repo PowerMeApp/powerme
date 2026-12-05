@@ -182,7 +182,7 @@ export function NetworkMonitorView() {
         <SearchInput
           label="Tìm trụ sạc"
           value={cpSearch}
-          placeholder="Mã, số seri hoặc ID trụ"
+          placeholder="Mã trên trụ hoặc số sê-ri"
           onChange={(v) => {
             setCpSearch(v);
             reset();
@@ -191,7 +191,7 @@ export function NetworkMonitorView() {
         <SearchInput
           label="Tìm trạm sạc"
           value={siteSearch}
-          placeholder="Mã, tên hoặc ID trạm"
+          placeholder="Tên hoặc mã trạm"
           onChange={(v) => {
             setSiteSearch(v);
             reset();

@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import type { Db } from '../db/db.module.js';
 import { chargeTransaction } from '../sessions/charge-sql.js';
 import { reservationDetail } from '../sessions/reservation-detail.js';
+import { escapeLike, maskName } from '../users/pii-mask.js';
 import { AuthError } from '../users/auth.js';
 import { requireSite, type Principal } from '../users/roles-guard.js';
 
@@ -24,7 +25,7 @@ const fields = `r.id::text,r.reservation_no,r.status,r.delivery_state,r.expiry_r
   CASE WHEN r.status='active' THEN r.no_show_fee_vnd ELSE 0 END AS held_vnd,
   coalesce((SELECT -sum(t.amount_vnd) FROM credit_transactions t JOIN credit_accounts ca ON ca.id=t.credit_account_id
     WHERE t.reservation_id=r.id AND ca.driver_id=r.driver_id),0)::integer AS fee_vnd,
-  r.driver_id::text,st.id::text AS site_id,cp.id::text AS charge_point_id,cp.display_code,x.connector_no`;
+  r.driver_id::text,(SELECT u.full_name FROM users u WHERE u.id=r.driver_id) AS driver_name,st.id::text AS site_id,cp.id::text AS charge_point_id,cp.display_code,x.connector_no`;
 function scope(p: Principal) {
   if (p.role !== 'admin' && !p.operatorId) throw new AuthError(403, 'forbidden');
   return p.role === 'admin' ? [null, null] : [p.operatorId!, requireSite(p)];
@@ -40,7 +41,7 @@ export async function scopedReservation(db: Db, p: Principal, number: string, c?
     )
   ).rows[0];
   if (!row) throw missing();
-  return row;
+  return { ...row, driver_name: maskName(row.driver_name) };
 }
 export async function managementReservation(db: Db, p: Principal, number: string) {
   const row = await scopedReservation(db, p, number);
@@ -54,9 +55,16 @@ export async function listReservations(db: Db, p: Principal, q: URLSearchParams)
   if (
     keys.some(
       (k) =>
-        !['status', 'site_id', 'driver_id', 'date_from', 'date_to', 'page', 'page_size'].includes(
-          k,
-        ),
+        ![
+          'status',
+          'site_id',
+          'driver_id',
+          'driver_q',
+          'date_from',
+          'date_to',
+          'page',
+          'page_size',
+        ].includes(k),
     ) ||
     new Set(keys).size !== keys.length
   )
@@ -64,10 +72,12 @@ export async function listReservations(db: Db, p: Principal, q: URLSearchParams)
   const status = q.get('status'),
     siteFilter = q.get('site_id'),
     driver = q.get('driver_id');
+  const driverQ = q.has('driver_q') ? q.get('driver_q')!.trim() : null;
   const page = q.get('page') ?? '1',
     size = q.get('page_size') ?? '50';
   if (
     (status !== null && !statuses.includes(status)) ||
+    (driverQ !== null && ([...driverQ].length < 2 || [...driverQ].length > 100)) ||
     [siteFilter, driver].some((v) => v !== null && !id(v)) ||
     !id(page) ||
     !id(size) ||
@@ -95,14 +105,30 @@ export async function listReservations(db: Db, p: Principal, q: URLSearchParams)
     AND ($3::text IS NULL OR r.status::text=$3) AND ($4::bigint IS NULL OR st.id=$4)
     AND ($5::bigint IS NULL OR r.driver_id=$5)
     AND ($6::date IS NULL OR r.created_at>=($6::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'))
-    AND ($7::date IS NULL OR r.created_at<(($7::date+1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'))`;
-  const args = [operator, site, status, siteFilter, driver, from, to];
+    AND ($7::date IS NULL OR r.created_at<(($7::date+1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'))
+    AND ($8::text IS NULL OR EXISTS (SELECT 1 FROM users u WHERE u.id=r.driver_id
+      AND u.full_name ILIKE $8 ESCAPE E'\\\\'))`;
+  const args = [
+    operator,
+    site,
+    status,
+    siteFilter,
+    driver,
+    from,
+    to,
+    driverQ === null ? null : '%' + escapeLike(driverQ) + '%',
+  ];
   const result = await db.$client.query(
-    `SELECT ${fields} ${joins} ${where} ORDER BY r.id DESC LIMIT $8 OFFSET $9`,
+    `SELECT ${fields} ${joins} ${where} ORDER BY r.id DESC LIMIT $9 OFFSET $10`,
     [...args, Number(size), (Number(page) - 1) * Number(size)],
   );
   const total = (await db.$client.query(`SELECT count(*) ${joins} ${where}`, args)).rows[0].count;
-  return { items: result.rows, total: Number(total), page: Number(page), page_size: Number(size) };
+  return {
+    items: result.rows.map((r) => ({ ...r, driver_name: maskName(r.driver_name) })),
+    total: Number(total),
+    page: Number(page),
+    page_size: Number(size),
+  };
 }
 export async function updateReservationNote(
   db: Db,

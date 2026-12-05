@@ -358,16 +358,17 @@ tách theo bề mặt — refresh token không mang `role`, role đọc lại t�
 ### 3.2b QA-25 — Admin dựng trạm và trụ theo model (30/11/2026)
 
 Bên vận hành nền tảng là bên nhập trụ Ruihua về bán. Khi một đơn vị mua trụ (ví dụ 3 trụ `RHDC120K-D1`
-cho trạm Thủ Đức), Admin tạo trạm cho đơn vị đó và chọn **model + số lượng**. CSMS tự sinh phần còn lại
-cho từng trụ:
+cho trạm Thủ Đức), Admin tạo trạm cho đơn vị đó và chọn **model + số lượng**. CSMS sinh serial
+`{mã model}-{nnnnn}` (ví dụ `RHDC120K-D1-00003`) cho từng trụ và **chỉ đăng ký** trụ ở trạm đó
+(`registered`), như "Đăng ký trụ" ở sổ đăng ký (WF-05 phương án A).
 
-- serial `{mã model}-{nnnnn}`, ví dụ `RHDC120K-D1-00003`;
-- mã in `PM-{tiền tố}-{tỉnh}-{nnnn}`;
-- súng theo danh mục model (QA-17);
-- mật khẩu Basic Auth.
-
-Trụ vào thẳng `awaiting_connection`. Màn dashboard là "Trạm & trụ" (`/admin/sites`). Màn 19 (đơn vị tự
-đưa serial lẻ vào vận hành) vẫn giữ.
+Trụ chưa có mã in, súng hay mật khẩu. Đơn vị vận hành thấy trụ ở "Chờ kích hoạt"
+(`GET /operator/v1/charge-points/unassigned`) và kích hoạt từng trụ ở màn 19
+(`POST /operator/v1/charge-points/{id}/activate`): lúc đó CSMS mới sinh mã in `PM-{tiền tố}-{tỉnh}-{nnnn}`,
+súng theo danh mục model (QA-17) và mật khẩu Basic Auth (hiện **một lần** cho đơn vị), trụ sang
+`awaiting_connection`, và simulator (nếu có) hiện trụ "Chờ kích hoạt". Trước đây trụ vào thẳng
+`awaiting_connection` với mật khẩu trả cho Admin, bỏ qua bước kích hoạt của đơn vị. Màn dashboard là
+"Trạm & trụ" (`/admin/sites`).
 
 | Endpoint | Role | Trạng thái | Ghi chú |
 |---|---|---|---|
@@ -395,10 +396,14 @@ Công suất, loại súng và số súng **khoá theo model**, không có trư�
 - đơn vị không có → 404 `operator_not_found`;
 - đơn vị bị khoá hoặc đã đóng → 409 `operator_not_active`.
 
-**Mật khẩu.** Mỗi trụ trong `charge_points` của response có `password`, chỉ hiện **một lần** (`no-store`,
-không log). Đơn vị quên thì cấp lại bằng `POST /operator/v1/charge-points/{id}/credential`. Có
-simulator (`SIMULATOR_HMI_URL`) thì như QA-16: từng trụ hiện "Chờ kích hoạt" ở /sim/, response có
-`simulator_available` và `simulator_pending` cho từng trụ.
+**Response.** `charge_points` liệt kê trụ vừa đăng ký: `charge_point_id`, `serial_number`, `model_code`,
+`lifecycle: "registered"`. Không có `display_code`, `ocpp_url`, `identity`, `password`,
+`simulator_available`, `simulator_pending` (các trường này thuộc response kích hoạt ở màn 19). Trong
+`site`, trụ mới tính vào `charge_points` nhưng chưa vào `awaiting_connection`.
+
+**Danh sách trụ của đơn vị.** `GET /operator/v1/charge-points` bỏ trụ `registered` trừ khi lọc
+`lifecycle=registered` (trụ chưa kích hoạt nằm ở "Chờ kích hoạt", không lẫn vào danh sách với trạng thái
+"mất kết nối").
 
 ### 3.3 Giám sát trụ và lệnh từ xa (7)
 
@@ -1880,3 +1885,36 @@ Thêm `GET /admin/v1/charge-points/{id}/metrics` (Admin, mọi trạm, cả tr�
 với route Operator, cho tab Hiệu suất trang trụ của Admin (trước đây dashboard gọi route chưa có → 404).
 
 Management booking list/detail rows additionally return `charge_point_id` (string ID), projected from the existing scoped charge-point join. Dashboards use the display code as link text to existing charge-point details; older responses without the additive field remain readable. No new booking filter, permission, fee behavior or database migration is introduced.
+
+## Tạo trạm chỉ đăng ký trụ, đơn vị kích hoạt (WF-05 phương án A, API 0.29.0)
+
+`POST /admin/v1/sites` và `POST /admin/v1/sites/{id}/charge-points` (QA-25) nay chỉ đăng ký trụ ở trạm
+(`registered`), không còn đi thẳng `awaiting_connection`. Response `charge_points` chỉ còn
+`charge_point_id`, `serial_number`, `model_code`, `lifecycle: "registered"`; bỏ `display_code`, `ocpp_url`,
+`identity`, `password`, `simulator_available`, `simulator_pending`. Mã in, súng và mật khẩu sinh khi đơn vị
+kích hoạt (`POST /operator/v1/charge-points/{id}/activate`, màn 19), mật khẩu hiện một lần cho đơn vị;
+simulator được báo lúc đó. `GET /operator/v1/charge-points` bỏ trụ `registered` trừ khi lọc
+`lifecycle=registered`. Không có migration.
+
+## "Tạo trạm" thành trang riêng, gợi ý địa chỉ (API 0.30.0)
+
+Hai route mới, chỉ `admin`, cho ô "Địa chỉ" của "Tạo trạm" (`/admin/sites/new`) và "Sửa trạm":
+
+- `GET /admin/v1/places/autocomplete?q=&latitude=&longitude=` → `{ items: AddressSuggestion[] }`
+  (`ref_id`, `display`, `name`, `address`; tối đa 10). `q` 2–120 ký tự, không ký tự điều khiển
+  (sai: 400 `invalid_search`); toạ độ tuỳ chọn, phải có đủ cả hai (sai: 400 `invalid_input`).
+- `GET /admin/v1/places/resolve?ref_id=` → gợi ý kèm `latitude`, `longitude`. `ref_id` dạng
+  `auto:…` / `geocode:…` (sai: 400 `invalid_input`).
+- `GET /admin/v1/places/reverse?latitude=&longitude=` → `{ items: AddressSuggestion[] }`, địa chỉ tại
+  điểm đó, gần nhất trước (Vietmap `reverse/v3`; `ref_id` dạng `vm:…`, không đưa vào `resolve`). Bắt
+  buộc đủ hai toạ độ hợp lệ (sai: 400 `invalid_input`). Dashboard gọi khi Admin bấm bản đồ hoặc gõ
+  Vĩ độ / Kinh độ, rồi điền ô "Địa chỉ"; `autocomplete` nhận vị trí ghim làm `latitude`/`longitude`.
+
+Dùng lại bộ tìm Vietmap của Driver API (`driver/vietmap.ts`, khoá `VIETMAP_SEARCH_API_KEY` chỉ ở CSMS)
+và cùng bộ đệm 2 phút + hạn mức (`ProviderCache`, khoá theo Admin; vượt: 429 `provider_rate_limited` /
+`provider_busy`). Chưa cấu hình khoá hoặc Vietmap lỗi: 503 `places_unavailable` (`detail` là lý do);
+dashboard vẫn cho gõ tay và chọn trên bản đồ.
+
+Không đổi route trạm: trạm vẫn có thể tạo khi chưa có tài khoản Operator (dashboard bỏ qua bước gắn
+tài khoản khi chọn "Chưa gắn tài khoản"); gắn, đổi hoặc gỡ (`PATCH /admin/v1/users/{id}` với
+`site_id`, hoặc `site_id: null`) ở trang trạm. Không có migration.

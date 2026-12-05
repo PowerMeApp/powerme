@@ -25,6 +25,7 @@ import {
   useUpdateVehicleModelMutation,
   useVehicleModelMappingMutation,
 } from '../../core/api/api';
+import { AdminEntityFilter } from '../../features/filters/AdminEntityFilter';
 import { VehicleModelDialog } from '../../features/vehicleModels/VehicleModelDialog';
 import { vehicleModelError, SOURCE_LABEL } from '../../features/vehicleModels/format';
 import { PageHeader } from '../../ui/PageHeader';
@@ -229,7 +230,17 @@ function Collection({ id, tab }: { id: string; tab: string }) {
         </Group>
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }}>
           {fields[tab]?.map(([key, label]) =>
-            choices[key] ? (
+            ['site_id', 'charge_point_id', 'driver_id'].includes(key) ? (
+              <AdminEntityFilter
+                key={key}
+                kind={key === 'site_id' ? 'site' : key === 'driver_id' ? 'driver' : 'chargePoint'}
+                value={filters[key] ?? ''}
+                onChange={(v) => {
+                  setFilters({ ...filters, [key]: v });
+                  setPage(1);
+                }}
+              />
+            ) : choices[key] ? (
               <Select
                 key={key}
                 label={label}
