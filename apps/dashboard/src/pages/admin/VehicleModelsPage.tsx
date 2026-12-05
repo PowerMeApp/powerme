@@ -1,8 +1,9 @@
 import { Link } from 'react-router';
 import { Pagination, TextInput, Select } from '@mantine/core';
 /**
- * Mẫu xe (QA-24, admin only): the vehicle model catalog drivers pick from, with each model's specs,
- * where they come from and the confidence the CSMS computes from source + completeness. "Thêm mẫu
+ * Mẫu xe (QA-24, admin only): the vehicle model catalog drivers pick from, with each model's specs
+ * and the confidence the CSMS computes from source + completeness (the source itself is in the
+ * confidence tooltip and on the model's page, not a column). "Thêm mẫu
  * xe" and "Sửa" open one dialog; there is no delete, hiding (is_active = false) keeps the vehicles
  * drivers already added.
  */
@@ -17,7 +18,6 @@ import {
   CONFIDENCE,
   confidenceTitle,
   CONNECTOR_LABEL,
-  SOURCE_LABEL,
   vehicleModelError,
 } from '../../features/vehicleModels/format';
 import {
@@ -55,16 +55,6 @@ function ModelRow({ m, onEdit }: { m: AdminVehicleModel; onEdit: () => void }) {
       <Table.Td>{amount(m.battery_capacity_kwh)}</Table.Td>
       <Table.Td>{amount(m.rated_range_km)}</Table.Td>
       <Table.Td>{amount(m.max_dc_kw)}</Table.Td>
-      <Table.Td>
-        {m.spec_source_url ? (
-          <a href={m.spec_source_url} target="_blank" rel="noopener noreferrer">
-            {SOURCE_LABEL[m.spec_source]}
-          </a>
-        ) : (
-          SOURCE_LABEL[m.spec_source]
-        )}
-        {m.spec_source_note && <div className="muted small">{m.spec_source_note}</div>}
-      </Table.Td>
       <Table.Td>
         <StatusBadge tone={tone} title={confidenceTitle(m.spec_confidence)}>
           {level}
@@ -174,7 +164,7 @@ export function VehicleModelsPage() {
       ) : !data || data.items.length === 0 ? (
         <EmptyState>Chưa có mẫu xe nào.</EmptyState>
       ) : (
-        <DataTable minWidth={1100}>
+        <DataTable minWidth={980}>
           <Table.Thead>
             <Table.Tr>
               <Table.Th scope="col">Mẫu xe</Table.Th>
@@ -182,7 +172,6 @@ export function VehicleModelsPage() {
               <Table.Th scope="col">Pin (kWh)</Table.Th>
               <Table.Th scope="col">Tầm đi (km)</Table.Th>
               <Table.Th scope="col">DC tối đa (kW)</Table.Th>
-              <Table.Th scope="col">Nguồn</Table.Th>
               <Table.Th scope="col">Tin cậy</Table.Th>
               <Table.Th scope="col">Xe đang dùng</Table.Th>
               <Table.Th scope="col">Cập nhật</Table.Th>
