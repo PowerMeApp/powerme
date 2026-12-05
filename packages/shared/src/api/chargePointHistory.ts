@@ -1,7 +1,8 @@
 /**
  * T225 / T227 — charge point and connector history, connector operation (suspend / resume) and the
  * lifecycle actions that now need a reason. Types only, snake_case as on the wire, as the routes
- * of T225 (merged) and T227 return them. History routes return at most the latest 100 rows.
+ * of T225 (merged) and T227 return them. Charge point history routes return at most the latest 100
+ * rows; connector history routes are paged (T226: `page`, `page_size` 1–100, default 50).
  */
 import type { ChargePointLifecycle, ConnectorStatus } from './monitoring.js';
 
@@ -45,8 +46,19 @@ export interface ChargePointConnectionList {
 export type ConnectorOperationalStatus = 'operative' | 'suspended';
 
 /**
- * GET …/connectors/{id}/status-history (T227) — rows of connector_status_events, newest first, at
- * most 100. The previous status is not sent: the dashboard takes it from the row before.
+ * T226: one page of a connector history route (`?page=&page_size=`, page_size 1–100, default 50),
+ * newest first. `total` counts the whole history of the connector.
+ */
+export interface ConnectorHistoryPage<T> {
+  items: T[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+/**
+ * GET …/connectors/{id}/status-history (T227, paged T226) — rows of connector_status_events, newest
+ * first. `previous_status` is taken over the whole history, so it is right on older pages too.
  */
 export interface ConnectorStatusEvent {
   id: string;
@@ -60,9 +72,12 @@ export interface ConnectorStatusEvent {
   /** When the CSMS received it: the time the dashboard shows. */
   received_at: string;
   unexpected_transition?: boolean;
+  /** Status of the connector's previous event (by received_at); null for its first event. */
+  previous_status: ConnectorStatus | null;
 }
-export interface ConnectorStatusEventList {
-  items: ConnectorStatusEvent[];
+export interface ConnectorStatusEventList extends ConnectorHistoryPage<ConnectorStatusEvent> {
+  /** Events flagged `unexpected_transition` in the whole history (not only this page). */
+  unexpected_total: number;
 }
 
 export type ConnectorAdminEventKind = 'suspend' | 'resume' | 'specs_change';
@@ -82,13 +97,11 @@ export interface ConnectorAdminEvent {
   reason: string | null;
   at: string;
 }
-export interface ConnectorAdminEventList {
-  items: ConnectorAdminEvent[];
-}
+export type ConnectorAdminEventList = ConnectorHistoryPage<ConnectorAdminEvent>;
 
 /**
- * GET …/connectors/{id}/fault-reports (T227) — reports drivers sent for this connector, newest first,
- * at most 100. No driver identity (by design). `cleared_at` set = handled.
+ * GET …/connectors/{id}/fault-reports (T227, paged T226) — reports drivers sent for this connector,
+ * newest first. No driver identity (by design). `cleared_at` set = handled.
  */
 export interface ConnectorFaultReport {
   id: string;
@@ -98,9 +111,7 @@ export interface ConnectorFaultReport {
   fault_event_id: string | null;
   cleared_at: string | null;
 }
-export interface ConnectorFaultReportList {
-  items: ConnectorFaultReport[];
-}
+export type ConnectorFaultReportList = ConnectorHistoryPage<ConnectorFaultReport>;
 
 /** Body of disable / enable / decommission (T225) and connector suspend / resume (T227). */
 export interface ReasonRequest {

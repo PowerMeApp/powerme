@@ -246,6 +246,12 @@ interface ScopedId {
   scope: DetailScope;
   id: string;
 }
+/** T226: one server page of a connector history route. */
+interface ScopedPage extends ScopedId {
+  page: number;
+}
+/** Rows per server page of the connector history tabs (the API maximum). */
+export const CONNECTOR_HISTORY_PAGE_SIZE = 100;
 
 /** GET …/charge-points/{id}/metrics (7 and 30 days, whole charge point and per connector). */
 export interface OperatorMetrics {
@@ -1279,17 +1285,20 @@ export const api = createApi({
         ],
       },
     ),
-    // T227: connector history (Admin + Operator).
-    connectorStatusHistory: b.query<ConnectorStatusEventList, ScopedId>({
-      query: ({ scope, id }) => `${scope}/v1/connectors/${id}/status-history`,
+    // T227: connector history (Admin + Operator); T226: paged, 100 rows a page (the API maximum).
+    connectorStatusHistory: b.query<ConnectorStatusEventList, ScopedPage>({
+      query: ({ scope, id, page }) =>
+        `${scope}/v1/connectors/${id}/status-history?page=${page}&page_size=${CONNECTOR_HISTORY_PAGE_SIZE}`,
       providesTags: ['ConnectorHistory'],
     }),
-    connectorAdminEvents: b.query<ConnectorAdminEventList, ScopedId>({
-      query: ({ scope, id }) => `${scope}/v1/connectors/${id}/admin-events`,
+    connectorAdminEvents: b.query<ConnectorAdminEventList, ScopedPage>({
+      query: ({ scope, id, page }) =>
+        `${scope}/v1/connectors/${id}/admin-events?page=${page}&page_size=${CONNECTOR_HISTORY_PAGE_SIZE}`,
       providesTags: ['ConnectorHistory'],
     }),
-    connectorFaultReports: b.query<ConnectorFaultReportList, ScopedId>({
-      query: ({ scope, id }) => `${scope}/v1/connectors/${id}/fault-reports`,
+    connectorFaultReports: b.query<ConnectorFaultReportList, ScopedPage>({
+      query: ({ scope, id, page }) =>
+        `${scope}/v1/connectors/${id}/fault-reports?page=${page}&page_size=${CONNECTOR_HISTORY_PAGE_SIZE}`,
       providesTags: ['ConnectorHistory'],
     }),
     // T227: Operator only (Admin 403).

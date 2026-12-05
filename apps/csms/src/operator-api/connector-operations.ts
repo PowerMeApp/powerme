@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { Db } from '../db/db.module.js';
 import type { ConnectionRegistry } from '../ocpp-gateway/connection-registry.js';
+import { collectionPage } from '../sessions/session-query.js';
 import { AuthError } from '../users/auth.js';
 import { requireSite, type Principal } from '../users/roles-guard.js';
 
@@ -11,17 +12,29 @@ const transitions = {
 const historyScope = `FROM connectors c JOIN charge_points cp ON cp.id=c.charge_point_id
   LEFT JOIN sites st ON st.id=cp.site_id`;
 const historyFilter = `WHERE c.id=$1 AND ($2::bigint IS NULL OR (st.id=$2 AND st.operator_id=$3))`;
+// T226: history is paged (page, page_size 1–100, default 50), newest first. status-history takes
+// previous_status (LAG) and unexpected_total over the whole history of the connector before paging,
+// so the "from" column and the abnormal-transition count stay right on older pages.
 const history = {
-  'status-history': `SELECT h.id::text,h.connector_no,h.status,h.error_code,h.vendor_error_code,h.info,
-    h.cp_timestamp,h.received_at,h.unexpected_transition ${historyScope}
-    LEFT JOIN connector_status_events h ON h.connector_id=c.id
-    ${historyFilter} ORDER BY h.received_at DESC,h.id DESC LIMIT 100`,
-  'admin-events': `SELECT h.id::text,h.kind,h."before",h."after",h.actor_user_id::text,h.reason,h.at
-    ${historyScope} LEFT JOIN connector_admin_events h ON h.connector_id=c.id
-    ${historyFilter} ORDER BY h.id DESC LIMIT 100`,
-  'fault-reports': `SELECT h.id::text,h.report_no::text,h.description,h.reported_at,h.fault_event_id::text,h.cleared_at
-    ${historyScope} LEFT JOIN fault_reports h ON h.connector_id=c.id
-    ${historyFilter} ORDER BY h.reported_at DESC,h.id DESC LIMIT 100`,
+  'status-history': {
+    rows: `SELECT id,connector_no,status,error_code,vendor_error_code,info,cp_timestamp,received_at,
+      unexpected_transition,LAG(status) OVER (PARTITION BY connector_id ORDER BY received_at,id)
+      AS previous_status FROM connector_status_events WHERE connector_id=$1`,
+    order: 'received_at DESC,id DESC',
+    totals: ',count(*) FILTER (WHERE unexpected_transition)::text AS unexpected_total',
+  },
+  'admin-events': {
+    rows: `SELECT id,kind,"before","after",actor_user_id::text,reason,at
+      FROM connector_admin_events WHERE connector_id=$1`,
+    order: 'id DESC',
+    totals: '',
+  },
+  'fault-reports': {
+    rows: `SELECT id,report_no::text,description,reported_at,fault_event_id::text,cleared_at
+      FROM fault_reports WHERE connector_id=$1`,
+    order: 'reported_at DESC,id DESC',
+    totals: '',
+  },
 } as const;
 type Action = keyof typeof transitions | keyof typeof history;
 
@@ -52,15 +65,46 @@ export async function runConnectorOperation(
   principal: Principal,
   body: Record<string, unknown> | undefined,
   registry?: ConnectionRegistry,
+  query?: URLSearchParams,
 ) {
   const { id, action } = route;
   if (BigInt(id) > 9223372036854775807n) throw new AuthError(400, 'invalid_input');
   const site = principal.role === 'operator_staff' ? requireSite(principal) : null;
   if (action !== 'suspend' && action !== 'resume') {
-    const { rows } = await db.$client.query(history[action], [id, site, principal.operatorId]);
-    if (!rows.length) throw new AuthError(404, 'not_found');
-    // LEFT JOIN retains an authorized connector even when its history is empty.
-    return { items: rows[0].id === null ? [] : rows };
+    const visible = await db.$client.query(`SELECT 1 ${historyScope} ${historyFilter}`, [
+      id,
+      site,
+      principal.operatorId,
+    ]);
+    if (!visible.rowCount) throw new AuthError(404, 'not_found');
+    // Scope first (404), then the query: only page / page_size, once each.
+    const { page, pageSize } = collectionPage(query ?? new URLSearchParams(), []);
+    const spec = history[action];
+    const { rows } = await db.$client.query(
+      `WITH h AS (${spec.rows}),
+      totals AS (SELECT count(*)::text AS total${spec.totals} FROM h)
+      SELECT totals.*,p.* FROM totals
+      LEFT JOIN LATERAL (SELECT * FROM h ORDER BY ${spec.order} LIMIT $2 OFFSET $3) p ON true
+      ORDER BY ${spec.order
+        .split(',')
+        .map((key) => `p.${key}`)
+        .join(',')}`,
+      [id, pageSize, (page - 1) * pageSize],
+    );
+    const { total, unexpected_total } = rows[0];
+    return {
+      // LEFT JOIN keeps the totals row when the page is empty.
+      items: rows
+        .filter((row) => row.id !== null)
+        .map(({ total: _total, unexpected_total: _unexpected, ...row }) => ({
+          ...row,
+          id: String(row.id),
+        })),
+      total: Number(total),
+      page,
+      page_size: pageSize,
+      ...(action === 'status-history' ? { unexpected_total: Number(unexpected_total) } : {}),
+    };
   }
   if (principal.role !== 'operator_staff') throw new AuthError(403, 'forbidden');
   if (!body || Object.keys(body).length !== 1) throw new AuthError(400, 'invalid_input');

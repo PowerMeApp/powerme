@@ -10,6 +10,7 @@ import type {
   RegistryChargePoint,
 } from '@powerme/shared';
 import { ADMIN, fakeCsms, renderApp, session, STAFF } from './render';
+import { vi } from 'vitest';
 
 const recent = new Date(Date.now() - 20_000).toISOString();
 const gun = (no: number, over: Partial<ConnectorLive> = {}): ConnectorLive => ({
@@ -79,6 +80,9 @@ const sessionRow = (id: string, over: Record<string, unknown> = {}) => ({
 });
 const sessionPage = (...items: unknown[]) =>
   ok({ items, total: items.length, page: 1, page_size: 20 });
+/** T226: one page of a connector history route (100 rows a page in the drawer). */
+const historyPage = (items: unknown[], over: Record<string, unknown> = {}) =>
+  ok({ items, total: items.length, page: 1, page_size: 100, ...over });
 const query = (seen: { path: string; search: string }[], path: string) =>
   Object.fromEntries(new URLSearchParams(seen.filter((r) => r.path === path).at(-1)?.search));
 
@@ -398,8 +402,8 @@ describe('T226 drawer súng', () => {
         ...DETAIL,
         connectors: [gun(1), gun(2, { status: 'Faulted', error_code: 'GroundFailure' })],
       }),
-      [STATUS]: ok({
-        items: [
+      [STATUS]: historyPage(
+        [
           {
             id: '2',
             connector_no: 2,
@@ -407,6 +411,7 @@ describe('T226 drawer súng', () => {
             error_code: 'GroundFailure',
             cp_timestamp: '2026-11-21T01:59:58Z',
             received_at: '2026-11-21T02:00:00Z',
+            previous_status: 'Available',
           },
           {
             id: '1',
@@ -415,9 +420,11 @@ describe('T226 drawer súng', () => {
             error_code: null,
             cp_timestamp: null,
             received_at: '2026-11-20T02:00:00Z',
+            previous_status: null,
           },
         ],
-      }),
+        { unexpected_total: 0 },
+      ),
     });
     const { user } = renderApp('/operator/charge-points/5?tab=connectors', session(STAFF));
     await user.click(await screen.findByRole('button', { name: 'Súng B (số 2): xem chi tiết' }));
@@ -440,6 +447,12 @@ describe('T226 drawer súng', () => {
     const table = within(await drawer.findByRole('table', { name: 'Lịch sử trạng thái súng' }));
     expect(table.getAllByRole('row')).toHaveLength(3);
     expect(table.getByText('GroundFailure')).toBeInTheDocument();
+    // T226: one page of history, no server pager; the request asks for page 1 of 100 rows.
+    expect(drawer.queryByRole('navigation', { name: 'Trang lịch sử' })).toBeNull();
+    expect(query(seen, '/api/operator/v1/connectors/12/status-history')).toEqual({
+      page: '1',
+      page_size: '100',
+    });
     await user.selectOptions(drawer.getByLabelText('Trạng thái sau'), 'Available');
     expect(within(drawer.getByRole('table')).getAllByRole('row')).toHaveLength(2);
     await user.click(drawer.getByRole('button', { name: 'Xóa lọc' }));
@@ -454,55 +467,144 @@ describe('T226 drawer súng', () => {
     expect(drawer.queryByRole('combobox', { name: 'Súng' })).toBeNull();
   });
 
-  it('lịch sử trạng thái: cờ OCPP bất thường, mã hãng và info của StatusNotification', async () => {
-    fakeCsms({
-      [OP_DETAIL]: ok(DETAIL),
-      [STATUS]: ok({
-        items: [
-          {
-            id: '3',
-            connector_no: 2,
-            status: 'Charging',
-            error_code: 'NoError',
-            cp_timestamp: '2026-11-21T03:00:00Z',
-            received_at: '2026-11-21T03:00:01Z',
-            unexpected_transition: true,
-          },
-          {
-            id: '2',
-            connector_no: 2,
-            status: 'Faulted',
-            error_code: 'OtherError',
-            vendor_error_code: 'E-142',
-            info: 'Relay stuck',
-            cp_timestamp: '2026-11-21T02:00:00Z',
-            received_at: '2026-11-21T02:00:01Z',
-            unexpected_transition: false,
-          },
-          {
-            id: '1',
-            connector_no: 2,
-            status: 'Available',
-            error_code: null,
-            cp_timestamp: null,
-            received_at: '2026-11-20T02:00:00Z',
-          },
-        ],
-      }),
+  it.each([
+    ['Operator', 'operator', OP_DETAIL, STAFF],
+    ['Admin', 'admin', ADMIN_DETAIL, ADMIN],
+  ] as const)(
+    '%s: lịch sử trạng thái có cờ OCPP bất thường (đếm cả lịch sử), mã hãng và info',
+    async (_role, area, detail, user0) => {
+      const seen = fakeCsms({
+        [detail]: ok(DETAIL),
+        [`GET /api/${area}/v1/connectors/12/status-history`]: historyPage(
+          [
+            {
+              id: '3',
+              connector_no: 2,
+              status: 'Charging',
+              error_code: 'NoError',
+              cp_timestamp: '2026-11-21T03:00:00Z',
+              received_at: '2026-11-21T03:00:01Z',
+              unexpected_transition: true,
+              previous_status: 'Faulted',
+            },
+            {
+              id: '2',
+              connector_no: 2,
+              status: 'Faulted',
+              error_code: 'OtherError',
+              vendor_error_code: 'E-142',
+              info: 'Relay stuck',
+              cp_timestamp: '2026-11-21T02:00:00Z',
+              received_at: '2026-11-21T02:00:01Z',
+              unexpected_transition: false,
+              previous_status: 'Available',
+            },
+            {
+              id: '1',
+              connector_no: 2,
+              status: 'Available',
+              error_code: null,
+              cp_timestamp: null,
+              received_at: '2026-11-20T02:00:00Z',
+              // Older events sit on page 2: "from" comes from the CSMS, not the row below.
+              previous_status: 'Preparing',
+            },
+          ],
+          // Flagged rows on older pages count too (the CSMS counts the whole history).
+          { unexpected_total: 4 },
+        ),
+      });
+      const { user } = renderApp(`/${area}/charge-points/5?gun=12`, session(user0));
+      const drawer = within(await screen.findByRole('dialog'));
+      await user.click(drawer.getByRole('tab', { name: 'Lịch sử trạng thái' }));
+      const table = within(await drawer.findByRole('table', { name: 'Lịch sử trạng thái súng' }));
+      expect(drawer.getByText(/4 lần chuyển trạng thái bất thường/)).toBeInTheDocument();
+      // Faulted → Charging skips the OCPP table: only that row carries the badge.
+      const flags = table.getAllByText('Bất thường');
+      expect(flags).toHaveLength(1);
+      expect(flags[0]!.closest('tr')).toHaveTextContent(/Lỗi.*Đang sạc/);
+      expect(table.getByText('Đang chuẩn bị').closest('tr')).toHaveTextContent('Sẵn sàng');
+      expect(table.queryByText('Tạo mới')).toBeNull();
+      expect(table.getByText('OtherError')).toBeInTheDocument();
+      expect(table.getByText('Mã hãng: E-142')).toBeInTheDocument();
+      expect(table.getByText('Relay stuck')).toBeInTheDocument();
+      expect(table.getByRole('columnheader', { name: 'Chi tiết OCPP' })).toBeInTheDocument();
+      expect(query(seen, `/api/${area}/v1/connectors/12/status-history`)).toEqual({
+        page: '1',
+        page_size: '100',
+      });
+    },
+  );
+
+  it('lịch sử trạng thái quá 100 dòng: pager tải trang cũ hơn (page=2)', async () => {
+    const seen = fakeCsms({ [ADMIN_DETAIL]: ok(DETAIL) });
+    const base = globalThis.fetch;
+    const at = (n: number) => new Date(Date.UTC(2026, 10, 1) + n * 60_000).toISOString();
+    const event = (n: number) => ({
+      id: String(n),
+      connector_no: 2,
+      status: n % 2 ? 'Charging' : 'Available',
+      error_code: null,
+      cp_timestamp: null,
+      received_at: at(n),
+      unexpected_transition: n === 7,
+      previous_status: n === 1 ? null : n % 2 ? 'Available' : 'Charging',
     });
-    const { user } = renderApp('/operator/charge-points/5?gun=12', session(STAFF));
+    // 130 events: page 1 = 130…31, page 2 = 30…1 (newest first).
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: Request) => {
+        const url = new URL(input.url);
+        if (url.pathname !== '/api/admin/v1/connectors/12/status-history') return base(input);
+        seen.push({
+          method: 'GET',
+          path: url.pathname,
+          search: url.search,
+          authorization: null,
+          idempotencyKey: null,
+          body: null,
+        });
+        const page = Number(url.searchParams.get('page'));
+        const top = page === 1 ? 130 : 30;
+        const items = Array.from({ length: page === 1 ? 100 : 30 }, (_, i) => event(top - i));
+        return new Response(
+          JSON.stringify({ items, total: 130, page, page_size: 100, unexpected_total: 1 }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }),
+    );
+    const { user } = renderApp('/admin/charge-points/5?gun=12', session(ADMIN));
     const drawer = within(await screen.findByRole('dialog'));
     await user.click(drawer.getByRole('tab', { name: 'Lịch sử trạng thái' }));
-    const table = within(await drawer.findByRole('table', { name: 'Lịch sử trạng thái súng' }));
+    await drawer.findByRole('table', { name: 'Lịch sử trạng thái súng' });
+    const pager = within(drawer.getByRole('navigation', { name: 'Trang lịch sử' }));
+    expect(pager.getByText(/Hiển thị 1–100 \/ 130 sự kiện/)).toBeInTheDocument();
+    expect(pager.getByText('Trang 1 / 2')).toBeInTheDocument();
     expect(drawer.getByText(/1 lần chuyển trạng thái bất thường/)).toBeInTheDocument();
-    // Faulted → Charging skips the OCPP table: only that row carries the badge.
-    const flags = table.getAllByText('Bất thường');
-    expect(flags).toHaveLength(1);
-    expect(flags[0]!.closest('tr')).toHaveTextContent('Đang sạc');
-    expect(table.getByText('OtherError')).toBeInTheDocument();
-    expect(table.getByText('Mã hãng: E-142')).toBeInTheDocument();
-    expect(table.getByText('Relay stuck')).toBeInTheDocument();
-    expect(table.getByRole('columnheader', { name: 'Chi tiết OCPP' })).toBeInTheDocument();
+    await user.click(pager.getByRole('button', { name: 'Sau ›' }));
+    await waitFor(() =>
+      expect(query(seen, '/api/admin/v1/connectors/12/status-history')).toEqual({
+        page: '2',
+        page_size: '100',
+      }),
+    );
+    const older = within(drawer.getByRole('navigation', { name: 'Trang lịch sử' }));
+    expect(await older.findByText('Trang 2 / 2')).toBeInTheDocument();
+    expect(older.getByText(/Hiển thị 101–130 \/ 130 sự kiện/)).toBeInTheDocument();
+    // The oldest event (first ever) is on page 2: "Tạo mới"; the flagged event #7 too.
+    const table = within(drawer.getByRole('table', { name: 'Lịch sử trạng thái súng' }));
+    await user.click(
+      within(drawer.getByRole('navigation', { name: 'Phân trang' })).getByRole('button', {
+        name: 'Sau ›',
+      }),
+    );
+    await user.click(
+      within(drawer.getByRole('navigation', { name: 'Phân trang' })).getByRole('button', {
+        name: 'Sau ›',
+      }),
+    );
+    expect(table.getByText('Tạo mới')).toBeInTheDocument();
+    expect(table.getByText('Bất thường')).toBeInTheDocument();
   });
 
   it('Operator tạm ngừng súng kèm lý do; trụ không nhận lệnh → cảnh báo', async () => {
@@ -531,28 +633,26 @@ describe('T226 drawer súng', () => {
   it('Admin: drawer chỉ xem, không có Tạm ngừng súng / Sửa thông số; đọc route admin', async () => {
     const seen = fakeCsms({
       [ADMIN_DETAIL]: ok(DETAIL),
-      'GET /api/admin/v1/connectors/11/admin-events': ok({
-        items: [
-          {
-            id: '1',
-            kind: 'specs_change',
-            before: { connector_type: 'ccs2', max_power_kw: 60, rated_power_kw: 120 },
-            after: { connector_type: 'chademo', max_power_kw: 40, rated_power_kw: 120 },
-            actor_user_id: '10',
-            reason: 'Đổi đầu nối',
-            at: '2026-11-20T02:00:00Z',
-          },
-          {
-            id: '2',
-            kind: 'suspend',
-            before: { operational_status: 'operative' },
-            after: { operational_status: 'suspended' },
-            actor_user_id: '10',
-            reason: 'Đầu súng nứt',
-            at: '2026-11-21T02:00:00Z',
-          },
-        ],
-      }),
+      'GET /api/admin/v1/connectors/11/admin-events': historyPage([
+        {
+          id: '1',
+          kind: 'specs_change',
+          before: { connector_type: 'ccs2', max_power_kw: 60, rated_power_kw: 120 },
+          after: { connector_type: 'chademo', max_power_kw: 40, rated_power_kw: 120 },
+          actor_user_id: '10',
+          reason: 'Đổi đầu nối',
+          at: '2026-11-20T02:00:00Z',
+        },
+        {
+          id: '2',
+          kind: 'suspend',
+          before: { operational_status: 'operative' },
+          after: { operational_status: 'suspended' },
+          actor_user_id: '10',
+          reason: 'Đầu súng nứt',
+          at: '2026-11-21T02:00:00Z',
+        },
+      ]),
     });
     const { user } = renderApp('/admin/charge-points/5?gun=11', session(ADMIN));
     const drawer = within(await screen.findByRole('dialog'));
@@ -568,26 +668,24 @@ describe('T226 drawer súng', () => {
   it('báo lỗi của súng (T227): mã báo lỗi, Đang mở / Đã xử lý theo cleared_at, lọc trạng thái', async () => {
     fakeCsms({
       [OP_DETAIL]: ok(DETAIL),
-      'GET /api/operator/v1/connectors/11/fault-reports': ok({
-        items: [
-          {
-            id: '2',
-            report_no: '102',
-            description: 'Màn hình không sáng',
-            reported_at: '2026-11-21T02:00:00Z',
-            fault_event_id: null,
-            cleared_at: null,
-          },
-          {
-            id: '1',
-            report_no: '101',
-            description: 'Súng không nhả',
-            reported_at: '2026-11-20T02:00:00Z',
-            fault_event_id: '7',
-            cleared_at: '2026-11-20T05:00:00Z',
-          },
-        ],
-      }),
+      'GET /api/operator/v1/connectors/11/fault-reports': historyPage([
+        {
+          id: '2',
+          report_no: '102',
+          description: 'Màn hình không sáng',
+          reported_at: '2026-11-21T02:00:00Z',
+          fault_event_id: null,
+          cleared_at: null,
+        },
+        {
+          id: '1',
+          report_no: '101',
+          description: 'Súng không nhả',
+          reported_at: '2026-11-20T02:00:00Z',
+          fault_event_id: '7',
+          cleared_at: '2026-11-20T05:00:00Z',
+        },
+      ]),
     });
     const { user } = renderApp('/operator/charge-points/5?gun=11', session(STAFF));
     const drawer = within(await screen.findByRole('dialog'));

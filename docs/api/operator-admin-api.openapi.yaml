@@ -729,19 +729,27 @@ paths:
       operationId: listOperatorConnectorStatusHistory
       x-roles: [operator_staff]
       x-status: implemented
+      description: |
+        T226: phân trang, mới nhất trước (received_at, id). `previous_status` (LAG) và
+        `unexpected_total` tính trên toàn bộ lịch sử của súng trước khi cắt trang.
+        Phạm vi xét trước tham số: súng không có hoặc ngoài trạm/đơn vị của Operator → 404, kể cả khi
+        tham số sai. Chỉ nhận `page`, `page_size` (mỗi khóa một lần); khóa lạ, trùng hoặc giá trị
+        ngoài khoảng → 400 invalid_input.
       parameters:
         - { name: connectorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
       responses:
         '200':
-          description: Tối đa 100 dòng mới nhất
+          description: Một trang lịch sử, mới nhất trước
           content:
             application/json:
-              schema:
-                type: object
-                required: [items]
-                properties:
-                  items: { type: array, items: { $ref: '#/components/schemas/ConnectorStatusHistoryItem' } }
-        '400': { $ref: '#/components/responses/BadRequest' }
+              schema: { $ref: '#/components/schemas/ConnectorStatusHistoryPage' }
+        '400':
+          description: Tham số trang sai (khóa lạ / trùng, page < 1, page_size ngoài 1–100)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -752,19 +760,27 @@ paths:
       operationId: listAdminConnectorStatusHistory
       x-roles: [admin]
       x-status: implemented
+      description: |
+        T226: phân trang, mới nhất trước (received_at, id). `previous_status` (LAG) và
+        `unexpected_total` tính trên toàn bộ lịch sử của súng trước khi cắt trang.
+        Phạm vi xét trước tham số: súng không có hoặc ngoài trạm/đơn vị của Operator → 404, kể cả khi
+        tham số sai. Chỉ nhận `page`, `page_size` (mỗi khóa một lần); khóa lạ, trùng hoặc giá trị
+        ngoài khoảng → 400 invalid_input.
       parameters:
         - { name: connectorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
       responses:
         '200':
-          description: Tối đa 100 dòng mới nhất
+          description: Một trang lịch sử, mới nhất trước
           content:
             application/json:
-              schema:
-                type: object
-                required: [items]
-                properties:
-                  items: { type: array, items: { $ref: '#/components/schemas/ConnectorStatusHistoryItem' } }
-        '400': { $ref: '#/components/responses/BadRequest' }
+              schema: { $ref: '#/components/schemas/ConnectorStatusHistoryPage' }
+        '400':
+          description: Tham số trang sai (khóa lạ / trùng, page < 1, page_size ngoài 1–100)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -775,19 +791,26 @@ paths:
       operationId: listOperatorConnectorAdminEvents
       x-roles: [operator_staff]
       x-status: implemented
+      description: |
+        T226: phân trang, mới nhất trước (id).
+        Phạm vi xét trước tham số: súng không có hoặc ngoài trạm/đơn vị của Operator → 404, kể cả khi
+        tham số sai. Chỉ nhận `page`, `page_size` (mỗi khóa một lần); khóa lạ, trùng hoặc giá trị
+        ngoài khoảng → 400 invalid_input.
       parameters:
         - { name: connectorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
       responses:
         '200':
-          description: Tối đa 100 dòng mới nhất
+          description: Một trang lịch sử, mới nhất trước
           content:
             application/json:
-              schema:
-                type: object
-                required: [items]
-                properties:
-                  items: { type: array, items: { $ref: '#/components/schemas/ConnectorAdminEvent' } }
-        '400': { $ref: '#/components/responses/BadRequest' }
+              schema: { $ref: '#/components/schemas/ConnectorAdminEventPage' }
+        '400':
+          description: Tham số trang sai (khóa lạ / trùng, page < 1, page_size ngoài 1–100)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -798,19 +821,26 @@ paths:
       operationId: listAdminConnectorAdminEvents
       x-roles: [admin]
       x-status: implemented
+      description: |
+        T226: phân trang, mới nhất trước (id).
+        Phạm vi xét trước tham số: súng không có hoặc ngoài trạm/đơn vị của Operator → 404, kể cả khi
+        tham số sai. Chỉ nhận `page`, `page_size` (mỗi khóa một lần); khóa lạ, trùng hoặc giá trị
+        ngoài khoảng → 400 invalid_input.
       parameters:
         - { name: connectorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
       responses:
         '200':
-          description: Tối đa 100 dòng mới nhất
+          description: Một trang lịch sử, mới nhất trước
           content:
             application/json:
-              schema:
-                type: object
-                required: [items]
-                properties:
-                  items: { type: array, items: { $ref: '#/components/schemas/ConnectorAdminEvent' } }
-        '400': { $ref: '#/components/responses/BadRequest' }
+              schema: { $ref: '#/components/schemas/ConnectorAdminEventPage' }
+        '400':
+          description: Tham số trang sai (khóa lạ / trùng, page < 1, page_size ngoài 1–100)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -821,19 +851,26 @@ paths:
       operationId: listOperatorConnectorFaultReports
       x-roles: [operator_staff]
       x-status: implemented
+      description: |
+        T226: phân trang, mới nhất trước (reported_at, id).
+        Phạm vi xét trước tham số: súng không có hoặc ngoài trạm/đơn vị của Operator → 404, kể cả khi
+        tham số sai. Chỉ nhận `page`, `page_size` (mỗi khóa một lần); khóa lạ, trùng hoặc giá trị
+        ngoài khoảng → 400 invalid_input.
       parameters:
         - { name: connectorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
       responses:
         '200':
-          description: Tối đa 100 dòng mới nhất
+          description: Một trang lịch sử, mới nhất trước
           content:
             application/json:
-              schema:
-                type: object
-                required: [items]
-                properties:
-                  items: { type: array, items: { $ref: '#/components/schemas/ConnectorFaultReport' } }
-        '400': { $ref: '#/components/responses/BadRequest' }
+              schema: { $ref: '#/components/schemas/ConnectorFaultReportPage' }
+        '400':
+          description: Tham số trang sai (khóa lạ / trùng, page < 1, page_size ngoài 1–100)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -844,19 +881,26 @@ paths:
       operationId: listAdminConnectorFaultReports
       x-roles: [admin]
       x-status: implemented
+      description: |
+        T226: phân trang, mới nhất trước (reported_at, id).
+        Phạm vi xét trước tham số: súng không có hoặc ngoài trạm/đơn vị của Operator → 404, kể cả khi
+        tham số sai. Chỉ nhận `page`, `page_size` (mỗi khóa một lần); khóa lạ, trùng hoặc giá trị
+        ngoài khoảng → 400 invalid_input.
       parameters:
         - { name: connectorId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
       responses:
         '200':
-          description: Tối đa 100 dòng mới nhất
+          description: Một trang lịch sử, mới nhất trước
           content:
             application/json:
-              schema:
-                type: object
-                required: [items]
-                properties:
-                  items: { type: array, items: { $ref: '#/components/schemas/ConnectorFaultReport' } }
-        '400': { $ref: '#/components/responses/BadRequest' }
+              schema: { $ref: '#/components/schemas/ConnectorFaultReportPage' }
+        '400':
+          description: Tham số trang sai (khóa lạ / trùng, page < 1, page_size ngoài 1–100)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -8527,6 +8571,36 @@ components:
         cp_timestamp: { type: [string, 'null'], format: date-time }
         received_at: { $ref: '#/components/schemas/Timestamp' }
         unexpected_transition: { type: boolean }
+        previous_status:
+          description: Trạng thái của sự kiện liền trước (theo received_at, id) trên toàn lịch sử súng; null ở sự kiện đầu tiên
+          oneOf:
+            - { $ref: '#/components/schemas/ConnectorStatus' }
+            - { type: 'null' }
+    ConnectorStatusHistoryPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items, unexpected_total]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/ConnectorStatusHistoryItem' } }
+            unexpected_total:
+              type: integer
+              minimum: 0
+              description: Số sự kiện unexpected_transition trên toàn lịch sử súng (không chỉ trang này)
+    ConnectorAdminEventPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/ConnectorAdminEvent' } }
+    ConnectorFaultReportPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/ConnectorFaultReport' } }
     ConnectorFaultReport:
       type: object
       properties:
