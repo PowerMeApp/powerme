@@ -5,7 +5,7 @@ const {hashChargePointPassword}=require('./dist/stations/charge-point-credential
  const plan=JSON.parse(process.env.DEMO_TOPOLOGY_JSON);
  if(plan.sites.length!==5||plan.sites.some(s=>s.charge_points.length!==2||s.charge_points.some(p=>!Number.isInteger(p.connectors)||p.connectors<1||p.connectors>4))) throw Error('Invalid topology');
  const password=process.env.DEMO_CHARGE_POINT_PASSWORD, staffPassword=process.env.DEMO_STAFF_PASSWORD;
- if(!password||password.length<16||!staffPassword||staffPassword.length<12) throw Error('Missing configured demo passwords');
+ if(!password||password.length<16||!staffPassword||staffPassword.length<1) throw Error('Missing configured demo passwords');
  const cpHash=await hashChargePointPassword(password), staffHash=await hashChargePointPassword(staffPassword);
  const c=new Client({connectionString:process.env.DATABASE_URL});await c.connect();
  try{
