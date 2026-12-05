@@ -317,7 +317,7 @@ describe('Doanh thu (màn 25, Operator)', () => {
   });
 });
 
-describe('Giao dịch & doanh thu (màn 35, Admin)', () => {
+describe('Doanh thu & giao dịch (màn 35, Admin)', () => {
   it('groups by Operator; names are plain text (Admin has no Operator pages); nav link', async () => {
     const seen = fakeCsms({
       [AD]: ok(
@@ -335,10 +335,13 @@ describe('Giao dịch & doanh thu (màn 35, Admin)', () => {
       path: '/api/admin/v1/revenue',
       search: `${PERIOD}&group_by=operator`,
     });
-    expect(screen.getByRole('link', { name: 'Giao dịch & doanh thu' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Doanh thu & giao dịch' })).toHaveAttribute(
       'href',
       '/admin/revenue',
     );
-    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Doanh thu' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 });

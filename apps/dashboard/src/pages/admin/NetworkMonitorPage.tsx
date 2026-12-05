@@ -1,5 +1,6 @@
 /**
- * Screen 31 — Charge Point Network Monitor (FE-18, UC-ADM-07, Admin only). Every Operator's charge
+ * Screen 31 — Charge Point Network Monitor (FE-18, UC-ADM-07, Admin only), now the "Giám sát" tab
+ * of the Admin "Trụ sạc" page (AdminChargePointsPage; old /admin/network redirects there). Every Operator's charge
  * points on one screen, read-only: GET /api/admin/v1/network/charge-points (same live fields as
  * screen 18: raw connector status, Offline override (D20), "possibly out of date" (BR-P39)) plus the
  * Operator and its open faults. Network totals come from GET /admin/v1/summary (screen 27).
@@ -25,7 +26,6 @@ import { formatCount } from '../../features/revenue/revenueModel';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { ClearFiltersButton, FilterBar, SearchInput, SelectFilter } from '../../ui/FilterBar';
 import { Notice } from '../../ui/Notice';
-import { PageHeader } from '../../ui/PageHeader';
 import { Pager, pageCount } from '../../ui/Pager';
 import { Figure, StatCard } from '../../ui/StatCard';
 import { StatusBadge } from '../../ui/StatusBadge';
@@ -149,7 +149,7 @@ function Totals() {
   );
 }
 
-export function NetworkMonitorPage() {
+export function NetworkMonitorView() {
   const [online, setOnline] = useState<OnlineFilter>('all');
   const [lifecycle, setLifecycle] = useState<ChargePointLifecycle | ''>('');
   const [cpSearch, setCpSearch] = useState('');
@@ -177,7 +177,6 @@ export function NetworkMonitorPage() {
 
   return (
     <>
-      <PageHeader crumbs={[{ label: 'Giám sát mạng lưới' }]} title="Giám sát mạng lưới" />
       <Totals />
       <FilterBar>
         <SearchInput

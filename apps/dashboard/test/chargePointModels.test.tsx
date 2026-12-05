@@ -65,7 +65,7 @@ describe('Model trụ', () => {
     expect(eug.getByText('Cấp bảo vệ: IP55')).toBeInTheDocument();
     expect(eug.getByText('Đã ẩn')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Model trụ' })).toHaveAttribute('href', PAGE);
-    expect(screen.getByRole('link', { name: 'Sổ đăng ký trụ' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Trụ sạc' })).toHaveAttribute(
       'href',
       '/admin/charge-points',
     );

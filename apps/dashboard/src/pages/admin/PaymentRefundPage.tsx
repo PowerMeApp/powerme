@@ -27,7 +27,7 @@ import { PageHeader } from '../../ui/PageHeader';
 import { StatusBadge } from '../../ui/StatusBadge';
 import type { Tone } from '../../ui/tones';
 
-const LIST = { label: 'Giao dịch thanh toán', to: '/admin/payments?tab=refunds' };
+const LIST = { label: 'Doanh thu & giao dịch', to: '/admin/revenue?tab=refunds' };
 type D = PaymentRefundDetail;
 type Sheet = 'confirm' | 'fail' | 'redo' | null;
 
@@ -54,7 +54,7 @@ function RefundDetail({ id }: { id: string }) {
           Không tìm thấy yêu cầu hoàn tiền này.
         </Notice>
         <Anchor component={Link} to={LIST.to}>
-          ← Giao dịch thanh toán
+          ← {LIST.label}
         </Anchor>
       </>
     );

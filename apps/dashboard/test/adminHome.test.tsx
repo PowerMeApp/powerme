@@ -82,6 +82,57 @@ const routes = (summary: AdminSummary) => ({
   'GET /api/admin/v1/revenue': { status: 200, body: REVENUE },
 });
 
+describe('Menu Admin', () => {
+  it('has seven top-level entries; related screens sit in dropdown groups', async () => {
+    fakeCsms(routes(SUMMARY));
+    renderApp('/admin/billing', session(ADMIN));
+    const nav = await screen.findByRole('navigation', { name: 'Quản trị nền tảng' });
+    const top = [...nav.querySelectorAll(':scope > .nav-link')].map((el) => el.textContent);
+    expect(top).toEqual([
+      'Tổng quan',
+      'Trạm & trụ',
+      'Phiên sạc',
+      'Khách hàng & thẻ',
+      'Bảng giá & khuyến mãi',
+      'Tài chính',
+      'Tài khoản nhân sự',
+    ]);
+    // The group of the shown screen is open: its links are reachable.
+    expect(within(nav).getByRole('link', { name: 'Ngoại lệ thanh toán' })).toHaveAttribute(
+      'href',
+      '/admin/billing',
+    );
+    expect(within(nav).getByRole('link', { name: 'Doanh thu & giao dịch' })).toHaveAttribute(
+      'href',
+      '/admin/revenue',
+    );
+  });
+
+  it('a group can be folded while on one of its screens and stays highlighted', async () => {
+    fakeCsms(routes(SUMMARY));
+    const { user } = renderApp('/admin/billing', session(ADMIN));
+    const nav = await screen.findByRole('navigation', { name: 'Quản trị nền tảng' });
+    const finance = [...nav.querySelectorAll<HTMLElement>(':scope > .nav-group')].find(
+      (el) => el.textContent === 'Tài chính',
+    )!;
+    // Open over its screen: the group is lightly highlighted, the screen's link fully.
+    expect(finance).toHaveClass('nav-group-inside');
+    expect(finance).not.toHaveAttribute('data-active');
+    expect(within(nav).getByRole('link', { name: 'Ngoại lệ thanh toán' })).toHaveClass('active');
+    await user.click(finance);
+    await waitFor(() =>
+      expect(within(nav).queryByRole('link', { name: 'Ngoại lệ thanh toán' })).toBeNull(),
+    );
+    // Folded: it stays folded (no reopening by itself) and carries the full highlight.
+    expect(finance).toHaveAttribute('data-active');
+    expect(finance.querySelector('.mantine-NavLink-chevron')).not.toBeNull();
+    await user.click(finance);
+    expect(
+      await within(nav).findByRole('link', { name: 'Ngoại lệ thanh toán' }),
+    ).toBeInTheDocument();
+  });
+});
+
 describe('Tổng quan nền tảng (màn 27)', () => {
   it('shows accounts, charge points, RFID cards and billing work; zero groups stay hidden', async () => {
     fakeCsms(routes(SUMMARY));

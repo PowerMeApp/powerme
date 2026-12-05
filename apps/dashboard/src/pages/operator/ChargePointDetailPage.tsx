@@ -73,7 +73,7 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
   const adminQuery = useAdminChargePointQuery(id, { ...poll, skip: !admin });
   const { data, error, isLoading } = admin ? adminQuery : operatorQuery;
   const listPath = admin ? '/admin/charge-points' : '/operator/charge-points';
-  const listLabel = admin ? 'Sổ đăng ký trụ' : 'Trụ sạc';
+  const listLabel = 'Trụ sạc';
 
   if (isLoading) return <Loader size="sm" aria-label="Đang tải…" />;
   if (!data) {
@@ -83,7 +83,7 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
         <Breadcrumbs items={[{ label: listLabel, to: listPath }, { label: id }]} />
         <Notice tone="error">{notFound ? 'Không tìm thấy trụ sạc' : errorMessage(error)}</Notice>
         <Anchor component={Link} to={listPath}>
-          {admin ? '← Sổ đăng ký trụ' : '← Danh sách trụ sạc'}
+          {admin ? '← Trụ sạc' : '← Danh sách trụ sạc'}
         </Anchor>
       </>
     );
@@ -138,7 +138,7 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
           admin
             ? [
                 { label: 'Trạm & trụ' },
-                { label: 'Sổ đăng ký trụ', to: '/admin/charge-points' },
+                { label: 'Trụ sạc', to: '/admin/charge-points' },
                 ...siteCrumb,
                 { label },
               ]

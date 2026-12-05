@@ -14,14 +14,12 @@ import { AdminSitePage } from '../pages/admin/AdminSitePage';
 import { AdminSitesPage } from '../pages/admin/AdminSitesPage';
 import { AdminSessionsPage } from '../pages/admin/AdminSessionsPage';
 import { BillingExceptionsPage } from '../pages/admin/BillingExceptionsPage';
-import { PaymentsPage } from '../pages/admin/PaymentsPage';
 import { PaymentRefundPage } from '../pages/admin/PaymentRefundPage';
 import { PaymentTopUpPage } from '../pages/admin/PaymentTopUpPage';
 import { CustomerDetailPage } from '../pages/admin/CustomerDetailPage';
 import { CustomersPage } from '../pages/admin/CustomersPage';
 import { ChargePointModelsPage } from '../pages/admin/ChargePointModelsPage';
-import { DeviceRegistryPage } from '../pages/admin/DeviceRegistryPage';
-import { NetworkMonitorPage } from '../pages/admin/NetworkMonitorPage';
+import { AdminChargePointsPage } from '../pages/admin/AdminChargePointsPage';
 import { RfidCardsPage } from '../pages/admin/RfidCardsPage';
 import { StaffPage } from '../pages/admin/StaffPage';
 import { VehicleModelsPage } from '../pages/admin/VehicleModelsPage';
@@ -49,6 +47,17 @@ function PricingRedirect({ base }: { base: '/admin' | '/operator' }) {
   const { search } = useLocation();
   const promotions = new URLSearchParams(search).get('tab') === 'promotions';
   return <Navigate to={`${base}/${promotions ? 'promotions' : 'tariffs'}`} replace />;
+}
+
+/**
+ * T233 "Giao dịch thanh toán" became tabs of "Doanh thu & giao dịch": old links keep their tab
+ * (Nạp tiền when none) and filters.
+ */
+function PaymentsRedirect() {
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  if (!params.get('tab')) params.set('tab', 'top-ups');
+  return <Navigate to={`/admin/revenue?${params}`} replace />;
 }
 
 function RootRedirect() {
@@ -103,7 +112,7 @@ export const routes: RouteObject[] = [
       { path: 'customers/:id', element: <CustomerDetailPage /> },
       { path: 'staff', element: <StaffPage /> },
       { path: 'users', element: <Navigate to="/admin/staff" replace /> }, // 28 (old path)
-      { path: 'charge-points', element: <DeviceRegistryPage /> }, // 29
+      { path: 'charge-points', element: <AdminChargePointsPage /> }, // 29 + 31 (tabs)
       // T226: the charge point page in Admin mode (any site).
       { path: 'charge-points/:id', element: <ChargePointDetailPage scope="admin" /> },
       { path: 'sites', element: <AdminSitesPage /> }, // QA-25 Trạm sạc (nhóm "Trạm & trụ")
@@ -115,14 +124,14 @@ export const routes: RouteObject[] = [
       { path: 'rfid-cards', element: <RfidCardsPage /> }, // 30
       { path: 'vehicle-models/:id', element: <VehicleModelDetailPage /> },
       { path: 'vehicle-models', element: <VehicleModelsPage /> }, // QA-24
-      { path: 'network', element: <NetworkMonitorPage /> }, // 31
+      { path: 'network', element: <Navigate to="/admin/charge-points?view=monitor" replace /> }, // 31 → tab of Trụ sạc
       { path: 'billing', element: <BillingExceptionsPage /> }, // 32 (+ 33 sheets)
       // T210 → T210c "Bảng giá & khuyến mãi": Biểu giá (list + plan page) and Khuyến mãi.
       { path: 'tariffs', element: <TariffsPage role="admin" /> },
       { path: 'tariffs/:id', element: <TariffPlanPage role="admin" /> },
       { path: 'promotions', element: <PromotionsPage role="admin" /> },
       { path: 'pricing', element: <PricingRedirect base="/admin" /> },
-      { path: 'payments', element: <PaymentsPage /> }, // T233 Giao dịch thanh toán
+      { path: 'payments', element: <PaymentsRedirect /> }, // T233 → tabs of Doanh thu & giao dịch
       { path: 'payments/top-ups/:id', element: <PaymentTopUpPage /> }, // T233 chi tiết nạp tiền
       { path: 'payments/refunds/:id', element: <PaymentRefundPage /> }, // T233b chi tiết hoàn tiền
       { path: 'revenue', element: <AdminRevenuePage /> }, // 35

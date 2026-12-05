@@ -30,7 +30,7 @@ import { Notice, type Note } from '../../ui/Notice';
 import { PageHeader } from '../../ui/PageHeader';
 import { StatusBadge } from '../../ui/StatusBadge';
 
-const LIST = { label: 'Giao dịch thanh toán', to: '/admin/payments' };
+const LIST = { label: 'Doanh thu & giao dịch', to: '/admin/revenue?tab=top-ups' };
 type D = PaymentTopUpDetail;
 
 export function PaymentTopUpPage() {
@@ -48,8 +48,8 @@ function TopUpDetail({ id }: { id: string }) {
         <Notice tone="warn" role="alert">
           Không tìm thấy lần nạp này.
         </Notice>
-        <Anchor component={Link} to="/admin/payments">
-          ← Giao dịch thanh toán
+        <Anchor component={Link} to={LIST.to}>
+          ← {LIST.label}
         </Anchor>
       </>
     );

@@ -163,7 +163,7 @@ export function AdminHomePage() {
                   title="Sự cố đang mở"
                   tone={faults.critical > 0 ? 'critical' : 'major'}
                   urgent
-                  to="/admin/network"
+                  to="/admin/charge-points?view=monitor"
                 >
                   <Figure value={`${formatCount(faults.total)} đang mở`} />
                   <CountList rows={SEVERITIES} values={faults} />
@@ -177,7 +177,7 @@ export function AdminHomePage() {
                 <StatCard
                   label="Mạng lưới trụ sạc"
                   icon={<IconTopologyStar3 size={18} />}
-                  to="/admin/network"
+                  to="/admin/charge-points?view=monitor"
                 >
                   <Figure
                     value={formatCount(net.in_service_online)}

@@ -1,7 +1,7 @@
 /** Device registry (admin) against a fake CSMS. */
 import { screen, waitFor, within } from '@testing-library/react';
 import type { RegistryChargePoint, RegistryChargePointPage } from '@powerme/shared';
-import { ADMIN, currentPath, fakeCsms, renderApp, session, STAFF } from './render';
+import { ADMIN, currentPath, currentUrl, fakeCsms, renderApp, session, STAFF } from './render';
 
 const LIST = 'GET /api/admin/v1/charge-points';
 const POST = 'POST /api/admin/v1/charge-points';
@@ -91,10 +91,26 @@ describe('Sổ đăng ký trụ', () => {
     expect(seen.find((r) => r.path === '/api/admin/v1/charge-points')).toMatchObject({
       search: '?page=1&page_size=10',
     });
-    expect(screen.getByRole('link', { name: 'Sổ đăng ký trụ' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Trụ sạc' })).toHaveAttribute(
       'href',
       '/admin/charge-points',
     );
+  });
+
+  it('Trụ sạc: "Sổ đăng ký" and "Giám sát" tabs in ?view=; "Đăng ký trụ" only on the registry', async () => {
+    fakeCsms({ [LIST]: { status: 200, body: ROWS } });
+    const { user } = renderApp('/admin/charge-points', session(ADMIN));
+    await screen.findByRole('row', { name: 'Trụ SIM-0001' });
+    expect(screen.getByRole('heading', { name: 'Trụ sạc' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Sổ đăng ký' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: 'Đăng ký trụ' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Giám sát' }));
+    await waitFor(() => expect(currentUrl()).toBe('/admin/charge-points?view=monitor'));
+    expect(screen.queryByRole('button', { name: 'Đăng ký trụ' })).toBeNull();
+    expect(screen.queryByRole('row', { name: 'Trụ SIM-0001' })).toBeNull();
   });
 
   it('filters by lifecycle', async () => {

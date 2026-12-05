@@ -137,6 +137,38 @@ describe('Tổng quan vận hành (màn 17)', () => {
   });
 });
 
+describe('Menu vận hành', () => {
+  it('groups Trạm sạc, Trụ sạc and Cảnh báo sự cố; the folded group shows the open faults', async () => {
+    fakeCsms({
+      'GET /api/operator/v1/me': { status: 200, body: STAFF },
+      [SUMMARY_URL]: { status: 200, body: SUMMARY },
+    });
+    const { user } = renderApp('/operator', session(STAFF));
+    const nav = await screen.findByRole('navigation', { name: 'Vận hành' });
+    await within(nav).findByLabelText('2 sự cố đang mở');
+    const top = [...nav.querySelectorAll(':scope > .nav-link')].map((el) => el.textContent);
+    expect(top).toEqual([
+      'Tổng quan',
+      'Trạm & trụ2',
+      'Phiên sạc1',
+      'Bảng giá & khuyến mãi',
+      'Doanh thu',
+    ]);
+    const group = [...nav.querySelectorAll<HTMLElement>(':scope > .nav-group')].find((el) =>
+      el.textContent?.startsWith('Trạm & trụ'),
+    )!;
+    expect(within(group).getByLabelText('2 sự cố đang mở')).toHaveClass('count-badge');
+    // The badge sits by the label: the chevron still shows on the folded group.
+    expect(group.querySelector('.mantine-NavLink-chevron')).not.toBeNull();
+    await user.click(group);
+    // Open: the count moves to Cảnh báo sự cố itself.
+    await waitFor(() => expect(within(group).queryByLabelText('2 sự cố đang mở')).toBeNull());
+    const faults = await within(nav).findByRole('link', { name: /Cảnh báo sự cố/ });
+    expect(faults).toHaveAttribute('href', '/operator/faults');
+    expect(within(faults).getByLabelText('2 sự cố đang mở')).toBeInTheDocument();
+  });
+});
+
 describe('Danh sách trụ sạc (màn 18)', () => {
   it('lists raw connector statuses, error code, stale mark, session and Offline override; nav link', async () => {
     const seen = fakeCsms({ [LIST_URL]: page([cp(), offline]) });

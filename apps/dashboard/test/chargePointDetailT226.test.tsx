@@ -96,7 +96,7 @@ describe('T226 trang chi tiết trụ — Admin', () => {
     expect(screen.queryByRole('button', { name: 'Gỡ trụ' })).toBeNull();
     // Breadcrumb back to the registry; the station links to the admin station page.
     const crumbs = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
-    expect(crumbs.getByRole('link', { name: 'Sổ đăng ký trụ' })).toHaveAttribute(
+    expect(crumbs.getByRole('link', { name: 'Trụ sạc' })).toHaveAttribute(
       'href',
       '/admin/charge-points',
     );
@@ -283,7 +283,7 @@ describe('T226 trang chi tiết trụ — Admin', () => {
     expect(screen.getByText(/Chưa gán trạm/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hủy đăng ký' })).toBeInTheDocument();
     const crumbs = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
-    expect(crumbs.getByRole('link', { name: 'Sổ đăng ký trụ' })).toBeInTheDocument();
+    expect(crumbs.getByRole('link', { name: 'Trụ sạc' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Trạm sạc demo Quận 1' })).toBeNull();
   });
 
@@ -291,7 +291,7 @@ describe('T226 trang chi tiết trụ — Admin', () => {
     fakeCsms({});
     renderApp('/admin/charge-points/404', session(ADMIN));
     expect(await screen.findByText('Không tìm thấy trụ sạc')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '← Sổ đăng ký trụ' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '← Trụ sạc' })).toHaveAttribute(
       'href',
       '/admin/charge-points',
     );
