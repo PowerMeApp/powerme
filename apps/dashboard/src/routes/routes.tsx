@@ -1,4 +1,6 @@
 import { VehicleModelDetailPage } from '../pages/admin/VehicleModelDetailPage';
+import { ReservationsPage } from '../features/reservations/ReservationsPage';
+import { ReservationDetailPage } from '../features/reservations/ReservationDetailPage';
 /**
  * Routes = the states of Fig 10 (Operator Dashboard) and Fig 11 (Admin Console), numbered as SRS
  * Table 5. Each later slice adds its screen as a child of its area.
@@ -69,6 +71,8 @@ export const routes: RouteObject[] = [
     ),
     children: [
       { index: true, element: <OperatorHomePage /> }, // 17
+      { path: 'reservations', element: <ReservationsPage scope="operator" /> },
+      { path: 'reservations/:number', element: <ReservationDetailPage scope="operator" /> },
       { path: 'charge-points', element: <ChargePointListPage /> }, // 18
       { path: 'charge-points/onboard', element: <OnboardingPage /> }, // 19
       { path: 'charge-points/:id', element: <ChargePointDetailPage /> }, // 20
@@ -98,6 +102,8 @@ export const routes: RouteObject[] = [
     ),
     children: [
       { index: true, element: <AdminHomePage /> }, // 27
+      { path: 'reservations', element: <ReservationsPage scope="admin" /> },
+      { path: 'reservations/:number', element: <ReservationDetailPage scope="admin" /> },
       // T228: screen 28 split into Customers (drivers) and Staff accounts; the old path redirects.
       { path: 'customers', element: <CustomersPage /> },
       { path: 'customers/:id', element: <CustomerDetailPage /> },
