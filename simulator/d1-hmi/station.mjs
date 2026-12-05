@@ -300,10 +300,29 @@ export function createStation(options = {}) {
       } catch {
         return;
       }
-      const [type, id, a, b] = m;
+      if (!Array.isArray(m) || ![2, 3, 4].includes(m[0])) return;
+      // Reader failures may echo the scanned identifier in free-form error fields.
+      if (m[0] === 4 && callNames.get(m[1])?.reader)
+        m = [m[0], m[1], m[2], 'Reader request failed', {}];
+      const frame = JSON.parse(
+        maskReaderText(
+          JSON.stringify(m, (key, value) => {
+            if (/^(password|authorizationKey)$/i.test(key)) return '[redacted]';
+            if (value?.key === 'AuthorizationKey') return { ...value, value: '[redacted]' };
+            return value;
+          }),
+        ),
+      );
+      const [type, id, a, b] = frame;
       if (type === 2) {
-        callNames.set(id, { action: a, reader: isReaderFrame(b?.idTag) });
-        pushLog({ dir: outbound ? 'out' : 'in', kind: 'CALL', action: a, text: summarize(a, b) });
+        callNames.set(id, { action: a, reader: isReaderFrame(m[3]?.idTag) });
+        pushLog({
+          dir: outbound ? 'out' : 'in',
+          kind: 'CALL',
+          action: a,
+          text: summarize(a, b),
+          frame,
+        });
       } else {
         const call = callNames.get(id);
         const action = call?.action ?? '?';
@@ -313,6 +332,7 @@ export function createStation(options = {}) {
           kind: type === 3 ? 'RESULT' : 'ERROR',
           action,
           text: JSON.stringify(body).slice(0, 150),
+          frame,
         });
         if (callNames.size > 200) callNames.delete(callNames.keys().next().value);
       }

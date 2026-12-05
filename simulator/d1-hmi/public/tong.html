@@ -429,6 +429,26 @@
       .site-head {
         border-bottom: 1px solid var(--hairline);
         padding-bottom: 14px;
+        cursor: pointer;
+        list-style: none;
+      }
+      .site-head::-webkit-details-marker {
+        display: none;
+      }
+      .site-head::before {
+        content: '▸';
+        color: var(--pm-teal);
+      }
+      .site[open] > .site-head::before {
+        content: '▾';
+      }
+      .site-head:focus-visible {
+        outline: 2px solid var(--pm-teal);
+        outline-offset: 5px;
+      }
+      .site:not([open]) > .site-head {
+        border-bottom: 0;
+        padding-bottom: 0;
       }
       .site .cp {
         box-shadow: var(--inset-hi);
@@ -439,8 +459,11 @@
       }
       .site {
         padding: clamp(16px, 3vw, 30px);
-        border: 1px solid var(--hairline);
+        border: 1px solid var(--hairline-strong);
         border-radius: var(--r-card);
+        background: var(--pm-graphite);
+        box-shadow: var(--inset-hi);
+        min-width: 0;
       }
       .site-head h3 {
         font-size: clamp(1.25rem, 2.5vw, 1.75rem);
@@ -681,14 +704,16 @@
         ordered.forEach((g, gi) => {
           let sec = [...list.children].find((el) => el.dataset.site === g.name);
           if (!sec) {
-            sec = document.createElement('section');
+            sec = document.createElement('details');
+            sec.open = true;
             sec.className = 'site';
             sec.dataset.site = g.name;
-            sec.innerHTML = '<header class="site-head"></header><div class="site-cps"></div>';
+            sec.innerHTML = '<summary class="site-head"></summary><div class="site-cps"></div>';
           }
           place(list, sec, gi);
           const n = waiting(g);
-          const head = `<h3>${esc(g.name)}</h3><span class="count">${g.list.length} trụ${
+          const online = g.list.filter((st) => st.net.state === 'online').length;
+          const head = `<h3>${esc(g.name)}</h3><span class="count">${g.list.length} trụ · ${online} online${
             n ? ` · <b>${n} đang chờ kết nối</b>` : ''
           }</span>${g.address ? `<p class="addr">${esc(g.address)}</p>` : ''}`;
           const headEl = sec.firstElementChild;

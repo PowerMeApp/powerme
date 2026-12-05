@@ -755,12 +755,13 @@
         border-radius: var(--r-img);
         padding: 12px 14px;
       }
-      #log div {
+      #log summary {
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+        cursor: pointer;
       }
-      #log div::before {
+      #log summary::before {
         content: '';
         display: inline-block;
         width: 6px;
@@ -770,21 +771,41 @@
         vertical-align: 1px;
         background: var(--pm-gray);
       }
-      #log div.out::before {
+      #log .out > summary::before {
         background: var(--log-out);
       }
-      #log div.in::before {
+      #log .in > summary::before {
         background: var(--log-in);
       }
-      #log div.ERROR {
+      #log .ERROR {
         color: var(--pm-danger);
       }
-      #log div.ERROR::before {
+      #log .ERROR > summary::before {
         background: var(--log-err);
       }
       #log b {
         color: var(--ink);
         font-weight: 600;
+      }
+      #log summary:focus-visible {
+        outline: 2px solid var(--log-out);
+        outline-offset: 2px;
+      }
+      #log details[open] > summary {
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+      #log details[open] .log-preview {
+        display: none;
+      }
+      #log pre {
+        margin: 6px 0 12px;
+        padding: 10px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        color: var(--ink);
+        border: 1px solid var(--hairline);
+        border-radius: 6px;
       }
       .log-tools {
         display: flex;
@@ -1197,6 +1218,7 @@
                 ><input type="checkbox" id="hideNoise" style="min-width: 0" /> ẩn Heartbeat</label
               >
             </div>
+            <p class="muted">Bấm một dòng để mở hoặc thu gọn bản tin đầy đủ.</p>
             <div id="log"></div>
           </section>
         </div>
@@ -1848,18 +1870,26 @@
 
       // ── Nhật ký OCPP
       const logEl = $('log');
+      $('hideNoise').onchange = () => {
+        for (const row of logEl.children)
+          row.hidden = $('hideNoise').checked && row.dataset.action === 'Heartbeat';
+      };
       function addLog(e) {
-        if ($('hideNoise').checked && e.action === 'Heartbeat') return;
-        const d = document.createElement('div');
+        const d = document.createElement('details');
+        d.dataset.action = e.action;
+        d.hidden = $('hideNoise').checked && e.action === 'Heartbeat';
+        const summary = document.createElement('summary');
+        const content = document.createElement('pre');
         const arrow = e.dir === 'out' ? '→' : '←';
         const kind = e.kind === 'CALL' ? '' : e.kind === 'RESULT' ? ' (kết quả)' : ' (LỖI)';
         d.className = e.dir + ' ' + e.kind;
-        d.innerHTML = `<span class="t">${hms(e.t)}</span> ${arrow} <b>${esc(e.action)}</b>${kind} ${esc(e.text === '{}' ? 'OK' : e.text)}`;
-        d.title = e.text;
+        summary.innerHTML = `<span class="t">${hms(e.t)}</span> ${arrow} <b>${esc(e.action)}</b>${kind} <span class="log-preview">${esc(e.text === '{}' ? 'OK' : e.text)}</span>`;
+        content.textContent = `${new Date(e.t).toLocaleString('vi-VN')} · ${e.dir === 'out' ? 'Trụ → CSMS' : 'CSMS → Trụ'} · ${e.kind}\n${e.frame ? JSON.stringify(e.frame, null, 2) : e.text}`;
+        d.append(summary, content);
         const stick = logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 30;
         logEl.appendChild(d);
         while (logEl.childElementCount > 300) logEl.firstChild.remove();
-        if (stick) logEl.scrollTop = logEl.scrollHeight;
+        if (stick && !logEl.querySelector('details[open]')) logEl.scrollTop = logEl.scrollHeight;
       }
 
       // ── Nút bên phải
