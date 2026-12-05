@@ -17,6 +17,7 @@ import { collectionPage, filterSql } from '../sessions/session-query.js';
 import { FaultActionError } from '../console/fault-actions.js';
 import type { Db } from '../db/db.module.js';
 import { breakdownFields, loadSessionBreakdown } from '../sessions/session-breakdown.js';
+import { meterTelemetry } from '../sessions/session-collections.js';
 import { ITEM_SQL, toItem, type Row } from './admin-sessions.js';
 import {
   DECISION_EVENTS,
@@ -119,6 +120,8 @@ function intParam(raw: string | null, fallback: number): number {
  * (operator + trạm của token, BR-P58) nhưng không khoá dòng. Phiên trạm khác hay không tồn tại đều
  * 404, không lộ phiên có tồn tại hay không. Không lộ thêm thông tin tài xế so với list: bỏ `driver`,
  * các lần sửa (số dư ví, email admin), điểm, trường hành động của admin.
+ * T241: kèm 100 mẫu công tơ đầu (`meter_values`, `meter_values_total`) cho biểu đồ điện năng chỉ
+ * đọc; không kèm pauses / reconciliation_records (vẫn chỉ Admin).
  */
 export async function getOperatorSession(db: Db, sessionId: number, principal: Principal) {
   const row = (
@@ -149,6 +152,7 @@ export async function getOperatorSession(db: Db, sessionId: number, principal: P
     cp_started_at: row['cp_started_at'] as Date,
     cp_stopped_at: (row['cp_stopped_at'] as Date | null) ?? null,
     ...breakdownFields(await loadSessionBreakdown(db.$client, sessionId)),
+    ...(await meterTelemetry(db, sessionId)),
   };
 }
 

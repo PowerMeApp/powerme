@@ -368,6 +368,75 @@ describeDb('FE-12 operator session queues (screen 23; UC-OPS-05, F-12, STM-1 #17
       expect((await get(path + '?' + query, tokens['a'])).status).toBe(400);
   });
 
+  it('T241 meter values: own-site read-only in detail and collection; other site 404; pauses / records stay Admin-only', async () => {
+    await q(
+      `INSERT INTO meter_values(session_id,cp_timestamp,received_at,measurand,value,unit)
+       SELECT $1,now()-n*interval '1 minute',now()-n*interval '1 minute','Energy.Active.Import.Register',n*100,'Wh'
+       FROM generate_series(1,3) n`,
+      [ids['Areview']],
+    );
+    await q(
+      `INSERT INTO meter_values(session_id,cp_timestamp,received_at,measurand,value,unit)
+       VALUES($1,now(),now(),'Power.Active.Import',7.2,'kW')`,
+      [ids['Areview']],
+    );
+    const detail = await get(`/sessions/${ids['Areview']}`, tokens['a']);
+    expect(detail.status).toBe(200);
+    expect(detail.body.meter_values).toHaveLength(4);
+    expect(detail.body.meter_values_total).toBe(4);
+    expect(detail.body.meter_values[0]).toMatchObject({
+      measurand: 'Power.Active.Import',
+      value: 7.2,
+      unit: 'kW',
+    });
+    for (const k of ['pauses', 'reconciliation_records', 'driver', 'corrections'])
+      expect(detail.body).not.toHaveProperty(k);
+    // A session with no samples still carries the (empty) fields.
+    expect((await get(`/sessions/${ids['A1']}`, tokens['a'])).body).toMatchObject({
+      meter_values: [],
+      meter_values_total: 0,
+    });
+
+    const path = `/sessions/${ids['Areview']}/meter-values`;
+    const page = await get(
+      path + '?page_size=2&measurand=Energy.Active.Import.Register',
+      tokens['a'],
+    );
+    expect(page.status).toBe(200);
+    expect(page.body).toMatchObject({ total: 3, page: 1, page_size: 2 });
+    expect(page.body.items).toHaveLength(2);
+    expect(page.body.items[0]).toMatchObject({ value: 100, unit: 'Wh' });
+    // Another site's staff: 404 for both, before the query is checked (no existence leak).
+    expect((await get(`/sessions/${ids['Areview']}`, tokens['b'])).status).toBe(404);
+    expect((await get(path, tokens['b'])).status).toBe(404);
+    expect((await get(path + '?unknown=1', tokens['b'])).status).toBe(404);
+    expect((await get(`/sessions/${ids['B1']}/meter-values`, tokens['a'])).status).toBe(404);
+    expect((await get('/sessions/999999/meter-values', tokens['a'])).status).toBe(404);
+    expect((await get(path)).status).toBe(401);
+    for (const query of ['unknown=1', 'page=0', 'page=1&page=2'])
+      expect((await get(path + '?' + query, tokens['a'])).status).toBe(400);
+    expect((await post(path, tokens['a'], {})).status).toBe(405);
+    // Pauses and reconciliation records are not opened to the Operator.
+    for (const collection of ['pauses', 'reconciliation-records'])
+      expect((await get(`/sessions/${ids['Areview']}/${collection}`, tokens['a'])).status).toBe(
+        404,
+      );
+    // Money corrections are Admin-only (T151): an Operator token is refused.
+    const correction = await fetch(
+      `${base}/api/admin/v1/sessions/${ids['Areview']}/credit-corrections`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${tokens['a']}`,
+          'Content-Type': 'application/json',
+          'Idempotency-Key': 't241-op-correction',
+        },
+        body: JSON.stringify({ amount_vnd: 1000, note: 'Operator khong duoc sua tien' }),
+      },
+    );
+    expect(correction.status).toBe(403);
+  });
+
   it('T222 normalizes equivalent time offsets for lists and status history', async () => {
     const history = `/sessions/${ids['A2']}/status-history`;
     const { body } = await get(`/sessions/${ids['A2']}`, tokens['a']);

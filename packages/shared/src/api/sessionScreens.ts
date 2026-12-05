@@ -144,8 +144,8 @@ export interface SessionDetailView extends SessionRow, Partial<SessionBreakdownF
   limit_value?: number | null;
   vehicle?: { model_name: string | null; plate_number?: string | null } | null;
   /**
-   * T222, Admin route only: at most the 100 newest rows of each, with the full count in
-   * `*_total`. The Operator detail has no telemetry (fields absent).
+   * T222: at most the 100 newest rows of each, with the full count in `*_total`. Admin gets all
+   * three; the Operator detail gets `meter_values` only since T241 (absent on an older CSMS).
    */
   meter_values?: SessionMeterValue[];
   meter_values_total?: number;

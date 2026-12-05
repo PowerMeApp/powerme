@@ -611,11 +611,10 @@ describe('T223 một bảng phiên sạc: nhãn và xử lý ngay trên dòng (t
 });
 
 describe('T223 trang chi tiết phiên', () => {
-  it('Operator: header, five tabs and each tab shows its data (no telemetry, T222)', async () => {
+  it('Operator: header, six tabs and each tab shows its data (energy chart, T241)', async () => {
     const operatorDetail = detail();
-    // T222: the Operator detail has no meter values, pauses or reconciliation records.
-    for (const k of ['meter_values', 'pauses', 'reconciliation_records'] as const)
-      delete operatorDetail[k];
+    // T241: the Operator detail has meter values but still no pauses or reconciliation records.
+    for (const k of ['pauses', 'reconciliation_records'] as const) delete operatorDetail[k];
     const seen = fakeCsms({
       'GET /api/operator/v1/sessions/41': { status: 200, body: operatorDetail },
       'GET /api/operator/v1/sessions/41/status-history': { status: 200, body: HISTORY },
@@ -626,6 +625,7 @@ describe('T223 trang chi tiết phiên', () => {
       'Tổng quan',
       'Chi phí theo khung giờ',
       'Thanh toán',
+      'Biểu đồ điện năng',
       'Lịch sử trạng thái',
       'Đối soát',
     ]);
@@ -663,6 +663,16 @@ describe('T223 trang chi tiết phiên', () => {
     expect(within(pay).getByText('Đã trừ').nextSibling).toHaveTextContent('80.000 ₫');
     expect(within(pay).getByText('Chưa có lần sửa nào.')).toBeInTheDocument();
     expect(within(pay).queryByRole('button', { name: 'Sửa số tiền phiên' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Sửa số tiền phiên' })).toBeNull();
+
+    // T241: read-only energy chart of the own-site session, same as the Admin's.
+    await user.click(screen.getByRole('tab', { name: 'Biểu đồ điện năng' }));
+    const energy = screen.getByRole('tabpanel', { name: 'Biểu đồ điện năng' });
+    expect(
+      within(energy).getByRole('region', { name: 'Điện năng đã sạc (kWh)' }),
+    ).toHaveTextContent('2 số đo · cuối cùng 10 kWh');
+    expect(within(energy).getByRole('region', { name: 'Công suất (kW)' })).toBeInTheDocument();
+    expect(within(energy).queryAllByRole('button')).toEqual([]);
 
     await user.click(screen.getByRole('tab', { name: 'Lịch sử trạng thái' }));
     const history = await screen.findByRole('table', { name: 'Lịch sử trạng thái phiên' });
@@ -766,6 +776,9 @@ describe('T223 trang chi tiết phiên', () => {
     fakeCsms({ 'GET /api/operator/v1/sessions/41': { status: 200, body: bare } });
     const { user } = renderApp('/operator/sessions/41?tab=cost', session(STAFF));
     expect(await screen.findByText(/Chưa có chi phí theo khung giờ/)).toBeInTheDocument();
+    // T241 field missing (older CSMS): the energy tab is an empty state, not an error.
+    await user.click(screen.getByRole('tab', { name: 'Biểu đồ điện năng' }));
+    expect(screen.getByText('Chưa có số đo điện năng của phiên này.')).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Lịch sử trạng thái' }));
     expect(
       await screen.findByText('Máy chủ chưa trả lịch sử trạng thái của phiên này.'),

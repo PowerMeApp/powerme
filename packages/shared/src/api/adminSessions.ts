@@ -2,6 +2,7 @@
  * T151 — Admin tra phiên và sửa số tiền phiên bằng bút toán bù. Types only, snake_case as on the wire.
  * Source: apps/csms/src/operator-api/admin-sessions.ts (contract §3.9 / §3.9a).
  */
+import type { SessionMeterValue } from './sessionScreens.js';
 
 /** One session in GET /api/admin/v1/sessions (`SessionListItem` + T151 fields). */
 export interface AdminSessionItem {
@@ -83,11 +84,16 @@ export interface SessionBreakdownFields {
   credit_capped_vnd: number | null;
 }
 
-/** GET /api/operator/v1/sessions/{id} (T221): own site only, no driver details. */
+/**
+ * GET /api/operator/v1/sessions/{id} (T221): own site only, no driver details. T241 adds the 100
+ * newest meter values (energy chart, read-only); pauses / reconciliation records stay Admin-only.
+ */
 export interface OperatorSessionDetail
   extends Omit<AdminSessionItem, 'driver'>, SessionBreakdownFields {
   cp_started_at: string;
   cp_stopped_at: string | null;
+  meter_values: SessionMeterValue[];
+  meter_values_total: number;
 }
 
 /**

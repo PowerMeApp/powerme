@@ -2,7 +2,7 @@
  * The page of one charging session (T223), for the Operator (/operator/sessions/:id, own site
  * only: the CSMS answers 404 for anything else) and the Admin (/admin/sessions/:id). Tabs in
  * `?tab=`: Tổng quan · Chi phí theo khung giờ · Thanh toán · Biểu đồ điện năng · Lịch sử trạng thái ·
- * Đối soát.
+ * Đối soát. The energy chart is read-only for both; the Operator only reaches its own site (T241).
  *
  * Operator actions sit in the header: the screen 23 decisions (Gán tài xế, Đóng, Chốt đối soát)
  * when the session is in a queue, and Dừng sạc while it charges. The Admin has no action here except
@@ -164,10 +164,9 @@ export function SessionDetailPage({ scope }: { scope: SessionScope }) {
           { value: 'overview', label: 'Tổng quan', content: <OverviewTab s={s} scope={scope} /> },
           { value: 'cost', label: 'Chi phí theo khung giờ', content: <CostTab s={s} /> },
           { value: 'payment', label: 'Thanh toán', content: <PaymentTab s={s} scope={scope} /> },
-          // T222 gives meter values to the Admin only; the Operator has no chart to show.
-          ...(scope === 'admin'
-            ? [{ value: 'energy', label: 'Biểu đồ điện năng', content: <EnergyTab s={s} /> }]
-            : []),
+          // T241: Admin and Operator (own site, read-only) both see the chart; without meter
+          // values (older CSMS) the tab shows its empty state.
+          { value: 'energy', label: 'Biểu đồ điện năng', content: <EnergyTab s={s} /> },
           {
             value: 'history',
             label: 'Lịch sử trạng thái',

@@ -431,7 +431,8 @@ simulator (`SIMULATOR_HMI_URL`) thì như QA-16: từng trụ hiện "Chờ kíc
 | Endpoint | Role | UC / FR / BR | Trạng thái · người làm | Ghi chú |
 |---|---|---|---|---|
 | `GET /operator/v1/sessions` | operator_staff | UC-OPS-05, FR-13, BR-P08 | **partial** FE-12 · `operator-sessions.ts` · Nghĩa (route) / Trí (service) | đã làm: `queue=unattributed\|review` (mặc định unattributed) + page/page_size, lọc theo operator của token (màn 23); mỗi dòng có `charge_point_serial`, `charge_point_id`, `site_id`, `site_name` (link trang trụ / trạm); chưa làm: lọc status/payment_mode/trụ/thời gian |
-| `GET /operator/v1/sessions/{id}` | operator_staff | UC-OPS-05, FR-16, BR-P45 | **done** T221 · Khang · `operator-sessions.ts` | chỉ đọc, chỉ trạm của token (trạm khác → 404); trường + phân rã khung giờ ở §3.9b; meter / tạm dừng / bản ghi đối soát: planned |
+| `GET /operator/v1/sessions/{id}` | operator_staff | UC-OPS-05, FR-16, BR-P45 | **done** T221 · Khang · `operator-sessions.ts` | chỉ đọc, chỉ trạm của token (trạm khác → 404); trường + phân rã khung giờ ở §3.9b; T241 kèm `meter_values` (100 mẫu mới nhất) + `meter_values_total` cho biểu đồ điện năng; tạm dừng / bản ghi đối soát: chỉ Admin |
+| `GET /operator/v1/sessions/{id}/meter-values` | operator_staff | UC-OPS-05, BR-P58 | **done** T241 · `session-collections.ts` | chỉ đọc, như route admin (§T222: `measurand`, `from`, `to`, phân trang); phiên trạm khác / không có → 404 (kiểm phạm vi trước khi kiểm query); `/pauses`, `/reconciliation-records` vẫn chỉ Admin (Operator → 404) |
 | `POST /operator/v1/sessions/{id}/resolve` | operator_staff | UC-OPS-05, STM-1 #17 | **done** FE-12 · bọc `SessionReviewService.resolveReview` · Nghĩa (route) / Trí (service) | body `{resolution, note}`; actor = staff của token |
 | `POST /operator/v1/sessions/{id}/assignment-options` | operator_staff | UC-OPS-05 | Tìm tài xế trước khi gán phiên thuộc đơn vị | `{query}` (2–254 ký tự); trả tối đa 10 tài xế đủ điều kiện và `amount_vnd` dự kiến (null nếu chưa tính được) |
 | `POST /operator/v1/sessions/{id}/assign` | operator_staff | UC-OPS-05, BR-P06/P08 | **done** FE-12 · bọc `UnattributedSessionService.assign` · Nghĩa (route) / Trí (service, T102) | body `{driver_id, note, expected_amount_vnd?}`; 409 nếu số tiền thay đổi hoặc BR-P08 / đã quyết định, 422 `driver_not_eligible` |
@@ -890,6 +891,8 @@ chốt lúc quyết toán (`session_tariff_segments`, `charging_statements`), **
 - Trường: như item admin (§3.9a) + `cp_started_at`, `cp_stopped_at` + bốn trường trên, **bỏ**
   `driver`, `corrections`, `points_earned`, `correctable_vnd`, `correction_blocked_reason` (không lộ
   thêm thông tin tài xế so với `GET /operator/v1/sessions`; T236 sẽ che theo role sau).
+- T241: thêm `meter_values` (tối đa 100 mẫu mới nhất, cùng dạng `MeterValue` của Admin) và
+  `meter_values_total`; không có `pauses` / `reconciliation_records`.
 
 ```json
 {
@@ -1782,6 +1785,17 @@ All accept from/to against received_at/paused_at/created_at respectively and a m
 record_type exact filter. No driver notes/actor exposure is introduced. Operator detail telemetry
 remains unimplemented; T222 does not claim otherwise. Auth errors remain 401/403; invalid input 400,
 foreign/missing session 404, unsupported method 405. These are read routes with no state transitions.
+
+**T241 (05/12/2026) — biểu đồ điện năng cho Operator, kiểm quyền phiên.** Theo quyết định 04/12, biểu
+đồ điện năng chỉ có trên Dashboard, cho cả Admin và Operator. Operator xem **chỉ đọc** phiên của trạm
+mình: `GET /operator/v1/sessions/{id}` trả thêm `meter_values` + `meter_values_total` (như Admin), và
+`GET /operator/v1/sessions/{id}/meter-values` mở cho `operator_staff` (cùng filter / phân trang như
+route admin). Phiên trạm khác hoặc không tồn tại → 404 `not_found`, kể cả khi query sai. `pauses` /
+`reconciliation_records` (chi tiết và collection) vẫn chỉ Admin. Quyền thao tác không đổi: dừng phiên
+chỉ qua `POST /operator/v1/charge-points/{id}/commands/stop` của Operator (token admin → 403; không có
+route dừng phía `/admin/v1` → 404); sửa số tiền phiên chỉ Admin
+(`POST /admin/v1/sessions/{id}/credit-corrections`, có lý do 10–500 ký tự + lịch sử `corrections[]`;
+token Operator → 403).
 
 ### T224 — Trạm Hoạt động / Tạm ngừng, lịch sử trạng thái, sự cố của trạm (03/12/2026)
 

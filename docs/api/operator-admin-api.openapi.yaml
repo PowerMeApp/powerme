@@ -2522,7 +2522,9 @@ paths:
         T221 (0.17.0). Chỉ phiên trên trạm của token (`operator_staff.site_id`, BR-P58); phiên ở trạm
         khác hoặc không tồn tại đều 404 `not_found` (không lộ phiên có tồn tại hay không). Không lộ thêm
         thông tin tài xế so với `GET /operator/v1/sessions` (không có `driver`, các lần sửa, điểm).
-        `meter_values` / `pauses` / `reconciliation_records` của `SessionDetail`: chưa có.
+        T241: kèm `meter_values` (tối đa 100 mẫu mới nhất) + `meter_values_total` cho biểu đồ điện năng
+        chỉ đọc; đọc tiếp qua `GET /operator/v1/sessions/{sessionId}/meter-values`. `pauses` /
+        `reconciliation_records` vẫn chỉ Admin.
         Mã id sai dạng hoặc có query → 400 `invalid_input`.
       parameters:
         - $ref: '#/components/parameters/sessionId'
@@ -7471,6 +7473,48 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /operator/v1/sessions/{sessionId}/meter-values:
+    get:
+      tags: [sessions]
+      operationId: operatorMeterValues
+      x-roles: [operator_staff]
+      x-status: implemented
+      x-source: 'operator-api/operator-api.http.ts → sessions/session-collections.ts sessionCollection (T241)'
+      x-refs: [UC-OPS-05, BR-P58]
+      summary: T241 — meter-values của phiên trạm mình (chỉ đọc), newest timestamp then id first
+      description: |
+        T241: như `GET /admin/v1/sessions/{sessionId}/meter-values` nhưng chỉ phiên trên trạm của token
+        (`st.operator_id` + `st.id`). Scoped before query validation: phiên trạm khác hoặc không tồn tại
+        → 404, kể cả khi query sai. Unknown/duplicate keys, from >= to and invalid filters are 400.
+        `/pauses` và `/reconciliation-records` không mở cho Operator (404).
+      parameters:
+        - $ref: '#/components/parameters/sessionId'
+        - name: measurand
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 50, pattern: '^[A-Za-z][A-Za-z0-9_.-]{0,49}$' }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100000, default: 1 }
+        - name: page_size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Filtered collection page
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionMeterPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /admin/v1/sessions/{sessionId}/status-history:
     get:
       tags: [sessions]
@@ -9286,6 +9330,12 @@ components:
               type: [string, 'null']
               enum: [free_vend_not_billable, wallet_card_not_billable, null]
         - $ref: '#/components/schemas/SessionBreakdown'
+        - type: object
+          description: T241. Mẫu công tơ cho biểu đồ điện năng (chỉ đọc), mới nhất trước.
+          required: [meter_values, meter_values_total]
+          properties:
+            meter_values: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/MeterValue' } }
+            meter_values_total: { type: integer, minimum: 0 }
       example:
         id: '812'
         transaction_no: 41
