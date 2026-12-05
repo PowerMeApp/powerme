@@ -1,6 +1,6 @@
 FROM node:24.18.1-alpine3.24
 WORKDIR /app
-COPY --chown=node:node simulator/price-simulator/server.mjs simulator/price-simulator/index.html simulator/price-simulator/app.js simulator/price-simulator/model.mjs simulator/price-simulator/styles.css ./
+COPY --chown=node:node simulator/price-simulator/server.mjs simulator/price-simulator/index.html simulator/price-simulator/app.js simulator/price-simulator/model.mjs simulator/price-simulator/styles.css simulator/price-simulator/ev-illustration.webp ./
 ENV PRICE_SIMULATOR_HOST=0.0.0.0 PRICE_SIMULATOR_PORT=8110
 USER node
 EXPOSE 8110
