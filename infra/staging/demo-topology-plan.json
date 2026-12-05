@@ -1,0 +1,74 @@
+{
+  "sites": [
+    {
+      "name": "Demo1",
+      "site_code": "HCM-DEMO-1",
+      "charge_points": [
+        {
+          "serial": "PM-DEMO1-CP1",
+          "connectors": 1
+        },
+        {
+          "serial": "PM-DEMO1-CP2",
+          "connectors": 1
+        }
+      ]
+    },
+    {
+      "name": "Demo2",
+      "site_code": "HCM-DEMO-2",
+      "charge_points": [
+        {
+          "serial": "PM-DEMO2-CP1",
+          "connectors": 3
+        },
+        {
+          "serial": "PM-DEMO2-CP2",
+          "connectors": 2
+        }
+      ]
+    },
+    {
+      "name": "Demo3",
+      "site_code": "HCM-DEMO-3",
+      "charge_points": [
+        {
+          "serial": "PM-DEMO3-CP1",
+          "connectors": 3
+        },
+        {
+          "serial": "PM-DEMO3-CP2",
+          "connectors": 2
+        }
+      ]
+    },
+    {
+      "name": "Demo4",
+      "site_code": "HCM-DEMO-4",
+      "charge_points": [
+        {
+          "serial": "PM-DEMO4-CP1",
+          "connectors": 3
+        },
+        {
+          "serial": "PM-DEMO4-CP2",
+          "connectors": 2
+        }
+      ]
+    },
+    {
+      "name": "Demo5",
+      "site_code": "HCM-DEMO-5",
+      "charge_points": [
+        {
+          "serial": "PM-DEMO5-CP1",
+          "connectors": 1
+        },
+        {
+          "serial": "PM-DEMO5-CP2",
+          "connectors": 1
+        }
+      ]
+    }
+  ]
+}
