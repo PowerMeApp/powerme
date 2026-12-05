@@ -435,6 +435,12 @@ Mỗi dòng giữ tham chiếu để mở chi tiết: `session_id` (phiên, bả
 `reservation_id` (phí giữ chỗ). Admin xem cùng dữ liệu, cùng bộ lọc ở
 `GET /admin/v1/users/{id}/credit-transactions`.
 
+Bổ sung 05/12: `reservation_no: integer | null` (1–2147483647) là số đặt chỗ công khai,
+chiếu từ reservation cùng tài xế; không có liên kết cùng chủ → `null`. `reservation_id` vẫn là
+khóa nội bộ và có thể khác `reservation_no`; tuyệt đối không dùng nó cho `/reservations/{number}`.
+App mở thẳng `/bookings/{reservation_no}` khi chạm dòng `reservation_fee` có số hợp lệ.
+Phản hồi cũ thiếu số (hoặc số không hợp lệ) vẫn mở chi tiết sổ cái, không đoán ID hay quét danh sách.
+
 Id của tài xế khác, key của tài xế khác và id không tồn tại đều trả 404 `not_found` như nhau.
 
 ### 12a. T221 — bảng kê có phân rã khung giờ (OpenAPI 0.29.0)

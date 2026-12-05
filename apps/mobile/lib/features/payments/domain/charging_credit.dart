@@ -44,6 +44,7 @@ class LedgerEntry {
     required this.createdAt,
     this.sessionId,
     this.topUpId,
+    this.reservationNumber,
     this.adjustmentReason = LedgerAdjustmentReason.other,
   });
 
@@ -53,6 +54,7 @@ class LedgerEntry {
   final DateTime createdAt;
   final String? sessionId;
   final String? topUpId;
+  final int? reservationNumber;
   final LedgerAdjustmentReason adjustmentReason;
 }
 

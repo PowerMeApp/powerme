@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import '../../../core/l10n/app_copy.dart';
 import '../../../core/theme/powerme_theme.dart';
 import '../../../core/widgets/flow_page.dart';
+import '../../../core/widgets/history_filter_page.dart';
+import '../../auth/application/auth_controller.dart';
 import '../../profile/application/profile_controller.dart';
 import '../../stations/application/station_discovery_controller.dart';
 import '../../stations/application/connector_lookup_controller.dart';
@@ -368,178 +370,193 @@ class _ReservationsState extends ConsumerState<ReservationsScreen> {
     });
   }
 
-  Future<void> _filter() async {
+  bool _filterOpen = false;
+  Object? _filterOwner;
+  String? _status, _vehicle, _site, _from, _to;
+  bool _invalidDates = false;
+
+  void _filter() {
     final current = ref.read(reservationListProvider).filter;
-    final copy = ref.read(discoveryCopyProvider);
-    final vehicles = ref.read(profileControllerProvider).profile.vehicles;
-    final selected = ref.read(selectedDiscoveryStationProvider);
-    final active = ref.read(reservationControllerProvider).booking;
+    setState(() {
+      _filterOwner = ref.read(authScopeProvider);
+      _status = current.status;
+      _vehicle = current.vehicleId;
+      _site = current.siteId;
+      _from = current.dateFrom;
+      _to = current.dateTo;
+      _invalidDates = false;
+      _filterOpen = true;
+    });
+  }
+
+  Future<void> _date(bool first) async {
+    final owner = _filterOwner;
+    final now = DateTime.now();
+    final value = await showDatePicker(
+      context: context,
+      initialDate: DateTime.tryParse((first ? _from : _to) ?? '') ?? now,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(now.year + 1),
+    );
+    if (value == null ||
+        !mounted ||
+        !_filterOpen ||
+        !identical(owner, ref.read(authScopeProvider))) {
+      return;
+    }
+    setState(() {
+      final date = value.toIso8601String().substring(0, 10);
+      if (first) {
+        _from = date;
+      } else {
+        _to = date;
+      }
+      _invalidDates = false;
+    });
+  }
+
+  Widget _filterPage(AppCopy copy) {
+    final owner = _filterOwner;
+    final selected = ref.watch(selectedDiscoveryStationProvider);
+    final active = ref.watch(reservationControllerProvider).booking;
+    final rows = ref.watch(reservationListProvider).rows.items;
     final sites = <String, String>{
+      for (final row in rows)
+        if (row.siteId != null) row.siteId!: row.siteName ?? row.siteId!,
       if (selected != null) selected.id: selected.name,
       if (active?.siteId != null)
         active!.siteId!: active.siteName ?? active.siteId!,
     };
-    String? status = current.status,
-        vehicle = current.vehicleId,
-        site = current.siteId;
-    String? from = current.dateFrom, to = current.dateTo;
-    final result = await showDialog<ReservationFilter>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, update) {
-          Future<void> date(bool first) async {
-            final now = DateTime.now();
-            final value = await showDatePicker(
-              context: context,
-              initialDate: now,
-              firstDate: DateTime(2020),
-              lastDate: DateTime(now.year + 1),
-            );
-            if (value != null && context.mounted) {
-              update(() {
-                final text = value.toIso8601String().substring(0, 10);
-                if (first) {
-                  from = text;
-                } else {
-                  to = text;
-                }
-              });
-            }
-          }
-
-          return AlertDialog(
-            scrollable: true,
-            title: Text(copy.text('Lọc lượt đặt', 'Filter bookings')),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<String>(
-                  initialValue: status,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: copy.text('Trạng thái', 'Status'),
-                  ),
-                  items: [
-                    DropdownMenuItem(
-                      value: null,
-                      child: Text(copy.text('Tất cả', 'All')),
-                    ),
-                    for (final value in [
-                      'active',
-                      'fulfilled',
-                      'cancelled_free',
-                      'cancelled_late',
-                      'expired_no_show',
-                      'voided',
-                    ])
-                      DropdownMenuItem(
-                        value: value,
-                        child: Text(
-                          reservationStatus(
-                            ReservationStatus.fromWire(value),
-                            copy,
-                          ),
-                        ),
-                      ),
-                  ],
-                  onChanged: (x) => update(() => status = x),
-                ),
-                DropdownButtonFormField<String>(
-                  initialValue: vehicles.any((v) => v.id == vehicle)
-                      ? vehicle
-                      : null,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: copy.text('Xe', 'Vehicle'),
-                  ),
-                  items: [
-                    DropdownMenuItem(
-                      value: null,
-                      child: Text(copy.text('Tất cả xe', 'All vehicles')),
-                    ),
-                    for (final v in vehicles)
-                      DropdownMenuItem(value: v.id, child: Text(v.label)),
-                  ],
-                  onChanged: (x) => update(() => vehicle = x),
-                ),
-                DropdownButtonFormField<String>(
-                  initialValue: sites.containsKey(site) ? site : null,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: copy.text('Trạm', 'Station'),
-                  ),
-                  items: [
-                    DropdownMenuItem(
-                      value: null,
-                      child: Text(copy.text('Tất cả trạm', 'All stations')),
-                    ),
-                    for (final entry in sites.entries)
-                      DropdownMenuItem(
-                        value: entry.key,
-                        child: Text(entry.value),
-                      ),
-                  ],
-                  onChanged: (x) => update(() => site = x),
-                ),
-                if (sites.isEmpty)
-                  Text(
-                    copy.text(
-                      'Chọn trạm trong Khám phá để lọc theo trạm đó.',
-                      'Select a station in Discover to filter its bookings.',
-                    ),
-                  ),
-                OutlinedButton(
-                  onPressed: () => date(true),
-                  child: Text(
-                    copy.text(
-                      'Từ ngày: ${from ?? '—'}',
-                      'From: ${from ?? '—'}',
-                    ),
-                  ),
-                ),
-                OutlinedButton(
-                  onPressed: () => date(false),
-                  child: Text(
-                    copy.text('Đến ngày: ${to ?? '—'}', 'To: ${to ?? '—'}'),
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () =>
-                    Navigator.pop(context, const ReservationFilter()),
-                child: Text(copy.text('Xóa bộ lọc', 'Reset')),
-              ),
-              FilledButton(
-                onPressed:
-                    from != null && to != null && from!.compareTo(to!) > 0
-                    ? null
-                    : () => Navigator.pop(
-                        context,
-                        ReservationFilter(
-                          status: status,
-                          vehicleId: vehicle,
-                          siteId: site,
-                          dateFrom: from,
-                          dateTo: to,
-                        ),
-                      ),
-                child: Text(copy.text('Áp dụng', 'Apply')),
-              ),
-            ],
-          );
-        },
+    final vehicles = <String, String>{
+      for (final v in ref.watch(profileControllerProvider).profile.vehicles)
+        v.id: v.label,
+    };
+    Widget choice(
+      String name,
+      String label,
+      String? value,
+      Map<String, String> options,
+      ValueChanged<String?> changed, {
+      String? helper,
+    }) => DropdownButtonFormField<String>(
+      key: ValueKey(('reservation-filter', name, value)),
+      initialValue: value ?? '',
+      isExpanded: true,
+      isDense: false,
+      itemHeight: null,
+      decoration: InputDecoration(
+        labelText: label,
+        helperText: helper,
+        helperMaxLines: 5,
       ),
+      items: [
+        DropdownMenuItem(value: '', child: Text(copy.text('Tất cả', 'All'))),
+        for (final entry in {
+          ...options,
+          if (value != null && !options.containsKey(value)) value: value,
+        }.entries)
+          DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+      ],
+      onChanged: (value) => setState(() => changed(value == '' ? null : value)),
     );
-    if (result != null && mounted) {
-      ref.read(reservationListProvider.notifier).load(filter: result);
-    }
+    return HistoryFilterPage(
+      copy: copy,
+      onBack: () => setState(() => _filterOpen = false),
+      onReset: () => setState(() {
+        _status = _vehicle = _site = _from = _to = null;
+        _invalidDates = false;
+      }),
+      onApply: () {
+        if (!mounted || !identical(owner, ref.read(authScopeProvider))) return;
+        if (_from != null && _to != null && _from!.compareTo(_to!) > 0) {
+          setState(() => _invalidDates = true);
+          return;
+        }
+        final filter = ReservationFilter(
+          status: _status,
+          vehicleId: _vehicle,
+          siteId: _site,
+          dateFrom: _from,
+          dateTo: _to,
+        );
+        setState(() => _filterOpen = false);
+        ref.read(reservationListProvider.notifier).load(filter: filter);
+      },
+      children: [
+        choice('status', copy.text('Trạng thái', 'Status'), _status, {
+          for (final status in [
+            'active',
+            'fulfilled',
+            'cancelled_free',
+            'cancelled_late',
+            'expired_no_show',
+            'voided',
+          ])
+            status: reservationStatus(ReservationStatus.fromWire(status), copy),
+        }, (v) => _status = v),
+        const SizedBox(height: 16),
+        choice(
+          'vehicle',
+          copy.text('Xe', 'Vehicle'),
+          _vehicle,
+          vehicles,
+          (v) => _vehicle = v,
+        ),
+        const SizedBox(height: 16),
+        choice(
+          'site',
+          copy.text('Trạm', 'Station'),
+          _site,
+          sites,
+          (v) => _site = v,
+          helper: copy.text(
+            'Các trạm từ lượt đặt đã tải và trạm đang chọn.',
+            'Sites from loaded bookings and the selected station.',
+          ),
+        ),
+        const SizedBox(height: 16),
+        OutlinedButton(
+          key: const Key('reservation-filter-from'),
+          onPressed: () => _date(true),
+          child: Text(
+            copy.text('Từ ngày: ${_from ?? '—'}', 'From: ${_from ?? '—'}'),
+          ),
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton(
+          key: const Key('reservation-filter-to'),
+          onPressed: () => _date(false),
+          child: Text(
+            copy.text('Đến ngày: ${_to ?? '—'}', 'To: ${_to ?? '—'}'),
+          ),
+        ),
+        if (_invalidDates)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              copy.text(
+                'Ngày kết thúc phải từ ngày bắt đầu trở đi.',
+                'End date must be on or after start date.',
+              ),
+            ),
+          ),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final copy = ref.watch(discoveryCopyProvider);
+    ref.listen(authScopeProvider, (previous, next) {
+      if (!identical(previous, next) && _filterOpen) {
+        setState(() {
+          _filterOpen = false;
+          _filterOwner = null;
+          _status = _vehicle = _site = _from = _to = null;
+        });
+      }
+    });
+    if (_filterOpen) return _filterPage(copy);
     final state = ref.watch(reservationListProvider);
     final active = ref.watch(reservationControllerProvider);
     final controller = ref.read(reservationListProvider.notifier);
@@ -553,11 +570,11 @@ class _ReservationsState extends ConsumerState<ReservationsScreen> {
           Wrap(
             spacing: 8,
             children: [
-              OutlinedButton.icon(
+              IconButton(
                 key: const Key('reservation-filters'),
+                tooltip: copy.text('Bộ lọc', 'Filters'),
                 onPressed: _filter,
                 icon: const Icon(Icons.tune),
-                label: Text(copy.text('Bộ lọc', 'Filters')),
               ),
               OutlinedButton(
                 onPressed: state.loading ? null : () => controller.load(),
@@ -632,6 +649,7 @@ class ReservationDetailScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final copy = ref.watch(discoveryCopyProvider);
+    final owner = ref.watch(authScopeProvider);
     final state = ref.watch(reservationControllerProvider);
     final detail = ref.watch(reservationDetailProvider(number));
     final controller = ref.read(reservationControllerProvider.notifier);
@@ -782,8 +800,10 @@ class ReservationDetailScreen extends ConsumerWidget {
                     'Older history may be incomplete.',
                   ),
                 ),
-              for (final kind in ReservationCollection.values)
-                ReservationCollectionSection(number: number, kind: kind),
+              ReservationAdditionalDetails(
+                key: ValueKey((owner, number)),
+                number: number,
+              ),
             ];
           },
         ),
@@ -910,6 +930,40 @@ class _ReservationCountdownState extends State<ReservationCountdown>
   }
 }
 
+class ReservationAdditionalDetails extends StatefulWidget {
+  const ReservationAdditionalDetails({super.key, required this.number});
+  final String number;
+  @override
+  State<ReservationAdditionalDetails> createState() =>
+      _AdditionalDetailsState();
+}
+
+class _AdditionalDetailsState extends State<ReservationAdditionalDetails> {
+  bool _expanded = false;
+  @override
+  Widget build(BuildContext context) {
+    final copy = ProviderScope.containerOf(context).read(discoveryCopyProvider);
+    return Card(
+      child: ExpansionTile(
+        key: const Key('reservation-additional-details'),
+        title: Text(copy.text('Chi tiết bổ sung', 'Additional details')),
+        minTileHeight: 48,
+        childrenPadding: const EdgeInsets.all(16),
+        onExpansionChanged: (value) => setState(() => _expanded = value),
+        children: [
+          if (_expanded)
+            for (final kind in ReservationCollection.values)
+              ReservationCollectionSection(
+                key: ValueKey((widget.number, kind)),
+                number: widget.number,
+                kind: kind,
+              ),
+        ],
+      ),
+    );
+  }
+}
+
 class ReservationCollectionSection extends ConsumerStatefulWidget {
   const ReservationCollectionSection({
     super.key,
@@ -924,34 +978,7 @@ class ReservationCollectionSection extends ConsumerStatefulWidget {
 }
 
 class _CollectionState extends ConsumerState<ReservationCollectionSection> {
-  bool _expanded = false;
   int _page = 1;
-  String? _type, _status;
-  String? _from, _to;
-  Future<void> _date(bool first) async {
-    final now = DateTime.now();
-    final value = await showDatePicker(
-      context: context,
-      initialDate: now,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(now.year + 1),
-    );
-    if (value != null && mounted) {
-      setState(() {
-        final date = value.toIso8601String().substring(0, 10);
-        if (first) {
-          _from = date;
-        } else {
-          _to = date;
-        }
-        if (_from != null && _to != null && _from!.compareTo(_to!) > 0) {
-          _to = _from;
-        }
-        _page = 1;
-      });
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final copy = ref.watch(discoveryCopyProvider);
@@ -973,226 +1000,105 @@ class _CollectionState extends ConsumerState<ReservationCollectionSection> {
         'Connectors on this charger',
       ),
     };
-    final ReservationChildQuery query = (
+    ReservationChildQuery query(int page) => (
       number: widget.number,
       kind: widget.kind,
-      page: _page,
-      type: _type,
-      status: _status,
-      dateFrom: _from,
-      dateTo: _to,
+      page: page,
+      type: null,
+      status: null,
+      dateFrom: null,
+      dateTo: null,
     );
-    final result = _expanded
-        ? ref.watch(reservationChildrenProvider(query))
-        : null;
-    final types = switch (widget.kind) {
-      ReservationCollection.events => [
-        'created',
-        'status_changed',
-        'cancellation_requested',
-      ],
-      ReservationCollection.transactions => ['reservation_fee'],
-      ReservationCollection.sessions => [
-        'app_qr',
-        'rfid',
-        'hmi_password',
-        'free_vend',
-      ],
-      ReservationCollection.connectors => ['ccs2', 'chademo', 'gbt', 'type2'],
+    // Keep completed pages subscribed so append loading/retry retains earlier rows.
+    final pages = [
+      for (var page = 1; page <= _page; page++)
+        ref.watch(reservationChildrenProvider(query(page))),
+    ];
+    final result = pages.last;
+    final requestedPage = _page;
+    final rows = <String, ReservationRow>{
+      for (final page in pages)
+        for (final row in page.asData?.value.items ?? <ReservationRow>[])
+          row.id: row,
     };
-    final statuses = switch (widget.kind) {
-      ReservationCollection.transactions => <String>[],
-      ReservationCollection.events => [
-        'active',
-        'fulfilled',
-        'cancelled_free',
-        'cancelled_late',
-        'expired_no_show',
-        'voided',
-      ],
-      ReservationCollection.sessions => [
-        'pending',
-        'active',
-        'paused',
-        'stopping',
-        'closed',
-        'review',
-        'reconciled',
-        'orphaned',
-        'failed',
-      ],
-      ReservationCollection.connectors => [
-        'Available',
-        'Preparing',
-        'Charging',
-        'SuspendedEVSE',
-        'SuspendedEV',
-        'Finishing',
-        'Reserved',
-        'Unavailable',
-        'Faulted',
-      ],
-    };
-    return Card(
-      child: ExpansionTile(
-        key: ValueKey(('booking-section', widget.kind)),
-        title: Text(title),
-        minTileHeight: 48,
-        onExpansionChanged: (v) => setState(() => _expanded = v),
-        childrenPadding: const EdgeInsets.all(16),
+    return Padding(
+      key: ValueKey(('booking-section', widget.kind)),
+      padding: const EdgeInsets.only(bottom: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (statuses.isNotEmpty)
-            DropdownButtonFormField<String>(
-              initialValue: _status,
-              isExpanded: true,
-              decoration: InputDecoration(
-                labelText: copy.text('Trạng thái', 'Status'),
-              ),
-              items: [
-                DropdownMenuItem(
-                  value: null,
-                  child: Text(copy.text('Tất cả', 'All')),
-                ),
-                for (final status in statuses)
-                  DropdownMenuItem(
-                    value: status,
-                    child: Text(_relatedStatus(widget.kind, status, copy)),
+          Text(title, style: Theme.of(context).textTheme.titleMedium),
+          for (final row in rows.values)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '#${row.id} · ${_typeLabel(row.event ?? row.type ?? '', copy)}',
                   ),
-              ],
-              onChanged: (value) => setState(() {
-                _status = value;
-                _page = 1;
-              }),
-            ),
-          Wrap(
-            spacing: 8,
-            children: [
-              TextButton(
-                onPressed: () => _date(true),
-                child: Text(
-                  copy.text('Từ ngày ${_from ?? '—'}', 'From ${_from ?? '—'}'),
-                ),
-              ),
-              TextButton(
-                onPressed: () => _date(false),
-                child: Text(
-                  copy.text('Đến ngày ${_to ?? '—'}', 'To ${_to ?? '—'}'),
-                ),
-              ),
-              if (_from != null || _to != null)
-                TextButton(
-                  onPressed: () => setState(() {
-                    _from = null;
-                    _to = null;
-                    _page = 1;
-                  }),
-                  child: Text(copy.text('Bỏ ngày', 'Clear dates')),
-                ),
-            ],
-          ),
-          DropdownButtonFormField<String>(
-            initialValue: _type,
-            isExpanded: true,
-            decoration: InputDecoration(labelText: copy.text('Loại', 'Type')),
-            items: [
-              DropdownMenuItem(
-                value: null,
-                child: Text(copy.text('Tất cả', 'All')),
-              ),
-              for (final t in types)
-                DropdownMenuItem(value: t, child: Text(_typeLabel(t, copy))),
-            ],
-            onChanged: (v) => setState(() {
-              _type = v;
-              _page = 1;
-            }),
-          ),
-          if (result != null)
-            ...result.when(
-              loading: () => [const LinearProgressIndicator()],
-              error: (_, _) => [
-                Text(
-                  copy.text(
-                    'Chưa tải được dữ liệu liên kết.',
-                    'Related data is unavailable.',
-                  ),
-                ),
-                TextButton(
-                  onPressed: () =>
-                      ref.invalidate(reservationChildrenProvider(query)),
-                  child: Text(copy.text('Thử lại', 'Retry')),
-                ),
-              ],
-              data: (p) => [
-                if (p.items.isEmpty)
-                  Text(copy.text('Chưa có bản ghi.', 'No records.')),
-                for (final row in p.items)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          '#${row.id} · ${_typeLabel(row.event ?? row.type ?? '', copy)}',
-                        ),
-                        if (row.status != null)
-                          Text(_relatedStatus(widget.kind, row.status!, copy)),
-                        if (row.at != null) Text(ict(row.at!)),
-                        if (row.amountVnd != null)
-                          Text(vnd(row.amountVnd, copy: copy, signed: true)),
-                        if (row.number != null)
-                          Text(
-                            copy.text(
-                              'Súng ${row.number}',
-                              'Connector ${row.number}',
-                            ),
-                          ),
-                        if (row.statement != null)
-                          Text(
-                            copy.text(
-                              'Bảng kê phiên ${row.statement!.sessionId}: ${vnd(row.statement!.amountVnd, copy: copy)}',
-                              'Statement ${row.statement!.sessionId}: ${vnd(row.statement!.amountVnd, copy: copy)}',
-                            ),
-                          ),
-                        if (widget.kind == ReservationCollection.sessions)
-                          TextButton(
-                            onPressed: () => context.push('/history'),
-                            child: Text(
-                              copy.text(
-                                'Mở lịch sử phiên sạc',
-                                'Open charging history',
-                              ),
-                            ),
-                          ),
-                      ],
+                  if (row.status != null)
+                    Text(_relatedStatus(widget.kind, row.status!, copy)),
+                  if (row.at != null) Text(ict(row.at!)),
+                  if (row.amountVnd != null)
+                    Text(vnd(row.amountVnd, copy: copy, signed: true)),
+                  if (row.number != null)
+                    Text(
+                      copy.text(
+                        'Súng ${row.number}',
+                        'Connector ${row.number}',
+                      ),
                     ),
-                  ),
-                if (p.items.isNotEmpty || _page > 1 || p.total > 0)
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      TextButton(
-                        onPressed: _page > 1
-                            ? () => setState(() => _page--)
-                            : null,
-                        child: Text(copy.text('Trang trước', 'Previous')),
+                  if (row.statement != null)
+                    Text(
+                      copy.text(
+                        'Bảng kê phiên ${row.statement!.sessionId}: ${vnd(row.statement!.amountVnd, copy: copy)}',
+                        'Statement ${row.statement!.sessionId}: ${vnd(row.statement!.amountVnd, copy: copy)}',
                       ),
-                      Text(
+                    ),
+                  if (widget.kind == ReservationCollection.sessions)
+                    TextButton(
+                      onPressed: () => context.push('/history'),
+                      child: Text(
                         copy.text(
-                          'Trang $_page / ${p.total} bản ghi',
-                          'Page $_page / ${p.total} records',
+                          'Mở lịch sử phiên sạc',
+                          'Open charging history',
                         ),
                       ),
-                      TextButton(
-                        onPressed: p.hasNext
-                            ? () => setState(() => _page++)
-                            : null,
-                        child: Text(copy.text('Trang sau', 'Next')),
-                      ),
-                    ],
-                  ),
-              ],
+                    ),
+                ],
+              ),
             ),
+          ...result.when(
+            skipLoadingOnRefresh: false,
+            loading: () => [const LinearProgressIndicator()],
+            error: (_, _) => [
+              Text(
+                copy.text(
+                  'Chưa tải được dữ liệu liên kết.',
+                  'Related data is unavailable.',
+                ),
+              ),
+              TextButton(
+                onPressed: () => ref.invalidate(
+                  reservationChildrenProvider(query(requestedPage)),
+                ),
+                child: Text(copy.text('Thử lại', 'Retry')),
+              ),
+            ],
+            data: (p) => [
+              if (rows.isEmpty)
+                Text(copy.text('Chưa có bản ghi.', 'No records.')),
+              if (p.hasNext)
+                TextButton(
+                  onPressed: () {
+                    if (_page != requestedPage) return;
+                    setState(() => _page++);
+                  },
+                  child: Text(copy.text('Tải thêm', 'Load more')),
+                ),
+            ],
+          ),
         ],
       ),
     );
