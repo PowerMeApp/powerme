@@ -12,8 +12,13 @@ describeDb('dashboard historical driver name filtering', () => {
     (await db.$client.query(sql, values)).rows;
   const one = async (sql: string, values: unknown[] = []) => String((await q(sql, values))[0].id);
   beforeAll(async () => {
-    if (!url || new URL(url).pathname !== '/powerme_test')
-      throw Error('Requires isolated powerme_test');
+    const target = url ? new URL(url) : null;
+    if (
+      !target ||
+      !['127.0.0.1', 'localhost'].includes(target.hostname) ||
+      target.pathname !== '/powerme_test'
+    )
+      throw Error('Requires isolated loopback powerme_test');
     db = { $client: new Pool({ connectionString: url }) } as unknown as Db;
     await resetAndMigrate(db.$client);
   });
