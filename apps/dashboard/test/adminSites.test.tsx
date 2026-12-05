@@ -730,3 +730,87 @@ describe('Trạm & trụ', () => {
     }
   });
 });
+
+describe('Admin đổi trạng thái ngay trong danh sách trạm', () => {
+  it('requires a reason and updates the selected row after suspending', async () => {
+    const list = page([
+      site(),
+      site({ site_id: '8', site_code: 'HCM-Q2-01', site_name: 'Trạm Quận 2' }),
+    ]);
+    const seen = fakeCsms({
+      ...BASE,
+      [LIST]: list,
+      'POST /api/admin/v1/sites/7/suspend': {
+        status: 200,
+        body: { site_id: '7', status: 'suspended' },
+      },
+    });
+    const { user } = renderApp('/admin/sites', session(ADMIN));
+    const row = within(await screen.findByRole('row', { name: 'Trạm HCM-Q1-01' }));
+    await user.click(row.getByRole('button', { name: 'Tạm ngừng' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByRole('heading', { name: 'Tạm ngừng trạm Trạm Quận 1' })).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Tạm ngừng' }));
+    expect(await dialog.findByText('Nhập lý do')).toBeInTheDocument();
+    expect(seen.some((r) => r.path.endsWith('/suspend'))).toBe(false);
+    await user.type(dialog.getByLabelText(/Lý do/), '  Bảo trì trạm  ');
+    list.body.items[0] = site({ status: 'suspended' });
+    await user.click(dialog.getByRole('button', { name: 'Tạm ngừng' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(seen.find((r) => r.path.endsWith('/suspend'))).toMatchObject({
+      path: '/api/admin/v1/sites/7/suspend',
+      body: { reason: 'Bảo trì trạm' },
+    });
+    expect(await row.findByRole('button', { name: 'Hoạt động lại' })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('row', { name: 'Trạm HCM-Q2-01' })).getByRole('button', {
+        name: 'Tạm ngừng',
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('resumes a suspended station from its row', async () => {
+    const list = page([site({ status: 'suspended' })]);
+    const seen = fakeCsms({
+      ...BASE,
+      [LIST]: list,
+      'POST /api/admin/v1/sites/7/resume': {
+        status: 200,
+        body: { site_id: '7', status: 'active' },
+      },
+    });
+    const { user } = renderApp('/admin/sites', session(ADMIN));
+    const row = within(await screen.findByRole('row', { name: 'Trạm HCM-Q1-01' }));
+    await user.click(row.getByRole('button', { name: 'Hoạt động lại' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.type(dialog.getByLabelText(/Lý do/), 'Bảo trì hoàn tất');
+    list.body.items[0] = site();
+    await user.click(dialog.getByRole('button', { name: 'Hoạt động lại' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(seen.find((r) => r.path.endsWith('/resume'))?.body).toEqual({
+      reason: 'Bảo trì hoàn tất',
+    });
+    expect(await row.findByRole('button', { name: 'Tạm ngừng' })).toBeInTheDocument();
+  });
+
+  it('shows the active-session refusal and keeps the row active', async () => {
+    fakeCsms({
+      ...BASE,
+      'POST /api/admin/v1/sites/7/suspend': {
+        status: 409,
+        body: { error: 'site_has_running_session' },
+      },
+    });
+    const { user } = renderApp('/admin/sites', session(ADMIN));
+    const row = within(await screen.findByRole('row', { name: 'Trạm HCM-Q1-01' }));
+    await user.click(row.getByRole('button', { name: 'Tạm ngừng' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.type(dialog.getByLabelText(/Lý do/), 'Bảo trì');
+    await user.click(dialog.getByRole('button', { name: 'Tạm ngừng' }));
+    expect(
+      await dialog.findByText(/Trạm đang có phiên sạc hoặc lệnh bắt đầu sạc đang chờ/),
+    ).toBeInTheDocument();
+    expect(row.getByText('Hoạt động')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+});
