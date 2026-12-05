@@ -42,6 +42,23 @@ class DriverApiSession {
         'password': password,
       }, status: 200);
 
+  Future<void> sendRegistrationOtp(String email) async {
+    final session = _Session();
+    signOut();
+    _session = session;
+    try {
+      await _request(
+        session,
+        'auth/registration-otp',
+        method: 'POST',
+        body: {'email': email.trim()},
+        expectedStatus: 200,
+      );
+    } finally {
+      if (identical(_session, session)) signOut();
+    }
+  }
+
   Future<String> register(Map<String, Object?> fields) =>
       _authenticate('auth/register', fields, status: 201);
 

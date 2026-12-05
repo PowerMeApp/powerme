@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Driver API
-  version: 0.34.0
+  version: 0.35.0
   summary: Hợp đồng REST cho app tài xế (T77, phiếu v1.3 §3.2g)
   description: |
     Hợp đồng giữa CSMS (WP2) và app tài xế Flutter (WP3) cho trạng thái súng sạc, thời gian còn lại,
@@ -660,6 +660,36 @@ paths:
         - name: access_token
           in: query
           schema: {type: string, const: powerme-navigation, description: Public placeholder; stripped before server key injection}
+  /auth/registration-otp:
+    post:
+      tags: [auth]
+      operationId: requestDriverRegistrationOtp
+      summary: Gửi hoặc gửi lại mã xác minh email đăng ký
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        '200':
+          description: Đã gửi mã
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [expires_in, resend_after]
+                properties:
+                  expires_in: { type: integer, const: 300 }
+                  resend_after: { type: integer, const: 60 }
+        '400': { description: Email hoặc body không hợp lệ }
+        '429': { description: Quá giới hạn gửi }
+        '503': { description: Chưa thể gửi email }
   /auth/register:
     post:
       tags: [auth]
@@ -3038,8 +3068,9 @@ components:
     RegisterRequest:
       type: object
       additionalProperties: false
-      required: [email, password, full_name, consent_version, consent]
+      required: [email, password, full_name, consent_version, consent, otp]
       properties:
+        otp: { type: string, pattern: '^[0-9]{6}$', writeOnly: true }
         email: { type: string, format: email, maxLength: 254, description: 'Trim + lowercase trước khi lưu' }
         password: { type: string, minLength: 8, maxLength: 128, writeOnly: true }
         full_name: { type: string, minLength: 1, maxLength: 100 }

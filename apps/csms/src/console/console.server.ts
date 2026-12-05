@@ -7,6 +7,7 @@
  * (mặc định 127.0.0.1). Tắt hẳn bằng CONSOLE_ENABLED=false. Nếu cổng bận, CSMS vẫn chạy và
  * chỉ log lỗi (console là phần phụ, không được kéo sập gateway OCPP).
  */
+import type { DriverAccounts } from '../driver/driver-account.js';
 import {
   Inject,
   Injectable,
@@ -98,7 +99,7 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Public để test tích hợp bật console trên cổng ngẫu nhiên. Lỗi nghe cổng → log, không ném. */
-  async start(): Promise<void> {
+  async start(accounts?: DriverAccounts): Promise<void> {
     // WP3: the shared port still hosts unauthenticated admin operations.
     if (
       !['127.0.0.1', '::1'].includes(this.config.consoleHost) &&
@@ -159,7 +160,7 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
             this.driver,
             this.config.driverApi ?? { devAuth: false },
             undefined,
-            undefined,
+            accounts,
             {
               topUps: this.topUps,
               faults: this.faults,
