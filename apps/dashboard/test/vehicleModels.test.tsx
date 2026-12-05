@@ -52,15 +52,17 @@ const errorUnder = (input: HTMLElement) =>
   document.getElementById(input.getAttribute('aria-describedby') ?? '');
 
 describe('Mẫu xe', () => {
-  it('lists models with confidence and hidden badge; no source column', async () => {
+  it('lists models with source link, confidence and hidden badge', async () => {
     const seen = fakeCsms({ [LIST]: { status: 200, body: ROWS } });
     renderApp('/admin/vehicle-models', session(ADMIN));
     const vf = within(await screen.findByRole('row', { name: 'Mẫu xe VinFast VF 8' }));
     expect(vf.getByText('CCS2')).toBeInTheDocument();
     expect(vf.getByText('87,7')).toBeInTheDocument();
     expect(vf.getByText('471')).toBeInTheDocument();
-    expect(screen.queryByRole('columnheader', { name: 'Nguồn' })).toBeNull();
-    expect(vf.queryByRole('link', { name: 'Hãng công bố' })).toBeNull();
+    const link = vf.getByRole('link', { name: 'Hãng công bố' });
+    expect(link).toHaveAttribute('href', 'https://vinfastauto.com/vf8');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     expect(vf.getByText('Cao')).toBeInTheDocument();
     expect(vf.getByText('20/11/2026')).toBeInTheDocument();
     expect(vf.getByText('PowerMe Admin')).toBeInTheDocument();
@@ -68,6 +70,7 @@ describe('Mẫu xe', () => {
 
     const byd = within(screen.getByRole('row', { name: 'Mẫu xe BYD Atto 3' }));
     expect(byd.getByText('Đã ẩn')).toBeInTheDocument();
+    expect(byd.getByRole('link', { name: 'Bên thứ ba' })).toBeInTheDocument();
     expect(byd.getByText('Thấp')).toHaveAttribute(
       'title',
       'Nguồn bên thứ ba, Thiếu dung lượng pin',
