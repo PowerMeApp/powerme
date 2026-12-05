@@ -355,7 +355,7 @@ Nút "Rớt mạng" bám [EXP-01](../../apps/csms/lab/EXP-01-ngat-ket-noi-81s.md
 
 - Thử nối lại **cố định mỗi 30 s**, không backoff.
 - Trong lúc offline, MeterValues / StartTransaction / StopTransaction / StatusNotification vào hàng đợi, **giữ timestamp gốc**.
-- Nối lại **không gửi BootNotification**; socket mới = epoch mới.
+- Nối lại **không gửi BootNotification** khi boot trước đã được CSMS trả `Accepted`; nếu chưa được nhận (kể cả lỗi kết nối đầu tiên), lần nối thành công vẫn gửi Boot và USB chờ `Accepted`. Socket mới = epoch mới.
 - Phát bù: bản tin trạng thái/giao dịch trước, **MeterValues cũ sau** (đến sau StopTransaction — sai thứ tự như EXP-01). Mặc định bỏ 25 % mẫu im lặng (EXP-01: 8 buffer, 6 phát lại).
 - Điểm **khác** EXP-01 có chủ đích: mặc định `meterStop` khớp với chỉ số tại lúc dừng. EXP-01 thấy `meterStop` cũ trong khi MeterValues live vẫn tăng, nhiều khả năng là đặc thù SAP (đã ghi trong EXP-01). Muốn tái hiện lỗi đó (demo phiên `review`) thì bật `STALE_METERSTOP=1`: phiên nào đã sống qua một lần rớt mạng sẽ dừng với `meterStop` = chỉ số lúc rớt. Đây là **lựa chọn của chúng tôi để dựng tình huống**, không phải hành vi đã xác nhận của firmware Ruihua.
 
