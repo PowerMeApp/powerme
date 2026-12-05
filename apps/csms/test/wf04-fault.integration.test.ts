@@ -449,14 +449,14 @@ describeDb('WF-04 — sự cố trụ, cảnh báo và Reset từ xa (STM-6, FE-
     expect((await onlyFault()).status).toBe('acknowledged');
   });
 
-  it('IT-8: Reset Accepted nhưng súng vẫn Faulted tới hết hạn chờ → acknowledged (t6); kết quả tới muộn không đổi gì', async () => {
+  it('IT-8: Reset Accepted nhưng súng không báo phục hồi tới hết hạn chờ → acknowledged (t6); kết quả tới muộn không đổi gì', async () => {
     await status(1, 'Faulted', 'GroundFailure');
     const id = (await onlyFault()).id;
     await post(`/api/admin/faults/${id}/acknowledge`);
     const r = await post<{ command_id: number }>(`/api/admin/faults/${id}/reset`);
-    // Trụ khởi động lại nhưng lỗi chưa hết (giống simulator D1: c.fault sống qua reboot).
+    // Trụ khởi động lại nhưng súng kẹt ở Unavailable: không có tín hiệu nào kết thúc chờ.
     await send('BootNotification', { chargePointVendor: 'Ruihua', chargePointModel: 'D1-120' });
-    await status(1, 'Faulted', 'GroundFailure');
+    await status(1, 'Unavailable');
     expect((await onlyFault()).status).toBe('resetting');
 
     // Hết hạn chờ: gọi đúng callback mà FaultService đã hẹn.
@@ -471,6 +471,52 @@ describeDb('WF-04 — sự cố trụ, cảnh báo và Reset từ xa (STM-6, FE-
 
     // Gọi lại hết hạn cho lệnh cũ → không làm gì.
     expect(await faults.onResetTimeout(id, r.body.command_id)).toBe('noop');
+  });
+
+  it('IT-8c: khởi động lại xong vẫn Faulted → acknowledged ngay (t6, WF-04 2/G), không chờ hết hạn; Faulted trước Boot thì vẫn chờ', async () => {
+    // Đồng hồ giả lên giờ thật: responded_at của lệnh Reset ghi theo giờ CSMS lúc trụ trả lời.
+    clock = Math.max(clock, Date.now());
+    await status(1, 'Faulted', 'GroundFailure');
+    const id = (await onlyFault()).id;
+    await post(`/api/admin/faults/${id}/acknowledge`);
+    const r = await post<{ command_id: number }>(`/api/admin/faults/${id}/reset`);
+    clock = Math.max(clock, Date.now()) + 1000;
+    // Còn trên kết nối cũ, trước khi trụ khởi động lại: chưa phải kết quả của Reset.
+    await status(1, 'Faulted', 'GroundFailure');
+    expect((await onlyFault()).status).toBe('resetting');
+    expect(scheduler.live).toHaveLength(1);
+
+    await send('BootNotification', { chargePointVendor: 'Ruihua', chargePointModel: 'D1-120' });
+    await status(1, 'Unavailable');
+    expect((await onlyFault()).status).toBe('resetting');
+
+    const bufferedAt = new Date(conn.epochOpenedAt.getTime() - 10_000);
+    await send('StatusNotification', {
+      connectorId: 1,
+      status: 'Faulted',
+      errorCode: 'GroundFailure',
+      timestamp: bufferedAt.toISOString(),
+    });
+    expect((await onlyFault()).status).toBe('resetting');
+    expect(scheduler.live).toHaveLength(1);
+    const [beforeFreshStatus] = await db
+      .select()
+      .from(remoteCommands)
+      .where(eq(remoteCommands.id, r.body.command_id));
+    expect(beforeFreshStatus).toMatchObject({ status: 'accepted', error: null });
+
+    await status(1, 'Faulted', 'GroundFailure');
+    expect((await onlyFault()).status).toBe('acknowledged');
+    expect(scheduler.live).toHaveLength(0); // hẹn giờ đã huỷ
+    const [cmd] = await db
+      .select()
+      .from(remoteCommands)
+      .where(eq(remoteCommands.id, r.body.command_id));
+    // Trụ đã nhận và chạy lệnh; chỉ ghi chú là không chữa được lỗi.
+    expect(cmd).toMatchObject({ status: 'accepted', error: 'Trụ vẫn báo lỗi sau khởi động lại' });
+    // Operator thử lại được (t4 lần nữa).
+    const again = await post<{ fault_status: string }>(`/api/admin/faults/${id}/reset`);
+    expect(again.body.fault_status).toBe('resetting');
   });
 
   it('IT-8b: hết hạn khi lệnh còn chưa có kết quả → lệnh timeout', async () => {

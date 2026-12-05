@@ -72,6 +72,7 @@ export class OcppHandlers {
             errorCode: req.errorCode,
             receivedAt: ctx.receivedAt,
             occurredAt: ctx.replay.replayed && ctx.cpTimestamp ? ctx.cpTimestamp : ctx.receivedAt,
+            replayed: ctx.replay.replayed,
           });
         } catch (err) {
           this.logger.error(

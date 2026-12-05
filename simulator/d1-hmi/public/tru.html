@@ -1344,6 +1344,9 @@
               <select data-f="err"></select>
               <button data-f="faultBtn" class="danger">Gây lỗi</button>
               <button data-f="clearBtn">Xoá lỗi</button></div>
+            <div class="row"><label></label>
+              <label class="note" title="WF-04: lỗi tạm thời hết sau lệnh Reset từ CSMS (sự cố → Đã xử lý); bỏ chọn để lỗi còn nguyên sau khởi động lại (sự cố → Đã xác nhận)">
+                <input type="checkbox" data-f="errReset" /> Hết lỗi khi CSMS Reset</label></div>
             <div class="msg" data-f="msg"></div>
           </div>`;
         const root = $('gun' + id);
@@ -1384,12 +1387,17 @@
         f('socIn').onchange = () => call('soc', { value: Number(f('socIn').value) });
         f('soc80').onclick = () => call('soc', { value: 80 });
         f('soc95').onclick = () => call('soc', { value: 95 });
-        f('faultBtn').onclick = () => call('fault', { errorCode: f('err').value });
+        // Mặc định theo mã lỗi (lỗi tạm thời hết sau Reset), người demo đổi được trước khi bấm.
+        f('err').onchange = () => (f('errReset').checked = resetCodes.includes(f('err').value));
+        f('faultBtn').onclick = () =>
+          call('fault', { errorCode: f('err').value, clearsOnReset: f('errReset').checked });
         f('clearBtn').onclick = () => call('clearfault');
         return f;
       }
       const gunF = {};
       let errFilled = false;
+      // Mã lỗi mặc định hết sau Reset từ CSMS (model.mjs CLEARS_ON_RESET), cho ô "Hết lỗi khi CSMS Reset".
+      let resetCodes = [];
 
       const pad = (n) => String(n).padStart(2, '0');
       const mmss = (s) => `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
@@ -1785,6 +1793,8 @@
         if (!errFilled) {
           for (const k of Object.keys(gunF))
             gunF[k]('err').innerHTML = s.errorCodes.map((e) => `<option>${e}</option>`).join('');
+          resetCodes = s.clearsOnReset ?? [];
+          for (const k of Object.keys(gunF)) gunF[k]('err').onchange();
           errFilled = true;
         }
         for (const c of s.connectors) renderGun(c);

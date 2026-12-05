@@ -5,7 +5,7 @@
 // GIẢ ĐỊNH: free vend (mật khẩu HMI) gửi thẳng StartTransaction idTag "HMI-FREEVEND", không
 //   Authorize; offline chấp nhận hai thẻ hợp lệ theo danh sách cục bộ; pin đầy/lỗi → "Other".
 
-import { CARDS, ERROR_CODES, FREE_VEND_TAG } from './model.mjs';
+import { CARDS, CLEARS_ON_RESET, ERROR_CODES, FREE_VEND_TAG } from './model.mjs';
 import { isReaderFrame, READER_MASK } from './rfid-reader.mjs';
 
 export const fail = (message) => ({ ok: false, message });
@@ -214,8 +214,12 @@ export function makeHmiActions(s) {
       const c = conn(a);
       if (!c) return fail('Súng không tồn tại');
       if (!ERROR_CODES.includes(a.errorCode)) return fail('errorCode không hợp lệ');
+      if (a.clearsOnReset !== undefined && typeof a.clearsOnReset !== 'boolean')
+        return fail('clearsOnReset phải là true/false');
       c.readerGeneration++;
       c.fault = a.errorCode;
+      // WF-04 1/E: lỗi này có hết sau lệnh Reset từ CSMS không (mặc định theo mã lỗi).
+      c.faultClearsOnReset = a.clearsOnReset ?? CLEARS_ON_RESET.has(a.errorCode);
       if (c.tx) await stopTx(c, 'Other');
       await setStatus(c, 'Faulted', a.errorCode);
       return done('Đã gây lỗi');
@@ -224,6 +228,7 @@ export function makeHmiActions(s) {
       const c = conn(a);
       if (!c?.fault) return fail('Súng không lỗi');
       c.fault = null;
+      c.faultClearsOnReset = false;
       await setStatus(c, idleStatus(c));
       return done('Đã xoá lỗi');
     },

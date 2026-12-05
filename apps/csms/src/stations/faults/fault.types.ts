@@ -30,6 +30,11 @@ export type StatusOutcome =
       /** T141: driver reports moved to an open fault of their connector (label kept). */
       handedOver?: { toFaultId: number; reports: number; created: boolean }[];
     }
+  /**
+   * WF-04 2/G: trụ đã khởi động lại theo lệnh Reset mà vẫn báo Faulted → sự cố về `acknowledged`
+   * ngay (STM-6 t6), không chờ hết hạn.
+   */
+  | { kind: 'reset_failed'; faultId: number }
   /** Bản phát lại cũ hơn trạng thái hiện tại của sự cố: không đổi gì (xem {@link eventTime}). */
   | { kind: 'stale'; faultId: number | null }
   | { kind: 'none' };
@@ -77,6 +82,8 @@ export interface ConnectorStatusInput {
    * resolved_at. Bỏ trống = `receivedAt`.
    */
   occurredAt?: Date;
+  /** A buffered status does not confirm the result of the current Reset. */
+  replayed?: boolean;
 }
 
 /**
@@ -133,6 +140,10 @@ export interface FaultListItem {
   reportDescriptions?: string[];
   /** Charging Station name (`sites.site_name`); null for a charge point not yet on a site. */
   siteName: string | null;
+  /** Its site (`charge_points.site_id`); null before the charge point is placed on a site. */
+  siteId: number | null;
+  /** `connectors.id`; null for a whole-charge-point fault (OCPP connector 0). */
+  connectorId: number | null;
 }
 
 /**
@@ -155,3 +166,6 @@ export function eventTime(input: Pick<ConnectorStatusInput, 'occurredAt' | 'rece
   }
   return occurred;
 }
+
+/** `remote_commands.error` của một Reset trụ đã nhận nhưng không chữa được lỗi (WF-04 2/G). */
+export const STILL_FAULTED_AFTER_RESET = 'Trụ vẫn báo lỗi sau khởi động lại';

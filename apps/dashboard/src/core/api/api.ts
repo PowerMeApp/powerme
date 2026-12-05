@@ -96,6 +96,7 @@ import type {
   NetworkChargePointPage,
   NetworkQuery,
   OnboardResult,
+  OperatorFaultDetail,
   OperatorFaultList,
   WaitingFaultReportList,
   PlatformOperatorPage,
@@ -443,6 +444,12 @@ export const api = createApi({
       providesTags: ['Fault'],
     }),
     // Fault actions also change the open-fault tiles of screen 17.
+    // Screen 21 fault detail page (both areas): reports, raising StatusNotification, resets,
+    // affected session, timeline.
+    faultDetail: b.query<OperatorFaultDetail, ScopedId>({
+      query: ({ scope, id }) => `${scope}/v1/faults/${id}`,
+      providesTags: ['Fault'],
+    }),
     acknowledgeFault: b.mutation<FaultActionResponse, string>({
       query: (id) => ({ url: `operator/v1/faults/${id}/acknowledge`, method: 'POST' }),
       invalidatesTags: ['Fault', 'Summary'],
@@ -1364,6 +1371,7 @@ export const {
   useOperatorFaultsQuery,
   useWaitingFaultReportsQuery,
   useRejectFaultReportMutation,
+  useFaultDetailQuery,
   useAcknowledgeFaultMutation,
   useResetFaultMutation,
   useCloseFaultMutation,

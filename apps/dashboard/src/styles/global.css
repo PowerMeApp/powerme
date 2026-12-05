@@ -804,6 +804,21 @@ textarea.input {
   margin: 2px 0 0;
 }
 
+/* ---- fault detail page (screen 21) ---- */
+.fault-reports,
+.fault-timeline {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fault-report-text {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* ---- onboarding page ---- */
 .onboarding-card {
   max-width: 760px;

@@ -425,6 +425,107 @@ describeDb('FE-04a operator fault API (D37–D42, BR-P16)', () => {
     expect(await list('staffB')).toHaveLength(0);
   });
 
+  it('fault detail: raising StatusNotification, who acknowledged, resets and timeline; other Operator 404', async () => {
+    const [fa] = await list('staffA', 'all');
+    const r = await call('GET', `/faults/${fa.id}`, tokens['staffA']);
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({
+      id: fa.id,
+      kind: 'faulted',
+      source: 'ocpp',
+      status: 'resolved',
+      error_code: 'GroundFailure',
+      acknowledged_by: 'techA',
+      status_event: { status: 'Faulted', error_code: 'GroundFailure' },
+      reports: [],
+      resets: [{ type: 'Hard', status: 'accepted', requested_by: 'staffA' }],
+    });
+    expect(r.body.timeline.map((t: any) => t.event)).toEqual([
+      'raised',
+      'acknowledged',
+      'reset',
+      'resolved',
+    ]);
+    expect(r.body).toMatchObject({
+      site_id: ids['siteA'],
+      connector_id: expect.any(String),
+      session: null,
+    });
+    // Same scoping as the list: another Operator's fault does not exist for them, and neither
+    // does another site's fault of the same Operator (T209: techA works on another site of A).
+    expect((await call('GET', `/faults/${fa.id}`, tokens['staffB'])).status).toBe(404);
+    expect((await call('GET', `/faults/${fa.id}`, tokens['techA'])).status).toBe(404);
+    expect((await call('GET', '/faults/999999', tokens['staffA'])).status).toBe(404);
+    expect((await call('GET', `/faults/${fa.id}?x=1`, tokens['staffA'])).status).toBe(400);
+    expect((await call('POST', `/faults/${fa.id}`, tokens['staffA'])).status).toBe(405);
+  });
+
+  it('fault detail: every driver report in full, no StatusNotification for an offline fault', async () => {
+    const [fb] = await list('staffB', 'all');
+    const r = await call('GET', `/faults/${fb.id}`, tokens['staffB']);
+    expect(r.body).toMatchObject({
+      kind: 'offline',
+      status_event: null,
+      resets: [],
+      reports: [
+        {
+          connector_no: 1,
+          description: 'Sung khong nhan the',
+          cleared_at: expect.any(String),
+        },
+      ],
+    });
+    // An Operator has no driver page: no driver identity.
+    expect(r.body.reports[0].driver_id).toBeNull();
+  });
+
+  it('fault detail keeps the originating signal when the same gun repeats its error', async () => {
+    await send('StatusNotification', {
+      connectorId: 2,
+      status: 'Faulted',
+      errorCode: 'GroundFailure',
+      info: 'original signal',
+    });
+    await send('StatusNotification', {
+      connectorId: 2,
+      status: 'Faulted',
+      errorCode: 'GroundFailure',
+      info: 'later signal',
+    });
+    const fault = (await list('staffA')).find((item) => item.connector_no === 2);
+    const detail = await call('GET', `/faults/${fault.id}`, tokens['staffA']);
+    expect(detail.body.status_event?.info).toBe('original signal');
+    await status(2, 'Available');
+  });
+
+  it('fault detail matches the original timestamp of a buffered signal', async () => {
+    const occurredAt = new Date(conn.epochOpenedAt.getTime() - 10_000).toISOString();
+    await send('StatusNotification', {
+      connectorId: 0,
+      status: 'Faulted',
+      errorCode: 'GroundFailure',
+      timestamp: occurredAt,
+      info: 'buffered original',
+    });
+    const fault = (await list('staffA')).find((item) => item.raised_at === occurredAt);
+    const detail = await call('GET', `/faults/${fault.id}`, tokens['staffA']);
+    expect(detail.body.status_event).toMatchObject({
+      cp_timestamp: occurredAt,
+      info: 'buffered original',
+    });
+
+    await send('StatusNotification', {
+      connectorId: 0,
+      status: 'Faulted',
+      errorCode: 'GroundFailure',
+      timestamp: occurredAt,
+      info: 'another buffered report at the same device time',
+    });
+    const ambiguous = await call('GET', `/faults/${fault.id}`, tokens['staffA']);
+    expect(ambiguous.body.status_event).toBeNull();
+    await status(0, 'Available');
+  });
+
   it('pages through the server order with page/page_size and filters by one status', async () => {
     const t = tokens['staffA'];
     await status(2, 'Faulted', 'HighTemperature');

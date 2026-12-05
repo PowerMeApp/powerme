@@ -29,12 +29,14 @@ import {
   lockConnectors,
   lockFault,
   resolveConnectorId,
+  stillFaultedAfterResetBoot,
   type HandOver,
 } from './fault-store.js';
 import {
   eventTime,
   FAULT_RESET_SCHEDULER,
   RECOVERED_STATUSES,
+  STILL_FAULTED_AFTER_RESET,
   type BeginResetResult,
   type ConnectorStatusInput,
   type DriverReportResult,
@@ -111,6 +113,29 @@ export class FaultService implements OnApplicationBootstrap, OnApplicationShutdo
       if (input.status === 'Faulted') {
         if (open) {
           this.sm.apply(open.status, 'SIGNAL');
+          // WF-04 2/G: the charge point came back from the Reset still faulted → t6 now.
+          if (
+            open.status === 'resetting' &&
+            !input.replayed &&
+            open.resetCommandId !== null &&
+            (await stillFaultedAfterResetBoot(
+              tx,
+              input.chargePointId,
+              open.resetCommandId,
+              input.receivedAt,
+            ))
+          ) {
+            const step = this.sm.apply(open.status, 'RESET_FAILED');
+            await tx
+              .update(faultEvents)
+              .set({ status: step.to })
+              .where(eq(faultEvents.id, open.id));
+            await tx
+              .update(remoteCommands)
+              .set({ error: STILL_FAULTED_AFTER_RESET })
+              .where(eq(remoteCommands.id, open.resetCommandId));
+            return { kind: 'reset_failed', faultId: open.id } as const;
+          }
           const code = input.errorCode;
           if (
             open.source === 'driver_report' &&
@@ -160,6 +185,12 @@ export class FaultService implements OnApplicationBootstrap, OnApplicationShutdo
       } as const;
     });
 
+    if (outcome.kind === 'reset_failed') {
+      this.clearTimer(outcome.faultId);
+      this.logger.warn(
+        `sự cố #${outcome.faultId}: trụ ${input.chargePointId} c${input.connectorNo} khởi động lại xong vẫn Faulted ${input.errorCode ?? '?'} → acknowledged`,
+      );
+    }
     if (outcome.kind === 'resolved') {
       this.clearTimer(outcome.faultId);
       if (outcome.handedOver) this.logHandOver(outcome.faultId, outcome.handedOver);

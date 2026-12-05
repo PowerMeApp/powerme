@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.31.0
+  version: 0.32.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -2548,6 +2548,35 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /admin/v1/faults/{faultId}:
+    get:
+      tags: [faults]
+      operationId: adminGetFault
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/operator-fault-detail.ts'
+      x-refs: [UC-OPS-03, T226]
+      summary: Chi tiết một sự cố của mọi Operator (chỉ xem)
+      description: >-
+        Như `GET /operator/v1/faults/{faultId}` nhưng không giới hạn Operator / trạm;
+        `allowed_actions` luôn rỗng và `reports[].driver_id` có giá trị (link trang khách hàng).
+      parameters:
+        - $ref: '#/components/parameters/faultId'
+      responses:
+        '200':
+          description: Chi tiết sự cố
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaultDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`fault_not_found`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
   /operator/v1/fault-reports/{reportId}/reject:
     post:
       summary: Từ chối báo cáo tài xế đang chờ xác minh.
@@ -2596,6 +2625,42 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+
+  /operator/v1/faults/{faultId}:
+    get:
+      tags: [faults]
+      operationId: getFault
+      x-roles: [operator_staff]
+      x-status: implemented
+      x-source: 'operator-api/operator-fault-detail.ts'
+      x-refs: [UC-OPS-03, F-05, BR-P42, BR-P58]
+      summary: Chi tiết một sự cố (trang chi tiết màn 21)
+      description: |
+        Dòng như danh sách (`Fault`) cộng: `source`; `site_id`, `connector_id` (để mở trang trạm và
+        ngăn kéo súng); `session` — phiên đang sạc trên súng đó lúc sự cố phát sinh (suy ra theo súng
+        và thời gian, không có khoá ngoại), null nếu không có; `acknowledged_by` (tên nhân viên);
+        `status_event` — StatusNotification đã làm phát sinh sự cố (trạng thái súng, mã lỗi OCPP, mã
+        lỗi của hãng, info), null với sự cố mất kết nối hay do tài xế báo; `reports` — mọi báo cáo
+        tài xế gắn vào sự cố, đủ nội dung (`driver_id` luôn null cho Operator); `resets` — lệnh Reset
+        gửi tới trụ từ lúc phát sinh (tới lúc xử lý), `error` ghi lý do thất bại hoặc "Trụ vẫn báo lỗi
+        sau khởi động lại"; `timeline`. Sự cố của đơn vị khác hoặc trạm khác (T209) → 404 như danh
+        sách. Có query → 400.
+      parameters:
+        - $ref: '#/components/parameters/faultId'
+      responses:
+        '200':
+          description: Chi tiết sự cố
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaultDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`fault_not_found`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /operator/v1/faults/{faultId}/acknowledge:
     post:
@@ -9380,6 +9445,71 @@ components:
             - $ref: '#/components/schemas/RemoteCommandStatus'
             - type: 'null'
         station_online: { type: boolean }
+    FaultDetail:
+      allOf:
+        - $ref: '#/components/schemas/Fault'
+        - type: object
+          required:
+            [source, site_id, connector_id, session, acknowledged_by, status_event, reports, resets, timeline]
+          properties:
+            source: { type: string, enum: [ocpp, driver_report, operator] }
+            site_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
+            connector_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
+            session:
+              type: [object, 'null']
+              required: [id, started_at, stopped_at, stop_reason]
+              properties:
+                id: { $ref: '#/components/schemas/Id' }
+                started_at: { type: string, format: date-time }
+                stopped_at: { type: [string, 'null'], format: date-time }
+                stop_reason: { type: [string, 'null'] }
+            acknowledged_by: { type: [string, 'null'] }
+            status_event:
+              type: [object, 'null']
+              properties:
+                status: { type: string }
+                error_code: { type: string }
+                vendor_error_code: { type: [string, 'null'] }
+                info: { type: [string, 'null'] }
+                cp_timestamp: { type: [string, 'null'], format: date-time }
+                received_at: { type: string, format: date-time }
+            reports:
+              type: array
+              items:
+                type: object
+                required: [report_no, driver_id, connector_no, description, reported_at, cleared_at]
+                properties:
+                  report_no: { type: integer }
+                  driver_id:
+                    description: Chỉ Admin; null cho Operator.
+                    oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }]
+                  connector_no: { type: [integer, 'null'] }
+                  description: { type: string }
+                  reported_at: { type: string, format: date-time }
+                  cleared_at: { type: [string, 'null'], format: date-time }
+            resets:
+              type: array
+              items:
+                type: object
+                required:
+                  [command_id, type, status, requested_at, sent_at, responded_at, requested_by, error]
+                properties:
+                  command_id: { $ref: '#/components/schemas/Id' }
+                  type: { type: string, enum: [Soft, Hard] }
+                  status: { type: string }
+                  requested_at: { type: string, format: date-time }
+                  sent_at: { type: [string, 'null'], format: date-time }
+                  responded_at: { type: [string, 'null'], format: date-time }
+                  requested_by: { type: [string, 'null'] }
+                  error: { type: [string, 'null'] }
+            timeline:
+              type: array
+              items:
+                type: object
+                required: [at, event]
+                properties:
+                  at: { type: string, format: date-time }
+                  event: { type: string, enum: [raised, acknowledged, reset, resolved] }
     FaultPage:
       allOf:
         - $ref: '#/components/schemas/PageMeta'
