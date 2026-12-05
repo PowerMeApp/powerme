@@ -6,7 +6,8 @@ import { RfidProtection } from '../../components/RfidProtection';
  * /admin/charge-points/:id): GET /api/admin/v1/charge-points/{id}/detail, same body, any site.
  * Header with lifecycle and "last seen" (D22); tabs (in ?tab=): Thông tin | Súng | Phiên sạc |
  * Sự cố | Lệnh | Kết nối | Lịch sử trạng thái | Hiệu suất. Clicking a gun card opens the connector
- * drawer (?gun=). Operator keeps every action it had (Sửa thông số, Cấp lại mật khẩu, Tạm ngừng /
+ * drawer (?gun=); T239: the Súng tab filters guns by connector type and operational status
+ * (?gun_type=, ?gun_op=). Operator keeps every action it had (Sửa thông số, Cấp lại mật khẩu, Tạm ngừng /
  * Hoạt động lại, remote commands); Admin gets Tạm ngừng / Hoạt động lại / Gỡ trụ (or Hủy đăng ký
  * for a charge point never activated). Every lifecycle action needs a reason (T225).
  */
@@ -40,7 +41,7 @@ import {
   LifecycleHistory,
 } from '../../features/chargePointDetail/ChargePointHistory';
 import { CommandsTable, MetricsPanel } from '../../features/chargePointDetail/ChargePointPanels';
-import { ConnectorCards } from '../../features/chargePointDetail/ConnectorCards';
+import { ConnectorList } from '../../features/chargePointDetail/ConnectorList';
 import { ConnectorDrawer } from '../../features/chargePointDetail/ConnectorDrawer';
 import { ChargePointSessions } from '../../features/chargePointDetail/ChargePointSessions';
 import { DetailTabs } from '../../ui/DetailTabs';
@@ -306,7 +307,7 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
             value: 'connectors',
             label: 'Súng',
             count: data.connectors.length,
-            content: <ConnectorCards connectors={data.connectors} now={now} onOpen={openGun} />,
+            content: <ConnectorList connectors={data.connectors} now={now} onOpen={openGun} />,
           },
           {
             value: 'sessions',
