@@ -5,11 +5,23 @@ import { gunLabel } from '../chargePoints/connectorPolicy';
  * session. The period is the `from` / `to` of the revenue report above it (same URL parameters), so
  * both parts always show the same period; the list's own filters (Operator, station, kind, origin) live in
  * the URL as `tx_operator`, `tx_site`, `tx_kind`, `tx_origin`. Paged by the server; the totals line covers the
- * whole filtered set. Admin has no station / charge point pages yet, so names are plain text.
+ * whole filtered set. The session number opens its page (/admin/sessions/:id, the transaction's
+ * detail: meter, pricing, payment); the station and the charge point open their Admin pages.
  */
-import { Button, Card, Group, Loader, NativeSelect, Table, Text, Title } from '@mantine/core';
+import {
+  Anchor,
+  Button,
+  Card,
+  Group,
+  Loader,
+  NativeSelect,
+  Table,
+  Text,
+  Title,
+} from '@mantine/core';
 import { IconDownload } from '@tabler/icons-react';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { useSearchParams } from 'react-router';
 import type {
   TransactionKind,
@@ -277,7 +289,13 @@ export function TransactionList() {
                   data-tone={KIND_TONE[r.kind] === 'major' ? 'major' : undefined}
                 >
                   <Table.Td>
-                    <span className="cell-title">#{r.session_id}</span>
+                    <Anchor
+                      component={Link}
+                      to={`/admin/sessions/${r.session_id}`}
+                      className="cell-title"
+                    >
+                      #{r.session_id}
+                    </Anchor>
                     {r.delivered_offline && (
                       <div className="muted small">Trụ gửi bù sau khi nối lại</div>
                     )}
@@ -285,9 +303,22 @@ export function TransactionList() {
                   <Table.Td>{formatGenerated(r.period_at)}</Table.Td>
                   <Table.Td>{r.operator_name}</Table.Td>
                   <Table.Td>
-                    <span className="cell-title">{r.site_name}</span>
+                    <Anchor
+                      component={Link}
+                      to={`/admin/sites/${r.site_id}`}
+                      className="cell-title"
+                    >
+                      {r.site_name}
+                    </Anchor>
                     <div className="muted small">
-                      {r.serial_number} · Súng {gunLabel(r.connector_no)}
+                      <Anchor
+                        component={Link}
+                        to={`/admin/charge-points/${r.charge_point_id}`}
+                        inherit
+                      >
+                        {r.serial_number}
+                      </Anchor>{' '}
+                      · Súng {gunLabel(r.connector_no)}
                     </div>
                   </Table.Td>
                   <Table.Td>{ORIGIN_LABEL[r.origin] ?? r.origin}</Table.Td>
