@@ -1879,7 +1879,7 @@ không đổi route: dashboard hiện thêm cờ `unexpected_transition`, `vendo
 Thêm `GET /admin/v1/charge-points/{id}/metrics` (Admin, mọi trạm, cả trụ chưa gán trạm): cùng số liệu
 với route Operator, cho tab Hiệu suất trang trụ của Admin (trước đây dashboard gọi route chưa có → 404).
 
-## T226 bổ sung — phân trang lịch sử súng quá 100 dòng (review-57)
+## T226 bổ sung — phân trang và lọc lịch sử súng ở server (review-57)
 
 `GET /{admin|operator}/v1/connectors/{id}/status-history`, `/admin-events`, `/fault-reports` nhận
 `page` (mặc định 1) và `page_size` (1–100, mặc định 50), trả `{items, total, page, page_size}`, mới nhất
@@ -1890,7 +1890,22 @@ sau đó khóa lạ / trùng, `page` < 1, `page_size` ngoài 1–100 → 400 `in
 
 `status-history` thêm `previous_status` từng dòng (trạng thái sự kiện liền trước theo `received_at, id`,
 null ở sự kiện đầu tiên) và `unexpected_total` (số dòng `unexpected_transition` trên toàn lịch sử), đều
-tính trên cả lịch sử trước khi cắt trang. Drawer súng (Admin và Operator) lấy 100 dòng một trang, cột
-"từ" dùng `previous_status`, cảnh báo đếm theo `unexpected_total`, pager "Trang lịch sử" tải trang cũ hơn.
+tính trên cả lịch sử trước khi lọc và cắt trang.
+
+Lọc cũng ở server, trước khi đếm và cắt trang (`total` = số dòng khớp lọc; `unexpected_total` vẫn là cả
+lịch sử, không theo lọc):
+
+| Route | Bộ lọc riêng | Cột thời gian của `from` / `to` |
+|---|---|---|
+| `status-history` | `to_status` = một trong 9 trạng thái OCPP | `received_at` |
+| `admin-events` | `kind` = `suspend` \| `resume` \| `specs_change` | `at` |
+| `fault-reports` | `cleared` = `true` (Đã xử lý) \| `false` (Đang mở) | `reported_at` |
+
+`from` (bao gồm) / `to` (không bao gồm) theo RFC 3339, `from` < `to`. Giá trị sai, khóa của route khác
+(vd. `kind` trên `status-history`) hoặc `status` → 400 `invalid_input`.
+
+Drawer súng (Admin và Operator): mỗi tab một pager 10 dòng/trang ("Hiển thị 11–20 / 133 sự kiện"); đổi
+bộ lọc (khoảng ngày, "Trạng thái sau", "Trạng thái báo lỗi") gửi lại truy vấn từ trang 1. Cột "từ" dùng
+`previous_status`, cảnh báo đếm theo `unexpected_total`. Không còn lọc / phân trang trong trình duyệt.
 
 Management booking list/detail rows additionally return `charge_point_id` (string ID), projected from the existing scoped charge-point join. Dashboards use the display code as link text to existing charge-point details; older responses without the additive field remain readable. No new booking filter, permission, fee behavior or database migration is introduced.

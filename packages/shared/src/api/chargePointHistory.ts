@@ -47,7 +47,8 @@ export type ConnectorOperationalStatus = 'operative' | 'suspended';
 
 /**
  * T226: one page of a connector history route (`?page=&page_size=`, page_size 1–100, default 50),
- * newest first. `total` counts the whole history of the connector.
+ * newest first. Filters (`from` / `to` plus the route's own one, see the *Query types) are applied
+ * on the server before counting and paging: `total` counts the rows that match them.
  */
 export interface ConnectorHistoryPage<T> {
   items: T[];
@@ -76,8 +77,26 @@ export interface ConnectorStatusEvent {
   previous_status: ConnectorStatus | null;
 }
 export interface ConnectorStatusEventList extends ConnectorHistoryPage<ConnectorStatusEvent> {
-  /** Events flagged `unexpected_transition` in the whole history (not only this page). */
+  /** Events flagged `unexpected_transition` in the whole history (ignores filters and page). */
   unexpected_total: number;
+}
+
+/** Day window of a connector history (RFC 3339; `from` inclusive, `to` exclusive, from < to). */
+export interface ConnectorHistoryRange {
+  from?: string;
+  to?: string;
+}
+/** Filters of GET …/connectors/{id}/status-history: `to_status` = the status reported. */
+export interface ConnectorStatusHistoryQuery extends ConnectorHistoryRange {
+  to_status?: ConnectorStatus;
+}
+/** Filters of GET …/connectors/{id}/admin-events. */
+export interface ConnectorAdminEventQuery extends ConnectorHistoryRange {
+  kind?: ConnectorAdminEventKind;
+}
+/** Filters of GET …/connectors/{id}/fault-reports: `cleared` true = Đã xử lý, false = Đang mở. */
+export interface ConnectorFaultReportQuery extends ConnectorHistoryRange {
+  cleared?: 'true' | 'false';
 }
 
 export type ConnectorAdminEventKind = 'suspend' | 'resume' | 'specs_change';
