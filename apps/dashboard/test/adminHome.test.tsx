@@ -83,13 +83,14 @@ const routes = (summary: AdminSummary) => ({
 });
 
 describe('Menu Admin', () => {
-  it('has seven top-level entries; related screens sit in dropdown groups', async () => {
+  it('has eight top-level entries; related screens sit in dropdown groups', async () => {
     fakeCsms(routes(SUMMARY));
     renderApp('/admin/billing', session(ADMIN));
     const nav = await screen.findByRole('navigation', { name: 'Quản trị nền tảng' });
     const top = [...nav.querySelectorAll(':scope > .nav-link')].map((el) => el.textContent);
     expect(top).toEqual([
       'Tổng quan',
+      'Đặt chỗ',
       'Trạm & trụ',
       'Phiên sạc',
       'Khách hàng & thẻ',

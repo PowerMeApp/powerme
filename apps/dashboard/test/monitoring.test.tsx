@@ -149,6 +149,7 @@ describe('Menu vận hành', () => {
     const top = [...nav.querySelectorAll(':scope > .nav-link')].map((el) => el.textContent);
     expect(top).toEqual([
       'Tổng quan',
+      'Đặt chỗ',
       'Trạm & trụ2',
       'Phiên sạc1',
       'Bảng giá & khuyến mãi',
