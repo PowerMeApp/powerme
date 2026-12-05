@@ -7041,6 +7041,13 @@ paths:
           schema:
             type: string
             pattern: '^[1-9][0-9]{0,14}$'
+        - name: driver_q
+          in: query
+          description: Họ tên chứa chuỗi (không phân biệt hoa thường), ký tự % _ và \ khớp nguyên văn; kể cả tài xế đã khóa/đóng. Giữ phạm vi trạm, phân trang máy chủ và tên trả về được che theo T236.
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 100
         - name: date_from
           in: query
           schema:
@@ -7143,6 +7150,13 @@ paths:
           schema:
             type: string
             pattern: '^[1-9][0-9]{0,14}$'
+        - name: driver_q
+          in: query
+          description: Họ tên chứa chuỗi (không phân biệt hoa thường), ký tự % _ và \ khớp nguyên văn; kể cả tài xế đã khóa/đóng. Giữ phạm vi trạm, phân trang máy chủ và tên trả về được che theo T236.
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 100
         - name: date_from
           in: query
           schema:
@@ -11269,6 +11283,9 @@ components:
         driver_id:
           type: string
           pattern: '^[1-9][0-9]*$'
+        driver_name:
+          type: [string, 'null']
+          description: Họ tên được che theo T236 (ví dụ N*** V*** A); có thể vắng ở dữ liệu cũ.
         site_id:
           type: string
           pattern: '^[1-9][0-9]*$'
@@ -11690,6 +11707,9 @@ components:
         driver_id:
           type: string
           pattern: '^[1-9][0-9]*$'
+        driver_name:
+          type: [string, 'null']
+          description: Họ tên được che theo T236; có thể vắng ở dữ liệu cũ.
         site_id:
           type: string
           pattern: '^[1-9][0-9]*$'

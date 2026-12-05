@@ -37,6 +37,18 @@ function setup(failDelete = false) {
         url: u.pathname + u.search,
         body: body ? JSON.parse(body) : null,
       });
+      if (u.pathname === '/api/admin/v1/users')
+        return new Response(
+          JSON.stringify({
+            items: [
+              { id: '81', full_name: 'N*** A***', email: 'a***@test.vn', account_status: 'closed' },
+            ],
+            total: 1,
+            page: 1,
+            page_size: 10,
+          }),
+          { headers: { 'Content-Type': 'application/json' } },
+        );
       const isDelete = input.method === 'DELETE';
       const data = isDelete
         ? { error: 'mapping_not_found' }
@@ -114,4 +126,28 @@ it('changing vehicle filters resets paging and sends only the active collection'
     ).toBe(true),
   );
   expect(seen.some((r) => r.url.includes('/stats'))).toBe(false);
+});
+
+it('filters model vehicles by a selected historical masked driver instead of typed IDs', async () => {
+  const { seen, user } = setup();
+  await user.click(await screen.findByRole('tab', { name: 'Xe đang dùng' }));
+  await user.type(screen.getByRole('searchbox', { name: 'Tài xế' }), 'Ng');
+  await user.click(await screen.findByRole('button', { name: /N\*\*\* A\*\*\*.*#81/ }));
+  await waitFor(() =>
+    expect(
+      seen.some(
+        (r) =>
+          r.url.includes('/vehicles?') &&
+          r.url.includes('driver_id=81') &&
+          r.url.includes('page=1'),
+      ),
+    ).toBe(true),
+  );
+  await user.click(screen.getByRole('button', { name: 'Đổi tài xế' }));
+  expect(screen.getByRole('searchbox', { name: 'Tài xế' })).toHaveValue('');
+  await user.click(screen.getByLabelText('Đã gỡ (true/false)', { selector: 'input' }));
+  await user.click(await screen.findByRole('option', { name: 'Đã gỡ' }));
+  await waitFor(() =>
+    expect(seen.filter((r) => r.url.includes('/vehicles?')).at(-1)?.url).not.toContain('driver_id'),
+  );
 });

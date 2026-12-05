@@ -310,7 +310,7 @@ export function ChargePointListPage() {
         <SearchInput
           label="Tìm trụ sạc"
           value={cpSearch}
-          placeholder="Mã, số seri hoặc ID trụ"
+          placeholder="Mã trên trụ hoặc số sê-ri"
           onChange={(v) => {
             setCpSearch(v);
             setPage(1);

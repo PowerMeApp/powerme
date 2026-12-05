@@ -522,59 +522,57 @@ describe('Chi tiết hoàn tiền (T233b)', () => {
   });
 });
 
-describe('Sổ cái lọc theo tài xế (T233b)', () => {
-  it('the driver ID goes to the URL and to /billing/ledger; a malformed ID is not sent', async () => {
-    const seen = fakeCsms({ [LEDGER]: { status: 200, body: page([entry]) } });
+describe('Sổ cái lọc theo tên tài xế', () => {
+  const maskedDriver = {
+    id: '42',
+    full_name: 'N*** T*** L***',
+    email: 'l***@test.vn',
+    phone_number: '***123',
+    account_status: 'closed',
+  };
+  it('selects a masked historical driver, sends the ID, and clears it without restoring stale text', async () => {
+    const seen = fakeCsms({
+      [LEDGER]: { body: page([entry]) },
+      'GET /api/admin/v1/users': { body: { ...page([maskedDriver]), page_size: 10 } },
+    });
     const { user: u } = renderApp('/admin/payments?tab=ledger', session(ADMIN));
-    const row = within(await screen.findByRole('row', { name: 'Bút toán #900' }));
-    expect(row.getByRole('link', { name: 'Nguyễn Thị Lan' })).toHaveAttribute(
-      'href',
-      '/admin/customers/42',
-    );
-    await u.type(screen.getByLabelText('ID tài xế'), '42');
+    await screen.findByRole('row', { name: 'Bút toán #900' });
+    await u.type(screen.getByRole('searchbox', { name: 'Tài xế' }), 'Lan');
+    await u.click(await screen.findByRole('button', { name: /N\*\*\* T\*\*\* L\*\*\*.*#42/ }));
+    await waitFor(() => expect(currentUrl()).toContain('driver_id=42'));
+    expect(
+      seen
+        .filter((r) => r.path.endsWith('/users'))
+        .every((r) => !r.search.includes('account_status')),
+    ).toBe(true);
     await u.selectOptions(screen.getByLabelText('Loại bút toán'), 'refund');
     await waitFor(() =>
-      expect(lastSearch(seen, '/api/admin/v1/billing/ledger')).toBe(
-        '?driver_id=42&transaction_type=refund&page=1&page_size=20',
+      expect(lastSearch(seen, '/api/admin/v1/billing/ledger')).toContain(
+        'driver_id=42&transaction_type=refund',
       ),
     );
-    expect(currentUrl()).toContain('driver_id=42');
-
-    await u.clear(screen.getByLabelText('ID tài xế'));
-    await u.type(screen.getByLabelText('ID tài xế'), 'abc');
-    expect(
-      await screen.findByText('ID tài xế phải từ 1 đến 9223372036854775807'),
-    ).toBeInTheDocument();
-    // The filter is dropped (that page is already cached, so it may not be asked again).
+    await u.click(screen.getByRole('button', { name: 'Xóa lọc' }));
     await waitFor(() => expect(currentUrl()).not.toContain('driver_id'));
-    expect(seen.some((x) => x.search?.includes('driver_id=abc'))).toBe(false);
+    expect(screen.getByRole('searchbox', { name: 'Tài xế' })).toHaveValue('');
+    expect(seen.some((r) => r.search.includes('driver_id=Lan'))).toBe(false);
   });
-
-  it('uses the CSMS bigint limit for driver IDs', async () => {
-    const seen = fakeCsms({ [LEDGER]: { status: 200, body: page([entry]) } });
-    const { user: u } = renderApp('/admin/payments?tab=ledger', session(ADMIN));
-    const input = screen.getByLabelText('ID tài xế');
-    await u.click(input);
-    await u.paste('9223372036854775808');
-    expect(
-      await screen.findByText('ID tài xế phải từ 1 đến 9223372036854775807'),
-    ).toBeInTheDocument();
-    expect(currentUrl()).not.toContain('driver_id');
-    expect(seen.some((r) => r.search?.includes('driver_id=9223372036854775808'))).toBe(false);
-    await u.clear(input);
-    await u.paste('9223372036854775807');
-    await waitFor(() =>
-      expect(seen.some((r) => r.search?.includes('driver_id=9223372036854775807'))).toBe(true),
-    );
-  });
-
-  it('opening the page with ?driver_id= sends it at once', async () => {
-    const seen = fakeCsms({ [LEDGER]: { status: 200, body: page([entry]) } });
-    renderApp('/admin/payments?tab=ledger&driver_id=42', session(ADMIN));
-    await screen.findByRole('row', { name: 'Bút toán #900' });
+  it('hydrates a linked driver ID with the masked name and preserves the existing query', async () => {
+    const seen = fakeCsms({
+      [LEDGER]: { body: page([entry]) },
+      'GET /api/admin/v1/users/42': { body: maskedDriver },
+    });
+    const { user: u } = renderApp('/admin/payments?tab=ledger&driver_id=42', session(ADMIN));
+    await screen.findByText(maskedDriver.full_name);
     expect(lastSearch(seen, '/api/admin/v1/billing/ledger')).toBe(
       '?driver_id=42&page=1&page_size=20',
     );
-    expect(screen.getByLabelText('ID tài xế')).toHaveValue('42');
+    await u.click(screen.getByRole('button', { name: 'Đổi tài xế' }));
+    await waitFor(() => expect(currentUrl()).not.toContain('driver_id'));
+  });
+  it('does not send a malformed linked ID', async () => {
+    const seen = fakeCsms({ [LEDGER]: { body: page([entry]) } });
+    renderApp('/admin/payments?tab=ledger&driver_id=9223372036854775808', session(ADMIN));
+    await screen.findByRole('row', { name: 'Bút toán #900' });
+    expect(lastSearch(seen, '/api/admin/v1/billing/ledger')).not.toContain('driver_id');
   });
 });

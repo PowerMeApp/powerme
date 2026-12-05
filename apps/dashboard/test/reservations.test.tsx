@@ -85,6 +85,35 @@ describe('booking API and roles', () => {
     await waitFor(() => expect(seen.at(-1)?.search).toContain('status=fulfilled&page=1'));
     expect(screen.getByText('Đã xác nhận tới trạm', { selector: 'option' })).toBeInTheDocument();
   });
+  it('Operator searches historical driver names server-side and resets a pending search to page 1', async () => {
+    const seen = fakeCsms({
+      'GET /api/operator/v1/reservations': {
+        body: page([{ ...detail, driver_name: 'N*** V*** A***' }], 45),
+      },
+    });
+    const { user } = renderApp('/operator/reservations', session(STAFF));
+    await screen.findByRole('link', { name: '#42' });
+    await user.click(screen.getByRole('button', { name: 'Sau ›' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Tên tài xế' }), {
+      target: { value: 'Nguyễn' },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Sau ›' }));
+    await waitFor(() =>
+      expect(seen.filter((r) => r.search.includes('driver_q=')).at(-1)?.search).toContain('page=1'),
+    );
+    expect(
+      seen.filter((r) => r.search.includes('driver_q=')).every((r) => r.search.includes('page=1')),
+    ).toBe(true);
+    expect(seen.every((r) => !r.path.startsWith('/api/admin/'))).toBe(true);
+    expect(screen.getByText('N*** V*** A*** · #20')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Xóa lọc' }));
+    expect(screen.getByRole('searchbox', { name: 'Tên tài xế' })).toHaveValue('');
+    await waitFor(() =>
+      expect(seen.filter((r) => r.path.endsWith('/reservations')).at(-1)?.search).not.toContain(
+        'driver_q',
+      ),
+    );
+  });
   it('Admin can read detail and notes without any cancel control or request', async () => {
     const seen = fakeCsms({ 'GET /api/admin/v1/reservations/42': { body: detail } });
     renderApp('/admin/reservations/42', session(ADMIN));
