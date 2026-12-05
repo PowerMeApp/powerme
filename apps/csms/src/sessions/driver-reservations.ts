@@ -99,6 +99,15 @@ export class DriverReservations {
         )
       ).rows[0];
       if (!account) throw conflict('credit_unavailable');
+      // T228: auth checked users before this transaction, without a lock. Admin close keeps the
+      // wallet `active` but holds its lock until `users = closed` commits, so re-read users here
+      // (no users lock: wallet → users, as in closure).
+      const user = (
+        await c.query<{ s: string }>('SELECT account_status::text AS s FROM users WHERE id=$1', [
+          driver,
+        ])
+      ).rows[0];
+      if (user?.s !== 'active') throw new DriverApiError(403, 'account_locked');
       const cancellations = (
         await c.query(
           `SELECT count(*) AS count FROM reservations r JOIN connectors x ON x.id=r.connector_id

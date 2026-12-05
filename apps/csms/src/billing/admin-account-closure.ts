@@ -15,8 +15,13 @@
  *
  * KHÔNG ghi sổ, KHÔNG tạo refund, KHÔNG huỷ điểm, KHÔNG bỏ số dư. Ví giữ nguyên trạng thái (`active` /
  * `in_shortfall`, `closed_at` NULL): ledger từ chối gần hết bút toán trên ví `closed`, nên đóng ví sẽ
- * chặn CSKH ghi sổ về sau (T233). Tài xế không vào lại được (token, login 403) và thẻ đã khoá, nên ví
- * còn mở không mở lại đường nạp / sạc nào.
+ * chặn CSKH ghi sổ về sau (T233). Tài xế không vào lại được (token, login 403) và thẻ đã khoá.
+ *
+ * Ví còn mở nên các đường nạp / sạc / đặt chỗ không thể chỉ dựa vào `credit_accounts.status`: request
+ * đã qua bước kiểm `users` (không khoá) lúc tài khoản còn active có thể tới khoá ví sau khi đóng commit.
+ * `TopUpService.createIn`, `DriverChargingService.start`, `DriverReservations.create` vì vậy đọc lại
+ * `users.account_status` NGAY SAU khi khoá ví (không khoá `users`): giao dịch này giữ khoá ví tới lúc
+ * commit `closed`, nên bên tới sau luôn thấy `closed` (test `t228-close-race.integration.test.ts`).
  */
 import type { Db } from '../db/db.module.js';
 import { chargeTransaction } from '../sessions/charge-sql.js';

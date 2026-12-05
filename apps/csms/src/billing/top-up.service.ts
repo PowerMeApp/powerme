@@ -22,7 +22,9 @@ import { availableCreditSql, unresolvedRfidSql } from '../sessions/credit-availa
  * Ba lớp chống trùng (nguyên tắc 2 của billing):
  *   1. Idempotency-Key theo tài khoản + `request_hash` (migration 0019);
  *   2. khoá `credit_accounts … FOR UPDATE` trước mọi kiểm tra: hai request cùng tài xế chạy nối
- *      tiếp, request sau thấy dòng của request trước (cùng key) hoặc top-up pending (khác key);
+ *      tiếp, request sau thấy dòng của request trước (cùng key) hoặc top-up pending (khác key); cả
+ *      Admin đóng tài khoản (T228, ví vẫn `active`) cũng xếp hàng ở khoá này, nên `users = closed` đọc
+ *      sau khoá → `account_closed`;
  *   3. UNIQUE `top_ups_account_idempotency_key_key` và partial UNIQUE
  *      `top_ups_one_pending_per_account_key`: nếu vẫn lọt 23505 (dòng ghi ngoài API) thì chạy lại
  *      transaction một lần, lần đó trả kết quả như bước 2 / bước 4, không ném 500.
@@ -1497,8 +1499,17 @@ export class TopUpService implements BackgroundWork, OnModuleInit {
       return { created: false, topUp: this.view(prior, ip) };
     }
 
-    // 3. Tài khoản đóng (active và in_shortfall đều được tạo — SD-2a).
+    // 3. Tài khoản đóng (active và in_shortfall đều được tạo — SD-2a). Admin đóng (T228) giữ ví
+    // `active` nên còn phải đọc `users`: lớp xác thực kiểm trước transaction, không khoá; Admin đóng
+    // giữ khoá ví tới lúc commit, nên đọc ở đây (sau khoá ví, không khoá `users`) thấy `closed` nếu
+    // đóng thắng. Chỉ chặn `closed`: tài khoản mới bị khoá thì khoản nạp pending chặn đóng về sau.
     if (account.status === 'closed') throw new TopUpRejected('account_closed');
+    const user = (
+      await c.query<{ s: string }>('SELECT account_status::text AS s FROM users WHERE id = $1', [
+        driverId,
+      ])
+    ).rows[0];
+    if (user?.s === 'closed') throw new TopUpRejected('account_closed');
 
     // 4. Đang có top-up mở (chỉ `pending`, D2 ⊕).
     const open = (
