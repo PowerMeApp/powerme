@@ -76,6 +76,17 @@ export class VietmapAdapter {
     return data.map(address);
   }
 
+  /** Addresses at a point, nearest first ("Tạo trạm": pin on the map → address). */
+  async reverse(at: Coordinate): Promise<AddressSuggestion[]> {
+    point(at);
+    const data = await this.get('reverse/v3', [
+      ['lng', String(at.longitude)],
+      ['lat', String(at.latitude)],
+    ]);
+    if (!Array.isArray(data)) throw new ProviderUnavailable('invalid_response');
+    return data.slice(0, 10).map(address);
+  }
+
   async place(refId: string): Promise<Place> {
     if (typeof refId !== 'string' || !/^(auto|geocode):[A-Za-z0-9_-]{1,2048}$/.test(refId))
       throw new Error('invalid_input');

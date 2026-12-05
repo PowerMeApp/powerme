@@ -6,7 +6,7 @@
  * The CSMS PATCH moves an account off its old site without an error, so the account is re-read
  * just before and only attached if it still has no site.
  */
-import { Button, Stack } from '@mantine/core';
+import { Button, Group, Stack } from '@mantine/core';
 import { useState } from 'react';
 import type { AdminSite, UserAccount } from '@powerme/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -17,12 +17,14 @@ import {
   useOperatorAccountsQuery,
   useUpdateUserMutation,
 } from '../../core/api/api';
+import { SearchSelect } from '../../ui/SearchSelect';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { STAFF_ROLE, STATUS, userError, userErrorField } from '../users/format';
 import { operatorAccountSchema } from '../users/schema';
 
 export interface AccountValue {
-  mode: 'new' | 'existing';
+  /** 'none': the site starts without an account (attach it later on the station page). */
+  mode: 'none' | 'new' | 'existing';
   email: string;
   full_name: string;
   phone_number: string;
@@ -56,6 +58,7 @@ const unassigned = (list: UserAccount[] | undefined) => (list ?? []).filter((a) 
 
 /** Errors by field, with the rules of the Users screen (features/users/schema.ts). */
 export function validateAccount(v: AccountValue): AccountErrors {
+  if (v.mode === 'none') return {};
   if (v.mode === 'existing') return v.user_id ? {} : { user_id: 'Chọn tài khoản' };
   const r = operatorAccountSchema.safeParse(v);
   const e: AccountErrors = {};
@@ -104,9 +107,6 @@ export function useLinkAccount() {
   };
 }
 
-const label = (a: UserAccount) =>
-  `${a.email} · ${a.full_name}${a.account_status === 'suspended' ? ' (đang bị khoá)' : ''}`;
-
 function AccountSelect({
   free,
   value,
@@ -119,35 +119,43 @@ function AccountSelect({
   onChange: (id: string) => void;
 }) {
   return (
-    <Field label="Tài khoản có sẵn" error={error}>
-      {(a11y) => (
-        <select
-          {...a11y}
-          className="input"
-          value={value}
-          onChange={(e) => onChange(e.currentTarget.value)}
-        >
-          <option value="">Chọn tài khoản</option>
-          {free.map((a) => (
-            <option key={a.id} value={a.id}>
-              {label(a)}
-            </option>
-          ))}
-        </select>
-      )}
-    </Field>
+    <SearchSelect
+      label="Tài khoản có sẵn"
+      value={value}
+      onChange={onChange}
+      options={free.map((a) => ({
+        value: a.id,
+        label: a.email,
+        detail: [
+          a.full_name,
+          a.staff_role && STAFF_ROLE[a.staff_role],
+          a.account_status === 'suspended' && 'đang bị khoá',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        search: [a.full_name, a.phone_number],
+      }))}
+      placeholder="Gõ email hoặc họ tên"
+      nothingFound="Không có tài khoản chưa giao trạm nào khớp"
+      error={error}
+    />
   );
 }
 
-/** "Tài khoản Operator của trạm": new account (default) or one with no site yet. */
+/**
+ * "Tài khoản Operator của trạm": new account (default), one with no site yet, or none for now.
+ * `allowNone` = "Tạo trạm" only (attaching on the station page always needs an account).
+ */
 export function AccountFields({
   value: v,
   errors,
   onChange,
+  allowNone = false,
 }: {
   value: AccountValue;
   errors: AccountErrors;
   onChange: (patch: Partial<AccountValue>) => void;
+  allowNone?: boolean;
 }) {
   const accounts = useOperatorAccountsQuery();
   const free = unassigned(accounts.data);
@@ -184,30 +192,40 @@ export function AccountFields({
         />
         <span>Chọn tài khoản có sẵn</span>
       </label>
+      {allowNone && (
+        <label className="radio-row">
+          <input
+            type="radio"
+            checked={v.mode === 'none'}
+            onChange={() => onChange({ mode: 'none' })}
+          />
+          <span>Chưa gắn tài khoản</span>
+        </label>
+      )}
       {accounts.data && !free.length && (
         <p className="muted small">Chưa có tài khoản Operator nào chưa giao trạm.</p>
       )}
-      {v.mode === 'new' ? (
+      {v.mode === 'none' ? (
+        <p className="muted small">
+          Trạm được tạo chưa có tài khoản Operator. Gắn tài khoản sau ở trang trạm (mục &quot;Tài
+          khoản Operator&quot;).
+        </p>
+      ) : v.mode === 'new' ? (
         <>
           {input('email', 'Email')}
           {input('full_name', 'Họ tên')}
           {input('phone_number', 'Số điện thoại (tuỳ chọn)')}
           {input('initial_password', 'Mật khẩu ban đầu')}
-          <Field label="Chức vụ">
-            {(a11y) => (
-              <select
-                {...a11y}
-                className="input"
-                value={v.staff_role}
-                onChange={(e) =>
-                  onChange({ staff_role: e.currentTarget.value as AccountValue['staff_role'] })
-                }
-              >
-                <option value="manager">{STAFF_ROLE.manager}</option>
-                <option value="technician">{STAFF_ROLE.technician}</option>
-              </select>
-            )}
-          </Field>
+          <SearchSelect
+            label="Chức vụ"
+            value={v.staff_role}
+            onChange={(r) => r && onChange({ staff_role: r as AccountValue['staff_role'] })}
+            options={[
+              { value: 'manager', label: STAFF_ROLE.manager },
+              { value: 'technician', label: STAFF_ROLE.technician },
+            ]}
+            nothingFound="Không có chức vụ nào khớp"
+          />
           <p className="muted small">Giao mật khẩu ban đầu cho người dùng ngoài hệ thống.</p>
         </>
       ) : (
@@ -322,6 +340,42 @@ function ChangeAccountDialog({
   );
 }
 
+/** Station page: "Gỡ tài khoản" — the site goes back to having no account. */
+function DetachAccountDialog({
+  site,
+  current,
+  onClose,
+}: {
+  site: AdminSite;
+  current: UserAccount;
+  onClose: () => void;
+}) {
+  const [updateUser, { isLoading }] = useUpdateUserMutation();
+  const [server, setServer] = useState<string>();
+  async function submit() {
+    setServer(undefined);
+    const res = await updateUser({ id: current.id, site_id: null });
+    if ('error' in res) return setServer(userError(res.error));
+    onClose();
+  }
+  return (
+    <ConfirmDialog
+      title={`Gỡ tài khoản Operator khỏi ${site.site_code}?`}
+      confirmLabel="Gỡ tài khoản"
+      danger
+      busy={isLoading}
+      onCancel={onClose}
+      onConfirm={() => void submit()}
+    >
+      <p>
+        Tài khoản <b>{current.email}</b> sẽ không quản lý trạm này nữa và không dùng được tới khi
+        được giao trạm khác. Trạm vẫn hoạt động bình thường.
+      </p>
+      <FieldError message={server} />
+    </ConfirmDialog>
+  );
+}
+
 /** Site list cell: the account's email, or a warning when the site has none. */
 export function SiteAccountCell({ siteId }: { siteId: string }) {
   const { data } = useOperatorAccountsQuery();
@@ -342,9 +396,10 @@ export function SiteAccountCell({ siteId }: { siteId: string }) {
 /** Station page row "Tài khoản Operator", with "Gắn tài khoản Operator" or "Đổi tài khoản". */
 export function SiteAccountInfo({ site }: { site: AdminSite }) {
   const { data } = useOperatorAccountsQuery();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<'link' | 'detach' | null>(null);
   if (!data) return <span className="muted">—</span>;
   const a = accountOfSite(data, site.site_id);
+  const close = () => setOpen(null);
   const [status, tone] = a ? STATUS[a.account_status] : ['', ''];
   return (
     <Stack gap={4} align="flex-start">
@@ -361,15 +416,23 @@ export function SiteAccountInfo({ site }: { site: AdminSite }) {
           Chưa có
         </StatusBadge>
       )}
-      <Button size="compact-sm" variant="default" onClick={() => setOpen(true)}>
-        {a ? 'Đổi tài khoản' : 'Gắn tài khoản Operator'}
-      </Button>
-      {open &&
+      <Group gap="xs">
+        <Button size="compact-sm" variant="default" onClick={() => setOpen('link')}>
+          {a ? 'Đổi tài khoản' : 'Gắn tài khoản Operator'}
+        </Button>
+        {a && (
+          <Button size="compact-sm" variant="subtle" color="red" onClick={() => setOpen('detach')}>
+            Gỡ tài khoản
+          </Button>
+        )}
+      </Group>
+      {open === 'link' &&
         (a ? (
-          <ChangeAccountDialog site={site} current={a} onClose={() => setOpen(false)} />
+          <ChangeAccountDialog site={site} current={a} onClose={close} />
         ) : (
-          <AttachAccountDialog site={site} onClose={() => setOpen(false)} />
+          <AttachAccountDialog site={site} onClose={close} />
         ))}
+      {open === 'detach' && a && <DetachAccountDialog site={site} current={a} onClose={close} />}
     </Stack>
   );
 }

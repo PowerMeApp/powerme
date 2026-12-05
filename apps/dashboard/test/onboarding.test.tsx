@@ -74,6 +74,11 @@ describe('Kích hoạt trụ (màn 19)', () => {
     expect(row.getByText('D1-120')).toBeInTheDocument();
     expect(row.getByText('120 kW')).toBeInTheDocument();
     expect(row.getByText('Trạm Demo Q1')).toBeInTheDocument();
+    // The serial opens the charge point's page, like the charge point list.
+    expect(row.getByRole('link', { name: 'SIM-0005' })).toHaveAttribute(
+      'href',
+      '/operator/charge-points/42',
+    );
     expect(screen.queryByRole('combobox')).toBeNull();
     expect(screen.queryByRole('textbox', { name: /seri/i })).toBeNull();
     expect(seen.find((r) => r.path.endsWith('/unassigned'))!.search).toBe('?page=1&page_size=10');
@@ -218,6 +223,10 @@ describe('Chờ kích hoạt và Cấp lại mật khẩu (danh sách trụ sạ
     expect(section.getByText('Trạm Demo Q1')).toBeInTheDocument();
     expect(section.getByText('120 kW')).toBeInTheDocument();
     expect(seen.find((r) => r.path.endsWith('/unassigned'))!.search).toBe('?page=1&page_size=5');
+    expect(section.getByRole('link', { name: 'SIM-0042' })).toHaveAttribute(
+      'href',
+      '/operator/charge-points/9',
+    );
     await user.click(section.getByRole('link', { name: 'Kích hoạt SIM-0042' }));
     expect(currentPath()).toBe(PAGE);
     expect(await screen.findByRole('searchbox', { name: 'Tìm trụ' })).toHaveValue('SIM-0042');

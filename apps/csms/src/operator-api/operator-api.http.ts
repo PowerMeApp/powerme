@@ -55,6 +55,7 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  *        admin-network.ts, admin-operators.ts)
  *   GET|POST /api/admin/v1/sites, POST /api/admin/v1/sites/{id}/charge-points  admin  (QA-25, admin-sites.ts)
  *   PATCH /api/admin/v1/sites/{id}  admin  (T207, admin-sites.ts); GET …/sites/{id}  (T224)
+ *   GET /api/admin/v1/places/{autocomplete,resolve,reverse}  admin  ("Tạo trạm" address search, admin-places.ts)
  *   POST /api/{admin|operator}/v1/sites/{id}/suspend|resume, GET …/sites/{id}/status-events|faults
  *        (T224, site-status.ts: admin any site, operator its own site, other → 404)
  *   GET  /api/admin/v1/sessions?q=, GET …/sessions/{id}, POST …/sessions/{id}/credit-corrections
@@ -143,6 +144,8 @@ import { matchPaymentsRoute, runPaymentsRoute } from './admin-payments.js';
 import { matchPiiRoute, piiRouteMethod, runPiiRoute } from './admin-pii.js';
 import { listNetwork, matchNetworkRoute } from './admin-network.js';
 import { listOperators, matchOperatorsRoute } from './admin-operators.js';
+import { AdminPlaces, matchPlacesRoute } from './admin-places.js';
+import { VietmapAdapter } from '../driver/vietmap.js';
 import {
   listAdminSites,
   matchAdminSitesRoute,
@@ -185,6 +188,8 @@ export interface MonitoringDeps {
   onboarding?: ChargePointOnboardingService;
   /** T234: Price Simulator dùng đúng đường tính giá của quyết toán. Thiếu → 503 `simulator_unavailable`. */
   pricing?: ChargeSettlementService;
+  /** "Tạo trạm" address search; default: Vietmap with the Driver API's search key. */
+  places?: AdminPlaces;
 }
 
 /** Same thresholds as the Driver API (`loadChargePolicy`): 2 × heartbeat, 900 s. */
@@ -198,7 +203,7 @@ export const OPERATOR_API_PATH = /^\/api\/(auth|operator|admin)\/v1(?:\/|\?|$)/;
 
 /** Paths that take a query string (contract §2.2a: RolesGuard runs first, then the parameters). */
 const QUERY_PATHS =
-  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|tariff-plans(?:\/current)?|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults(?:\/stats)?|users|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events|pii-access-log)|operators|network\/charge-points|billing\/(?:refunds(?:\/all)?|top-ups|ledger)|credit-adjustments|sites|sessions|charge-point-models(?:\/import)?|vehicle-models(?:\/[1-9][0-9]{0,18}(?:\/(?:connector-types|compatible-sites|vehicles|stats|spec-events))?|\/import)?|operators\/[1-9][0-9]{0,18}\/(?:tariffs|tariff-plans(?:\/current)?|promotions)))$/;
+  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|tariff-plans(?:\/current)?|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults(?:\/stats)?|users|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events|pii-access-log)|operators|network\/charge-points|places\/(?:autocomplete|resolve|reverse)|billing\/(?:refunds(?:\/all)?|top-ups|ledger)|credit-adjustments|sites|sessions|charge-point-models(?:\/import)?|vehicle-models(?:\/[1-9][0-9]{0,18}(?:\/(?:connector-types|compatible-sites|vehicles|stats|spec-events))?|\/import)?|operators\/[1-9][0-9]{0,18}\/(?:tariffs|tariff-plans(?:\/current)?|promotions)))$/;
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const BODY_LIMIT = 16 * 1024;
 /** T173: catalog imports carry up to 100 rows. */
@@ -218,6 +223,7 @@ export function createOperatorApiListener(
   billing?: AdminBillingDeps,
 ): RequestListener {
   const billingExceptions = new BillingExceptionsQuery(db);
+  const places = monitoring.places ?? new AdminPlaces(new VietmapAdapter(driverConfig?.searchKey));
   return (req, res) => {
     void handle(req, res).catch((error: unknown) => {
       if (res.headersSent) return void res.end();
@@ -745,6 +751,14 @@ export function createOperatorApiListener(
     if (operatorsRoute) {
       allow(req, res, 'GET');
       return send(res, 200, await listOperators(db, operatorsRoute));
+    }
+    // "Tạo trạm": gợi ý địa chỉ qua Vietmap (admin-places.ts).
+    const placesRoute = surface === 'admin' ? matchPlacesRoute(rest ?? '', url.searchParams) : null;
+    if (placesRoute) {
+      allow(req, res, 'GET');
+      const reply =
+        'kind' in placesRoute ? await places.run(placesRoute, principal.userId) : placesRoute;
+      return send(res, reply.status, reply.body);
     }
     // QA-25: Admin dựng trạm + trụ theo model cho đơn vị (admin-sites.ts).
     const adminSites = surface === 'admin' ? matchAdminSitesRoute(rest ?? '', req.method) : null;

@@ -80,24 +80,34 @@ export interface AddSiteChargePointsRequest {
   charge_points: ProvisionItem[];
 }
 
-/** A charge point just created; `password` is shown ONCE. */
+/**
+ * A charge point just registered at the site (WF-05 option A): `registered`, no printed code and no
+ * password yet. The Operator activates it on screen 19, which issues both (password shown once).
+ */
 export interface ProvisionedChargePoint {
   charge_point_id: string;
   serial_number: string;
   model_code: string;
-  display_code: string;
-  lifecycle: ChargePointLifecycle;
-  ocpp_url: string;
-  identity: string;
-  password: string;
-  /** Only where a simulator is wired: it shows the charge point as "Chờ kích hoạt". */
-  simulator_pending?: boolean;
+  lifecycle: Extract<ChargePointLifecycle, 'registered'>;
 }
 
 /** 201 of both POST routes. */
 export interface ProvisionSiteResult {
   site: AdminSite;
   created: boolean;
-  simulator_available?: boolean;
   charge_points: ProvisionedChargePoint[];
+}
+
+/** One Vietmap address suggestion (GET /admin/v1/places/autocomplete → `{ items }`). */
+export interface AddressSuggestion {
+  ref_id: string;
+  display: string;
+  name: string;
+  address: string;
+}
+
+/** GET /admin/v1/places/resolve?ref_id=: the suggestion with its coordinates. */
+export interface ResolvedPlace extends AddressSuggestion {
+  latitude: number;
+  longitude: number;
 }

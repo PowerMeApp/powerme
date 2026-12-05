@@ -57,6 +57,8 @@ import type {
   CreateSiteRequest,
   UpdateSiteRequest,
   ProvisionSiteResult,
+  AddressSuggestion,
+  ResolvedPlace,
   AdminSummary,
   BillingExceptions,
   InvoiceRetryResult,
@@ -847,6 +849,22 @@ export const api = createApi({
       providesTags: ['Tariff'],
     }),
     // ---- end T224 ----
+    // "Tạo trạm": Vietmap address suggestions and their coordinates (key stays on the CSMS).
+    placeSuggestions: b.query<
+      { items: AddressSuggestion[] },
+      { q: string; latitude?: number; longitude?: number }
+    >({
+      query: (params) => ({ url: 'admin/v1/places/autocomplete', params }),
+      keepUnusedDataFor: 120,
+    }),
+    /** Addresses at a point, nearest first (map click / typed coordinates → address). */
+    reversePlace: b.query<{ items: AddressSuggestion[] }, { latitude: number; longitude: number }>({
+      query: (params) => ({ url: 'admin/v1/places/reverse', params }),
+      keepUnusedDataFor: 120,
+    }),
+    resolvePlace: b.query<ResolvedPlace, string>({
+      query: (ref_id) => ({ url: 'admin/v1/places/resolve', params: { ref_id } }),
+    }),
     createAdminSite: b.mutation<ProvisionSiteResult, CreateSiteRequest>({
       query: (body) => ({ url: 'admin/v1/sites', method: 'POST', body }),
       invalidatesTags: ['AdminSite', 'Registry', 'Network', 'AdminSummary'],
@@ -1422,6 +1440,9 @@ export const {
   useGetPricingTemplatesQuery,
   useSimulatePricingMutation,
   useCreateAdminSiteMutation,
+  usePlaceSuggestionsQuery,
+  useReversePlaceQuery,
+  useLazyResolvePlaceQuery,
   useAddSiteChargePointsMutation,
   useUpdateAdminSiteMutation,
   useListChargePointModelsQuery,

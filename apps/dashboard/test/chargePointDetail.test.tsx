@@ -418,3 +418,64 @@ describe('T177 tạm ngừng / hoạt động lại (STM-3 #4 / #5)', () => {
     expect(screen.queryByRole('button', { name: 'Hoạt động lại' })).not.toBeInTheDocument();
   });
 });
+
+describe('Trụ chưa kích hoạt (WF-05 phương án A)', () => {
+  const REGISTERED: OperatorChargePointDetail = {
+    ...DETAIL,
+    id: '42',
+    serial_number: 'RHDC120K-D1-00001',
+    display_code: null,
+    lifecycle: 'registered',
+    connected: false,
+    is_online: false,
+    last_message_at: null,
+    connectors: [],
+    firmware_version: null,
+    open_faults: [],
+    recent_commands: [],
+  };
+  const URL = 'GET /api/operator/v1/charge-points/42';
+  const ACTIVATE = 'POST /api/operator/v1/charge-points/42/activate';
+
+  it('opens like any charge point; "Kích hoạt trụ" shows the password once; no edit or commands', async () => {
+    const seen = fakeCsms({
+      [URL]: { status: 200, body: REGISTERED },
+      [FAULTS_URL]: { status: 200, body: { items: [], total: 0, page: 1, page_size: 10 } },
+      [ACTIVATE]: {
+        status: 201,
+        body: {
+          charge_point_id: '42',
+          display_code: 'PM-D1-HCM-0001',
+          lifecycle: 'awaiting_connection',
+          ocpp_url: 'ws://localhost:9000/ocpp/RHDC120K-D1-00001',
+          identity: 'RHDC120K-D1-00001',
+          password: 'pw-once',
+        },
+      },
+    });
+    const { user } = renderApp('/operator/charge-points/42', session(STAFF));
+    expect(await screen.findByRole('heading', { name: 'RHDC120K-D1-00001' })).toBeInTheDocument();
+    expect(screen.getByText('Đã đăng ký')).toBeInTheDocument();
+    // Never meant to be online yet: no "Mất kết nối" badge, a note instead.
+    expect(screen.queryByText('Mất kết nối')).toBeNull();
+    expect(screen.getByText(/Trụ chưa được kích hoạt/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sửa thông số' })).toBeNull();
+    await user.click(screen.getByRole('tab', { name: /Lệnh/ }));
+    expect(screen.queryByRole('region', { name: 'Điều khiển từ xa' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Kích hoạt trụ' }));
+    const ask = within(screen.getByRole('dialog', { name: 'Trụ đã lắp đặt xong tại trạm?' }));
+    expect(ask.getByText('RHDC120K-D1-00001')).toBeInTheDocument();
+    await user.click(ask.getByRole('button', { name: 'Kích hoạt' }));
+    const shown = within(
+      await screen.findByRole('dialog', { name: 'Thông tin đăng nhập của trụ sạc' }),
+    );
+    expect(shown.getByText('pw-once')).toBeInTheDocument();
+    expect(shown.queryByRole('link', { name: 'Xem trụ sạc' })).toBeNull();
+    expect(seen.filter((r) => r.method === 'POST').map((r) => r.path)).toEqual([
+      '/api/operator/v1/charge-points/42/activate',
+    ]);
+    await user.click(shown.getByRole('button', { name: 'Đã lưu, đóng' }));
+    await waitFor(() => expect(screen.queryByText('pw-once')).toBeNull());
+  });
+});
