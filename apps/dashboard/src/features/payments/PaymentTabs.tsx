@@ -2,7 +2,7 @@
  * T233 "Giao dịch thanh toán" tabs: top-ups, refunds (every status) and the credit ledger, across all
  * drivers. Filters live in the URL and go to the CSMS as they are; the CSMS pages (20 rows, newest
  * first). A filter change goes back to page 1, and a response for another page is not shown.
- * T233b: a refund row opens the refund page; the ledger filters by driver ID.
+ * T233b: a refund row opens the refund page; the ledger sends the selected driver's ID.
  */
 import { Anchor, Loader, Table } from '@mantine/core';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -18,6 +18,7 @@ import {
   usePaymentRefundsQuery,
   usePaymentTopUpsQuery,
 } from '../../core/api/api';
+import { AdminEntityFilter } from '../filters/AdminEntityFilter';
 import { useDebounced } from '../../core/search/search';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import {
@@ -391,14 +392,7 @@ export function LedgerTab() {
   const f = useUrlFilters();
   const type = f.pick('transaction_type', TX_TYPES);
   const reason = f.pick('adjustment_reason', TX_REASONS);
-  const [driverInput, setDriverInput] = useState(f.get('driver_id'));
-  const typed = useDebounced(driverInput.trim());
   const urlDriver = f.get('driver_id');
-  // The settled ID goes to the URL like the other filters (only a well-formed one).
-  useEffect(() => {
-    const next = isDriverId(typed) ? typed : '';
-    if (next !== urlDriver) f.update({ driver_id: next });
-  }, [typed]);
   const driverId = isDriverId(urlDriver) ? urlDriver : '';
   const query = compact<PaymentLedgerQuery>({
     driver_id: driverId || undefined,
@@ -412,14 +406,10 @@ export function LedgerTab() {
   return (
     <>
       <FilterBar>
-        <SearchInput
-          label="ID tài xế"
-          placeholder="Ví dụ 1024"
-          value={driverInput}
-          onChange={setDriverInput}
-          error={
-            typed && !isDriverId(typed) ? 'ID tài xế phải từ 1 đến 9223372036854775807' : undefined
-          }
+        <AdminEntityFilter
+          kind="driver"
+          value={driverId}
+          onChange={(v) => f.update({ driver_id: v })}
         />
         <DateRangeFilter value={f.range.value} onChange={f.range.onChange} />
         <SelectFilter
@@ -437,7 +427,6 @@ export function LedgerTab() {
         <ClearFiltersButton
           active={Object.keys(query).length > 0}
           onClear={() => {
-            setDriverInput('');
             f.update({
               driver_id: '',
               transaction_type: '',

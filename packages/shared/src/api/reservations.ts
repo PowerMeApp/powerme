@@ -28,6 +28,7 @@ export interface ReservationRow {
   expires_at: string;
   updated_at: string;
   driver_id: string;
+  driver_name?: string | null;
   site_id: string;
   charge_point_id?: string;
   display_code: string | null;
@@ -65,6 +66,7 @@ export interface ReservationQuery {
   status?: string;
   site_id?: string;
   driver_id?: string;
+  driver_q?: string;
   date_from?: string;
   date_to?: string;
   page?: number;

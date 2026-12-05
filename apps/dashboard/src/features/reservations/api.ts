@@ -26,7 +26,14 @@ export function reservationSearch(
         'date_from',
         'date_to',
       ]
-    : ['status', ...(scope === 'admin' ? ['site_id'] : []), 'driver_id', 'date_from', 'date_to'];
+    : [
+        'status',
+        ...(scope === 'admin' ? ['site_id'] : []),
+        'driver_id',
+        'driver_q',
+        'date_from',
+        'date_to',
+      ];
   for (const key of keys) {
     const value = (q as unknown as Record<string, unknown>)[key];
     if (typeof value === 'string' && value.trim()) p.set(key, value.trim());
