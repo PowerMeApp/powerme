@@ -74,6 +74,9 @@ jobs:
       - name: Test
         run: npm test
 
+      - name: Kiểm tra workflow deploy staging
+        run: node --test scripts/deploy-staging.test.mjs
+
       - name: T139 staging evidence (offline)
         run: node apps/csms/lab/nfr-res-01/verify-staging-evidence.mjs --self-test
 
