@@ -9,7 +9,8 @@ import type {
   OperatorFault,
   RegistryChargePoint,
 } from '@powerme/shared';
-import { ADMIN, fakeCsms, renderApp, session, STAFF } from './render';
+import { ADMIN, fakeCsms, renderApp, session, STAFF, type Seen } from './render';
+import { vi } from 'vitest';
 
 const recent = new Date(Date.now() - 20_000).toISOString();
 const gun = (no: number, over: Partial<ConnectorLive> = {}): ConnectorLive => ({
@@ -79,6 +80,61 @@ const sessionRow = (id: string, over: Record<string, unknown> = {}) => ({
 });
 const sessionPage = (...items: unknown[]) =>
   ok({ items, total: items.length, page: 1, page_size: 20 });
+/** T226: one page of a connector history route (10 rows a page in the drawer). */
+const historyPage = (items: unknown[], over: Record<string, unknown> = {}) =>
+  ok({ items, total: items.length, page: 1, page_size: 10, ...over });
+type HistoryItem = Record<string, unknown>;
+/**
+ * T226: stand-in for one connector history route that filters and pages like the CSMS
+ * (to_status / kind / cleared / from / to, then page / page_size; newest first). Other requests go
+ * to the fakeCsms stub installed before; every history request is recorded in `seen`.
+ */
+function serveHistory(
+  seen: Seen[],
+  path: string,
+  all: HistoryItem[],
+  time: string,
+  extra: Record<string, unknown> = {},
+) {
+  const base = globalThis.fetch;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: Request) => {
+      const url = new URL(input.url);
+      if (url.pathname !== path) return base(input);
+      seen.push({
+        method: 'GET',
+        path,
+        search: url.search,
+        authorization: null,
+        idempotencyKey: null,
+        body: null,
+      });
+      const q = url.searchParams;
+      const at = (r: HistoryItem) => Date.parse(String(r[time]));
+      const rows = all
+        .filter((r) => !q.get('to_status') || r.status === q.get('to_status'))
+        .filter((r) => !q.get('kind') || r.kind === q.get('kind'))
+        .filter((r) => !q.get('cleared') || !!r.cleared_at === (q.get('cleared') === 'true'))
+        .filter((r) => !q.get('from') || at(r) >= Date.parse(q.get('from')!))
+        .filter((r) => !q.get('to') || at(r) < Date.parse(q.get('to')!))
+        .sort((a, b) => at(b) - at(a));
+      const page = Number(q.get('page') ?? 1);
+      const size = Number(q.get('page_size') ?? 50);
+      const body = {
+        items: rows.slice((page - 1) * size, page * size),
+        total: rows.length,
+        page,
+        page_size: size,
+        ...extra,
+      };
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }),
+  );
+}
 const query = (seen: { path: string; search: string }[], path: string) =>
   Object.fromEntries(new URLSearchParams(seen.filter((r) => r.path === path).at(-1)?.search));
 
@@ -389,8 +445,6 @@ describe('T226 trang chi tiết trụ — Operator', () => {
 });
 
 describe('T226 drawer súng', () => {
-  const STATUS = 'GET /api/operator/v1/connectors/12/status-history';
-
   it('bấm card mở drawer: thông tin, QR, lịch sử trạng thái có lọc, phiên sạc theo súng', async () => {
     const seen = fakeCsms({
       'GET /api/operator/v1/sessions': sessionPage(sessionRow('78')),
@@ -398,27 +452,33 @@ describe('T226 drawer súng', () => {
         ...DETAIL,
         connectors: [gun(1), gun(2, { status: 'Faulted', error_code: 'GroundFailure' })],
       }),
-      [STATUS]: ok({
-        items: [
-          {
-            id: '2',
-            connector_no: 2,
-            status: 'Faulted',
-            error_code: 'GroundFailure',
-            cp_timestamp: '2026-11-21T01:59:58Z',
-            received_at: '2026-11-21T02:00:00Z',
-          },
-          {
-            id: '1',
-            connector_no: 2,
-            status: 'Available',
-            error_code: null,
-            cp_timestamp: null,
-            received_at: '2026-11-20T02:00:00Z',
-          },
-        ],
-      }),
     });
+    serveHistory(
+      seen,
+      '/api/operator/v1/connectors/12/status-history',
+      [
+        {
+          id: '2',
+          connector_no: 2,
+          status: 'Faulted',
+          error_code: 'GroundFailure',
+          cp_timestamp: '2026-11-21T01:59:58Z',
+          received_at: '2026-11-21T02:00:00Z',
+          previous_status: 'Available',
+        },
+        {
+          id: '1',
+          connector_no: 2,
+          status: 'Available',
+          error_code: null,
+          cp_timestamp: null,
+          received_at: '2026-11-20T02:00:00Z',
+          previous_status: null,
+        },
+      ],
+      'received_at',
+      { unexpected_total: 0 },
+    );
     const { user } = renderApp('/operator/charge-points/5?tab=connectors', session(STAFF));
     await user.click(await screen.findByRole('button', { name: 'Súng B (số 2): xem chi tiết' }));
     const drawer = within(await screen.findByRole('dialog'));
@@ -440,10 +500,25 @@ describe('T226 drawer súng', () => {
     const table = within(await drawer.findByRole('table', { name: 'Lịch sử trạng thái súng' }));
     expect(table.getAllByRole('row')).toHaveLength(3);
     expect(table.getByText('GroundFailure')).toBeInTheDocument();
+    // T226: everything fits on one page: no pager; the request asks for page 1 of 10 rows.
+    expect(drawer.queryByRole('navigation', { name: 'Trang lịch sử' })).toBeNull();
+    expect(table.getByText('Tạo mới')).toBeInTheDocument();
+    const path = '/api/operator/v1/connectors/12/status-history';
+    expect(query(seen, path)).toEqual({ page: '1', page_size: '10' });
+    // The filter is a query parameter: the CSMS filters, the table shows what comes back.
     await user.selectOptions(drawer.getByLabelText('Trạng thái sau'), 'Available');
-    expect(within(drawer.getByRole('table')).getAllByRole('row')).toHaveLength(2);
+    await waitFor(() =>
+      expect(query(seen, path)).toEqual({ page: '1', page_size: '10', to_status: 'Available' }),
+    );
+    await waitFor(() =>
+      expect(within(drawer.getByRole('table')).getAllByRole('row')).toHaveLength(2),
+    );
     await user.click(drawer.getByRole('button', { name: 'Xóa lọc' }));
-    expect(within(drawer.getByRole('table')).getAllByRole('row')).toHaveLength(3);
+    // Back to the unfiltered request (served from the RTK Query cache, so no new call).
+    expect(drawer.getByLabelText('Trạng thái sau')).toHaveValue('');
+    await waitFor(() =>
+      expect(within(drawer.getByRole('table')).getAllByRole('row')).toHaveLength(3),
+    );
 
     await user.click(drawer.getByRole('tab', { name: 'Phiên sạc' }));
     expect(await drawer.findByRole('row', { name: 'Phiên 78' })).toBeInTheDocument();
@@ -454,55 +529,127 @@ describe('T226 drawer súng', () => {
     expect(drawer.queryByRole('combobox', { name: 'Súng' })).toBeNull();
   });
 
-  it('lịch sử trạng thái: cờ OCPP bất thường, mã hãng và info của StatusNotification', async () => {
-    fakeCsms({
-      [OP_DETAIL]: ok(DETAIL),
-      [STATUS]: ok({
-        items: [
-          {
-            id: '3',
-            connector_no: 2,
-            status: 'Charging',
-            error_code: 'NoError',
-            cp_timestamp: '2026-11-21T03:00:00Z',
-            received_at: '2026-11-21T03:00:01Z',
-            unexpected_transition: true,
-          },
-          {
-            id: '2',
-            connector_no: 2,
-            status: 'Faulted',
-            error_code: 'OtherError',
-            vendor_error_code: 'E-142',
-            info: 'Relay stuck',
-            cp_timestamp: '2026-11-21T02:00:00Z',
-            received_at: '2026-11-21T02:00:01Z',
-            unexpected_transition: false,
-          },
-          {
-            id: '1',
-            connector_no: 2,
-            status: 'Available',
-            error_code: null,
-            cp_timestamp: null,
-            received_at: '2026-11-20T02:00:00Z',
-          },
-        ],
-      }),
+  it.each([
+    ['Operator', 'operator', OP_DETAIL, STAFF],
+    ['Admin', 'admin', ADMIN_DETAIL, ADMIN],
+  ] as const)(
+    '%s: lịch sử trạng thái có cờ OCPP bất thường (đếm cả lịch sử), mã hãng và info',
+    async (_role, area, detail, user0) => {
+      const seen = fakeCsms({
+        [detail]: ok(DETAIL),
+        [`GET /api/${area}/v1/connectors/12/status-history`]: historyPage(
+          [
+            {
+              id: '3',
+              connector_no: 2,
+              status: 'Charging',
+              error_code: 'NoError',
+              cp_timestamp: '2026-11-21T03:00:00Z',
+              received_at: '2026-11-21T03:00:01Z',
+              unexpected_transition: true,
+              previous_status: 'Faulted',
+            },
+            {
+              id: '2',
+              connector_no: 2,
+              status: 'Faulted',
+              error_code: 'OtherError',
+              vendor_error_code: 'E-142',
+              info: 'Relay stuck',
+              cp_timestamp: '2026-11-21T02:00:00Z',
+              received_at: '2026-11-21T02:00:01Z',
+              unexpected_transition: false,
+              previous_status: 'Available',
+            },
+            {
+              id: '1',
+              connector_no: 2,
+              status: 'Available',
+              error_code: null,
+              cp_timestamp: null,
+              received_at: '2026-11-20T02:00:00Z',
+              // Older events sit on page 2: "from" comes from the CSMS, not the row below.
+              previous_status: 'Preparing',
+            },
+          ],
+          // Flagged rows on older pages count too (the CSMS counts the whole history).
+          { unexpected_total: 4 },
+        ),
+      });
+      const { user } = renderApp(`/${area}/charge-points/5?gun=12`, session(user0));
+      const drawer = within(await screen.findByRole('dialog'));
+      await user.click(drawer.getByRole('tab', { name: 'Lịch sử trạng thái' }));
+      const table = within(await drawer.findByRole('table', { name: 'Lịch sử trạng thái súng' }));
+      expect(drawer.getByText(/4 lần chuyển trạng thái bất thường/)).toBeInTheDocument();
+      // Faulted → Charging skips the OCPP table: only that row carries the badge.
+      const flags = table.getAllByText('Bất thường');
+      expect(flags).toHaveLength(1);
+      expect(flags[0]!.closest('tr')).toHaveTextContent(/Lỗi.*Đang sạc/);
+      expect(table.getByText('Đang chuẩn bị').closest('tr')).toHaveTextContent('Sẵn sàng');
+      expect(table.queryByText('Tạo mới')).toBeNull();
+      expect(table.getByText('OtherError')).toBeInTheDocument();
+      expect(table.getByText('Mã hãng: E-142')).toBeInTheDocument();
+      expect(table.getByText('Relay stuck')).toBeInTheDocument();
+      expect(table.getByRole('columnheader', { name: 'Chi tiết OCPP' })).toBeInTheDocument();
+      expect(query(seen, `/api/${area}/v1/connectors/12/status-history`)).toEqual({
+        page: '1',
+        page_size: '10',
+      });
+    },
+  );
+
+  it('lịch sử 130 dòng: một pager 10 dòng/trang ở server; lọc ở server, về trang 1', async () => {
+    const seen = fakeCsms({ [ADMIN_DETAIL]: ok(DETAIL) });
+    const at = (n: number) => new Date(Date.UTC(2026, 10, 1) + n * 60_000).toISOString();
+    const event = (n: number) => ({
+      id: String(n),
+      connector_no: 2,
+      status: n % 2 ? 'Charging' : 'Available',
+      error_code: null,
+      cp_timestamp: null,
+      received_at: at(n),
+      unexpected_transition: n === 7,
+      previous_status: n === 1 ? null : n % 2 ? 'Available' : 'Charging',
     });
-    const { user } = renderApp('/operator/charge-points/5?gun=12', session(STAFF));
+    const path = '/api/admin/v1/connectors/12/status-history';
+    serveHistory(
+      seen,
+      path,
+      Array.from({ length: 130 }, (_, i) => event(i + 1)),
+      'received_at',
+      // Counted by the CSMS over the whole history: the same whatever the filter or page.
+      { unexpected_total: 1 },
+    );
+    const { user } = renderApp('/admin/charge-points/5?gun=12', session(ADMIN));
     const drawer = within(await screen.findByRole('dialog'));
     await user.click(drawer.getByRole('tab', { name: 'Lịch sử trạng thái' }));
     const table = within(await drawer.findByRole('table', { name: 'Lịch sử trạng thái súng' }));
+    expect(table.getAllByRole('row')).toHaveLength(11);
+    const pager = () => within(drawer.getByRole('navigation', { name: 'Trang lịch sử' }));
+    expect(pager().getByText(/Hiển thị 1–10 \/ 130 sự kiện/)).toBeInTheDocument();
+    expect(pager().getByText('Trang 1 / 13')).toBeInTheDocument();
+    // One pager only: no second, browser-side pager inside the table.
+    expect(drawer.queryByRole('navigation', { name: 'Phân trang' })).toBeNull();
     expect(drawer.getByText(/1 lần chuyển trạng thái bất thường/)).toBeInTheDocument();
-    // Faulted → Charging skips the OCPP table: only that row carries the badge.
-    const flags = table.getAllByText('Bất thường');
-    expect(flags).toHaveLength(1);
-    expect(flags[0]!.closest('tr')).toHaveTextContent('Đang sạc');
-    expect(table.getByText('OtherError')).toBeInTheDocument();
-    expect(table.getByText('Mã hãng: E-142')).toBeInTheDocument();
-    expect(table.getByText('Relay stuck')).toBeInTheDocument();
-    expect(table.getByRole('columnheader', { name: 'Chi tiết OCPP' })).toBeInTheDocument();
+
+    await user.click(pager().getByRole('button', { name: 'Sau ›' }));
+    await waitFor(() => expect(query(seen, path)).toEqual({ page: '2', page_size: '10' }));
+    expect(await pager().findByText('Trang 2 / 13')).toBeInTheDocument();
+    expect(pager().getByText(/Hiển thị 11–20 \/ 130 sự kiện/)).toBeInTheDocument();
+
+    // A filter goes to the CSMS and starts again at page 1; the total is the filtered one.
+    await user.selectOptions(drawer.getByLabelText('Trạng thái sau'), 'Charging');
+    await waitFor(() =>
+      expect(query(seen, path)).toEqual({ page: '1', page_size: '10', to_status: 'Charging' }),
+    );
+    expect(await pager().findByText(/Hiển thị 1–10 \/ 65 sự kiện/)).toBeInTheDocument();
+    expect(pager().getByText('Trang 1 / 7')).toBeInTheDocument();
+    expect(drawer.getByText(/1 lần chuyển trạng thái bất thường/)).toBeInTheDocument();
+    // The flagged event #7 is on the last filtered page (65 rows, newest first).
+    for (let i = 0; i < 6; i++) await user.click(pager().getByRole('button', { name: 'Sau ›' }));
+    expect(await pager().findByText('Trang 7 / 7')).toBeInTheDocument();
+    expect(table.getByText('Bất thường')).toBeInTheDocument();
+    expect(table.getByText('Tạo mới')).toBeInTheDocument();
   });
 
   it('Operator tạm ngừng súng kèm lý do; trụ không nhận lệnh → cảnh báo', async () => {
@@ -531,28 +678,26 @@ describe('T226 drawer súng', () => {
   it('Admin: drawer chỉ xem, không có Tạm ngừng súng / Sửa thông số; đọc route admin', async () => {
     const seen = fakeCsms({
       [ADMIN_DETAIL]: ok(DETAIL),
-      'GET /api/admin/v1/connectors/11/admin-events': ok({
-        items: [
-          {
-            id: '1',
-            kind: 'specs_change',
-            before: { connector_type: 'ccs2', max_power_kw: 60, rated_power_kw: 120 },
-            after: { connector_type: 'chademo', max_power_kw: 40, rated_power_kw: 120 },
-            actor_user_id: '10',
-            reason: 'Đổi đầu nối',
-            at: '2026-11-20T02:00:00Z',
-          },
-          {
-            id: '2',
-            kind: 'suspend',
-            before: { operational_status: 'operative' },
-            after: { operational_status: 'suspended' },
-            actor_user_id: '10',
-            reason: 'Đầu súng nứt',
-            at: '2026-11-21T02:00:00Z',
-          },
-        ],
-      }),
+      'GET /api/admin/v1/connectors/11/admin-events': historyPage([
+        {
+          id: '1',
+          kind: 'specs_change',
+          before: { connector_type: 'ccs2', max_power_kw: 60, rated_power_kw: 120 },
+          after: { connector_type: 'chademo', max_power_kw: 40, rated_power_kw: 120 },
+          actor_user_id: '10',
+          reason: 'Đổi đầu nối',
+          at: '2026-11-20T02:00:00Z',
+        },
+        {
+          id: '2',
+          kind: 'suspend',
+          before: { operational_status: 'operative' },
+          after: { operational_status: 'suspended' },
+          actor_user_id: '10',
+          reason: 'Đầu súng nứt',
+          at: '2026-11-21T02:00:00Z',
+        },
+      ]),
     });
     const { user } = renderApp('/admin/charge-points/5?gun=11', session(ADMIN));
     const drawer = within(await screen.findByRole('dialog'));
@@ -566,29 +711,31 @@ describe('T226 drawer súng', () => {
   });
 
   it('báo lỗi của súng (T227): mã báo lỗi, Đang mở / Đã xử lý theo cleared_at, lọc trạng thái', async () => {
-    fakeCsms({
-      [OP_DETAIL]: ok(DETAIL),
-      'GET /api/operator/v1/connectors/11/fault-reports': ok({
-        items: [
-          {
-            id: '2',
-            report_no: '102',
-            description: 'Màn hình không sáng',
-            reported_at: '2026-11-21T02:00:00Z',
-            fault_event_id: null,
-            cleared_at: null,
-          },
-          {
-            id: '1',
-            report_no: '101',
-            description: 'Súng không nhả',
-            reported_at: '2026-11-20T02:00:00Z',
-            fault_event_id: '7',
-            cleared_at: '2026-11-20T05:00:00Z',
-          },
-        ],
-      }),
-    });
+    const seen = fakeCsms({ [OP_DETAIL]: ok(DETAIL) });
+    const path = '/api/operator/v1/connectors/11/fault-reports';
+    serveHistory(
+      seen,
+      path,
+      [
+        {
+          id: '2',
+          report_no: '102',
+          description: 'Màn hình không sáng',
+          reported_at: '2026-11-21T02:00:00Z',
+          fault_event_id: null,
+          cleared_at: null,
+        },
+        {
+          id: '1',
+          report_no: '101',
+          description: 'Súng không nhả',
+          reported_at: '2026-11-20T02:00:00Z',
+          fault_event_id: '7',
+          cleared_at: '2026-11-20T05:00:00Z',
+        },
+      ],
+      'reported_at',
+    );
     const { user } = renderApp('/operator/charge-points/5?gun=11', session(STAFF));
     const drawer = within(await screen.findByRole('dialog'));
     await user.click(drawer.getByRole('tab', { name: 'Báo lỗi' }));
@@ -597,8 +744,14 @@ describe('T226 drawer súng', () => {
     expect(table.getByRole('row', { name: /#101/ })).toHaveTextContent('Đã xử lý');
     expect(table.queryByRole('columnheader', { name: 'Tài xế' })).toBeNull();
     await user.selectOptions(drawer.getByLabelText('Trạng thái báo lỗi'), 'Đang mở');
-    expect(table.queryByRole('row', { name: /#101/ })).toBeNull();
-    expect(table.getByRole('row', { name: /#102/ })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(query(seen, path)).toEqual({ page: '1', page_size: '10', cleared: 'false' }),
+    );
+    const filtered = within(await drawer.findByRole('table', { name: 'Báo lỗi của súng' }));
+    await waitFor(() => expect(filtered.queryByRole('row', { name: /#101/ })).toBeNull());
+    expect(filtered.getByRole('row', { name: /#102/ })).toBeInTheDocument();
+    await user.selectOptions(drawer.getByLabelText('Trạng thái báo lỗi'), 'Đã xử lý');
+    await waitFor(() => expect(query(seen, path)).toMatchObject({ cleared: 'true' }));
   });
 
   it('kỹ thuật viên tạm ngừng được súng nhưng không sửa thông số', async () => {

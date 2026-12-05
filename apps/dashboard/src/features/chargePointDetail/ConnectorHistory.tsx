@@ -2,14 +2,21 @@
  * T226 — tabs of the connector drawer that read T227 history: OCPP status history
  * (connector_status_events), "Lịch sử vận hành" (suspend / resume / edited specs, who and why) and
  * the fault reports drivers sent. Status and operation history use the shared HistoryTable; the
- * fault reports get the same filters (day range, status, Xóa lọc).
+ * fault reports get the same filters (day range, status, Xóa lọc). The CSMS filters and pages each
+ * history: one pager of 10 rows per tab, every filter is a query parameter, so filters and counts
+ * cover the whole history and not only the rows on screen.
  */
 import { Loader, Table } from '@mantine/core';
 import { useState } from 'react';
 import type {
   ConnectorAdminEvent,
+  ConnectorAdminEventKind,
+  ConnectorAdminEventQuery,
   ConnectorFaultReport,
+  ConnectorFaultReportQuery,
+  ConnectorStatus,
   ConnectorStatusEvent,
+  ConnectorStatusHistoryQuery,
 } from '@powerme/shared';
 import {
   errorMessage,
@@ -18,36 +25,98 @@ import {
   useConnectorStatusHistoryQuery,
   type DetailScope,
 } from '../../core/api/api';
-import { inRange, NO_RANGE, when, type DayRange } from '../../core/format/time';
+import { dayRange, NO_RANGE, when, type DayRange } from '../../core/format/time';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { ClearFiltersButton, DateRangeFilter, FilterBar, SelectFilter } from '../../ui/FilterBar';
 import { HistoryTable, type HistoryRow } from '../../ui/HistoryTable';
 import { Notice } from '../../ui/Notice';
-import { Pager, useClientPage } from '../../ui/Pager';
+import { Pager, pageCount } from '../../ui/Pager';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { CONNECTOR_LABEL } from '../chargePoints/onboardSchema';
 import { ADMIN_EVENT_STATES, CONNECTOR_STATES, FAULT_REPORT_STATUS } from './labels';
 
+/**
+ * T226: page and filters of one history tab, all applied by the CSMS (`?page=&page_size=10&from=&to=`
+ * plus the route's own filter). Back to page 1 when a filter or the connector changes. While another
+ * page loads the previous rows stay on screen, so the arrows do not flash a loader.
+ */
+function useServerHistory<
+  T extends { page: number; page_size: number; total: number; items: unknown[] },
+  Q,
+>(
+  hook: (arg: { scope: DetailScope; id: string; page: number } & Q) => {
+    data?: T | undefined;
+    error?: unknown;
+    isLoading: boolean;
+  },
+  scope: DetailScope,
+  id: string,
+  toQuery: (state: string, range: DayRange) => Q,
+  noun: string,
+) {
+  const blank = { id, page: 1, state: '', range: NO_RANGE };
+  const [view, setView] = useState(blank);
+  const current = view.id === id ? view : blank;
+  const { data, error, isLoading } = hook({
+    scope,
+    id,
+    page: current.page,
+    ...toQuery(current.state, current.range),
+  });
+  const first = data ? (data.page - 1) * data.page_size : 0;
+  const pager =
+    data && data.total > data.page_size ? (
+      <Pager
+        label="Trang lịch sử"
+        note={noun}
+        first={data.items.length ? first + 1 : 0}
+        last={first + data.items.length}
+        total={data.total}
+        page={data.page}
+        pages={pageCount(data.total, data.page_size)}
+        onPage={(page) => setView({ ...current, page })}
+      />
+    ) : null;
+  return {
+    data,
+    loading: isLoading && !data,
+    failed: error ? errorMessage(error) : undefined,
+    state: current.state,
+    range: current.range,
+    filtered: !!(current.state || current.range[0] || current.range[1]),
+    pager,
+    onState: (state: string) => setView({ ...current, state, page: 1 }),
+    onRange: (range: DayRange) => setView({ ...current, range, page: 1 }),
+    onClear: () => setView(blank),
+  };
+}
+
 export function ConnectorStatusHistory({ scope, id }: { scope: DetailScope; id: string }) {
-  const { data, error, isLoading } = useConnectorStatusHistoryQuery({ scope, id });
-  // Oldest first: "from" is the status of the row before (T227 does not send it). Time = when the
-  // CSMS received it (the charge point's own clock may be wrong).
-  const sorted = [...(data?.items ?? [])].sort(
-    (a, b) => Date.parse(a.received_at) - Date.parse(b.received_at),
+  const h = useServerHistory(
+    useConnectorStatusHistoryQuery,
+    scope,
+    id,
+    (state, range): ConnectorStatusHistoryQuery => ({
+      ...(state ? { to_status: state as ConnectorStatus } : {}),
+      ...dayRange(range),
+    }),
+    'sự kiện',
   );
-  const rows: HistoryRow[] | undefined = data
-    ? sorted.map((e, i) => ({
-        id: e.id,
-        at: e.received_at,
-        from: sorted[i - 1]?.status ?? null,
-        to: e.status,
-        actor: 'Trụ báo',
-        reason: ocppDetail(e),
-        // T226: the CSMS flags a StatusNotification off the OCPP 1.6 transition table (T13).
-        flag: e.unexpected_transition ? UNEXPECTED : null,
-      }))
-    : undefined;
-  const unexpected = data?.items.filter((e) => e.unexpected_transition).length ?? 0;
+  const { data } = h;
+  // "from" = previous_status, which the CSMS takes over the whole history (also right on older
+  // pages). Time = when the CSMS received it (the charge point's own clock may be wrong).
+  const rows: HistoryRow[] | undefined = data?.items.map((e) => ({
+    id: e.id,
+    at: e.received_at,
+    from: e.previous_status ?? null,
+    to: e.status,
+    actor: 'Trụ báo',
+    reason: ocppDetail(e),
+    // T226: the CSMS flags a StatusNotification off the OCPP 1.6 transition table (T13).
+    flag: e.unexpected_transition ? UNEXPECTED : null,
+  }));
+  // Counted by the CSMS over the whole history, not only the loaded page.
+  const unexpected = data?.unexpected_total ?? 0;
   return (
     <>
       {unexpected > 0 && (
@@ -60,10 +129,11 @@ export function ConnectorStatusHistory({ scope, id }: { scope: DetailScope; id: 
         label="Lịch sử trạng thái súng"
         rows={rows}
         labels={CONNECTOR_STATES}
-        loading={isLoading}
-        error={error && !data ? errorMessage(error) : undefined}
+        loading={h.loading}
+        error={h.failed}
         actorLabel="Nguồn"
         reasonLabel="Chi tiết OCPP"
+        server={h}
       />
     </>
   );
@@ -101,8 +171,25 @@ function specsChange(e: ConnectorAdminEvent): string {
   return `${side(e.before)} → ${side(e.after)}`;
 }
 
+/** "Trạng thái sau" of the operation history → the event kind the CSMS filters on. */
+const ADMIN_EVENT_KIND: Record<string, ConnectorAdminEventKind> = {
+  suspended: 'suspend',
+  operative: 'resume',
+  specs_change: 'specs_change',
+};
+
 export function ConnectorAdminHistory({ scope, id }: { scope: DetailScope; id: string }) {
-  const { data, error, isLoading } = useConnectorAdminEventsQuery({ scope, id });
+  const h = useServerHistory(
+    useConnectorAdminEventsQuery,
+    scope,
+    id,
+    (state, range): ConnectorAdminEventQuery => ({
+      ...(ADMIN_EVENT_KIND[state] ? { kind: ADMIN_EVENT_KIND[state] } : {}),
+      ...dayRange(range),
+    }),
+    'thao tác',
+  );
+  const { data } = h;
   const rows: HistoryRow[] | undefined = data?.items.map((e) => ({
     id: e.id,
     at: e.at,
@@ -113,13 +200,16 @@ export function ConnectorAdminHistory({ scope, id }: { scope: DetailScope; id: s
     reason: e.reason,
   }));
   return (
-    <HistoryTable
-      label="Lịch sử vận hành súng"
-      rows={rows}
-      labels={ADMIN_EVENT_STATES}
-      loading={isLoading}
-      error={error && !data ? errorMessage(error) : undefined}
-    />
+    <>
+      <HistoryTable
+        label="Lịch sử vận hành súng"
+        rows={rows}
+        labels={ADMIN_EVENT_STATES}
+        loading={h.loading}
+        error={h.failed}
+        server={h}
+      />
+    </>
   );
 }
 
@@ -127,57 +217,39 @@ export function ConnectorAdminHistory({ scope, id }: { scope: DetailScope; id: s
 const reportStatus = (r: ConnectorFaultReport) => (r.cleared_at ? 'cleared' : 'open');
 
 export function ConnectorFaultReports({ scope, id }: { scope: DetailScope; id: string }) {
-  const { data, error, isLoading } = useConnectorFaultReportsQuery({ scope, id });
-  const [range, setRange] = useState<DayRange>(NO_RANGE);
-  const [status, setStatus] = useState('');
-  const all = [...(data?.items ?? [])].sort(
-    (a, b) => Date.parse(b.reported_at) - Date.parse(a.reported_at),
+  const h = useServerHistory(
+    useConnectorFaultReportsQuery,
+    scope,
+    id,
+    (state, range): ConnectorFaultReportQuery => ({
+      ...(state ? { cleared: state === 'cleared' ? 'true' : 'false' } : {}),
+      ...dayRange(range),
+    }),
+    'báo lỗi',
   );
-  const shown = all.filter(
-    (r) => (!status || reportStatus(r) === status) && inRange(r.reported_at, range),
-  );
-  const { pageRows, paged, pagerProps, reset } = useClientPage(shown);
-  const filtered = !!(status || range[0] || range[1]);
-  if (isLoading) return <Loader size="sm" aria-label="Đang tải…" />;
-  if (error && !data) return <Notice tone="error">{errorMessage(error)}</Notice>;
+  if (h.loading) return <Loader size="sm" aria-label="Đang tải…" />;
+  if (h.failed) return <Notice tone="error">{h.failed}</Notice>;
+  const shown = h.data?.items ?? [];
   return (
     <>
       <FilterBar>
-        <DateRangeFilter
-          value={range}
-          onChange={(v) => {
-            setRange(v);
-            reset();
-          }}
-        />
+        <DateRangeFilter value={h.range} onChange={h.onRange} />
         <SelectFilter
           label="Trạng thái báo lỗi"
-          value={status}
+          value={h.state}
           options={[['', 'Tất cả'], ...Object.entries(FAULT_REPORT_STATUS)]}
-          onChange={(v) => {
-            setStatus(v);
-            reset();
-          }}
+          onChange={h.onState}
         />
-        <ClearFiltersButton
-          active={filtered}
-          onClear={() => {
-            setRange(NO_RANGE);
-            setStatus('');
-            reset();
-          }}
-        />
+        <ClearFiltersButton active={h.filtered} onClear={h.onClear} />
       </FilterBar>
       {shown.length === 0 ? (
         <EmptyState>
-          {filtered ? 'Không có báo lỗi nào khớp bộ lọc.' : 'Chưa có tài xế nào báo lỗi súng này.'}
+          {h.filtered
+            ? 'Không có báo lỗi nào khớp bộ lọc.'
+            : 'Chưa có tài xế nào báo lỗi súng này.'}
         </EmptyState>
       ) : (
-        <DataTable
-          label="Báo lỗi của súng"
-          minWidth={640}
-          footer={paged ? <Pager {...pagerProps} /> : undefined}
-        >
+        <DataTable label="Báo lỗi của súng" minWidth={640} footer={h.pager ?? undefined}>
           <Table.Thead>
             <Table.Tr>
               <Table.Th scope="col">Thời điểm</Table.Th>
@@ -187,7 +259,7 @@ export function ConnectorFaultReports({ scope, id }: { scope: DetailScope; id: s
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {pageRows.map((r) => (
+            {shown.map((r) => (
               <Table.Tr key={r.id}>
                 <Table.Td className="nowrap">{when(r.reported_at)}</Table.Td>
                 <Table.Td className="nowrap">#{r.report_no}</Table.Td>

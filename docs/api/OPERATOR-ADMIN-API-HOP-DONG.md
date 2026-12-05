@@ -1661,7 +1661,7 @@ Admin: `POST /admin/v1/users` với `role = operator_staff` bắt buộc `site_i
 
 - Operator gọi `POST /operator/v1/connectors/{id}/suspend` hoặc `/resume` với body `{reason}` (1–500 ký tự). Admin gọi thao tác ghi trả 403. Ngoài trạm được giao hoặc không thấy súng trả 404. Trụ đã tạm ngừng/gỡ, trạng thái súng không cho phép chuyển hoặc súng đang có phiên/lệnh bắt đầu chờ trả 409.
 - `operational_status` là trạng thái quản trị, độc lập với `status` do OCPP báo. Súng tạm ngừng vẫn xuất hiện cho tài xế theo T220. CSMS chỉ gửi ChangeAvailability cho đúng số súng và không gửi Operative cho súng đang bị giữ bởi T72. Phản hồi trụ từ chối, hẹn hoặc im lặng được ghi và trả trong `warnings`, trạng thái quản trị đã lưu. Khi trụ Boot lại, CSMS đồng bộ lại lệnh tạm ngừng và yêu cầu hoạt động lại của từng súng theo trạng thái quản trị, vòng đời trụ và điều kiện giữ súng T72.
-- Admin và Operator đọc `GET /{admin|operator}/v1/connectors/{id}/status-history`, `/admin-events`, `/fault-reports`. Trả tối đa 100 mục mới nhất. Operator chỉ đọc được lịch sử súng thuộc cả trạm được giao và đơn vị của tài khoản; ngoài phạm vi trả 404. Báo lỗi theo súng không trả định danh tài xế.
+- Admin và Operator đọc `GET /{admin|operator}/v1/connectors/{id}/status-history`, `/admin-events`, `/fault-reports`. Phân trang `page`/`page_size` (T226 bổ sung bên dưới; trước đây tối đa 100 mục mới nhất). Operator chỉ đọc được lịch sử súng thuộc cả trạm được giao và đơn vị của tài khoản; ngoài phạm vi trả 404. Báo lỗi theo súng không trả định danh tài xế.
 - `PUT /operator/v1/charge-points/{id}/specs` yêu cầu `reason`, giữ quyền manager. Cùng transaction, ghi lý do, người thao tác và thông số trước/sau vào `connector_admin_events`. Khi đổi kW trụ, lịch sử thể hiện ảnh hưởng trên tất cả súng.
 
 ## T238 — booking management and delivery recovery
@@ -1890,6 +1890,35 @@ không đổi route: dashboard hiện thêm cờ `unexpected_transition`, `vendo
 (trước đây 404 dù Sổ đăng ký có link tới); danh sách mạng lưới và route Operator không đổi.
 Thêm `GET /admin/v1/charge-points/{id}/metrics` (Admin, mọi trạm, cả trụ chưa gán trạm): cùng số liệu
 với route Operator, cho tab Hiệu suất trang trụ của Admin (trước đây dashboard gọi route chưa có → 404).
+
+## T226 bổ sung — phân trang và lọc lịch sử súng ở server (review-57)
+
+`GET /{admin|operator}/v1/connectors/{id}/status-history`, `/admin-events`, `/fault-reports` nhận
+`page` (mặc định 1) và `page_size` (1–100, mặc định 50), trả `{items, total, page, page_size}`, mới nhất
+trước như cũ. Trước đây mọi query string (kể cả `page=2`) bị 400 ở cả hai vai trò và route cắt cứng 100
+dòng. Phạm vi xét trước: súng không có hoặc ngoài trạm/đơn vị của Operator → 404 kể cả khi tham số sai;
+sau đó khóa lạ / trùng, `page` < 1, `page_size` ngoài 1–100 → 400 `invalid_input`. Quá trang cuối trả
+`items: []` kèm `total`.
+
+`status-history` thêm `previous_status` từng dòng (trạng thái sự kiện liền trước theo `received_at, id`,
+null ở sự kiện đầu tiên) và `unexpected_total` (số dòng `unexpected_transition` trên toàn lịch sử), đều
+tính trên cả lịch sử trước khi lọc và cắt trang.
+
+Lọc cũng ở server, trước khi đếm và cắt trang (`total` = số dòng khớp lọc; `unexpected_total` vẫn là cả
+lịch sử, không theo lọc):
+
+| Route | Bộ lọc riêng | Cột thời gian của `from` / `to` |
+|---|---|---|
+| `status-history` | `to_status` = một trong 9 trạng thái OCPP | `received_at` |
+| `admin-events` | `kind` = `suspend` \| `resume` \| `specs_change` | `at` |
+| `fault-reports` | `cleared` = `true` (Đã xử lý) \| `false` (Đang mở) | `reported_at` |
+
+`from` (bao gồm) / `to` (không bao gồm) theo RFC 3339, `from` < `to`. Giá trị sai, khóa của route khác
+(vd. `kind` trên `status-history`) hoặc `status` → 400 `invalid_input`.
+
+Drawer súng (Admin và Operator): mỗi tab một pager 10 dòng/trang ("Hiển thị 11–20 / 133 sự kiện"); đổi
+bộ lọc (khoảng ngày, "Trạng thái sau", "Trạng thái báo lỗi") gửi lại truy vấn từ trang 1. Cột "từ" dùng
+`previous_status`, cảnh báo đếm theo `unexpected_total`. Không còn lọc / phân trang trong trình duyệt.
 
 Management booking list/detail rows additionally return `charge_point_id` (string ID), projected from the existing scoped charge-point join. Dashboards use the display code as link text to existing charge-point details; older responses without the additive field remain readable. No new booking filter, permission, fee behavior or database migration is introduced.
 

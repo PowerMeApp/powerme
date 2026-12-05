@@ -383,7 +383,8 @@ export function createOperatorApiListener(
     const connectorRoute = matchConnectorOperations(url.pathname);
     if (connectorRoute) {
       const principal = await rolesGuard(req, connectorRoute.role, db, config, driverConfig);
-      if (url.search) throw new AuthError(400, 'invalid_input');
+      // T226: history GETs take page / page_size (checked after scope); suspend / resume take none.
+      if (connectorRoute.method === 'POST' && url.search) throw new AuthError(400, 'invalid_input');
       allow(req, res, connectorRoute.method);
       const body = connectorRoute.method === 'POST' ? await readJsonObject(req, res) : undefined;
       const result = await runConnectorOperation(
@@ -392,6 +393,7 @@ export function createOperatorApiListener(
         principal,
         body,
         monitoring.registry,
+        url.searchParams,
       );
       return send(res, 200, result);
     }

@@ -74,6 +74,9 @@ import type {
   ChargePointLifecycleEventList,
   ConnectorAdminEventList,
   ConnectorFaultReportList,
+  ConnectorFaultReportQuery,
+  ConnectorAdminEventQuery,
+  ConnectorStatusHistoryQuery,
   ConnectorOperationResult,
   ConnectorStatusEventList,
   ChargePointLifecycle,
@@ -247,6 +250,20 @@ export type DetailScope = 'operator' | 'admin';
 interface ScopedId {
   scope: DetailScope;
   id: string;
+}
+/** T226: one server page of a connector history route, with its filters (applied on the server). */
+type ScopedPage<Q> = ScopedId & Q & { page: number };
+/** Rows per page of the connector history tabs: one pager, the server pages and filters. */
+export const CONNECTOR_HISTORY_PAGE_SIZE = 10;
+
+/** `?page=&page_size=` plus every filter that is set, for a connector history route. */
+function historyUrl(path: string, { scope, id, page, ...filters }: ScopedPage<object>) {
+  const p = new URLSearchParams({
+    page: String(page),
+    page_size: String(CONNECTOR_HISTORY_PAGE_SIZE),
+  });
+  for (const [key, value] of Object.entries(filters)) if (value) p.set(key, String(value));
+  return `${scope}/v1/connectors/${id}/${path}?${p}`;
 }
 
 /** GET …/charge-points/{id}/metrics (7 and 30 days, whole charge point and per connector). */
@@ -1297,19 +1314,24 @@ export const api = createApi({
         ],
       },
     ),
-    // T227: connector history (Admin + Operator).
-    connectorStatusHistory: b.query<ConnectorStatusEventList, ScopedId>({
-      query: ({ scope, id }) => `${scope}/v1/connectors/${id}/status-history`,
+    // T227: connector history (Admin + Operator); T226: paged, 100 rows a page (the API maximum).
+    connectorStatusHistory: b.query<
+      ConnectorStatusEventList,
+      ScopedPage<ConnectorStatusHistoryQuery>
+    >({
+      query: (arg) => historyUrl('status-history', arg),
       providesTags: ['ConnectorHistory'],
     }),
-    connectorAdminEvents: b.query<ConnectorAdminEventList, ScopedId>({
-      query: ({ scope, id }) => `${scope}/v1/connectors/${id}/admin-events`,
+    connectorAdminEvents: b.query<ConnectorAdminEventList, ScopedPage<ConnectorAdminEventQuery>>({
+      query: (arg) => historyUrl('admin-events', arg),
       providesTags: ['ConnectorHistory'],
     }),
-    connectorFaultReports: b.query<ConnectorFaultReportList, ScopedId>({
-      query: ({ scope, id }) => `${scope}/v1/connectors/${id}/fault-reports`,
-      providesTags: ['ConnectorHistory'],
-    }),
+    connectorFaultReports: b.query<ConnectorFaultReportList, ScopedPage<ConnectorFaultReportQuery>>(
+      {
+        query: (arg) => historyUrl('fault-reports', arg),
+        providesTags: ['ConnectorHistory'],
+      },
+    ),
     // T227: Operator only (Admin 403).
     setConnectorOperation: b.mutation<
       ConnectorOperationResult,

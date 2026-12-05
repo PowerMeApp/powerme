@@ -638,7 +638,7 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
     });
     const reports = await get(admin + '/fault-reports', tokens['admin']);
     expect(reports.status).toBe(200);
-    expect(await reports.json()).toEqual({ items: [] });
+    expect(await reports.json()).toEqual({ items: [], total: 0, page: 1, page_size: 50 });
   });
 
   it.each(['status-history', 'admin-events', 'fault-reports'])(
@@ -675,7 +675,13 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
       try {
         const own = await get('staff');
         expect(own.status).toBe(200);
-        expect(await own.json()).toEqual({ items: [] });
+        expect(await own.json()).toEqual({
+          items: [],
+          total: 0,
+          page: 1,
+          page_size: 50,
+          ...(action === 'status-history' ? { unexpected_total: 0 } : {}),
+        });
 
         // Trạm vẫn khớp với tài khoản sau khi chuyển sang đơn vị khác.
         await db.$client.query(
@@ -692,6 +698,209 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
       }
     },
   );
+
+  it('T226 phân trang và lọc lịch sử súng ở server, previous_status và unexpected_total trên cả lịch sử', async () => {
+    const {
+      rows: [gun],
+    } = await db.$client.query(
+      `WITH cp AS (INSERT INTO charge_points(serial_number,site_id) VALUES('T226-PAGE',$1) RETURNING id)
+       INSERT INTO connectors(charge_point_id,connector_no) SELECT id,1 FROM cp
+       RETURNING id::text,charge_point_id`,
+      [siteAId],
+    );
+    // 130 sự kiện, n=1 cũ nhất; trạng thái xoay vòng, cờ bất thường ở n=5, 50, 120.
+    const statuses = ['Available', 'Preparing', 'Charging'];
+    const statusOf = (n: number) => statuses[n % 3]!;
+    await db.$client.query(
+      `INSERT INTO connector_status_events
+         (charge_point_id,connector_no,connector_id,status,received_at,unexpected_transition)
+       SELECT $1,1,$2,($3::text[])[n%3+1]::connector_status,
+         timestamptz '2026-11-01T00:00:00Z'+n*interval '1 minute',n IN (5,50,120)
+       FROM generate_series(1,130) n`,
+      [gun.charge_point_id, gun.id, statuses],
+    );
+    for (let i = 0; i < 3; i++)
+      await db.$client.query(
+        `INSERT INTO connector_admin_events(connector_id,kind,"before","after",actor_user_id,reason)
+         VALUES($1,'specs_change','{}','{}',$2,$3)`,
+        [gun.id, staffId, 'Lần ' + i],
+      );
+    const get = async (path: string, token = tokens['admin']) => {
+      const res = await fetch(base + path, { headers: { Authorization: 'Bearer ' + token } });
+      const body = (await res.json()) as { items: Record<string, unknown>[] };
+      return { status: res.status, body };
+    };
+    const admin = `/api/admin/v1/connectors/${gun.id}`;
+    const operator = `/api/operator/v1/connectors/${gun.id}`;
+
+    const first = await get(admin + '/status-history?page=1&page_size=100');
+    expect(first.status).toBe(200);
+    expect(first.body).toMatchObject({ total: 130, page: 1, page_size: 100, unexpected_total: 3 });
+    expect(first.body.items).toHaveLength(100);
+    expect(first.body.items[0]).toMatchObject({
+      status: statusOf(130),
+      previous_status: statusOf(129),
+      received_at: '2026-11-01T02:10:00.000Z',
+    });
+    const second = await get(admin + '/status-history?page=2&page_size=100');
+    expect(second.status).toBe(200);
+    expect(second.body).toMatchObject({ total: 130, page: 2, page_size: 100, unexpected_total: 3 });
+    expect(second.body.items).toHaveLength(30);
+    // Đầu trang 2 là n=30: trạng thái trước là n=29 (không có trong trang); cuối trang là n=1.
+    expect(second.body.items[0]).toMatchObject({
+      status: statusOf(30),
+      previous_status: statusOf(29),
+    });
+    expect(second.body.items[29]).toMatchObject({
+      status: statusOf(1),
+      previous_status: null,
+      received_at: '2026-11-01T00:01:00.000Z',
+    });
+    // unexpected_total đếm cả lịch sử: trang 1 có 2 dòng gắn cờ (n=120, 50), trang 2 có 1 (n=5).
+    expect(first.body.items.filter((e) => e['unexpected_transition'])).toHaveLength(2);
+    expect(second.body.items.filter((e) => e['unexpected_transition'])).toEqual([
+      expect.objectContaining({ received_at: '2026-11-01T00:05:00.000Z' }),
+    ]);
+    // Mặc định 50 dòng; quá trang cuối trả danh sách rỗng nhưng vẫn có total.
+    expect((await get(admin + '/status-history')).body).toMatchObject({ page: 1, page_size: 50 });
+    expect((await get(admin + '/status-history?page=4&page_size=50')).body).toEqual({
+      items: [],
+      total: 130,
+      page: 4,
+      page_size: 50,
+      unexpected_total: 3,
+    });
+
+    // Operator cùng trạm đọc được, có tham số trang.
+    const own = await get(operator + '/status-history?page=2&page_size=100', tokens['staff']);
+    expect(own.status).toBe(200);
+    expect(own.body.items).toHaveLength(30);
+
+    for (const bad of ['?bad=1', '?page_size=101', '?page=0', '?page=1&page=2', '?page_size=abc']) {
+      expect(await get(admin + '/status-history' + bad)).toMatchObject({
+        status: 400,
+        body: { error: 'invalid_input' },
+      });
+    }
+    expect((await get(operator + '/admin-events?bad=1', tokens['staff'])).status).toBe(400);
+
+    // admin-events / fault-reports cũng phân trang.
+    const events = await get(admin + '/admin-events?page=2&page_size=2');
+    expect(events.body).toMatchObject({ total: 3, page: 2, page_size: 2 });
+    expect(events.body.items).toEqual([expect.objectContaining({ reason: 'Lần 0' })]);
+    expect(events.body).not.toHaveProperty('unexpected_total');
+    expect((await get(admin + '/fault-reports?page=1&page_size=10')).body).toEqual({
+      items: [],
+      total: 0,
+      page: 1,
+      page_size: 10,
+    });
+
+    // Lọc ở server (T226): total đếm dòng khớp lọc; previous_status và unexpected_total vẫn tính
+    // trên cả lịch sử. 130 sự kiện: Available n%3=0 (43), Preparing n%3=1 (44), Charging n%3=2 (43).
+    const charging = await get(admin + '/status-history?to_status=Charging&page_size=10');
+    expect(charging.status).toBe(200);
+    expect(charging.body).toMatchObject({ total: 43, page: 1, page_size: 10, unexpected_total: 3 });
+    expect(charging.body.items).toHaveLength(10);
+    expect(charging.body.items.every((e) => e['status'] === 'Charging')).toBe(true);
+    // n=128 là Charging; trạng thái trước nó là n=127 (Preparing), dòng không khớp lọc.
+    expect(charging.body.items[0]).toMatchObject({
+      status: 'Charging',
+      previous_status: 'Preparing',
+    });
+    const lastCharging = await get(
+      admin + '/status-history?to_status=Charging&page=5&page_size=10',
+    );
+    expect(lastCharging.body.items).toHaveLength(3);
+    expect(lastCharging.body.items.filter((e) => e['unexpected_transition'])).toHaveLength(1);
+    // Khung giờ: from bao gồm, to không bao gồm → n=10..19.
+    const window = '&from=2026-11-01T07:10:00%2B07:00&to=2026-11-01T00:20:00Z';
+    const inWindow = await get(admin + '/status-history?page_size=100' + window);
+    expect(inWindow.body).toMatchObject({ total: 10, unexpected_total: 3 });
+    expect(inWindow.body.items[0]).toMatchObject({ received_at: '2026-11-01T00:19:00.000Z' });
+    expect(inWindow.body.items[9]).toMatchObject({ received_at: '2026-11-01T00:10:00.000Z' });
+    // Kết hợp: Charging trong n=10..19 là 11, 14, 17.
+    expect((await get(admin + '/status-history?to_status=Charging' + window)).body).toMatchObject({
+      total: 3,
+    });
+    // Operator cùng trạm lọc được.
+    expect(
+      (
+        await get(
+          operator + '/status-history?to_status=Available&page=2&page_size=10',
+          tokens['staff'],
+        )
+      ).body,
+    ).toMatchObject({ total: 43, page: 2 });
+
+    await db.$client.query(
+      `INSERT INTO connector_admin_events(connector_id,kind,"before","after",actor_user_id,reason)
+       VALUES($1,'suspend','{"operational_status":"operative"}','{"operational_status":"suspended"}',$2,'Bảo trì')`,
+      [gun.id, staffId],
+    );
+    const suspends = await get(admin + '/admin-events?kind=suspend');
+    expect(suspends.body).toMatchObject({ total: 1 });
+    expect(suspends.body.items).toEqual([
+      expect.objectContaining({ kind: 'suspend', reason: 'Bảo trì' }),
+    ]);
+    expect((await get(admin + '/admin-events?kind=specs_change')).body).toMatchObject({ total: 3 });
+    expect((await get(admin + '/admin-events?kind=resume')).body).toMatchObject({ total: 0 });
+
+    const {
+      rows: [driver],
+    } = await db.$client.query(
+      "INSERT INTO users(email,full_name,role) VALUES('driver@t226.test','Driver','driver') RETURNING id::text AS id",
+    );
+    await db.$client.query(
+      "INSERT INTO drivers(user_id,consent_version,consent_given_at) VALUES($1,'v1',now())",
+      [driver.id],
+    );
+    await db.$client.query(
+      `INSERT INTO fault_reports(driver_id,connector_id,description,reported_at,cleared_at) VALUES
+       ($1,$2,'Đang mở','2026-11-02T00:00:00Z',NULL),
+       ($1,$2,'Đã xử lý','2026-11-01T00:00:00Z','2026-11-01T05:00:00Z')`,
+      [driver.id, gun.id],
+    );
+    const open = await get(admin + '/fault-reports?cleared=false');
+    expect(open.body).toMatchObject({ total: 1 });
+    expect(open.body.items).toEqual([
+      expect.objectContaining({ description: 'Đang mở', cleared_at: null }),
+    ]);
+    const cleared = await get(admin + '/fault-reports?cleared=true');
+    expect(cleared.body.items).toEqual([expect.objectContaining({ description: 'Đã xử lý' })]);
+    expect((await get(admin + '/fault-reports?from=2026-11-01T12:00:00Z')).body).toMatchObject({
+      total: 1,
+    });
+
+    for (const bad of [
+      '/status-history?to_status=Bogus',
+      '/status-history?status=Charging',
+      '/status-history?to_status=Charging&to_status=Available',
+      '/status-history?from=2026-11-01',
+      '/status-history?from=2026-11-02T00:00:00Z&to=2026-11-01T00:00:00Z',
+      '/admin-events?kind=x',
+      '/admin-events?to_status=Charging',
+      '/fault-reports?cleared=maybe',
+    ]) {
+      expect(await get(admin + bad)).toMatchObject({
+        status: 400,
+        body: { error: 'invalid_input' },
+      });
+    }
+
+    // Súng của trạm khác: 404 trước khi xét tham số (kể cả tham số sai).
+    await db.$client.query('UPDATE charge_points SET site_id=$1 WHERE id=$2', [
+      siteBId,
+      gun.charge_point_id,
+    ]);
+    expect((await get(operator + '/status-history?page=2', tokens['staff'])).status).toBe(404);
+    expect((await get(operator + '/status-history?bad=1', tokens['staff'])).status).toBe(404);
+    expect((await get(operator + '/status-history?to_status=Bogus', tokens['staff'])).status).toBe(
+      404,
+    );
+    expect((await get('/api/admin/v1/connectors/999999999/status-history?bad=1')).status).toBe(404);
+    expect((await get(admin + '/status-history?page=2&page_size=100')).status).toBe(200);
+  });
 
   it('T227 retries an offline resume on Boot until that connector accepts Operative', async () => {
     const {

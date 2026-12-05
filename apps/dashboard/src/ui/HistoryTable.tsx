@@ -1,8 +1,10 @@
 /**
  * The "Lịch sử" tab of every detail page (station status, charge point lifecycle, connector
  * status, session status…): one row per change — when, from → to, who, why — with the checklist's
- * filters (day range, resulting state) and "Xóa lọc". The API returns the whole history of one
- * record, so filtering and paging happen here (20 rows a page).
+ * filters (day range, resulting state) and "Xóa lọc". Most APIs return the whole history of one
+ * record, so filtering and paging happen here (10 rows a page). With `server` (T226, connector
+ * histories) the API filters and pages: the table shows the rows it is given, the filters are
+ * controlled by the caller and the caller's server pager is the only pager.
  */
 import { Group, Loader, Table, Text } from '@mantine/core';
 import { IconArrowRight } from '@tabler/icons-react';
@@ -29,6 +31,17 @@ export interface HistoryRow {
   flag?: { label: string; title: string } | null;
 }
 
+/** Filters and pager owned by the caller when the API filters and pages the history (T226). */
+export interface ServerHistoryControls {
+  range: DayRange;
+  state: string;
+  onRange: (range: DayRange) => void;
+  onState: (state: string) => void;
+  onClear: () => void;
+  /** The server pager, or null when everything fits on one page. */
+  pager: ReactNode;
+}
+
 /** state → [label, tone] */
 export type StateLabels = Record<string, readonly [string, string]>;
 
@@ -49,6 +62,7 @@ export function HistoryTable({
   error,
   actorLabel = 'Người thực hiện',
   reasonLabel = 'Lý do',
+  server,
 }: {
   /** Accessible name, e.g. "Lịch sử trạng thái trạm". */
   label: string;
@@ -60,52 +74,45 @@ export function HistoryTable({
   actorLabel?: string;
   /** Header of the last column (e.g. "Nguồn" for payment status events). */
   reasonLabel?: string;
+  /** The API filters and pages: show `rows` as given, filters and pager come from the caller. */
+  server?: ServerHistoryControls;
 }) {
-  const [range, setRange] = useState<DayRange>(NO_RANGE);
-  const [state, setState] = useState('');
+  const [localRange, setLocalRange] = useState<DayRange>(NO_RANGE);
+  const [localState, setLocalState] = useState('');
+  const range = server ? server.range : localRange;
+  const state = server ? server.state : localState;
   const all = [...(rows ?? [])].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  const shown = all.filter((r) => (!state || r.to === state) && inRange(r.at, range));
-  const { pageRows, paged, pagerProps, reset } = useClientPage(shown);
+  const shown = server
+    ? all
+    : all.filter((r) => (!state || r.to === state) && inRange(r.at, range));
+  const client = useClientPage(shown);
+  const pageRows = server ? shown : client.pageRows;
+  const footer = server ? server.pager : client.paged ? <Pager {...client.pagerProps} /> : null;
+  const reset = client.reset;
   const filtered = !!(state || range[0] || range[1]);
+  const setRange = (v: DayRange) => (server ? server.onRange(v) : (setLocalRange(v), reset()));
+  const setState = (v: string) => (server ? server.onState(v) : (setLocalState(v), reset()));
+  const clear = () =>
+    server ? server.onClear() : (setLocalRange(NO_RANGE), setLocalState(''), reset());
 
   if (loading) return <Loader size="sm" aria-label="Đang tải…" />;
   if (error) return <Notice tone="error">{error}</Notice>;
   return (
     <>
       <FilterBar>
-        <DateRangeFilter
-          value={range}
-          onChange={(v) => {
-            setRange(v);
-            reset();
-          }}
-        />
+        <DateRangeFilter value={range} onChange={setRange} />
         <SelectFilter
           label="Trạng thái sau"
           value={state}
           options={[['', 'Tất cả'], ...Object.entries(labels).map(([k, [l]]) => [k, l] as const)]}
-          onChange={(v) => {
-            setState(v);
-            reset();
-          }}
+          onChange={setState}
         />
-        <ClearFiltersButton
-          active={filtered}
-          onClear={() => {
-            setRange(NO_RANGE);
-            setState('');
-            reset();
-          }}
-        />
+        <ClearFiltersButton active={filtered} onClear={clear} />
       </FilterBar>
       {shown.length === 0 ? (
         <EmptyState>{filtered ? 'Không có dòng nào khớp bộ lọc.' : 'Chưa có lịch sử.'}</EmptyState>
       ) : (
-        <DataTable
-          label={label}
-          minWidth={720}
-          footer={paged ? <Pager {...pagerProps} /> : undefined}
-        >
+        <DataTable label={label} minWidth={720} footer={footer ?? undefined}>
           <Table.Thead>
             <Table.Tr>
               <Table.Th scope="col">Thời điểm</Table.Th>
