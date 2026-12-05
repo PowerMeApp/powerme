@@ -89,6 +89,10 @@ Future<ProviderContainer> login(
   );
   await tester.pumpAndSettle();
   await enterAccount(tester);
+  if (find.byKey(const Key('toggle-station-map')).evaluate().isNotEmpty) {
+    await tester.tap(find.byKey(const Key('toggle-station-map')));
+    await tester.pumpAndSettle();
+  }
   return ProviderScope.containerOf(tester.element(key('station-search-query')));
 }
 
@@ -132,7 +136,7 @@ void main() {
     (tester) async {
       final http = fixture();
       final gps = TestLocation(() async => const MapLocation(10.77, 106.66));
-      final container = await login(tester, http, gps);
+      await login(tester, http, gps);
       expect(gps.calls, 0);
       await tap(tester, 'open-discovery-origin');
       expect(find.textContaining('PowerMe nhận tọa độ'), findsOneWidget);
@@ -143,28 +147,23 @@ void main() {
       await tester.ensureVisible(key('station-search-query'));
       await tester.enterText(key('station-search-query'), 'Đông Hòa');
       await tap(tester, 'submit-station-search');
-      for (final enabled in [true, false]) {
-        container
-            .read(discoveryContextProvider.notifier)
-            .includeVinFastOnly(enabled);
-        await tester.pumpAndSettle();
-        expect(
-          searches(http).last.uri.queryParameters,
-          isNot(contains('include_vinfast_only')),
-        );
-        expect(
-          searches(http).last.uri.queryParameters,
-          containsPair('latitude', '10.77'),
-        );
-        expect(
-          searches(http).last.uri.queryParameters,
-          containsPair('longitude', '106.66'),
-        );
-        expect(
-          searches(http).last.uri.queryParameters,
-          containsPair('q', 'Đông Hòa'),
-        );
-      }
+      await tester.pumpAndSettle();
+      expect(
+        searches(http).last.uri.queryParameters,
+        isNot(contains('include_vinfast_only')),
+      );
+      expect(
+        searches(http).last.uri.queryParameters,
+        containsPair('latitude', '10.77'),
+      );
+      expect(
+        searches(http).last.uri.queryParameters,
+        containsPair('longitude', '106.66'),
+      );
+      expect(
+        searches(http).last.uri.queryParameters,
+        containsPair('q', 'Đông Hòa'),
+      );
       await tap(tester, 'open-suggestions');
       await tester.ensureVisible(key('suggestion-soc'));
       await tester.enterText(key('suggestion-soc'), '25,5');
@@ -188,24 +187,19 @@ void main() {
       );
       expect(http.requests.where((r) => r.path.startsWith('places/')), isEmpty);
       expect(find.textContaining('km đường bộ'), findsNothing);
-      for (final enabled in [true, false]) {
-        container
-            .read(discoveryContextProvider.notifier)
-            .includeVinFastOnly(enabled);
-        await tester.pumpAndSettle();
-        final before = smart(http).length;
-        expect(key('suggestion-result-31'), findsNothing);
-        await tap(tester, 'submit-smart-search');
-        expect(smart(http), hasLength(before + 1));
-        expect(
-          smart(http).last.uri.queryParameters,
-          isNot(contains('include_vinfast_only')),
-        );
-        expect(
-          smart(http).last.uri.queryParameters,
-          containsPair('latitude', '10.77'),
-        );
-      }
+      await tester.pumpAndSettle();
+      final beforeUpdate = smart(http).length;
+      expect(key('suggestion-result-31'), findsOneWidget);
+      await tap(tester, 'submit-smart-search');
+      expect(smart(http), hasLength(beforeUpdate + 1));
+      expect(
+        smart(http).last.uri.queryParameters,
+        isNot(contains('include_vinfast_only')),
+      );
+      expect(
+        smart(http).last.uri.queryParameters,
+        containsPair('latitude', '10.77'),
+      );
       final before = smart(http).length;
       await tap(tester, 'clear-discovery-origin');
       expect(key('suggestion-result-31'), findsNothing);
@@ -392,72 +386,52 @@ void main() {
     );
   });
 
-  testWidgets(
-    'default vehicle and logout reset origin and the shared override',
-    (tester) async {
-      var selected = '9';
-      final http = fixture(
-        intercept: (r) async => switch (r.path) {
-          'me' => reply(
-            200,
-            account(
-              vehicles: [
-                leafVehicle(isDefault: selected == '9'),
-                leafVehicle(id: '10', isDefault: selected == '10'),
-              ],
-            ),
+  testWidgets('default vehicle and logout reset the consented origin', (
+    tester,
+  ) async {
+    var selected = '9';
+    final http = fixture(
+      intercept: (r) async => switch (r.path) {
+        'me' => reply(
+          200,
+          account(
+            vehicles: [
+              leafVehicle(isDefault: selected == '9'),
+              leafVehicle(id: '10', isDefault: selected == '10'),
+            ],
           ),
-          'vehicles/10' => reply(200, leafVehicle(id: selected = '10')),
-          _ => null,
-        },
-      );
-      final container = await login(
-        tester,
-        http,
-        TestLocation(() async => const MapLocation(10.77, 106.66)),
-      );
-      container
-          .read(discoveryContextProvider.notifier)
-          .includeVinFastOnly(
-            !container.read(discoveryContextProvider).includeVinFastOnly,
-          );
-      await tester.pumpAndSettle();
-      await tap(tester, 'open-discovery-origin');
-      await tap(tester, 'discovery-use-location');
-      expect(container.read(discoveryContextProvider).origin, isNotNull);
-      expect(
-        container.read(discoveryContextProvider).includeVinFastOnly,
-        isTrue,
-      );
-      unawaited(
-        container.read(profileControllerProvider.notifier).selectVehicle('10'),
-      );
-      await tester.pumpAndSettle();
-      expect(container.read(discoveryVehicleProvider), '10');
-      expect(container.read(discoveryContextProvider).origin, isNull);
-      expect(
-        container.read(discoveryContextProvider).includeVinFastOnly,
-        isFalse,
-      );
-      expect(
-        searches(http).last.uri.queryParameters,
-        isNot(contains('latitude')),
-      );
-      container
-          .read(discoveryContextProvider.notifier)
-          .includeVinFastOnly(
-            !container.read(discoveryContextProvider).includeVinFastOnly,
-          );
-      await tester.pumpAndSettle();
-      await tap(tester, 'open-discovery-origin');
-      await tap(tester, 'discovery-use-location');
-      container.read(authControllerProvider.notifier).signOut();
-      await tester.pumpAndSettle();
-      expect(container.read(discoveryContextProvider).origin, isNull);
-      expect(
-        container.read(discoveryContextProvider).includeVinFastOnly,
-        isFalse,
-      );
-    },
-  );
+        ),
+        'vehicles/10' => reply(200, leafVehicle(id: selected = '10')),
+        _ => null,
+      },
+    );
+    final container = await login(
+      tester,
+      http,
+      TestLocation(() async => const MapLocation(10.77, 106.66)),
+    );
+    await tester.pumpAndSettle();
+    await tap(tester, 'open-discovery-origin');
+    await tap(tester, 'discovery-use-location');
+    expect(container.read(discoveryContextProvider).origin, isNotNull);
+    unawaited(
+      container.read(profileControllerProvider.notifier).selectVehicle('10'),
+    );
+    await tester.pumpAndSettle();
+    expect(container.read(discoveryVehicleProvider), '10');
+    expect(container.read(discoveryContextProvider).origin, isNull);
+    if (key('station-search-query').evaluate().isEmpty) {
+      await tap(tester, 'toggle-station-map');
+    }
+    expect(
+      searches(http).last.uri.queryParameters,
+      isNot(contains('latitude')),
+    );
+    await tester.pumpAndSettle();
+    await tap(tester, 'open-discovery-origin');
+    await tap(tester, 'discovery-use-location');
+    container.read(authControllerProvider.notifier).signOut();
+    await tester.pumpAndSettle();
+    expect(container.read(discoveryContextProvider).origin, isNull);
+  });
 }

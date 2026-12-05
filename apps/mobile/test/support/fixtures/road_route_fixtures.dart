@@ -1,4 +1,4 @@
-import '../domain/station_route.dart';
+import 'package:driver_app/features/stations/domain/station_route.dart';
 
 const roadMapScene = RoadMapScene(
   origin: MapPoint(.16, .77),

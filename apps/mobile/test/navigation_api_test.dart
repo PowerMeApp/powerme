@@ -52,7 +52,6 @@ void main() {
           '7',
           vehicleId: '9',
           siteId: '31',
-          includeVinFastOnly: false,
           locationConsent: false,
           cancel: CancelToken(),
         ),

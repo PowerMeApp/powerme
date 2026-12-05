@@ -5,7 +5,7 @@ import 'station.dart';
 typedef ConnectorReference = ({String displayCode, int number});
 
 final _canonicalConnector = RegExp(
-  r'^(?:powerme:connector:)?([^/\\:\x00-\x1f\x7f]{1,100})/([12])$',
+  r'^(?:powerme:connector:)?([^/\\:\x00-\x1f\x7f]{1,100})/([1-8])$',
 );
 
 ConnectorReference? parseConnectorReference(String text) {
@@ -24,6 +24,7 @@ typedef ResolvedConnector = ({
   String stationName,
   StationStatus status,
   bool reportedIssue,
+  bool suspended,
   bool canRequestStart,
   StationTariff? tariff,
   ChargerModel? chargerModel,

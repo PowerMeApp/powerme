@@ -1,3 +1,7 @@
+import '../../../core/domain/history_month.dart';
+import '../../../core/widgets/history_month_selector.dart';
+import '../../../core/api/driver_api_values.dart';
+import '../../charging/domain/owned_sessions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -14,29 +18,65 @@ import '../../charging/presentation/charge_statement_card.dart';
 import '../../profile/application/profile_controller.dart';
 
 class OwnedSessionHistoryScreen extends ConsumerWidget {
-  const OwnedSessionHistoryScreen({super.key});
+  const OwnedSessionHistoryScreen({super.key, this.siteId, this.vehicleId});
+  final String? siteId, vehicleId;
   @override
-  Widget build(BuildContext context, WidgetRef ref) =>
-      _HistoryBody(key: ValueKey(ref.watch(authScopeProvider)));
+  Widget build(BuildContext context, WidgetRef ref) => _HistoryBody(
+    key: ValueKey((ref.watch(authScopeProvider), siteId, vehicleId)),
+    siteId: siteId,
+    vehicleId: vehicleId,
+  );
 }
 
 class _HistoryBody extends ConsumerStatefulWidget {
-  const _HistoryBody({super.key});
+  const _HistoryBody({super.key, this.siteId, this.vehicleId});
+  final String? siteId, vehicleId;
   @override
   ConsumerState<_HistoryBody> createState() => _HistoryBodyState();
 }
 
 class _HistoryBodyState extends ConsumerState<_HistoryBody> {
+  HistoryMonth? _month;
+  String? _siteId, _vehicleId;
+  final Map<String, String> _sites = {};
+  final Map<String, String> _vehicles = {};
   @override
   Widget build(BuildContext context) {
     final copy = AppCopy(ref.watch(profileControllerProvider).profile.language);
     final scope = ref.watch(authScopeProvider);
+    for (final vehicle
+        in ref.watch(profileControllerProvider).profile.vehicles) {
+      _vehicles[vehicle.id] = vehicle.label;
+    }
     ref.watch(chargeStopProvider);
     ref.watch(chargeStartProvider);
-    final controller = ref.watch(sessionHistoryControllerProvider);
+    final filter = OwnedSessionFilter(
+      month: _month,
+      siteId: widget.siteId ?? _siteId,
+      vehicleId: widget.vehicleId ?? _vehicleId,
+    );
+    final validScope =
+        (filter.siteId == null || isDriverApiId(filter.siteId)) &&
+        (filter.vehicleId == null || isDriverApiId(filter.vehicleId));
+    if (!validScope) {
+      return FlowPage(
+        title: copy.text('Lịch sử sạc', 'Charging history'),
+        children: [
+          Text(copy.text('Bộ lọc không hợp lệ.', 'Invalid history filter.')),
+        ],
+      );
+    }
+    final controller = ref.watch(
+      filteredSessionHistoryControllerProvider(filter),
+    );
     return VisibleRows(
       controller: controller,
       builder: (context, sessions) {
+        for (final item in sessions.items) {
+          if (item.siteId != null && item.siteName != null) {
+            _sites[item.siteId!] = item.siteName!;
+          }
+        }
         return FlowPage(
           title: copy.text('Lịch sử sạc', 'Charging history'),
           showBack: context.canPop(),
@@ -47,6 +87,74 @@ class _HistoryBodyState extends ConsumerState<_HistoryBody> {
             Text(
               copy.text('Các phiên sạc của bạn', 'Your charging sessions'),
               style: Theme.of(context).textTheme.headlineSmall,
+            ),
+            const SizedBox(height: 16),
+            ExpansionTile(
+              title: Text(copy.text('Bộ lọc', 'Filters')),
+              children: [
+                HistoryMonthSelector(
+                  value: _month,
+                  copy: copy,
+                  onChanged: (value) => setState(() => _month = value),
+                ),
+                const SizedBox(height: 12),
+                if (widget.vehicleId == null)
+                  DropdownButtonFormField<String>(
+                    key: ValueKey(('vehicle', _vehicleId)),
+                    initialValue: _vehicleId ?? '',
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: copy.text('Xe', 'Vehicle'),
+                    ),
+                    items: [
+                      DropdownMenuItem(
+                        value: '',
+                        child: Text(copy.text('Tất cả xe', 'All vehicles')),
+                      ),
+                      for (final vehicle in _vehicles.entries)
+                        DropdownMenuItem(
+                          value: vehicle.key,
+                          child: Text(vehicle.value),
+                        ),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _vehicleId = value == '' ? null : value),
+                  ),
+                if (widget.siteId == null)
+                  DropdownButtonFormField<String>(
+                    key: ValueKey(('site', _siteId)),
+                    initialValue: _siteId ?? '',
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: copy.text('Trạm', 'Site'),
+                      helperText: copy.text(
+                        'Các trạm trong lịch sử đã tải',
+                        'Sites from loaded history',
+                      ),
+                    ),
+                    items: [
+                      DropdownMenuItem(
+                        value: '',
+                        child: Text(copy.text('Tất cả trạm', 'All sites')),
+                      ),
+                      for (final site in _sites.entries)
+                        DropdownMenuItem(
+                          value: site.key,
+                          child: Text(site.value),
+                        ),
+                    ],
+                    onChanged: (value) =>
+                        setState(() => _siteId = value == '' ? null : value),
+                  ),
+                TextButton(
+                  onPressed: () => setState(() {
+                    _month = null;
+                    _siteId = null;
+                    _vehicleId = null;
+                  }),
+                  child: Text(copy.text('Xóa bộ lọc', 'Clear filters')),
+                ),
+              ],
             ),
             const SizedBox(height: 16),
             if (sessions.loaded && sessions.items.isEmpty)
@@ -60,10 +168,17 @@ class _HistoryBodyState extends ConsumerState<_HistoryBody> {
                   ),
                 ],
               ),
-            for (final item in sessions.items)
+            for (final (index, item) in sessions.items.indexed) ...[
+              if (beginsHistoryMonth(
+                sessions.items,
+                index,
+                (item) => item.startedAt,
+              ))
+                HistoryMonthHeading(at: item.startedAt, copy: copy),
               OwnedSessionCard(
                 item: item,
                 compact: true,
+                exactTime: widget.siteId != null || widget.vehicleId != null,
                 copy: copy,
                 onProgress:
                     !ref
@@ -94,6 +209,7 @@ class _HistoryBodyState extends ConsumerState<_HistoryBody> {
                 onStatement: () =>
                     _openStatement((scope: scope, id: item.id), copy),
               ),
+            ],
             if (sessions.loading)
               LinearProgressIndicator(
                 semanticsLabel: copy.text(

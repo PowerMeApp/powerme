@@ -1,5 +1,5 @@
-import '../domain/map_location.dart';
-import '../domain/station.dart';
+import 'package:driver_app/features/stations/domain/map_location.dart';
+import 'package:driver_app/features/stations/domain/station.dart';
 
 // WP3: owner-approved area; these coordinates represent simulated charge points only.
 final dongHoaStations = List<Station>.unmodifiable([

@@ -3,12 +3,12 @@ import 'dart:async';
 
 import 'package:driver_app/app/composition/vietmap_config.dart';
 import 'package:driver_app/app/powerme_app.dart';
-import 'package:driver_app/demo/charging_engine.dart';
-import 'package:driver_app/demo/charging_store.dart';
-import 'package:driver_app/demo/demo_store.dart';
+import 'demo/charging_engine.dart';
+import 'demo/charging_store.dart';
+import 'demo/demo_store.dart';
 import 'payment_engine.dart';
 import 'payment_store.dart';
-import 'package:driver_app/demo/station_actions_store.dart';
+import 'demo/station_actions_store.dart';
 import 'package:driver_app/features/auth/application/auth_controller.dart';
 import 'package:driver_app/features/charging/application/charging_controller.dart';
 import 'mock_charging_repository.dart';
@@ -17,13 +17,13 @@ import 'preview_loyalty_controller.dart';
 import 'package:driver_app/features/payments/application/payments_controller.dart';
 import 'mock_payments_repository.dart';
 import 'package:driver_app/features/profile/application/profile_controller.dart';
-import 'package:driver_app/features/profile/data/mock_profile_repository.dart';
+import 'repositories/mock_profile_repository.dart';
 import 'package:driver_app/features/stations/application/map_location_controller.dart';
 import 'package:driver_app/features/stations/application/station_actions_controller.dart';
 import 'package:driver_app/features/stations/application/stations_controller.dart';
 import 'package:driver_app/features/stations/data/device_location_repository.dart';
-import 'package:driver_app/features/stations/data/mock_station_actions_repository.dart';
-import 'package:driver_app/features/stations/data/mock_station_repository.dart';
+import 'repositories/mock_station_actions_repository.dart';
+import 'repositories/mock_station_repository.dart';
 import 'preview_support_controller.dart';
 import 'mock_support_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -123,7 +123,6 @@ class DriverAppTestHarness extends StatelessWidget {
         (ref) => MockStationRepository(
           ref.watch(_storeProvider),
           scope: ref.watch(authScopeProvider),
-          showRestricted: ref.watch(showRestrictedProvider),
         ),
       ),
       stationActionsRepositoryProvider.overrideWith(

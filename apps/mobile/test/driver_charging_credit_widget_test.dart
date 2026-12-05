@@ -71,7 +71,7 @@ void main() {
       expect(find.text('−5.000 đ'), findsOneWidget);
       expect(find.text('1.000 đ'), findsOneWidget);
       expect(find.text('−6.000 đ'), findsOneWidget);
-      await _scrollTo(tester, find.text('−123.456 đ').first);
+      await _scrollTo(tester, find.byKey(const Key('credit-transaction-21')));
       expect(find.text('−123.456 đ'), findsWidgets);
       await _tap(tester, find.text('Tải thêm'));
       await _scrollTo(tester, find.text('Chưa tải được giao dịch tín dụng.'));
@@ -156,12 +156,15 @@ void main() {
       expect(find.text('Nạp tín dụng'), findsNothing);
       expect(fixture.requests.where((r) => r.path == 'credit'), isEmpty);
       await _tap(tester, find.text('Tải thêm'));
-      await _scrollTo(tester, find.text('RFID'));
-      expect(find.text('RFID'), findsOneWidget);
+      await _scrollTo(tester, find.textContaining('RFID'));
+      expect(find.textContaining('RFID'), findsOneWidget);
       await tester.drag(find.byType(Scrollable).last, const Offset(0, 1500));
       await tester.pumpAndSettle();
       expect(find.text('Nạp tín dụng'), findsNothing);
-      expect(find.text('Xem bảng kê'), findsOneWidget);
+      expect(
+        find.byKey(const Key('open-owned-session-9223372036854775807')),
+        findsOneWidget,
+      );
       final historyScroll = tester.state<ScrollableState>(
         find.byType(Scrollable).first,
       );
@@ -169,7 +172,10 @@ void main() {
         tester.element(find.byType(MaterialApp)),
       ).read(sessionHistoryControllerProvider);
       final loadedRows = historyController.items;
-      await _tap(tester, find.text('Xem bảng kê'));
+      await _tap(
+        tester,
+        find.byKey(const Key('open-owned-session-9223372036854775807')),
+      );
       final historyOffset = historyScroll.position.pixels;
       expect(
         find.text('Bảng kê chưa có. Bạn có thể thử tải lại.'),

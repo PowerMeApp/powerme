@@ -1,7 +1,7 @@
-import '../../../demo/demo_store.dart';
-import '../../auth/domain/auth_scope.dart';
-import '../domain/driver_profile.dart';
-import '../domain/profile_repository.dart';
+import '../demo/demo_store.dart';
+import 'package:driver_app/features/auth/domain/auth_scope.dart';
+import 'package:driver_app/features/profile/domain/driver_profile.dart';
+import 'package:driver_app/features/profile/domain/profile_repository.dart';
 
 class MockProfileRepository implements ProfileRepository {
   MockProfileRepository(this._store, {AuthScope? scope})

@@ -1,5 +1,5 @@
 import 'dart:async';
-import '../features/charging/domain/charging.dart';
+import 'package:driver_app/features/charging/domain/charging.dart';
 
 enum ChargingScript {
   normal,

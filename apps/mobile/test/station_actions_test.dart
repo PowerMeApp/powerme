@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:driver_app/demo/demo_store.dart';
-import 'package:driver_app/demo/station_actions_store.dart';
+import 'support/demo/demo_store.dart';
+import 'support/demo/station_actions_store.dart';
 import 'package:driver_app/features/auth/domain/auth_scope.dart';
-import 'package:driver_app/features/stations/data/mock_station_actions_repository.dart';
+import 'support/repositories/mock_station_actions_repository.dart';
 import 'package:driver_app/features/stations/domain/station_actions.dart';
 import 'package:driver_app/features/stations/domain/station.dart';
 import 'support/mock_support_repository.dart';

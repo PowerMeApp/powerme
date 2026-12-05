@@ -1,4 +1,4 @@
-import 'package:driver_app/demo/demo_store.dart';
+import 'demo/demo_store.dart';
 import 'package:driver_app/features/profile/domain/driver_profile.dart';
 import 'package:driver_app/features/auth/domain/auth_repository.dart';
 import 'package:driver_app/features/auth/domain/auth_scope.dart';

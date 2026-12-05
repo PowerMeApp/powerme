@@ -38,14 +38,20 @@ typedef StationSearchQuery = ({
   String text,
   int page,
   SearchAvailability availability,
-  bool includeVinFastOnly,
+  StationSearchSort sort,
+  ChargingSpeed? chargingSpeed,
 });
+
+enum StationSearchSort { all, nearest, price }
+
+enum ChargingSpeed { ultraFast }
 
 const initialStationSearch = (
   text: '',
   page: 1,
   availability: SearchAvailability.all,
-  includeVinFastOnly: false,
+  sort: StationSearchSort.all,
+  chargingSpeed: null,
 );
 
 enum SmartUnavailable { noSoc, noLocation, missingVehicleSpecs }
@@ -223,7 +229,6 @@ abstract interface class StationDiscoveryRepository {
     String vehicleId,
     String stationId,
     DiscoveryOrigin origin, {
-    required bool includeVinFastOnly,
     required bool consentToVietmap,
     Future<void>? cancelled,
   });

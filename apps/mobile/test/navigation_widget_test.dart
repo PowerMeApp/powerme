@@ -151,7 +151,6 @@ class Harness {
       scope: sessionScope.scope,
       vehicleId: sessionScope.vehicleId,
       station: support.station,
-      includeVinFastOnly: false,
     );
     container.read(routerProvider).go('/navigation', extra: target);
     await tester.pumpAndSettle();
@@ -449,9 +448,7 @@ void main() {
       router.go('/navigation?x=1', extra: h.target);
       await tester.pumpAndSettle();
       expect(router.routeInformationProvider.value.uri.path, '/discover');
-      h.container
-          .read(discoveryContextProvider.notifier)
-          .includeVinFastOnly(true);
+      h.container.read(selectedDiscoveryStationProvider.notifier).clear();
       router.go('/navigation', extra: h.target);
       await tester.pumpAndSettle();
       expect(find.byType(NavigationPage), findsNothing);

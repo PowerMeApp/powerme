@@ -1,13 +1,13 @@
 import 'dart:async';
-import 'package:driver_app/demo/demo_store.dart';
-import 'package:driver_app/demo/charging_store.dart';
-import 'package:driver_app/demo/station_actions_store.dart';
+import 'demo/demo_store.dart';
+import 'demo/charging_store.dart';
+import 'demo/station_actions_store.dart';
 import 'package:driver_app/features/auth/domain/auth_scope.dart';
 import 'package:driver_app/features/stations/domain/station.dart';
 import 'package:driver_app/features/stations/domain/station_actions.dart';
 import 'package:driver_app/features/charging/domain/charging.dart';
 
-export 'package:driver_app/demo/charging_engine.dart' show aggregateVnd;
+export 'demo/charging_engine.dart' show aggregateVnd;
 
 class MockChargingRepository
     implements ChargingRepository, ChargingPreparation {
@@ -77,9 +77,7 @@ class MockChargingRepository
           h.quote.connectorId == connectorId &&
           actions.holdOwners[h.id] != scope.principalId,
     );
-    final compatible =
-        vehicles.single.connectors.contains(connector.type) &&
-        (!station.vinfastOnly || vehicles.single.isVinFast);
+    final compatible = vehicles.single.connectors.contains(connector.type);
     final available =
         connector.status == StationStatus.available &&
         connector.quality == DataQuality.observed &&

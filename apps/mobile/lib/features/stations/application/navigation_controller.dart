@@ -20,9 +20,7 @@ final navigationTargetAllowedProvider = Provider.autoDispose
             ref.watch(selectedDiscoveryStationProvider),
             target.station,
           ) &&
-          target.station.location?.valid == true &&
-          ref.watch(discoveryContextProvider).includeVinFastOnly ==
-              target.includeVinFastOnly;
+          target.station.location?.valid == true;
     });
 
 enum NavigationPhase {

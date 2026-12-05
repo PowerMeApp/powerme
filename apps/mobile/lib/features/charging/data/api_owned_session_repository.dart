@@ -15,12 +15,13 @@ class ApiOwnedSessionRepository implements OwnedSessionRepository {
   ChargeSessionRead<OwnedSessionPage> list(
     AuthScope scope, {
     required OwnedSessionView view,
+    OwnedSessionFilter filter = const OwnedSessionFilter(),
     int page = 1,
     int pageSize = 20,
   }) {
     final cancel = CancelToken();
     return (
-      result: _list(scope, view, page, pageSize, cancel),
+      result: _list(scope, view, page, pageSize, cancel, filter),
       cancel: cancel.cancel,
     );
   }
@@ -31,7 +32,17 @@ class ApiOwnedSessionRepository implements OwnedSessionRepository {
     int page,
     int pageSize,
     CancelToken cancel,
+    OwnedSessionFilter filter,
   ) async {
+    if ((filter.siteId != null && !isDriverApiId(filter.siteId)) ||
+        (filter.vehicleId != null && !isDriverApiId(filter.vehicleId)) ||
+        (filter.month != null &&
+            (filter.month!.month < 1 ||
+                filter.month!.month > 12 ||
+                filter.month!.year < 1 ||
+                filter.month!.year > 9998))) {
+      throw _invalid;
+    }
     if (page < 1 || page > 100000 || pageSize < 1 || pageSize > 100) {
       throw _invalid;
     }
@@ -42,6 +53,10 @@ class ApiOwnedSessionRepository implements OwnedSessionRepository {
         page: page,
         pageSize: pageSize,
         cancel: cancel,
+        from: filter.month?.from,
+        to: filter.month?.to,
+        siteId: filter.siteId,
+        vehicleId: filter.vehicleId,
       );
       return decodeOwnedSessionPage(
         json,

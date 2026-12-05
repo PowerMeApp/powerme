@@ -46,6 +46,7 @@ class ApiConnectorLookupRepository implements ConnectorLookupRepository {
           rawStatus is! String ||
           (issue != null && issue is! bool) ||
           (blocked != null && blocked is! bool) ||
+          (json['suspended'] != null && json['suspended'] is! bool) ||
           (json['display_code'] != null &&
               json['display_code'] != code.displayCode) ||
           json['connector_no'] != code.number) {
@@ -72,12 +73,14 @@ class ApiConnectorLookupRepository implements ConnectorLookupRepository {
         stationName: name,
         status: status,
         reportedIssue: issue == true,
+        suspended: json['suspended'] == true,
         tariff: driverTariff(json['tariff']),
         chargerModel: decodeChargerModel(json['charger_model']),
         vehicleFit: decodeVehicleFit(json['vehicle_fit']),
         canRequestStart:
             online &&
             blocked != true &&
+            json['suspended'] != true &&
             (rawStatus == 'Available' || rawStatus == 'Preparing'),
       );
     } finally {

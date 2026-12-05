@@ -8,11 +8,10 @@ class Vehicle {
     this.batteryCapacityKwh,
     this.ratedRangeKm,
     this.maxDcKw,
+    this.maxAcKw,
     this.imageUrl,
     this.imageCredit,
-    bool? isVinFast,
-  }) : connectors = List.unmodifiable(connectors),
-       isVinFast = isVinFast ?? brand.trim().toLowerCase() == 'vinfast';
+  }) : connectors = List.unmodifiable(connectors);
   final String id;
   final String brand;
   final String model;
@@ -21,9 +20,9 @@ class Vehicle {
   final num? batteryCapacityKwh;
   final int? ratedRangeKm;
   final num? maxDcKw;
+  final num? maxAcKw;
   final String? imageUrl;
   final String? imageCredit;
-  final bool isVinFast;
   String get label => '$brand $model';
 }
 
@@ -36,6 +35,7 @@ class VehicleModel {
     this.batteryCapacityKwh,
     this.ratedRangeKm,
     this.maxDcKw,
+    this.maxAcKw,
     this.imageUrl,
     this.imageCredit,
   });
@@ -47,6 +47,7 @@ class VehicleModel {
   final num? batteryCapacityKwh;
   final int? ratedRangeKm;
   final num? maxDcKw;
+  final num? maxAcKw;
   final String? imageUrl;
   final String? imageCredit;
 

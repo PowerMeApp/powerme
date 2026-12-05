@@ -8,6 +8,8 @@ import '../../../core/l10n/app_copy.dart';
 import '../../../core/theme/powerme_theme.dart';
 import '../../../core/widgets/flow_page.dart';
 import '../../profile/application/profile_controller.dart';
+import '../../reservations/application/reservation_controller.dart';
+import '../../reservations/domain/reservation.dart';
 import '../../stations/application/connector_lookup_controller.dart';
 import '../../support/application/connector_fault_report_controller.dart';
 import '../../stations/application/station_discovery_controller.dart';
@@ -23,7 +25,8 @@ import 'charge_start_panel.dart';
 import 'charging_screens.dart';
 
 class QrConnectScreen extends ConsumerStatefulWidget {
-  const QrConnectScreen({super.key, this.apiMode = false});
+  const QrConnectScreen({super.key, this.apiMode = false, this.reservation});
+  final Reservation? reservation;
 
   final bool apiMode;
 
@@ -44,6 +47,7 @@ class _QrConnectScreenState extends ConsumerState<QrConnectScreen>
   int _navigationGeneration = 0;
   StartRequest? _pendingAutoNavigation;
   ChargeStartController? _startController;
+  ReservationQrGuard? _bookingGuard;
 
   @override
   void initState() {
@@ -54,6 +58,16 @@ class _QrConnectScreenState extends ConsumerState<QrConnectScreen>
         WidgetsBinding.instance.lifecycleState == null ||
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     if (widget.apiMode) {
+      _bookingGuard = ref.read(reservationQrGuardProvider.notifier);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final booking = widget.reservation;
+        if (booking == null) {
+          _bookingGuard?.clear();
+        } else {
+          _bookingGuard?.select(booking);
+        }
+      });
       _startController = ref.read(chargeStartProvider.notifier);
       ref.listenManual(chargeStartProvider, (previous, next) {
         if (next == null) {
@@ -130,6 +144,9 @@ class _QrConnectScreenState extends ConsumerState<QrConnectScreen>
 
   @override
   void dispose() {
+    final booking = widget.reservation;
+    final guard = _bookingGuard;
+    if (booking != null) Future.microtask(() => guard?.leave(booking));
     _startController?.pauseStatusReads();
     WidgetsBinding.instance.removeObserver(this);
     _router?.routerDelegate.removeListener(_routeChanged);
@@ -201,6 +218,54 @@ class _QrConnectScreenState extends ConsumerState<QrConnectScreen>
   Widget _buildScan(BuildContext context) {
     final profile = ref.watch(profileControllerProvider).profile;
     final copy = AppCopy(profile.language);
+    final booking = widget.apiMode
+        ? ref.watch(reservationQrGuardProvider)
+        : null;
+    if (booking != null &&
+        ref.watch(chargeStartProvider) == null &&
+        (booking.vehicleId != ref.watch(discoveryVehicleProvider) ||
+            ref.watch(connectorLookupProvider).failure != null)) {
+      return FlowPage(
+        title: copy.scanQr,
+        backLocation: '/bookings/${booking.number}',
+        backTooltip: copy.back,
+        children: [
+          Text(
+            copy.text(
+              'Lượt này yêu cầu đúng xe và súng đã đặt. Chọn xe đã đặt trong Tài khoản và quét đúng QR trên súng.',
+              'This booking requires its original vehicle and connector. Select the booked vehicle in Account and scan that connector’s QR.',
+            ),
+          ),
+          OutlinedButton(
+            onPressed: () {
+              ref.read(connectorLookupProvider.notifier).clear();
+            },
+            child: Text(
+              copy.text(
+                'Quét lại đúng súng',
+                'Scan the booked connector again',
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: () => context.go('/bookings/${booking.number}'),
+            child: Text(copy.text('Về lượt đặt', 'Back to booking')),
+          ),
+          TextButton(
+            onPressed: () {
+              _bookingGuard?.clear();
+              context.go('/discover');
+            },
+            child: Text(
+              copy.text(
+                'Kết thúc bước quét cho lượt đặt',
+                'Leave booking QR flow',
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     final selection = widget.apiMode
         ? ref.watch(discoverySessionProvider)
         : null;

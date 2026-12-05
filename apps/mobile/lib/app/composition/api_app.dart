@@ -27,6 +27,8 @@ import '../../features/profile/application/profile_controller.dart';
 import '../../features/profile/data/api_profile_repository.dart';
 import '../../features/profile/application/account_closure_controller.dart';
 import '../../features/profile/data/api_account_closure_repository.dart';
+import '../../features/reservations/application/reservation_controller.dart';
+import '../../features/reservations/data/api_reservation_repository.dart';
 import '../../features/stations/application/connector_lookup_controller.dart';
 import '../../features/stations/application/map_location_controller.dart';
 import '../../features/stations/application/station_discovery_controller.dart';
@@ -87,6 +89,9 @@ class ApiApp extends StatelessWidget {
       ),
       accountClosureRepositoryProvider.overrideWith(
         (ref) => ApiAccountClosureRepository(ref.watch(_apiSessionProvider)),
+      ),
+      reservationRepositoryProvider.overrideWith(
+        (ref) => ApiReservationRepository(ref.watch(_apiSessionProvider)),
       ),
       chargingCreditRepositoryProvider.overrideWith(
         (ref) => ApiChargingCreditRepository(ref.watch(_apiSessionProvider)),

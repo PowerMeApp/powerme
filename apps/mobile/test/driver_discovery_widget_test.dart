@@ -42,6 +42,19 @@ Future<void> _login(
   );
   await tester.pumpAndSettle();
   await enterAccount(tester);
+  // Existing form/detail cases exercise the explicit list mode.
+  if (find.byKey(const Key('station-fullscreen-map')).evaluate().isNotEmpty) {
+    await tester.tap(
+      find.byKey(const Key('toggle-station-map')),
+      warnIfMissed: false,
+    );
+    await tester.pumpAndSettle();
+    if (find.byKey(const Key('station-fullscreen-map')).evaluate().isNotEmpty) {
+      final button = find.byKey(const Key('toggle-station-map'));
+      await tester.tapAt(tester.getTopLeft(button) + const Offset(20, 20));
+    }
+    await tester.pumpAndSettle();
+  }
 }
 
 Finder _key(String value) => find.byKey(Key(value));
@@ -52,6 +65,11 @@ Future<void> _tap(
   bool settle = true,
 }) async {
   await tester.pump();
+  if (finder.evaluate().isEmpty &&
+      find.byKey(const Key('station-fullscreen-map')).evaluate().isNotEmpty) {
+    await tester.tap(find.byKey(const Key('toggle-station-map')));
+    await tester.pumpAndSettle();
+  }
   if (finder.hitTestable().evaluate().isEmpty) {
     final scrollable = find
         .byWidgetPredicate(
@@ -365,7 +383,7 @@ void main() {
       for (final id in ['32', '33']) {
         router.go('/discover');
         await tester.pumpAndSettle();
-        if (_key('station-map-results').evaluate().isNotEmpty) {
+        if (_key('station-fullscreen-map').evaluate().isNotEmpty) {
           await _tap(tester, _key('toggle-station-map'));
         }
         await _tap(tester, _key('station-result-$id'));
@@ -408,22 +426,15 @@ void main() {
       final toggle = _key('toggle-station-map');
       expect(tester.getCenter(suggestions).dy, tester.getCenter(toggle).dy);
       expect(tester.getSize(toggle).height, greaterThanOrEqualTo(48));
-      expect(find.text('Xem danh sách'), findsOneWidget);
-      expect(tester.getSize(map).height, lessThan(120));
-      expect(
-        tester.getTopLeft(map).dy,
-        greaterThan(tester.getTopLeft(filters).dy),
-      );
-      final initialMap = tester.widget<VietmapSurface>(map);
-      expect(initialMap.origin, isNull);
-      expect(initialMap.stations, isEmpty);
+      expect(find.text('Xem bản đồ'), findsOneWidget);
+      expect(map, findsNothing);
       expect(
         _requests(fixture, 'stations').single.uri.queryParameters,
         isNot(contains('latitude')),
       );
       await _text(tester, 'station-search-query', 'Vietmap');
       await _tap(tester, _key('submit-station-search'));
-      expect(tester.widget<VietmapSurface>(map).stations.single.id, '31');
+      expect(_key('station-result-31'), findsOneWidget);
       await _tap(tester, filters);
       await _tap(tester, _key('discovery-use-location'));
       await tester.scrollUntilVisible(
@@ -504,10 +515,11 @@ void main() {
       await _tap(tester, find.text('Điểm đi'));
       origin = const MapLocation(10.78, 106.66);
       await _tap(tester, _key('discovery-use-location'));
+      await tester.pumpAndSettle();
+      expect(frame, findsNothing);
       final scrollable = find.byType(Scrollable).first;
       tester.state<ScrollableState>(scrollable).position.jumpTo(0);
       await tester.pumpAndSettle();
-      expect(frame, findsNothing);
       final requestRoute = _key('request-station-route');
       await tester.scrollUntilVisible(
         requestRoute,
@@ -555,7 +567,9 @@ void main() {
     );
     expect(search.last.uri.queryParameters, containsPair('q', 'Đông Hòa'));
     expect(search.last.uri.queryParameters, containsPair('page', '2'));
-    expect(_key('station-map-results'), findsOneWidget);
+    await _tap(tester, _key('toggle-station-map'));
+    expect(_key('station-fullscreen-map'), findsOneWidget);
+    expect(_key('station-map-results'), findsNothing);
     await _tap(tester, _key('toggle-station-map'));
     expect(find.text('Xem bản đồ'), findsOneWidget);
     expect(_key('station-map-results'), findsNothing);
@@ -588,7 +602,6 @@ void main() {
         },
       );
       await _login(tester, fixture, size: const Size(320, 740), scale: 2);
-      await _tap(tester, _key('toggle-station-map'));
       await tester.scrollUntilVisible(
         _key('station-result-31').hitTestable(),
         220,
@@ -643,7 +656,7 @@ void main() {
       _requests(fixture, 'stations').single.uri.queryParameters['vehicle_id'],
       '9',
     );
-    expect(find.textContaining('Không tìm thấy trạm'), findsOneWidget);
+    expect(find.text('Không có trạm phù hợp.'), findsOneWidget);
     expect(
       fixture.requests.any((r) => r.path.startsWith('connectors/')),
       false,
@@ -740,12 +753,12 @@ void main() {
       expect(_requests(fixture, 'stations/31/route'), isEmpty);
       await _tap(tester, _key('station-result-31'));
       await tester.scrollUntilVisible(
-        find.text('Trụ TRU-12 · Cổng 1'),
+        find.text('Trụ TRU-12 · Súng A'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Trụ TRU-11 · Cổng 1'), findsOneWidget);
-      expect(find.text('Trụ TRU-12 · Cổng 1'), findsOneWidget);
+      expect(find.text('Trụ TRU-11 · Súng A'), findsOneWidget);
+      expect(find.text('Trụ TRU-12 · Súng A'), findsOneWidget);
       expect(find.textContaining('Dữ liệu có thể đã cũ'), findsOneWidget);
       expect(_requests(fixture, 'stations/31/route'), isEmpty);
       expect(_key('open-station-maps'), findsOneWidget);
@@ -802,6 +815,9 @@ void main() {
         scale: 2,
       );
       await _tap(tester, _key('nav-discovery'));
+      if (_key('station-fullscreen-map').evaluate().isNotEmpty) {
+        await _tap(tester, _key('toggle-station-map'));
+      }
       final action = _key('station-road-31');
       await tester.scrollUntilVisible(
         action,
@@ -1132,7 +1148,7 @@ void main() {
       expect(find.text('4,2 km đường bộ · 12 phút ước tính'), findsOneWidget);
       expect(find.text('650 m ùn tắc nặng trở lên'), findsOneWidget);
       await _tap(tester, find.text('Chi tiết ước tính'));
-      expect(find.textContaining('Trụ TRU-12 · Cổng 1'), findsOneWidget);
+      expect(find.textContaining('Trụ TRU-12 · Súng A'), findsOneWidget);
       expect(find.text('24.5 phút'), findsNothing);
       expect(find.text('Chờ lúc đến: Khoảng 0 phút'), findsOneWidget);
       await _tap(tester, find.text('Chờ lúc đến: Khoảng 0 phút'));
@@ -1216,6 +1232,9 @@ void main() {
       Navigator.of(tester.element(_key('discovery-use-location'))).pop();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
+      if (_key('station-fullscreen-map').evaluate().isNotEmpty) {
+        await _tap(tester, _key('toggle-station-map'));
+      }
       await tester.scrollUntilVisible(
         _key('station-search-query'),
         -200,

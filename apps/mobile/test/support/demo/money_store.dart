@@ -1,5 +1,5 @@
-import '../features/payments/domain/payments.dart';
-import '../features/loyalty/domain/loyalty.dart';
+import 'package:driver_app/features/payments/domain/payments.dart';
+import 'package:driver_app/features/loyalty/domain/loyalty.dart';
 
 typedef MoneyEntry = CreditEntry;
 

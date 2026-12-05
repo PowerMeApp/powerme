@@ -22,8 +22,8 @@ String connectorPower(StationConnector connector, AppCopy copy) {
 
 String connectorLabel(StationConnector connector, AppCopy copy) {
   final number = copy.text(
-    'Cổng ${connector.number}',
-    'Connector ${connector.number}',
+    'Súng ${gunLetter(connector.number)}',
+    'Gun ${gunLetter(connector.number)}',
   );
   final point = connector.displayCode ?? connector.chargePointId;
   return point == null
@@ -32,7 +32,9 @@ String connectorLabel(StationConnector connector, AppCopy copy) {
 }
 
 String connectorStatus(StationConnector connector, AppCopy copy) {
-  final status = statusLabel(connector.status, copy);
+  final status = connector.suspended
+      ? copy.text('Tạm ngừng', 'Suspended')
+      : statusLabel(connector.status, copy);
   final quality = switch (connector.quality) {
     DataQuality.observed => null,
     DataQuality.stale => copy.text('Dữ liệu có thể đã cũ', 'Data may be stale'),
@@ -49,3 +51,6 @@ String arrivalBatteryLabel(double? soc, AppCopy copy) {
   final value = ((soc * 10).floor() / 10).toStringAsFixed(1);
   return copy.text('Khoảng ${value.replaceAll('.', ',')}%', 'Approx. $value%');
 }
+
+String gunLetter(int number) =>
+    number >= 1 && number <= 8 ? String.fromCharCode(64 + number) : '$number';

@@ -262,7 +262,7 @@ void main() {
       );
       await _submitConnector(tester, ' PM T96.1/2 ');
       expect(find.text('Trạm PowerMe T96'), findsOneWidget);
-      expect(find.text('Trụ PM T96.1 · Cổng 2'), findsOneWidget);
+      expect(find.text('Trụ PM T96.1 · Súng B'), findsOneWidget);
       expect(find.text('Trống'), findsOneWidget);
       expect(find.text('Cổng đã được báo lỗi'), findsOneWidget);
       expect(router.routeInformationProvider.value.uri.path, '/scan');
@@ -471,7 +471,6 @@ Map<String, Object?> _connector({
   'status': 'Available',
   'serial_number': 'fixture-serial',
   'lifecycle': 'in_service',
-  'vinfast_only': false,
   'reported_issue': true,
 };
 

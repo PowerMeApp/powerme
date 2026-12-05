@@ -1,7 +1,7 @@
-import '../features/stations/data/dong_hoa_station_fixtures.dart';
-import '../features/profile/domain/driver_profile.dart';
-import '../features/auth/domain/auth_scope.dart';
-import '../features/stations/domain/station.dart';
+import '../fixtures/dong_hoa_station_fixtures.dart';
+import 'package:driver_app/features/profile/domain/driver_profile.dart';
+import 'package:driver_app/features/auth/domain/auth_scope.dart';
+import 'package:driver_app/features/stations/domain/station.dart';
 import 'money_store.dart';
 
 class DemoStore {
@@ -105,7 +105,6 @@ class DemoStore {
     Station(
       id: 'station-powerme-landmark',
       name: 'PowerMe Landmark 81',
-      vinfastOnly: true,
       address: '208 Nguyễn Hữu Cảnh, Bình Thạnh, TP. Hồ Chí Minh',
       status: StationStatus.available,
       quality: DataQuality.observed,

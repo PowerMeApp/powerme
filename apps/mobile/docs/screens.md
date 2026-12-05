@@ -568,3 +568,141 @@ User UI override, Views 6/7 → FR-04/05, UC-CHG-03/04, BR-P18/19/45, NFR-US-01 
 ## History footer action spacing — 02/12/2026
 
 View 8 → FR-08, UC-PAY-02, NFR-US-01 → PKG-3 History presentation, existing CD-1/SD-1a/b dependencies. Add 12dp after conditional Load more and error-state Retry so their outlines do not touch the following action. Existing button targets, AppPage bottom padding, nav SafeArea, paging/API/navigation behavior remain unchanged. Local checks: existing t146_session_widget_test.dart passed 11/11 (including history error/retry and narrow VI/EN cases); flutter analyze --no-pub on the changed screen found no issues. Scoped format and git diff --check passed. Existing WIP and original doc text preserved. No tests added/changed, capture, full suite or app build.
+
+
+## T238 mobile booking and fullscreen Discover — 04/12/2026
+
+Authorized mobile implementation on `wp3/t238-booking-mobile`, base `fbba6c7`.
+View 4/booking confirmation/active/list/detail/cancel → FR-03/04, UC-CHG-01/02,
+BR-P24..31 and the current ETA/PIN Driver API override → PKG-3 Stations,
+Reservations, Charging and Profile. CD-1/SD-1a/b retain their existing charging
+intent flow; the booking extension uses pure Dart domain/interface, API adapter,
+Riverpod application state, and private go_router pages. Five actual tabs and
+central Sạc QR remain unchanged. No dependencies, migrations or monetary policy
+changes. Backend/API docs are owned and verified by the separate backend worker.
+
+`ReservationRepository.preview/create/list/detail/cancel/collection` uses
+DriverApiSession authentication and cancellable reads. POST retries only the
+explicit 401 unauthorized response that proves authentication rejected before
+the handler, once after shared refresh; timeout, malformed response and generic
+5xx never replay. Create 201/202 preserve one-time leading-zero PIN in memory,
+keyed by auth scope and booking number, independently of default vehicle.
+Unknown writes reconcile GET; definitive route ETA failure can retry preview.
+Terminal state/logout removes the PIN; reads cannot recover it. No PIN reissue
+or insecure persistence. Target scope/current selected vehicle/consented origin
+are checked before preview/create. Cancel 202 is an action summary, followed by
+GET. Pending/unknown/accepted wait; definitive rejected/offline permits a fresh
+request. A definitive pre-handler failure retains its error without locking the
+cancel action. No frontend fee, release or penalty arithmetic.
+
+Visibility uses ModalRoute.isCurrentOf plus foreground lifecycle; timers stop
+when hidden/terminal. Resume restores GET. Detail/children are separate owned
+providers and cannot replace the global active booking with historical detail.
+List filters status/site/vehicle/ICT date range and appends server pages. Detail
+sections query actual reservation collections with type/status/date/page filters;
+driver actions are never queried. Session statement FK metadata is retained.
+Server-confirmed hold/fee changes invalidate the existing credit read.
+
+`fulfilled` is **arrival confirmed at HMI**, not charging started. QR remains the
+existing four-mode flow, with explicit booked vehicle and connector checks for
+the booking QR journey; mismatches render recovery instructions. That guard clears
+on route exit and normal QR entry, preserving later ordinary charging. Server
+same-owner/vehicle/connector and three-minute arrival linkage stays authoritative.
+The SRS BR-P29 any-port/RFID fulfillment gap is not claimed implemented.
+
+Discover map mode fills its content and has no vertical station list underneath.
+The explicit list mode preserves existing form/error/route behavior. Nearest and
+Price are exclusive server sorts; Ultra-fast is independent (`charging_speed=
+ultra_fast`, omit for All). Price is current server VND/kWh, not trip cost or a
+local sort. Map marker kW derives only from a known compatible physical gun cap,
+bounded by a known CP cap; unknown gun power is not inferred from CP aggregate.
+Selected-card distance is road data only. GPS marker/recenter reads the local
+location adapter without changing the consented API search origin or routing on
+every fix. Picked addresses are not drawn as the user's own GPS. Explicit filter
+changes clear stale selected station; vehicle changes reset it by existing scope.
+Nearest road consent is remembered for the exact accepted origin in this screen;
+a changed origin needs the disclosure again.
+
+Stitch PRIVATE project `17671382814061948817`, generation session
+`8207415444412343961`: map `54e4e71462804c5eb12694fff16cecef`, confirmation
+`2a1ec464445d40f9983c969fb8e251e2`, active `d71741a89e2e4a458660f2e4a9ac77f9`,
+list `da518d3cbcab4c2091fbfb6b9cab5f01`, detail `560a52701a9744ce90128d74b8553739`,
+cancel `a4a046ffcc064a898f1b8774f7e35455`. Actual downloaded map and cancel image
+resources were inspected, not just generation text. No local Stitch export was
+claimed. Appllama adaptation keeps real brand assets, SDK font fallback, exact
+black/graphite/teal/gold palette, 20dp gutters, 12dp cards and 48dp actions.
+Reference appointment/refund/keep-app-open copy was discarded for current terms.
+
+Research: reuse previously documented T238 SteVe and MicroOcpp source/test
+comparison (docs/tasks/t238-booking-management.md, pinned commits/licenses).
+Official Flutter ExpansionTile source/tests were read from installed SDK at
+`E:/MobileDev/Flutter/packages/flutter/{lib/src/material/expansion_tile.dart,
+test/material/expansion_tile_test.dart}` after GitHub browsing returned access
+errors. Source URL: https://github.com/flutter/flutter/blob/c9a6c484230f8b5e408ec57be1ef71dee1e77020/packages/flutter/lib/src/material/expansion_tile.dart
+and corresponding `packages/flutter/test/material/expansion_tile_test.dart`;
+BSD-3-Clause. Built-in disclosure offers maintained semantics/lifecycle/minimum
+targets with no new dependency; custom disclosure requires manual focus/semantics
+and was not adopted. No external source copied or executed.
+
+Verification evidence and practical limits: see ../README.md T238. Runtime
+legacy booking mocks/comments remain untouched pending a real isolated backend
+mobile smoke; fixture success alone is insufficient to authorize claiming that
+integration complete. The production routes use ApiReservationRepository only.
+
+
+## T230 — owned history and statements — 04/12/2026
+
+Views 4–9/vehicle detail → FR-02/03/04/05/07/08/17, UC-ACC-03, UC-CHG-01/02/03/04, UC-PAY-02, BR-P18/34/45, NFR-SEC-01/US-01/02 → existing PKG-3 Profile/Stations/Charging/History/Payments and CD-1/SD-1a/b.
+Real statement details and measured sample chart extend the existing API path; exact debit stays authoritative. Owned history adds server month/site/vehicle filters with append and scoped detail entry points. Lists use ICT month headers and compact rows; details keep full timestamps. Credit type/month filters cover loaded rows only; server filtering remains pending. Suspended connectors, QR 1–8/A–H and separate AC metadata consume server truth. Obsolete VinFast-only policy removed; brand/model data retained; mock repositories and datasets are test-only.
+
+Verification uses local fixtures and offscreen rendering; native and staging smoke tests remain pending. PR376 backend deployment remains unverified. Contracts, source research, approved Stitch/user screenshot adaptation, and limitations: [T230 architecture record](architecture.md#t230--statements-owned-history-and-connector-compatibility--04122026).
+
+
+### T230 verification — 04/12/2026
+
+The complete ordinary mobile test suite passed **761/761** cases after
+moving the ten mock/demo/dataset files into test support. The run used
+`flutter test --no-pub --concurrency=1` without custom Dart defines, native
+integration tests or live API access. The targeted cleanup confirmation passed
+**96/96** cases. Earlier overlapping focused confirmations passed **66/66** and
+**53/53** cases; these are not additional unique-case totals.
+
+`dart analyze lib test integration_test` passed without issues. Full analysis
+reported 21 existing issues in `tool/prototype/prototype_adapter.dart` (one
+warning and 20 infos), with no new compile errors. Scoped formatting and
+`git diff --check` passed.
+
+Offscreen rendering produced 24 frames covering Vietnamese and English at
+390px/100% and 320px/200%, including ledger receipts with a bottom inset. Visual
+review accepted the month/year controls, row spacing, trailing amounts,
+localized meter readings and receipt layout. Tariff structure is covered by
+tests; visual review covered portions of the segments and totals, not the
+complete expanded tariff section.
+
+Run checks from `apps/mobile` with the existing resolved dependencies:
+
+```sh
+flutter test --no-pub --concurrency=1
+dart analyze lib test integration_test
+git diff --check
+```
+
+For optional font-backed render captures, set `POWERME_PREVIEW_FONTS` to the
+Flutter SDK Material font directory and `T230_CAPTURE` to an external output
+directory using `--dart-define`. Ordinary tests use the default test font and
+do not require either define.
+
+Manual `adjustment_reason=manual` maps to “Điều chỉnh từ CSKH” / “Customer support
+adjustment” in the list and receipt. Unknown reasons remain generic. Real-adapter
+VI/EN tests cover this distinction, negative-refund explanation and captured-owner
+guards for stale callbacks and open receipts.
+
+Driver credit server type/date filters, T235 PR376 deployment verification and
+a real isolated backend smoke remain pending. Native/device, TalkBack and iOS
+behavior have not been verified. Mock repositories and datasets are confined to test support and are not
+production API fallbacks.
+
+Legacy financial and discovery scenarios are test fixtures only.
+Demo stores, mock repositories and station/route datasets are located
+in `test/support/demo`, `test/support/repositories` and `test/support/fixtures`.
+Production imports contain no dependency on these fixtures.

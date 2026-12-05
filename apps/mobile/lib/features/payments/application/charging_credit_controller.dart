@@ -1,3 +1,4 @@
+import '../../../core/domain/history_month.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/application/load_more_controller.dart';
 
@@ -81,3 +82,18 @@ final creditTransactionsControllerProvider =
       ref.onDispose(controller.dispose);
       return controller;
     });
+
+final creditHistoryMonthProvider =
+    NotifierProvider.autoDispose<CreditHistoryMonthController, HistoryMonth?>(
+      CreditHistoryMonthController.new,
+    );
+
+class CreditHistoryMonthController extends Notifier<HistoryMonth?> {
+  @override
+  HistoryMonth? build() {
+    ref.watch(authScopeProvider);
+    return null;
+  }
+
+  void select(HistoryMonth? value) => state = value;
+}

@@ -29,7 +29,6 @@ class ApiNavigationRepository implements NavigationRepository {
         target.scope.principalId,
         vehicleId: target.vehicleId,
         siteId: target.station.id,
-        includeVinFastOnly: target.includeVinFastOnly,
         locationConsent: locationConsent,
         cancel: cancel,
       );

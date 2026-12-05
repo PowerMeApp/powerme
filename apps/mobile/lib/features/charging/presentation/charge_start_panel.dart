@@ -43,7 +43,9 @@ class ChargeConnectorPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final selected = vehicle;
-    final status = connector.status == StationStatus.available
+    final status = connector.suspended
+        ? copy.text('Tạm ngừng', 'Suspended')
+        : connector.status == StationStatus.available
         ? copy.text('Trống', 'Available')
         : connector.canRequestStart
         ? copy.text('Đang chuẩn bị sạc', 'Preparing')
@@ -117,7 +119,9 @@ class ChargeConnectorPanel extends StatelessWidget {
           failed: refreshFailed,
           onRefresh: onRecheck,
         ),
-        if (selected != null && connector.canRequestStart)
+        if (selected != null &&
+            connector.canRequestStart &&
+            !connector.suspended)
           _ChargeStartForm(
             key: ValueKey((selection, connector.id)),
             copy: copy,

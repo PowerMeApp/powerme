@@ -51,6 +51,7 @@ void main() {
       },
     );
     final camera = await journey.login(tester, http);
+    await journey.tap(tester, find.byKey(const Key('toggle-station-map')));
     await journey.tap(tester, find.byKey(const Key('station-result-31')));
     await journey.reveal(tester, find.text('CHAdeMO · 30.5 kW'));
     expect(find.text('CHAdeMO · 30.5 kW'), findsOneWidget);

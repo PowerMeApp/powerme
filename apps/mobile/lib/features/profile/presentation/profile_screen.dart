@@ -45,6 +45,13 @@ class ProfileScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 20),
           _AccountIdentity(profile: profile),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            key: const Key('open-my-bookings'),
+            onPressed: () => context.push('/bookings'),
+            icon: const Icon(Icons.event_available_outlined),
+            label: Text(copy.text('Lượt đặt của tôi', 'My bookings')),
+          ),
           const SizedBox(height: 16),
           LayoutBuilder(
             builder: (context, box) {

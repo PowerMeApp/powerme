@@ -240,15 +240,25 @@ void main() {
       final pagesBefore = fixture.requests
           .where((r) => r.path == 'credit/transactions')
           .length;
-      final buttons = find.byKey(const Key('open-top-up-${api.topUpId}'));
-      await tester.ensureVisible(buttons.last);
+      final buttons = find.byKey(
+        Key(
+          'credit-transaction-${ledger.items.where((entry) => entry.topUpId != null).last.transactionId}',
+        ),
+      );
+      await phase.visible(
+        tester,
+        'credit-transaction-${ledger.items.where((entry) => entry.topUpId != null).last.transactionId}',
+      );
+      await tester.ensureVisible(buttons);
       await tester.pumpAndSettle();
       final position = tester
           .state<ScrollableState>(find.byType(Scrollable).first)
           .position;
       final offset = position.pixels;
       expect(offset, greaterThan(0));
-      await tester.tap(buttons.last);
+      await tester.tap(buttons);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Xem chi tiết nạp'));
       await tester.pumpAndSettle();
       expect(find.byType(TopUpDetailScreen), findsOneWidget);
       expect(find.text('Đã ghi nhận tín dụng'), findsOneWidget);

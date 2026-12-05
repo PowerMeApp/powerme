@@ -20,6 +20,7 @@ import 'inline_station_road.dart';
 import 'road_format.dart';
 import 'station_copy.dart';
 import 'station_maps_button.dart';
+import '../../reservations/presentation/reservation_screens.dart';
 import '../application/navigation_controller.dart';
 import '../domain/station_navigation.dart';
 
@@ -77,19 +78,22 @@ class ApiStationDetailScreen extends ConsumerWidget {
                     Text(selected.operatorName),
                   ],
                 ),
-                if (selected.vinfastOnly) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    copy.text(
-                      'Trạm chỉ dành cho VinFast',
-                      'VinFast-only station',
-                    ),
-                  ),
-                ],
               ],
             ),
           ),
           const SizedBox(height: 16),
+          OutlinedButton.icon(
+            onPressed: () => context.push(
+              '/history?site_id=${Uri.encodeQueryComponent(selected.id)}',
+            ),
+            icon: const Icon(Icons.history),
+            label: Text(
+              copy.text(
+                'Lịch sử sạc của tôi tại trạm',
+                'My charging history here',
+              ),
+            ),
+          ),
           _StationTariff(id: id, copy: copy),
           const SizedBox(height: 16),
           OutlinedButton.icon(
@@ -119,9 +123,6 @@ class ApiStationDetailScreen extends ConsumerWidget {
                       scope: session.scope,
                       vehicleId: vehicle,
                       station: selected,
-                      includeVinFastOnly: ref
-                          .read(discoveryContextProvider)
-                          .includeVinFastOnly,
                     ),
                   ),
                   icon: const Icon(Icons.navigation_outlined),
@@ -167,7 +168,9 @@ class ApiStationDetailScreen extends ConsumerWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     StatusBadge(
-                      statusLabel(connector.status, copy),
+                      connector.suspended
+                          ? copy.text('Tạm ngừng', 'Suspended')
+                          : statusLabel(connector.status, copy),
                       color: discoveryStatusColor(connector),
                     ),
                     Text(
@@ -204,6 +207,16 @@ class ApiStationDetailScreen extends ConsumerWidget {
                   ),
                 if (reported.contains(connector.id))
                   Text(copy.text('Cổng đã được báo lỗi', 'Reported issue')),
+                if (connector.id != null &&
+                    connector.availableNow == true &&
+                    !connector.suspended &&
+                    !reported.contains(connector.id))
+                  BookConnectorButton(
+                    stationId: selected.id,
+                    connectorId: connector.id!,
+                    label:
+                        '${selected.name} · ${connectorLabel(connector, copy)}',
+                  ),
                 if (isDriverApiId(connector.id))
                   OutlinedButton(
                     key: ValueKey(('report-connector', connector.id)),

@@ -594,7 +594,7 @@ void main() {
           find.descendant(
             of: details,
             matching: find.textContaining(
-              english ? 'Charger TRU-12 · Connector 1' : 'Trụ TRU-12 · Cổng 1',
+              english ? 'Charger TRU-12 · Gun A' : 'Trụ TRU-12 · Súng A',
             ),
           ),
           findsOneWidget,

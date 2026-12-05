@@ -75,6 +75,12 @@ void main() {
         (409, {'error': 'idempotency_conflict'}, ChargeStartIssue.keyConflict),
         (
           409,
+          {'error': 'connector_suspended'},
+          ChargeStartIssue.connectorSuspended,
+        ),
+        (409, {'error': 'site_suspended'}, ChargeStartIssue.connectorSuspended),
+        (
+          409,
           {'error': 'credit_unavailable'},
           ChargeStartIssue.creditUnavailable,
         ),
@@ -185,7 +191,7 @@ void main() {
     await tester.pumpAndSettle();
     await _scan(tester, camera);
     expect(find.text('Đang chuẩn bị sạc'), findsOneWidget);
-    expect(find.text('Trụ PM-T96 · Cổng 2'), findsOneWidget);
+    expect(find.text('Trụ PM-T96 · Súng B'), findsOneWidget);
     expect(find.text('VinFast VF 8 · 51A-00001'), findsOneWidget);
     expect(find.text('Chuẩn sạc của xe · GB/T'), findsOneWidget);
     expect(chargePosts, 0);

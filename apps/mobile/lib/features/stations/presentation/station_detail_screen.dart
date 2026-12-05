@@ -84,13 +84,6 @@ class StationDetailScreen extends ConsumerWidget {
                       'An issue has been reported at this station',
                     ),
                   ),
-                if (station.vinfastOnly && !profile.isVinFast)
-                  FailureNotice(
-                    copy.text(
-                      'Trạm chỉ dành cho VinFast. Xe đang chọn không được phép bắt đầu sạc tại đây.',
-                      'VinFast-only station. The selected vehicle cannot start charging here.',
-                    ),
-                  ),
               ],
             ),
             const SizedBox(height: 12),
@@ -222,8 +215,7 @@ class StationDetailScreen extends ConsumerWidget {
                         spacing: 10,
                         runSpacing: 10,
                         children: [
-                          if ((!station.vinfastOnly || profile.isVinFast) &&
-                              profile.compatibleConnectors.contains(
+                          if (profile.compatibleConnectors.contains(
                                 connector.type,
                               ) &&
                               connector.status == StationStatus.available &&

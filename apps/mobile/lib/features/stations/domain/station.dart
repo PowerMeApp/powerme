@@ -29,6 +29,8 @@ class StationConnector {
     this.chargePointId,
     this.displayCode,
     this.availableNow,
+    this.suspended = false,
+    this.hardwarePowerW,
     this.chargerModel,
     this.vehicleFit,
     this.timeLeft,
@@ -38,6 +40,7 @@ class StationConnector {
   final String? chargePointId;
   final String? displayCode;
   final bool? availableNow;
+  final bool suspended;
   final ChargerModel? chargerModel;
   final VehicleFit? vehicleFit;
   final TimeLeftEstimate? timeLeft;
@@ -47,6 +50,7 @@ class StationConnector {
   final int number;
   final String type;
   final int? powerW;
+  final int? hardwarePowerW;
   final StationStatus status;
 }
 
@@ -60,7 +64,6 @@ class Station {
     required this.updatedAt,
     required this.availableCount,
     required this.connectors,
-    this.vinfastOnly = false,
     this.operatorName = 'PowerMe',
     this.tariffVndPerKwh,
     this.tariff,
@@ -70,6 +73,17 @@ class Station {
     this.mapY = 0.5,
   });
   final String id;
+  int? get markerPowerW {
+    int? power;
+    for (final connector in connectors) {
+      final value = connector.hardwarePowerW;
+      if (value != null && value > 0 && (power == null || value > power)) {
+        power = value;
+      }
+    }
+    return power;
+  }
+
   final String name;
   final String? address;
   final StationStatus status;
@@ -77,7 +91,6 @@ class Station {
   final DateTime? updatedAt;
   final int availableCount;
   final List<StationConnector> connectors;
-  final bool vinfastOnly;
   final String operatorName;
   final int? tariffVndPerKwh;
   final StationTariff? tariff;

@@ -225,6 +225,60 @@ class DriverApiSession {
     CancelToken cancel,
   ) => _readForPrincipal(principalId, 'me/account/close-preview', cancel);
 
+  Future<({int status, Map<String, dynamic> json})> reservationRequest(
+    String principalId,
+    String path,
+    CancelToken cancel, {
+    Map<String, Object?>? body,
+    Map<String, Object?>? query,
+    bool post = false,
+  }) async {
+    final session = _ownedSession(principalId);
+    session.reads.add(cancel);
+    try {
+      if (!post) {
+        return (
+          status: 200,
+          json: await _protectedRead(session, path, query, cancel),
+        );
+      }
+      final rejectedToken = session.accessToken;
+      Future<Response<String>> send(String token) => _send(
+        session,
+        path,
+        method: 'POST',
+        expectedStatus: path == 'reservations'
+            ? 201
+            : path.endsWith('/cancel')
+            ? 202
+            : 200,
+        replayStatus: path == 'reservations' ? 202 : null,
+        accessToken: token,
+        body: body,
+        cancel: cancel,
+      );
+      late Response<String> response;
+      try {
+        response = await send(rejectedToken);
+      } on DriverApiException catch (error) {
+        // Only an explicit authentication rejection proves no write ran.
+        if (error.status != 401 || error.code != 'unauthorized') rethrow;
+        if (cancel.isCancelled) throw _sessionEnded;
+        await _renewAccessToken(session, rejectedToken);
+        if (cancel.isCancelled) throw _sessionEnded;
+        response = await send(session.accessToken);
+      }
+      final json = _decodeObject(response.data);
+      if (json == null) throw _malformed;
+      return (status: response.statusCode!, json: json);
+    } on DriverApiException catch (error) {
+      _endOnAuthFailure(session, error);
+      rethrow;
+    } finally {
+      session.reads.remove(cancel);
+    }
+  }
+
   Future<Map<String, dynamic>> closeAccount(
     String principalId,
     bool waiveBalance,
@@ -406,7 +460,6 @@ class DriverApiSession {
     String principalId, {
     required String vehicleId,
     required String siteId,
-    required bool includeVinFastOnly,
     required bool locationConsent,
     required CancelToken cancel,
   }) {
@@ -512,8 +565,16 @@ class DriverApiSession {
     required int page,
     required int pageSize,
     required CancelToken cancel,
+    DateTime? from,
+    DateTime? to,
+    String? siteId,
+    String? vehicleId,
   }) => _readForPrincipal(principalId, 'sessions', cancel, {
     'view': view,
+    if (from != null) 'from': from.toUtc().toIso8601String(),
+    if (to != null) 'to': to.toUtc().toIso8601String(),
+    'site_id': ?siteId,
+    'vehicle_id': ?vehicleId,
     'page': page,
     'page_size': pageSize,
   });
@@ -836,11 +897,22 @@ class DriverApiSession {
           'reserved_idempotency_key' => 'reserved_idempotency_key',
           'credit_unavailable' => 'credit_unavailable',
           'connector_unavailable' => 'connector_unavailable',
+          'connector_suspended' => 'connector_suspended',
+          'site_suspended' => 'site_suspended',
           'connector_busy_or_unknown' => 'connector_busy_or_unknown',
           'tariff_unavailable' => 'tariff_unavailable',
           'vehicle_not_owned_or_incompatible' =>
             'vehicle_not_owned_or_incompatible',
           'unsupported_mode' => 'unsupported_mode',
+          'reservation_too_far' => 'reservation_too_far',
+          'reservation_cooldown' => 'reservation_cooldown',
+          'reservation_conflict' => 'reservation_conflict',
+          'reservation_rejected' => 'reservation_rejected',
+          'reservation_not_found' => 'reservation_not_found',
+          'reservation_terminal' => 'reservation_terminal',
+          'insufficient_credit' => 'insufficient_credit',
+          'eta_unavailable' => 'eta_unavailable',
+          'cancel_unconfirmed' => 'cancel_unconfirmed',
           _ => null,
         },
         topUpConflict: conflict,

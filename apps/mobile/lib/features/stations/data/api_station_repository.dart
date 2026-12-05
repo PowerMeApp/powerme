@@ -35,7 +35,8 @@ class ApiStationRepository
       text: query,
       page: 1,
       availability: SearchAvailability.all,
-      includeVinFastOnly: false,
+      sort: StationSearchSort.all,
+      chargingSpeed: null,
     ));
     return [
       for (final hit in page.items)
@@ -98,6 +99,13 @@ class ApiStationRepository
       'page': query.page,
       'page_size': pageSize,
       'availability': query.availability.apiValue,
+      if (query.chargingSpeed == ChargingSpeed.ultraFast)
+        'charging_speed': 'ultra_fast',
+      if (query.sort == StationSearchSort.price) 'sort': 'price',
+      if (query.sort == StationSearchSort.nearest) ...{
+        'sort': 'smart',
+        if (sharedOrigin != null && consentToRoute) 'location_consent': true,
+      },
       if (sharedOrigin != null) ..._coordinates(sharedOrigin.location),
       if (smart != null) ...{
         'sort': 'smart',
@@ -271,7 +279,6 @@ class ApiStationRepository
     String vehicleId,
     String stationId,
     DiscoveryOrigin origin, {
-    required bool includeVinFastOnly,
     required bool consentToVietmap,
     Future<void>? cancelled,
   }) async {
@@ -366,8 +373,11 @@ StationSearchHit _station(Map<String, dynamic> json, Set<String> ids) {
       if (!ids.add(id)) throw _malformed;
       final powerKw =
           _number(c['max_power_kw']) ?? _number(c['rated_power_kw']);
+      final gunPower = _number(c['max_power_kw']);
+      final cpPower = _number(c['rated_power_kw']);
       return StationConnector(
         id: id,
+        suspended: c['suspended'] == true,
         timeLeft: decodeTimeLeft(c['time_left']),
         chargerModel: decodeChargerModel(c['charger_model']),
         vehicleFit: decodeVehicleFit(c['vehicle_fit']),
@@ -383,6 +393,11 @@ StationSearchHit _station(Map<String, dynamic> json, Set<String> ids) {
           _ => throw _malformed,
         },
         powerW: powerKw == null ? null : (powerKw * 1000).round(),
+        hardwarePowerW: gunPower == null
+            ? null
+            : ((cpPower != null && cpPower < gunPower ? cpPower : gunPower) *
+                      1000)
+                  .round(),
         status: switch (c['driver_status']) {
           'available' => StationStatus.available,
           'in_use' => StationStatus.inUse,
@@ -418,7 +433,6 @@ StationSearchHit _station(Map<String, dynamic> json, Set<String> ids) {
       updatedAt: null,
       availableCount: available,
       connectors: connectors,
-      vinfastOnly: json['vinfast_only'] == true,
       tariff: driverTariff(json['tariff']),
       location: _location(json['latitude'], json['longitude']),
     ),

@@ -515,6 +515,7 @@ ChargeStartAttempt attempt() => (
     status: StationStatus.available,
     reportedIssue: false,
     canRequestStart: true,
+    suspended: false,
     chargerModel: null,
     vehicleFit: null,
     tariff: null,
@@ -553,6 +554,7 @@ class ListRepo implements OwnedSessionRepository {
   ChargeSessionRead<OwnedSessionPage> list(
     AuthScope scope, {
     required OwnedSessionView view,
+    OwnedSessionFilter filter = const OwnedSessionFilter(),
     int page = 1,
     int pageSize = 20,
   }) {

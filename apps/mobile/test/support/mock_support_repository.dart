@@ -1,5 +1,5 @@
-import 'package:driver_app/demo/demo_store.dart';
-import 'package:driver_app/demo/station_actions_store.dart';
+import 'demo/demo_store.dart';
+import 'demo/station_actions_store.dart';
 import 'package:driver_app/features/auth/domain/auth_scope.dart';
 import 'package:driver_app/features/stations/domain/station_actions.dart';
 import 'package:driver_app/features/support/domain/support_repository.dart';

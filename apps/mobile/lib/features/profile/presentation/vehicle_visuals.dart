@@ -189,6 +189,7 @@ class VehicleSpecifications extends StatelessWidget {
     required this.batteryCapacityKwh,
     required this.ratedRangeKm,
     required this.maxDcKw,
+    this.maxAcKw,
   });
 
   VehicleSpecifications.saved({
@@ -198,13 +199,15 @@ class VehicleSpecifications extends StatelessWidget {
   }) : connectors = vehicle.connectors,
        batteryCapacityKwh = vehicle.batteryCapacityKwh,
        ratedRangeKm = vehicle.ratedRangeKm,
-       maxDcKw = vehicle.maxDcKw;
+       maxDcKw = vehicle.maxDcKw,
+       maxAcKw = vehicle.maxAcKw;
 
   final AppCopy copy;
   final List<String> connectors;
   final num? batteryCapacityKwh;
   final int? ratedRangeKm;
   final num? maxDcKw;
+  final num? maxAcKw;
 
   @override
   Widget build(BuildContext context) {
@@ -217,6 +220,11 @@ class VehicleSpecifications extends StatelessWidget {
           copy.text('Chuẩn cổng', 'Connector type'),
           connectors.isEmpty ? unknown : connectors.join(' · '),
           Icons.ev_station_outlined,
+        ),
+        MetricItem(
+          copy.text('Công suất AC tối đa', 'Max AC power'),
+          measure(maxAcKw, 'kW'),
+          Icons.power_outlined,
         ),
         MetricItem(
           copy.text('Công suất DC tối đa', 'Max DC power'),

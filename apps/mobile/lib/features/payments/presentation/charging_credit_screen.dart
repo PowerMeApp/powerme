@@ -1,3 +1,7 @@
+import '../../auth/domain/auth_scope.dart';
+import '../../../core/widgets/history_transaction_row.dart';
+import 'package:flutter/services.dart';
+import '../../../core/widgets/history_month_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -35,12 +39,13 @@ class _ChargingCreditScreenState extends ConsumerState<ChargingCreditScreen> {
     final filter = history
         ? CreditLedgerFilter.all
         : ref.watch(creditLedgerFilterProvider);
+    final month = history ? null : ref.watch(creditHistoryMonthProvider);
     return VisibleRows(
       controller: controller,
       builder: (context, ledger) {
         final items = history
             ? ledger.items.sessionDebits.toList()
-            : ledger.items.forFilter(filter).toList();
+            : ledger.items.forFilter(filter).inMonth(month).toList();
         return FlowPage(
           title: history
               ? copy.text('Lịch sử sạc', 'Charging history')
@@ -85,15 +90,20 @@ class _ChargingCreditScreenState extends ConsumerState<ChargingCreditScreen> {
               const SizedBox(height: 12),
             ],
             if (!history) ...[
+              HistoryMonthSelector(
+                value: month,
+                copy: copy,
+                onChanged: ref.read(creditHistoryMonthProvider.notifier).select,
+              ),
+              const SizedBox(height: 12),
               _LedgerFilterChoices(
                 filter: filter,
                 copy: copy,
                 onSelect: ref.read(creditLedgerFilterProvider.notifier).select,
               ),
               const SizedBox(height: 12),
-              if (filter != CreditLedgerFilter.all &&
-                  ledger.hasNext &&
-                  items.isNotEmpty) ...[
+              if ((filter != CreditLedgerFilter.all || month != null) &&
+                  ledger.hasNext) ...[
                 Text(
                   copy.text(
                     'Trong các giao dịch đã tải. Tải thêm để xem giao dịch cũ hơn.',
@@ -114,11 +124,18 @@ class _ChargingCreditScreenState extends ConsumerState<ChargingCreditScreen> {
                             'Chưa có phiên đã quyết toán.',
                             'No settled charging sessions yet.',
                           )
-                        : _ledgerEmptyCopy(filter, ledger.hasNext, copy),
+                        : _ledgerEmptyCopy(
+                            filter,
+                            ledger.hasNext,
+                            copy,
+                            monthFiltered: month != null,
+                          ),
                   ),
                 ],
               ),
-            for (final (index, item) in items.indexed)
+            for (final (index, item) in items.indexed) ...[
+              if (beginsHistoryMonth(items, index, (entry) => entry.createdAt))
+                HistoryMonthHeading(at: item.createdAt, copy: copy),
               if (history)
                 _HistoryCard(
                   item: item,
@@ -137,7 +154,9 @@ class _ChargingCreditScreenState extends ConsumerState<ChargingCreditScreen> {
                   key: ValueKey('credit-transaction-${item.transactionId}'),
                   item: item,
                   copy: copy,
+                  onDetail: () => _openLedgerEntry(item, copy, scope),
                 ),
+            ],
             if (ledger.loading)
               LinearProgressIndicator(
                 semanticsLabel: copy.text(
@@ -181,6 +200,103 @@ class _ChargingCreditScreenState extends ConsumerState<ChargingCreditScreen> {
           ],
         );
       },
+    );
+  }
+
+  void _openLedgerEntry(LedgerEntry item, AppCopy copy, AuthScope scope) {
+    if (!mounted || !identical(ref.read(authScopeProvider), scope)) return;
+    if (scope == signedOutScope) return;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (context) => Consumer(
+        builder: (context, ref, _) {
+          if (!identical(ref.watch(authScopeProvider), scope) ||
+              scope == signedOutScope) {
+            return const SizedBox.shrink();
+          }
+          return SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                20,
+                20,
+                20 + MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    _money(item.amountVnd, copy, signed: true),
+                    style: Theme.of(context).textTheme.headlineLarge,
+                  ),
+                  Text(copy.text('Đã ghi nhận', 'Posted')),
+                  if (item.kind == LedgerKind.refund && item.amountVnd < 0)
+                    Text(
+                      copy.text(
+                        'Trừ tín dụng để hoàn về nguồn thanh toán.',
+                        'Credit debited for return to the payment source.',
+                      ),
+                    ),
+                  ValueLine(
+                    copy.text('Loại giao dịch', 'Transaction type'),
+                    _ledgerLabel(
+                      item.kind,
+                      copy,
+                      adjustmentReason: item.adjustmentReason,
+                    ),
+                  ),
+                  ValueLine(
+                    copy.text('Ngày ghi nhận', 'Posted date'),
+                    ictDateTime(item.createdAt),
+                  ),
+                  ValueLine(
+                    copy.text('Mã giao dịch', 'Transaction ID'),
+                    item.transactionId,
+                  ),
+                  TextButton.icon(
+                    onPressed: () => Clipboard.setData(
+                      ClipboardData(text: item.transactionId),
+                    ),
+                    icon: const Icon(Icons.copy),
+                    label: Text(copy.text('Sao chép mã', 'Copy ID')),
+                  ),
+                  if (item.topUpId case final id?)
+                    OutlinedButton(
+                      onPressed: () {
+                        if (!mounted ||
+                            !identical(ref.read(authScopeProvider), scope)) {
+                          return;
+                        }
+                        Navigator.of(context).pop();
+                        this.context.push('/credit/top-ups/$id');
+                      },
+                      child: Text(
+                        copy.text('Xem chi tiết nạp', 'View top-up details'),
+                      ),
+                    ),
+                  if (item.sessionId case final id?)
+                    OutlinedButton(
+                      onPressed: () {
+                        if (!mounted ||
+                            !identical(ref.read(authScopeProvider), scope)) {
+                          return;
+                        }
+                        Navigator.of(context).pop();
+                        _openStatement((scope: scope, id: id), copy);
+                      },
+                      child: Text(copy.text('Xem bảng kê', 'View statement')),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -247,6 +363,15 @@ class _LedgerFilterChoices extends StatelessWidget {
             CreditLedgerFilter.all => copy.text('Tất cả', 'All'),
             CreditLedgerFilter.topUps => copy.text('Nạp tiền', 'Top-ups'),
             CreditLedgerFilter.debits => copy.text('Trừ tiền', 'Debits'),
+            CreditLedgerFilter.refunds => copy.text('Hoàn tiền', 'Refunds'),
+            CreditLedgerFilter.adjustments => copy.text(
+              'Điều chỉnh',
+              'Adjustments',
+            ),
+            CreditLedgerFilter.reservationFees => copy.text(
+              'Phí đặt chỗ',
+              'Reservation fees',
+            ),
           }),
           selected: filter == choice,
           showCheckmark: true,
@@ -258,8 +383,13 @@ class _LedgerFilterChoices extends StatelessWidget {
   );
 }
 
-String _ledgerEmptyCopy(CreditLedgerFilter filter, bool hasNext, AppCopy copy) {
-  if (filter == CreditLedgerFilter.all) {
+String _ledgerEmptyCopy(
+  CreditLedgerFilter filter,
+  bool hasNext,
+  AppCopy copy, {
+  bool monthFiltered = false,
+}) {
+  if (filter == CreditLedgerFilter.all && !monthFiltered) {
     return copy.text('Chưa có giao dịch.', 'No transactions yet.');
   }
   return hasNext
@@ -426,72 +556,36 @@ class _BalanceReadout extends StatelessWidget {
 }
 
 class _TransactionCard extends StatelessWidget {
-  const _TransactionCard({super.key, required this.item, required this.copy});
+  const _TransactionCard({
+    super.key,
+    required this.item,
+    required this.copy,
+    required this.onDetail,
+  });
+  final VoidCallback onDetail;
 
   final LedgerEntry item;
   final AppCopy copy;
 
   @override
-  Widget build(BuildContext context) {
-    final type = Theme.of(context).textTheme;
-    final received = item.amountVnd > 0;
-    return InfoCard(
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _LedgerIcon(
-              icon: switch (item.kind) {
-                LedgerKind.topUp => Icons.account_balance_wallet_outlined,
-                LedgerKind.sessionDebit => Icons.ev_station_outlined,
-                LedgerKind.refund => Icons.replay,
-                LedgerKind.adjustment => Icons.tune,
-                LedgerKind.reservationFee => Icons.event_outlined,
-              },
-              color: received ? PowerMeColors.teal : PowerMeColors.gold,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(_ledgerLabel(item.kind, copy), style: type.titleMedium),
-                  Text(ictDateTime(item.createdAt), style: type.bodySmall),
-                  if (item.sessionId case final id?)
-                    Text(_sessionLabel(id, copy), style: type.bodySmall),
-                  const SizedBox(height: 6),
-                  Text(
-                    _money(item.amountVnd, copy, signed: true),
-                    style: type.titleMedium?.copyWith(
-                      color: received ? PowerMeColors.teal : PowerMeColors.text,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-        if (item.kind == LedgerKind.refund && item.amountVnd < 0)
-          Text(
-            copy.text(
-              'Trừ tín dụng để hoàn về nguồn thanh toán.',
-              'Credit debited for return to the payment source.',
-            ),
-            style: type.bodySmall,
-          ),
-        if (item.topUpId case final id?)
-          OutlinedButton(
-            key: Key('open-top-up-$id'),
-            onPressed: () => context.push('/credit/top-ups/$id'),
-            child: Text(
-              copy.text('Xem chi tiết nạp', 'View top-up details'),
-              textAlign: TextAlign.center,
-            ),
-          ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => HistoryTransactionRow(
+    title: _ledgerLabel(
+      item.kind,
+      copy,
+      adjustmentReason: item.adjustmentReason,
+    ),
+    subtitle: compactHistoryTime(item.createdAt),
+    amount: _money(item.amountVnd, copy, signed: true),
+    incoming: item.amountVnd > 0,
+    icon: switch (item.kind) {
+      LedgerKind.topUp => Icons.account_balance_wallet_outlined,
+      LedgerKind.sessionDebit => Icons.ev_station_outlined,
+      LedgerKind.refund => Icons.replay,
+      LedgerKind.adjustment => Icons.tune,
+      LedgerKind.reservationFee => Icons.event_outlined,
+    },
+    onTap: onDetail,
+  );
 }
 
 class _HistoryCard extends StatelessWidget {
@@ -522,7 +616,11 @@ class _HistoryCard extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: Text(
-                _ledgerLabel(item.kind, copy),
+                _ledgerLabel(
+                  item.kind,
+                  copy,
+                  adjustmentReason: item.adjustmentReason,
+                ),
                 style: type.titleMedium,
               ),
             ),
@@ -540,7 +638,7 @@ class _HistoryCard extends StatelessWidget {
         ),
         if (item.sessionId case final id?)
           Text(_sessionLabel(id, copy), style: type.bodyMedium),
-        Text(ictDateTime(item.createdAt), style: type.bodySmall),
+        Text(compactHistoryTime(item.createdAt), style: type.bodySmall),
         const Divider(height: 1),
         ValueLine(
           copy.text('Tín dụng đã trừ', 'Credit debited'),
@@ -584,13 +682,20 @@ String _sessionLabel(String id, AppCopy copy) =>
 String _money(int value, AppCopy copy, {bool signed = false}) =>
     vnd(value, copy: copy, signed: signed);
 
-String _ledgerLabel(LedgerKind kind, AppCopy copy) => switch (kind) {
+String _ledgerLabel(
+  LedgerKind kind,
+  AppCopy copy, {
+  LedgerAdjustmentReason adjustmentReason = LedgerAdjustmentReason.other,
+}) => switch (kind) {
   LedgerKind.topUp => copy.text('Nạp tín dụng', 'Top-up'),
   LedgerKind.sessionDebit => copy.text(
     'Thanh toán phiên sạc',
     'Charging debit',
   ),
   LedgerKind.refund => copy.text('Hoàn tiền', 'Refund'),
+  LedgerKind.adjustment
+      when adjustmentReason == LedgerAdjustmentReason.manual =>
+    copy.text('Điều chỉnh từ CSKH', 'Customer support adjustment'),
   LedgerKind.adjustment => copy.text('Điều chỉnh', 'Adjustment'),
   LedgerKind.reservationFee => copy.text('Phí giữ chỗ', 'Reservation fee'),
 };

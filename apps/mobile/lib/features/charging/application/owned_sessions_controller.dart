@@ -100,8 +100,11 @@ class ActiveSessionsController extends ChangeNotifier {
   }
 }
 
-final sessionHistoryControllerProvider =
-    Provider.autoDispose<LoadMoreController<OwnedSessionSummary>>((ref) {
+final filteredSessionHistoryControllerProvider = Provider.autoDispose
+    .family<LoadMoreController<OwnedSessionSummary>, OwnedSessionFilter>((
+      ref,
+      filter,
+    ) {
       final scope = ref.watch(authScopeProvider);
       final repository = ref.watch(ownedSessionRepositoryProvider);
       final controller = LoadMoreController<OwnedSessionSummary>(
@@ -113,6 +116,7 @@ final sessionHistoryControllerProvider =
           final request = repository.list(
             scope,
             view: OwnedSessionView.all,
+            filter: filter,
             page: page,
             pageSize: 20,
           );
@@ -132,3 +136,10 @@ final sessionHistoryControllerProvider =
       ref.onDispose(controller.dispose);
       return controller;
     });
+
+final sessionHistoryControllerProvider =
+    Provider.autoDispose<LoadMoreController<OwnedSessionSummary>>(
+      (ref) => ref.watch(
+        filteredSessionHistoryControllerProvider(const OwnedSessionFilter()),
+      ),
+    );

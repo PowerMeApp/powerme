@@ -42,6 +42,8 @@ class ApiChargeStartRepository implements ChargeStartRepository {
         (409, 'idempotency_conflict') => ChargeStartIssue.keyConflict,
         (409, 'credit_unavailable') => ChargeStartIssue.creditUnavailable,
         (409, 'connector_unavailable') => ChargeStartIssue.connectorUnavailable,
+        (409, 'connector_suspended') ||
+        (409, 'site_suspended') => ChargeStartIssue.connectorSuspended,
         (409, 'connector_busy_or_unknown') => ChargeStartIssue.connectorBusy,
         (409, 'tariff_unavailable') => ChargeStartIssue.tariffUnavailable,
         (409, 'power_unavailable') => ChargeStartIssue.powerUnavailable,

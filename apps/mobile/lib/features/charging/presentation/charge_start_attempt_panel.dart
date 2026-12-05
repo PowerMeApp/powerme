@@ -419,6 +419,10 @@ String _startMessage(ChargeStartState view, AppCopy copy) {
         'Cổng sạc không sẵn sàng. Hãy chọn cổng khác.',
         'The connector is unavailable. Choose another connector.',
       ),
+      ChargeStartIssue.connectorSuspended => copy.text(
+        'Cổng sạc đang tạm ngừng. Hãy chọn cổng khác.',
+        'This connector is suspended. Choose another connector.',
+      ),
       ChargeStartIssue.connectorBusy => copy.text(
         'Cổng đang bận hoặc có yêu cầu sạc chưa xác nhận.',
         'The connector is busy or has an unconfirmed charging request.',
