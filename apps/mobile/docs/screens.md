@@ -722,7 +722,7 @@ NFR-US-01/02 → existing PKG-3 Stations/Reservations/Charging/History/Payments.
   Statement order is segments, signed rounding, rounded gross before cap, cap
   reduction and posted debit. Adjustments stay separate. Chart labels/axes show
   actual meter samples without interpolation. Empty collection filters remain;
-  an empty later page retains Previous.
+  an empty appended booking collection page retains earlier rows.
 - Discover: Nearest waits for accepted origin/sharing consent before querying.
   Map utilities are search/location; bottom modes are exclusive. Search retains
   origin, keyword, paging and Suggestions. Its separate filter page edits only
@@ -738,3 +738,24 @@ font/text scaling and existing request guards remain. Results: [README](../READM
 Views 8/9 → FR-08, UC-PAY-02, BR-P18/P20, NFR-SEC-01/US-01 → PKG-3 History/Payments/Shared UI, CD-1/SD-1a/b. Local implementation, pending integration. The heading filter icon remains reachable in loaded, empty, loading and error states. The separate page keeps a local month/site/vehicle or credit-kind/month draft; Reset is local, Back discards, Apply commits. Fixed route site/vehicle scopes are disclosed and immutable. Applied summaries stay on the lists; loaded-site and loaded-credit disclosures remain. Owner changes discard drafts and cached session choices; captured-owner callbacks reject late Apply.
 
 Acceptance: `history_filter_pages_test.dart` adds thirteen cases; existing credit/T230 tests retain loaded-only projection, pagination/retry/dedupe, ICT boundaries and legacy historyOnly behavior. Scoped PageStorage keys retain list offsets on cancel and distinguish new session filters and owners. VI/EN 390/100 and 320/200 cover scrolling, keyboard insets and ≥48dp actions. Verification and evidence limits: README, Session and credit filter pages.
+
+## Booking filter page and additional details — 05/12/2026
+
+View 14/list/detail → FR-20, UC-CHG-06, BR-P24–31, NFR-SEC-01/US-01/02 → existing PKG-3 Reservations/Shared UI and T238 extension of CD-1/SD-1a/b. Local implementation; pending native/backend integration. One list filter icon opens the existing HistoryFilterPage with status/site/vehicle/date drafts. Reset changes only the draft; Back discards; Apply validates date order and commits one server query at page 1 for the captured auth owner. Selected site/vehicle IDs remain available even when absent from loaded choices.
+
+Detail supersedes the earlier individual collection-filter UI: one lazy Additional details expansion contains labelled status timeline, fee transactions, linked sessions and sibling connectors. Each retains its own server page, empty/error/retry states; there are no child filter controls or inherited list filters. Account isolation, recorded money, PIN lifetime and active booking actions retain existing contracts. Acceptance: reservation_filter_page_test.dart and reservation_widget_test.dart, with domain/API/controller regression checks; VI/EN at 390px/100% and 320px/200%. Reproduce from `apps/mobile`: `flutter test --no-pub --concurrency=1 test/reservation_test.dart test/reservation_api_test.dart test/reservation_controller_test.dart test/reservation_widget_test.dart test/reservation_filter_page_test.dart`; `flutter analyze --no-pub lib test integration_test`. Native/device and staging checks remain pending.
+
+## Booking detail load more — 05/12/2026
+
+View 14/detail → FR-20, UC-CHG-06, BR-P24–31, NFR-SEC-01/US-01/02 → existing PKG-3 Reservations/Shared UI and T238 CD-1/SD-1a/b extension. Supersedes visible collection paging: status timeline, fee transactions, linked sessions and sibling connectors share manual Tải thêm / Load more only while the latest server page hasNext. Each group retains earlier rows during loading/error; Retry requests the same failed page, with no automatic bulk fetch. Empty final pages retain history; overlapping IDs render once. Existing lazy Additional details and list filter WIP remain.
+
+Acceptance: reservation_collection_test.dart covers all four groups in VI 320px/200% and EN 390px/100%, retained-row append/loading/error/retry, duplicate taps, final-page control removal, independent siblings and late-response isolation after booking/auth changes. Existing pagination tests in reservation_widget_test.dart and reservation_filter_page_test.dart now assert retained rows and absent Previous/Next/counters. Local fixture verification only; native/device and staging integration remain pending. Evidence and exact commands: booking-detail-load-more in the authorized external evidence directory.
+
+Verified locally: 23/23 widget cases (including 10 new append/isolation cases) and 24/24 existing booking domain/API/controller cases passed; analyze --no-pub lib test integration_test reported no issues; scoped format checked four Dart files with zero changes; git diff --check passed. No full-suite, APK, runtime restart, native/device or staging checks.
+
+
+## Reservation fee opens booking detail — 05/12/2026
+
+View 9 credit ledger → View 14 booking detail → FR-08/20, UC-PAY-02/UC-CHG-06, BR-P24–31, NFR-SEC-01/US-01 → existing PKG-3 Payments/Reservations and T238 CD-1/SD-1a/b extension. A reservation_fee row with a valid public reservation_no pushes the existing booking detail route after the captured AuthScope guard. Back retains loaded credit pages, type/month selections and scroll. Missing/invalid numbers keep the existing ledger receipt; top-up/session/other rows retain their behavior. No lookup scan or financial writes.
+
+Local fixture checks: seven new decoder/navigation cases and 38 existing credit/filter/owner/top-up cases passed; scoped analyze found no issues. Three shared-query projection cases passed on a fresh disposable Postgres cluster, including different internal/public IDs, foreign-owner null projection, filtered paging and beyond-end totals. Eight existing ledger-filter unit cases and backend typecheck passed. Native/device and staging integration remain unverified. Separate button verification was reported by the primary reviewer; it was not rerun here.

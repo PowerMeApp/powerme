@@ -23,7 +23,7 @@ import {
   ProvisionResultDialog,
 } from '../../features/sites/SiteDialogs';
 import { SiteAccountCell } from '../../features/sites/OperatorAccount';
-import { SiteStatusBadge } from '../../features/sites/SiteStatus';
+import { SiteStatusControl } from '../../features/sites/SiteStatus';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { ClearFiltersButton, FilterBar, SearchInput, SelectFilter } from '../../ui/FilterBar';
 import { Notice } from '../../ui/Notice';
@@ -61,7 +61,12 @@ function SiteRow({
       </Table.Td>
       <Table.Td>{site.site_name}</Table.Td>
       <Table.Td>
-        <SiteStatusBadge status={site.status} />
+        <SiteStatusControl
+          scope="admin"
+          siteId={site.site_id}
+          siteName={site.site_name}
+          status={site.status}
+        />
       </Table.Td>
       <Table.Td>{site.address ?? dash}</Table.Td>
       <Table.Td>

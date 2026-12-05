@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Khám phá cách tính chi phí sạc xe điện, so sánh biểu giá và đối chiếu công thức, giả định cùng nguồn nghiên cứu của PowerMe."
+    />
+    <title>Giả lập giá sạc · PowerMe</title>
+    <link rel="stylesheet" href="/price-simulator/styles.css" />
+    <script type="module" src="/price-simulator/app.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#calculator">Đến công cụ tính</a>
+    <header class="site-header">
+      <div class="nav-inner">
+        <a class="brand" href="/price-simulator/" aria-label="PowerMe Giả lập giá">PowerMe</a>
+        <span>Công cụ nghiên cứu công khai</span>
+      </div>
+    </header>
+    <nav class="product-nav" aria-label="Nội dung">
+      <div class="nav-inner">
+        <a class="product-name" href="/price-simulator/">Giả lập giá sạc</a>
+        <div class="nav-links">
+          <a href="#methodology">Cách tính</a><a href="#sources">Nguồn nghiên cứu</a>
+          <a class="button" href="#calculator">Thử tính giá</a>
+        </div>
+      </div>
+    </nav>
+    <main>
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="intro">
+          <h1 id="hero-title">Hiểu giá sạc.<br />Rõ từng kWh.</h1>
+          <p>
+            Cùng một phiên sạc. Nhiều cách tính giá.<br />Khám phá chi phí và công thức phía sau.
+          </p>
+          <a class="button" href="#calculator">So sánh phiên sạc của bạn</a>
+          <p class="hero-note">Công khai cho mọi người. Không cần tài khoản.</p>
+        </div>
+        <figure class="hero-photo">
+          <img
+            src="/price-simulator/ev-illustration.webp"
+            width="1080"
+            height="720"
+            alt="Xe điện màu bạc trên nền tối"
+            fetchpriority="high"
+          />
+        </figure>
+      </section>
+      <section class="calculator-section" aria-labelledby="calculator-title">
+        <div class="section-intro">
+          <h2 id="calculator-title">Một phiên sạc.<br />Mọi chi phí đều rõ.</h2>
+          <p>
+            Chọn thời gian, điện năng và biểu giá. Xem tổng tiền cùng cách phân bổ theo từng khung
+            giờ.
+          </p>
+        </div>
+        <div class="catalog-state">
+          <p id="catalog-status" role="status">Đang tải biểu giá nghiên cứu…</p>
+          <button id="retry" type="button" hidden>Tải lại biểu giá</button>
+        </div>
+        <div class="workspace" id="calculator">
+          <form id="simulation" aria-label="Thông số phiên sạc" novalidate>
+            <h2>Phiên sạc của bạn</h2>
+            <div class="time-fields">
+              <label
+                >Bắt đầu · giờ Việt Nam<input
+                  id="start"
+                  name="start"
+                  type="datetime-local"
+                  required /></label
+              ><label
+                >Kết thúc · giờ Việt Nam<input id="end" name="end" type="datetime-local" required
+              /></label>
+            </div>
+            <fieldset class="input-mode">
+              <legend>Cách nhập điện năng</legend>
+              <label
+                ><input type="radio" name="mode" value="energy" checked /> Điện năng (kWh)</label
+              ><label><input type="radio" name="mode" value="power" /> Công suất đều (kW)</label>
+            </fieldset>
+            <label id="amount-label" for="amount">Điện năng (kWh)</label
+            ><input
+              id="amount"
+              name="amount"
+              type="number"
+              min="0.001"
+              max="10000"
+              step="0.001"
+              value="30"
+              inputmode="decimal"
+              required
+              aria-describedby="energy-help"
+            />
+            <p id="energy-help" class="muted">
+              Giả định điện năng được cấp đều trong khoảng thời gian đã chọn.
+            </p>
+            <fieldset>
+              <legend>Biểu giá so sánh <span class="muted">· tối đa 8</span></legend>
+              <div id="tariffs"></div>
+            </fieldset>
+            <button id="calculate" type="submit" disabled>So sánh chi phí</button>
+            <p id="error" role="alert" hidden></p>
+          </form>
+          <section class="results" aria-labelledby="results-title" aria-busy="false">
+            <h2 id="results-title">Chi phí theo cùng một phiên</h2>
+            <p id="result-status" role="status">
+              Chọn biểu giá và bấm So sánh chi phí để xem phân rã.
+            </p>
+            <div id="results"></div>
+          </section>
+        </div>
+      </section>
+      <section id="methodology" class="methodology" aria-labelledby="method-title">
+        <div class="section-inner">
+          <h2 id="method-title">Từ điện năng đến tổng chi phí</h2>
+          <p>
+            Một bộ tính giá, từ công cụ này đến hệ thống sạc PowerMe. Chia phiên theo khung giờ,
+            phân bổ điện năng và làm tròn rõ ràng.
+          </p>
+          <div class="formula-demo" aria-labelledby="demo-title">
+            <h3 id="demo-title">Nhìn một phiên sạc thành từng phần.</h3>
+            <p id="demo-status" role="status">
+              Tính một phiên ở trên hoặc dùng ví dụ 10 kWh từ 21:00 đến 07:00 hôm sau.
+            </p>
+            <button id="demo-example" type="button" disabled>Dùng ví dụ 10 kWh qua đêm</button>
+            <div id="demo-content" hidden>
+              <div class="demo-controls">
+                <label>Biểu giá đang minh họa<select id="demo-tariff"></select></label>
+                <label>Khung giờ đang xem<select id="demo-segment"></select></label>
+              </div>
+              <figure class="timeline-figure">
+                <svg
+                  id="demo-timeline"
+                  viewBox="0 0 1000 64"
+                  preserveAspectRatio="none"
+                  role="img"
+                  aria-label="Tỷ lệ thời gian của các khung giá trong phiên sạc"
+                ></svg>
+                <div id="demo-range" class="timeline-range"></div>
+                <figcaption>
+                  Độ dài mỗi đoạn là thời gian của khung đó. Viền trắng đánh dấu khung đang xem;
+                  dùng lựa chọn phía trên để khám phá.
+                </figcaption>
+              </figure>
+              <div id="demo-explanation" aria-live="polite"></div>
+              <div id="demo-total"></div>
+            </div>
+          </div>
+          <details class="formula-reference">
+            <summary>Xem ký hiệu và công thức đầy đủ</summary>
+            <div id="formulas" class="formulas"></div>
+          </details>
+          <ul id="assumptions" class="assumptions"></ul>
+          <details>
+            <summary>Cơ sở mô hình chi phí Việt Nam</summary>
+            <p id="cost-model"></p>
+          </details>
+          <p id="version" class="muted"></p>
+        </div>
+      </section>
+      <section id="sources" aria-labelledby="sources-title">
+        <div class="section-inner">
+          <h2 id="sources-title">Biểu giá có nguồn để đối chiếu</h2>
+          <p>
+            Đọc dữ liệu gốc, giả định và phạm vi áp dụng trước khi so sánh. Các biểu giá là ảnh chụp
+            nghiên cứu, không tự cập nhật.
+          </p>
+          <p id="fx" class="muted"></p>
+          <div id="source-tariffs"></div>
+          <h3>Tài liệu và phương pháp</h3>
+          <ul id="references"></ul>
+        </div>
+      </section>
+    </main>
+    <footer>PowerMe · Công cụ nghiên cứu minh bạch giá sạc</footer>
+  </body>
+</html>

@@ -282,3 +282,88 @@ describe('Danh sách trụ sạc (màn 18)', () => {
     expect(ago(null, now)).toBe('chưa từng kết nối');
   });
 });
+
+describe('Tạm ngừng trụ từ danh sách operator', () => {
+  const disableUrl = 'POST /api/operator/v1/charge-points/1/disable';
+
+  it('requires a reason, disables the selected charge point and refreshes its lifecycle', async () => {
+    const list = page([cp()]);
+    const seen = fakeCsms({
+      [LIST_URL]: list,
+      [disableUrl]: { status: 200, body: { charge_point_id: '1', lifecycle: 'disabled' } },
+    });
+    const { user } = renderApp(
+      '/operator/charge-points',
+      session({ ...STAFF, staff_role: 'technician' }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Tạm ngừng PM-D1-HCM-0001' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'Tạm ngừng' }));
+    expect(await dialog.findByText('Nhập lý do')).toBeInTheDocument();
+    expect(seen.some((r) => r.path.endsWith('/disable'))).toBe(false);
+    await user.type(dialog.getByLabelText(/Lý do/), '  Bảo trì trụ  ');
+    list.body.items[0] = cp({ lifecycle: 'disabled' });
+    await user.click(dialog.getByRole('button', { name: 'Tạm ngừng' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(seen.find((r) => r.path.endsWith('/disable'))?.body).toEqual({ reason: 'Bảo trì trụ' });
+    expect(await screen.findByText('Đã tạm ngừng trụ PM-D1-HCM-0001.')).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: 'Hoạt động lại PM-D1-HCM-0001' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tạm ngừng PM-D1-HCM-0001' })).toBeNull();
+  });
+
+  it('allows reactivation and shows an unconfirmed OCPP warning for an offline charge point', async () => {
+    const seen = fakeCsms({
+      [LIST_URL]: page([cp({ lifecycle: 'disabled', is_online: false })]),
+      'POST /api/operator/v1/charge-points/1/enable': {
+        status: 200,
+        body: {
+          charge_point_id: '1',
+          lifecycle: 'in_service',
+          warnings: ['change_availability_timeout'],
+        },
+      },
+    });
+    const { user } = renderApp('/operator/charge-points', session(STAFF));
+    await user.click(await screen.findByRole('button', { name: 'Hoạt động lại PM-D1-HCM-0001' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText(/Trụ đang mất kết nối/)).toBeInTheDocument();
+    await user.type(dialog.getByLabelText(/Lý do/), 'Đã bảo trì xong');
+    await user.click(dialog.getByRole('button', { name: 'Hoạt động lại' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(seen.find((r) => r.path.endsWith('/enable'))?.body).toEqual({
+      reason: 'Đã bảo trì xong',
+    });
+    expect(await screen.findByText(/Trụ không trả lời lệnh đổi trạng thái/)).toBeInTheDocument();
+  });
+
+  it('keeps the dialog open when the server refuses a charge point with an active session', async () => {
+    fakeCsms({
+      [LIST_URL]: page([cp()]),
+      [disableUrl]: { status: 409, body: { error: 'session_running' } },
+    });
+    const { user } = renderApp('/operator/charge-points', session(STAFF));
+    await user.click(await screen.findByRole('button', { name: 'Tạm ngừng PM-D1-HCM-0001' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.type(dialog.getByLabelText(/Lý do/), 'Bảo trì');
+    await user.click(dialog.getByRole('button', { name: 'Tạm ngừng' }));
+    expect(
+      await dialog.findByText(/Trụ đang có phiên sạc hoặc lệnh bắt đầu sạc đang chờ/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('does not show lifecycle actions before first connection or after decommissioning', async () => {
+    fakeCsms({
+      [LIST_URL]: page([
+        cp({ lifecycle: 'awaiting_connection' }),
+        cp({ id: '2', display_code: 'CP-2', lifecycle: 'decommissioned' }),
+      ]),
+    });
+    renderApp('/operator/charge-points', session(STAFF));
+    await screen.findByRole('row', { name: 'Trụ sạc PM-D1-HCM-0001' });
+    expect(screen.queryByRole('button', { name: /^Tạm ngừng / })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Hoạt động lại / })).toBeNull();
+  });
+});

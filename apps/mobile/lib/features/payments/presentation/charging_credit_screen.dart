@@ -282,6 +282,14 @@ class _ChargingCreditScreenState extends ConsumerState<ChargingCreditScreen> {
   void _openLedgerEntry(LedgerEntry item, AppCopy copy, AuthScope scope) {
     if (!mounted || !identical(ref.read(authScopeProvider), scope)) return;
     if (scope == signedOutScope) return;
+    final number = item.reservationNumber;
+    if (item.kind == LedgerKind.reservationFee &&
+        number != null &&
+        number >= 1 &&
+        number <= 2147483647) {
+      context.push('/bookings/$number');
+      return;
+    }
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,

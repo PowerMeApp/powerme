@@ -5,6 +5,16 @@ import { api } from '../src/core/api/api';
 import { SESSION_KEY } from '../src/core/auth/authSlice';
 import { ADMIN, currentPath, fakeCsms, renderApp, session, STAFF } from './render';
 
+it.each(['/operator/login', '/admin/login'])(
+  'opens the standalone public price module from %s',
+  async (path) => {
+    renderApp(path);
+    expect(
+      await screen.findByRole('link', { name: 'Giả lập giá công khai · không cần đăng nhập' }),
+    ).toHaveAttribute('href', '/price-simulator/');
+  },
+);
+
 const ok = (user: typeof STAFF): { status: number; body: LoginResponse } => ({
   status: 200,
   body: {
