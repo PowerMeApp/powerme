@@ -21,6 +21,7 @@ import {
   errorMessage,
   useOperatorChargePointsQuery,
 } from '../../core/api/api';
+import { LifecycleDialog } from '../../features/chargePoints/LifecycleDialog';
 import { ActivateDialog } from '../../features/chargePoints/ActivateDialog';
 import { ConnectorList, isOffline, OnlineCell } from '../../features/chargePoints/ConnectorList';
 import { UnassignedList } from '../../features/chargePoints/UnassignedList';
@@ -30,7 +31,7 @@ import { useDebounced } from '../../core/search/search';
 import { vietmapTileKey } from '../../core/config/env';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { FilterBar, SearchInput, SelectFilter } from '../../ui/FilterBar';
-import { Notice } from '../../ui/Notice';
+import { Notice, type Note } from '../../ui/Notice';
 import { PageHeader } from '../../ui/PageHeader';
 import { Pager, pageCount } from '../../ui/Pager';
 import { QueueSwitch } from '../../ui/QueueSwitch';
@@ -59,10 +60,12 @@ function Row({
   cp,
   now,
   onActivate,
+  onLifecycle,
 }: {
   cp: OperatorChargePoint;
   now: number;
   onActivate: (cp: OperatorChargePoint) => void;
+  onLifecycle: (cp: OperatorChargePoint, action: 'disable' | 'enable') => void;
 }) {
   const offline = isOffline(cp);
   return (
@@ -96,6 +99,20 @@ function Row({
       </Table.Td>
       <Table.Td>
         <StatusBadge>{LIFECYCLE[cp.lifecycle]}</StatusBadge>
+        {(cp.lifecycle === 'in_service' || cp.lifecycle === 'disabled') && (
+          <div>
+            <Button
+              size="compact-sm"
+              variant="light"
+              color={cp.lifecycle === 'in_service' ? 'red' : undefined}
+              mt={6}
+              aria-label={`${cp.lifecycle === 'in_service' ? 'Tạm ngừng' : 'Hoạt động lại'} ${cp.display_code ?? cp.serial_number}`}
+              onClick={() => onLifecycle(cp, cp.lifecycle === 'in_service' ? 'disable' : 'enable')}
+            >
+              {cp.lifecycle === 'in_service' ? 'Tạm ngừng' : 'Hoạt động lại'}
+            </Button>
+          </div>
+        )}
         {cp.lifecycle === 'awaiting_connection' && (
           <div>
             <Button
@@ -247,6 +264,11 @@ export function ChargePointListPage() {
   const [lifecycle, setLifecycle] = useState<ChargePointLifecycle | ''>('');
   const [page, setPage] = useState(1);
   const [activating, setActivating] = useState<OperatorChargePoint | null>(null);
+  const [lifecycleAction, setLifecycleAction] = useState<{
+    cp: OperatorChargePoint;
+    action: 'disable' | 'enable';
+  } | null>(null);
+  const [note, setNote] = useState<Note>(null);
   const [cpSearch, setCpSearch] = useState('');
   const chargePointQ = useDebounced(cpSearch.trim());
   const searching = chargePointQ;
@@ -281,6 +303,7 @@ export function ChargePointListPage() {
           </Button>
         }
       />
+      {note && <Notice tone={note.tone}>{note.text}</Notice>}
       <UnassignedList />
       <FilterBar>
         <QueueSwitch label="Cách xem" value={view} onChange={setView} items={VIEWS} />
@@ -348,10 +371,29 @@ export function ChargePointListPage() {
           </Table.Thead>
           <Table.Tbody>
             {items.map((cp) => (
-              <Row key={cp.id} cp={cp} now={now} onActivate={setActivating} />
+              <Row
+                key={cp.id}
+                cp={cp}
+                now={now}
+                onActivate={setActivating}
+                onLifecycle={(cp, action) => {
+                  setNote(null);
+                  setLifecycleAction({ cp, action });
+                }}
+              />
             ))}
           </Table.Tbody>
         </DataTable>
+      )}
+      {lifecycleAction && (
+        <LifecycleDialog
+          chargePointId={lifecycleAction.cp.id}
+          label={lifecycleAction.cp.display_code ?? lifecycleAction.cp.serial_number}
+          action={lifecycleAction.action}
+          offline={isOffline(lifecycleAction.cp)}
+          onClose={() => setLifecycleAction(null)}
+          onDone={setNote}
+        />
       )}
       {activating && (
         <ActivateDialog
