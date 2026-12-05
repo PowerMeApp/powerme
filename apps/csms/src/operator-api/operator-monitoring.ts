@@ -179,7 +179,9 @@ export const OFFLINE_SQL = `(NOT cp.is_online OR cp.last_message_at IS NULL
  * The Operator's charge points after the list filters ($1 operator — null = every Operator but the
  * lab one (FE-18, Admin only), $2 offline ms, $3 lifecycle,
  * $4 site, $5 online, $6 one charge point id, $7 charge point search, $8 station search; both
- * normalised). Retired charge points are exposed through history endpoints. Each search matches a
+ * normalised). Retired charge points are exposed through history endpoints. An Operator's list
+ * leaves out `registered` charge points unless that lifecycle is asked for: they are not activated
+ * yet and sit under "Chờ kích hoạt" (screen 19, WF-05 option A). Each search matches a
  * substring of the code / serial (charge point) or code /
  * name (station), or the exact id.
  */
@@ -196,6 +198,8 @@ const FILTERED_CTE = `WITH cps AS (
       OR $6::bigint IS NOT NULL AND cp.site_id IS NULL))
     AND cp.lifecycle<>'decommissioned'
     AND ($3::text IS NULL OR cp.lifecycle::text=$3)
+    AND ($1::bigint IS NULL OR $3::text IS NOT NULL OR $6::bigint IS NOT NULL
+      OR cp.lifecycle<>'registered')
     AND ($4::bigint IS NULL OR st.id=$4)
     AND ($6::bigint IS NULL OR cp.id=$6)
     AND ($7::text IS NULL OR cp.id::text=$7
@@ -482,7 +486,11 @@ export async function chargePoints(
   };
 }
 
-/** Home page counters of the caller's site (T209: `siteId`, was the whole Operator). */
+/**
+ * Home page counters of the caller's site (T209: `siteId`, was the whole Operator). `total` and
+ * `offline` leave out `registered` charge points (not activated yet, never meant to be online);
+ * `by_lifecycle` still counts them.
+ */
 async function summary(db: Db, siteId: string, { offlineAfterMs }: MonitoringThresholds) {
   const [cp] = (
     await db.$client.query<{
@@ -506,8 +514,8 @@ async function summary(db: Db, siteId: string, { offlineAfterMs }: MonitoringThr
            WHEN c.status='Finishing' THEN 'freeing_soon' ELSE 'unavailable' END AS g
          FROM cps JOIN connectors c ON c.charge_point_id=cps.id
        )
-       SELECT (SELECT count(*)::int FROM cps) AS total,
-         (SELECT count(*)::int FROM cps WHERE offline) AS offline,
+       SELECT (SELECT count(*)::int FROM cps WHERE lifecycle<>'registered') AS total,
+         (SELECT count(*)::int FROM cps WHERE offline AND lifecycle<>'registered') AS offline,
          (SELECT jsonb_object_agg(lifecycle,n) FROM lc) AS by_lifecycle,
          count(*) FILTER (WHERE g='available')::int AS available,
          count(*) FILTER (WHERE g='in_use')::int AS in_use,

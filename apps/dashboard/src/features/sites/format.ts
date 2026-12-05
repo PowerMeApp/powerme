@@ -2,9 +2,8 @@
  * "Trạm & trụ" (QA-25): client rules matching the CSMS (`admin-sites.ts`), error text and the
  * plain-text block of new credentials.
  */
-import type { AdminSite, ProvisionedChargePoint, ProvisionItem } from '@powerme/shared';
+import type { AdminSite, ProvisionItem } from '@powerme/shared';
 import { errorMessage, type ApiError } from '../../core/api/api';
-import { credentialText } from '../chargePoints/Credential';
 
 export const MAX_CHARGE_POINTS = 20;
 export const MAX_SITE_CODE = 20;
@@ -122,27 +121,3 @@ export { modelSpec } from '../chargePointModels/format';
 /** "2× RHDC120K-D1, 1× RHDC60K-YJ-EU" */
 export const modelsSummary = (models: AdminSite['models']) =>
   models.map((m) => `${m.count}× ${m.model_code}`).join(', ');
-
-/** Tab-separated block of every new charge point (header first), for "Chép tất cả". */
-export function credentialsText(site: AdminSite, cps: ProvisionedChargePoint[]): string {
-  return [
-    `Trạm: ${site.site_code} · ${site.site_name}`,
-    ['Mã in', 'Serial', 'Model', 'OCPP URL', 'Tên đăng nhập', 'Mật khẩu'].join('\t'),
-    ...cps.map((c) =>
-      [c.display_code, c.serial_number, c.model_code, c.ocpp_url, c.identity, c.password].join(
-        '\t',
-      ),
-    ),
-    '',
-  ].join('\n');
-}
-
-/**
- * The .txt download of every new charge point (same "label: value" lines as the one-time download
- * after activating a single charge point), one block per charge point under the station line.
- */
-export const credentialsFile = (site: AdminSite, cps: ProvisionedChargePoint[]) =>
-  [`Trạm: ${site.site_code} · ${site.site_name}`, '', ...cps.map(credentialText)].join('\n');
-
-/** "HCM-TD-03-dang-nhap-tru.txt" */
-export const credentialsFileName = (site: AdminSite) => `${site.site_code}-dang-nhap-tru.txt`;

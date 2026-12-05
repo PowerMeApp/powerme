@@ -1,9 +1,9 @@
 /**
  * "Trạm sạc" (admin, QA-25; under "Trạm & trụ" in the navigation): every station with its charge
  * point counts by model. PowerMe runs one operating company, so stations belong to it and the
- * screen has no Operator filter. "Tạo trạm" creates a station (coordinates typed or picked on the
- * map) with an optional order of charge points by catalog model; "Thêm trụ" adds more. The CSMS
- * returns each new password once. T224: search by code, name or address (marks ignored), filters
+ * screen has no Operator filter. "Tạo trạm" opens its own page (/admin/sites/new,
+ * AdminSiteCreatePage); "Thêm trụ" adds charge points by catalog model (registered, activated by
+ * the Operator). T224: search by code, name or address (marks ignored), filters
  * "Trạng thái" and "Tài khoản Operator", "Xóa lọc", and paging (10 a page) all run on the CSMS
  * (GET /api/admin/v1/sites?q=&status=&has_operator=&page=&page_size=).
  * "Sửa" (T207) edits name, address and coordinates; the site code stays.
@@ -19,11 +19,10 @@ import { useDebounced } from '../../core/search/search';
 import { modelsSummary, siteError } from '../../features/sites/format';
 import {
   AddChargePointsDialog,
-  CreateSiteDialog,
   EditSiteDialog,
   ProvisionResultDialog,
 } from '../../features/sites/SiteDialogs';
-import { SiteAccountCell, type AccountOutcome } from '../../features/sites/OperatorAccount';
+import { SiteAccountCell } from '../../features/sites/OperatorAccount';
 import { SiteStatusBadge } from '../../features/sites/SiteStatus';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { ClearFiltersButton, FilterBar, SearchInput, SelectFilter } from '../../ui/FilterBar';
@@ -88,8 +87,7 @@ function SiteRow({
   );
 }
 
-type Dialog =
-  { kind: 'create' } | { kind: 'add'; site: AdminSite } | { kind: 'edit'; site: AdminSite } | null;
+type Dialog = { kind: 'add'; site: AdminSite } | { kind: 'edit'; site: AdminSite } | null;
 
 export function AdminSitesPage() {
   const [search, setSearch] = useState('');
@@ -98,10 +96,7 @@ export function AdminSitesPage() {
   const [status, setStatus] = useState<'' | SiteStatus>('');
   const [hasOperator, setHasOperator] = useState<'' | 'true' | 'false'>('');
   const [dialog, setDialog] = useState<Dialog>(null);
-  const [result, setResult] = useState<{
-    r: ProvisionSiteResult;
-    account?: AccountOutcome | undefined;
-  } | null>(null);
+  const [result, setResult] = useState<ProvisionSiteResult | null>(null);
   const { data, error, isLoading } = useListAdminSitesQuery({
     ...(q ? { q } : {}),
     ...(status ? { status } : {}),
@@ -115,9 +110,9 @@ export function AdminSitesPage() {
   if (data && data.total > 0 && page > pages) setPage(pages);
   const first = (page - 1) * ADMIN_SITE_PAGE_SIZE;
   const rows = data?.items ?? [];
-  const done = (r: ProvisionSiteResult, account?: AccountOutcome) => {
+  const done = (r: ProvisionSiteResult) => {
     setDialog(null);
-    setResult({ r, account });
+    setResult(r);
   };
 
   return (
@@ -128,8 +123,9 @@ export function AdminSitesPage() {
         subtitle="Dựng trạm và thêm trụ theo model trong danh mục"
         actions={
           <Button
+            component={Link}
+            to="/admin/sites/new"
             leftSection={<IconPlus size={16} aria-hidden="true" />}
-            onClick={() => setDialog({ kind: 'create' })}
           >
             Tạo trạm
           </Button>
@@ -220,9 +216,6 @@ export function AdminSitesPage() {
           </Table.Tbody>
         </DataTable>
       )}
-      {dialog?.kind === 'create' && (
-        <CreateSiteDialog onDone={done} onCancel={() => setDialog(null)} />
-      )}
       {dialog?.kind === 'add' && (
         <AddChargePointsDialog site={dialog.site} onDone={done} onCancel={() => setDialog(null)} />
       )}
@@ -233,13 +226,7 @@ export function AdminSitesPage() {
           onCancel={() => setDialog(null)}
         />
       )}
-      {result && (
-        <ProvisionResultDialog
-          result={result.r}
-          account={result.account}
-          onClose={() => setResult(null)}
-        />
-      )}
+      {result && <ProvisionResultDialog result={result} onClose={() => setResult(null)} />}
     </>
   );
 }

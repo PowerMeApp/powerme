@@ -9,10 +9,14 @@ import { RfidProtection } from '../../components/RfidProtection';
  * drawer (?gun=). Operator keeps every action it had (Sửa thông số, Cấp lại mật khẩu, Tạm ngừng /
  * Hoạt động lại, remote commands); Admin gets Tạm ngừng / Hoạt động lại / Gỡ trụ (or Hủy đăng ký
  * for a charge point never activated). Every lifecycle action needs a reason (T225).
+ * A `registered` charge point (WF-05 phương án A, not activated yet) opens like any other; the
+ * Operator gets "Kích hoạt trụ" (ActivateFlow, as on screen 19) and no editing or remote commands
+ * until it is activated.
  */
 import { Anchor, Button, Card, Group, Loader, SimpleGrid, Stack, Title } from '@mantine/core';
 import {
   IconAdjustments,
+  IconBolt,
   IconInfoCircle,
   IconKey,
   IconPlayerPause,
@@ -32,6 +36,7 @@ import {
 import { useAppSelector } from '../../core/store/store';
 import { FaultTable } from '../../features/alerts/FaultTable';
 import { ActivateDialog } from '../../features/chargePoints/ActivateDialog';
+import { ActivateFlow } from '../../features/chargePoints/ActivateFlow';
 import { LifecycleDialog, type LifecycleAction } from '../../features/chargePoints/LifecycleDialog';
 import { SpecsDialog } from '../../features/chargePoints/SpecsDialog';
 import { ago, LIFECYCLE, OFFLINE_CARD_RISK, useNow } from '../../features/chargePoints/format';
@@ -63,6 +68,7 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
   const now = useNow();
   const [params, setParams] = useSearchParams();
   const [activating, setActivating] = useState(false);
+  const [onboarding, setOnboarding] = useState(false);
   const [editing, setEditing] = useState(false);
   const [lifecycle, setLifecycle] = useState<LifecycleAction | null>(null);
   const [note, setNote] = useState<Note>(null);
@@ -98,7 +104,10 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
       : `/operator/stations/${site.id}`
     : null;
   const siteCrumb = site && sitePath ? [{ label: site.site_name, to: sitePath }] : [];
-  const canEdit = !admin && manager && data.lifecycle !== 'decommissioned';
+  // WF-05 option A: a registered charge point is activated first (screen 19 or here).
+  const registered = data.lifecycle === 'registered';
+  const canActivate = !admin && registered;
+  const canEdit = !admin && manager && data.lifecycle !== 'decommissioned' && !registered;
   // T177 (STM-3 #4 / #5): any staff of the site, or Admin (T225); the CSMS checks the state again.
   const toggle =
     data.lifecycle === 'in_service' ? 'disable' : data.lifecycle === 'disabled' ? 'enable' : null;
@@ -129,7 +138,11 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
     ['Hỗ trợ đặt chỗ', data.supports_reservation ? 'Có' : 'Không'],
   ];
   const hasActions =
-    canEdit || toggle || canDecommission || (!admin && data.lifecycle === 'awaiting_connection');
+    canActivate ||
+    canEdit ||
+    toggle ||
+    canDecommission ||
+    (!admin && data.lifecycle === 'awaiting_connection');
 
   return (
     <>
@@ -148,7 +161,7 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
         badges={
           <>
             <StatusBadge>{LIFECYCLE[data.lifecycle]}</StatusBadge>
-            <StatusBadge tone={onlineTone}>{onlineLabel}</StatusBadge>
+            {!registered && <StatusBadge tone={onlineTone}>{onlineLabel}</StatusBadge>}
           </>
         }
         subtitle={
@@ -166,6 +179,14 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
         actions={
           hasActions ? (
             <>
+              {canActivate && (
+                <Button
+                  leftSection={<IconBolt size={16} aria-hidden="true" />}
+                  onClick={() => setOnboarding(true)}
+                >
+                  Kích hoạt trụ
+                </Button>
+              )}
               {canEdit && (
                 <Button
                   variant="default"
@@ -232,6 +253,26 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
           onDone={setNote}
         />
       )}
+      {onboarding && (
+        <ActivateFlow
+          cp={{
+            id: data.id,
+            serial_number: data.serial_number,
+            model: data.model,
+            site: data.site,
+          }}
+          onCancel={() => setOnboarding(false)}
+          onFinished={() => setOnboarding(false)}
+          doneLabel="Đã lưu, đóng"
+          viewLink={false}
+        />
+      )}
+      {registered && !admin && (
+        <Notice tone="info">
+          Trụ chưa được kích hoạt. Kích hoạt khi trụ đã lắp đặt xong tại trạm để có mã in, súng theo
+          model và mật khẩu kết nối.
+        </Notice>
+      )}
       {activating && (
         <ActivateDialog
           chargePointId={data.id}
@@ -245,7 +286,7 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
           scope={scope}
           cp={data}
           connector={gun}
-          canOperate={!admin && data.lifecycle !== 'decommissioned'}
+          canOperate={!admin && data.lifecycle !== 'decommissioned' && !registered}
           canEditSpecs={canEdit}
           onClose={() => openGun(null)}
         />
@@ -327,7 +368,7 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
             label: 'Lệnh',
             content: (
               <Stack gap="md">
-                {!admin && (
+                {!admin && !registered && (
                   <Section label="Điều khiển từ xa">
                     <StationControls key={id} id={id} online={!offline} guns={data.connectors} />
                   </Section>

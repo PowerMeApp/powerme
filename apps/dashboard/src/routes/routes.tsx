@@ -12,6 +12,7 @@ import { AppShell } from '../layouts/AppShell';
 import { AdminHomePage } from '../pages/admin/AdminHomePage';
 import { AdminPriceSimulatorPage } from '../pages/admin/AdminPriceSimulatorPage';
 import { AdminRevenuePage } from '../pages/admin/AdminRevenuePage';
+import { AdminSiteCreatePage } from '../pages/admin/AdminSiteCreatePage';
 import { AdminSitePage } from '../pages/admin/AdminSitePage';
 import { AdminSitesPage } from '../pages/admin/AdminSitesPage';
 import { AdminSessionsPage } from '../pages/admin/AdminSessionsPage';
@@ -122,6 +123,7 @@ export const routes: RouteObject[] = [
       // T226: the charge point page in Admin mode (any site).
       { path: 'charge-points/:id', element: <ChargePointDetailPage scope="admin" /> },
       { path: 'sites', element: <AdminSitesPage /> }, // QA-25 Trạm sạc (nhóm "Trạm & trụ")
+      { path: 'sites/new', element: <AdminSiteCreatePage /> }, // Tạo trạm, trang riêng
       { path: 'sites/:id', element: <AdminSitePage /> }, // T173 trang một trạm
       { path: 'charge-point-models', element: <ChargePointModelsPage /> }, // T173 Model trụ
       { path: 'sessions', element: <AdminSessionsPage /> }, // T151 → T223 Phiên sạc

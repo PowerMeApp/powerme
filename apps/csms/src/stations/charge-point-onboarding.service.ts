@@ -103,9 +103,12 @@ export interface ProvisionSiteInput {
   chargePoints: { modelCode: string; count: number }[];
 }
 
-export interface ProvisionedChargePoint extends OnboardResult {
+/** QA-25 / WF-05 option A: a charge point the Admin just registered at a site (no credential yet). */
+export interface ProvisionedChargePoint {
+  chargePointId: number;
   serialNumber: string;
   modelCode: string;
+  lifecycle: ChargePointLifecycle;
 }
 
 export interface ProvisionSiteResult {
@@ -117,7 +120,7 @@ export interface ProvisionSiteResult {
   chargePoints: ProvisionedChargePoint[];
 }
 
-/** QA-25: tối đa số trụ một lần tạo (giới hạn số lần băm scrypt trong một request). */
+/** QA-25: tối đa số trụ một lần tạo. */
 export const MAX_PROVISION_CHARGE_POINTS = 20;
 
 export class OnboardingError extends Error {
@@ -623,10 +626,12 @@ export class ChargePointOnboardingService {
 
   /**
    * QA-25 — Admin (bên nhập trụ Ruihua về bán) dựng trạm cho đơn vị khách: tạo site (hoặc chọn site
-   * có sẵn) và thêm N trụ theo model trong danh mục, trong MỘT transaction. Mỗi trụ đi luôn
-   * `registered → awaiting_connection` (STM-3 #1 + #2 như đăng ký + onboard), serial sinh theo model
-   * (`{model}-{nnnnn}`, vd. RHDC120K-D1-00003), mã in `PM-{prefix}-{tỉnh}-{nnnn}`, súng theo model.
-   * Mật khẩu từng trụ trả về MỘT lần; quên thì đơn vị cấp lại ở trang trụ (route credential).
+   * có sẵn) và thêm N trụ theo model trong danh mục, trong MỘT transaction. Serial sinh theo model
+   * (`{model}-{nnnnn}`, vd. RHDC120K-D1-00003).
+   * WF-05 phương án A: mỗi trụ chỉ đi STM-3 #1 `REGISTER` → `registered`, như "Đăng ký trụ" ở sổ đăng
+   * ký: chưa có mật khẩu, mã in hay súng. Đơn vị vận hành kích hoạt từng trụ ở màn 19 (`activate`),
+   * lúc đó mới sinh mã in, súng theo model và mật khẩu (hiện một lần cho đơn vị). Trước đây trụ đi
+   * thẳng `awaiting_connection` với mật khẩu trả cho Admin, bỏ qua bước kích hoạt của đơn vị.
    * Lỗi ở bất kỳ trụ nào → không tạo gì cả.
    */
   async provisionSite(
@@ -647,14 +652,6 @@ export class ChargePointOnboardingService {
         'invalid_input',
         `pick one site and 1–${MAX_PROVISION_CHARGE_POINTS} charge points`,
       );
-    // scrypt ngoài transaction: không giữ khoá trong lúc băm.
-    const credentials = await Promise.all(
-      Array.from({ length: total }, async () => {
-        const password = generateChargePointPassword();
-        return { password, hash: await hashChargePointPassword(password) };
-      }),
-    );
-
     const result = await this.db.transaction(async (tx) => {
       const site = input.newSite
         ? await this.insertSite(tx, input.newSite)
@@ -674,13 +671,11 @@ export class ChargePointOnboardingService {
         if (!m.isActive)
           throw new OnboardingError('model_inactive', `model ${item.modelCode} is hidden`);
         const catalog = await this.catalogModel(tx, m.id);
-        const guns = this.connectorsFromModel(catalog, []);
+        // The guns come from the model at activation (screen 19); check the model has some now.
+        this.connectorsFromModel(catalog, []);
         for (let k = 0; k < item.count; k++) {
-          const cred = credentials[out.length]!;
           const serialNumber = await this.nextSerial(tx, catalog.code);
-          const registered = this.policy.transition(null, 'REGISTER');
-          const lifecycle = this.policy.transition(registered, 'ONBOARD');
-          const displayCode = await this.nextDisplayCode(tx, catalog.displayPrefix, site.siteCode);
+          const lifecycle = this.policy.transition(null, 'REGISTER');
           const [cp] = await tx
             .insert(chargePoints)
             .values({
@@ -690,43 +685,16 @@ export class ChargePointOnboardingService {
               ratedPowerKw: catalog.ratedPowerKw,
               lifecycle,
               siteId: site.id,
-              displayCode,
-              basicAuthPasswordHash: cred.hash,
             })
             .returning({ id: chargePoints.id });
           await recordChargePointLifecycle(tx, {
             chargePointId: cp!.id,
             from: null,
-            to: registered,
+            to: lifecycle,
             event: 'REGISTER',
             actorUserId: adminUserId,
           });
-          await recordChargePointLifecycle(tx, {
-            chargePointId: cp!.id,
-            from: registered,
-            to: lifecycle,
-            event: 'ACTIVATE',
-            actorUserId: adminUserId,
-          });
-          await tx.insert(connectors).values(
-            guns.map((c) => ({
-              chargePointId: cp!.id,
-              connectorNo: c.connectorNo,
-              connectorType: c.connectorType ?? catalog.connectorType,
-              maxPowerKw: c.maxPowerKw == null ? null : String(c.maxPowerKw),
-              status: 'Unavailable' as const,
-            })),
-          );
-          out.push({
-            chargePointId: cp!.id,
-            displayCode,
-            lifecycle,
-            ocppUrl: `${this.ocppBaseUrl()}/${serialNumber}`,
-            identity: serialNumber,
-            password: cred.password,
-            serialNumber,
-            modelCode: catalog.code,
-          });
+          out.push({ chargePointId: cp!.id, serialNumber, modelCode: catalog.code, lifecycle });
         }
       }
       return {

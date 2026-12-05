@@ -1,7 +1,7 @@
 /**
  * "Chờ kích hoạt" above the charge point list: charge points the admin registered at the
- * operator's sites that are not activated yet. Each row opens screen 19 "Kích hoạt trụ" filtered
- * to its serial. Hidden when empty.
+ * operator's sites that are not activated yet. The serial opens the charge point's page (as in the
+ * list below); "Kích hoạt" opens screen 19 "Kích hoạt trụ" filtered to its serial. Hidden when empty.
  */
 import { Button, Table, VisuallyHidden } from '@mantine/core';
 import { useState } from 'react';
@@ -54,7 +54,11 @@ export function UnassignedList() {
         <Table.Tbody>
           {data.items.map((cp) => (
             <Table.Tr key={cp.id} aria-label={`Chờ kích hoạt ${cp.serial_number}`}>
-              <Table.Td className="cell-title">{cp.serial_number}</Table.Td>
+              <Table.Td>
+                <Link className="cell-title" to={`/operator/charge-points/${cp.id}`}>
+                  {cp.serial_number}
+                </Link>
+              </Table.Td>
               <Table.Td>{cp.model ?? <span className="muted">—</span>}</Table.Td>
               <Table.Td>
                 {cp.rated_power_kw === null ? (

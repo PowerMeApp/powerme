@@ -487,6 +487,29 @@ describeDb('FE-03 operator monitoring (screens 17, 18; BR-P16, D19–D25)', () =
     expect((await get(`/charge-points/${ids['A-FRESH']}`)).status).toBe(401);
   });
 
+  it('WF-05 option A: a registered charge point is not in the list unless asked, but its page opens', async () => {
+    await chargePoint('A-REG', 'A', 'registered', null, false, []);
+    try {
+      const all = (await get('/charge-points', tokens['a'])).body;
+      expect(all.items.map((c: { id: string }) => c.id)).not.toContain(ids['A-REG']);
+      const asked = (await get('/charge-points?lifecycle=registered', tokens['a'])).body;
+      expect(asked.items.map((c: { id: string }) => c.id)).toEqual([ids['A-REG']]);
+      const page = await get(`/charge-points/${ids['A-REG']}`, tokens['a']);
+      expect(page.status).toBe(200);
+      expect(page.body).toMatchObject({ lifecycle: 'registered', connectors: [] });
+      expect((await get(`/charge-points/${ids['A-REG']}`, tokens['b'])).status).toBe(404);
+      // Home page: not counted as a charge point or as offline.
+      expect((await get('/summary', tokens['a'])).body.charge_points).toEqual({
+        total: 4,
+        online: 2,
+        offline: 2,
+        by_lifecycle: { in_service: 3, awaiting_connection: 1, registered: 1 },
+      });
+    } finally {
+      await q('DELETE FROM charge_points WHERE id=$1', [ids['A-REG']]);
+    }
+  });
+
   it('rejects bad queries and methods', async () => {
     const t = tokens['a'];
     for (const qs of [

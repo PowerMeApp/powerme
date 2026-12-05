@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.28.0
+  version: 0.30.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -1688,6 +1688,116 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404':
           description: '`site_not_found`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/v1/places/autocomplete:
+    get:
+      tags: [onboarding]
+      operationId: adminPlaceSuggestions
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-places.ts'
+      summary: Gợi ý địa chỉ Vietmap cho "Tạo trạm" / "Sửa trạm" (khoá ở CSMS)
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 2, maxLength: 120 } }
+        - { name: latitude, in: query, required: false, schema: { type: number, minimum: -90, maximum: 90 } }
+        - { name: longitude, in: query, required: false, schema: { type: number, minimum: -180, maximum: 180 } }
+      responses:
+        '200':
+          description: Tối đa 10 gợi ý; cache 2 phút theo Admin
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/AddressSuggestion' } }
+        '400':
+          description: '`invalid_search` (q) hoặc `invalid_input` (toạ độ thiếu một, tham số lạ)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429':
+          description: '`provider_rate_limited` / `provider_busy` (cùng hạn mức với Driver API)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503':
+          description: '`places_unavailable`; `detail` = lý do (`unconfigured`, `credentials`, `timeout`…)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/v1/places/resolve:
+    get:
+      tags: [onboarding]
+      operationId: adminResolvePlace
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-places.ts'
+      summary: Toạ độ của một gợi ý địa chỉ
+      parameters:
+        - { name: ref_id, in: query, required: true, schema: { type: string, pattern: '^(auto|geocode):[A-Za-z0-9_-]{1,2048}$' } }
+      responses:
+        '200':
+          description: Gợi ý kèm toạ độ
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/AddressSuggestion' }
+                  - type: object
+                    required: [latitude, longitude]
+                    properties:
+                      latitude: { type: number }
+                      longitude: { type: number }
+        '400':
+          description: '`invalid_input`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503':
+          description: '`places_unavailable`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/v1/places/reverse:
+    get:
+      tags: [onboarding]
+      operationId: adminReversePlace
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-places.ts'
+      summary: Địa chỉ tại một điểm (ghim trên bản đồ → ô Địa chỉ)
+      parameters:
+        - { name: latitude, in: query, required: true, schema: { type: number, minimum: -90, maximum: 90 } }
+        - { name: longitude, in: query, required: true, schema: { type: number, minimum: -180, maximum: 180 } }
+      responses:
+        '200':
+          description: Tối đa 10 địa chỉ, gần nhất trước
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, maxItems: 10, items: { $ref: '#/components/schemas/AddressSuggestion' } }
+        '400':
+          description: '`invalid_input`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503':
+          description: '`places_unavailable`'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -8738,22 +8848,28 @@ components:
       properties:
         site: { $ref: '#/components/schemas/AdminSite' }
         created: { type: boolean, description: 'true = POST /admin/v1/sites vừa tạo trạm' }
-        simulator_available: { type: boolean, const: true }
         charge_points:
           type: array
+          description: >-
+            Trụ vừa đăng ký (WF-05 phương án A): chưa có mã in, súng, mật khẩu. Đơn vị kích hoạt từng
+            trụ bằng POST /operator/v1/charge-points/{id}/activate (màn 19), lúc đó mới có các thứ đó.
           items:
             type: object
-            required: [charge_point_id, serial_number, model_code, display_code, lifecycle, ocpp_url, identity, password]
+            additionalProperties: false
+            required: [charge_point_id, serial_number, model_code, lifecycle]
             properties:
               charge_point_id: { $ref: '#/components/schemas/Id' }
               serial_number: { type: string, description: '{mã model}-{nnnnn}' }
               model_code: { type: string }
-              display_code: { type: string }
-              lifecycle: { type: string, const: awaiting_connection }
-              ocpp_url: { type: string }
-              identity: { type: string }
-              password: { type: string, minLength: 24, maxLength: 24, description: 'Hiện một lần; chỉ băm được lưu' }
-              simulator_pending: { type: boolean }
+              lifecycle: { type: string, const: registered }
+    AddressSuggestion:
+      type: object
+      required: [ref_id, display, name, address]
+      properties:
+        ref_id: { type: string, description: 'Đưa vào /admin/v1/places/resolve' }
+        display: { type: string }
+        name: { type: string }
+        address: { type: string }
     LifecycleResult:
       type: object
       required: [charge_point_id, lifecycle]
