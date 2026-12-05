@@ -103,7 +103,8 @@ Phân công dưới đây là **đề xuất**; nhóm điều chỉnh. Cột "Ai
 ## Tự deploy sau CI trên main
 
 Sau khi merge PR vào `main`, workflow `CI` kiểm tra commit vừa merge. Khi toàn bộ CI thành công,
-`deploy-staging` build ba image với tag `main-<full SHA>` và checkout đúng SHA đó trên VPS trước khi
+`deploy-staging` build bốn image (CSMS, dashboard, trụ giả lập và Price Simulator công khai) với tag
+`main-<full SHA>` và checkout đúng SHA đó trên VPS trước khi
 chạy `deploy.sh`. CI lỗi, bị huỷ hoặc chạy cho PR không kích hoạt build/deploy tự động.
 
 Cần giữ repository variable `STAGING_ENABLED=true`, secrets `VIETMAP_TILE_KEY` và các secrets của

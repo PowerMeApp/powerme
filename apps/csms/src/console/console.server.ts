@@ -16,6 +16,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { createServer, Server } from 'node:http';
+import { createPublicPricingListener, PUBLIC_PRICING_PATH } from '../public-api/pricing.http.js';
 import type { AddressInfo } from 'node:net';
 import { CONFIG, CsmsConfig } from '../config.js';
 import { ConsoleCommands } from './console.commands.js';
@@ -206,7 +207,12 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
     // T32 Phần 6: /billing/vnpay/{ipn,return} công khai (chỉ dựa chữ ký VNPay). Mọi URL /billing…
     // khác trả 404 ở listener này, không bao giờ rơi vào console chưa xác thực.
     const vnpay = createVnpayListener(this.topUps);
+    const publicPricing = createPublicPricingListener(this.config.driverApi?.trustProxy ?? false);
     const server = createServer((req, res) => {
+      if (PUBLIC_PRICING_PATH.test(req.url ?? '')) {
+        publicPricing(req, res);
+        return;
+      }
       if (isVnpayPath(req.url ?? '')) {
         vnpay(req, res);
         return;

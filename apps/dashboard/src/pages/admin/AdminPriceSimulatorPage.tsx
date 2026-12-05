@@ -237,6 +237,9 @@ export function AdminPriceSimulatorPage() {
         subtitle="So một phiên dưới bảng giá của trạm và các bảng giá mẫu VN / Trung Quốc / Mỹ / châu Âu"
         actions={
           <Group gap="sm" className="no-print">
+            <Anchor href="/price-simulator/" target="_blank" rel="noreferrer">
+              Mở công cụ công khai
+            </Anchor>
             <Button variant="default" disabled={!result} onClick={saveCsv}>
               Xuất CSV
             </Button>

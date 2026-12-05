@@ -48,6 +48,19 @@
 		reverse_proxy csms:3000
 	}
 
+	# Public hypothetical pricing only. Keep the original URI exact, including case/encoding.
+	@publicPricing path /api/public/v1/pricing/templates /api/public/v1/pricing/simulate
+	handle @publicPricing {
+		@unsafePricing expression `!{http.request.orig_uri}.matches(r'^/api/public/v1/pricing/(templates|simulate)$')`
+		respond @unsafePricing 400
+		reverse_proxy csms:3000
+	}
+
+	redir /price-simulator /price-simulator/ 308
+	handle /price-simulator/* {
+		reverse_proxy price-simulator:8110
+	}
+
 	# QA-17: HMI simulator (profile `sim`) ở /sim/ cho buổi demo, KHÔNG cần SSH tunnel. HMI tự nó không
 	# có đăng nhập (ai vào được là cắm súng / gây lỗi được) nên BẮT BUỘC Basic Auth ở đây. Mật khẩu chỉ
 	# nằm trên VM: .env SIM_HMI_USER + SIM_HMI_HASH (bcrypt từ `caddy hash-password`, mã base64 để

@@ -14,7 +14,8 @@ import type { PoolClient } from 'pg';
 import type { Db } from '../db/db.module.js';
 import type { ChargeSettlementService } from '../sessions/charge-settlement.service.js';
 import type { TariffWindow } from '../sessions/charge-mode-policy.js';
-import { grossOf, splitByWindows, type PricedSession } from '../sessions/pricing-core.js';
+import type { PricedSession } from '../sessions/pricing-core.js';
+import { priceUniformProfile, pricingSimulationResult } from '../sessions/pricing-simulation.js';
 import {
   findPricingTemplate,
   PRICING_TEMPLATES,
@@ -214,31 +215,18 @@ async function toResult(
             return [s.tariffId, { label: band.label, price: band.price_per_kwh_vnd }];
           }),
         );
-  const segments: SimulatedSegment[] = priced.segments.map((s) => ({
-    label: info.get(s.tariffId)?.label ?? s.tariffId,
-    from: s.start.toISOString(),
-    to: s.end.toISOString(),
-    energy_wh: Number(s.energy),
-    price_per_kwh_vnd: info.get(s.tariffId)?.price ?? 0,
-    amount_vnd: Number((s.numerator + 500n) / 1000n),
-  }));
-  const energyTotal = grossOf(priced.segments);
-  const lines = segments.reduce((sum, s) => sum + BigInt(s.amount_vnd), 0n);
-  // Phí theo phút: số phút thực (ms / 60 000) × giá, làm tròn nửa lên MỘT lần, tách khỏi tiền điện.
-  const perMinute = ref.kind === 'template' ? BigInt(ref.template.per_minute_vnd ?? 0) : 0n;
-  const timeFee = (BigInt(end.getTime() - start.getTime()) * perMinute + 30_000n) / 60_000n;
   const tariff =
     ref.kind === 'site'
       ? { kind: 'site' as const, id: `site:${ref.siteId}`, name: sites.get(ref.siteId)!.site_name }
       : { kind: 'template' as const, id: ref.template.id, name: ref.template.name };
-  return {
+  return pricingSimulationResult(
     tariff,
-    segments,
-    energy_total_vnd: Number(energyTotal),
-    rounding_vnd: Number(energyTotal - lines),
-    time_fee_vnd: Number(timeFee),
-    total_vnd: Number(energyTotal + timeFee),
-  };
+    priced,
+    start,
+    end,
+    info,
+    ref.kind === 'template' ? BigInt(ref.template.per_minute_vnd ?? 0) : 0n,
+  );
 }
 
 const notPriceable = (ref: TariffRef): SimulatorReply => ({
@@ -339,19 +327,7 @@ async function simulate(
               end,
               ref.siteId,
             );
-      const priced = splitByWindows({
-        start,
-        end,
-        meterStartWh: 0n,
-        meterStopWh: energyWh,
-        energyWh,
-        windows,
-        boundaryEvidence: new Map(),
-        meterPoints: [
-          { at: start.getTime(), wh: 0 },
-          { at: end.getTime(), wh: Number(energyWh) },
-        ],
-      });
+      const priced = priceUniformProfile(start, end, energyWh, windows);
       if (!priced) return notPriceable(ref);
       results.push(await toResult(c, ref, sites, priced, start, end));
     }
