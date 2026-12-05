@@ -96,11 +96,13 @@ export class ConnectionRegistry {
     const next = (prior ?? Promise.resolve([]))
       .catch(() => [])
       .then(async () => {
-        const cp = await this.db.$client.query<{ lifecycle: string }>(
-          'SELECT lifecycle FROM charge_points WHERE id=$1',
+        const cp = await this.db.$client.query<{ lifecycle: string; site_status: string | null }>(
+          `SELECT cp.lifecycle,st.status AS site_status FROM charge_points cp
+           LEFT JOIN sites st ON st.id=cp.site_id WHERE cp.id=$1`,
           [chargePointId],
         );
         const current = cp.rows[0]?.lifecycle;
+        const siteSuspended = cp.rows[0]?.site_status === 'suspended';
         if (target) {
           if (!current || ['disabled', 'decommissioned'].includes(current)) return [];
         } else if (lifecycle === 'boot') {
@@ -120,10 +122,17 @@ export class ConnectionRegistry {
                   `SELECT c.connector_no,c.operational_status,
                      (c.operational_status='suspended' OR ${recoveryHoldsConnector()}) AS protected,
                      ($3 AND EXISTS (
-                       SELECT 1 FROM connector_admin_events e
-                       WHERE e.connector_id=c.id AND e.kind='resume' AND NOT EXISTS (
+                       SELECT 1 FROM (
+                         SELECT at FROM connector_admin_events WHERE connector_id=c.id AND kind='resume'
+                         UNION ALL
+                         SELECT e.at FROM site_status_events e JOIN charge_points p ON p.site_id=e.site_id
+                           WHERE p.id=c.charge_point_id AND e.to_status='active'
+                         UNION ALL
+                         SELECT at FROM charge_point_lifecycle_events
+                           WHERE charge_point_id=c.charge_point_id AND event='ENABLE'
+                       ) e WHERE NOT EXISTS (
                          SELECT 1 FROM remote_commands cmd WHERE cmd.charge_point_id=c.charge_point_id
-                           AND cmd.connector_no=c.connector_no AND cmd.action='ChangeAvailability'
+                           AND cmd.connector_no IN (0,c.connector_no) AND cmd.action='ChangeAvailability'
                            AND cmd.payload->>'type'='Operative' AND cmd.sent_at >= e.at
                            AND cmd.status='accepted' AND cmd.error IS DISTINCT FROM 'scheduled'
                        )
@@ -138,15 +147,16 @@ export class ConnectionRegistry {
         if (target && rows[0]?.operational_status !== target.status) return [];
         const boot = lifecycle === 'boot' && current === 'in_service';
         const commands =
-          boot || target || rows.some((row) => row.protected)
+          boot || target || rows.some((row) => row.protected || siteSuspended)
             ? rows
-                .filter((row) => !boot || row.protected || row.resume_pending)
+                .filter((row) => !boot || siteSuspended || row.protected || row.resume_pending)
                 .map((row) => ({
                   connectorId: row.connector_no,
-                  type: row.protected ? 'Inoperative' : 'Operative',
+                  type: row.protected || siteSuspended ? 'Inoperative' : 'Operative',
                 }))
             : [{ connectorId: 0, type: current === 'disabled' ? 'Inoperative' : 'Operative' }];
         const warnings: string[] = [];
+        if (target?.status === 'operative' && siteSuspended) warnings.push('site_suspended');
         if (target?.status === 'operative' && rows[0]?.protected)
           warnings.push('connector_held_for_recovery');
         for (const payload of commands) {

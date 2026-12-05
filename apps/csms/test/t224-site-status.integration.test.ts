@@ -183,7 +183,7 @@ describeDb('T224 site status: suspend / resume, history, faults, admin site list
       expect(await statusOf(ids['siteA1'])).toBe('active');
       expect(await eventCount()).toBe(before);
       // Every running status is refused: pending, paused, stopping too.
-      for (const status of ['pending', 'paused', 'stopping']) {
+      for (const status of ['pending', 'paused', 'stopping', 'orphaned']) {
         await q('UPDATE sessions SET status=$2,updated_at=now() WHERE id=$1', [
           ids['A.active'],
           status,

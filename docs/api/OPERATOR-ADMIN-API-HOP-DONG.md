@@ -1796,6 +1796,13 @@ Trạm có hai trạng thái `active` (Hoạt động) và `suspended` (Tạm ng
 đời trụ; trụ chỉ dùng được khi trạm đang hoạt động (phía tài xế đã chặn từ T220). Mọi chuyển
 trạng thái đi qua một hàm `siteTransition` (`operator-api/site-status.ts`).
 
+Sau khi commit, cả hai mặt Admin/Operator đồng bộ OCPP `ChangeAvailability` tới các trụ của trạm.
+Tạm ngừng trạm khóa mọi súng; hoạt động lại giữ nguyên trụ `disabled`, súng `suspended` và súng đang
+được giữ để phục hồi phiên. Đồng bộ lại cả khi nối lại WebSocket không có BootNotification.
+Kết quả 200 có thể có `warnings: string[]`: trạng thái đã lưu nhưng có trụ chưa xác nhận lệnh;
+dashboard phải hiện cảnh báo này. Trạm không tạm ngừng được nếu còn phiên `orphaned` chưa có
+StopTransaction, cũng như các phiên/lệnh bắt đầu đang chạy khác.
+
 | Endpoint | Role | Ghi chú |
 |---|---|---|
 | `POST /{admin\|operator}/v1/sites/{id}/suspend` | admin (mọi trạm), operator_staff (trạm của mình) | body `{reason}` bắt buộc (1–500 ký tự sau khi cắt khoảng trắng; thiếu, rỗng, trường lạ → 400 `invalid_input`). 200 `{site_id, status, event}`. Đã tạm ngừng → 409 `site_already_suspended`; trạm còn phiên `pending\|active\|paused\|stopping` hoặc lệnh bắt đầu sạc chưa thành phiên (`driver_charge_intents` chưa nhả súng) → 409 `site_has_running_session` (kèm `running_sessions`) |

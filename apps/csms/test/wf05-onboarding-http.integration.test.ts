@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { resolve } from 'node:path';
 import { hashChargePointPassword } from '../src/stations/charge-point-credential.js';
 /**
  * Integration test WF-05 through the console HTTP routes (T119, owner Trần Đức Ân, WP1).
@@ -36,6 +37,7 @@ import {
   users,
 } from '../src/db/schema/index.js';
 import { ConnectionRegistry } from '../src/ocpp-gateway/connection-registry.js';
+import { dispatchChangeAvailability } from '../src/ocpp-gateway/change-availability.js';
 import { InboundSerializer } from '../src/ocpp-gateway/inbound-serializer.js';
 import { OcppHandlers } from '../src/ocpp-gateway/ocpp-handlers.js';
 import { OcppMessageLogger } from '../src/ocpp-gateway/ocpp-message-logger.js';
@@ -346,6 +348,210 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
       { no: 2, status: 'Available' },
     ]);
   });
+  it('a real four-gun HMI becomes Unavailable and refuses charging when its site is suspended', async () => {
+    const modulePath = resolve(__dirname, '../../../simulator/d1-hmi/station.mjs');
+    const { createStation } = await import(modulePath);
+    const [site] = (
+      await db.$client.query(
+        `INSERT INTO sites(site_code,site_name,operator_id)
+      SELECT 'HCM-REVIEW3','Demo3 regression',operator_id FROM sites WHERE id=$1 RETURNING id`,
+        [siteAId],
+      )
+    ).rows;
+    const serial = 'REVIEW-DEMO3-4';
+    const [cp] = (
+      await db.$client.query(
+        `INSERT INTO charge_points(serial_number,site_id,lifecycle,basic_auth_password_hash,rated_power_kw)
+      VALUES($1,$2,'in_service',$3,120) RETURNING id`,
+        [serial, site.id, await hashChargePointPassword(password)],
+      )
+    ).rows;
+    for (let no = 1; no <= 4; no++)
+      await db.$client.query(
+        `INSERT INTO connectors(charge_point_id,connector_no,max_power_kw)
+      VALUES($1,$2,60)`,
+        [cp.id, no],
+      );
+    const station = createStation({
+      csmsUrl: `ws://127.0.0.1:${OCPP_PORT}/ocpp`,
+      cpId: serial,
+      password,
+      authPassword: password,
+      spec: 'dc120:60/60/60/60',
+    });
+    try {
+      await station.start();
+      expect(station.snapshot().net).toMatchObject({ state: 'online', booted: true });
+      expect(station.snapshot().connectors.map((c: { status: string }) => c.status)).toEqual(
+        Array(4).fill('Available'),
+      );
+      const suspend = await post(
+        base,
+        `/api/admin/v1/sites/${site.id}/suspend`,
+        { reason: 'Demo3 maintenance' },
+        tokens['admin']!,
+      );
+      expect(suspend.status).toBe(200);
+      expect(((await suspend.json()) as { warnings?: string[] }).warnings).toBeUndefined();
+      expect(station.snapshot().connectors.map((c: { status: string }) => c.status)).toEqual(
+        Array(4).fill('Unavailable'),
+      );
+      for (let connector = 1; connector <= 4; connector++) {
+        expect((await station.act('plug', { connector })).ok).toBe(false);
+        expect((await station.act('password', { connector, password })).ok).toBe(false);
+      }
+      const resume = await post(
+        base,
+        `/api/admin/v1/sites/${site.id}/resume`,
+        { reason: 'Maintenance complete' },
+        tokens['admin']!,
+      );
+      expect(resume.status).toBe(200);
+      expect(station.snapshot().connectors.map((c: { status: string }) => c.status)).toEqual(
+        Array(4).fill('Available'),
+      );
+    } finally {
+      await station.close();
+    }
+  });
+  it('site suspend/resume reaches every gun and preserves individual locks, including reconnect without Boot', async () => {
+    const commands: unknown[] = [];
+    const handle = async ({ params }: { params?: unknown }) => {
+      commands.push(params);
+      return { status: 'Accepted' };
+    };
+    live.handle('ChangeAvailability', handle);
+    const site = async (action: string) => {
+      const response = await post(
+        base,
+        `/api/admin/v1/sites/${siteAId}/${action}`,
+        { reason: 'Site maintenance' },
+        tokens['admin']!,
+      );
+      expect(response.status).toBe(200);
+      return response.json() as Promise<{ warnings?: string[] }>;
+    };
+    const [gun] = (
+      await db.$client.query(
+        'SELECT id FROM connectors WHERE charge_point_id=$1 AND connector_no=1',
+        [cpId],
+      )
+    ).rows;
+    await db.$client.query("UPDATE connectors SET operational_status='suspended' WHERE id=$1", [
+      gun.id,
+    ]);
+    await site('suspend');
+    expect(commands).toEqual([
+      { connectorId: 1, type: 'Inoperative' },
+      { connectorId: 2, type: 'Inoperative' },
+    ]);
+    const [unsafeRestore] = (
+      await db.$client.query(
+        `INSERT INTO remote_commands
+      (charge_point_id,connector_no,action,payload,status,sent_at)
+      VALUES($1,2,'ChangeAvailability','{"connectorId":2,"type":"Operative"}','sent',now()) RETURNING id`,
+        [cpId],
+      )
+    ).rows;
+    expect(await dispatchChangeAvailability(db, unsafeRestore.id, live, 1000)).toBe('rejected');
+    expect(commands).toHaveLength(2);
+    commands.length = 0;
+    const resumedGun = await post(
+      base,
+      `/api/operator/v1/connectors/${gun.id}/resume`,
+      { reason: 'Cable repaired' },
+      tokens['staff']!,
+    );
+    expect(await resumedGun.json()).toMatchObject({ warnings: ['site_suspended'] });
+    expect(commands).toEqual([{ connectorId: 1, type: 'Inoperative' }]);
+    await db.$client.query("UPDATE connectors SET operational_status='suspended' WHERE id=$1", [
+      gun.id,
+    ]);
+    commands.length = 0;
+    await site('resume');
+    expect(commands).toEqual([
+      { connectorId: 1, type: 'Inoperative' },
+      { connectorId: 2, type: 'Operative' },
+    ]);
+    await live.close();
+    for (let i = 0; i < 100 && registry.get(SERIAL); i++)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(registry.get(SERIAL)).toBeUndefined();
+    expect((await site('suspend')).warnings).toContain('change_availability_timeout');
+    commands.length = 0;
+    live = chargePointClient(SERIAL, password);
+    clients.push(live);
+    live.handle('ChangeAvailability', handle);
+    live.handle('TriggerMessage', async () => ({ status: 'Accepted' }));
+    await live.connect(); // No BootNotification: ordinary reconnect must restore the site lock.
+    for (let i = 0; i < 100 && commands.length < 2; i++)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(commands).toEqual([
+      { connectorId: 1, type: 'Inoperative' },
+      { connectorId: 2, type: 'Inoperative' },
+    ]);
+    await site('resume');
+    await post(
+      base,
+      `/api/operator/v1/connectors/${gun.id}/resume`,
+      { reason: 'Restore fixture' },
+      tokens['staff']!,
+    );
+    await live.close();
+    for (let i = 0; i < 100 && registry.get(SERIAL); i++)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(registry.get(SERIAL)).toBeUndefined();
+    await site('suspend');
+    expect((await site('resume')).warnings).toContain('change_availability_timeout');
+    commands.length = 0;
+    live = chargePointClient(SERIAL, password);
+    clients.push(live);
+    live.handle('ChangeAvailability', handle);
+    live.handle('TriggerMessage', async () => ({ status: 'Accepted' }));
+    await live.connect();
+    for (let i = 0; i < 100 && commands.length < 2; i++)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    await registry.syncAvailability(cpId, SERIAL, 'boot', null);
+    expect(commands).toEqual([
+      { connectorId: 1, type: 'Operative' },
+      { connectorId: 2, type: 'Operative' },
+    ]);
+    const cpPath = `/api/admin/v1/charge-points/${cpId}`;
+    expect(
+      (
+        await post(
+          base,
+          cpPath + '/disable',
+          { reason: 'Individual maintenance' },
+          tokens['admin']!,
+        )
+      ).status,
+    ).toBe(200);
+    await site('suspend');
+    commands.length = 0;
+    await site('resume');
+    expect(commands).toEqual([{ connectorId: 0, type: 'Inoperative' }]);
+    await live.close();
+    for (let i = 0; i < 100 && registry.get(SERIAL); i++)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(registry.get(SERIAL)).toBeUndefined();
+    expect(
+      (await post(base, cpPath + '/enable', { reason: 'Maintenance complete' }, tokens['admin']!))
+        .status,
+    ).toBe(200);
+    commands.length = 0;
+    live = chargePointClient(SERIAL, password);
+    clients.push(live);
+    live.handle('ChangeAvailability', handle);
+    live.handle('TriggerMessage', async () => ({ status: 'Accepted' }));
+    await live.connect();
+    for (let i = 0; i < 100 && commands.length < 2; i++)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(commands).toEqual([
+      { connectorId: 1, type: 'Operative' },
+      { connectorId: 2, type: 'Operative' },
+    ]);
+  });
   it('T227 changes only one connector over OCPP, preserves reported status and exposes scoped history', async () => {
     const [gun] = (
       await db.$client.query(
@@ -397,10 +603,6 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
       onCommand = resolve;
     });
     await live.connect();
-    await live.call('BootNotification', {
-      chargePointVendor: 'Ruihua',
-      chargePointModel: 'D1-120',
-    });
     expect(await bootFence).toEqual({ connectorId: 1, type: 'Inoperative' });
     const resumed = await toggle('resume', tokens['staff']!);
     expect(resumed.status).toBe(200);
@@ -418,18 +620,17 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
     expect((await get(admin + '/admin-events', tokens['staff'])).status).toBe(403);
     const events = await get(admin + '/admin-events', tokens['admin']);
     expect(events.status).toBe(200);
-    expect(await events.json()).toMatchObject({
-      items: [
-        {
-          kind: 'resume',
-          before: { operational_status: 'suspended' },
-          after: { operational_status: 'operative' },
-          actor_user_id: String(staffId),
-          reason: 'Cáp bị lỗi',
-        },
-        { kind: 'suspend' },
-      ],
-    });
+    const history = (await events.json()) as { items: unknown[] };
+    expect(history.items.slice(0, 2)).toMatchObject([
+      {
+        kind: 'resume',
+        before: { operational_status: 'suspended' },
+        after: { operational_status: 'operative' },
+        actor_user_id: String(staffId),
+        reason: 'Cáp bị lỗi',
+      },
+      { kind: 'suspend' },
+    ]);
     const statuses = await get(operator + '/status-history', tokens['staff']);
     expect(statuses.status).toBe(200);
     expect(await statuses.json()).toMatchObject({
@@ -641,12 +842,14 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
       'DISABLE',
       'ENABLE',
       'DISABLE',
+      'ENABLE',
+      'DISABLE',
       'FIRST_CONNECT',
       'ACTIVATE',
       'REGISTER',
     ]);
     expect(history.items[0]).toMatchObject({ reason: 'Retired', actor_user_id: String(adminId) });
-    expect(history.items[4]).toMatchObject({ actor_user_id: null });
+    expect(history.items[6]).toMatchObject({ actor_user_id: null });
   });
 
   it('T225 cancels a mistaken registration and rejects a second retirement', async () => {

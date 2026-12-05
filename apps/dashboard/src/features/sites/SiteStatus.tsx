@@ -18,6 +18,8 @@ import {
 } from '../../core/api/api';
 import type { StateLabels } from '../../ui/HistoryTable';
 import { StatusBadge } from '../../ui/StatusBadge';
+import { Notice } from '../../ui/Notice';
+import { availabilityWarning } from '../chargePoints/ReasonDialog';
 
 /** status → [label, tone]; also the labels of the "Lịch sử trạng thái" tab. */
 export const SITE_STATUS: StateLabels = {
@@ -66,8 +68,10 @@ export function SiteStatusDialog({
   const suspend = status === 'active';
   const [reason, setReason] = useState('');
   const [missing, setMissing] = useState(false);
+  const [warning, setWarning] = useState<string | null>(null);
   const [send, { error, isLoading }] = useChangeSiteStatusMutation();
   const confirm = async () => {
+    if (warning) return onClose();
     const trimmed = reason.trim();
     if (!trimmed) return setMissing(true);
     const r = await send({
@@ -76,13 +80,16 @@ export function SiteStatusDialog({
       action: suspend ? 'suspend' : 'resume',
       reason: trimmed,
     });
-    if ('data' in r) onClose();
+    if ('data' in r && r.data) {
+      if (r.data.warnings?.length) setWarning(availabilityWarning(r.data.warnings));
+      else onClose();
+    }
   };
   return (
     <ConfirmDialog
       title={suspend ? `Tạm ngừng trạm ${siteName}` : `Cho trạm ${siteName} hoạt động lại`}
-      confirmLabel={suspend ? 'Tạm ngừng' : 'Hoạt động lại'}
-      danger={suspend}
+      confirmLabel={warning ? 'Đóng' : suspend ? 'Tạm ngừng' : 'Hoạt động lại'}
+      danger={suspend && !warning}
       busy={isLoading}
       onConfirm={() => void confirm()}
       onCancel={onClose}
@@ -93,6 +100,7 @@ export function SiteStatusDialog({
           : 'Các trụ của trạm sẽ nhận phiên sạc mới trở lại (trừ trụ đang tạm ngừng riêng).'}
       </p>
       <Textarea
+        disabled={!!warning}
         label="Lý do"
         required
         value={reason}
@@ -106,6 +114,7 @@ export function SiteStatusDialog({
         }}
       />
       {error && <FieldError message={siteStatusError(error)} />}
+      {warning && <Notice tone="warn">Đã ghi nhận trạng thái trạm. {warning}</Notice>}
     </ConfirmDialog>
   );
 }

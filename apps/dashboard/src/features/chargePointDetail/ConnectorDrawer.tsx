@@ -39,6 +39,7 @@ export function connectorOperationError(err: unknown): string {
       return 'Súng đang có phiên sạc hoặc lệnh bắt đầu sạc đang chờ, chưa tạm ngừng được';
     case 'charge_point_not_in_service':
     case 'charge_point_disabled':
+    case 'charge_point_unavailable':
       return 'Trụ đang tạm ngừng hoặc đã gỡ: thao tác trên cả trụ trước';
     case 'invalid_transition':
       return 'Trạng thái súng đã thay đổi, trang đã được làm mới';

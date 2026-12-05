@@ -3,6 +3,7 @@
  * Types only, snake_case as on the wire. Source: apps/csms/src/operator-api/site-status.ts.
  */
 import type { FaultKind, FaultListStatus, FaultSeverity, FaultStatus } from './faults.js';
+import type { AvailabilityWarningCode } from './chargePointHistory.js';
 
 /** `sites.status`: reversible, a site is never deleted (history and revenue stay). */
 export type SiteStatus = 'active' | 'suspended';
@@ -37,6 +38,8 @@ export interface SiteStatusResult {
   site_id: string;
   status: SiteStatus;
   event: SiteStatusEvent;
+  /** The site changed, but one or more charge points did not confirm the OCPP command. */
+  warnings?: AvailabilityWarningCode[];
 }
 
 /** One FaultEvent of GET …/sites/{id}/faults (any charge point of the site, newest first). */

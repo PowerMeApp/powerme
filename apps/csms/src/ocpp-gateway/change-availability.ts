@@ -11,12 +11,14 @@ export async function dispatchChangeAvailability(
   const command = (
     await db.$client.query(
       `SELECT r.payload,
-      (r.payload->>'type' <> 'Operative' OR (cp.lifecycle='in_service' AND
+      (r.payload->>'type' <> 'Operative' OR (cp.lifecycle='in_service'
+        AND (st.id IS NULL OR st.status='active') AND
         NOT EXISTS (SELECT 1 FROM connectors c WHERE c.charge_point_id=cp.id
           AND (r.connector_no=0 OR r.connector_no=c.connector_no) AND
           (c.operational_status='suspended' OR ${recoveryHoldsConnector('$1::bigint')}))))
         AS permitted
-      FROM remote_commands r JOIN charge_points cp ON cp.id=r.charge_point_id WHERE r.id=$1`,
+      FROM remote_commands r JOIN charge_points cp ON cp.id=r.charge_point_id
+      LEFT JOIN sites st ON st.id=cp.site_id WHERE r.id=$1`,
       [commandId],
     )
   ).rows[0]!;

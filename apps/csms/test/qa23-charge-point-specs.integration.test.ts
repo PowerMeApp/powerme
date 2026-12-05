@@ -331,6 +331,87 @@ describeDb('QA-23 manager edits charge point specs', () => {
     expect(ok.status).toBe(200);
   });
 
+  it('preserves per-gun catalogue types on a mixed CCS2 / GB-T model', async () => {
+    const model = (await q(`SELECT id FROM charge_point_models WHERE code='RHDC120K-YJ-EU'`))[0].id;
+    const previous = (await q('SELECT connectors FROM charge_point_models WHERE id=$1', [model]))[0]
+      .connectors;
+    try {
+      await q(`UPDATE charge_point_models SET connectors=$2 WHERE id=$1`, [
+        model,
+        JSON.stringify([
+          { no: 1, type: 'ccs2', max_current_a: 200 },
+          { no: 2, type: 'gbt', max_current_a: 200 },
+        ]),
+      ]);
+      await q(
+        "UPDATE connectors SET connector_type='gbt' WHERE charge_point_id=$1 AND connector_no=2",
+        [ids['catalog']],
+      );
+      const result = await call(
+        'PUT',
+        specs(ids['catalog']!),
+        tokens['manager'],
+        body({ type: 'gbt', kw: 30 }),
+      );
+      expect(result.status).toBe(200);
+      expect(await guns(ids['catalog']!)).toEqual(['1:ccs2:120', '2:gbt:30']);
+      const invalid = await call(
+        'PUT',
+        specs(ids['catalog']!),
+        tokens['manager'],
+        body({ type: 'ccs2', kw: 30 }),
+      );
+      expect(invalid).toMatchObject({ status: 400, body: { error: 'model_mismatch' } });
+    } finally {
+      await q('UPDATE charge_point_models SET connectors=$2 WHERE id=$1', [
+        model,
+        JSON.stringify(previous),
+      ]);
+      await q(
+        "UPDATE connectors SET connector_type='ccs2' WHERE charge_point_id=$1 AND connector_no=2",
+        [ids['catalog']],
+      );
+    }
+  });
+  it('refuses spec edits during a pending driver start before a session exists', async () => {
+    const driver = (
+      await q(
+        "INSERT INTO users(email,full_name,role) VALUES('pending@qa23.test','Pending','driver') RETURNING id",
+      )
+    )[0].id;
+    await q("INSERT INTO drivers(user_id,consent_version,consent_given_at) VALUES($1,'v1',now())", [
+      driver,
+    ]);
+    const model = (
+      await q("INSERT INTO vehicle_models(brand,model_name) VALUES('Review','Review') RETURNING id")
+    )[0].id;
+    const vehicle = (
+      await q(
+        "INSERT INTO vehicles(plate_number,driver_id,vehicle_model_id) VALUES('QA23-INTENT',$1,$2) RETURNING id",
+        [driver, model],
+      )
+    )[0].id;
+    const gun = (
+      await q('SELECT id FROM connectors WHERE charge_point_id=$1 AND connector_no=1', [
+        ids['catalog'],
+      ])
+    )[0].id;
+    const intent = (
+      await q(
+        `INSERT INTO driver_charge_intents(driver_id,connector_id,vehicle_id,idempotency_key,request_hash,id_tag,energy_limit_wh,reserved_vnd,state)
+      VALUES($1,$2,$3,'qa23-pending','h','QA23-PENDING',1000,0,'sent') RETURNING id`,
+        [driver, gun, vehicle],
+      )
+    )[0].id;
+    try {
+      const before = await guns(ids['catalog']!);
+      const result = await call('PUT', specs(ids['catalog']!), tokens['manager'], body({ kw: 20 }));
+      expect(result).toMatchObject({ status: 409, body: { error: 'session_in_progress' } });
+      expect(await guns(ids['catalog']!)).toEqual(before);
+    } finally {
+      await q('DELETE FROM driver_charge_intents WHERE id=$1', [intent]);
+    }
+  });
   it('trụ đã ngừng (decommissioned) → 409 invalid_lifecycle', async () => {
     await q(`UPDATE charge_points SET lifecycle='decommissioned',updated_at=now() WHERE id=$1`, [
       ids['free'],

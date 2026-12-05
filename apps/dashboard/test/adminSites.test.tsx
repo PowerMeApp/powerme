@@ -967,6 +967,29 @@ describe('Trạm & trụ', () => {
 });
 
 describe('Admin đổi trạng thái ngay trong danh sách trạm', () => {
+  it('shows an unconfirmed OCPP warning and closing it does not send the action again', async () => {
+    const seen = fakeCsms({
+      ...BASE,
+      'POST /api/admin/v1/sites/7/suspend': {
+        status: 200,
+        body: {
+          site_id: '7',
+          status: 'suspended',
+          warnings: ['change_availability_timeout'],
+        },
+      },
+    });
+    const { user } = renderApp('/admin/sites', session(ADMIN));
+    const row = within(await screen.findByRole('row', { name: 'Trạm HCM-Q1-01' }));
+    await user.click(row.getByRole('button', { name: 'Tạm ngừng' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.type(dialog.getByLabelText(/Lý do/), 'Bảo trì');
+    await user.click(dialog.getByRole('button', { name: 'Tạm ngừng' }));
+    expect(await dialog.findByText(/Trụ không trả lời lệnh đổi trạng thái/)).toBeVisible();
+    await user.click(dialog.getByRole('button', { name: 'Đóng' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(seen.filter((r) => r.path.endsWith('/suspend'))).toHaveLength(1);
+  });
   it('requires a reason and updates the selected row after suspending', async () => {
     const list = page([
       site(),

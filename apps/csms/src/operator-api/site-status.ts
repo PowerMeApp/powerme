@@ -11,10 +11,11 @@
  *
  * Mọi chuyển trạng thái đi qua MỘT hàm `siteTransition` (máy trạng thái). Tạm ngừng không đổi vòng
  * đời trụ (trụ chỉ dùng được khi trạm đang hoạt động — chặn phía tài xế là việc của T220) và bị từ
- * chối khi trạm còn phiên pending / active / paused / stopping hoặc một lệnh bắt đầu sạc chưa thành
+ * chối khi trạm còn phiên pending / active / paused / stopping / orphaned chưa dừng hoặc một lệnh bắt đầu sạc chưa thành
  * phiên (409 `site_has_running_session`).
  */
 import type { Db } from '../db/db.module.js';
+import type { ConnectionRegistry } from '../ocpp-gateway/connection-registry.js';
 import { chargeTransaction } from '../sessions/charge-sql.js';
 import { guideFor, OFFLINE_ERROR_CODE } from '../stations/faults/error-code-guide.js';
 import { AuthError } from '../users/auth.js';
@@ -71,7 +72,7 @@ export interface RouteResult {
   body: unknown;
 }
 
-const notFound = (): RouteResult => ({
+const notFound = () => ({
   status: 404,
   body: { error: 'site_not_found', detail: 'Không tìm thấy trạm' },
 });
@@ -94,7 +95,8 @@ function parseReason(body: Record<string, unknown> | undefined): string | null {
 /** A session still running, or a driver start not yet a session (pending start). */
 const RUNNING_SQL = `SELECT
   (SELECT count(*)::int FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id
-    WHERE cp.site_id=$1 AND s.status IN ('pending','active','paused','stopping')) +
+    WHERE cp.site_id=$1 AND s.received_stopped_at IS NULL
+      AND s.status IN ('pending','active','paused','stopping','orphaned')) +
   (SELECT count(*)::int FROM driver_charge_intents i
     JOIN connectors c ON c.id=i.connector_id JOIN charge_points cp ON cp.id=c.charge_point_id
     WHERE cp.site_id=$1 AND i.session_id IS NULL AND i.connector_released_at IS NULL
@@ -107,6 +109,7 @@ export async function changeSiteStatus(
   siteId: string,
   action: SiteStatusAction,
   body: Record<string, unknown>,
+  registry?: ConnectionRegistry,
 ): Promise<RouteResult> {
   // Scope first: another Operator's site is 404 even with a bad body (no hint that it exists).
   if (!(await inScope(db, principal, siteId))) return notFound();
@@ -116,7 +119,7 @@ export async function changeSiteStatus(
       status: 400,
       body: { error: 'invalid_input', detail: `reason is required (1–${MAX_REASON} characters)` },
     };
-  return chargeTransaction(db, async (client) => {
+  const result = await chargeTransaction(db, async (client) => {
     const site = (
       await client.query<{ status: SiteStatus }>(
         'SELECT status::text AS status FROM sites WHERE id=$1 FOR UPDATE',
@@ -157,6 +160,41 @@ export async function changeSiteStatus(
     const event = (await client.query<EventRow>(`${EVENT_SELECT} WHERE e.id=$1`, [id])).rows[0]!;
     return { status: 200, body: { site_id: siteId, status: t.to, event: presentEvent(event) } };
   });
+  if (result.status !== 200) return result;
+  // RPC must run after commit so inbound StatusNotification can acquire the same rows.
+  let warnings: string[] = [];
+  try {
+    const points = (
+      await db.$client.query<{
+        id: string;
+        serial_number: string;
+        lifecycle: 'in_service' | 'disabled';
+      }>(
+        `SELECT id::text,serial_number,lifecycle FROM charge_points
+      WHERE site_id=$1 AND lifecycle IN ('in_service','disabled') ORDER BY id`,
+        [siteId],
+      )
+    ).rows;
+    warnings = [
+      ...new Set(
+        (
+          await Promise.all(
+            points.map(
+              (cp) =>
+                registry
+                  ?.syncAvailability(cp.id, cp.serial_number, cp.lifecycle, principal.userId)
+                  .catch(() => ['change_availability_unconfirmed']) ?? [
+                  'change_availability_timeout',
+                ],
+            ),
+          )
+        ).flat(),
+      ),
+    ];
+  } catch {
+    warnings = ['change_availability_unconfirmed'];
+  }
+  return { ...result, body: { ...result.body, ...(warnings.length ? { warnings } : {}) } };
 }
 
 interface EventRow {

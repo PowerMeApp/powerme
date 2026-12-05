@@ -343,6 +343,11 @@ for (const count of [4, 8])
       'Accepted',
     );
     assert.equal(station.snapshot().connectors.at(-1).status, 'Unavailable');
+    assert.equal((await station.act('plug', { connector: count })).ok, false);
+    assert.equal(
+      (await station.act('password', { connector: count, password: '123456' })).ok,
+      false,
+    );
     assert.equal(station.snapshot().connectors[0].status, 'Available');
     assert.equal(
       (await csms.client.call('ChangeAvailability', { connectorId: 0, type: 'Inoperative' }))
@@ -350,6 +355,8 @@ for (const count of [4, 8])
       'Accepted',
     );
     assert.ok(station.snapshot().connectors.every((c) => c.status === 'Unavailable'));
+    for (let connector = 1; connector <= count; connector++)
+      assert.equal((await station.act('plug', { connector })).ok, false);
   });
 
 test('T235 mixed guns: Type2 has no SoC/DC EV info; its AC voltage uses its own 7 kW rating', async (t) => {

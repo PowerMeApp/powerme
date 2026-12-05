@@ -691,6 +691,7 @@ export function createOperatorApiListener(
               siteId,
               siteStatusRoute.action,
               await readJsonObject(req, res),
+              monitoring.registry,
             )
           : siteStatusRoute.kind === 'events'
             ? await listSiteStatusEvents(db, principal, siteId)
