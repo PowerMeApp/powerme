@@ -11185,6 +11185,8 @@ components:
         - driver_id
         - site_id
       properties:
+        charge_point_id:
+          $ref: '#/components/schemas/Id'
         id:
           type: string
           pattern: '^[1-9][0-9]*$'
@@ -11604,6 +11606,8 @@ components:
         - management_actions
         - collection_pages
       properties:
+        charge_point_id:
+          $ref: '#/components/schemas/Id'
         id:
           type: string
           pattern: '^[1-9][0-9]*$'

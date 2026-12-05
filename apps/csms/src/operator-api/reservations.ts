@@ -24,7 +24,7 @@ const fields = `r.id::text,r.reservation_no,r.status,r.delivery_state,r.expiry_r
   CASE WHEN r.status='active' THEN r.no_show_fee_vnd ELSE 0 END AS held_vnd,
   coalesce((SELECT -sum(t.amount_vnd) FROM credit_transactions t JOIN credit_accounts ca ON ca.id=t.credit_account_id
     WHERE t.reservation_id=r.id AND ca.driver_id=r.driver_id),0)::integer AS fee_vnd,
-  r.driver_id::text,st.id::text AS site_id,cp.display_code,x.connector_no`;
+  r.driver_id::text,st.id::text AS site_id,cp.id::text AS charge_point_id,cp.display_code,x.connector_no`;
 function scope(p: Principal) {
   if (p.role !== 'admin' && !p.operatorId) throw new AuthError(403, 'forbidden');
   return p.role === 'admin' ? [null, null] : [p.operatorId!, requireSite(p)];

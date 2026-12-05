@@ -29,6 +29,7 @@ export interface ReservationRow {
   updated_at: string;
   driver_id: string;
   site_id: string;
+  charge_point_id?: string;
   display_code: string | null;
   connector_no: number;
   held_vnd: number;

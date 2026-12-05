@@ -1,6 +1,7 @@
 import { Button, Card, Loader, SimpleGrid, Stack, Text } from '@mantine/core';
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
+import type { ReactNode } from 'react';
 import type { ReservationCollection, ReservationScope } from '@powerme/shared';
 import { errorMessage, type ApiError } from '../../core/api/api';
 import { when } from '../../core/format/time';
@@ -78,13 +79,25 @@ function BookingDetail({ subject }: { subject: BookingSubject }) {
       </Stack>
     );
   const r = data;
-  const fields = [
+  const fields: [string, ReactNode][] = [
     ['Tài xế', `ID ${r.driver_id}`],
-    ['Trạm', `${r.site.name} · ID ${r.site.id}`],
+    [
+      'Trạm',
+      subject.scope === 'admin' ? (
+        <Link to={'/admin/reservations?site_id=' + r.site.id}>{r.site.name}</Link>
+      ) : (
+        r.site.name
+      ),
+    ],
     ['Địa chỉ', r.site.address ?? '—'],
     [
       'Trụ / súng',
-      `${r.charge_point.display_code ?? '—'} · Súng ${r.connector.number} (${r.connector.type})`,
+      <>
+        <Link to={'/' + subject.scope + '/charge-points/' + r.charge_point.id}>
+          {r.charge_point.display_code ?? 'Trụ sạc'}
+        </Link>{' '}
+        · Súng {r.connector.number} ({r.connector.type})
+      </>,
     ],
     [
       'Xe',

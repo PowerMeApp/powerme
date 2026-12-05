@@ -1878,3 +1878,5 @@ không đổi route: dashboard hiện thêm cờ `unexpected_transition`, `vendo
 (trước đây 404 dù Sổ đăng ký có link tới); danh sách mạng lưới và route Operator không đổi.
 Thêm `GET /admin/v1/charge-points/{id}/metrics` (Admin, mọi trạm, cả trụ chưa gán trạm): cùng số liệu
 với route Operator, cho tab Hiệu suất trang trụ của Admin (trước đây dashboard gọi route chưa có → 404).
+
+Management booking list/detail rows additionally return `charge_point_id` (string ID), projected from the existing scoped charge-point join. Dashboards use the display code as link text to existing charge-point details; older responses without the additive field remain readable. No new booking filter, permission, fee behavior or database migration is introduced.

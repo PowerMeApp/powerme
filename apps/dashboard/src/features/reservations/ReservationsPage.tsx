@@ -1,7 +1,7 @@
 import { Button, Loader, Stack, Table, TextInput } from '@mantine/core';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import type { ReservationQuery, ReservationScope } from '@powerme/shared';
+import type { ReservationQuery, ReservationScope, ReservationRow } from '@powerme/shared';
 import { useAppSelector } from '../../core/store/store';
 import { errorMessage } from '../../core/api/api';
 import { when } from '../../core/format/time';
@@ -11,6 +11,7 @@ import { Notice } from '../../ui/Notice';
 import { PageHeader } from '../../ui/PageHeader';
 import { Pager } from '../../ui/Pager';
 import { BOOKING_PAGE_SIZE, useReservationsQuery } from './api';
+import { BookingSites } from './BookingLocations';
 
 export const BOOKING_STATUS: Record<string, string> = {
   active: 'Đang giữ chỗ',
@@ -62,9 +63,46 @@ export function BookingPager({
 }
 export function ReservationsPage({ scope }: { scope: ReservationScope }) {
   const principal = useBookingPrincipal();
+  if (scope === 'admin')
+    return (
+      <BookingSites key={principal}>
+        {(siteId, siteName, back) => (
+          <BookingList
+            key={siteId + ':' + principal}
+            scope={scope}
+            principal={principal}
+            siteId={siteId}
+            siteName={siteName}
+            back={back}
+          />
+        )}
+      </BookingSites>
+    );
   return <BookingList key={`${scope}:${principal}`} scope={scope} principal={principal} />;
 }
-function BookingList({ scope, principal }: { scope: ReservationScope; principal: string }) {
+function BookingList({
+  scope,
+  principal,
+  siteId,
+  siteName,
+  back,
+}: {
+  scope: ReservationScope;
+  principal: string;
+  siteId?: string;
+  siteName?: string;
+  back?: string;
+}) {
+  const assignedSiteName = useAppSelector((s) => s.auth.user?.site_name);
+  function chargePointLabel(row: ReservationRow) {
+    return row.charge_point_id ? (
+      <Link to={'/' + scope + '/charge-points/' + row.charge_point_id}>
+        {row.display_code ?? 'Trụ sạc'}
+      </Link>
+    ) : (
+      (row.display_code ?? '—')
+    );
+  }
   const [query, setQuery] = useState<ReservationQuery>({ page: 1, page_size: BOOKING_PAGE_SIZE });
   const invalidId = [query.driver_id, query.site_id].some(
     (v) => v && !/^[1-9][0-9]{0,14}$/.test(v),
@@ -75,13 +113,21 @@ function BookingList({ scope, principal }: { scope: ReservationScope; principal:
     isFetching,
     error,
     refetch,
-  } = useReservationsQuery({ scope, principal, query }, { skip: invalidId || invalidRange });
+  } = useReservationsQuery(
+    { scope, principal, query: { ...query, ...(siteId ? { site_id: siteId } : {}) } },
+    { skip: invalidId || invalidRange },
+  );
   const change = (key: keyof ReservationQuery, value: string) =>
     setQuery((q) => ({ ...q, [key]: value, page: 1 }));
   return (
     <Stack gap="lg">
       <PageHeader
-        title="Đặt chỗ"
+        title={siteName ? 'Đặt chỗ · ' + siteName : 'Đặt chỗ'}
+        crumbs={
+          back
+            ? [{ label: 'Đặt chỗ theo trạm', to: back }, { label: siteName ?? 'Trạm' }]
+            : undefined
+        }
         subtitle={
           scope === 'operator'
             ? 'Đặt chỗ tại trạm được phân công · ngày theo giờ Việt Nam'
@@ -104,14 +150,6 @@ function BookingList({ scope, principal }: { scope: ReservationScope; principal:
           options={[['', 'Tất cả'], ...Object.entries(BOOKING_STATUS)] as [string, string][]}
           onChange={(v) => change('status', v)}
         />
-        {scope === 'admin' && (
-          <TextInput
-            label="ID trạm"
-            inputMode="numeric"
-            value={query.site_id ?? ''}
-            onChange={(e) => change('site_id', e.currentTarget.value)}
-          />
-        )}
         <TextInput
           label="ID tài xế"
           inputMode="numeric"
@@ -190,7 +228,8 @@ function BookingList({ scope, principal }: { scope: ReservationScope; principal:
                     <Table.Td>{BOOKING_STATUS[r.status] ?? r.status}</Table.Td>
                     <Table.Td>ID {r.driver_id}</Table.Td>
                     <Table.Td>
-                      ID trạm {r.site_id} · {r.display_code ?? '—'} · Súng {r.connector_no}
+                      {siteName ?? assignedSiteName ?? 'Trạm được phân công'} ·{' '}
+                      {chargePointLabel(r)} · Súng {r.connector_no}
                     </Table.Td>
                     <Table.Td>{when(r.created_at)}</Table.Td>
                     <Table.Td>{when(r.expires_at)}</Table.Td>
