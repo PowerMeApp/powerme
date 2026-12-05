@@ -25,6 +25,7 @@ Hạ tầng staging theo kiến trúc ARCH-2 (Report 4, Figure 2): **một VPS U
 | `create-dev-db-role.sh` | Tạo role Postgres `app_dev` (đọc/ghi bảng, không DDL/superuser) cho dev |
 | `../../apps/csms/Dockerfile` | Ảnh `powerme-csms` (nhiều tầng, base `node:24.18.1-alpine3.24`, user `node`, có `HEALTHCHECK`) |
 | `../../simulator/d1-hmi/Dockerfile` | Ảnh `powerme-simulator` (trụ giả lập D1 + HMI) |
+| `../../simulator/price-simulator/Dockerfile` | Ảnh `powerme-price-simulator`: module công khai `/price-simulator/`, không đăng nhập |
 | `../../apps/dashboard/Dockerfile`, `Caddyfile` | Ảnh `powerme-dashboard` (BE-46): build Vite, phục vụ file tĩnh bằng Caddy nội bộ :8080 |
 | `../../.github/workflows/deploy-staging.yml` | Tự deploy sau CI main thành công; hỗ trợ tag/chạy tay, bật bằng `STAGING_ENABLED` |
 | `../../apps/csms/scripts/migrate.mjs`, `seed-demo.mjs` | Migrate và seed chạy bên trong ảnh csms |
@@ -34,6 +35,8 @@ internet ──443/80──▶ Caddy ──/ocpp/*──▶ csms:9000 (OCPP-J, B
                        │──/health──▶ csms:3000/health            (chỉ đường dẫn này)
                        │──/api/driver/v1/*──▶ csms:3000           (BE-45: Driver API, JWT tài xế)
                        │──/api/{auth,operator,admin}/v1/*──▶ csms:3000 (BE-46: Operator/Admin API, JWT dashboard)
+                       │──/api/public/v1/pricing/{templates,simulate}──▶ csms:3000 (giả lập công khai)
+                       │──/price-simulator/*──▶ price-simulator:8110 (module độc lập, không đăng nhập)
                        │──/api… khác──▶ 404 tại Caddy             (console chưa xác thực KHÔNG ra)
                        └── còn lại──▶ dashboard:8080              (BE-46: trang dashboard, file tĩnh)
 VPS 127.0.0.1:3000 ──▶ console vận hành (KHÔNG ra internet; xem bằng SSH tunnel)
@@ -103,7 +106,8 @@ Phân công dưới đây là **đề xuất**; nhóm điều chỉnh. Cột "Ai
 ## Tự deploy sau CI trên main
 
 Sau khi merge PR vào `main`, workflow `CI` kiểm tra commit vừa merge. Khi toàn bộ CI thành công,
-`deploy-staging` build ba image với tag `main-<full SHA>` và checkout đúng SHA đó trên VPS trước khi
+`deploy-staging` build bốn image (CSMS, dashboard, trụ giả lập và Price Simulator công khai) với tag
+`main-<full SHA>` và checkout đúng SHA đó trên VPS trước khi
 chạy `deploy.sh`. CI lỗi, bị huỷ hoặc chạy cho PR không kích hoạt build/deploy tự động.
 
 Cần giữ repository variable `STAGING_ENABLED=true`, secrets `VIETMAP_TILE_KEY` và các secrets của
@@ -364,5 +368,6 @@ Hội đồng và nhóm xem dashboard ở `https://<DOMAIN>/` (màn 16 staff: `/
 - **Image `powerme-dashboard`** (`apps/dashboard/Dockerfile`): `vite build` rồi Caddy nội bộ phục vụ `/srv` trên :8080 (không TLS, không admin API, chỉ `expose` trong mạng compose). `/assets/*` cache 1 năm (tên có hash), file thiếu → 404; đường khác → `index.html` (SPA), `no-store`. CSP `default-src 'self'` (không CDN), `frame-ancestors 'none'`.
 - **Caddy chính**: `/api/{driver,auth,operator,admin}/v1/*` → csms:3000; mọi `/api…` khác → 404 tại Caddy; còn lại → dashboard. Chặn 400 trước khi proxy khi URI gốc có `..`/`%2e`/`%2f`/`%5c`, không bắt đầu đúng chữ thường `/api/<…>/v1/`, hoặc có `%` trong path — vì Caddy khớp không phân biệt hoa/thường còn CSMS thì có (`/API/driver/v1/x` lọt qua Caddy sẽ rơi vào console; đã thử trên staging review-25: console trả 404, không lộ gì, nhưng vẫn chặn).
 - **CSMS**: `DASHBOARD_ALLOWED_ORIGINS=https://${DOMAIN}` (chỉ origin https chính xác, sai định dạng thì CSMS không khởi động). Đăng nhập dashboard (5 lần sai / email+IP) lấy IP từ giá trị cuối `X-Forwarded-For` khi `DRIVER_API_TRUST_PROXY=true` — cùng lý do BE-45. Console (`/api/admin/*` không `v1`) vẫn chỉ nhận Origin localhost.
-- **Deploy/rollback**: `deploy.sh` kéo và bật `csms dashboard caddy`; Caddy không `depends_on` dashboard (dashboard hỏng → trang 502, OCPP/API vẫn chạy). Lùi về tag trước BE-46 (không có image dashboard) thì bỏ qua dashboard, chỉ cảnh báo.
+- **Price Simulator công khai**: `/price-simulator/` là module riêng, không có đăng nhập; giao diện gọi đúng hai API công khai và dùng chung bộ tính giá CSMS. Trang đăng nhập dashboard có liên kết mở trực tiếp module này. Cách chạy và phạm vi dữ liệu: [README Price Simulator](../../simulator/price-simulator/README.md).
+- **Deploy/rollback**: `deploy.sh` kéo và bật `csms dashboard price-simulator caddy`; Caddy không `depends_on` dashboard (dashboard hỏng → trang 502, OCPP/API vẫn chạy). Lùi về tag trước BE-46 (không có image dashboard) thì bỏ qua dashboard, chỉ cảnh báo. Tag chưa có image Price Simulator thì dừng service công khai.
 - **Đã thử** trên VM bằng `caddy:2.11.7-alpine` với hai Caddyfile (cổng tạm, không đụng staging): API hợp lệ qua; `/API/…`, `/api/ADMIN/…`, `/%61pi/…`, `%2F` → 400; `..`, `%2e%2e`, `/api/admin/stations`, `/api`, `/api/driver/v2/x` → 404; `/`, `/operator/charge-points` → index.html; asset có → 200, thiếu → 404; header CSP/X-Frame-Options/no-store có.
