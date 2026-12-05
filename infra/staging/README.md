@@ -4,7 +4,7 @@ Hạ tầng staging theo kiến trúc ARCH-2 (Report 4, Figure 2): **một VPS U
 
 > **Trạng thái (10/11/2026): đang chạy thật** tại `https://powerme-staging.japaneast.cloudapp.azure.com` (VM Azure Japan East, xem [`AZURE.md`](AZURE.md)). `deploy.sh` đã chạy thật từ `review-4`; từ `review-7` workflow `deploy-staging.yml` tự deploy khi đẩy tag. Kiến trúc ghi Singapore nhưng thực tế là Japan East (policy subscription chặn Singapore). Mục [Đã kiểm và chưa kiểm](#đã-kiểm-và-chưa-kiểm) bên dưới ghi trạng thái lúc viết cấu hình (trước khi có VM); phần đã chạy thật xem `AZURE.md` mục 11.
 >
-> **Deploy tay trên VM:** workflow để repo ở trạng thái `git checkout --detach <tag>`, nên đừng `git pull`; làm `git fetch --tags --force origin && git checkout --detach <tag>` rồi `./deploy.sh <tag>`.
+> **Deploy tay trên VM:** workflow để repo ở trạng thái `git checkout --detach <sha>`, nên đừng `git pull`; làm `git fetch --tags --force origin && git checkout --detach <tag>` rồi `./deploy.sh <tag>`.
 
 > **Đường nhanh để dựng staging trên Azure (Azure for Students, tên miền miễn phí): xem [`AZURE.md`](AZURE.md).** Có `cloud-init.yaml` (dán vào "Custom data" khi tạo VM: tự cài Docker, tạo user `deploy`, clone repo) và `init-env.sh` (sinh `.env` với mật khẩu ngẫu nhiên). Cả hai đã chạy trên Azure thật (04/11).
 
@@ -26,7 +26,7 @@ Hạ tầng staging theo kiến trúc ARCH-2 (Report 4, Figure 2): **một VPS U
 | `../../apps/csms/Dockerfile` | Ảnh `powerme-csms` (nhiều tầng, base `node:24.18.1-alpine3.24`, user `node`, có `HEALTHCHECK`) |
 | `../../simulator/d1-hmi/Dockerfile` | Ảnh `powerme-simulator` (trụ giả lập D1 + HMI) |
 | `../../apps/dashboard/Dockerfile`, `Caddyfile` | Ảnh `powerme-dashboard` (BE-46): build Vite, phục vụ file tĩnh bằng Caddy nội bộ :8080 |
-| `../../.github/workflows/deploy-staging.yml` | Build ảnh khi đẩy tag, deploy qua SSH khi bật `STAGING_ENABLED` |
+| `../../.github/workflows/deploy-staging.yml` | Tự deploy sau CI main thành công; hỗ trợ tag/chạy tay, bật bằng `STAGING_ENABLED` |
 | `../../apps/csms/scripts/migrate.mjs`, `seed-demo.mjs` | Migrate và seed chạy bên trong ảnh csms |
 
 ```
@@ -99,6 +99,26 @@ Phân công dưới đây là **đề xuất**; nhóm điều chỉnh. Cột "Ai
 5. Kiểm tay: `curl -s https://<DOMAIN>/health` → `{"ok":true,"db":true}`; trụ lạ phải bị từ chối (`curl -i -H 'Upgrade: websocket' -H 'Connection: Upgrade' -H 'Sec-WebSocket-Version: 13' -H "Sec-WebSocket-Key: $(openssl rand -base64 16)" https://<DOMAIN>/ocpp/HEALTHCHECK` → 404).
 6. Chạy thử với simulator (mục dưới) để thấy trụ `RH24D1-00001` nối qua wss với mật khẩu.
 7. Đặt việc 12 (`STAGING_ENABLED=true`) và secrets việc 11 rồi thử một lần `workflow_dispatch`.
+
+## Tự deploy sau CI trên main
+
+Sau khi merge PR vào `main`, workflow `CI` kiểm tra commit vừa merge. Khi toàn bộ CI thành công,
+`deploy-staging` build ba image với tag `main-<full SHA>` và checkout đúng SHA đó trên VPS trước khi
+chạy `deploy.sh`. CI lỗi, bị huỷ hoặc chạy cho PR không kích hoạt build/deploy tự động.
+
+Cần giữ repository variable `STAGING_ENABLED=true`, secrets `VIETMAP_TILE_KEY` và các secrets của
+môi trường `staging`: `STAGING_HOST`, `STAGING_USER`, `STAGING_SSH_KEY`. Environment yêu cầu reviewer
+sẽ chờ duyệt; bỏ yêu cầu này nếu muốn staging hoàn toàn tự động.
+
+Các lượt deploy dùng chung concurrency group và không huỷ lượt đang chạy giữa migration. Trước
+khi deploy tự động, VPS kiểm tra SHA còn là HEAD của `main`; lượt CI cũ hoàn thành muộn sẽ được bỏ
+qua. Tag image `main-<SHA>` không phải git tag: khi cần checkout tay, dùng SHA tương ứng. Vẫn có thể
+push tag `review-*` / `v*` hoặc chạy `workflow_dispatch` với một git tag để deploy chủ động.
+
+Deploy tự động sao lưu DB, chạy migration và kiểm tra health theo script hiện tại; không seed/reset
+DB. `.env` và `SEPAY_EINVOICE_REF_PREFIX` trên VPS được giữ nguyên.
+
+Kiểm tra cấu hình: `node --test scripts/deploy-staging.test.mjs`.
 
 ## Dùng hằng ngày
 
