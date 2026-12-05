@@ -193,7 +193,7 @@ void main() {
         },
       );
       await journey.login(tester, http);
-      await journey.tap(tester, find.byKey(const Key('toggle-station-map')));
+      await journey.tap(tester, find.byKey(const Key('station-filter-all')));
       expect(find.text('Trạm PowerMe'), findsOneWidget);
       expect(find.text('0 cổng khả dụng'), findsOneWidget);
       expect(find.byKey(const ValueKey('station-road-31')), findsOneWidget);

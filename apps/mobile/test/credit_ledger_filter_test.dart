@@ -150,9 +150,11 @@ Future<void> selectFilter(
   WidgetTester tester,
   CreditLedgerFilter filter,
 ) async {
+  await phase.tap(tester, 'open-credit-filters');
   await revealFilterTarget(tester, chip(filter));
   await tester.tap(chip(filter));
   await tester.pumpAndSettle();
+  await phase.tap(tester, 'history-filter-apply');
 }
 
 Future<void> expectProjectedRows(
@@ -461,7 +463,7 @@ void main() {
   for (final language in AppLanguage.values) {
     for (final (width, scale) in [(390.0, 1.0), (320.0, 2.0)]) {
       testWidgets(
-        'localized filters wrap with 48dp targets and single selected semantics ${language.name} $width/$scale',
+        'localized filters have 48dp targets and single selected semantics ${language.name} $width/$scale',
         (tester) async {
           phase.layout(tester, width, scale);
           final semantics = tester.ensureSemantics();
@@ -470,6 +472,7 @@ void main() {
             await openFilterCredit(tester, fixture, language: language);
             for (final selected in CreditLedgerFilter.values) {
               await selectFilter(tester, selected);
+              await phase.tap(tester, 'open-credit-filters');
               for (final filter in CreditLedgerFilter.values) {
                 await revealFilterTarget(tester, chip(filter));
                 expect(
@@ -481,7 +484,10 @@ void main() {
                   greaterThanOrEqualTo(48),
                 );
                 expect(
-                  tester.widget<ChoiceChip>(chip(filter)).showCheckmark,
+                  tester
+                      .getSemantics(chip(filter))
+                      .flagsCollection
+                      .isInMutuallyExclusiveGroup,
                   isTrue,
                 );
                 expect(
@@ -493,13 +499,10 @@ void main() {
                   filter == selected,
                 );
               }
-              expect(
-                tester
-                    .widgetList<ChoiceChip>(find.byType(ChoiceChip))
-                    .where((c) => c.selected),
-                hasLength(1),
-              );
+              expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+              await phase.tap(tester, 'history-filter-apply');
             }
+            await phase.tap(tester, 'open-credit-filters');
             expect(
               find.text(
                 language == AppLanguage.english ? 'Top-ups' : 'Nạp tiền',

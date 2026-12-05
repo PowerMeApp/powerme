@@ -1,4 +1,3 @@
-import 'statement_meter_chart.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 
@@ -30,7 +29,16 @@ class ChargeStatementCard extends StatelessWidget {
   final ChargeProgress? progress;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Theme(
+    data: Theme.of(context).copyWith(
+      colorScheme: Theme.of(
+        context,
+      ).colorScheme.copyWith(onSurfaceVariant: PowerMeColors.text),
+    ),
+    child: Builder(builder: _content),
+  );
+
+  Widget _content(BuildContext context) {
     final posted = statement;
     final type = Theme.of(context).textTheme;
     return Column(
@@ -78,7 +86,7 @@ class ChargeStatementCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  vnd(posted.amountVnd, copy: copy),
+                  vnd(-posted.amountVnd, copy: copy),
                   style: type.headlineLarge?.copyWith(
                     color: PowerMeColors.gold,
                   ),
@@ -193,15 +201,15 @@ class ChargeStatementCard extends StatelessWidget {
                         ),
                       ],
                     ),
+                  if (details.roundingVnd != null)
+                    ValueLine(
+                      copy.text('Làm tròn', 'Rounding'),
+                      vnd(details.roundingVnd, copy: copy, signed: true),
+                    ),
                   if (details.grossVnd != null)
                     ValueLine(
                       copy.text('Trước giới hạn tín dụng', 'Before credit cap'),
                       vnd(details.grossVnd, copy: copy),
-                    ),
-                  if (details.roundingVnd != null)
-                    ValueLine(
-                      copy.text('Làm tròn', 'Rounding'),
-                      vnd(details.roundingVnd, copy: copy),
                     ),
                   if (details.creditCappedVnd != null)
                     ValueLine(
@@ -209,8 +217,12 @@ class ChargeStatementCard extends StatelessWidget {
                         'Phần không trừ do giới hạn tín dụng',
                         'Credit cap reduction',
                       ),
-                      vnd(details.creditCappedVnd, copy: copy),
+                      '${details.creditCappedVnd! > 0 ? '−' : ''}${vnd(details.creditCappedVnd, copy: copy)}',
                     ),
+                  ValueLine(
+                    copy.text('Tín dụng đã trừ', 'Credit debited'),
+                    vnd(-posted.amountVnd, copy: copy),
+                  ),
                 ],
               ),
             if (details.pricingNote != null) Text(details.pricingNote!),
@@ -236,8 +248,6 @@ class ChargeStatementCard extends StatelessWidget {
                     ),
                 ],
               ),
-            if (details.meters.isNotEmpty)
-              StatementMeterChart(meters: details.meters, copy: copy),
           ],
         ] else if (issue != null) ...[
           FailureNotice(switch (issue!) {

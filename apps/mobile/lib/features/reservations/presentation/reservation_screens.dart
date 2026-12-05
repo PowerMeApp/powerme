@@ -41,7 +41,24 @@ String reservationStatus(ReservationStatus status, AppCopy copy) =>
         'Status unknown',
       ),
     };
+bool _cancellationPending(Reservation booking, ReservationState state) =>
+    booking.isActive &&
+    (booking.cancellationPending ||
+        (state.booking?.number == booking.number && state.cancelPending));
+
 String reservationIssue(String code, AppCopy copy) => switch (code) {
+  'eta_unavailable' || 'provider_unavailable' => copy.text(
+    'Chưa lấy được thời gian đường đi tới trạm. Hãy thử tải lại điều khoản sau.',
+    'Travel time to the station is unavailable. Try reloading the terms later.',
+  ),
+  'tariff_unavailable' => copy.text(
+    'Trạm chưa có biểu giá khả dụng để xem điều khoản đặt chỗ. Hãy thử lại sau.',
+    'The station tariff is unavailable for booking terms. Try again later.',
+  ),
+  'invalid_response' => copy.text(
+    'Dữ liệu điều khoản đặt chỗ chưa hợp lệ. Chưa thể xác nhận; hãy thử lại sau.',
+    'The booking terms response is invalid. Confirmation is unavailable; try again later.',
+  ),
   'create_unknown' => copy.text(
     'Chưa xác định kết quả đặt chỗ. Đang tra cứu lượt đã gửi; không gửi lại yêu cầu.',
     'Booking outcome is unknown. Checking the submitted booking without sending it again.',
@@ -170,22 +187,6 @@ class _ReservationConfirmState extends ConsumerState<ReservationConfirmScreen> {
         title: copy.text('Xác nhận đặt chỗ', 'Confirm booking'),
         backLocation: '/discover',
         backTooltip: copy.back,
-        action: FilledButton(
-          key: const Key('reservation-confirm'),
-          onPressed: preview != null && state.canCreate
-              ? () async {
-                  final number = await controller.create();
-                  if (context.mounted && number != null) {
-                    context.replace('/bookings/$number');
-                  }
-                }
-              : null,
-          child: Text(
-            state.busy
-                ? copy.text('Đang gửi…', 'Submitting…')
-                : copy.text('Xác nhận giữ chỗ', 'Confirm reservation'),
-          ),
-        ),
         children: [
           Text(
             widget.target.label.split(' · ').first,
@@ -253,8 +254,14 @@ class _ReservationConfirmState extends ConsumerState<ReservationConfirmScreen> {
                 ),
                 Text(
                   copy.text(
-                    'Miễn phí trong ${preview.freeCancelGraceSeconds} giây đầu. Sau đó, hủy trong ${preview.lateCancelWindowSeconds ~/ 60} phút cuối trước khi hết hạn chịu phí hủy muộn.',
-                    'Free in the first ${preview.freeCancelGraceSeconds} seconds. After that, cancelling in the final ${preview.lateCancelWindowSeconds ~/ 60} minutes before expiry incurs the late fee.',
+                    'Miễn phí trong ${preview.freeCancelGraceSeconds} giây đầu.',
+                    'Free in the first ${preview.freeCancelGraceSeconds} seconds.',
+                  ),
+                ),
+                Text(
+                  copy.text(
+                    'Sau ${preview.freeCancelGraceSeconds} giây: nếu hủy trong ${preview.lateCancelWindowSeconds ~/ 60} phút cuối trước khi hết hạn, áp dụng phí hủy muộn.',
+                    'After ${preview.freeCancelGraceSeconds} seconds: cancellation in the final ${preview.lateCancelWindowSeconds ~/ 60} minutes before expiry incurs the late fee.',
                   ),
                 ),
                 Text(
@@ -282,6 +289,22 @@ class _ReservationConfirmState extends ConsumerState<ReservationConfirmScreen> {
               onPressed: () => controller.prepare(widget.target),
               child: Text(copy.text('Tải lại điều khoản', 'Reload terms')),
             ),
+          FilledButton(
+            key: const Key('reservation-confirm'),
+            onPressed: preview != null && state.canCreate
+                ? () async {
+                    final number = await controller.create();
+                    if (context.mounted && number != null) {
+                      context.replace('/bookings/$number');
+                    }
+                  }
+                : null,
+            child: Text(
+              state.busy
+                  ? copy.text('Đang gửi…', 'Submitting…')
+                  : copy.text('Xác nhận giữ chỗ', 'Confirm reservation'),
+            ),
+          ),
         ],
       ),
     );
@@ -314,7 +337,8 @@ class ActiveReservationBanner extends ConsumerWidget {
                 ),
         ),
         subtitle: Text(
-          state.cancelPending
+          booking?.isActive == true &&
+                  (state.cancelPending || booking!.cancellationPending)
               ? copy.text('Đang chờ xác nhận hủy', 'Awaiting cancellation')
               : booking == null
               ? copy.text('Chưa xác định kết quả', 'Outcome unknown')
@@ -464,7 +488,7 @@ class _ReservationsState extends ConsumerState<ReservationsScreen> {
                       'Select a station in Discover to filter its bookings.',
                     ),
                   ),
-                TextButton(
+                OutlinedButton(
                   onPressed: () => date(true),
                   child: Text(
                     copy.text(
@@ -473,7 +497,7 @@ class _ReservationsState extends ConsumerState<ReservationsScreen> {
                     ),
                   ),
                 ),
-                TextButton(
+                OutlinedButton(
                   onPressed: () => date(false),
                   child: Text(
                     copy.text('Đến ngày: ${to ?? '—'}', 'To: ${to ?? '—'}'),
@@ -487,7 +511,7 @@ class _ReservationsState extends ConsumerState<ReservationsScreen> {
                     Navigator.pop(context, const ReservationFilter()),
                 child: Text(copy.text('Xóa bộ lọc', 'Reset')),
               ),
-              TextButton(
+              FilledButton(
                 onPressed:
                     from != null && to != null && from!.compareTo(to!) > 0
                     ? null
@@ -517,6 +541,7 @@ class _ReservationsState extends ConsumerState<ReservationsScreen> {
   Widget build(BuildContext context) {
     final copy = ref.watch(discoveryCopyProvider);
     final state = ref.watch(reservationListProvider);
+    final active = ref.watch(reservationControllerProvider);
     final controller = ref.read(reservationListProvider.notifier);
     return ReservationVisibility(
       child: _BookingPage(
@@ -554,10 +579,26 @@ class _ReservationsState extends ConsumerState<ReservationsScreen> {
                 title: Text(
                   '#${row.number} · ${reservationStatus(row.status, copy)}',
                 ),
-                subtitle: Text(
-                  '${row.displayCode ?? '—'} / ${row.connectorNo ?? '—'}\n${ict(row.expiresAt)}\n${copy.text('Phí đã ghi nhận', 'Recorded fee')}: ${vnd(row.feeVnd, copy: copy)}',
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (row.siteName != null) Text(row.siteName!),
+                    if (_cancellationPending(row, active))
+                      Text(
+                        copy.text(
+                          'Đang chờ xác nhận hủy',
+                          'Awaiting cancellation',
+                        ),
+                      ),
+                    Text(
+                      '${row.displayCode ?? '—'} / ${row.connectorNo ?? '—'}',
+                    ),
+                    Text(ict(row.expiresAt)),
+                    Text(
+                      '${copy.text('Phí đã ghi nhận', 'Recorded fee')}: ${vnd(row.feeVnd, copy: copy)}',
+                    ),
+                  ],
                 ),
-                isThreeLine: true,
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.push('/bookings/${row.number}'),
               ),
@@ -613,6 +654,7 @@ class ReservationDetailScreen extends ConsumerWidget {
           ],
           data: (raw) {
             final b = controller.withMemoryPin(raw);
+            final pending = _cancellationPending(b, state);
             return [
               Text(
                 b.siteName ?? b.displayCode ?? '#$number',
@@ -655,6 +697,13 @@ class ReservationDetailScreen extends ConsumerWidget {
                       copy.text('Mã đến trạm', 'Arrival PIN'),
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
+                    if (pending)
+                      _Notice(
+                        copy.text(
+                          'Đang chờ xác nhận hủy · chỗ chưa được xác nhận hủy.',
+                          'Awaiting cancellation · this booking is not confirmed cancelled.',
+                        ),
+                      ),
                     if (b.pin != null)
                       SelectableText(
                         b.pin!,
@@ -687,20 +736,13 @@ class ReservationDetailScreen extends ConsumerWidget {
                     ),
                   ],
                 ),
-                OutlinedButton(
-                  key: const Key('reservation-cancel'),
-                  onPressed:
-                      state.busy || state.cancelPending || b.cancellationPending
-                      ? null
-                      : () => _cancel(context, ref, b, copy),
-                  child: Text(copy.text('Hủy đặt chỗ', 'Cancel booking')),
-                ),
               ],
               if (b.status == ReservationStatus.fulfilled &&
                   b.sessions.items.isEmpty)
                 ReservationQrButton(booking: b),
               if (b.siteId != null)
                 OutlinedButton.icon(
+                  key: const Key('reservation-directions'),
                   onPressed: () => context.go('/discover'),
                   icon: const Icon(Icons.map_outlined),
                   label: Text(
@@ -717,6 +759,22 @@ class ReservationDetailScreen extends ConsumerWidget {
                 },
                 child: Text(copy.text('Kiểm tra trạng thái', 'Check status')),
               ),
+              if (b.isActive) ...[
+                if (pending)
+                  _Notice(
+                    copy.text(
+                      'Đã gửi yêu cầu hủy · đang chờ máy chủ xác nhận. Chỗ chưa được xác nhận hủy.',
+                      'Cancellation requested · awaiting server confirmation. This booking is not confirmed cancelled.',
+                    ),
+                  ),
+                OutlinedButton(
+                  key: const Key('reservation-cancel'),
+                  onPressed: state.busy || pending
+                      ? null
+                      : () => _cancel(context, ref, b, copy),
+                  child: Text(copy.text('Hủy đặt chỗ', 'Cancel booking')),
+                ),
+              ],
               if (!b.historyComplete)
                 Text(
                   copy.text(
@@ -744,11 +802,21 @@ class ReservationDetailScreen extends ConsumerWidget {
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: Text(copy.text('Yêu cầu hủy đặt chỗ?', 'Request cancellation?')),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(copy.text('Yêu cầu hủy đặt chỗ?', 'Request cancellation?')),
+            const SizedBox(height: 8),
+            Text(
+              copy.text('Cuộn để đọc đầy đủ', 'Scroll to read more'),
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+          ],
+        ),
         content: Text(
           copy.text(
-            'Phí hủy tuân theo điều khoản đã xem khi đặt chỗ. Chỉ trạng thái máy chủ xác nhận mới quyết định phí và giải tỏa khoản giữ. Trong lúc chờ trụ, bạn có thể đóng màn hình và quay lại.',
-            'Cancellation fees follow the terms reviewed when booking. Only the confirmed server state determines fees and releases the hold. You may close this screen and return while waiting for the charger.',
+            'Mức phí cụ thể không có trong chi tiết lượt đặt này. Phí hủy tuân theo điều khoản đã xem khi đặt chỗ. Chỉ trạng thái máy chủ xác nhận mới quyết định phí và giải tỏa khoản giữ. Trong lúc chờ trụ, bạn có thể đóng màn hình và quay lại.',
+            'Exact fees are not available in this booking detail. Cancellation fees follow the terms reviewed when booking. Only the confirmed server state determines fees and releases the hold. You may close this screen and return while waiting for the charger.',
           ),
         ),
         actions: [
@@ -835,8 +903,8 @@ class _ReservationCountdownState extends State<ReservationCountdown>
               'Expiry time reached · checking server',
             )
           : copy.text(
-              'Còn ${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
-              'Remaining ${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
+              'Mã hết hạn sau ${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
+              'PIN expires in ${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
             ),
     );
   }
@@ -1099,29 +1167,30 @@ class _CollectionState extends ConsumerState<ReservationCollectionSection> {
                       ],
                     ),
                   ),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    TextButton(
-                      onPressed: _page > 1
-                          ? () => setState(() => _page--)
-                          : null,
-                      child: Text(copy.text('Trang trước', 'Previous')),
-                    ),
-                    Text(
-                      copy.text(
-                        'Trang $_page / ${p.total} bản ghi',
-                        'Page $_page / ${p.total} records',
+                if (p.items.isNotEmpty || _page > 1 || p.total > 0)
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      TextButton(
+                        onPressed: _page > 1
+                            ? () => setState(() => _page--)
+                            : null,
+                        child: Text(copy.text('Trang trước', 'Previous')),
                       ),
-                    ),
-                    TextButton(
-                      onPressed: p.hasNext
-                          ? () => setState(() => _page++)
-                          : null,
-                      child: Text(copy.text('Trang sau', 'Next')),
-                    ),
-                  ],
-                ),
+                      Text(
+                        copy.text(
+                          'Trang $_page / ${p.total} bản ghi',
+                          'Page $_page / ${p.total} records',
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: p.hasNext
+                            ? () => setState(() => _page++)
+                            : null,
+                        child: Text(copy.text('Trang sau', 'Next')),
+                      ),
+                    ],
+                  ),
               ],
             ),
         ],
@@ -1288,7 +1357,6 @@ class _BookingPage extends FlowPage {
     required List<Widget> children,
     super.backLocation,
     super.backTooltip,
-    super.action,
   }) : super(
          children: [
            for (final child in children)

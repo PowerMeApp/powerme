@@ -1,3 +1,8 @@
+import 'package:driver_app/features/charging/presentation/owned_session_card.dart';
+import 'package:driver_app/features/charging/data/api_owned_session_repository.dart';
+import 'package:driver_app/features/auth/domain/auth_scope.dart';
+import 't146_session_fixture.dart' show ownedSessionJson, ownedPageJson;
+import 'package:driver_app/core/widgets/flow_page.dart';
 import 'credit_ledger_filter_test.dart' as ledger;
 import 'phase1_refund_rfid_test.dart' as phase;
 import 'dart:io';
@@ -94,6 +99,11 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
+        final debitLabel = copy.text('Tín dụng đã trừ', 'Credit debited');
+        expect(find.text(debitLabel), findsOneWidget);
+        final statementDebit = tester
+            .widget<Text>(find.text(copy.text('−4.800 đ', '−4,800 VND')))
+            .data!;
         await capture(
           tester,
           boundary,
@@ -119,6 +129,50 @@ void main() {
           boundary,
           'tariff-expanded-${language.name}-${profile.$1.toInt()}',
         );
+        final tariffLines = tester
+            .widgetList<ValueLine>(find.byType(ValueLine))
+            .toList();
+        final labels = tariffLines.map((line) => line.label).toList();
+        expect(
+          labels.indexOf(copy.text('Thành tiền', 'Amount')),
+          lessThan(labels.indexOf(copy.text('Làm tròn', 'Rounding'))),
+        );
+        expect(
+          labels.indexOf(copy.text('Làm tròn', 'Rounding')),
+          lessThan(
+            labels.indexOf(
+              copy.text('Trước giới hạn tín dụng', 'Before credit cap'),
+            ),
+          ),
+        );
+        expect(
+          tariffLines
+              .firstWhere(
+                (line) =>
+                    line.label ==
+                    copy.text('Trước giới hạn tín dụng', 'Before credit cap'),
+              )
+              .value,
+          copy.text('4.800 đ', '4,800 VND'),
+        );
+        expect(
+          tariffLines
+              .firstWhere(
+                (line) => line.label == copy.text('Làm tròn', 'Rounding'),
+              )
+              .value,
+          copy.text('−1 đ', '−1 VND'),
+        );
+        expect(
+          tariffLines
+              .lastWhere(
+                (line) =>
+                    line.label ==
+                    copy.text('Tín dụng đã trừ', 'Credit debited'),
+              )
+              .value,
+          copy.text('−4.800 đ', '−4,800 VND'),
+        );
         await tester.scrollUntilVisible(
           find.text(copy.text('Làm tròn', 'Rounding')),
           200,
@@ -138,21 +192,47 @@ void main() {
           'tariff-${language.name}-${profile.$1.toInt()}',
         );
         expect(tester.takeException(), isNull);
-        await tester.scrollUntilVisible(
-          find.text(copy.text('Điện năng theo thời gian', 'Energy over time')),
-          400,
-        );
-        await tester.pumpAndSettle();
         expect(
-          find.text(copy.text('100 kWh / 101,2 kWh', '100 kWh / 101.2 kWh')),
-          findsOneWidget,
+          find.text(
+            copy.text('Xem số đo', 'View readings'),
+            skipOffstage: false,
+          ),
+          findsNothing,
         );
-        await capture(
-          tester,
-          boundary,
-          'chart-${language.name}-${profile.$1.toInt()}',
+        expect(
+          find.text(
+            copy.text(
+              'Đầu: 100 kWh · Cuối: 101,2 kWh',
+              'Start: 100 kWh · End: 101.2 kWh',
+            ),
+            skipOffstage: false,
+          ),
+          findsNothing,
         );
-        expect(tester.takeException(), isNull);
+        final historyItem = decodeOwnedSessionPage(
+          ownedPageJson([
+            {
+              ...ownedSessionJson(
+                id: '812',
+                status: 'reconciled',
+                statement: true,
+                amount: 4800,
+                stopped: true,
+              ),
+              'site_name': 'PowerMe Nguyễn Văn Linh',
+              'started_at': posted.details!.startedAt!.toIso8601String(),
+              'stopped_at': posted.details!.stoppedAt!.toIso8601String(),
+              'updated_at': posted.createdAt.toIso8601String(),
+            },
+          ]),
+          scope: const AuthScope(principalId: '7', generation: 1),
+          page: 1,
+          pageSize: 20,
+        ).items.single;
+        expect(historyItem.id, '812');
+        expect(historyItem.amountVnd, posted.amountVnd);
+        expect(historyItem.startedAt, posted.details!.startedAt);
+        expect(historyItem.stoppedAt, posted.details!.stoppedAt);
         await tester.pumpWidget(
           host(
             Column(
@@ -165,19 +245,23 @@ void main() {
                 ),
                 HistoryMonthHeading(at: DateTime.utc(2026, 12), copy: copy),
                 for (var i = 0; i < 3; i++)
-                  HistoryTransactionRow(
-                    title: 'PowerMe Nguyễn Văn Linh',
-                    subtitle:
-                        '10:00 - 01/12 · ${copy.text('Đã quyết toán', 'Settled')} · 1,2 kWh',
-                    amount: '4.799 ₫',
-                    icon: Icons.ev_station_outlined,
-                    onTap: () {},
+                  OwnedSessionCard(
+                    item: historyItem,
+                    copy: copy,
+                    compact: true,
+                    onProgress: () {},
+                    onStatement: () {},
                   ),
-                HistoryMonthHeading(at: DateTime.utc(2026, 11), copy: copy),
                 HistoryTransactionRow(
                   title: copy.text('Điều chỉnh', 'Adjustment'),
-                  subtitle: '09:00 - 30/11',
-                  amount: '+100 ₫',
+                  subtitle: compactHistoryTime(
+                    posted.details!.adjustments.single.at,
+                  ),
+                  amount: vnd(
+                    posted.details!.adjustments.single.amountVnd,
+                    copy: copy,
+                    signed: true,
+                  ),
                   incoming: true,
                   icon: Icons.tune,
                   onTap: () {},
@@ -193,6 +277,13 @@ void main() {
           boundary,
           'history-${language.name}-${profile.$1.toInt()}',
         );
+        final historyRow = tester.widget<HistoryTransactionRow>(
+          find.descendant(
+            of: find.byType(OwnedSessionCard).first,
+            matching: find.byType(HistoryTransactionRow),
+          ),
+        );
+        expect(historyRow.amount, '$debitLabel: $statementDebit');
         await tester.pumpWidget(const SizedBox());
         tester.view.viewPadding = const FakeViewPadding(bottom: 24);
         tester.view.padding = const FakeViewPadding(bottom: 24);
@@ -215,6 +306,11 @@ void main() {
           tester.getBottomLeft(topUp).dy,
           lessThanOrEqualTo(850 - 24 / tester.view.devicePixelRatio),
         );
+        final receiptAmount = find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text(copy.text('+200.000 đ', '+200,000 VND')),
+        );
+        expect(tester.widget<Text>(receiptAmount).softWrap, isFalse);
         expect(tester.takeException(), isNull);
         await capture(
           tester,

@@ -212,10 +212,10 @@ void main() {
         isTrue,
       );
       expect(imageClient.request.headers.values, isEmpty);
+      expect(fixture.requests.where((r) => r.path == 'stations'), isEmpty);
       expect(fixture.requests.map((r) => r.path), [
         'auth/login',
         'me',
-        'stations',
         'reservations',
         'credit',
         'vehicle-models',
@@ -452,10 +452,10 @@ void main() {
     await _tap(tester, 'vehicle-make-default');
     await _tap(tester, _save);
     expect(tester.takeException(), isNull);
+    expect(fixture.requests.where((r) => r.path == 'stations'), isEmpty);
     expect(fixture.requests.map((r) => r.path), [
       'auth/login',
       'me',
-      'stations',
       'reservations',
       'credit',
       'vehicle-models',

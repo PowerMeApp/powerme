@@ -1,3 +1,5 @@
+import '../../../core/domain/history_month.dart';
+import '../../../core/widgets/history_filter_page.dart';
 import '../../auth/domain/auth_scope.dart';
 import '../../../core/widgets/history_transaction_row.dart';
 import 'package:flutter/services.dart';
@@ -29,11 +31,21 @@ class ChargingCreditScreen extends ConsumerStatefulWidget {
 }
 
 class _ChargingCreditScreenState extends ConsumerState<ChargingCreditScreen> {
+  bool _filterOpen = false;
+  AuthScope? _draftScope;
+  CreditLedgerFilter _draftFilter = CreditLedgerFilter.all;
+  HistoryMonth? _draftMonth;
   @override
   Widget build(BuildContext context) {
     final copy = AppCopy(ref.watch(profileControllerProvider).profile.language);
     final history = widget.historyOnly;
     final scope = ref.watch(authScopeProvider);
+    if (_draftScope != scope) {
+      _filterOpen = false;
+      _draftScope = null;
+      _draftFilter = CreditLedgerFilter.all;
+      _draftMonth = null;
+    }
     final credit = history ? null : ref.watch(chargingCreditProvider);
     final controller = ref.watch(creditTransactionsControllerProvider);
     final filter = history
@@ -46,7 +58,64 @@ class _ChargingCreditScreenState extends ConsumerState<ChargingCreditScreen> {
         final items = history
             ? ledger.items.sessionDebits.toList()
             : ledger.items.forFilter(filter).inMonth(month).toList();
+        if (!history && _filterOpen) {
+          return HistoryFilterPage(
+            copy: copy,
+            onBack: () => setState(() => _filterOpen = false),
+            onReset: () => setState(() {
+              _draftFilter = CreditLedgerFilter.all;
+              _draftMonth = null;
+            }),
+            onApply: () {
+              if (!mounted ||
+                  ref.read(authScopeProvider) != scope ||
+                  _draftScope != scope) {
+                return;
+              }
+              ref
+                  .read(creditLedgerFilterProvider.notifier)
+                  .select(_draftFilter);
+              ref.read(creditHistoryMonthProvider.notifier).select(_draftMonth);
+              setState(() => _filterOpen = false);
+            },
+            children: [
+              InfoCard(
+                children: [
+                  Text(
+                    copy.text('Thời gian', 'Time'),
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  HistoryMonthSelector(
+                    value: _draftMonth,
+                    copy: copy,
+                    onChanged: (value) => setState(() => _draftMonth = value),
+                  ),
+                ],
+              ),
+              InfoCard(
+                children: [
+                  Text(
+                    copy.text('Loại giao dịch', 'Transaction type'),
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  _LedgerFilterChoices(
+                    filter: _draftFilter,
+                    copy: copy,
+                    onSelect: (value) => setState(() => _draftFilter = value),
+                  ),
+                ],
+              ),
+              Text(
+                copy.text(
+                  'Chỉ lọc các giao dịch đã tải. Tải thêm trong danh sách để xem giao dịch cũ hơn.',
+                  'Filters apply to loaded transactions only. Load more in the list to see older transactions.',
+                ),
+              ),
+            ],
+          );
+        }
         return FlowPage(
+          key: PageStorageKey(('credit-ledger', scope, history)),
           title: history
               ? copy.text('Lịch sử sạc', 'Charging history')
               : copy.text('Tín dụng sạc', 'Charging credit'),
@@ -80,26 +149,33 @@ class _ChargingCreditScreenState extends ConsumerState<ChargingCreditScreen> {
                 onRefresh: () => ref.invalidate(chargingCreditProvider),
               ),
               const SizedBox(height: 24),
-              Semantics(
-                header: true,
-                child: Text(
-                  copy.text('Giao dịch tín dụng', 'Credit transactions'),
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      copy.text('Giao dịch tín dụng', 'Credit transactions'),
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  IconButton(
+                    key: const Key('open-credit-filters'),
+                    tooltip: copy.text('Bộ lọc', 'Filters'),
+                    icon: const Icon(Icons.tune),
+                    onPressed: () => setState(() {
+                      _draftScope = scope;
+                      _draftFilter = filter;
+                      _draftMonth = month;
+                      _filterOpen = true;
+                    }),
+                  ),
+                ],
               ),
               const SizedBox(height: 12),
             ],
             if (!history) ...[
-              HistoryMonthSelector(
-                value: month,
-                copy: copy,
-                onChanged: ref.read(creditHistoryMonthProvider.notifier).select,
-              ),
-              const SizedBox(height: 12),
-              _LedgerFilterChoices(
-                filter: filter,
-                copy: copy,
-                onSelect: ref.read(creditLedgerFilterProvider.notifier).select,
+              Text(
+                '${_filterLabel(filter, copy)} · ${month == null ? copy.text("Tất cả tháng", "All months") : "${month.month}/${month.year}"}',
+                key: const Key('credit-filter-summary'),
               ),
               const SizedBox(height: 12),
               if ((filter != CreditLedgerFilter.all || month != null) &&
@@ -230,9 +306,13 @@ class _ChargingCreditScreenState extends ConsumerState<ChargingCreditScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    _money(item.amountVnd, copy, signed: true),
-                    style: Theme.of(context).textTheme.headlineLarge,
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Text(
+                      _money(item.amountVnd, copy, signed: true),
+                      softWrap: false,
+                      style: Theme.of(context).textTheme.headlineLarge,
+                    ),
                   ),
                   Text(copy.text('Đã ghi nhận', 'Posted')),
                   if (item.kind == LedgerKind.refund && item.amountVnd < 0)
@@ -352,34 +432,94 @@ class _LedgerFilterChoices extends StatelessWidget {
   final ValueChanged<CreditLedgerFilter> onSelect;
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 8,
-    runSpacing: 8,
-    children: [
-      for (final choice in CreditLedgerFilter.values)
-        ChoiceChip(
-          key: Key('credit-filter-${choice.name}'),
-          label: Text(switch (choice) {
-            CreditLedgerFilter.all => copy.text('Tất cả', 'All'),
-            CreditLedgerFilter.topUps => copy.text('Nạp tiền', 'Top-ups'),
-            CreditLedgerFilter.debits => copy.text('Trừ tiền', 'Debits'),
-            CreditLedgerFilter.refunds => copy.text('Hoàn tiền', 'Refunds'),
-            CreditLedgerFilter.adjustments => copy.text(
-              'Điều chỉnh',
-              'Adjustments',
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final scaler = MediaQuery.textScalerOf(context);
+      final columns = scaler.scale(14) > 20 || constraints.maxWidth < 240
+          ? 1
+          : 2;
+      final width = (constraints.maxWidth - 8 * (columns - 1)) / columns;
+      final style = Theme.of(context).textTheme.labelLarge!;
+      var height = width.clamp(112.0, 152.0).toDouble();
+      for (final choice in CreditLedgerFilter.values) {
+        final label = TextPainter(
+          text: TextSpan(text: _filterLabel(choice, copy), style: style),
+          textDirection: Directionality.of(context),
+          textScaler: scaler,
+        )..layout(maxWidth: width - 24);
+        if (label.height + 56 > height) height = label.height + 56;
+        label.dispose();
+      }
+      return GridView.count(
+        crossAxisCount: columns,
+        mainAxisSpacing: 8,
+        crossAxisSpacing: 8,
+        mainAxisExtent: height,
+        shrinkWrap: true,
+        primary: false,
+        physics: const NeverScrollableScrollPhysics(),
+        padding: EdgeInsets.zero,
+        children: [
+          for (final choice in CreditLedgerFilter.values)
+            Semantics(
+              key: Key('credit-filter-${choice.name}'),
+              selected: filter == choice,
+              inMutuallyExclusiveGroup: true,
+              button: true,
+              child: Material(
+                color: filter == choice
+                    ? PowerMeColors.teal.withValues(alpha: .12)
+                    : PowerMeColors.graphite,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(
+                    color: filter == choice
+                        ? PowerMeColors.teal
+                        : PowerMeColors.muted.withValues(alpha: .4),
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => onSelect(choice),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          filter == choice
+                              ? Icons.check_rounded
+                              : switch (choice) {
+                                  CreditLedgerFilter.all =>
+                                    Icons.grid_view_rounded,
+                                  CreditLedgerFilter.topUps =>
+                                    Icons.add_circle_outline,
+                                  CreditLedgerFilter.debits =>
+                                    Icons.remove_circle_outline,
+                                  CreditLedgerFilter.refunds => Icons.replay,
+                                  CreditLedgerFilter.adjustments => Icons.tune,
+                                  CreditLedgerFilter.reservationFees =>
+                                    Icons.event_available_outlined,
+                                },
+                          color: filter == choice ? PowerMeColors.teal : null,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          _filterLabel(choice, copy),
+                          textAlign: TextAlign.center,
+                          style: style.copyWith(
+                            color: filter == choice ? PowerMeColors.teal : null,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
-            CreditLedgerFilter.reservationFees => copy.text(
-              'Phí đặt chỗ',
-              'Reservation fees',
-            ),
-          }),
-          selected: filter == choice,
-          showCheckmark: true,
-          materialTapTargetSize: MaterialTapTargetSize.padded,
-          visualDensity: VisualDensity.standard,
-          onSelected: (_) => onSelect(choice),
-        ),
-    ],
+        ],
+      );
+    },
   );
 }
 
@@ -699,3 +839,16 @@ String _ledgerLabel(
   LedgerKind.adjustment => copy.text('Điều chỉnh', 'Adjustment'),
   LedgerKind.reservationFee => copy.text('Phí giữ chỗ', 'Reservation fee'),
 };
+
+String _filterLabel(CreditLedgerFilter choice, AppCopy copy) =>
+    switch (choice) {
+      CreditLedgerFilter.all => copy.text('Tất cả', 'All'),
+      CreditLedgerFilter.topUps => copy.text('Nạp tiền', 'Top-ups'),
+      CreditLedgerFilter.debits => copy.text('Trừ tiền', 'Debits'),
+      CreditLedgerFilter.refunds => copy.text('Hoàn tiền', 'Refunds'),
+      CreditLedgerFilter.adjustments => copy.text('Điều chỉnh', 'Adjustments'),
+      CreditLedgerFilter.reservationFees => copy.text(
+        'Phí đặt chỗ',
+        'Reservation fees',
+      ),
+    };

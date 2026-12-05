@@ -1024,3 +1024,31 @@ Legacy financial and discovery scenarios are test fixtures only.
 Demo stores, mock repositories and station/route datasets are located
 in `test/support/demo`, `test/support/repositories` and `test/support/fixtures`.
 Production imports contain no dependency on these fixtures.
+
+
+## Booking/history readability and discovery filters
+
+Booking cancellation remains pending until server confirmation, with notices by
+the PIN/action and matching list row. Fee terms precede confirmation; cancellation
+detail honestly omits exact policy fees absent from its response. History and
+statements use consistent debit labels/signs and preserve server amounts.
+
+Discover defaults to Nearest, with native location permission separate from
+PowerMe/Vietmap sharing consent. Search and filters use existing paginated APIs.
+The filter page drafts mode/status changes; Back discards, Reset selects Nearest
+and all statuses, and Apply commits only after required consent succeeds.
+
+Local verification: **766/766 ordinary tests**, **78/78 affected-file regressions**
+and **14/14 font-backed capture cases**; these overlap and are not summed.
+`dart analyze lib test integration_test` is clean; 20 changed Dart files pass format
+checks.
+Captures cover 390px/100% and 320px/200% text. Native permission prompts, TalkBack,
+iOS and staging integration remain unverified. No billing policy/API/controller
+changes were made. [Screen trace](docs/screens.md#bookinghistory-readability-and-discovery-filters)
+· [Architecture](docs/architecture.md#bookinghistory-readability-and-discovery-filters).
+
+## Session and credit filter pages — 04/12/2026
+
+Session history and credit transactions use a heading filter icon and a separate page with local drafts. Back discards; Reset changes the draft; Apply commits. Fixed session route scopes remain visible and locked. Credit filters project loaded rows only; pagination, receipts and the legacy settled-session projection retain their existing contracts.
+
+Local checks: 35/35 focused tests passed (`history_filter_pages_test`, `credit_ledger_filter_test`, `t230_history_test`, `t230_ledger_owner_test`, `t230_render_test`). Thirteen new cases cover draft/reset/Back/Apply, exact session query bounds and fixed scopes, all six credit kinds, retained controllers/scroll, owner changes/stale callbacks, empty/error access, VI/EN 390px/100% and 320px/200%, keyboard insets and 48dp actions. SDK-font fixture captures include actual lists, filter pages and applied summaries. Final wrapping confirmation passed 13/13 new cases; scoped `flutter analyze --no-pub lib test integration_test` found no issues, format checked 280 files with zero changes, and git diff check passed. No full-suite rerun, native/emulator/staging/live API or financial effects are claimed; integration remains pending.

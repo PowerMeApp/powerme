@@ -706,3 +706,35 @@ Legacy financial and discovery scenarios are test fixtures only.
 Demo stores, mock repositories and station/route datasets are located
 in `test/support/demo`, `test/support/repositories` and `test/support/fixtures`.
 Production imports contain no dependency on these fixtures.
+
+
+## Booking/history readability and discovery filters
+
+Views 4/booking confirmation/detail/list and Views 5–9/history/statement/receipt
+→ FR-03/04/05/07/08, UC-CHG-01/02/03/04, UC-PAY-02, BR-P24..31/45,
+NFR-US-01/02 → existing PKG-3 Stations/Reservations/Charging/History/Payments.
+
+- Booking: pending notices are scoped to the active matching number; PIN lifetime
+  stays server-authoritative. Navigation precedes cancellation. Countdown labels
+  expiry honestly. Confirmation follows readable server fee terms; cancellation
+  dialog scrolls and does not invent unavailable exact fees.
+- Large text/history: receipt currency stays with its amount; month labels fit.
+  Statement order is segments, signed rounding, rounded gross before cap, cap
+  reduction and posted debit. Adjustments stay separate. Chart labels/axes show
+  actual meter samples without interpolation. Empty collection filters remain;
+  an empty later page retains Previous.
+- Discover: Nearest waits for accepted origin/sharing consent before querying.
+  Map utilities are search/location; bottom modes are exclusive. Search retains
+  origin, keyword, paging and Suggestions. Its separate filter page edits only
+  supported mode/status drafts. Back discards; Reset is Nearest/all statuses;
+  Apply resets page 1. Refused consent leaves the draft with visible recovery.
+
+Local widget/fixture and large-text verification is complete; native/device and
+staging integration remain pending. Five tabs, prominent Sạc, brand assets, palette,
+font/text scaling and existing request guards remain. Results: [README](../README.md#bookinghistory-readability-and-discovery-filters).
+
+## Session and credit filter pages — 04/12/2026
+
+Views 8/9 → FR-08, UC-PAY-02, BR-P18/P20, NFR-SEC-01/US-01 → PKG-3 History/Payments/Shared UI, CD-1/SD-1a/b. Local implementation, pending integration. The heading filter icon remains reachable in loaded, empty, loading and error states. The separate page keeps a local month/site/vehicle or credit-kind/month draft; Reset is local, Back discards, Apply commits. Fixed route site/vehicle scopes are disclosed and immutable. Applied summaries stay on the lists; loaded-site and loaded-credit disclosures remain. Owner changes discard drafts and cached session choices; captured-owner callbacks reject late Apply.
+
+Acceptance: `history_filter_pages_test.dart` adds thirteen cases; existing credit/T230 tests retain loaded-only projection, pagination/retry/dedupe, ICT boundaries and legacy historyOnly behavior. Scoped PageStorage keys retain list offsets on cancel and distinguish new session filters and owners. VI/EN 390/100 and 320/200 cover scrolling, keyboard insets and ≥48dp actions. Verification and evidence limits: README, Session and credit filter pages.

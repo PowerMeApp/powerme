@@ -380,7 +380,15 @@ void main() {
       );
       await tap(tester, find.byTooltip('Đóng bảng kê'));
       await tap(tester, find.text('Xem phiên'));
-      expect(path(tester), '/charge-session');
+      expect(
+        container(tester)
+            .read(routerProvider)
+            .routerDelegate
+            .currentConfiguration
+            .last
+            .matchedLocation,
+        '/history/session',
+      );
       await reveal(tester, find.text('Tín dụng đã trừ'));
       expect(count(fixture, 'sessions/78/statement'), 2);
       expect(find.byKey(const Key('request-stop-charging')), findsNothing);
@@ -429,7 +437,7 @@ void main() {
       failed = false;
       await tap(tester, find.text('Thử lại'));
       await reveal(tester, find.text('Chưa có bảng kê'));
-      await reveal(tester, find.text('0 đ'));
+      await reveal(tester, find.text('Tín dụng đã trừ: 0 đ'));
       final cards = find.byType(OwnedSessionCard);
       expect(cards, findsWidgets);
       for (final language in AppLanguage.values) {

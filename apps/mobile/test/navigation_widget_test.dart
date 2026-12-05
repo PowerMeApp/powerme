@@ -1,3 +1,4 @@
+import 'package:driver_app/features/stations/domain/map_location.dart';
 import 'dart:async';
 import 'package:driver_app/core/l10n/app_copy.dart';
 import 'package:driver_app/features/stations/presentation/station_maps_button.dart';
@@ -116,6 +117,7 @@ class Harness {
             navigationAvailableProvider.overrideWithValue(true),
             navigationRepositoryProvider.overrideWithValue(repo),
             mapLocationRepositoryProvider.overrideWithValue(gps),
+            mapLocationControllerProvider.overrideWith(_MapStartup.new),
             vietmapConfigProvider.overrideWithValue(const VietmapConfig('')),
             navigationSurfaceBuilderProvider.overrideWithValue((
               c, {
@@ -138,6 +140,12 @@ class Harness {
     container = ProviderScope.containerOf(
       tester.element(find.byType(DriverAppShell)),
     );
+    expect(
+      (container.read(mapLocationControllerProvider.notifier) as _MapStartup)
+          .calls,
+      1,
+    );
+    expect(gps.calls, 0);
     if (english) {
       container
           .read(profileControllerProvider.notifier)
@@ -525,4 +533,14 @@ void main() {
     expect(h.native.disposals, 1);
     expect(h.controller!.lease, isNull);
   });
+}
+
+// Keep the authorized map-startup read separate from navigation GPS/consent.
+class _MapStartup extends MapLocationController {
+  int calls = 0;
+  @override
+  Future<void> locate() async {
+    calls++;
+    state = const MapLocationState(position: MapLocation(10.8752, 106.8009));
+  }
 }

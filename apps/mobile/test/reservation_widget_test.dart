@@ -1,3 +1,4 @@
+import 'package:driver_app/core/widgets/flow_page.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:driver_app/app/composition/api_app.dart';
@@ -40,12 +41,18 @@ Map<String, dynamic> detail({String status = 'active'}) => {
   'display_code': 'TRU-12',
   'history_complete': true,
 };
-DriverApiFixture fixture({bool eligible = true}) {
+DriverApiFixture fixture({
+  bool eligible = true,
+  bool emptySecondCollection = false,
+  bool emptyStations = false,
+  String? previewError,
+}) {
   bool posted = false;
   return DriverApiFixture((r) async {
     if (r.path == 'auth/login') return reply(200, tokens(accessA));
     if (r.path == 'me') return reply(200, account(id: '7'));
     if (r.path == 'stations') {
+      if (emptyStations) return reply(200, stations.page([]));
       return reply(
         200,
         stations.page([
@@ -53,11 +60,24 @@ DriverApiFixture fixture({bool eligible = true}) {
             '31',
             'PowerMe Đông Hòa · Trạm sạc tên dài để kiểm tra xuống dòng',
           ),
-        ]),
+        ], pageSize: int.parse('${r.queryParameters['page_size']}')),
       );
     }
     if (r.path == 'credit') return reply(200, phase.credit());
     if (r.path == 'reservations/preview') {
+      if (previewError != null) {
+        return previewError == 'invalid_response'
+            ? reply(200, {
+                for (final key in [
+                  'eta_seconds',
+                  'buffer_minutes',
+                  'hold_minutes',
+                  'eligible',
+                ])
+                  key: previewJson(eligible: eligible)[key],
+              })
+            : reply(503, {'error': previewError});
+      }
       return reply(200, previewJson(eligible: eligible));
     }
     if (r.path == 'reservations' && r.method == 'POST') {
@@ -73,8 +93,28 @@ DriverApiFixture fixture({bool eligible = true}) {
       });
     }
     if (r.path == 'reservations/42') return reply(200, detail());
+    if (r.path == 'reservations/43') {
+      return reply(200, {...detail(), 'reservation_no': 43});
+    }
     if (r.path == 'reservations/42/cancel') {
       return reply(409, {'error': 'cancel_unconfirmed'});
+    }
+    if (emptySecondCollection && r.path == 'reservations/42/events') {
+      final second = '${r.queryParameters['page']}' == '2';
+      return reply(200, {
+        'items': second
+            ? []
+            : [
+                {
+                  'id': '1',
+                  'event_type': 'created',
+                  'created_at': '2026-12-04T03:00:00Z',
+                },
+              ],
+        'total': second ? 0 : 11,
+        'page': second ? 2 : 1,
+        'page_size': 10,
+      });
     }
     if (r.path.startsWith('reservations/42/')) {
       return reply(200, {'items': [], 'total': 0, 'page': 1, 'page_size': 10});
@@ -136,7 +176,7 @@ void main() {
       addTearDown(() => MobileScannerPlatform.instance = previous);
       phase.layout(tester, 390, 1);
       final api = fixture();
-      await phase.signIn(tester, api, AppLanguage.english);
+      await openBookingApp(tester, api, AppLanguage.english);
       final c = phase.container(tester),
           router = phase.container(tester).read(routerProvider);
       final booking = Reservation(
@@ -184,6 +224,56 @@ void main() {
       await tester.pump();
     },
   );
+  testWidgets('empty later collection page retains Previous and filters', (
+    tester,
+  ) async {
+    phase.layout(tester, 320, 2);
+    final api = fixture(emptySecondCollection: true);
+    await openBookingApp(tester, api, AppLanguage.english);
+    phase.container(tester).read(routerProvider).go('/bookings/42');
+    await tester.pumpAndSettle();
+    final section = find.byKey(
+      const ValueKey(('booking-section', ReservationCollection.events)),
+    );
+    await tester.scrollUntilVisible(
+      section,
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(section);
+    await tester.tap(section);
+    await tester.pumpAndSettle();
+    final next = find.text('Next');
+    await tester.scrollUntilVisible(
+      next,
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await Scrollable.ensureVisible(tester.element(next), alignment: .5);
+    await tester.pumpAndSettle();
+    await tester.tap(next.hitTestable());
+    await tester.pumpAndSettle();
+    final previous = find.widgetWithText(TextButton, 'Previous');
+    await tester.scrollUntilVisible(
+      previous,
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(tester.widget<TextButton>(previous).onPressed, isNotNull);
+    expect(find.text('Page 2 / 0 records'), findsOneWidget);
+    await Scrollable.ensureVisible(tester.element(previous), alignment: .5);
+    await tester.pumpAndSettle();
+    await tester.tap(previous.hitTestable());
+    await tester.pumpAndSettle();
+    expect(
+      api.requests
+          .lastWhere((r) => r.path == 'reservations/42/events')
+          .queryParameters['page'],
+      1,
+    );
+    expect(tester.takeException(), isNull);
+  });
   const output = String.fromEnvironment('POWERME_T238_CAPTURE');
   for (final language in AppLanguage.values) {
     for (final profile in [(390.0, 1.0), (320.0, 2.0)]) {
@@ -231,10 +321,13 @@ void main() {
           );
           expect(find.byKey(const Key('station-map-results')), findsNothing);
           await snap('map');
-          await phase.tap(tester, 'toggle-station-map');
+          await phase.tap(tester, 'station-filter-all');
           await phase.tap(tester, 'open-discovery-origin');
           await phase.tap(tester, 'discovery-use-location');
-          await phase.tap(tester, 'station-result-31');
+          router.go('/suggestions');
+          await tester.pumpAndSettle();
+          await phase.tap(tester, 'submit-smart-search');
+          await phase.tap(tester, 'suggestion-result-31');
           final book = find.byKey(
             ValueKey(('book-connector', stations.bestConnector)),
           );
@@ -260,7 +353,25 @@ void main() {
           );
           await snap('confirm-terms');
           final confirm = find.byKey(const Key('reservation-confirm'));
+
+          await tester.scrollUntilVisible(
+            confirm,
+            200,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tester.ensureVisible(confirm);
+          await tester.pumpAndSettle();
+          expect(
+            find.textContaining(
+              language == AppLanguage.english
+                  ? 'After 60 seconds'
+                  : 'Sau 60 giây',
+            ),
+            findsOneWidget,
+          );
           expect(tester.getSize(confirm).height, greaterThanOrEqualTo(48));
+          expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
+          await snap('confirm-action');
           await tester.tap(confirm);
           await tester.pumpAndSettle();
           expect(find.byType(ReservationDetailScreen), findsOneWidget);
@@ -271,14 +382,134 @@ void main() {
           );
           expect(find.text('001234'), findsOneWidget);
           await snap('active');
+          await phase.visible(tester, 'reservation-cancel');
+          final detailPage = tester.widget<FlowPage>(
+            find.byWidgetPredicate(
+              (w) => w is FlowPage && w.title.endsWith('#42'),
+            ),
+          );
+          final actions = detailPage.children
+              .map((w) => (w as Padding).child?.key)
+              .toList();
+          expect(actions, contains(const Key('reservation-directions')));
+          expect(actions, contains(const Key('reservation-cancel')));
+          expect(
+            actions.indexOf(const Key('reservation-directions')),
+            lessThan(actions.indexOf(const Key('reservation-cancel'))),
+          );
           await phase.tap(tester, 'reservation-cancel');
           expect(find.byType(AlertDialog), findsOneWidget);
+          expect(
+            find.textContaining(
+              language == AppLanguage.english
+                  ? 'Scroll to read more'
+                  : 'Cuộn để đọc đầy đủ',
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.textContaining(
+              language == AppLanguage.english
+                  ? 'Exact fees are not available'
+                  : 'Mức phí cụ thể không có',
+            ),
+            findsOneWidget,
+          );
           await snap('cancel');
+          final dialogScroll = find
+              .descendant(
+                of: find.byType(AlertDialog),
+                matching: find.byType(Scrollable),
+              )
+              .first;
+          await tester.drag(dialogScroll, const Offset(0, -700));
+          await tester.pumpAndSettle();
+          expect(
+            find.textContaining(
+              language == AppLanguage.english
+                  ? 'return while waiting'
+                  : 'quay lại.',
+            ),
+            findsOneWidget,
+          );
+          await snap('cancel-scrolled');
           await phase.tap(tester, 'reservation-cancel-confirm');
           expect(c.read(reservationControllerProvider).cancelPending, true);
+          await tester.scrollUntilVisible(
+            find.byKey(const Key('reservation-pin')),
+            -250,
+            scrollable: find.byType(Scrollable).first,
+          );
+          expect(find.text('001234'), findsOneWidget);
+          await snap('pending-pin');
+          await tester.scrollUntilVisible(
+            find.byKey(const Key('reservation-cancel')),
+            250,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tester.ensureVisible(
+            find.byKey(const Key('reservation-cancel')),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            tester
+                .widget<OutlinedButton>(
+                  find.byKey(const Key('reservation-cancel')),
+                )
+                .onPressed,
+            isNull,
+          );
+          await tester.scrollUntilVisible(
+            find.textContaining(
+              language == AppLanguage.english
+                  ? 'awaiting server confirmation'
+                  : 'đang chờ máy chủ xác nhận',
+            ),
+            -200,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tester.pumpAndSettle();
+          expect(
+            find.textContaining(
+              language == AppLanguage.english
+                  ? 'awaiting server confirmation'
+                  : 'đang chờ máy chủ xác nhận',
+            ),
+            findsOneWidget,
+          );
           await snap('cancel-pending');
+          router.go('/bookings/43');
+          await tester.pumpAndSettle();
+          await tester.scrollUntilVisible(
+            find.byKey(const Key('reservation-cancel')),
+            250,
+            scrollable: find.byType(Scrollable).first,
+          );
+          expect(
+            tester
+                .widget<OutlinedButton>(
+                  find.byKey(const Key('reservation-cancel')),
+                )
+                .onPressed,
+            isNotNull,
+          );
+          expect(
+            find.textContaining(
+              language == AppLanguage.english
+                  ? 'awaiting server confirmation'
+                  : 'đang chờ máy chủ xác nhận',
+            ),
+            findsNothing,
+          );
           router.go('/bookings');
           await tester.pumpAndSettle();
+          expect(
+            find.descendant(
+              of: find.byKey(const ValueKey('booking-42')),
+              matching: find.text(copyPending(language)),
+            ),
+            findsOneWidget,
+          );
           await snap('list');
           await phase.tap(tester, 'reservation-filters');
           await snap('filters');
@@ -298,6 +529,18 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(section);
           await tester.pumpAndSettle();
+          await tester.drag(
+            find.byType(Scrollable).first,
+            const Offset(0, -350),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            find.textContaining(
+              language == AppLanguage.english ? '/ 0 records' : '/ 0 bản ghi',
+            ),
+            findsNothing,
+          );
+          expect(find.byType(DropdownButtonFormField<String>), findsWidgets);
           await snap('detail-timeline');
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());
@@ -306,4 +549,34 @@ void main() {
       );
     }
   }
+}
+
+String copyPending(AppLanguage language) => language == AppLanguage.english
+    ? 'Awaiting cancellation'
+    : 'Đang chờ xác nhận hủy';
+
+Future<void> openBookingApp(
+  WidgetTester tester,
+  DriverApiFixture api,
+  AppLanguage language, {
+  MapLocationRepository? location,
+  GlobalKey? boundary,
+}) async {
+  await tester.pumpWidget(
+    RepaintBoundary(
+      key: boundary,
+      child: ApiApp(
+        config: ApiConfig.parse('https://fixture.invalid/api/driver/v1'),
+        httpAdapter: api,
+        locationRepository: location ?? Location(),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  await enterAccount(tester);
+  phase
+      .container(tester)
+      .read(profileControllerProvider.notifier)
+      .selectLanguage(language);
+  await tester.pumpAndSettle();
 }
