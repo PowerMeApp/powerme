@@ -120,13 +120,24 @@ export async function sessionCollection(
   };
 }
 
-export async function adminTelemetry(db: Db, sessionId: number) {
+const EMBEDDED = {
+  'meter-values': 'meter_values',
+  pauses: 'pauses',
+  'reconciliation-records': 'reconciliation_records',
+} as const;
+
+/**
+ * First 100 rows (+ `<key>_total`) of the given collections, embedded in a session detail. The
+ * caller has already checked the session is visible to the token, so the query itself is unscoped.
+ */
+async function embeddedTelemetry(
+  db: Db,
+  sessionId: number,
+  kinds: readonly (keyof typeof EMBEDDED)[],
+) {
   const result: Record<string, unknown> = {};
-  for (const [name, key] of [
-    ['meter-values', 'meter_values'],
-    ['pauses', 'pauses'],
-    ['reconciliation-records', 'reconciliation_records'],
-  ] as const) {
+  for (const name of kinds) {
+    const key = EMBEDDED[name];
     const page = await sessionCollection(
       db,
       String(sessionId),
@@ -138,4 +149,13 @@ export async function adminTelemetry(db: Db, sessionId: number) {
     result[`${key}_total`] = page.total;
   }
   return result;
+}
+
+export function adminTelemetry(db: Db, sessionId: number) {
+  return embeddedTelemetry(db, sessionId, ['meter-values', 'pauses', 'reconciliation-records']);
+}
+
+/** T241: Operator detail gets the meter values only (energy chart), no pauses/reconciliation. */
+export function meterTelemetry(db: Db, sessionId: number) {
+  return embeddedTelemetry(db, sessionId, ['meter-values']);
 }

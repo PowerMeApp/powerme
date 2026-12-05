@@ -603,7 +603,14 @@ export function createOperatorApiListener(
       /^\/sessions\/([^/]+)\/(status-history|meter-values|pauses|reconciliation-records)$/.exec(
         rest ?? '',
       );
-    if (collection && (surface === 'admin' || collection[2] === 'status-history')) {
+    // T241: Operator reads status history and meter values of its own site's sessions (404 for
+    // another site); pauses and reconciliation records stay Admin-only.
+    if (
+      collection &&
+      (surface === 'admin' ||
+        collection[2] === 'status-history' ||
+        collection[2] === 'meter-values')
+    ) {
       allow(req, res, 'GET');
       return send(
         res,

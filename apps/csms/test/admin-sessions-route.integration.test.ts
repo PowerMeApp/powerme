@@ -260,6 +260,20 @@ describeDb('T151 route Admin sửa số tiền phiên', () => {
     ).toBe(0);
   });
 
+  it('T241 Admin không có quyền dừng phiên: lệnh stop của Operator → 403, không có route stop phía admin', async () => {
+    const { session } = await billedSession('rt-241@t151.test', 30_000);
+    const cp = await num('SELECT charge_point_id FROM sessions WHERE id=$1', [session]);
+    const body = { session_id: String(session) };
+    expect(
+      (await admin('POST', `/api/operator/v1/charge-points/${cp}/commands/stop`, { body })).status,
+    ).toBe(403);
+    for (const path of [
+      `/api/admin/v1/charge-points/${cp}/commands/stop`,
+      `/api/admin/v1/sessions/${session}/stop`,
+    ])
+      expect((await admin('POST', path, { body })).status).toBe(404);
+  });
+
   it('T222 admin filters, strict dates, scoped history and real bounded telemetry', async () => {
     const a = await billedSession('t222@t151.test', 50000);
     const row = (
