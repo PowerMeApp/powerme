@@ -23,8 +23,7 @@ import type { Principal } from '../users/roles-guard.js';
 import { toDto } from './operator-faults.js';
 
 const DETAIL_PATH = /^\/faults\/([1-9][0-9]{0,14})$/;
-/** A StatusNotification up to this long after `raised_at` still counts as the one that raised it. */
-const RAISE_MATCH_MS = 5_000;
+const SESSION_STOP_GRACE_S = 5;
 
 /** `rest` = path after /api/operator/v1; the fault id, or null for another route. */
 export function matchFaultDetailRoute(rest: string, query: URLSearchParams): number | null {
@@ -96,15 +95,25 @@ export async function faultDetail(
         WHERE r.fault_event_id=$1 ORDER BY r.reported_at,r.id`,
       [faultId],
     ),
-    // Only an OCPP fault was raised by a StatusNotification; offline / driver report have none.
+    // Live faults use receive time. Buffered faults can use the charge point timestamp if
+    // the corresponding inbound log confirms replay. Offline and driver faults have no signal.
     fault.source === 'ocpp' && fault.errorCode !== OFFLINE_ERROR_CODE
       ? db.$client.query<StatusRow>(
-          `SELECT status::text AS status,error_code,vendor_error_code,info,cp_timestamp,received_at
-             FROM connector_status_events
-            WHERE charge_point_id=$1 AND connector_no=$2 AND error_code<>'NoError'
-              AND received_at <= $3::timestamptz + make_interval(secs => $4)
-            ORDER BY received_at DESC,id DESC LIMIT 1`,
-          [fault.chargePointId, fault.connectorNo ?? 0, fault.raisedAt, RAISE_MATCH_MS / 1000],
+          `SELECT c.status::text AS status,c.error_code,c.vendor_error_code,c.info,c.cp_timestamp,c.received_at
+             FROM connector_status_events c
+            WHERE c.charge_point_id=$1 AND c.connector_no=$2 AND c.status='Faulted'
+              AND c.error_code IS NOT DISTINCT FROM $4
+              AND (c.received_at=$3::timestamptz OR (c.cp_timestamp=$3::timestamptz AND EXISTS (
+                SELECT 1 FROM ocpp_message_log m
+                 WHERE m.charge_point_id=c.charge_point_id AND m.received_at=c.received_at
+                   AND m.direction='in' AND m.message_type=2 AND m.action='StatusNotification'
+                   AND m.validation_error IS NULL AND m.replayed IS TRUE
+                   AND m.cp_timestamp=c.cp_timestamp
+                   AND m.raw->3->>'connectorId'=c.connector_no::text
+                   AND m.raw->3->>'status'='Faulted' AND m.raw->3->>'errorCode'=c.error_code
+              )))
+            LIMIT 2`,
+          [fault.chargePointId, fault.connectorNo ?? 0, fault.raisedAt, fault.errorCode],
         )
       : Promise.resolve({ rows: [] as StatusRow[] }),
     db.$client.query<{ full_name: string }>(
@@ -131,11 +140,12 @@ export async function faultDetail(
               AND (s.received_stopped_at IS NULL
                    OR s.received_stopped_at >= $2::timestamptz - make_interval(secs => $3))
             ORDER BY s.received_started_at DESC,s.id DESC LIMIT 1`,
-          [fault.connectorId, fault.raisedAt, RAISE_MATCH_MS / 1000],
+          [fault.connectorId, fault.raisedAt, SESSION_STOP_GRACE_S],
         ),
   ]);
 
-  const status = statusRows.rows[0];
+  // Device timestamps can repeat. Only attribute the fault when the signal is unique.
+  const status = statusRows.rows.length === 1 ? statusRows.rows[0] : null;
   const timeline: { at: string; event: 'raised' | 'acknowledged' | 'reset' | 'resolved' }[] = [
     { at: fault.raisedAt.toISOString(), event: 'raised' as const },
     ...(fault.acknowledgedAt

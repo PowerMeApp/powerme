@@ -222,7 +222,8 @@ export async function stillFaultedAfterResetBoot(
         JOIN ocpp_message_log m ON m.charge_point_id = rc.charge_point_id
        WHERE rc.id = ${resetCommandId} AND rc.charge_point_id = ${chargePointId}
          AND rc.status = 'accepted' AND rc.responded_at IS NOT NULL
-         AND m.direction = 'in' AND m.action = 'BootNotification'
+         AND m.direction = 'in' AND m.message_type = 2 AND m.action = 'BootNotification'
+         AND m.validation_error IS NULL AND m.replayed IS NOT TRUE
          AND m.received_at > rc.responded_at AND m.received_at <= ${receivedAt.toISOString()}::timestamptz
     ) AS hit`);
   return rows[0]?.hit === true;

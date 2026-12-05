@@ -116,6 +116,7 @@ export class FaultService implements OnApplicationBootstrap, OnApplicationShutdo
           // WF-04 2/G: the charge point came back from the Reset still faulted → t6 now.
           if (
             open.status === 'resetting' &&
+            !input.replayed &&
             open.resetCommandId !== null &&
             (await stillFaultedAfterResetBoot(
               tx,

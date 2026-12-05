@@ -489,6 +489,22 @@ describeDb('WF-04 — sự cố trụ, cảnh báo và Reset từ xa (STM-6, FE-
     await send('BootNotification', { chargePointVendor: 'Ruihua', chargePointModel: 'D1-120' });
     await status(1, 'Unavailable');
     expect((await onlyFault()).status).toBe('resetting');
+
+    const bufferedAt = new Date(conn.epochOpenedAt.getTime() - 10_000);
+    await send('StatusNotification', {
+      connectorId: 1,
+      status: 'Faulted',
+      errorCode: 'GroundFailure',
+      timestamp: bufferedAt.toISOString(),
+    });
+    expect((await onlyFault()).status).toBe('resetting');
+    expect(scheduler.live).toHaveLength(1);
+    const [beforeFreshStatus] = await db
+      .select()
+      .from(remoteCommands)
+      .where(eq(remoteCommands.id, r.body.command_id));
+    expect(beforeFreshStatus).toMatchObject({ status: 'accepted', error: null });
+
     await status(1, 'Faulted', 'GroundFailure');
     expect((await onlyFault()).status).toBe('acknowledged');
     expect(scheduler.live).toHaveLength(0); // hẹn giờ đã huỷ

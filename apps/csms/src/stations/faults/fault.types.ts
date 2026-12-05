@@ -82,6 +82,8 @@ export interface ConnectorStatusInput {
    * resolved_at. Bỏ trống = `receivedAt`.
    */
   occurredAt?: Date;
+  /** A buffered status does not confirm the result of the current Reset. */
+  replayed?: boolean;
 }
 
 /**

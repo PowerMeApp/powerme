@@ -479,6 +479,53 @@ describeDb('FE-04a operator fault API (D37–D42, BR-P16)', () => {
     expect(r.body.reports[0].driver_id).toBeNull();
   });
 
+  it('fault detail keeps the originating signal when the same gun repeats its error', async () => {
+    await send('StatusNotification', {
+      connectorId: 2,
+      status: 'Faulted',
+      errorCode: 'GroundFailure',
+      info: 'original signal',
+    });
+    await send('StatusNotification', {
+      connectorId: 2,
+      status: 'Faulted',
+      errorCode: 'GroundFailure',
+      info: 'later signal',
+    });
+    const fault = (await list('staffA')).find((item) => item.connector_no === 2);
+    const detail = await call('GET', `/faults/${fault.id}`, tokens['staffA']);
+    expect(detail.body.status_event?.info).toBe('original signal');
+    await status(2, 'Available');
+  });
+
+  it('fault detail matches the original timestamp of a buffered signal', async () => {
+    const occurredAt = new Date(conn.epochOpenedAt.getTime() - 10_000).toISOString();
+    await send('StatusNotification', {
+      connectorId: 0,
+      status: 'Faulted',
+      errorCode: 'GroundFailure',
+      timestamp: occurredAt,
+      info: 'buffered original',
+    });
+    const fault = (await list('staffA')).find((item) => item.raised_at === occurredAt);
+    const detail = await call('GET', `/faults/${fault.id}`, tokens['staffA']);
+    expect(detail.body.status_event).toMatchObject({
+      cp_timestamp: occurredAt,
+      info: 'buffered original',
+    });
+
+    await send('StatusNotification', {
+      connectorId: 0,
+      status: 'Faulted',
+      errorCode: 'GroundFailure',
+      timestamp: occurredAt,
+      info: 'another buffered report at the same device time',
+    });
+    const ambiguous = await call('GET', `/faults/${fault.id}`, tokens['staffA']);
+    expect(ambiguous.body.status_event).toBeNull();
+    await status(0, 'Available');
+  });
+
   it('pages through the server order with page/page_size and filters by one status', async () => {
     const t = tokens['staffA'];
     await status(2, 'Faulted', 'HighTemperature');
