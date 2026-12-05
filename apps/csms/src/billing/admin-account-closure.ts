@@ -8,8 +8,13 @@
  *     khoá, đã đóng) trước khi khoá ví. State machine kiểm lại dưới khoá ở bước 4.
  *  2. Khoá ví (`FOR UPDATE`, không tạo ví nếu chưa có: số dư 0). Đường TẠO lý do chặn đều khoá ví trước
  *     (`account-closure.ts`), nên phải chờ.
- *  3. Lý do chặn của T162, chỉ giữ `session_unsettled`, `top_up_pending`, `rfid_hold` → 409 kèm danh
- *     sách (cùng JSON với app). Số dư âm và refund đang mở KHÔNG chặn: CSKH xử lý sau.
+ *  3. Lý do chặn của T162, chỉ giữ `session_unsettled`, `top_up_pending`, `rfid_hold`,
+ *     `reservation_active` → 409 kèm danh sách (cùng JSON với app). Số dư âm và refund đang mở KHÔNG
+ *     chặn: CSKH xử lý sau. API Admin đặt chỗ chỉ đọc (`/admin/v1/reservations/{n}/cancel` → 405), nên
+ *     với `reservation_active` Admin chờ đặt chỗ hết hạn (tối đa 15 phút), hoặc nhờ nhân viên vận hành
+ *     trạm huỷ (không phí); hết hạn thì phí không đến vẫn ghi vào ví
+ *     của tài khoản đang khoá, đúng luật đặt chỗ hiện có. (Nhân viên vận hành của trạm vẫn huỷ được
+ *     qua `/operator/v1/reservations/{n}/cancel`, không phí.)
  *  4. Thẻ `active` → `blocked` (D-AF); `admin_close` suspended → closed, `token_version + 1`, lịch sử.
  *  5. Số dư ≠ 0 → một dòng `account_closure_reviews` (Billing Exceptions `closed_account_balances`).
  *
@@ -37,10 +42,13 @@ const ADMIN_BLOCKERS: ReadonlySet<string> = new Set([
   'session_unsettled',
   'top_up_pending',
   'rfid_hold',
+  'reservation_active',
 ]);
 
 const DETAIL =
-  'Chưa đóng được tài khoản: còn top-up đang mở, phiên sạc chưa tất toán hoặc thẻ RFID đang giữ tiền';
+  'Chưa đóng được tài khoản: còn top-up đang mở, phiên sạc chưa tất toán, thẻ RFID đang giữ tiền hoặc ' +
+  'đặt chỗ đang giữ tiền. Admin không huỷ được đặt chỗ: chờ đặt chỗ hết hạn (tối đa 15 phút; phí không ' +
+  'đến vẫn ghi vào tài khoản đang khoá), hoặc nhờ nhân viên vận hành trạm huỷ (không phí), rồi đóng lại';
 
 export type AdminCloseOutcome =
   | { kind: 'blocked'; body: { error: string; detail: string; blockers: unknown[] } }

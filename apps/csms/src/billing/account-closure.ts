@@ -4,9 +4,10 @@
  *
  * Blockers chỉ đọc, không khoá. Bên gọi `requestClosure` đã khoá `credit_accounts` của tài xế, và
  * mọi đường TẠO lý do chặn đều khoá ví trước (top-up `create`, `DriverChargingService.start`,
- * StartTransaction RFID, Admin tạo refund `top_up_id → credit_accounts`), nên phải chờ. Đường GỠ lý do
- * chặn không khoá ví (markFailed / redo / confirmDone, stop job xong) chỉ có thể làm chặn thừa, không
- * bao giờ cho đóng sai. Không `FOR UPDATE` `top_ups` sau `credit_accounts` (billing/CLAUDE.md).
+ * StartTransaction RFID, Admin tạo refund `top_up_id → credit_accounts`, `DriverReservations.create`),
+ * nên phải chờ. Đường GỠ lý do chặn không khoá ví (markFailed / redo / confirmDone, stop job xong) chỉ
+ * có thể làm chặn thừa, không bao giờ cho đóng sai. Chốt đặt chỗ (hết hạn / huỷ / đến) khoá ví →
+ * reservation và ghi phí giữ chỗ trong CÙNG transaction rời `active`, nên không có "phí chưa thu xong". Không `FOR UPDATE` `top_ups` sau `credit_accounts` (billing/CLAUDE.md).
  */
 import type { LedgerClient } from './credit-ledger.service.js';
 import {
@@ -17,7 +18,12 @@ import {
 
 /** Mã lý do chặn (MSG23), cùng bộ ở preview và lỗi 409 của POST. */
 export type ClosureBlockerCode =
-  'negative_balance' | 'top_up_pending' | 'session_unsettled' | 'refund_open' | 'rfid_hold';
+  | 'negative_balance'
+  | 'top_up_pending'
+  | 'session_unsettled'
+  | 'refund_open'
+  | 'rfid_hold'
+  | 'reservation_active';
 
 /** Một mục chặn, kèm id liên quan để app liệt kê từng mục. Id là chuỗi (bigint). */
 export type ClosureBlocker =
@@ -26,7 +32,8 @@ export type ClosureBlocker =
   | { code: 'session_unsettled'; sessionId: string }
   | { code: 'session_unsettled'; intentId: string }
   | { code: 'refund_open'; refundId: string; kind: string }
-  | { code: 'rfid_hold'; sessionId: string };
+  | { code: 'rfid_hold'; sessionId: string }
+  | { code: 'reservation_active'; reservationNo: number };
 
 /** JSON snake_case của một mục chặn (MSG23), dùng chung cho app (T162) và Admin đóng (T228). */
 export function blockerJson(b: ClosureBlocker): Record<string, unknown> {
@@ -43,6 +50,8 @@ export function blockerJson(b: ClosureBlocker): Record<string, unknown> {
       return { code: b.code, refund_id: b.refundId, kind: b.kind };
     case 'rfid_hold':
       return { code: b.code, session_id: b.sessionId };
+    case 'reservation_active':
+      return { code: b.code, reservation_no: b.reservationNo };
   }
 }
 
@@ -53,6 +62,7 @@ export const BLOCKER_ORDER: readonly ClosureBlockerCode[] = [
   'session_unsettled',
   'refund_open',
   'rfid_hold',
+  'reservation_active',
 ];
 
 export interface ClosureShare {
@@ -122,7 +132,9 @@ export function sortBlockers(list: ClosureBlocker[]): ClosureBlocker[] {
           ? b.intentId
           : 'refundId' in b
             ? b.refundId
-            : '0';
+            : 'reservationNo' in b
+              ? String(b.reservationNo)
+              : '0';
   return [...list].sort((a, b) => {
     const byCode = BLOCKER_ORDER.indexOf(a.code) - BLOCKER_ORDER.indexOf(b.code);
     if (byCode !== 0) return byCode;
@@ -183,6 +195,14 @@ export async function computeBlockers(
     [driverId],
   );
   for (const r of holds.rows) out.push({ code: 'rfid_hold', sessionId: r.id });
+
+  // Đặt chỗ đang giữ tiền (20.000 đ trong `availableCreditSql`): hết hạn không đến vẫn tính phí vào ví,
+  // nên phải chờ đặt chỗ kết thúc (Khang chốt 05/12).
+  const bookings = await c.query<{ no: number }>(
+    `SELECT reservation_no AS no FROM reservations WHERE driver_id = $1 AND status = 'active'`,
+    [driverId],
+  );
+  for (const r of bookings.rows) out.push({ code: 'reservation_active', reservationNo: r.no });
 
   return sortBlockers(out);
 }

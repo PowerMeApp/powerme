@@ -626,8 +626,11 @@ Mọi cặp khác (vd. `closed →` bất kỳ, Admin đóng tài khoản `activ
 token cũ của app 401 ngay.
 
 - `POST /users/{id}/close` `{note}` (1–500): chỉ tài xế `suspended`. Chặn bởi lý do của T162
-  `session_unsettled`, `top_up_pending`, `rfid_hold` → 409 `{error: 'account_closure_blocked', detail,
-  blockers[]}` (cùng dạng với preview của app). Số dư âm và refund đang mở **không** chặn. Thẻ
+  `session_unsettled`, `top_up_pending`, `rfid_hold`, `reservation_active` (API 0.31.0, kèm
+  `reservation_no`) → 409 `{error: 'account_closure_blocked', detail, blockers[]}` (cùng dạng với preview
+  của app). Admin **không** huỷ được đặt chỗ (API đặt chỗ của Admin chỉ đọc): với `reservation_active`
+  chờ đặt chỗ hết hạn (tối đa 15 phút), hoặc nhờ nhân viên vận hành trạm huỷ (không phí), rồi đóng lại;
+  hết hạn thì phí không đến vẫn ghi vào ví của tài khoản đang khoá, đúng luật hiện có. Số dư âm và refund đang mở **không** chặn. Thẻ
   `active → blocked` (D-AF). **Không** ghi sổ, không tạo refund, không huỷ điểm. **Ví giữ nguyên trạng
   thái** (`active` / `in_shortfall`): ledger từ chối gần hết bút toán trên ví `closed`, nên đóng ví sẽ
   chặn CSKH ghi sổ về sau. Số dư ≠ 0 → một dòng `account_closure_reviews`, hiện ở
@@ -1968,3 +1971,14 @@ dashboard vẫn cho gõ tay và chọn trên bản đồ.
 Không đổi route trạm: trạm vẫn có thể tạo khi chưa có tài khoản Operator (dashboard bỏ qua bước gắn
 tài khoản khi chọn "Chưa gắn tài khoản"); gắn, đổi hoặc gỡ (`PATCH /admin/v1/users/{id}` với
 `site_id`, hoặc `site_id: null`) ở trang trạm. Không có migration.
+
+## T228b bổ sung — đặt chỗ đang giữ tiền chặn đóng tài khoản (API 0.31.0)
+
+`POST /admin/v1/users/{id}/close` có thêm lý do chặn `reservation_active` (`ClosureBlocker` thêm mã này và
+trường `reservation_no`, số đặt chỗ công khai). Admin không có route huỷ đặt chỗ, nên chờ đặt chỗ hết hạn,
+hoặc nhờ nhân viên vận hành trạm huỷ (không phí), rồi đóng lại; hết hạn thì phí không đến vẫn ghi vào ví của
+tài khoản đang khoá. Tài xế tự đóng (Driver API 0.34.0)
+cũng bị chặn bởi mã này. Không thêm route, không đổi mã lỗi. Kèm sửa (không đổi hợp đồng): nạp, bắt
+đầu sạc, đặt chỗ đọc lại trạng thái tài khoản dưới khoá ví, nên request đã qua xác thực trước lúc
+Admin đóng commit sẽ nhận mã lỗi đã có (`account_closed` / `forbidden` / `account_locked`), không tạo
+dữ liệu cho tài khoản đã đóng.
