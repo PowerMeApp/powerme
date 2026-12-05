@@ -36,6 +36,10 @@ String authFailureText(
       'Vui lòng đồng ý xử lý dữ liệu để tiếp tục.',
       'Please consent to data processing to continue.',
     ),
+    AuthFailure.otpInvalid => (
+      'Mã không đúng hoặc đã hết hạn. Hãy thử lại hoặc gửi mã mới.',
+      'Incorrect or expired code. Try again or request a new code.',
+    ),
     AuthFailure.invalidRegistration => (
       'Vui lòng kiểm tra thông tin tài khoản và xe.',
       'Please check your account and vehicle details.',

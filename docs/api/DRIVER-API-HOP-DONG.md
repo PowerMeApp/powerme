@@ -178,7 +178,7 @@ bearer, chỉ nhận `application/json` ≤ 16 KiB, trường lạ → 400:
 
 | Route | Body | Thành công | Lỗi chính |
 |---|---|---|---|
-| `/auth/register` | `email`, `password` (8–128), `full_name`, `phone_number?` (chuẩn hoá E.164, §6a), `consent_version`, `consent: true` | 201 + token như login | 400 `consent_required` (không ghi gì, BR-P05), `invalid_email`, `invalid_password`, `invalid_input`; 409 `email_taken`, `phone_taken` |
+| `/auth/register` | `otp` (6 chữ số từ `/auth/registration-otp`), `email`, `password` (8–128), `full_name`, `phone_number?` (chuẩn hoá E.164, §6a), `consent_version`, `consent: true` | 201 + token như login | 400 `consent_required` (không ghi gì, BR-P05), `invalid_email`, `invalid_password`, `invalid_input`; 409 `email_taken`, `phone_taken` |
 | `/auth/login` | `email` **hoặc** `phone_number` (đúng một), `password` | 200 `{access_token, token_type: Bearer, expires_in: 900, refresh_token, refresh_expires_in}` | 400 `invalid_input` (cả hai / không có định danh); 401 `invalid_credentials` (sai định danh = sai mật khẩu); 403 `account_locked`; 429 `too_many_attempts` |
 | `/auth/refresh` | `refresh_token` | 200 `{access_token, token_type, expires_in}` | 401 `invalid_refresh_token`; 403 `account_locked` / `forbidden` |
 | `/auth/logout` (BE-49, thiết bị này) | `refresh_token` | 204, không có body | 400 `invalid_input` (khoá lạ); 401 `invalid_refresh_token` (sai chữ ký / hết hạn / thiếu jti / là access token) |
@@ -1302,3 +1302,7 @@ lọc ultra_fast chỉ chứa súng đạt cả hai điều kiện, nên súng A
 có súng nhanh đang bận thành sạc siêu nhanh rảnh. Kết hợp q, bán kính, xe, mọi
 kiểu sort và total/phân trang. Không truyền bộ lọc giữ danh sách cũ. sort=price
 không gọi Vietmap; sort=smart không SoC vẫn theo đường bộ Vietmap hiện hữu.
+
+## Đăng ký qua OTP email
+
+Trên form đăng ký, gửi hoặc gửi lại mã qua `POST /auth/registration-otp` với `email`. CSMS trả `expires_in: 300`, `resend_after: 60` (giây). Gọi `POST /auth/register` với trường `otp` gồm sáu chữ số cùng email. Mã dùng một lần, hết hạn hoặc sai trả `400 otp_invalid_or_expired`. Giới hạn 5 lần nhập, 5 lượt gửi/email/giờ và 30 lượt/IP/giờ. Quá giới hạn gửi trả 429. Gửi mail lỗi trả 503. CSMS một instance giữ thử thách trong RAM; sau khi CSMS khởi động lại, người dùng cần xin mã mới. Cấu hình `RESEND_API_KEY` và địa chỉ gửi đã xác minh `REGISTRATION_EMAIL_FROM` trên CSMS.

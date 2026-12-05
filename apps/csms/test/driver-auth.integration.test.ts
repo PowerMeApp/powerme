@@ -1,3 +1,4 @@
+import { registrationInbox } from './helpers/registration-inbox.js';
 import { CreditLedgerService } from '../src/billing/credit-ledger.service.js';
 import { LoyaltyService } from '../src/billing/loyalty.service.js';
 /**
@@ -32,6 +33,7 @@ describeDb('BE-21 driver register / login / refresh over HTTP and dedicated Post
   let server: ConsoleServer;
   let config: CsmsConfig;
   let base: string;
+  let mail: ReturnType<typeof registrationInbox>;
   const output: string[] = [];
   const spies: jest.SpyInstance[] = [];
   const q = async (sql: string, params: unknown[] = []) =>
@@ -43,6 +45,17 @@ describeDb('BE-21 driver register / login / refresh over HTTP and dedicated Post
     headers: Record<string, string> = { 'Content-Type': 'application/json' },
     method = 'POST',
   ) {
+    if (
+      route === 'register' &&
+      method === 'POST' &&
+      body &&
+      typeof body === 'object' &&
+      'email' in body &&
+      typeof body.email === 'string' &&
+      !('otp' in body)
+    ) {
+      body = { ...body, otp: await mail.code(body.email) };
+    }
     const response = await fetch(`${base}/api/driver/v1/auth/${route}`, {
       method,
       headers,
@@ -110,7 +123,8 @@ describeDb('BE-21 driver register / login / refresh over HTTP and dedicated Post
         policy,
       ),
     );
-    await server.start();
+    mail = registrationInbox(db, config.driverApi!);
+    await server.start(mail.accounts);
     base = `http://127.0.0.1:${server.port}`;
     // Bắt mọi thứ in ra để kiểm không có mật khẩu / hash / token trong log.
     for (const stream of [process.stdout, process.stderr]) {
@@ -134,6 +148,17 @@ describeDb('BE-21 driver register / login / refresh over HTTP and dedicated Post
     await server?.stop();
     await db?.$client.end();
     Logger.overrideLogger(['log', 'error', 'warn', 'debug', 'verbose']);
+  });
+
+  it('requires the emailed code before issuing an account or tokens', async () => {
+    const email = 'otp-http@example.invalid';
+    expect((await post('registration-otp', { email })).response.status).toBe(200);
+    expect((await post('registration-otp', { email })).response.status).toBe(429);
+    expect((await post('register', registration(email, { otp: '' }))).response.status).toBe(400);
+    expect(await q('SELECT id FROM users WHERE email=$1', [email])).toHaveLength(0);
+    expect(
+      (await post('register', registration(email, { otp: mail.inbox.get(email) }))).response.status,
+    ).toBe(201);
   });
 
   it('registers a driver with consent and the access token works at once on /me', async () => {
