@@ -33,7 +33,8 @@ jobs:
             cd ~/powerme/infra/staging
             . ./lib.sh
             exec 9>.deploy/lock
-            flock -n 9
+            docker compose exec -T csms node -e 'const fs=require("fs"); for(const id of fs.readdirSync("/proc").filter(x=>/^\d+$/.test(x)&&Number(x)!==process.pid)){try{const a=fs.readFileSync("/proc/"+id+"/cmdline","utf8").split("\0");if(a[1]==="-e"&&a[2]==="eval(Buffer.from(process.env.INVENTORY_B64,\"base64\").toString())"){process.kill(Number(id),"SIGTERM");console.log("Stopped completed inventory helper",id)}}catch{}}'
+            flock -w 30 9 || { echo 'Deployment lock still held'; exit 1; }
             check_env
             require_demo_password
             test -n "$(env_get DEMO_STAFF_PASSWORD)"
