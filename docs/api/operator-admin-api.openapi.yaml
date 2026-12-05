@@ -553,7 +553,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '409':
-          description: '`already_onboarded`'
+          description: '`already_onboarded`; `site_suspended` (trạm đang tạm ngừng, T224)'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1370,7 +1370,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '409':
-          description: '`serial_already_registered`'
+          description: '`serial_already_registered`; `site_suspended` (gắn vào trạm đang tạm ngừng, T224)'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1691,6 +1691,11 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: '`site_suspended` — trạm đang tạm ngừng, không thêm trụ (T224); không trụ nào được tạo'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /admin/v1/sites/{siteId}/suspend:
     post:
@@ -1876,7 +1881,11 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'not_registered — trụ đã kích hoạt' }
+        '409':
+          description: '`not_registered` — trụ đã kích hoạt; `site_suspended` — trạm đích đang tạm ngừng (T224)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /admin/v1/charge-points/{chargePointId}/free-vend-tag:
     put:

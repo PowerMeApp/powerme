@@ -29,6 +29,8 @@ export function registryError(err: unknown): string {
       return 'Model không có trong danh mục, hãy chọn lại';
     case 'site_not_found':
       return 'Không tìm thấy trạm, hãy chọn lại';
+    case 'site_suspended':
+      return 'Trạm đang tạm ngừng: mở lại trạm trước khi gắn trụ vào trạm này, hoặc chọn trạm khác';
     case 'not_registered':
       return 'Trụ không còn ở trạng thái đã đăng ký';
     case 'invalid_input':

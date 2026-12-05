@@ -84,6 +84,8 @@ export function activateError(err: unknown): string {
       return 'Trụ thuộc trạm của đơn vị khác';
     case 'site_not_found':
       return 'Không tìm thấy trạm của trụ, hãy báo Admin kiểm tra';
+    case 'site_suspended':
+      return 'Trạm đang tạm ngừng: mở lại trạm trước khi kích hoạt trụ';
     case 'onboarding_unavailable':
       return 'Máy chủ chưa bật chức năng kích hoạt trụ';
   }

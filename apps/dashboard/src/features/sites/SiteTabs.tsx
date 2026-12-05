@@ -1,6 +1,7 @@
 /**
  * T224 — tab bodies of the station page shared by Admin and Operator (StationView):
- *   Phiên sạc          a link to the session list filtered on the station
+ *   Phiên sạc          the T223 session table pinned to the station (Operator: the CSMS scopes it
+ *                      to the account's own site)
  *   Sự cố              every fault of the station's charge points (filters: day range, status)
  *   Bảng giá           the tariff in force (the station's own or the default) and upcoming ones,
  *                      read only, with a link to the Pricing screen
@@ -22,6 +23,7 @@ import {
 import { NO_RANGE, when, type DayRange } from '../../core/format/time';
 import { kindLabel } from '../alerts/FaultRow';
 import { pricingError } from '../pricing/format';
+import { SessionList } from '../sessions/SessionList';
 import { ScheduleTable } from '../pricing/ScheduleTable';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { ClearFiltersButton, DateRangeFilter, FilterBar, SelectFilter } from '../../ui/FilterBar';
@@ -33,14 +35,7 @@ import { SEVERITY_TONE } from '../../ui/tones';
 import { SITE_STATUS } from './SiteStatus';
 
 export function SiteSessionsTab({ scope, siteId }: { scope: RevenueScope; siteId: string }) {
-  // T223: thay bằng <SessionList fixed={{ site_id: siteId }} />
-  return (
-    <Text>
-      <Anchor component={Link} to={`/${scope}/sessions?site_id=${siteId}`}>
-        Xem các phiên sạc của trạm
-      </Anchor>
-    </Text>
-  );
+  return <SessionList scope={scope} fixed={{ site_id: siteId }} />;
 }
 
 const FAULT_STATUS: readonly (readonly [FaultListStatus, string])[] = [
