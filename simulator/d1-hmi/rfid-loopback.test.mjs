@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { request } from 'node:http';
+import { fileURLToPath } from 'node:url';
 import ocpp from 'ocpp-rpc';
 import { createStation } from './station.mjs';
 
@@ -99,6 +100,61 @@ test('loopback: exact leading-zero tag -> Authorize -> one Start, masked HMI out
   assert.ok(JSON.stringify(h.station.logHistory()).includes('1234567891'));
   assert.equal((await h.scan()).ok, false);
   assert.equal(h.count('StartTransaction'), 1);
+});
+
+test('OCPP details retain full CALL/RESULT frames with matching message IDs', async (t) => {
+  const h = await setup(t);
+  const result = await h.cp().call('GetConfiguration', { key: [] });
+  const logs = h.station.logHistory().filter((e) => e.action === 'GetConfiguration');
+  const call = logs.find((e) => e.kind === 'CALL');
+  const reply = logs.find((e) => e.kind === 'RESULT');
+  assert.equal(call.dir, 'in');
+  assert.equal(reply.dir, 'out');
+  assert.equal(call.frame[0], 2);
+  assert.equal(reply.frame[0], 3);
+  assert.equal(call.frame[1], reply.frame[1]);
+  assert.deepEqual(reply.frame[2], result);
+  assert.ok(JSON.stringify(reply.frame).length > 150);
+  assert.ok(reply.text.length <= 150);
+});
+
+test('OCPP detail and preview redact configuration credentials', async (t) => {
+  const h = await setup(t);
+  const secret = 'private-authorization-key';
+  await h.cp().call('ChangeConfiguration', { key: 'AuthorizationKey', value: secret });
+  const entry = h.station
+    .logHistory()
+    .find((e) => e.action === 'ChangeConfiguration' && e.kind === 'CALL');
+  assert.equal(entry.frame[3].value, '[redacted]');
+  assert.equal(JSON.stringify(h.station.logHistory()).includes(secret), false);
+});
+
+test('OCPP reader CALLERROR details cannot echo a scanned identifier', async (t) => {
+  const h = await setup(t, {
+    authorize: () => {
+      throw ocpp.createRPCError('InternalError', 'Rejected ' + TAG, { echo: TAG });
+    },
+  });
+  await h.act('plug');
+  assert.equal((await h.scan()).ok, false);
+  const entry = h.station.logHistory().find((e) => e.action === 'Authorize' && e.kind === 'ERROR');
+  assert.deepEqual(entry.frame.slice(2), ['InternalError', 'Reader request failed', {}]);
+  assert.equal(JSON.stringify(h.station.logHistory()).includes(TAG), false);
+});
+
+test('OCPP non-reader CALLERROR retains the full description and error details', async (t) => {
+  const description = 'Failure '.repeat(30) + 'END-OF-ERROR';
+  const details = { explanation: 'Complete error detail', connectorId: 1 };
+  const h = await setup(t, {
+    authorize: () => {
+      throw ocpp.createRPCError('InternalError', description, details);
+    },
+  });
+  await h.act('plug');
+  await h.act('swipe', { card: 'valid' });
+  const entry = h.station.logHistory().find((e) => e.action === 'Authorize' && e.kind === 'ERROR');
+  assert.equal(entry.frame[3], description);
+  assert.deepEqual(entry.frame[4], details);
 });
 
 for (const status of ['Invalid', 'Blocked', 'Expired']) {
@@ -221,20 +277,16 @@ test('loopback: scheduled RemoteStart cannot overwrite reader transaction', asyn
 
 test('loopback: physical HTTP route is bounded JSON and same-origin only', async (t) => {
   const h = await setup(t);
-  const child = spawn(
-    process.execPath,
-    [new URL('./server.mjs', import.meta.url).pathname.replace(/^\/(\w:)/, '$1')],
-    {
-      env: {
-        ...process.env,
-        HMI_HOST: '127.0.0.1',
-        HMI_PORT: '0',
-        CSMS_URL: h.csmsUrl,
-        CP_ID: 'RFID-HTTP-TEST',
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
+  const child = spawn(process.execPath, [fileURLToPath(new URL('./server.mjs', import.meta.url))], {
+    env: {
+      ...process.env,
+      HMI_HOST: '127.0.0.1',
+      HMI_PORT: '0',
+      CSMS_URL: h.csmsUrl,
+      CP_ID: 'RFID-HTTP-TEST',
     },
-  );
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
   t.after(async () => {
     const exit = once(child, 'exit');
     child.kill();
@@ -273,14 +325,10 @@ test('loopback: physical HTTP route is bounded JSON and same-origin only', async
 
 // QA-03: một server nhiều trụ — đầu đọc theo trụ qua /api/<cpId>/swipeReader, cùng kiểm tra bảo mật.
 async function spawnServer(t, env) {
-  const child = spawn(
-    process.execPath,
-    [new URL('./server.mjs', import.meta.url).pathname.replace(/^\/(\w:)/, '$1')],
-    {
-      env: { ...process.env, HMI_HOST: '127.0.0.1', HMI_PORT: '0', ...env },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    },
-  );
+  const child = spawn(process.execPath, [fileURLToPath(new URL('./server.mjs', import.meta.url))], {
+    env: { ...process.env, HMI_HOST: '127.0.0.1', HMI_PORT: '0', ...env },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
   t.after(async () => {
     const exit = once(child, 'exit');
     child.kill();
