@@ -4,6 +4,7 @@ const $ = (id) => document.getElementById(id);
 const form = $('simulation');
 let catalog;
 let pending;
+let explanation;
 const node = (tag, text, className) => {
   const element = document.createElement(tag);
   if (text !== undefined) element.textContent = text;
@@ -56,6 +57,7 @@ function invalidate() {
   pending?.abort();
   pending = undefined;
   $('results').replaceChildren();
+  clearExplanation('Thông số đã thay đổi. Tính lại phiên để cập nhật minh họa.');
   $('error').hidden = true;
   document.querySelector('.results').setAttribute('aria-busy', 'false');
   $('calculate').disabled = !catalog;
@@ -75,6 +77,132 @@ function invalidate() {
   const full = selected().length >= 8;
   for (const checkbox of form.querySelectorAll('input[name="tariff"]'))
     checkbox.disabled = full && !checkbox.checked;
+}
+
+function clearExplanation(message) {
+  explanation = undefined;
+  $('demo-content').hidden = true;
+  $('demo-tariff').replaceChildren();
+  $('demo-segment').replaceChildren();
+  $('demo-explanation').replaceChildren();
+  $('demo-timeline').replaceChildren();
+  $('demo-range').replaceChildren();
+  $('demo-total').replaceChildren();
+  $('demo-status').textContent = message;
+}
+
+const quantity = (value) => value.toLocaleString('vi-VN', { maximumFractionDigits: 3 });
+const hours = (from, to) => (new Date(to) - new Date(from)) / 3600000;
+
+function explainSegment() {
+  const result = explanation.results[Number($('demo-tariff').value)];
+  const index = Number($('demo-segment').value);
+  const segment = result.segments[index];
+  const duration = hours(explanation.source.start, explanation.source.end);
+  const span = hours(segment.from, segment.to);
+  const energy = explanation.source.energy_wh / 1000;
+  const parts = $('demo-explanation');
+  parts.replaceChildren();
+  for (const [name, expression, detail] of [
+    [
+      'Phân bổ điện năng',
+      `${quantity(energy)} kWh × (${quantity(span)} giờ / ${quantity(duration)} giờ) ≈ ${quantity(segment.energy_wh / 1000)} kWh`,
+      'Điện năng cấp đều: khung dài hơn nhận nhiều điện năng hơn. Kết quả nội suy được lưu tới Wh.',
+    ],
+    [
+      'Nhân với đơn giá',
+      `${quantity(segment.energy_wh / 1000)} kWh × ${money(segment.price_per_kwh_vnd)}/kWh ≈ ${money(segment.amount_vnd)}`,
+      'Đây là tiền của riêng khung đang xem, làm tròn tới đồng để hiển thị.',
+    ],
+  ]) {
+    const part = node('div', undefined, 'demo-step');
+    part.append(
+      node('h4', name),
+      node('p', expression, 'demo-equation'),
+      node('p', detail, 'muted'),
+    );
+    parts.append(part);
+  }
+  const timeline = $('demo-timeline');
+  timeline.replaceChildren();
+  $('demo-range').replaceChildren(
+    node('span', vietnamTime(explanation.source.start)),
+    node('span', vietnamTime(explanation.source.end)),
+  );
+  let position = 0;
+  const max = Math.max(1, ...result.segments.map((s) => s.price_per_kwh_vnd));
+  for (const [i, part] of result.segments.entries()) {
+    const width = (hours(part.from, part.to) / duration) * 1000;
+    const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    for (const [key, value] of Object.entries({
+      x: position,
+      y: 4,
+      width,
+      height: 56,
+      fill: 'currentColor',
+      'fill-opacity': 0.35 + (0.65 * part.price_per_kwh_vnd) / max,
+      stroke: i === index ? 'white' : 'none',
+      'stroke-width': 3,
+      'vector-effect': 'non-scaling-stroke',
+    }))
+      rect.setAttribute(key, value);
+    const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
+    title.textContent = `${part.label}: ${vietnamTime(part.from)} đến ${vietnamTime(part.to)}, ${quantity(part.energy_wh / 1000)} kWh`;
+    rect.append(title);
+    timeline.append(rect);
+    position += width;
+  }
+  timeline.setAttribute(
+    'aria-label',
+    `${result.segments.length} khung trong ${quantity(duration)} giờ. Đang xem ${segment.label}, từ ${vietnamTime(segment.from)} đến ${vietnamTime(segment.to)}: ${quantity((span / duration) * 100)}% thời gian, ${quantity(segment.energy_wh / 1000)} kWh.`,
+  );
+}
+
+function explainTariff() {
+  const result = explanation.results[Number($('demo-tariff').value)];
+  $('demo-segment').replaceChildren(
+    ...result.segments.map((segment, index) => {
+      const option = node(
+        'option',
+        `${index + 1}. ${segment.label} · ${vietnamTime(segment.from)} → ${vietnamTime(segment.to)}`,
+      );
+      option.value = index;
+      return option;
+    }),
+  );
+  const total = $('demo-total');
+  total.replaceChildren();
+  const lines = result.segments.reduce((sum, segment) => sum + segment.amount_vnd, 0);
+  total.append(
+    node(
+      'p',
+      `Cộng các khung: ${money(lines)}. Điều chỉnh làm tròn: ${money(result.rounding_vnd)}. Tiền điện cuối cùng: ${money(result.energy_total_vnd)}.`,
+      'muted',
+    ),
+  );
+  const equation = node('div', undefined, 'settlement');
+  for (const [label, value] of [
+    ['Tiền điện', result.energy_total_vnd],
+    ['Phí thời gian', result.time_fee_vnd],
+    ['Tổng giả lập', result.total_vnd],
+  ]) {
+    if (equation.children.length)
+      equation.append(node('span', label === 'Tổng giả lập' ? '=' : '+', 'settlement-sign'));
+    const item = node('div');
+    item.append(node('span', label), node('strong', money(value)));
+    equation.append(item);
+  }
+  total.append(equation);
+  const perMinute =
+    catalog.templates.find((template) => template.id === result.tariff.id)?.per_minute_vnd ?? 0;
+  total.append(
+    node(
+      'p',
+      `Phí thời gian: ${quantity(hours(explanation.source.start, explanation.source.end) * 60)} phút × ${money(perMinute)}/phút ≈ ${money(result.time_fee_vnd)}. Tiền điện được làm tròn một lần trên tổng chính xác; điều chỉnh ở trên giải thích chênh lệch với các dòng đã làm tròn.`,
+      'muted',
+    ),
+  );
+  explainSegment();
 }
 
 function renderCatalog(data) {
@@ -142,6 +270,18 @@ function renderCatalog(data) {
 }
 
 function renderResults(data) {
+  explanation = data;
+  $('demo-tariff').replaceChildren(
+    ...data.results.map((result, index) => {
+      const option = node('option', result.tariff.name);
+      option.value = index;
+      return option;
+    }),
+  );
+  $('demo-status').textContent =
+    `${quantity(data.source.energy_wh / 1000)} kWh · ${vietnamTime(data.source.start)} → ${vietnamTime(data.source.end)}. Minh họa dùng kết quả của phiên vừa tính.`;
+  $('demo-content').hidden = false;
+  explainTariff();
   const results = $('results');
   results.replaceChildren();
   results.append(
@@ -214,6 +354,7 @@ async function loadCatalog() {
     $('catalog-status').textContent =
       `${data.templates.length} biểu giá nghiên cứu · Không cần tài khoản · Giờ Việt Nam (UTC+7)`;
     $('calculate').disabled = false;
+    $('demo-example').disabled = false;
   } catch (error) {
     $('catalog-status').textContent = `${error.message} Kiểm tra kết nối và tải lại.`;
     $('retry').hidden = false;
@@ -226,12 +367,14 @@ form.addEventListener('submit', async (event) => {
   pending?.abort();
   $('error').hidden = true;
   $('results').replaceChildren();
+  clearExplanation('Đang tính phiên sạc để minh họa…');
   let body;
   try {
     body = input();
   } catch (error) {
     $('error').textContent = error.message;
     $('error').hidden = false;
+    $('demo-status').textContent = 'Thông số chưa hợp lệ. Kiểm tra phiên sạc ở trên rồi tính lại.';
     return;
   }
   const controller = new AbortController();
@@ -264,6 +407,7 @@ form.addEventListener('submit', async (event) => {
       error.name === 'TimeoutError' ? 'Tính giá quá thời gian. Vui lòng thử lại.' : error.message;
     $('error').hidden = false;
     $('result-status').textContent = 'Chưa có kết quả cho thông số này.';
+    $('demo-status').textContent = 'Chưa có kết quả để minh họa. Thử tính lại phiên sạc ở trên.';
   } finally {
     if (pending === controller) {
       pending = undefined;
@@ -274,6 +418,20 @@ form.addEventListener('submit', async (event) => {
   }
 });
 $('retry').addEventListener('click', loadCatalog);
+$('demo-tariff').addEventListener('change', explainTariff);
+$('demo-segment').addEventListener('change', explainSegment);
+$('demo-example').addEventListener('click', () => {
+  $('start').value = `${today}T21:00`;
+  const next = new Date(today + 'T00:00:00Z');
+  next.setUTCDate(next.getUTCDate() + 1);
+  $('end').value = `${next.toISOString().slice(0, 10)}T07:00`;
+  form.elements.mode.value = 'energy';
+  $('amount').value = '10';
+  for (const checkbox of form.querySelectorAll('input[name="tariff"]'))
+    checkbox.checked = checkbox.value === 'cn-2-khung';
+  invalidate();
+  form.requestSubmit();
+});
 const today = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Ho_Chi_Minh',
   year: 'numeric',

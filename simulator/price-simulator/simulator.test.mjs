@@ -62,6 +62,10 @@ test('standalone UI serves only public assets with security headers and no auth'
       assert.equal(response.headers.get('set-cookie'), null);
       assert.ok((await response.text()).length > 100);
     }
+    const image = await fetch(base + '/price-simulator/ev-illustration.webp');
+    assert.equal(image.status, 200);
+    assert.equal(image.headers.get('content-type'), 'image/webp');
+    assert.equal(Buffer.from(await image.arrayBuffer()).toString('ascii', 8, 12), 'WEBP');
     for (const path of [
       '/price-simulator/server.mjs',
       '/price-simulator/../server.mjs',

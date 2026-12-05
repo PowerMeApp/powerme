@@ -8,6 +8,7 @@ const files = new Map([
   ['app.js', 'text/javascript; charset=utf-8'],
   ['model.mjs', 'text/javascript; charset=utf-8'],
   ['styles.css', 'text/css; charset=utf-8'],
+  ['ev-illustration.webp', 'image/webp'],
 ]);
 const apiPaths = new Map([
   ['/api/public/v1/pricing/templates', 'GET'],
