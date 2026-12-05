@@ -90,6 +90,9 @@ services:
       # cái thì CSMS không khởi động (check_env trong lib.sh chặn trước khi deploy). Sinh bằng
       # ./init-env.sh (hoặc ./init-env.sh --add-missing cho .env cũ).
       DRIVER_API_JWT_SECRET_BASE64: ${DRIVER_API_JWT_SECRET_BASE64:-}
+      REGISTRATION_EMAIL_PROVIDER: ${REGISTRATION_EMAIL_PROVIDER:-resend}
+      REGISTRATION_GMAIL_USER: ${REGISTRATION_GMAIL_USER:-}
+      REGISTRATION_GMAIL_APP_PASSWORD: ${REGISTRATION_GMAIL_APP_PASSWORD:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       REGISTRATION_EMAIL_FROM: ${REGISTRATION_EMAIL_FROM:-}
       DRIVER_API_JWT_ISSUER: ${DRIVER_API_JWT_ISSUER:-}

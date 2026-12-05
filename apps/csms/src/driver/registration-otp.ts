@@ -1,3 +1,4 @@
+import nodemailer from 'nodemailer';
 import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { DriverApiError } from './driver-auth.js';
 
@@ -66,7 +67,27 @@ export class RegistrationOtp {
   }
 }
 
-async function sendRegistrationEmail(email: string, code: string) {
+export async function sendRegistrationEmail(email: string, code: string) {
+  const subject = 'Mã xác minh đăng ký PowerMe';
+  const text = 'Mã xác minh của bạn là ' + code + '. Mã có hiệu lực 5 phút.';
+  const provider = process.env['REGISTRATION_EMAIL_PROVIDER'] || 'resend';
+  if (provider === 'gmail') {
+    const user = process.env['REGISTRATION_GMAIL_USER'];
+    const pass = process.env['REGISTRATION_GMAIL_APP_PASSWORD'];
+    if (!user || !pass) throw new Error('mail unavailable');
+    const transport = nodemailer.createTransport({
+      host: 'smtp.gmail.com',
+      port: 465,
+      secure: true,
+      auth: { user, pass },
+      connectionTimeout: 8000,
+      greetingTimeout: 8000,
+      socketTimeout: 10000,
+    });
+    await transport.sendMail({ from: user, to: { name: '', address: email }, subject, text });
+    return;
+  }
+  if (provider !== 'resend') throw new Error('mail unavailable');
   const token = process.env['RESEND_API_KEY'];
   const from = process.env['REGISTRATION_EMAIL_FROM'];
   if (!from || !token) throw new Error('mail unavailable');
@@ -78,8 +99,8 @@ async function sendRegistrationEmail(email: string, code: string) {
     body: JSON.stringify({
       from,
       to: [email],
-      subject: 'Mã xác minh đăng ký PowerMe',
-      text: 'Mã xác minh của bạn là ' + code + '. Mã có hiệu lực 5 phút.',
+      subject,
+      text,
     }),
   });
   if (!response.ok) throw new Error('mail unavailable');

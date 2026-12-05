@@ -19,6 +19,7 @@
     "@nestjs/core": "12.6.3",
     "drizzle-orm": "0.45.4",
     "jose": "6.2.18",
+    "nodemailer": "10.6.3",
     "ocpp-rpc": "2.2.1",
     "pg": "8.23.1",
     "reflect-metadata": "0.2.2",
@@ -27,6 +28,7 @@
   "devDependencies": {
     "@types/jest": "30.0.0",
     "@types/node": "24.19.2",
+    "@types/nodemailer": "8.0.2",
     "@types/pg": "8.23.1",
     "drizzle-kit": "0.31.11",
     "embedded-postgres": "17.10.0-beta.17",

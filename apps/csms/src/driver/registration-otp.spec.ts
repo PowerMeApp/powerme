@@ -1,4 +1,5 @@
-import { RegistrationOtp } from './registration-otp.js';
+import nodemailer from 'nodemailer';
+import { RegistrationOtp, sendRegistrationEmail } from './registration-otp.js';
 
 function setup() {
   let now = 1000;
@@ -74,5 +75,50 @@ describe('xác minh email đăng ký', () => {
     });
     await expect(service.request(email, 'ip')).rejects.toThrow('otp_delivery_unavailable');
     expect(() => service.consume(email, failedCode)).toThrow();
+  });
+});
+
+describe('gửi OTP qua Gmail SMTP', () => {
+  const env = process.env;
+  beforeEach(() => {
+    process.env = {
+      ...env,
+      REGISTRATION_EMAIL_PROVIDER: 'gmail',
+      REGISTRATION_GMAIL_USER: 'sender@example.invalid',
+      REGISTRATION_GMAIL_APP_PASSWORD: 'fixture',
+    };
+  });
+  afterEach(() => {
+    process.env = env;
+    jest.restoreAllMocks();
+  });
+
+  it('dùng TLS và gửi mã từ tài khoản xác thực tới email đăng ký', async () => {
+    const transport = nodemailer.createTransport({ jsonTransport: true });
+    const send = jest.spyOn(transport, 'sendMail');
+    const create = jest.spyOn(nodemailer, 'createTransport').mockReturnValue(transport);
+    await sendRegistrationEmail('driver@example.invalid', '012345');
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        host: 'smtp.gmail.com',
+        port: 465,
+        secure: true,
+        auth: { user: 'sender@example.invalid', pass: 'fixture' },
+      }),
+    );
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: 'sender@example.invalid',
+        to: { name: '', address: 'driver@example.invalid' },
+        text: expect.stringContaining('012345'),
+      }),
+    );
+  });
+
+  it('thiếu App Password thì từ chối gửi', async () => {
+    delete process.env['REGISTRATION_GMAIL_APP_PASSWORD'];
+    await expect(sendRegistrationEmail('driver@example.invalid', '012345')).rejects.toThrow(
+      'mail unavailable',
+    );
   });
 });
