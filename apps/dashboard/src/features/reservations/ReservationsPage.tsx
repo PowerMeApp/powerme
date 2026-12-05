@@ -1,0 +1,212 @@
+import { Button, Loader, Stack, Table, TextInput } from '@mantine/core';
+import { useState } from 'react';
+import { Link } from 'react-router';
+import type { ReservationQuery, ReservationScope } from '@powerme/shared';
+import { useAppSelector } from '../../core/store/store';
+import { errorMessage } from '../../core/api/api';
+import { when } from '../../core/format/time';
+import { DataTable, EmptyState } from '../../ui/DataTable';
+import { FilterBar, SelectFilter, ClearFiltersButton } from '../../ui/FilterBar';
+import { Notice } from '../../ui/Notice';
+import { PageHeader } from '../../ui/PageHeader';
+import { Pager } from '../../ui/Pager';
+import { BOOKING_PAGE_SIZE, useReservationsQuery } from './api';
+
+export const BOOKING_STATUS: Record<string, string> = {
+  active: 'Đang giữ chỗ',
+  fulfilled: 'Đã xác nhận tới trạm',
+  cancelled_free: 'Đã hủy miễn phí',
+  cancelled_late: 'Đã hủy muộn',
+  expired_no_show: 'Hết hạn không tới',
+  voided: 'Đã vô hiệu hóa',
+};
+export const DELIVERY_LABEL: Record<string, string> = {
+  pending_dispatch: 'Chờ gửi tới trụ',
+  unknown: 'Chưa xác định kết quả gửi',
+  accepted: 'Trụ đã nhận',
+  rejected: 'Trụ từ chối',
+  offline: 'Trụ ngoại tuyến',
+};
+export const money = (v: number | string | null | undefined) =>
+  v == null ? '—' : `${BigInt(v).toLocaleString('vi-VN')} ₫`;
+export function useBookingPrincipal() {
+  return useAppSelector(
+    (s) =>
+      `${s.auth.user?.user_id ?? ''}:${s.auth.user?.operator_id ?? ''}:${s.auth.user?.site_id ?? ''}`,
+  );
+}
+export function BookingPager({
+  data,
+  onPage,
+}: {
+  data: { total: number; page: number; page_size: number; items: unknown[] };
+  onPage: (page: number) => void;
+}) {
+  return (
+    <Pager
+      first={data.items.length ? (data.page - 1) * data.page_size + 1 : 0}
+      last={(data.page - 1) * data.page_size + data.items.length}
+      total={data.total}
+      page={data.page}
+      pages={Math.max(
+        1,
+        Math.min(
+          10000,
+          Math.floor(100000 / data.page_size) + 1,
+          Math.ceil(data.total / data.page_size),
+        ),
+      )}
+      onPage={onPage}
+    />
+  );
+}
+export function ReservationsPage({ scope }: { scope: ReservationScope }) {
+  const principal = useBookingPrincipal();
+  return <BookingList key={`${scope}:${principal}`} scope={scope} principal={principal} />;
+}
+function BookingList({ scope, principal }: { scope: ReservationScope; principal: string }) {
+  const [query, setQuery] = useState<ReservationQuery>({ page: 1, page_size: BOOKING_PAGE_SIZE });
+  const invalidId = [query.driver_id, query.site_id].some(
+    (v) => v && !/^[1-9][0-9]{0,14}$/.test(v),
+  );
+  const invalidRange = !!(query.date_from && query.date_to && query.date_from > query.date_to);
+  const {
+    currentData: data,
+    isFetching,
+    error,
+    refetch,
+  } = useReservationsQuery({ scope, principal, query }, { skip: invalidId || invalidRange });
+  const change = (key: keyof ReservationQuery, value: string) =>
+    setQuery((q) => ({ ...q, [key]: value, page: 1 }));
+  return (
+    <Stack gap="lg">
+      <PageHeader
+        title="Đặt chỗ"
+        subtitle={
+          scope === 'operator'
+            ? 'Đặt chỗ tại trạm được phân công · ngày theo giờ Việt Nam'
+            : 'Quản lý đặt chỗ toàn nền tảng · ngày theo giờ Việt Nam'
+        }
+        actions={
+          <Button
+            variant="default"
+            onClick={() => void refetch()}
+            disabled={invalidId || invalidRange || isFetching}
+          >
+            Tải lại
+          </Button>
+        }
+      />
+      <FilterBar>
+        <SelectFilter
+          label="Trạng thái"
+          value={query.status ?? ''}
+          options={[['', 'Tất cả'], ...Object.entries(BOOKING_STATUS)] as [string, string][]}
+          onChange={(v) => change('status', v)}
+        />
+        {scope === 'admin' && (
+          <TextInput
+            label="ID trạm"
+            inputMode="numeric"
+            value={query.site_id ?? ''}
+            onChange={(e) => change('site_id', e.currentTarget.value)}
+          />
+        )}
+        <TextInput
+          label="ID tài xế"
+          inputMode="numeric"
+          value={query.driver_id ?? ''}
+          onChange={(e) => change('driver_id', e.currentTarget.value)}
+        />
+        <TextInput
+          type="date"
+          label="Từ ngày"
+          value={query.date_from ?? ''}
+          onChange={(e) => change('date_from', e.currentTarget.value)}
+        />
+        <TextInput
+          type="date"
+          label="Đến ngày"
+          value={query.date_to ?? ''}
+          onChange={(e) => change('date_to', e.currentTarget.value)}
+        />
+        <ClearFiltersButton
+          active={
+            !!(query.status || query.site_id || query.driver_id || query.date_from || query.date_to)
+          }
+          onClear={() => setQuery({ page: 1, page_size: BOOKING_PAGE_SIZE })}
+        />
+      </FilterBar>
+      {(invalidId || invalidRange) && (
+        <Notice tone="error" role="alert">
+          {invalidId
+            ? 'ID phải là số nguyên dương, tối đa 15 chữ số.'
+            : 'Ngày đến phải bằng hoặc sau ngày bắt đầu.'}
+        </Notice>
+      )}
+      {error && (
+        <Notice tone="error" role="alert">
+          {errorMessage(error)}
+        </Notice>
+      )}
+      {isFetching && <Loader size="sm" aria-label="Đang tải đặt chỗ" />}
+      {!invalidId && !invalidRange && !error && data && (
+        <>
+          {data.items.length === 0 ? (
+            <EmptyState>Không có đặt chỗ khớp bộ lọc.</EmptyState>
+          ) : (
+            <DataTable
+              label="Danh sách đặt chỗ"
+              minWidth={1100}
+              footer={
+                <BookingPager data={data} onPage={(page) => setQuery((q) => ({ ...q, page }))} />
+              }
+            >
+              <Table.Thead>
+                <Table.Tr>
+                  {[
+                    'Số đặt chỗ',
+                    'Trạng thái',
+                    'Tài xế',
+                    'Trạm / trụ / súng',
+                    'Tạo lúc',
+                    'Hết hạn',
+                    'Đang giữ',
+                    'Phí đã ghi nhận',
+                    'Gửi tới trụ',
+                  ].map((t) => (
+                    <Table.Th key={t}>{t}</Table.Th>
+                  ))}
+                </Table.Tr>
+              </Table.Thead>
+              <Table.Tbody>
+                {data.items.map((r) => (
+                  <Table.Tr key={r.id}>
+                    <Table.Td>
+                      <Link to={`/${scope}/reservations/${r.reservation_no}`}>
+                        #{r.reservation_no}
+                      </Link>
+                    </Table.Td>
+                    <Table.Td>{BOOKING_STATUS[r.status] ?? r.status}</Table.Td>
+                    <Table.Td>ID {r.driver_id}</Table.Td>
+                    <Table.Td>
+                      ID trạm {r.site_id} · {r.display_code ?? '—'} · Súng {r.connector_no}
+                    </Table.Td>
+                    <Table.Td>{when(r.created_at)}</Table.Td>
+                    <Table.Td>{when(r.expires_at)}</Table.Td>
+                    <Table.Td>{money(r.held_vnd)}</Table.Td>
+                    <Table.Td>{money(r.fee_vnd)}</Table.Td>
+                    <Table.Td>{DELIVERY_LABEL[r.delivery_state] ?? 'Chưa rõ'}</Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </DataTable>
+          )}
+          {data.items.length === 0 && (
+            <BookingPager data={data} onPage={(page) => setQuery((q) => ({ ...q, page }))} />
+          )}
+        </>
+      )}
+    </Stack>
+  );
+}

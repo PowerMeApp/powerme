@@ -47,7 +47,20 @@ npm run build -w @powerme/dashboard
 | 28 | Users & Roles (UC-ADM-01/02) | `/admin/users` | FE-19 (`/api/admin/v1/users` tạo / sửa / đổi vai trò / khoá; ghi chú khoá chỉ vào log) |
 | 32–33 | Billing Exceptions + Refund / Retry (sheet) (UC-ADM-08) | `/admin/billing` | FE-09 (API của Khang, PR #212: danh sách 4 mục, thử lại hoá đơn, kiểm tra lại / đã xem, xử lý trả mâu thuẫn; hoàn tiền thủ công chờ T152) |
 
-## Quy tắc
+## Đặt chỗ — T238
+
+- Danh sách và chi tiết: `/operator/reservations`, `/operator/reservations/:number`,
+  `/admin/reservations`, `/admin/reservations/:number`, dùng guard theo vai trò hiện có.
+- Danh sách và từng tab lịch sử, ghi chú, giao dịch, phiên sạc, súng dùng bộ lọc và phân trang
+  máy chủ. Chỉ Admin có bộ lọc ID trạm; tài xế được lọc bằng ID.
+- Hai vai trò được sửa ghi chú bằng `PATCH` với `note_version`. Xung đột giữ bản nháp,
+  yêu cầu tải phiên bản mới và chọn dùng phiên bản đó trước khi lưu tiếp.
+- Chỉ Operator được gửi yêu cầu hủy qua `ConfirmDialog`. Kết quả chưa rõ giữ khóa yêu cầu,
+  kiểm tra lại bằng GET, không tự gửi lại hoặc xác nhận hoàn tiền. Thử lại sau từ chối/offline
+  giữ nguyên lý do. `fulfilled` là “Đã xác nhận tới trạm”, không phải đã sạc xong.
+- Bằng chứng thiết kế, nghiên cứu, lệnh kiểm tra và giới hạn: [T238](T238-booking-dashboard.md).
+
+## Quy tắc chung
 
 - Mỗi màn đăng nhập chỉ nhận đúng vai trò của mình (D31); Operator không bao giờ vào `/admin/*` và ngược lại (Table 6).
 - Phiên nằm trong `authSlice` (sessionStorage); tự đăng xuất khi token hết hạn hoặc CSMS trả 401 / 403 phiên không còn hợp lệ.

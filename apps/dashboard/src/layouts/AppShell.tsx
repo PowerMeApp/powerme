@@ -193,6 +193,7 @@ export function AppShell() {
           <nav aria-label={area}>
             <Text className="rail-section">{area}</Text>
             <Item to={home} end icon="dashboard" label="Tổng quan" onNavigate={close} />
+            <Item to={`${home}/reservations`} icon="sessions" label="Đặt chỗ" onNavigate={close} />
             {!admin && (
               <>
                 <NavGroup label="Trạm & trụ" icon="station" match={OPERATOR_STATIONS}>
