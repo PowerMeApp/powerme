@@ -11,7 +11,7 @@ The implementation follows [the T238 API contract](../../docs/api/OPERATOR-ADMIN
 [OpenAPI](../../docs/api/operator-admin-api.openapi.yaml), and the implemented reservation handlers
 and services. It reuses AppShell, role guards, FilterBar, DataTable, Pager, DetailTabs and ConfirmDialog.
 Lists and all five related collections use server filters and pagination rather than detail previews.
-Only Admin has a site filter; driver filtering uses actual IDs. Booking creation remains driver-only.
+Admin starts with a server-searched, paginated site chooser; clicking a site name scopes booking pages by site_id. The chooser lists accessible sites, including those without bookings. The breadcrumb returns to its search/page. Booking rows link human CP display codes directly to existing CP details via the additive charge_point_id projection; older responses without it remain plain text. Driver filtering uses actual IDs. Booking creation remains driver-only.
 Credentials, PINs and unsupported driver-name searches are not exposed.
 
 ## Business states and consistency

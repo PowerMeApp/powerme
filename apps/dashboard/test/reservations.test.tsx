@@ -22,6 +22,7 @@ const detail: ReservationDetail = {
   updated_at: '2026-12-04T01:00:00Z',
   driver_id: '20',
   site_id: '5',
+  charge_point_id: '6',
   display_code: 'Q1-01',
   connector_no: 1,
   held_vnd: 25000,
@@ -88,7 +89,7 @@ describe('booking API and roles', () => {
     const seen = fakeCsms({ 'GET /api/admin/v1/reservations/42': { body: detail } });
     renderApp('/admin/reservations/42', session(ADMIN));
     await screen.findByRole('heading', { name: 'Đặt chỗ #42' });
-    await screen.findByText('Trạm riêng · ID 5');
+    await screen.findByText('Trạm riêng');
     expect(screen.queryByRole('button', { name: 'Yêu cầu hủy' })).not.toBeInTheDocument();
     expect(seen.some((r) => r.path.endsWith('/cancel'))).toBe(false);
   });
@@ -140,7 +141,7 @@ describe('booking note concurrency and identity', () => {
       <Link to="/operator/reservations/43">Đặt chỗ khác</Link>,
     );
     await user.click(screen.getByRole('link', { name: 'Đặt chỗ khác' }));
-    await screen.findByText('Trạm mới · ID 5');
+    await screen.findByText('Trạm mới');
     await act(async () => {
       release();
       await gate;
@@ -189,7 +190,7 @@ describe('booking note concurrency and identity', () => {
     };
     fakeCsms(routes);
     const { user } = renderApp('/operator/reservations/42', session(STAFF));
-    await screen.findByText('Trạm riêng · ID 5');
+    await screen.findByText('Trạm riêng');
     routes[`GET ${path}`] = { status: 404, body: { error: 'reservation_not_found' } };
     await user.click(screen.getByRole('button', { name: 'Tải lại' }));
     await screen.findByText('Không tìm thấy đặt chỗ trong phạm vi truy cập.');
@@ -361,7 +362,7 @@ describe('booking child collections', () => {
   it('pauses polling while the document is hidden and resumes when visible', async () => {
     const seen = fakeCsms({ [`GET ${path}`]: { body: detail } });
     renderApp('/operator/reservations/42', session(STAFF));
-    await screen.findByText('Trạm riêng · ID 5');
+    await screen.findByText('Trạm riêng');
     vi.useFakeTimers();
     Object.defineProperty(document, 'hidden', { configurable: true, value: true });
     act(() => {
@@ -399,5 +400,133 @@ describe('booking child collections', () => {
     await user.selectOptions(screen.getByLabelText('Loại'), 'note');
     await waitFor(() => expect(seen.at(-1)?.search).toBe('?type=note&page=1&page_size=20'));
     expect(screen.queryByLabelText('Trạng thái')).not.toBeInTheDocument();
+  });
+});
+
+const bookingSite = {
+  site_id: '5',
+  site_code: 'Q1',
+  site_name: 'Trạm riêng',
+  address: 'Địa chỉ riêng',
+};
+describe('booking location navigation', () => {
+  it('pages and searches sites on the server, then keeps site scope while filtering and paging bookings', async () => {
+    const seen = fakeCsms({
+      'GET /api/admin/v1/sites': { body: page([bookingSite], 45) },
+      'GET /api/admin/v1/sites/5': { body: bookingSite },
+      'GET /api/admin/v1/reservations': { body: page([detail], 45) },
+    });
+    const { user } = renderApp('/admin/reservations', session(ADMIN));
+    await screen.findByRole('link', { name: 'Trạm riêng' });
+    expect(seen.some((r) => r.path.includes('/reservations'))).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Sau ›' }));
+    await waitFor(() =>
+      expect(
+        seen.some(
+          (r) => r.path.endsWith('/sites') && new URLSearchParams(r.search).get('page') === '2',
+        ),
+      ).toBe(true),
+    );
+    fireEvent.change(screen.getByLabelText('Tìm trạm'), { target: { value: 'Q1' } });
+    await waitFor(() =>
+      expect(
+        seen.some(
+          (r) =>
+            r.path.endsWith('/sites') &&
+            new URLSearchParams(r.search).get('q') === 'Q1' &&
+            new URLSearchParams(r.search).get('page') === '1',
+        ),
+      ).toBe(true),
+    );
+    await user.click(await screen.findByRole('link', { name: 'Trạm riêng' }));
+    await screen.findByRole('link', { name: '#42' });
+    expect(screen.queryByLabelText('ID trạm')).not.toBeInTheDocument();
+    expect(screen.queryByText('ID trạm 5')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Q1-01' })).toHaveAttribute(
+      'href',
+      '/admin/charge-points/6',
+    );
+    await user.click(screen.getByRole('button', { name: 'Sau ›' }));
+    await waitFor(() =>
+      expect(
+        seen.some(
+          (r) =>
+            r.path.endsWith('/reservations') &&
+            new URLSearchParams(r.search).get('site_id') === '5' &&
+            new URLSearchParams(r.search).get('page') === '2',
+        ),
+      ).toBe(true),
+    );
+    await user.selectOptions(screen.getByLabelText('Trạng thái'), 'fulfilled');
+    await waitFor(() =>
+      expect(
+        seen.some(
+          (r) =>
+            r.path.endsWith('/reservations') &&
+            new URLSearchParams(r.search).get('site_id') === '5' &&
+            new URLSearchParams(r.search).get('status') === 'fulfilled' &&
+            new URLSearchParams(r.search).get('page') === '1',
+        ),
+      ).toBe(true),
+    );
+    await user.click(screen.getByRole('button', { name: 'Xóa lọc' }));
+    await waitFor(() =>
+      expect(
+        new URLSearchParams(
+          seen.filter((r) => r.path.endsWith('/reservations')).at(-1)?.search,
+        ).get('site_id'),
+      ).toBe('5'),
+    );
+    await user.click(screen.getByRole('link', { name: 'Đặt chỗ theo trạm' }));
+    expect(await screen.findByLabelText('Tìm trạm')).toHaveValue('Q1');
+  });
+  it.each(['1.5', 'NaN', '-2'])(
+    'normalizes invalid site page %s before requesting',
+    async (raw) => {
+      const seen = fakeCsms({ 'GET /api/admin/v1/sites': { body: page([]) } });
+      renderApp('/admin/reservations?site_page=' + raw, session(ADMIN));
+      await screen.findByText('Không có trạm khớp bộ lọc.');
+      expect(
+        new URLSearchParams(seen.find((r) => r.path.endsWith('/sites'))?.search).get('page'),
+      ).toBe('1');
+    },
+  );
+  it('links Operator codes directly using row identity without a CP lookup and preserves booking links', async () => {
+    const seen = fakeCsms({
+      'GET /api/operator/v1/reservations': {
+        body: page([{ ...detail, charge_point_id: '987', display_code: 'Q1-99' }]),
+      },
+    });
+    renderApp('/operator/reservations', session(STAFF));
+    expect(await screen.findByRole('link', { name: 'Q1-99' })).toHaveAttribute(
+      'href',
+      '/operator/charge-points/987',
+    );
+    expect(screen.getByRole('link', { name: '#42' })).toHaveAttribute(
+      'href',
+      '/operator/reservations/42',
+    );
+    expect(seen.some((r) => r.path.includes('/charge-points'))).toBe(false);
+    expect(seen.some((r) => r.path.endsWith('/reservations/42'))).toBe(false);
+  });
+  it('leaves older rows without CP identity as display-code text', async () => {
+    fakeCsms({
+      'GET /api/operator/v1/reservations': {
+        body: page([{ ...detail, charge_point_id: undefined }]),
+      },
+    });
+    renderApp('/operator/reservations', session(STAFF));
+    await screen.findByRole('link', { name: '#42' });
+    expect(screen.getByText(/Q1-01/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Q1-01' })).not.toBeInTheDocument();
+  });
+  it('uses nested CP identity and human site name in booking detail', async () => {
+    fakeCsms({ ['GET ' + path]: { body: detail } });
+    renderApp('/operator/reservations/42', session(STAFF));
+    expect(await screen.findByRole('link', { name: 'Q1-01' })).toHaveAttribute(
+      'href',
+      '/operator/charge-points/6',
+    );
+    expect(screen.getByText('Trạm riêng')).toBeInTheDocument();
   });
 });
