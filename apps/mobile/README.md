@@ -9,6 +9,10 @@ máy người demo. Workflow dùng Flutter 3.44.2, `--base-href /driver/`, Canva
 API dùng HTTPS cùng origin; trống consent thì Đăng ký bị ẩn theo logic hiện có. Không thay auth
 flow, JWT hay chính sách tài chính. Không chứa DB/JWT/Search/Route secrets trong web.
 
+Web nạp JS/CSS Vietmap GL 6.0.1 với SRI theo ví dụ `example/web/index.html` của plugin
+`vietmap_flutter_gl` 4.1.1 đang cài và [hướng dẫn chính chủ](https://maps.vietmap.vn/docs/sdk-web-gl/overview/).
+Không nâng plugin Dart. Cần truy cập CDN và Tile API để xem bản đồ; không giả bản đồ đã tải.
+
 Kiểm tra đóng gói từ gốc repo: `node --test scripts/driver-web.test.mjs`.
 Build tại `apps/mobile`: đặt ba biến trên, chạy `node tool/configure_web.mjs`,
 `flutter pub get --enforce-lockfile`, rồi
