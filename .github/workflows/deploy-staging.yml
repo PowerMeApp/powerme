@@ -1,182 +1,45 @@
-# Deploy đúng commit sau khi CI trên main thành công; vẫn hỗ trợ tag và chạy tay.
-# Hướng dẫn và việc làm tay: infra/staging/README.md.
-#
-# Job `deploy` CHỈ chạy khi repository variable STAGING_ENABLED = 'true'. Chưa có VPS thì đẩy tag
-# vẫn build + đẩy ảnh lên GHCR, deploy bị bỏ qua (không làm workflow đỏ).
-# Secrets cho deploy (đặt ở environment `staging`): STAGING_HOST, STAGING_USER, STAGING_SSH_KEY.
-name: deploy-staging
-
+name: staging-demo-inventory
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
-    branches: [main]
-  push:
-    tags: ['review-*', 'v*']
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag git cần build và triển khai (ví dụ review-2)'
-        required: true
         type: string
-
-# Quyền tối thiểu mặc định; job build xin thêm packages: write.
+        required: false
 permissions:
   contents: read
-
-# Không để hai lần deploy chồng nhau, cũng không huỷ lần đang chạy giữa chừng (DB đang migrate).
 concurrency:
   group: deploy-staging
   cancel-in-progress: false
-
 jobs:
-  prepare:
-    name: Xác định phiên bản
-    # workflow_run cũng phát cho CI lỗi/PR: chỉ tin push thành công từ chính repo.
-    if: >-
-      ${{ github.event_name != 'workflow_run' ||
-          (github.event.workflow_run.conclusion == 'success' &&
-           github.event.workflow_run.event == 'push' &&
-           github.event.workflow_run.head_branch == 'main' &&
-           github.event.workflow_run.head_repository.full_name == github.repository) }}
-    runs-on: ubuntu-latest
-    outputs:
-      tag: ${{ steps.vars.outputs.tag }}
-      owner: ${{ steps.vars.outputs.owner }}
-      sha: ${{ steps.vars.outputs.sha }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.workflow_run.head_sha || inputs.tag || github.ref }}
-      - id: vars
-        env:
-          INPUT_TAG: ${{ github.event.inputs.tag }}
-          REF_NAME: ${{ github.ref_name }}
-          AUTO_DEPLOY: ${{ github.event_name == 'workflow_run' }}
-        run: |
-          set -euo pipefail
-          sha="$(git rev-parse HEAD)"
-          tag="${INPUT_TAG:-$REF_NAME}"
-          if [ "$AUTO_DEPLOY" = true ]; then
-            tag="main-$sha"
-          fi
-          # Tag đi vào tên ảnh và vào lệnh SSH: chỉ nhận ký tự an toàn.
-          if ! [[ "$tag" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$ ]]; then
-            echo "Tag không hợp lệ: '$tag'" >&2
-            exit 1
-          fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          # GHCR yêu cầu tên ảnh viết thường.
-          echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
-
-  build:
-    name: Build ${{ matrix.name }}
-    needs: prepare
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: powerme-csms, dockerfile: apps/csms/Dockerfile }
-          - { name: powerme-simulator, dockerfile: simulator/d1-hmi/Dockerfile }
-          - { name: powerme-dashboard, dockerfile: apps/dashboard/Dockerfile }
-          - { name: powerme-price-simulator, dockerfile: simulator/price-simulator/Dockerfile }
-          - { name: powerme-driver-web, dockerfile: apps/mobile/Dockerfile.web }
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          # workflow_run github.sha là HEAD hiện tại, không nhất thiết là commit đã qua CI.
-          ref: ${{ needs.prepare.outputs.sha }}
-
-      - uses: subosito/flutter-action@v2.23.0
-        if: matrix.name == 'powerme-driver-web'
-        with:
-          flutter-version: '3.44.2'
-          channel: stable
-          cache: true
-
-      - name: Build Driver App web
-        if: matrix.name == 'powerme-driver-web'
-        working-directory: apps/mobile
-        env:
-          DRIVER_WEB_ORIGIN: ${{ vars.STAGING_PUBLIC_ORIGIN }}
-          DRIVER_WEB_CONSENT_VERSION: ${{ vars.DRIVER_WEB_CONSENT_VERSION }}
-          VIETMAP_TILE_KEY: ${{ secrets.VIETMAP_TILE_KEY }}
-        run: |
-          node tool/configure_web.mjs
-          flutter pub get --enforce-lockfile
-          flutter build web --release --no-pub --base-href /driver/ --no-web-resources-cdn --no-wasm-dry-run
-
-      - uses: docker/setup-buildx-action@v4
-
-      - uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - id: meta
-        uses: docker/metadata-action@v6
-        with:
-          images: ghcr.io/${{ needs.prepare.outputs.owner }}/${{ matrix.name }}
-          tags: |
-            type=raw,value=${{ needs.prepare.outputs.tag }}
-          labels: |
-            org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.revision=${{ needs.prepare.outputs.sha }}
-
-      - uses: docker/build-push-action@v7
-        with:
-          context: ${{ matrix.name == 'powerme-driver-web' && 'apps/mobile' || '.' }}
-          file: ${{ matrix.dockerfile }}
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          # FE-03c: khoá Tile Vietmap cho bản đồ dashboard (chỉ image dashboard dùng; trống thì màn 18
-          # chỉ có danh sách). Secret repo VIETMAP_TILE_KEY — khoá Tile-only, không phải khoá CSMS.
-          build-args: |
-            VITE_VIETMAP_TILE_KEY=${{ matrix.name == 'powerme-dashboard' && secrets.VIETMAP_TILE_KEY || '' }}
-          cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
-
-  deploy:
-    name: Triển khai staging
-    needs: [prepare, build]
-    # Chưa có VPS (biến chưa đặt) thì bỏ qua, không đỏ.
-    if: ${{ vars.STAGING_ENABLED == 'true' }}
+  backup-inventory:
     runs-on: ubuntu-latest
     environment: staging
-    permissions:
-      contents: read
     steps:
-      - name: Deploy qua SSH
-        uses: appleboy/ssh-action@v1.2.5
+      - uses: appleboy/ssh-action@v1.2.5
         env:
-          DEPLOY_TAG: ${{ needs.prepare.outputs.tag }}
-          DEPLOY_SHA: ${{ needs.prepare.outputs.sha }}
-          AUTO_DEPLOY: ${{ github.event_name == 'workflow_run' }}
+          INVENTORY_B64: Y29uc3Qge0NsaWVudH09cmVxdWlyZSgncGcnKTsoYXN5bmMoKT0+e2NvbnN0IGM9bmV3IENsaWVudCh7Y29ubmVjdGlvblN0cmluZzpwcm9jZXNzLmVudi5EQVRBQkFTRV9VUkx9KTthd2FpdCBjLmNvbm5lY3QoKTtmb3IoY29uc3QgdGFibGUgb2YgWydzaXRlcycsJ2NoYXJnZV9wb2ludHMnLCdjb25uZWN0b3JzJywnc2Vzc2lvbnMnLCdjcmVkaXRfdHJhbnNhY3Rpb25zJywndG9wX3VwcycsJ2VpbnZvaWNlcycsJ29wZXJhdG9yX3N0YWZmJ10pe2NvbnN0IHI9YXdhaXQgYy5xdWVyeSgnU0VMRUNUIGNvdW50KCopOjppbnQgbiBGUk9NICcrdGFibGUpO2NvbnNvbGUubG9nKHRhYmxlLHIucm93c1swXS5uKX1jb25zdCByPWF3YWl0IGMucXVlcnkoYFNFTEVDVCBjb3VudCgqKTo6aW50IG4gRlJPTSBjcmVkaXRfdHJhbnNhY3Rpb25zIFdIRVJFIHNlc3Npb25faWQgSVMgTk9UIE5VTEwgT1IgcmVzZXJ2YXRpb25faWQgSVMgTk9UIE5VTExgKTtjb25zb2xlLmxvZygnZmluYW5jaWFsX3Jvd3NfbGlua2VkX3RvX3N0YXRpb25faGlzdG9yeScsci5yb3dzWzBdLm4pO2NvbnNvbGUubG9nKCdwcmVmaXhfY29uZmlndXJlZCcsISFwcm9jZXNzLmVudi5TRVBBWV9FSU5WT0lDRV9SRUZfUFJFRklYKTthd2FpdCBjLmVuZCgpfSkoKS5jYXRjaChlPT57Y29uc29sZS5lcnJvcihlLm1lc3NhZ2UpO3Byb2Nlc3MuZXhpdENvZGU9MX0pOw==
         with:
           host: ${{ secrets.STAGING_HOST }}
           username: ${{ secrets.STAGING_USER }}
           key: ${{ secrets.STAGING_SSH_KEY }}
-          envs: DEPLOY_TAG,DEPLOY_SHA,AUTO_DEPLOY
+          envs: INVENTORY_B64
+          command_timeout: 5m
           script_stop: true
-          command_timeout: 20m
-          # Checkout đúng SHA đã build (deploy.sh/compose đi cùng ảnh), rồi deploy.
-          # .env (secret) nằm ngoài git nên không bị đụng.
           script: |
             set -eu
-            cd ~/powerme
-            git fetch --tags --force origin +refs/heads/main:refs/remotes/origin/main
-            # CI có thể hoàn thành khác thứ tự; không tự deploy commit main đã cũ.
-            if [ "$AUTO_DEPLOY" = true ] && [ "$(git rev-parse refs/remotes/origin/main)" != "$DEPLOY_SHA" ]; then
-              echo "Bỏ qua commit cũ $DEPLOY_SHA: main đã thay đổi."
-              exit 0
-            fi
-            git checkout --detach "$DEPLOY_SHA"
-            cd infra/staging
-            ./deploy.sh "$DEPLOY_TAG"
+            cd ~/powerme/infra/staging
+            . ./lib.sh
+            mkdir -p backups .deploy
+            exec 9>.deploy/lock
+            flock -n 9
+            umask 077
+            backup="backups/pre-demo-topology-$(date -u +%Y%m%d-%H%M%S).dump"
+            docker compose exec -T postgres pg_dump -U "$(env_get POSTGRES_USER)" -d "$(env_get POSTGRES_DB)" -Fc > "$backup.partial"
+            test -s "$backup.partial"
+            docker compose exec -T postgres pg_restore --list < "$backup.partial" > "$backup.list"
+            mv "$backup.partial" "$backup"
+            cp .env "$backup.env"
+            docker compose --profile sim exec -T simulator cat /data/added-stations.json > "$backup.hmi.json"
+            echo "BACKUP=$backup"
+            sha256sum "$backup"
+            docker compose exec -T -e INVENTORY_B64="$INVENTORY_B64" csms node -e 'eval(Buffer.from(process.env.INVENTORY_B64,"base64").toString())'
