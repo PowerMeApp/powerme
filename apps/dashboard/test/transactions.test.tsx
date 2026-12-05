@@ -110,6 +110,17 @@ describe('Danh sách giao dịch (màn 35, Admin)', () => {
     expect(billed.getByText('120.000 ₫')).toBeInTheDocument();
     expect(billed.getByText('30 kWh')).toBeInTheDocument();
     expect(billed.getByText('03/11/2026 16:00')).toBeInTheDocument();
+    // The session number opens the session page (the transaction's detail); station and charge
+    // point open their Admin pages.
+    expect(billed.getByRole('link', { name: '#101' })).toHaveAttribute(
+      'href',
+      '/admin/sessions/101',
+    );
+    expect(billed.getByRole('link', { name: 'Trạm Q1' })).toHaveAttribute('href', '/admin/sites/5');
+    expect(billed.getByRole('link', { name: 'RH-1' })).toHaveAttribute(
+      'href',
+      '/admin/charge-points/11',
+    );
 
     const free = within(screen.getByRole('row', { name: 'Phiên #102' }));
     expect(free.getByText('Không định danh')).toBeInTheDocument();

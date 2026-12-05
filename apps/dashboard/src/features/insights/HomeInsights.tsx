@@ -376,7 +376,7 @@ function FaultTrend({
       label="Sự cố theo ngày"
       icon={<IconAlertTriangle size={18} />}
       wide
-      to={scope === 'operator' ? '/operator/faults' : '/admin/network'}
+      to={scope === 'operator' ? '/operator/faults' : '/admin/charge-points?view=monitor'}
     >
       <div className="chart-head">
         <ul className="inline-stats" aria-label="Sự cố 30 ngày qua">

@@ -1,5 +1,6 @@
 /**
- * Screen 29 "Sổ đăng ký trụ" (admin only, T173, WF-05 phương án A): every registered charge point
+ * Screen 29 "Sổ đăng ký trụ", now the "Sổ đăng ký" tab of the Admin "Trụ sạc" page
+ * (AdminChargePointsPage; the page owns the header and its "Đăng ký trụ" button) (admin only, T173, WF-05 phương án A): every registered charge point
  * of the platform with its model, firmware, rated power, warranty and lifecycle; searched by
  * serial, code or model, filtered by lifecycle and paged. "Đăng ký trụ" takes the serial, a model
  * from the catalog and the site; the charge point stays `registered` with no password until the
@@ -13,7 +14,6 @@
  */
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button, Loader, Table } from '@mantine/core';
-import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { Controller, useForm } from 'react-hook-form';
@@ -43,7 +43,6 @@ import {
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { ClearFiltersButton, FilterBar, SearchInput, SelectFilter } from '../../ui/FilterBar';
 import { Notice, type Note } from '../../ui/Notice';
-import { PageHeader } from '../../ui/PageHeader';
 import { Pager, pageCount } from '../../ui/Pager';
 import { QueueSwitch } from '../../ui/QueueSwitch';
 import { StatusBadge } from '../../ui/StatusBadge';
@@ -333,7 +332,14 @@ function RegistryRow({
 
 type View = 'all' | 'pending';
 
-export function DeviceRegistryPage() {
+export function DeviceRegistryView({
+  registering,
+  onRegisteringChange,
+}: {
+  /** "Đăng ký trụ" in the page header opens the dialog. */
+  registering: boolean;
+  onRegisteringChange: (open: boolean) => void;
+}) {
   const [view, setView] = useState<View>('all');
   const [lifecycle, setLifecycle] = useState<ChargePointLifecycle | ''>('');
   const [search, setSearch] = useState('');
@@ -344,7 +350,6 @@ export function DeviceRegistryPage() {
   const [unregistering, setUnregistering] = useState<RegistryChargePoint | null>(null);
   const [siteId, setSiteId] = useState('');
   const sites = useListAdminSitesQuery();
-  const [dialog, setDialog] = useState(false);
   const [note, setNote] = useState<Note>(null);
   const shown = view === 'pending' ? 'registered' : lifecycle;
   const { data, error, isLoading } = useAdminRegistryQuery({
@@ -362,21 +367,6 @@ export function DeviceRegistryPage() {
 
   return (
     <>
-      <PageHeader
-        crumbs={[{ label: 'Trạm & trụ' }, { label: 'Sổ đăng ký trụ' }]}
-        title="Sổ đăng ký trụ"
-        actions={
-          <Button
-            leftSection={<IconPlus size={16} aria-hidden="true" />}
-            onClick={() => {
-              setNote(null);
-              setDialog(true);
-            }}
-          >
-            Đăng ký trụ
-          </Button>
-        }
-      />
       <FilterBar>
         <QueueSwitch
           label="Nhóm trụ"
@@ -535,13 +525,13 @@ export function DeviceRegistryPage() {
           }}
         />
       )}
-      {dialog && (
+      {registering && (
         <RegisterDialog
           onDone={(text) => {
-            setDialog(false);
+            onRegisteringChange(false);
             setNote({ tone: 'ok', text });
           }}
-          onCancel={() => setDialog(false)}
+          onCancel={() => onRegisteringChange(false)}
         />
       )}
     </>

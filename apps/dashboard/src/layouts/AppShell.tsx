@@ -3,7 +3,8 @@
  * and a top bar with the signed-in user (SRS: log out from every signed-in screen). Under 62em (md) the
  * navigation folds behind a menu button. The navigation lists only screens that exist; pending
  * work shows as a red count on its item (Operator: open faults, sessions to handle; the Admin's
- * pending work is on its home page).
+ * pending work is on its home page). Related screens sit in dropdown groups (NavGroup) so each
+ * side has only a handful of top-level entries.
  */
 import {
   AppShell as Shell,
@@ -60,29 +61,49 @@ function Item({
 }
 
 /**
- * A dropdown of related screens in the navigation (T173 "Trạm & trụ"). It opens by itself when one
- * of its screens is shown (link, back button) and is marked active while folded over that screen.
+ * A dropdown of related screens in the navigation (T173 "Trạm & trụ"). It opens by itself when the
+ * app moves to one of its screens (link, back button), but can still be folded while on that screen.
+ * On one of its screens the group is highlighted too (fully while folded, lighter while open, where
+ * the screen's own link carries the full highlight). The chevron always shows; a badge sits next to
+ * the label while folded, so it never replaces the chevron.
  */
 function NavGroup({
   label,
   icon,
   match,
+  badge,
   children,
 }: {
   label: string;
   icon: Parameters<typeof Icon>[0]['name'];
   /** Paths of the group's screens. */
   match: RegExp;
+  /** Pending work inside the group, shown on the group while it is folded. */
+  badge?: ReactNode;
   children: ReactNode;
 }) {
   const { pathname } = useLocation();
   const inside = match.test(pathname);
   const [opened, setOpened] = useState(inside);
-  if (inside && !opened) setOpened(true);
+  // Open on arriving at another screen of the group, not on every render, so it can be folded.
+  const [shownPath, setShownPath] = useState(pathname);
+  if (pathname !== shownPath) {
+    setShownPath(pathname);
+    if (inside && !opened) setOpened(true);
+  }
   return (
     <NavLink
-      className="nav-link nav-group"
-      label={label}
+      className={`nav-link nav-group${inside ? ' nav-group-inside' : ''}`}
+      label={
+        opened || !badge ? (
+          label
+        ) : (
+          <span className="nav-group-label">
+            {label}
+            {badge}
+          </span>
+        )
+      }
       leftSection={<Icon name={icon} />}
       opened={opened}
       onChange={setOpened}
@@ -94,16 +115,34 @@ function NavGroup({
   );
 }
 
-const ADMIN_STATIONS = /^\/admin\/(sites|charge-points|charge-point-models)(\/|$)/;
-const OPERATOR_STATIONS = /^\/operator\/(stations|charge-points)(\/|$)/;
-/** T210c "Bảng giá & khuyến mãi": Biểu giá (and a plan's page) and Khuyến mãi. */
-const PRICING = /^\/(admin|operator)\/(tariffs|promotions)(\/|$)/;
+const ADMIN_STATIONS = /^\/admin\/(sites|charge-points|charge-point-models|network)(\/|$)/;
+const ADMIN_CUSTOMERS = /^\/admin\/(customers|rfid-cards|vehicle-models)(\/|$)/;
+const ADMIN_FINANCE = /^\/admin\/(revenue|payments|billing)(\/|$)/;
+const OPERATOR_STATIONS = /^\/operator\/(stations|charge-points|faults)(\/|$)/;
+/** T210c "Bảng giá & khuyến mãi": Biểu giá (and a plan's page), Khuyến mãi, Admin's Giả lập giá. */
+const PRICING = /^\/(admin|operator)\/(tariffs|promotions|price-simulator)(\/|$)/;
 
-function PricingGroup({ base, onNavigate }: { base: string; onNavigate: () => void }) {
+function PricingGroup({
+  base,
+  simulator,
+  onNavigate,
+}: {
+  base: string;
+  simulator?: boolean;
+  onNavigate: () => void;
+}) {
   return (
     <NavGroup label="Bảng giá & khuyến mãi" icon="tag" match={PRICING}>
       <Item to={`${base}/tariffs`} icon="revenue" label="Biểu giá" onNavigate={onNavigate} />
       <Item to={`${base}/promotions`} icon="tag" label="Khuyến mãi" onNavigate={onNavigate} />
+      {simulator && (
+        <Item
+          to={`${base}/price-simulator`}
+          icon="revenue"
+          label="Giả lập giá"
+          onNavigate={onNavigate}
+        />
+      )}
     </NavGroup>
   );
 }
@@ -196,7 +235,12 @@ export function AppShell() {
             <Item to={`${home}/reservations`} icon="sessions" label="Đặt chỗ" onNavigate={close} />
             {!admin && (
               <>
-                <NavGroup label="Trạm & trụ" icon="station" match={OPERATOR_STATIONS}>
+                <NavGroup
+                  label="Trạm & trụ"
+                  icon="station"
+                  match={OPERATOR_STATIONS}
+                  badge={<CountBadge count={summary?.open_faults?.total} label="sự cố đang mở" />}
+                >
                   <Item to="/operator/stations" icon="site" label="Trạm sạc" onNavigate={close} />
                   <Item
                     to="/operator/charge-points"
@@ -204,14 +248,14 @@ export function AppShell() {
                     label="Trụ sạc"
                     onNavigate={close}
                   />
+                  <Item
+                    to="/operator/faults"
+                    icon="alert"
+                    label="Cảnh báo sự cố"
+                    onNavigate={close}
+                    badge={<CountBadge count={summary?.open_faults?.total} label="sự cố đang mở" />}
+                  />
                 </NavGroup>
-                <Item
-                  to="/operator/faults"
-                  icon="alert"
-                  label="Cảnh báo sự cố"
-                  onNavigate={close}
-                  badge={<CountBadge count={summary?.open_faults?.total} label="sự cố đang mở" />}
-                />
                 <Item
                   to="/operator/sessions"
                   icon="charging"
@@ -220,26 +264,14 @@ export function AppShell() {
                   badge={<CountBadge count={pendingSessions} label="phiên cần xử lý" />}
                 />
                 <PricingGroup base="/operator" onNavigate={close} />
+                <Item to="/operator/revenue" icon="revenue" label="Doanh thu" onNavigate={close} />
               </>
             )}
             {admin && (
               <>
-                <Item to="/admin/customers" icon="users" label="Khách hàng" onNavigate={close} />
-                <Item to="/admin/staff" icon="users" label="Tài khoản nhân sự" onNavigate={close} />
-                <Item
-                  to="/admin/network"
-                  icon="network"
-                  label="Giám sát mạng lưới"
-                  onNavigate={close}
-                />
                 <NavGroup label="Trạm & trụ" icon="station" match={ADMIN_STATIONS}>
                   <Item to="/admin/sites" icon="site" label="Trạm sạc" onNavigate={close} />
-                  <Item
-                    to="/admin/charge-points"
-                    icon="plug"
-                    label="Sổ đăng ký trụ"
-                    onNavigate={close}
-                  />
+                  <Item to="/admin/charge-points" icon="plug" label="Trụ sạc" onNavigate={close} />
                   <Item
                     to="/admin/charge-point-models"
                     icon="model"
@@ -248,37 +280,29 @@ export function AppShell() {
                   />
                 </NavGroup>
                 <Item to="/admin/sessions" icon="charging" label="Phiên sạc" onNavigate={close} />
-                <Item to="/admin/rfid-cards" icon="card" label="Thẻ RFID" onNavigate={close} />
-                <Item to="/admin/vehicle-models" icon="car" label="Mẫu xe" onNavigate={close} />
-                <Item
-                  to="/admin/billing"
-                  icon="receipt"
-                  label="Ngoại lệ thanh toán"
-                  onNavigate={close}
-                />
-                <PricingGroup base="/admin" onNavigate={close} />
-                <Item
-                  to="/admin/payments"
-                  icon="cash"
-                  label="Giao dịch thanh toán"
-                  onNavigate={close}
-                />
+                <NavGroup label="Khách hàng & thẻ" icon="users" match={ADMIN_CUSTOMERS}>
+                  <Item to="/admin/customers" icon="users" label="Khách hàng" onNavigate={close} />
+                  <Item to="/admin/rfid-cards" icon="card" label="Thẻ RFID" onNavigate={close} />
+                  <Item to="/admin/vehicle-models" icon="car" label="Mẫu xe" onNavigate={close} />
+                </NavGroup>
+                <PricingGroup base="/admin" simulator onNavigate={close} />
+                <NavGroup label="Tài chính" icon="cash" match={ADMIN_FINANCE}>
+                  <Item
+                    to="/admin/revenue"
+                    icon="revenue"
+                    label="Doanh thu & giao dịch"
+                    onNavigate={close}
+                  />
+                  <Item
+                    to="/admin/billing"
+                    icon="receipt"
+                    label="Ngoại lệ thanh toán"
+                    onNavigate={close}
+                  />
+                </NavGroup>
+                <Item to="/admin/staff" icon="users" label="Tài khoản nhân sự" onNavigate={close} />
               </>
             )}
-            {admin && (
-              <Item
-                to="/admin/price-simulator"
-                icon="revenue"
-                label="Giả lập giá"
-                onNavigate={close}
-              />
-            )}
-            <Item
-              to={admin ? '/admin/revenue' : '/operator/revenue'}
-              icon="revenue"
-              label={admin ? 'Giao dịch & doanh thu' : 'Doanh thu'}
-              onNavigate={close}
-            />
           </nav>
         </Shell.Section>
         <Shell.Section className="rail-foot">

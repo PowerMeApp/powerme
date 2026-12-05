@@ -152,9 +152,11 @@ describe('Giao dịch thanh toán (T233)', () => {
     await waitFor(() =>
       expect(lastSearch(seen, '/api/admin/v1/billing/top-ups')).toBe('?page=1&page_size=20'),
     );
-    expect(screen.getByRole('link', { name: 'Giao dịch thanh toán' })).toHaveAttribute(
+    // Old /admin/payments lands on the tabs of "Doanh thu & giao dịch" (nhóm "Tài chính").
+    expect(currentPath()).toBe('/admin/revenue');
+    expect(screen.getByRole('link', { name: 'Doanh thu & giao dịch' })).toHaveAttribute(
       'href',
-      '/admin/payments',
+      '/admin/revenue',
     );
   });
 

@@ -87,9 +87,12 @@ describe('Giám sát mạng lưới (màn 31)', () => {
     expect(seen.find((r) => r.path === '/api/admin/v1/network/charge-points')!.search).toBe(
       '?page=1&page_size=10',
     );
-    expect(screen.getByRole('link', { name: 'Giám sát mạng lưới' })).toHaveAttribute(
+    // Old /admin/network opens the "Giám sát" tab of Trụ sạc (nhóm "Trạm & trụ").
+    expect(currentPath()).toBe('/admin/charge-points');
+    expect(screen.getByRole('tab', { name: 'Giám sát' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('link', { name: 'Trụ sạc' })).toHaveAttribute(
       'href',
-      '/admin/network',
+      '/admin/charge-points',
     );
   });
 
