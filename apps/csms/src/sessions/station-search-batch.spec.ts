@@ -9,7 +9,7 @@ beforeEach(() => {
   jest.mocked(readTimeLeftBatch).mockReset().mockResolvedValue(new Map());
   jest.mocked(driverTariffPreviews).mockReset().mockResolvedValue(new Map());
 });
-it.each(['name', 'distance'] as const)(
+it.each(['name', 'distance', 'price'] as const)(
   'skips estimate I/O for ordinary %s while preserving nullable payload',
   async (sort) => {
     const query = jest

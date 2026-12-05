@@ -11,7 +11,12 @@ import type { TimeLeftEstimate } from './time-left.js';
 import type { WaitAtArrival } from './station-wait.js';
 import type { PoolClient } from 'pg';
 import { ChargingError } from './charging-error.js';
-import { type DriverTariffPreview, driverTariffPreviews } from './tariff-preview.js';
+import {
+  type DriverTariffPreview,
+  type TariffPreviewClock,
+  currentTariffPriceSql,
+  driverTariffPreviews,
+} from './tariff-preview.js';
 import { tariffScope } from './tariff-scope.js';
 import {
   CHARGER_MODEL_COLUMNS,
@@ -35,7 +40,8 @@ export interface StationSearchInput {
   longitude?: number;
   radiusKm?: number;
   availability?: 'all' | 'available' | 'in_use' | 'freeing_soon' | 'unavailable' | 'offline';
-  sort?: 'name' | 'distance' | 'smart';
+  sort?: 'name' | 'distance' | 'smart' | 'price';
+  chargingSpeed?: 'ultra_fast';
   socPercent?: number;
   targetSocPercent?: number;
   page?: number;
@@ -142,6 +148,7 @@ export async function searchStations(
     longitude,
     radiusKm,
     availability = 'all',
+    chargingSpeed,
     sort = input.socPercent !== undefined && latitude !== undefined
       ? 'smart'
       : latitude === undefined
@@ -166,7 +173,8 @@ export async function searchStations(
     !['all', 'available', 'in_use', 'freeing_soon', 'unavailable', 'offline'].includes(
       availability,
     ) ||
-    !['name', 'distance', 'smart'].includes(sort) ||
+    !['name', 'distance', 'smart', 'price'].includes(sort) ||
+    (chargingSpeed !== undefined && chargingSpeed !== 'ultra_fast') ||
     (targetSocPercent !== undefined &&
       (!Number.isFinite(targetSocPercent) ||
         targetSocPercent <= socPercent! ||
@@ -227,7 +235,11 @@ export async function searchStations(
   const radius = radiusKm ?? null;
   // Smart reads every matching candidate before ranking and slicing the requested page.
   const row = (
-    await c.query<{ items: (SearchStation & { max_tariff_vnd: string | null })[]; total: number }>(
+    await c.query<{
+      items: (SearchStation & { max_tariff_vnd: string | null })[];
+      total: number;
+      tariff_clock: TariffPreviewClock;
+    }>(
       `
     WITH base AS (
       SELECT st.id AS site_id,st.site_code,st.site_name,st.address,st.latitude,st.longitude,
@@ -251,6 +263,9 @@ export async function searchStations(
       JOIN vehicle_model_connector_types vmct ON ${matchingVehicleConnector('$1')}
       LEFT JOIN charge_point_models pm ON pm.id=cp.model_id
       WHERE ${visibleChargePoint}
+        -- A CP total alone cannot establish the capacity of an unrated physical gun.
+        AND (NOT $15::boolean OR (c.connector_type<>'type2' AND c.max_power_kw>=150
+          AND (cp.rated_power_kw IS NULL OR cp.rated_power_kw>=150)))
         -- WF-04/AD-7: an open FaultEvent hides its connector; a whole-charge-point one (connector_id
         -- NULL, e.g. Offline) hides all of them. Driver-report events hide too (STM-6 Fig 14, AD-7).
         AND (NOT (${operativeConnector}) OR NOT EXISTS(SELECT 1 FROM fault_events f WHERE f.charge_point_id=cp.id
@@ -278,7 +293,9 @@ export async function searchStations(
           'is_online',is_online,'online_changed_at',online_changed_at,'lifecycle',lifecycle,
           'available_now',available_now,'charger_model',${CHARGER_MODEL_JSON})
           ORDER BY charge_point_id,connector_no) AS connectors
-      FROM classified GROUP BY site_id,site_code,site_name,address,latitude,longitude,operator_id,operator_name
+      FROM classified
+      WHERE (NOT $15::boolean OR $5='all' OR driver_status=$5)
+      GROUP BY site_id,site_code,site_name,address,latitude,longitude,operator_id,operator_name
       HAVING bool_or(strpos(powerme_search_text(concat_ws(' ',site_code,site_name,address,display_code)),$2)>0)
         AND ($5='all' OR bool_or(driver_status=$5))
     ), matched AS (
@@ -295,19 +312,28 @@ export async function searchStations(
             WHERE c->>'driver_status' IN ('available','freeing_soon','in_use')
             AND coalesce((c->>'max_power_kw')::numeric,(c->>'rated_power_kw')::numeric)>0) DESC,
           distance_m,site_id LIMIT $13)
+    ), priced AS (
+      SELECT selected.*,${sort === 'price' ? currentTariffPriceSql('selected.site_id', 'selected.operator_id') : 'NULL::numeric'} AS current_price
+      FROM selected
     ), page AS (
-      SELECT * FROM selected ORDER BY
+      SELECT * FROM priced ORDER BY
+        CASE WHEN $9='price' THEN current_price END ASC NULLS LAST,
+        CASE WHEN $9='price' THEN site_id END ASC,
         CASE WHEN $9='distance' THEN distance_m END ASC NULLS LAST,
         CASE WHEN $14 THEN site_id END,
         powerme_search_text(site_name) COLLATE "C",site_id LIMIT $10 OFFSET $11
     )
     SELECT (SELECT count(*)::integer FROM selected) AS total,
+      jsonb_build_object('today',to_char(now() AT TIME ZONE 'Asia/Ho_Chi_Minh','YYYY-MM-DD'),
+        'now_time',to_char(now() AT TIME ZONE 'Asia/Ho_Chi_Minh','HH24:MI:SS')) AS tariff_clock,
       coalesce((SELECT jsonb_agg(jsonb_build_object('site_id',site_id::text,'site_code',site_code,
         'site_name',site_name,'address',address,'operator_id',operator_id::text,'operator_name',operator_name,
         'latitude',latitude::text,'longitude',longitude::text,
         'distance_m',distance_m,'connectors',connectors,
         'max_tariff_vnd',(SELECT max(t.price_per_kwh_vnd)::text FROM tariff_periods t
           WHERE t.operator_id=page.operator_id AND ${tariffScope('page.site_id')})) ORDER BY
+          CASE WHEN $9='price' THEN current_price END ASC NULLS LAST,
+          CASE WHEN $9='price' THEN site_id END ASC,
           CASE WHEN $9='distance' THEN distance_m END ASC NULLS LAST,
         CASE WHEN $14 THEN site_id END,
           powerme_search_text(site_name) COLLATE "C",site_id) FROM page),'[]'::jsonb) AS items
@@ -332,6 +358,7 @@ export async function searchStations(
         false,
         settings.fallback_limit,
         smart || roadNearest,
+        chargingSpeed === 'ultra_fast',
       ],
     )
   ).rows[0]!;
@@ -339,6 +366,7 @@ export async function searchStations(
   const tariffs = await driverTariffPreviews(
     c,
     row.items.map((s) => s.site_id),
+    row.tariff_clock,
   );
   const timeLeft =
     smart || availability === 'freeing_soon'

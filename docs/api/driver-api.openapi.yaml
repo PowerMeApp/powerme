@@ -59,7 +59,7 @@ paths:
         $ref: '#/components/requestBodies/ReservationRequest'
       responses:
         '200':
-          description: 'eta_seconds, buffer_minutes, hold_minutes và eligible; chưa giữ tiền hoặc súng.'
+          description: 'ETA, cửa sổ giữ chỗ và chính sách phí; eligible chỉ theo ETA, chưa đảm bảo đủ credit, chưa giữ tiền hoặc súng.'
           content:
             application/json:
               schema:
@@ -1277,6 +1277,14 @@ paths:
         Súng tạm ngừng vẫn hiện trong tìm kiếm thông thường với `suspended=true` và `available_now=false`.
         `driver_status` theo BR-P38; `status_quality` theo BR-P39 (quá 2 chu kỳ heartbeat là
         `stale`, mặc định 600 s; quá ngưỡng offline 900 s là `offline`).
+        sort=price xếp toàn bộ trạm đã lọc theo tariff.current.price_per_kwh_vnd (VND/kWh) tăng dần
+        trước khi cắt trang; dùng giờ server ICT, lịch mới nhất còn hiệu lực và scope giá riêng trạm.
+        Thiếu khung giá hiện tại xếp cuối; đồng giá theo site_id dạng số. Không gọi thêm Vietmap.
+        charging_speed=ultra_fast chỉ giữ súng DC tương thích có max_power_kw đã biết >=150 kW;
+        nếu biết rated_power_kw của trụ thì cả hai phải >=150. Không suy công suất súng từ tổng trụ.
+        Loại AC/type2; đây là khả năng phần cứng, không phải công suất tức thời hay giới hạn nhận của xe.
+        Với bộ lọc này, availability khớp trên cùng súng trước khi gom trạm; connectors chỉ gồm súng
+        đạt cả hai bộ lọc. Không truyền charging_speed thì giữ mọi loại tương thích như cũ.
         Khi truyền sort=smart và location_consent=true, CSMS dùng Vietmap Route v4
         cho tối đa 6 ứng viên operational/fresh; không cần có charging duration.
         SoC 0..100 inclusive; no default target. Optional target_soc_percent requires current SoC < target <=100, no default; ignored when current SoC is absent for legacy APK compatibility.
@@ -1322,6 +1330,10 @@ paths:
             type: string
             enum: [all, available, in_use, freeing_soon, unavailable, offline]
             default: all
+        - name: charging_speed
+          in: query
+          description: Súng DC tương thích với công suất phần cứng đã biết tối thiểu 150 kW; bỏ tham số cho Tất cả. Không nhận all. availability áp dụng cùng súng; không đảm bảo công suất sạc tức thời.
+          schema: { type: string, enum: [ultra_fast] }
         - name: retry_routes
           in: query
           description: Explicit retry with sort=smart only. Reuses unexpired routes and shared in-flight work; batch deadline 6 seconds instead of initial 4 seconds. Does not bypass quota or provider timeout.
@@ -1329,7 +1341,7 @@ paths:
         - name: sort
           in: query
           description: Mặc định smart khi có SoC và toạ độ; nếu không thì distance khi có toạ độ, name khi không
-          schema: { type: string, enum: [name, distance, smart] }
+          schema: { type: string, enum: [name, distance, smart, price] }
         - name: location_consent
           in: query
           description: Cho phép gửi điểm đi tới Vietmap cho sort=smart tường minh và tọa độ hợp lệ; SoC tùy chọn cho road_nearest.
@@ -4864,7 +4876,33 @@ components:
         - buffer_minutes
         - hold_minutes
         - eligible
+        - held_vnd
+        - late_cancel_fee_vnd
+        - no_show_fee_vnd
+        - free_cancel_grace_seconds
+        - late_cancel_window_seconds
+        - policy_version
+      description: Preview only; eligible is ETA eligibility, not credit admission. No funds or connector are held.
       properties:
+        held_vnd:
+          type: integer
+          enum: [20000]
+          description: Planned hold if creation passes admission; not funds already held.
+        late_cancel_fee_vnd:
+          type: integer
+          enum: [10000]
+        no_show_fee_vnd:
+          type: integer
+          enum: [20000]
+        free_cancel_grace_seconds:
+          type: integer
+          enum: [60]
+        late_cancel_window_seconds:
+          type: integer
+          enum: [300]
+        policy_version:
+          type: string
+          enum: [eta-tariff-v1]
         eta_seconds:
           type: number
           minimum: 0

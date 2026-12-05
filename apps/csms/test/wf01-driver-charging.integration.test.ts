@@ -456,8 +456,16 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
       expect(await q('SELECT id FROM reservations')).toHaveLength(0);
       seconds = 480;
       expect(await (await sendBooking('/preview')).json()).toMatchObject({
+        eta_seconds: 480,
+        buffer_minutes: 3,
         hold_minutes: 11,
         eligible: true,
+        held_vnd: 20000,
+        late_cancel_fee_vnd: 10000,
+        no_show_fee_vnd: 20000,
+        free_cancel_grace_seconds: 60,
+        late_cancel_window_seconds: 300,
+        policy_version: 'eta-tariff-v1',
       });
       const result = await fetch(base, {
         method: 'POST',
