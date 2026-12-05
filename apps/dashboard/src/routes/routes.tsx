@@ -39,6 +39,7 @@ import { RevenuePage } from '../pages/operator/RevenuePage';
 import { AssignedStationRedirect, StationPage } from '../pages/operator/StationPage';
 import { RequireRole } from './RequireRole';
 // T223 Phiên sạc (list + detail page, Operator and Admin)
+import { FaultDetailPage } from '../features/alerts/FaultDetailPage';
 import { SessionDetailPage } from '../features/sessions/SessionDetailPage';
 import { SessionQueueRedirect, SessionsPage } from '../pages/operator/SessionsPage';
 
@@ -87,6 +88,7 @@ export const routes: RouteObject[] = [
       { path: 'charge-points/onboard', element: <OnboardingPage /> }, // 19
       { path: 'charge-points/:id', element: <ChargePointDetailPage /> }, // 20
       { path: 'faults', element: <FaultAlertsPage /> }, // 21
+      { path: 'faults/:id', element: <FaultDetailPage scope="operator" /> }, // 21, chi tiết sự cố
       // T223: "Phiên sạc" — one table with the sessions to decide (was screen 23) + session page.
       { path: 'sessions', element: <SessionsPage /> },
       { path: 'sessions/:id', element: <SessionDetailPage scope="operator" /> },
@@ -122,6 +124,7 @@ export const routes: RouteObject[] = [
       { path: 'charge-points', element: <AdminChargePointsPage /> }, // 29 + 31 (tabs)
       // T226: the charge point page in Admin mode (any site).
       { path: 'charge-points/:id', element: <ChargePointDetailPage scope="admin" /> },
+      { path: 'faults/:id', element: <FaultDetailPage scope="admin" /> }, // chi tiết sự cố, chỉ đọc
       { path: 'sites', element: <AdminSitesPage /> }, // QA-25 Trạm sạc (nhóm "Trạm & trụ")
       { path: 'sites/new', element: <AdminSiteCreatePage /> }, // Tạo trạm, trang riêng
       { path: 'sites/:id', element: <AdminSitePage /> }, // T173 trang một trạm

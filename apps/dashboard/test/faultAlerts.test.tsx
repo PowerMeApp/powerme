@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import type { OperatorFault, WaitingFaultReport } from '@powerme/shared';
 import { kindLabel } from '../src/features/alerts/FaultRow';
 import { WAITING_HINT } from '../src/features/alerts/WaitingReports';
-import { fakeCsms, renderApp, session, STAFF } from './render';
+import { ADMIN, fakeCsms, renderApp, session, STAFF } from './render';
 
 const base: OperatorFault = {
   id: '7',
@@ -50,6 +50,63 @@ const report: OperatorFault = {
   allowed_actions: ['acknowledge'],
 };
 const LIST = 'GET /api/operator/v1/faults';
+const DETAIL = 'GET /api/operator/v1/faults/7';
+const detail = {
+  ...base,
+  source: 'ocpp',
+  site_id: '3',
+  connector_id: '12',
+  session: {
+    id: '501',
+    started_at: '2026-11-13T01:30:00Z',
+    stopped_at: '2026-11-13T02:00:01Z',
+    stop_reason: 'Other',
+  },
+  acknowledged_by: 'Staff Demo',
+  status_event: {
+    status: 'Faulted',
+    error_code: 'GroundFailure',
+    vendor_error_code: 'E-104',
+    info: 'Ro dien vo trụ',
+    cp_timestamp: '2026-11-13T01:59:58Z',
+    received_at: '2026-11-13T02:00:00Z',
+  },
+  reports: [
+    {
+      report_no: 31,
+      driver_id: null,
+      connector_no: 1,
+      description: 'Cắm súng vào thì trụ kêu bíp và tắt màn hình.\nThử 2 lần vẫn vậy.',
+      reported_at: '2026-11-13T02:03:00Z',
+      cleared_at: null,
+    },
+    {
+      report_no: 32,
+      driver_id: null,
+      connector_no: 1,
+      description: 'Súng 1 không sạc được',
+      reported_at: '2026-11-13T02:05:00Z',
+      cleared_at: null,
+    },
+  ],
+  resets: [
+    {
+      command_id: '55',
+      type: 'Soft',
+      status: 'accepted',
+      requested_at: '2026-11-13T02:06:00Z',
+      sent_at: '2026-11-13T02:06:00Z',
+      responded_at: '2026-11-13T02:06:01Z',
+      requested_by: 'Staff Demo',
+      error: 'Trụ vẫn báo lỗi sau khởi động lại',
+    },
+  ],
+  timeline: [
+    { at: '2026-11-13T02:00:00Z', event: 'raised' },
+    { at: '2026-11-13T02:01:00Z', event: 'acknowledged' },
+    { at: '2026-11-13T02:06:00Z', event: 'reset' },
+  ],
+};
 const WAITING = 'GET /api/operator/v1/fault-reports';
 const waiting = (...items: WaitingFaultReport[]) => ({
   status: 200,
@@ -305,7 +362,7 @@ describe('Cảnh báo sự cố (màn 21)', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('a resetting fault shows the countdown and no buttons', async () => {
+  it('a resetting fault shows the countdown and no action buttons', async () => {
     const deadline = new Date(Date.now() + 90_000).toISOString();
     fakeCsms({
       [LIST]: list({
@@ -396,5 +453,196 @@ describe('Cảnh báo sự cố (màn 21)', () => {
     await user.click(await screen.findByRole('button', { name: /Báo cáo chờ xác minh/ }));
     expect(await screen.findByText('Không có báo cáo nào đang chờ.')).toBeVisible();
     expect(screen.queryByRole('status', { name: /báo cáo chờ xác minh/ })).toBeNull();
+  });
+
+  it('the event number is a link to the fault detail page', async () => {
+    fakeCsms({ [LIST]: list(base) });
+    open();
+    const link = within(await alert(1007)).getByRole('link', { name: '#1007' });
+    expect(link).toHaveAttribute('href', '/operator/faults/7');
+  });
+
+  it('detail page: tabs like the other detail pages, with counts; each tab shows its part and links', async () => {
+    const seen = fakeCsms({ [DETAIL]: { status: 200, body: detail } });
+    const { user } = renderApp('/operator/faults/7', session(STAFF));
+    expect(await screen.findByRole('heading', { name: 'Sự cố #1007', level: 1 })).toBeVisible();
+    const tabs = within(screen.getByRole('tablist', { name: 'Thông tin sự cố' }));
+    expect(tabs.getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'Tổng quan',
+      'Trụ sạc báo',
+      'Phiên sạc bị ảnh hưởng',
+      'Báo cáo của tài xế2',
+      'Khởi động lại1',
+      'Diễn biến',
+    ]);
+    const open = async (name: RegExp) => {
+      await user.click(tabs.getByRole('tab', { name }));
+      return within(screen.getByRole('tabpanel'));
+    };
+    const href = (name: string | RegExp) => screen.getByRole('link', { name }).getAttribute('href');
+
+    // Tổng quan (default): where it is, as links; who acknowledged it.
+    expect(screen.getByText('Trụ sạc tự báo')).toBeInTheDocument();
+    expect(screen.getByText(/Staff Demo/, { selector: 'dd' })).toBeInTheDocument();
+    expect(href('RH24D1-00001')).toBe('/operator/charge-points/1');
+    expect(href('Súng A')).toBe('/operator/charge-points/1?gun=12');
+    expect(href('Tram sac demo Quan 1')).toBe('/operator/stations/3');
+    expect(href('Xem tab Sự cố của trụ sạc')).toBe('/operator/charge-points/1?tab=faults');
+    expect(screen.queryByText('E-104')).toBeNull(); // other tabs are not mounted
+
+    let panel = await open(/^Trụ sạc báo/);
+    expect(panel.getByText('E-104')).toBeInTheDocument();
+    expect(panel.getByText('Ro dien vo trụ')).toBeInTheDocument();
+
+    panel = await open(/^Phiên sạc bị ảnh hưởng/);
+    expect(panel.getByRole('link', { name: '#501' })).toHaveAttribute(
+      'href',
+      '/operator/sessions/501',
+    );
+
+    // Every driver report in full, multi-line text kept; no driver link for an Operator.
+    panel = await open(/^Báo cáo của tài xế/);
+    expect(panel.getByText(/Thử 2 lần vẫn vậy/)).toBeInTheDocument();
+    expect(panel.getByText('Súng 1 không sạc được')).toBeInTheDocument();
+    expect(panel.queryByRole('link', { name: 'Xem tài xế' })).toBeNull();
+
+    // Reset result with the CSMS note.
+    panel = await open(/^Khởi động lại/);
+    expect(panel.getByText('Trụ đã nhận')).toBeInTheDocument();
+    expect(panel.getByText('Trụ vẫn báo lỗi sau khởi động lại')).toBeInTheDocument();
+    expect(panel.getByRole('link', { name: 'Mọi lệnh đã gửi tới trụ sạc' })).toHaveAttribute(
+      'href',
+      '/operator/charge-points/1?tab=commands',
+    );
+
+    panel = await open(/^Diễn biến/);
+    expect(panel.getByText(/Gửi lệnh khởi động lại/)).toBeInTheDocument();
+
+    expect(
+      within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', {
+        name: 'Cảnh báo sự cố',
+      }),
+    ).toHaveAttribute('href', '/operator/faults');
+    // Operator actions from allowed_actions, in the header (stay on every tab).
+    expect(screen.getByRole('button', { name: 'Khởi động lại' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Đóng' })).toBeVisible();
+    expect(seen.some((r) => r.path === '/api/operator/v1/faults/7')).toBe(true);
+  });
+
+  it('detail page opens the tab named in ?tab= (a link or a reload keeps it)', async () => {
+    fakeCsms({ [DETAIL]: { status: 200, body: detail } });
+    renderApp('/operator/faults/7?tab=resets', session(STAFF));
+    expect(await screen.findByText('Trụ vẫn báo lỗi sau khởi động lại')).toBeVisible();
+    expect(screen.getByRole('tab', { name: /^Khởi động lại/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+
+  it('detail page acknowledges from the header and shows the result under it', async () => {
+    const seen = fakeCsms({
+      [DETAIL]: {
+        status: 200,
+        body: {
+          ...detail,
+          status: 'raised',
+          acknowledged_at: null,
+          allowed_actions: ['acknowledge'],
+        },
+      },
+      'POST /api/operator/v1/faults/7/acknowledge': {
+        status: 200,
+        body: { id: '7', status: 'acknowledged' },
+      },
+    });
+    const { user } = renderApp('/operator/faults/7', session(STAFF));
+    await user.click(await screen.findByRole('button', { name: 'Xác nhận' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'Xác nhận' }));
+    expect(await screen.findByText('Đã xác nhận sự cố #1007')).toBeVisible();
+    expect(seen.some((r) => r.method === 'POST' && r.path.endsWith('/faults/7/acknowledge'))).toBe(
+      true,
+    );
+  });
+
+  it('detail page of an offline fault says the charge point sent no error code', async () => {
+    fakeCsms({
+      'GET /api/operator/v1/faults/8': {
+        status: 200,
+        body: {
+          ...offline,
+          source: 'ocpp',
+          site_id: '3',
+          connector_id: null,
+          session: null,
+          acknowledged_by: null,
+          status_event: null,
+          reports: [],
+          resets: [],
+          timeline: [{ at: '2026-11-13T02:00:00Z', event: 'raised' }],
+        },
+      },
+    });
+    const { user } = renderApp('/operator/faults/8', session(STAFF));
+    expect(await screen.findByText('Toàn trụ sạc')).toBeVisible();
+    // No count badge on empty tabs.
+    expect(screen.getByRole('tab', { name: 'Báo cáo của tài xế' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Khởi động lại' })).toBeInTheDocument();
+    const show = async (tab: string, text: string | RegExp) => {
+      await user.click(screen.getByRole('tab', { name: tab }));
+      expect(within(screen.getByRole('tabpanel')).getByText(text)).toBeVisible();
+    };
+    await show('Trụ sạc báo', 'Trụ sạc mất kết nối nên không gửi mã lỗi.');
+    await show('Phiên sạc bị ảnh hưởng', /Không có phiên sạc nào đang chạy/);
+    await show('Báo cáo của tài xế', 'Không có báo cáo của tài xế.');
+    await show('Khởi động lại', 'Chưa gửi lệnh khởi động lại.');
+  });
+
+  it('detail page of another site: not found in your stations', async () => {
+    fakeCsms({ [DETAIL]: { status: 404, body: { code: 'fault_not_found' } } });
+    renderApp('/operator/faults/7', session(STAFF));
+    expect(
+      await screen.findByText('Không tìm thấy sự cố này trong phạm vi trạm của bạn.'),
+    ).toBeVisible();
+  });
+
+  it('Admin detail page is read-only, links stay in the Admin area, driver link shown', async () => {
+    fakeCsms({
+      'GET /api/admin/v1/faults/7': {
+        status: 200,
+        body: {
+          ...detail,
+          allowed_actions: [],
+          reports: detail.reports.map((r) => ({ ...r, driver_id: '44' })),
+        },
+      },
+    });
+    const { user } = renderApp('/admin/faults/7', session(ADMIN));
+    expect(await screen.findByRole('heading', { name: 'Sự cố #1007', level: 1 })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Khởi động lại|Đóng|Xác nhận/ })).toBeNull();
+    const overview = within(screen.getByRole('tabpanel'));
+    const href = (name: string) => screen.getByRole('link', { name }).getAttribute('href');
+    expect(overview.getByRole('link', { name: 'RH24D1-00001' })).toHaveAttribute(
+      'href',
+      '/admin/charge-points/1',
+    );
+    // The Admin has no fault list: the trail goes through the charge point's Sự cố tab.
+    const crumbs = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
+    expect(crumbs.getByRole('link', { name: 'Trụ sạc' })).toHaveAttribute(
+      'href',
+      '/admin/charge-points',
+    );
+    expect(crumbs.getByRole('link', { name: 'RH24D1-00001' })).toHaveAttribute(
+      'href',
+      '/admin/charge-points/1?tab=faults',
+    );
+    expect(href('Tram sac demo Quan 1')).toBe('/admin/sites/3');
+    await user.click(screen.getByRole('tab', { name: /^Phiên sạc bị ảnh hưởng/ }));
+    expect(href('#501')).toBe('/admin/sessions/501');
+    await user.click(screen.getByRole('tab', { name: /^Báo cáo của tài xế/ }));
+    expect(screen.getAllByRole('link', { name: 'Xem tài xế' })[0]).toHaveAttribute(
+      'href',
+      '/admin/customers/44',
+    );
   });
 });

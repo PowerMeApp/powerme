@@ -158,3 +158,55 @@ export interface WaitingFaultReportList {
   page: number;
   page_size: number;
 }
+
+/**
+ * GET /api/{operator|admin}/v1/faults/{id} — screen 21 fault detail page. The list row plus what is
+ * known about the fault: the StatusNotification that raised it, every driver report, who took it,
+ * the Reset commands sent since it was raised, the session it interrupted and a timeline. Another
+ * site's fault is 404 for an Operator; an Admin reads every fault with no `allowed_actions`.
+ */
+export interface OperatorFaultDetail extends OperatorFault {
+  source: 'ocpp' | 'driver_report' | 'operator';
+  /** Station of the charge point, for the station link; null before it is placed on a site. */
+  site_id: string | null;
+  /** For the connector drawer link (`?gun=`); null for a whole-charge-point fault. */
+  connector_id: string | null;
+  /** The session charging on that connector when the fault was raised (inferred, no FK). */
+  session: {
+    id: string;
+    started_at: string;
+    stopped_at: string | null;
+    stop_reason: string | null;
+  } | null;
+  acknowledged_by: string | null;
+  /** null for offline and driver-report faults (no StatusNotification raised them). */
+  status_event: {
+    status: string;
+    error_code: string;
+    vendor_error_code: string | null;
+    info: string | null;
+    cp_timestamp: string | null;
+    received_at: string;
+  } | null;
+  reports: {
+    report_no: number;
+    /** Admin only (customer page link); null for an Operator. */
+    driver_id: string | null;
+    connector_no: number | null;
+    description: string;
+    reported_at: string;
+    cleared_at: string | null;
+  }[];
+  resets: {
+    command_id: string;
+    type: ResetType;
+    status: string;
+    requested_at: string;
+    sent_at: string | null;
+    responded_at: string | null;
+    requested_by: string | null;
+    /** Why it failed or timed out, or a note such as "still faulted after the reboot". */
+    error: string | null;
+  }[];
+  timeline: { at: string; event: 'raised' | 'acknowledged' | 'reset' | 'resolved' }[];
+}

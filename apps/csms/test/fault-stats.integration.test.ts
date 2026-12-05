@@ -226,6 +226,43 @@ describeDb('Fault statistics routes (home page charts; BR-P16)', () => {
     });
   });
 
+  describe('GET /api/admin/v1/faults/{id} (fault detail page, read-only)', () => {
+    it('any Operator, no allowed_actions; staff A sees its site only; driver id for the Admin', async () => {
+      const b1 = (
+        await call(`/admin/v1/faults?status=all&charge_point_id=${ids['cpB1']}`, tokens['admin'])
+      ).body.items[0];
+      const r = await call(`/admin/v1/faults/${b1.id}`, tokens['admin']);
+      expect(r.status).toBe(200);
+      expect(r.body).toMatchObject({
+        id: b1.id,
+        charge_point_id: ids['cpB1'],
+        error_code: 'GroundFailure',
+        allowed_actions: [],
+        session: null,
+      });
+      expect(r.body.site_id).toEqual(expect.any(String));
+      // The Operator route keeps its scope: another Operator's fault is 404 for staff A.
+      expect((await call(`/operator/v1/faults/${b1.id}`, tokens['staffa'])).status).toBe(404);
+      expect((await call(`/admin/v1/faults/${b1.id}`, tokens['staffa'])).status).toBe(403);
+      expect((await call('/admin/v1/faults/999999', tokens['admin'])).status).toBe(404);
+      // A driver report shows the driver id to the Admin only.
+      const a3 = (
+        await call(`/admin/v1/faults?status=all&charge_point_id=${ids['cpA3']}`, tokens['admin'])
+      ).body.items[0];
+      const [driver] = (
+        await db.$client.query<{ id: string }>('SELECT user_id::text AS id FROM drivers LIMIT 1')
+      ).rows;
+      expect(driver).toBeDefined();
+      await db.$client.query(
+        `INSERT INTO fault_reports(driver_id,connector_id,description,reported_at,fault_event_id)
+         SELECT $1,c.id,'Sung khong sac',now(),$2 FROM connectors c WHERE c.charge_point_id=$3 LIMIT 1`,
+        [driver!.id, a3.id, ids['cpA3']],
+      );
+      const ra = await call(`/admin/v1/faults/${a3.id}`, tokens['admin']);
+      expect(ra.body.reports[0].driver_id).toBe(driver!.id);
+    });
+  });
+
   // T226: the registry links every charge point to its page, including one registered with no site.
   describe('Admin detail of a charge point with no site (T226)', () => {
     let id = '';

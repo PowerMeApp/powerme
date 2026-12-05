@@ -21,7 +21,7 @@ import {
   type RevenueScope,
 } from '../../core/api/api';
 import { NO_RANGE, when, type DayRange } from '../../core/format/time';
-import { kindLabel } from '../alerts/FaultRow';
+import { FAULT_SEVERITY, faultPath, kindLabel } from '../alerts/faultFormat';
 import { pricingError } from '../pricing/format';
 import { SessionList } from '../sessions/SessionList';
 import { ScheduleTable } from '../pricing/ScheduleTable';
@@ -47,7 +47,6 @@ const FAULT_STATUS: readonly (readonly [FaultListStatus, string])[] = [
   ['resolved', 'Đã xử lý'],
 ];
 const STATUS_LABEL = Object.fromEntries(FAULT_STATUS) as Record<string, string>;
-const SEVERITY = { critical: 'Nghiêm trọng', major: 'Nặng', minor: 'Nhẹ', none: '—' } as const;
 
 export function SiteFaultsTab({
   scope,
@@ -127,6 +126,7 @@ export function SiteFaultsTab({
         >
           <Table.Thead>
             <Table.Tr>
+              <Table.Th scope="col">#</Table.Th>
               <Table.Th scope="col">Thời điểm</Table.Th>
               <Table.Th scope="col">Trụ sạc</Table.Th>
               <Table.Th scope="col">Sự cố</Table.Th>
@@ -138,6 +138,11 @@ export function SiteFaultsTab({
           <Table.Tbody>
             {data.items.map((f) => (
               <Table.Tr key={f.id} aria-label={`Sự cố ${f.event_no}`}>
+                <Table.Td className="num">
+                  <Link className="cell-title" to={faultPath(scope, f.id)}>
+                    #{f.event_no}
+                  </Link>
+                </Table.Td>
                 <Table.Td className="nowrap">{when(f.raised_at)}</Table.Td>
                 <Table.Td>
                   <Link className="cell-title" to={chargePointHref(f.charge_point_id)}>
@@ -147,7 +152,7 @@ export function SiteFaultsTab({
                 <Table.Td>{kindLabel(f)}</Table.Td>
                 <Table.Td>
                   <StatusBadge tone={SEVERITY_TONE[f.severity]} size="sm">
-                    {SEVERITY[f.severity]}
+                    {FAULT_SEVERITY[f.severity]}
                   </StatusBadge>
                 </Table.Td>
                 <Table.Td>

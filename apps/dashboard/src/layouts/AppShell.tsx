@@ -115,7 +115,7 @@ function NavGroup({
   );
 }
 
-const ADMIN_STATIONS = /^\/admin\/(sites|charge-points|charge-point-models|network)(\/|$)/;
+const ADMIN_STATIONS = /^\/admin\/(sites|charge-points|charge-point-models|network|faults)(\/|$)/;
 const ADMIN_CUSTOMERS = /^\/admin\/(customers|rfid-cards|vehicle-models)(\/|$)/;
 const ADMIN_FINANCE = /^\/admin\/(revenue|payments|billing)(\/|$)/;
 const OPERATOR_STATIONS = /^\/operator\/(stations|charge-points|faults)(\/|$)/;

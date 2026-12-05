@@ -37,6 +37,7 @@ import ocpp from 'ocpp-rpc';
 import {
   OCPP_STATUSES,
   ERROR_CODES,
+  CLEARS_ON_RESET,
   CARDS,
   BATTERY_KWH,
   EV_INFO_MESSAGE,
@@ -186,6 +187,8 @@ export function createStation(options = {}) {
     readerGeneration: 0,
     readerPending: false,
     fault: null,
+    /** WF-04 1/E: lỗi hiện tại hết sau lệnh Reset từ CSMS (xem CLEARS_ON_RESET). */
+    faultClearsOnReset: false,
     inoperative: false,
     pendingAvail: null, // 'Inoperative' | 'Operative' chờ hết phiên
     vehicleSoc: null,
@@ -225,6 +228,8 @@ export function createStation(options = {}) {
   let hbTimer = null;
   let flushing = false;
   let rebooting = false;
+  // Lần Boot ngay sau Reset từ CSMS: súng báo Unavailable trước trạng thái thật (WF-04 1/E).
+  let resetBoot = false;
   let stopped = false;
   const queue = []; // { action, payload, tx }
   const callNames = new Map();
@@ -515,6 +520,10 @@ export function createStation(options = {}) {
       errorCode: 'NoError',
       timestamp: simIso(),
     });
+    if (resetBoot) {
+      resetBoot = false;
+      for (const c of conns.values()) await setStatus(c, 'Unavailable', 'NoError');
+    }
     for (const c of conns.values())
       await setStatus(c, c.tx ? 'Charging' : idleStatus(c), c.fault ?? 'NoError');
     scheduleHeartbeat();
@@ -523,6 +532,8 @@ export function createStation(options = {}) {
 
   function scheduleHeartbeat() {
     clearInterval(hbTimer);
+    // close() trong lúc Boot còn chạy dở: không đặt lại hẹn giờ (giữ tiến trình sống mãi).
+    if (stopped) return;
     hbTimer = setInterval(
       () => {
         if (net.state === 'online') emit('Heartbeat', {}, { buffer: false }).catch(() => {});
@@ -871,6 +882,19 @@ export function createStation(options = {}) {
       changed();
       if (old) await old.close({ force: true }).catch(() => {});
       await sleep(opt.rebootMs);
+      // WF-04 1/E: Reset từ CSMS chữa được lỗi tạm thời; lỗi phần cứng còn nguyên sau khởi động lại.
+      const byCsms = a.reason === 'HardReset' || a.reason === 'SoftReset';
+      if (byCsms)
+        for (const c of conns.values())
+          if (c.fault && c.faultClearsOnReset) {
+            tl(
+              'info',
+              `Súng ${String.fromCharCode(64 + c.id)}: lỗi ${c.fault} hết sau khởi động lại`,
+            );
+            c.fault = null;
+            c.faultClearsOnReset = false;
+          }
+      resetBoot = byCsms;
       rebooting = false;
       net.downUntil = 0;
       await connectOnce({ boot: true }).catch((e) => {
@@ -929,6 +953,7 @@ export function createStation(options = {}) {
       label: String.fromCharCode(64 + c.id),
       status: c.status,
       errorCode: c.errorCode,
+      faultClearsOnReset: !!c.fault && c.faultClearsOnReset,
       plugged: c.plugged,
       soc: socOut(c),
       voltage: Math.round(c.last.v),
@@ -997,6 +1022,7 @@ export function createStation(options = {}) {
       timeline: timeline.slice(-14),
       statuses: OCPP_STATUSES,
       errorCodes: ERROR_CODES,
+      clearsOnReset: [...CLEARS_ON_RESET],
       cards: CARDS,
     };
   }

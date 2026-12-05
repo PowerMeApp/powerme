@@ -65,6 +65,7 @@ export async function findOpenForUpdate(
       raisedAt: faultEvents.raisedAt,
       source: faultEvents.source,
       errorCode: faultEvents.errorCode,
+      resetCommandId: faultEvents.resetCommandId,
     })
     .from(faultEvents)
     .where(
@@ -200,4 +201,29 @@ export async function lockFault(tx: DbExecutor, faultId: number) {
     .for('update', { of: faultEvents });
   if (!row) throw new FaultNotFoundError(faultId);
   return row;
+}
+
+/**
+ * WF-04 2/G (STM-6 t6 sớm): trụ đã nhận lệnh Reset (`accepted`), rồi khởi động lại (BootNotification
+ * nhận SAU lúc trụ trả lời Reset) mà vẫn báo Faulted lúc `receivedAt`. Lệnh Reset đã chạy xong mà
+ * không chữa được lỗi, không cần chờ hết `FAULT_RESET_TIMEOUT_S`. Faulted còn trên kết nối cũ (trước
+ * Boot) không tính: trụ chưa khởi động lại. Đọc `ocpp_message_log` (mọi frame ghi trước khi xử lý,
+ * ADR-0005), nên không cần cột mới.
+ */
+export async function stillFaultedAfterResetBoot(
+  tx: DbExecutor,
+  chargePointId: number,
+  resetCommandId: number,
+  receivedAt: Date,
+): Promise<boolean> {
+  const { rows } = await tx.execute<{ hit: boolean }>(sql`
+    SELECT EXISTS (
+      SELECT 1 FROM remote_commands rc
+        JOIN ocpp_message_log m ON m.charge_point_id = rc.charge_point_id
+       WHERE rc.id = ${resetCommandId} AND rc.charge_point_id = ${chargePointId}
+         AND rc.status = 'accepted' AND rc.responded_at IS NOT NULL
+         AND m.direction = 'in' AND m.action = 'BootNotification'
+         AND m.received_at > rc.responded_at AND m.received_at <= ${receivedAt.toISOString()}::timestamptz
+    ) AS hit`);
+  return rows[0]?.hit === true;
 }

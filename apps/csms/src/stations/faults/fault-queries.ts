@@ -54,6 +54,8 @@ export async function listFaults(
   severity?: FaultSeverity,
   /** T209 (BR-P58): only this site's charge points (the Operator account's one site). */
   siteId?: number,
+  /** Fault detail: only this FaultEvent (same row shape as the list). */
+  faultId?: number,
 ): Promise<FaultListItem[]> {
   const rows = await db
     .select({
@@ -76,13 +78,15 @@ export async function listFaults(
       reportDescriptions: sql<string[]>`ARRAY(SELECT r.description FROM fault_reports r
         WHERE r.fault_event_id = ${faultEvents.id} ORDER BY r.reported_at DESC, r.id DESC LIMIT 10)`,
       siteName: sites.siteName,
+      siteId: chargePoints.siteId,
+      connectorId: faultEvents.connectorId,
     })
     .from(faultEvents)
     .innerJoin(chargePoints, eq(chargePoints.id, faultEvents.chargePointId))
     .leftJoin(sites, eq(sites.id, chargePoints.siteId))
     .leftJoin(connectors, eq(connectors.id, faultEvents.connectorId))
     .leftJoin(remoteCommands, eq(remoteCommands.id, faultEvents.resetCommandId))
-    .where(listWhere(filter, operatorId, chargePointId, severity, siteId))
+    .where(listWhere(filter, operatorId, chargePointId, severity, siteId, faultId))
     .orderBy(
       sql`(${faultEvents.status} = 'resolved')`,
       severityRankSql(faultEvents.errorCode),
@@ -127,8 +131,10 @@ export function listWhere(
   chargePointId?: number,
   severity?: FaultSeverity,
   siteId?: number,
+  faultId?: number,
 ) {
   return and(
+    faultId === undefined ? undefined : eq(faultEvents.id, faultId),
     filter === 'open'
       ? ne(faultEvents.status, 'resolved')
       : filter === 'all'

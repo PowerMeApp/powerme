@@ -424,12 +424,14 @@ Công suất, loại súng và số súng **khoá theo model**, không có trư�
 | `GET /operator/v1/faults` | operator_staff | UC-OPS-03, FR-10, STM-6 | **done** FE-04 · `FaultActions` · Nghĩa | `status=open\|all\|raised\|acknowledged\|resetting\|resolved`, page/page_size → `{items, total, page, page_size}`; lọc `charge_point_id` (FE-05, vẫn giới hạn theo Operator); lọc `severity=critical\|major\|minor\|none` (màn 21 "Mức độ", cùng mức độ hiện trên dòng, tính từ `error_code`) |
 | `POST /operator/v1/fault-reports/{reportId}/reject` | operator_staff | UC-OPS-03, WF-04 | Từ chối báo cáo đang chờ của đơn vị | Lưu người xử lý, loại báo cáo khỏi ngưỡng BR-P42. Trả `{id}`; 404 khác đơn vị, 409 `report_not_waiting` nếu đã xử lý hoặc gắn sự cố |
 | `GET /operator/v1/fault-reports` | operator_staff | UC-OPS-03, BR-P42, WF-04 | **đã chạy** (màn 21 "Báo cáo chờ xác minh") · Nghĩa · `operator-faults.ts` | `status=waiting` (mặc định, giá trị duy nhất), page/page_size → `{items, total, page, page_size}`. Mỗi dòng một súng có báo cáo tài xế **chưa** thành sự cố: `fault_event_id IS NULL`, chưa xoá nhãn, trong 2 giờ; chỉ trụ của Operator người gọi. Trường: `display_code`, `connector_no`, `connector_status`, `driver_count`, `report_count`, `first/last_reported_at`, `expires_at` (báo cáo mới nhất + 2 giờ), `latest_description`, `latest_report_id`. BR-P42 không đổi: dòng rời danh sách khi tài xế thứ hai báo (thành sự cố ở `GET /faults`) hoặc hết 2 giờ |
+| `GET /operator/v1/faults/{id}` | operator_staff | UC-OPS-03, F-05, BR-P58 | **done** · `operator-fault-detail.ts` · Nghĩa | trang chi tiết sự cố màn 21 cho mọi loại sự cố: dòng như danh sách + `source`, `site_id`, `connector_id`, `session` (phiên đang sạc trên súng lúc phát sinh, suy theo súng + thời gian; null nếu không có), `acknowledged_by`, `status_event` (StatusNotification làm phát sinh: mã lỗi OCPP, mã hãng, info; null nếu mất kết nối / tài xế báo), `reports` (mọi báo cáo tài xế, đủ nội dung; `driver_id` null), `resets` (lệnh Reset từ lúc phát sinh, kèm `sent_at`, `error`), `timeline`. Sự cố đơn vị khác hoặc trạm khác (T209) → 404; có query → 400 |
 | `POST /operator/v1/faults/{id}/acknowledge` | operator_staff | STM-6 t2 | **console** · Nghĩa | console ghi `acknowledged_by = null`; route mới ghi người gọi |
 | `POST /operator/v1/faults/{id}/reset` | operator_staff | STM-6 t4, BR-P07, WF-04 #12 | **console** `resetFault` · Nghĩa | đồng bộ; `type`/`force` chuyển từ query vào body; Idempotency-Key |
 | `POST /operator/v1/faults/{id}/close` | operator_staff | STM-6 t7, BR-P42 | **console** · Nghĩa | |
 | `GET /operator/v1/faults/stats` | operator_staff | UC-OPS-02, UC-OPS-03 | **đã chạy** (thống kê trang tổng quan, màn 17) | `from`, `to` (ngày, tối đa 366 ngày, như `revenue`); sự cố **phát sinh** trong kỳ của trụ thuộc Operator người gọi: theo ngày (UTC+7) × mức độ, theo nguồn (`faulted` / `offline` / `driver_report`), số đã `resolved`, thời gian xử lý trung bình (giây), 5 trụ nhiều sự cố nhất. Mức độ tính từ `error_code` như danh sách. `operator_id` → 400 |
 | `GET /admin/v1/faults/stats` | admin | UC-ADM-07 | **đã chạy** (thống kê trang tổng quan, màn 27) | như route operator, toàn nền tảng (bỏ trạm lab như `/admin/v1/summary`), lọc `operator_id` |
 | `GET /admin/v1/faults` | admin | UC-OPS-03, STM-6 | **đã chạy** (T226, tab Sự cố trang trụ Admin) · Nghĩa · `operator-faults.ts` | như `GET /operator/v1/faults` (cùng tham số, cùng kết quả) nhưng mọi Operator; chỉ xem: `POST /admin/v1/faults/{id}/…` → 404 |
+| `GET /admin/v1/faults/{id}` | admin | UC-OPS-03 | **đã chạy** (trang chi tiết sự cố của Admin) · Nghĩa · `operator-fault-detail.ts` | như route operator nhưng mọi Operator; `allowed_actions` rỗng, `reports[].driver_id` có giá trị (link trang khách hàng) |
 
 ### 3.5 Phiên, đối soát, phiên review / unattributed, khôi phục T72 (15)
 
@@ -1982,3 +1984,11 @@ cũng bị chặn bởi mã này. Không thêm route, không đổi mã lỗi. K
 đầu sạc, đặt chỗ đọc lại trạng thái tài khoản dưới khoá ví, nên request đã qua xác thực trước lúc
 Admin đóng commit sẽ nhận mã lỗi đã có (`account_closed` / `forbidden` / `account_locked`), không tạo
 dữ liệu cho tài khoản đã đóng.
+
+## Trang chi tiết sự cố — `GET /{operator|admin}/v1/faults/{id}` (API 0.32.0)
+
+Thêm route chi tiết một sự cố cho trang `/operator/faults/:id` và `/admin/faults/:id` (mở từ `#N` ở màn 21,
+tab Sự cố của trụ và của trạm). Operator: chỉ trạm của mình (T209), khác trạm / khác đơn vị → 404. Admin:
+mọi Operator, chỉ xem (`allowed_actions: []`), thấy `driver_id` của báo cáo. Trường mới so với dòng danh
+sách: `source`, `site_id`, `connector_id`, `session`, `acknowledged_by`, `status_event`, `reports`,
+`resets`, `timeline` (lược đồ `FaultDetail`). Không đổi route cũ, không có migration.

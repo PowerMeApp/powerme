@@ -99,6 +99,7 @@ import {
   runFaultReportRoute,
   runFaultRoute,
 } from './operator-faults.js';
+import { faultDetail, matchFaultDetailRoute } from './operator-fault-detail.js';
 import {
   getOperatorSession,
   listOperatorSessions,
@@ -583,6 +584,15 @@ export function createOperatorApiListener(
     if (faultReportRoute) {
       allow(req, res, 'GET');
       return send(res, 200, await runFaultReportRoute(faultReportRoute, principal, db));
+    }
+    // Screen 21 fault detail page: one fault with reports, raising StatusNotification, resets,
+    // affected session, timeline. Admin reads it too (read-only, every Operator).
+    const faultDetailId = matchFaultDetailRoute(rest ?? '', url.searchParams);
+    if (faultDetailId !== null) {
+      allow(req, res, 'GET');
+      if (!faults)
+        throw new FaultActionError(503, 'faults_unavailable', 'FaultService chưa được nạp');
+      return send(res, 200, await faultDetail(db, principal, faults, faultDetailId));
     }
     // T226: Admin reads the same list over every Operator (closed faults of a charge point page);
     // acknowledge / reset / close stay with the Operator (an Admin action path falls through to 404).

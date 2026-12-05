@@ -30,6 +30,16 @@ export const ERROR_CODES = [
   'PowerSwitchFailure',
   'UnderVoltage',
 ];
+/**
+ * WF-04 1/E: lỗi tạm thời (phần mềm, giao tiếp, đồng hồ đo) hết sau một lần Reset, nên CSMS thấy súng
+ * về Available (STM-6 t5). Lỗi phần cứng / lưới điện (chạm đất, quá nhiệt, khoá súng, quá dòng/áp…) vẫn
+ * còn sau khởi động lại: trụ báo Faulted lại (t6). Mặc định theo mã, HMI ghi đè được từng lần gây lỗi.
+ */
+export const CLEARS_ON_RESET = new Set([
+  'InternalError',
+  'EVCommunicationError',
+  'PowerMeterFailure',
+]);
 // Thẻ mẫu GIẢ. "valid"/"valid2" phải được seed ở CSMS thì mới Accepted; "unknown" thì không.
 // "valid2" (thẻ online của tài xế mẫu 2) thay thẻ ví DEMO-WALLET-0001 đã bỏ ở T110.
 export const CARDS = {
