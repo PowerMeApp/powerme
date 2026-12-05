@@ -5,6 +5,7 @@
  * Route: POST /api/{admin|operator}/v1/sites/{id}/suspend|resume, GET …/status-events, GET …/faults,
  * GET /api/admin/v1/sites (lọc + phân trang ở server), GET /api/admin/v1/sites/{id}.
  * Mỗi route: thành công, 400, 401, 403 sai vai trò, 404 ngoài phạm vi.
+ * Trạm tạm ngừng chặn trụ mới: kích hoạt, đăng ký có site, đổi site, thêm theo lô → 409 site_suspended.
  * Needs DATABASE_URL; resets its schema.
  */
 import { randomBytes } from 'node:crypto';
@@ -16,6 +17,7 @@ import { ConsoleServer } from '../src/console/console.server.js';
 import { createDb, type Db } from '../src/db/db.module.js';
 import { ConnectionRegistry } from '../src/ocpp-gateway/connection-registry.js';
 import { hashChargePointPassword } from '../src/stations/charge-point-credential.js';
+import { ChargePointOnboardingService } from '../src/stations/charge-point-onboarding.service.js';
 import { resetAndMigrate } from './helpers/apply-migrations.js';
 import { buildRevenueFixture } from './helpers/revenue-fixture.js';
 
@@ -90,6 +92,7 @@ describeDb('T224 site status: suspend / resume, history, faults, admin site list
 
     const config: CsmsConfig = {
       ...loadConfig({ DATABASE_URL }),
+      ocppPort: 0,
       consolePort: 0,
       dashboardAuth: DASH,
       driverApi: { ...DRIVER, devAuth: false },
@@ -100,6 +103,8 @@ describeDb('T224 site status: suspend / resume, history, faults, admin site list
       new ConsoleQueries(db, config, registry),
       new ConsoleCommands(db, registry),
       db,
+      undefined,
+      new ChargePointOnboardingService(db, config),
     );
     await server.start();
     base = `http://127.0.0.1:${server.port}`;
@@ -472,6 +477,110 @@ describeDb('T224 site status: suspend / resume, history, faults, admin site list
     it('the Operator site list carries the status', async () => {
       const r = await call('GET', '/api/operator/v1/sites', tokens['staffB']);
       expect(r.body.items[0]).toMatchObject({ id: ids['siteB1'], status: 'active' });
+    });
+  });
+
+  describe('a suspended site takes no new charge points (409 site_suspended)', () => {
+    const REGISTER = '/api/admin/v1/charge-points';
+    const MODEL = 'RHDC120K-D1';
+    const cpCount = async () => (await q('SELECT count(*)::int AS n FROM charge_points'))[0].n;
+    const connectorCount = async () => (await q('SELECT count(*)::int AS n FROM connectors'))[0].n;
+    const cpRow = async (id: string) =>
+      (
+        await q(
+          'SELECT site_id::text AS site_id,lifecycle::text AS lifecycle FROM charge_points WHERE id=$1',
+          [id],
+        )
+      )[0];
+    let onA1 = '';
+    let onA2 = '';
+
+    beforeAll(async () => {
+      // Registered while both sites are active.
+      for (const [serial, site] of [
+        ['T224C-A1', 'siteA1'],
+        ['T224C-A2', 'siteA2'],
+      ] as const) {
+        const r = await call('POST', REGISTER, tokens['admin'], {
+          serial_number: serial,
+          model_code: MODEL,
+          site_id: Number(ids[site]),
+        });
+        expect(r.status).toBe(201);
+        if (site === 'siteA1') onA1 = r.body.id;
+        else onA2 = r.body.id;
+      }
+      const s = await call('POST', admin(ids['siteA1'], 'suspend'), tokens['admin'], {
+        reason: 'Bảo trì T224C',
+      });
+      expect(s.status).toBe(200);
+    });
+
+    it('activate on a suspended site: 409, the charge point stays registered without guns', async () => {
+      const [cps, guns] = [await cpCount(), await connectorCount()];
+      const r = await call(
+        'POST',
+        `/api/operator/v1/charge-points/${onA1}/activate`,
+        tokens['staffA'],
+        {},
+      );
+      expect([r.status, r.body.error]).toEqual([409, 'site_suspended']);
+      expect(r.body.detail).toEqual(expect.any(String));
+      expect(await cpRow(onA1)).toEqual({ site_id: ids['siteA1'], lifecycle: 'registered' });
+      expect([await cpCount(), await connectorCount()]).toEqual([cps, guns]);
+    });
+
+    it('register with a suspended site: 409, no row', async () => {
+      const before = await cpCount();
+      const r = await call('POST', REGISTER, tokens['admin'], {
+        serial_number: 'T224C-NEW',
+        model_code: MODEL,
+        site_id: Number(ids['siteA1']),
+      });
+      expect([r.status, r.body.error]).toEqual([409, 'site_suspended']);
+      expect(await cpCount()).toBe(before);
+      expect(await q("SELECT 1 FROM charge_points WHERE serial_number='T224C-NEW'")).toEqual([]);
+    });
+
+    it('PATCH a registered charge point to a suspended site: 409, site unchanged', async () => {
+      const r = await call('PATCH', `/api/admin/v1/charge-points/${onA2}`, tokens['admin'], {
+        site_id: Number(ids['siteA1']),
+      });
+      expect([r.status, r.body.error]).toEqual([409, 'site_suspended']);
+      expect(await cpRow(onA2)).toEqual({ site_id: ids['siteA2'], lifecycle: 'registered' });
+    });
+
+    it('batch add to a suspended site: 409, nothing created', async () => {
+      const [cps, guns] = [await cpCount(), await connectorCount()];
+      const r = await call('POST', admin(ids['siteA1'], 'charge-points'), tokens['admin'], {
+        charge_points: [{ model_code: MODEL, count: 2 }],
+      });
+      expect([r.status, r.body.error]).toEqual([409, 'site_suspended']);
+      expect([await cpCount(), await connectorCount()]).toEqual([cps, guns]);
+    });
+
+    it('after resume: activate and batch add succeed', async () => {
+      const r = await call('POST', admin(ids['siteA1'], 'resume'), tokens['admin'], {
+        reason: 'Xong bảo trì T224C',
+      });
+      expect(r.status).toBe(200);
+      const a = await call(
+        'POST',
+        `/api/operator/v1/charge-points/${onA1}/activate`,
+        tokens['staffA'],
+        {},
+      );
+      expect([a.status, a.body.lifecycle]).toEqual([201, 'awaiting_connection']);
+      const before = await cpCount();
+      const b = await call('POST', admin(ids['siteA1'], 'charge-points'), tokens['admin'], {
+        charge_points: [{ model_code: MODEL, count: 1 }],
+      });
+      expect(b.status).toBe(201);
+      expect(await cpCount()).toBe(before + 1);
+      const p = await call('PATCH', `/api/admin/v1/charge-points/${onA2}`, tokens['admin'], {
+        site_id: Number(ids['siteA1']),
+      });
+      expect(p.status).toBe(200);
     });
   });
 });

@@ -103,6 +103,8 @@ export function siteError(err: unknown): string {
       return 'Không tìm thấy đơn vị vận hành';
     case 'site_not_found':
       return 'Không tìm thấy trạm, danh sách đã được làm mới';
+    case 'site_suspended':
+      return 'Trạm đang tạm ngừng: mở lại trạm trước khi thêm trụ';
     case 'unknown_model':
       return 'Có model không có trong danh mục';
     case 'model_inactive':

@@ -56,7 +56,8 @@ export type OnboardingErrorCode =
   | 'operator_not_active'
   | 'site_code_exists'
   | 'invalid_transition'
-  | 'session_running';
+  | 'session_running'
+  | 'site_suspended';
 
 /** HTTP status for each error (SD-5a: 403 / 409); used by the console routes (T119). */
 export const ONBOARDING_ERROR_STATUS: Record<OnboardingErrorCode, 400 | 403 | 404 | 409> = {
@@ -77,6 +78,7 @@ export const ONBOARDING_ERROR_STATUS: Record<OnboardingErrorCode, 400 | 403 | 40
   site_code_exists: 409,
   invalid_transition: 409,
   session_running: 409,
+  site_suspended: 409,
 };
 
 /** T177: answer of disable / enable (contract LifecycleResult). */
@@ -185,6 +187,15 @@ export interface OnboardResult {
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
+/** T224: trụ chỉ dùng được khi trạm `active` — không đăng ký / kích hoạt / thêm trụ vào trạm tạm ngừng. */
+function assertSiteActive(site: { status: string }): void {
+  if (site.status !== 'active')
+    throw new OnboardingError(
+      'site_suspended',
+      'Trạm đang tạm ngừng: mở lại trạm trước khi thêm hoặc kích hoạt trụ.',
+    );
+}
+
 /** OCPP identity rules: printable ASCII without ':' (it is also the Basic-auth user name). */
 const SERIAL_RE = /^[A-Za-z0-9._-]{3,25}$/;
 
@@ -213,8 +224,10 @@ export class ChargePointOnboardingService {
           'Chỉ đổi được site trước khi trụ được kích hoạt.',
         );
       if (cp.siteId === siteId) return;
-      const [site] = await tx.select().from(sites).where(eq(sites.id, siteId)).for('key share');
+      // T224: FOR SHARE chờ / chặn suspend (FOR UPDATE) đang chạy trên cùng site.
+      const [site] = await tx.select().from(sites).where(eq(sites.id, siteId)).for('share');
       if (!site) throw new OnboardingError('site_not_found', 'Unknown destination site');
+      assertSiteActive(site);
       const displayCode = cp.displayCode
         ? await this.nextDisplayCode(tx, cp.displayCode.split('-')[1] ?? cp.model, site.siteCode)
         : null;
@@ -259,14 +272,17 @@ export class ChargePointOnboardingService {
       if (!catalog.isActive)
         throw new OnboardingError('model_inactive', `model ${input.modelCode} is hidden`);
     }
-    if (input.siteId !== undefined) {
-      const [site] = await this.db
-        .select({ id: sites.id })
-        .from(sites)
-        .where(eq(sites.id, input.siteId));
-      if (!site) throw new OnboardingError('site_not_found', 'Unknown assigned site');
-    }
     const row = await this.db.transaction(async (tx) => {
+      if (input.siteId !== undefined) {
+        // T224: trụ mới chỉ gắn vào trạm đang hoạt động; FOR SHARE giữ trạng thái tới khi commit.
+        const [site] = await tx
+          .select({ id: sites.id, status: sites.status })
+          .from(sites)
+          .where(eq(sites.id, input.siteId))
+          .for('share');
+        if (!site) throw new OnboardingError('site_not_found', 'Unknown assigned site');
+        assertSiteActive(site);
+      }
       let [row] = await tx
         .insert(chargePoints)
         .values(
@@ -365,7 +381,12 @@ export class ChargePointOnboardingService {
     else if (input.connectors.length > 0) this.validateConnectors(input.connectors);
 
     const [site] = await this.db
-      .select({ id: sites.id, operatorId: sites.operatorId, siteCode: sites.siteCode })
+      .select({
+        id: sites.id,
+        operatorId: sites.operatorId,
+        siteCode: sites.siteCode,
+        status: sites.status,
+      })
       .from(sites)
       .where(eq(sites.id, input.siteId))
       .limit(1);
@@ -378,12 +399,24 @@ export class ChargePointOnboardingService {
       this.reject(staffUserId, serialNumber, 'site_of_other_operator');
       throw new OnboardingError('site_of_other_operator', 'site belongs to another operator');
     }
+    // T224: trạm tạm ngừng → không kích hoạt trụ (kiểm sớm để khỏi băm scrypt, kiểm lại trong tx).
+    if (site.status !== 'active') {
+      this.reject(staffUserId, serialNumber, 'site_suspended');
+      assertSiteActive(site);
+    }
 
     const password = generateChargePointPassword();
     const passwordHash = await hashChargePointPassword(password);
 
     const result = await this.db
       .transaction(async (tx) => {
+        // T224: FOR SHARE — suspend (FOR UPDATE) đợi tx này, hoặc tx này thấy trạng thái mới.
+        const [current] = await tx
+          .select({ status: sites.status })
+          .from(sites)
+          .where(eq(sites.id, site.id))
+          .for('share');
+        assertSiteActive(current ?? { status: 'suspended' });
         // Row lock: two staff onboarding the same serial at once → the second sees awaiting_connection.
         const [cp] = await tx
           .select({
@@ -749,12 +782,15 @@ export class ChargePointOnboardingService {
         siteCode: sites.siteCode,
         siteName: sites.siteName,
         operatorId: sites.operatorId,
+        status: sites.status,
       })
       .from(sites)
       .where(eq(sites.id, siteId))
       .for('update')
       .limit(1);
     if (!row) throw new OnboardingError('site_not_found', `site ${siteId} does not exist`);
+    // T224: không thêm trụ vào trạm tạm ngừng.
+    assertSiteActive(row);
     return row;
   }
 

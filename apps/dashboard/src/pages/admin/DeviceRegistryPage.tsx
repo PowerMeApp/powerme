@@ -92,7 +92,7 @@ function RegisterDialog({
           ? 'serial_number'
           : code === 'unknown_model'
             ? 'model_code'
-            : code === 'site_not_found'
+            : code === 'site_not_found' || code === 'site_suspended'
               ? 'site_id'
               : 'root.server';
       return setError(field, { type: 'server', message: registryError(res.error) });

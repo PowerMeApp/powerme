@@ -105,7 +105,8 @@ describe('booking API and roles', () => {
       seen.filter((r) => r.search.includes('driver_q=')).every((r) => r.search.includes('page=1')),
     ).toBe(true);
     expect(seen.every((r) => !r.path.startsWith('/api/admin/'))).toBe(true);
-    expect(screen.getByText('N*** V*** A*** · #20')).toBeInTheDocument();
+    // The filtered page re-renders after the debounced search answers: wait for the row.
+    expect(await screen.findByText('N*** V*** A*** · #20')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Xóa lọc' }));
     expect(screen.getByRole('searchbox', { name: 'Tên tài xế' })).toHaveValue('');
     await waitFor(() =>

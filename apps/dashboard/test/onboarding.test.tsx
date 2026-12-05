@@ -173,6 +173,21 @@ describe('Kích hoạt trụ (màn 19)', () => {
     ).toBeInTheDocument();
   });
 
+  it('T224: a suspended station refuses activation with its own message', async () => {
+    fakeCsms({
+      [UNASSIGNED]: pending(registered('42', 'SIM-0005')),
+      [ONBOARD]: {
+        status: 409,
+        body: { error: 'site_suspended', detail: 'Trạm đang tạm ngừng' },
+      },
+    });
+    const { user } = renderApp(PAGE, session(STAFF));
+    const dialog = await activate(user, 'SIM-0005');
+    expect(
+      await dialog.findByText('Trạm đang tạm ngừng: mở lại trạm trước khi kích hoạt trụ'),
+    ).toBeInTheDocument();
+  });
+
   it('searches by serial or model; empty states', async () => {
     const seen = fakeCsms({ [UNASSIGNED]: emptyList });
     const { user } = renderApp(PAGE, session(STAFF));

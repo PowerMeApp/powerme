@@ -5,7 +5,7 @@
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import dayjs from 'dayjs';
-import type { AdminSite, SiteFault, SiteStatusEvent } from '@powerme/shared';
+import type { AdminSite, SessionRow, SiteFault, SiteStatusEvent } from '@powerme/shared';
 import { ADMIN, fakeCsms, renderApp, session, STAFF } from './render';
 
 const adminSite = (over: Partial<AdminSite> = {}): AdminSite => ({
@@ -27,6 +27,36 @@ const adminSite = (over: Partial<AdminSite> = {}): AdminSite => ({
   ...over,
 });
 const empty = { status: 200, body: { items: [], total: 0, page: 1, page_size: 100 } };
+const sessionRow = (id: string): SessionRow => ({
+  id,
+  transaction_no: 1000 + Number(id),
+  charge_point_id: '1',
+  serial_number: 'RH24D1-00001',
+  display_code: 'Q1-01',
+  connector_no: 1,
+  connector_id: '11',
+  id_tag: `TAG${id}`,
+  origin: 'app_qr',
+  payment_mode: 'csms_billed',
+  status: 'reconciled',
+  started_at: '2026-12-01T02:00:00.000Z',
+  ended_at: '2026-12-01T03:00:00.000Z',
+  meter_start_wh: 1000,
+  meter_stop_wh: 21_000,
+  energy_wh: 20_000,
+  stop_reason: 'EVDisconnected',
+  delivered_offline: false,
+  has_conflict: false,
+  debit_vnd: 80_000,
+  driver: { id: '7', email: 'tai.xe@powerme.test', full_name: 'Lê Tài Xế' },
+  site_id: '7',
+  site_name: 'Trạm Quận 1',
+  corrected_vnd: 0,
+});
+const sessionPage = (...items: SessionRow[]) => ({
+  status: 200,
+  body: { items, total: items.length, page: 1, page_size: 20 },
+});
 const ADMIN_BASE = {
   'GET /api/admin/v1/sites/7': { status: 200, body: adminSite() },
   'GET /api/admin/v1/network/charge-points': empty,
@@ -206,13 +236,29 @@ describe('T224 trang trạm: trạng thái và các tab', () => {
     ]);
   });
 
-  it('"Phiên sạc" links to the session list of the station', async () => {
-    fakeCsms(OPERATOR_BASE);
+  it('"Phiên sạc" (Admin): the session table pinned to the station, no "Trạm" filter', async () => {
+    const seen = fakeCsms({
+      ...ADMIN_BASE,
+      'GET /api/admin/v1/sessions': sessionPage(sessionRow('41')),
+      'GET /api/admin/v1/sites': empty,
+    });
+    renderApp('/admin/sites/7?tab=sessions', session(ADMIN));
+    expect(await screen.findByRole('row', { name: 'Phiên 41' })).toHaveTextContent('Q1-01');
+    const search = seen.filter((r) => r.path === '/api/admin/v1/sessions').at(-1)!.search;
+    expect(new URLSearchParams(search).get('site_id')).toBe('7');
+    expect(screen.queryByLabelText('Trạm')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Xem các phiên sạc của trạm' })).toBeNull();
+  });
+
+  it('"Phiên sạc" (Operator): the session table of its own station (the CSMS scopes it)', async () => {
+    const seen = fakeCsms({
+      ...OPERATOR_BASE,
+      'GET /api/operator/v1/sessions': sessionPage(sessionRow('42')),
+    });
     renderApp('/operator/stations/5?tab=sessions', session(STAFF));
-    expect(await screen.findByRole('link', { name: 'Xem các phiên sạc của trạm' })).toHaveAttribute(
-      'href',
-      '/operator/sessions?site_id=5',
-    );
+    expect(await screen.findByRole('row', { name: 'Phiên 42' })).toBeInTheDocument();
+    const search = seen.filter((r) => r.path === '/api/operator/v1/sessions').at(-1)!.search;
+    expect(new URLSearchParams(search).has('site_id')).toBe(false);
   });
 
   it('"Sự cố": the site faults, status filter in the query string, "Xóa lọc"', async () => {
