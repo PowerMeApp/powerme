@@ -85,11 +85,31 @@ jobs:
           - { name: powerme-simulator, dockerfile: simulator/d1-hmi/Dockerfile }
           - { name: powerme-dashboard, dockerfile: apps/dashboard/Dockerfile }
           - { name: powerme-price-simulator, dockerfile: simulator/price-simulator/Dockerfile }
+          - { name: powerme-driver-web, dockerfile: apps/mobile/Dockerfile.web }
     steps:
       - uses: actions/checkout@v7
         with:
           # workflow_run github.sha là HEAD hiện tại, không nhất thiết là commit đã qua CI.
           ref: ${{ needs.prepare.outputs.sha }}
+
+      - uses: subosito/flutter-action@v2.23.0
+        if: matrix.name == 'powerme-driver-web'
+        with:
+          flutter-version: '3.44.2'
+          channel: stable
+          cache: true
+
+      - name: Build Driver App web
+        if: matrix.name == 'powerme-driver-web'
+        working-directory: apps/mobile
+        env:
+          DRIVER_WEB_ORIGIN: ${{ vars.STAGING_PUBLIC_ORIGIN }}
+          DRIVER_WEB_CONSENT_VERSION: ${{ vars.DRIVER_WEB_CONSENT_VERSION }}
+          VIETMAP_TILE_KEY: ${{ secrets.VIETMAP_TILE_KEY }}
+        run: |
+          node tool/configure_web.mjs
+          flutter pub get --enforce-lockfile
+          flutter build web --release --no-pub --base-href /driver/ --no-web-resources-cdn --no-wasm-dry-run
 
       - uses: docker/setup-buildx-action@v4
 
@@ -111,7 +131,7 @@ jobs:
 
       - uses: docker/build-push-action@v7
         with:
-          context: .
+          context: ${{ matrix.name == 'powerme-driver-web' && 'apps/mobile' || '.' }}
           file: ${{ matrix.dockerfile }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}

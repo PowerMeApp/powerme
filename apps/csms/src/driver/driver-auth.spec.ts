@@ -1,5 +1,22 @@
 import { databaseId, loadDriverApiConfig } from './driver-auth.js';
 
+it('requires exact HTTPS origins for public driver web without changing the default', () => {
+  expect(loadDriverApiConfig({}).allowedOrigins).toBeUndefined();
+  expect(
+    loadDriverApiConfig({ DRIVER_API_ALLOWED_ORIGINS: 'https://driver.example' }).allowedOrigins,
+  ).toEqual(['https://driver.example']);
+  for (const value of [
+    '*',
+    'http://driver.example',
+    'https://driver.example/',
+    'https://driver.example/path',
+    'https://user@driver.example',
+  ])
+    expect(() => loadDriverApiConfig({ DRIVER_API_ALLOWED_ORIGINS: value })).toThrow(
+      'DRIVER_API_ALLOWED_ORIGINS',
+    );
+});
+
 it('disables dev auth by default and requires explicit local/test configuration', () => {
   expect(loadDriverApiConfig({}).devAuth).toBe(false);
   for (const NODE_ENV of [undefined, 'production', 'staging', 'development', 'test'])

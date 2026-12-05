@@ -1,5 +1,13 @@
 # Coding reference 2 — class, package và ranh giới WP3
 
+## Driver web staging — 05/12/2026
+
+Packaging only: `tool/configure_web.mjs` supplies the existing `ApiConfig` and `VietmapConfig`
+assets; Flutter builds with base href `/driver/`; an internal Caddy image serves files through
+the staging TLS proxy. No Dart signature, provider, PKG-3 dependency or API payload changes.
+Driver listener accepts exact configured HTTPS origins while retaining JWT and foreign-origin
+rejection. No DB/backend runtime is started by the web image. Build/acceptance: mobile README.
+
 ## T237 — tương thích Driver API sau T220
 
 `DriverVehicleModelResponse` đọc `is_vinfast` như dữ liệu tùy chọn. `ApiProfileRepository` chuyển giá trị sang `Vehicle` vốn đã có mặc định theo hãng. `ApiStationRepository` và `DriverApiSession` gửi query theo Driver API của review-53, không gửi `include_vinfast_only`. Các chữ ký domain, auth scope và điều kiện bắt đầu/dừng sạc giữ nguyên.

@@ -130,12 +130,13 @@ export function createDriverListener(
   };
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const origin = req.headers.origin;
-    if (origin && LOCAL_ORIGIN.test(origin)) {
+    const allowed = !origin || LOCAL_ORIGIN.test(origin) || config.allowedOrigins?.includes(origin);
+    if (origin && allowed) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
     }
     try {
-      if (origin && !LOCAL_ORIGIN.test(origin)) throw new DriverApiError(403, 'forbidden_origin');
+      if (!allowed) throw new DriverApiError(403, 'forbidden_origin');
       const authMatch = /^\/api\/driver\/v1\/auth\/([^/]*)$/.exec(
         new URL(req.url ?? '', 'http://driver.local').pathname,
       );
