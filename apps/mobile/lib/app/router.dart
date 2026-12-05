@@ -13,6 +13,8 @@ import '../core/theme/powerme_theme.dart';
 import '../features/profile/application/profile_controller.dart';
 import '../features/profile/presentation/profile_screen.dart';
 import '../features/profile/presentation/account_closure_screen.dart';
+import '../features/reservations/presentation/reservation_screens.dart';
+import '../features/reservations/domain/reservation.dart';
 import '../features/profile/application/account_closure_controller.dart';
 import '../features/profile/presentation/profile_edit_screen.dart';
 import '../features/profile/presentation/vehicle_add_screen.dart';
@@ -66,6 +68,28 @@ final routerProvider = Provider<GoRouter>((ref) {
         }
         if (path == '/profile/close') {
           return state.uri.toString() == path ? null : '/profile';
+        }
+        if (path == '/bookings/confirm') {
+          final target = state.extra;
+          return !state.uri.hasQuery &&
+                  target is ReservationTarget &&
+                  identical(target.scope, auth.scope) &&
+                  target.locationConsent &&
+                  target.vehicleId == ref.read(discoveryVehicleProvider) &&
+                  identical(
+                    target.origin,
+                    ref.read(discoveryContextProvider).origin,
+                  )
+              ? null
+              : '/discover';
+        }
+        if (path == '/bookings' || path.startsWith('/bookings/')) {
+          return !state.uri.hasQuery &&
+                  (path == '/bookings' ||
+                      RegExp(r'^/bookings/[1-9][0-9]{0,9}$').hasMatch(path) &&
+                          int.parse(path.split('/').last) <= 2147483647)
+              ? null
+              : '/profile';
         }
         if (path.startsWith('/credit/top-ups/')) {
           final id = path.substring('/credit/top-ups/'.length);
@@ -144,6 +168,27 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       if (apiMode) ...[
         GoRoute(
+          path: '/bookings/confirm',
+          builder: (context, state) => DriverPrivatePage(
+            child: ReservationConfirmScreen(
+              target: state.extra! as ReservationTarget,
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/bookings',
+          builder: (context, state) =>
+              const DriverPrivatePage(child: ReservationsScreen()),
+        ),
+        GoRoute(
+          path: '/bookings/:number',
+          builder: (context, state) => DriverPrivatePage(
+            child: ReservationDetailScreen(
+              number: state.pathParameters['number']!,
+            ),
+          ),
+        ),
+        GoRoute(
           path: '/account-closure-outcome',
           builder: (context, state) => const AccountClosureOutcomeScreen(),
         ),
@@ -183,7 +228,12 @@ final routerProvider = Provider<GoRouter>((ref) {
             ),
             GoRoute(
               path: '/scan',
-              builder: (context, state) => const QrConnectScreen(apiMode: true),
+              builder: (context, state) => QrConnectScreen(
+                apiMode: true,
+                reservation: state.extra is Reservation
+                    ? state.extra! as Reservation
+                    : null,
+              ),
             ),
             GoRoute(
               path: '/suggestions',
@@ -191,7 +241,18 @@ final routerProvider = Provider<GoRouter>((ref) {
             ),
             GoRoute(
               path: '/history',
-              builder: (context, state) => const OwnedSessionHistoryScreen(),
+              builder: (context, state) {
+                final q = state.uri.queryParametersAll;
+                final valid =
+                    q.keys.every((k) => k == 'site_id' || k == 'vehicle_id') &&
+                    q.values.every((v) => v.length == 1);
+                return OwnedSessionHistoryScreen(
+                  siteId: valid
+                      ? state.uri.queryParameters['site_id']
+                      : 'invalid',
+                  vehicleId: state.uri.queryParameters['vehicle_id'],
+                );
+              },
             ),
             GoRoute(
               path: '/credit',
@@ -289,10 +350,6 @@ final routerProvider = Provider<GoRouter>((ref) {
   if (apiMode) {
     ref.listen(discoverySessionProvider, (_, _) => refreshNavigation());
     ref.listen(selectedDiscoveryStationProvider, (_, _) => refreshNavigation());
-    ref.listen(
-      discoveryContextProvider.select((v) => v.includeVinFastOnly),
-      (_, _) => refreshNavigation(),
-    );
   }
   ref.onDispose(router.dispose);
   ref.onDispose(refresh.dispose);

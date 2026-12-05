@@ -1,6 +1,7 @@
+import '../../../core/widgets/history_transaction_row.dart';
+import '../../../core/widgets/history_month_selector.dart';
 import 'package:flutter/material.dart';
 import '../../../core/l10n/app_copy.dart';
-import '../../../core/theme/powerme_theme.dart';
 import '../../../core/widgets/flow_page.dart';
 import '../domain/owned_sessions.dart';
 import '../domain/charging.dart';
@@ -27,12 +28,14 @@ class OwnedSessionCard extends StatelessWidget {
     required this.onProgress,
     this.onStatement,
     this.compact = false,
+    this.exactTime = false,
   });
   final OwnedSessionSummary item;
   final AppCopy copy;
   final VoidCallback? onProgress;
   final VoidCallback? onStatement;
   final bool compact;
+  final bool exactTime;
   @override
   Widget build(BuildContext context) => compact
       ? _compact(context)
@@ -59,7 +62,7 @@ class OwnedSessionCard extends StatelessWidget {
               ValueLine(copy.text('Mã phiên sạc', 'Session ID'), item.id),
             ValueLine(
               copy.text('Bắt đầu', 'Started'),
-              ictDateTime(item.startedAt),
+              compactHistoryTime(item.startedAt),
             ),
             if (!compact && item.stoppedAt != null)
               ValueLine(
@@ -111,82 +114,29 @@ class OwnedSessionCard extends StatelessWidget {
     'Hoàn tất yêu cầu sạc hiện tại trước khi đổi phiên.',
     'Resolve the current charging request before switching sessions.',
   );
-  Widget _compact(BuildContext context) => InfoCard(
-    spacing: 12,
-    children: [
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Icon(
-            Icons.ev_station_rounded,
-            color: PowerMeColors.teal,
-            size: 24,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              item.siteName ?? copy.text('Chưa rõ trạm', 'Unknown station'),
-              style: Theme.of(context).textTheme.titleMedium,
+  Widget _compact(BuildContext context) => HistoryTransactionRow(
+    key: Key('open-owned-session-${item.id}'),
+    title: item.siteName ?? copy.text('Chưa rõ trạm', 'Unknown station'),
+    subtitle:
+        '${exactTime ? ictDateTime(item.startedAt) : compactHistoryTime(item.startedAt)} · ${sessionLabel(item.status, copy)} · ${sessionOriginLabel(item.origin, copy)} · ${item.energyWh == null ? copy.text('Chưa có số đo', 'No reading yet') : chargeEnergyLabel(item.energyWh!, copy)}',
+    amount: item.amountVnd == null
+        ? copy.text('Chưa có bảng kê', 'Statement pending')
+        : vnd(item.amountVnd, copy: copy),
+    icon: Icons.ev_station_outlined,
+    onTap: item.statementEligible && onStatement != null
+        ? onStatement
+        : onProgress,
+    secondary:
+        item.statementEligible && onStatement != null && onProgress != null
+        ? Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: onProgress,
+              child: Text(copy.text('Xem phiên', 'View session')),
             ),
-          ),
-        ],
-      ),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          StatusBadge(
-            item.status == SessionState.closed
-                ? copy.text('Đã dừng', 'Stopped')
-                : sessionLabel(item.status, copy),
-          ),
-          StatusBadge(sessionOriginLabel(item.origin, copy)),
-        ],
-      ),
-      Text(
-        ictDateTime(item.startedAt),
-        style: Theme.of(context).textTheme.bodySmall,
-      ),
-      Wrap(
-        spacing: 16,
-        runSpacing: 8,
-        children: [
-          Text(
-            item.energyWh == null
-                ? copy.text('Chưa có số đo', 'No reading yet')
-                : chargeEnergyLabel(item.energyWh!, copy),
-          ),
-          Text(
-            item.amountVnd == null
-                ? copy.text(
-                    'Chưa có số tiền bảng kê',
-                    'Statement amount unavailable',
-                  )
-                : vnd(item.amountVnd, copy: copy),
-          ),
-        ],
-      ),
-      if (!item.statementAvailable)
-        Text(
-          copy.text('Bảng kê chưa có.', 'The statement is not available yet.'),
-        ),
-      if (onProgress == null) Text(_blocked),
-      Wrap(
-        spacing: 12,
-        runSpacing: 8,
-        children: [
-          OutlinedButton(
-            key: Key('open-owned-session-${item.id}'),
-            onPressed: onProgress,
-            child: Text(copy.text('Xem phiên', 'View session')),
-          ),
-          if (item.statementEligible && onStatement != null)
-            FilledButton.tonal(
-              onPressed: onStatement,
-              child: Text(copy.text('Xem bảng kê', 'View statement')),
-            ),
-        ],
-      ),
-    ],
+          )
+        : onProgress == null && !item.statementEligible
+        ? Text(_blocked, style: Theme.of(context).textTheme.bodySmall)
+        : null,
   );
 }

@@ -89,6 +89,11 @@ class ApiChargingCreditRepository implements ChargingCreditRepository {
       createdAt: createdAt,
       sessionId: _sessionId(raw['session_id']),
       topUpId: _topUpId(raw['top_up_id']),
+      adjustmentReason: switch (raw['adjustment_reason']) {
+        'manual' => LedgerAdjustmentReason.manual,
+        'session_correction' => LedgerAdjustmentReason.sessionCorrection,
+        _ => LedgerAdjustmentReason.other,
+      },
     );
   }
 

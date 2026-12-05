@@ -566,8 +566,6 @@ class _DiscoveryScreenState extends ConsumerState<DiscoveryScreen> {
                                   connector: connector,
                                   copy: copy,
                                   eligible:
-                                      (!selected.station.vinfastOnly ||
-                                          profile.isVinFast) &&
                                       profile.compatibleConnectors.contains(
                                         connector.type,
                                       ) &&

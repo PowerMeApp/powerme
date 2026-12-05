@@ -161,6 +161,7 @@ void main() {
             ),
           ),
           'stations' => reply(200, page([])),
+          'reservations' => _emptyReservations(request),
           'credit' => reply(200, _creditSummary),
           'vehicle-models' => reply(200, {
             'items': [picturedLeaf, vf8],
@@ -215,6 +216,7 @@ void main() {
         'auth/login',
         'me',
         'stations',
+        'reservations',
         'credit',
         'vehicle-models',
       ]);
@@ -382,6 +384,7 @@ void main() {
         'auth/login' => reply(200, tokens(accessA)),
         'me' => reply(200, account()),
         'stations' => reply(200, page([])),
+        'reservations' => _emptyReservations(request),
         'credit' => reply(200, _creditSummary),
         'vehicle-models' => reply(200, {
           'items': [leaf, vf8],
@@ -453,6 +456,7 @@ void main() {
       'auth/login',
       'me',
       'stations',
+      'reservations',
       'credit',
       'vehicle-models',
       'vehicles',
@@ -494,6 +498,7 @@ void main() {
         'auth/login' => reply(200, tokens(accessA)),
         'me' => reply(200, account(withVehicle: !missing)),
         'stations' => reply(200, page([])),
+        'reservations' => _emptyReservations(request),
         'vehicle-models' => reply(200, {
           'items': [leaf],
         }),
@@ -549,6 +554,7 @@ void main() {
           'me' when blocked => reply(503, {'error': 'auth_unavailable'}),
           'me' => reply(200, account(vehicles: [added])),
           'stations' => reply(200, page([])),
+          'reservations' => _emptyReservations(request),
           'vehicle-models' => reply(200, {
             'items': [leaf],
           }),
@@ -658,4 +664,10 @@ class _ImageHeaders extends Fake implements HttpHeaders {
   void add(String name, Object value, {bool preserveHeaderCase = false}) {
     values[name] = value;
   }
+}
+
+ResponseBody _emptyReservations(RequestOptions request) {
+  expect(request.method, 'GET');
+  expect(request.path, 'reservations');
+  return reply(200, {'items': [], 'total': 0, 'page': 1, 'page_size': 20});
 }

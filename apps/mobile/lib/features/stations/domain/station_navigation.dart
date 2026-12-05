@@ -7,12 +7,10 @@ class NavigationTarget {
     required this.scope,
     required this.vehicleId,
     required this.station,
-    required this.includeVinFastOnly,
   });
   final AuthScope scope;
   final String vehicleId;
   final Station station;
-  final bool includeVinFastOnly;
 }
 
 class NavigationLease {

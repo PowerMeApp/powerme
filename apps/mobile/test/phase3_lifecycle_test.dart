@@ -216,6 +216,7 @@ void main() {
       final repo = _Lookup();
       final container = ProviderContainer(
         overrides: [
+          authScopeProvider.overrideWithValue(_a),
           discoverySessionProvider.overrideWithValue((
             scope: _a,
             vehicleId: '9',
@@ -391,6 +392,7 @@ class _Lookup implements ConnectorLookupRepository {
     status: StationStatus.available,
     reportedIssue: false,
     canRequestStart: true,
+    suspended: false,
     chargerModel: null,
     vehicleFit: null,
     tariff: driverTariff(tariffFixture(unknownCurrent: unknown)),

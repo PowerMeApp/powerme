@@ -1,8 +1,8 @@
-import '../../../demo/demo_store.dart';
-import '../../../demo/station_actions_store.dart';
-import '../../auth/domain/auth_scope.dart';
-import '../domain/station.dart';
-import '../domain/station_actions.dart';
+import '../demo/demo_store.dart';
+import '../demo/station_actions_store.dart';
+import 'package:driver_app/features/auth/domain/auth_scope.dart';
+import 'package:driver_app/features/stations/domain/station.dart';
+import 'package:driver_app/features/stations/domain/station_actions.dart';
 import 'mock_station_repository.dart';
 
 class MockStationActionsRepository implements StationActionsRepository {
@@ -23,7 +23,6 @@ class MockStationActionsRepository implements StationActionsRepository {
     final options = await MockStationRepository(
       store,
       scope: scope,
-      showRestricted: true,
     ).find(store.profile.vehicleId, '');
     guard();
     return options.firstWhere(
@@ -49,8 +48,7 @@ class MockStationActionsRepository implements StationActionsRepository {
     final o = await resolve(connectorId);
     guard();
     normalize();
-    if (o.station.vinfastOnly && !store.profile.isVinFast ||
-        o.status != StationStatus.available ||
+    if (o.status != StationStatus.available ||
         o.connector.quality != DataQuality.observed ||
         store.connectorOverrides.containsKey(connectorId)) {
       throw StateError('Cổng chưa đủ điều kiện giữ chỗ.');

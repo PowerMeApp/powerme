@@ -884,3 +884,143 @@ Reviewer inspected the font-ready 390 VI catalog/default sheet, GPS gap and mone
 ## PR 329 CI finder repair - 01/12/2026
 
 The four API suggestions/top-up consistency cases failed because reveal() required one MetricGrid while the polished result contains separate summary and expanded estimate grids. The test now asserts one grid within the estimate ExpansionTile and scrolls to that grid, preserving all content/layout assertions. No production or dependency changes. Reproduced all four failures; the full focused file passes 11/11 and analysis is clean. Full PR-only Flutter suite: 708/708 passed. Dart formatting and diff checks are clean.
+
+## T238 — mobile booking and fullscreen map — 04/12/2026
+
+Local implementation and bounded verification are ready for parent review;
+real-backend mobile integration is **pending**, not end-to-end complete. No
+commit, push, dependency change or staging mutation. Product/architecture trace
+and actual Stitch IDs are in docs/screens.md and docs/architecture.md T238.
+
+### Checks executed
+
+- `flutter test --no-pub --concurrency=1 test/reservation_test.dart
+  test/reservation_api_test.dart test/reservation_controller_test.dart
+  test/reservation_widget_test.dart test/driver_discovery_api_test.dart
+  test/driver_discovery_widget_test.dart test/driver_charge_modes_test.dart
+  test/driver_charge_start_widget_test.dart`: **80 passed, exit 0** (62 seconds).
+  Log: `.dart_tool/t238-verification.log`. Explicit process result
+  `VERIFICATION_EXIT=0`; log-tail command success is not used as test evidence.
+- After the final equivalent action-error/analyzer cleanup, controller regressions
+  **7 passed, exit 0**, `.dart_tool/t238-final-controller.log`.
+- Installed Dart analyzer over `lib` and all four new booking tests plus changed
+  discovery widget tests: **No issues found, exit 0**.
+  `.dart_tool/t238-analyze-final.log`. Scoped Dart formatting and mobile diff
+  whitespace checks passed. No full-suite or CI claim.
+- Android debug x86_64 APK: cached Gradle **9.1.0**, installed Java/Android SDK,
+  `--offline --no-daemon :app:assembleDebug -Ptarget-platform=android-x64
+  -Ptarget=lib/main.dart`: **BUILD SUCCESSFUL, exit 0**, first 2m38s,
+  final incremental 58s. `.dart_tool/t238-android-build.log` and
+  `.dart_tool/t238-android-final.log`. The checkout has no gradlew.bat, so the
+  existing cached Gradle executable was used directly. Existing plugin/Gradle
+  deprecation warnings remain; no package upgrades were made.
+
+### UI capture evidence
+
+Four VI/EN profiles at 390px/100% and 320px/200% passed. **36 PNG frames** in
+`.dart_tool/t238-captures/`, rendered with installed SDK Roboto/MaterialIcons and
+existing brand assets. The capture test exercises actual ApiApp private routes,
+origin-picker consent, compatible-gun CTA, confirmation/fee terms, active
+leading-zero PIN, cancel dialog/409 pending state, list/filter and timeline.
+Logs: `.dart_tool/t238-capture-final.log` (4 passed). Selected VI390 and EN320
+frames were opened and reviewed, including terms and separated active CTAs;
+parent independently reviewed map/confirm/active frames. Map captures on Windows
+show the unsupported/unconfigured map placeholder, **not Vietmap tiles/GPS proof**.
+The actual Stitch map/cancellation image resources were inspected separately.
+
+Existing Pixel_6 AVD booted, APK installed and launched successfully. Native
+startup accessibility dump and screenshot:
+`.dart_tool/t238-native-window.xml`, `.dart_tool/t238-native-login.png`.
+The captured native login frame was opened and inspected. This proves Android
+startup/brand/font rendering only; it does not prove booking, GPS, live tiles,
+physical PIN/OCPP/charging, iOS, TalkBack or 200% native behavior. No login against
+staging and no real financial/charging effects were attempted.
+
+### Integration boundary
+
+The backend worker's isolated harness `apps/csms/tmp/t238-be/check.mjs` owns an
+embedded cluster at 127.0.0.1:55483 and `tmp/t238-be/pg`. Its existing WF01
+listener setup exercises real DB/OCPP but uses dev-auth X-Driver-ID and an ETA
+stub. There is no ready disposable cross-runtime server/JWT-login launcher for
+DriverApiSession. A Dart adapter smoke would require constructing that launcher
+and fixtures; it was not added under the final frozen scope. Therefore real
+DriverApiSession + ApiReservationRepository HTTP/backend smoke remains pending.
+No staging/current T229 database or other task's cluster was accessed.
+
+The production booking routes compose ApiReservationRepository, never a runtime
+mock. Legacy commented booking UI/controller and StationActionsRepository test
+fixtures remain until the required real isolated mobile/backend smoke succeeds;
+fixture success is not relabeled as that acceptance. No new Idempotency-Key,
+window-update API, PIN-reissue API, local penalty/refund or SRS any-port RFID
+fulfillment is claimed. Server receipt/financial states remain authoritative.
+
+### Reproduction
+
+Flutter/Dart: `E:/MobileDev/Flutter`, PUB_CACHE `E:/MobileDev/PubCache`, process
+TEMP/TMP `E:/Project/PowerMe/.review`. The Windows Flutter batch wrapper stalled;
+commands ran through installed `bin/cache/dart-sdk/bin/dart.exe
+bin/cache/flutter_tools.snapshot` with FLUTTER_ROOT set. Public example config
+files were copied only to ignored local config paths. Locked packages restored
+with `pub get --offline --enforce-lockfile`; lockfile unchanged.
+
+For captures use `test/reservation_widget_test.dart` and
+`--dart-define=POWERME_T238_CAPTURE=<absolute-output-directory>` plus
+`--dart-define=POWERME_PREVIEW_FONTS=E:/MobileDev/Flutter/bin/cache/artifacts/material_fonts`.
+
+
+## T230 — owned history and statements — 04/12/2026
+
+Views 4–9/vehicle detail → FR-02/03/04/05/07/08/17, UC-ACC-03, UC-CHG-01/02/03/04, UC-PAY-02, BR-P18/34/45, NFR-SEC-01/US-01/02 → existing PKG-3 Profile/Stations/Charging/History/Payments and CD-1/SD-1a/b.
+Real statement details and measured sample chart extend the existing API path; exact debit stays authoritative. Owned history adds server month/site/vehicle filters with append and scoped detail entry points. Lists use ICT month headers and compact rows; details keep full timestamps. Credit type/month filters cover loaded rows only; server filtering remains pending. Suspended connectors, QR 1–8/A–H and separate AC metadata consume server truth. Obsolete VinFast-only policy removed; brand/model data retained; mock repositories and datasets are test-only.
+
+Verification uses local fixtures and offscreen rendering; native and staging smoke tests remain pending. PR376 backend deployment remains unverified. Contracts, source research, approved Stitch/user screenshot adaptation, and limitations: [T230 architecture record](docs/architecture.md#t230--statements-owned-history-and-connector-compatibility--04122026).
+
+
+### T230 verification — 04/12/2026
+
+The complete ordinary mobile test suite passed **761/761** cases after
+moving the ten mock/demo/dataset files into test support. The run used
+`flutter test --no-pub --concurrency=1` without custom Dart defines, native
+integration tests or live API access. The targeted cleanup confirmation passed
+**96/96** cases. Earlier overlapping focused confirmations passed **66/66** and
+**53/53** cases; these are not additional unique-case totals.
+
+`dart analyze lib test integration_test` passed without issues. Full analysis
+reported 21 existing issues in `tool/prototype/prototype_adapter.dart` (one
+warning and 20 infos), with no new compile errors. Scoped formatting and
+`git diff --check` passed.
+
+Offscreen rendering produced 24 frames covering Vietnamese and English at
+390px/100% and 320px/200%, including ledger receipts with a bottom inset. Visual
+review accepted the month/year controls, row spacing, trailing amounts,
+localized meter readings and receipt layout. Tariff structure is covered by
+tests; visual review covered portions of the segments and totals, not the
+complete expanded tariff section.
+
+Run checks from `apps/mobile` with the existing resolved dependencies:
+
+```sh
+flutter test --no-pub --concurrency=1
+dart analyze lib test integration_test
+git diff --check
+```
+
+For optional font-backed render captures, set `POWERME_PREVIEW_FONTS` to the
+Flutter SDK Material font directory and `T230_CAPTURE` to an external output
+directory using `--dart-define`. Ordinary tests use the default test font and
+do not require either define.
+
+Manual `adjustment_reason=manual` maps to “Điều chỉnh từ CSKH” / “Customer support
+adjustment” in the list and receipt. Unknown reasons remain generic. Real-adapter
+VI/EN tests cover this distinction, negative-refund explanation and captured-owner
+guards for stale callbacks and open receipts.
+
+Driver credit server type/date filters, T235 PR376 deployment verification and
+a real isolated backend smoke remain pending. Native/device, TalkBack and iOS
+behavior have not been verified. Mock repositories and datasets are confined to test support and are not
+production API fallbacks.
+
+Legacy financial and discovery scenarios are test fixtures only.
+Demo stores, mock repositories and station/route datasets are located
+in `test/support/demo`, `test/support/repositories` and `test/support/fixtures`.
+Production imports contain no dependency on these fixtures.

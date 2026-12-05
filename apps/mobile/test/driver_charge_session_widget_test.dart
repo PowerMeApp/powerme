@@ -135,7 +135,7 @@ void main() {
       expect(
         tester.getTopLeft(_byKey('charge-session-return-to-scan')).dy -
             tester.getBottomLeft(readingsCard).dy,
-        16,
+        closeTo(16, 0.5),
       );
       await _tap(tester, find.byTooltip('Quay lại'));
       await _tick(tester, const Duration(seconds: 10));

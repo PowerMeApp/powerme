@@ -10,6 +10,7 @@ import 'package:vietmap_flutter_gl/vietmap_flutter_gl.dart';
 
 import '../../../app/composition/vietmap_config.dart';
 import '../../../core/l10n/app_copy.dart';
+import '../../../core/format.dart';
 import '../../../core/theme/powerme_theme.dart';
 import '../../profile/domain/driver_profile.dart';
 import '../application/map_location_controller.dart';
@@ -27,6 +28,7 @@ class VietmapSurface extends ConsumerStatefulWidget {
     this.selectedId,
     this.onSelect,
     this.fitResults = false,
+    this.showDeviceLocation = false,
     this.origin,
     this.routePoints = const [],
     this.trafficSegments = const [],
@@ -39,6 +41,7 @@ class VietmapSurface extends ConsumerStatefulWidget {
   final String? selectedId;
   final ValueChanged<String>? onSelect;
   final bool fitResults;
+  final bool showDeviceLocation;
   final MapLocation? origin;
   final List<MapLocation> routePoints;
   final List<RouteTrafficSegment> trafficSegments;
@@ -152,7 +155,9 @@ class VietmapSurfaceState extends ConsumerState<VietmapSurface> {
           geometry: _latLng(point),
           iconImage: 'powerme-charger',
           iconSize: station.id == widget.selectedId ? .28 : .23,
-          textField: station.name,
+          textField: widget.showDeviceLocation && station.markerPowerW != null
+              ? '${localeNumber(station.markerPowerW! / 1000, widget.copy)} kW'
+              : station.name,
           textSize: 12,
           textOffset: const Offset(0, 2.5),
           textColor: station.id == widget.selectedId
@@ -171,7 +176,9 @@ class VietmapSurfaceState extends ConsumerState<VietmapSurface> {
     VietmapController controller,
     bool Function() current,
   ) async {
-    final origin = widget.origin;
+    final origin = widget.showDeviceLocation
+        ? ref.read(mapLocationControllerProvider).position
+        : widget.origin;
     final route = widget.routePoints;
     final circles = controller.circles;
     if (circles.isNotEmpty) await controller.removeCircles(circles);
@@ -375,10 +382,10 @@ class VietmapSurfaceState extends ConsumerState<VietmapSurface> {
         ),
       );
     }
-    final location = widget.fitResults
+    final location = widget.fitResults && !widget.showDeviceLocation
         ? const MapLocationState()
         : ref.watch(mapLocationControllerProvider);
-    if (!widget.fitResults) {
+    if (!widget.fitResults || widget.showDeviceLocation) {
       ref.listen(mapLocationControllerProvider, (previous, next) {
         if (next.position != null && next.position != previous?.position) {
           _showLocation(next.position!);
@@ -442,7 +449,7 @@ class VietmapSurfaceState extends ConsumerState<VietmapSurface> {
               });
               ++_styleEpoch;
               _syncPins(loadImage: true);
-              if (!widget.fitResults) {
+              if (!widget.fitResults || widget.showDeviceLocation) {
                 final point = ref.read(mapLocationControllerProvider).position;
                 if (point != null) _showLocation(point);
               }

@@ -17,7 +17,6 @@ Map<String, Object?> station(
   'operator_id': '41',
   'operator_name': 'PowerMe',
   'address': null,
-  'vinfast_only': false,
   'latitude': coordinates ? 10.8 : null,
   'longitude': coordinates ? 106.7 : null,
   'distance_m': smart ? 1800 : null,

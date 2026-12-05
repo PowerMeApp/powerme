@@ -71,12 +71,10 @@ class DriverVehicleModelResponse {
         'type2' => 'Type 2',
         _ => throw _malformed,
       },
-      isVinFast = json['is_vinfast'] == null
-          ? null
-          : _boolean(json, 'is_vinfast'),
       batteryCapacityKwh = _nullableNumber<num>(json, 'battery_capacity_kwh'),
       ratedRangeKm = _nullableNumber<int>(json, 'rated_range_km'),
       maxDcKw = _nullableNumber<num>(json, 'max_dc_kw'),
+      maxAcKw = _optionalPower(json['max_ac_kw']),
       imageUrl = _commonsImageUrl(_optionalText(json, 'image_url')),
       imageCredit = _optionalText(json, 'image_credit');
 
@@ -84,10 +82,10 @@ class DriverVehicleModelResponse {
   final String brand;
   final String model;
   final String connector;
-  final bool? isVinFast;
   final num? batteryCapacityKwh;
   final int? ratedRangeKm;
   final num? maxDcKw;
+  final num? maxAcKw;
   final String? imageUrl;
   final String? imageCredit;
 
@@ -186,3 +184,6 @@ T? _nullableNumber<T extends num>(Map<String, dynamic> json, String key) {
 }
 
 const _malformed = DriverApiException(DriverApiProblem.malformed);
+
+num? _optionalPower(Object? raw) =>
+    raw is num && raw.isFinite && raw >= 0 ? raw : null;

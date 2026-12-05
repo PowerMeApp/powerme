@@ -100,13 +100,7 @@ void main() {
         denied,
       );
       await expectLater(
-        repo.roadRoute(
-          '9',
-          '31',
-          origin,
-          includeVinFastOnly: false,
-          consentToVietmap: false,
-        ),
+        repo.roadRoute('9', '31', origin, consentToVietmap: false),
         denied,
       );
       expect(transport.requests, hasLength(baseline));
@@ -150,7 +144,8 @@ void main() {
         text: '  Điện & Sạc  ',
         page: 2,
         availability: SearchAvailability.available,
-        includeVinFastOnly: true,
+        sort: StationSearchSort.all,
+        chargingSpeed: null,
       ));
       final requests = transport.requests
           .where((r) => r.path == 'stations')
@@ -316,13 +311,8 @@ void main() {
         'ref_id': 'auto:fixture',
         'location_consent': 'true',
       });
-      Future<StationRoadRoute> route() => repo.roadRoute(
-        '9',
-        '31',
-        origin,
-        includeVinFastOnly: true,
-        consentToVietmap: true,
-      );
+      Future<StationRoadRoute> route() =>
+          repo.roadRoute('9', '31', origin, consentToVietmap: true);
       final valid = await route();
       expect(transport.requests.last.uri.queryParameters, {
         'vehicle_id': '9',
@@ -393,7 +383,6 @@ void main() {
         '9',
         '31',
         const DiscoveryOrigin.device(MapLocation(10.77, 106.66)),
-        includeVinFastOnly: false,
         consentToVietmap: true,
       );
       final valid = await getRoute();

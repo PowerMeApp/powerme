@@ -48,7 +48,6 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
   DiscoverySearch? _lastResultInput;
   StationSearchPage? _lastResultPage;
   DiscoveryOrigin? _consentedOrigin;
-  bool _consentedVinFastFilter = false;
   bool _invalid = false;
   final _resultsAnchor = GlobalKey();
   bool _scrollPending = false;
@@ -100,8 +99,7 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
         .selectedVehicle;
     final discovery = ref.watch(discoveryContextProvider);
     ref.listen(discoveryContextProvider, (previous, next) {
-      if (previous?.origin != next.origin ||
-          previous?.includeVinFastOnly != next.includeVinFastOnly) {
+      if (previous?.origin != next.origin) {
         _cancelResultScroll();
         _consentedOrigin = null;
         _submitted = null;
@@ -127,15 +125,15 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
         text: '',
         page: 1,
         availability: SearchAvailability.all,
-        includeVinFastOnly: discovery.includeVinFastOnly,
+        sort: StationSearchSort.all,
+        chargingSpeed: null,
       ),
       origin: discovery.origin,
       smart: submitted,
       consentToRoute:
           submitted != null &&
           discovery.origin != null &&
-          identical(_consentedOrigin, discovery.origin) &&
-          _consentedVinFastFilter == discovery.includeVinFastOnly,
+          identical(_consentedOrigin, discovery.origin),
     );
     final results = submitted == null || discovery.origin == null
         ? null
@@ -339,10 +337,6 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                         return;
                       }
                       final current = ref.read(discoveryContextProvider);
-                      if (current.includeVinFastOnly !=
-                          discovery.includeVinFastOnly) {
-                        return;
-                      }
                       acceptedOrigin = current.origin;
                       if (acceptedOrigin == null) return;
                     }
@@ -360,7 +354,6 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                       _invalid = !valid;
                       _submitted = valid ? draft : null;
                       _consentedOrigin = shareOrigin ? acceptedOrigin : null;
-                      _consentedVinFastFilter = discovery.includeVinFastOnly;
                     });
                   },
                   icon: const Icon(Icons.bolt_outlined),

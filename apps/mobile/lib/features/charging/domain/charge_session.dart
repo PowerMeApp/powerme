@@ -1,3 +1,5 @@
+import 'statement_details.dart';
+export 'statement_details.dart';
 import '../../../core/domain/charging_capability.dart';
 import '../../../core/domain/charging_estimate.dart';
 import '../../auth/domain/auth_scope.dart';
@@ -176,8 +178,10 @@ class PostedChargeStatement {
     required this.amountVnd,
     required this.earnedPoints,
     required this.createdAt,
+    this.details,
   });
 
+  final StatementDetails? details;
   final int energyWh;
   final int amountVnd;
   final int earnedPoints;

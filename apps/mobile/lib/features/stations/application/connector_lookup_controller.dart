@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/api/driver_api_exception.dart';
 import '../domain/connector_lookup.dart';
 import 'station_discovery_controller.dart';
+import '../../reservations/application/reservation_controller.dart';
 
 final connectorLookupRepositoryProvider =
     Provider.autoDispose<ConnectorLookupRepository>(
@@ -70,6 +71,7 @@ class ConnectorLookupController extends Notifier<ConnectorLookupState> {
         status: connector.status,
         reportedIssue: true,
         canRequestStart: connector.canRequestStart,
+        suspended: connector.suspended,
         tariff: connector.tariff,
         chargerModel: connector.chargerModel,
         vehicleFit: connector.vehicleFit,
@@ -81,6 +83,16 @@ class ConnectorLookupController extends Notifier<ConnectorLookupState> {
     final session = ref.read(discoverySessionProvider);
     if (state.busy || session.vehicleId.isEmpty) return;
     final code = parseConnectorReference(raw);
+    final booking = ref.read(reservationQrGuardProvider);
+    if (booking != null &&
+        (booking.vehicleId != session.vehicleId ||
+            code?.displayCode != booking.displayCode ||
+            code?.number != booking.connectorNo)) {
+      state = const ConnectorLookupState(
+        failure: ConnectorLookupFailure.invalidCode,
+      );
+      return;
+    }
     if (code == null) {
       state = const ConnectorLookupState(
         failure: ConnectorLookupFailure.invalidCode,

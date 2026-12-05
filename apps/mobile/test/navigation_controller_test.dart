@@ -18,12 +18,7 @@ const station = Station(
   connectors: [],
   location: MapLocation(10.866, 106.801),
 );
-const target = NavigationTarget(
-  scope: scope,
-  vehicleId: '9',
-  station: station,
-  includeVinFastOnly: false,
-);
+const target = NavigationTarget(scope: scope, vehicleId: '9', station: station);
 NavigationLease lease() => NavigationLease(
   id: '11111111-1111-4111-8111-111111111111',
   token: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',

@@ -20,7 +20,8 @@ void main() {
   test(
     'review-53 account and catalog accept vehicles without is_vinfast',
     () async {
-      final model = {...vf8}..remove('is_vinfast');
+      final model = {...vf8, 'max_ac_kw': 11, 'max_dc_kw': 150}
+        ..remove('is_vinfast');
       final fixture = DriverApiFixture(
         (request) async => switch (request.path) {
           'auth/login' => reply(200, tokens(accessA)),
@@ -34,8 +35,9 @@ void main() {
       final session = sessionWith(fixture);
       final repo = ApiProfileRepository(session);
       await session.signIn('test@example.invalid', 'fixture password');
-      expect(repo.read().selectedVehicle?.isVinFast, isTrue);
       expect((await repo.listModels()).single.id, '10');
+      expect(repo.read().selectedVehicle!.maxAcKw, 11);
+      expect(repo.read().selectedVehicle!.maxDcKw, 150);
     },
   );
 
@@ -112,7 +114,6 @@ void main() {
     expect(repo.read().language, AppLanguage.english);
     expect(repo.read().vehicles.last.imageUrl, leafPhotoUrl);
     final selected = await repo.selectVehicle('9007199254741001', 0);
-    expect(selected.selectedVehicle?.isVinFast, isFalse);
     expect(selected.selectedVehicle?.imageCredit, leafPhotoCredit);
     expect(selected.vehicleId, '9007199254741001');
     expect(selected.language, AppLanguage.english);

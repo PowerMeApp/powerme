@@ -101,6 +101,7 @@ enum ChargeStartIssue {
   keyConflict,
   creditUnavailable,
   connectorUnavailable,
+  connectorSuspended,
   connectorBusy,
   tariffUnavailable,
   vehicleIncompatible,
@@ -111,6 +112,7 @@ enum ChargeStartIssue {
   bool get refused => switch (this) {
     creditUnavailable ||
     connectorUnavailable ||
+    connectorSuspended ||
     connectorBusy ||
     tariffUnavailable ||
     vehicleIncompatible ||

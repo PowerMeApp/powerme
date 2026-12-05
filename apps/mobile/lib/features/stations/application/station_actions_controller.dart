@@ -8,20 +8,6 @@ import '../domain/station_actions.dart';
 import '../domain/station_repository.dart';
 import 'stations_controller.dart';
 
-final showRestrictedProvider = NotifierProvider<RestrictedChoice, bool>(
-  RestrictedChoice.new,
-);
-
-class RestrictedChoice extends Notifier<bool> {
-  @override
-  bool build() {
-    ref.watch(authScopeProvider);
-    return false;
-  }
-
-  void select(bool value) => state = value;
-}
-
 final stationActionsRepositoryProvider = Provider<StationActionsRepository>(
   (ref) => throw StateError('Select station actions adapter.'),
 );

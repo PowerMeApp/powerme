@@ -1,16 +1,16 @@
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:driver_app/demo/demo_store.dart';
-import 'package:driver_app/demo/charging_store.dart';
-import 'package:driver_app/demo/charging_engine.dart';
-import 'package:driver_app/demo/station_actions_store.dart';
+import 'support/demo/demo_store.dart';
+import 'support/demo/charging_store.dart';
+import 'support/demo/charging_engine.dart';
+import 'support/demo/station_actions_store.dart';
 import 'package:driver_app/features/auth/domain/auth_scope.dart';
 import 'package:driver_app/features/auth/application/auth_controller.dart';
 import 'package:driver_app/features/charging/domain/charging.dart';
 import 'support/mock_charging_repository.dart';
 import 'package:driver_app/features/charging/application/charging_controller.dart';
-import 'package:driver_app/features/stations/data/mock_station_actions_repository.dart';
+import 'support/repositories/mock_station_actions_repository.dart';
 import 'package:driver_app/features/stations/domain/station_actions.dart';
 
 void main() {

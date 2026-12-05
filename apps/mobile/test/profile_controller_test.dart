@@ -1,7 +1,7 @@
-import 'package:driver_app/demo/demo_store.dart';
+import 'support/demo/demo_store.dart';
 import 'package:driver_app/features/auth/application/auth_controller.dart';
 import 'package:driver_app/features/profile/application/profile_controller.dart';
-import 'package:driver_app/features/profile/data/mock_profile_repository.dart';
+import 'support/repositories/mock_profile_repository.dart';
 import 'package:driver_app/features/profile/domain/driver_profile.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

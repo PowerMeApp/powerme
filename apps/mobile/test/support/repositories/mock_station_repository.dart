@@ -1,24 +1,20 @@
-import '../domain/station_route.dart';
-import 'road_route_fixtures.dart';
-import '../../../demo/demo_store.dart';
-import '../../auth/domain/auth_scope.dart';
-import '../domain/station.dart';
-import '../domain/station_repository.dart';
-import '../domain/station_actions.dart';
+import 'package:driver_app/features/stations/domain/station_route.dart';
+import '../fixtures/road_route_fixtures.dart';
+import '../demo/demo_store.dart';
+import 'package:driver_app/features/auth/domain/auth_scope.dart';
+import 'package:driver_app/features/stations/domain/station.dart';
+import 'package:driver_app/features/stations/domain/station_repository.dart';
+import 'package:driver_app/features/stations/domain/station_actions.dart';
 
 class MockStationRepository
     implements
         StationRepository,
         StationSuggestionPreferences,
         StationRouteRepository {
-  MockStationRepository(
-    this._store, {
-    AuthScope? scope,
-    this.showRestricted = false,
-  }) : _scope = scope ?? _store.activeScope;
+  MockStationRepository(this._store, {AuthScope? scope})
+    : _scope = scope ?? _store.activeScope;
   final DemoStore _store;
   final AuthScope _scope;
-  final bool showRestricted;
   SuggestionMode suggestionMode = SuggestionMode.fastest;
   int? suggestionBattery;
   int? suggestionTarget;
@@ -42,7 +38,6 @@ class MockStationRepository
         '${station.name} ${station.address ?? ''}',
       ).contains(normalized);
       return matches &&
-          (!station.vinfastOnly || vehicle.isVinFast || showRestricted) &&
           station.connectors.any(
             (c) => vehicle.compatibleConnectors.contains(c.type),
           );
@@ -89,8 +84,7 @@ class MockStationRepository
     final rangeKm = vehicle.model == 'Leaf' ? 270 : 430;
     final estimates = <StationOption>[];
     for (final o in candidates) {
-      if (o.station.vinfastOnly ||
-          o.status != StationStatus.available ||
+      if (o.status != StationStatus.available ||
           o.connector.quality != DataQuality.observed ||
           _store.connectorOverrides.containsKey(o.connectorId)) {
         continue;
@@ -229,9 +223,6 @@ class MockStationRepository
     _store.requireScope(_scope);
     for (final station in _store.stations) {
       if (station.id == id &&
-          (!station.vinfastOnly ||
-              _store.profile.isVinFast ||
-              showRestricted) &&
           station.connectors.any(
             (c) => _store.profile.compatibleConnectors.contains(c.type),
           )) {
@@ -264,7 +255,6 @@ class MockStationRepository
           .where((c) => c.status == StationStatus.available)
           .length,
       connectors: List.unmodifiable(connectors),
-      vinfastOnly: s.vinfastOnly,
       operatorName: s.operatorName,
       tariffVndPerKwh: s.tariffVndPerKwh,
       reportedIssue:

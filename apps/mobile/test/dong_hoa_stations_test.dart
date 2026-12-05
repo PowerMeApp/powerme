@@ -1,5 +1,5 @@
-import 'package:driver_app/demo/demo_store.dart';
-import 'package:driver_app/features/stations/data/mock_station_repository.dart';
+import 'support/demo/demo_store.dart';
+import 'support/repositories/mock_station_repository.dart';
 import 'package:driver_app/features/stations/application/stations_controller.dart';
 import 'package:driver_app/features/stations/domain/station.dart';
 import 'package:flutter_test/flutter_test.dart';

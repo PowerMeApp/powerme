@@ -50,12 +50,12 @@ class SelectedDiscoveryStation extends Notifier<Station?> {
   }
 
   void select(Station station) => state = station;
+  void clear() => state = null;
 }
 
 class DiscoveryContextState {
-  const DiscoveryContextState({this.origin, this.includeVinFastOnly = false});
+  const DiscoveryContextState({this.origin});
   final DiscoveryOrigin? origin;
-  final bool includeVinFastOnly;
 }
 
 class DiscoveryContext extends Notifier<DiscoveryContextState> {
@@ -76,18 +76,11 @@ class DiscoveryContext extends Notifier<DiscoveryContextState> {
     return const DiscoveryContextState();
   }
 
-  void includeVinFastOnly(bool enabled) {
-    state = DiscoveryContextState(
-      origin: state.origin,
-      includeVinFastOnly: enabled,
-    );
-  }
-
   void cancelOriginUpdate() => _cancelOriginUpdate();
 
   void clearOrigin() {
     _cancelOriginUpdate();
-    state = DiscoveryContextState(includeVinFastOnly: state.includeVinFastOnly);
+    state = const DiscoveryContextState();
   }
 
   Future<bool> locate({required bool shareOriginWithPowerMe}) async {
@@ -137,10 +130,7 @@ class DiscoveryContext extends Notifier<DiscoveryContextState> {
     try {
       final origin = await action(vehicle, cancel.future);
       if (!current()) return false;
-      state = DiscoveryContextState(
-        origin: origin,
-        includeVinFastOnly: state.includeVinFastOnly,
-      );
+      state = DiscoveryContextState(origin: origin);
       return true;
     } catch (_) {
       if (current()) rethrow;
@@ -223,7 +213,6 @@ typedef SelectedRoute = ({
   DiscoverySession session,
   String stationId,
   DiscoveryOrigin origin,
-  bool includeVinFastOnly,
 });
 
 final discoveryRoadsProvider =
@@ -275,7 +264,6 @@ class DiscoveryRoads extends Notifier<DiscoveryRoadState> {
         input.session.vehicleId,
         input.stationId,
         input.origin,
-        includeVinFastOnly: input.includeVinFastOnly,
         consentToVietmap: consentToVietmap,
         cancelled: cancel.future,
       );
@@ -315,7 +303,6 @@ SelectedRoute? selectedRoadInput(Ref ref, String stationId) {
     session: ref.watch(discoverySessionProvider),
     stationId: stationId,
     origin: origin,
-    includeVinFastOnly: discovery.includeVinFastOnly,
   );
 }
 

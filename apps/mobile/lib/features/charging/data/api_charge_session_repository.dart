@@ -1,3 +1,4 @@
+import 'statement_details_json.dart';
 import '../../../core/api/charging_capability_json.dart';
 import '../../../core/api/charging_estimate_json.dart';
 import 'package:dio/dio.dart';
@@ -190,6 +191,7 @@ class ApiChargeSessionRepository implements ChargeSessionRepository {
       amountVnd: _integerOrNull(json['amount_vnd']) ?? (throw _retry),
       earnedPoints: _integerOrNull(json['earned_points']) ?? (throw _retry),
       createdAt: _timestamp(json['created_at']),
+      details: decodeStatementDetails(json),
     );
   });
 

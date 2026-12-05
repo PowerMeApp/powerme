@@ -368,7 +368,7 @@ void main() {
         amount: 0,
       );
       await tap(tester, find.text('Tải lại lịch sử'));
-      await tap(tester, find.text('Xem bảng kê'));
+      await tap(tester, find.byKey(const Key('open-owned-session-78')));
       expect(count(fixture, 'sessions/78/statement'), 1);
       expect(find.text('Tín dụng đã trừ'), findsOneWidget);
       expect(
@@ -379,7 +379,7 @@ void main() {
         findsOneWidget,
       );
       await tap(tester, find.byTooltip('Đóng bảng kê'));
-      await tap(tester, find.byKey(const Key('open-owned-session-78')));
+      await tap(tester, find.text('Xem phiên'));
       expect(path(tester), '/charge-session');
       await reveal(tester, find.text('Tín dụng đã trừ'));
       expect(count(fixture, 'sessions/78/statement'), 2);
@@ -428,7 +428,7 @@ void main() {
       expect(find.text('Chưa tải được lịch sử sạc.'), findsOneWidget);
       failed = false;
       await tap(tester, find.text('Thử lại'));
-      await reveal(tester, find.text('Chưa có số tiền bảng kê'));
+      await reveal(tester, find.text('Chưa có bảng kê'));
       await reveal(tester, find.text('0 đ'));
       final cards = find.byType(OwnedSessionCard);
       expect(cards, findsWidgets);

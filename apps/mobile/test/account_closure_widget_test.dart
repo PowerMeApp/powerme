@@ -172,8 +172,19 @@ void main() {
     (tester) async {
       var reads = 0;
       final api = phase.fixture((r) async {
-        if (r.method == 'GET') {
+        if (r.method == 'GET' && r.path == 'reservations') {
+          return reply(200, {
+            'items': [],
+            'total': 0,
+            'page': 1,
+            'page_size': 20,
+          });
+        }
+        if (r.method == 'GET' && r.path == 'me/account/close-preview') {
           return ++reads == 1 ? reply(503, {}) : reply(200, preview());
+        }
+        if (r.method != 'POST' || r.path != 'me/account/close') {
+          throw StateError('Unexpected ${r.method} ${r.path}');
         }
         return reply(409, {
           'error': 'account_closure_blocked',

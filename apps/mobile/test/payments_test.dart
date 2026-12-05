@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:driver_app/demo/demo_store.dart';
-import 'package:driver_app/demo/charging_store.dart';
-import 'package:driver_app/demo/charging_engine.dart';
+import 'support/demo/demo_store.dart';
+import 'support/demo/charging_store.dart';
+import 'support/demo/charging_engine.dart';
 import 'support/payment_store.dart';
 import 'support/payment_engine.dart';
-import 'package:driver_app/demo/station_actions_store.dart';
+import 'support/demo/station_actions_store.dart';
 import 'package:driver_app/features/auth/domain/auth_scope.dart';
 import 'package:driver_app/features/auth/application/auth_controller.dart';
 import 'package:driver_app/features/charging/domain/charging.dart';

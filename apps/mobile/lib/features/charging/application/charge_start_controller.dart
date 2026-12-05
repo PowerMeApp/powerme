@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../auth/application/auth_controller.dart';
+import '../../reservations/application/reservation_controller.dart';
 import '../../profile/application/profile_controller.dart';
 import '../../stations/application/connector_lookup_controller.dart';
 import '../../stations/application/station_discovery_controller.dart';
@@ -113,11 +114,18 @@ class ChargeStartController extends Notifier<ChargeStartState?> {
     int? limit, {
     ChargingMode mode = ChargingMode.energy,
   }) async {
+    final booking = ref.read(reservationQrGuardProvider);
+    if (booking != null &&
+        (booking.vehicleId != selection.vehicleId ||
+            booking.connectorId != connector.id)) {
+      return;
+    }
     if (state != null ||
         selection.scope == signedOutScope ||
         selection != ref.read(discoverySessionProvider) ||
         connector != ref.read(connectorLookupProvider).connector ||
         !connector.canRequestStart ||
+        connector.suspended ||
         connector.tariff == null ||
         ref.read(connectorLookupProvider).busy ||
         ref.read(connectorLookupProvider).failure != null ||

@@ -1,15 +1,15 @@
 import 'dart:async';
-import 'package:driver_app/demo/demo_store.dart';
+import 'support/demo/demo_store.dart';
 import 'package:driver_app/features/auth/application/auth_controller.dart';
 import 'support/fake_auth_repository.dart';
 import 'package:driver_app/features/auth/domain/auth_repository.dart';
 import 'package:driver_app/features/auth/domain/auth_scope.dart';
 import 'package:driver_app/features/profile/application/profile_controller.dart';
-import 'package:driver_app/features/profile/data/mock_profile_repository.dart';
+import 'support/repositories/mock_profile_repository.dart';
 import 'package:driver_app/features/profile/domain/driver_profile.dart';
 import 'package:driver_app/features/profile/domain/profile_repository.dart';
 import 'package:driver_app/features/stations/application/stations_controller.dart';
-import 'package:driver_app/features/stations/data/mock_station_repository.dart';
+import 'support/repositories/mock_station_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -220,13 +220,7 @@ void main() {
       );
       addTearDown(stationSubscription.close);
       await Future<void>.delayed(Duration.zero);
-      expect(
-        container
-            .read(stationsControllerProvider)
-            .stations
-            .any((s) => s.vinfastOnly),
-        isFalse,
-      );
+
       expect(await profile.saveVehicle(leaf, 'vehicle-ioniq5'), isTrue);
       await container.pump();
       await Future<void>.delayed(Duration.zero);

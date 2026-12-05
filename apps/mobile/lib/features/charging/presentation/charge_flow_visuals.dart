@@ -70,11 +70,13 @@ class ChargeHeading extends StatelessWidget {
   );
 }
 
-String chargeConnectorLabel(ResolvedConnector connector, AppCopy copy) =>
-    copy.text(
-      'Trụ ${connector.displayCode} · Cổng ${connector.number}',
-      'Charger ${connector.displayCode} · Connector ${connector.number}',
-    );
+String chargeConnectorLabel(
+  ResolvedConnector connector,
+  AppCopy copy,
+) => copy.text(
+  'Trụ ${connector.displayCode} · Súng ${String.fromCharCode(64 + connector.number)}',
+  'Charger ${connector.displayCode} · Gun ${String.fromCharCode(64 + connector.number)}',
+);
 
 class ChargeContextCard extends StatelessWidget {
   const ChargeContextCard({

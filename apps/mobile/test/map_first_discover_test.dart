@@ -4,16 +4,16 @@ import 'package:driver_app/features/stations/presentation/vietmap_surface.dart';
 import 'package:driver_app/features/stations/domain/station.dart';
 import 'support/driver_app_test_harness.dart';
 import 'package:driver_app/app/powerme_app.dart';
-import 'package:driver_app/demo/demo_store.dart';
+import 'support/demo/demo_store.dart';
 import 'package:driver_app/features/auth/application/auth_controller.dart';
 import 'package:driver_app/features/auth/domain/auth_scope.dart';
 import 'package:driver_app/features/profile/application/profile_controller.dart';
-import 'package:driver_app/features/profile/data/mock_profile_repository.dart';
+import 'support/repositories/mock_profile_repository.dart';
 import 'package:driver_app/features/profile/domain/vehicle.dart';
 import 'package:driver_app/features/stations/application/station_actions_controller.dart';
 import 'package:driver_app/features/stations/application/station_route_controller.dart';
 import 'package:driver_app/features/stations/application/stations_controller.dart';
-import 'package:driver_app/features/stations/data/mock_station_repository.dart';
+import 'support/repositories/mock_station_repository.dart';
 import 'package:driver_app/features/stations/domain/station_actions.dart';
 import 'package:driver_app/features/stations/domain/station_route.dart';
 import 'package:driver_app/features/stations/presentation/road_map_canvas.dart';
@@ -48,7 +48,7 @@ void main() {
   test(
     'Every route follows declared roads, has traffic ETA and never fabricates missing route',
     () async {
-      final repo = MockStationRepository(DemoStore(), showRestricted: true);
+      final repo = MockStationRepository(DemoStore());
       for (final id in [
         'station-powerme-center',
         'station-evone-thao-dien',
@@ -374,7 +374,6 @@ void main() {
         await container
             .read(stationRouteControllerProvider.notifier)
             .preview('station-powerme-landmark');
-        container.read(showRestrictedProvider.notifier).select(true);
         await tester.pumpAndSettle();
         // No line is invented when a known station has no road fixture.
         await container

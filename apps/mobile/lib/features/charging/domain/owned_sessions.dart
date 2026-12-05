@@ -1,3 +1,4 @@
+import '../../../core/domain/history_month.dart';
 import '../../auth/domain/auth_scope.dart';
 import 'charge_session.dart';
 import 'charging.dart';
@@ -68,10 +69,25 @@ class OwnedSessionPage {
   bool get hasNext => page < 100000 && page * pageSize < total;
 }
 
+class OwnedSessionFilter {
+  const OwnedSessionFilter({this.month, this.siteId, this.vehicleId});
+  final HistoryMonth? month;
+  final String? siteId, vehicleId;
+  @override
+  bool operator ==(Object other) =>
+      other is OwnedSessionFilter &&
+      month == other.month &&
+      siteId == other.siteId &&
+      vehicleId == other.vehicleId;
+  @override
+  int get hashCode => Object.hash(month, siteId, vehicleId);
+}
+
 abstract interface class OwnedSessionRepository {
   ChargeSessionRead<OwnedSessionPage> list(
     AuthScope scope, {
     required OwnedSessionView view,
+    OwnedSessionFilter filter = const OwnedSessionFilter(),
     int page = 1,
     int pageSize = 20,
   });

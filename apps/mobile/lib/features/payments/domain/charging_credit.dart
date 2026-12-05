@@ -1,3 +1,4 @@
+import '../../../core/domain/history_month.dart';
 import '../../auth/domain/auth_scope.dart';
 
 typedef CreditRead<T> = ({Future<T> result, void Function() cancel});
@@ -6,7 +7,16 @@ enum CreditStatus { active, inShortfall, closed, none }
 
 enum LedgerKind { topUp, sessionDebit, refund, adjustment, reservationFee }
 
-enum CreditLedgerFilter { all, topUps, debits }
+enum LedgerAdjustmentReason { manual, sessionCorrection, other }
+
+enum CreditLedgerFilter {
+  all,
+  topUps,
+  debits,
+  refunds,
+  adjustments,
+  reservationFees,
+}
 
 class ChargingCredit {
   const ChargingCredit({
@@ -34,6 +44,7 @@ class LedgerEntry {
     required this.createdAt,
     this.sessionId,
     this.topUpId,
+    this.adjustmentReason = LedgerAdjustmentReason.other,
   });
 
   final String transactionId;
@@ -42,6 +53,7 @@ class LedgerEntry {
   final DateTime createdAt;
   final String? sessionId;
   final String? topUpId;
+  final LedgerAdjustmentReason adjustmentReason;
 }
 
 extension CreditLedgerRows on Iterable<LedgerEntry> {
@@ -52,7 +64,19 @@ extension CreditLedgerRows on Iterable<LedgerEntry> {
           (entry) => entry.kind == LedgerKind.topUp,
         ),
         CreditLedgerFilter.debits => where((entry) => entry.amountVnd < 0),
+        CreditLedgerFilter.refunds => where(
+          (entry) => entry.kind == LedgerKind.refund,
+        ),
+        CreditLedgerFilter.adjustments => where(
+          (entry) => entry.kind == LedgerKind.adjustment,
+        ),
+        CreditLedgerFilter.reservationFees => where(
+          (entry) => entry.kind == LedgerKind.reservationFee,
+        ),
       };
+
+  Iterable<LedgerEntry> inMonth(HistoryMonth? month) =>
+      month == null ? this : where((entry) => month.contains(entry.createdAt));
 
   Iterable<LedgerEntry> get sessionDebits =>
       where((entry) => entry.kind == LedgerKind.sessionDebit);

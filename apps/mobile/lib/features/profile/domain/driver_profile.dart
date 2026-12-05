@@ -35,7 +35,6 @@ class DriverProfile {
 
   String get vehicle => selectedVehicle?.label ?? '';
   String get vehicleId => selectedVehicle?.id ?? '';
-  bool get isVinFast => selectedVehicle?.isVinFast ?? false;
   List<String> get compatibleConnectors =>
       selectedVehicle?.connectors ?? const [];
 

@@ -1,6 +1,6 @@
-import '../features/charging/domain/charging.dart';
-import '../features/stations/domain/station_actions.dart';
-import '../features/stations/domain/station.dart';
+import 'package:driver_app/features/charging/domain/charging.dart';
+import 'package:driver_app/features/stations/domain/station_actions.dart';
+import 'package:driver_app/features/stations/domain/station.dart';
 import 'demo_store.dart';
 import 'charging_store.dart';
 import 'station_actions_store.dart';

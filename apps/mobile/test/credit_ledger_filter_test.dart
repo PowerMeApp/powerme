@@ -349,7 +349,7 @@ void main() {
       await selectFilter(tester, CreditLedgerFilter.topUps);
       final container = phase.container(tester);
       final controller = container.read(creditTransactionsControllerProvider);
-      await phase.visible(tester, 'open-top-up-${invoice.topUpId}');
+      await phase.visible(tester, 'credit-transaction-9');
       final position = tester
           .state<ScrollableState>(find.byType(Scrollable).first)
           .position;
@@ -357,7 +357,9 @@ void main() {
       final reads = fixture.requests
           .where((r) => r.path == 'credit/transactions')
           .length;
-      await phase.tap(tester, 'open-top-up-${invoice.topUpId}');
+      await phase.tap(tester, 'credit-transaction-9');
+      await tester.tap(find.text('Xem chi tiết nạp'));
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('open-invoice-pdf')), findsOneWidget);
       container.read(routerProvider).pop();
       await tester.pumpAndSettle();

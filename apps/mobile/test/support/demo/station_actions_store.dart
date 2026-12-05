@@ -1,5 +1,5 @@
-import '../features/stations/domain/station_actions.dart';
-import '../features/support/domain/support_repository.dart';
+import 'package:driver_app/features/stations/domain/station_actions.dart';
+import 'package:driver_app/features/support/domain/support_repository.dart';
 
 class StationActionsStore {
   StationActionsStore({DateTime Function()? clock})

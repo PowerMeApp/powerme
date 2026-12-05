@@ -1,3 +1,5 @@
+import 'statement_meter_chart.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/l10n/app_copy.dart';
@@ -60,7 +62,10 @@ class ChargeStatementCard extends StatelessWidget {
         if (posted != null) ...[
           Align(
             alignment: Alignment.centerLeft,
-            child: StatusBadge(copy.text('Đã quyết toán', 'Settled')),
+            child: Text(
+              copy.text('Đã quyết toán', 'Settled'),
+              style: type.labelLarge?.copyWith(color: PowerMeColors.teal),
+            ),
           ),
           const SizedBox(height: 12),
           HeroCard(
@@ -109,6 +114,12 @@ class ChargeStatementCard extends StatelessWidget {
             spacing: 0,
             children: [
               ValueLine(copy.text('Mã phiên sạc', 'Session ID'), sessionId),
+              TextButton.icon(
+                onPressed: () =>
+                    Clipboard.setData(ClipboardData(text: sessionId)),
+                icon: const Icon(Icons.copy),
+                label: Text(copy.text('Sao chép mã phiên', 'Copy session ID')),
+              ),
               if (progress != null) ...[
                 ValueLine(
                   copy.text('Chế độ sạc', 'Charging mode'),
@@ -130,6 +141,104 @@ class ChargeStatementCard extends StatelessWidget {
               ),
             ],
           ),
+          if (posted.details case final details?) ...[
+            if (details.startedAt != null)
+              ValueLine(
+                copy.text('Bắt đầu', 'Started'),
+                ictDateTime(details.startedAt!),
+              ),
+            if (details.stoppedAt != null)
+              ValueLine(
+                copy.text('Kết thúc', 'Stopped'),
+                ictDateTime(details.stoppedAt!),
+              ),
+            if (details.siteName != null)
+              ValueLine(copy.text('Trạm', 'Site'), details.siteName!),
+            if (details.vehicleLabel != null)
+              ValueLine(copy.text('Xe', 'Vehicle'), details.vehicleLabel!),
+            if (details.displayCode != null)
+              ValueLine(
+                copy.text('Trụ / súng', 'Charger / gun'),
+                '${details.displayCode} / ${details.connectorNo ?? '—'}',
+              ),
+            if (details.segments.isNotEmpty ||
+                details.grossVnd != null ||
+                details.roundingVnd != null ||
+                details.creditCappedVnd != null)
+              ExpansionTile(
+                title: Text(copy.text('Chi tiết giá điện', 'Tariff breakdown')),
+                children: [
+                  for (final segment in details.segments)
+                    InfoCard(
+                      children: [
+                        Text(switch (segment.label) {
+                          'off_peak' => copy.text('Giờ thấp điểm', 'Off-peak'),
+                          'peak' => copy.text('Giờ cao điểm', 'Peak'),
+                          _ => copy.text('Giờ bình thường', 'Normal'),
+                        }),
+                        Text(
+                          '${ictDateTime(segment.from)} / ${ictDateTime(segment.to)}',
+                        ),
+                        ValueLine(
+                          copy.text('Điện năng', 'Energy'),
+                          chargeEnergyLabel(segment.energyWh, copy),
+                        ),
+                        ValueLine(
+                          copy.text('Đơn giá / kWh', 'Rate / kWh'),
+                          vnd(segment.rateVnd, copy: copy),
+                        ),
+                        ValueLine(
+                          copy.text('Thành tiền', 'Amount'),
+                          vnd(segment.amountVnd, copy: copy),
+                        ),
+                      ],
+                    ),
+                  if (details.grossVnd != null)
+                    ValueLine(
+                      copy.text('Trước giới hạn tín dụng', 'Before credit cap'),
+                      vnd(details.grossVnd, copy: copy),
+                    ),
+                  if (details.roundingVnd != null)
+                    ValueLine(
+                      copy.text('Làm tròn', 'Rounding'),
+                      vnd(details.roundingVnd, copy: copy),
+                    ),
+                  if (details.creditCappedVnd != null)
+                    ValueLine(
+                      copy.text(
+                        'Phần không trừ do giới hạn tín dụng',
+                        'Credit cap reduction',
+                      ),
+                      vnd(details.creditCappedVnd, copy: copy),
+                    ),
+                ],
+              ),
+            if (details.pricingNote != null) Text(details.pricingNote!),
+            if (details.adjustments.isNotEmpty)
+              InfoCard(
+                children: [
+                  Text(
+                    copy.text(
+                      'Điều chỉnh sau quyết toán',
+                      'Post-settlement adjustments',
+                    ),
+                  ),
+                  Text(
+                    copy.text(
+                      'Các khoản này không thay đổi số tiền bảng kê ban đầu.',
+                      'These entries do not change the original statement debit.',
+                    ),
+                  ),
+                  for (final adjustment in details.adjustments)
+                    ValueLine(
+                      ictDateTime(adjustment.at),
+                      '${adjustment.amountVnd > 0 ? '+' : ''}${vnd(adjustment.amountVnd, copy: copy)}',
+                    ),
+                ],
+              ),
+            if (details.meters.isNotEmpty)
+              StatementMeterChart(meters: details.meters, copy: copy),
+          ],
         ] else if (issue != null) ...[
           FailureNotice(switch (issue!) {
             ChargeSessionIssue.unavailable => copy.text(
