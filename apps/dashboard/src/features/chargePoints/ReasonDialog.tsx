@@ -76,6 +76,8 @@ export function ReasonDialog({
 
 /** T225 / T227: the charge point did not confirm ChangeAvailability; the change still holds. */
 export function availabilityWarning(codes: readonly AvailabilityWarningCode[]): string {
+  if (codes.includes('site_suspended'))
+    return 'Trạm đang tạm ngừng nên súng vẫn bị khóa; chỉ nhận sạc khi trạm hoạt động lại.';
   const has = (s: string) => codes.some((c) => c.endsWith(`_${s}`));
   const why = has('rejected')
     ? 'Trụ từ chối lệnh đổi trạng thái'

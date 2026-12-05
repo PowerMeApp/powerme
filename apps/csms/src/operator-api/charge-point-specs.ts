@@ -217,6 +217,16 @@ async function updateSpecs(
         'session_in_progress',
         'Trụ đang có phiên sạc chưa kết thúc. Chờ phiên xong rồi sửa.',
       );
+    const pending = await tx.execute(sql`SELECT 1 FROM driver_charge_intents i
+      JOIN connectors c ON c.id=i.connector_id WHERE c.charge_point_id=${cp.id}
+      AND i.session_id IS NULL AND i.connector_released_at IS NULL
+      AND i.state NOT IN ('rejected','settled','released') LIMIT 1`);
+    if (pending.rows.length)
+      throw new SpecsError(
+        409,
+        'session_in_progress',
+        'Trụ đang có lệnh bắt đầu sạc. Chờ kết quả rồi sửa.',
+      );
 
     const [model] =
       cp.modelId === null
@@ -225,7 +235,7 @@ async function updateSpecs(
             .select({
               code: chargePointModels.code,
               ratedPowerKw: chargePointModels.ratedPowerKw,
-              connectorType: chargePointModels.connectorType,
+              connectors: chargePointModels.connectors,
             })
             .from(chargePointModels)
             .where(eq(chargePointModels.id, cp.modelId))
@@ -241,11 +251,15 @@ async function updateSpecs(
           'model_mismatch',
           `Trụ model ${model.code}: công suất trụ cố định ${modelKw} kW`,
         );
-      if (input.connectors.some((c) => c.connectorType !== model.connectorType))
+      if (
+        input.connectors.some(
+          (c) => c.connectorType !== model.connectors.find((g) => g.no === c.connectorNo)?.type,
+        )
+      )
         throw new SpecsError(
           400,
           'model_mismatch',
-          `Trụ model ${model.code}: đầu nối phải là ${model.connectorType}`,
+          `Trụ model ${model.code}: đầu nối từng súng phải khớp danh mục`,
         );
       rated = modelKw;
     } else if (input.ratedPowerKw !== undefined) rated = input.ratedPowerKw;

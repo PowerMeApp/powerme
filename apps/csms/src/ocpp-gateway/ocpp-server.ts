@@ -371,6 +371,18 @@ export class OcppServer implements OnApplicationBootstrap, OnApplicationShutdown
 
   /** T13 2.4: epoch mới → đồng bộ trạng thái súng bằng TriggerMessage, lỗi thì chỉ log. */
   async syncConnectorStatus(conn: Connection): Promise<void> {
+    // Reconnects may omit BootNotification; restore administrative state before reading status.
+    try {
+      await this.registry.syncAvailability(
+        conn.chargePointId,
+        conn.identity,
+        'boot',
+        null,
+        conn.epoch,
+      );
+    } catch (error) {
+      this.logger.warn(`Availability sync failed for ${conn.identity}: ${String(error)}`);
+    }
     for (const connectorId of [0, ...(await this.registry.connectorNumbers(conn.chargePointId))]) {
       try {
         const res = await conn.client.call('TriggerMessage', {

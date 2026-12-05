@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.30.0
+  version: 0.30.1
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -8820,6 +8820,10 @@ components:
         site_id: { $ref: '#/components/schemas/Id' }
         status: { $ref: '#/components/schemas/SiteStatus' }
         event: { $ref: '#/components/schemas/SiteStatusEvent' }
+        warnings:
+          type: array
+          items: { type: string }
+          description: Trạng thái đã lưu nhưng có trụ chưa xác nhận ChangeAvailability; sẽ đồng bộ khi nối lại.
     SiteFault:
       type: object
       required: [id, event_no, kind, charge_point_id, charge_point_serial, display_code, connector_no, error_code, severity, hint, status, raised_at, acknowledged_at, resolved_at, report_count]

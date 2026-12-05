@@ -63,14 +63,42 @@ describe('T235 connector policy', () => {
   it('requests zero and database gun numbers including gaps', async () => {
     const call = jest.fn().mockResolvedValue({ status: 'Accepted' });
     const connectorNumbers = jest.fn().mockResolvedValue([1, 3]);
+    const syncAvailability = jest.fn().mockResolvedValue([]);
     await OcppServer.prototype.syncConnectorStatus.call(
       {
-        registry: { connectorNumbers },
+        registry: { connectorNumbers, syncAvailability },
         logger: { log: jest.fn(), warn: jest.fn() },
       } as unknown as OcppServer,
-      { chargePointId: 235, client: { call } } as unknown as Connection,
+      {
+        chargePointId: 235,
+        identity: 'CP235',
+        epoch: 2,
+        client: { call },
+      } as unknown as Connection,
     );
+    expect(syncAvailability).toHaveBeenCalledWith(235, 'CP235', 'boot', null, 2);
     expect(connectorNumbers).toHaveBeenCalledWith(235);
     expect(call.mock.calls.map((c) => c[1].connectorId)).toEqual([0, 1, 3]);
+  });
+  it('refreshes status even when reconnect availability sync fails', async () => {
+    const call = jest.fn().mockResolvedValue({ status: 'Accepted' });
+    const warn = jest.fn();
+    await OcppServer.prototype.syncConnectorStatus.call(
+      {
+        registry: {
+          connectorNumbers: jest.fn().mockResolvedValue([1]),
+          syncAvailability: jest.fn().mockRejectedValue(new Error('database unavailable')),
+        },
+        logger: { log: jest.fn(), warn },
+      } as unknown as OcppServer,
+      {
+        chargePointId: 235,
+        identity: 'CP235',
+        epoch: 2,
+        client: { call },
+      } as unknown as Connection,
+    );
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('database unavailable'));
+    expect(call.mock.calls.map((c) => c[1].connectorId)).toEqual([0, 1]);
   });
 });
