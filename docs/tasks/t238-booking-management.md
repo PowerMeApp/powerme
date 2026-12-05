@@ -198,3 +198,142 @@ fresh database and applied zero migrations on the second run. The full WF-01
 suite and reservation window/recovery passed 236 cases, including 44 cases in
 the booking-focused run. The simulator passed 30 cases. Production hardware
 and staging are pending.
+
+## T238 mobile companion — backend discovery and policy preview, 2026-12-04
+
+Scope: `wp3/t238-booking-mobile`, base `fbba6c7`. This section records the
+backend-only follow-up, preserving the three inherited backend WIP files and
+all mobile work owned by the companion worker. No commit, push, migration,
+dependency/lock change, production seed or staging database operation.
+
+### Contract and implementation
+
+- `GET /api/driver/v1/stations?sort=price` sorts all filtered sites by current
+  UNIT VND/kWh before LIMIT/OFFSET. It uses the latest effective schedule in
+  the existing site-over-Operator scope, the server ICT minute and half-open
+  time slots. Zero is valid, missing current prices are last, numeric site ID
+  resolves ties. The existing daily maximum used for charging holds is unchanged.
+- `charging_speed=ultra_fast` requires a compatible DC gun with KNOWN
+  `connectors.max_power_kw >= 150`. When the CP rating is known it must also
+  be >=150, equivalent to checking the minimum. Null gun capacity is excluded;
+  null CP rating does not disqualify a known 150 kW gun. AC/type2, incompatible
+  plugs and two 80 kW guns on a 160 kW CP do not qualify. Vehicle acceptance
+  power is separate from this physical-capacity classification.
+- Availability and power match the same gun before aggregation. With the
+  ultra-fast filter the returned connectors contain only guns matching both
+  filters, so ready AC cannot advertise a busy fast gun as available. Omitting
+  charging_speed preserves ordinary compatible connector lists. `all`, empty,
+  unknown and duplicate values are invalid. Text/radius/vehicle/paging remain
+  composable with price or smart sort. No extra Vietmap request or client rank.
+- Price ordering and the tariff preview share a captured ICT clock. A focused
+  concurrent-edit test additionally reproduced a READ COMMITTED race where
+  ordered prices 1000/2000 displayed as 3000/2000. Only price discovery now
+  uses a READ ONLY REPEATABLE READ transaction to keep one snapshot until the
+  database work ends. Vietmap calls remain outside the transaction; the
+  existing no-SoC smart road-nearest flow and cancellation behavior are retained.
+- Existing `POST /reservations/preview` adds `held_vnd:20000`,
+  `late_cancel_fee_vnd:10000`, `no_show_fee_vnd:20000`,
+  `free_cancel_grace_seconds:60`, `late_cancel_window_seconds:300`, and
+  `policy_version:"eta-tariff-v1"` alongside ETA/buffer/hold/eligible.
+  Shared constants retain the fee settlement and cancellation boundaries.
+  Ceil road ETA +3 normal/off-peak or +5 peak, minimum 5 and maximum eligible
+  15 minutes, remains unchanged. `eligible` describes ETA only, not credit
+  admission; preview holds no money or connector. PIN/idempotency unchanged.
+
+Driver OpenAPI is now 0.32.0. Remote main was checked read-only at
+`749901e4bbf47630c17f0cebc7c1fd7fa6fdc055` and still has 0.31.0. If the other
+0.32.0 contract in PR #376 merges first, reconcile the version to 0.33.0 at
+rebase. Existing T229 and booking path/schema objects are retained.
+
+### Proportionate upstream and threshold research
+
+Reviewed actual official PostgreSQL source and regression tests at
+[REL_16_6, commit 1f47e7b59b92c58eee6840325d1aaa6acee84194](https://github.com/postgres/postgres/commit/1f47e7b59b92c58eee6840325d1aaa6acee84194):
+[executor/nodeLimit.c](https://github.com/postgres/postgres/blob/1f47e7b59b92c58eee6840325d1aaa6acee84194/src/backend/executor/nodeLimit.c)
+consumes an ordered subplan stream and applies offset/count;
+[regress/sql/limit.sql](https://github.com/postgres/postgres/blob/1f47e7b59b92c58eee6840325d1aaa6acee84194/src/test/regress/sql/limit.sql)
+checks ORDER BY with LIMIT/OFFSET, bounds and ties.
+[COPYRIGHT](https://github.com/postgres/postgres/blob/1f47e7b59b92c58eee6840325d1aaa6acee84194/COPYRIGHT)
+is the PostgreSQL License. Read via HTTPS only; no upstream code copied or run.
+
+This native SQL approach fits the existing pg architecture, global pagination
+and parameterized trust boundary without a new service/dependency or license
+obligation. It costs a current-tariff lookup across the filtered candidates;
+client page sorting would miss cheaper later pages and was rejected. Existing
+site-scoping and preview code are reused; there is no SQL identifier taken from
+request data. The earlier pinned SteVe/MicroOcpp reservation comparison above
+remains relevant to the unchanged booking lifecycle; another CSMS comparison
+was unnecessary for this narrow ordering/filter addition.
+
+The user-approved 150 kW DC threshold agrees with the official
+[EAFO classification](https://alternative-fuels-observatory.ec.europa.eu/general-information/recharging-systems)
+(Level 1 150 <= P <350; Level 2 >=350). Official Vietnamese-market context:
+[EV One / Schneider Electric](https://ev-one.vn/tin-tuc/can-canh-tram-sac-xe-ien-ev-one-dung-cong-nghe-cua-schneider-electric-tai-viet-nam)
+describes 120/150/180 kW variants and per-connector power sharing. This does
+not guarantee instantaneous charging power. Repo fixtures already distinguish
+Q7 DC150 gun 1=150 / gun 2=75 and Ruihua 160 models; no seed was changed.
+
+### Discovery, policy and road regression checks
+
+Node 24.22.1 with existing `.review/t229-deps/node_modules`; no installation.
+Ignored harness: `apps/csms/tmp/t238-be/check.mjs`, task-only embedded PG17
+cluster in `apps/csms/tmp/t238-be/pg`, loopback port 55483. Inherited DATABASE_URL
+and MB03_TEST_DATABASE_URL were cleared before launch and replaced in the child
+with this cluster's own URL. No .env file or existing T229/local/staging DB used.
+The harness stops the cluster in finally. WF-01 requires the name powerme_test;
+that database exists only in this task's separate cluster/port.
+
+Command from apps/csms:
+`node tmp/t238-be/check.mjs --runTestsByPath test/t238-station-discovery.integration.test.ts src/sessions/reservation-window.spec.ts src/sessions/reservation-recovery.spec.ts src/sessions/tariff-preview.spec.ts src/sessions/station-search-batch.spec.ts src/sessions/road-nearest.spec.ts`.
+Fresh result: **6 suites, 45 tests passed**, no skips, 17.220 s (final rerun after formatting). Includes global
+pagination from an initially last-page cheapest site, zero/current-vs-daily-max,
+numeric 99/100 tie order, normal/peak and ICT midnight boundaries, effective and
+expired site scope, missing current slot, per-gun 149.9/150/160/unknown limits,
+AC/incompatibility/CP-total exclusion, same-gun availability and projected guns,
+combined filters with smart/road-nearest, strict HTTP wire and zero routing
+calls for price, concurrent tariff edit, policy/grace, recovery and existing
+road-nearest request cancellation. Recovery's logged failed-sweep error is an
+intentional test case. Before implementation the new filter/HTTP tests failed;
+the concurrent-edit regression separately failed before the snapshot fix.
+
+### API preservation check
+
+Local-reference/baseline checker with installed js-yaml: Driver **46 paths,
+616 references**; Operator/Admin **142 paths, 1511 references**. Both parse,
+all local refs resolve. Every baseline path except the changed stations and
+preview description is equal to fbba6c7; every baseline schema except additive
+BookingPreview is equal. Original BookingPreview fields are unchanged; new
+policy fields are required and typed. This is local schema/reference validation,
+not a full OpenAPI conformance certification.
+
+### Booking fee and uncertainty integration check
+
+On this task's own loopback cluster, from apps/csms:
+`node tmp/t238-be/check.mjs --runTestsByPath test/wf01-driver-charging.integration.test.ts --testNamePattern="reservation HTTP create|T220 reservation|booking management driver cancellation|reservation ReserveNow|reservation pending dispatch|reservation restart recovery|reservation HTTP uncertain|reservation offline PIN"`.
+Fresh result: **1 suite passed, 13 passed / 217 skipped / 230 total**, 45.350 s,
+explicit child exit 0. Includes the additive preview over HTTP, free and late
+cancellation (10000), confirmed no-show once (20000), offline PIN, pending/unknown
+delivery and restart recovery without a fee. Initial launch was rejected by the
+existing powerme_test name guard before fixtures; the harness was corrected to
+that name on the same task-only cluster, never an existing DB. This was a harness
+setup failure, not a product change.
+
+### Final build, types and formatting checks
+
+- `node node_modules/typescript/bin/tsc --noEmit -p apps/csms/tsconfig.json`:
+  exit 0 on final sources.
+- `node node_modules/typescript/bin/tsc -p apps/csms/tsconfig.build.json`:
+  exit 0 on final sources.
+- Installed Prettier --check on all 12 owned changed/new source, test and
+  documentation files: passed after formatting. Scoped `git diff --check`
+  passed. Dependencies, lockfiles and migrations have no diff.
+- Both OpenAPI files passed the preservation/reference check after the version
+  bump. The new test file is intentionally untracked for parent review; no
+  commit/push was requested or made. HEAD remains fbba6c7 on the scoped branch.
+
+### Limits
+
+No full unrelated integration run, PostgreSQL 16 run, staging, physical charger
+or live Vietmap call is claimed by this backend follow-up. Production query
+performance and concurrent changes across separate requests remain outside
+these local fixture checks.

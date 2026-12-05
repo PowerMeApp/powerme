@@ -540,6 +540,7 @@ export function createDriverListener(
         'longitude',
         'radius_km',
         'availability',
+        'charging_speed',
         'sort',
         'page',
         'page_size',
@@ -569,6 +570,8 @@ export function createDriverListener(
       if (q.has('availability'))
         input.availability = q.get('availability') as StationSearchInput['availability'];
       if (q.has('sort')) input.sort = q.get('sort') as StationSearchInput['sort'];
+      if (q.has('charging_speed'))
+        input.chargingSpeed = q.get('charging_speed') as StationSearchInput['chargingSpeed'];
       const retryRoutes = q.get('retry_routes');
       if (retryRoutes !== null && retryRoutes !== 'true' && retryRoutes !== 'false')
         throw new DriverApiError(400, 'invalid_search');

@@ -36,6 +36,22 @@ export interface DriverTariffPreview {
   periods: TariffPeriodView[];
 }
 
+export interface TariffPreviewClock {
+  today: string;
+  now_time: string;
+}
+
+/** Same latest scoped schedule and half-open ICT minute slot as buildPreview. */
+export function currentTariffPriceSql(site: string, operator: string): string {
+  return `(SELECT price_per_kwh_vnd FROM (
+    SELECT t.*,max(t.effective_from) OVER () AS latest
+    FROM tariff_periods t WHERE t.operator_id=${operator} AND ${tariffScope(site)}
+  ) current_tariff WHERE effective_from=latest
+    AND time_start<=date_trunc('minute',now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::time
+    AND date_trunc('minute',now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::time<time_end
+  ORDER BY time_start LIMIT 1)`;
+}
+
 interface Row {
   site_id: string;
   effective_from: string;
@@ -52,25 +68,28 @@ interface Row {
 export async function driverTariffPreviews(
   c: Querier,
   siteIds: readonly string[],
+  readClock?: TariffPreviewClock,
 ): Promise<Map<string, DriverTariffPreview | null>> {
   const ids = [...new Set(siteIds.map(String))];
   const out = new Map<string, DriverTariffPreview | null>(ids.map((id) => [id, null]));
   if (!ids.length) return out;
-  const clock = (
-    await c.query<{ today: string; now_time: string }>(
-      `SELECT to_char(${TARIFF_TODAY},'YYYY-MM-DD') AS today,
+  const clock =
+    readClock ??
+    (
+      await c.query<{ today: string; now_time: string }>(
+        `SELECT to_char(${TARIFF_TODAY},'YYYY-MM-DD') AS today,
         to_char(now() AT TIME ZONE 'Asia/Ho_Chi_Minh','HH24:MI:SS') AS now_time`,
-    )
-  ).rows[0]!;
+      )
+    ).rows[0]!;
   const { rows } = await c.query<Row>(
     `SELECT st.id::text AS site_id,to_char(t.effective_from,'YYYY-MM-DD') AS effective_from,
       t.band::text AS band,to_char(t.time_start,'HH24:MI') AS time_start,
       CASE WHEN t.time_end='24:00:00' THEN '24:00' ELSE to_char(t.time_end,'HH24:MI') END AS time_end,
       t.price_per_kwh_vnd::text AS price
      FROM sites st JOIN tariff_periods t ON t.operator_id=st.operator_id
-     WHERE st.id=ANY($1::bigint[]) AND ${tariffScope('st.id')}
+     WHERE st.id=ANY($1::bigint[]) AND ${tariffScope('st.id', '$2::date')}
      ORDER BY st.id,t.effective_from,t.time_start`,
-    [ids],
+    [ids, clock.today],
   );
   const bySite = new Map<string, Row[]>();
   for (const r of rows) bySite.set(r.site_id, [...(bySite.get(r.site_id) ?? []), r]);

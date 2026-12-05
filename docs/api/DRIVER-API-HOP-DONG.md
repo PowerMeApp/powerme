@@ -1151,7 +1151,7 @@ controlled fixtures; no live provider, staging DB mutation or deployment in this
 
 ### Đặt chỗ trên đường tới trạm
 
-Các route dưới /api/driver/v1 dùng JWT tài xế. POST /reservations và POST /reservations/preview nhận vehicle_id, connector_id dạng chuỗi, latitude, longitude dạng số và location_consent=true. CSMS lấy ETA đường bộ cho đúng trạm. Preview trả eta_seconds, buffer_minutes, hold_minutes và eligible. CSMS làm tròn ETA lên phút, cộng 3 phút hoặc 5 phút nếu biểu giá hiệu lực của trạm đang cao điểm (giờ Việt Nam), giữ tối thiểu 5 phút. Tổng trên 15 phút thì tạo lượt trả 409 reservation_too_far, chưa giữ tiền. Thiếu ETA thì chưa cho đặt. App đếm ngược theo expires_at được chốt khi tạo lượt. Sau khi trụ nhận ReserveNow, API trả mã pin 6 chữ số một lần, reservation_no, expires_at và held_vnd. Trên màn hình trụ, chọn số súng và nhập mã trước expires_at. Trụ ghi nhận theo giờ thực ngay cả khi mất kết nối. Khi có mạng, bản ghi đến đúng giờ giải tỏa 20.000 ₫; thời điểm CSMS nhận bản ghi không quyết định phí. GET /reservations?status=active và GET /reservations/{number} tra cứu. POST /reservations/{number}/cancel yêu cầu trụ xác nhận hủy. Hủy sớm miễn phí, 60 giây đầu miễn phí; từ giây 60, hủy trong 5 phút cuối thu 10.000 ₫, vắng mặt có xác nhận thu 20.000 ₫. Lịch sử được lưu để đối soát.
+Các route dưới /api/driver/v1 dùng JWT tài xế. POST /reservations và POST /reservations/preview nhận vehicle_id, connector_id dạng chuỗi, latitude, longitude dạng số và location_consent=true. CSMS lấy ETA đường bộ cho đúng trạm. Preview trả eta_seconds, buffer_minutes, hold_minutes, eligible và chính sách: held_vnd=20000, late_cancel_fee_vnd=10000, no_show_fee_vnd=20000, free_cancel_grace_seconds=60, late_cancel_window_seconds=300, policy_version="eta-tariff-v1". eligible chỉ xác nhận cửa sổ ETA, không đảm bảo đủ Charging Credit; preview chưa giữ tiền/súng. CSMS làm tròn ETA lên phút, cộng 3 phút hoặc 5 phút nếu biểu giá hiệu lực của trạm đang cao điểm (giờ Việt Nam), giữ tối thiểu 5 phút. Tổng trên 15 phút thì tạo lượt trả 409 reservation_too_far, chưa giữ tiền. Thiếu ETA thì chưa cho đặt. App đếm ngược theo expires_at được chốt khi tạo lượt. Sau khi trụ nhận ReserveNow, API trả mã pin 6 chữ số một lần, reservation_no, expires_at và held_vnd. Trên màn hình trụ, chọn số súng và nhập mã trước expires_at. Trụ ghi nhận theo giờ thực ngay cả khi mất kết nối. Khi có mạng, bản ghi đến đúng giờ giải tỏa 20.000 ₫; thời điểm CSMS nhận bản ghi không quyết định phí. GET /reservations?status=active và GET /reservations/{number} tra cứu. POST /reservations/{number}/cancel yêu cầu trụ xác nhận hủy. Hủy sớm miễn phí, 60 giây đầu miễn phí; từ giây 60, hủy trong 5 phút cuối thu 10.000 ₫, vắng mặt có xác nhận thu 20.000 ₫. Lịch sử được lưu để đối soát.
 
 
 ## T238 — booking management and delivery recovery
@@ -1274,3 +1274,24 @@ Số súng của trụ tự do có thể không liên tiếp: QR và gateway tra
 Connector 0 giữ nghĩa toàn trụ của OCPP, không phải súng hay mã QR. T220/T227, phạm vi trạm,
 phân quyền, trạng thái vận hành và bảo vệ phiên giữ nguyên. Không thêm đường dẫn API.
 Mobile T230 vẫn cần mở regex QR từ 1/2 sang 1..8; T235 này không xác nhận sạc gun 3 trên điện thoại.
+
+
+### T238 — Giá hiện tại và bộ lọc sạc siêu nhanh
+
+GET /api/driver/v1/stations thêm sort=price: sắp xếp toàn bộ kết quả đã lọc theo
+đơn giá tariff.current.price_per_kwh_vnd (VND/kWh) tăng dần trước khi phân trang.
+Dùng phút giờ server Asia/Ho_Chi_Minh, lịch mới nhất còn hiệu lực và giá riêng trạm
+ưu tiên giá chung Operator. Giá 0 hợp lệ; thiếu lịch/khung hiện tại xếp cuối, đồng
+giá theo site_id dạng số. Không dùng giá cao nhất ngày hay tổng chi phí dự đoán.
+
+Thêm charging_speed=ultra_fast; Tất cả bỏ tham số, giá trị all không hợp lệ.
+Chỉ giữ súng DC tương thích có max_power_kw đã biết >=150; nếu rated_power_kw của
+trụ đã biết thì min(hai công suất) >=150. Null max_power_kw không được suy ra từ
+tổng trụ. AC/type2 và giới hạn nhận của xe không quyết định nhãn phần cứng này.
+Công suất tức thời vẫn phụ thuộc xe, pin và chia tải.
+
+availability và công suất phải khớp cùng súng trước khi gom trạm; connectors khi
+lọc ultra_fast chỉ chứa súng đạt cả hai điều kiện, nên súng AC rảnh không làm trạm
+có súng nhanh đang bận thành sạc siêu nhanh rảnh. Kết hợp q, bán kính, xe, mọi
+kiểu sort và total/phân trang. Không truyền bộ lọc giữ danh sách cũ. sort=price
+không gọi Vietmap; sort=smart không SoC vẫn theo đường bộ Vietmap hiện hữu.

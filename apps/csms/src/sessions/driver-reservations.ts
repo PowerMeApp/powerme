@@ -30,6 +30,16 @@ import {
 
 import { driverTariffPreviews, type TariffBand } from './tariff-preview.js';
 
+const hold = 20000;
+export const RESERVATION_PREVIEW_POLICY = Object.freeze({
+  held_vnd: hold,
+  late_cancel_fee_vnd: hold / 2,
+  no_show_fee_vnd: hold,
+  free_cancel_grace_seconds: 60,
+  late_cancel_window_seconds: 300,
+  policy_version: 'eta-tariff-v1',
+});
+
 export function bookingWindow(etaSeconds: number, band: TariffBand) {
   if (!Number.isFinite(etaSeconds) || etaSeconds < 0)
     throw new DriverApiError(503, 'eta_unavailable');
@@ -43,10 +53,12 @@ export function bookingWindow(etaSeconds: number, band: TariffBand) {
   };
 }
 export function lateCancellation(start: number, end: number, at: number) {
-  return at - start >= 60000 && end - at <= 300000;
+  return (
+    at - start >= RESERVATION_PREVIEW_POLICY.free_cancel_grace_seconds * 1000 &&
+    end - at <= RESERVATION_PREVIEW_POLICY.late_cancel_window_seconds * 1000
+  );
 }
 
-const hold = 20000;
 const conflict = (code: string) => new DriverApiError(409, code);
 export class DriverReservations {
   constructor(
@@ -58,7 +70,7 @@ export class DriverReservations {
   async quote(site: string, eta: number) {
     const tariff = (await driverTariffPreviews(this.db.$client, [site])).get(site)?.current;
     if (!tariff) throw conflict('tariff_unavailable');
-    return bookingWindow(eta, tariff.band);
+    return { ...bookingWindow(eta, tariff.band), ...RESERVATION_PREVIEW_POLICY };
   }
   async create(driver: string, connector: string, vehicle: string, site: string, eta: number) {
     const row = await chargeTransaction(this.db, async (c) => {
@@ -114,7 +126,7 @@ export class DriverReservations {
       const booking = (
         await c.query(
           `INSERT INTO reservations(driver_id,connector_id,hold_mode,expires_at,vehicle_id,policy_version,eta_seconds,tariff_band,buffer_minutes,hold_minutes,delivery_state)
-        VALUES ($1,$2,'reserve_now',now()+$3*interval '1 second',$4,'eta-tariff-v1',$5,$6,$7,$8,'pending_dispatch') ON CONFLICT DO NOTHING RETURNING reservation_no,expires_at`,
+        VALUES ($1,$2,'reserve_now',now()+$3*interval '1 second',$4,$9,$5,$6,$7,$8,'pending_dispatch') ON CONFLICT DO NOTHING RETURNING reservation_no,expires_at`,
           [
             driver,
             connector,
@@ -124,6 +136,7 @@ export class DriverReservations {
             tariff.band,
             window.buffer_minutes,
             window.hold_minutes,
+            RESERVATION_PREVIEW_POLICY.policy_version,
           ],
         )
       ).rows[0];
@@ -370,7 +383,12 @@ export class DriverReservations {
         !operator &&
         event.outcome === 'cancelled' &&
         lateCancellation(r.created_at.getTime(), end, occurredAt);
-      const fee = event.outcome === 'absent' ? hold : late ? hold / 2 : 0;
+      const fee =
+        event.outcome === 'absent'
+          ? RESERVATION_PREVIEW_POLICY.no_show_fee_vnd
+          : late
+            ? RESERVATION_PREVIEW_POLICY.late_cancel_fee_vnd
+            : 0;
       if (fee)
         await new CreditLedgerService(this.db).post(c, Number(r.account), 'reservation_fee', -fee, {
           reservationId: Number(r.id),

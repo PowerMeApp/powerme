@@ -1403,6 +1403,9 @@ export class DriverChargingService {
     this.validateDiscoveryIds(driverId, vehicleId);
     const policy = this.requirePolicy();
     const result = await chargeTransaction(this.db, async (c) => {
+      // Keep ranked prices and displayed schedules on one snapshot during tariff edits.
+      if (input?.sort === 'price')
+        await c.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
       await this.driver(c, driverId);
       return searchStations(
         c,
