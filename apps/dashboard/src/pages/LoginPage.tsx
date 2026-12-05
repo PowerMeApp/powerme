@@ -114,6 +114,9 @@ export function LoginPage({ role }: { role: DashboardRole }) {
             </Stack>
           </Paper>
         </form>
+        <Text size="sm" ta="center" mt="md">
+          <Anchor href="/price-simulator/">Giả lập giá công khai · không cần đăng nhập</Anchor>
+        </Text>
       </div>
     </div>
   );
