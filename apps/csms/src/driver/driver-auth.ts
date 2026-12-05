@@ -2,6 +2,7 @@ import type { IncomingMessage } from 'node:http';
 import { jwtVerify } from 'jose';
 import { isDatabaseId } from '../db/database-id.js';
 import type { Db } from '../db/db.module.js';
+import { parseAllowedOrigins } from '../users/auth.js';
 
 export interface DriverApiConfig {
   secret?: Uint8Array;
@@ -9,6 +10,8 @@ export interface DriverApiConfig {
   audience?: string;
   devAuth: boolean;
   searchKey?: string;
+  /** Exact HTTPS web app origins, in addition to loopback development origins. */
+  allowedOrigins?: readonly string[];
   /** Refresh token life in seconds (BE-21, `DRIVER_API_REFRESH_TTL_S`); access tokens stay 900 s. */
   refreshTtlS?: number;
   /**
@@ -60,6 +63,10 @@ export function databaseId(raw: unknown): string {
 }
 
 export function loadDriverApiConfig(env: NodeJS.ProcessEnv): DriverApiConfig {
+  const origins = parseAllowedOrigins(
+    env['DRIVER_API_ALLOWED_ORIGINS'],
+    'DRIVER_API_ALLOWED_ORIGINS',
+  );
   const dev = env['DRIVER_API_DEV_AUTH'] ?? 'false';
   if (!['true', 'false'].includes(dev)) throw new Error('Invalid DRIVER_API_DEV_AUTH');
   if (
@@ -98,6 +105,7 @@ export function loadDriverApiConfig(env: NodeJS.ProcessEnv): DriverApiConfig {
     searchKey: env['VIETMAP_SEARCH_API_KEY'],
     refreshTtlS,
     trustProxy: proxy === 'true',
+    ...(origins.length ? { allowedOrigins: origins } : {}),
   };
 }
 

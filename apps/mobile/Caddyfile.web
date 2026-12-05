@@ -1,0 +1,25 @@
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	root * /srv
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		Cache-Control no-store
+	}
+	handle /health {
+		respond "ok" 200
+	}
+	@assets path /assets/* /canvaskit/* /icons/* *.js *.wasm *.json *.png *.ico
+	handle @assets {
+		file_server
+	}
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
+}

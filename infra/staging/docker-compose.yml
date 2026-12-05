@@ -69,6 +69,7 @@ services:
       # Gọi thẳng 127.0.0.1:3000 trên VM (không qua Caddy, không có header) vẫn dùng IP socket.
       # BE-46: đăng nhập dashboard (/api/auth/v1/login) cũng đọc biến này.
       DRIVER_API_TRUST_PROXY: 'true'
+      DRIVER_API_ALLOWED_ORIGINS: https://${DOMAIN}
       OFFLINE_GRACE_S: ${OFFLINE_GRACE_S:-120}
       OCPP_HEARTBEAT_INTERVAL_SECONDS: ${OCPP_HEARTBEAT_INTERVAL_SECONDS:-300}
       SESSION_START_TIMEOUT_S: ${SESSION_START_TIMEOUT_S:-120}
@@ -162,6 +163,13 @@ services:
     restart: unless-stopped
     expose:
       - '8110'
+    logging: *default-logging
+
+  driver-web:
+    image: ${REGISTRY}/powerme-driver-web:${TAG}
+    restart: unless-stopped
+    expose:
+      - '8080'
     logging: *default-logging
 
   postgres:

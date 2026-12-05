@@ -106,7 +106,7 @@ Phân công dưới đây là **đề xuất**; nhóm điều chỉnh. Cột "Ai
 ## Tự deploy sau CI trên main
 
 Sau khi merge PR vào `main`, workflow `CI` kiểm tra commit vừa merge. Khi toàn bộ CI thành công,
-`deploy-staging` build bốn image (CSMS, dashboard, trụ giả lập và Price Simulator công khai) với tag
+`deploy-staging` build năm image (CSMS, dashboard, trụ giả lập, Price Simulator và Driver App web) với tag
 `main-<full SHA>` và checkout đúng SHA đó trên VPS trước khi
 chạy `deploy.sh`. CI lỗi, bị huỷ hoặc chạy cho PR không kích hoạt build/deploy tự động.
 
@@ -369,5 +369,6 @@ Hội đồng và nhóm xem dashboard ở `https://<DOMAIN>/` (màn 16 staff: `/
 - **Caddy chính**: `/api/{driver,auth,operator,admin}/v1/*` → csms:3000; mọi `/api…` khác → 404 tại Caddy; còn lại → dashboard. Chặn 400 trước khi proxy khi URI gốc có `..`/`%2e`/`%2f`/`%5c`, không bắt đầu đúng chữ thường `/api/<…>/v1/`, hoặc có `%` trong path — vì Caddy khớp không phân biệt hoa/thường còn CSMS thì có (`/API/driver/v1/x` lọt qua Caddy sẽ rơi vào console; đã thử trên staging review-25: console trả 404, không lộ gì, nhưng vẫn chặn).
 - **CSMS**: `DASHBOARD_ALLOWED_ORIGINS=https://${DOMAIN}` (chỉ origin https chính xác, sai định dạng thì CSMS không khởi động). Đăng nhập dashboard (5 lần sai / email+IP) lấy IP từ giá trị cuối `X-Forwarded-For` khi `DRIVER_API_TRUST_PROXY=true` — cùng lý do BE-45. Console (`/api/admin/*` không `v1`) vẫn chỉ nhận Origin localhost.
 - **Price Simulator công khai**: `/price-simulator/` là module riêng, không có đăng nhập; giao diện gọi đúng hai API công khai và dùng chung bộ tính giá CSMS. Trang đăng nhập dashboard có liên kết mở trực tiếp module này. Cách chạy và phạm vi dữ liệu: [README Price Simulator](../../simulator/price-simulator/README.md).
-- **Deploy/rollback**: `deploy.sh` kéo và bật `csms dashboard price-simulator caddy`; Caddy không `depends_on` dashboard (dashboard hỏng → trang 502, OCPP/API vẫn chạy). Lùi về tag trước BE-46 (không có image dashboard) thì bỏ qua dashboard, chỉ cảnh báo. Tag chưa có image Price Simulator thì dừng service công khai.
+- **Driver App web**: `/driver/` phục vụ Flutter dưới subpath riêng và gọi API cùng domain. Actions cần repository variable `STAGING_PUBLIC_ORIGIN=https://<DOMAIN>` và `DRIVER_WEB_CONSENT_VERSION` theo chính sách staging (hiện `wp3-test-v1`). Tile key dùng secret Tile-only `VIETMAP_TILE_KEY`; không đưa Search/Route key hay JWT secret vào web. Compose cấu hình `DRIVER_API_ALLOWED_ORIGINS=https://${DOMAIN}`: domain khác vẫn bị từ chối, JWT vẫn bắt buộc.
+- **Deploy/rollback**: `deploy.sh` kéo và bật `csms dashboard price-simulator driver-web caddy`, kiểm cả trang web, config và preflight API. Caddy không phụ thuộc giao diện nên lỗi UI không chặn OCPP/API. Tag chưa có image Price Simulator/Driver web thì dừng service tương ứng khi rollback.
 - **Đã thử** trên VM bằng `caddy:2.11.7-alpine` với hai Caddyfile (cổng tạm, không đụng staging): API hợp lệ qua; `/API/…`, `/api/ADMIN/…`, `/%61pi/…`, `%2F` → 400; `..`, `%2e%2e`, `/api/admin/stations`, `/api`, `/api/driver/v2/x` → 404; `/`, `/operator/charge-points` → index.html; asset có → 200, thiếu → 404; header CSP/X-Frame-Options/no-store có.

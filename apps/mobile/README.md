@@ -1,5 +1,23 @@
 # @powerme/mobile — App tài xế PowerMe (WP3)
 
+## Driver App web trên staging
+
+Giao diện web build từ cùng commit với CSMS tại `https://<DOMAIN>/driver/`, không cần Flutter trên
+máy người demo. Workflow dùng Flutter 3.44.2, `--base-href /driver/`, CanvasKit nội bộ và image
+`powerme-driver-web` chỉ chứa file build. `tool/configure_web.mjs` ghi hai asset công khai từ
+`DRIVER_WEB_ORIGIN`, `DRIVER_WEB_CONSENT_VERSION` và Tile-only `VIETMAP_TILE_KEY`.
+API dùng HTTPS cùng origin; trống consent thì Đăng ký bị ẩn theo logic hiện có. Không thay auth
+flow, JWT hay chính sách tài chính. Không chứa DB/JWT/Search/Route secrets trong web.
+
+Kiểm tra đóng gói từ gốc repo: `node --test scripts/driver-web.test.mjs`.
+Build tại `apps/mobile`: đặt ba biến trên, chạy `node tool/configure_web.mjs`,
+`flutter pub get --enforce-lockfile`, rồi
+`flutter build web --release --no-pub --base-href /driver/ --no-web-resources-cdn --no-wasm-dry-run`.
+Docker context riêng: `docker build -f apps/mobile/Dockerfile.web apps/mobile`.
+Nghiệm thu staging và toàn bộ luồng A–Z phải ghi riêng; build thành công không chứng minh đã chạy
+đăng nhập, thanh toán hoặc sạc.
+
+
 ## T237 — APK và luồng sạc trên review-53 — 03/12/2026
 
 Đọc hồ sơ xe thiếu `is_vinfast` và gửi query điểm sạc theo Driver API sau T220. Dart analyze trên các file Dart sửa đạt, 60/60 test liên quan đạt và Gradle `:app:assembleDebug` tạo APK debug x86_64.

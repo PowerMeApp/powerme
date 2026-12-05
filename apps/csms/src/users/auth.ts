@@ -49,7 +49,10 @@ export interface DashboardAuthConfig {
 }
 
 /** Each entry must be exactly an https origin (no path, query or trailing slash). */
-export function parseAllowedOrigins(raw: string | undefined): readonly string[] {
+export function parseAllowedOrigins(
+  raw: string | undefined,
+  variable = 'DASHBOARD_ALLOWED_ORIGINS',
+): readonly string[] {
   if (raw === undefined || raw.trim() === '') return [];
   return raw.split(',').map((value) => {
     const v = value.trim();
@@ -60,9 +63,7 @@ export function parseAllowedOrigins(raw: string | undefined): readonly string[] 
       /* invalid below */
     }
     if (!v.startsWith('https://') || origin !== v)
-      throw new Error(
-        'DASHBOARD_ALLOWED_ORIGINS must list exact https origins, e.g. https://example.com',
-      );
+      throw new Error(`${variable} must list exact https origins, e.g. https://example.com`);
     return v;
   });
 }

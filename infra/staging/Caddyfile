@@ -61,6 +61,11 @@
 		reverse_proxy price-simulator:8110
 	}
 
+	redir /driver /driver/ 308
+	handle_path /driver/* {
+		reverse_proxy driver-web:8080
+	}
+
 	# QA-17: HMI simulator (profile `sim`) ở /sim/ cho buổi demo, KHÔNG cần SSH tunnel. HMI tự nó không
 	# có đăng nhập (ai vào được là cắm súng / gây lỗi được) nên BẮT BUỘC Basic Auth ở đây. Mật khẩu chỉ
 	# nằm trên VM: .env SIM_HMI_USER + SIM_HMI_HASH (bcrypt từ `caddy hash-password`, mã base64 để

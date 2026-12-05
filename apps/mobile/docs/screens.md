@@ -1,5 +1,12 @@
 # Coding reference 1 — màn hình và chức năng WP3
 
+## Driver web staging — 05/12/2026
+
+Existing Views 1–15/PKG-3 keep their current behavior and acceptance. Hosting now builds the same
+API app at `/driver/`, with HTTPS API/config and consent policy supplied at build time. No new UI,
+fake login or financial outcome. Build/origin checks are packaging evidence; A–Z staging acceptance
+remains separate. Commands and runtime limits: README, Driver App web trên staging.
+
 ## T237 — tài khoản có xe và chọn súng trên review-53
 
 View 1/3/5 → UC-ACC-01, UC-CHG-01/02, FR-01/03/04 → PKG-3 Auth, Profile và Stations. Bộ đọc hồ sơ/danh mục nhận xe từ T220 khi phản hồi thiếu `is_vinfast`. API tìm trạm và định tuyến bỏ tham số VinFast đã bị hợp đồng mới loại bỏ. Kiểm tra bằng fixture đăng nhập có xe và các test request tìm trạm/định tuyến.

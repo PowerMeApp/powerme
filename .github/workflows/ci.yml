@@ -75,7 +75,7 @@ jobs:
         run: npm test
 
       - name: Kiểm tra workflow deploy staging
-        run: node --test scripts/deploy-staging.test.mjs
+        run: node --test scripts/deploy-staging.test.mjs scripts/driver-web.test.mjs
 
       - name: Public Price Simulator
         run: node --test simulator/price-simulator/*.test.mjs

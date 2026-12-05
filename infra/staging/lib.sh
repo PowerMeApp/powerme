@@ -196,6 +196,26 @@ health_price_simulator() {
     curl --fail --silent --show-error --max-time 15 "https://$domain/api/public/v1/pricing/templates" >/dev/null
 }
 
+# Driver web must reach its own static module and an allowed API origin.
+health_driver_web() {
+  local domain
+  domain="$(env_get DOMAIN)"
+  curl --fail --silent --show-error --retry 3 --retry-delay 2 --max-time 15 "https://$domain/driver/" |
+    grep -q 'flutter_bootstrap.js' &&
+    curl --fail --silent --show-error --max-time 15 "https://$domain/driver/assets/config/api.local.json" >/dev/null &&
+    curl --fail --silent --show-error --max-time 15 -X OPTIONS -H "Origin: https://$domain" \
+      "https://$domain/api/driver/v1/auth/login" >/dev/null
+}
+
+rollback_driver_web() {
+  if docker compose pull driver-web; then
+    docker compose up -d driver-web
+  else
+    docker compose stop driver-web
+    warn "Tag cũ chưa có Driver App web — đã dừng giao diện tài xế web"
+  fi
+}
+
 # Older release tags have no public UI image. Stop the new UI on those rollbacks.
 rollback_price_simulator() {
   if docker compose pull price-simulator; then
