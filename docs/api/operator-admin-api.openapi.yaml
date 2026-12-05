@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.30.1
+  version: 0.31.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -5141,8 +5141,12 @@ paths:
       description: |
         Chỉ tài khoản `driver` đang `suspended` (staff / admin, đang `active`, đã `closed` → 409
         `invalid_transition`). Chặn bởi các lý do của T162: `session_unsettled`, `top_up_pending`,
-        `rfid_hold` → 409 `account_closure_blocked` kèm `blockers[]` (cùng dạng với
-        `GET /api/driver/v1/me/account/close-preview`). Số dư âm và refund đang mở KHÔNG chặn.
+        `rfid_hold`, `reservation_active` (0.31.0) → 409 `account_closure_blocked` kèm `blockers[]`
+        (cùng dạng với `GET /api/driver/v1/me/account/close-preview`). Số dư âm và refund đang mở
+        KHÔNG chặn. Admin không huỷ được đặt chỗ (API đặt chỗ của Admin chỉ đọc): với
+        `reservation_active` chờ đặt chỗ hết hạn (tối đa 15 phút), hoặc nhờ nhân viên vận hành trạm
+        huỷ qua `POST /operator/v1/reservations/{number}/cancel` (không phí), rồi đóng lại; hết hạn thì
+        phí không đến vẫn ghi vào ví của tài khoản đang khoá, đúng luật đặt chỗ hiện có.
         Thẻ RFID `active` → `blocked`; `token_version + 1` (token cũ của app 401); ghi
         `user_status_events` (`admin_close`, `reason` = `note`). Không ghi sổ, không tạo refund, không
         huỷ điểm, ví giữ nguyên trạng thái. Số dư ≠ 0 → một `AccountClosureReview` mở ở Billing
@@ -5165,7 +5169,10 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409':
-          description: '`invalid_transition`, hoặc `account_closure_blocked` kèm `blockers[]`'
+          description: >-
+            `invalid_transition`, hoặc `account_closure_blocked` kèm `blockers[]`; với
+            `reservation_active` chờ đặt chỗ hết hạn, hoặc nhờ nhân viên vận hành trạm huỷ (không
+            phí), rồi gọi lại (Admin không huỷ được)
           content:
             application/json:
               schema:
@@ -11263,10 +11270,16 @@ components:
       description: 'Một lý do chặn đóng tài khoản (cùng dạng với Driver API close-preview, T162)'
       required: [code]
       properties:
-        code: { type: string, enum: [top_up_pending, session_unsettled, rfid_hold] }
+        code:
+          { type: string, enum: [top_up_pending, session_unsettled, rfid_hold, reservation_active] }
         top_up_id: { $ref: '#/components/schemas/Id' }
         session_id: { $ref: '#/components/schemas/Id' }
         intent_id: { $ref: '#/components/schemas/Id' }
+        reservation_no:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: 'reservation_active (0.31.0): số đặt chỗ công khai đang giữ tiền'
     AccountClosureBlocked:
       type: object
       required: [error, detail, blockers]

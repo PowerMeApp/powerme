@@ -810,6 +810,31 @@ describeDb('đóng tài khoản tài xế (T162, D6)', () => {
         { code: 'rfid_hold', sessionId: String(s) },
       ]);
     });
+
+    it('đặt chỗ active (giữ 20.000 đ) → reservation_active reservation_no; huỷ rồi đóng lại được (T228b)', async () => {
+      const d = await newDriver();
+      await credited(d, 50_000);
+      const { connector: conn } = await connector();
+      const veh = await vehicle(d);
+      const no = await num(
+        `INSERT INTO reservations (driver_id, connector_id, hold_mode, expires_at, vehicle_id,
+           delivery_state) VALUES ($1, $2, 'reserve_now', now() + interval '10 minutes', $3, 'accepted')
+         RETURNING reservation_no`,
+        [d.driver, conn, veh],
+      );
+      await expectBlocked(d, [{ code: 'reservation_active', reservationNo: no }]);
+      // Đặt chỗ kết thúc (huỷ miễn phí) → hết chặn, đóng hoàn đủ số dư (đặt chỗ không ghi sổ khi giữ).
+      await q(
+        `UPDATE reservations SET status='cancelled_free', updated_at=now(), status_occurred_at=now()
+         WHERE reservation_no=$1`,
+        [no],
+      );
+      expect((await closure.previewClosure(d.driver)).blockers).toEqual([]);
+      const closed = await close(d);
+      expect(closed.replayed).toBe(false);
+      expect(closed.result).toMatchObject({ refundTotalVnd: 50_000 });
+      expect((await accountRow(d))['status']).toBe('closed');
+    });
   });
 
   // ------------------------------------------------------------------ phiên đã xong về tiền

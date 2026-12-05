@@ -64,6 +64,8 @@ export function blockerText(b: ClosureBlocker): string {
         : `Phiên sạc #${b.session_id} chưa tất toán`;
     case 'rfid_hold':
       return `Thẻ RFID đang giữ tiền cho phiên #${b.session_id}`;
+    case 'reservation_active':
+      return `Đặt chỗ #${b.reservation_no} đang giữ tiền: chờ hết hạn, hoặc nhờ nhân viên vận hành trạm huỷ (không phí)`;
   }
 }
 

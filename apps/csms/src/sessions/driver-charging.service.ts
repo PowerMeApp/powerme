@@ -272,6 +272,11 @@ export class DriverChargingService {
         return { snapshot: await this.readStart(c, driverId, key), dispatch: null };
       }
       if (account.status !== 'active') throw new ChargingError('credit_unavailable');
+      // T228: the first driver() check ran before any lock. Admin close keeps the wallet `active` but
+      // holds this wallet lock until it commits `users = closed`, so re-read users (no users lock:
+      // wallet → users, as in closure) now that the wallet is ours. Self-close also closes the
+      // wallet, so it still answers credit_unavailable above.
+      await this.driver(c, driverId);
 
       const vehicle = (
         await c.query(

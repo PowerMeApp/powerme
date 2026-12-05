@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Driver API
-  version: 0.33.0
+  version: 0.34.0
   summary: Hợp đồng REST cho app tài xế (T77, phiếu v1.3 §3.2g)
   description: |
     Hợp đồng giữa CSMS (WP2) và app tài xế Flutter (WP3) cho trạng thái súng sạc, thời gian còn lại,
@@ -3125,12 +3125,25 @@ components:
       properties:
         code:
           type: string
-          enum: [negative_balance, top_up_pending, session_unsettled, refund_open, rfid_hold]
+          enum:
+            [
+              negative_balance,
+              top_up_pending,
+              session_unsettled,
+              refund_open,
+              rfid_hold,
+              reservation_active,
+            ]
         balance_vnd: { type: integer, description: 'negative_balance: số dư (âm)' }
         top_up_id: { type: string, description: top_up_pending }
         session_id: { type: string, description: 'session_unsettled / rfid_hold' }
         intent_id: { type: string, description: 'session_unsettled: lệnh sạc chưa có phiên' }
         refund_id: { type: string, description: refund_open }
+        reservation_no:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: 'reservation_active (0.34.0): số đặt chỗ đang giữ tiền; chờ đặt chỗ kết thúc'
         kind:
           type: string
           enum: [top_up, late_payment, account_closure]

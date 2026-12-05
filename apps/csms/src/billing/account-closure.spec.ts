@@ -2,7 +2,13 @@
  * Unit test hàm thuần của đóng tài khoản (T162, D6 d): chia số dư newest-first, mã tham chiếu,
  * thứ tự blockers. Không cần DB.
  */
-import { ClosureBlocker, closureRef, sortBlockers, splitClosureRefund } from './account-closure.js';
+import {
+  blockerJson,
+  ClosureBlocker,
+  closureRef,
+  sortBlockers,
+  splitClosureRefund,
+} from './account-closure.js';
 
 describe('splitClosureRefund (D6 d)', () => {
   const t = (topUpId: number, amountPaidVnd: number) => ({ topUpId, amountPaidVnd });
@@ -89,5 +95,22 @@ describe('sortBlockers', () => {
       { code: 'refund_open', refundId: '10', kind: 'top_up' },
       { code: 'rfid_hold', sessionId: '5' },
     ]);
+  });
+
+  it('reservation_active (T228b) xếp cuối, theo số đặt chỗ; JSON có reservation_no dạng số', () => {
+    const list: ClosureBlocker[] = [
+      { code: 'reservation_active', reservationNo: 12 },
+      { code: 'rfid_hold', sessionId: '5' },
+      { code: 'reservation_active', reservationNo: 9 },
+    ];
+    expect(sortBlockers(list)).toEqual([
+      { code: 'rfid_hold', sessionId: '5' },
+      { code: 'reservation_active', reservationNo: 9 },
+      { code: 'reservation_active', reservationNo: 12 },
+    ]);
+    expect(blockerJson({ code: 'reservation_active', reservationNo: 9 })).toEqual({
+      code: 'reservation_active',
+      reservation_no: 9,
+    });
   });
 });

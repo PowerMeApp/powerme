@@ -312,6 +312,7 @@ id dạng chuỗi.
 | `session_unsettled` | phiên sạc đang chạy hoặc chưa tất toán (app hoặc thẻ RFID), hoặc lệnh sạc chưa kết thúc | `session_id` hoặc `intent_id` |
 | `refund_open` | yêu cầu hoàn tiền chưa xong (`requested` / `failed`) | `refund_id`, `kind` |
 | `rfid_hold` | thẻ RFID đang giữ tiền cho một phiên, hoặc đang gửi lệnh dừng | `session_id` |
+| `reservation_active` | đặt chỗ đang giữ tiền (20.000 đ); huỷ hoặc chờ đặt chỗ kết thúc rồi đóng (OpenAPI 0.34.0, T228b) | `reservation_no` |
 
 Khi đóng, thẻ RFID đang dùng của tài xế bị khoá (D-AF), điểm bị huỷ, số dư về 0.
 
