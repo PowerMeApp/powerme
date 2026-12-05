@@ -1,5 +1,5 @@
 /** "Trạm & trụ" (admin, QA-25) against a fake CSMS. */
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import type { UserEvent } from '@testing-library/user-event';
 import type { AdminSite, ProvisionSiteResult, UserAccount } from '@powerme/shared';
@@ -415,6 +415,100 @@ describe('Trạm & trụ', () => {
     expect(seen.find((r) => r.path === '/api/admin/v1/places/resolve')!.search).toContain(
       'ref_id=auto%3Avvn',
     );
+  });
+
+  it.each(['address', 'coordinates'])(
+    'late address resolution preserves newer %s input',
+    async (changed) => {
+      const place = {
+        ref_id: 'auto:old',
+        display: 'Old selected address',
+        name: 'Old',
+        address: 'Old',
+        latitude: 10.85,
+        longitude: 106.77,
+      };
+      fakeCsms({
+        ...BASE,
+        'GET /api/admin/v1/places/autocomplete': { status: 200, body: { items: [place] } },
+        'GET /api/admin/v1/places/reverse': { status: 200, body: { items: [] } },
+      });
+      const baseFetch = globalThis.fetch;
+      let finish!: (response: Response) => void;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((request: Request) =>
+          new URL(request.url).pathname === '/api/admin/v1/places/resolve'
+            ? new Promise<Response>((resolve) => {
+                finish = resolve;
+              })
+            : baseFetch(request),
+        ),
+      );
+      const { user, dialog } = await openCreate();
+      const address = dialog.getByRole('combobox', { name: 'Địa chỉ (tuỳ chọn)' });
+      await user.type(address, 'Old');
+      await user.click(await screen.findByRole('option', { name: /^Old/ }));
+      await waitFor(() => expect(typeof finish).toBe('function'));
+      if (changed === 'address') {
+        await user.clear(address);
+        await user.type(address, 'New manual address');
+      } else {
+        await user.type(dialog.getByLabelText('Vĩ độ (tuỳ chọn)'), '10.9');
+        await user.type(dialog.getByLabelText('Kinh độ (tuỳ chọn)'), '106.8');
+      }
+      await act(async () => {
+        finish(
+          new Response(JSON.stringify(place), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      if (changed === 'address') {
+        expect(address).toHaveValue('New manual address');
+        expect(dialog.getByLabelText('Vĩ độ (tuỳ chọn)')).toHaveValue('');
+      } else {
+        expect(dialog.getByLabelText('Vĩ độ (tuỳ chọn)')).toHaveValue('10.9');
+        expect(dialog.getByLabelText('Kinh độ (tuỳ chọn)')).toHaveValue('106.8');
+      }
+    },
+  );
+
+  it('late reverse lookup does not replace a manually edited address', async () => {
+    fakeCsms({
+      ...BASE,
+      'GET /api/admin/v1/places/autocomplete': { status: 200, body: { items: [] } },
+    });
+    const baseFetch = globalThis.fetch;
+    let finish!: (response: Response) => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((request: Request) =>
+        new URL(request.url).pathname === '/api/admin/v1/places/reverse'
+          ? new Promise<Response>((resolve) => {
+              finish = resolve;
+            })
+          : baseFetch(request),
+      ),
+    );
+    const { user, dialog } = await openCreate();
+    await user.type(dialog.getByLabelText('Vĩ độ (tuỳ chọn)'), '10.9');
+    await user.type(dialog.getByLabelText('Kinh độ (tuỳ chọn)'), '106.8');
+    await waitFor(() => expect(typeof finish).toBe('function'));
+    const address = dialog.getByRole('combobox', { name: 'Địa chỉ (tuỳ chọn)' });
+    await user.type(address, 'My manual address');
+    await act(async () => {
+      finish(
+        new Response(JSON.stringify({ items: [{ display: 'Old reverse address' }] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(address).toHaveValue('My manual address');
   });
 
   it('the address follows the pin: map click and typed coordinates ask reverse; suggestions rank near it', async () => {

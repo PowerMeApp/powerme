@@ -10,7 +10,7 @@
  */
 import { Button, Group, Modal, Stack, Table } from '@mantine/core';
 import { IconPlus, IconTrash } from '@tabler/icons-react';
-import { lazy, Suspense, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { AdminSite, ProvisionSiteResult, UpdateSiteRequest } from '@powerme/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { LIFECYCLE } from '../chargePoints/format';
@@ -103,7 +103,8 @@ export function LocationFields({
   const [follow, setFollow] = useState(false);
   const point = typedPoint(v);
   // Debounce a string: typedPoint returns a new object on every render.
-  const key = useDebounced(point ? `${point.latitude},${point.longitude}` : '', 400);
+  const pointKey = point ? `${point.latitude},${point.longitude}` : '';
+  const key = useDebounced(pointKey, 400);
   const [lat, lng] = key.split(',').map(Number);
   const reverse = useReversePlaceQuery(
     { latitude: lat ?? 0, longitude: lng ?? 0 },
@@ -111,10 +112,12 @@ export function LocationFields({
   );
   const nearest = reverse.currentData?.items[0]?.display;
   const [applied, setApplied] = useState<string>();
-  if (follow && key && nearest && applied !== key) {
-    setApplied(key);
-    set({ address: nearest.slice(0, MAX_ADDRESS) });
-  }
+  useEffect(() => {
+    if (follow && key && key === pointKey && nearest && applied !== key) {
+      setApplied(key);
+      set({ address: nearest.slice(0, MAX_ADDRESS) });
+    }
+  }, [follow, key, pointKey, nearest, applied, set]);
   const moveTo = (patch: Partial<SiteFormValues>) => {
     setFollow(true);
     set(patch);
@@ -134,7 +137,10 @@ export function LocationFields({
               ? 'Địa chỉ lấy theo vị trí ghim; sửa lại nếu cần.'
               : undefined
         }
-        onChange={(address) => set({ address })}
+        onChange={(address) => {
+          setFollow(false);
+          set({ address });
+        }}
         onResolved={(p) => {
           setFollow(false);
           set({

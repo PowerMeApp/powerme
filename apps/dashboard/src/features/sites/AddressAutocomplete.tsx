@@ -8,7 +8,7 @@
  * (GET /admin/v1/places/reverse) when the coordinates are typed or picked on the map.
  */
 import { Autocomplete } from '@mantine/core';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLazyResolvePlaceQuery, usePlaceSuggestionsQuery } from '../../core/api/api';
 import { useDebounced } from '../../core/search/search';
 
@@ -41,7 +41,16 @@ export function AddressAutocomplete({
     { skip: !typed || q.length < 2 || q.length > 120 },
   );
   const [resolve, resolving] = useLazyResolvePlaceQuery();
-  const items = search.data?.items ?? [];
+  const items = search.currentData?.items ?? [];
+  const current = useRef({ value, near });
+  current.current = { value, near };
+  const request = useRef(0);
+  useEffect(
+    () => () => {
+      request.current++;
+    },
+    [],
+  );
   // Autocomplete values are the shown text: one entry per distinct text.
   const byText = new Map(items.map((s) => [s.display, s]));
   const unavailable = !!search.error || !!resolving.error;
@@ -51,8 +60,16 @@ export function AddressAutocomplete({
     const s = byText.get(text);
     setTyped(false);
     if (!s) return;
+    const attempt = ++request.current;
+    const at = near;
     const r = await resolve(s.ref_id, true);
-    if (r.data)
+    if (
+      r.data &&
+      attempt === request.current &&
+      current.current.value === text &&
+      current.current.near?.latitude === at?.latitude &&
+      current.current.near?.longitude === at?.longitude
+    )
       onResolved({
         address: r.data.display || text,
         latitude: round(r.data.latitude),
