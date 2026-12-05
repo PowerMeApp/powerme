@@ -890,3 +890,38 @@ Driver credit server type/date filters, T235 PR376 deployment verification and
 a real isolated backend smoke remain pending. Native/device, TalkBack and iOS
 behavior have not been verified. Mock repositories and datasets are confined to test support and are not
 production API fallbacks.
+
+
+## Booking/history readability and discovery filters
+
+Presentation/shared-widget changes reuse existing controllers, repositories and
+contracts. `StationSearchFilterPage` owns a `StationFilterDraft` record containing
+existing sort/speed/availability values. Back and Reset affect only that draft;
+Apply commits atomically after required Nearest consent/location succeeds.
+Origin stays outside the draft. Owner-scope/vehicle keys and captured-session
+checks prevent an old draft crossing ownership boundaries.
+
+Statement `gross_vnd` is already rounded before the cap. Display order preserves
+server segments, signed rounding, gross, cap and posted amount; adjustments cannot
+rewrite the original debit. History retains its existing statement amount source.
+Contrast changes are local to the statement theme. Meter axes add no telemetry.
+Reservation detail has no policy-fee fields: no extra API/cache/domain state was
+introduced to supply them. Lifecycle, idempotency, uncertainty and financial
+algorithms are unchanged.
+
+The maintained Flutter SearchAnchor full-screen pattern was compared with reusing
+this screen's Scaffold/PopScope state. Reuse preserves query/origin/pages without
+a second search controller or dependency. Official SDK source/tests were inspected
+at commit `c9a6c484230f8b5e408ec57be1ef71dee1e77020` (BSD-3-Clause):
+[SearchAnchor source](https://github.com/flutter/flutter/blob/c9a6c484230f8b5e408ec57be1ef71dee1e77020/packages/flutter/lib/src/material/search_anchor.dart),
+[tests](https://github.com/flutter/flutter/blob/c9a6c484230f8b5e408ec57be1ef71dee1e77020/packages/flutter/test/material/search_anchor_test.dart),
+[PopScope source](https://github.com/flutter/flutter/blob/c9a6c484230f8b5e408ec57be1ef71dee1e77020/packages/flutter/lib/src/widgets/pop_scope.dart)
+and [tests](https://github.com/flutter/flutter/blob/c9a6c484230f8b5e408ec57be1ef71dee1e77020/packages/flutter/test/widgets/pop_scope_test.dart).
+No external code was copied. Unsupported reference power-range/open-hours controls
+were excluded. Verification and integration limits are recorded in README.
+
+## Session and credit filter pages — 04/12/2026
+
+Presentation only: `HistoryFilterPage` is a small FlowPage shell with Back/Reset/Apply callbacks, not a filter engine. Existing session parent state holds a local draft behind its AuthScope/route key; Apply updates the existing OwnedSessionFilter family in one setState. Credit keeps both autoDispose selection providers watched while the draft page is visible and checks the captured scope before committing both selections. Existing controller/data/domain/API signatures and PKG-3 dependencies remain unchanged. Fixed route scopes win over local selection. Main FlowPage PageStorageKey values include owner plus session filter or credit legacy-mode identity, preserving cancel offsets without changing AppPage.
+
+Reused local StationSearchFilterPage, HistoryMonthSelector, FlowPage and loaded-option maps. Compared the framework's built-in PageStorage restoration with adding custom ScrollControllers: native storage meets this bounded lifecycle without new dependencies or disposal code. Read official Flutter [ScrollPosition source](https://github.com/flutter/flutter/blob/master/packages/flutter/lib/src/widgets/scroll_position.dart) (`saveScrollOffset`/`restoreScrollOffset`) and [PageStorage tests](https://github.com/flutter/flutter/blob/master/packages/flutter/test/widgets/page_storage_test.dart), including the installed SDK copies. Flutter is BSD-3-Clause; no upstream code was copied. Framework behavior was adapted through public PageStorageKey usage only. No additional financial queries, sums, unsupported options or external lookups. Screen acceptance and verification limits are in screens.md/README.

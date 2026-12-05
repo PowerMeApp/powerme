@@ -84,7 +84,7 @@ class ApiStationDetailScreen extends ConsumerWidget {
           const SizedBox(height: 16),
           OutlinedButton.icon(
             onPressed: () => context.push(
-              '/history?site_id=${Uri.encodeQueryComponent(selected.id)}',
+              '/station/${Uri.encodeComponent(selected.id)}/history',
             ),
             icon: const Icon(Icons.history),
             label: Text(
@@ -94,6 +94,7 @@ class ApiStationDetailScreen extends ConsumerWidget {
               ),
             ),
           ),
+          const SizedBox(height: 16),
           _StationTariff(id: id, copy: copy),
           const SizedBox(height: 16),
           OutlinedButton.icon(
@@ -207,7 +208,10 @@ class ApiStationDetailScreen extends ConsumerWidget {
                   ),
                 if (reported.contains(connector.id))
                   Text(copy.text('Cổng đã được báo lỗi', 'Reported issue')),
-                if (connector.id != null &&
+                if (ref
+                        .read(selectedDiscoveryStationProvider.notifier)
+                        .fromSuggestions &&
+                    connector.id != null &&
                     connector.availableNow == true &&
                     !connector.suspended &&
                     !reported.contains(connector.id))

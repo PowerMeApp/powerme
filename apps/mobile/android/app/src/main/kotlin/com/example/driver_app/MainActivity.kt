@@ -9,12 +9,35 @@ import io.flutter.plugin.common.MethodChannel
 import java.math.BigDecimal
 
 class MainActivity : FlutterActivity() {
+    private var discoverySharingChannel: MethodChannel? = null
     private var stationMapsChannel: MethodChannel? = null
     private var vnpayCheckoutChannel: MethodChannel? = null
     private var invoicePdfChannel: MethodChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        discoverySharingChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "powerme/discovery_sharing",
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                val key = call.arguments as? String
+                if (call.method != "read" && call.method != "accept") {
+                    result.notImplemented()
+                } else if (key == null || !key.startsWith("discovery_sharing_v1/") ||
+                    key.length <= 21 || key.length > 1024
+                ) {
+                    result.success(false)
+                } else {
+                    val preferences = getSharedPreferences("powerme.discovery", MODE_PRIVATE)
+                    result.success(if (call.method == "read") {
+                        preferences.getBoolean(key, false)
+                    } else {
+                        preferences.edit().putBoolean(key, true).commit()
+                    })
+                }
+            }
+        }
         stationMapsChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "powerme/station_maps",
@@ -94,6 +117,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        discoverySharingChannel?.setMethodCallHandler(null)
+        discoverySharingChannel = null
         stationMapsChannel?.setMethodCallHandler(null)
         stationMapsChannel = null
         vnpayCheckoutChannel?.setMethodCallHandler(null)

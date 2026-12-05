@@ -85,10 +85,10 @@ class OwnedSessionCard extends StatelessWidget {
                   : chargeEnergyLabel(item.energyWh!, copy),
             ),
             ValueLine(
-              copy.text('Số tiền bảng kê', 'Statement amount'),
+              copy.text('Tín dụng đã trừ', 'Credit debited'),
               item.amountVnd == null
                   ? copy.text('Chưa có', 'Not available')
-                  : vnd(item.amountVnd, copy: copy),
+                  : vnd(-item.amountVnd!, copy: copy),
             ),
             if (!item.statementAvailable)
               Text(
@@ -121,7 +121,7 @@ class OwnedSessionCard extends StatelessWidget {
         '${exactTime ? ictDateTime(item.startedAt) : compactHistoryTime(item.startedAt)} · ${sessionLabel(item.status, copy)} · ${sessionOriginLabel(item.origin, copy)} · ${item.energyWh == null ? copy.text('Chưa có số đo', 'No reading yet') : chargeEnergyLabel(item.energyWh!, copy)}',
     amount: item.amountVnd == null
         ? copy.text('Chưa có bảng kê', 'Statement pending')
-        : vnd(item.amountVnd, copy: copy),
+        : '${copy.text('Tín dụng đã trừ', 'Credit debited')}: ${vnd(-item.amountVnd!, copy: copy)}',
     icon: Icons.ev_station_outlined,
     onTap: item.statementEligible && onStatement != null
         ? onStatement

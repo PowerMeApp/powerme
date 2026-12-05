@@ -39,7 +39,9 @@ final apiRouterProvider = Provider<bool>((ref) => false);
 
 final previewRoutesProvider = Provider<List<RouteBase>>((ref) => const []);
 
-final _apiVehiclePath = RegExp(r'^/vehicles/[1-9][0-9]{0,18}(/manage)?$');
+final _apiVehiclePath = RegExp(
+  r'^/vehicles/[1-9][0-9]{0,18}(/manage|/history)?$',
+);
 
 final routerProvider = Provider<GoRouter>((ref) {
   final apiMode = ref.watch(apiRouterProvider);
@@ -97,7 +99,7 @@ final routerProvider = Provider<GoRouter>((ref) {
               ? null
               : '/credit';
         }
-        if (path == '/charge-session') {
+        if (path == '/charge-session' || path == '/history/session') {
           return state.uri.hasQuery ||
                   ref.read(confirmedChargeSessionProvider) == null
               ? '/scan'
@@ -131,7 +133,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                 path == '/discover' ||
                 path == '/scan' ||
                 path == '/suggestions' ||
-                RegExp(r'^/station/[1-9][0-9]{0,18}$').hasMatch(path)
+                RegExp(r'^/station/[1-9][0-9]{0,18}(/history)?$').hasMatch(path)
             ? null
             : '/discover';
       }
@@ -265,6 +267,11 @@ final routerProvider = Provider<GoRouter>((ref) {
           ],
         ),
         GoRoute(
+          path: '/history/session',
+          builder: (context, state) =>
+              const DriverPrivatePage(child: ChargeSessionScreen()),
+        ),
+        GoRoute(
           path: '/connector-report',
           builder: (context, state) => DriverPrivatePage(
             child: ConnectorFaultReportScreen(
@@ -305,6 +312,14 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           routes: [
             GoRoute(
+              path: 'history',
+              builder: (context, state) => DriverPrivatePage(
+                child: OwnedSessionHistoryScreen(
+                  vehicleId: state.pathParameters['id']!,
+                ),
+              ),
+            ),
+            GoRoute(
               path: 'manage',
               builder: (context, state) => DriverPrivatePage(
                 child: ApiVehicleDetailScreen(
@@ -320,6 +335,16 @@ final routerProvider = Provider<GoRouter>((ref) {
           builder: (context, state) => DriverPrivatePage(
             child: ApiStationDetailScreen(id: state.pathParameters['id']!),
           ),
+          routes: [
+            GoRoute(
+              path: 'history',
+              builder: (context, state) => DriverPrivatePage(
+                child: OwnedSessionHistoryScreen(
+                  siteId: state.pathParameters['id']!,
+                ),
+              ),
+            ),
+          ],
         ),
       ],
       if (!apiMode) ...ref.watch(previewRoutesProvider),

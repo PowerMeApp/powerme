@@ -1,3 +1,4 @@
+import '../../../core/widgets/history_filter_page.dart';
 import '../../../core/domain/history_month.dart';
 import '../../../core/widgets/history_month_selector.dart';
 import '../../../core/api/driver_api_values.dart';
@@ -36,6 +37,9 @@ class _HistoryBody extends ConsumerStatefulWidget {
 }
 
 class _HistoryBodyState extends ConsumerState<_HistoryBody> {
+  bool _filterOpen = false;
+  HistoryMonth? _draftMonth;
+  String? _draftSite, _draftVehicle;
   HistoryMonth? _month;
   String? _siteId, _vehicleId;
   final Map<String, String> _sites = {};
@@ -77,84 +81,162 @@ class _HistoryBodyState extends ConsumerState<_HistoryBody> {
             _sites[item.siteId!] = item.siteName!;
           }
         }
+        if (_filterOpen) {
+          return HistoryFilterPage(
+            copy: copy,
+            onBack: () => setState(() => _filterOpen = false),
+            onReset: () => setState(() {
+              _draftMonth = null;
+              _draftSite = null;
+              _draftVehicle = null;
+            }),
+            onApply: () {
+              if (!mounted || ref.read(authScopeProvider) != scope) return;
+              setState(() {
+                _month = _draftMonth;
+                _siteId = _draftSite;
+                _vehicleId = _draftVehicle;
+                _filterOpen = false;
+              });
+            },
+            children: [
+              if (widget.siteId != null)
+                Text(
+                  copy.text(
+                    'Trạm cố định: ${_sites[widget.siteId] ?? "Trạm đã chọn"}',
+                    'Fixed site: ${_sites[widget.siteId] ?? "Selected site"}',
+                  ),
+                ),
+              if (widget.vehicleId != null)
+                Text(
+                  copy.text(
+                    'Xe cố định: ${_vehicles[widget.vehicleId] ?? "Xe đã chọn"}',
+                    'Fixed vehicle: ${_vehicles[widget.vehicleId] ?? "Selected vehicle"}',
+                  ),
+                ),
+              Text(
+                copy.text('Thời gian', 'Time'),
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 12),
+              HistoryMonthSelector(
+                value: _draftMonth,
+                copy: copy,
+                onChanged: (value) => setState(() => _draftMonth = value),
+              ),
+              const SizedBox(height: 12),
+              if (widget.vehicleId == null)
+                DropdownButtonFormField<String>(
+                  key: ValueKey(('vehicle', _draftVehicle)),
+                  initialValue: _draftVehicle ?? '',
+                  isExpanded: true,
+                  isDense: false,
+                  itemHeight: null,
+                  decoration: InputDecoration(
+                    labelText: copy.text('Xe', 'Vehicle'),
+                  ),
+                  items: [
+                    DropdownMenuItem(
+                      value: '',
+                      child: Text(copy.text('Tất cả xe', 'All vehicles')),
+                    ),
+                    for (final vehicle in {
+                      ..._vehicles,
+                      if (_draftVehicle != null &&
+                          !_vehicles.containsKey(_draftVehicle))
+                        _draftVehicle!: _draftVehicle!,
+                    }.entries)
+                      DropdownMenuItem(
+                        value: vehicle.key,
+                        child: Text(vehicle.value),
+                      ),
+                  ],
+                  onChanged: (value) => setState(
+                    () => _draftVehicle = value == '' ? null : value,
+                  ),
+                ),
+              const SizedBox(height: 12),
+              if (widget.siteId == null)
+                DropdownButtonFormField<String>(
+                  key: ValueKey(('site', _draftSite)),
+                  initialValue: _draftSite ?? '',
+                  isExpanded: true,
+                  isDense: false,
+                  itemHeight: null,
+                  decoration: InputDecoration(
+                    labelText: copy.text('Trạm', 'Site'),
+                    helperMaxLines: 4,
+                    helperText: copy.text(
+                      'Các trạm trong lịch sử đã tải',
+                      'Sites from loaded history',
+                    ),
+                  ),
+                  items: [
+                    DropdownMenuItem(
+                      value: '',
+                      child: Text(copy.text('Tất cả trạm', 'All sites')),
+                    ),
+                    for (final site in {
+                      ..._sites,
+                      if (_draftSite != null && !_sites.containsKey(_draftSite))
+                        _draftSite!: _draftSite!,
+                    }.entries)
+                      DropdownMenuItem(
+                        value: site.key,
+                        child: Text(site.value),
+                      ),
+                  ],
+                  onChanged: (value) =>
+                      setState(() => _draftSite = value == '' ? null : value),
+                ),
+            ],
+          );
+        }
         return FlowPage(
+          key: PageStorageKey(('session-history', scope, filter)),
           title: copy.text('Lịch sử sạc', 'Charging history'),
           showBack: context.canPop(),
           showHeading: context.canPop(),
           backLocation: '/profile',
           backTooltip: copy.back,
           children: [
-            Text(
-              copy.text('Các phiên sạc của bạn', 'Your charging sessions'),
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-            const SizedBox(height: 16),
-            ExpansionTile(
-              title: Text(copy.text('Bộ lọc', 'Filters')),
+            Row(
               children: [
-                HistoryMonthSelector(
-                  value: _month,
-                  copy: copy,
-                  onChanged: (value) => setState(() => _month = value),
+                Expanded(
+                  child: Text(
+                    copy.text(
+                      'Các phiên sạc của bạn',
+                      'Your charging sessions',
+                    ),
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
                 ),
-                const SizedBox(height: 12),
-                if (widget.vehicleId == null)
-                  DropdownButtonFormField<String>(
-                    key: ValueKey(('vehicle', _vehicleId)),
-                    initialValue: _vehicleId ?? '',
-                    isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: copy.text('Xe', 'Vehicle'),
-                    ),
-                    items: [
-                      DropdownMenuItem(
-                        value: '',
-                        child: Text(copy.text('Tất cả xe', 'All vehicles')),
-                      ),
-                      for (final vehicle in _vehicles.entries)
-                        DropdownMenuItem(
-                          value: vehicle.key,
-                          child: Text(vehicle.value),
-                        ),
-                    ],
-                    onChanged: (value) =>
-                        setState(() => _vehicleId = value == '' ? null : value),
-                  ),
-                if (widget.siteId == null)
-                  DropdownButtonFormField<String>(
-                    key: ValueKey(('site', _siteId)),
-                    initialValue: _siteId ?? '',
-                    isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: copy.text('Trạm', 'Site'),
-                      helperText: copy.text(
-                        'Các trạm trong lịch sử đã tải',
-                        'Sites from loaded history',
-                      ),
-                    ),
-                    items: [
-                      DropdownMenuItem(
-                        value: '',
-                        child: Text(copy.text('Tất cả trạm', 'All sites')),
-                      ),
-                      for (final site in _sites.entries)
-                        DropdownMenuItem(
-                          value: site.key,
-                          child: Text(site.value),
-                        ),
-                    ],
-                    onChanged: (value) =>
-                        setState(() => _siteId = value == '' ? null : value),
-                  ),
-                TextButton(
+                IconButton(
+                  key: const Key('open-history-filters'),
+                  tooltip: copy.text('Bộ lọc', 'Filters'),
                   onPressed: () => setState(() {
-                    _month = null;
-                    _siteId = null;
-                    _vehicleId = null;
+                    _draftMonth = _month;
+                    _draftSite = _siteId;
+                    _draftVehicle = _vehicleId;
+                    _filterOpen = true;
                   }),
-                  child: Text(copy.text('Xóa bộ lọc', 'Clear filters')),
+                  icon: const Icon(Icons.tune),
                 ),
               ],
+            ),
+            Text(
+              [
+                _month == null
+                    ? copy.text('Tất cả tháng', 'All months')
+                    : '${_month!.month}/${_month!.year}',
+                if (filter.siteId != null)
+                  _sites[filter.siteId] ??
+                      copy.text('Trạm đã chọn', 'Selected site'),
+                if (filter.vehicleId != null)
+                  _vehicles[filter.vehicleId] ??
+                      copy.text('Xe đã chọn', 'Selected vehicle'),
+              ].join(' · '),
+              key: const Key('session-filter-summary'),
             ),
             const SizedBox(height: 16),
             if (sessions.loaded && sessions.items.isEmpty)
@@ -192,7 +274,7 @@ class _HistoryBodyState extends ConsumerState<_HistoryBody> {
                               item,
                               target: (scope: scope, id: item.id),
                             )) {
-                          context.go('/charge-session');
+                          context.push('/history/session');
                         } else {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(

@@ -42,15 +42,30 @@ final selectedDiscoveryStationProvider =
     );
 
 class SelectedDiscoveryStation extends Notifier<Station?> {
+  bool _fromSuggestions = false;
+  bool get fromSuggestions => _fromSuggestions;
+
   @override
   Station? build() {
     ref.watch(authScopeProvider);
     ref.watch(discoveryVehicleProvider);
+    _fromSuggestions = false;
     return null;
   }
 
-  void select(Station station) => state = station;
-  void clear() => state = null;
+  // Reopening the same station can change which actions belong to this visit.
+  @override
+  bool updateShouldNotify(Station? previous, Station? next) => true;
+
+  void select(Station station, {bool fromSuggestions = false}) {
+    _fromSuggestions = fromSuggestions;
+    state = station;
+  }
+
+  void clear() {
+    _fromSuggestions = false;
+    state = null;
+  }
 }
 
 class DiscoveryContextState {

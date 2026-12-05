@@ -13,6 +13,27 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    let discoverySharing = FlutterMethodChannel(
+      name: "powerme/discovery_sharing",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    discoverySharing.setMethodCallHandler { call, result in
+      guard call.method == "read" || call.method == "accept" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      guard let key = call.arguments as? String,
+        key.hasPrefix("discovery_sharing_v1/"), key.count > 21, key.count <= 1024
+      else {
+        result(false)
+        return
+      }
+      if call.method == "read" {
+        result(UserDefaults.standard.bool(forKey: key))
+      } else {
+        UserDefaults.standard.set(true, forKey: key)
+        result(true)
+      }
+    }
     let channel = FlutterMethodChannel(
       name: "powerme/station_maps",
       binaryMessenger: engineBridge.applicationRegistrar.messenger())

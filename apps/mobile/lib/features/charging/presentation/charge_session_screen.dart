@@ -125,7 +125,8 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
         (_route?.isCurrent == true || _confirmingStop) &&
         routes != null &&
         routes.isNotEmpty &&
-        routes.last.matchedLocation == '/charge-session' &&
+        (routes.last.matchedLocation == '/charge-session' ||
+            routes.last.matchedLocation == '/history/session') &&
         ref.read(confirmedChargeSessionProvider) == widget.target;
   }
 

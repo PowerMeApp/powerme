@@ -544,7 +544,14 @@ String locationError(Object error, AppCopy copy) => switch (error) {
   ),
 };
 
-void openStation(BuildContext context, WidgetRef ref, Station station) {
-  ref.read(selectedDiscoveryStationProvider.notifier).select(station);
+void openStation(
+  BuildContext context,
+  WidgetRef ref,
+  Station station, {
+  bool fromSuggestions = false,
+}) {
+  ref
+      .read(selectedDiscoveryStationProvider.notifier)
+      .select(station, fromSuggestions: fromSuggestions);
   context.push('/station/${Uri.encodeComponent(station.id)}');
 }

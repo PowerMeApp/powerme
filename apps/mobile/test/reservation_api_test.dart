@@ -58,6 +58,48 @@ DriverApiFixture fixture(
 );
 
 void main() {
+  test(
+    'main-branch ETA-only preview fails closed; complete policy preview decodes',
+    () async {
+      // The committed quote shape omits all six booking policy fields.
+      final legacy = <String, Object?>{
+        'eta_seconds': 120,
+        'buffer_minutes': 3,
+        'hold_minutes': 5,
+        'eligible': true,
+      };
+      expect(() => decodeReservationPreview(legacy), throwsFormatException);
+      var includePolicy = false;
+      final api = fixture(
+        (r) async => reply(200, includePolicy ? previewJson() : legacy),
+      );
+      final session = sessionWith(api);
+      await session.signIn('a@example.invalid', 'password');
+      final repo = ApiReservationRepository(session);
+      await expectLater(
+        repo.preview(scope, target()).result,
+        throwsA(
+          isA<ReservationFailure>()
+              .having((e) => e.code, 'code', 'invalid_response')
+              .having((e) => e.uncertain, 'uncertain', false),
+        ),
+      );
+      includePolicy = true;
+      final preview = await repo.preview(scope, target()).result;
+      expect(preview.eligible, true);
+      expect(preview.heldVnd, 20000);
+      expect(preview.lateCancelFeeVnd, 10000);
+      expect(preview.noShowFeeVnd, 20000);
+      expect(preview.freeCancelGraceSeconds, 60);
+      expect(preview.lateCancelWindowSeconds, 300);
+      expect(preview.policyVersion, 'eta-tariff-v1');
+      expect(
+        api.requests.where((r) => r.path == 'reservations/preview'),
+        hasLength(2),
+      );
+      expect(api.requests.where((r) => r.path == 'reservations'), isEmpty);
+    },
+  );
   for (final code in [201, 202]) {
     test('$code creation preserves leading-zero PIN and outcome', () async {
       final api = fixture(

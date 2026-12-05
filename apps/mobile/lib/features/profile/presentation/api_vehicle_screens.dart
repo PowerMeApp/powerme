@@ -234,14 +234,13 @@ class ApiVehicleDetailScreen extends ConsumerWidget {
             const SizedBox(height: 12),
           ],
           OutlinedButton.icon(
-            onPressed: () => context.push(
-              '/history?vehicle_id=${Uri.encodeQueryComponent(vehicle.id)}',
-            ),
+            onPressed: () => context.push('/vehicles/${vehicle.id}/history'),
             icon: const Icon(Icons.history),
             label: Text(
               copy.text('Lịch sử sạc của xe', 'Vehicle charging history'),
             ),
           ),
+          const SizedBox(height: 16),
           VehicleHero(copy: copy, vehicle: vehicle, isDefault: isDefault),
           const SizedBox(height: 16),
           InfoCard(

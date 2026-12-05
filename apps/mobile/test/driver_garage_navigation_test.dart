@@ -64,7 +64,10 @@ Future<DriverApiFixture> _login(
   return fixture;
 }
 
-void _expectDiscover(WidgetTester tester, DriverApiFixture fixture) {
+Future<void> _expectDiscover(
+  WidgetTester tester,
+  DriverApiFixture fixture,
+) async {
   expect(tester.takeException(), isNull);
   final context = tester.element(find.byType(ApiDiscoveryScreen));
   final router = GoRouter.of(context);
@@ -80,7 +83,27 @@ void _expectDiscover(WidgetTester tester, DriverApiFixture fixture) {
     '9',
   );
   expect(router.canPop(), isFalse);
+  expect(find.byKey(const Key('station-fullscreen-map')), findsOneWidget);
   final searches = fixture.requests.where((r) => r.path == 'stations');
+  if (searches.isEmpty) {
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const Key('station-sort-nearest')))
+          .selected,
+      isTrue,
+    );
+    await _tap(tester, 'station-filter-all');
+    await _tap(tester, 'station-search-back');
+  }
+  expect(router.canPop(), isFalse);
+  expect(
+    searches.every(
+      (r) =>
+          !r.uri.queryParameters.containsKey('latitude') &&
+          !r.uri.queryParameters.containsKey('location_consent'),
+    ),
+    isTrue,
+  );
   expect(searches, isNotEmpty);
   expect(
     searches.every((r) => r.uri.queryParameters['vehicle_id'] == '9'),
@@ -132,10 +155,10 @@ void main() {
           await _tap(tester, 'nav-account');
           await _tap(tester, 'open-vehicle-garage');
           await _tap(tester, 'find-vehicle-stations');
-          _expectDiscover(tester, fixture);
+          await _expectDiscover(tester, fixture);
           expect(await tester.binding.handlePopRoute(), isFalse);
           await tester.pumpAndSettle();
-          _expectDiscover(tester, fixture);
+          await _expectDiscover(tester, fixture);
         }
         await _tap(tester, 'nav-account');
         await _tap(tester, 'open-vehicle-garage');
@@ -147,7 +170,7 @@ void main() {
           DriverTab.account,
         );
         await _tap(tester, 'nav-discovery');
-        _expectDiscover(tester, fixture);
+        await _expectDiscover(tester, fixture);
       },
     );
   }
@@ -160,7 +183,7 @@ void main() {
     await _tap(tester, 'open-vehicle-garage');
     await _tap(tester, 'vehicle-detail-9');
     await _tap(tester, 'find-vehicle-stations');
-    _expectDiscover(tester, fixture);
+    await _expectDiscover(tester, fixture);
   });
 
   testWidgets(
@@ -169,7 +192,7 @@ void main() {
       final fixture = await _login(tester);
       await _tap(tester, 'nav-account');
       await _tap(tester, 'open-discovery');
-      _expectDiscover(tester, fixture);
+      await _expectDiscover(tester, fixture);
     },
   );
 }

@@ -18,8 +18,16 @@ class TestLocation implements MapLocationRepository {
   TestLocation(this.read);
   final Future<MapLocation> Function() read;
   int calls = 0;
+  int startupCalls = 0;
+  bool _initialMapRead = true;
   @override
   Future<MapLocation> current() {
+    // Keep the initial map-only read separate from delayed origin updates.
+    if (_initialMapRead) {
+      _initialMapRead = false;
+      startupCalls++;
+      return Future.value(const MapLocation(10.77, 106.66));
+    }
     calls++;
     return read();
   }
@@ -89,8 +97,8 @@ Future<ProviderContainer> login(
   );
   await tester.pumpAndSettle();
   await enterAccount(tester);
-  if (find.byKey(const Key('toggle-station-map')).evaluate().isNotEmpty) {
-    await tester.tap(find.byKey(const Key('toggle-station-map')));
+  if (find.byKey(const Key('station-filter-all')).evaluate().isNotEmpty) {
+    await tester.tap(find.byKey(const Key('station-filter-all')));
     await tester.pumpAndSettle();
   }
   return ProviderScope.containerOf(tester.element(key('station-search-query')));
@@ -421,7 +429,7 @@ void main() {
     expect(container.read(discoveryVehicleProvider), '10');
     expect(container.read(discoveryContextProvider).origin, isNull);
     if (key('station-search-query').evaluate().isEmpty) {
-      await tap(tester, 'toggle-station-map');
+      await tap(tester, 'station-filter-all');
     }
     expect(
       searches(http).last.uri.queryParameters,

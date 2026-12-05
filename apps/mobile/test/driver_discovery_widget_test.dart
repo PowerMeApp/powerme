@@ -36,7 +36,11 @@ Future<void> _login(
     ApiApp(
       config: api,
       httpAdapter: fixture,
-      locationRepository: location,
+      locationRepository:
+          location ??
+          _DeviceLocation(
+            () async => throw const LocationFailure(LocationIssue.denied),
+          ),
       vietmapConfig: tiles,
     ),
   );
@@ -45,12 +49,12 @@ Future<void> _login(
   // Existing form/detail cases exercise the explicit list mode.
   if (find.byKey(const Key('station-fullscreen-map')).evaluate().isNotEmpty) {
     await tester.tap(
-      find.byKey(const Key('toggle-station-map')),
+      find.byKey(const Key('station-filter-all')),
       warnIfMissed: false,
     );
     await tester.pumpAndSettle();
     if (find.byKey(const Key('station-fullscreen-map')).evaluate().isNotEmpty) {
-      final button = find.byKey(const Key('toggle-station-map'));
+      final button = find.byKey(const Key('station-filter-all'));
       await tester.tapAt(tester.getTopLeft(button) + const Offset(20, 20));
     }
     await tester.pumpAndSettle();
@@ -67,7 +71,7 @@ Future<void> _tap(
   await tester.pump();
   if (finder.evaluate().isEmpty &&
       find.byKey(const Key('station-fullscreen-map')).evaluate().isNotEmpty) {
-    await tester.tap(find.byKey(const Key('toggle-station-map')));
+    await tester.tap(find.byKey(const Key('station-filter-all')));
     await tester.pumpAndSettle();
   }
   if (finder.hitTestable().evaluate().isEmpty) {
@@ -107,8 +111,16 @@ class _DeviceLocation implements MapLocationRepository {
   _DeviceLocation(this.read);
   final Future<MapLocation> Function() read;
   int calls = 0;
+  int startupCalls = 0;
+  bool _initialMapRead = true;
   @override
   Future<MapLocation> current() {
+    // Keep the initial map-only read separate from delayed origin updates.
+    if (_initialMapRead) {
+      _initialMapRead = false;
+      startupCalls++;
+      return Future.value(const MapLocation(10.77, 106.66));
+    }
     ++calls;
     return read();
   }
@@ -348,7 +360,6 @@ void main() {
         };
       });
       await _login(tester, fixture);
-      await _tap(tester, _key('toggle-station-map'));
       await _tap(tester, _key('station-result-31'));
       final open = _key('open-station-maps');
       final error = find.text('Không mở được ứng dụng bản đồ.');
@@ -384,7 +395,7 @@ void main() {
         router.go('/discover');
         await tester.pumpAndSettle();
         if (_key('station-fullscreen-map').evaluate().isNotEmpty) {
-          await _tap(tester, _key('toggle-station-map'));
+          await _tap(tester, _key('station-filter-all'));
         }
         await _tap(tester, _key('station-result-$id'));
         expect(open, findsNothing);
@@ -423,10 +434,8 @@ void main() {
       final map = find.byType(VietmapSurface);
       final filters = _key('open-discovery-origin');
       final suggestions = _key('open-suggestions');
-      final toggle = _key('toggle-station-map');
-      expect(tester.getCenter(suggestions).dy, tester.getCenter(toggle).dy);
-      expect(tester.getSize(toggle).height, greaterThanOrEqualTo(48));
-      expect(find.text('Xem bản đồ'), findsOneWidget);
+      expect(suggestions, findsOneWidget);
+      expect(_key('station-search-back'), findsOneWidget);
       expect(map, findsNothing);
       expect(
         _requests(fixture, 'stations').single.uri.queryParameters,
@@ -557,7 +566,9 @@ void main() {
     await _text(tester, 'station-search-query', 'Đông Hòa');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
+    await _tap(tester, _key('station-list-filters'));
     await _tap(tester, _key('station-availability-available'));
+    await _tap(tester, _key('station-filter-apply'));
     await _tap(tester, _key('next-station-page'));
     final search = _requests(fixture, 'stations');
     final requestCount = search.length;
@@ -567,20 +578,25 @@ void main() {
     );
     expect(search.last.uri.queryParameters, containsPair('q', 'Đông Hòa'));
     expect(search.last.uri.queryParameters, containsPair('page', '2'));
-    await _tap(tester, _key('toggle-station-map'));
+    await _tap(tester, _key('station-search-back'));
     expect(_key('station-fullscreen-map'), findsOneWidget);
     expect(_key('station-map-results'), findsNothing);
-    await _tap(tester, _key('toggle-station-map'));
-    expect(find.text('Xem bản đồ'), findsOneWidget);
+    await _tap(tester, _key('map-search'));
+    expect(_key('station-search-back'), findsOneWidget);
     expect(_key('station-map-results'), findsNothing);
     expect(_key('station-result-31'), findsOneWidget);
-    expect(search, hasLength(requestCount));
+    expect(search, hasLength(requestCount + 1));
+    expect(
+      search.last.uri.queryParameters,
+      containsPair('availability', 'all'),
+    );
+    expect(search.last.uri.queryParameters, containsPair('page', '1'));
     await _tap(tester, _key('clear-station-search'));
     expect(search.last.uri.queryParameters, containsPair('q', ''));
     expect(search.last.uri.queryParameters, containsPair('page', '1'));
     expect(
       search.last.uri.queryParameters,
-      containsPair('availability', 'available'),
+      containsPair('availability', 'all'),
     );
   });
 
@@ -652,11 +668,15 @@ void main() {
     await _text(tester, 'vehicle-plate', '51K-901.01');
     await _tap(tester, _key('vehicle-model-${leaf['vehicle_model_id']}'));
     await _tap(tester, _key('vehicle-save'));
+    await _tap(tester, _key('station-filter-all'));
     expect(
       _requests(fixture, 'stations').single.uri.queryParameters['vehicle_id'],
       '9',
     );
-    expect(find.text('Không có trạm phù hợp.'), findsOneWidget);
+    expect(
+      find.textContaining('Không tìm thấy trạm trên trang này'),
+      findsOneWidget,
+    );
     expect(
       fixture.requests.any((r) => r.path.startsWith('connectors/')),
       false,
@@ -816,7 +836,7 @@ void main() {
       );
       await _tap(tester, _key('nav-discovery'));
       if (_key('station-fullscreen-map').evaluate().isNotEmpty) {
-        await _tap(tester, _key('toggle-station-map'));
+        await _tap(tester, _key('station-filter-all'));
       }
       final action = _key('station-road-31');
       await tester.scrollUntilVisible(
@@ -1233,7 +1253,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       if (_key('station-fullscreen-map').evaluate().isNotEmpty) {
-        await _tap(tester, _key('toggle-station-map'));
+        await _tap(tester, _key('station-filter-all'));
       }
       await tester.scrollUntilVisible(
         _key('station-search-query'),
@@ -1247,6 +1267,9 @@ void main() {
         container.read(profileControllerProvider.notifier).selectVehicle('10'),
       );
       await tester.pumpAndSettle();
+      if (_key('station-fullscreen-map').evaluate().isNotEmpty) {
+        await _tap(tester, _key('station-filter-all'));
+      }
       oldLocation.complete(const MapLocation(10.77, 106.66));
       oldVehicle.complete(reply(200, page([station('32', 'Kết quả xe cũ')])));
       await tester.pumpAndSettle();

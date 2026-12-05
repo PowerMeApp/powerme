@@ -114,7 +114,7 @@ void main() {
       await _tick(tester);
       await _findText(tester, 'Bảng kê phiên sạc');
       await _findText(tester, 'Tín dụng đã trừ');
-      await _findText(tester, '45.000 đ');
+      await _findText(tester, '−45.000 đ');
       await _findText(tester, '45');
       expect(_count(fixture, _statementPath), 1);
       final settledReads = _count(fixture, _progressPath);

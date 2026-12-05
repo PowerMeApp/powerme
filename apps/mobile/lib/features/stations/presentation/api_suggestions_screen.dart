@@ -581,7 +581,12 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                             page.rankingSource ==
                                 StationRankingSource.vietmapRoute &&
                             (page.rangeKm != null || page.confirmedRoadNearest),
-                        onTap: () => openStation(context, ref, hit.station),
+                        onTap: () => openStation(
+                          context,
+                          ref,
+                          hit.station,
+                          fromSuggestions: true,
+                        ),
                       ),
                   ];
                 },

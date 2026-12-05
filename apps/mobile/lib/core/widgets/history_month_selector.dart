@@ -45,7 +45,7 @@ class HistoryMonthSelector extends StatelessWidget {
                 items: [
                   DropdownMenuItem(
                     value: 0,
-                    child: Text(copy.text('Tất cả các tháng', 'All months')),
+                    child: Text(copy.text('Tất cả', 'All')),
                   ),
                   for (var m = 1; m <= 12; m++)
                     DropdownMenuItem(
