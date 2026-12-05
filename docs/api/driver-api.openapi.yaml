@@ -1852,7 +1852,7 @@ paths:
 
         T233b (0.33.0): lọc tuỳ chọn `transaction_type`, `from`, `to` (ngày giờ Việt Nam), cùng luật
         với `GET /admin/v1/billing/ledger`; không truyền = như cũ, app hiện tại không cần đổi. `total`
-        đếm theo bộ lọc. Mỗi dòng giữ tham chiếu `session_id` / `top_up_id` / `reservation_id`.
+        đếm theo bộ lọc. Mỗi dòng giữ tham chiếu `session_id` / `top_up_id` / `reservation_id`; `reservation_no` là số đặt chỗ công khai để mở chi tiết.
       parameters:
         - name: page
           in: query
@@ -3964,7 +3964,7 @@ components:
     CreditTransaction:
       type: object
       additionalProperties: false
-      required: [transaction_id, entry_no, transaction_type, amount_vnd, balance_after_vnd, session_id, top_up_id, reservation_id, adjustment_reason, created_at]
+      required: [transaction_id, entry_no, transaction_type, amount_vnd, balance_after_vnd, session_id, top_up_id, reservation_id, reservation_no, adjustment_reason, created_at]
       properties:
         transaction_id: { $ref: '#/components/schemas/Id' }
         entry_no: { type: integer, minimum: 1 }
@@ -3976,6 +3976,11 @@ components:
         session_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
         top_up_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
         reservation_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
+        reservation_no:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 2147483647
+          description: Public booking number for GET /reservations/{number}; null without a same-driver reservation. Not the internal reservation_id.
         adjustment_reason:
           type: [string, 'null']
           enum: [manual, closure_non_refundable, closure_waiver, session_correction, null]

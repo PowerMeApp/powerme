@@ -33,6 +33,7 @@ export interface DriverCreditEntry {
   session_id: string | null;
   top_up_id: string | null;
   reservation_id: string | null;
+  reservation_no: number | null;
   /**
    * Lý do của dòng `adjustment` (T151): `session_correction` = Admin trả lại tiền của phiên
    * `session_id`; `manual` / `closure_*` như migration 0036. NULL với loại khác.
@@ -112,6 +113,7 @@ export async function creditTransactions(
   }
   cond.push(...dayRangeSql('t.created_at', filter.value, params));
   const from = `FROM credit_transactions t JOIN credit_accounts a ON a.id=t.credit_account_id
+       LEFT JOIN reservations r ON r.id=t.reservation_id AND r.driver_id=a.driver_id
        WHERE ${cond.join(' AND ')}`;
   const n = params.length;
   const rows = (
@@ -124,12 +126,13 @@ export async function creditTransactions(
       session_id: string | null;
       top_up_id: string | null;
       reservation_id: string | null;
+      reservation_no: number | null;
       adjustment_reason: string | null;
       created_at: Date;
       total: string;
     }>(
       `SELECT t.id,t.entry_no,t.transaction_type,t.amount_vnd,t.balance_after_vnd,t.session_id,
-        t.top_up_id,t.reservation_id,t.adjustment_reason::text AS adjustment_reason,t.created_at,
+        t.top_up_id,t.reservation_id,r.reservation_no,t.adjustment_reason::text AS adjustment_reason,t.created_at,
         count(*) OVER () AS total
        ${from} ORDER BY t.entry_no DESC LIMIT $${n + 1} OFFSET $${n + 2}`,
       [...params, pageSize, (page - 1) * pageSize],
@@ -151,6 +154,7 @@ export async function creditTransactions(
       session_id: r.session_id,
       top_up_id: r.top_up_id,
       reservation_id: r.reservation_id,
+      reservation_no: r.reservation_no,
       adjustment_reason: r.adjustment_reason,
       created_at: r.created_at,
     })),

@@ -11000,6 +11000,11 @@ components:
                   session_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
                   top_up_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
                   reservation_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
+                  reservation_no:
+                    type: [integer, 'null']
+                    minimum: 1
+                    maximum: 2147483647
+                    description: Public booking number; null without a reservation owned by this credit account's driver. Not reservation_id.
                   adjustment_reason: { type: [string, 'null'] }
                   created_at: { type: string, format: date-time }
     CustomerTopUp:

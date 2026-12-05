@@ -224,56 +224,48 @@ void main() {
       await tester.pump();
     },
   );
-  testWidgets('empty later collection page retains Previous and filters', (
-    tester,
-  ) async {
-    phase.layout(tester, 320, 2);
-    final api = fixture(emptySecondCollection: true);
-    await openBookingApp(tester, api, AppLanguage.english);
-    phase.container(tester).read(routerProvider).go('/bookings/42');
-    await tester.pumpAndSettle();
-    final section = find.byKey(
-      const ValueKey(('booking-section', ReservationCollection.events)),
-    );
-    await tester.scrollUntilVisible(
-      section,
-      250,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.ensureVisible(section);
-    await tester.tap(section);
-    await tester.pumpAndSettle();
-    final next = find.text('Next');
-    await tester.scrollUntilVisible(
-      next,
-      250,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pumpAndSettle();
-    await Scrollable.ensureVisible(tester.element(next), alignment: .5);
-    await tester.pumpAndSettle();
-    await tester.tap(next.hitTestable());
-    await tester.pumpAndSettle();
-    final previous = find.widgetWithText(TextButton, 'Previous');
-    await tester.scrollUntilVisible(
-      previous,
-      250,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(tester.widget<TextButton>(previous).onPressed, isNotNull);
-    expect(find.text('Page 2 / 0 records'), findsOneWidget);
-    await Scrollable.ensureVisible(tester.element(previous), alignment: .5);
-    await tester.pumpAndSettle();
-    await tester.tap(previous.hitTestable());
-    await tester.pumpAndSettle();
-    expect(
-      api.requests
-          .lastWhere((r) => r.path == 'reservations/42/events')
-          .queryParameters['page'],
-      1,
-    );
-    expect(tester.takeException(), isNull);
-  });
+  testWidgets(
+    'empty appended collection page retains earlier rows without a visible pager',
+    (tester) async {
+      phase.layout(tester, 320, 2);
+      final api = fixture(emptySecondCollection: true);
+      await openBookingApp(tester, api, AppLanguage.english);
+      phase.container(tester).read(routerProvider).go('/bookings/42');
+      await tester.pumpAndSettle();
+      final section = find.byKey(const Key('reservation-additional-details'));
+      await tester.scrollUntilVisible(
+        section,
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(section);
+      await tester.tap(section);
+      await tester.pumpAndSettle();
+      final more = find.text('Load more');
+      await tester.scrollUntilVisible(
+        more,
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await Scrollable.ensureVisible(tester.element(more), alignment: .5);
+      await tester.pumpAndSettle();
+      await tester.tap(more.hitTestable());
+      await tester.pumpAndSettle();
+      expect(find.textContaining('#1 ·'), findsOneWidget);
+      expect(find.text('No records.'), findsNWidgets(3));
+      expect(find.text('Load more'), findsNothing);
+      expect(find.text('Previous'), findsNothing);
+      expect(find.text('Next'), findsNothing);
+      expect(find.textContaining('Page '), findsNothing);
+      expect(
+        api.requests
+            .where((r) => r.path == 'reservations/42/events')
+            .map((r) => r.queryParameters['page']),
+        [1, 2],
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
   const output = String.fromEnvironment('POWERME_T238_CAPTURE');
   for (final language in AppLanguage.values) {
     for (final profile in [(390.0, 1.0), (320.0, 2.0)]) {
@@ -513,12 +505,16 @@ void main() {
           await snap('list');
           await phase.tap(tester, 'reservation-filters');
           await snap('filters');
-          Navigator.of(tester.element(find.byType(AlertDialog))).pop();
+          await tester.tap(
+            find.byTooltip(
+              language == AppLanguage.english ? 'Back' : 'Quay lại',
+            ),
+          );
           await tester.pumpAndSettle();
           router.go('/bookings/42');
           await tester.pumpAndSettle();
           final section = find.byKey(
-            const ValueKey(('booking-section', ReservationCollection.events)),
+            const Key('reservation-additional-details'),
           );
           await tester.scrollUntilVisible(
             section,
@@ -540,7 +536,7 @@ void main() {
             ),
             findsNothing,
           );
-          expect(find.byType(DropdownButtonFormField<String>), findsWidgets);
+          expect(find.byType(DropdownButtonFormField<String>), findsNothing);
           await snap('detail-timeline');
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());
