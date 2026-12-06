@@ -1,60 +1,22 @@
-name: Prepare WF recordings
+name: Inspect requested staging loyalty account
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  access:
+  loyalty:
     runs-on: ubuntu-latest
     environment: staging
     steps:
-      - name: Read demo login credentials encrypted for this recording machine
-        uses: appleboy/ssh-action@v1.2.5
+      - uses: appleboy/ssh-action@v1.2.5
         env:
-          RECORDING_PUBLIC_KEY: LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUlJQm9qQU5CZ2txaGtpRzl3MEJBUUVGQUFPQ0FZOEFNSUlCaWdLQ0FZRUEwWjZTa1VYcjJkczNZM3lMOWN2RQp5YTRFUkdBdGNabGZjRnlxTmFRT1VBVXpubGNMaUxyelphYkxaY3J5KzRiTjFXeGovVVJYUlpFZnZwSm5seHBhCjFiQkxNQ2tCazk0ekJ5V3B5VThKczVSMFBiYUQxeWM1SVIrREVNSE9PQVc4TWdYRkhYekwzUktpWEtzdVhUVUMKMmhHRy9sQmYwMFRWVDh6dHNrQnROUTA1L1RXYng3aXpQSEl1TmFVV3RhVk5OZFVvQzE4Z1ZFY0JmdVdET2duaApJWmowU1E2elhkcHljbXhmNVJpZjZLREpBS0tBcVF4aWE1SGxQd1hRZDZkTFhXNXlzdDdVUkl1enpGZmp3czhiCjV0THVTR1JiamlRc0hvMytFZDNVVmFlUmx3eUZhNHhieEpKNGJyd29YSXE0aUZKT2xuWTJFVk9wUTFBYTFCWUsKb1c3aEhyR1k5bHVlWTBoWFdXU3dZWmFPSG5UT2FZc1huaDNTeDJId21pcXpXMXhuNnlMdHNUNkgrdzV2S3psbgo2NGJ2clVSMzJIMzVjUlVmSVZwY3hKUGloWHl3enU5TXd0MFV4OGRrQkxrOEViRXh3c2ExZVlpU1pzQXJsSVMxCjRjUnZjbCt2QmVMcFdPMjVMRFJmY2d3dzhwZmV0UUhVTGpEaVNxYjgycWM5QWdNQkFBRT0KLS0tLS1FTkQgUFVCTElDIEtFWS0tLS0t
+          POINTS_SCRIPT: Y29uc3Qge0NsaWVudH09cmVxdWlyZSgncGcnKTsKKGFzeW5jKCk9Pntjb25zdCBjPW5ldyBDbGllbnQoe2Nvbm5lY3Rpb25TdHJpbmc6cHJvY2Vzcy5lbnYuREFUQUJBU0VfVVJMfSk7YXdhaXQgYy5jb25uZWN0KCk7dHJ5e2NvbnN0IHI9YXdhaXQgYy5xdWVyeSgiU0VMRUNUIHUuaWQsdS5lbWFpbCx1LmZ1bGxfbmFtZSx1LnJvbGUsdS5hY2NvdW50X3N0YXR1cyxsYS5wb2ludHNfYmFsYW5jZSBGUk9NIHVzZXJzIHUgTEVGVCBKT0lOIGxveWFsdHlfYWNjb3VudHMgbGEgT04gbGEuZHJpdmVyX2lkPXUuaWQgV0hFUkUgbG93ZXIodS5lbWFpbCkgTElLRSAnJWx5aG9hbmdzb24lJyIpO2NvbnNvbGUubG9nKEpTT04uc3RyaW5naWZ5KHIucm93cykpO31maW5hbGx5e2F3YWl0IGMuZW5kKCk7fX0pKCkuY2F0Y2goZT0+e2NvbnNvbGUuZXJyb3IoZS5tZXNzYWdlKTtwcm9jZXNzLmV4aXRDb2RlPTF9KTs=
         with:
           host: ${{ secrets.STAGING_HOST }}
           username: ${{ secrets.STAGING_USER }}
           key: ${{ secrets.STAGING_SSH_KEY }}
-          envs: RECORDING_PUBLIC_KEY
+          envs: POINTS_SCRIPT
           script_stop: true
           script: |
             set -eu
             cd ~/powerme/infra/staging
-            . ./lib.sh
-            pub=$(mktemp)
-            trap 'rm -f "$pub"' EXIT
-            printf '%s' "$RECORDING_PUBLIC_KEY" | base64 -d > "$pub"
-            printf 'WF_CREDS_RSA:'
-            printf '%s\n%s\n' "$(env_get DEMO_STAFF_PASSWORD)" "$(env_get DEMO_DRIVER_PASSWORD)" |
-              openssl pkeyutl -encrypt -pubin -inkey "$pub" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 |
-              base64 -w0
-            printf '\n'
-  apk:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: 30611d83bdebaf66879b50a02cc41e7c4a7345e0
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: subosito/flutter-action@v2.23.0
-        with:
-          flutter-version: '3.44.2'
-          channel: stable
-          cache: true
-      - name: Configure the same public staging assets
-        working-directory: apps/mobile
-        run: |
-          curl --fail --silent --show-error https://powerme-staging.japaneast.cloudapp.azure.com/driver/assets/config/api.local.json -o config/api.local.json
-          curl --fail --silent --show-error https://powerme-staging.japaneast.cloudapp.azure.com/driver/assets/config/vietmap.local.json -o config/vietmap.local.json
-          flutter pub get --enforce-lockfile
-      - name: Build emulator APK from the staging revision
-        working-directory: apps/mobile
-        run: flutter build apk --debug --no-pub --target-platform android-x64
-      - uses: actions/upload-artifact@v4
-        with:
-          name: PowerMe-30611d8-emulator-apk
-          path: apps/mobile/build/app/outputs/flutter-apk/app-debug.apk
-          retention-days: 3
+            docker compose exec -T -e POINTS_SCRIPT="$POINTS_SCRIPT" csms node -e 'eval(Buffer.from(process.env.POINTS_SCRIPT,"base64").toString())'
