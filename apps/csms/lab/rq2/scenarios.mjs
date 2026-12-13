@@ -3,13 +3,15 @@
  *
  * Mỗi request k nhận:
  *   - điểm đi + SoC: rút theo CẶP (k = 2p, 2p+1 dùng chung), KHÔNG phụ thuộc kịch bản (Q3, Q17)
- *     → quiet / peak / faulty nhận cùng 200 tình huống, chỉ tải khác;
+ *     → quiet / peak / faulty nhận cùng tình huống, chỉ tải khác. Điểm đi rút TỪ tập điểm đã ghi
+ *     tuyến (`pickOrigins`, tracker T142 02/12 bước 2) để mọi tuyến cần dùng đều có trong file;
  *   - trạng thái từng trạm + "sự thật nền" (thời gian chờ thật, trạm cũ có hỏng thật không):
  *     rút lại cho từng request (Q2), độc lập với hằng 30 / 5 phút mà CSMS dùng để ước lượng (Q4).
  *
- * Tham số trong SCENARIOS là ĐỀ XUẤT, chờ Ân duyệt (Q7); được ghi vào meta.json mỗi lượt chạy.
+ * Tham số trong SCENARIOS đã được Ân đồng ý 02/12/2026; được ghi vào meta.json mỗi lượt chạy.
  */
 import { createRandom, hash32 } from '../rq1/prng.mjs';
+import { haversineKm } from './score.mjs';
 
 /** Vùng của `../nfr-res-01/road-points.json` (Thủ Đức, Q20). */
 export const BBOX = Object.freeze({
@@ -18,9 +20,20 @@ export const BBOX = Object.freeze({
   lngMin: 106.767,
   lngMax: 106.81,
 });
+/** Điểm đi cách MỌI trạm ít nhất chừng này, để không trùng hay sát một trạm. */
+export const ORIGIN_MIN_STATION_KM = 0.3;
 
 export const SOC_RANGE = Object.freeze([15, 45]);
 export const TARGET_SOC = 80;
+
+/**
+ * Seed CỐ ĐỊNH của tập điểm đi đã ghi tuyến — không đổi theo seed của lượt chạy, để seed 20261121 /
+ * 20261122 vẫn rút điểm đi trong cùng tập điểm có tuyến.
+ */
+export const ORIGIN_SEED = 20261120;
+/** 37 điểm × 12 trạm gần nhất = 444 Route mỗi lần ghi (≤ 450). */
+export const ORIGIN_COUNT = 37;
+export const ROUTES_PER_ORIGIN = 12;
 
 /**
  * share.* là tỉ lệ trên các trạm còn lại sau khi đã tách trạm sự cố / trạm cũ-hỏng.
@@ -55,12 +68,39 @@ export function scenarioOf(name) {
   return s;
 }
 
-/** Điểm đi + SoC của cặp p — chỉ phụ thuộc seed gốc và p. */
-export function drawOrigin(seed, pair) {
+/**
+ * `count` điểm đi rút đều trong BBOX theo seed, bỏ điểm cách trạm gần nhất dưới `minKm` (điểm đi
+ * KHÔNG nằm trên trạm). Trả `{ index, latitude, longitude, nearest_station_km }`; chỉ phụ thuộc seed
+ * và danh sách trạm. Vietmap tự bắt điểm vào đường gần nhất khi định tuyến.
+ */
+export function pickOrigins(seed, stations, count = ORIGIN_COUNT, minKm = ORIGIN_MIN_STATION_KM) {
+  const r = createRandom(hash32(`${seed}|rq2-origins`));
+  const out = [];
+  for (let tries = 0; out.length < count; tries++) {
+    if (tries > 100000) throw new Error('Không rút đủ điểm đi xa trạm; giảm minKm');
+    const p = {
+      latitude: round6(r.float(BBOX.latMin, BBOX.latMax)),
+      longitude: round6(r.float(BBOX.lngMin, BBOX.lngMax)),
+    };
+    const nearest = Math.min(...stations.map((s) => haversineKm(p, s)));
+    if (nearest < minKm) continue;
+    out.push({ index: out.length, ...p, nearest_station_km: Math.round(nearest * 1000) / 1000 });
+  }
+  return out;
+}
+
+/**
+ * Điểm đi + SoC của cặp p — chỉ phụ thuộc seed gốc và p.
+ * `origins`: mảng điểm đã ghi tuyến `{ index, latitude, longitude }`.
+ */
+export function drawOrigin(seed, pair, origins) {
+  if (!origins?.length) throw new Error('Cần danh sách điểm đi đã ghi tuyến');
   const r = createRandom(hash32(`${seed}|rq2-origin|${pair}`));
+  const o = origins[Math.floor(r.next() * origins.length)];
   return {
-    latitude: round6(r.float(BBOX.latMin, BBOX.latMax)),
-    longitude: round6(r.float(BBOX.lngMin, BBOX.lngMax)),
+    origin_index: o.index,
+    latitude: o.latitude,
+    longitude: o.longitude,
     soc_percent: r.int(SOC_RANGE[0], SOC_RANGE[1]),
   };
 }
@@ -103,9 +143,14 @@ export function drawLoad(scenario, seed, k, stationCount) {
 }
 
 /** Một request đầy đủ: cặp, điểm đi, SoC, tải. */
-export function drawRequest(scenario, seed, k, stationCount) {
+export function drawRequest(scenario, seed, k, stationCount, origins) {
   const pair = Math.floor(k / 2);
-  return { k, pair, ...drawOrigin(seed, pair), load: drawLoad(scenario, seed, k, stationCount) };
+  return {
+    k,
+    pair,
+    ...drawOrigin(seed, pair, origins),
+    load: drawLoad(scenario, seed, k, stationCount),
+  };
 }
 
 function shuffle(items, r) {
@@ -115,5 +160,5 @@ function shuffle(items, r) {
   }
   return items;
 }
-const round6 = (x) => Math.round(x * 1e6) / 1e6;
 const round1 = (x) => Math.round(x * 10) / 10;
+const round6 = (x) => Math.round(x * 1e6) / 1e6;

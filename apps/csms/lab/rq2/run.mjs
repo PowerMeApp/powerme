@@ -3,6 +3,7 @@
  *
  *   node lab/rq2/run.mjs --scenario quiet --dry-run --requests 10 --interval-ms 1000
  *   node lab/rq2/run.mjs --scenario quiet --route-remaining <số trên Vietmap Console>
+ *   node lab/rq2/run.mjs --scenario quiet --replay lab/rq2/routes-recorded-<ngày>-<khung>.json
  *
  * Dựng Postgres nhúng riêng (cổng 55437, DB powerme_rq2) + migration + 50 trạm của
  * `../nfr-res-01/road-points.json`, rồi Driver API thật trong tiến trình (giống
@@ -11,9 +12,12 @@
  *   2. GET /stations sort=smart (Vietmap thật) và sort=distance (đối chứng, không tốn Route);
  *   3. chấm cả hai theo sự thật nền (score.mjs), ghi một dòng vào rows.jsonl.
  *
- * Hạn mức (D-Y): tối đa 1 request/phút khi chạy thật, ngân sách Route mặc định 850, chừa 500 Route
- * cho Sơn trên cùng key. Dừng sớm khi chạm ngân sách hoặc 10 request `brief` liên tiếp và in
- * `--start-index` để chạy tiếp. Lab là dụng cụ đo: không sửa mã CSMS.
+ * `--replay <file>` (tracker 02/12): Vietmap bị chặn bằng undici MockAgent và trả tuyến đã ghi
+ * (`record-routes.mjs`); không cần key, không tốn Route, interval có thể = 0.
+ *
+ * Hạn mức khi chạy thật (D-Y): tối đa 1 request/phút, ngân sách Route mặc định 850, chừa 500 Route
+ * cho Sơn trên cùng key. Dừng sớm khi chạm ngân sách hoặc 10 request `unavailable` liên tiếp (chỉ
+ * khi chạy thật) và in `--start-index` để chạy tiếp. Lab là dụng cụ đo: không sửa mã CSMS.
  */
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -36,16 +40,26 @@ import {
 } from '../../demo/db-embedded.mjs';
 import { ensureBuilt, portOpen } from '../rq1/local-csms.mjs';
 import { writeSummary } from './analyze.mjs';
-import { drawRequest, SCENARIOS, TARGET_SOC } from './scenarios.mjs';
-import { AVG_SPEED_KMH, ROAD_FACTOR, scoreRequest, VEHICLE } from './score.mjs';
+import { installReplay, loadRoutes, routeKey, routeMinutes } from './replay.mjs';
+import {
+  drawRequest,
+  ORIGIN_COUNT,
+  ORIGIN_SEED,
+  pickOrigins,
+  SCENARIOS,
+  TARGET_SOC,
+} from './scenarios.mjs';
+import { AVG_SPEED_KMH, driveFrom, ROAD_FACTOR, scoreRequest, VEHICLE } from './score.mjs';
 
 const labDir = path.dirname(fileURLToPath(import.meta.url));
 const SITE_COUNT = 50;
 const ROUTES_PER_REQUEST = 6;
 /** Q15: phần tối thiểu của Sơn (NFR-RES-01) trên cùng key Vietmap mỗi ngày. */
 const RESERVED_FOR_OTHERS = 500;
-/** Q19. */
-const MAX_BRIEF_STREAK = 10;
+/** Q19, theo ADR-0024/0025: `brief` không còn, chuỗi `unavailable` thay thế. */
+const MAX_UNAVAILABLE_STREAK = 10;
+/** Khi replay CSMS vẫn cần một key khác rỗng, nếu không nó báo `unconfigured`. Không phải key thật. */
+const REPLAY_PLACEHOLDER_KEY = 'rq2-replay-no-key';
 const JWT_SCOPE = 'powerme-rq2-local';
 
 class LabError extends Error {}
@@ -63,6 +77,7 @@ function options() {
       'pg-port': { type: 'string', default: '55437' },
       out: { type: 'string' },
       'dry-run': { type: 'boolean', default: false },
+      replay: { type: 'string' },
     },
   });
   const int = (name, min, max) => {
@@ -73,19 +88,25 @@ function options() {
     return n;
   };
   if (!SCENARIOS[values.scenario]) throw new LabError('--scenario phải là quiet | peak | faulty');
+  const replay = values.replay === undefined ? null : path.resolve(values.replay);
+  if (replay && values['dry-run']) throw new LabError('--replay và --dry-run không dùng cùng nhau');
   const dryRun = values['dry-run'];
+  const offline = dryRun || replay !== null;
   const o = {
     scenario: values.scenario,
     requests: int('requests', 1, 1000),
     seed: int('seed', 0, 2 ** 32 - 1),
     start: int('start-index', 0, 999),
-    intervalMs: values['interval-ms'] === undefined ? 60000 : int('interval-ms', 0, 3600000),
+    intervalMs:
+      values['interval-ms'] === undefined ? (replay ? 0 : 60000) : int('interval-ms', 0, 3600000),
     budget: int('route-budget', 0, 100000),
     pgPort: int('pg-port', 1024, 65535),
     dryRun,
+    replay,
+    offline,
   };
   if (o.start >= o.requests) throw new LabError('--start-index phải nhỏ hơn --requests');
-  if (!dryRun) {
+  if (!offline) {
     if (o.intervalMs < 60000)
       throw new LabError('Chạy thật: --interval-ms tối thiểu 60000 (1 request/phút)');
     if (values['route-remaining'] === undefined)
@@ -101,7 +122,12 @@ function options() {
   }
   const day = new Date().toISOString().slice(0, 10);
   o.out = path.resolve(
-    values.out ?? path.join(labDir, 'results', `${day}-${o.scenario}${dryRun ? '-dry' : ''}`),
+    values.out ??
+      path.join(
+        labDir,
+        'results',
+        `${day}-${o.scenario}${dryRun ? '-dry' : replay ? '-replay' : ''}`,
+      ),
   );
   return o;
 }
@@ -275,11 +301,14 @@ function gitCommit() {
 
 async function run() {
   const o = options();
-  const key = o.dryRun
-    ? undefined
-    : parseEnv(await readFile(path.resolve(CSMS_DIR, '../../infra/.env'), 'utf8'))
-        .VIETMAP_SEARCH_API_KEY;
-  if (!o.dryRun && !key?.trim())
+  const routes = o.replay ? loadRoutes(o.replay) : null;
+  const key = o.replay
+    ? REPLAY_PLACEHOLDER_KEY
+    : o.dryRun
+      ? undefined
+      : parseEnv(await readFile(path.resolve(CSMS_DIR, '../../infra/.env'), 'utf8'))
+          .VIETMAP_SEARCH_API_KEY;
+  if (!o.offline && !key?.trim())
     throw new LabError('Thiếu VIETMAP_SEARCH_API_KEY trong infra/.env');
   if (await portOpen(o.pgPort)) throw new LabError(`Cổng Postgres ${o.pgPort} đang bận`);
 
@@ -295,6 +324,8 @@ async function run() {
     { CreditLedgerService },
     { LoyaltyService },
     { loadLoyaltyPolicy },
+    { RoadDiscovery },
+    { VietmapAdapter },
   ] = await Promise.all([
     import('../../dist/config.js'),
     import('../../dist/db/db.module.js'),
@@ -306,6 +337,8 @@ async function run() {
     import('../../dist/billing/credit-ledger.service.js'),
     import('../../dist/billing/loyalty.service.js'),
     import('../../dist/billing/loyalty-policy.config.js'),
+    import('../../dist/driver/road-discovery.js'),
+    import('../../dist/driver/vietmap.js'),
   ]);
 
   mkdirSync(o.out, { recursive: true });
@@ -314,7 +347,9 @@ async function run() {
   const metaFile = path.join(o.out, o.start === 0 ? 'meta.json' : `meta-from-${o.start}.json`);
 
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'powerme-rq2-pg-'));
-  const provider = observeProvider();
+  const replay = routes ? installReplay(routes.routes) : null;
+  const provider = replay ?? observeProvider();
+  const recordedMin = routes ? routeMinutes(routes.routes) : null;
   const interrupted = new AbortController();
   const stop = () => interrupted.abort();
   process.once('SIGINT', stop);
@@ -326,6 +361,8 @@ async function run() {
     client = await connectDemoDb(pg.url);
     await applyMigration(client);
     const { driver, vehicle, sites } = await seed(client, await loadPoints());
+    // Điểm đi: tập đã ghi tuyến (file replay) hoặc cùng cách rút với record-routes.mjs.
+    const origins = routes?.origins ?? pickOrigins(ORIGIN_SEED, sites, ORIGIN_COUNT);
 
     const secret = randomBytes(32);
     const config = loadConfig({
@@ -358,7 +395,19 @@ async function run() {
       policy,
       config,
     );
-    server = createServer(createDriverListener(db, service, config.driverApi));
+    // Replay chạy không nghỉ: ProviderCache của CSMS chỉ cho 24 Route / tài xế / phút (108 toàn cục),
+    // nên dùng chung một listener thì từ request thứ 5 mọi tuyến bị 429 → unavailable giả. Mỗi request
+    // replay nhận RoadDiscovery mới (cache + hạn mức mới), như một phiên tài xế độc lập. Chạy thật
+    // (1 request/phút) giữ một listener như trước.
+    const makeListener = () =>
+      createDriverListener(
+        db,
+        service,
+        config.driverApi,
+        new RoadDiscovery(db, new VietmapAdapter(config.driverApi.searchKey), undefined),
+      );
+    let listener = makeListener();
+    server = createServer((req, res) => listener(req, res));
     const listening = once(server, 'listening');
     server.listen(0, '127.0.0.1');
     await listening;
@@ -372,7 +421,20 @@ async function run() {
           task: 'T142',
           scenario: o.scenario,
           parameters: SCENARIOS[o.scenario],
-          parameters_status: 'đề xuất, chờ Ân duyệt (Q7)',
+          parameters_status: 'Ân đồng ý 02/12/2026; chi tiết do Nghĩa quyết',
+          mode: o.replay ? 'replay' : o.dryRun ? 'dry_run' : 'live',
+          routes_file: routes
+            ? {
+                file: path.basename(o.replay),
+                sha256: routes.sha256,
+                window: routes.window ?? null,
+                recorded_at: routes.recorded_at ?? null,
+                finished_at: routes.finished_at ?? null,
+                routes: Object.keys(routes.routes).length,
+              }
+            : null,
+          origin_seed: routes?.origin_seed ?? ORIGIN_SEED,
+          origins: origins.map(({ index, latitude, longitude }) => [index, latitude, longitude]),
           seed: o.seed,
           requests: o.requests,
           start_index: o.start,
@@ -382,7 +444,11 @@ async function run() {
           dry_run: o.dryRun,
           target_soc_percent: TARGET_SOC,
           vehicle: { ...VEHICLE, rated_range_km: 320, connector_type: 'ccs2' },
-          scoring: { road_factor: ROAD_FACTOR, avg_speed_kmh: AVG_SPEED_KMH, tie_min: 1 },
+          scoring: {
+            drive: 'recorded Vietmap route time for both sides; straight line only when missing',
+            straight_fallback: { road_factor: ROAD_FACTOR, avg_speed_kmh: AVG_SPEED_KMH },
+            tie_min: 1,
+          },
           smart_search: config.smartSearch ?? null,
           station_stale_after_ms: policy.stationStaleAfterMs,
           sites: sites.map(({ site_id, latitude, longitude, power_kw }) => ({
@@ -403,22 +469,24 @@ async function run() {
       `Kịch bản ${o.scenario}, request ${o.start}..${o.requests - 1}, ghi vào ${rowsFile}`,
     );
 
-    let briefStreak = 0;
+    let unavailableStreak = 0;
     for (let k = o.start; k < o.requests; k++) {
       next = k;
       if (interrupted.signal.aborted) {
         stopped = 'interrupted';
         break;
       }
-      if (!o.dryRun && provider.counts.attempted + ROUTES_PER_REQUEST > o.budget) {
+      if (!o.offline && provider.counts.attempted + ROUTES_PER_REQUEST > o.budget) {
         stopped = 'budget';
         break;
       }
       const began = Date.now();
-      const req = drawRequest(o.scenario, o.seed, k, sites.length);
+      const req = drawRequest(o.scenario, o.seed, k, sites.length, origins);
       await applyLoad(client, sites, req.load);
+      if (o.replay) listener = makeListener();
       const token = await sign();
       const before = provider.counts.attempted;
+      const missesBefore = provider.counts.misses ?? 0;
       const smart = await getStations(base, token, vehicle, req, {
         sort: 'smart',
         location_consent: 'true',
@@ -426,33 +494,42 @@ async function run() {
         target_soc_percent: String(TARGET_SOC),
       });
       const routeCalls = provider.counts.attempted - before;
+      // Replay: tuyến không có trong file ghi (lỗi của file, không phải của Vietmap lúc chạy).
+      const replayMisses = (provider.counts.misses ?? 0) - missesBefore;
       const nearest = await getStations(base, token, vehicle, req, { sort: 'distance' });
-      if (!smart.items?.length || !nearest.items?.length)
-        throw new LabError(`Request ${k}: không có trạm nào`);
+      if (!nearest.items?.length) throw new LabError(`Request ${k}: sort=distance không có trạm`);
+      // ADR-0024/0025: tuyến thiếu → ranking_source = unavailable (không còn brief).
+      const unavailable = smart.ranking_source === 'unavailable' || !smart.items?.length;
 
-      const smartIndex = indexOf.get(smart.items[0].site_id);
+      const smartIndex = unavailable ? null : indexOf.get(smart.items[0].site_id);
       // Q1: nearest compatible station — trạm đầu của sort=distance (đã lọc theo CCS2), không xét trạng thái.
       const baselineIndex = indexOf.get(nearest.items[0].site_id);
-      const roadMin = new Map(
-        smart.items
-          .filter((s) => s.road_estimate)
-          .map((s) => [indexOf.get(s.site_id), s.road_estimate.duration_s / 60]),
-      );
+      // Thời gian lái: tuyến đã ghi (replay), hoặc road_estimate của phản hồi smart (chạy thật).
+      const routeMin =
+        recordedMin ??
+        new Map(
+          (smart.items ?? [])
+            .filter((s) => s.road_estimate)
+            .map((s) => [
+              routeKey(req, sites[indexOf.get(s.site_id)]),
+              Math.ceil(s.road_estimate.duration_s) / 60,
+            ]),
+        );
       const scored = scoreRequest({
         stations: sites,
         load: req.load,
-        origin: req,
         socPercent: req.soc_percent,
         smartIndex,
         baselineIndex,
-        roadMin,
+        drive: driveFrom({ origin: req, stations: sites, routeMin, keyOf: routeKey }),
       });
-      const side = (s) => ({
-        ...s,
-        site_id: sites[s.index].site_id,
-        final_site_id: s.final_index === null ? null : sites[s.final_index].site_id,
-      });
-      briefStreak = smart.ranking_source === 'brief' ? briefStreak + 1 : 0;
+      const side = (s) =>
+        s && {
+          ...s,
+          site_id: sites[s.index].site_id,
+          final_site_id: s.final_index === null ? null : sites[s.final_index].site_id,
+        };
+      unavailableStreak = unavailable ? unavailableStreak + 1 : 0;
       write({
         phase: 'request',
         scenario: o.scenario,
@@ -460,25 +537,24 @@ async function run() {
         k,
         pair: req.pair,
         at: new Date().toISOString(),
-        origin: { latitude: req.latitude, longitude: req.longitude },
+        origin: { index: req.origin_index, latitude: req.latitude, longitude: req.longitude },
         soc_percent: req.soc_percent,
         ranking_source: smart.ranking_source ?? null,
+        unavailable,
         route_calls: routeCalls,
-        smart: {
-          ...side(scored.smart),
-          est_total_min: smart.items[0].est_total_min ?? null,
-          drive_source: smart.items[0].road_estimate ? 'road' : 'straight',
-        },
-        baseline: {
-          ...side(scored.baseline),
-          distance_m: nearest.items[0].distance_m,
-          drive_source: roadMin.has(baselineIndex) ? 'road' : 'straight',
-        },
+        route_coverage: smart.route_coverage ?? null,
+        ...(o.replay ? { replay_misses: replayMisses } : {}),
+        smart: unavailable
+          ? null
+          : { ...side(scored.smart), est_total_min: smart.items[0].est_total_min ?? null },
+        baseline: { ...side(scored.baseline), distance_m: nearest.items[0].distance_m },
+        straight_fallbacks: [scored.smart, scored.baseline].filter(
+          (x) => x?.drive_source === 'straight',
+        ).length,
         delta_start_min: scored.delta_start_min,
         delta_target_min: scored.delta_target_min,
-        ...(scored.road ? { road: scored.road } : {}),
         load: Object.fromEntries(sites.map((s, i) => [s.site_id, req.load[i]])),
-        ranking: smart.items.map((s) => ({
+        ranking: (smart.items ?? []).map((s) => ({
           site_id: s.site_id,
           reach: s.reach ?? null,
           est_drive_min: s.est_drive_min ?? null,
@@ -488,12 +564,13 @@ async function run() {
           road_estimate: s.road_estimate ?? null,
         })),
       });
-      console.log(
-        `#${k} ${smart.ranking_source} route=${routeCalls} smart=${scored.smart.target_min} baseline=${scored.baseline.target_min} Δ=${scored.delta_target_min}`,
-      );
+      if (!o.replay || k % 50 === 0 || k + 1 === o.requests)
+        console.log(
+          `#${k} ${smart.ranking_source} route=${routeCalls} smart=${scored.smart?.target_min ?? '—'} baseline=${scored.baseline.target_min} Δ=${scored.delta_target_min ?? '—'}`,
+        );
       next = k + 1;
-      if (briefStreak >= MAX_BRIEF_STREAK && !o.dryRun) {
-        stopped = 'brief_streak';
+      if (unavailableStreak >= MAX_UNAVAILABLE_STREAK && !o.offline) {
+        stopped = 'unavailable_streak';
         break;
       }
       if (k + 1 < o.requests) {
@@ -505,7 +582,7 @@ async function run() {
       stopped = 'interrupted';
   } finally {
     process.removeListener('SIGINT', stop);
-    provider.close();
+    await provider.close();
     await Promise.allSettled([
       server?.listening && new Promise((resolve) => server.close(resolve)),
       db?.$client.end(),
@@ -527,7 +604,7 @@ async function run() {
   if (existsSync(rowsFile)) writeSummary([rowsFile], o.out);
   if (end.next_start_index !== null)
     console.log(
-      `Chạy tiếp: node lab/rq2/run.mjs --scenario ${o.scenario} --seed ${o.seed} --start-index ${next} --route-remaining <số mới>`,
+      `Chạy tiếp: node lab/rq2/run.mjs --scenario ${o.scenario} --seed ${o.seed} --start-index ${next} ${o.replay ? `--replay ${o.replay}` : '--route-remaining <số mới>'}`,
     );
 }
 
