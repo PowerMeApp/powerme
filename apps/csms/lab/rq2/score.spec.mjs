@@ -1,9 +1,10 @@
 /**
  * Unit test chấm điểm và tổng hợp RQ2 (T142). Chạy cùng `npm test -w @powerme/csms`.
  */
-import { stats, summarize, verdicts } from './analyze.mjs';
+import { isUnavailable, stats, summarize, verdicts } from './analyze.mjs';
 import {
   chargeMin,
+  driveFrom,
   haversineKm,
   nearestUsable,
   outcome,
@@ -62,22 +63,56 @@ describe('outcome', () => {
 });
 
 describe('scoreRequest', () => {
-  it('delta = baseline − smart; chỉ số phụ chỉ có khi cả hai trạm có road_estimate (Q10)', () => {
+  const keyOf = (a, b) => `${a.latitude},${a.longitude}|${b.latitude},${b.longitude}`;
+
+  it('lái xe của cả hai bên theo tuyến đã ghi; delta = baseline − smart', () => {
     const load = [{ state: 'in_use', true_wait_min: 40 }, free, free];
-    const base = { stations, load, origin, socPercent: 20, smartIndex: 2, baselineIndex: 0 };
-    const r = scoreRequest({ ...base, roadMin: new Map([[2, 5]]) });
-    expect(r.baseline.start_min).toBe(40);
-    expect(r.smart.start_min).toBeCloseTo(straightDriveMin(origin, stations[2]), 1);
-    expect(r.delta_start_min).toBeCloseTo(40 - r.smart.start_min, 1);
-    expect(r.road).toBeUndefined();
-    const withRoad = scoreRequest({
-      ...base,
-      roadMin: new Map([
-        [2, 5],
-        [0, 1],
-      ]),
+    const routeMin = new Map([
+      [keyOf(origin, stations[0]), 1],
+      [keyOf(origin, stations[2]), 5],
+    ]);
+    const drive = driveFrom({ origin, stations, routeMin, keyOf });
+    const r = scoreRequest({
+      stations,
+      load,
+      socPercent: 20,
+      smartIndex: 2,
+      baselineIndex: 0,
+      drive,
     });
-    expect(withRoad.road.delta_start_min).toBeCloseTo(41 - 5, 2);
+    expect(r.baseline).toMatchObject({ start_min: 41, drive_min: 1, drive_source: 'road' });
+    expect(r.smart).toMatchObject({ start_min: 5, drive_min: 5, drive_source: 'road' });
+    expect(r.delta_start_min).toBeCloseTo(36, 2);
+  });
+
+  it('thiếu tuyến thì dùng đường thẳng BR-P41 và đánh dấu straight', () => {
+    const load = [free, free, free];
+    const drive = driveFrom({ origin, stations, routeMin: new Map(), keyOf });
+    const r = scoreRequest({
+      stations,
+      load,
+      socPercent: 20,
+      smartIndex: 2,
+      baselineIndex: 0,
+      drive,
+    });
+    expect(r.smart.drive_source).toBe('straight');
+    expect(r.smart.drive_min).toBeCloseTo(straightDriveMin(origin, stations[2]), 2);
+  });
+
+  it('smart unavailable (smartIndex null): chỉ chấm baseline, delta null', () => {
+    const drive = driveFrom({ origin, stations, routeMin: new Map(), keyOf });
+    const r = scoreRequest({
+      stations,
+      load: [free, free, free],
+      socPercent: 20,
+      smartIndex: null,
+      baselineIndex: 0,
+      drive,
+    });
+    expect(r.smart).toBeNull();
+    expect(r.baseline.start_min).toBe(0);
+    expect([r.delta_start_min, r.delta_target_min]).toEqual([null, null]);
   });
 
   it('thắng / hoà / thua theo ±1 phút (Q11)', () => {
@@ -109,25 +144,58 @@ describe('analyze', () => {
     expect(v.win_hi).toBeGreaterThan(0.5);
   });
 
-  it('summarize: tách tỉ lệ brief, cảnh báo khi > 20 % (Q13)', () => {
-    const row = (k, source, delta) => ({
+  it('summarize: tách unavailable, đếm đường thẳng, gộp và tách theo seed', () => {
+    const row = (seed, k, delta, unavailable = false) => ({
       phase: 'request',
       scenario: 'quiet',
+      seed,
       k,
-      ranking_source: source,
-      route_calls: source === 'brief' ? 0 : 6,
-      smart: { site_id: '1', start_min: 10, target_min: 30, detour: false },
+      ranking_source: unavailable ? 'unavailable' : 'vietmap_route',
+      unavailable,
+      route_calls: 0,
+      straight_fallbacks: k === 0 ? 1 : 0,
+      smart: unavailable ? null : { site_id: '1', start_min: 10, target_min: 30, detour: false },
       baseline: { site_id: '2', start_min: 10 + delta, target_min: 30 + delta, detour: false },
-      delta_start_min: delta,
-      delta_target_min: delta,
+      delta_start_min: unavailable ? null : delta,
+      delta_target_min: unavailable ? null : delta,
+    });
+    const s = summarize([row(1, 0, 5), row(1, 1, 0, true), row(2, 0, -3), row(2, 1, 0)]).quiet;
+    expect(s).toMatchObject({
+      requests: 4,
+      seeds: [1, 2],
+      unavailable: 1,
+      unavailable_rate: 0.25,
+      straight_fallbacks: 2,
+    });
+    expect(s.all.target_min.verdicts).toMatchObject({ n: 3, win: 1, tie: 1, loss: 1 });
+    expect(s.by_seed[1]).toMatchObject({ requests: 2, unavailable: 1 });
+    expect(s.by_seed[2].all.target_min.verdicts).toMatchObject({ n: 2, tie: 1, loss: 1 });
+  });
+
+  it('request thiếu tuyến (kể cả một phần) tính là unavailable, vẫn nằm trong n', () => {
+    expect(isUnavailable({ unavailable: true })).toBe(true);
+    expect(isUnavailable({ unavailable: false, route_coverage: { partial: true } })).toBe(true);
+    expect(isUnavailable({ unavailable: false, replay_misses: 2 })).toBe(true);
+    expect(
+      isUnavailable({ unavailable: false, route_coverage: { partial: false }, replay_misses: 0 }),
+    ).toBe(false);
+    const row = (k, extra) => ({
+      phase: 'request',
+      scenario: 'faulty',
+      seed: 1,
+      k,
+      unavailable: false,
+      smart: { site_id: '1', start_min: 10, target_min: 30, detour: false },
+      baseline: { site_id: '2', start_min: 15, target_min: 35, detour: true },
+      delta_start_min: 5,
+      delta_target_min: 5,
+      ...extra,
     });
     const s = summarize([
-      row(0, 'vietmap_route', 5),
-      row(1, 'brief', 0),
-      row(2, 'vietmap_route', -3),
-    ]).quiet;
-    expect(s).toMatchObject({ requests: 3, route_calls: 12, brief: 1, brief_warning: true });
-    expect(s.all.target_min.verdicts).toMatchObject({ win: 1, tie: 1, loss: 1 });
-    expect(s.vietmap_route_only.target_min.verdicts.n).toBe(2);
+      row(0),
+      row(1, { route_coverage: { partial: true }, replay_misses: 1 }),
+    ]).faulty;
+    expect(s).toMatchObject({ requests: 2, unavailable: 1, detours: { smart: 0, baseline: 1 } });
+    expect(s.all.start_min.verdicts.n).toBe(1);
   });
 });

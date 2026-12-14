@@ -1,0 +1,7 @@
+scenario,seed,requests,unavailable,unavailable_rate,straight_fallbacks,partial_routes,replay_missing,metric,side,n,mean,median,p90,win,tie,loss,win_rate,win_lo,win_hi
+peak,all,500,0,0,0,0,0,start_min,smart,500,8.23,6.95,13.55,,,,,,
+peak,all,500,0,0,0,0,0,start_min,baseline,500,25.69,19.84,57.28,,,,,,
+peak,all,500,0,0,0,0,0,start_min,delta,500,17.46,8.3,48.83,323,155,22,0.646,0.603,0.687
+peak,all,500,0,0,0,0,0,target_min,smart,500,26.98,25.91,34.75,,,,,,
+peak,all,500,0,0,0,0,0,target_min,baseline,500,45.54,42.12,76.35,,,,,,
+peak,all,500,0,0,0,0,0,target_min,delta,500,18.56,11.29,49.87,336,151,13,0.672,0.63,0.712
