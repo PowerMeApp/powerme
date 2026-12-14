@@ -4,7 +4,7 @@
  *   node lab/rq2/final-summary.mjs lab/rq2/results/replay-<lần ghi 1> lab/rq2/results/replay-<lần ghi 2> \
  *        [--out lab/rq2/results]
  *
- * Cột: n, unavailable, rồi với start (chỉ số chính, Time until charging starts) và finish (chỉ số phụ,
+ * Cột: n, unavailable, rồi với start (chỉ số phụ, Time until charging starts) và finish (chỉ số chính,
  * Time until charged): mean / median / p90 của phút tiết kiệm (baseline − smart, dương = gợi ý sớm
  * hơn) và số request better / equal / worse (|delta| ≤ 1 phút là equal). Faulty thêm số lần đi vòng
  * của mỗi bên. Gộp mọi seed trong thư mục. Khoảng Wilson để Ân tự tính.
@@ -124,7 +124,7 @@ writeFileSync(
 const md = [
   '# RQ2 — tóm tắt cuối (mỗi dòng = lần ghi × kịch bản)',
   '',
-  'Phút tiết kiệm = trạm gần nhất − gợi ý thông minh (dương = gợi ý sớm hơn), tính theo trạng thái thật của kịch bản. **start** = Time until charging starts (chỉ số chính); **finish** = Time until charged (chỉ số phụ). better / equal / worse: > +1 / trong ±1 / < −1 phút (cùng trạm luôn là equal). Thống kê trên n − unavailable request; request thiếu tuyến tính là unavailable. Đi vòng: số lần trạm được chọn hỏng thật, phải sang trạm khác.',
+  'Phút tiết kiệm = trạm gần nhất − gợi ý thông minh (dương = gợi ý sớm hơn), tính theo trạng thái thật của kịch bản. **finish** = Time until charged (chỉ số chính); **start** = Time until charging starts (chỉ số phụ). better / equal / worse: > +1 / trong ±1 / < −1 phút (cùng trạm luôn là equal). Thống kê trên n − unavailable request; request thiếu tuyến tính là unavailable. Đi vòng: số lần trạm được chọn hỏng thật, phải sang trạm khác.',
   '',
   '| Lần ghi | Giờ ghi | Kịch bản | n | unavailable | start TB | start trung vị | start p90 | start better / equal / worse | finish TB | finish trung vị | finish p90 | finish better / equal / worse | đi vòng gợi ý / gần nhất |',
   '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|',

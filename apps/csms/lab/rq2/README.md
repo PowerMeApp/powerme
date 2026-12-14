@@ -2,7 +2,7 @@
 
 So sánh **Station Suggestion** (`sort=smart`) với **nearest compatible station** (`sort=distance`) trên 50 trạm mô phỏng, ba kịch bản tải **quiet / peak / faulty station**. Mỗi kịch bản ≥ 200 request (bản cuối: 500 request × 3 seed).
 
-**Cách làm (từ 02/12/2026): ghi tuyến Vietmap thật một lần, chạy lại offline.** `record-routes.mjs` gọi Vietmap thật một lần cho mỗi khung giờ và lưu phản hồi; `run.mjs --replay` chạy Driver API thật với Vietmap bị chặn bằng undici MockAgent trả đúng phản hồi đã ghi. Không tốn Route khi chạy lại nên tăng được cỡ mẫu và số seed. Báo **Time until charging starts** và **Time until charged** (thuật ngữ theo `GLOSSARY.md`).
+**Cách làm (từ 02/12/2026): ghi tuyến Vietmap thật một lần, chạy lại offline.** `record-routes.mjs` gọi Vietmap thật một lần cho mỗi khung giờ và lưu phản hồi; `run.mjs --replay` chạy Driver API thật với Vietmap bị chặn bằng undici MockAgent trả đúng phản hồi đã ghi. Không tốn Route khi chạy lại nên tăng được cỡ mẫu và số seed. Chỉ số chính là **Time until charged** (tổng thời gian tới lúc sạc xong, form v1.3 §3.3 H2); chỉ số phụ là **Time until charging starts** (thuật ngữ theo `GLOSSARY.md`).
 
 Dụng cụ đo, không phải sản phẩm. Không sửa mã CSMS, không chỉnh ngưỡng để số đẹp (`../README.md`).
 
@@ -94,7 +94,7 @@ Tham số `run.mjs`:
 
 ## Kết quả (14/12/2026)
 
-Tóm tắt cuối: `results/final-summary.md` / `.csv` (mỗi dòng = lần ghi × kịch bản; n = 1500 = 3 seed × 500). Chỉ số: **start** = Time until charging starts, **finish** = Time until charged; phút tiết kiệm = trạm gần nhất − gợi ý (dương = gợi ý sớm hơn); better / equal / worse theo ±1 phút; request thiếu tuyến (kể cả một phần) tính là unavailable, vẫn nằm trong n.
+Tóm tắt cuối: `results/final-summary.md` / `.csv` (mỗi dòng = lần ghi × kịch bản; n = 1500 = 3 seed × 500). Chỉ số: **finish** = Time until charged (chỉ số chính), **start** = Time until charging starts (chỉ số phụ); phút tiết kiệm = trạm gần nhất − gợi ý (dương = gợi ý sớm hơn); better / equal / worse theo ±1 phút; request thiếu tuyến (kể cả một phần) tính là unavailable, vẫn nằm trong n.
 
 | Thư mục / file | Nội dung |
 |---|---|
