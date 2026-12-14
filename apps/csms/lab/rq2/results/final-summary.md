@@ -1,6 +1,6 @@
 # RQ2 — tóm tắt cuối (mỗi dòng = lần ghi × kịch bản)
 
-Phút tiết kiệm = trạm gần nhất − gợi ý thông minh (dương = gợi ý sớm hơn), tính theo trạng thái thật của kịch bản. **start** = Time until charging starts (chỉ số chính); **finish** = Time until charged (chỉ số phụ). better / equal / worse: > +1 / trong ±1 / < −1 phút (cùng trạm luôn là equal). Thống kê trên n − unavailable request; request thiếu tuyến tính là unavailable. Đi vòng: số lần trạm được chọn hỏng thật, phải sang trạm khác.
+Phút tiết kiệm = trạm gần nhất − gợi ý thông minh (dương = gợi ý sớm hơn), tính theo trạng thái thật của kịch bản. **finish** = Time until charged (chỉ số chính); **start** = Time until charging starts (chỉ số phụ). better / equal / worse: > +1 / trong ±1 / < −1 phút (cùng trạm luôn là equal). Thống kê trên n − unavailable request; request thiếu tuyến tính là unavailable. Đi vòng: số lần trạm được chọn hỏng thật, phải sang trạm khác.
 
 | Lần ghi | Giờ ghi | Kịch bản | n | unavailable | start TB | start trung vị | start p90 | start better / equal / worse | finish TB | finish trung vị | finish p90 | finish better / equal / worse | đi vòng gợi ý / gần nhất |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
