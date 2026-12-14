@@ -1,7 +1,7 @@
 /**
  * Unit test chấm điểm và tổng hợp RQ2 (T142). Chạy cùng `npm test -w @powerme/csms`.
  */
-import { stats, summarize, verdicts } from './analyze.mjs';
+import { isUnavailable, stats, summarize, verdicts } from './analyze.mjs';
 import {
   chargeMin,
   driveFrom,
@@ -170,5 +170,32 @@ describe('analyze', () => {
     expect(s.all.target_min.verdicts).toMatchObject({ n: 3, win: 1, tie: 1, loss: 1 });
     expect(s.by_seed[1]).toMatchObject({ requests: 2, unavailable: 1 });
     expect(s.by_seed[2].all.target_min.verdicts).toMatchObject({ n: 2, tie: 1, loss: 1 });
+  });
+
+  it('request thiếu tuyến (kể cả một phần) tính là unavailable, vẫn nằm trong n', () => {
+    expect(isUnavailable({ unavailable: true })).toBe(true);
+    expect(isUnavailable({ unavailable: false, route_coverage: { partial: true } })).toBe(true);
+    expect(isUnavailable({ unavailable: false, replay_misses: 2 })).toBe(true);
+    expect(
+      isUnavailable({ unavailable: false, route_coverage: { partial: false }, replay_misses: 0 }),
+    ).toBe(false);
+    const row = (k, extra) => ({
+      phase: 'request',
+      scenario: 'faulty',
+      seed: 1,
+      k,
+      unavailable: false,
+      smart: { site_id: '1', start_min: 10, target_min: 30, detour: false },
+      baseline: { site_id: '2', start_min: 15, target_min: 35, detour: true },
+      delta_start_min: 5,
+      delta_target_min: 5,
+      ...extra,
+    });
+    const s = summarize([
+      row(0),
+      row(1, { route_coverage: { partial: true }, replay_misses: 1 }),
+    ]).faulty;
+    expect(s).toMatchObject({ requests: 2, unavailable: 1, detours: { smart: 0, baseline: 1 } });
+    expect(s.all.start_min.verdicts.n).toBe(1);
   });
 });

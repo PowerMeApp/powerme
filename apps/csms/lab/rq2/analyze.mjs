@@ -6,10 +6,12 @@
  * Nhiều file được gộp theo (kịch bản, seed, k); trùng thì dòng đọc sau thắng. Có nhiều seed thì báo
  * thêm từng seed bên cạnh bảng gộp (tracker 12/12 mục B). Ghi summary.md + summary.csv.
  *
- * Theo ADR-0024/0025 smart không còn `brief`: tuyến thiếu → `unavailable`. Delta và thắng / hoà /
- * thua chỉ tính trên request smart có kết quả; tỉ lệ unavailable báo riêng.
+ * Theo ADR-0024/0025 smart không còn `brief`: tuyến thiếu → `unavailable`. Request thiếu tuyến
+ * (kể cả thiếu một phần) được tính là unavailable, vẫn nằm trong n. Delta và thắng / hoà / thua chỉ
+ * tính trên request còn lại; tỉ lệ unavailable báo riêng. Hoà = |delta| ≤ 1 phút (TIE_MIN).
  */
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -19,7 +21,9 @@ import { verdict } from './score.mjs';
 export function readRows(files) {
   const byKey = new Map();
   for (const file of files) {
-    for (const line of readFileSync(file, 'utf8').split('\n')) {
+    const bytes = readFileSync(file);
+    const text = (file.endsWith('.gz') ? gunzipSync(bytes) : bytes).toString('utf8');
+    for (const line of text.split('\n')) {
       if (!line.trim()) continue;
       const row = JSON.parse(line);
       if (row.phase !== 'request') continue;
@@ -75,9 +79,16 @@ function group(rows) {
   return out;
 }
 
-function summarizeRows(rs) {
-  const unavailable = rs.filter((r) => r.unavailable).length;
-  const scored = rs.filter((r) => !r.unavailable);
+/**
+ * Request tính là unavailable (vẫn nằm trong n, không bỏ): smart trả `unavailable`, HOẶC smart chỉ
+ * có một phần tuyến / thiếu tuyến trong file ghi (Ân, 13/12). Delta chỉ tính trên phần còn lại.
+ */
+export const isUnavailable = (r) =>
+  Boolean(r.unavailable || r.route_coverage?.partial || (r.replay_misses ?? 0) > 0);
+
+export function summarizeRows(rs) {
+  const unavailable = rs.filter(isUnavailable).length;
+  const scored = rs.filter((r) => !isUnavailable(r));
   return {
     requests: rs.length,
     seeds: [...new Set(rs.map((r) => r.seed))].sort((a, b) => a - b),
@@ -93,7 +104,7 @@ function summarizeRows(rs) {
     same_station: scored.filter((r) => r.smart.site_id === r.baseline.site_id).length,
     detours: {
       smart: scored.filter((r) => r.smart.detour).length,
-      baseline: rs.filter((r) => r.baseline.detour).length,
+      baseline: scored.filter((r) => r.baseline.detour).length,
     },
     all: group(scored),
   };
@@ -155,7 +166,7 @@ export function toMarkdown(summary, sources = []) {
   const lines = ['# RQ2 — Station Suggestion so với nearest compatible station', ''];
   if (sources.length) lines.push(`Nguồn: ${sources.map((s) => `\`${s}\``).join(', ')}`, '');
   lines.push(
-    'Delta = baseline − smart (phút; dương = smart nhanh hơn), chỉ trên request smart có kết quả (không `unavailable`). Thắng / hoà / thua theo ±1 phút; khoảng tin cậy Wilson 95 % cho tỉ lệ thắng. Lái xe của cả hai bên theo thời gian tuyến Vietmap đã ghi; chỉ khi thiếu tuyến mới dùng đường thẳng BR-P41.',
+    'Delta = baseline − smart (phút; dương = smart nhanh hơn), chỉ trên request không `unavailable` (request thiếu tuyến, kể cả thiếu một phần, tính là unavailable và vẫn nằm trong n). Hoà = |delta| ≤ 1 phút (gồm mọi ca cùng trạm, vì cùng trạm thì delta = 0); thắng > +1, thua < −1. Chỉ số chính: Time until charging starts; chỉ số phụ: Time until charged. Thời gian cả hai bên tính theo trạng thái thật của kịch bản (chờ thật, trạm hỏng → đi vòng), không theo ước lượng của thuật toán gợi ý; khoảng tin cậy Wilson 95 % cho tỉ lệ thắng. Lái xe của cả hai bên theo thời gian tuyến Vietmap đã ghi; chỉ khi thiếu tuyến mới dùng đường thẳng BR-P41.',
     '',
   );
   for (const [name, s] of Object.entries(summary)) {

@@ -14,12 +14,16 @@ Dụng cụ đo, không phải sản phẩm. Không sửa mã CSMS, không chỉ
 | Tracker T142 (D-Y; đổi phương án 02/12, bổ sung 12/12), BM04 RF-11           | Ghi tuyến một lần ở 2 khung giờ (≤ 450 Route mỗi lần, 10 Route/phút, RQ2 tối đa 900/ngày), chạy lại offline 500 request × 3 seed                                          |
 | ADR-0024 / ADR-0025                                                          | Smart không còn `brief`; tuyến thiếu → `unavailable` (hoặc `route_coverage.partial`)                                                                                      |
 
-| Trạng thái (13/12/2026)                                          |                                                           |
-| ---------------------------------------------------------------- | --------------------------------------------------------- |
-| Harness ghi / chạy lại, unit test, chạy lại với file mẫu 3 tuyến | Xong                                                      |
-| Ghi tuyến lần 1 (khung bình thường) và lần 2 (giờ cao điểm)      | Chưa                                                      |
-| quiet / peak / faulty × 3 seed × 500 request cho mỗi file tuyến  | Chưa                                                      |
-| Tham số kịch bản                                                 | Ân đồng ý 02/12; đóng băng trong `meta.json` của mỗi lượt |
+| Trạng thái (14/12/2026) | |
+|---|---|
+| Harness ghi / chạy lại, unit test, chạy lại với file mẫu 3 tuyến | Xong |
+| Ghi thử 12 Route | 21:16 ngày 13/12 |
+| Ghi tuyến lần 1, ngoài giờ cao điểm (`routes-recorded-2026-12-13-evening.json`) | 21:21–22:06 ngày 13/12, 444 Route, 444 HTTP 200 |
+| Ghi tuyến lần 2, cao điểm buổi sáng (`routes-recorded-2026-12-14-peak-morning.json`) | 07:00–08:26 ngày 14/12, 444 Route, 444 HTTP 200; thời gian lái dài hơn lần 1 trung bình 4,4 % |
+| quiet / peak / faulty × 3 seed × 500 request cho mỗi file tuyến | Xong: `results/replay-2026-12-13-evening/`, `results/replay-2026-12-14-peak-morning/` |
+| Tham số kịch bản | Ân đồng ý 02/12; đóng băng trong `meta.json` của mỗi lượt |
+
+Lần ghi 1 làm buổi tối thay vì 14:00; lần ghi 2 làm cao điểm buổi sáng thay vì 17:30–19:00 (tracker cho phép ghi lần 2 sáng 14/12, ghi rõ giờ). Ghi bằng key Vietmap riêng của Nghĩa (`--own-key`), không dùng quota chung.
 
 ## Các file
 
@@ -87,6 +91,28 @@ Tham số `run.mjs`:
 | `--pg-port`                            | `55437`                                      | Cổng Postgres nhúng riêng                               |
 | `--out`                                | `lab/rq2/results/<ngày>-<kịch bản>[-replay]` | Thư mục kết quả                                         |
 | `--dry-run`                            | tắt                                          | Không key, không replay: smart không có tuyến           |
+
+## Kết quả (14/12/2026)
+
+Tóm tắt cuối: `results/final-summary.md` / `.csv` (mỗi dòng = lần ghi × kịch bản; n = 1500 = 3 seed × 500). Chỉ số: **start** = Time until charging starts, **finish** = Time until charged; phút tiết kiệm = trạm gần nhất − gợi ý (dương = gợi ý sớm hơn); better / equal / worse theo ±1 phút; request thiếu tuyến (kể cả một phần) tính là unavailable, vẫn nằm trong n.
+
+| Thư mục / file | Nội dung |
+|---|---|
+| `routes-recorded-2026-12-13-evening.json.gz` | Lần ghi 1, 444 tuyến |
+| `routes-recorded-2026-12-14-peak-morning.json.gz` | Lần ghi 2, 444 tuyến |
+| `routes-recorded-2026-12-13-normal-trial.json.gz` | Ghi thử 12 tuyến (không dùng cho kết quả) |
+| `results/replay-<lần ghi>/<kịch bản>/seed-<n>/` | `rows.jsonl.gz` (log thô), `meta.json`, `summary.md` / `.csv` |
+| `results/replay-<lần ghi>/<kịch bản>/` | Gộp 3 seed + bảng từng seed |
+
+Log thô và file tuyến lưu dạng `.gz` (gói nghiên cứu RQ2 nằm trong repo theo Report 1); `loadRoutes`, `analyze.mjs`, `final-summary.mjs` đọc thẳng `.gz`. Bản không nén bị `.gitignore`. Dựng lại tóm tắt từ log thô, hoặc chạy lại từ file tuyến:
+
+```bash
+node lab/rq2/final-summary.mjs lab/rq2/results/replay-2026-12-13-evening \
+     lab/rq2/results/replay-2026-12-14-peak-morning --out /tmp/rq2-check
+node lab/rq2/replay-all.mjs --routes lab/rq2/routes-recorded-2026-12-13-evening.json.gz --out /tmp/rq2-rerun
+```
+
+Thời gian của cả hai bên tính theo trạng thái thật của kịch bản (chờ thật, trạm hỏng thật → đi vòng), không theo ước lượng `est_*` của thuật toán gợi ý. Raw rows được tạo bởi harness ở commit `8615e2e3` (ghi trong `meta.json`); cách đếm unavailable và `final-summary.mjs` thêm sau, chỉ đổi phần tổng hợp.
 
 ## Một request
 

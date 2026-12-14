@@ -12,6 +12,7 @@
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { getGlobalDispatcher, MockAgent, setGlobalDispatcher } from 'undici';
 
 export const VIETMAP_ORIGIN = 'https://maps.vietmap.vn';
@@ -22,7 +23,9 @@ export const pointOf = (c) => `${c.latitude},${c.longitude}`;
 export const routeKey = (from, to) => `${pointOf(from)}|${pointOf(to)}`;
 
 export function loadRoutes(file) {
-  const raw = readFileSync(file, 'utf8');
+  // Bản trong repo nén .gz (gói nghiên cứu, Report 1); đọc được cả hai.
+  const bytes = readFileSync(file);
+  const raw = (file.endsWith('.gz') ? gunzipSync(bytes) : bytes).toString('utf8');
   const data = JSON.parse(raw);
   if (!data || typeof data.routes !== 'object')
     throw new Error(`${file}: không phải file tuyến RQ2 (thiếu "routes")`);

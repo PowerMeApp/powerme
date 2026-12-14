@@ -1,0 +1,6 @@
+# Bản không nén chỉ để chạy tại chỗ; repo giữ bản .gz (gói nghiên cứu RQ2, Report 1).
+routes-recorded-*.json
+results/**/rows.jsonl
+results/**/routes-recorded-*.json
+results/*-preliminary/
+results/*-dry/
