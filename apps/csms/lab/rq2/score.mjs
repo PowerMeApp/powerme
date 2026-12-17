@@ -2,9 +2,10 @@
  * Chấm điểm RQ2 (T142) — hàm thuần. Tính "Time until charging starts" và "Time until charged"
  * (GLOSSARY.md) của trạm mà một cách xếp đã chọn, theo sự thật nền của scenarios.mjs.
  *
- * Quy ước đã chốt (buổi hỏi 19/11/2026):
- *   - Q10: chỉ số CHÍNH chấm lái xe của cả hai bên bằng cùng công thức đường thẳng BR-P41
- *     (khoảng cách × 1,3 ở 30 km/h); chỉ số PHỤ dùng road_estimate Vietmap khi CẢ HAI trạm có.
+ * Quy ước đã chốt (buổi hỏi 19/11/2026, sửa theo tracker T142 02/12 bước 5):
+ *   - Lái xe của CẢ HAI bên (smart và trạm gần nhất) lấy từ thời gian tuyến Vietmap đã ghi
+ *     (`replay.mjs` → `routeMinutes`). Chỉ khi thiếu tuyến mới dùng đường thẳng BR-P41
+ *     (khoảng cách × 1,3 ở 30 km/h) và đánh dấu `drive_source = 'straight'` để đếm.
  *   - Q12: chọn trúng trạm hỏng → đi vòng MỘT lần sang trạm còn dùng được gần nhất tính từ trạm
  *     hỏng (đường thẳng), cộng chờ thật ở đó.
  *   - Q6: sạc tới 80 %, kWh cần ÷ min(kW súng, kW xe); không mô hình hoá giảm công suất khi gần đầy.
@@ -30,7 +31,7 @@ export function haversineKm(a, b) {
   return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-/** Phút lái theo đường thẳng BR-P41. */
+/** Phút lái theo đường thẳng BR-P41 (chỉ dùng khi thiếu tuyến đã ghi, và cho chặng đi vòng). */
 export function straightDriveMin(from, to) {
   return ((haversineKm(from, to) * ROAD_FACTOR) / AVG_SPEED_KMH) * 60;
 }
@@ -53,7 +54,7 @@ export function nearestUsable(stations, load, fromIndex) {
 
 /**
  * Kết quả khi tài xế đi tới trạm `index`.
- * `driveMin`: phút lái từ điểm đi tới trạm đó (đường thẳng cho chỉ số chính, Vietmap cho chỉ số phụ).
+ * `driveMin`: phút lái từ điểm đi tới trạm đó (tuyến đã ghi, hoặc đường thẳng khi thiếu).
  */
 export function outcome({ stations, load, index, socPercent, driveMin, targetSoc = 80 }) {
   let final = index;
@@ -77,50 +78,42 @@ export function outcome({ stations, load, index, socPercent, driveMin, targetSoc
 }
 
 /**
- * Chấm một request: smart và baseline (nearest compatible station, Q1).
- * `roadMin`: Map chỉ số trạm → phút Vietmap (từ road_estimate của phản hồi smart).
+ * Hàm phút lái từ `origin` tới trạm i: tuyến đã ghi nếu có, không thì đường thẳng.
+ * `routeMin`: Map "lat,lng|lat,lng" → phút (`routeMinutes` của replay.mjs); `keyOf(from, to)`.
  */
-export function scoreRequest({
-  stations,
-  load,
-  origin,
-  socPercent,
-  smartIndex,
-  baselineIndex,
-  roadMin,
-}) {
-  const side = (index) => {
-    const main = outcome({
-      stations,
-      load,
-      index,
-      socPercent,
-      driveMin: straightDriveMin(origin, stations[index]),
-    });
-    return { index, state: load[index].state, ...main };
+export function driveFrom({ origin, stations, routeMin, keyOf }) {
+  return (index) => {
+    const min = routeMin?.get(keyOf(origin, stations[index]));
+    return min === undefined
+      ? { min: straightDriveMin(origin, stations[index]), source: 'straight' }
+      : { min, source: 'road' };
   };
-  const smart = side(smartIndex);
+}
+
+/**
+ * Chấm một request: smart và baseline (nearest compatible station, Q1), cùng một hàm `drive`.
+ * `smartIndex = null` (smart trả `unavailable`) → chỉ chấm baseline, delta = null.
+ */
+export function scoreRequest({ stations, load, socPercent, smartIndex, baselineIndex, drive }) {
+  const side = (index) => {
+    const d = drive(index);
+    const o = outcome({ stations, load, index, socPercent, driveMin: d.min });
+    return {
+      index,
+      state: load[index].state,
+      drive_min: round2(d.min),
+      drive_source: d.source,
+      ...o,
+    };
+  };
+  const smart = smartIndex === null ? null : side(smartIndex);
   const baseline = side(baselineIndex);
-  const result = {
+  return {
     smart,
     baseline,
-    delta_start_min: diff(baseline.start_min, smart.start_min),
-    delta_target_min: diff(baseline.target_min, smart.target_min),
+    delta_start_min: smart ? diff(baseline.start_min, smart.start_min) : null,
+    delta_target_min: smart ? diff(baseline.target_min, smart.target_min) : null,
   };
-  // Chỉ số phụ (Q10): chỉ khi cả hai trạm đều có road_estimate.
-  if (roadMin?.has(smartIndex) && roadMin?.has(baselineIndex)) {
-    const roadSide = (index) =>
-      outcome({ stations, load, index, socPercent, driveMin: roadMin.get(index) });
-    const s = roadSide(smartIndex);
-    const b = roadSide(baselineIndex);
-    result.road = {
-      smart_target_min: s.target_min,
-      baseline_target_min: b.target_min,
-      delta_start_min: diff(b.start_min, s.start_min),
-      delta_target_min: diff(b.target_min, s.target_min),
-    };
-  }
-  return result;
 }
 
 /** Dương = smart nhanh hơn. */

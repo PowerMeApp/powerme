@@ -1,0 +1,79 @@
+{
+  "task": "T142",
+  "window": "fixture",
+  "provider_url": "https://maps.vietmap.vn/api/route/v4",
+  "params": {
+    "vehicle": "car",
+    "points_encoded": "true",
+    "annotations": "congestion,congestion_distance"
+  },
+  "origin_seed": 20261120,
+  "routes_per_origin": 12,
+  "origin_min_station_km": 0.3,
+  "origins": [
+    {
+      "index": 0,
+      "latitude": 10.858958,
+      "longitude": 106.778156,
+      "nearest_station_km": 0.336
+    }
+  ],
+  "recorded_at": "2026-12-13T07:00:00.000Z",
+  "finished_at": "2026-12-13T07:00:20.000Z",
+  "routes": {
+    "10.858958,106.778156|10.857793,106.775315": {
+      "status": 200,
+      "at": "2026-12-13T07:00:00.000Z",
+      "origin_index": 0,
+      "station_index": 9,
+      "straight_km": 0.336,
+      "body": {
+        "code": "OK",
+        "paths": [
+          {
+            "distance": 437,
+            "time": 52000,
+            "points": "o{gaAobvjShFvP",
+            "points_encoded": true
+          }
+        ]
+      }
+    },
+    "10.858958,106.778156|10.85733,106.77201": {
+      "status": 200,
+      "at": "2026-12-13T07:00:00.000Z",
+      "origin_index": 0,
+      "station_index": 5,
+      "straight_km": 0.695,
+      "body": {
+        "code": "OK",
+        "paths": [
+          {
+            "distance": 903,
+            "time": 108000,
+            "points": "o{gaAobvjSdIle@",
+            "points_encoded": true
+          }
+        ]
+      }
+    },
+    "10.858958,106.778156|10.866734,106.771207": {
+      "status": 200,
+      "at": "2026-12-13T07:00:00.000Z",
+      "origin_index": 0,
+      "station_index": 34,
+      "straight_km": 1.15,
+      "body": {
+        "code": "OK",
+        "paths": [
+          {
+            "distance": 1495,
+            "time": 179000,
+            "points": "o{gaAobvjSso@lj@",
+            "points_encoded": true
+          }
+        ]
+      }
+    }
+  }
+}

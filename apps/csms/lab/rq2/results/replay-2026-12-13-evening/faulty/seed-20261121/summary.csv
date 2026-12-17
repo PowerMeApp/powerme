@@ -1,0 +1,7 @@
+scenario,seed,requests,unavailable,unavailable_rate,straight_fallbacks,partial_routes,replay_missing,metric,side,n,mean,median,p90,win,tie,loss,win_rate,win_lo,win_hi
+faulty,all,500,2,0.004,0,2,2,start_min,smart,498,5.47,5.23,9.6,,,,,,
+faulty,all,500,2,0.004,0,2,2,start_min,baseline,498,10.58,6.43,30,,,,,,
+faulty,all,500,2,0.004,0,2,2,start_min,delta,498,5.1,0,23.23,212,237,49,0.426,0.383,0.47
+faulty,all,500,2,0.004,0,2,2,target_min,smart,498,23.26,23.19,28.66,,,,,,
+faulty,all,500,2,0.004,0,2,2,target_min,baseline,498,30.81,26.62,52.16,,,,,,
+faulty,all,500,2,0.004,0,2,2,target_min,delta,498,7.55,1.74,26.57,268,225,5,0.538,0.494,0.581

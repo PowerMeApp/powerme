@@ -39,3 +39,4 @@ Dùng [_template.md](_template.md) làm khuôn.
 
 | [0025](0025-arrival-soc-optional-energy.md) | Arrival SoC and optional target SoC | Accepted for local implementation | 30/11/2026 | Actual-route arrival forecasts, optional target and legacy-client compatibility |
 | [0026](0026-site-tariff-overrides-operator.md) | Site price schedule overrides the Operator default | Accepted | 02/12/2026 | Site schedule in force that day, else Operator default; site account writes its own site, Admin the default |
+| [0032](0032-mo-hinh-cong-suat-simulator.md) | Mô hình công suất sạc của simulator theo xe, độ chai pin và dòng súng | Chấp nhận | 17/12/2026 | P = min(trụ cấp, dòng súng × áp pin, trần súng, profile, đường cong xe × SoH × nhiệt); 5 xe, 8 model trụ trong JSON có nguồn; hệ số là giả định (T251 PR A) |
