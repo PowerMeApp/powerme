@@ -19,7 +19,7 @@ import type { DriverChargingService } from '../sessions/driver-charging.service.
 import { ChargingError } from '../sessions/charging-error.js';
 import { availableConnector } from '../sessions/availability.js';
 import type { EstimateStationRoads, StationSearchInput } from '../sessions/station-search.js';
-import { DriverAccounts, DriverRateLimited } from './driver-account.js';
+import { normalizeEmail, DriverAccounts, DriverRateLimited } from './driver-account.js';
 import {
   authenticateDriver,
   databaseId,
@@ -95,7 +95,7 @@ const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 /** BE-21/BE-22: body JSON của /auth/* và POST /charges tối đa 16 KiB (refresh token ≤ 8192 ký tự, form đăng ký). */
 const AUTH_BODY_LIMIT = 16 * 1024;
 // BE-49: logout = đăng xuất THIẾT BỊ NÀY (thu hồi refresh token đó, migration 0033).
-const AUTH_ROUTES = ['register', 'login', 'refresh', 'logout'] as const;
+const AUTH_ROUTES = ['registration-otp', 'register', 'login', 'refresh', 'logout'] as const;
 /**
  * BE-49 (UC-ACC-02, màn 13): hồ sơ có email / số điện thoại tách khỏi `GET /me` — `/me` là bootstrap
  * app gọi thường xuyên và cố ý không trả trường riêng tư (test MB03 driver-smart).
@@ -682,7 +682,11 @@ export function createDriverListener(
     accounts.assertConfigured();
     const body = await readJsonObject(req, res);
     const ip = driverClientIp(req, config);
-    if (route === 'register') send(res, 201, await accounts.register(body, ip));
+    if (route === 'registration-otp') {
+      if (Object.keys(body).length !== 1) throw new DriverApiError(400, 'invalid_input');
+      await accounts.registrationOtp.request(normalizeEmail(body['email']), ip);
+      send(res, 200, { expires_in: 300, resend_after: 60 });
+    } else if (route === 'register') send(res, 201, await accounts.register(body, ip));
     else if (route === 'login') send(res, 200, await accounts.login(body, ip));
     else if (route === 'refresh') send(res, 200, await accounts.refresh(body));
     else {

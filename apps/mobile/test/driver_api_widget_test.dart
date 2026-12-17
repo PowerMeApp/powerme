@@ -358,6 +358,10 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final fixture = DriverApiFixture(
       (request) async => switch (request.path) {
+        'auth/registration-otp' => reply(200, {
+          'expires_in': 300,
+          'resend_after': 60,
+        }),
         'auth/register' => reply(201, tokens(accessA)),
         'me' => reply(200, account(withVehicle: false)),
         _ => throw StateError('Unexpected path'),
@@ -432,15 +436,24 @@ void main() {
 
     await tester.ensureVisible(confirmation);
     await tester.enterText(confirmation, 'fixture password ');
+    final sendCode = find.byKey(const Key('send-registration-otp'));
+    await tester.ensureVisible(sendCode);
+    await tester.tap(sendCode);
+    await tester.pumpAndSettle();
+    final otp = find.byKey(const Key('registration-otp'));
+    await tester.ensureVisible(otp);
+    await tester.enterText(otp, '012345');
     await tester.ensureVisible(next);
     await tester.tap(next);
     await tester.tap(next);
     await tester.pumpAndSettle();
     expect(fixture.requests.map((request) => request.path), [
+      'auth/registration-otp',
       'auth/register',
       'me',
     ]);
-    expect(fixture.requests.first.data, {
+    expect(fixture.requests[1].data, {
+      'otp': '012345',
       'email': 'test@example.invalid',
       'password': 'fixture password ',
       'full_name': 'Tài xế kiểm thử',
