@@ -167,6 +167,27 @@ viên nhập vào trụ thật: mở trang tổng (`/#them` mở sẵn form), b�
 
 **Chưa retest capture bằng đầu đọc vật lý trên HMI/điện thoại.** Các phase tiếp theo đã thêm API 0.15 và nối Flutter local để tìm/theo dõi phiên RFID chỉ đọc và hiển thị Lịch sử mọi nguồn; kiểm chứng hiện là transport/widget, không là staging hay đầu đọc thật. Backend 0.15 chưa triển khai staging, cấu hình app không đổi; cần liên kết thẻ đúng chủ qua quy trình Admin được cho phép và retest HMI/điện thoại sau khi API sẵn sàng. Không tự đăng ký thẻ và chưa hoàn tất tính tiền RFID (T148 hoãn). Xem [nghiên cứu, kiểm thử và giới hạn đầu đọc](docs/t146-rfid-usb.md) và [handoff API/Flutter](../../docs/tasks/t146-driver-session-discovery.md).
 
+## Mô hình công suất theo xe, pin chai và dòng súng (T251, ADR-0032)
+
+`power-model.mjs` gồm các hàm thuần tính công suất một súng:
+`P = min(trụ cấp, dòng súng × áp pin, trần súng, profile, đường cong xe × hệ số SoH × hệ số nhiệt)`.
+Kết quả có trường `limitedBy` cho biết giới hạn nào đang chặn công suất. Dữ liệu nằm trong
+`vehicle-profiles.json` (5 xe) và `charger-profiles.json` (8 model Ruihua, chép từ migration 0034).
+Mô hình **chưa nối vào trụ**; việc nối thuộc T251 PR B. Test: `node --test simulator/d1-hmi/power-model.test.mjs`.
+
+**Thêm một mẫu xe:**
+
+1. Thêm một phần tử vào `vehicles` trong `vehicle-profiles.json`. Đặt `id` mới, `brand` và `modelName`
+   trùng `vehicle_models` (`apps/csms/demo/seed-app.sql`). Các trường số: `usableKwh`,
+   `voltageClass` (400/800), `nominalV`, `maxDcKw`, `maxAcKw` (`null` nếu không rõ thì xe không sạc AC),
+   `connectors` (`ccs2`, `type2`, `gbt`, `chademo`).
+2. `curve` là mảng `[SoC %, kW]` đo ở SoH 100 %, nhiệt độ 25–40 °C. SoC tăng dần, có điểm 0 và 100,
+   kW > 0 và ≤ `maxDcKw`.
+3. Với mỗi trường, hoặc ghi nguồn trong `sources` (`{field, url, note}`, url `https://`), hoặc ghi tên
+   trường vào `assumed`. Thiếu cả hai thì `import` ném lỗi.
+4. Có số công bố (vd. 10–80 % trong N phút) thì thêm một dòng vào test 5a của `power-model.test.mjs`
+   để giữ đường cong khớp nguồn (sai số ±3 %).
+
 ## Kiểm thử
 
 ```bash
@@ -184,6 +205,7 @@ Dựng một CSMS ocpp-rpc tối thiểu trong chính script, chạy `server.mjs
 | `ocpp-commands.mjs` | Lệnh CSMS → trụ (RemoteStart/Stop, Trigger, Reset, Config, ...) |
 | `hmi-actions.mjs` | Lệnh người dùng bấm trên HMI |
 | `model.mjs` | Hằng số, 9 trạng thái OCPP, thẻ mẫu, đường công suất, rút gọn payload |
+| `power-model.mjs`, `vehicle-profiles.json`, `charger-profiles.json` | Mô hình công suất theo xe, SoH, nhiệt độ, dòng súng và cách chia công suất trụ (T251, ADR-0032); hàm thuần, chưa nối vào `station.mjs` |
 | `server.mjs` | HTTP + SSE cho một hoặc nhiều trụ; bảng đường ở mục "Trang và API" |
 | `public/tong.html` | Trang tổng (danh sách trụ) |
 | `public/tru.html` | Trang từng trụ: hành trình phiên + biểu đồ, bộ chọn tốc độ, HMI (CSS/JS inline, tối mặc định, `?theme=light` cho bản sáng, nút "Chữ lớn" cho máy chiếu) + khung SVG của hình trụ. Trước QA-03 là `index.html` |
