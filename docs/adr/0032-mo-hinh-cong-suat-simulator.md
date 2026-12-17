@@ -52,7 +52,7 @@ SoC, SoH và nhiệt độ phải nằm trong miền hợp lệ (SoC 0–100, So
 | `static` | công suất định mức / số súng, kể cả súng trống |
 | `first_come` | phiên bắt đầu trước lấy đủ nhu cầu, phiên sau dùng phần còn lại |
 
-Tổng công suất đã chia không bao giờ vượt công suất định mức.
+Tổng công suất đã chia không bao giờ vượt công suất định mức. Mỗi phiên phải trỏ tới một súng có thật và mỗi súng chỉ có một phiên, sai thì hàm ném lỗi.
 
 ### Dữ liệu
 

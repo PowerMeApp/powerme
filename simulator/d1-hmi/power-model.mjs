@@ -227,6 +227,8 @@ export function compatible(vehicle, gun) {
  * Chia công suất trụ (ratedKw) cho các phiên đang sạc. sessions = [{gunId, startedAt?, demandKw?}];
  * startedAt = thời điểm bắt đầu phiên, số mili giây (vd. Date.now()); chỉ first_come cần và bắt buộc
  * là số hữu hạn (chuỗi ISO, NaN hay thiếu → ném lỗi, không âm thầm xếp theo thứ tự mảng);
+ * mỗi phiên phải trỏ tới một súng có trong guns (so đúng kiểu, "1" khác 1) và mỗi súng chỉ có một
+ * phiên, sai thì ném lỗi ở cả 3 cách chia (không tự gộp hay bỏ qua phiên sai);
  * trả [{gunId, offeredKw}] cùng thứ tự sessions; tổng không bao giờ vượt ratedKw.
  *   equal_active (mặc định, như station.mjs): ratedKw / số phiên.
  *   static: ratedKw / số súng, kể cả súng trống.
@@ -239,6 +241,15 @@ export function allocateOffered({ ratedKw, guns, sessions, strategy = 'equal_act
   if (!STRATEGIES.includes(strategy))
     fail(`cách chia phải là một trong ${STRATEGIES.join(', ')} (nhận ${String(strategy)})`);
   if (!sessions.length) return [];
+  const gunIds = new Set(guns.map((g) => g?.id));
+  const seen = new Set();
+  for (const s of sessions) {
+    const id = s?.gunId;
+    if (id === undefined || !gunIds.has(id))
+      fail(`phiên trỏ tới súng không có trên trụ (nhận ${JSON.stringify(id)})`);
+    if (seen.has(id)) fail(`súng ${id} có nhiều hơn một phiên`);
+    seen.add(id);
+  }
   if (strategy === 'equal_active')
     return sessions.map((s) => ({ gunId: s.gunId, offeredKw: ratedKw / sessions.length }));
   if (strategy === 'static')

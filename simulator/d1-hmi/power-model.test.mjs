@@ -278,3 +278,21 @@ test('5h bảo toàn năng lượng: kWh = dung lượng × SoH × ΔSoC (≤ 0,
     near(r.kwh, (usableKwh(vehicleById(id), sohPct) * (toSoc - fromSoc)) / 100, 0.001, id);
   }
 });
+
+test('allocateOffered chặn phiên trùng súng và súng lạ ở cả 3 cách chia', () => {
+  const guns = [{ id: 1 }, { id: 2 }];
+  const at = (gunId, i) => ({ gunId, startedAt: 1_000 + i });
+  const many = (ids) => ids.map(at);
+  for (const strategy of ['equal_active', 'static', 'first_come']) {
+    const call = (sessions) => allocateOffered({ ratedKw: 60, guns, sessions, strategy });
+    assert.throws(() => call(many([1, 2, 2])), /nhiều hơn một phiên/, strategy);
+    for (const bad of [many([1, 2, 9]), [at('1', 0)], [{ startedAt: 1_000 }], [null]])
+      assert.throws(
+        () => call(bad),
+        /súng không có trên trụ/,
+        `${strategy} ${JSON.stringify(bad)}`,
+      );
+    const total = call(many([1, 2])).reduce((sum, a) => sum + a.offeredKw, 0);
+    assert.ok(total <= 60, `${strategy}: tổng ${total}`);
+  }
+});
