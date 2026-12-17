@@ -103,7 +103,7 @@ jobs:
         run: npm run sim:tru3d:build
 
       - name: Simulator OCPP log and site directory
-        run: node --test simulator/d1-hmi/log-directory-ui.test.mjs simulator/d1-hmi/rfid-loopback.test.mjs
+        run: node --test simulator/d1-hmi/log-directory-ui.test.mjs simulator/d1-hmi/rfid-loopback.test.mjs simulator/d1-hmi/power-model.test.mjs
 
   # App tài xế (Flutter) nằm ngoài npm workspaces nên job trên không chạm tới.
   # Ghim đúng phiên bản trong apps/mobile/.metadata (3.44.2 = c9a6c484).

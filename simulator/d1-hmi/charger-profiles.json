@@ -1,0 +1,103 @@
+{
+  "note": "T251 / ADR-0032. Model trụ Ruihua, chép đúng số của charge_point_models (migration apps/csms/drizzle/0034_charge-point-models.sql) để simulator và CSMS không lệch nhau. gunMaxA = dòng tối đa mỗi súng. efficiency chỉ để tham khảo, KHÔNG nhân vào công suất. Nguồn từng model ở trường source: dòng D1 theo manual D1 V1.1 mục 1.4, dòng YJ-EU theo catalogue Ruihua 2026 trang 15 của file PDF. Manual ghi khác danh mục ở vài model (manual D1 ghi 250 A cho RHDC120K-D1; manual YJ-EU ghi 250 A từ 80 kW; catalogue 2026 ghi 200 A). Giữ số của DB; RHDC120K-D1 sẽ được sửa cả DB lẫn file này ở T251-C. aliases: chargePointModel cũ đã được 0034 gán vào model (trụ demo D1-120 → RHDC120K-D1).",
+  "models": [
+    {
+      "code": "RHDC60K-D1",
+      "source": "Manual Ruihua D1 V1.1, mục 1.4 (thông số kỹ thuật)",
+      "series": "D1",
+      "ratedKw": 60,
+      "gunCount": 2,
+      "gunType": "ccs2",
+      "gunMaxA": 200,
+      "minV": 150,
+      "maxV": 1000,
+      "efficiency": 0.95
+    },
+    {
+      "code": "RHDC80K-D1",
+      "source": "Manual Ruihua D1 V1.1, mục 1.4 (thông số kỹ thuật)",
+      "series": "D1",
+      "ratedKw": 80,
+      "gunCount": 2,
+      "gunType": "ccs2",
+      "gunMaxA": 200,
+      "minV": 150,
+      "maxV": 1000,
+      "efficiency": 0.95
+    },
+    {
+      "code": "RHDC120K-D1",
+      "source": "Manual Ruihua D1 V1.1, mục 1.4 (thông số kỹ thuật)",
+      "sourceNote": "DB (migration 0034) ghi 200 A; manual D1 mục 1.4 ghi dòng tối đa 250 A. PR này giữ 200 A theo DB; T251-C sửa cả DB và file này.",
+      "aliases": ["D1-120"],
+      "series": "D1",
+      "ratedKw": 120,
+      "gunCount": 2,
+      "gunType": "ccs2",
+      "gunMaxA": 200,
+      "minV": 150,
+      "maxV": 1000,
+      "efficiency": 0.95
+    },
+    {
+      "code": "RHDC160K-D1",
+      "source": "Manual Ruihua D1 V1.1, mục 1.4 (thông số kỹ thuật)",
+      "series": "D1",
+      "ratedKw": 160,
+      "gunCount": 2,
+      "gunType": "ccs2",
+      "gunMaxA": 250,
+      "minV": 150,
+      "maxV": 1000,
+      "efficiency": 0.95
+    },
+    {
+      "code": "RHDC60K-YJ-EU",
+      "source": "Catalogue Ruihua 2026, trang 15 của file PDF",
+      "series": "YJ-EU",
+      "ratedKw": 60,
+      "gunCount": 2,
+      "gunType": "ccs2",
+      "gunMaxA": 200,
+      "minV": 200,
+      "maxV": 1000,
+      "efficiency": 0.95
+    },
+    {
+      "code": "RHDC80K-YJ-EU",
+      "source": "Catalogue Ruihua 2026, trang 15 của file PDF",
+      "series": "YJ-EU",
+      "ratedKw": 80,
+      "gunCount": 2,
+      "gunType": "ccs2",
+      "gunMaxA": 200,
+      "minV": 200,
+      "maxV": 1000,
+      "efficiency": 0.95
+    },
+    {
+      "code": "RHDC120K-YJ-EU",
+      "source": "Catalogue Ruihua 2026, trang 15 của file PDF",
+      "series": "YJ-EU",
+      "ratedKw": 120,
+      "gunCount": 2,
+      "gunType": "ccs2",
+      "gunMaxA": 200,
+      "minV": 200,
+      "maxV": 1000,
+      "efficiency": 0.95
+    },
+    {
+      "code": "RHDC160K-YJ-EU",
+      "source": "Catalogue Ruihua 2026, trang 15 của file PDF",
+      "series": "YJ-EU",
+      "ratedKw": 160,
+      "gunCount": 2,
+      "gunType": "ccs2",
+      "gunMaxA": 200,
+      "minV": 200,
+      "maxV": 1000,
+      "efficiency": 0.95
+    }
+  ]
+}

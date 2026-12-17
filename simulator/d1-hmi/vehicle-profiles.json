@@ -1,0 +1,260 @@
+{
+  "note": "T251 / ADR-0032 / BR-P79. Mẫu xe cho mô hình công suất của simulator. modelName trùng vehicle_models.model_name trong apps/csms/demo/seed-app.sql. curve = [SoC %, kW DC xe nhận] ở SoH 100 %, nhiệt độ pin 25–40 °C. Trường nào không có trong sources thì phải nằm trong assumed (power-model.mjs kiểm lúc nạp). Không gọi mạng lúc chạy: url chỉ để người đọc đối chiếu.",
+  "vehicles": [
+    {
+      "id": "vf3",
+      "brand": "VinFast",
+      "modelName": "VF 3",
+      "usableKwh": 18.64,
+      "voltageClass": 400,
+      "nominalV": 358,
+      "maxDcKw": 24,
+      "maxAcKw": null,
+      "connectors": ["ccs2"],
+      "curve": [
+        [0, 14],
+        [10, 22],
+        [20, 24],
+        [35, 21],
+        [50, 18],
+        [70, 14],
+        [80, 11],
+        [90, 6],
+        [100, 2]
+      ],
+      "sources": [
+        {
+          "field": "usableKwh",
+          "url": "https://tadaca.vn/pin-vf3/",
+          "note": "18,64 kWh; trang thứ ba dẫn lại số của VinFast."
+        },
+        {
+          "field": "maxDcKw",
+          "url": "https://tadaca.vn/pin-vf3/",
+          "note": "DC 24 kW. Seed DB đang ghi 30 kW, chưa sửa (ngoài phạm vi T251 PR A)."
+        },
+        {
+          "field": "nominalV",
+          "url": "https://tadaca.vn/pin-vf3/",
+          "note": "358 V."
+        },
+        {
+          "field": "curve",
+          "url": "https://tadaca.vn/pin-vf3/",
+          "note": "Chỉ có mốc 10–70 % khoảng 36 phút; hình dạng đường cong là giả định, chỉnh cho khớp mốc này."
+        }
+      ],
+      "assumed": ["curve", "voltageClass", "maxAcKw", "connectors"]
+    },
+    {
+      "id": "vf5",
+      "brand": "VinFast",
+      "modelName": "VF 5 Plus",
+      "usableKwh": 37.23,
+      "voltageClass": 400,
+      "nominalV": 350,
+      "maxDcKw": 50,
+      "maxAcKw": 6.6,
+      "connectors": ["ccs2", "type2"],
+      "curve": [
+        [0, 25],
+        [10, 46],
+        [20, 50],
+        [35, 46],
+        [50, 39],
+        [70, 31],
+        [80, 24],
+        [90, 12],
+        [100, 4]
+      ],
+      "sources": [
+        {
+          "field": "usableKwh",
+          "url": "https://vinfastauto.com/vn_vi/VF-5-Plus-di-duoc-bao-nhieu-km-sau-1-lan-sac-day",
+          "note": "37,23 kWh (hãng)."
+        },
+        {
+          "field": "maxAcKw",
+          "url": "https://vinfastauto.com/vn_vi/VF-5-Plus-di-duoc-bao-nhieu-km-sau-1-lan-sac-day",
+          "note": "AC 6,6 kW; hãng ghi 10–70 % trong 30 phút (DC)."
+        },
+        {
+          "field": "maxDcKw",
+          "url": "https://gialanbanh.vn/vinfast-vf5-plus/",
+          "note": "DC khoảng 50 kW, 10–70 % khoảng 33 phút."
+        },
+        {
+          "field": "curve",
+          "url": "https://gialanbanh.vn/vinfast-vf5-plus/",
+          "note": "Hình dạng đường cong là giả định, chỉnh cho khớp 33 phút."
+        }
+      ],
+      "assumed": ["nominalV", "voltageClass", "curve", "connectors"]
+    },
+    {
+      "id": "vf8",
+      "brand": "VinFast",
+      "modelName": "VF 8 Plus",
+      "usableKwh": 87.7,
+      "voltageClass": 400,
+      "nominalV": 403,
+      "maxDcKw": 110,
+      "maxAcKw": 11,
+      "connectors": ["ccs2", "type2"],
+      "curve": [
+        [0, 30],
+        [5, 37],
+        [10, 74],
+        [15, 102],
+        [20, 97],
+        [25, 96],
+        [50, 96],
+        [55, 93],
+        [60, 87],
+        [65, 82],
+        [70, 82],
+        [75, 72],
+        [80, 59],
+        [85, 45],
+        [90, 30],
+        [95, 14],
+        [100, 10]
+      ],
+      "sources": [
+        {
+          "field": "curve",
+          "url": "https://evkx.net/models/vinfast/vf8/vf8_plus/chargingcurve/",
+          "note": "Đường cong, 10–80 % trong 43 phút 35 giây. Trang không nói là số đo hay ước lượng. Điểm 0 % là giả định (nguồn ghi 1 kW)."
+        },
+        {
+          "field": "nominalV",
+          "url": "https://evkx.net/models/vinfast/vf8/vf8_plus/chargingcurve/",
+          "note": "403 V."
+        },
+        {
+          "field": "voltageClass",
+          "url": "https://evkx.net/models/vinfast/vf8/vf8_plus/chargingcurve/",
+          "note": "Kiến trúc 400 V (403 V danh định)."
+        },
+        {
+          "field": "maxDcKw",
+          "url": "https://evkx.net/models/vinfast/vf8/vf8_plus/chargingcurve/",
+          "note": "110 kW. Nguồn khác và seed DB ghi 150 kW; giữ 110 kW cho khớp đường cong."
+        }
+      ],
+      "assumed": ["usableKwh", "maxAcKw", "connectors"],
+      "notes": "usableKwh 87,7 theo seed DB (seed tự ghi là ước lượng demo)."
+    },
+    {
+      "id": "atto3",
+      "brand": "BYD",
+      "modelName": "Atto 3",
+      "usableKwh": 60.48,
+      "voltageClass": 400,
+      "nominalV": 403,
+      "maxDcKw": 88,
+      "maxAcKw": 7,
+      "connectors": ["ccs2", "type2"],
+      "curve": [
+        [0, 50],
+        [5, 75],
+        [10, 86],
+        [20, 88],
+        [45, 82],
+        [55, 75],
+        [65, 65],
+        [75, 54],
+        [80, 47],
+        [90, 26],
+        [100, 6]
+      ],
+      "sources": [
+        {
+          "field": "maxAcKw",
+          "url": "https://www.byd.com/content/dam/byd-site/vn/proudct-specs/new-catalogue-2024/Brochure%20Catalogue_BYD_ATTO%203_VN_view.pdf",
+          "note": "AC Type 2 7 kW: brochure VN (cùng nguồn với seed DB)."
+        },
+        {
+          "field": "maxDcKw",
+          "url": "https://fastnedcharging.com/en/brands-overview/byd",
+          "note": "88 kW."
+        },
+        {
+          "field": "nominalV",
+          "url": "https://ev-database.org/car/1782/BYD-ATTO-3",
+          "note": "403 V; trung bình 73 kW trong 10–80 %."
+        },
+        {
+          "field": "voltageClass",
+          "url": "https://ev-database.org/car/1782/BYD-ATTO-3",
+          "note": "Kiến trúc 400 V."
+        }
+      ],
+      "assumed": ["usableKwh", "curve", "connectors"],
+      "notes": "usableKwh 60,48 theo seed DB (seed tự ghi là ước lượng demo). Hình dạng đường cong là giả định, chỉnh cho trung bình 73 kW trong 10–80 % (ev-database)."
+    },
+    {
+      "id": "ioniq5",
+      "brand": "Hyundai",
+      "modelName": "Ioniq 5",
+      "usableKwh": 72.6,
+      "voltageClass": 800,
+      "nominalV": 653,
+      "maxDcKw": 221,
+      "maxAcKw": 10.5,
+      "connectors": ["ccs2", "type2"],
+      "curve": [
+        [0, 50],
+        [5, 205],
+        [10, 210],
+        [20, 215],
+        [30, 220],
+        [40, 221],
+        [50, 180],
+        [55, 182],
+        [60, 183],
+        [65, 185],
+        [70, 175],
+        [75, 160],
+        [80, 150],
+        [85, 98],
+        [90, 60],
+        [95, 38],
+        [100, 12]
+      ],
+      "sources": [
+        {
+          "field": "curve",
+          "url": "https://evkx.net/models/hyundai/ioniq_5/ioniq_5_project_45_awd/charging/",
+          "note": "Đường cong; trang tự ghi là dữ liệu ước lượng. Hyundai công bố 10–80 % trong 18 phút: https://www.hyundai.com/ph/en/find-a-car/ioniq-5/charging"
+        },
+        {
+          "field": "nominalV",
+          "url": "https://evkx.net/models/hyundai/ioniq_5/ioniq_5_project_45_awd/charging/",
+          "note": "653 V."
+        },
+        {
+          "field": "voltageClass",
+          "url": "https://evkx.net/models/hyundai/ioniq_5/ioniq_5_project_45_awd/charging/",
+          "note": "Kiến trúc 800 V."
+        },
+        {
+          "field": "maxDcKw",
+          "url": "https://evkx.net/models/hyundai/ioniq_5/ioniq_5_project_45_awd/charging/",
+          "note": "Đỉnh đường cong 221 kW."
+        },
+        {
+          "field": "usableKwh",
+          "url": "https://www.hyundai.news/newsroom/dam/eu/uk/20210507_ioniq_5/hyundai-uk-ioniq-5-specs-tech.pdf",
+          "note": "72,6 kWh: thông số hãng, bản UK (cùng nguồn với seed DB)."
+        },
+        {
+          "field": "maxAcKw",
+          "url": "https://www.hyundai.news/newsroom/dam/eu/uk/20210507_ioniq_5/hyundai-uk-ioniq-5-specs-tech.pdf",
+          "note": "AC 10,5 kW (cùng nguồn với seed DB)."
+        }
+      ],
+      "assumed": ["connectors"]
+    }
+  ]
+}
