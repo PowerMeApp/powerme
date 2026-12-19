@@ -6,7 +6,8 @@
 //   P = min(công suất trụ cấp cho súng, dòng tối đa súng × áp pin(SoC), trần súng, profile,
 //           đường cong xe(SoC hiệu dụng) × hệ số SoH × hệ số nhiệt)
 // GIẢ ĐỊNH: mọi hệ số (áp pin theo SoC, SoH, nhiệt độ) là giả định của nhóm, ghi ở từng hàm và ADR.
-//   Bỏ qua tổn hao trụ → pin (~5 %). Chưa nối vào station.mjs (T251 PR B).
+//   Bỏ qua tổn hao trụ → pin (~5 %). station.mjs dùng các hàm này từ T251 PR B (ADR-0032, mục
+//   "Nối vào trụ"), kèm nhiệt độ trụ (chargerDerate, nextStationTemp).
 
 import { readFileSync } from 'node:fs';
 
@@ -103,7 +104,7 @@ function validateVehicle(v) {
   return Object.freeze({ ...v, curve: Object.freeze(c.map((p) => Object.freeze([...p]))) });
 }
 
-function validateCharger(m) {
+export function validateCharger(m) {
   const bad = (msg) => fail(`model trụ ${m?.code ?? '?'}: ${msg}`);
   if (typeof m.code !== 'string' || !m.code) bad('thiếu code');
   if (m.aliases !== undefined && !(Array.isArray(m.aliases) && m.aliases.every((a) => a)))
@@ -114,7 +115,13 @@ function validateCharger(m) {
   if (!(Number.isInteger(m.gunCount) && m.gunCount >= 1)) bad('gunCount phải ≥ 1');
   if (!CONNECTOR_TYPES.includes(m.gunType)) bad('gunType không hợp lệ');
   if (typeof m.source !== 'string' || !m.source.trim()) bad('thiếu nguồn (source)');
-  return Object.freeze({ ...m });
+  if (typeof m.cooling !== 'string' || !m.cooling.trim()) bad('thiếu cooling');
+  if (!Number.isFinite(m.derateStartC)) bad('derateStartC phải là số');
+  for (const f of ['fullLoadRiseC', 'thermalTauMin'])
+    if (!(Number.isFinite(m[f]) && m[f] > 0)) bad(`${f} phải > 0`);
+  if (!Array.isArray(m.assumed) || m.assumed.some((f) => typeof f !== 'string' || !(f in m)))
+    bad('assumed phải là mảng tên trường có trong model');
+  return Object.freeze({ ...m, assumed: Object.freeze([...m.assumed]) });
 }
 
 export const VEHICLES = Object.freeze(
@@ -142,13 +149,21 @@ export const vehicleById = (id) => VEHICLES.find((v) => v.id === id) ?? null;
 /** Mẫu xe theo vehicle_models (brand, model_name); không có → null (BR-P79: chỉ dùng công suất súng). */
 export const vehicleByModel = (brand, modelName) =>
   VEHICLES.find((v) => v.brand === brand && v.modelName === modelName) ?? null;
+/** Nhiệt độ trụ của model lạ (không có trong danh mục): cùng giá trị giả định với 8 model. */
+export const DEFAULT_THERMAL = Object.freeze({
+  derateStartC: 55,
+  fullLoadRiseC: 20,
+  thermalTauMin: 10,
+});
 /**
  * Giới hạn của một model trụ (code hoặc alias, vd. "D1-120" → RHDC120K-D1). Model lạ: không có giới hạn
- * dòng (gunMaxA = Infinity), không ném lỗi.
+ * dòng (gunMaxA = Infinity), nhiệt theo DEFAULT_THERMAL, không ném lỗi.
  */
 export function chargerLimits(code) {
   const m = CHARGER_BY_CODE.get(code);
-  return m ? { ...m } : { code: code ?? null, ratedKw: null, gunMaxA: Infinity };
+  return m
+    ? { ...m }
+    : { code: code ?? null, ratedKw: null, gunMaxA: Infinity, ...DEFAULT_THERMAL };
 }
 
 // ── Hàm thuần ────────────────────────────────────────────────────────────────
@@ -229,7 +244,10 @@ export function compatible(vehicle, gun) {
  * là số hữu hạn (chuỗi ISO, NaN hay thiếu → ném lỗi, không âm thầm xếp theo thứ tự mảng);
  * mỗi phiên phải trỏ tới một súng có trong guns (so đúng kiểu, "1" khác 1) và mỗi súng chỉ có một
  * phiên, sai thì ném lỗi ở cả 3 cách chia (không tự gộp hay bỏ qua phiên sai);
- * trả [{gunId, offeredKw}] cùng thứ tự sessions; tổng không bao giờ vượt ratedKw.
+ * trả [{gunId, offeredKw, availableKw}] cùng thứ tự sessions; tổng offeredKw không bao giờ vượt ratedKw.
+ * availableKw = công suất sẵn có cho phiên đó (equal_active, static: = offeredKw; first_come: phần còn
+ * lại trước khi phiên đó lấy). Trụ truyền availableKw vào chargePower: với first_come, offeredKw chính
+ * là nhu cầu của phiên nên truyền nó sẽ cho limitedBy = charger thay vì nguyên nhân thật.
  *   equal_active (mặc định, như station.mjs): ratedKw / số phiên.
  *   static: ratedKw / số súng, kể cả súng trống.
  *   first_come: phiên bắt đầu trước lấy đủ demandKw (thiếu = không giới hạn), phiên sau lấy phần còn lại.
@@ -250,10 +268,9 @@ export function allocateOffered({ ratedKw, guns, sessions, strategy = 'equal_act
     if (seen.has(id)) fail(`súng ${id} có nhiều hơn một phiên`);
     seen.add(id);
   }
-  if (strategy === 'equal_active')
-    return sessions.map((s) => ({ gunId: s.gunId, offeredKw: ratedKw / sessions.length }));
-  if (strategy === 'static')
-    return sessions.map((s) => ({ gunId: s.gunId, offeredKw: ratedKw / guns.length }));
+  const even = (kw) => sessions.map((s) => ({ gunId: s.gunId, offeredKw: kw, availableKw: kw }));
+  if (strategy === 'equal_active') return even(ratedKw / sessions.length);
+  if (strategy === 'static') return even(ratedKw / guns.length);
   for (const s of sessions)
     if (typeof s?.startedAt !== 'number' || !Number.isFinite(s.startedAt))
       fail(
@@ -266,14 +283,16 @@ export function allocateOffered({ ratedKw, guns, sessions, strategy = 'equal_act
   let left = ratedKw;
   for (const { s, i } of order) {
     const take = Math.min(left, kwLimit('demandKw', s.demandKw));
-    out[i] = { gunId: s.gunId, offeredKw: take };
+    out[i] = { gunId: s.gunId, offeredKw: take, availableKw: left };
     left -= take;
   }
   return out;
 }
 
 /**
- * Công suất thực tế của một súng → { kw, v, a, limitedBy }.
+ * Công suất thực tế của một súng → { kw, v, a, limitedBy, powerOfferedKw }.
+ *   powerOfferedKw = min của 4 giới hạn phía trụ (charger, gun_current, gun_power, profile), không tính xe
+ *   — số trụ gửi trong measurand Power.Offered.
  *   offeredKw: phần trụ cấp cho súng (allocateOffered); gunMaxA: dòng tối đa súng (chargerLimits);
  *   gunMaxKw: trần súng (connectors.max_power_kw); profileCapKw: Smart Charging. Thiếu = không giới hạn;
  *   = 0 hợp lệ (→ kw 0, limitedBy đúng nguyên nhân).
@@ -308,7 +327,47 @@ export function chargePower({
   let limitedBy = LIMITS[0];
   for (const k of LIMITS) if (candidates[k] < candidates[limitedBy]) limitedBy = k;
   const kw = candidates[limitedBy];
-  return { kw, v, a: (kw * 1000) / v, limitedBy };
+  const powerOfferedKw = Math.min(
+    candidates.charger,
+    candidates.gun_current,
+    candidates.gun_power,
+    candidates.profile,
+  );
+  return { kw, v, a: (kw * 1000) / v, limitedBy, powerOfferedKw };
+}
+
+// ── Nhiệt độ trụ (T251 PR B) ─────────────────────────────────────────────────
+/**
+ * Hệ số công suất trụ theo nhiệt độ trụ: nội suy [[start, 1], [start + 10, 0,5], [start + 20, 0,2]],
+ * kẹp hai đầu nên không bao giờ về 0. Mốc start theo từng model (D1: manual V1.1 mục 1.4 "Derating
+ * above 55 °C"); độ dốc sau mốc là GIẢ ĐỊNH.
+ */
+export function chargerDerate(stationTempC, derateStartC = DEFAULT_THERMAL.derateStartC) {
+  if (!Number.isFinite(derateStartC))
+    fail(`derateStartC phải là số (nhận ${String(derateStartC)})`);
+  const s = derateStartC;
+  return interpolate(
+    [
+      [s, 1],
+      [s + 10, 0.5],
+      [s + 20, 0.2],
+    ],
+    stationTempC,
+  );
+}
+
+/**
+ * Nhiệt độ trụ sau dtSec giây: tiến về ambientC + riseC × loadKw/ratedKw theo hàm mũ với hằng số thời
+ * gian tauMin phút (dùng exp nên ổn định cả khi bước lớn lúc chạy ×20). riseC, tauMin là GIẢ ĐỊNH.
+ */
+export function nextStationTemp({ tempC, ambientC, loadKw, ratedKw, riseC, tauMin, dtSec }) {
+  for (const [k, x] of Object.entries({ tempC, ambientC, loadKw, dtSec }))
+    if (!Number.isFinite(x)) fail(`${k} phải là số hữu hạn (nhận ${String(x)})`);
+  for (const [k, x] of Object.entries({ ratedKw, riseC, tauMin }))
+    if (!(Number.isFinite(x) && x > 0)) fail(`${k} phải > 0 (nhận ${String(x)})`);
+  if (loadKw < 0 || dtSec < 0) fail('loadKw và dtSec phải ≥ 0');
+  const target = ambientC + (riseC * loadKw) / ratedKw;
+  return tempC + (target - tempC) * (1 - Math.exp(-dtSec / (tauMin * 60)));
 }
 
 const MAX_STEPS = 10_000_000;

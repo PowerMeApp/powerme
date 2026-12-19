@@ -8,12 +8,15 @@ import {
   VEHICLES,
   allocateOffered,
   chargePower,
+  chargerDerate,
   chargerLimits,
   compatible,
   interpolate,
+  nextStationTemp,
   simulateCharge,
   tempFactor,
   usableKwh,
+  validateCharger,
   vehicleAcceptKw,
   vehicleById,
   vehicleByModel,
@@ -155,8 +158,8 @@ test('first_come: startedAt là số mili giây, sai kiểu thì ném lỗi; x�
     { gunId: 1, startedAt: t0 + 60_000, demandKw: 100 },
     { gunId: 2, startedAt: t0, demandKw: 100 },
   ]);
-  assert.deepEqual(earlier, { gunId: 2, offeredKw: 100 });
-  assert.deepEqual(later, { gunId: 1, offeredKw: 20 });
+  assert.deepEqual(earlier, { gunId: 2, offeredKw: 100, availableKw: 120 });
+  assert.deepEqual(later, { gunId: 1, offeredKw: 20, availableKw: 20 });
   for (const startedAt of ['2026-12-17T08:00:00Z', NaN, undefined, Infinity])
     assert.throws(
       () =>
@@ -295,4 +298,80 @@ test('allocateOffered chặn phiên trùng súng và súng lạ ở cả 3 cách
     const total = call(many([1, 2])).reduce((sum, a) => sum + a.offeredKw, 0);
     assert.ok(total <= 60, `${strategy}: tổng ${total}`);
   }
+});
+
+// ── T251 PR B: phần trụ dùng khi nối mô hình vào station.mjs ────────────────
+test('availableKw: equal_active/static = offeredKw; first_come = phần còn lại trước khi phiên lấy', () => {
+  const guns = [{ id: 1 }, { id: 2 }];
+  const sessions = [
+    { gunId: 1, startedAt: 1, demandKw: 80.6 },
+    { gunId: 2, startedAt: 2, demandKw: 120 },
+  ];
+  for (const strategy of ['equal_active', 'static'])
+    for (const a of allocateOffered({ ratedKw: 120, guns, sessions, strategy }))
+      assert.equal(a.availableKw, a.offeredKw, strategy);
+  const [first, second] = allocateOffered({ ratedKw: 120, guns, sessions, strategy: 'first_come' });
+  assert.equal(first.availableKw, 120);
+  near(second.availableKw, 39.4, 0.001, 'phần còn lại');
+});
+
+test('powerOfferedKw = min 4 giới hạn phía trụ, không tính xe', () => {
+  const base = { vehicle: vf8, soc: 50, current: 'dc', offeredKw: 160, gunMaxA: 250 };
+  const p = chargePower(base);
+  assert.equal(p.limitedBy, 'vehicle');
+  near(p.kw, 96, 0.001, 'xe nhận');
+  near(p.powerOfferedKw, 100.75, 0.001, 'trụ cho phép');
+  assert.equal(chargePower({ ...base, profileCapKw: 0 }).powerOfferedKw, 0);
+  assert.equal(chargePower({ ...base, offeredKw: 60 }).powerOfferedKw, 60);
+});
+
+test('chargerDerate: 1 tới mốc, 0,5 ở mốc + 10, 0,2 ở mốc + 20, kẹp hai đầu', () => {
+  assert.equal(chargerDerate(30), 1);
+  assert.equal(chargerDerate(55), 1);
+  near(chargerDerate(60), 0.75, 1e-9, '60 °C');
+  assert.equal(chargerDerate(65), 0.5);
+  assert.equal(chargerDerate(75), 0.2);
+  assert.equal(chargerDerate(200), 0.2);
+  assert.equal(chargerDerate(60, 50), 0.5);
+  assert.throws(() => chargerDerate(NaN), /nội suy/);
+});
+
+test('nextStationTemp: tiến về môi trường + tải, không vượt mục tiêu, nguội không thấp hơn môi trường', () => {
+  const args = { ambientC: 30, ratedKw: 120, riseC: 20, tauMin: 10 };
+  let t = 30;
+  for (let i = 0; i < 1000; i++) t = nextStationTemp({ ...args, tempC: t, loadKw: 120, dtSec: 30 });
+  near(t, 50, 0.001, 'cân bằng đầy tải');
+  // Bước rất lớn (×20) vẫn không vượt mục tiêu.
+  assert.ok(nextStationTemp({ ...args, tempC: 30, loadKw: 120, dtSec: 1e6 }) <= 50);
+  let cool = 60;
+  for (let i = 0; i < 1000; i++) {
+    const next = nextStationTemp({ ...args, tempC: cool, loadKw: 0, dtSec: 30 });
+    assert.ok(next <= cool && next >= 30, `${next}`);
+    cool = next;
+  }
+  assert.throws(() => nextStationTemp({ ...args, tempC: 30, loadKw: 0, dtSec: NaN }), /dtSec/);
+});
+
+test('model trụ: trường nhiệt có đủ, ghi giả định; model lạ dùng 55 / 20 / 10', () => {
+  for (const m of CHARGER_MODELS) {
+    assert.equal(m.cooling, 'forced_air');
+    assert.deepEqual([m.derateStartC, m.fullLoadRiseC, m.thermalTauMin], [55, 20, 10]);
+    assert.ok(m.assumed.includes('fullLoadRiseC') && m.assumed.includes('thermalTauMin'));
+    assert.equal(m.assumed.includes('derateStartC'), m.series === 'YJ-EU', m.code);
+  }
+  const unknown = chargerLimits('AC-22');
+  assert.deepEqual(
+    [unknown.derateStartC, unknown.fullLoadRiseC, unknown.thermalTauMin],
+    [55, 20, 10],
+  );
+  const good = CHARGER_MODELS[0];
+  for (const [patch, re] of [
+    [{ cooling: '' }, /cooling/],
+    [{ derateStartC: 'x' }, /derateStartC/],
+    [{ fullLoadRiseC: 0 }, /fullLoadRiseC/],
+    [{ thermalTauMin: -1 }, /thermalTauMin/],
+    [{ assumed: ['khongCo'] }, /assumed/],
+    [{ assumed: undefined }, /assumed/],
+  ])
+    assert.throws(() => validateCharger({ ...good, ...patch }), re, JSON.stringify(patch));
 });

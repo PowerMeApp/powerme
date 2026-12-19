@@ -1,5 +1,6 @@
 // hmi-actions.mjs — hành động người dùng bấm trên HMI: cắm/rút súng, quẹt thẻ, mật khẩu,
-//   chế độ sạc, dừng, gây/xoá lỗi, tốc độ mô phỏng (×1/×10/×20), đưa đồng hồ về giờ thật.
+//   chế độ sạc, dừng, gây/xoá lỗi, tốc độ mô phỏng (×1/×10/×20), đưa đồng hồ về giờ thật; T251: chọn
+//   xe mẫu khi cắm, nhiệt độ pin, nhiệt độ môi trường, cách chia công suất.
 //   Mỗi hàm trả { ok, message }.
 // VÌ SAO TÁCH: station.mjs giữ mạng + phiên + điện; file này chỉ là "bàn phím" của trụ.
 // GIẢ ĐỊNH: free vend (mật khẩu HMI) gửi thẳng StartTransaction idTag "HMI-FREEVEND", không
@@ -7,9 +8,61 @@
 
 import { CARDS, CLEARS_ON_RESET, ERROR_CODES, FREE_VEND_TAG } from './model.mjs';
 import { isReaderFrame, READER_MASK } from './rfid-reader.mjs';
+import { STRATEGIES, compatible, vehicleById } from './power-model.mjs';
 
 export const fail = (message) => ({ ok: false, message });
 export const done = (message = 'ok') => ({ ok: true, message });
+
+/** T251: miền các trường số của plug (đúng kiểu number, không ép chuỗi). */
+const PLUG_NUM = {
+  sohPct: ['Độ chai pin (SoH)', 50, 100],
+  soc: ['SoC lúc cắm', 0, 99],
+  batteryTempC: ['Nhiệt độ pin', -30, 70],
+  targetSoc: ['SoC mục tiêu', 1, 100],
+};
+const isNum = (x, lo, hi) => typeof x === 'number' && Number.isFinite(x) && x >= lo && x <= hi;
+const ONLY_WITH_VEHICLE = ['sohPct', 'batteryTempC', 'targetSoc', 'onFull'];
+
+/**
+ * T251: kiểm tham số cắm súng (hàm thuần, không đổi trạng thái súng) → { soc, ev } hoặc { error }.
+ * Không có vehicle → xe cũ 75 kWh, chỉ nhận thêm soc. Có vehicle → xe mẫu, mặc định SoH 100, pin
+ * 25 °C, mục tiêu 100 %, onFull stop; SoC ngẫu nhiên chọn nhỏ hơn mục tiêu.
+ */
+export function parsePlugArgs(a, gun, random = Math.random) {
+  const has = (k) => a?.[k] !== undefined;
+  for (const k of Object.keys(PLUG_NUM))
+    if (has(k) && !isNum(a[k], PLUG_NUM[k][1], PLUG_NUM[k][2])) {
+      const [label, lo, hi] = PLUG_NUM[k];
+      return { error: `${label} phải là số từ ${lo} đến ${hi}` };
+    }
+  if (!has('vehicle')) {
+    const extra = ONLY_WITH_VEHICLE.filter(has);
+    if (extra.length) return { error: `Chọn xe mẫu trước khi đặt ${extra.join(', ')}` };
+    return { soc: has('soc') ? a.soc : 20 + random() * 40, ev: null };
+  }
+  const vehicle = typeof a.vehicle === 'string' ? vehicleById(a.vehicle) : null;
+  if (!vehicle) return { error: `Không có xe mẫu "${String(a.vehicle)}"` };
+  if (!compatible(vehicle, { type: gun.type }))
+    return { error: `${vehicle.modelName} không cắm được súng ${gun.type}` };
+  const targetSoc = has('targetSoc') ? a.targetSoc : 100;
+  // fullSoC trong vn.powerme.evinfo phải là số nguyên (CSMS từ chối số lẻ).
+  if (!Number.isInteger(targetSoc)) return { error: 'SoC mục tiêu phải là số nguyên' };
+  const onFull = has('onFull') ? a.onFull : 'stop';
+  if (!['stop', 'suspend'].includes(onFull)) return { error: 'Khi đầy phải là stop hoặc suspend' };
+  if (has('soc') && a.soc >= targetSoc) return { error: 'SoC lúc cắm phải nhỏ hơn SoC mục tiêu' };
+  const hi = Math.min(60, targetSoc);
+  const lo = targetSoc <= 20 ? 0 : 20;
+  return {
+    soc: has('soc') ? a.soc : lo + random() * (hi - lo),
+    ev: {
+      vehicle,
+      sohPct: has('sohPct') ? a.sohPct : 100,
+      batteryTempC: has('batteryTempC') ? a.batteryTempC : 25,
+      targetSoc,
+      onFull,
+    },
+  };
+}
 
 export function makeHmiActions(s) {
   const {
@@ -130,9 +183,13 @@ export function makeHmiActions(s) {
       if (c.plugged) return fail('Súng đã cắm');
       if (c.fault) return fail('Súng đang lỗi — xoá lỗi trước');
       if (c.inoperative) return fail('Súng đang ngừng hoạt động (Unavailable)');
+      // T251: kiểm hết tham số TRƯỚC khi đổi trạng thái súng (sai → súng vẫn Available, không gửi gì).
+      const p = parsePlugArgs(a, c);
+      if (p.error) return fail(p.error);
       c.readerGeneration++;
       c.plugged = true;
-      c.vehicleSoc = 20 + Math.random() * 40;
+      c.vehicleSoc = p.soc;
+      c.ev = p.ev;
       await setStatus(c, 'Preparing');
       if (c.remoteWait) await startTx(c, c.remoteWait.idTag, 'remote');
       return done('Đã cắm súng');
@@ -144,6 +201,7 @@ export function makeHmiActions(s) {
       if (c.tx) await stopTx(c, 'EVDisconnected');
       c.plugged = false;
       c.vehicleSoc = null;
+      c.ev = null;
       c.remoteWait = null;
       await setStatus(c, idleStatus(c), c.fault ?? 'NoError');
       return done('Đã rút súng');
@@ -244,6 +302,34 @@ export function makeHmiActions(s) {
       tl('info', `Súng ${c.id}: kéo pin xe về ${Math.round(v)} % (demo, không cộng kWh)`);
       changed();
       return done(`Pin xe ${Math.round(v)} %`);
+    },
+    // T251: đổi nhiệt độ pin của xe mẫu đang cắm (vd. 55 °C → xe ngừng nhận điện).
+    async battery(a) {
+      const c = conn(a);
+      if (!c) return fail('Súng không tồn tại');
+      if (!c.ev) return fail('Chỉ chỉnh nhiệt độ pin khi súng đang cắm xe mẫu');
+      if (!isNum(a.batteryTempC, -30, 70)) return fail('Nhiệt độ pin phải là số từ -30 đến 70 °C');
+      c.ev.batteryTempC = a.batteryTempC;
+      tl('info', `Súng ${c.id}: nhiệt độ pin ${a.batteryTempC} °C`);
+      changed();
+      return done(`Pin xe ${a.batteryTempC} °C`);
+    },
+    // T251: nhiệt độ môi trường; nhiệt độ trụ tự tính theo môi trường và tải.
+    async ambient(a) {
+      if (!isNum(a.value, -30, 55)) return fail('Nhiệt độ môi trường phải là số từ -30 đến 55 °C');
+      opt.ambientC = a.value;
+      tl('info', `Nhiệt độ môi trường ${a.value} °C`);
+      changed();
+      return done(`Môi trường ${a.value} °C`);
+    },
+    // T251: cách chia công suất trụ cho các phiên.
+    async sharing(a) {
+      if (!STRATEGIES.includes(a.value))
+        return fail(`Cách chia phải là một trong ${STRATEGIES.join(', ')}`);
+      opt.powerSharing = a.value;
+      tl('info', `Cách chia công suất: ${a.value}`);
+      changed();
+      return done(`Chia công suất: ${a.value}`);
     },
     // Tốc độ đồng hồ mô phỏng của RIÊNG trụ này (QA-03): ×1, ×10, ×20.
     async speed(a) {
