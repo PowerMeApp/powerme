@@ -31,6 +31,8 @@ CP_IDS=RH24D1-00001,RH24D1-00002 CP_PASSWORDS=pw1,pw2 node simulator/d1-hmi/serv
 | `HMI_HOST` | `127.0.0.1` | Địa chỉ bind. HMI chưa có xác thực — chỉ đặt `0.0.0.0` trong container khi cổng chỉ được publish ra loopback của máy chủ (staging) |
 | `STALE_METERSTOP` | tắt | `1` = sau một lần rớt mạng, `StopTransaction` mang `meterStop` **cũ** (chỉ số lúc rớt) dù trụ vẫn sạc tiếp — tái hiện hiện tượng 3 của EXP-01 để CSMS ra phiên `review`. `npm run demo` của CSMS bật sẵn (`STALE_METERSTOP=0` để tắt) |
 | `OFFLINE_AUTH` | `normal` | T150 / BR-P52. `normal`: ba key `LocalAuthorizeOffline` (true), `LocalPreAuthorize`, `AllowOfflineTxForUnknownId` (false) ghi được, CSMS tắt được authorize offline sau Boot; khi đó thẻ quẹt lúc offline bị từ chối. `rejected`: ba key readonly = true → `ChangeConfiguration` Rejected, trụ nhận MỌI thẻ khi offline (dashboard bật cờ "Rủi ro thẻ offline"). `notsupported`: trụ không có ba key (unknownKey / NotSupported), cũng nhận mọi thẻ offline |
+| `POWER_SHARING` | `equal_active` | T251. Cách chia công suất trụ cho các phiên, áp cho mọi trụ: `equal_active` (chia đều cho súng đang sạc), `static` (chia theo số súng, kể cả súng trống), `first_come` (phiên trước lấy đủ, phiên sau lấy phần còn lại). Giá trị sai → lỗi lúc khởi động. Đổi lúc chạy bằng hành động `sharing` |
+| `AMBIENT_TEMP_C` | `30` | T251. Nhiệt độ môi trường °C (−30 đến 55), áp cho mọi trụ. Nhiệt độ trụ tự tính theo môi trường và tải. Giá trị sai → lỗi lúc khởi động. Đổi lúc chạy bằng hành động `ambient` |
 | `RETRY_MS` `REPLAY_LOSS` `METER_INTERVAL` `PING_SEC` `REBOOT_MS` `SPEED` | 30000 / 0.25 / 10 / 30 / 3000 / 1 | Chủ yếu cho kiểm thử, áp cho mọi trụ; xem đầu `server.mjs` |
 
 ### Trang và API
@@ -173,7 +175,80 @@ viên nhập vào trụ thật: mở trang tổng (`/#them` mở sẵn form), b�
 `P = min(trụ cấp, dòng súng × áp pin, trần súng, profile, đường cong xe × hệ số SoH × hệ số nhiệt)`.
 Kết quả có trường `limitedBy` cho biết giới hạn nào đang chặn công suất. Dữ liệu nằm trong
 `vehicle-profiles.json` (5 xe) và `charger-profiles.json` (8 model Ruihua, chép từ migration 0034).
-Mô hình **chưa nối vào trụ**; việc nối thuộc T251 PR B. Test: `node --test simulator/d1-hmi/power-model.test.mjs`.
+Test: `node --test simulator/d1-hmi/power-model.test.mjs simulator/d1-hmi/station-power.test.mjs`.
+
+### Nối vào trụ (T251 PR B)
+
+Cắm súng **không chọn xe** thì trụ giữ hành vi cũ: pin 75 kWh, `taper`, SoC ngẫu nhiên 20–60 %, áp
+350 + SoC × 0,7 V, không giới hạn dòng súng, đầy thì `StopTransaction` reason `Other`. Cắm súng **kèm xe
+mẫu** thì công suất tính theo `power-model.mjs`, dòng súng theo model trụ trong `charger-profiles.json`.
+
+**`POST /api/<cpId>/plug`** — mọi trường ngoài `connector` đều tuỳ chọn. Chỉ nhận đúng kiểu số (chuỗi
+`"50"` bị từ chối). Sai thì trả `ok: false`, súng vẫn `Available` và trụ không gửi bản tin nào.
+
+| Trường | Miền | Mặc định |
+|---|---|---|
+| `vehicle` | `id` trong `vehicle-profiles.json` (`vf3`, `vf5`, `vf8`, `atto3`, `ioniq5`) | không có = xe cũ 75 kWh |
+| `sohPct` | 50–100 | 100 |
+| `soc` | 0–99 (xe cũ cũng dùng được) | ngẫu nhiên 20–60, nhỏ hơn `targetSoc` |
+| `batteryTempC` | −30 đến 70 | 25 |
+| `targetSoc` | số nguyên 1–100, lớn hơn `soc` | 100 |
+| `onFull` | `stop` (dừng phiên) hoặc `suspend` (giữ phiên, xe tạm ngừng) | `stop` |
+
+Thiếu `vehicle` mà gửi trường khác (trừ `soc`) thì bị từ chối. Xe không cắm được đầu súng thì cũng bị từ
+chối (ví dụ "VF 3 không cắm được súng type2").
+
+**Ba hành động mới:**
+
+- `battery {connector, batteryTempC}`: đổi nhiệt độ pin của xe mẫu đang cắm.
+- `ambient {value}`: đổi nhiệt độ môi trường (−30 đến 55 °C). Nhiệt độ trụ không đặt trực tiếp được.
+- `sharing {value}`: đổi cách chia công suất (`equal_active`, `static` hoặc `first_come`).
+
+**Trụ nóng.** Nhiệt độ trụ tiến dần về `môi trường + 20 °C × tải/công suất định mức` (hằng số thời gian 10
+phút mô phỏng). Vượt `derateStartC` (55 °C) thì trụ giảm công suất: còn 50 % ở 65 °C, 20 % từ 75 °C. Ở
+môi trường 30 °C trụ chỉ lên tới 50 °C nên không giảm. Nguồn và phần giả định: ADR-0032, mục "Nối vào trụ".
+
+**SuspendedEV.** Xe đạt `targetSoc` với `onFull: "suspend"`, hoặc pin ngoài nhiệt độ cho phép (ví dụ 55 °C),
+thì trụ gửi `SuspendedEV` một lần. Phiên vẫn mở, công suất 0, MeterValues vẫn gửi đều. Hết lý do (kéo SoC
+xuống bằng hành động `soc`, hoặc đưa pin về nhiệt độ thường) thì trụ gửi `Charging` và sạc tiếp. Công suất 0
+do Smart Charging hay hết phần chia vẫn giữ `Charging`.
+
+**MeterValues** (mỗi `MeterValueSampleInterval` giây, mặc định 10):
+
+| measurand | unit | Giá trị |
+|---|---|---|
+| `Energy.Active.Import.Register` | `Wh` | số nguyên |
+| `SoC` | `Percent` | số nguyên; trụ AC không gửi |
+| `Power.Active.Import` | `W` | số nguyên |
+| `Voltage` | `V` | 1 chữ số thập phân |
+| `Current.Import` | `A` | 1 chữ số thập phân |
+| `Power.Offered` | `W` | số nguyên: công suất trụ cho phép (không tính xe); 0 khi `SuspendedEV` |
+| `Current.Offered` | `A` | 1 chữ số thập phân; 0 khi `SuspendedEV` |
+| `Temperature` | `Celsius`, `location: "Body"` | 1 chữ số thập phân: **nhiệt độ trụ**, mỗi bản tin một mẫu |
+
+Config key **`MeterValuesSampledData`** (ghi được): mặc định là 8 measurand trên, phân tách bằng dấu phẩy.
+`ChangeConfiguration` nhận danh sách bỏ khoảng trắng; danh sách rỗng hoặc có measurand khác 8 loại này thì
+`Rejected`. MeterValues (kể cả khi `TriggerMessage`) chỉ gửi measurand có trong danh sách.
+
+**Thông số pin xe (`vn.powerme.evinfo`)** của xe mẫu tính từ mẫu: `evMaxVoltage = round(nominalV × 1,06)`,
+`evMaxCurrent = ceil(maxDcKw × 1000 / (nominalV × 0,94))`, `evMaxPower = maxDcKw × 1000`,
+`evEnergyCapacity = round(usableKwh × SoH × 10)` Wh, `fullSoC = targetSoc`, `bulkSoC = min(80, targetSoc)`.
+
+**Snapshot.** Mỗi súng có thêm `vehicle`, `offeredKw` và `limitedBy`. Cấp trụ có thêm `powerSharing`,
+`ambientC`, `stationTempC`, `derateStartC`, `deratedKw`, `vehicles` và `tickErrors` (số nhịp mô hình bị lỗi,
+bình thường là 0).
+
+**HMI.** Súng chưa cắm có ô chọn xe (mục đầu "Xe mẫu cũ (75 kWh)"; xe không hợp đầu súng thì không chọn
+được). Chọn xe thì hiện thêm các ô SoH, SoC lúc cắm, nhiệt độ pin, SoC mục tiêu và "Khi đạt mục tiêu". Súng đã
+cắm xe mẫu hiện tên xe, SoH, dung lượng còn lại, công suất trụ đang cấp và lý do giới hạn; nhiệt độ pin sửa
+được. Thẻ "Công suất và nhiệt độ trụ" có ô chọn cách chia công suất, ô nhiệt độ môi trường, nhiệt độ trụ, và
+báo "Trụ đang nóng, giảm còn N kW" khi vượt mốc. Ảnh (Edge headless, CSMS giả, trụ D1-120):
+[`docs/tru-t251-dang-sac.png`](docs/tru-t251-dang-sac.png) (VF 8 Plus súng A, Ioniq 5 súng B),
+[`docs/tru-t251-chon-xe.png`](docs/tru-t251-chon-xe.png) (ô chọn xe khi chưa cắm),
+[`docs/tru-t251-suspended.png`](docs/tru-t251-suspended.png) (pin 55 °C → SuspendedEV),
+[`docs/tru-t251-tru-nong.png`](docs/tru-t251-tru-nong.png) (môi trường 45 °C, ×20),
+[`docs/tru-t251-sang.png`](docs/tru-t251-sang.png) (`?theme=light`),
+[`docs/tru-t251-hep.png`](docs/tru-t251-hep.png) (390 px).
 
 **Thêm một mẫu xe:**
 
@@ -192,7 +267,7 @@ Mô hình **chưa nối vào trụ**; việc nối thuộc T251 PR B. Test: `nod
 
 ```bash
 node simulator/d1-hmi/smoke.mjs
-node --test simulator/d1-hmi/*.test.mjs   # gồm station-spec (QA-11), station-add (QA-12), station-pending (QA-16)
+node --test simulator/d1-hmi/*.test.mjs   # gồm station-spec (QA-11), station-add (QA-12), station-pending (QA-16), station-power (T251)
 ```
 
 Dựng một CSMS ocpp-rpc tối thiểu trong chính script, chạy `server.mjs` trỏ vào đó, điều khiển qua HTTP như HMI thật và khẳng định chuỗi bản tin OCPP (Boot → Status ×3 → Authorize → Start → MeterValues → rớt mạng → nối lại không Boot → phát bù với timestamp cũ → RemoteStop/Stop → lỗi → half-open → reboot). Phần 10 (QA-03) chạy thêm một tiến trình `CP_IDS=SMOKE-M1,SMOKE-M2`: mỗi trụ boot riêng bằng mật khẩu riêng, `/api/tong`, trang/API/SSE theo cpId (cpId lạ → 404), RemoteStart vào trụ 2 không làm trụ 1 gửi gì, ×20 làm timestamp MeterValues chạy ≈ 20 lần giờ thật chỉ ở trụ 2, hành trình phiên đủ bước, "Về giờ thật". In PASS/FAIL từng dòng, exit code ≠ 0 nếu có FAIL. Không nằm trong CI (~1,5 phút).
@@ -205,7 +280,7 @@ Dựng một CSMS ocpp-rpc tối thiểu trong chính script, chạy `server.mjs
 | `ocpp-commands.mjs` | Lệnh CSMS → trụ (RemoteStart/Stop, Trigger, Reset, Config, ...) |
 | `hmi-actions.mjs` | Lệnh người dùng bấm trên HMI |
 | `model.mjs` | Hằng số, 9 trạng thái OCPP, thẻ mẫu, đường công suất, rút gọn payload |
-| `power-model.mjs`, `vehicle-profiles.json`, `charger-profiles.json` | Mô hình công suất theo xe, SoH, nhiệt độ, dòng súng và cách chia công suất trụ (T251, ADR-0032); hàm thuần, chưa nối vào `station.mjs` |
+| `power-model.mjs`, `vehicle-profiles.json`, `charger-profiles.json` | Mô hình công suất theo xe, SoH, nhiệt độ, dòng súng và cách chia công suất trụ (T251, ADR-0032); hàm thuần, `station.mjs` dùng từ T251 PR B |
 | `server.mjs` | HTTP + SSE cho một hoặc nhiều trụ; bảng đường ở mục "Trang và API" |
 | `public/tong.html` | Trang tổng (danh sách trụ) |
 | `public/tru.html` | Trang từng trụ: hành trình phiên + biểu đồ, bộ chọn tốc độ, HMI (CSS/JS inline, tối mặc định, `?theme=light` cho bản sáng, nút "Chữ lớn" cho máy chiếu) + khung SVG của hình trụ. Trước QA-03 là `index.html` |
