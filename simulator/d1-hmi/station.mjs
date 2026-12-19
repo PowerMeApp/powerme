@@ -897,8 +897,9 @@ export function createStation(options = {}) {
     const reg = tx.meterStart + tx.wh;
     const L = c.last;
     const enabled = new Set(CONFIG.get('MeterValuesSampledData').value.split(','));
+    const energy = { value: String(reg), measurand: 'Energy.Active.Import.Register', unit: 'Wh' };
     const samples = [
-      { value: String(reg), measurand: 'Energy.Active.Import.Register', unit: 'Wh' },
+      energy,
       // Trụ AC không biết SoC của xe (reports_soc = false ở CSMS).
       ...(c.reportsSoc
         ? [{ value: String(Math.round(c.vehicleSoc)), measurand: 'SoC', unit: 'Percent' }]
@@ -916,6 +917,8 @@ export function createStation(options = {}) {
         location: 'Body',
       },
     ].filter((x) => enabled.has(x.measurand));
+    // AC không có SoC. Giữ chỉ số công tơ khi cấu hình không còn mẫu nào súng này hỗ trợ.
+    if (!samples.length) samples.push(energy);
     return emit(
       'MeterValues',
       { connectorId: c.id, meterValue: [{ timestamp: simIso(), sampledValue: samples }] },

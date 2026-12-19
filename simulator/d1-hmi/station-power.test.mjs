@@ -440,6 +440,38 @@ test('m. AC + vf3: plug bị từ chối, súng vẫn Available, không gửi St
   noTickErrors(h.station);
 });
 
+test('AC chỉ cấu hình SoC vẫn gửi chỉ số công tơ khi đến kỳ và khi được yêu cầu', async (t) => {
+  const h = await setup(t, 'T251-AC-SOC', { spec: 'ac22:22' });
+  assert.deepEqual(
+    await h.csms.client.call('ChangeConfiguration', {
+      key: 'MeterValuesSampledData',
+      value: 'SoC',
+    }),
+    { status: 'Accepted' },
+  );
+  await plugAndStart(h.station, { connector: 1, vehicle: 'vf8', soc: 50 });
+  const energyKey = 'Energy.Active.Import.Register';
+  const periodic = await meterWhere(h.csms, 1, () => true);
+  assert.deepEqual(Object.keys(periodic), [energyKey]);
+  assert.equal(periodic[energyKey].unit, 'Wh');
+  assert.deepEqual(
+    await h.csms.client.call('ChangeConfiguration', {
+      key: 'MeterValueSampleInterval',
+      value: '60',
+    }),
+    { status: 'Accepted' },
+  );
+  const before = meters(h.csms, 1).length;
+  assert.deepEqual(
+    await h.csms.client.call('TriggerMessage', { requestedMessage: 'MeterValues', connectorId: 1 }),
+    { status: 'Accepted' },
+  );
+  const triggered = await meterWhere(h.csms, 1, () => true, 3000, before);
+  assert.deepEqual(Object.keys(triggered), [energyKey]);
+  await finish(h, 1);
+  noTickErrors(h.station);
+});
+
 test('n. MeterValuesSampledData: chỉ Energy, SoC → 2 mẫu; giá trị lạ hoặc rỗng → Rejected', async (t) => {
   const h = await setup(t, 'T251-N', { spec: YJ120 });
   const cfg = await h.csms.client.call('GetConfiguration', { key: ['MeterValuesSampledData'] });

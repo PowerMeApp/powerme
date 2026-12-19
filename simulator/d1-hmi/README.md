@@ -228,7 +228,8 @@ do Smart Charging hay hết phần chia vẫn giữ `Charging`.
 
 Config key **`MeterValuesSampledData`** (ghi được): mặc định là 8 measurand trên, phân tách bằng dấu phẩy.
 `ChangeConfiguration` nhận danh sách bỏ khoảng trắng; danh sách rỗng hoặc có measurand khác 8 loại này thì
-`Rejected`. MeterValues (kể cả khi `TriggerMessage`) chỉ gửi measurand có trong danh sách.
+`Rejected`. MeterValues (kể cả khi `TriggerMessage`) gửi các measurand trong danh sách mà súng hỗ trợ.
+Nếu danh sách chỉ có SoC và súng không báo SoC, trụ gửi chỉ số công tơ Wh.
 
 **Thông số pin xe (`vn.powerme.evinfo`)** của xe mẫu tính từ mẫu: `evMaxVoltage = round(nominalV × 1,06)`,
 `evMaxCurrent = ceil(maxDcKw × 1000 / (nominalV × 0,94))`, `evMaxPower = maxDcKw × 1000`,
