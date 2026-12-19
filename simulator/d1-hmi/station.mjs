@@ -21,7 +21,14 @@
 // GIẢ ĐỊNH CHƯA XÁC NHẬN HÃNG (bảng đầy đủ trong README.md)
 //   Wh là số nguyên; idTag free vend = "HMI-FREEVEND" và gửi thẳng StartTransaction không Authorize;
 //   offline trụ chấp nhận hai thẻ hợp lệ theo danh sách cục bộ; pin đầy → reason "Other";
-//   hai súng chia đều 120 kW; config key hỗ trợ là tập con tự chọn.
+//   config key hỗ trợ là tập con tự chọn.
+//
+// MÔ HÌNH ĐIỆN (T251, ADR-0032 mục "Nối vào trụ")
+//   Cắm súng kèm xe mẫu (plug {vehicle,…}) → công suất theo power-model.mjs: đường cong xe, SoH, nhiệt
+//   độ pin, dòng tối đa súng (charger-profiles.json), Smart Charging, cách chia công suất trụ. Không
+//   chọn xe → giữ mô hình cũ (pin 75 kWh, taper, áp 350 + SoC × 0,7). Nhiệt độ trụ tự tính theo môi
+//   trường và tải; vượt mốc derateStartC thì trụ giảm công suất. Xe từ chối nhận điện (đạt SoC mục tiêu
+//   với onFull = suspend, hoặc pin quá nóng/lạnh) → SuspendedEV, phiên vẫn mở.
 //
 // Đồng hồ mô phỏng: mọi timestamp OCPP dùng đồng hồ mô phỏng (tăng nhanh ×speed khi chọn ×10/×20).
 // Thời gian MẠNG (rớt mạng, thử lại 30 s, ConnectionTimeOut) luôn là giây thật. Đồng hồ mô phỏng
@@ -49,6 +56,19 @@ import {
   summarize,
 } from './model.mjs';
 import { registerHandlers } from './ocpp-commands.mjs';
+import {
+  STRATEGIES,
+  VEHICLES,
+  allocateOffered,
+  chargePower,
+  chargerDerate,
+  chargerLimits,
+  compatible,
+  nextStationTemp,
+  packVoltage,
+  usableKwh,
+  vehicleAcceptKw,
+} from './power-model.mjs';
 import { ReservationBook } from './reservation-book.mjs';
 import { makeHmiActions, fail, done } from './hmi-actions.mjs';
 import { isReaderFrame, maskReaderText, READER_MASK } from './rfid-reader.mjs';
@@ -56,6 +76,39 @@ import { isReaderFrame, maskReaderText, READER_MASK } from './rfid-reader.mjs';
 export { OCPP_STATUSES, ERROR_CODES, CARDS };
 
 const { RPCClient } = ocpp;
+
+/** 8 measurand trụ gửi mặc định (T249); MeterValuesSampledData chọn tập con. Thứ tự gửi cố định. */
+export const MEASURANDS = Object.freeze([
+  'Energy.Active.Import.Register',
+  'Power.Active.Import',
+  'Current.Import',
+  'Voltage',
+  'SoC',
+  'Power.Offered',
+  'Current.Offered',
+  'Temperature',
+]);
+/** Danh sách xe mẫu cho HMI (không gửi đường cong); connectors = đầu súng xe cắm được thật. */
+const VEHICLE_LIST = VEHICLES.map((v) => ({
+  id: v.id,
+  name: `${v.brand} ${v.modelName}`,
+  connectors: v.connectors.filter((type) => compatible(v, { type })),
+  maxDcKw: v.maxDcKw,
+  usableKwh: v.usableKwh,
+}));
+const round1 = (x) => Math.round(x * 10) / 10;
+const idleLast = () => ({ kw: 0, v: 0, a: 0, offeredKw: 0, offeredA: 0, limitedBy: null });
+/** QA-18 từ mẫu xe: số nguyên vì CSMS từ chối số lẻ. */
+function evParams({ vehicle: v, sohPct, targetSoc }) {
+  return {
+    evMaxVoltage: Math.round(v.nominalV * 1.06),
+    evMaxCurrent: Math.ceil((v.maxDcKw * 1000) / (v.nominalV * 0.94)),
+    evMaxPower: Math.round(v.maxDcKw * 1000),
+    evEnergyCapacity: Math.round(v.usableKwh * sohPct * 10),
+    fullSoC: targetSoc,
+    bulkSoC: Math.min(80, targetSoc),
+  };
+}
 
 export function createStation(options = {}) {
   const opt = {
@@ -79,13 +132,31 @@ export function createStation(options = {}) {
     // QA-18: gửi thông số pin xe (DataTransfer vn.powerme.evinfo) sau StartTransaction của trụ DC.
     evInfo: true,
     ev: undefined, // thông số xe; bỏ trống = DEFAULT_EV
+    // T251: cách chia công suất (POWER_SHARING), nhiệt độ môi trường °C (AMBIENT_TEMP_C) và nhiệt độ trụ
+    // lúc khởi động (chỉ cho test; mặc định = môi trường).
+    powerSharing: undefined,
+    ambientC: undefined,
+    stationTempC: undefined,
     ...options,
   };
+  opt.powerSharing ??= 'equal_active';
+  opt.ambientC ??= 30;
+  if (!STRATEGIES.includes(opt.powerSharing))
+    throw new Error(
+      `POWER_SHARING không hợp lệ: "${opt.powerSharing}" (${STRATEGIES.join(' | ')})`,
+    );
+  if (!(Number.isFinite(opt.ambientC) && opt.ambientC >= -30 && opt.ambientC <= 55))
+    throw new Error(`AMBIENT_TEMP_C không hợp lệ: "${opt.ambientC}" (số từ -30 đến 55)`);
+  const thermal = { tempC: opt.stationTempC ?? opt.ambientC };
+  if (!(Number.isFinite(thermal.tempC) && thermal.tempC >= -30 && thermal.tempC <= 100))
+    throw new Error(`nhiệt độ trụ lúc khởi động không hợp lệ: "${thermal.tempC}" (-30 đến 100)`);
   if (!['normal', 'rejected', 'notsupported'].includes(opt.offlineAuth))
     throw new Error(
       `OFFLINE_AUTH không hợp lệ: "${opt.offlineAuth}" (normal | rejected | notsupported)`,
     );
   const spec = parseSpec(opt.spec);
+  /** Giới hạn model trụ (dòng súng, nhiệt) — lấy một lần; model lạ: không giới hạn dòng, nhiệt mặc định. */
+  const limits = chargerLimits(spec.model);
   /** SoC chỉ trụ DC biết (giao tiếp với BMS xe); trụ AC hiện/gửi null. */
   const socOut = (c) =>
     !c.reportsSoc || c.vehicleSoc == null ? null : Math.round(c.vehicleSoc * 10) / 10;
@@ -105,6 +176,8 @@ export function createStation(options = {}) {
       'MeterValueSampleInterval',
       { value: String(options.meterInterval ?? 10), readonly: false, numeric: true },
     ],
+    // T251 / T249: danh sách measurand phân tách bằng dấu phẩy (csl), tập con của MEASURANDS.
+    ['MeterValuesSampledData', { value: MEASURANDS.join(','), readonly: false, csl: MEASURANDS }],
     ['AuthorizeRemoteTxRequests', { value: 'false', readonly: false }],
     [
       'WebSocketPingInterval',
@@ -151,8 +224,12 @@ export function createStation(options = {}) {
 
   // ── Smart Charging (T150): TxDefaultProfile / TxProfile, chargingRateUnit W hoặc A ─────────────
   const profiles = { txDefault: new Map(), tx: new Map() }; // connectorId (0 = cả trụ) → profile
-  /** Giới hạn kW lúc này của phiên trên súng c; Infinity = không giới hạn. */
-  function profileCapKw(c) {
+  /**
+   * Giới hạn kW lúc này của phiên trên súng c; Infinity = không giới hạn. `voltage`: điện áp đổi profile
+   * đơn vị A sang kW — xe mẫu truyền áp tính từ mô hình (xe 800 V đúng ngay nhịp đầu); xe cũ giữ
+   * c.last.v || 400.
+   */
+  function profileCapKw(c, voltage) {
     const tx = c.tx;
     if (!tx) return Infinity;
     const own = profiles.tx.get(c.id);
@@ -166,7 +243,8 @@ export function createStation(options = {}) {
     let limit = null;
     for (const per of sch.chargingSchedulePeriod) if (per.startPeriod <= elapsed) limit = per.limit;
     if (limit === null) return Infinity;
-    const kw = sch.chargingRateUnit === 'A' ? (limit * (c.last.v || 400)) / 1000 : limit / 1000;
+    const v = voltage ?? (c.last.v || 400);
+    const kw = sch.chargingRateUnit === 'A' ? (limit * v) / 1000 : limit / 1000;
     if (kw <= 0 && !tx.cutByProfile) {
       tx.cutByProfile = true;
       tl(
@@ -197,7 +275,9 @@ export function createStation(options = {}) {
     remoteWait: null, // { idTag, until } — RemoteStart đang chờ cắm súng
     tx: null,
     journeys: [], // tối đa 2: [phiên trước, phiên hiện tại]
-    last: { kw: 0, v: 0, a: 0 },
+    // T251: xe mẫu đang cắm { vehicle, sohPct, batteryTempC, targetSoc, onFull }; null = xe cũ 75 kWh.
+    ev: null,
+    last: idleLast(),
   });
   const conns = new Map(
     spec.guns.map((g) => [
@@ -525,7 +605,11 @@ export function createStation(options = {}) {
       for (const c of conns.values()) await setStatus(c, 'Unavailable', 'NoError');
     }
     for (const c of conns.values())
-      await setStatus(c, c.tx ? 'Charging' : idleStatus(c), c.fault ?? 'NoError');
+      await setStatus(
+        c,
+        c.tx ? (c.status === 'SuspendedEV' ? 'SuspendedEV' : 'Charging') : idleStatus(c),
+        c.fault ?? 'NoError',
+      );
     scheduleHeartbeat();
     await flushQueue();
   }
@@ -618,47 +702,192 @@ export function createStation(options = {}) {
       reporting = false;
     }
   }
-  const ticker = setInterval(() => {
-    void pollBookings().catch(() => {});
-    const nowReal = Date.now();
-    const dtSim = ((nowReal - lastTick) / 1000) * opt.speed;
-    lastTick = nowReal;
-    sim.ms += dtSim * 1000;
-    const active = [...conns.values()].filter((c) => c.tx);
+  // ── Mô hình điện mỗi nhịp (T251) ──────────────────────────────────────────
+  let tickErrors = 0;
+  /** Tham số chargePower của súng c có xe mẫu (chưa có offeredKw, profileCapKw). */
+  function modelArgs(c) {
+    const { vehicle, sohPct, batteryTempC } = c.ev;
+    const dc = c.kind === 'dc';
+    return {
+      vehicle,
+      soc: c.vehicleSoc,
+      sohPct,
+      batteryTempC,
+      current: c.kind,
+      gunMaxA: limits.gunMaxA,
+      gunMaxKw: dc ? c.maxKw : Math.min(c.maxKw, spec.ratedKw),
+    };
+  }
+  const modelVoltage = (c, args) =>
+    c.kind === 'dc' ? packVoltage(c.ev.vehicle, c.vehicleSoc) : args.gunMaxKw > 7.4 ? 400 : 230;
+  /** Xe mẫu từ chối nhận điện: 'full' (đạt SoC mục tiêu), 'refuse' (xe nhận 0 kW, vd. pin 55 °C). */
+  function refusal(c) {
+    if (c.vehicleSoc >= c.ev.targetSoc) return 'full';
+    const { vehicle, sohPct, batteryTempC } = c.ev;
+    const kw = vehicleAcceptKw({
+      vehicle,
+      soc: c.vehicleSoc,
+      sohPct,
+      batteryTempC,
+      current: c.kind,
+    });
+    return kw > 0 ? null : 'refuse';
+  }
+  const derateNow = () => chargerDerate(thermal.tempC, limits.derateStartC);
+
+  function powerTick(dtSim) {
+    // 1. SuspendedEV / Charging theo việc xe có nhận điện không. Chỉ khi súng đang Charging hoặc
+    //    SuspendedEV (startTx gán c.tx trước khi gửi Charging — bỏ điều kiện này sẽ đảo thứ tự).
     for (const c of conns.values()) {
-      if (c.remoteWait && nowReal > c.remoteWait.until) {
-        c.remoteWait = null;
-        tl('info', `RemoteStart súng ${c.id} hết hạn 120 s — chưa cắm súng`);
-        jStep(c, 'remoteExpired', { sec: cfgNum('ConnectionTimeOut') }, { close: true });
+      if (!c.ev || !c.tx || c.tx.stopping || !['Charging', 'SuspendedEV'].includes(c.status))
+        continue;
+      const why = refusal(c);
+      if (why === 'full' && c.ev.onFull === 'stop') {
+        stopTx(c, 'Other').catch(() => {});
+      } else if (why && c.status === 'Charging') {
+        tl(
+          'info',
+          `Súng ${c.id}: xe ngừng nhận điện (${why === 'full' ? 'đạt SoC mục tiêu' : 'pin ngoài nhiệt độ cho phép'}), phiên vẫn mở`,
+        );
+        setStatus(c, 'SuspendedEV');
+      } else if (!why && c.status === 'SuspendedEV') {
+        tl('info', `Súng ${c.id}: xe nhận điện lại`);
+        setStatus(c, 'Charging');
       }
+    }
+    // 2–3. Công suất trụ lúc này (giảm khi nóng), chia một lần cho phiên không ở SuspendedEV.
+    const ratedNow = spec.ratedKw * derateNow();
+    const charging = [...conns.values()].filter((c) => c.tx && c.status !== 'SuspendedEV');
+    const inputs = new Map();
+    for (const c of charging) {
+      if (c.ev) {
+        const args = modelArgs(c);
+        args.profileCapKw = profileCapKw(c, modelVoltage(c, args));
+        inputs.set(c, { args, demandKw: chargePower(args).kw });
+      } else {
+        // Xe cũ: AC nhận công suất cố định (không taper).
+        const cap = profileCapKw(c);
+        const taperF = c.kind === 'dc' ? taper(c.vehicleSoc) : 1;
+        inputs.set(c, { cap, taperF, demandKw: Math.min(ratedNow * taperF, c.maxKw, cap) });
+      }
+    }
+    const shares = new Map(
+      allocateOffered({
+        ratedKw: ratedNow,
+        guns: spec.guns,
+        sessions: charging.map((c) => ({
+          gunId: c.id,
+          startedAt: c.tx.startSim,
+          demandKw: inputs.get(c).demandKw,
+        })),
+        strategy: opt.powerSharing,
+      }).map((x) => [x.gunId, x]),
+    );
+    // 4–5. Công suất, năng lượng, SoC từng súng.
+    let loadKw = 0;
+    for (const c of conns.values()) {
       if (!c.tx) {
-        c.last = { kw: 0, v: 0, a: 0 };
+        c.last = idleLast();
         continue;
       }
       const tx = c.tx;
-      // Công suất trụ chia đều cho súng đang sạc, không vượt trần của súng (connectors.max_power_kw)
-      // và profile Smart Charging. AC: bộ sạc trên xe nhận công suất cố định (không giảm theo SoC).
-      const dc = c.kind === 'dc';
-      const kw = Math.min(
-        (spec.ratedKw / active.length) * (dc ? taper(c.vehicleSoc) : 1),
-        c.maxKw,
-        profileCapKw(c),
-      );
-      const v = dc ? 350 + c.vehicleSoc * 0.7 : Math.min(c.maxKw, spec.ratedKw) > 7.4 ? 400 : 230;
-      const dWh = (kw * 1000 * dtSim) / 3600;
+      const share = shares.get(c.id);
+      let kw = 0;
+      let v;
+      let offeredKw = 0;
+      let limitedBy = null;
+      if (c.ev) {
+        if (share) {
+          const r = chargePower({ ...inputs.get(c).args, offeredKw: share.availableKw });
+          ({ kw, v, limitedBy } = r);
+          offeredKw = r.powerOfferedKw;
+        } else {
+          v = modelVoltage(c, modelArgs(c)); // SuspendedEV: 0 kW, trụ không cấp
+          limitedBy = 'vehicle';
+        }
+      } else {
+        v =
+          c.kind === 'dc'
+            ? 350 + c.vehicleSoc * 0.7
+            : Math.min(c.maxKw, spec.ratedKw) > 7.4
+              ? 400
+              : 230;
+        if (share) {
+          const { cap, taperF, demandKw } = inputs.get(c);
+          kw =
+            opt.powerSharing === 'first_come'
+              ? Math.min(share.availableKw, demandKw)
+              : Math.min(share.availableKw * taperF, c.maxKw, cap);
+          offeredKw = Math.min(share.availableKw, c.maxKw, cap);
+        }
+      }
+      let dWh = (kw * 1000 * dtSim) / 3600;
+      if (c.ev) {
+        // Cắt nhịp cuối đúng tại SoC mục tiêu để kWh không vượt khi chạy ×10/×20.
+        const capWh = usableKwh(c.ev.vehicle, c.ev.sohPct) * 1000;
+        const roomWh = Math.max(0, ((c.ev.targetSoc - c.vehicleSoc) / 100) * capWh);
+        if (dWh > 0 && dWh >= roomWh) {
+          dWh = roomWh;
+          c.vehicleSoc = c.ev.targetSoc;
+        } else c.vehicleSoc += (dWh / capWh) * 100;
+      } else c.vehicleSoc = Math.min(100, c.vehicleSoc + (dWh / (BATTERY_KWH * 1000)) * 100);
       tx.whF += dWh;
-      c.vehicleSoc = Math.min(100, c.vehicleSoc + (dWh / (BATTERY_KWH * 1000)) * 100);
-      c.last = { kw, v, a: (kw * 1000) / v };
+      c.last = {
+        kw,
+        v,
+        a: (kw * 1000) / v,
+        offeredKw,
+        offeredA: (offeredKw * 1000) / v,
+        limitedBy,
+      };
+      loadKw += kw;
       tx.wh = Math.floor(tx.whF);
       pushPoint(c);
       if (sim.ms - tx.lastSample >= cfgNum('MeterValueSampleInterval') * 1000) {
         tx.lastSample = sim.ms;
         sendMeter(c).catch(() => {});
       }
-      if (c.vehicleSoc >= 100 && !tx.stopping) {
+      if (tx.stopping) continue;
+      if (c.ev) {
+        if (c.vehicleSoc >= c.ev.targetSoc && c.ev.onFull === 'stop')
+          stopTx(c, 'Other').catch(() => {});
+      } else if (c.vehicleSoc >= 100) {
         c.vehicleSoc = 100;
         stopTx(c, 'Other').catch(() => {}); // pin đầy: reason "Other" (EVDisconnected dành cho rút súng)
       }
+    }
+    // 6. Nhiệt độ trụ theo môi trường và tải (chạy cả khi không có phiên để trụ nguội dần); áp nhịp sau.
+    thermal.tempC = nextStationTemp({
+      tempC: thermal.tempC,
+      ambientC: opt.ambientC,
+      loadKw,
+      ratedKw: spec.ratedKw,
+      riseC: limits.fullLoadRiseC,
+      tauMin: limits.thermalTauMin,
+      dtSec: Math.max(0, dtSim),
+    });
+  }
+
+  const ticker = setInterval(() => {
+    void pollBookings().catch(() => {});
+    const nowReal = Date.now();
+    const dtSim = ((nowReal - lastTick) / 1000) * opt.speed;
+    lastTick = nowReal;
+    sim.ms += dtSim * 1000;
+    for (const c of conns.values()) {
+      if (c.remoteWait && nowReal > c.remoteWait.until) {
+        c.remoteWait = null;
+        tl('info', `RemoteStart súng ${c.id} hết hạn 120 s — chưa cắm súng`);
+        jStep(c, 'remoteExpired', { sec: cfgNum('ConnectionTimeOut') }, { close: true });
+      }
+    }
+    // Nhịp 250 ms không bao giờ được ném lỗi: lỗi mô hình → nhịp này 0 kW, đếm vào tickErrors.
+    try {
+      powerTick(dtSim);
+    } catch (e) {
+      if (++tickErrors === 1) tl('warn', `lỗi mô hình công suất (${e.message}) — nhịp này 0 kW`);
+      for (const c of conns.values())
+        if (c.tx) c.last = { ...c.last, kw: 0, a: 0, offeredKw: 0, offeredA: 0 };
     }
     changed();
   }, 250);
@@ -666,30 +895,33 @@ export function createStation(options = {}) {
   function sendMeter(c) {
     const tx = c.tx;
     const reg = tx.meterStart + tx.wh;
+    const L = c.last;
+    const enabled = new Set(CONFIG.get('MeterValuesSampledData').value.split(','));
+    const energy = { value: String(reg), measurand: 'Energy.Active.Import.Register', unit: 'Wh' };
+    const samples = [
+      energy,
+      // Trụ AC không biết SoC của xe (reports_soc = false ở CSMS).
+      ...(c.reportsSoc
+        ? [{ value: String(Math.round(c.vehicleSoc)), measurand: 'SoC', unit: 'Percent' }]
+        : []),
+      { value: String(Math.round(L.kw * 1000)), measurand: 'Power.Active.Import', unit: 'W' },
+      { value: L.v.toFixed(1), measurand: 'Voltage', unit: 'V' },
+      { value: L.a.toFixed(1), measurand: 'Current.Import', unit: 'A' },
+      // T251 / BR-P76: công suất trụ cho phép (không tính xe) và nhiệt độ TRỤ (một mẫu mỗi bản tin).
+      { value: String(Math.round(L.offeredKw * 1000)), measurand: 'Power.Offered', unit: 'W' },
+      { value: L.offeredA.toFixed(1), measurand: 'Current.Offered', unit: 'A' },
+      {
+        value: thermal.tempC.toFixed(1),
+        measurand: 'Temperature',
+        unit: 'Celsius',
+        location: 'Body',
+      },
+    ].filter((x) => enabled.has(x.measurand));
+    // AC không có SoC. Giữ chỉ số công tơ khi cấu hình không còn mẫu nào súng này hỗ trợ.
+    if (!samples.length) samples.push(energy);
     return emit(
       'MeterValues',
-      {
-        connectorId: c.id,
-        meterValue: [
-          {
-            timestamp: simIso(),
-            sampledValue: [
-              { value: String(reg), measurand: 'Energy.Active.Import.Register', unit: 'Wh' },
-              // Trụ AC không biết SoC của xe (reports_soc = false ở CSMS).
-              ...(c.reportsSoc
-                ? [{ value: String(Math.round(c.vehicleSoc)), measurand: 'SoC', unit: 'Percent' }]
-                : []),
-              {
-                value: String(Math.round(c.last.kw * 1000)),
-                measurand: 'Power.Active.Import',
-                unit: 'W',
-              },
-              { value: c.last.v.toFixed(1), measurand: 'Voltage', unit: 'V' },
-              { value: c.last.a.toFixed(1), measurand: 'Current.Import', unit: 'A' },
-            ],
-          },
-        ],
-      },
+      { connectorId: c.id, meterValue: [{ timestamp: simIso(), sampledValue: samples }] },
       { tx },
     ).catch(() => {});
   }
@@ -720,7 +952,8 @@ export function createStation(options = {}) {
    */
   function sendEvInfo(c, tx) {
     if (!opt.evInfo || c.kind !== 'dc' || !c.reportsSoc || c.vehicleSoc == null) return;
-    const data = evChargingNeeds(c.id, c.vehicleSoc, simIso(), opt.ev);
+    // T251: xe mẫu → thông số tính từ mẫu (vehicle-profiles.json); xe cũ → opt.ev / DEFAULT_EV.
+    const data = evChargingNeeds(c.id, c.vehicleSoc, simIso(), c.ev ? evParams(c.ev) : opt.ev);
     emit(
       'DataTransfer',
       { vendorId: EV_INFO_VENDOR, messageId: EV_INFO_MESSAGE, data: JSON.stringify(data) },
@@ -793,7 +1026,7 @@ export function createStation(options = {}) {
     c.register = actualStop;
     c.tx = null;
     profiles.tx.delete(c.id); // TxProfile hết hiệu lực khi phiên kết thúc (OCPP 1.6 §3.13.2)
-    c.last = { kw: 0, v: 0, a: 0 };
+    c.last = idleLast();
     // QA-09: giữ cả thời lượng phiên vừa xong (trước đây HMI về 00:00 trong khi kWh còn).
     tx.final = {
       wh: tx.wh,
@@ -959,6 +1192,19 @@ export function createStation(options = {}) {
       voltage: Math.round(c.last.v),
       current: Math.round(c.last.a * 10) / 10,
       kw: Math.round(c.last.kw * 10) / 10,
+      // T251: công suất trụ cho phép (Power.Offered) và giới hạn đang chặn (null với xe cũ).
+      offeredKw: round1(c.last.offeredKw),
+      limitedBy: c.last.limitedBy,
+      vehicle: c.ev
+        ? {
+            id: c.ev.vehicle.id,
+            name: `${c.ev.vehicle.brand} ${c.ev.vehicle.modelName}`,
+            sohPct: c.ev.sohPct,
+            batteryTempC: c.ev.batteryTempC,
+            targetSoc: c.ev.targetSoc,
+            onFull: c.ev.onFull,
+          }
+        : null,
       wh,
       kwh: Math.round(wh / 10) / 100,
       maxKw: Number.isFinite(c.maxKw) ? c.maxKw : null,
@@ -1001,6 +1247,14 @@ export function createStation(options = {}) {
         guns: spec.guns.length,
       },
       speed: opt.speed,
+      // T251: cách chia công suất, nhiệt độ môi trường / trụ, mốc giảm công suất và mức trụ còn cấp được.
+      powerSharing: opt.powerSharing,
+      ambientC: opt.ambientC,
+      stationTempC: round1(thermal.tempC),
+      derateStartC: limits.derateStartC,
+      deratedKw: round1(spec.ratedKw * derateNow()),
+      tickErrors,
+      vehicles: VEHICLE_LIST,
       simTime: simIso(),
       // Đồng hồ trụ (mô phỏng) đi trước giờ thật bao nhiêu giây — tăng dần khi chạy ×10/×20.
       clockAheadSec: Math.round((sim.ms - Date.now()) / 1000),

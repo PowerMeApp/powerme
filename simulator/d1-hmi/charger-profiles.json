@@ -1,5 +1,5 @@
 {
-  "note": "T251 / ADR-0032. Model trụ Ruihua, chép đúng số của charge_point_models (migration apps/csms/drizzle/0034_charge-point-models.sql) để simulator và CSMS không lệch nhau. gunMaxA = dòng tối đa mỗi súng. efficiency chỉ để tham khảo, KHÔNG nhân vào công suất. Nguồn từng model ở trường source: dòng D1 theo manual D1 V1.1 mục 1.4, dòng YJ-EU theo catalogue Ruihua 2026 trang 15 của file PDF. Manual ghi khác danh mục ở vài model (manual D1 ghi 250 A cho RHDC120K-D1; manual YJ-EU ghi 250 A từ 80 kW; catalogue 2026 ghi 200 A). Giữ số của DB; RHDC120K-D1 sẽ được sửa cả DB lẫn file này ở T251-C. aliases: chargePointModel cũ đã được 0034 gán vào model (trụ demo D1-120 → RHDC120K-D1).",
+  "note": "T251 / ADR-0032. Model trụ Ruihua, chép đúng số của charge_point_models (migration apps/csms/drizzle/0034_charge-point-models.sql) để simulator và CSMS không lệch nhau. gunMaxA = dòng tối đa mỗi súng. efficiency chỉ để tham khảo, KHÔNG nhân vào công suất. Nguồn từng model ở trường source: dòng D1 theo manual D1 V1.1 mục 1.4, dòng YJ-EU theo catalogue Ruihua 2026 trang 15 của file PDF. Manual ghi khác danh mục ở vài model (manual D1 ghi 250 A cho RHDC120K-D1; manual YJ-EU ghi 250 A từ 80 kW; catalogue 2026 ghi 200 A). Giữ số của DB; RHDC120K-D1 sẽ được sửa cả DB lẫn file này ở T251-C. aliases: chargePointModel cũ đã được 0034 gán vào model (trụ demo D1-120 → RHDC120K-D1). Nhiệt độ trụ (ADR-0032, mục Nối vào trụ): cooling forced_air theo manual D1 V1.1 mục 1.4 và catalogue YJ-EU; derateStartC 55 của dòng D1 theo manual D1 mục 1.4 (Derating above 55 °C), của dòng YJ-EU là giả định (catalogue chỉ ghi nhiệt độ vận hành tới +55 °C); fullLoadRiseC, thermalTauMin là giả định, giống nhau cho cả 8 model vì chưa có số đo. assumed = danh sách trường là giả định.",
   "models": [
     {
       "code": "RHDC60K-D1",
@@ -11,7 +11,12 @@
       "gunMaxA": 200,
       "minV": 150,
       "maxV": 1000,
-      "efficiency": 0.95
+      "efficiency": 0.95,
+      "cooling": "forced_air",
+      "derateStartC": 55,
+      "fullLoadRiseC": 20,
+      "thermalTauMin": 10,
+      "assumed": ["fullLoadRiseC", "thermalTauMin"]
     },
     {
       "code": "RHDC80K-D1",
@@ -23,7 +28,12 @@
       "gunMaxA": 200,
       "minV": 150,
       "maxV": 1000,
-      "efficiency": 0.95
+      "efficiency": 0.95,
+      "cooling": "forced_air",
+      "derateStartC": 55,
+      "fullLoadRiseC": 20,
+      "thermalTauMin": 10,
+      "assumed": ["fullLoadRiseC", "thermalTauMin"]
     },
     {
       "code": "RHDC120K-D1",
@@ -37,7 +47,12 @@
       "gunMaxA": 200,
       "minV": 150,
       "maxV": 1000,
-      "efficiency": 0.95
+      "efficiency": 0.95,
+      "cooling": "forced_air",
+      "derateStartC": 55,
+      "fullLoadRiseC": 20,
+      "thermalTauMin": 10,
+      "assumed": ["fullLoadRiseC", "thermalTauMin"]
     },
     {
       "code": "RHDC160K-D1",
@@ -49,7 +64,12 @@
       "gunMaxA": 250,
       "minV": 150,
       "maxV": 1000,
-      "efficiency": 0.95
+      "efficiency": 0.95,
+      "cooling": "forced_air",
+      "derateStartC": 55,
+      "fullLoadRiseC": 20,
+      "thermalTauMin": 10,
+      "assumed": ["fullLoadRiseC", "thermalTauMin"]
     },
     {
       "code": "RHDC60K-YJ-EU",
@@ -61,7 +81,12 @@
       "gunMaxA": 200,
       "minV": 200,
       "maxV": 1000,
-      "efficiency": 0.95
+      "efficiency": 0.95,
+      "cooling": "forced_air",
+      "derateStartC": 55,
+      "fullLoadRiseC": 20,
+      "thermalTauMin": 10,
+      "assumed": ["derateStartC", "fullLoadRiseC", "thermalTauMin"]
     },
     {
       "code": "RHDC80K-YJ-EU",
@@ -73,7 +98,12 @@
       "gunMaxA": 200,
       "minV": 200,
       "maxV": 1000,
-      "efficiency": 0.95
+      "efficiency": 0.95,
+      "cooling": "forced_air",
+      "derateStartC": 55,
+      "fullLoadRiseC": 20,
+      "thermalTauMin": 10,
+      "assumed": ["derateStartC", "fullLoadRiseC", "thermalTauMin"]
     },
     {
       "code": "RHDC120K-YJ-EU",
@@ -85,7 +115,12 @@
       "gunMaxA": 200,
       "minV": 200,
       "maxV": 1000,
-      "efficiency": 0.95
+      "efficiency": 0.95,
+      "cooling": "forced_air",
+      "derateStartC": 55,
+      "fullLoadRiseC": 20,
+      "thermalTauMin": 10,
+      "assumed": ["derateStartC", "fullLoadRiseC", "thermalTauMin"]
     },
     {
       "code": "RHDC160K-YJ-EU",
@@ -97,7 +132,12 @@
       "gunMaxA": 200,
       "minV": 200,
       "maxV": 1000,
-      "efficiency": 0.95
+      "efficiency": 0.95,
+      "cooling": "forced_air",
+      "derateStartC": 55,
+      "fullLoadRiseC": 20,
+      "thermalTauMin": 10,
+      "assumed": ["derateStartC", "fullLoadRiseC", "thermalTauMin"]
     }
   ]
 }

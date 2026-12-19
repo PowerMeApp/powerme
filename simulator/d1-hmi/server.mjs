@@ -43,6 +43,8 @@
 //        để khởi động lại thì tự nối lại; không đặt → trụ thêm chỉ sống tới khi tắt tiến trình.
 //      OFFLINE_AUTH=normal|rejected|notsupported (T150): trụ cho CSMS tắt authorize offline, hay
 //        "cứng đầu" (key readonly → Rejected, hoặc không có key → NotSupported) và nhận mọi thẻ offline.
+//      POWER_SHARING=equal_active|static|first_come (T251): cách chia công suất trụ, áp cho mọi trụ.
+//      AMBIENT_TEMP_C (T251): nhiệt độ môi trường °C (-30 đến 55, mặc định 30); trụ tự nóng theo tải.
 
 import http from 'node:http';
 import { lookup } from 'node:dns/promises';
@@ -56,6 +58,8 @@ import { MAX_CONNECTORS_PER_CP, parseSpec, withModel } from './model.mjs';
 
 const num = (v, d) => (v === undefined || v === '' ? d : Number(v));
 const env = process.env;
+/** Biến môi trường đã đặt (bỏ khoảng trắng); rỗng / chỉ khoảng trắng → undefined. */
+const envSet = (k) => env[k]?.trim() || undefined;
 
 // ── Danh sách trụ ───────────────────────────────────────────────────────────
 // Identity được nối vào URL (/tru/<id>, /api/<id>/...) nên chỉ cho chữ/số/._- (tối đa 48 ký tự).
@@ -132,6 +136,9 @@ const common = {
   speed: num(env.SPEED, 1),
   staleMeterStop: env.STALE_METERSTOP === '1',
   offlineAuth: env.OFFLINE_AUTH || 'normal',
+  // T251: chuỗi rỗng / khoảng trắng = không đặt (createStation dùng mặc định); sai → lỗi lúc khởi động.
+  powerSharing: envSet('POWER_SHARING'),
+  ambientC: envSet('AMBIENT_TEMP_C') === undefined ? undefined : Number(envSet('AMBIENT_TEMP_C')),
 };
 
 const send = (res, event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);

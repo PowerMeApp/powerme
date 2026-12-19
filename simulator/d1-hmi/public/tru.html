@@ -1180,6 +1180,30 @@
         <section class="card" id="gun2"></section>
 
         <div class="side">
+          <!-- T251: cách chia công suất và nhiệt độ. Người demo đặt nhiệt độ môi trường; nhiệt độ trụ
+               tự tính theo môi trường và tải (ADR-0032). -->
+          <section class="card" id="powerCard">
+            <h2>Công suất và nhiệt độ trụ</h2>
+            <div class="kv">
+              <span>Nhiệt độ trụ</span><span id="stTemp">—</span> <span>Giảm công suất từ</span
+              ><span id="stDerate">—</span> <span>Trụ cấp được</span><span id="stRated">—</span>
+            </div>
+            <div class="banner err" id="hotWarn" hidden></div>
+            <div class="row">
+              <label for="sharingSel">Cách chia công suất</label>
+              <select id="sharingSel">
+                <option value="equal_active">Chia đều cho súng đang sạc</option>
+                <option value="static">Chia cố định theo số súng</option>
+                <option value="first_come">Phiên trước lấy đủ, phiên sau lấy phần còn lại</option>
+              </select>
+            </div>
+            <div class="row">
+              <label for="ambIn">Nhiệt độ môi trường (°C)</label>
+              <input id="ambIn" class="num" type="number" min="-30" max="55" step="1" value="30" />
+              <button id="ambBtn" type="button">Đặt</button>
+            </div>
+            <div class="msg" id="powerMsg" role="status" aria-live="polite"></div>
+          </section>
           <section class="card">
             <h2>Mạng và hàng đợi</h2>
             <div class="kv">
@@ -1309,9 +1333,33 @@
           </div>
           <div class="note" data-f="meta">Tiền do CSMS tính theo biểu giá từng khung giờ khi quyết toán — xem bảng kê trên app.</div>
           <div class="banner" data-f="modeBanner" hidden></div>
+          <div class="banner" data-f="evBanner" hidden></div>
           <div class="banner" data-f="remote" hidden></div>
           <div class="banner err" data-f="fault" hidden></div>
           <div class="controls">
+            <div data-f="evPick">
+              <div class="row"><label for="ev${id}">Xe cắm vào</label>
+                <select id="ev${id}" data-f="evSel"><option value="">Xe mẫu cũ (75 kWh)</option></select></div>
+              <div data-f="evOpts" hidden>
+                <div class="row"><label for="evSoh${id}">Độ chai pin SoH (%)</label>
+                  <input id="evSoh${id}" data-f="evSoh" class="num" type="number" min="50" max="100" value="100" /></div>
+                <div class="row"><label for="evSoc${id}">SoC lúc cắm (%, để trống = ngẫu nhiên)</label>
+                  <input id="evSoc${id}" data-f="evSoc" class="num" type="number" min="0" max="99" placeholder="—" /></div>
+                <div class="row"><label for="evTemp${id}">Nhiệt độ pin (°C)</label>
+                  <input id="evTemp${id}" data-f="evTemp" class="num" type="number" min="-30" max="70" value="25" /></div>
+                <div class="row"><label for="evTarget${id}">SoC mục tiêu (%)</label>
+                  <input id="evTarget${id}" data-f="evTarget" class="num" type="number" min="1" max="100" value="100" /></div>
+                <div class="row"><label for="evFull${id}">Khi đạt mục tiêu</label>
+                  <select id="evFull${id}" data-f="evFull"><option value="stop">Dừng phiên</option>
+                    <option value="suspend">Giữ phiên, xe tạm ngừng</option></select></div>
+              </div>
+            </div>
+            <div data-f="evInfo" hidden>
+              <div class="note" data-f="evText"></div>
+              <div class="row"><label for="batt${id}">Nhiệt độ pin (°C)</label>
+                <input id="batt${id}" data-f="battIn" class="num" type="number" min="-30" max="70" />
+                <button data-f="battBtn" type="button">Đặt</button></div>
+            </div>
             <div class="row"><button class="primary" data-f="plugBtn" style="flex:1">Cắm súng</button>
               <button class="danger" data-f="stopBtn" style="flex:1">Dừng sạc</button></div>
             <div class="row"><label for="reader${id}">Đầu đọc RFID USB · súng ${label}</label>
@@ -1367,8 +1415,23 @@
           f('msg').textContent = j.message;
           f('msg').classList.toggle('bad', !j.ok);
         };
-        f('plugBtn').onclick = () =>
-          call(state.connectors.find((c) => c.id === id)?.plugged ? 'unplug' : 'plug');
+        // T251: xe mẫu cũ → chỉ gửi { connector }; xe mẫu → gửi đủ tham số dạng số.
+        f('evSel').onchange = () => (f('evOpts').hidden = !f('evSel').value);
+        f('plugBtn').onclick = () => {
+          if (state.connectors.find((c) => c.id === id)?.plugged) return call('unplug');
+          const vehicle = f('evSel').value;
+          if (!vehicle) return call('plug');
+          const soc = f('evSoc').value.trim();
+          call('plug', {
+            vehicle,
+            sohPct: Number(f('evSoh').value),
+            batteryTempC: Number(f('evTemp').value),
+            targetSoc: Number(f('evTarget').value),
+            onFull: f('evFull').value,
+            ...(soc ? { soc: Number(soc) } : {}),
+          });
+        };
+        f('battBtn').onclick = () => call('battery', { batteryTempC: Number(f('battIn').value) });
         f('stopBtn').onclick = () => call('stop');
         f('swipeBtn').onclick = () => call('swipe', { card: f('card').value });
         f('pwBtn').onclick = () => {
@@ -1595,6 +1658,13 @@
             `ĐANG SẠC — transactionId ${c.txId}`,
             `idTag ${c.idTag} · nguồn ${SOURCE[c.source] ?? c.source}`,
           ];
+        // T251: xe đạt SoC mục tiêu (onFull suspend) hoặc pin ngoài nhiệt độ cho phép.
+        if (c.status === 'SuspendedEV')
+          return [
+            'wait',
+            `Xe ngừng nhận điện, phiên vẫn mở — transactionId ${c.txId}`,
+            `idTag ${c.idTag} · trụ vẫn gửi MeterValues (0 kW)`,
+          ];
         if (c.status === 'Finishing')
           return [
             'ok',
@@ -1797,6 +1867,7 @@
           for (const k of Object.keys(gunF)) gunF[k]('err').onchange();
           errFilled = true;
         }
+        renderPower(s);
         for (const c of s.connectors) renderGun(c);
         for (const c of s.connectors) renderJr(s, c);
         $('timeline').innerHTML = s.timeline
@@ -1807,6 +1878,78 @@
               `<li class="${esc(e.kind)}"><span class="t">${hms(e.t)}</span> ${esc(e.text)}</li>`,
           )
           .join('');
+      }
+
+      // T251: lý do công suất đang bị giới hạn (limitedBy của power-model.mjs).
+      const LIMIT_TEXT = {
+        charger: 'Trụ chỉ cấp được mức này',
+        gun_current: 'Chạm dòng tối đa của súng',
+        gun_power: 'Chạm công suất tối đa của súng',
+        profile: 'Smart Charging giới hạn',
+        vehicle: 'Xe chỉ nhận mức này',
+      };
+      const STRATEGY_TEXT = {
+        equal_active: 'chia đều cho súng đang sạc',
+        static: 'chia cố định theo số súng',
+        first_come: 'phiên trước lấy đủ',
+      };
+      /** Cấp trụ: cách chia, nhiệt độ môi trường / trụ; không ghi đè ô đang sửa. */
+      function renderPower(s) {
+        if (s.stationTempC == null) return;
+        $('stTemp').textContent = `${s.stationTempC.toFixed(1)} °C (môi trường ${s.ambientC} °C)`;
+        $('stDerate').textContent = `${s.derateStartC} °C`;
+        $('stRated').textContent = `${s.deratedKw} / ${s.spec.ratedKw} kW`;
+        const hot = s.stationTempC > s.derateStartC;
+        $('hotWarn').hidden = !hot;
+        $('hotWarn').textContent = `Trụ đang nóng, giảm còn ${s.deratedKw} kW`;
+        const sel = $('sharingSel');
+        if (sel.dataset.seen !== s.powerSharing && document.activeElement !== sel) {
+          sel.dataset.seen = s.powerSharing;
+          sel.value = s.powerSharing;
+        }
+        const amb = $('ambIn');
+        if (amb.dataset.seen !== String(s.ambientC) && document.activeElement !== amb) {
+          amb.dataset.seen = String(s.ambientC);
+          amb.value = s.ambientC;
+        }
+      }
+      /** Mỗi súng: chọn xe khi chưa cắm, thông tin xe và giới hạn khi đã cắm. */
+      function renderEv(c, f) {
+        const vehicles = state.vehicles ?? [];
+        const sel = f('evSel');
+        if (sel.options.length === 1 && vehicles.length) {
+          for (const v of vehicles) {
+            const ok = v.connectors.includes(c.type);
+            sel.add(new Option(ok ? v.name : `${v.name} (không hợp súng ${c.type})`, v.id));
+            sel.options[sel.options.length - 1].disabled = !ok;
+          }
+        }
+        f('evPick').hidden = c.plugged;
+        f('evInfo').hidden = !c.plugged || !c.vehicle;
+        const eb = f('evBanner');
+        eb.hidden = c.status !== 'SuspendedEV';
+        eb.textContent = 'Xe ngừng nhận điện, phiên vẫn mở';
+        const ev = c.vehicle;
+        f('soc95').title = ev
+          ? `Kéo pin lên 95 % (SoC mục tiêu ${ev.targetSoc} %)`
+          : 'Sắp đầy: trụ tự dừng khi 100 %';
+        if (!ev) return;
+        const cap = vehicles.find((v) => v.id === ev.id)?.usableKwh;
+        const capNow = cap
+          ? ` · dung lượng còn ${((cap * ev.sohPct) / 100).toFixed(1)} / ${cap} kWh`
+          : '';
+        const why = c.txActive && c.status !== 'SuspendedEV' && LIMIT_TEXT[c.limitedBy];
+        f('evText').textContent =
+          `${ev.name} · SoH ${ev.sohPct} %${capNow} · mục tiêu ${ev.targetSoc} %` +
+          (c.txActive
+            ? ` · trụ cấp tối đa ${c.offeredKw.toFixed(1)} kW (${STRATEGY_TEXT[state.powerSharing]})` +
+              (why ? ` · ${why}` : '')
+            : '');
+        const bi = f('battIn');
+        if (bi.dataset.seen !== String(ev.batteryTempC) && document.activeElement !== bi) {
+          bi.dataset.seen = String(ev.batteryTempC);
+          bi.value = ev.batteryTempC;
+        }
       }
 
       function renderGun(c) {
@@ -1854,9 +1997,14 @@
         const mb = f('modeBanner');
         mb.hidden = !c.txActive && c.mode.type === 'full';
         const lim = c.mode.value ? ` ${c.mode.value} ${MODE_UNIT[c.mode.type]}` : '';
+        const ev = c.vehicle;
         mb.textContent =
           c.mode.type === 'full'
-            ? 'Sạc đầy tự động: trụ tự dừng khi pin đầy (reason Other).'
+            ? !ev
+              ? 'Sạc đầy tự động: trụ tự dừng khi pin đầy (reason Other).'
+              : ev.onFull === 'stop'
+                ? `Sạc tới SoC mục tiêu ${ev.targetSoc} %: trụ tự dừng (reason Other).`
+                : `Sạc tới SoC mục tiêu ${ev.targetSoc} %: xe ngừng nhận điện, phiên vẫn mở (SuspendedEV).`
             : c.limitHit
               ? `${MODE_NAMES[c.mode.type]}${lim}: ĐÃ ĐẠT hạn mức — trụ KHÔNG tự dừng, chờ CSMS gửi RemoteStop.`
               : `${MODE_NAMES[c.mode.type]}${lim}: CSMS giám sát hạn mức; trụ không tự dừng.`;
@@ -1872,6 +2020,7 @@
           f('socIn').value = Math.round(c.soc);
           f('socVal').textContent = Math.round(c.soc) + ' %';
         }
+        renderEv(c, f);
         f('plugBtn').textContent = c.plugged ? 'Rút súng' : 'Cắm súng';
         f('plugBtn').classList.toggle('primary', !c.plugged);
         f('stopBtn').disabled = !c.txActive;
@@ -1962,6 +2111,15 @@
       for (const b of $('speedSeg').querySelectorAll('button'))
         b.onclick = async () => netMsg(await post('speed', { value: Number(b.dataset.speed) }));
       $('syncBtn').onclick = async () => netMsg(await post('syncclock'));
+      // T251: cách chia công suất và nhiệt độ môi trường (áp cho trụ này).
+      const powerMsg = (j) => {
+        $('powerMsg').textContent = j.message;
+        $('powerMsg').classList.toggle('bad', !j.ok);
+      };
+      $('sharingSel').onchange = async () =>
+        powerMsg(await post('sharing', { value: $('sharingSel').value }));
+      $('ambBtn').onclick = async () =>
+        powerMsg(await post('ambient', { value: Number($('ambIn').value) }));
       $('bigBtn').onclick = () => document.documentElement.classList.toggle('big');
 
       // ── SSE

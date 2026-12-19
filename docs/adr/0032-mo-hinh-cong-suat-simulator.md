@@ -29,7 +29,7 @@ P = min( công suất trụ cấp cho súng                 → limitedBy "charg
          đường cong xe(SoC hiệu dụng) × f_SoH × f_T  → "vehicle"  (≤ maxDcKw; AC thêm ≤ maxAcKw) )
 ```
 
-Khi hai giới hạn bằng nhau, `limitedBy` lấy giới hạn đứng trước theo thứ tự trên. PR B dùng trường này để đối chiếu lý do giảm công suất hiển thị trên app.
+Khi hai giới hạn bằng nhau, `limitedBy` lấy giới hạn đứng trước theo thứ tự trên. Trụ hiện trường này trên HMI (mục "Nối vào trụ" bên dưới); app đối chiếu lý do giảm công suất qua Power.Offered và Temperature (BR-P76).
 
 ### Hệ số (đều là giả định của nhóm, không phải số đo)
 
@@ -57,7 +57,7 @@ Tổng công suất đã chia không bao giờ vượt công suất định mứ
 ### Dữ liệu
 
 - Mỗi xe có `sources` (trường, url, ghi chú). Trường nào không có nguồn thì phải nằm trong `assumed`; file JSON được kiểm lúc import. Simulator không gọi mạng lúc chạy.
-- Model trụ lạ thì không có giới hạn dòng (`gunMaxA = Infinity`). Trụ demo cũ `D1-120` dùng giới hạn của `RHDC120K-D1` (alias), vì migration 0034 đã gán nó vào model này.
+- Model trụ lạ thì không có giới hạn dòng (`gunMaxA = Infinity`) và dùng nhiệt độ mặc định 55 / 20 / 10 (xem mục "Nối vào trụ"). Trụ demo cũ `D1-120` dùng giới hạn của `RHDC120K-D1` (alias), vì migration 0034 đã gán nó vào model này.
 
 ### Đối chiếu với nguồn (SoH 100 %, 30 °C, trụ không giới hạn)
 
@@ -69,6 +69,45 @@ Tổng công suất đã chia không bao giờ vượt công suất định mứ
 | Atto 3 | 10–80 % | 34,4 phút | khoảng 35 phút |
 | Ioniq 5 | 10–80 % | 15,7 phút | 15,9 phút (hãng công bố 18 phút) |
 
+### Nối vào trụ (PR B)
+
+`station.mjs` dùng mô hình trong mỗi nhịp mô phỏng (250 ms). Cắm súng không chọn xe thì trụ giữ hành vi cũ: pin 75 kWh, `taper(soc)`, áp 350 + SoC × 0,7 V, không giới hạn dòng súng. Cắm súng kèm xe mẫu (`plug {vehicle, sohPct, soc, batteryTempC, targetSoc, onFull}`) thì công suất tính theo công thức ở trên.
+
+**Nhiệt độ trụ.** Trụ tự tính nhiệt độ theo môi trường và tải; người demo chỉ đặt nhiệt độ môi trường.
+
+```
+T_mới = T + (T_môi trường + fullLoadRiseC × tải/công suất định mức − T) × (1 − exp(−dt / (thermalTauMin × 60)))
+công suất trụ lúc này = công suất định mức × chargerDerate(T, derateStartC)
+chargerDerate: nội suy [mốc → 1] [mốc + 10 → 0,5] [mốc + 20 → 0,2], kẹp hai đầu (không về 0)
+```
+
+Dùng `exp` để ổn định khi chạy ×20 (bước 5 s mô phỏng). Nhiệt độ mới áp cho nhịp sau. Ở môi trường 30 °C, trụ chạy đầy tải chỉ lên 50 °C nên không giảm công suất; ở 45 °C, Ioniq 5 sạc 20–80 % trên trụ 120 kW làm trụ lên khoảng 60 °C và công suất trụ cho phép còn khoảng 91 kW.
+
+| Trường (`charger-profiles.json`) | Giá trị | Nguồn |
+|---|---|---|
+| `cooling` | `forced_air` | Manual D1 V1.1 mục 1.4; catalogue YJ-EU |
+| `derateStartC` | 55 | Dòng D1: manual mục 1.4 ("Derating above 55 °C"). Dòng YJ-EU: **giả định** (catalogue chỉ ghi nhiệt độ vận hành tới +55 °C) |
+| `fullLoadRiseC` | 20 | **Giả định**, cả 8 model |
+| `thermalTauMin` | 10 | **Giả định**, cả 8 model |
+| Độ dốc sau mốc (0,5 ở +10 °C, 0,2 ở +20 °C) | | **Giả định** |
+
+Tham khảo cho mốc giảm công suất: một nghiên cứu đo trụ DC làm mát bằng gió ở Qatar thấy công suất cấp giảm nhanh khi bộ chỉnh lưu gần 55 °C (https://elmi.hbku.edu.qa/en/publications/impact-of-extreme-climatic-conditions-on-fast-ev-charger-performa/); datasheet trụ Sungrow CDC 120/160 kW làm mát bằng gió ghi giảm công suất từ 50 °C. Các trụ thật khác nhau, nên mốc nằm ở cấu hình từng model, không đặt cứng trong code. Mỗi model có trường `assumed` liệt kê trường nào là giả định; file được kiểm lúc import.
+
+**`availableKw`.** `allocateOffered` trả thêm `availableKw`, là công suất sẵn có cho phiên đó (`equal_active`, `static`: bằng `offeredKw`; `first_come`: phần còn lại trước khi phiên đó lấy). Trụ truyền `availableKw` vào `chargePower`, không truyền `offeredKw`. Với `first_come`, `offeredKw` đúng bằng nhu cầu của phiên nên hai giới hạn bằng nhau, `limitedBy` ra `charger` thay vì nguyên nhân thật, và Power.Offered tụt theo đường cong pin khiến app hiểu nhầm là trụ chia công suất. `chargePower` trả thêm `powerOfferedKw` = min của 4 giới hạn phía trụ (không tính xe); đây là số trụ gửi trong Power.Offered.
+
+**SuspendedEV.** Xe từ chối nhận điện khi SoC ≥ SoC mục tiêu, hoặc khi `vehicleAcceptKw` bằng 0 (ví dụ pin 55 °C). Điều kiện xét bằng `vehicleAcceptKw`, không xét công suất thực: phiên tạm dừng không được chia công suất nên công suất thực luôn bằng 0 và phiên sẽ không bao giờ sạc lại.
+
+| Tình huống | Trụ làm |
+|---|---|
+| Đạt mục tiêu, `onFull = stop` | `StopTransaction` reason `Other`, `Finishing` tới khi rút súng (như pin đầy trước đây) |
+| Đạt mục tiêu với `onFull = suspend`, hoặc pin ngoài nhiệt độ cho phép | `SuspendedEV` một lần; phiên vẫn mở, 0 kW, Power.Offered và Current.Offered = 0, MeterValues vẫn gửi đều |
+| Hết lý do từ chối (kéo SoC xuống, pin về nhiệt độ thường) | `Charging`, sạc tiếp |
+| Công suất 0 do Smart Charging hoặc hết phần chia | Giữ `Charging` (như T150) |
+
+Chỉ chuyển trạng thái khi súng đang `Charging` hoặc `SuspendedEV`, vì `startTx` gán phiên trước khi gửi `Charging`. Sau BootNotification, súng đang tạm dừng báo `SuspendedEV`. CSMS đã nhận sẵn: `SuspendedEV` đưa phiên sang `paused` và ghi `session_pauses`, `Charging` đưa về `active`.
+
+**MeterValues.** Giữ 5 mẫu cũ (tên, đơn vị, thứ tự), thêm vào cuối Power.Offered (W), Current.Offered (A) và Temperature (`Celsius`, `location: "Body"`). Temperature là **nhiệt độ trụ**, không phải nhiệt độ pin: bảng `meter_values` không lưu `location` và khử trùng theo (phiên, giờ trụ, measurand, phase, unit), nên mỗi MeterValues chỉ có một mẫu Temperature. Nhiệt độ pin chỉ hiện trên HMI. Config key `MeterValuesSampledData` (ghi được) chọn tập con của 8 measurand.
+
 ## Hệ quả
 
 **Được:**
@@ -76,7 +115,8 @@ Tổng công suất đã chia không bao giờ vượt công suất định mứ
 - Thời gian sạc thay đổi theo mẫu xe, độ chai pin, nhiệt độ pin và model trụ. Có thể trình bày trước hội đồng kèm nguồn của từng số.
 - Giới hạn dòng súng có hiệu lực: VF 8 Plus (403 V) trên súng 200 A ở SoC 50 % chỉ nhận 80,6 kW, trên súng 250 A nhận 96 kW (lúc này xe là giới hạn).
 - Khi trụ là nút thắt, pin chai đầy nhanh hơn và nhận ít kWh hơn, vì dung lượng nhỏ hơn: VF 8 Plus với trụ cấp 30 kW, sạc 20–60 % mất 70,2 phút ở SoH 100 % và 49,1 phút ở SoH 70 %. Đây là kết quả đúng của mô hình và có test giữ lại.
-- Chỉ dùng hàm thuần nên test chạy nhanh, không cần CSMS (`power-model.test.mjs` nằm trong CI).
+- Chỉ dùng hàm thuần nên test chạy nhanh, không cần CSMS (`power-model.test.mjs` nằm trong CI). Phần nối vào trụ có `station-power.test.mjs` (CSMS giả), cũng nằm trong CI.
+- App giải thích được vì sao sạc chậm (BR-P76): pin gần đầy, trụ chia công suất, hoặc trụ nóng.
 
 **Mất / giới hạn:**
 
@@ -86,6 +126,10 @@ Tổng công suất đã chia không bao giờ vượt công suất định mứ
 - Đường cong của VF 3, VF 5 Plus và Atto 3 được chỉnh cho khớp thời gian công bố, không phải số đo. Đường cong VF 8 Plus và Ioniq 5 lấy từ evkx.net: trang Ioniq 5 tự ghi là ước lượng, trang VF 8 không nói rõ là đo hay ước lượng.
 - Có số lệch với seed DB và manual mà PR này chưa xử lý. VF 3 DC: seed ghi 30 kW, mô hình dùng 24 kW. VF 8 Plus DC: seed ghi 150 kW, mô hình dùng 110 kW. Dòng súng: mỗi model trụ ghi nguồn (dòng D1: manual D1 V1.1 mục 1.4; dòng YJ-EU: catalogue Ruihua 2026 trang 15 của file PDF). RHDC120K-D1 theo DB là 200 A nhưng manual mục 1.4 ghi tối đa 250 A; mô hình giữ 200 A theo DB, T251-C sẽ sửa cả DB lẫn simulator.
 - Phải giữ `charger-profiles.json` khớp tay với `charge_point_models`. PR C chuyển đường cong xe sang CSMS.
+- Trụ chưa gửi `SuspendedEVSE`: công suất 0 do Smart Charging hay do hết phần chia vẫn báo `Charging`.
+- Phiên đang `SuspendedEV` không được chia công suất; khi xe nhận lại, phiên vào lại phép chia ở nhịp sau.
+- Nhiệt độ pin do người demo đặt và không tự thay đổi khi sạc.
+- Mức tản nhiệt (`fullLoadRiseC`, `thermalTauMin`) của 8 model đang giống nhau vì chưa có số đo để nói dòng nào tản nhiệt tốt hơn.
 
 ## Các phương án đã cân nhắc và loại bỏ
 

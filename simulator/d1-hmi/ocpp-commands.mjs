@@ -169,6 +169,16 @@ export function registerHandlers(c, s) {
       return { status: 'Rejected' };
     if (v.bool && !['true', 'false'].includes(String(params.value).trim().toLowerCase()))
       return { status: 'Rejected' };
+    if (v.csl) {
+      // T251: danh sách phân tách bằng dấu phẩy; rỗng hoặc có phần tử ngoài v.csl → Rejected.
+      const list = String(params.value)
+        .split(',')
+        .map((x) => x.trim());
+      if (list.some((x) => !v.csl.includes(x))) return { status: 'Rejected' };
+      v.value = list.join(',');
+      changed();
+      return { status: 'Accepted' };
+    }
     v.value = params.value;
     if (params.key === 'HeartbeatInterval') scheduleHeartbeat();
     changed();
