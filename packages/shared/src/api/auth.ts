@@ -20,7 +20,9 @@ export interface DashboardUser {
   operator_id?: string;
   operator_name?: string;
   staff_role?: StaffRole;
-  /** T209 (BR-P58): the account's one site; null = not assigned (every other route is 403). */
+  /** Region membership is returned by GET /me for Operator accounts. */
+  region_ids?: string[];
+  /** Selected or default authorized site. */
   site_id?: string | null;
   site_code?: string | null;
   site_name?: string | null;

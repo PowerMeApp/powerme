@@ -8,6 +8,7 @@ import type { SiteStatus } from './siteStatus.js';
 /** One site in GET /api/admin/v1/sites (decommissioned charge points not counted). */
 export interface AdminSite {
   site_id: string;
+  region_id?: string;
   site_code: string;
   site_name: string;
   operator_id: string;
@@ -17,7 +18,7 @@ export interface AdminSite {
   longitude: number | null;
   /** T224: Hoạt động / Tạm ngừng. */
   status: SiteStatus;
-  /** T224: the site has its Operator account (BR-P58). */
+  /** At least one Operator in the site organization has its region assigned. */
   has_operator: boolean;
   charge_points: number;
   in_service: number;

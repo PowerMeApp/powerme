@@ -158,7 +158,13 @@ export async function runOnboardingRoute(
       if (body && Object.keys(body).length) throw new AuthError(400, 'invalid_input');
       return {
         status: 200,
-        body: onboardBody(await service.reissueCredential(actor, Number(route.chargePointId))),
+        body: onboardBody(
+          await service.reissueCredential(
+            actor,
+            Number(route.chargePointId),
+            principal.siteId ?? undefined,
+          ),
+        ),
       };
     }
     if (route.kind === 'disable' || route.kind === 'enable' || route.kind === 'decommission') {
@@ -179,6 +185,7 @@ export async function runOnboardingRoute(
         route.kind === 'disable' ? 'DISABLE' : route.kind === 'enable' ? 'ENABLE' : 'DECOMMISSION',
         reason,
         route.role === 'admin' ? 'admin' : 'operator_staff',
+        principal.siteId ?? undefined,
       );
       let warnings: string[] = [];
       if (r.lifecycle === 'decommissioned') {
@@ -212,7 +219,11 @@ export async function runOnboardingRoute(
       return { status: 201, body: row[0] };
     }
     if (Object.keys(body ?? {}).length) throw new AuthError(400, 'invalid_input');
-    const r = await service.activate(actor, Number(route.chargePointId));
+    const r = await service.activate(
+      actor,
+      Number(route.chargePointId),
+      principal.siteId ?? undefined,
+    );
     // QA-16: trụ đã ghi DB (transaction xong) → simulator hiện trụ "Chờ kích hoạt". Không gửi mật
     // khẩu; simulator lỗi / không có thì onboard vẫn 201 bình thường (announce không ném lỗi).
     const simulator = simulatorHmiUrl();

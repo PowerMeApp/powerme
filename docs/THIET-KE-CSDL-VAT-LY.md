@@ -634,3 +634,7 @@ DB chỉ giữ cận dưới: connectors.connector_no >=1; status events và rem
 connector_count >=1 và jsonb_array_length(connectors)=connector_count. API dùng một
 MAX_CONNECTORS_PER_CP=8 trong backend; SQL không đặt trần 8. OCPP log giữ frame thô,
 không có cột connector_no riêng. Mã 0 chỉ dùng ngữ nghĩa toàn trụ khi giao thức cho phép.
+
+### T245 · Phạm vi khu vực (0054)
+
+`sites.region_id` bắt buộc và lập chỉ mục. `regions` giữ mã duy nhất, tên và thời điểm lưu trữ. `operator_region_assignments` dùng khóa ghép `(operator_user_id, region_id)` và lưu người gán. `region_assignment_events` chỉ ghi thêm, lưu hành động gán/bỏ gán, người thực hiện và thời điểm. Cột `operator_staff.site_id` dùng làm trạm ưu tiên để tương thích dashboard hiện tại.

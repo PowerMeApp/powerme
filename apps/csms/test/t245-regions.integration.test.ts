@@ -1,0 +1,182 @@
+import { createDb, type Db } from '../src/db/db.module.js';
+import { startAdminConsole } from './helpers/admin-console.js';
+import { resetAndMigrate } from './helpers/apply-migrations.js';
+
+const databaseUrl = process.env['DATABASE_URL'];
+const describeDb = databaseUrl ? describe : describe.skip;
+
+describeDb('T245: khu vực và phạm vi Operator qua HTTP', () => {
+  let db: Db;
+  let consoleApi: Awaited<ReturnType<typeof startAdminConsole>>;
+  let siteA: string;
+  let siteB: string;
+  let regionA: string;
+  let regionB: string;
+  const call = (method: string, path: string, body?: unknown) =>
+    consoleApi.call(method, '/admin/v1' + path, consoleApi.adminToken, body);
+  const operator = (path: string, site?: string) =>
+    consoleApi.call(
+      'GET',
+      '/operator/v1' + path,
+      consoleApi.staffToken,
+      undefined,
+      site ? { 'X-Site-Id': site } : {},
+    );
+  const change = (region: string, action: 'assign' | 'unassign') =>
+    call('POST', '/regions/' + region + '/operators', {
+      operator_user_id: consoleApi.staffId,
+      action,
+    });
+  const visibleSites = async () => {
+    const result = await operator('/sites');
+    expect(result.status).toBe(200);
+    return result.body.items.map((item: { id: string }) => item.id);
+  };
+
+  beforeAll(async () => {
+    db = createDb(databaseUrl!);
+    await resetAndMigrate(db.$client);
+    consoleApi = await startAdminConsole(db, 't245');
+    const {
+      rows: [initial],
+    } = await db.$client.query(
+      'SELECT id::text, region_id::text, operator_id::text FROM sites WHERE site_code=$1',
+      ['t245-1'],
+    );
+    siteA = initial.id;
+    regionA = initial.region_id;
+    const {
+      rows: [added],
+    } = await db.$client.query(
+      "INSERT INTO sites(site_code, site_name,operator_id) VALUES('T245-B','B',$1) RETURNING id::text, region_id::text",
+      [initial.operator_id],
+    );
+    siteB = added.id;
+    regionB = added.region_id;
+  });
+  afterAll(async () => {
+    await consoleApi?.stop();
+    await db?.$client.end();
+  });
+
+  it('giữ phạm vi site cũ, từ chối site ngoài khu vực và mở quyền bằng assignment', async () => {
+    expect(await visibleSites()).toEqual([siteA]);
+    expect(await operator('/sites/' + siteB + '/status-events')).toMatchObject({ status: 404 });
+    expect(await operator('/summary', siteB)).toMatchObject({ status: 404 });
+    expect(await change(regionB, 'assign')).toMatchObject({ status: 200, body: { changed: true } });
+    expect(await change(regionB, 'assign')).toMatchObject({
+      status: 200,
+      body: { changed: false },
+    });
+    expect(await visibleSites()).toEqual(expect.arrayContaining([siteA, siteB]));
+    expect(await operator('/summary', siteB)).toMatchObject({ status: 200 });
+    expect(await operator('/sites/' + siteB + '/status-events')).toMatchObject({ status: 200 });
+    expect(await change(regionB, 'unassign')).toMatchObject({
+      status: 200,
+      body: { changed: true },
+    });
+    expect(await operator('/summary', siteB)).toMatchObject({ status: 404 });
+    const { rows } = await db.$client.query(
+      'SELECT actor_id::text, action FROM region_assignment_events WHERE region_id=$1 ORDER BY id',
+      [regionB],
+    );
+    expect(rows).toEqual([
+      { actor_id: consoleApi.adminId, action: 'assign' },
+      { actor_id: consoleApi.adminId, action: 'unassign' },
+    ]);
+    await expect(
+      db.$client.query('DELETE FROM region_assignment_events WHERE region_id=$1', [regionB]),
+    ).rejects.toThrow();
+  });
+
+  it('Admin tạo, đổi tên, chuyển site và chỉ lưu trữ khu vực rỗng', async () => {
+    const denied = await consoleApi.call('GET', '/admin/v1/regions', consoleApi.staffToken);
+    expect(denied.status).toBe(403);
+    const created = await call('POST', '/regions', { code: 'T245-NEW', name: 'Khu vực mới' });
+    expect(created.status).toBe(201);
+    const id = created.body.id;
+    expect(await call('PATCH', '/regions/' + id, { name: 'Tên mới' })).toMatchObject({
+      status: 200,
+      body: { name: 'Tên mới' },
+    });
+    expect(await call('PUT', '/sites/' + siteB + '/region', { region_id: id })).toMatchObject({
+      status: 200,
+      body: { region_id: id },
+    });
+    expect(await call('DELETE', '/regions/' + id)).toMatchObject({
+      status: 409,
+      body: { error: 'region_has_sites' },
+    });
+    expect(await call('PUT', '/sites/' + siteB + '/region', { region_id: regionB })).toMatchObject({
+      status: 200,
+    });
+    expect(await call('DELETE', '/regions/' + id)).toMatchObject({
+      status: 200,
+      body: { archived_at: expect.any(String) },
+    });
+    expect(await change(id, 'assign')).toMatchObject({
+      status: 409,
+      body: { error: 'region_archived' },
+    });
+    expect(await call('GET', '/regions')).toMatchObject({
+      status: 200,
+      body: { items: expect.arrayContaining([expect.objectContaining({ id, site_count: 0 })]) },
+    });
+  });
+
+  it('cho nhiều tài khoản cùng khu vực nhưng không lộ site của đơn vị khác', async () => {
+    const {
+      rows: [staff],
+    } = await db.$client.query(
+      `WITH u AS (
+         INSERT INTO users(email,full_name,role)
+         VALUES('other@t245.test','Operator thứ hai','operator_staff') RETURNING id
+       )
+       INSERT INTO operator_staff(user_id,operator_id,staff_role)
+       SELECT u.id,s.operator_id,'manager' FROM u CROSS JOIN sites s WHERE s.id=$1
+       RETURNING user_id::text`,
+      [siteA],
+    );
+    expect(
+      await call('POST', '/regions/' + regionA + '/operators', {
+        operator_user_id: staff.user_id,
+        action: 'assign',
+      }),
+    ).toMatchObject({ status: 200, body: { changed: true } });
+    const {
+      rows: [foreign],
+    } = await db.$client.query(
+      `WITH o AS (
+         INSERT INTO operators(tax_code,legal_name) VALUES('0400000245','Đơn vị khác') RETURNING id
+       )
+       INSERT INTO sites(site_code,site_name,operator_id,region_id)
+       SELECT 'T245-FOREIGN','Trạm đơn vị khác',id,$1 FROM o RETURNING id::text`,
+      [regionA],
+    );
+    expect(await visibleSites()).not.toContain(foreign.id);
+    expect(await operator('/summary', foreign.id)).toMatchObject({ status: 404 });
+    const listed = await call('GET', '/regions');
+    expect(
+      listed.body.items.find((r: { id: string }) => r.id === regionA).operator_user_ids,
+    ).toEqual(expect.arrayContaining([consoleApi.staffId, staff.user_id]));
+  });
+
+  it('bỏ gán khu vực cuối cùng thu hồi ngay quyền của token cũ', async () => {
+    expect(await change(regionA, 'unassign')).toMatchObject({
+      status: 200,
+      body: { changed: true },
+    });
+    expect(await operator('/sites')).toMatchObject({
+      status: 403,
+      body: { error: 'no_region_assigned' },
+    });
+    expect(await operator('/summary')).toMatchObject({
+      status: 403,
+      body: { error: 'no_region_assigned' },
+    });
+    expect(await operator('/me')).toMatchObject({
+      status: 200,
+      body: { site_id: null, region_ids: [] },
+    });
+  });
+});

@@ -7,6 +7,7 @@ import type { SiteStatus } from './siteStatus.js';
 
 /** One Charging Station of the caller's Operator (OpenAPI `Site`). */
 export interface Site {
+  region_id?: string;
   id: string;
   site_code: string;
   site_name: string;
