@@ -649,6 +649,6 @@ không giả định thì bắt buộc `source_url` (https, ≤ 500). `source_no
 mẫu (`specs_updated_by IS NULL`), vì trigger lịch sử ghi actor là `specs_updated_by`. Mẫu không có trong
 JSON không có đường cong.
 
-### T245 · Phạm vi khu vực (0054)
+### T245 · Phạm vi khu vực (0055)
 
 `sites.region_id` bắt buộc và lập chỉ mục. `regions` giữ mã duy nhất, tên và thời điểm lưu trữ. `operator_region_assignments` dùng khóa ghép `(operator_user_id, region_id)` và lưu người gán. `region_assignment_events` chỉ ghi thêm, lưu hành động gán/bỏ gán, người thực hiện và thời điểm. Cột `operator_staff.site_id` dùng làm trạm ưu tiên để tương thích dashboard hiện tại.
