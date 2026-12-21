@@ -12,6 +12,7 @@ import {
   index,
   integer,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -24,7 +25,7 @@ import {
   userRoleEnum,
   userStatusEventEnum,
 } from './enums.js';
-import { operators, sites } from './stations.js';
+import { operators, regions, sites } from './stations.js';
 
 export const users = pgTable(
   'users',
@@ -82,12 +83,53 @@ export const operatorStaff = pgTable(
       .notNull()
       .references(() => operators.id),
     staffRole: staffRoleEnum('staff_role').notNull(),
-    /** T209 (0041, BR-P58): the one site this Operator account works on; NULL = not assigned yet. */
+    /** Preferred site for legacy clients. Authorization comes from region assignments. */
     siteId: bigint('site_id', { mode: 'number' }).references(() => sites.id),
   },
   (t) => [
     index('operator_staff_operator_id_idx').on(t.operatorId),
-    unique('operator_staff_site_id_key').on(t.siteId),
+    index('operator_staff_site_id_idx').on(t.siteId),
+  ],
+);
+
+export const operatorRegionAssignments = pgTable(
+  'operator_region_assignments',
+  {
+    operatorUserId: bigint('operator_user_id', { mode: 'number' })
+      .notNull()
+      .references(() => operatorStaff.userId, { onDelete: 'cascade' }),
+    regionId: bigint('region_id', { mode: 'number' })
+      .notNull()
+      .references(() => regions.id),
+    assignedBy: bigint('assigned_by', { mode: 'number' }).references(() => users.id),
+    assignedAt: timestamp('assigned_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.operatorUserId, t.regionId] }),
+    index('operator_region_assignments_region_id_idx').on(t.regionId),
+    index('operator_region_assignments_assigned_by_idx').on(t.assignedBy),
+  ],
+);
+
+export const regionAssignmentEvents = pgTable(
+  'region_assignment_events',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    operatorUserId: bigint('operator_user_id', { mode: 'number' })
+      .notNull()
+      .references(() => users.id),
+    regionId: bigint('region_id', { mode: 'number' })
+      .notNull()
+      .references(() => regions.id),
+    actorId: bigint('actor_id', { mode: 'number' }).references(() => users.id),
+    action: text('action', { enum: ['assign', 'unassign'] }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check('region_assignment_events_action_check', sql`${t.action} IN ('assign', 'unassign')`),
+    index('region_assignment_events_operator_user_id_idx').on(t.operatorUserId),
+    index('region_assignment_events_region_id_idx').on(t.regionId),
+    index('region_assignment_events_actor_id_idx').on(t.actorId),
   ],
 );
 

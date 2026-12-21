@@ -1,3 +1,4 @@
+import { operatorRegionScope } from '../users/region-scope.js';
 import { MAX_CONNECTORS_PER_CP, isConnectorNo } from './connector-policy.js';
 /**
  * ChargePointOnboardingService — WF-05 "Onboard a charge point and bring it into service", back-end half.
@@ -346,8 +347,12 @@ export class ChargePointOnboardingService {
     return { chargePointId: row.id, serialNumber, lifecycle: row.lifecycle };
   }
 
-  async activate(staffUserId: number, chargePointId: number): Promise<OnboardResult> {
-    const { operatorId, siteId } = await this.staffScope(staffUserId);
+  async activate(
+    staffUserId: number,
+    chargePointId: number,
+    selectedSite?: string,
+  ): Promise<OnboardResult> {
+    const { operatorId, siteId } = await this.staffScope(staffUserId, selectedSite);
     const [cp] = await this.db
       .select({ serial: chargePoints.serialNumber, siteId: sites.id })
       .from(chargePoints)
@@ -365,6 +370,7 @@ export class ChargePointOnboardingService {
       staffUserId,
       { serialNumber: cp.serial, siteId: cp.siteId, connectors: [] },
       chargePointId,
+      selectedSite,
     );
   }
 
@@ -373,8 +379,9 @@ export class ChargePointOnboardingService {
     staffUserId: number,
     input: OnboardInput,
     assignedId?: number,
+    selectedSite?: string,
   ): Promise<OnboardResult> {
-    const { operatorId, siteId: ownSite } = await this.staffScope(staffUserId);
+    const { operatorId, siteId: ownSite } = await this.staffScope(staffUserId, selectedSite);
     const serialNumber = input.serialNumber?.trim() ?? '';
     // QA-17: danh sách rỗng chỉ hợp lệ với trụ đăng ký theo model (kiểm trong transaction).
     if (!Array.isArray(input.connectors)) this.validateConnectors(input.connectors);
@@ -507,8 +514,12 @@ export class ChargePointOnboardingService {
    * shown at onboarding was lost, or the demo needs to start it again). Only the caller's own
    * Operator, only `awaiting_connection`: a charge point in service keeps its credential.
    */
-  async reissueCredential(staffUserId: number, chargePointId: number): Promise<OnboardResult> {
-    const { operatorId, siteId } = await this.staffScope(staffUserId);
+  async reissueCredential(
+    staffUserId: number,
+    chargePointId: number,
+    selectedSite?: string,
+  ): Promise<OnboardResult> {
+    const { operatorId, siteId } = await this.staffScope(staffUserId, selectedSite);
     const password = generateChargePointPassword();
     const passwordHash = await hashChargePointPassword(password);
     const cp = await this.db.transaction(async (tx) => {
@@ -572,13 +583,15 @@ export class ChargePointOnboardingService {
     event: 'DISABLE' | 'ENABLE' | 'DECOMMISSION',
     reason: string,
     role: 'admin' | 'operator_staff',
+    selectedSite?: string,
   ): Promise<LifecycleResult & { serialNumber: string }> {
     const trimmed = reason.trim();
     if (!trimmed || trimmed.length > 500)
       throw new OnboardingError('invalid_input', 'reason must be 1–500 characters');
     if (event === 'DECOMMISSION' && role !== 'admin')
       throw new OnboardingError('forbidden_role', 'Only an admin can retire a charge point');
-    const scope = role === 'operator_staff' ? await this.staffScope(actorUserId) : null;
+    const scope =
+      role === 'operator_staff' ? await this.staffScope(actorUserId, selectedSite) : null;
     if (!scope) await this.requireRole(actorUserId, 'admin');
     const result = await this.db.transaction(async (tx) => {
       await tx.execute(
@@ -943,6 +956,7 @@ export class ChargePointOnboardingService {
   /** The staff's Operator and (T209, BR-P58) assigned site; null site = not assigned yet. */
   private async staffScope(
     staffUserId: number,
+    selectedSite?: string,
   ): Promise<{ operatorId: number; siteId: number | null }> {
     const [row] = await this.db
       .select({ operatorId: operatorStaff.operatorId, siteId: operatorStaff.siteId })
@@ -955,6 +969,16 @@ export class ChargePointOnboardingService {
         'forbidden_role',
         `user ${staffUserId} is not active operator staff`,
       );
+    }
+    if (selectedSite !== undefined) {
+      await operatorRegionScope(
+        this.db,
+        String(staffUserId),
+        String(row.operatorId),
+        null,
+        selectedSite,
+      );
+      return { operatorId: row.operatorId, siteId: Number(selectedSite) };
     }
     return row;
   }

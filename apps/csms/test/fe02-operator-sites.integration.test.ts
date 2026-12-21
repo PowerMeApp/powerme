@@ -123,6 +123,7 @@ describeDb('FE-02 GET /api/operator/v1/sites (station picker of screen 19)', () 
       items: [
         {
           id: expect.any(String),
+          region_id: expect.any(String),
           site_code: 'HCM-B',
           site_name: 'Tram B',
           address: '12 Le Loi',
