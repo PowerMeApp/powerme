@@ -125,6 +125,45 @@ Chỉ chuyển trạng thái khi súng đang `Charging` hoặc `SuspendedEV`, v�
 - Seed chạy lại không nhân đôi, điểm đổi thì cập nhật, điểm bỏ khỏi JSON thì xoá (chỉ của các xe trong file), không đổi thì không đụng `updated_at`. `voltage_class` chỉ đặt khi Admin chưa sửa mẫu (`specs_updated_by IS NULL`): trigger lịch sử ghi actor là `specs_updated_by`, nên seed sửa mẫu Admin đã sửa sẽ bị ghi là Admin đổi. Xe chỉ có trong DB (VF e34, Leaf, MiniEV) không có đường cong, `voltage_class` NULL.
 - Staging chỉ có 3 xe mới và đường cong sau khi chạy seed.
 
+### Cây kịch bản (PR D)
+
+- **6 điểm rẽ** (`simulator/d1-hmi/scenarios/tree.json`):
+  1. Loại trụ: RHDC60K-D1, RHDC120K-YJ-EU (súng 200 A), RHDC120K-D1 (250 A), RHDC160K-D1, AC `ac22:22`.
+  2. Xe: 8 mẫu, đọc từ `vehicle-profiles.json`.
+  3. Pin: mới, SoH 85, SoH 70, lạnh 5 °C, nóng 47 °C.
+  4. SoC đầu → mục tiêu: 10→80, 20→100, 50→80, 80→100.
+  5. Sự kiện: không có, súng 2 cắm giữa phiên, profile, trụ nóng 45 °C, [tiền] mất mạng 60 s rồi nối lại, [tiền] mất mạng qua lúc kết thúc.
+  6. Kết thúc: đầy → Stop, [tiền] SuspendedEV rồi rút súng sau 75 phút, Local, dừng từ app, [tiền] rút súng, [tiền] lỗi súng, [tiền] hết ngân sách.
+- **Ràng buộc** (generator ghi số tổ hợp bị loại kèm lý do):
+  - xe phải cắm được súng (`compatible()`);
+  - súng 2 cần trụ 2 súng;
+  - mất mạng qua lúc kết thúc không ghép với dừng từ app hay hết ngân sách, vì CSMS không gửi được lệnh tới trụ offline;
+  - mất mạng rồi nối lại + đầy → Stop cần phiên ≥ 35 phút mô phỏng.
+- **Giảm tổ hợp**: pairwise tham lam (AETG), PRNG mulberry32 seed 251, 50 ứng viên mỗi vòng (lên 200 nếu vượt 60 ca, vẫn tất định). Mọi cặp mức hợp lệ xuất hiện ít nhất một lần. Cận dưới là 8 xe × 7 kết thúc = 56; kết quả 58 ca, phủ 501/501 cặp. ID `KB-01…` theo thứ tự sinh.
+- **"Giữ mọi nhánh rủi ro tiền"** nghĩa là gieo trước, rồi mới chạy pairwise:
+  - mọi tổ hợp (sự kiện [tiền] × kết thúc [tiền]) hợp lệ: 2 × 4 − 1 = 7;
+  - "không có sự kiện" × từng kết thúc [tiền]: 4.
+
+  Ba điểm rẽ còn lại của các ca gieo được chọn sao cho tăng nhiều cặp mới nhất. Ngoài ra gieo 2 ca trụ nóng tải cao (ioniq5 trên RHDC120K-D1, vf8 trên RHDC60K-D1), vì trụ chỉ giảm công suất từ 55 °C, mà ở môi trường 45 °C chỉ tải ≥ ~50 % công suất trụ mới tới mức đó. Kỳ vọng "giảm công suất" và mã `station_limiting_power` chỉ ghi cho ca dự đoán tới 55 °C.
+- **Bước chạy** `{ at, action, args }`: `action` là hành động có thật của `station.act`, hoặc `csms.remoteStop` / `csms.setChargingProfile` / `csms.budgetStop`. `at` là:
+  - `start`;
+  - `{ soc }`: chỉ dùng cho trụ DC, vì trụ AC không gửi SoC nên đổi sang phút theo vết sạc dự kiến;
+  - `{ simMin }` tính từ đầu phiên;
+  - `{ status, simMin }` tính từ lúc vào trạng thái;
+  - kèm `net: 'online' | 'offline'`.
+
+  Mỗi bước có thời hạn; hết hạn thì ca không đạt, runner không treo. TxProfile gửi ở SoC đầu + 1, vì cần transactionId. Hết ngân sách ở phía trụ là RemoteStopTransaction (ADR-0020), nên trụ báo reason Remote như dừng từ app.
+- **Mất mạng**: `drop` tính bằng giây thật, trụ thử nối lại mỗi 30 s thật (EXP-01). Catalog ghi giây thật kèm khoảng phút mô phỏng ở ×20. Runner offline chạy ×speed nên co thời gian mạng theo hệ số 20/speed, để khoảng offline tính theo đồng hồ mô phỏng giống HMI. Phát lại giữ `REPLAY_LOSS` 0,25 của trụ: bỏ đúng ⌊n×0,25⌋ MeterValues, tất định. Kỳ vọng tiền vì thế dựa vào meterStop − meterStart, không cộng MeterValues.
+- **Hai chế độ chạy** (`run.mjs`):
+  - Offline (CI): trụ + CSMS giả cùng tiến trình, kiểm tự động kỳ vọng phía trụ. Tốc độ mặc định ×480: mức cao nhất mà thời gian sạc còn lệch ≤ 3 % so với `simulateCharge`, đo khi chạy song song 6 ca trên 2 lõi (×240 lệch 1,04 %, ×480 lệch 2,33 %).
+  - `--hmi`: gọi HMI ×20 qua HTTP, in bảng minh chứng cho T263.
+
+  CI chạy toàn bộ catalog ở ×240 (lệch ~1 %, khoảng 3,6 phút), không ở ×480: biên 0,7 % so với mức 3 % dễ đỏ ngẫu nhiên trên runner GitHub. Ở máy mặc định vẫn ×480 (~2 phút). `--quick` (7 ca, đủ mỗi mức điểm 5 và 6) để chạy nhanh ở máy.
+- **Giới hạn**:
+  - Chế độ `--hmi` cần người thao tác bước CSMS (dừng trên app; tài xế số dư thấp cho ca hết ngân sách — seed không có sẵn). CSMS chưa có lệnh gửi SetChargingProfile, nên kỳ vọng profile trên staging ghi "cần kiểm ở T263".
+  - Phí chiếm chỗ (80.000 đ cho 75 phút, dòng `idle_fee`) chưa áp dụng, chờ T253.
+  - Kỳ vọng phía CSMS là chữ dẫn file:dòng, T263 kiểm trên staging; runner không đọc DB.
+
 ## Hệ quả
 
 **Được:**
