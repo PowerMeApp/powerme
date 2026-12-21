@@ -223,17 +223,15 @@ describe('Cảnh báo sự cố (màn 21)', () => {
       },
     });
     const { user } = open();
-    await user.selectOptions(
-      await screen.findByRole('combobox', { name: 'Trụ sạc' }),
-      await screen.findByRole('option', { name: 'PM-D1-HCM-0003' }),
-    );
+    await user.click(await screen.findByRole('combobox', { name: 'Trụ sạc' }));
+    await user.click(await screen.findByRole('option', { name: /PM-D1-HCM-0003/ }));
     await waitFor(() =>
       expect(
         seen.some((r) => r.search === '?status=open&page=1&page_size=10&charge_point_id=3'),
       ).toBe(true),
     );
     expect(seen.find((r) => r.path === '/api/operator/v1/charge-points')!.search).toBe(
-      '?page=1&page_size=100',
+      '?page=1&page_size=20',
     );
   });
 

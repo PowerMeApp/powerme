@@ -1992,3 +1992,13 @@ tab Sự cố của trụ và của trạm). Operator: chỉ trạm của mình 
 mọi Operator, chỉ xem (`allowed_actions: []`), thấy `driver_id` của báo cáo. Trường mới so với dòng danh
 sách: `source`, `site_id`, `connector_id`, `session`, `acknowledged_by`, `status_event`, `reports`,
 `resets`, `timeline` (lược đồ `FaultDetail`). Không đổi route cũ, không có migration.
+
+## Dữ liệu bị cắt trên dashboard — `energy-series`, `settled` (API 0.33.0)
+
+- `GET /{operator|admin}/v1/sessions/{id}/energy-series`: điện năng (kWh) và công suất (kW) của **trọn
+  phiên** cho biểu đồ, tối đa 500 điểm cách đều mỗi đường, kèm tổng số mẫu thật. Trước đây biểu đồ dùng
+  `meter_values` trong chi tiết phiên (100 mẫu mới nhất, chung mọi measurand) nên phiên dài mất phần đầu.
+  Operator chỉ đọc phiên của trạm mình; ngoài phạm vi → 404. `meter_values` trong chi tiết giữ nguyên.
+- `GET /admin/v1/sessions?settled=true`: chỉ phiên đã trừ tiền, lọc trước khi phân trang (màn Giả lập giá).
+
+Không đổi route cũ, không có migration.

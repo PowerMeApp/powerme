@@ -830,11 +830,11 @@ describe('T226 liên kết và sổ đăng ký', () => {
     });
     const { user } = renderApp('/admin/charge-points', session(ADMIN));
     await screen.findByRole('row', { name: 'Trụ SIM-0001' });
-    await screen.findByRole('option', { name: 'HCM-Q1 · Trạm Quận 1' });
-    await user.selectOptions(screen.getByLabelText('Trạm'), '7');
+    await user.click(screen.getByRole('combobox', { name: 'Trạm' }));
+    await user.click(await screen.findByRole('option', { name: /HCM-Q1 · Trạm Quận 1/ }));
     await waitFor(() => expect(seen.some((r) => r.search.includes('site_id=7'))).toBe(true));
     await user.click(screen.getByRole('button', { name: 'Xóa lọc' }));
-    expect(screen.getByLabelText('Trạm')).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: 'Trạm' })).toHaveValue('');
   });
 });
 

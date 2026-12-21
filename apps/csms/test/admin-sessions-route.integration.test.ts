@@ -360,6 +360,44 @@ describeDb('T151 route Admin sửa số tiền phiên', () => {
     expect(next.body.items).toHaveLength(5);
   });
 
+  it('GET /sessions/{id}/energy-series: trọn phiên dù mẫu khác lấp đầy 100 dòng nhúng', async () => {
+    const a = await billedSession('bieu-do@t151.test', 10_000);
+    await q(
+      `INSERT INTO meter_values(session_id,cp_timestamp,received_at,measurand,value,unit)
+       SELECT $1,now()+n*interval '10 seconds',now(),m,n,NULL
+       FROM generate_series(1,700) n, unnest(ARRAY['SoC','Voltage','Energy.Active.Import.Register']) m`,
+      [a.session],
+    );
+    const r = await admin('GET', detailPath(a.session) + '/energy-series');
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ energy_total: 700, power_total: 0, power: [] });
+    expect(r.body.energy).toHaveLength(500);
+    expect((await admin('GET', detailPath(999999) + '/energy-series')).status).toBe(404);
+  });
+
+  it('GET /sessions?settled=true: chỉ phiên đã trừ tiền, lọc trước khi phân trang', async () => {
+    const a = await billedSession('da-quyet-toan@t151.test', 12_000);
+    const all = await admin('GET', `${LIST}?page_size=50`);
+    const settled = await admin('GET', `${LIST}?settled=true&page_size=50`);
+    expect(settled.status).toBe(200);
+    expect(settled.body.items.some((x: any) => x.id === String(a.session))).toBe(true);
+    expect(settled.body.items.every((x: any) => x.debit_vnd !== null)).toBe(true);
+    expect(settled.body.total).toBeLessThanOrEqual(all.body.total);
+    // Một phiên chưa trừ tiền mới hơn không chiếm chỗ của trang.
+    await q(
+      `INSERT INTO sessions(transaction_no,charge_point_id,connector_id,connector_no,id_tag,origin,payment_mode,status,meter_start_wh,cp_started_at,received_started_at)
+       SELECT 990001,charge_point_id,connector_id,connector_no,'MOI','rfid','unattributed','closed',0,now(),now()+interval '1 day'
+       FROM sessions WHERE id=$1`,
+      [a.session],
+    );
+    const first = await admin('GET', `${LIST}?settled=true&page_size=1`);
+    expect(first.body.total).toBe(settled.body.total);
+    expect(first.body.items[0].debit_vnd).not.toBeNull();
+    await q(`DELETE FROM sessions WHERE transaction_no=990001`);
+    for (const query of ['settled=false', 'settled=', 'settled=true&settled=true'])
+      expect((await admin('GET', LIST + '?' + query)).status).toBe(400);
+  });
+
   it('GET /sessions: tìm theo mã phiên, email đầy đủ (hoa thường), idTag chính xác; một phần email không ra (T236); query sai → 400', async () => {
     const a = await billedSession('Tim.Kiem_01@t151.test', 50_000);
     const b = await billedSession('timxkiem-02@t151.test', 60_000);

@@ -10,6 +10,7 @@ import {
 } from './reservations.js';
 import { requestCancellation } from '../sessions/reservation-cancellation.js';
 import { sessionCollection, type SessionCollection } from '../sessions/session-collections.js';
+import { sessionEnergySeries } from '../sessions/session-energy-series.js';
 import { stationCommand } from './station-command.js';
 import type { DriverChargingService } from '../sessions/driver-charging.service.js';
 import { ChargingError } from '../sessions/charging-error.js';
@@ -630,6 +631,20 @@ export function createOperatorApiListener(
           collection[1]!,
           collection[2] as SessionCollection,
           url.searchParams,
+          surface === 'admin' ? { admin: true } : { principal },
+        ),
+      );
+    }
+    // Biểu đồ điện năng: trọn phiên (không giới hạn 100 mẫu như `meter_values` nhúng trong chi tiết).
+    const energySeries = /^\/sessions\/([^/]+)\/energy-series$/.exec(rest ?? '');
+    if (energySeries) {
+      allow(req, res, 'GET');
+      return send(
+        res,
+        200,
+        await sessionEnergySeries(
+          db,
+          energySeries[1]!,
           surface === 'admin' ? { admin: true } : { principal },
         ),
       );

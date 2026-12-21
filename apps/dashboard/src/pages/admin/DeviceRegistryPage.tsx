@@ -25,7 +25,6 @@ import {
   REGISTRY_PAGE_SIZE,
   useAdminRegistryQuery,
   useChangeChargePointSiteMutation,
-  useListAdminSitesQuery,
   useRegisterDeviceMutation,
   useSetFreeVendTagMutation,
   type ApiError,
@@ -40,6 +39,7 @@ import {
   type RegisterForm,
   type RegisterValues,
 } from '../../features/registry/schema';
+import { SiteFilter } from '../../features/filters/RemoteFilters';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { ClearFiltersButton, FilterBar, SearchInput, SelectFilter } from '../../ui/FilterBar';
 import { Notice, type Note } from '../../ui/Notice';
@@ -349,7 +349,6 @@ export function DeviceRegistryView({
   const [freeVend, setFreeVend] = useState<RegistryChargePoint | null>(null);
   const [unregistering, setUnregistering] = useState<RegistryChargePoint | null>(null);
   const [siteId, setSiteId] = useState('');
-  const sites = useListAdminSitesQuery();
   const [note, setNote] = useState<Note>(null);
   const shown = view === 'pending' ? 'registered' : lifecycle;
   const { data, error, isLoading } = useAdminRegistryQuery({
@@ -395,15 +394,8 @@ export function DeviceRegistryView({
             setPage(1);
           }}
         />
-        <SelectFilter
-          label="Trạm"
+        <SiteFilter
           value={siteId}
-          options={[
-            ['', 'Tất cả'],
-            ...(sites.data?.items ?? []).map(
-              (s) => [s.site_id, `${s.site_code} · ${s.site_name}`] as const,
-            ),
-          ]}
           onChange={(v) => {
             setSiteId(v);
             setPage(1);
