@@ -285,7 +285,7 @@ describeDb('T224 site status: suspend / resume, history, faults, admin site list
       const noSite = await call('POST', op(ids['siteA1'], 'suspend'), tokens['staffA2'], {
         reason: 'x',
       });
-      expect([noSite.status, noSite.body.error]).toEqual([403, 'site_not_assigned']);
+      expect([noSite.status, noSite.body.error]).toEqual([403, 'no_region_assigned']);
     });
 
     it('404 out of scope: another site for an Operator, an unknown site for the Admin', async () => {

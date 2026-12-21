@@ -174,7 +174,10 @@ viên nhập vào trụ thật: mở trang tổng (`/#them` mở sẵn form), b�
 `power-model.mjs` gồm các hàm thuần tính công suất một súng:
 `P = min(trụ cấp, dòng súng × áp pin, trần súng, profile, đường cong xe × hệ số SoH × hệ số nhiệt)`.
 Kết quả có trường `limitedBy` cho biết giới hạn nào đang chặn công suất. Dữ liệu nằm trong
-`vehicle-profiles.json` (5 xe) và `charger-profiles.json` (8 model Ruihua, chép từ migration 0034).
+`vehicle-profiles.json` (8 xe) và `charger-profiles.json` (8 model Ruihua, chép từ migration 0034;
+RHDC120K-D1 250 A từ migration 0053). Đường cong xe cũng là nguồn của bảng CSMS `vehicle_charge_curves`
+(T251-C): `apps/csms/scripts/gen-vehicle-curves.mjs` sinh khối SQL vào `apps/csms/demo/seed-app.sql`.
+Đường cong BYD M6 hoàn toàn là giả định, Geely EX2 phần lớn là giả định (ADR-0032).
 Test: `node --test simulator/d1-hmi/power-model.test.mjs simulator/d1-hmi/station-power.test.mjs`.
 
 ### Nối vào trụ (T251 PR B)
@@ -188,7 +191,7 @@ mẫu** thì công suất tính theo `power-model.mjs`, dòng súng theo model t
 
 | Trường | Miền | Mặc định |
 |---|---|---|
-| `vehicle` | `id` trong `vehicle-profiles.json` (`vf3`, `vf5`, `vf8`, `atto3`, `ioniq5`) | không có = xe cũ 75 kWh |
+| `vehicle` | `id` trong `vehicle-profiles.json` (`vf3`, `vf5`, `vf8`, `atto3`, `ioniq5`, `vf6`, `ex2`, `m6`) | không có = xe cũ 75 kWh |
 | `sohPct` | 50–100 | 100 |
 | `soc` | 0–99 (xe cũ cũng dùng được) | ngẫu nhiên 20–60, nhỏ hơn `targetSoc` |
 | `batteryTempC` | −30 đến 70 | 25 |
@@ -263,6 +266,11 @@ báo "Trụ đang nóng, giảm còn N kW" khi vượt mốc. Ảnh (Edge headle
    trường vào `assumed`. Thiếu cả hai thì `import` ném lỗi.
 4. Có số công bố (vd. 10–80 % trong N phút) thì thêm một dòng vào test 5a của `power-model.test.mjs`
    để giữ đường cong khớp nguồn (sai số ±3 %).
+5. Xe mới cũng phải có trong `apps/csms/demo/seed-app.sql`: thêm một dòng vào VALUES của `vehicle_models`
+   (dung lượng, DC trùng JSON) và AC + nguồn theo mẫu khối `$t251$`. Rồi chạy
+   `node apps/csms/scripts/gen-vehicle-curves.mjs` để sinh lại khối `vehicle_charge_curves` và commit
+   `seed-app.sql`; CI chạy `--check` nên quên bước này thì CI đỏ. Ghi chú nguồn của `curve` tối đa
+   300 ký tự (script báo lỗi, không tự cắt).
 
 ## Kiểm thử
 

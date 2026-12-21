@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.33.0
+  version: 0.34.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -309,7 +309,7 @@ paths:
       x-source: 'operator-api/operator-sites.ts (FE-02)'
       x-owner: Nghĩa (FE-02)
       x-refs: [UC-OPS-01, BR-P11, 'Table 5 #19']
-      summary: Các site của operator người gọi (ô chọn site trong sheet onboarding)
+      summary: Các trạm trong khu vực được giao cho Operator
       parameters:
         - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/pageSize'
@@ -1634,6 +1634,145 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ImportResult' }
+
+  /admin/v1/regions:
+    get:
+      operationId: listRegions
+      summary: Danh sách khu vực và tài khoản Operator được gán
+      x-roles: [admin]
+      responses:
+        '200':
+          description: Bao gồm khu vực đã lưu trữ
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Region' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      operationId: createRegion
+      summary: Tạo khu vực
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, name]
+              properties:
+                code: { type: string, pattern: '^[A-Z0-9][A-Z0-9_-]{0,39}$' }
+                name: { type: string, maxLength: 120 }
+      responses:
+        '201':
+          description: Đã tạo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Region' }
+        '409': { description: region_code_exists }
+  /admin/v1/regions/{regionId}:
+    parameters:
+      - { in: path, name: regionId, required: true, schema: { type: string } }
+    patch:
+      operationId: renameRegion
+      summary: Đổi tên khu vực
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 120 }
+      responses:
+        '200':
+          description: Đã đổi tên
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Region' }
+        '404': { description: region_not_found }
+    delete:
+      operationId: archiveRegion
+      summary: Lưu trữ khu vực rỗng
+      x-roles: [admin]
+      responses:
+        '200':
+          description: Đã lưu trữ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Region' }
+        '409': { description: region_has_sites }
+  /admin/v1/regions/{regionId}/operators:
+    parameters:
+      - { in: path, name: regionId, required: true, schema: { type: string } }
+    post:
+      operationId: changeRegionOperator
+      summary: Gán hoặc bỏ gán tài khoản Operator
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [operator_user_id, action]
+              properties:
+                operator_user_id: { type: string }
+                action: { type: string, enum: [assign, unassign] }
+      responses:
+        '200':
+          description: changed=false khi yêu cầu không đổi quyền; không phát sinh sự kiện trùng
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [region_id, operator_user_id, action, changed]
+                properties:
+                  region_id: { type: string }
+                  operator_user_id: { type: string }
+                  action: { type: string, enum: [assign, unassign] }
+                  changed: { type: boolean }
+        '404': { description: region_not_found hoặc operator_staff_not_found }
+        '409': { description: region_archived }
+  /admin/v1/sites/{siteId}/region:
+    parameters:
+      - { in: path, name: siteId, required: true, schema: { type: string } }
+    put:
+      operationId: changeSiteRegion
+      summary: Chuyển trạm sang khu vực đang hoạt động
+      x-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [region_id]
+              properties:
+                region_id: { type: string }
+      responses:
+        '200':
+          description: Khu vực hiện tại của trạm
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [site_id, region_id]
+                properties:
+                  site_id: { type: string }
+                  region_id: { type: string }
+        '404': { description: region_not_found hoặc site_not_found }
+        '409': { description: region_archived }
 
   /admin/v1/sites:
     get:
@@ -6718,7 +6857,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BookingError'
         '403':
-          description: forbidden/account_locked/operator_inactive/site_not_assigned as applicable
+          description: forbidden/account_locked/operator_inactive/no_region_assigned as applicable
           content:
             application/json:
               schema:
@@ -6797,7 +6936,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BookingError'
         '403':
-          description: forbidden/account_locked/operator_inactive/site_not_assigned as applicable
+          description: forbidden/account_locked/operator_inactive/no_region_assigned as applicable
           content:
             application/json:
               schema:
@@ -7043,7 +7182,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BookingError'
         '403':
-          description: forbidden/account_locked/operator_inactive/site_not_assigned as applicable
+          description: forbidden/account_locked/operator_inactive/no_region_assigned as applicable
           content:
             application/json:
               schema:
@@ -7122,7 +7261,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BookingError'
         '403':
-          description: forbidden/account_locked/operator_inactive/site_not_assigned as applicable
+          description: forbidden/account_locked/operator_inactive/no_region_assigned as applicable
           content:
             application/json:
               schema:
@@ -7616,7 +7755,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BookingError'
         '403':
-          description: 'forbidden, account_locked, operator_inactive or site_not_assigned'
+          description: 'forbidden, account_locked, operator_inactive or no_region_assigned'
           content:
             application/json:
               schema:
@@ -8521,6 +8660,10 @@ components:
         `role = admin` ba khoá này **vắng mặt**, không phải `null`.
       required: [user_id, email, full_name, role]
       properties:
+        region_ids:
+          type: array
+          items: { type: string }
+          description: Khu vực đang hoạt động được gán, trả từ /me của Operator
         user_id: { $ref: '#/components/schemas/Id' }
         email: { type: string, description: 'Như lưu trong `users.email`' }
         full_name: { type: string }
@@ -8555,6 +8698,7 @@ components:
       type: object
       required: [id, site_code, site_name, status]
       properties:
+        region_id: { type: string }
         id: { $ref: '#/components/schemas/Id' }
         site_code: { type: string, maxLength: 20 }
         site_name: { type: string }
@@ -8562,6 +8706,16 @@ components:
         status: { $ref: '#/components/schemas/SiteStatus' }
         latitude: { type: [number, 'null'] }
         longitude: { type: [number, 'null'] }
+    Region:
+      type: object
+      required: [id, code, name, archived_at]
+      properties:
+        id: { type: string }
+        code: { type: string }
+        name: { type: string }
+        archived_at: { type: [string, 'null'], format: date-time }
+        site_count: { type: integer }
+        operator_user_ids: { type: array, items: { type: string } }
     SitePage:
       allOf:
         - $ref: '#/components/schemas/PageMeta'
@@ -9101,6 +9255,7 @@ components:
       type: object
       required: [site_id, site_code, site_name, operator_id, operator_name, address, latitude, longitude, status, has_operator, charge_points, in_service, awaiting_connection, models, created_at]
       properties:
+        region_id: { type: string }
         site_id: { $ref: '#/components/schemas/Id' }
         site_code: { type: string }
         site_name: { type: string }

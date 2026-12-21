@@ -5,6 +5,8 @@
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2)
 **Nguồn:** mô hình logic T10 (Ân, 20/10/2026) · state machine T12/T13 · ADR-0005, 0007, 0008, 0009, 0010, 0011, 0012 · `docs/PACKAGE-DIAGRAM-CSMS.md` (bảng → module chủ) · `apps/csms/lab/README.md` (định dạng trace)
 **Sản phẩm:** `apps/csms/src/db/schema/*.ts` (Drizzle) · `apps/csms/drizzle/0000_init.sql` + `apps/csms/drizzle/0001_quyet-dinh-be-11.sql` + `apps/csms/drizzle/0002_tach-ket-noi-khoi-lifecycle.sql` + `apps/csms/drizzle/0003_billing-wf02.sql` + `apps/csms/drizzle/0015_billing-refunds-wf02.sql` (migration viết tay; các file khác xem từng dòng Cập nhật) · tài liệu này
+**Cập nhật 21/12/2026 (0053, T251-C — WP5, đường cong sạc theo mẫu xe, BR-P79):** cột mới `vehicle_models.voltage_class` (400/800 V); bảng mới `vehicle_charge_curves` — mỗi dòng một điểm [SoC %, kW DC tối đa] của một mẫu xe, có cờ giả định và nguồn. Dữ liệu sinh từ `simulator/d1-hmi/vehicle-profiles.json` vào `demo/seed-app.sql` (`scripts/gen-vehicle-curves.mjs`), migration không nạp. `charge_point_models` RHDC120K-D1 200 → 250 A theo manual D1 V1.1 mục 1.4 (chỉ khi còn số gốc). `audit_vehicle_model_specs` ghi thêm `voltage_class`. Mô tả: §3.3 và mục "Đường cong sạc theo mẫu xe" ở cuối. Nhật ký: `docs/NHAT-KY-MIGRATION-0053.md`.
+
 **Cập nhật 04/12/2026 (0051, T236 — WP5, che thông tin cá nhân tài xế):** bảng mới `pii_access_log` — mỗi lần Admin xem đầy đủ PII của một tài xế (`POST /admin/v1/users/{id}/pii-reveal`) một dòng, ghi cùng transaction với lúc đọc; chỉ lưu tên trường và lý do, không lưu giá trị. Không backfill, không đổi bảng cũ. Mô tả: §3.1. Nhật ký: `docs/NHAT-KY-MIGRATION-0051.md`.
 
 **Cập nhật 04/12/2026 (0050, T233 — WP5, điều chỉnh credit có duyệt, lịch sử trạng thái thanh toán):** bảng mới `credit_adjustments` (enum mới `credit_adjustment_status`, `manual_adjustment_reason`) — Admin cộng / trừ credit thủ công, vượt ngưỡng chờ Admin khác duyệt, dòng sổ cái vẫn là `adjustment` / `manual` nối qua `credit_transaction_id`; bảng mới `payment_status_events` (enum mới `payment_status_event_kind`, `payment_status_event_source`) — mỗi chuyển `top_ups.status` / `refunds.status` một dòng. Không backfill, không đổi bảng cũ (CHECK của `credit_transactions` giữ nguyên). Mô tả: §3.6. Nhật ký: `docs/NHAT-KY-MIGRATION-0050.md`.
@@ -136,6 +138,7 @@ Trả lời T10 §2: tên bảng thật, module chủ theo `PACKAGE-DIAGRAM-CSMS
 | `driver_refresh_revocations` | users (ghi bởi Driver API) | refresh token đã thu hồi khi tài xế "đăng xuất thiết bị này", append-only, migration 0033 (BE-49, UC-ACC-05) |
 | `charge_point_models` | stations | danh mục model trụ theo tài liệu nhà sản xuất (Ruihua D1, YJ-EU); admin chọn khi đăng ký, onboard sinh súng theo model, migration 0034 (QA-17); súng theo thứ tự, thông số thêm, ẩn/hiện: 0039 (T173) |
 | `session_ev_charging_needs` | sessions (ghi bởi ocpp-gateway) | thông số pin xe trụ DC báo qua DataTransfer `vn.powerme.evinfo` (DCChargingParameters của OCPP 2.0.1), một dòng mỗi phiên, bản sau ghi đè; Driver API dùng cho `ev_info` / `ev_fit`, migration 0035 (QA-18, ADR-0022) |
+| `vehicle_charge_curves` | sessions | đường cong SoC → kW DC tối đa theo mẫu xe, sinh từ `simulator/d1-hmi/vehicle-profiles.json` vào seed (BR-P79, T251-C), migration 0053 |
 
 ---
 
@@ -181,7 +184,7 @@ Index `(admin_user_id)` (A5), `(driver_user_id, created_at DESC)` (A5 + route `G
 
 **`site_status_events`** (0047 / T224) — lịch sử Hoạt động / Tạm ngừng của trạm, chỉ thêm. Cột: `site_id` (FK → `sites`), `from_status` / `to_status` (`text`, CHECK cùng tập giá trị `sites.status`), `actor_user_id` (FK → `users`, người thực hiện lấy từ token), `reason text` (bắt buộc), `at timestamptz DEFAULT now()`. CHECK `from_status <> to_status`, CHECK `char_length(btrim(reason))` 1–500. Index `(site_id, at DESC)` (trang trạm đọc lịch sử), `(actor_user_id)` (FK).
 
-**`charge_point_models`** (0034 / QA-17) — danh mục model trụ, lấy từ tài liệu nhà sản xuất (catalogue Ruihua 2026 tr.15 cho YJ-EU, manual D1 V1.1 mục 1.4 cho D1); seed 8 dòng `RHDC{60,80,120,160}K-D1` và `RHDC{60,80,120,160}K-YJ-EU`.
+**`charge_point_models`** (0034 / QA-17) — danh mục model trụ, lấy từ tài liệu nhà sản xuất (catalogue Ruihua 2026 tr.15 cho YJ-EU, manual D1 V1.1 mục 1.4 cho D1); seed 8 dòng `RHDC{60,80,120,160}K-D1` và `RHDC{60,80,120,160}K-YJ-EU`. Dòng tối đa mỗi súng 200 A, riêng RHDC160K-D1 và RHDC120K-D1 250 A (RHDC120K-D1 nhập 200 A ở 0034, sửa ở 0053 theo manual).
 
 0039 / T173 thêm: `connectors jsonb NOT NULL` (súng theo thứ tự `[{no, type, max_current_a}]`, CHECK mảng có độ dài bằng connector_count (0049); backfill từ `connector_type` × `connector_count`), `specs jsonb NOT NULL DEFAULT '{}'` (CHECK là object; thông số catalogue chỉ hiển thị), `is_active boolean NOT NULL DEFAULT true` (false = ẩn khỏi ô chọn khi đăng ký). `connector_type`, `connector_count`, `max_current_a` giữ làm cột tóm tắt (súng 1, số súng, dòng lớn nhất), API ghi lại mỗi lần lưu.
 Cột: `code` (BK, mã nhà sản xuất = chuỗi trụ gửi trong `BootNotification.chargePointModel`), `vendor`, `series` (`D1` · `YJ-EU`; simulator vẽ hình theo cột này), `display_prefix` (tiền tố mã in trên trụ: `D1`, `YJ`), `rated_power_kw numeric(7,2)`, `connector_type`, `connector_count smallint`, `min_voltage_v` / `max_voltage_v` / `max_current_a integer`.
@@ -213,7 +216,7 @@ Khoá: CHECK `risk_reason` khác null ⇔ `offline_card_risk`; CHECK `completed_
 **`rfid_cards`** — sổ đăng ký thẻ (ADR-0012 gọi `id_tags`). Người vận hành phát hành thẻ nên biết thẻ nào là thẻ ví.
 Cột: `card_identifier` (BK — giá trị idTag trên dây, `varchar(20)` theo OCPP 1.6 IdToken — thay CHECK cũ ở 0014), `card_kind` (`online` · `free_vend`; `wallet` bỏ ở 0016 — T109, thẻ ví cũ thành `online`), `driver_id` (FK → `drivers`, null khi chưa gán), `status` (`unlinked` · `active` · `blocked`), `issued_at`.
 
-**`vehicle_models`** — danh mục mẫu xe. UNIQUE `(brand, model_name)`; `connector_type`, `battery_capacity_kwh`, `rated_range_km`, `max_dc_kw`, `is_vinfast`; `image_url` (https, nullable) và `image_credit` (ghi công ảnh, chỉ có khi có `image_url`) từ migration 0022 (BE-38). Từ migration 0037 (QA-24): `spec_source` (`manufacturer` | `third_party` | `estimate` | `unverified`, mặc định `unverified`), `spec_source_url` (https, bắt buộc khi `manufacturer`/`third_party`), `spec_source_note` (≤ 300), `specs_updated_at`, `specs_updated_by` → `users`, `is_active` (false = ẩn khỏi danh sách chọn xe, xe đã thêm vẫn giữ). Hàm `vehicle_spec_confidence(...)` → `{level, reasons}` tính mức tin cậy từ nguồn và độ đủ thông số (`NHAT-KY-MIGRATION-0037.md`).
+**`vehicle_models`** — danh mục mẫu xe. UNIQUE `(brand, model_name)`; `connector_type`, `battery_capacity_kwh`, `rated_range_km`, `max_dc_kw`, `max_ac_kw` (0042; `is_vinfast` bỏ ở 0042), `voltage_class` (0053: 400 / 800, NULL = chưa rõ; đường cong ở `vehicle_charge_curves`); `image_url` (https, nullable) và `image_credit` (ghi công ảnh, chỉ có khi có `image_url`) từ migration 0022 (BE-38). Từ migration 0037 (QA-24): `spec_source` (`manufacturer` | `third_party` | `estimate` | `unverified`, mặc định `unverified`), `spec_source_url` (https, bắt buộc khi `manufacturer`/`third_party`), `spec_source_note` (≤ 300), `specs_updated_at`, `specs_updated_by` → `users`, `is_active` (false = ẩn khỏi danh sách chọn xe, xe đã thêm vẫn giữ). Hàm `vehicle_spec_confidence(...)` → `{level, reasons}` tính mức tin cậy từ nguồn và độ đủ thông số (`NHAT-KY-MIGRATION-0037.md`).
 
 **`vehicles`** — xe của tài xế. `plate_number` (BK trong xe đang dùng), `driver_id` (FK → `drivers`), `vehicle_model_id` (FK), `is_default`, `removed_at` (0018 / BE-34: xoá mềm — tài xế gỡ xe, dòng giữ cho lịch sử phiên). Partial UNIQUE `(driver_id) WHERE is_default` — một xe mặc định mỗi tài xế; CHECK `vehicles_removed_not_default` (xe đã gỡ không mặc định). Từ 0018 biển số duy nhất theo unique index `vehicles_plate_key_active` trên `upper(regexp_replace(plate_number, '[^A-Za-z0-9]', '', 'g')) WHERE removed_at IS NULL` (thay UNIQUE `vehicles_plate_number_key`): `51K-901.01` và `51k90101` là một biển; biển của xe đã gỡ đăng ký lại được.
 
@@ -634,3 +637,18 @@ DB chỉ giữ cận dưới: connectors.connector_no >=1; status events và rem
 connector_count >=1 và jsonb_array_length(connectors)=connector_count. API dùng một
 MAX_CONNECTORS_PER_CP=8 trong backend; SQL không đặt trần 8. OCPP log giữ frame thô,
 không có cột connector_no riêng. Mã 0 chỉ dùng ngữ nghĩa toàn trụ khi giao thức cho phép.
+
+### Đường cong sạc theo mẫu xe (T251, migration 0053)
+
+`vehicle_charge_curves` (PK `vehicle_model_id, soc_pct`; FK → `vehicle_models`, NO ACTION): điểm
+[SoC %, `max_kw`] xe nhận ở SoH 100 %, pin 25–40 °C. `is_assumed` = đường cong của mẫu là giả định;
+không giả định thì bắt buộc `source_url` (https, ≤ 500). `source_note` ≤ 300. Nguồn duy nhất là
+`simulator/d1-hmi/vehicle-profiles.json`; `apps/csms/scripts/gen-vehicle-curves.mjs` sinh khối SQL vào
+`apps/csms/demo/seed-app.sql`, CI chạy `--check`. Seed chạy lại không nhân đôi và không đụng
+`updated_at` khi dữ liệu không đổi. `vehicle_models.voltage_class` chỉ được seed đặt khi Admin chưa sửa
+mẫu (`specs_updated_by IS NULL`), vì trigger lịch sử ghi actor là `specs_updated_by`. Mẫu không có trong
+JSON không có đường cong.
+
+### T245 · Phạm vi khu vực (0055)
+
+`sites.region_id` bắt buộc và lập chỉ mục. `regions` giữ mã duy nhất, tên và thời điểm lưu trữ. `operator_region_assignments` dùng khóa ghép `(operator_user_id, region_id)` và lưu người gán. `region_assignment_events` chỉ ghi thêm, lưu hành động gán/bỏ gán, người thực hiện và thời điểm. Cột `operator_staff.site_id` dùng làm trạm ưu tiên để tương thích dashboard hiện tại.

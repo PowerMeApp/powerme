@@ -295,7 +295,7 @@ describeDb('T209 one Operator account per site (BR-P58)', () => {
     expect(staffA).toMatchObject({ site_id: ids['siteA1'], site_code: 'FE16-siteA1' });
   });
 
-  it('TC-BRP58-05 staff without a site gets 403 site_not_assigned (except /me)', async () => {
+  it('TC-BRP58-05 staff without a site gets 403 no_region_assigned (except /me)', async () => {
     for (const path of [
       '/api/operator/v1/sites',
       '/api/operator/v1/charge-points',
@@ -306,7 +306,7 @@ describeDb('T209 one Operator account per site (BR-P58)', () => {
       '/api/operator/v1/tariffs',
     ]) {
       const r = await call('GET', path, tokens['staffA2']);
-      expect([path, r.status, r.body.error]).toEqual([path, 403, 'site_not_assigned']);
+      expect([path, r.status, r.body.error]).toEqual([path, 403, 'no_region_assigned']);
     }
     const me = await call('GET', '/api/operator/v1/me', tokens['staffA2']);
     expect(me.status).toBe(200);

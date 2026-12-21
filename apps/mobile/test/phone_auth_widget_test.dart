@@ -180,9 +180,13 @@ void main() {
           await _setup(tester, width, scale);
           var attempt = 0;
           final fixture = DriverApiFixture((r) async {
+            if (r.path == 'auth/registration-otp') {
+              return reply(200, {'expires_in': 300});
+            }
             expect(r.path, 'auth/register');
             expect(r.data, {
               'email': 'test@example.invalid',
+              'otp': '012345',
               'full_name': 'Tài xế kiểm thử',
               'phone_number': attempt == 0 ? _phone : '+84 902 345 678',
               'password': _password,
@@ -232,6 +236,8 @@ void main() {
             ),
             findsOneWidget,
           );
+          await _tap(tester, 'send-registration-otp');
+          await _enter(tester, 'registration-otp', '012345');
           await _enter(tester, 'register-phone', _phone);
           expect(
             find.text(
@@ -265,7 +271,7 @@ void main() {
             find.text(authFailureText(AuthFailure.phoneInUse, copy)),
             findsNothing,
           );
-          expect(fixture.requests, hasLength(1));
+          expect(fixture.requests, hasLength(2));
           expect(
             _field(tester, 'register-password').controller!.text,
             _password,
@@ -292,7 +298,7 @@ void main() {
             ),
             findsOneWidget,
           );
-          expect(fixture.requests, hasLength(2));
+          expect(fixture.requests, hasLength(3));
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pumpAndSettle();

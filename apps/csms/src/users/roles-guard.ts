@@ -3,9 +3,9 @@
  * expired token → 401; valid token of another role (a driver token too) → 403; then the DB is read
  * on every request, so locking a user or Operator, or moving staff, stops a live token at once.
  * The Operator a request is scoped to comes from the DB, never from the request.
- * T209 (BR-P58): the same read gives the one site an Operator account works on (`siteId`);
- * routes that need it refuse a missing site with 403 `site_not_assigned` (`requireSite`).
+ * T245: region assignments are read from the DB on each operator request.
  */
+import { operatorRegionScope } from './region-scope.js';
 import type { IncomingMessage } from 'node:http';
 import { jwtVerify, type JWTPayload } from 'jose';
 import type { Db } from '../db/db.module.js';
@@ -24,13 +24,17 @@ export interface Principal {
   role: DashboardRole;
   operatorId?: string;
   staffRole?: StaffRole;
-  /** T209: operator_staff.site_id; null = not assigned yet. */
+  /** Site selected within the authorized regions, or null. */
   siteId?: string | null;
+  regionIds?: string[];
+  siteIds?: string[];
 }
 
-/** T209 (BR-P58): the caller's site, or 403 `site_not_assigned`. Never taken from the request. */
+/** Requires an accessible site; a requested site must first pass the DB region scope. */
 export function requireSite(p: Principal): string {
-  if (!p.siteId) throw new AuthError(403, 'site_not_assigned');
+  if (p.regionIds?.length === 0) throw new AuthError(403, 'no_region_assigned');
+  if (!p.siteId)
+    throw p.regionIds ? new AuthError(404, 'not_found') : new AuthError(403, 'site_not_assigned');
   return p.siteId;
 }
 
@@ -116,11 +120,28 @@ export async function rolesGuard(
   if (row.operator_id === null || row.operator_id !== operatorClaim)
     throw new AuthError(401, 'unauthorized');
   if (row.operator_status !== 'active') throw new AuthError(403, 'operator_inactive');
+  const headerSite = req.headers['x-site-id'];
+  if (Array.isArray(headerSite)) throw new AuthError(400, 'invalid_input');
+  const url = new URL(req.url ?? '', 'http://operator-api.local');
+  const pathSite = /^\/api\/operator\/v1\/sites\/([1-9][0-9]{0,17})(?:\/|$)/.exec(
+    url.pathname,
+  )?.[1];
+  const scope = await operatorRegionScope(
+    db,
+    claims.sub,
+    row.operator_id,
+    row.site_id,
+    headerSite ?? pathSite,
+  ).catch((error: unknown) => {
+    if (pathSite && !headerSite && error instanceof AuthError && error.status === 404)
+      throw new AuthError(404, 'site_not_found');
+    throw error;
+  });
   return {
     userId: claims.sub,
     role: 'operator_staff',
     operatorId: row.operator_id,
     staffRole: row.staff_role!,
-    siteId: row.site_id,
+    ...scope,
   };
 }

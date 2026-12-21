@@ -167,7 +167,7 @@ describeDb('QA-17 charge point model catalog', () => {
       n: 2,
       vmin: 150,
       vmax: 1000,
-      a: 200,
+      a: 250, // manual D1 V1.1 mục 1.4; 0034 nhập 200, 0053 sửa (T251-C)
     });
     expect(rows[3].a).toBe(250);
     expect(rows[6]).toMatchObject({ series: 'YJ-EU', display_prefix: 'YJ', vmin: 200, a: 200 });

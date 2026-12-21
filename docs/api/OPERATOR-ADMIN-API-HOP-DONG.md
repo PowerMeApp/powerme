@@ -181,18 +181,17 @@ Thứ tự:
    - Admin thiếu dòng `admins` → 403 `forbidden`;
    - nhân viên không còn dòng `operator_staff`, hoặc `operator_id` trong DB khác claim (bị chuyển
      Operator) → **401** (đăng nhập lại); Operator ≠ `active` → **403 `operator_inactive`**;
-   - T209 (BR-P58, 02/12): cùng lần đọc lấy `operator_staff.site_id` — trạm duy nhất của tài khoản.
-     `site_id` NULL (Admin chưa giao trạm) → **403 `site_not_assigned`** trên mọi route `/operator/v1`
-     trừ `/me` (kiểm sau guard, trước khi khớp route; route onboarding, specs, simulator cũng vậy).
+   - T245 (BR-P61–64): quyền của nhân viên lấy từ khu vực đang hoạt động được gán và trạm thuộc đơn vị.
+     Chưa được gán khu vực trả **403 `no_region_assigned`** trên các route nghiệp vụ. `/me` vẫn trả hồ sơ.
 
-Phạm vi Operator và trạm của mọi route `/operator/v1` lấy từ lần đọc DB ở bước 3, **không bao giờ từ token,
-query hay body** — đúng cách `ChargePointOnboardingService` và `SessionReviewService` đang làm. Mỗi
-request vì vậy tốn thêm một truy vấn (ADR-0018 "Mất").
+Trên route theo trạm, `X-Site-Id` chọn một trạm trong phạm vi mà CSMS đã kiểm tra từ DB. Nếu không có
+header, dùng trạm ưu tiên còn được phép hoặc trạm hợp lệ đầu tiên. Các route `/sites/{id}/…` kiểm trạm
+trong đường dẫn. Danh sách `GET /operator/v1/sites` trả mọi trạm trong phạm vi.
 
 **CORS — hiện chỉ localhost.** Có header `Origin` mà không khớp
 `http(s)://localhost | 127.0.0.1 | [::1]` (cổng bất kỳ) → **403 `forbidden_origin`** trước mọi kiểm
 tra khác, ở cả đăng nhập lẫn route có guard. Preflight `OPTIONS` từ localhost → 204, cho phép
-`Authorization, Content-Type` và `GET, POST, PUT, PATCH, DELETE, OPTIONS`. Request không có `Origin`
+`Authorization, Content-Type, Idempotency-Key, X-Site-Id` và `GET, POST, PUT, PATCH, DELETE, OPTIONS`. Request không có `Origin`
 (curl, test) không bị chặn. Đủ cho Vite dev (`127.0.0.1:5173`, proxy `/api` không đổi Origin);
 **chưa đủ cho staging** — xem §2.7.
 
@@ -1993,7 +1992,14 @@ mọi Operator, chỉ xem (`allowed_actions: []`), thấy `driver_id` của báo
 sách: `source`, `site_id`, `connector_id`, `session`, `acknowledged_by`, `status_event`, `reports`,
 `resets`, `timeline` (lược đồ `FaultDetail`). Không đổi route cũ, không có migration.
 
-## Dữ liệu bị cắt trên dashboard — `energy-series`, `settled` (API 0.33.0)
+## T245 — Khu vực và phạm vi Operator
+
+- Admin lấy danh sách và tạo khu vực qua `GET|POST /api/admin/v1/regions`. `PATCH /regions/{id}` đổi tên. `DELETE /regions/{id}` lưu trữ và trả `409 region_has_sites` khi khu vực còn trạm. Mã bắt đầu bằng `SITE-` dành cho trạm được tạo theo luồng hiện hữu.
+- Admin chuyển trạm bằng `PUT /api/admin/v1/sites/{id}/region` với `{region_id}`. Admin gán hoặc bỏ gán bằng `POST /api/admin/v1/regions/{id}/operators` với `{operator_user_id, action: 'assign' | 'unassign'}`. Một thay đổi thật ghi một sự kiện có người thực hiện. Gửi lại yêu cầu trả `changed: false`.
+- `GET /api/operator/v1/sites` liệt kê trạm cùng đơn vị thuộc các khu vực được giao, kèm `region_id`. Các API nghiệp vụ nhận `X-Site-Id` để chọn trạm đang thao tác. CSMS kiểm lại quyền từ DB mỗi request. Khi không chọn, API dùng trạm ưu tiên còn hợp lệ hoặc trạm có ID nhỏ nhất. API có đường dẫn `/sites/{id}/…` lấy trạm theo đường dẫn khi không có header.
+- Chọn trạm ngoài phạm vi trả `404 not_found`. Tài khoản chưa có khu vực đang hoạt động nhận `403 no_region_assigned` trên các route nghiệp vụ. `/me` vẫn cho tải hồ sơ và trả `region_ids`.
+
+## Dữ liệu bị cắt trên dashboard — `energy-series`, `settled` (API 0.34.0)
 
 - `GET /{operator|admin}/v1/sessions/{id}/energy-series`: điện năng (kWh) và công suất (kW) của **trọn
   phiên** cho biểu đồ, tối đa 500 điểm cách đều mỗi đường, kèm tổng số mẫu thật. Trước đây biểu đồ dùng
