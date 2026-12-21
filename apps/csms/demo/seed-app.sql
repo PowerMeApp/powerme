@@ -135,14 +135,17 @@ INSERT INTO vehicle_models (
 )
 SELECT v.brand, v.model, v.kind::connector_type, v.kwh, v.km, v.dc_kw
 FROM (VALUES
-  ('VinFast', 'VF 3',          'ccs2',    18.64, 210,  30::numeric),
+  ('VinFast', 'VF 3',          'ccs2',    18.64, 210,  24::numeric),
   ('VinFast', 'VF 5 Plus',     'ccs2',    37.23, 326,  50::numeric),
   ('VinFast', 'VF e34',        'ccs2',    41.90, 318,  60::numeric),
-  ('VinFast', 'VF 8 Plus',     'ccs2',    87.70, 457, 150::numeric),
-  ('Hyundai', 'Ioniq 5',       'ccs2',    72.60, 451, 220::numeric),
+  ('VinFast', 'VF 8 Plus',     'ccs2',    87.70, 457, 110::numeric),
+  ('Hyundai', 'Ioniq 5',       'ccs2',    72.60, 451, 221::numeric),
   ('BYD',     'Atto 3',        'ccs2',    60.48, 410,  88::numeric),
   ('Nissan',  'Leaf',          'chademo', 40.00, 270,  50::numeric),
-  ('Wuling',  'HongGuang MiniEV', 'type2', 14.50, 170, NULL::numeric)
+  ('Wuling',  'HongGuang MiniEV', 'type2', 14.50, 170, NULL::numeric),
+  ('VinFast', 'VF 6 Plus',     'ccs2',    59.60, 460, 100::numeric),
+  ('Geely',   'EX2',           'ccs2',    37.00, 395,  70::numeric),
+  ('BYD',     'M6',            'ccs2',    55.40, 420,  89::numeric)
 ) AS v(brand, model, kind, kwh, km, dc_kw)
 ON CONFLICT ON CONSTRAINT vehicle_models_brand_model_name_key DO NOTHING;
 
@@ -176,6 +179,45 @@ BEGIN
    AND (m.max_ac_kw IS DISTINCT FROM v.kw OR m.spec_source_url IS DISTINCT FROM v.url);
  END IF;
 END $t229$;
+
+-- T251-C: DC theo simulator/d1-hmi/vehicle-profiles.json (VF 3 24 kW; VF 8 Plus 110 kW; Ioniq 5 221 kW
+-- = đỉnh đường cong evkx, để 220 thì điểm 40 % vượt mức tối đa). VALUES ở trên chỉ áp cho DB mới
+-- (ON CONFLICT DO NOTHING); câu này sửa DB đã có seed cũ, chỉ khi còn đúng số cũ và Admin chưa sửa
+-- mẫu. Chạy lại sửa 0 dòng. Trigger 0042/0048 tự kéo vehicle_model_connector_types và ghi lịch sử.
+-- DO + EXECUTE: specs_updated_by có từ 0037, file này còn được nạp trên schema cũ hơn.
+DO $t251dc$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = current_schema() AND table_name = 'vehicle_models'
+               AND column_name = 'specs_updated_by') THEN
+    EXECUTE $sql$
+UPDATE vehicle_models m SET max_dc_kw = v.new_kw, updated_at = now()
+FROM (VALUES ('VinFast','VF 3',30::numeric,24::numeric), ('VinFast','VF 8 Plus',150,110),
+             ('Hyundai','Ioniq 5',220,221)) AS v(brand,name,old_kw,new_kw)
+WHERE m.brand=v.brand AND m.model_name=v.name AND m.max_dc_kw=v.old_kw AND m.specs_updated_by IS NULL
+    $sql$;
+  END IF;
+END $t251dc$;
+
+-- T251-C: AC và nguồn của 3 xe mới (mẫu $t229$). M6 để estimate vì nhiều trường là giả định.
+-- Chưa điền image_url (chưa kiểm giấy phép ảnh). max_ac_kw có từ 0042, sau các cột nguồn của 0037.
+DO $t251$
+BEGIN
+ IF EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema()
+           AND table_name='vehicle_models' AND column_name='max_ac_kw') THEN
+ UPDATE vehicle_models m SET max_ac_kw=v.kw, spec_source=v.src,
+   spec_source_url=v.url, spec_source_note=v.note, updated_at=now()
+ FROM (VALUES
+ ('VinFast','VF 6 Plus',11::numeric,'third_party','https://evkx.net/models/vinfast/vf6/vf6_plus/charging/','Pin 59,6 kWh, DC 100 kW, 400 V: evkx (trang tự ghi ước lượng). AC 11 kW: https://ev-database.org/car/3282/VinFast-VF-6-Plus. Tầm đi 460 km NEDC.'),
+ ('Geely','EX2',6.6::numeric,'third_party','https://evkx.net/models/geely/ex2/ex2_39.4_kwh/charging/','Pin 37 kWh dùng được (tổng 39,4), DC 70 kW, 384 V: evkx. AC 6,6 kW: thedriven.io (12/2025). Tầm đi 395 km NEDC.'),
+ ('BYD','M6',7::numeric,'estimate','https://www.automobile-propre.com/voitures/byd-m6/fiche-technique/','DC 89 kW, AC 7 kW: automobile-propre. 55,4 kWh là dung lượng gộp, coi là dùng được; lớp 400 V và đường cong là giả định. Tầm đi 420 km NEDC.')
+ ) AS v(brand,name,kw,src,url,note)
+ WHERE m.brand=v.brand AND m.model_name=v.name AND m.specs_updated_by IS NULL
+   AND m.spec_source IN ('unverified','estimate')
+   AND (m.max_ac_kw IS DISTINCT FROM v.kw OR m.spec_source IS DISTINCT FROM v.src
+        OR m.spec_source_url IS DISTINCT FROM v.url OR m.spec_source_note IS DISTINCT FROM v.note);
+ END IF;
+END $t251$;
 
 -- Ảnh mẫu xe (BE-38, migration 0022): ảnh trên Wikimedia Commons, giấy phép CC BY-SA 4.0, kèm dòng
 -- ghi công phải hiện cạnh ảnh. `Special:FilePath/<tên file>?width=640` chuyển hướng tới ảnh thu nhỏ.
@@ -397,3 +439,82 @@ BEGIN
       ON CONFLICT (charge_point_id,connector_no) DO NOTHING;
   END IF;
 END $t235$;
+
+-- BEGIN GENERATED vehicle_charge_curves
+-- Sinh bởi apps/csms/scripts/gen-vehicle-curves.mjs từ simulator/d1-hmi/vehicle-profiles.json.
+-- KHÔNG sửa tay: sửa JSON rồi chạy lại script (CI chạy --check). Mỗi dòng: hãng, mẫu, lớp điện áp,
+-- đường cong là giả định?, url + ghi chú nguồn của curve, các điểm [SoC %, kW].
+-- Chạy lại không nhân đôi: điểm đổi thì cập nhật, điểm không còn trong JSON thì xoá (chỉ của các xe
+-- trong file), dữ liệu không đổi thì không đụng updated_at. voltage_class chỉ đặt khi Admin chưa sửa
+-- mẫu (specs_updated_by IS NULL): trigger lịch sử ghi actor = specs_updated_by. Xe không có trong
+-- JSON thì không có đường cong và voltage_class giữ NULL.
+-- DO + EXECUTE: file này còn được nạp trên schema trước 0053, khi đó khối tự bỏ qua.
+DO $gen_curves$
+BEGIN
+  IF to_regclass(format('%I.vehicle_charge_curves', current_schema())) IS NOT NULL
+     AND EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = current_schema() AND table_name = 'vehicle_models'
+                   AND column_name = 'voltage_class') THEN
+    EXECUTE $sql$
+WITH src(brand, name, vc, assumed, url, note, curve) AS (VALUES
+  ('VinFast', 'VF 3', 400, true,
+   'https://tadaca.vn/pin-vf3/',
+   'Chỉ có mốc 10–70 % khoảng 36 phút; hình dạng đường cong là giả định, chỉnh cho khớp mốc này.',
+   '[[0,14],[10,22],[20,24],[35,21],[50,18],[70,14],[80,11],[90,6],[100,2]]'),
+  ('VinFast', 'VF 5 Plus', 400, true,
+   'https://gialanbanh.vn/vinfast-vf5-plus/',
+   'Hình dạng đường cong là giả định, chỉnh cho khớp 33 phút.',
+   '[[0,25],[10,46],[20,50],[35,46],[50,39],[70,31],[80,24],[90,12],[100,4]]'),
+  ('VinFast', 'VF 8 Plus', 400, false,
+   'https://evkx.net/models/vinfast/vf8/vf8_plus/chargingcurve/',
+   'Đường cong, 10–80 % trong 44 phút 31 giây (lúc làm T251-A trang ghi 43 phút 35 giây; đường cong giữ nguyên). Trang không nói là số đo hay ước lượng. Điểm 0 % là giả định (nguồn ghi 1 kW).',
+   '[[0,30],[5,37],[10,74],[15,102],[20,97],[25,96],[50,96],[55,93],[60,87],[65,82],[70,82],[75,72],[80,59],[85,45],[90,30],[95,14],[100,10]]'),
+  ('BYD', 'Atto 3', 400, true,
+   NULL,
+   NULL,
+   '[[0,50],[5,75],[10,86],[20,88],[45,82],[55,75],[65,65],[75,54],[80,47],[90,26],[100,6]]'),
+  ('Hyundai', 'Ioniq 5', 800, false,
+   'https://evkx.net/models/hyundai/ioniq_5/ioniq_5_project_45_awd/charging/',
+   'Đường cong; trang tự ghi là dữ liệu ước lượng. Hyundai công bố 10–80 % trong 18 phút: https://www.hyundai.com/ph/en/find-a-car/ioniq-5/charging',
+   '[[0,50],[5,205],[10,210],[20,215],[30,220],[40,221],[50,180],[55,182],[60,183],[65,185],[70,175],[75,160],[80,150],[85,98],[90,60],[95,38],[100,12]]'),
+  ('VinFast', 'VF 6 Plus', 400, false,
+   'https://evkx.net/models/vinfast/vf6/vf6_plus/charging/',
+   'Trang tự ghi là ước lượng từ số liệu hãng và pin tương tự; 10–80 % trong 35 phút (ev-database ghi 29 phút). Đoạn 95–100 % là giả định. VinFast Indonesia ghi 10–70 % trong 25 phút: https://vinfastauto.id/vf6',
+   '[[0,75],[5,88],[10,100],[20,100],[25,98],[30,95],[40,90],[50,85],[60,75],[70,55],[80,35],[85,28],[90,20],[95,9],[100,3]]'),
+  ('Geely', 'EX2', 400, true,
+   'https://evkx.net/models/geely/ex2/ex2_39.4_kwh/charging/',
+   'Chỉ có vài điểm (0 %: 33; 28–29 %: 67; 70 %: 50; 71–75 %: 44; 76–79 %: 36 kW); phần còn lại giả định, chỉnh cho khớp 10–80 % trong 28,7 phút. Hãng ghi 30–80 % trong 25 phút, nguồn khác 21 phút.',
+   '[[0,33],[10,49],[20,65],[25,70],[30,67],[40,62],[50,57],[60,53],[70,50],[72,44],[75,44],[77,36],[80,36],[85,22],[90,12],[95,6],[100,3]]'),
+  ('BYD', 'M6', 400, true,
+   NULL,
+   NULL,
+   '[[0,50],[5,72],[10,86],[20,89],[30,80],[40,70],[50,60],[60,52],[70,44],[80,36],[90,20],[100,5]]')
+), vc AS (
+  UPDATE vehicle_models m SET voltage_class = s.vc, updated_at = now()
+    FROM src s
+   WHERE m.brand = s.brand AND m.model_name = s.name AND m.specs_updated_by IS NULL
+     AND m.voltage_class IS DISTINCT FROM s.vc
+), pts AS (
+  SELECT m.id, (p.e->>0)::smallint AS soc, (p.e->>1)::numeric AS kw, s.assumed, s.url, s.note
+    FROM src s
+    JOIN vehicle_models m ON m.brand = s.brand AND m.model_name = s.name
+    CROSS JOIN LATERAL jsonb_array_elements(s.curve::jsonb) AS p(e)
+), del AS (
+  DELETE FROM vehicle_charge_curves c
+   USING vehicle_models m, src s
+   WHERE c.vehicle_model_id = m.id AND m.brand = s.brand AND m.model_name = s.name
+     AND NOT EXISTS (SELECT 1 FROM pts WHERE pts.id = c.vehicle_model_id AND pts.soc = c.soc_pct)
+)
+INSERT INTO vehicle_charge_curves (vehicle_model_id, soc_pct, max_kw, is_assumed, source_url, source_note)
+SELECT id, soc, kw, assumed, url, note FROM pts
+ON CONFLICT (vehicle_model_id, soc_pct) DO UPDATE
+   SET max_kw = EXCLUDED.max_kw, is_assumed = EXCLUDED.is_assumed,
+       source_url = EXCLUDED.source_url, source_note = EXCLUDED.source_note, updated_at = now()
+ WHERE (vehicle_charge_curves.max_kw, vehicle_charge_curves.is_assumed,
+        vehicle_charge_curves.source_url, vehicle_charge_curves.source_note)
+       IS DISTINCT FROM (EXCLUDED.max_kw, EXCLUDED.is_assumed, EXCLUDED.source_url, EXCLUDED.source_note)
+    $sql$;
+  END IF;
+END
+$gen_curves$;
+-- END GENERATED vehicle_charge_curves
