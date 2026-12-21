@@ -892,6 +892,7 @@ class DriverApiSession {
           'phone_taken' => 'phone_taken',
           'account_locked' => 'account_locked',
           'consent_required' => 'consent_required',
+          'otp_invalid_or_expired' => 'otp_invalid_or_expired',
           'invalid_plate_number' => 'invalid_plate_number',
           'unknown_vehicle_model' => 'unknown_vehicle_model',
           'plate_taken' => 'plate_taken',

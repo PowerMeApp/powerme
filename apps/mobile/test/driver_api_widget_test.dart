@@ -362,6 +362,9 @@ void main() {
           'expires_in': 300,
           'resend_after': 60,
         }),
+        'auth/register' when request.data?['otp'] == '012346' => reply(400, {
+          'error': 'otp_invalid_or_expired',
+        }),
         'auth/register' => reply(201, tokens(accessA)),
         'me' => reply(200, account(withVehicle: false)),
         _ => throw StateError('Unexpected path'),
@@ -442,6 +445,16 @@ void main() {
     await tester.pumpAndSettle();
     final otp = find.byKey(const Key('registration-otp'));
     await tester.ensureVisible(otp);
+    await tester.enterText(otp, '012346');
+    await tester.ensureVisible(next);
+    await tester.tap(next);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Mã không đúng hoặc đã hết hạn. Hãy thử lại hoặc gửi mã mới.'),
+      findsOneWidget,
+    );
+    expect(find.text('Gửi lại mã'), findsOneWidget);
+    await tester.ensureVisible(otp);
     await tester.enterText(otp, '012345');
     await tester.ensureVisible(next);
     await tester.tap(next);
@@ -450,9 +463,10 @@ void main() {
     expect(fixture.requests.map((request) => request.path), [
       'auth/registration-otp',
       'auth/register',
+      'auth/register',
       'me',
     ]);
-    expect(fixture.requests[1].data, {
+    expect(fixture.requests[2].data, {
       'otp': '012345',
       'email': 'test@example.invalid',
       'password': 'fixture password ',

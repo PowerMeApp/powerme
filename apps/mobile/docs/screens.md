@@ -769,4 +769,6 @@ Local fixture checks: seven new decoder/navigation cases and 38 existing credit/
 
 ## Xác minh email đăng ký · FR-01
 
+T267 kiểm bước 2 trên Driver Web staging. Với mã sai hoặc hết hạn, form giữ dữ liệu đã nhập và nhắc tài xế thử lại hoặc gửi mã mới. Ca widget qua `ApiApp` kiểm phản hồi lỗi từ transport và đăng ký lại bằng mã đúng.
+
 Trên form đăng ký, gửi hoặc gửi lại mã qua `POST /auth/registration-otp` với `email`. CSMS trả `expires_in: 300`, `resend_after: 60` (giây). Gọi `POST /auth/register` với trường `otp` gồm sáu chữ số cùng email. Mã dùng một lần, hết hạn hoặc sai trả `400 otp_invalid_or_expired`. Giới hạn 5 lần nhập, 5 lượt gửi/email/giờ và 30 lượt/IP/giờ. Quá giới hạn gửi trả 429. Gửi mail lỗi trả 503. CSMS một instance giữ thử thách trong RAM; sau khi CSMS khởi động lại, người dùng cần xin mã mới. Cấu hình `RESEND_API_KEY` và địa chỉ gửi đã xác minh `REGISTRATION_EMAIL_FROM` trên CSMS.
