@@ -32,10 +32,10 @@ const ioniq5 = vehicleById('ioniq5');
 const run = (id, fromSoc, toSoc, extra = {}) =>
   simulateCharge({ vehicle: vehicleById(id), batteryTempC: 30, fromSoc, toSoc, ...extra });
 
-test('JSON: 5 mẫu xe khớp seed, 8 model trụ khớp migration 0034', () => {
+test('JSON: 8 mẫu xe khớp seed, 8 model trụ khớp migration 0034 + 0053', () => {
   assert.deepEqual(
     VEHICLES.map((v) => v.id),
-    ['vf3', 'vf5', 'vf8', 'atto3', 'ioniq5'],
+    ['vf3', 'vf5', 'vf8', 'atto3', 'ioniq5', 'vf6', 'ex2', 'm6'],
   );
   assert.equal(vehicleByModel('VinFast', 'VF 8 Plus'), vf8);
   assert.equal(vehicleByModel('Hyundai', 'Ioniq 5'), ioniq5);
@@ -45,7 +45,7 @@ test('JSON: 5 mẫu xe khớp seed, 8 model trụ khớp migration 0034', () => 
     [
       ['RHDC60K-D1', 60, 200, 150, 1000],
       ['RHDC80K-D1', 80, 200, 150, 1000],
-      ['RHDC120K-D1', 120, 200, 150, 1000],
+      ['RHDC120K-D1', 120, 250, 150, 1000],
       ['RHDC160K-D1', 160, 250, 150, 1000],
       ['RHDC60K-YJ-EU', 60, 200, 200, 1000],
       ['RHDC80K-YJ-EU', 80, 200, 200, 1000],
@@ -61,6 +61,11 @@ test('5a khớp nguồn: SoH 100, 30 °C, trụ không giới hạn', () => {
   near(run('vf8', 10, 80).minutes, 41.6, 0.03, 'vf8');
   near(run('atto3', 10, 80).minutes, 34.4, 0.03, 'atto3');
   near(run('ioniq5', 10, 80).minutes, 15.7, 0.03, 'ioniq5');
+  near(run('vf6', 10, 70).minutes, 25.2, 0.03, 'vf6 10–70');
+  near(run('vf6', 10, 80).minutes, 33.3, 0.03, 'vf6 10–80');
+  near(run('ex2', 10, 80).minutes, 28.1, 0.03, 'ex2 10–80');
+  near(run('ex2', 30, 80).minutes, 20.9, 0.03, 'ex2 30–80');
+  near(run('m6', 30, 80).minutes, 30.8, 0.03, 'm6 30–80');
 });
 
 test('5b pin chai: vf8 10–80 % lâu dần theo SoH 100/90/80/70', () => {
@@ -96,8 +101,8 @@ test('5e giới hạn dòng súng ở SoC 50 (model trụ từ danh mục)', () 
     });
   };
   const a = at(vf8, 'RHDC120K-D1');
-  near(a.kw, 80.6, 0.03, 'vf8 120K');
-  assert.equal(a.limitedBy, 'gun_current');
+  near(a.kw, 96, 0.03, 'vf8 120K');
+  assert.equal(a.limitedBy, 'vehicle');
   const b = at(vf8, 'RHDC160K-D1');
   near(b.kw, 96, 0.03, 'vf8 160K');
   assert.equal(b.limitedBy, 'vehicle');
@@ -112,7 +117,9 @@ test('5e giới hạn dòng súng ở SoC 50 (model trụ từ danh mục)', () 
   assert.equal(d.limitedBy, 'charger');
   // a = kW / V, áp pin tăng theo SoC.
   near(a.a, (a.kw * 1000) / a.v, 1e-9, 'dòng');
-  near(a.a, 200, 1e-9, 'dòng súng');
+  near(a.a, 238.2, 0.03, 'dòng vf8 trên RHDC120K-D1');
+  // Súng 200 A là nút thắt: dòng chạm đúng trần súng.
+  near(yj.a, 200, 1e-9, 'dòng súng YJ-EU');
 });
 
 test('5f chia công suất trụ 120 kW, hai súng', () => {
@@ -203,7 +210,7 @@ test('công suất cấp = 0 hợp lệ: profile cắt về 0, first_come hết 
 test('model trụ: alias D1-120 dùng giới hạn RHDC120K-D1, model lạ không giới hạn dòng', () => {
   const alias = chargerLimits('D1-120');
   assert.equal(alias.code, 'RHDC120K-D1');
-  assert.equal(alias.gunMaxA, 200);
+  assert.equal(alias.gunMaxA, 250);
   assert.equal(alias.ratedKw, 120);
   assert.equal(chargerLimits('DC-120').gunMaxA, Infinity);
   assert.equal(chargerLimits(undefined).gunMaxA, Infinity);
@@ -212,7 +219,7 @@ test('model trụ: alias D1-120 dùng giới hạn RHDC120K-D1, model lạ khôn
       m.source,
       m.series === 'D1' ? /manual Ruihua D1 V1\.1, mục 1\.4/i : /catalogue Ruihua 2026, trang 15/i,
     );
-  assert.match(alias.sourceNote, /250 A.*T251-C/);
+  assert.equal(alias.sourceNote, undefined);
   const codes = CHARGER_MODELS.flatMap((m) => [m.code, ...(m.aliases ?? [])]);
   assert.equal(new Set(codes).size, codes.length);
 });

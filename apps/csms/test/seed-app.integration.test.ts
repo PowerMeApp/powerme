@@ -88,7 +88,7 @@ describeDb('Seed app và lịch sử tài xế (BE-27, T232)', () => {
     await db?.$client.end();
   });
 
-  it('lần đầu: 11 trạm, 14 trụ, 26 súng, 8 mẫu xe, 3 tài xế, 5 xe; trụ in_service không credential', async () => {
+  it('lần đầu: 11 trạm, 14 trụ, 26 súng, 11 mẫu xe, 3 tài xế, 5 xe; trụ in_service không credential', async () => {
     await seedAll();
     const [row] = await q(
       `SELECT (SELECT count(*) FROM sites WHERE site_code LIKE 'HCM-APP-%')::int AS sites,
@@ -113,7 +113,7 @@ describeDb('Seed app và lịch sử tài xế (BE-27, T232)', () => {
       cps_offline_no_cred: 14,
       connectors: 26,
       kinds: ['ccs2', 'chademo', 'type2'],
-      models: 8,
+      models: 11,
       drivers: 3,
       vehicles: 5,
       // Mật khẩu do seed-demo.mjs đặt từ DEMO_DRIVER_PASSWORD, không bao giờ từ SQL trong repo.

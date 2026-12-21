@@ -81,7 +81,7 @@ describeDb('migration 0022 — ảnh mẫu xe (BE-38)', () => {
     // Schema trước 0022 chưa có cột ảnh: khối ảnh của seed-app tự bỏ qua, phần còn lại vẫn nạp.
     await db.$client.query(SEED_APP_SQL);
     const before = await models();
-    expect(before).toHaveLength(8);
+    expect(before).toHaveLength(11); // 8 mẫu cũ + 3 mẫu T251-C
 
     expect(await migrate(db.$client)).toEqual([M0022, ...AFTER]);
     expect(await models()).toEqual(before);
@@ -91,7 +91,7 @@ describeDb('migration 0022 — ảnh mẫu xe (BE-38)', () => {
         WHERE m.model_name='VF 8 Plus' ORDER BY t.current`),
     ).toEqual([
       { connector_type: 'type2', current: 'ac', max_kw: null },
-      { connector_type: 'ccs2', current: 'dc', max_kw: 150 },
+      { connector_type: 'ccs2', current: 'dc', max_kw: 110 }, // T251-C: 150 → 110
     ]);
     expect(
       await q(
@@ -101,9 +101,13 @@ describeDb('migration 0022 — ảnh mẫu xe (BE-38)', () => {
 
     await db.$client.query(SEED_APP_SQL);
     const filled = await q(
-      'SELECT brand, model_name, image_url, image_credit FROM vehicle_models ORDER BY brand, model_name',
+      'SELECT brand, model_name, image_url, image_credit FROM vehicle_models WHERE image_url IS NOT NULL ORDER BY brand, model_name',
     );
     expect(filled).toHaveLength(8);
+    // 3 mẫu T251-C chưa có ảnh (chưa kiểm giấy phép).
+    expect(
+      await q('SELECT model_name FROM vehicle_models WHERE image_url IS NULL ORDER BY model_name'),
+    ).toEqual([{ model_name: 'EX2' }, { model_name: 'M6' }, { model_name: 'VF 6 Plus' }]);
     for (const m of filled) {
       expect(m['image_url']).toMatch(
         /^https:\/\/commons\.wikimedia\.org\/wiki\/Special:FilePath\/[^\s?]+\.jpg\?width=640$/,

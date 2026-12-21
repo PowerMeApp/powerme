@@ -5,13 +5,14 @@
 | Trạng thái | Chấp nhận |
 | Ngày | 17/12/2026 |
 | Người quyết định | WP5 |
-| Liên quan | Task T251 (PR A), BR-P79, ADR-0022 |
+| Liên quan | Task T251 (PR A, B, C), BR-P79, ADR-0022 |
+| Cập nhật | 21/12/2026: T251-C thêm 3 xe, nối đường cong vào CSMS (migration 0053), RHDC120K-D1 250 A |
 
 ## Bối cảnh
 
 Hội đồng ngày 06/12 yêu cầu simulator sát thực tế hơn: mỗi mẫu xe và mỗi model trụ có cấu hình riêng, pin chai thì thời gian sạc phải khác.
 
-Trước T251, `simulator/d1-hmi/model.mjs` chỉ có một xe 75 kWh và hàm `taper(soc)` chung (giữ 100 % tới SoC 80 % rồi giảm tuyến tính). Ticker trong `station.mjs` chia đều công suất định mức cho các súng đang sạc và không giới hạn theo dòng của súng. Vì vậy xe 400 V trên trụ 200 A nhận được nhiều hơn mức thực tế, và mọi xe đều sạc giống nhau.
+Trước T251, `simulator/d1-hmi/model.mjs` chỉ có một xe 75 kWh và hàm `taper(soc)` chung (giữ 100 % tới SoC 80 % rồi giảm tuyến tính). Ticker trong `station.mjs` chia đều công suất định mức cho các súng đang sạc và không giới hạn theo dòng của súng. Vì vậy xe 400 V trên súng 200 A nhận được nhiều hơn mức thực tế, và mọi xe đều sạc giống nhau.
 
 BR-P79: mỗi mẫu xe có dung lượng pin khả dụng, lớp điện áp 400/800 V, kW AC tối đa, kW DC tối đa, loại đầu nối và đường cong SoC → kW. Xe không có mẫu chỉ dùng công suất đầu nối.
 
@@ -57,7 +58,8 @@ Tổng công suất đã chia không bao giờ vượt công suất định mứ
 ### Dữ liệu
 
 - Mỗi xe có `sources` (trường, url, ghi chú). Trường nào không có nguồn thì phải nằm trong `assumed`; file JSON được kiểm lúc import. Simulator không gọi mạng lúc chạy.
-- Model trụ lạ thì không có giới hạn dòng (`gunMaxA = Infinity`) và dùng nhiệt độ mặc định 55 / 20 / 10 (xem mục "Nối vào trụ"). Trụ demo cũ `D1-120` dùng giới hạn của `RHDC120K-D1` (alias), vì migration 0034 đã gán nó vào model này.
+- Model trụ lạ thì không có giới hạn dòng (`gunMaxA = Infinity`) và dùng nhiệt độ mặc định 55 / 20 / 10 (xem mục "Nối vào trụ"). Trụ demo cũ `D1-120` dùng giới hạn của `RHDC120K-D1` (alias, 250 A), vì migration 0034 đã gán nó vào model này.
+- 8 xe: VF 3, VF 5 Plus, VF 8 Plus, Atto 3, Ioniq 5 (PR A) và VF 6 Plus, Geely EX2, BYD M6 (PR C). Đường cong M6 hoàn toàn là giả định (không có đường cong công bố); đường cong EX2 phần lớn là giả định (nguồn chỉ có vài điểm), cả hai chỉnh cho khớp thời gian công bố.
 
 ### Đối chiếu với nguồn (SoH 100 %, 30 °C, trụ không giới hạn)
 
@@ -68,6 +70,13 @@ Tổng công suất đã chia không bao giờ vượt công suất định mứ
 | VF 8 Plus | 10–80 % | 41,6 phút | 43,6 phút |
 | Atto 3 | 10–80 % | 34,4 phút | khoảng 35 phút |
 | Ioniq 5 | 10–80 % | 15,7 phút | 15,9 phút (hãng công bố 18 phút) |
+| VF 6 Plus | 10–70 % | 25,2 phút | 25 phút (VinFast Indonesia) |
+| VF 6 Plus | 10–80 % | 33,3 phút | 35 phút (evkx, ước lượng; ev-database 29 phút) |
+| Geely EX2 | 10–80 % | 28,1 phút | 28,7 phút (evkx) |
+| Geely EX2 | 30–80 % | 20,9 phút | hãng 25 phút, nguồn khác 21 phút |
+| BYD M6 | 30–80 % | 30,8 phút | 30 phút (BYD Indonesia) |
+
+VF 8 Plus: lúc làm PR A trang evkx ghi 10–80 % trong 43 phút 35 giây, nay ghi 44 phút 31 giây (44,5 phút), lệch mô hình 6,5 %. Đường cong giữ nguyên có chủ ý (T251-C không đối chiếu lại từng điểm); test 5a giữ số 41,6 phút của mô hình.
 
 ### Nối vào trụ (PR B)
 
@@ -108,12 +117,20 @@ Chỉ chuyển trạng thái khi súng đang `Charging` hoặc `SuspendedEV`, v�
 
 **MeterValues.** Giữ 5 mẫu cũ (tên, đơn vị, thứ tự), thêm vào cuối Power.Offered (W), Current.Offered (A) và Temperature (`Celsius`, `location: "Body"`). Temperature là **nhiệt độ trụ**, không phải nhiệt độ pin: bảng `meter_values` không lưu `location` và khử trùng theo (phiên, giờ trụ, measurand, phase, unit), nên mỗi MeterValues chỉ có một mẫu Temperature. Nhiệt độ pin chỉ hiện trên HMI. Config key `MeterValuesSampledData` (ghi được) chọn tập con của 8 measurand.
 
+### Nối vào CSMS (PR C)
+
+- CSMS có cột `vehicle_models.voltage_class` và bảng `vehicle_charge_curves` (migration 0053): mỗi điểm [SoC %, kW] kèm `is_assumed`, `source_url`, `source_note`. Bộ sinh dữ liệu 90 ngày (T248) và các task sau đọc bảng này; chưa có route hay màn hình.
+- Nguồn duy nhất vẫn là `vehicle-profiles.json`. Ảnh Docker của CSMS không có `simulator/`, nên `apps/csms/scripts/gen-vehicle-curves.mjs` sinh khối SQL vào `apps/csms/demo/seed-app.sql` (giữa hai dòng `BEGIN/END GENERATED vehicle_charge_curves`); CSMS không đọc JSON lúc chạy. CI chạy `gen-vehicle-curves.mjs --check`: sửa JSON mà quên sinh lại thì CI đỏ.
+- `is_assumed` = `curve` nằm trong `assumed`; url và ghi chú lấy từ nguồn của trường `curve`. Ghi chú dài hơn 300 ký tự thì script báo lỗi, không cắt.
+- Seed chạy lại không nhân đôi, điểm đổi thì cập nhật, điểm bỏ khỏi JSON thì xoá (chỉ của các xe trong file), không đổi thì không đụng `updated_at`. `voltage_class` chỉ đặt khi Admin chưa sửa mẫu (`specs_updated_by IS NULL`): trigger lịch sử ghi actor là `specs_updated_by`, nên seed sửa mẫu Admin đã sửa sẽ bị ghi là Admin đổi. Xe chỉ có trong DB (VF e34, Leaf, MiniEV) không có đường cong, `voltage_class` NULL.
+- Staging chỉ có 3 xe mới và đường cong sau khi chạy seed.
+
 ## Hệ quả
 
 **Được:**
 
 - Thời gian sạc thay đổi theo mẫu xe, độ chai pin, nhiệt độ pin và model trụ. Có thể trình bày trước hội đồng kèm nguồn của từng số.
-- Giới hạn dòng súng có hiệu lực: VF 8 Plus (403 V) trên súng 200 A ở SoC 50 % chỉ nhận 80,6 kW, trên súng 250 A nhận 96 kW (lúc này xe là giới hạn).
+- Giới hạn dòng súng có hiệu lực: VF 8 Plus (403 V) ở SoC 50 % trên RHDC120K-YJ-EU (súng 200 A) chỉ nhận 80,6 kW, giới hạn là dòng súng; trên RHDC120K-D1 (250 A từ T251-C) nhận 96 kW, 238 A, lúc này xe là giới hạn.
 - Khi trụ là nút thắt, pin chai đầy nhanh hơn và nhận ít kWh hơn, vì dung lượng nhỏ hơn: VF 8 Plus với trụ cấp 30 kW, sạc 20–60 % mất 70,2 phút ở SoH 100 % và 49,1 phút ở SoH 70 %. Đây là kết quả đúng của mô hình và có test giữ lại.
 - Chỉ dùng hàm thuần nên test chạy nhanh, không cần CSMS (`power-model.test.mjs` nằm trong CI). Phần nối vào trụ có `station-power.test.mjs` (CSMS giả), cũng nằm trong CI.
 - App giải thích được vì sao sạc chậm (BR-P76): pin gần đầy, trụ chia công suất, hoặc trụ nóng.
@@ -123,9 +140,9 @@ Chỉ chuyển trạng thái khi súng đang `Charging` hoặc `SuspendedEV`, v�
 - Đây là mô hình thực nghiệm có tham số, không mô phỏng điện hoá. Các hệ số SoH, nhiệt độ và áp pin là giả định của nhóm.
 - Bỏ qua tổn hao khoảng 5 % giữa trụ và pin. Hiệu suất 0,95 trong `charger-profiles.json` chỉ để tham khảo, không nhân vào công suất.
 - Nhiệt độ pin cố định trong `simulateCharge`; mô hình chưa tính pin nóng lên khi sạc.
-- Đường cong của VF 3, VF 5 Plus và Atto 3 được chỉnh cho khớp thời gian công bố, không phải số đo. Đường cong VF 8 Plus và Ioniq 5 lấy từ evkx.net: trang Ioniq 5 tự ghi là ước lượng, trang VF 8 không nói rõ là đo hay ước lượng.
-- Có số lệch với seed DB và manual mà PR này chưa xử lý. VF 3 DC: seed ghi 30 kW, mô hình dùng 24 kW. VF 8 Plus DC: seed ghi 150 kW, mô hình dùng 110 kW. Dòng súng: mỗi model trụ ghi nguồn (dòng D1: manual D1 V1.1 mục 1.4; dòng YJ-EU: catalogue Ruihua 2026 trang 15 của file PDF). RHDC120K-D1 theo DB là 200 A nhưng manual mục 1.4 ghi tối đa 250 A; mô hình giữ 200 A theo DB, T251-C sẽ sửa cả DB lẫn simulator.
-- Phải giữ `charger-profiles.json` khớp tay với `charge_point_models`. PR C chuyển đường cong xe sang CSMS.
+- Đường cong của VF 3, VF 5 Plus, Atto 3 và BYD M6, cùng phần lớn đường cong Geely EX2, được chỉnh cho khớp thời gian công bố, không phải số đo (M6 không có đường cong công bố nào; EX2 chỉ có vài điểm). Đường cong VF 8 Plus, Ioniq 5 và VF 6 Plus lấy từ evkx.net: trang Ioniq 5 và VF 6 tự ghi là ước lượng, trang VF 8 không nói rõ là đo hay ước lượng.
+- Số lệch với seed DB và manual mà PR A để lại đã xử lý ở T251-C: VF 3 DC 30 → 24 kW, VF 8 Plus DC 150 → 110 kW, Ioniq 5 DC 220 → 221 kW (đỉnh đường cong evkx; để 220 thì điểm 40 % vượt mức tối đa), RHDC120K-D1 200 → 250 A theo manual D1 V1.1 mục 1.4 (migration 0053; manual còn dòng "Output current range 5–200A" mâu thuẫn, nhóm theo dòng "Maximum output current"). Dòng YJ-EU giữ 200 A theo catalogue Ruihua 2026 trang 15 của file PDF. Seed chỉ sửa DB đã có khi còn đúng số cũ và Admin chưa sửa mẫu.
+- Phải giữ `charger-profiles.json` khớp tay với `charge_point_models`. Đường cong xe thì có script và CI giữ khớp (mục "Nối vào CSMS").
 - Trụ chưa gửi `SuspendedEVSE`: công suất 0 do Smart Charging hay do hết phần chia vẫn báo `Charging`.
 - Phiên đang `SuspendedEV` không được chia công suất; khi xe nhận lại, phiên vào lại phép chia ở nhịp sau.
 - Nhiệt độ pin do người demo đặt và không tự thay đổi khi sạc.
