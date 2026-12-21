@@ -48,6 +48,18 @@ export const operators = pgTable(
   (t) => [unique('operators_tax_code_key').on(t.taxCode)],
 );
 
+export const regions = pgTable('regions', {
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  code: varchar('code', { length: 40 }).notNull().unique(),
+  name: text('name').notNull(),
+  archivedAt: timestamp('archived_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
+
 export const sites = pgTable(
   'sites',
   {
@@ -57,6 +69,10 @@ export const sites = pgTable(
       .notNull()
       .references(() => operators.id),
     siteName: text('site_name').notNull(),
+    regionId: bigint('region_id', { mode: 'number' })
+      .notNull()
+      .default(0)
+      .references(() => regions.id),
     /** T220 (0042); T224 (0047): lịch sử đổi trạng thái ở `site_status_events`. */
     status: text('status', { enum: SITE_STATUSES }).notNull().default('active'),
     address: text('address'),
@@ -72,6 +88,7 @@ export const sites = pgTable(
     unique('sites_site_code_key').on(t.siteCode),
     check('sites_status_check', sql`${t.status} IN ('active', 'suspended')`),
     index('sites_operator_id_idx').on(t.operatorId),
+    index('sites_region_id_idx').on(t.regionId),
   ],
 );
 

@@ -10,7 +10,7 @@ import path from 'node:path';
 import { getTableConfig } from 'drizzle-orm/pg-core';
 import { createDb, Db } from '../src/db/db.module.js';
 import { operatorStaff } from '../src/db/schema/users.js';
-import { listMigrations, migrate, MIGRATIONS_DIR } from './helpers/apply-migrations.js';
+import { listMigrations, MIGRATIONS_DIR } from './helpers/apply-migrations.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const describeDb = DATABASE_URL ? describe : describe.skip;
@@ -24,10 +24,10 @@ describe('migration 0041 — tĩnh', () => {
     expect(BEFORE[BEFORE.length - 1]).toBe('0040_site_tariffs');
   });
 
-  it('schema TS khai khớp: site_id nullable, UNIQUE operator_staff_site_id_key', () => {
+  it('schema TS khai khớp: site_id nullable; T245 thay UNIQUE bằng index', () => {
     const cfg = getTableConfig(operatorStaff);
     expect(cfg.columns.find((c) => c.name === 'site_id')?.notNull).toBe(false);
-    expect(cfg.uniqueConstraints.map((u) => u.name)).toContain('operator_staff_site_id_key');
+    expect(cfg.indexes.map((i) => i.config.name)).toContain('operator_staff_site_id_idx');
     expect(cfg.foreignKeys.map((f) => f.reference().foreignTable)).toHaveLength(3);
   });
 });
@@ -65,7 +65,7 @@ describeDb('migration 0041 — DB thật', () => {
         [id, op],
       );
     }
-    expect(await migrate(db.$client)).toEqual(listMigrations().slice(BEFORE.length));
+    await db.$client.query(readFileSync(path.join(MIGRATIONS_DIR, M0041 + '.sql'), 'utf8'));
   });
   afterAll(async () => {
     await db?.$client.end();

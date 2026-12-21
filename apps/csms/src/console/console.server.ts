@@ -7,6 +7,7 @@
  * (mặc định 127.0.0.1). Tắt hẳn bằng CONSOLE_ENABLED=false. Nếu cổng bận, CSMS vẫn chạy và
  * chỉ log lỗi (console là phần phụ, không được kéo sập gateway OCPP).
  */
+import type { DriverAccounts } from '../driver/driver-account.js';
 import {
   Inject,
   Injectable,
@@ -38,11 +39,13 @@ import { ChargeSettlementService } from '../sessions/charge-settlement.service.j
 import { DriverChargingService } from '../sessions/driver-charging.service.js';
 import { ChargePointOnboardingService } from '../stations/charge-point-onboarding.service.js';
 import { FaultService } from '../stations/faults/fault.service.js';
+import { attachTelemetry } from './telemetry.js';
 
 @Injectable()
 export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ConsoleServer.name);
   private server: Server | null = null;
+  private stopTelemetry?: () => void;
 
   constructor(
     @Inject(CONFIG) private readonly config: CsmsConfig,
@@ -98,7 +101,7 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Public để test tích hợp bật console trên cổng ngẫu nhiên. Lỗi nghe cổng → log, không ném. */
-  async start(): Promise<void> {
+  async start(accounts?: DriverAccounts): Promise<void> {
     // WP3: the shared port still hosts unauthenticated admin operations.
     if (
       !['127.0.0.1', '::1'].includes(this.config.consoleHost) &&
@@ -159,7 +162,7 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
             this.driver,
             this.config.driverApi ?? { devAuth: false },
             undefined,
-            undefined,
+            accounts,
             {
               topUps: this.topUps,
               faults: this.faults,
@@ -248,6 +251,7 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
       return;
     }
     this.server = server;
+    if (this.db) this.stopTelemetry = attachTelemetry(server, this.db, this.config);
     this.logger.log(
       `Bảng điều khiển http://${this.config.consoleHost}:${this.port} (demo, CHƯA có xác thực)`,
     );
@@ -257,6 +261,8 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
     const server = this.server;
     if (!server) return;
     this.server = null;
+    this.stopTelemetry?.();
+    this.stopTelemetry = undefined;
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

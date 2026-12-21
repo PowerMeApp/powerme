@@ -16,6 +16,7 @@ export interface SitesRoute {
 
 interface SiteRow {
   id: string;
+  region_id: string;
   site_code: string;
   site_name: string;
   address: string | null;
@@ -41,14 +42,17 @@ export function matchSitesRoute(rest: string, query: URLSearchParams): SitesRout
   return { page, pageSize };
 }
 
-export async function listSites(db: Db, siteId: string, r: SitesRoute) {
+export async function listSites(db: Db, siteIds: string[], r: SitesRoute) {
   const [count, rows] = await Promise.all([
-    db.$client.query<{ n: string }>('SELECT count(*)::text AS n FROM sites WHERE id=$1', [siteId]),
+    db.$client.query<{ n: string }>(
+      'SELECT count(*)::text AS n FROM sites WHERE id=ANY($1::bigint[])',
+      [siteIds],
+    ),
     db.$client.query<SiteRow>(
-      `SELECT id::text AS id,site_code,site_name,address,status,
+      `SELECT id::text AS id,region_id::text,site_code,site_name,address,status,
          latitude::text AS latitude,longitude::text AS longitude
-       FROM sites WHERE id=$1 ORDER BY site_code LIMIT $2 OFFSET $3`,
-      [siteId, r.pageSize, (r.page - 1) * r.pageSize],
+       FROM sites WHERE id=ANY($1::bigint[]) ORDER BY site_code LIMIT $2 OFFSET $3`,
+      [siteIds, r.pageSize, (r.page - 1) * r.pageSize],
     ),
   ]);
   return {

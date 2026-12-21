@@ -105,7 +105,7 @@ describeDb('migration 0052 — nâng cấp DB có dữ liệu', () => {
        VALUES('OLD51',$1,'percent',10,now(),now()+interval '1 day')`,
       [op],
     );
-    expect(await migrate(db.$client)).toEqual([M0052]);
+    expect((await migrate(db.$client))[0]).toBe(M0052);
   });
   afterAll(async () => {
     await db?.$client.end();

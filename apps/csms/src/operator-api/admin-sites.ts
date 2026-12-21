@@ -250,6 +250,7 @@ export async function getAdminSite(db: Db, siteId: number) {
 
 interface SiteRow {
   site_id: string;
+  region_id: string;
   site_code: string;
   site_name: string;
   operator_id: string;
@@ -348,16 +349,16 @@ export function parseAdminSiteQuery(search: URLSearchParams): AdminSiteFilter {
 const SITE_WHERE = `WHERE ($1::bigint IS NULL OR s.operator_id=$1) AND ($2::bigint IS NULL OR s.id=$2)
     AND ($3::text IS NULL OR strpos(powerme_search_text(concat_ws(' ',s.site_code,s.site_name,s.address)),$3)>0)
     AND ($4::text IS NULL OR s.status::text=$4)
-    AND ($5::boolean IS NULL OR EXISTS (SELECT 1 FROM operator_staff os WHERE os.site_id=s.id) = $5)`;
+    AND ($5::boolean IS NULL OR EXISTS (SELECT 1 FROM operator_region_assignments a JOIN operator_staff os ON os.user_id=a.operator_user_id WHERE a.region_id=s.region_id AND os.operator_id=s.operator_id) = $5)`;
 const siteParams = (f: AdminSiteFilter) => [f.operatorId, f.siteId, f.q, f.status, f.hasOperator];
 
 async function selectSites(db: Db, f: AdminSiteFilter) {
   const rows = (
     await db.$client.query<SiteRow>(
-      `SELECT s.id::text AS site_id,s.site_code,s.site_name,s.operator_id::text AS operator_id,
+      `SELECT s.id::text AS site_id,s.region_id::text,s.site_code,s.site_name,s.operator_id::text AS operator_id,
          o.legal_name AS operator_name,s.address,s.latitude::text AS latitude,s.longitude::text AS longitude,
          s.status,
-         EXISTS (SELECT 1 FROM operator_staff os WHERE os.site_id=s.id) AS has_operator,
+         EXISTS (SELECT 1 FROM operator_region_assignments a JOIN operator_staff os ON os.user_id=a.operator_user_id WHERE a.region_id=s.region_id AND os.operator_id=s.operator_id) AS has_operator,
          count(cp.id)::int AS charge_points,
          count(cp.id) FILTER (WHERE cp.lifecycle='in_service')::int AS in_service,
          count(cp.id) FILTER (WHERE cp.lifecycle='awaiting_connection')::int AS awaiting_connection,

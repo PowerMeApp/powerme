@@ -2,7 +2,7 @@
  * BE-21 — đăng ký / đăng nhập / làm mới token cho tài xế bằng email + mật khẩu (F-01, UC-ACC-01).
  * Trí viết hỗ trợ Sơn (chủ F-01); Sơn review.
  * BE-30 — đăng nhập bằng email HOẶC số điện thoại + mật khẩu; số điện thoại chuẩn hoá về E.164
- * (`phone-number.ts`) và duy nhất (migration 0017). Không có OTP/SMS hay đăng nhập Google (ADR-0017).
+ * (`phone-number.ts`) và duy nhất (migration 0017). OTP email áp dụng riêng khi đăng ký; đăng nhập bằng mật khẩu (ADR-0017).
  *
  * Token phát ra:
  * - access token: HS256, header `typ: JWT`, claim `sub` (users.id dạng chuỗi), `role: driver`,
@@ -49,6 +49,7 @@ import {
   isSessionId,
   tokenVersionClaim,
 } from './driver-auth.js';
+import { RegistrationOtp } from './registration-otp.js';
 import { normalizePhoneNumber } from './phone-number.js';
 
 /** Bằng giới hạn trên của `authenticateDriver` (maxTokenAge 900). */
@@ -86,6 +87,7 @@ export class DriverRateLimited extends DriverApiError {
 const REGISTER_KEYS = [
   'email',
   'password',
+  'otp',
   'full_name',
   'phone_number',
   'consent_version',
@@ -150,6 +152,7 @@ export class DriverAccounts {
     private readonly config: DriverApiConfig,
     private readonly limiter = new ChargePointLoginLimiter(DRIVER_LOGIN_LIMITS),
     private readonly now: () => number = Date.now,
+    readonly registrationOtp = new RegistrationOtp(),
   ) {}
 
   /** Thiếu khoá/issuer/audience → 503 `auth_unavailable`, giống `authenticateDriver`. */
@@ -177,6 +180,8 @@ export class DriverAccounts {
     // BE-30: tuỳ chọn; có thì chuẩn hoá về E.164 (phone-number.ts), không nhận ra → 400.
     const phoneRaw = body['phone_number'];
     const phone = phoneRaw === undefined || phoneRaw === null ? null : checkPhone(phoneRaw);
+
+    this.registrationOtp.consume(email, body['otp']);
 
     // Băm scrypt tốn CPU: dùng chung trần "đang xử lý" theo IP của limiter đăng nhập.
     const lock = this.limiter.check(email, ip);

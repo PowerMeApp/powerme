@@ -66,7 +66,7 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  *   PUT  /api/admin/v1/charge-points/{id}/free-vend-tag  admin  (T196 UC-ADM-05, admin-free-vend-tag.ts)
  * RolesGuard runs before route matching, so an unknown path without a valid token is 401, not 404.
  * T209 (BR-P58): every /api/operator/v1 route except /me needs the caller's site (403
- * `site_not_assigned` otherwise) and sees only that site; another site's id is 404.
+ * T245 validates the operating site against region assignments. Sites outside scope return 404.
  * CORS: localhost origins (Vite dev server) plus DASHBOARD_ALLOWED_ORIGINS (staging, BE-46). JSON: snake_case, string ids, `{ error, detail }`.
  */
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
@@ -74,6 +74,7 @@ import type { Db } from '../db/db.module.js';
 import { driverClientIp, type DriverApiConfig } from '../driver/driver-auth.js';
 import { FaultActionError, type FaultActions } from '../console/fault-actions.js';
 import { AuthError, StaffAccounts, type DashboardAuthConfig } from '../users/auth.js';
+import { matchRegionRoute, runRegionRoute } from './admin-regions.js';
 import { requireSite, rolesGuard, type Principal } from '../users/roles-guard.js';
 import type { ConnectionRegistry } from '../ocpp-gateway/connection-registry.js';
 import { matchAdminRoute, runAdminSummary } from './admin-platform.js';
@@ -258,7 +259,10 @@ export function createOperatorApiListener(
     }
     if (req.method === 'OPTIONS') {
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Idempotency-Key');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Authorization, Content-Type, Idempotency-Key, X-Site-Id',
+      );
       res.writeHead(204).end();
       return;
     }
@@ -503,7 +507,30 @@ export function createOperatorApiListener(
       );
     if (url.search && !QUERY_PATHS.test(url.pathname) && !sessionCollectionPath && !isSiteQueryPath)
       throw new AuthError(400, 'invalid_input');
-    if (surface === 'operator' && rest !== '/me') requireSite(principal);
+    if (surface === 'admin') {
+      const regionRoute = matchRegionRoute(rest ?? '');
+      if (regionRoute) {
+        const methods =
+          regionRoute.kind === 'list'
+            ? ['GET', 'POST']
+            : regionRoute.kind === 'region'
+              ? ['PATCH', 'DELETE']
+              : regionRoute.kind === 'site'
+                ? ['PUT']
+                : ['POST'];
+        if (!methods.includes(req.method ?? '')) {
+          res.setHeader('Allow', [...methods, 'OPTIONS'].join(', '));
+          throw new AuthError(405, 'method_not_allowed');
+        }
+        const body =
+          req.method === 'GET' || req.method === 'DELETE' ? {} : await readJsonObject(req, res);
+        const result = await runRegionRoute(db, principal.userId, regionRoute, req.method!, body);
+        return send(res, result.status, result.body);
+      }
+    }
+    if (surface === 'operator' && rest === '/sites' && principal.regionIds?.length === 0)
+      throw new AuthError(403, 'no_region_assigned');
+    if (surface === 'operator' && rest !== '/me' && rest !== '/sites') requireSite(principal);
     const stationAction =
       surface === 'operator' &&
       /^\/charge-points\/([1-9][0-9]{0,17})\/commands\/(reset|stop|driver)$/.exec(rest ?? '');
@@ -738,7 +765,7 @@ export function createOperatorApiListener(
     if (sitesRoute) {
       allow(req, res, 'GET');
       // Operator scope from RolesGuard's DB read, never from the request (BR-P16).
-      return send(res, 200, await listSites(db, principal.siteId!, sitesRoute));
+      return send(res, 200, await listSites(db, principal.siteIds ?? [], sitesRoute));
     }
     const revenueRoute = matchRevenueRoute(surface, rest ?? '', url.searchParams);
     if (revenueRoute) {
@@ -1045,6 +1072,7 @@ export function createOperatorApiListener(
             operator_id: p.operatorId,
             operator_name: row.operator_name,
             staff_role: p.staffRole,
+            region_ids: p.regionIds,
             // T209: the one site of this account (null = not assigned, every other route is 403).
             site_id: p.siteId ?? null,
             site_code: row.site_code,

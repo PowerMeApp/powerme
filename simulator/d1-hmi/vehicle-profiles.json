@@ -1,5 +1,5 @@
 {
-  "note": "T251 / ADR-0032 / BR-P79. Mẫu xe cho mô hình công suất của simulator. modelName trùng vehicle_models.model_name trong apps/csms/demo/seed-app.sql. curve = [SoC %, kW DC xe nhận] ở SoH 100 %, nhiệt độ pin 25–40 °C. Trường nào không có trong sources thì phải nằm trong assumed (power-model.mjs kiểm lúc nạp). Không gọi mạng lúc chạy: url chỉ để người đọc đối chiếu.",
+  "note": "T251 / ADR-0032 / BR-P79. Mẫu xe cho mô hình công suất của simulator. modelName trùng vehicle_models.model_name trong apps/csms/demo/seed-app.sql. curve = [SoC %, kW DC xe nhận] ở SoH 100 %, nhiệt độ pin 25–40 °C. Trường nào không có trong sources thì phải nằm trong assumed (power-model.mjs kiểm lúc nạp). Không gọi mạng lúc chạy: url chỉ để người đọc đối chiếu. File này là nguồn duy nhất của đường cong: bảng CSMS vehicle_charge_curves được nạp từ khối do apps/csms/scripts/gen-vehicle-curves.mjs sinh vào apps/csms/demo/seed-app.sql (sửa file này thì chạy lại script).",
   "vehicles": [
     {
       "id": "vf3",
@@ -31,7 +31,7 @@
         {
           "field": "maxDcKw",
           "url": "https://tadaca.vn/pin-vf3/",
-          "note": "DC 24 kW. Seed DB đang ghi 30 kW, chưa sửa (ngoài phạm vi T251 PR A)."
+          "note": "DC 24 kW. Seed DB sửa 30 → 24 kW ở T251-C."
         },
         {
           "field": "nominalV",
@@ -122,9 +122,14 @@
       ],
       "sources": [
         {
+          "field": "usableKwh",
+          "url": "https://evkx.net/models/vinfast/vf8/vf8_plus/chargingcurve/",
+          "note": "87,7 kWh (trùng số của seed DB)."
+        },
+        {
           "field": "curve",
           "url": "https://evkx.net/models/vinfast/vf8/vf8_plus/chargingcurve/",
-          "note": "Đường cong, 10–80 % trong 43 phút 35 giây. Trang không nói là số đo hay ước lượng. Điểm 0 % là giả định (nguồn ghi 1 kW)."
+          "note": "Đường cong, 10–80 % trong 44 phút 31 giây (lúc làm T251-A trang ghi 43 phút 35 giây; đường cong giữ nguyên). Trang không nói là số đo hay ước lượng. Điểm 0 % là giả định (nguồn ghi 1 kW)."
         },
         {
           "field": "nominalV",
@@ -139,11 +144,10 @@
         {
           "field": "maxDcKw",
           "url": "https://evkx.net/models/vinfast/vf8/vf8_plus/chargingcurve/",
-          "note": "110 kW. Nguồn khác và seed DB ghi 150 kW; giữ 110 kW cho khớp đường cong."
+          "note": "110 kW. Nguồn khác ghi 150 kW; giữ 110 kW cho khớp đường cong. Seed DB sửa 150 → 110 kW ở T251-C."
         }
       ],
-      "assumed": ["usableKwh", "maxAcKw", "connectors"],
-      "notes": "usableKwh 87,7 theo seed DB (seed tự ghi là ước lượng demo)."
+      "assumed": ["maxAcKw", "connectors"]
     },
     {
       "id": "atto3",
@@ -255,6 +259,169 @@
         }
       ],
       "assumed": ["connectors"]
+    },
+    {
+      "id": "vf6",
+      "brand": "VinFast",
+      "modelName": "VF 6 Plus",
+      "usableKwh": 59.6,
+      "voltageClass": 400,
+      "nominalV": 400,
+      "maxDcKw": 100,
+      "maxAcKw": 11,
+      "connectors": ["ccs2", "type2"],
+      "curve": [
+        [0, 75],
+        [5, 88],
+        [10, 100],
+        [20, 100],
+        [25, 98],
+        [30, 95],
+        [40, 90],
+        [50, 85],
+        [60, 75],
+        [70, 55],
+        [80, 35],
+        [85, 28],
+        [90, 20],
+        [95, 9],
+        [100, 3]
+      ],
+      "sources": [
+        {
+          "field": "curve",
+          "url": "https://evkx.net/models/vinfast/vf6/vf6_plus/charging/",
+          "note": "Trang tự ghi là ước lượng từ số liệu hãng và pin tương tự; 10–80 % trong 35 phút (ev-database ghi 29 phút). Đoạn 95–100 % là giả định. VinFast Indonesia ghi 10–70 % trong 25 phút: https://vinfastauto.id/vf6"
+        },
+        {
+          "field": "nominalV",
+          "url": "https://evkx.net/models/vinfast/vf6/vf6_plus/charging/",
+          "note": "400 V."
+        },
+        {
+          "field": "voltageClass",
+          "url": "https://evkx.net/models/vinfast/vf6/vf6_plus/charging/",
+          "note": "Kiến trúc 400 V."
+        },
+        {
+          "field": "maxDcKw",
+          "url": "https://evkx.net/models/vinfast/vf6/vf6_plus/charging/",
+          "note": "100 kW."
+        },
+        {
+          "field": "usableKwh",
+          "url": "https://evkx.net/models/vinfast/vf6/vf6_plus/charging/",
+          "note": "59,6 kWh."
+        },
+        {
+          "field": "maxAcKw",
+          "url": "https://ev-database.org/car/3282/VinFast-VF-6-Plus",
+          "note": "AC 11 kW."
+        }
+      ],
+      "assumed": ["connectors"]
+    },
+    {
+      "id": "ex2",
+      "brand": "Geely",
+      "modelName": "EX2",
+      "usableKwh": 37.0,
+      "voltageClass": 400,
+      "nominalV": 384,
+      "maxDcKw": 70,
+      "maxAcKw": 6.6,
+      "connectors": ["ccs2", "type2"],
+      "curve": [
+        [0, 33],
+        [10, 49],
+        [20, 65],
+        [25, 70],
+        [30, 67],
+        [40, 62],
+        [50, 57],
+        [60, 53],
+        [70, 50],
+        [72, 44],
+        [75, 44],
+        [77, 36],
+        [80, 36],
+        [85, 22],
+        [90, 12],
+        [95, 6],
+        [100, 3]
+      ],
+      "sources": [
+        {
+          "field": "usableKwh",
+          "url": "https://evkx.net/models/geely/ex2/ex2_39.4_kwh/charging/",
+          "note": "37 kWh dùng được (tổng 39,4 kWh)."
+        },
+        {
+          "field": "nominalV",
+          "url": "https://evkx.net/models/geely/ex2/ex2_39.4_kwh/charging/",
+          "note": "384 V."
+        },
+        {
+          "field": "voltageClass",
+          "url": "https://evkx.net/models/geely/ex2/ex2_39.4_kwh/charging/",
+          "note": "Kiến trúc 400 V."
+        },
+        {
+          "field": "maxDcKw",
+          "url": "https://evkx.net/models/geely/ex2/ex2_39.4_kwh/charging/",
+          "note": "70 kW."
+        },
+        {
+          "field": "curve",
+          "url": "https://evkx.net/models/geely/ex2/ex2_39.4_kwh/charging/",
+          "note": "Chỉ có vài điểm (0 %: 33; 28–29 %: 67; 70 %: 50; 71–75 %: 44; 76–79 %: 36 kW); phần còn lại giả định, chỉnh cho khớp 10–80 % trong 28,7 phút. Hãng ghi 30–80 % trong 25 phút, nguồn khác 21 phút."
+        },
+        {
+          "field": "maxAcKw",
+          "url": "https://thedriven.io/2025/12/01/geely-ex2-electric-hatchback-to-start-at-a19000-in-key-right-hand-drive-market/amp",
+          "note": "AC 6,6 kW."
+        }
+      ],
+      "assumed": ["curve", "connectors"]
+    },
+    {
+      "id": "m6",
+      "brand": "BYD",
+      "modelName": "M6",
+      "usableKwh": 55.4,
+      "voltageClass": 400,
+      "nominalV": 400,
+      "maxDcKw": 89,
+      "maxAcKw": 7,
+      "connectors": ["ccs2", "type2"],
+      "curve": [
+        [0, 50],
+        [5, 72],
+        [10, 86],
+        [20, 89],
+        [30, 80],
+        [40, 70],
+        [50, 60],
+        [60, 52],
+        [70, 44],
+        [80, 36],
+        [90, 20],
+        [100, 5]
+      ],
+      "sources": [
+        {
+          "field": "maxDcKw",
+          "url": "https://www.automobile-propre.com/voitures/byd-m6/fiche-technique/",
+          "note": "DC 89 kW (một nhà phân phối Thái Lan ghi 85 kW)."
+        },
+        {
+          "field": "maxAcKw",
+          "url": "https://www.automobile-propre.com/voitures/byd-m6/fiche-technique/",
+          "note": "AC 7 kW."
+        }
+      ],
+      "assumed": ["usableKwh", "nominalV", "voltageClass", "curve", "connectors"],
+      "notes": "usableKwh 55,4 là dung lượng gộp trên automobile-propre, coi là dùng được nên để giả định. Không có đường cong công bố: hình dạng là giả định, chỉnh theo 30–80 % trong 30 phút của https://www.byd.com/id/car/m6"
     }
   ]
 }

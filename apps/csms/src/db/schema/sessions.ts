@@ -73,6 +73,8 @@ export const vehicleModels = pgTable(
     ratedRangeKm: integer('rated_range_km'),
     maxDcKw: numeric('max_dc_kw', { precision: 6, scale: 2 }),
     maxAcKw: numeric('max_ac_kw', { precision: 6, scale: 2 }),
+    // T251-C (migration 0053): lớp điện áp pin 400/800 V, NULL = chưa rõ.
+    voltageClass: smallint('voltage_class'),
     imageUrl: text('image_url'),
     imageCredit: text('image_credit'),
     // QA-24 (migration 0037): nguồn thông số và trạng thái trong danh sách chọn xe.
@@ -90,6 +92,7 @@ export const vehicleModels = pgTable(
   },
   (t) => [
     check('vehicle_models_max_ac_kw_check', sql`${t.maxAcKw} > 0`),
+    check('vehicle_models_voltage_class_check', sql`${t.voltageClass} IN (400, 800)`),
     unique('vehicle_models_brand_model_name_key').on(t.brand, t.modelName),
     index('vehicle_models_specs_updated_by_idx').on(t.specsUpdatedBy),
     check(
@@ -136,6 +139,44 @@ export const vehicleModelConnectorTypes = pgTable(
     }),
     check('vehicle_model_connector_types_current_check', sql`${t.current} IN ('ac', 'dc')`),
     check('vehicle_model_connector_types_max_kw_check', sql`${t.maxKw} > 0`),
+  ],
+);
+
+/**
+ * T251-C (migration 0053, BR-P79): đường cong SoC → kW DC tối đa xe nhận, SoH 100 %, pin 25–40 °C.
+ * Nguồn duy nhất: simulator/d1-hmi/vehicle-profiles.json; seed-app.sql nạp khối do
+ * scripts/gen-vehicle-curves.mjs sinh ra.
+ */
+export const vehicleChargeCurves = pgTable(
+  'vehicle_charge_curves',
+  {
+    vehicleModelId: bigint('vehicle_model_id', { mode: 'number' })
+      .notNull()
+      .references(() => vehicleModels.id),
+    socPct: smallint('soc_pct').notNull(),
+    maxKw: numeric('max_kw', { precision: 6, scale: 2 }).notNull(),
+    isAssumed: boolean('is_assumed').notNull(),
+    sourceUrl: text('source_url'),
+    sourceNote: text('source_note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    primaryKey({ columns: [t.vehicleModelId, t.socPct], name: 'vehicle_charge_curves_pkey' }),
+    check('vehicle_charge_curves_soc_pct_check', sql`${t.socPct} BETWEEN 0 AND 100`),
+    check('vehicle_charge_curves_max_kw_check', sql`${t.maxKw} > 0`),
+    check('vehicle_charge_curves_source_check', sql`${t.isAssumed} OR ${t.sourceUrl} IS NOT NULL`),
+    check(
+      'vehicle_charge_curves_source_url_check',
+      sql`${t.sourceUrl} IS NULL OR (${t.sourceUrl} ~ '^https://[^[:space:]]+$' AND char_length(${t.sourceUrl}) <= 500)`,
+    ),
+    check(
+      'vehicle_charge_curves_source_note_check',
+      sql`${t.sourceNote} IS NULL OR char_length(${t.sourceNote}) BETWEEN 1 AND 300`,
+    ),
   ],
 );
 
@@ -357,10 +398,12 @@ export const meterValues = pgTable(
     replayed: boolean('replayed').notNull().default(false),
     /** charge_point_connections.epoch lúc frame tới; null với dòng trước migration 0001. */
     epoch: integer('epoch'),
+    messageLogId: bigint('message_log_id', { mode: 'number' }),
   },
   (t) => [
     primaryKey({ name: 'meter_values_pkey', columns: [t.id, t.receivedAt] }),
     index('meter_values_session_id_cp_timestamp_idx').on(t.sessionId, t.cpTimestamp, t.measurand),
+    index('meter_values_session_id_id_idx').on(t.sessionId, t.id),
   ],
 );
 

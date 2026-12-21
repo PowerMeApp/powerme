@@ -102,6 +102,11 @@ jobs:
       - name: Build hình trụ 3D (simulator)
         run: npm run sim:tru3d:build
 
+      - name: Đường cong xe trong seed khớp vehicle-profiles.json (T251)
+        run: |
+          node --test apps/csms/scripts/gen-vehicle-curves.test.mjs
+          node apps/csms/scripts/gen-vehicle-curves.mjs --check
+
       - name: Simulator OCPP log and site directory
         run: node --test simulator/d1-hmi/log-directory-ui.test.mjs simulator/d1-hmi/rfid-loopback.test.mjs simulator/d1-hmi/power-model.test.mjs simulator/d1-hmi/station-power.test.mjs simulator/d1-hmi/station-spec.test.mjs
 

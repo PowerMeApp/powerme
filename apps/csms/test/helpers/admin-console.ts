@@ -5,6 +5,7 @@
  * đăng ký tài xế qua Driver API (token có claim `ver`, như app). T233: thêm `CreditAdjustmentService`
  * (ngưỡng duyệt qua `options`) và hai Admin nữa để kiểm duyệt 4 mắt.
  */
+import { registrationInbox } from './registration-inbox.js';
 import { randomBytes } from 'node:crypto';
 import type { BackgroundWorkRunner } from '../../src/billing/background-work.js';
 import type { BackgroundWorkConfig } from '../../src/billing/background-work.config.js';
@@ -192,7 +193,8 @@ export async function startAdminConsole(
     undefined, // settlement
     creditAdjustments,
   );
-  await server.start();
+  const mail = registrationInbox(db, config.driverApi!);
+  await server.start(mail.accounts);
   const base = `http://127.0.0.1:${server.port}`;
 
   async function call(
@@ -236,6 +238,7 @@ export async function startAdminConsole(
       const email = `driver-${seq}@${tag}.invalid`;
       const r = await call('POST', '/driver/v1/auth/register', undefined, {
         email,
+        otp: await mail.code(email),
         password: 'mat-khau-tai-xe-228',
         full_name: `Tài Xế ${seq}`,
         phone_number: `+8492${String(1_000_000 + seq).slice(-7)}`,

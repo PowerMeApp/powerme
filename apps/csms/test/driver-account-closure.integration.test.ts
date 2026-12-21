@@ -23,6 +23,7 @@ import { ConnectionRegistry } from '../src/ocpp-gateway/connection-registry.js';
 import { ChargeSettlementService } from '../src/sessions/charge-settlement.service.js';
 import { loadChargePolicy } from '../src/sessions/charge-policy.config.js';
 import { DriverChargingService } from '../src/sessions/driver-charging.service.js';
+import { registrationInbox } from './helpers/registration-inbox.js';
 import { resetAndMigrate } from './helpers/apply-migrations.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
@@ -88,12 +89,15 @@ describeDb('route đóng tài khoản tài xế (T162)', () => {
     refresh: string;
   }
 
+  let mail: ReturnType<typeof registrationInbox>;
+
   async function register(): Promise<Tokens> {
     seq += 1;
     const email = `route-${seq}@t162.invalid`;
     const phone = `+8491${String(1_000_000 + seq).slice(-7)}`;
     const r = await auth('register', {
       email,
+      otp: await mail.code(email),
       password: PASSWORD,
       full_name: 'Tài Xế Đóng',
       phone_number: phone,
@@ -163,7 +167,8 @@ describeDb('route đóng tài khoản tài xế (T162)', () => {
     const loyalty = new LoyaltyService({ pointsExpiryMonths: 12 });
     const refunds = new RefundService(db);
     server = makeServer(new AccountClosureService(db, ledger, loyalty, refunds));
-    await server.start();
+    mail = registrationInbox(db, config.driverApi!);
+    await server.start(mail.accounts);
     base = `http://127.0.0.1:${server.port}`;
     bare = makeServer();
     await bare.start();

@@ -39,6 +39,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     model: '',
     connectors: [],
   );
+  final _otp = TextEditingController();
+  String? _sentTo;
+  String? _mailMessage;
+  bool _sending = false;
   int _step = 0;
   bool _consent = false;
   bool _consentError = false;
@@ -46,6 +50,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   bool _confirmVisible = false;
   @override
   void dispose() {
+    _otp.dispose();
     _name.dispose();
     _email.dispose();
     _phone.dispose();
@@ -54,9 +59,52 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     super.dispose();
   }
 
+  Future<void> _sendOtp(RegistrationOtpRepository repository) async {
+    final email = _email.text.trim();
+    if (_sending) return;
+    if (!_emailPattern.hasMatch(email)) {
+      setState(
+        () => _mailMessage = _copy.text(
+          'Nhập email hợp lệ.',
+          'Enter a valid email.',
+        ),
+      );
+      return;
+    }
+    setState(() {
+      _sending = true;
+      _mailMessage = null;
+    });
+    try {
+      await repository.sendOtp(email);
+      if (!mounted) return;
+      setState(() {
+        _sentTo = email;
+        _otp.clear();
+        _mailMessage = _copy.text(
+          'Đã gửi mã đến $email. Mã có hiệu lực 5 phút.',
+          'Code sent to $email. It expires in 5 minutes.',
+        );
+      });
+    } on AuthException catch (error) {
+      if (mounted) {
+        setState(
+          () => _mailMessage = error.failure == AuthFailure.rateLimited
+              ? _copy.text(
+                  'Chờ ít nhất 60 giây giữa hai lần gửi. Nếu đã chạm giới hạn, hãy thử lại sau.',
+                  'Wait at least 60 seconds between requests. If the limit is reached, try again later.',
+                )
+              : authFailureText(error.failure, _copy),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
   void _next(bool needsVehicle) {
     final auth = ref.read(authControllerProvider);
-    if (auth.busy || auth.restoring) return;
+    if (auth.busy || auth.restoring || _sending) return;
     if (_step == 0) {
       if (!_consent) {
         setState(() => _consentError = true);
@@ -73,6 +121,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         .read(authControllerProvider.notifier)
         .register(
           Registration(
+            otp: _sentTo == null ? null : _otp.text,
             displayName: _name.text,
             email: _email.text,
             phoneNumber: _phone.text,
@@ -430,6 +479,41 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               },
             ),
           ),
+          if (ref.watch(authRepositoryProvider)
+              case final RegistrationOtpRepository sender) ...[
+            TextButton(
+              key: const Key('send-registration-otp'),
+              onPressed: busy || _sending ? null : () => _sendOtp(sender),
+              child: Text(
+                _sentTo == null
+                    ? _copy.text('Gửi mã xác minh', 'Send verification code')
+                    : _copy.text('Gửi lại mã', 'Resend code'),
+              ),
+            ),
+            if (_mailMessage != null) Text(_mailMessage!),
+            TextFormField(
+              key: const Key('registration-otp'),
+              controller: _otp,
+              enabled: !busy && !_sending,
+              decoration: InputDecoration(
+                labelText: _copy.text(
+                  'Mã xác minh email',
+                  'Email verification code',
+                ),
+              ),
+              autofillHints: const [AutofillHints.oneTimeCode],
+              keyboardType: TextInputType.number,
+              maxLength: 6,
+              validator: (v) =>
+                  _sentTo != _email.text.trim() ||
+                      !RegExp(r'^\d{6}$').hasMatch(v ?? '')
+                  ? _copy.text(
+                      'Gửi mã đến email này và nhập đủ 6 số.',
+                      'Request a code for this email and enter all 6 digits.',
+                    )
+                  : null,
+            ),
+          ],
           const SizedBox(height: 16),
           _fieldLabel(
             _copy.text(

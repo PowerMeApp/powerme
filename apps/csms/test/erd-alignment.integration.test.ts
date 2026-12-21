@@ -478,6 +478,7 @@ describeDb('migration 0010–0012 — ERD alignment (Physical ERD v1.0)', () => 
         expect(unexpected.sort()).toEqual([
           'admins_user_id_fkey=c',
           'drivers_user_id_fkey=c',
+          'operator_region_assignments_operator_user_id_fkey=c',
           'operator_staff_user_id_fkey=c',
         ]);
       });
