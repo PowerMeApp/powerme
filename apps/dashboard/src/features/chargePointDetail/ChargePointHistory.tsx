@@ -1,20 +1,27 @@
 /**
  * T226 — history tabs of the charge point page (T225): "Lịch sử trạng thái" (STM-3 lifecycle
- * events, who and why) and "Kết nối" (OCPP connections, one row when the charge point connected
- * and one when it dropped). Both use the shared HistoryTable (day range + state filters).
+ * events, who and why) and "Kết nối" (OCPP connections, one row each: when it opened and how it
+ * ended). Both use the shared HistoryTable; the CSMS filters and pages.
  */
 import {
-  errorMessage,
   useChargePointConnectionsQuery,
   useChargePointLifecycleEventsQuery,
   type DetailScope,
 } from '../../core/api/api';
+import { dayRange, when, type DayRange } from '../../core/format/time';
 import { HistoryTable, type HistoryRow } from '../../ui/HistoryTable';
+import { StatusBadge } from '../../ui/StatusBadge';
 import { CONNECTION_STATES, LIFECYCLE_EVENT, LIFECYCLE_STATES } from './labels';
+import { useServerHistory } from './useServerHistory';
+
+const toQuery = (state: string, range: DayRange) => ({
+  ...(state ? { state } : {}),
+  ...dayRange(range),
+});
 
 export function LifecycleHistory({ scope, id }: { scope: DetailScope; id: string }) {
-  const { data, error, isLoading } = useChargePointLifecycleEventsQuery({ scope, id });
-  const rows: HistoryRow[] | undefined = data?.items.map((e) => ({
+  const h = useServerHistory(useChargePointLifecycleEventsQuery, scope, id, toQuery, 'sự kiện');
+  const rows: HistoryRow[] | undefined = h.data?.items.map((e) => ({
     id: e.id,
     at: e.at,
     from: e.from,
@@ -27,44 +34,39 @@ export function LifecycleHistory({ scope, id }: { scope: DetailScope; id: string
       label="Lịch sử trạng thái trụ"
       rows={rows}
       labels={LIFECYCLE_STATES}
-      loading={isLoading}
-      error={error && !data ? errorMessage(error) : undefined}
+      loading={h.loading}
+      error={h.failed}
+      server={h}
     />
   );
 }
 
 export function ConnectionHistory({ scope, id }: { scope: DetailScope; id: string }) {
-  const { data, error, isLoading } = useChargePointConnectionsQuery({ scope, id });
-  const rows: HistoryRow[] | undefined = data?.items.flatMap((c) => [
-    {
-      id: `${c.epoch}-up`,
-      at: c.opened_at,
-      from: 'disconnected',
-      to: 'connected',
-      actor: 'Trụ',
-      reason: [`Lần nối #${c.epoch}`, c.remote_address].filter(Boolean).join(' · '),
-    },
-    ...(c.closed_at
-      ? [
-          {
-            id: `${c.epoch}-down`,
-            at: c.closed_at,
-            from: 'connected',
-            to: 'disconnected',
-            actor: 'Trụ',
-            reason: c.close_reason ?? null,
-          },
-        ]
-      : []),
-  ]);
+  const h = useServerHistory(useChargePointConnectionsQuery, scope, id, toQuery, 'lần kết nối');
+  const rows: HistoryRow[] | undefined = h.data?.items.map((c) => ({
+    id: String(c.epoch),
+    at: c.opened_at,
+    from: null,
+    to: c.closed_at ? 'closed' : 'open',
+    change: c.closed_at ? (
+      <>Ngắt lúc {when(c.closed_at)}</>
+    ) : (
+      <StatusBadge tone="ok" size="sm">
+        Đang kết nối
+      </StatusBadge>
+    ),
+    actor: c.remote_address ?? null,
+    reason: [`Lần nối #${c.epoch}`, c.close_reason].filter(Boolean).join(' · '),
+  }));
   return (
     <HistoryTable
       label="Lịch sử kết nối"
       rows={rows}
       labels={CONNECTION_STATES}
-      loading={isLoading}
-      error={error && !data ? errorMessage(error) : undefined}
-      actorLabel="Nguồn"
+      loading={h.loading}
+      error={h.failed}
+      actorLabel="Địa chỉ"
+      server={h}
     />
   );
 }

@@ -79,22 +79,17 @@ export function OverviewTab({ s, scope }: { s: S; scope: SessionScope }) {
     (s.site_name ?? '—')
   );
   const cpLabel = s.display_code ? `${s.display_code} (${s.serial_number})` : s.serial_number;
-  const cp = op ? (
-    <Anchor component={Link} to={`/operator/charge-points/${s.charge_point_id}`}>
+  const cpPath = `/${scope}/charge-points/${s.charge_point_id}`;
+  const cp = (
+    <Anchor component={Link} to={cpPath}>
       {cpLabel}
     </Anchor>
-  ) : (
-    cpLabel
   );
   const connector = (
     <>
-      {op ? (
-        <Anchor component={Link} to={`/operator/charge-points/${s.charge_point_id}`}>
-          Súng {gunLabel(s.connector_no)}
-        </Anchor>
-      ) : (
-        `Súng ${gunLabel(s.connector_no)}`
-      )}
+      <Anchor component={Link} to={s.connector_id ? `${cpPath}?gun=${s.connector_id}` : cpPath}>
+        Súng {gunLabel(s.connector_no)}
+      </Anchor>
       {s.connector_id && (
         <div className="small">
           <Anchor

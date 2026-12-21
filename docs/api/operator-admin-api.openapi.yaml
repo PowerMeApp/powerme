@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.33.0
+  version: 0.34.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -479,6 +479,8 @@ paths:
         trong RAM của tiến trình; `is_online` là cột DB (ADR-0016 D-C), có thể lệch sau khi CSMS
         khởi động lại cho tới lượt quét.
       parameters:
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [serial_number, display_code, site_name, lifecycle, last_message_at] } }
+        - $ref: '#/components/parameters/sortOrder'
         - name: site_id
           in: query
           schema: { $ref: '#/components/schemas/Id' }
@@ -1395,6 +1397,8 @@ paths:
         `operator` và `open_faults`. Dữ liệu lab (operator LOADTEST01) bị loại như GET /admin/v1/summary.
         Chưa có uptime / utilisation (BR-P43).
       parameters:
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [serial_number, display_code, site_name, lifecycle, last_message_at] } }
+        - $ref: '#/components/parameters/sortOrder'
         - name: operator_id
           in: query
           schema: { $ref: '#/components/schemas/Id' }
@@ -1439,6 +1443,9 @@ paths:
         **Đã làm (BE-44, T225):** `site_id`, `lifecycle`, `q`, `page`, `page_size`; mới nhất trước (id giảm dần). Không bao
         giờ trả băm hay mật khẩu Basic Auth. **Chưa làm:** `operator_id` → 400 `invalid_input`.
       parameters:
+        - { name: model_id, in: query, required: false, schema: { $ref: '#/components/schemas/Id' }, description: 'Trụ dùng model này' }
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [serial_number, display_code, model, rated_power_kw, warranty_until, lifecycle, site_name, created_at] } }
+        - $ref: '#/components/parameters/sortOrder'
         - name: lifecycle
           in: query
           schema: { $ref: '#/components/schemas/ChargePointLifecycle' }
@@ -1509,10 +1516,16 @@ paths:
       summary: Danh mục model trụ (màn "Model trụ" và ô chọn model khi đăng ký)
       description: |
         **QA-17 / T173.** Mọi model, kể cả đã ẩn (model đang dùng được xếp trước), rồi theo `series`,
-        công suất, mã. `active=true` chỉ trả model đang dùng được: màn 29 dựng ô chọn model từ đây và
+        công suất, mã; `sort` đổi thứ tự. `active=true` chỉ trả model đang dùng được: màn 29 dựng ô chọn model từ đây và
         dùng `code` làm `model_code` của `POST /admin/v1/charge-points`. Query khác → 400 `invalid_input`.
       parameters:
-        - { name: active, in: query, required: false, schema: { type: string, enum: ['true'] } }
+        - { name: active, in: query, required: false, schema: { type: string, enum: ['true', 'false'] } }
+        - { name: q, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 100 }, description: 'Một phần mã, hãng hoặc dòng sản phẩm' }
+        - { name: connector_type, in: query, required: false, schema: { type: string }, description: 'Model có súng loại này' }
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 1 }, description: 'Không có page: trả mọi model khớp, không phân trang' }
+        - { name: page_size, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100 }, description: 'Chỉ đi cùng page' }
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [code, rated_power_kw, in_use, updated_at] } }
+        - $ref: '#/components/parameters/sortOrder'
       responses:
         '200':
           description: Danh mục
@@ -1520,8 +1533,11 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, total]
                 properties:
+                  total: { type: integer, minimum: 0 }
+                  page: { type: integer, description: Chỉ có khi gọi với page }
+                  page_size: { type: integer, description: Chỉ có khi gọi với page }
                   items: { type: array, items: { $ref: '#/components/schemas/ChargePointModel' } }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
@@ -1558,6 +1574,27 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
 
   /admin/v1/charge-point-models/{modelId}:
+    get:
+      tags: [onboarding]
+      operationId: getChargePointModel
+      x-roles: [admin]
+      x-status: implemented
+      x-owner: Nghĩa
+      summary: Một model trụ
+      description: |
+        Cùng trường với một dòng của danh sách. Trụ đang dùng model: `GET /admin/v1/charge-points?model_id=`.
+      parameters:
+        - { name: modelId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: Model
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChargePointModel' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     patch:
       tags: [onboarding]
       operationId: updateChargePointModel
@@ -1647,6 +1684,8 @@ paths:
         T224: mọi bộ lọc chạy ở CSMS (dashboard không lọc trong trình duyệt nữa). Tham số lạ (kể cả
         `vinfast_only`, T231), lặp lại hoặc sai dạng → 400.
       parameters:
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [site_code, site_name, status, charge_points, created_at] } }
+        - $ref: '#/components/parameters/sortOrder'
         - { name: operator_id, in: query, required: false, schema: { $ref: '#/components/schemas/Id' } }
         - name: q
           in: query
@@ -2250,16 +2289,24 @@ paths:
       x-status: implemented
       summary: Lịch sử kết nối trụ theo epoch
       parameters:
+        - { name: state, in: query, required: false, schema: { type: string, enum: [open, closed] }, description: 'Đang nối hoặc đã ngắt' }
+        - { name: from, in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: page_size, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 100 } }
         - $ref: '#/components/parameters/chargePointId'
       responses:
         '200':
-          description: Tối đa 100 kết nối, epoch mới nhất trước
+          description: Một trang kết nối, epoch mới nhất trước
           content:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [items, total, page, page_size]
                 properties:
+                  total: { type: integer, minimum: 0 }
+                  page: { type: integer }
+                  page_size: { type: integer }
                   items:
                     type: array
                     items:
@@ -2285,10 +2332,15 @@ paths:
       x-status: implemented
       summary: Lịch sử chuyển trạng thái của trụ
       parameters:
+        - { name: state, in: query, required: false, schema: { $ref: '#/components/schemas/ChargePointLifecycle' }, description: 'Trạng thái sau khi chuyển' }
+        - { name: from, in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: page_size, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 100 } }
         - $ref: '#/components/parameters/chargePointId'
       responses:
         '200':
-          description: Tối đa 100 chuyển trạng thái, mới nhất trước
+          description: Một trang chuyển trạng thái, mới nhất trước
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ChargePointLifecycleHistory' }
@@ -2306,10 +2358,15 @@ paths:
       x-status: implemented
       summary: Lịch sử vòng đời trụ tại trạm được giao
       parameters:
+        - { name: state, in: query, required: false, schema: { $ref: '#/components/schemas/ChargePointLifecycle' }, description: 'Trạng thái sau khi chuyển' }
+        - { name: from, in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: page_size, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 100 } }
         - $ref: '#/components/parameters/chargePointId'
       responses:
         '200':
-          description: Tối đa 100 chuyển trạng thái, mới nhất trước
+          description: Một trang chuyển trạng thái, mới nhất trước
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ChargePointLifecycleHistory' }
@@ -2486,6 +2543,11 @@ paths:
       summary: Cảnh báo sự cố (Faulted, offline, tài xế báo) của operator
       description: Sắp theo mức nghiêm trọng rồi thời điểm; mặc định chỉ sự cố mở.
       parameters:
+        - { name: from, in: query, required: false, schema: { type: string, format: date-time }, description: 'Phát sinh từ lúc này' }
+        - { name: to, in: query, required: false, schema: { type: string, format: date-time }, description: 'Phát sinh trước lúc này' }
+        - { name: site_id, in: query, required: false, schema: { $ref: '#/components/schemas/Id' } }
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [raised_at, severity, status, serial_number, site_name] } }
+        - $ref: '#/components/parameters/sortOrder'
         - name: status
           in: query
           schema: { type: string, enum: [open, all], default: open }
@@ -2522,6 +2584,11 @@ paths:
         Cùng tham số và kết quả với `GET /operator/v1/faults` nhưng không giới hạn Operator / trạm.
         Admin chỉ xem: `POST /admin/v1/faults/{id}/acknowledge|reset|close` → 404.
       parameters:
+        - { name: from, in: query, required: false, schema: { type: string, format: date-time }, description: 'Phát sinh từ lúc này' }
+        - { name: to, in: query, required: false, schema: { type: string, format: date-time }, description: 'Phát sinh trước lúc này' }
+        - { name: site_id, in: query, required: false, schema: { $ref: '#/components/schemas/Id' } }
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [raised_at, severity, status, serial_number, site_name] } }
+        - $ref: '#/components/parameters/sortOrder'
         - name: status
           in: query
           schema:
@@ -2776,6 +2843,9 @@ paths:
         [from,to) theo received_started_at; from >= to là 400. Không nhận ngày trần, key lạ/trùng.
         Queue tường minh giữ SessionQueuePage, giới hạn 500 và chỉ nhận queue/page/page_size.
       parameters:
+        - { name: q, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 100 }, description: 'Mã phiên, mã giao dịch (đúng hẳn) hoặc một phần số sê-ri / mã trụ. Không tìm theo tài xế hay thẻ (T236)' }
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [started_at, energy_wh, debit_vnd, status, site_name, serial_number] } }
+        - $ref: '#/components/parameters/sortOrder'
         - name: queue
           in: query
           schema: { type: string, enum: [review, unattributed] }
@@ -4036,6 +4106,12 @@ paths:
         nhóm có phiên; giao diện tự điền ngày trống. `site_id` của operator khác → báo cáo rỗng
         như site không tồn tại.
       parameters:
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 1 }, description: 'Có page mới dùng được các tham số bên dưới; không có thì trả mọi dòng như cũ' }
+        - { name: page_size, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: q, in: query, required: false, schema: { type: string, maxLength: 100 }, description: 'Tên hoặc ID của nhóm, hoặc ngày dạng 05/11' }
+        - { name: site_q, in: query, required: false, schema: { type: string, maxLength: 100 }, description: 'Nhóm theo trụ: tìm thêm theo trạm' }
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [csms_billed_session_count, csms_billed_energy_wh, csms_billed_revenue_vnd, unattributed_session_count, unattributed_energy_wh] } }
+        - $ref: '#/components/parameters/sortOrder'
         - $ref: '#/components/parameters/fromDate'
         - $ref: '#/components/parameters/toDate'
         - $ref: '#/components/parameters/revenueGroupBy'
@@ -4130,6 +4206,12 @@ paths:
         nhân viên đơn vị thấy với cùng `site_id`. `operator_id = A` cho đúng `totals` mà nhân viên
         của A thấy ở `GET /operator/v1/revenue`.
       parameters:
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 1 }, description: 'Có page mới dùng được các tham số bên dưới; không có thì trả mọi dòng như cũ' }
+        - { name: page_size, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: q, in: query, required: false, schema: { type: string, maxLength: 100 }, description: 'Tên hoặc ID của nhóm, hoặc ngày dạng 05/11' }
+        - { name: site_q, in: query, required: false, schema: { type: string, maxLength: 100 }, description: 'Nhóm theo trụ: tìm thêm theo trạm' }
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [csms_billed_session_count, csms_billed_energy_wh, csms_billed_revenue_vnd, unattributed_session_count, unattributed_energy_wh] } }
+        - $ref: '#/components/parameters/sortOrder'
         - $ref: '#/components/parameters/fromDate'
         - $ref: '#/components/parameters/toDate'
         - name: group_by
@@ -4218,6 +4300,8 @@ paths:
         - Thứ tự cố định: `period_at` giảm dần rồi `session_id` giảm dần; CSV dùng đúng thứ tự
           này.
       parameters:
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [period_at, energy_wh, amount_vnd, site_name] } }
+        - $ref: '#/components/parameters/sortOrder'
         - $ref: '#/components/parameters/fromDate'
         - $ref: '#/components/parameters/toDate'
         - $ref: '#/components/parameters/txOperatorId'
@@ -4322,6 +4406,8 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
       parameters:
+      - { name: sort, in: query, required: false, schema: { type: string, enum: [model_name, battery_capacity_kwh, rated_range_km, max_dc_kw, vehicles_in_use, specs_updated_at] } }
+      - $ref: '#/components/parameters/sortOrder'
       - &id002
         name: page
         in: query
@@ -4950,6 +5036,8 @@ paths:
         Làm trước cho ô chọn tài xế của màn 30 (T161): `role=driver&account_status=active&q=…`.
         Key lạ hoặc lặp → 400 `invalid_input`. Thứ tự id giảm dần (contract §3.8b).
       parameters:
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [created_at, account_status, role, site_code, full_name, email] } }
+        - $ref: '#/components/parameters/sortOrder'
         - name: role
           in: query
           description: T228 thêm `staff_all` = `operator_staff` hoặc `admin` (màn Tài khoản nhân sự)
@@ -5557,6 +5645,8 @@ paths:
         requests may change. IDs are positive bigint strings <=9223372036854775807.
         Unknown/duplicate query keys and GET bodies return 400.
       parameters:
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [issued_at, status, card_kind] } }
+        - $ref: '#/components/parameters/sortOrder'
         - name: card_kind
           in: query
           schema: { $ref: '#/components/schemas/CardKind' }
@@ -5585,7 +5675,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '405':
-          description: Method not allowed; Allow is GET, POST, OPTIONS (collection) or PATCH, OPTIONS (card)
+          description: Method not allowed; Allow is GET, POST, OPTIONS (collection) or GET, PATCH, OPTIONS (card)
           headers:
             Allow:
               schema: { type: string }
@@ -5631,7 +5721,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '405':
-          description: Method not allowed; Allow is GET, POST, OPTIONS (collection) or PATCH, OPTIONS (card)
+          description: Method not allowed; Allow is GET, POST, OPTIONS (collection) or GET, PATCH, OPTIONS (card)
           headers:
             Allow:
               schema: { type: string }
@@ -5652,6 +5742,27 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
 
   /admin/v1/rfid-cards/{cardId}:
+    get:
+      tags: [cards]
+      operationId: getRfidCard
+      x-roles: [admin]
+      x-status: implemented
+      x-owner: Nghĩa
+      summary: Một thẻ RFID
+      description: |
+        Thẻ đã gắn tài xế trả UID bản che (T236). Phiên của thẻ: `GET /admin/v1/sessions?rfid_card_id=`.
+      parameters:
+        - { name: cardId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: Thẻ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RfidCard' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     patch:
       tags: [cards]
       operationId: updateRfidCard
@@ -5698,7 +5809,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '405':
-          description: Method not allowed; Allow is GET, POST, OPTIONS (collection) or PATCH, OPTIONS (card)
+          description: Method not allowed; Allow is GET, POST, OPTIONS (collection) or GET, PATCH, OPTIONS (card)
           headers:
             Allow:
               schema: { type: string }
@@ -5757,6 +5868,9 @@ paths:
         Năm 0001–9999 ở đầu vào và UTC. [from,to) theo received_started_at;
         from >= to, key lạ/trùng là 400. operator_id chưa hỗ trợ.
       parameters:
+        - { name: rfid_card_id, in: query, required: false, schema: { $ref: '#/components/schemas/Id' }, description: 'Phiên bắt đầu bằng thẻ này' }
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [started_at, energy_wh, debit_vnd, status, site_name, serial_number] } }
+        - $ref: '#/components/parameters/sortOrder'
         - name: q
           in: query
           schema: { type: string, minLength: 1, maxLength: 254 }
@@ -5952,7 +6066,15 @@ paths:
         refund `late_payment`), `invoices_needs_review` (hoá đơn `needs_review`), `top_up_exceptions`
         (`exception_kind` chưa đánh dấu đã xem), `payment_conflicts` (lần trả mâu thuẫn chưa xử lý).
         Mỗi mục mới nhất trước, tối đa `limit` dòng, `total` là số dòng thật; bốn câu đọc chung một
-        snapshot. Refund chờ CSKH ở `GET …/billing/refunds`. Không nhận query: có query → 400.
+        snapshot. Refund chờ CSKH ở `GET …/billing/refunds`. `page_size` (1–100) là `limit` của mọi
+        mục; mỗi mục có số trang riêng theo tên mục, không có thì trang 1. Tham số khác → 400.
+      parameters:
+        - { name: page_size, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100 }, description: 'Số dòng mỗi mục; không có thì 200' }
+        - { name: late_payments, in: query, required: false, schema: { type: integer, minimum: 1 }, description: 'Trang của mục này' }
+        - { name: invoices_needs_review, in: query, required: false, schema: { type: integer, minimum: 1 }, description: 'Trang của mục này' }
+        - { name: top_up_exceptions, in: query, required: false, schema: { type: integer, minimum: 1 }, description: 'Trang của mục này' }
+        - { name: payment_conflicts, in: query, required: false, schema: { type: integer, minimum: 1 }, description: 'Trang của mục này' }
+        - { name: closed_account_balances, in: query, required: false, schema: { type: integer, minimum: 1 }, description: 'Trang của mục này' }
       responses:
         '200':
           description: Bốn mục ngoại lệ
@@ -5978,6 +6100,8 @@ paths:
         `q`: khớp đúng `gateway_reference` / mã giao dịch VNPay, hoặc email tài xế chứa `q` (không phân
         biệt hoa thường, `%` `_` theo nghĩa đen).
       parameters:
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [created_at, amount_vnd, amount_paid_vnd, points_redeemed, status] } }
+        - $ref: '#/components/parameters/sortOrder'
         - name: status
           in: query
           schema: { type: string, enum: [pending, credited, failed, expired, refunded] }
@@ -6089,6 +6213,9 @@ paths:
         Mới nhất trước, phân trang. Hàng chờ CSKH `GET …/billing/refunds` (Billing Exceptions) giữ
         nguyên hình dạng; route này là route riêng để không đổi hợp đồng của nó.
       parameters:
+        - { name: q, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 100 }, description: 'Mã hoàn tiền, mã lần nạp, mã giao dịch cổng (đúng hẳn) hoặc tài xế theo luật tìm T236' }
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [created_at, completed_at, amount_vnd, status] } }
+        - $ref: '#/components/parameters/sortOrder'
         - name: status
           in: query
           schema: { type: string, enum: [requested, done, failed] }
@@ -6577,6 +6704,8 @@ paths:
         Cũ nhất trước (CSKH hoàn trong 7 ngày làm việc), tối đa `limit` dòng, `total` là số dòng
         thật. Không có `status` → cả hai trạng thái. Tham số khác, `status` lạ hoặc lặp → 400.
       parameters:
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 1 } }
+        - { name: page_size, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100 }, description: 'Không có thì 200 dòng' }
         - name: status
           in: query
           schema: { type: string, enum: [requested, failed] }
@@ -7339,6 +7468,8 @@ paths:
       x-roles: [operator_staff]
       x-status: implemented
       parameters:
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [created_at, expires_at, status] } }
+        - $ref: '#/components/parameters/sortOrder'
         - name: status
           in: query
           schema:
@@ -7448,6 +7579,8 @@ paths:
       x-roles: [admin]
       x-status: implemented
       parameters:
+        - { name: sort, in: query, required: false, schema: { type: string, enum: [created_at, expires_at, status] } }
+        - $ref: '#/components/parameters/sortOrder'
         - name: status
           in: query
           schema:
@@ -8107,6 +8240,11 @@ components:
       name: page
       in: query
       schema: { type: integer, minimum: 1, default: 1 }
+    sortOrder:
+      name: order
+      in: query
+      description: Chỉ đi cùng `sort`. Ô trống luôn ở cuối; cột lạ hoặc `order` không kèm `sort` → 400
+      schema: { type: string, enum: [asc, desc], default: asc }
     pageSize:
       name: page_size
       in: query
@@ -8646,8 +8784,9 @@ components:
       allOf:
         - $ref: '#/components/schemas/PageMeta'
         - type: object
-          required: [items]
+          required: [items, online]
           properties:
+            online: { type: integer, minimum: 0, description: Số trụ đang kết nối trong cả danh sách lọc }
             items: { type: array, items: { $ref: '#/components/schemas/ChargePoint' } }
     NetworkChargePoint:
       allOf:
@@ -8666,8 +8805,9 @@ components:
       allOf:
         - $ref: '#/components/schemas/PageMeta'
         - type: object
-          required: [items]
+          required: [items, online]
           properties:
+            online: { type: integer, minimum: 0, description: Số trụ đang kết nối trong cả danh sách lọc }
             items: { type: array, items: { $ref: '#/components/schemas/NetworkChargePoint' } }
     ChargePointDetail:
       allOf:
@@ -9237,8 +9377,11 @@ components:
           description: Cảnh báo đồng bộ với trụ. Thay đổi vòng đời đã được lưu.
     ChargePointLifecycleHistory:
       type: object
-      required: [items]
+      required: [items, total, page, page_size]
       properties:
+        total: { type: integer, minimum: 0 }
+        page: { type: integer }
+        page_size: { type: integer }
         items:
           type: array
           items:
@@ -9260,6 +9403,7 @@ components:
         serial_number: { type: string }
         display_code: { type: [string, 'null'] }
         model: { type: [string, 'null'], maxLength: 20 }
+        model_id: { type: [string, 'null'], description: Model trong danh mục; null nếu đăng ký không chọn model }
         firmware_version: { type: [string, 'null'], maxLength: 50 }
         rated_power_kw: { type: [number, 'null'] }
         warranty_until: { type: [string, 'null'], format: date }
@@ -10321,13 +10465,18 @@ components:
           oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }]
           description: Route operator — operator của người gọi; route admin — bộ lọc, null nếu không lọc
         currency: { type: string, const: VND }
+        total: { type: integer, minimum: 0, description: Chỉ khi có page — số dòng khớp ô tìm }
+        all_total: { type: integer, minimum: 0, description: Chỉ khi có page — số dòng của cả kỳ }
+        page: { type: integer }
+        page_size: { type: integer }
         rows:
           type: array
           items: { $ref: '#/components/schemas/RevenueRow' }
           description: |
-            Chỉ nhóm có phiên được tính (csms_billed hoặc unattributed); giao diện tự điền ngày trống.
+            Chỉ nhóm có phiên được tính (csms_billed hoặc unattributed). Có `page` và nhóm theo ngày thì
+            có cả ngày trống; `totals` luôn là tổng của cả kỳ.
             Thứ tự cố định — `day` tăng dần; nhóm khác theo tên operator → tên site → serial → id.
-            Trường không thuộc nhóm là `null`. Σ rows = totals
+            Trường không thuộc nhóm là `null`. Không có `page`: Σ rows = totals
         totals: { $ref: '#/components/schemas/RevenueBucket' }
         pending_reconciliation:
           type: object
@@ -10790,11 +10939,13 @@ components:
           description: Số CSKH hoàn trên cổng (`amount_paid_vnd` của top-up, hoặc khoản trễ)
     RefundQueue:
       type: object
-      required: [generated_at, limit, total, items]
+      required: [generated_at, limit, total, blocking_total, items]
       properties:
         generated_at: { type: string, format: date-time }
-        limit: { type: integer, const: 200 }
+        limit: { type: integer, minimum: 1, maximum: 200 }
         total: { type: integer, minimum: 0 }
+        blocking_total:
+          { type: integer, minimum: 0, description: Số yêu cầu đang chặn đóng tài khoản trong cả hàng chờ }
         items:
           type: array
           items: { $ref: '#/components/schemas/RefundQueueItem' }
@@ -11288,7 +11439,7 @@ components:
         ]
       properties:
         generated_at: { type: string, format: date-time }
-        limit: { type: integer, const: 200, description: Số dòng tối đa mỗi mục }
+        limit: { type: integer, minimum: 1, maximum: 200, description: Số dòng tối đa mỗi mục (page_size) }
         late_payments: { $ref: '#/components/schemas/LatePaymentSection' }
         invoices_needs_review: { $ref: '#/components/schemas/InvoiceNeedsReviewSection' }
         top_up_exceptions: { $ref: '#/components/schemas/TopUpExceptionSection' }
@@ -11677,8 +11828,9 @@ components:
               items:
                 type: object
                 description: Cùng dạng xe của Driver API (`VEHICLE_JSON`), thêm cờ gỡ và lúc tạo
-                required: [vehicle_id, plate_number, is_default, removed, removed_at, created_at]
+                required: [vehicle_id, vehicle_model_id, plate_number, is_default, removed, removed_at, created_at]
                 properties:
+                  vehicle_model_id: { $ref: '#/components/schemas/Id' }
                   vehicle_id: { $ref: '#/components/schemas/Id' }
                   plate_number: { type: string }
                   is_default: { type: boolean }

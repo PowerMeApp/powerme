@@ -42,8 +42,8 @@ export const LIFECYCLE_EVENT: Record<string, string> = {
 };
 
 export const CONNECTION_STATES: StateLabels = {
-  connected: ['Đã kết nối', 'ok'],
-  disconnected: ['Mất kết nối', 'muted'],
+  open: ['Đang kết nối', 'ok'],
+  closed: ['Đã ngắt', 'muted'],
 };
 
 const STATUS_TONE: Record<string, string> = {

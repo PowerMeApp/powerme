@@ -25,6 +25,7 @@ import type {
 import { breakdownFields, loadSessionBreakdown } from '../sessions/session-breakdown.js';
 import { AuthError } from '../users/auth.js';
 import { driverMatchParams, driverMatchSql, maskEmail, maskTag } from '../users/pii-mask.js';
+import { orderBy, takeSort } from './list-sort.js';
 import { intParam } from './operator-faults.js';
 
 export type AdminSessionsRoute =
@@ -49,6 +50,15 @@ const LIST_KEYS = [
   'page_size',
   ...FILTER_KEYS.filter((k) => k !== 'vehicle_id'),
 ];
+/** Cột sắp xếp được của hai danh sách phiên (CTE `filtered`). */
+export const SESSION_SORT = {
+  started_at: 'started_at',
+  energy_wh: 'energy_wh',
+  debit_vnd: 'debit_vnd',
+  status: 'status',
+  site_name: 'site_name',
+  serial_number: 'serial_number',
+};
 export const SESSION_PAGE_SIZE = 50;
 const MAX_PAGE = 10_000;
 const NOTE_MIN = 10;
@@ -143,7 +153,9 @@ export function parseSessionSearch(query: URLSearchParams): {
  * của phiên theo `driverMatchSql` (email / SĐT / biển số / UID thẻ chính xác, họ tên chứa `q`). Một
  * phần email không còn ra kết quả — để không dò được email đầy đủ từ bản che.
  */
-export async function listAdminSessions(db: Db, query: URLSearchParams) {
+export async function listAdminSessions(db: Db, search: URLSearchParams) {
+  const { rest: query, sort } = takeSort(search, SESSION_SORT);
+  const order = orderBy(sort, 'started_at DESC,id::bigint DESC');
   const { q, settled, page, pageSize } = parseSessionSearch(query);
   const id = q !== null && /^[0-9]{1,15}$/.test(q) ? q : null;
   const params: unknown[] = q === null ? [] : [id, ...driverMatchParams(q)];
@@ -160,9 +172,9 @@ export async function listAdminSessions(db: Db, query: URLSearchParams) {
   const { rows } = await db.$client.query(
     `WITH filtered AS (${ITEM_SQL} WHERE ${where})
      SELECT totals.total,p.* FROM (SELECT count(*)::text AS total FROM filtered) totals
-     LEFT JOIN LATERAL (SELECT * FROM filtered ORDER BY started_at DESC,id::bigint DESC
+     LEFT JOIN LATERAL (SELECT *,row_number() OVER(ORDER BY ${order}) AS pos FROM filtered ORDER BY pos
        LIMIT $${params.length - 1} OFFSET $${params.length}) p ON true
-     ORDER BY p.started_at DESC,p.id::bigint DESC`,
+     ORDER BY p.pos`,
     params,
   );
   return {

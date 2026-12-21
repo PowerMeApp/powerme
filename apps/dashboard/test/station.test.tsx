@@ -82,7 +82,13 @@ const cp = (id: string, over: Partial<OperatorChargePoint> = {}): OperatorCharge
 });
 const page = (items: OperatorChargePoint[]) => ({
   status: 200,
-  body: { items, total: items.length, page: 1, page_size: 100 },
+  body: {
+    items,
+    total: items.length,
+    page: 1,
+    page_size: 10,
+    online: items.filter((i) => i.is_online).length,
+  },
 });
 const revenue: RevenueReport = {
   from: '2026-11-01',
@@ -147,12 +153,13 @@ describe('Trang trạm sạc', () => {
     const crumbs = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
     expect(crumbs.getByText('Trạm Q1')).toHaveAttribute('aria-current', 'page');
     expect(seen.find((r) => r.path === '/api/operator/v1/charge-points')).toMatchObject({
-      search: '?site_id=5&page=1&page_size=100',
+      search: '?site_id=5&page=1&page_size=10',
     });
     await user.click(screen.getByRole('tab', { name: 'Doanh thu' }));
     await waitFor(() =>
       expect(seen.find((r) => r.path === '/api/operator/v1/revenue')).toMatchObject({
-        search: '?from=2026-11-01&to=2026-11-05&group_by=charge_point&site_id=5',
+        search:
+          '?from=2026-11-01&to=2026-11-05&group_by=charge_point&site_id=5&page=1&page_size=20',
       }),
     );
     const rev = within(screen.getByRole('tabpanel'));
@@ -246,7 +253,8 @@ describe('Trạm được giao', () => {
       expect(seen).toContainEqual(
         expect.objectContaining({
           path: '/api/operator/v1/revenue',
-          search: '?from=2026-11-01&to=2026-11-05&group_by=charge_point&site_id=5',
+          search:
+            '?from=2026-11-01&to=2026-11-05&group_by=charge_point&site_id=5&page=1&page_size=20',
         }),
       ),
     );

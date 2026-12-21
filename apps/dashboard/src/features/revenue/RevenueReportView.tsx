@@ -4,31 +4,35 @@
  * GET /api/{operator|admin}/v1/revenue (Khang). BR-P46: revenue only counts `csms_billed`
  * sessions that are `reconciled`; unattributed sessions are a separate line without money; sessions
  * not yet reconciled (`pending_reconciliation`) or reconciled but not debited (`unsettled`) are
- * shown as notes, outside revenue. Rows only hold groups with sessions; by day, the empty days are
- * filled here.
+ * shown as notes, outside revenue. Rows only hold groups with sessions; by day the CSMS also sends
+ * the empty days.
  *
- * Layout (Nghĩa 20/11): filter card on top → totals → table, paged here (the API returns
- * every group at once), with the period total on every page. Names link to their own pages
- * (operator scope): trụ sạc → screen 20, trạm sạc → station page. Export: T108's revenue.csv with
+ * Layout (Nghĩa 20/11): filter card on top → totals → table, searched, sorted and
+ * paged by the CSMS, with the period total on every page. Names link to their own pages: trụ sạc →
+ * charge point page, trạm sạc → station page. Export: T108's revenue.csv with
  * the same query (SRS UC-ADM-10). Period and grouping live in the URL (?from=&to=&group_by=).
  */
 import { Button, Card, Group, Loader, NativeSelect, Table, TextInput } from '@mantine/core';
 import { IconDownload, IconSearch } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import type { RevenueGroupBy, RevenueQuery, RevenueReport, RevenueRow } from '@powerme/shared';
+import type {
+  RevenueGroupBy,
+  RevenueQuery,
+  RevenueReport,
+  RevenueRow,
+  RevenueView,
+} from '@powerme/shared';
 import {
   errorMessage,
   useRevenueCsvMutation,
   useRevenueQuery,
   type RevenueScope,
 } from '../../core/api/api';
-import { matchesSearch, MAX_SEARCH } from '../../core/search/search';
+import { MAX_SEARCH, useDebounced } from '../../core/search/search';
 import {
   defaultPeriod,
-  fillDays,
   formatCount,
-  formatDay,
   formatKwh,
   formatVnd,
   GROUP_LABEL,
@@ -38,29 +42,41 @@ import {
 import { saveCsv } from './saveCsv';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { Notice } from '../../ui/Notice';
-import { Pager, useClientPage } from '../../ui/Pager';
+import { Pager } from '../../ui/Pager';
+import { SortTh, useSort } from '../../ui/sort';
+import { serverPage } from '../payments/format';
+import { usePage } from '../payments/PaymentTabs';
 import { Figure, StatCard } from '../../ui/StatCard';
 
 export const REVENUE_PAGE_SIZE = 20;
 
-/** One search box of the filter card: its URL parameter and the row values it looks in. */
+/** Columns the API can sort by. */
+const SORT_COLUMNS = [
+  'csms_billed_session_count',
+  'csms_billed_energy_wh',
+  'csms_billed_revenue_vnd',
+  'unattributed_session_count',
+  'unattributed_energy_wh',
+];
+
+/** One search box of the filter card: its URL parameter and the API parameter it fills. */
 interface SearchField {
   param: 'cp_search' | 'site_search' | 'search';
   label: string;
   hint: string;
-  values: (r: RevenueRow) => (string | null)[];
+  api: 'q' | 'site_q';
 }
 const CP_SEARCH: SearchField = {
   param: 'cp_search',
   label: 'Tìm trụ sạc',
   hint: 'Số seri hoặc ID trụ',
-  values: (r) => [r.serial_number, r.charge_point_id],
+  api: 'q',
 };
 const SITE_SEARCH: SearchField = {
   param: 'site_search',
   label: 'Tìm trạm sạc',
   hint: 'Tên hoặc ID trạm',
-  values: (r) => [r.site_name, r.site_id],
+  api: 'site_q',
 };
 /**
  * Site search is useful only when the report can include more than one site.
@@ -70,14 +86,14 @@ function searchFields(groupBy: RevenueGroupBy, singleSite: boolean): SearchField
     case 'charge_point':
       return singleSite ? [CP_SEARCH] : [CP_SEARCH, SITE_SEARCH];
     case 'site':
-      return singleSite ? [] : [SITE_SEARCH];
+      return singleSite ? [] : [{ ...SITE_SEARCH, api: 'q' }];
     case 'operator':
       return [
         {
           param: 'search',
           label: 'Tìm đơn vị vận hành',
           hint: 'Tên hoặc ID đơn vị vận hành',
-          values: (r) => [r.operator_name, r.operator_id],
+          api: 'q',
         },
       ];
     case 'day':
@@ -86,7 +102,7 @@ function searchFields(groupBy: RevenueGroupBy, singleSite: boolean): SearchField
           param: 'search',
           label: 'Tìm ngày',
           hint: 'Ví dụ 05/11',
-          values: (r) => [r.day ? formatDay(r.day) : null, r.day],
+          api: 'q',
         },
       ];
   }
@@ -117,7 +133,7 @@ function Totals({ report }: { report: RevenueReport }) {
   );
 }
 
-/** Name cell: a link to the item's own page when there is one (operator scope only). */
+/** Name cell: a link to the item's own page when there is one. */
 function NameCell({
   row,
   groupBy,
@@ -128,24 +144,19 @@ function NameCell({
   scope: RevenueScope;
 }) {
   const label = rowLabel(row, groupBy);
-  // Admin has no station / charge point pages yet (screen 29 not built): names stay plain text.
-  const linkable = scope === 'operator';
+  const sites = scope === 'operator' ? '/operator/stations' : '/admin/sites';
   const station =
     row.site_id && row.site_name ? (
-      linkable ? (
-        <Link to={`/operator/stations/${row.site_id}`}>{row.site_name}</Link>
-      ) : (
-        row.site_name
-      )
+      <Link to={`${sites}/${row.site_id}`}>{row.site_name}</Link>
     ) : null;
   return (
     <Table.Td>
-      {groupBy === 'charge_point' && linkable && row.charge_point_id ? (
-        <Link className="cell-title" to={`/operator/charge-points/${row.charge_point_id}`}>
+      {groupBy === 'charge_point' && row.charge_point_id ? (
+        <Link className="cell-title" to={`/${scope}/charge-points/${row.charge_point_id}`}>
           {label}
         </Link>
-      ) : groupBy === 'site' && linkable && row.site_id ? (
-        <Link className="cell-title" to={`/operator/stations/${row.site_id}`}>
+      ) : groupBy === 'site' && row.site_id ? (
+        <Link className="cell-title" to={`${sites}/${row.site_id}`}>
           {label}
         </Link>
       ) : (
@@ -178,7 +189,6 @@ export function RevenueReportView({
   const groupParam = params.get('group_by') as RevenueGroupBy | null;
   const groupBy = groupParam && groups.includes(groupParam) ? groupParam : groups[0]!;
   const valid = periodDays(from, to) !== null;
-  /** Client-side search over every row of the period (the API returns all groups at once). */
   const fields = searchFields(groupBy, scope === 'operator' || Boolean(siteId));
   const searching = fields.some((f) => (params.get(f.param) ?? '').trim());
   const query: RevenueQuery = {
@@ -187,13 +197,40 @@ export function RevenueReportView({
     group_by: groupBy,
     ...(siteId ? { site_id: siteId } : {}),
   };
-  const { data, error, isFetching } = useRevenueQuery({ scope, ...query }, { skip: !valid });
+  // Typed text settles before it is sent. Kept by URL parameter: another grouping never sends the
+  // text of the previous one under its own API parameter.
+  const typed = JSON.stringify(
+    Object.fromEntries(
+      fields.flatMap((f) => {
+        const v = (params.get(f.param) ?? '').trim();
+        return v ? [[f.param, v]] : [];
+      }),
+    ),
+  );
+  const settled = JSON.parse(useDebounced(typed)) as Partial<Record<SearchField['param'], string>>;
+  const text: Pick<RevenueView, 'q' | 'site_q'> = Object.fromEntries(
+    fields.flatMap((f) => (settled[f.param] ? [[f.api, settled[f.param]]] : [])),
+  );
+  const sort = useSort(SORT_COLUMNS, undefined, 'rev_');
+  const [page, setPage] = usePage({ ...query, text, sort: sort.value });
+  const { data, error, isFetching } = useRevenueQuery(
+    {
+      scope,
+      ...query,
+      view: {
+        page,
+        page_size: REVENUE_PAGE_SIZE,
+        ...text,
+        ...(sort.value as Pick<RevenueView, 'sort' | 'order'> | undefined),
+      },
+    },
+    { skip: !valid },
+  );
   const report = valid ? data : undefined;
   const [csv, csvState] = useRevenueCsvMutation();
   const [exportError, setExportError] = useState<string | null>(null);
 
   const update = (changes: Record<string, string>) => {
-    resetPage(); // called on input, after render: `resetPage` is set by then
     setParams(
       (p) => {
         for (const [k, v] of Object.entries(changes)) {
@@ -215,15 +252,15 @@ export function RevenueReportView({
 
   // Rows of the report actually shown (a stale response for other parameters is not shown).
   const current = report && report.group_by === groupBy ? report : undefined;
-  const allRows: RevenueRow[] = current
-    ? groupBy === 'day'
-      ? fillDays(current.rows, current.from, current.to)
-      : current.rows
-    : [];
-  const rows = allRows.filter((r) =>
-    fields.every((f) => matchesSearch(params.get(f.param) ?? '', f.values(r))),
-  );
-  const { pageRows, pagerProps, reset: resetPage } = useClientPage(rows, REVENUE_PAGE_SIZE);
+  const rows: RevenueRow[] = current?.rows ?? [];
+  const total = current?.total ?? rows.length;
+  const allTotal = current?.all_total ?? total;
+  const pager = serverPage({
+    items: rows,
+    total,
+    page: current?.page ?? 1,
+    page_size: current?.page_size ?? REVENUE_PAGE_SIZE,
+  });
 
   return (
     <>
@@ -287,9 +324,9 @@ export function RevenueReportView({
       ) : current ? (
         <>
           <Totals report={current} />
-          {rows.length === 0 ? (
+          {total === 0 ? (
             <EmptyState>
-              {allRows.length > 0 && searching
+              {allTotal > 0 && searching
                 ? 'Không có dòng nào khớp ô tìm kiếm.'
                 : 'Không có phiên nào trong kỳ.'}
             </EmptyState>
@@ -299,33 +336,59 @@ export function RevenueReportView({
               minWidth={860}
               footer={
                 <Pager
-                  {...pagerProps}
-                  note={rows.length < allRows.length ? `(lọc từ ${allRows.length})` : undefined}
+                  {...pager}
+                  onPage={setPage}
+                  note={total < allTotal ? `(lọc từ ${allTotal})` : undefined}
                 />
               }
             >
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th scope="col">{GROUP_LABEL[groupBy]}</Table.Th>
-                  <Table.Th scope="col" className="revenue-num">
+                  <SortTh
+                    by={sort}
+                    column="csms_billed_session_count"
+                    first="desc"
+                    className="revenue-num"
+                  >
                     Phiên tính tiền
-                  </Table.Th>
-                  <Table.Th scope="col" className="revenue-num">
+                  </SortTh>
+                  <SortTh
+                    by={sort}
+                    column="csms_billed_energy_wh"
+                    first="desc"
+                    className="revenue-num"
+                  >
                     Năng lượng
-                  </Table.Th>
-                  <Table.Th scope="col" className="revenue-num">
+                  </SortTh>
+                  <SortTh
+                    by={sort}
+                    column="csms_billed_revenue_vnd"
+                    first="desc"
+                    className="revenue-num"
+                  >
                     Doanh thu
-                  </Table.Th>
-                  <Table.Th scope="col" className="revenue-num">
+                  </SortTh>
+                  <SortTh
+                    by={sort}
+                    column="unattributed_session_count"
+                    first="desc"
+                    className="revenue-num"
+                  >
                     Phiên không định danh
-                  </Table.Th>
-                  <Table.Th scope="col" className="revenue-num">
+                  </SortTh>
+                  <SortTh
+                    by={sort}
+                    column="unattributed_energy_wh"
+                    first="desc"
+                    className="revenue-num"
+                  >
                     Năng lượng không định danh
-                  </Table.Th>
+                  </SortTh>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
-                {pageRows.map((r) => {
+                {rows.map((r) => {
                   const empty =
                     r.csms_billed_session_count === 0 && r.unattributed_session_count === 0;
                   return (

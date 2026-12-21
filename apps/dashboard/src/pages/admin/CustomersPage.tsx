@@ -17,6 +17,10 @@ import { Notice } from '../../ui/Notice';
 import { PageHeader } from '../../ui/PageHeader';
 import { Pager, pageCount } from '../../ui/Pager';
 import { StatusBadge } from '../../ui/StatusBadge';
+import { SortTh, useSort } from '../../ui/sort';
+
+/** Columns the API can sort by. */
+const SORT_COLUMNS = ['account_status', 'created_at'];
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('vi-VN');
 
@@ -24,10 +28,12 @@ export function CustomersPage() {
   const [status, setStatus] = useState<UserAccount['account_status'] | ''>('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const sort = useSort(SORT_COLUMNS, () => setPage(1));
   const q = useDebounced(search);
   // `q` needs 2+ characters on the server; shorter text is not sent.
   const query = q.trim().length >= 2 ? q : '';
   const { data, error, isLoading } = useAdminUsersQuery({
+    ...(sort.value ? { sort: sort.value } : {}),
     page,
     role: 'driver',
     ...(status ? { account_status: status } : {}),
@@ -92,8 +98,12 @@ export function CustomersPage() {
             <Table.Tr>
               <Table.Th scope="col">Họ tên</Table.Th>
               <Table.Th scope="col">Email · điện thoại</Table.Th>
-              <Table.Th scope="col">Trạng thái</Table.Th>
-              <Table.Th scope="col">Ngày đăng ký</Table.Th>
+              <SortTh by={sort} column="account_status">
+                Trạng thái
+              </SortTh>
+              <SortTh by={sort} column="created_at" first="desc">
+                Ngày đăng ký
+              </SortTh>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>

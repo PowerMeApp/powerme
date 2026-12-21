@@ -166,11 +166,12 @@ describeDb('T173 charge point model catalog and catalog import', () => {
       ['GET', MODELS],
       ['POST', MODELS],
       ['POST', IMPORT],
+      ['GET', `${MODELS}/1`],
       ['PATCH', `${MODELS}/1`],
       ['POST', `${VEHICLES}/import`],
     ] as const)
       expect((await call(m, p, tokens['staff'], m === 'GET' ? undefined : {})).status).toBe(403);
-    expect((await admin('GET', `${MODELS}?active=false`)).status).toBe(400);
+    expect((await admin('GET', `${MODELS}?active=maybe`)).status).toBe(400);
     expect((await admin('POST', `${IMPORT}?dry_run=maybe`, { rows: [] })).status).toBe(400);
   });
 

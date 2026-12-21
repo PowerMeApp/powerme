@@ -82,6 +82,7 @@ const QUEUE: RefundQueue = {
   generated_at: AT,
   limit: 200,
   total: 2,
+  blocking_total: 1,
   items: [
     {
       ...refundRow,
@@ -387,6 +388,7 @@ describe('Ngoại lệ thanh toán (màn 32 / 33)', () => {
         status: 200,
         body: {
           ...QUEUE,
+          blocking_total: 0,
           items: QUEUE.items.map((i) => ({ ...i, blocks_account_closure: false })),
         },
       },
