@@ -3,7 +3,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import type { CsmsConfig } from '../config.js';
 import type { Db } from '../db/db.module.js';
 import { authenticateDriver } from '../driver/driver-auth.js';
-import { requireSite, rolesGuard } from '../users/roles-guard.js';
+import { rolesGuard } from '../users/roles-guard.js';
 
 const PATH = /^\/api\/(driver|operator|admin)\/v1\/sessions\/([1-9]\d{0,18})\/telemetry$/;
 const bigintId = (value: string) => BigInt(value) <= 9223372036854775807n;
@@ -71,11 +71,11 @@ export function attachTelemetry(server: Server, db: Db, config: CsmsConfig): () 
                     config.dashboardAuth ?? {},
                     driverConfig,
                   );
-            const site = principal?.role === 'operator_staff' ? requireSite(principal) : null;
-            const scope = [session, driver, site];
+            const sites = principal?.role === 'operator_staff' ? (principal.siteIds ?? []) : null;
+            const scope = [session, driver, sites];
             const visible = `FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id
               WHERE s.id=$1 AND ($2::bigint IS NULL OR s.driver_id=$2)
-              AND ($3::bigint IS NULL OR cp.site_id=$3)`;
+              AND ($3::bigint[] IS NULL OR cp.site_id=ANY($3::bigint[]))`;
             if (!(await db.$client.query(`SELECT 1 ${visible}`, scope)).rowCount) {
               ws.close(1008, 'session_not_found');
               return;
@@ -89,17 +89,17 @@ export function attachTelemetry(server: Server, db: Db, config: CsmsConfig): () 
                     AND m.value * CASE m.unit WHEN 'kW' THEN 1000 ELSE 1 END <
                       0.7 * max(f.value * CASE f.unit WHEN 'kW' THEN 1000 ELSE 1 END)
                         FILTER (WHERE f.measurand='Power.Offered' AND f.unit IN ('W','kW'))
-                    THEN 'Pin gần đầy'
+                    THEN 'battery_nearly_full'
                     WHEN offered.watts < previous.watts THEN CASE
                       WHEN max(f.value) FILTER (WHERE f.measurand='Temperature'
-                        AND f.unit='Celsius') >= 55 THEN 'Trụ giới hạn công suất'
+                        AND f.unit='Celsius') >= 55 THEN 'station_limiting_power'
                       WHEN EXISTS (
                         SELECT 1 FROM sessions own JOIN sessions other
                           ON own.charge_point_id=other.charge_point_id AND own.id<>other.id
                         WHERE own.id=m.session_id AND other.received_started_at<=m.received_at
                           AND (other.received_stopped_at>m.received_at OR
                             (other.received_stopped_at IS NULL AND other.status='active'))
-                      ) THEN 'Trụ chia công suất'
+                      ) THEN 'station_sharing_power'
                     END END
                   FROM meter_values f WHERE f.session_id=m.session_id
                     AND f.received_at=m.received_at AND f.cp_timestamp=m.cp_timestamp
@@ -139,7 +139,10 @@ export function attachTelemetry(server: Server, db: Db, config: CsmsConfig): () 
               typeof err === 'object' &&
               err !== null &&
               'status' in err &&
-              (err.status === 401 || err.status === 403);
+              (err.status === 400 ||
+                err.status === 401 ||
+                err.status === 403 ||
+                err.status === 404);
             ws.close(rejected ? 1008 : 1011, rejected ? 'access_denied' : 'telemetry_unavailable');
           }
         };

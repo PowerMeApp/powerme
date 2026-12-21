@@ -531,7 +531,7 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
       ],
     });
   }
-  it('T249 streams OCPP samples from PostgreSQL, resumes after disconnect, and denies another driver', async () => {
+  it('T249 / TC-F21-03 streams OCPP samples and power limit codes, resumes, and enforces ownership', async () => {
     const { createServer } = await import('node:http');
     const { SignJWT } = await import('jose');
     const { default: WebSocket } = await import('ws');
@@ -581,6 +581,47 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
       const next = JSON.parse((await once(resumed, 'message'))[0].toString());
       expect(next.samples).toEqual([expect.objectContaining({ value: '1100.000' })]);
       expect(BigInt(next.cursor)).toBeGreaterThan(BigInt(first.cursor));
+      await q(
+        `WITH second_gun AS (
+        INSERT INTO connectors(charge_point_id,connector_no)
+        SELECT charge_point_id,2 FROM sessions WHERE id=$1 RETURNING id,charge_point_id
+      )
+      INSERT INTO sessions(connector_id,charge_point_id,connector_no,id_tag,origin,payment_mode,
+        status,cp_started_at,received_started_at,meter_start_wh)
+      SELECT id,charge_point_id,2,'SHARING','free_vend','unattributed','active',now(),now(),0
+      FROM second_gun`,
+        [session],
+      );
+      const samples = [
+        { soc: 50, actual: 60, offered: 60, temperature: 30, reason: null },
+        { soc: 80, actual: 40, offered: 60, temperature: 30, reason: 'battery_nearly_full' },
+        { soc: 50, actual: 50, offered: 50, temperature: 55, reason: 'station_limiting_power' },
+        { soc: 50, actual: 40, offered: 40, temperature: 30, reason: 'station_sharing_power' },
+      ];
+      for (const sample of samples) {
+        const message = once(resumed, 'message');
+        await client.call('MeterValues', {
+          connectorId: 1,
+          transactionId: transaction,
+          meterValue: [
+            {
+              timestamp: new Date().toISOString(),
+              sampledValue: [
+                { measurand: 'SoC', value: String(sample.soc), unit: 'Percent' },
+                { measurand: 'Power.Active.Import', value: String(sample.actual), unit: 'kW' },
+                { measurand: 'Power.Offered', value: String(sample.offered), unit: 'kW' },
+                { measurand: 'Temperature', value: String(sample.temperature), unit: 'Celsius' },
+              ],
+            },
+          ],
+        });
+        expect(JSON.parse((await message)[0].toString()).samples).toContainEqual(
+          expect.objectContaining({
+            measurand: 'Power.Active.Import',
+            power_limit_reason: sample.reason,
+          }),
+        );
+      }
       resumed.terminate();
       const denied = subscribe(await tokenFor(other));
       const onSample = jest.fn();

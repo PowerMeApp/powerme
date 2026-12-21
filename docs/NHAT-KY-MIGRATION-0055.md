@@ -1,4 +1,4 @@
-# Migration 0054 · Khu vực của Operator
+# Migration 0055 · Khu vực của Operator
 
 - Tạo `regions`, `operator_region_assignments`, `region_assignment_events` và FK bắt buộc `sites.region_id`.
 - Mỗi trạm cũ nhận khu vực `SITE-<id>`. Tài khoản đã được gán trạm nhận quyền vào khu vực tương ứng trong cùng đơn vị. Trạm mới chưa chỉ định khu vực nhận một khu vực riêng khi INSERT.
