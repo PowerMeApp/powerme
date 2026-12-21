@@ -964,6 +964,7 @@ export class SessionsService {
         // Phán quyết ReplayDetector của CẢ frame áp cho mọi mẫu trong frame (BM02 F09).
         replayed: ctx.replay.replayed,
         epoch: ctx.epoch,
+        messageLogId: ctx.messageLogId,
       });
       inserted++;
     }

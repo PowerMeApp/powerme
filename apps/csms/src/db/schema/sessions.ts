@@ -398,10 +398,12 @@ export const meterValues = pgTable(
     replayed: boolean('replayed').notNull().default(false),
     /** charge_point_connections.epoch lúc frame tới; null với dòng trước migration 0001. */
     epoch: integer('epoch'),
+    messageLogId: bigint('message_log_id', { mode: 'number' }),
   },
   (t) => [
     primaryKey({ name: 'meter_values_pkey', columns: [t.id, t.receivedAt] }),
     index('meter_values_session_id_cp_timestamp_idx').on(t.sessionId, t.cpTimestamp, t.measurand),
+    index('meter_values_session_id_id_idx').on(t.sessionId, t.id),
   ],
 );
 

@@ -6,6 +6,7 @@ import { LoyaltyService } from '../src/billing/loyalty.service.js';
 // WP3/T31: real Postgres and OCPP transport; seeded inputs never replace business outputs.
 import { Logger } from '@nestjs/common';
 import { createServer } from 'node:net';
+import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -530,6 +531,68 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
       ],
     });
   }
+  it('T249 streams OCPP samples from PostgreSQL, resumes after disconnect, and denies another driver', async () => {
+    const { createServer } = await import('node:http');
+    const { SignJWT } = await import('jose');
+    const { default: WebSocket } = await import('ws');
+    const { attachTelemetry } = await import('../src/console/telemetry.js');
+    const secret = new TextEncoder().encode('t249-integration-secret-only-for-local-postgres');
+    const driverApi = { secret, issuer: 't249', audience: 'driver', devAuth: false };
+    const tokenFor = (id: number) =>
+      new SignJWT({ role: 'driver' })
+        .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+        .setIssuer(driverApi.issuer)
+        .setAudience(driverApi.audience)
+        .setSubject(String(id))
+        .setIssuedAt()
+        .setExpirationTime('5m')
+        .sign(secret);
+    const session = await observedStart();
+    const http = createServer();
+    const closeTelemetry = attachTelemetry(http, db, { ...config, driverApi });
+    http.listen(0, '127.0.0.1');
+    await once(http, 'listening');
+    const address = http.address();
+    if (!address || typeof address === 'string') throw new Error('missing test listener');
+    const subscribe = (token: string, after = '0') => {
+      const ws = new WebSocket(
+        `ws://127.0.0.1:${address.port}/api/driver/v1/sessions/${session}/telemetry`,
+      );
+      ws.once('open', () => ws.send(JSON.stringify({ token, after })));
+      return ws;
+    };
+    try {
+      const token = await tokenFor(driver);
+      const live = subscribe(token);
+      const liveBatch = once(live, 'message');
+      await meter('1050');
+      const first = JSON.parse((await liveBatch)[0].toString());
+      expect(first.samples).toEqual([expect.objectContaining({ value: '1050.000' })]);
+      const frames = await q(
+        `SELECT l.id::text FROM meter_values m JOIN ocpp_message_log l
+          ON l.id=m.message_log_id AND l.received_at=m.received_at
+          WHERE m.id=$1 AND l.action='MeterValues'`,
+        [first.cursor],
+      );
+      expect(frames).toEqual([{ id: first.samples[0].message_log_id }]);
+      live.terminate();
+      await meter('1100');
+      const resumed = subscribe(token, first.cursor);
+      const next = JSON.parse((await once(resumed, 'message'))[0].toString());
+      expect(next.samples).toEqual([expect.objectContaining({ value: '1100.000' })]);
+      expect(BigInt(next.cursor)).toBeGreaterThan(BigInt(first.cursor));
+      resumed.terminate();
+      const denied = subscribe(await tokenFor(other));
+      const onSample = jest.fn();
+      denied.on('message', onSample);
+      const [code, reason] = await once(denied, 'close');
+      expect([code, reason.toString()]).toEqual([1008, 'session_not_found']);
+      expect(onSample).not.toHaveBeenCalled();
+    } finally {
+      closeTelemetry();
+      await new Promise<void>((resolve) => http.close(() => resolve()));
+    }
+  });
   async function sendStop() {
     return client.call('StopTransaction', {
       transactionId: transaction,
