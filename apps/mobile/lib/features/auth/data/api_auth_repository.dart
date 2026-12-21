@@ -3,7 +3,11 @@ import '../../../core/api/driver_api_session.dart';
 import '../domain/auth_repository.dart';
 
 class ApiAuthRepository
-    implements AuthRepository, AuthSessionEvents, UserLogoutRepository {
+    implements
+        AuthRepository,
+        RegistrationOtpRepository,
+        AuthSessionEvents,
+        UserLogoutRepository {
   ApiAuthRepository(this._session, {required this._consentVersion});
 
   final DriverApiSession _session;
@@ -25,6 +29,10 @@ class ApiAuthRepository
       _authenticate(() => _session.signIn(identifier, password));
 
   @override
+  Future<void> sendOtp(String email) =>
+      _authenticate(() => _session.sendRegistrationOtp(email));
+
+  @override
   Future<String> register(Registration registration) async {
     final version = _consentVersion;
     if (version == null) {
@@ -40,6 +48,7 @@ class ApiAuthRepository
         if (registration.phoneNumber?.trim().isNotEmpty ?? false)
           'phone_number': registration.phoneNumber,
         'full_name': registration.displayName.trim(),
+        if (registration.otp != null) 'otp': registration.otp,
         'consent': true,
         'consent_version': version,
       }),
@@ -47,8 +56,8 @@ class ApiAuthRepository
     );
   }
 
-  Future<String> _authenticate(
-    Future<String> Function() action, {
+  Future<T> _authenticate<T>(
+    Future<T> Function() action, {
     bool registering = false,
   }) async {
     try {
@@ -59,6 +68,8 @@ class ApiAuthRepository
           AuthFailure.registrationUnconfirmed,
         DriverApiException(code: 'invalid_credentials') =>
           AuthFailure.invalidCredentials,
+        DriverApiException(code: 'otp_invalid_or_expired') =>
+          AuthFailure.otpInvalid,
         DriverApiException(code: 'email_taken') => AuthFailure.emailInUse,
         DriverApiException(code: 'phone_taken') => AuthFailure.phoneInUse,
         DriverApiException(code: 'account_locked') => AuthFailure.accountLocked,
