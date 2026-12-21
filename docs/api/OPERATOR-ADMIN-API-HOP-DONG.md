@@ -2004,7 +2004,8 @@ sách: `source`, `site_id`, `connector_id`, `session`, `acknowledged_by`, `statu
 - `GET /{operator|admin}/v1/sessions/{id}/energy-series`: điện năng (kWh) và công suất (kW) của **trọn
   phiên** cho biểu đồ, tối đa 500 điểm cách đều mỗi đường, kèm tổng số mẫu thật. Trước đây biểu đồ dùng
   `meter_values` trong chi tiết phiên (100 mẫu mới nhất, chung mọi measurand) nên phiên dài mất phần đầu.
-  Operator chỉ đọc phiên của trạm mình; ngoài phạm vi → 404. `meter_values` trong chi tiết giữ nguyên.
+  Operator chỉ đọc phiên của trạm đang chọn (`X-Site-Id`, T245); ngoài phạm vi → 404, chưa được gán khu vực →
+  403 `no_region_assigned` (BR-P63). `meter_values` trong chi tiết giữ nguyên.
 - `GET /admin/v1/sessions?settled=true`: chỉ phiên đã trừ tiền, lọc trước khi phân trang (màn Giả lập giá).
 
 Không đổi route cũ, không có migration.

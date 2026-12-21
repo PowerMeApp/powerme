@@ -1,4 +1,5 @@
 import { createDb, type Db } from '../src/db/db.module.js';
+import { sessionEnergySeries } from '../src/sessions/session-energy-series.js';
 import { startAdminConsole } from './helpers/admin-console.js';
 import { resetAndMigrate } from './helpers/apply-migrations.js';
 
@@ -12,6 +13,7 @@ describeDb('T245: khu vực và phạm vi Operator qua HTTP', () => {
   let siteB: string;
   let regionA: string;
   let regionB: string;
+  let sessionB: string;
   const call = (method: string, path: string, body?: unknown) =>
     consoleApi.call(method, '/admin/v1' + path, consoleApi.adminToken, body);
   const operator = (path: string, site?: string) =>
@@ -161,6 +163,36 @@ describeDb('T245: khu vực và phạm vi Operator qua HTTP', () => {
     ).toEqual(expect.arrayContaining([consoleApi.staffId, staff.user_id]));
   });
 
+  it('energy-series: xem được phiên ở trạm thứ hai khi gửi X-Site-Id của trạm đó', async () => {
+    const {
+      rows: [session],
+    } = await db.$client.query(
+      `WITH cp AS (
+         INSERT INTO charge_points(serial_number,site_id,lifecycle)
+         VALUES('T245-CP-B',$1,'in_service') RETURNING id
+       ), c AS (
+         INSERT INTO connectors(charge_point_id,connector_no) SELECT id,1 FROM cp RETURNING id,charge_point_id
+       )
+       INSERT INTO sessions(transaction_no,charge_point_id,connector_id,connector_no,id_tag,origin,payment_mode,
+         status,meter_start_wh,cp_started_at,received_started_at)
+       SELECT 245001,charge_point_id,id,1,'T245','rfid','unattributed','active',0,now(),now() FROM c
+       RETURNING id::text`,
+      [siteB],
+    );
+    sessionB = session.id;
+    const path = '/sessions/' + sessionB + '/energy-series';
+    // Chưa có khu vực của trạm B: chọn trạm B cũng không được.
+    expect(await operator(path, siteB)).toMatchObject({ status: 404 });
+    expect(await change(regionB, 'assign')).toMatchObject({ status: 200, body: { changed: true } });
+    expect(await operator(path, siteB)).toMatchObject({
+      status: 200,
+      body: { energy: [], energy_total: 0 },
+    });
+    // Đang chọn trạm A: phiên của trạm B ngoài phạm vi.
+    expect(await operator(path, siteA)).toMatchObject({ status: 404 });
+    expect(await change(regionB, 'unassign')).toMatchObject({ status: 200 });
+  });
+
   it('bỏ gán khu vực cuối cùng thu hồi ngay quyền của token cũ', async () => {
     expect(await change(regionA, 'unassign')).toMatchObject({
       status: 200,
@@ -174,6 +206,22 @@ describeDb('T245: khu vực và phạm vi Operator qua HTTP', () => {
       status: 403,
       body: { error: 'no_region_assigned' },
     });
+    expect(await operator('/sessions/' + sessionB + '/energy-series')).toMatchObject({
+      status: 403,
+      body: { error: 'no_region_assigned' },
+    });
+    // Kiểm cả trong hàm, không chỉ dựa vào cổng chung của listener.
+    await expect(
+      sessionEnergySeries(db, sessionB, {
+        principal: {
+          userId: consoleApi.staffId,
+          role: 'operator_staff',
+          operatorId: '1',
+          siteId: null,
+          regionIds: [],
+        },
+      }),
+    ).rejects.toMatchObject({ status: 403, code: 'no_region_assigned' });
     expect(await operator('/me')).toMatchObject({
       status: 200,
       body: { site_id: null, region_ids: [] },
