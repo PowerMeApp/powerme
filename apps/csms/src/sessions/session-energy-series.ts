@@ -1,5 +1,5 @@
 import type { Db } from '../db/db.module.js';
-import type { Principal } from '../users/roles-guard.js';
+import { requireSite, type Principal } from '../users/roles-guard.js';
 import { AuthError } from '../users/auth.js';
 
 /**
@@ -51,14 +51,15 @@ export function buildEnergySeries(rows: readonly MeterRow[], startWh: number) {
   };
 }
 
-/** Phiên ngoài phạm vi token (trạm khác) hoặc không có → 404, không phân biệt. */
+/** Phiên ngoài trạm đang chọn (`X-Site-Id`, T245) hoặc không có → 404, không phân biệt. */
 export async function sessionEnergySeries(db: Db, id: string, scope: Scope) {
   if (!/^[1-9][0-9]{0,18}$/.test(id) || BigInt(id) > 9223372036854775807n)
     throw new AuthError(400, 'invalid_input');
   const params: unknown[] = [id];
   let owner = 'TRUE';
   if ('principal' in scope) {
-    params.push(scope.principal.operatorId, scope.principal.siteId);
+    // T245: chưa được gán khu vực → 403 `no_region_assigned` (BR-P63), không phải 404.
+    params.push(scope.principal.operatorId, requireSite(scope.principal));
     owner = 'st.operator_id=$2 AND st.id=$3';
   }
   const session = await db.$client.query<{ meter_start_wh: string | number }>(

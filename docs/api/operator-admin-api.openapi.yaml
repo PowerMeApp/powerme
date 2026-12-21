@@ -7999,7 +7999,8 @@ paths:
         Cũ nhất trước (đồng hồ trụ). `kwh` tính từ công tơ đầu phiên, đã đổi Wh/kWh và W/kW; bỏ mẫu theo
         pha. Mỗi đường tối đa 500 điểm cách đều (giữ điểm đầu và cuối); `*_total` là số mẫu thật. Khác
         `meter_values` trong chi tiết phiên (100 mẫu mới nhất). Không nhận query (400); phiên ngoài phạm
-        vi hoặc không có → 404.
+        vi hoặc không có → 404. Trạm đang chọn lấy theo `X-Site-Id` (T245); Operator chưa có khu
+        vực → 403 `no_region_assigned`.
       parameters:
         - $ref: '#/components/parameters/sessionId'
       responses:
