@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Driver API
-  version: 0.35.0
+  version: 0.36.0
   summary: Hợp đồng REST cho app tài xế (T77, phiếu v1.3 §3.2g)
   description: |
     Hợp đồng giữa CSMS (WP2) và app tài xế Flutter (WP3) cho trạng thái súng sạc, thời gian còn lại,
@@ -19,7 +19,7 @@ info:
       đường `sessions/*` trả cả phiên đó nếu `driver_id` khớp; `charges/*` chỉ có với phiên bắt đầu
       từ app.
   x-owner: Trí (WP2) — hợp đồng; Sơn (WP3) — route và client Dart
-  x-status: MB03 — brief 07/11 smart station search, address search and canonical road routes implemented locally; BE-21 email/password register, login and refresh implemented; BE-30 login by email or phone number (E.164); BE-22 charges, sessions (progress/stop/statement) and credit implemented; T146 owned-session list and origin/payment/capabilities implemented; Flutter discovery/history locally integrated and fixture-verified, pending deployment/device proof; T148 deferred; BE-34 vehicle models and add/set-default/remove vehicles (soft delete) implemented; T32 Phần 5 billing/top-ups implemented, usable by the app since T32 Phần 8 (IPN and return page since T32 Phần 6, documented as paths at the CSMS root since 0.28.0); T149 loyalty summary and points history implemented; time-left phase 1 implemented locally, uncalibrated; station arrival-wait batch integration implemented locally with explicit canonical-cost batch fallback; T32 Phần 14 driver e-invoice PDF view (invoice field, invoice-link, e-invoices/file) implemented; T221 statement tariff-window breakdown (segments, gross/rounding/credit_capped, adjustments, meter_values) implemented
+  x-status: MB03 — brief 07/11 smart station search, address search and canonical road routes implemented locally; BE-21 email/password register, login and refresh implemented; BE-30 login by email or phone number (E.164); BE-22 charges, sessions (progress/stop/statement) and credit implemented; T146 owned-session list and origin/payment/capabilities implemented; Flutter discovery/history locally integrated and fixture-verified, pending deployment/device proof; T148 deferred; BE-34 vehicle models and add/set-default/remove vehicles (soft delete) implemented; T32 Phần 5 billing/top-ups implemented, usable by the app since T32 Phần 8 (IPN and return page since T32 Phần 6, documented as paths at the CSMS root since 0.28.0); T149 loyalty summary and points history implemented; time-left phase 1 implemented locally, uncalibrated; station arrival-wait batch integration implemented locally with explicit canonical-cost batch fallback; T32 Phần 14 driver e-invoice PDF view (invoice field, invoice-link, e-invoices/file) implemented; T221 statement tariff-window breakdown (segments, gross/rounding/credit_capped, adjustments, meter_values) implemented; T253 phần C idle fee (statement idle_fee / total_vnd, ledger type idle_fee, closure blocker connector_not_released) implemented locally
 servers:
   - url: http://localhost:3000/api/driver/v1
     description: CSMS cục bộ (cùng tiến trình với console /api/admin)
@@ -1805,6 +1805,10 @@ paths:
         T221 (0.29.0): thêm phân rã khung giờ và thông tin phiên, giữ mọi trường cũ. Mọi số đọc từ
         dữ liệu đã chốt lúc quyết toán, không tính lại giá. Bất biến:
         `Σ segments[].amount_vnd + rounding_vnd − credit_capped_vnd = amount_vnd`.
+
+        T253 phần C (0.36.0): `idle_fee` (phí chiếm chỗ, BR-P67) và `total_vnd`. `amount_vnd` vẫn
+        chỉ là tiền điện; phí chiếm chỗ là một dòng sổ cái `idle_fee` riêng, không tích điểm.
+        `total_vnd = amount_vnd + (idle_fee.amount_vnd ?? 0)`.
       parameters:
         - $ref: '#/components/parameters/sessionId'
       responses:
@@ -1837,6 +1841,14 @@ paths:
                 credit_capped_vnd: 0
                 adjustments: []
                 pricing_note: null
+                idle_fee:
+                  state: final
+                  minutes: 25
+                  amount_vnd: 15000
+                  delivery_ended_at: '2026-12-03T05:30:00.000Z'
+                  ended_at: '2026-12-03T05:55:00.000Z'
+                  end_reason: released
+                total_vnd: 23400
                 meter_values:
                   - { at: '2026-12-03T04:30:00.000Z', wh: 1000 }
                   - { at: '2026-12-03T05:00:00.000Z', wh: 1800 }
@@ -1893,7 +1905,7 @@ paths:
         - name: transaction_type
           in: query
           description: T233b, tuỳ chọn
-          schema: { type: string, enum: [top_up, session_debit, refund, adjustment, reservation_fee] }
+          schema: { type: string, enum: [top_up, session_debit, refund, adjustment, reservation_fee, idle_fee] }
         - name: from
           in: query
           description: T233b, tuỳ chọn. Ngày giờ Việt Nam `YYYY-MM-DD` (từ 00:00)
@@ -2409,6 +2421,7 @@ paths:
               - refund
               - adjustment
               - reservation_fee
+              - idle_fee
               - app_qr
               - rfid
               - hmi_password
@@ -3161,13 +3174,14 @@ components:
               negative_balance,
               top_up_pending,
               session_unsettled,
+              connector_not_released,
               refund_open,
               rfid_hold,
               reservation_active,
             ]
         balance_vnd: { type: integer, description: 'negative_balance: số dư (âm)' }
         top_up_id: { type: string, description: top_up_pending }
-        session_id: { type: string, description: 'session_unsettled / rfid_hold' }
+        session_id: { type: string, description: 'session_unsettled / connector_not_released (0.36.0) / rfid_hold' }
         intent_id: { type: string, description: 'session_unsettled: lệnh sạc chưa có phiên' }
         refund_id: { type: string, description: refund_open }
         reservation_no:
@@ -3916,7 +3930,7 @@ components:
     ChargingStatement:
       type: object
       description: Một dòng `charging_statements`; một phiên một bảng kê, một lần trừ (BR-P45)
-      required: [session_id, driver_id, energy_wh, amount_vnd, earned_points, debit_id, loyalty_entry_id, created_at, started_at, stopped_at, stop_reason, site, charge_point_display_code, connector_no, vehicle, segments, gross_vnd, rounding_vnd, credit_capped_vnd, adjustments, pricing_note, meter_values]
+      required: [session_id, driver_id, energy_wh, amount_vnd, earned_points, debit_id, loyalty_entry_id, created_at, started_at, stopped_at, stop_reason, site, charge_point_display_code, connector_no, vehicle, segments, gross_vnd, rounding_vnd, credit_capped_vnd, adjustments, pricing_note, meter_values, idle_fee, total_vnd]
       properties:
         session_id: { $ref: '#/components/schemas/Id' }
         driver_id: { $ref: '#/components/schemas/Id' }
@@ -3966,6 +3980,29 @@ components:
             properties:
               at: { $ref: '#/components/schemas/Timestamp' }
               wh: { type: integer, minimum: 0 }
+        idle_fee:
+          description: |
+            Phí chiếm chỗ (T253 phần C, 0.36.0). null = phiên không có phiên bản giá (không thu).
+            `pending`: súng chưa rút hoặc chưa chốt, các trường khác null. `final`: đã chốt; 0 đồng
+            thì không có dòng sổ cái.
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/StatementIdleFee'
+        total_vnd: { type: integer, description: 'amount_vnd + idle_fee.amount_vnd (0 khi null / pending), 0.36.0' }
+
+    StatementIdleFee:
+      type: object
+      required: [state, minutes, amount_vnd, delivery_ended_at, ended_at, end_reason]
+      properties:
+        state: { type: string, enum: [pending, final] }
+        minutes: { type: [integer, 'null'], minimum: 0, description: Số phút tính phí, gồm phút miễn phí, không vượt số phút chạm trần }
+        amount_vnd: { type: [integer, 'null'], minimum: 0 }
+        delivery_ended_at: { type: [string, 'null'], format: date-time, description: Lúc trụ ngừng cấp điện (giờ CSMS nhận) }
+        ended_at: { type: [string, 'null'], format: date-time, description: Lúc dừng đếm }
+        end_reason:
+          type: [string, 'null']
+          enum: [not_charged, offline_stop, fault, released, disconnected, next_session, cap, timeout, account_closed, before_rollout, null]
+          description: Lý do dừng đếm hoặc không thu (ADR-0029 phần C)
 
     StatementSegment:
       type: object
@@ -4014,7 +4051,7 @@ components:
         entry_no: { type: integer, minimum: 1 }
         transaction_type:
           type: string
-          enum: [top_up, session_debit, refund, adjustment, reservation_fee]
+          enum: [top_up, session_debit, refund, adjustment, reservation_fee, idle_fee]
         amount_vnd: { type: integer, description: 'Dương = cộng ví, âm = trừ ví' }
         balance_after_vnd: { type: integer }
         session_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
@@ -4446,6 +4483,7 @@ components:
             - refund
             - adjustment
             - reservation_fee
+            - idle_fee
         amount_vnd:
           type: integer
         created_at:
