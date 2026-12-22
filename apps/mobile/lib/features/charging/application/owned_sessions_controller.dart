@@ -30,10 +30,12 @@ class ActiveSessionsController extends ChangeNotifier {
     this.repository,
     this.scope, {
     required this.contextToken,
+    this.onObserved,
   });
   final OwnedSessionRepository repository;
   final AuthScope scope;
   final Object? Function() contextToken;
+  final void Function(List<OwnedSessionSummary>)? onObserved;
   OwnedSessionPage? page;
   Object? loadedContext;
   bool failed = false;
@@ -79,6 +81,7 @@ class ActiveSessionsController extends ChangeNotifier {
       if (!_visible || generation != _generation) return;
       page = next;
       loadedContext = token;
+      onObserved?.call(next.items);
       failed = false;
     } catch (_) {
       if (!_visible || generation != _generation) return;
