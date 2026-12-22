@@ -89,12 +89,14 @@ class SessionTelemetryController extends ChangeNotifier {
         target,
         after: cursor,
         renewToken: renew,
+        isLive: () => _current(generation),
       );
       if (!_current(generation)) {
         await connection.close();
         return;
       }
       _connection = connection;
+      status = TelemetryStatus.waiting;
       _subscription = connection.batches.listen(
         (batch) {
           if (!_current(generation) || _connection != connection) return;
@@ -124,6 +126,7 @@ class SessionTelemetryController extends ChangeNotifier {
         onDone: () => _lost(generation, connection),
         cancelOnError: true,
       );
+      notifyListeners();
     } catch (_) {
       if (_current(generation)) {
         status = TelemetryStatus.disconnected;

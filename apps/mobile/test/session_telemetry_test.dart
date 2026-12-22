@@ -68,6 +68,7 @@ class TestTelemetry implements SessionTelemetryRepository {
     ChargeSessionTarget target, {
     required String after,
     required bool renewToken,
+    required bool Function() isLive,
   }) async {
     calls.add((after: after, renew: renewToken));
     if (pending != null) return pending!.future;
@@ -94,6 +95,71 @@ class TestSocket implements TelemetrySocket {
 }
 
 void main() {
+  for (final dispose in [false, true]) {
+    testWidgets(
+      'delayed authenticated dial never sends JWT after ${dispose ? "dispose" : "hide"}',
+      (tester) async {
+        final http = DriverApiFixture(
+          (r) async => switch (r.path) {
+            'auth/login' => reply(200, tokens(accessA)),
+            'me' => reply(200, account(id: '7')),
+            _ => throw StateError('Unexpected route'),
+          },
+        );
+        final session = sessionWith(http);
+        await tester.runAsync(() => session.signIn('a@b.invalid', 'password'));
+        final pending = Completer<TelemetrySocket>();
+        var dials = 0;
+        final repository = ApiSessionTelemetryRepository(
+          session,
+          dial: (_) {
+            dials++;
+            return pending.future;
+          },
+        );
+        final controller = SessionTelemetryController(repository, target);
+        controller.setVisible(true);
+        await tester.pump();
+        expect(dials, 1);
+        if (dispose) {
+          controller.dispose();
+        } else {
+          controller.setVisible(false);
+        }
+        final socket = TestSocket();
+        pending.complete(socket);
+        await tester.pump();
+        expect(socket.sent, isEmpty);
+        expect(socket.closes, 1);
+        if (!dispose) controller.dispose();
+      },
+    );
+  }
+  testWidgets(
+    'successful reconnect waits for samples without asserting subscription acknowledgement',
+    (tester) async {
+      final source = TestTelemetry();
+      final controller = SessionTelemetryController(
+        source,
+        target,
+        now: () => clock,
+      );
+      controller.setVisible(true);
+      await tester.pump();
+      source.connections.single.events.add(batch([sample('1')]));
+      expect(controller.status, TelemetryStatus.connected);
+      await source.connections.last.end();
+      await tester.pump();
+      expect(controller.status, TelemetryStatus.disconnected);
+      await tester.pump(const Duration(seconds: 2));
+      expect(source.calls.last, (after: '1', renew: false));
+      expect(controller.status, TelemetryStatus.waiting);
+      expect(controller.connected, isFalse);
+      expect(controller.current, isNull);
+      controller.dispose();
+    },
+  );
+
   test(
     'T249 parses units, decimal values and bigint cursor; invalid values stay unknown',
     () {
@@ -289,14 +355,24 @@ void main() {
           return socket;
         },
       );
-      final first = await repo.open(target, after: '0', renewToken: false);
+      final first = await repo.open(
+        target,
+        after: '0',
+        renewToken: false,
+        isLive: () => true,
+      );
       expect(
         uris.single.toString(),
         'wss://fixture.invalid/api/driver/v1/sessions/78/telemetry',
       );
       expect(sockets.first.sent.single, {'token': accessA, 'after': '0'});
       await first.close();
-      await repo.open(target, after: '9007199254740993', renewToken: true);
+      await repo.open(
+        target,
+        after: '9007199254740993',
+        renewToken: true,
+        isLive: () => true,
+      );
       expect(sockets.last.sent.single, {
         'token': accessB,
         'after': '9007199254740993',
@@ -307,7 +383,7 @@ void main() {
       );
       session.signOut();
       await expectLater(
-        repo.open(target, after: '0', renewToken: false),
+        repo.open(target, after: '0', renewToken: false, isLive: () => true),
         throwsA(anything),
       );
     },
@@ -327,7 +403,12 @@ void main() {
       session,
       dial: (_) => pending.future,
     );
-    final opening = repo.open(target, after: '0', renewToken: false);
+    final opening = repo.open(
+      target,
+      after: '0',
+      renewToken: false,
+      isLive: () => true,
+    );
     final rejected = expectLater(opening, throwsFormatException);
     await Future<void>.delayed(Duration.zero);
     session.signOut();

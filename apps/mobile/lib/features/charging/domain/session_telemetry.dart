@@ -62,5 +62,6 @@ abstract interface class SessionTelemetryRepository {
     ChargeSessionTarget target, {
     required String after,
     required bool renewToken,
+    required bool Function() isLive,
   });
 }

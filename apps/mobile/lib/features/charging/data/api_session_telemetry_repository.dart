@@ -15,20 +15,25 @@ class ApiSessionTelemetryRepository implements SessionTelemetryRepository {
     ChargeSessionTarget target, {
     required String after,
     required bool renewToken,
+    required bool Function() isLive,
   }) async {
     final credentials = await session.telemetryCredentials(
       target.scope.principalId,
       target.id,
       renew: renewToken,
     );
+    if (!isLive() || !credentials.isCurrent()) {
+      throw const FormatException('Telemetry view inactive');
+    }
     final socket = await dial(credentials.uri);
-    if (!credentials.isCurrent()) {
+    // A pending dial can finish after the screen is hidden or disposed.
+    if (!isLive() || !credentials.isCurrent()) {
       await socket.close();
       throw const FormatException('Session changed');
     }
     try {
       socket.send(jsonEncode({'token': credentials.token, 'after': after}));
-      return _Connection(socket, credentials.isCurrent);
+      return _Connection(socket, () => isLive() && credentials.isCurrent());
     } catch (_) {
       await socket.close();
       rethrow;
