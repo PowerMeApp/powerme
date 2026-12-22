@@ -41,7 +41,14 @@ import {
   operators,
   sites,
 } from './stations.js';
-import { promotions, sessionTariffSegments, tariffPeriods } from './tariffs.js';
+import {
+  idleFeeSteps,
+  promotions,
+  sessionTariffSegments,
+  sessionTariffSnapshots,
+  tariffPeriods,
+  tariffVersions,
+} from './tariffs.js';
 import { admins, drivers, operatorStaff, users } from './users.js';
 
 // ---- users ----
@@ -191,7 +198,34 @@ export const meterValuesRelations = relations(meterValues, ({ one }) => ({
 // ---- tariffs ----
 export const tariffPeriodsRelations = relations(tariffPeriods, ({ one, many }) => ({
   operator: one(operators, { fields: [tariffPeriods.operatorId], references: [operators.id] }),
+  version: one(tariffVersions, {
+    fields: [tariffPeriods.tariffVersionId],
+    references: [tariffVersions.id],
+  }),
   segments: many(sessionTariffSegments),
+}));
+
+// T253 (0056): phiên bản giá ↔ dòng giá, bậc phí chiếm chỗ, phiên đã áp.
+export const tariffVersionsRelations = relations(tariffVersions, ({ one, many }) => ({
+  operator: one(operators, { fields: [tariffVersions.operatorId], references: [operators.id] }),
+  periods: many(tariffPeriods),
+  idleFeeSteps: many(idleFeeSteps),
+  snapshots: many(sessionTariffSnapshots),
+}));
+
+export const idleFeeStepsRelations = relations(idleFeeSteps, ({ one }) => ({
+  version: one(tariffVersions, {
+    fields: [idleFeeSteps.tariffVersionId],
+    references: [tariffVersions.id],
+  }),
+}));
+
+export const sessionTariffSnapshotsRelations = relations(sessionTariffSnapshots, ({ one }) => ({
+  session: one(sessions, { fields: [sessionTariffSnapshots.sessionId], references: [sessions.id] }),
+  version: one(tariffVersions, {
+    fields: [sessionTariffSnapshots.tariffVersionId],
+    references: [tariffVersions.id],
+  }),
 }));
 
 export const promotionsRelations = relations(promotions, ({ one, many }) => ({
