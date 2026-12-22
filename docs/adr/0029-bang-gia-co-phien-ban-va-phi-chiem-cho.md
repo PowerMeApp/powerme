@@ -97,12 +97,21 @@ súng báo `SuspendedEV` sau lần `Charging` cuối, sớm hơn lúc dừng →
 |---|---|
 | `released` | Súng báo `Available` hoặc `Reserved` |
 | `fault` | Súng báo `Faulted` / `Unavailable`, hoặc cả trụ (connector 0) báo `Faulted` / `Unavailable` |
-| `disconnected` | Trụ mất kết nối (đóng epoch, hoặc epoch sau mở mà epoch cũ chưa ghi đóng). Nối lại không đếm tiếp |
+| `disconnected` | Trụ mất kết nối (đóng epoch; epoch cũ chưa ghi đóng mà đã có epoch mới → lúc nhận bản tin cuối của epoch cũ). Nối lại không đếm tiếp |
 | `next_session` | Phiên khác bắt đầu trên cùng súng |
 | `cap` | Đủ số phút chạm trần phí |
 | `timeout` | Đủ 24 giờ (biểu phí không chạm trần) |
 
 Chưa có sự kiện nào thì cửa sổ còn mở, vòng sau xét lại. Số phút không vượt số phút chạm trần.
+
+**CSMS tắt đột ngột** (bổ sung sau review): epoch tại D có thể chưa ghi `closed_at` — vòng quét chạy
+trước `recoverAfterRestart` (các hook khởi động của một module chạy song song), trụ nối lại trước khi
+hàm này xét tới, hoặc hàm này lỗi. Khi đó lấy lúc CSMS nhận bản tin chiều vào cuối cùng của epoch
+(`ocpp_message_log`, từ lúc phiên bắt đầu). Đã có epoch mới hơn → coi như mất kết nối lúc đó (không có
+bản tin → D), không dùng lúc mở epoch mới. Còn là epoch mới nhất → `cap` / `timeout` chỉ chốt khi đã
+nhận bản tin ở hoặc sau mốc đó (trụ còn sống có Heartbeat), chưa thì cửa sổ còn mở. Thời gian CSMS tắt
+không bao giờ bị tính phí. `released` / `fault` / `next_session` không đổi. Trụ không có dòng kết nối
+nào giữ cách cũ.
 
 **Quyết định:**
 

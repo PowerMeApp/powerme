@@ -144,11 +144,11 @@ describeDb('T253c — phí chiếm chỗ sau khi rút súng', () => {
     return id;
   }
 
-  async function ocppFrame(cpId: number, ts: Date, action: string, params: object) {
+  async function ocppFrame(cpId: number, ts: Date, action: string, params: object, epoch = 1) {
     const messageId = `t253c-${++logId}`;
     const messageLogId = await new OcppMessageLogger(db).log({
       chargePointId: cpId,
-      epoch: 1,
+      epoch,
       direction: 'in',
       messageType: 2,
       uniqueId: messageId,
@@ -161,7 +161,7 @@ describeDb('T253c — phí chiếm chỗ sau khi rút súng', () => {
     const ctx: InboundContext = {
       identity: `T253C-CP-${cpId}`,
       chargePointId: cpId,
-      epoch: 1,
+      epoch,
       epochOpenedAt: EPOCH_OPENED,
       receivedAt: ts,
       cpTimestamp: ts,
@@ -236,11 +236,11 @@ describeDb('T253c — phí chiếm chỗ sau khi rút súng', () => {
     return { cp, connector, serial: `T253C-CP-${seq}` };
   }
 
-  async function status(cp: number, ts: Date, value: string, connectorId = 1) {
+  async function status(cp: number, ts: Date, value: string, connectorId = 1, epoch = 1) {
     const req = { connectorId, status: value, errorCode: 'NoError', timestamp: ts.toISOString() };
     await sessionsService.onStatusNotification(
       req as never,
-      await ocppFrame(cp, ts, 'StatusNotification', req),
+      await ocppFrame(cp, ts, 'StatusNotification', req, epoch),
     );
   }
 
@@ -769,5 +769,78 @@ describeDb('T253c — phí chiếm chỗ sau khi rút súng', () => {
       reason: 'disconnected',
     });
     expect(await idleDebits(c.sid)).toEqual([]);
+  });
+
+  describe('CSMS tắt đột ngột sau StopTransaction (epoch 1 chưa ghi closed_at)', () => {
+    /** Phiên đã quyết toán; bản tin cuối của trụ (Heartbeat) ở phút 5, rồi CSMS tắt. */
+    async function crashed() {
+      const d = await newDriver();
+      const c = await rfid(d, ids['S_MAIN']!);
+      await ocppFrame(c.cp, at(5), 'Heartbeat', {});
+      await q('UPDATE charge_points SET last_message_at=$2, updated_at=now() WHERE id=$1', [
+        c.cp,
+        at(5),
+      ]);
+      return { d, c };
+    }
+
+    it('sweep chạy TRƯỚC recoverAfterRestart → open; sau recoverAfterRestart → 5 phút, 0 đ, disconnected', async () => {
+      const { d, c } = await crashed();
+      expect(
+        (
+          await q(
+            'SELECT closed_at FROM charge_point_connections WHERE charge_point_id=$1 AND epoch=1',
+            [c.cp],
+          )
+        )[0]!.closed_at,
+      ).toBeNull();
+      await idle.sweep(at(400));
+      expect(await idleRow(c.sid)).toMatchObject({ fee: null, reason: null });
+      expect(await idleDebits(c.sid)).toEqual([]);
+
+      const grace = new OfflineGraceService(
+        db,
+        { ...loadConfig({ DATABASE_URL }) },
+        sessionsService,
+        new ConnectionRegistry(db),
+        { schedule: () => ({ cancel() {} }) },
+      );
+      await grace.recoverAfterRestart(at(400));
+      await idle.sweep(at(401));
+      expect(await idleRow(c.sid)).toMatchObject({
+        idle_minutes: 5,
+        fee: 0,
+        reason: 'disconnected',
+      });
+      expect((await idleRow(c.sid))!.idle_ended_at).toEqual(at(5));
+      expect(await idleDebits(c.sid)).toEqual([]);
+      expect(await wallet(d)).toMatchObject({ balance: 80_000 });
+    });
+
+    it('trụ nối lại (epoch 2) ở phút 90 trước khi epoch 1 được đóng, Available phút 95 → 5 phút, 0 đ', async () => {
+      const { c } = await crashed();
+      const fresh = new ConnectionRegistry(db);
+      await fresh.open(
+        c.serial,
+        { identity: c.serial, call: async () => ({}), close: async () => undefined } as never,
+        { openedAt: at(90) },
+      );
+      const epochs = await q(
+        'SELECT epoch, closed_at FROM charge_point_connections WHERE charge_point_id=$1 ORDER BY epoch',
+        [c.cp],
+      );
+      expect(epochs).toEqual([
+        { epoch: 1, closed_at: null },
+        { epoch: 2, closed_at: null },
+      ]);
+      await status(c.cp, at(95), 'Available', 1, 2);
+      await idle.sweep(at(400));
+      expect(await idleRow(c.sid)).toMatchObject({
+        idle_minutes: 5,
+        fee: 0,
+        reason: 'disconnected',
+      });
+      expect(await idleDebits(c.sid)).toEqual([]);
+    });
   });
 });

@@ -180,15 +180,31 @@ export class IdleFeeService {
         [sessionId],
       )
     ).rows[0];
+    // Epoch chưa ghi closed_at (CSMS tắt đột ngột): lúc nhận bản tin cuối của epoch, kể từ lúc phiên
+    // bắt đầu, không chặn trên bằng horizon (`resolveIdleWindow` cần biết trụ còn sống tới đâu). Lấy
+    // thêm epoch đầu tiên mở sau horizon: nó cho biết epoch trước đã bị thay.
     const connections = (
-      await c.query<{ opened_at: Date; closed_at: Date | null }>(
-        `SELECT opened_at, closed_at FROM charge_point_connections
-         WHERE charge_point_id = $1 AND opened_at <= $3
-           AND (closed_at IS NULL OR closed_at >= $2)
-         ORDER BY opened_at, epoch`,
+      await c.query<{ opened_at: Date; closed_at: Date | null; last_message_at: Date | null }>(
+        `SELECT k.opened_at, k.closed_at,
+           CASE WHEN k.closed_at IS NULL THEN (
+             SELECT m.received_at FROM ocpp_message_log m
+             WHERE m.charge_point_id = k.charge_point_id AND m.epoch = k.epoch
+               AND m.direction = 'in' AND m.received_at >= $2
+             ORDER BY m.received_at DESC LIMIT 1)
+           END AS last_message_at
+         FROM charge_point_connections k
+         WHERE k.charge_point_id = $1 AND (k.closed_at IS NULL OR k.closed_at >= $2)
+           AND (k.opened_at <= $3 OR k.epoch = (
+             SELECT min(n.epoch) FROM charge_point_connections n
+             WHERE n.charge_point_id = $1 AND n.opened_at > $3))
+         ORDER BY k.opened_at, k.epoch`,
         [s.charge_point_id, s.received_started_at, horizon],
       )
-    ).rows.map((r) => ({ openedAt: r.opened_at, closedAt: r.closed_at }));
+    ).rows.map((r) => ({
+      openedAt: r.opened_at,
+      closedAt: r.closed_at,
+      lastMessageAt: r.last_message_at,
+    }));
     const next = (
       await c.query<{ at: Date }>(
         `SELECT received_started_at AS at FROM sessions

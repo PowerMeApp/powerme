@@ -9,6 +9,10 @@
  * - Không thu (0 phút): trần 0 / trụ AC không thu, StopTransaction phát lại, phiên dừng do lỗi trụ,
  *   súng đã trống, hoặc trụ đã mất kết nối ngay tại D.
  * - Dừng đếm: sự kiện sớm nhất sau D trong `END_ORDER`; chưa có thì `open`.
+ * - Epoch tại D chưa ghi `closed_at` (CSMS tắt đột ngột, `recoverAfterRestart` chưa chạy / lỗi / trụ nối
+ *   lại trước): có epoch mới hơn → coi như mất kết nối lúc bản tin cuối của epoch đó (không có → D);
+ *   là epoch mới nhất → chỉ chốt `cap` / `timeout` khi đã nhận bản tin ở hoặc sau mốc đó (trụ còn
+ *   sống thì có Heartbeat), chưa thì `open`. Không bao giờ tính thời gian CSMS tắt.
  * Số phút dùng `idleMinutes` (phần A), không vượt `minutesToCap`. Phí tính ở `IdleFeeService`.
  */
 import { idleMinutes, minutesToCap, type IdleFeeSchedule } from './idle-fee.js';
@@ -33,6 +37,11 @@ export interface IdleStatusEvent {
 export interface IdleConnection {
   openedAt: Date;
   closedAt: Date | null;
+  /**
+   * Lúc CSMS nhận bản tin chiều vào cuối cùng của epoch này kể từ lúc phiên bắt đầu
+   * (`ocpp_message_log`); null = không có. Chỉ cần cho epoch chưa có `closedAt`.
+   */
+  lastMessageAt: Date | null;
 }
 
 export interface IdleWindowInput {
@@ -144,15 +153,25 @@ export function resolveIdleWindow(input: IdleWindowInput): IdleWindow {
     return zero('fault');
   const atD = own.filter((s) => ms(s.receivedAt) <= ms(d)).at(-1);
   if (atD && RELEASED.has(atD.status)) return zero('released');
-  // Kết nối đang mở tại D (epoch mới nhất mở trước D). Đã đóng trước / đúng lúc D (vd. CSMS khởi động
-  // lại ghi closed_at = bản tin cuối = StopTransaction) → chốt tại D; nối lại không đếm tiếp.
+  // Kết nối đang mở tại D (epoch mới nhất mở trước D). Lúc mất kết nối: `closedAt`; chưa ghi mà đã có
+  // epoch mới hơn → bản tin cuối của epoch (không có → D). Mất kết nối trước / đúng lúc D (vd. CSMS
+  // khởi động lại ghi closed_at = bản tin cuối = StopTransaction) → chốt tại D; nối lại không đếm tiếp.
   const connections = [...input.connections].sort((a, b) => ms(a.openedAt) - ms(b.openedAt));
   let epochIdx = -1;
   connections.forEach((c, i) => {
     if (ms(c.openedAt) <= ms(d)) epochIdx = i;
   });
   const epoch = epochIdx >= 0 ? connections[epochIdx]! : null;
-  if (epoch?.closedAt && ms(epoch.closedAt) <= ms(d)) return zero('disconnected');
+  const superseded = epochIdx >= 0 && epochIdx < connections.length - 1;
+  const lostAt = !epoch
+    ? null
+    : (epoch.closedAt ?? (superseded ? (epoch.lastMessageAt ?? d) : null));
+  if (lostAt && ms(lostAt) <= ms(d)) return zero('disconnected');
+  // Epoch mới nhất chưa đóng: cap / timeout chỉ khi đã nghe trụ ở hoặc sau mốc đó.
+  const heardAt = (mark: Date) =>
+    !epoch ||
+    lostAt !== null ||
+    (epoch.lastMessageAt !== null && ms(epoch.lastMessageAt) >= ms(mark));
 
   // 2. Sự kiện dừng đếm: sớm nhất trong (D, now].
   const after = (s: IdleStatusEvent) => ms(s.receivedAt) > ms(d);
@@ -161,15 +180,13 @@ export function resolveIdleWindow(input: IdleWindowInput): IdleWindow {
     fault: ownOrWhole
       .filter((s) => after(s) && FAULTED.has(s.status))
       .sort((a, b) => ms(a.receivedAt) - ms(b.receivedAt))[0]?.receivedAt,
-    disconnected: epoch
-      ? (epoch.closedAt ?? connections[epochIdx + 1]?.openedAt ?? undefined)
-      : undefined,
+    disconnected: lostAt ?? undefined,
     next_session:
       input.nextSessionStartedAt && ms(input.nextSessionStartedAt) > ms(d)
         ? input.nextSessionStartedAt
         : undefined,
-    cap: cap === null ? undefined : addMinutes(d, cap),
-    timeout: addMinutes(d, IDLE_TIMEOUT_MIN),
+    cap: cap === null || !heardAt(addMinutes(d, cap)) ? undefined : addMinutes(d, cap),
+    timeout: heardAt(addMinutes(d, IDLE_TIMEOUT_MIN)) ? addMinutes(d, IDLE_TIMEOUT_MIN) : undefined,
   };
   let best: { reason: IdleEndReason; at: Date } | null = null;
   for (const reason of END_ORDER) {
