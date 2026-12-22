@@ -85,7 +85,13 @@ export interface PaymentRefund extends Omit<RefundQueueItem, 'status'> {
 }
 
 export type CreditTransactionType =
-  'top_up' | 'session_debit' | 'refund' | 'adjustment' | 'reservation_fee';
+  | 'top_up'
+  | 'session_debit'
+  | 'refund'
+  | 'adjustment'
+  | 'reservation_fee'
+  /** T253: idle fee after charging (BR-P67), one per session. */
+  | 'idle_fee';
 
 export interface PaymentLedgerQuery extends PaymentPageQuery {
   /** T233b: one driver (none → empty page). */

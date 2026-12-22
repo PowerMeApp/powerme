@@ -945,6 +945,10 @@ ReservationAdditionalDetails is keyed by auth owner and booking number. Its oute
 Presentation-only continuation: ReservationCollectionSection retains subscriptions to explicitly requested pages of the existing auth-scoped reservationChildrenProvider, rendering their rows in page order with ID deduplication. Its independent requested-page index advances only on Load more; an immediate duplicate callback cannot advance twice. Loading/error leaves completed pages subscribed; Retry invalidates only the failed page. The existing owner+booking key on ReservationAdditionalDetails and provider cancellation/late-response guards provide isolation; no new controller/cache/dependency/API/backend contract. Server page/page_size/hasNext and null child filters remain unchanged. Reuses current T238 provider/public Riverpod usage and previously recorded framework research; no external code copied. Acceptance and fixture/native limits are in the matching screens.md trace.
 
 
+## Idle-fee ledger rows — 22/12/2026 (T253)
+
+LedgerKind adds idleFee (server `idle_fee`, "Phí chiếm chỗ" / "Idle fee", session_id set) and other. ApiChargingCreditRepository maps any transaction_type it does not know to other with a generic label instead of throwing, so one new server row type no longer breaks the whole credit ledger. The debits filter (amount < 0) already includes idle fees; no new chip. Test: test/credit_idle_fee_test.dart. Statement screen fields idle_fee / total_vnd are left for the statement slice (Sơn).
+
 ## Reservation-fee booking link — 05/12/2026
 
 LedgerEntry adds nullable int reservationNumber. ApiChargingCreditRepository accepts only integer reservation_no in 1–2147483647; missing/null/malformed metadata becomes unknown. Internal reservation_id is never a navigation number. The shared driver/admin creditTransactions query projects reservations.reservation_no through LEFT JOIN on internal ID plus matching credit-account driver; nonmatching rows remain in the ledger with null public number. Driver/admin OpenAPI and Driver API §12 describe the additive field. No new route, migration, dependency, controller or reservation-screen change.

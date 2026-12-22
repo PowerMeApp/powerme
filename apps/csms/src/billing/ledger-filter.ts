@@ -10,6 +10,7 @@ export const TRANSACTION_TYPES = [
   'refund',
   'adjustment',
   'reservation_fee',
+  'idle_fee',
 ] as const;
 export type TransactionType = (typeof TRANSACTION_TYPES)[number];
 
