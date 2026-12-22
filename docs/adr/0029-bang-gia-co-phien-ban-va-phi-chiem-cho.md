@@ -5,7 +5,7 @@
 | Trạng thái | Chấp nhận |
 | Ngày | 22/12/2026 |
 | Người quyết định | WP5 |
-| Liên quan | T253 (A: #431, B: migration 0056, C: tính phí chiếm chỗ, D: sự kiện cho T254), T257, T259, ADR-0013, ADR-0026, ADR-0028 |
+| Liên quan | T253 (A: #431, B: migration 0056, C: migration 0057, tính phí chiếm chỗ, D: sự kiện cho T254), T257, T259, ADR-0013, ADR-0026, ADR-0028 |
 
 ## Bối cảnh
 
@@ -68,12 +68,83 @@ cứng: tiền của mọi phiên hiện có và phiên mới theo giá hiện c
 - Sau deploy có migration 0056, `deploy.sh` không tự lùi ảnh; muốn lùi phải khôi phục DB từ bản sao
   lưu.
 
+## Phần C — tính phí chiếm chỗ và trừ vào ví (migration 0057)
+
+Bổ sung 22/12/2026. Phần A có hàm thuần `idle-fee.ts`, phần B lưu phiên bản giá ở
+`session_tariff_snapshots`; phần C nối lại: `sessions/idle-window.ts` (hàm thuần, xác định cửa sổ chiếm
+chỗ từ dữ liệu OCPP đã lưu) và `sessions/idle-fee.service.ts` (`IdleFeeService`, chốt và ghi sổ).
+
+**Chỉ dùng giờ CSMS nhận** (`received_at` của StopTransaction, StatusNotification, MeterValues và
+`charge_point_connections`), không dùng giờ trụ. Đồng hồ trụ lệch không làm đổi số phút.
+
+**Lúc bắt đầu đếm (D)** = lúc nhận StopTransaction. Ngoại lệ: pin đã đầy (SoC cuối của phiên ≥ 99) và
+súng báo `SuspendedEV` sau lần `Charging` cuối, sớm hơn lúc dừng → D lùi về lần `SuspendedEV` đầu tiên
+đó. Phút tính từ D, gồm cả phút miễn phí của biểu phí.
+
+**Không thu (0 phút, 0 đồng), xét theo thứ tự:**
+
+| Lý do (`idle_end_reason`) | Điều kiện |
+|---|---|
+| `not_charged` | Biểu phí có trần 0, hoặc súng AC (`type2`) mà phiên bản giá không thu ở trụ AC |
+| `offline_stop` | StopTransaction phát lại sau khi trụ nối lại (`delivered_offline`) |
+| `fault` | Phiên dừng do lỗi trụ (`PowerLoss`, `HardReset`, `SoftReset`, `Reboot`, `EmergencyStop`), hoặc súng / cả trụ báo `Faulted` từ lần cấp điện cuối tới D |
+| `released` | Trạng thái súng gần nhất tính tới D đã là `Available` / `Reserved` |
+| `disconnected` | Kết nối (epoch) mới nhất mở trước D đã đóng tại hoặc trước D (gồm CSMS khởi động lại: `recoverAfterRestart` ghi `closed_at = last_message_at`) |
+
+**Dừng đếm** — sự kiện sớm nhất sau D (tới `now`), trùng giờ thì theo thứ tự bảng:
+
+| Lý do | Sự kiện |
+|---|---|
+| `released` | Súng báo `Available` hoặc `Reserved` |
+| `fault` | Súng báo `Faulted` / `Unavailable`, hoặc cả trụ (connector 0) báo `Faulted` / `Unavailable` |
+| `disconnected` | Trụ mất kết nối (đóng epoch, hoặc epoch sau mở mà epoch cũ chưa ghi đóng). Nối lại không đếm tiếp |
+| `next_session` | Phiên khác bắt đầu trên cùng súng |
+| `cap` | Đủ số phút chạm trần phí |
+| `timeout` | Đủ 24 giờ (biểu phí không chạm trần) |
+
+Chưa có sự kiện nào thì cửa sổ còn mở, vòng sau xét lại. Số phút không vượt số phút chạm trần.
+
+**Quyết định:**
+
+1. Một dòng sổ cái **`idle_fee`** (âm) mỗi phiên, tối đa một dòng (unique index); phí 0 đồng thì không
+   ghi dòng. Kết quả chốt ghi trên chính dòng snapshot (`idle_minutes`, `idle_fee_vnd`,
+   `idle_end_reason`, `delivery_ended_at`, `idle_ended_at`, `idle_debit_id`); `idle_fee_vnd IS NULL`
+   nghĩa là chưa chốt. Không tích điểm, không xuất hoá đơn, không đổi `session_debit` hay
+   `charging_statements`.
+2. **Ví thiếu vẫn trừ đủ**, số dư âm được (`in_shortfall`) với mọi loại phiên; ví âm thì RFID bị
+   `Blocked`, app bị `credit_unavailable` tới khi nạp bù.
+3. **Chỉ xét phiên đã quyết toán** (có `charging_statements`): phiên lạ chưa gán, phiên miễn phí, phiên
+   quyết toán còn treo thì chưa thu. Quyết toán muộn vẫn tính đúng vì mốc giờ lấy từ dữ liệu đã lưu.
+4. **Vòng quét** `IdleFeeService.sweep` chạy trong `ChargeRecoveryService.tick()` (mỗi 10 s, ngay sau
+   `settlement.retryPending()`), không gắn vào luồng bản tin OCPP. Mỗi phiên một transaction, khoá
+   **phiên → snapshot → ví** (cùng chiều quyết toán: phiên → job → ví). Lỗi một phiên không chặn phiên
+   khác.
+5. **Đóng tài khoản bị chặn** khi còn phiên đã quyết toán mà phí chiếm chỗ chưa chốt
+   (`connector_not_released`, cả tài xế tự đóng và Admin đóng). Đóng tài khoản chỉ đọc snapshot, không
+   khoá. Nếu ví vẫn đã đóng lúc chốt (không nên xảy ra) → chốt 0 đồng, lý do `account_closed`.
+6. **Phiên trước khi triển khai không thu**: migration 0057 chốt mọi phiên đã dừng có snapshot là 0
+   phút, lý do `before_rollout`.
+7. Ngưỡng SoC 99 % và hạn 24 giờ là lựa chọn của nhóm, không có trong spec OCPP.
+
+**Giới hạn đã biết:**
+
+- Xe đặt giới hạn sạc dưới 99 % → D là lúc nhận StopTransaction, không lùi về `SuspendedEV`.
+- Trụ không báo `Available` sau khi rút súng → đếm tới trần (hoặc 24 giờ); Admin trả lại bằng điều
+  chỉnh credit thủ công (T233). Sửa số tiền phiên (T151) chỉ sửa `session_debit`, không đụng phí chiếm
+  chỗ.
+- Phiên còn mở được xét lại mỗi vòng 10 s; hơn 500 phiên chưa chốt cùng lúc thì phiên id lớn chờ vòng
+  sau (log warn khi một vòng lấy đủ 500).
+- App bản cũ chưa biết loại dòng `idle_fee` sẽ lỗi khi mở sổ ví; bản mới hiện "Phí chiếm chỗ", loại
+  lạ về sau hiện "Giao dịch khác".
+
 ## Các phương án đã cân nhắc và loại bỏ
 
 | Phương án | Vì sao loại |
 |---|---|
 | Bảng lịch sử phiên bản mới, giữ `tariff_plans` | Hai bảng cùng nói "một lần tạo giá", phải đồng bộ id và trạng thái; `tariff_plans` đã là lịch sử chỉ thêm |
 | Phí chiếm chỗ theo phiên bản đang áp lúc trả súng | Đổi giá giữa phiên làm tài xế không biết trước biểu phí; khó đối soát |
+| Cộng phí chiếm chỗ vào `session_debit` | Đổi tiền điện và điểm của phiên; T151 sửa tiền phiên sẽ lẫn hai khoản |
+| Thu phí ngay trong luồng StatusNotification | Phiên quyết toán muộn hoặc bản tin tới trước quyết toán sẽ bị bỏ; vòng quét dựa dữ liệu đã lưu thì tính lại được |
 | Tính tiền điện theo phiên bản lúc bắt đầu | Đổi cách tính tiền của phiên hiện có; khung theo giờ đã chuẩn (ADR-0013) |
 | Bước lùi phạm vi xét cả thứ | Trạm có giá riêng mà thiếu một thứ sẽ "rơi" về giá chung ngày đó; mỗi phiên bản đã bắt buộc phủ đủ 7 thứ |
 | Lịch ngày lễ riêng | Chưa có yêu cầu; ngày lễ tính theo thứ của nó |

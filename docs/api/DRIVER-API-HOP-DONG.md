@@ -40,6 +40,10 @@ file_available}`, chỉ ở GET {id}); thêm `POST /billing/top-ups/{id}/invoice
 **T221 (03/12/2026, OpenAPI 0.29.0, WP5 — Khang):** `GET /sessions/{id}/statement` trả thêm phân rã
 khung giờ (`segments[]`), `gross_vnd`, `rounding_vnd`, `credit_capped_vnd`, các lần sửa tiền, chuỗi số đo
 và thông tin phiên; trường cũ giữ nguyên — xem §12a.
+**T253 phần C (22/12/2026, OpenAPI 0.36.0, WP5 — Khang):** phí chiếm chỗ sau khi rút súng (BR-P67,
+ADR-0029): bảng kê thêm `idle_fee`, `total_vnd`; sổ ví có loại dòng `idle_fee`; đóng tài khoản có lý do
+chặn `connector_not_released` — xem §6 (cuối), §12 và §12b. **App bản cũ ném lỗi khi gặp loại dòng lạ
+trong sổ ví, phải cài bản mới trước khi deploy.**
 
 **T148 sync main (25/11/2026, chuẩn bị PR; chưa staging):** quyết toán RFID online có chủ và
 `csms_billed` dùng chung ledger/loyalty sau đối soát; không cần intent/xe mặc định.
@@ -310,6 +314,7 @@ id dạng chuỗi.
 | `negative_balance` | số dư âm; nạp bù (top-up vẫn nhận khi âm) rồi đóng | `balance_vnd` |
 | `top_up_pending` | có lần nạp đang chờ thanh toán | `top_up_id` |
 | `session_unsettled` | phiên sạc đang chạy hoặc chưa tất toán (app hoặc thẻ RFID), hoặc lệnh sạc chưa kết thúc | `session_id` hoặc `intent_id` |
+| `connector_not_released` | phiên đã tất toán nhưng phí chiếm chỗ chưa chốt (súng chưa rút khỏi xe); rút súng, chờ vài phút rồi đóng (OpenAPI 0.36.0, T253) | `session_id` |
 | `refund_open` | yêu cầu hoàn tiền chưa xong (`requested` / `failed`) | `refund_id`, `kind` |
 | `rfid_hold` | thẻ RFID đang giữ tiền cho một phiên, hoặc đang gửi lệnh dừng | `session_id` |
 | `reservation_active` | đặt chỗ đang giữ tiền (20.000 đ); huỷ hoặc chờ đặt chỗ kết thúc rồi đóng (OpenAPI 0.34.0, T228b) | `reservation_no` |
@@ -426,7 +431,8 @@ dòng `manual` là **"Điều chỉnh từ CSKH"** (cho Sơn, T230). Lý do nộ
 không trả cho app.
 ⊕ T233b (04/12, OpenAPI 0.33.0): `GET /credit/transactions` nhận thêm ba tham số **tuỳ chọn**, mỗi tham số tối
 đa một lần:
-- `transaction_type` = `top_up` | `session_debit` | `refund` | `adjustment` | `reservation_fee`;
+- `transaction_type` = `top_up` | `session_debit` | `refund` | `adjustment` | `reservation_fee` | `idle_fee`
+  (0.36.0, T253: phí chiếm chỗ, âm, có `session_id`);
 - `from`, `to` = ngày giờ Việt Nam `YYYY-MM-DD` (from từ 00:00, to hết ngày), from ≤ to, tối đa 366 ngày —
   cùng luật với `GET /admin/v1/billing/ledger`;
 - giá trị sai / lặp → 400 `invalid_input`; from > to hoặc quá 366 ngày → 400 `invalid_period`;
@@ -496,6 +502,37 @@ Bất biến: `Σ segments[].amount_vnd + rounding_vnd − credit_capped_vnd = a
   ]
 }
 ```
+
+### 12b. T253 phần C — phí chiếm chỗ trên bảng kê và sổ ví (OpenAPI 0.36.0)
+
+Sau khi trụ ngừng cấp điện mà súng chưa rút khỏi xe, CSMS thu phí chiếm chỗ theo biểu phí của phiên
+bản giá lúc bắt đầu sạc (BR-P67, ADR-0029 phần C). Phí là **một dòng sổ ví riêng** `idle_fee` (âm, có
+`session_id`), tối đa một dòng mỗi phiên; 0 đồng thì không có dòng. Không tích điểm, không hoá đơn.
+Ví thiếu vẫn trừ đủ: số dư có thể âm (`status: in_shortfall`), khi đó không bắt đầu phiên mới được
+(app 409 `credit_unavailable`, thẻ RFID `Blocked`) tới khi nạp bù.
+
+`GET /sessions/{id}/statement` giữ mọi trường cũ; `amount_vnd` vẫn chỉ là tiền điện. Thêm:
+
+| Trường | Ý nghĩa |
+|---|---|
+| `idle_fee` | `null` = phiên không có phiên bản giá (không thu). `{state: "pending", …}` = súng chưa rút hoặc chưa chốt, các trường khác `null`. `{state: "final", minutes, amount_vnd, delivery_ended_at, ended_at, end_reason}` = đã chốt |
+| `idle_fee.minutes` | số phút tính phí, **gồm** phút miễn phí, không vượt số phút chạm trần |
+| `idle_fee.delivery_ended_at` / `ended_at` | lúc trụ ngừng cấp điện / lúc dừng đếm (giờ CSMS nhận) |
+| `idle_fee.end_reason` | `released` (rút súng), `fault`, `disconnected`, `next_session`, `cap`, `timeout`; không thu: `not_charged`, `offline_stop`, `before_rollout`, `account_closed` |
+| `total_vnd` | `amount_vnd + idle_fee.amount_vnd` (0 khi `null` / `pending`) |
+
+```json
+"idle_fee": {
+  "state": "final", "minutes": 25, "amount_vnd": 15000,
+  "delivery_ended_at": "2026-12-03T05:30:00.000Z", "ended_at": "2026-12-03T05:55:00.000Z",
+  "end_reason": "released"
+},
+"total_vnd": 23400
+```
+
+Phí được chốt bằng vòng quét nền (khoảng 10 giây) sau khi quyết toán và sau khi súng trống, nên bảng
+kê có thể còn `pending` vài giây sau lúc rút súng. App hiển thị dòng `idle_fee` là "Phí chiếm chỗ"; loại
+dòng chưa biết về sau hiển thị "Giao dịch khác" thay vì báo lỗi.
 
 ## 13. BE-34 — quản lý xe (cho Sơn, màn hình 13 Profile & Vehicles)
 
