@@ -27,6 +27,7 @@ import { ReconciliationService } from '../src/reconciliation/reconciliation.serv
 import { ChargeSettlementService } from '../src/sessions/charge-settlement.service.js';
 import type { ChargePolicy } from '../src/sessions/charge-start-policy.js';
 import { DEFAULT_IDLE_FEE, type IdleFeeSchedule } from '../src/sessions/idle-fee.js';
+import { loadSessionIdleSchedule } from '../src/sessions/session-tariff-snapshot.js';
 import { SessionStateMachine } from '../src/sessions/session-state-machine.js';
 import { SessionsService } from '../src/sessions/sessions.service.js';
 import { evnBands, type IsoWeekday } from '../src/sessions/tariff-bands.js';
@@ -157,6 +158,54 @@ describeDb('T253b — bảng giá có phiên bản, khung giờ theo thứ, giá
     return id;
   }
 
+  /**
+   * Khung OCPP chiều vào đã ghi `ocpp_message_log` (ADR-0005). Mặc định nhận đúng lúc trụ ghi
+   * (`receivedAt = at`); `receivedAt` khác + `replayed` = bản tin phát lại sau khi trụ nối lại.
+   */
+  async function ocppFrame(
+    cpId: number,
+    at: Date,
+    action: string,
+    params: object,
+    receivedAt: Date = at,
+    replayed = false,
+  ): Promise<InboundContext> {
+    const messageId = `t253b-${++logId}`;
+    const messageLogId = await new OcppMessageLogger(db).log({
+      chargePointId: cpId,
+      epoch: 1,
+      direction: 'in',
+      messageType: 2,
+      uniqueId: messageId,
+      action,
+      cpTimestamp: at,
+      receivedAt,
+      raw: [2, messageId, action, params],
+      replayed,
+    });
+    return {
+      identity: `T253B-CP-${cpId}`,
+      chargePointId: cpId,
+      epoch: 1,
+      epochOpenedAt: new Date('2026-12-01T00:00:00+07:00'),
+      receivedAt,
+      cpTimestamp: at,
+      messageId,
+      messageLogId,
+      replay: replayed
+        ? { replayed: true, reason: 'skew' as const, skewS: 0 }
+        : { replayed: false, reason: null, skewS: 0 },
+    };
+  }
+
+  async function snapshotOf(sid: number): Promise<string | null> {
+    const rows = await q(
+      'SELECT tariff_version_id::text AS v FROM session_tariff_snapshots WHERE session_id=$1',
+      [sid],
+    );
+    return rows[0]?.v ?? null;
+  }
+
   async function withClient<T>(fn: (c: PoolClient) => Promise<T>) {
     const c = await db.$client.connect();
     try {
@@ -243,7 +292,7 @@ describeDb('T253b — bảng giá có phiên bản, khung giờ theo thứ, giá
       flat(2000, [7]),
     ]);
     // Quyết toán (OP2): giá chung khung EVN.
-    await version(ids['OP2']!, {}, '2026-01-01', evnApi());
+    ids['V_OP2'] = await version(ids['OP2']!, {}, '2026-01-01', evnApi());
 
     const hash = await hashChargePointPassword(PASSWORD);
     ids['admin'] = await one(
@@ -383,32 +432,7 @@ describeDb('T253b — bảng giá có phiên bản, khung giờ theo thứ, giá
     let meter = 0;
     let n = 0;
 
-    async function frame(at: Date, action: string, params: object): Promise<InboundContext> {
-      const messageId = `t253b-${++logId}`;
-      const messageLogId = await new OcppMessageLogger(db).log({
-        chargePointId: cp,
-        epoch: 1,
-        direction: 'in',
-        messageType: 2,
-        uniqueId: messageId,
-        action,
-        cpTimestamp: at,
-        receivedAt: at,
-        raw: [2, messageId, action, params],
-        replayed: false,
-      });
-      return {
-        identity: 'T253B-CP',
-        chargePointId: cp,
-        epoch: 1,
-        epochOpenedAt: new Date('2026-12-01T00:00:00+07:00'),
-        receivedAt: at,
-        cpTimestamp: at,
-        messageId,
-        messageLogId,
-        replay: { replayed: false, reason: null, skewS: 0 },
-      };
-    }
+    const frame = (at: Date, action: string, params: object) => ocppFrame(cp, at, action, params);
 
     /** Phiên thật: thẻ lạ, số đo ở các mốc `samples` (Wh cộng dồn), dừng, gán cho tài xế → quyết toán. */
     async function charge(start: string, stop: string, samples: [string, number][], total: number) {
@@ -515,6 +539,7 @@ describeDb('T253b — bảng giá có phiên bản, khung giờ theo thứ, giá
         ],
         10000,
       );
+      expect(await snapshotOf(sid)).toBe(ids['V_OP2']);
       expect(await result(sid)).toEqual({
         total: 61000,
         priced_clock: 'cp',
@@ -532,10 +557,126 @@ describeDb('T253b — bảng giá có phiên bản, khung giờ theo thứ, giá
         [['2026-12-20T18:30:00+07:00', 5000]],
         10000,
       );
+      expect(await snapshotOf(sid)).toBe(ids['V_OP2']);
       expect(await result(sid)).toEqual({
         total: 55000,
         priced_clock: 'cp',
         segments: [{ band: 'normal', price: 5500, wh: 10000, vnd: 55000 }],
+      });
+    });
+  });
+
+  describe('lưu phiên bản giá vào phiên (session_tariff_snapshots)', () => {
+    const CUSTOM: IdleFeeSchedule = {
+      graceMin: 15,
+      capVnd: 300000,
+      steps: [
+        { fromMinute: 16, toMinute: 45, vndPerMinute: 1500 },
+        { fromMinute: 46, toMinute: null, vndPerMinute: 3000 },
+      ],
+    };
+    const cps: Record<string, number> = {};
+    let n = 0;
+
+    /** StartTransaction bằng thẻ lạ (phiên unattributed); trả id phiên và cờ trùng. */
+    async function start(
+      cpKey: string,
+      at: Date,
+      opts: { receivedAt?: Date; replayed?: boolean; idTag?: string } = {},
+    ) {
+      const req = {
+        connectorId: 1,
+        idTag: opts.idTag ?? `T253B-SNAP-${++n}`,
+        meterStart: 0,
+        timestamp: at.toISOString(),
+      };
+      const r = await sessionsService.onStartTransaction(
+        req,
+        await ocppFrame(cps[cpKey]!, at, 'StartTransaction', req, opts.receivedAt, opts.replayed),
+      );
+      const [row] = await q('SELECT id, payment_mode FROM sessions WHERE transaction_no=$1', [
+        r.transactionId,
+      ]);
+      return { sid: Number(row.id), paymentMode: row.payment_mode, req, duplicate: r.duplicate };
+    }
+
+    beforeAll(async () => {
+      // OP4: trạm Z1 có giá chung kèm biểu phí riêng; OP5: trạm Z2 không có giá nào.
+      for (const op of ['OP4', 'OP5'])
+        ids[op] = await one(
+          `INSERT INTO operators(tax_code,legal_name) VALUES($1,$2) RETURNING id`,
+          [`04002530${op.slice(2)}`, `T253b ${op}`],
+        );
+      for (const [s, op, code] of [
+        ['Z1', 'OP4', '0254'],
+        ['Z2', 'OP5', '0255'],
+      ] as const) {
+        ids[s] = await one(
+          `INSERT INTO sites(site_code,operator_id,site_name) VALUES($1,$2,$3) RETURNING id`,
+          [`T253B-${s}`, ids[op], `Trạm ${s}`],
+        );
+        cps[s] = Number(
+          await one(
+            `INSERT INTO charge_points(serial_number,display_code,site_id,lifecycle)
+             VALUES($1,$2,$3,'in_service') RETURNING id`,
+            [`T253B-CP-${s}`, `PM-D1-HCM-${code}`, ids[s]],
+          ),
+        );
+        await q(
+          "INSERT INTO charge_point_connections(charge_point_id,epoch,opened_at) VALUES($1,1,'2026-12-01T00:00:00+07:00')",
+          [cps[s]],
+        );
+        await q('INSERT INTO connectors(charge_point_id,connector_no) VALUES($1,1)', [cps[s]]);
+      }
+      ids['V_OP4_1'] = await version(ids['OP4']!, {}, '2026-01-01', [flat(1000)], CUSTOM);
+    });
+
+    it('StartTransaction ghi đúng một dòng (phiên unattributed); bản tin trùng không ghi thêm', async () => {
+      const at = new Date();
+      const first = await start('Z1', at, { idTag: 'T253B-SNAP-DUP' });
+      expect(first.paymentMode).toBe('unattributed');
+      expect(await snapshotOf(first.sid)).toBe(ids['V_OP4_1']);
+      const again = await start('Z1', at, { idTag: 'T253B-SNAP-DUP' });
+      expect(again.duplicate).toBe(true);
+      expect(again.sid).toBe(first.sid);
+      expect(
+        await q('SELECT count(*)::int AS n FROM session_tariff_snapshots WHERE session_id=$1', [
+          first.sid,
+        ]),
+      ).toEqual([{ n: 1 }]);
+    });
+
+    it('đổi giá chung trong ngày sau khi phiên bắt đầu: phiên giữ bản cũ, phiên sau lấy bản mới', async () => {
+      const before = await start('Z1', new Date());
+      ids['V_OP4_2'] = await version(ids['OP4']!, {}, day['today']!, [flat(2000)]);
+      expect(await snapshotOf(before.sid)).toBe(ids['V_OP4_1']);
+      const after = await start('Z1', new Date());
+      expect(await snapshotOf(after.sid)).toBe(ids['V_OP4_2']);
+    });
+
+    it('bản tin phát lại lấy ngày của giờ trụ (cpStartedAt), không phải lúc CSMS nhận', async () => {
+      const replay = await start('Z1', new Date('2026-12-05T10:00:00+07:00'), {
+        receivedAt: new Date(),
+        replayed: true,
+      });
+      expect(await snapshotOf(replay.sid)).toBe(ids['V_OP4_1']);
+    });
+
+    it('trạm không có giá vẫn bắt đầu được và không có dòng snapshot', async () => {
+      const s = await start('Z2', new Date());
+      expect(s.sid).toBeGreaterThan(0);
+      expect(await snapshotOf(s.sid)).toBeNull();
+      expect(await withClient((c) => loadSessionIdleSchedule(c, s.sid))).toBeNull();
+    });
+
+    it('loadSessionIdleSchedule trả đúng biểu phí của phiên bản đã lưu', async () => {
+      const s = await start('Z1', new Date('2026-12-05T10:00:00+07:00'), {
+        receivedAt: new Date(),
+        replayed: true,
+      });
+      expect(await withClient((c) => loadSessionIdleSchedule(c, s.sid))).toEqual({
+        schedule: CUSTOM,
+        onAc: true,
       });
     });
   });

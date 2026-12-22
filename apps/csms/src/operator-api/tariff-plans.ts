@@ -27,6 +27,7 @@ import {
   DEFAULT_IDLE_FEE,
   type IdleFeeSchedule,
 } from '../sessions/idle-fee.js';
+import { loadVersionIdleFee, type VersionIdleFee } from '../sessions/session-tariff-snapshot.js';
 import { checkWeeklyBands, type IsoWeekday } from '../sessions/tariff-bands.js';
 import { AuthError } from '../users/auth.js';
 import { DEFAULT_PAGE_SIZE, intParam, MAX_PAGE, MAX_PAGE_SIZE } from './operator-faults.js';
@@ -386,35 +387,6 @@ async function inheritIdleFee(
   return r.rows[0] ? loadVersionIdleFee(client, r.rows[0].id) : DEFAULT_VERSION_IDLE_FEE;
 }
 
-/** The idle fee stored with a version (columns + `idle_fee_steps`). */
-export async function loadVersionIdleFee(
-  client: Querier,
-  versionId: string,
-): Promise<VersionIdleFee> {
-  const r = await client.query<{
-    grace: number;
-    cap: string;
-    on_ac: boolean;
-    steps: { fromMinute: number; toMinute: number | null; vndPerMinute: string }[];
-  }>(
-    `SELECT v.idle_grace_min AS grace, v.idle_cap_vnd::text AS cap, v.idle_on_ac AS on_ac,
-       coalesce((SELECT json_agg(json_build_object('fromMinute',s.from_minute,'toMinute',s.to_minute,
-         'vndPerMinute',s.vnd_per_minute::text) ORDER BY s.from_minute)
-         FROM idle_fee_steps s WHERE s.tariff_version_id=v.id),'[]') AS steps
-     FROM tariff_versions v WHERE v.id=$1`,
-    [versionId],
-  );
-  const row = r.rows[0]!;
-  return {
-    schedule: {
-      graceMin: row.grace,
-      capVnd: Number(row.cap),
-      steps: row.steps.map((x) => ({ ...x, vndPerMinute: Number(x.vndPerMinute) })),
-    },
-    onAc: row.on_ac,
-  };
-}
-
 /** `idle_fee` of POST /tariff-plans (Admin): any mistake → 400 invalid_idle_fee. */
 function parseIdleFee(v: unknown): VersionIdleFee {
   const bad = (): never => {
@@ -506,12 +478,6 @@ async function adoptIn(client: Querier, operatorId: string) {
        AND p.effective_from=tp.effective_from`,
     [operatorId, created.rows.map((r) => r.id)],
   );
-}
-
-/** Biểu phí chiếm chỗ của một phiên bản (BR-P67) và có thu ở trụ AC không. */
-export interface VersionIdleFee {
-  schedule: IdleFeeSchedule;
-  onAc: boolean;
 }
 
 export const DEFAULT_VERSION_IDLE_FEE: VersionIdleFee = { schedule: DEFAULT_IDLE_FEE, onAc: true };
