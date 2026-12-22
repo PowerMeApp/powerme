@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.38.0
+  version: 0.39.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -3543,7 +3543,8 @@ paths:
       parameters:
         - name: scope
           in: query
-          schema: { type: string, enum: [default, site] }
+          description: 'T253 (0.36.0) thêm `region`: giá của khu vực'
+          schema: { type: string, enum: [default, region, site] }
         - name: site_id
           in: query
           schema: { $ref: '#/components/schemas/Id' }
@@ -3590,7 +3591,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/TariffPlanDetail' }
         '400':
-          description: '`invalid_input`, `tariff_gap_or_overlap`, `effective_from_in_past`'
+          description: '`invalid_input`, `tariff_gap_or_overlap` (một thứ nào đó không phủ kín 00:00–24:00), `effective_from_in_past`, `invalid_idle_fee` (T253, chỉ POST …/tariff-plans)'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -3655,6 +3656,9 @@ paths:
               required: [effective_from]
               properties:
                 site_id: { $ref: '#/components/schemas/Id' }
+                region_id:
+                  description: 'T253 (0.36.0), chỉ Admin (Operator gửi → 403): khu vực thôi dùng giá riêng, dùng giá chung từ ngày đó. Không đi cùng `site_id` (400). Trả `TariffBoard` của khu vực đó: `site` null, `region` = khu vực đó.'
+                  $ref: '#/components/schemas/Id'
                 effective_from: { type: string, format: date }
       responses:
         '200':
@@ -3769,7 +3773,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/TariffScheduleView' }
         '400':
-          description: '`invalid_input`, `tariff_gap_or_overlap`, `effective_from_in_past`'
+          description: '`invalid_input`, `tariff_gap_or_overlap` (một thứ nào đó không phủ kín 00:00–24:00), `effective_from_in_past`, `invalid_idle_fee` (T253, chỉ POST …/tariff-plans)'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -3956,7 +3960,8 @@ paths:
         - $ref: '#/components/parameters/operatorId'
         - name: scope
           in: query
-          schema: { type: string, enum: [default, site] }
+          description: 'T253 (0.36.0) thêm `region`: giá của khu vực'
+          schema: { type: string, enum: [default, region, site] }
         - name: site_id
           in: query
           schema: { $ref: '#/components/schemas/Id' }
@@ -4005,7 +4010,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/TariffPlanDetail' }
         '400':
-          description: '`invalid_input`, `tariff_gap_or_overlap`, `effective_from_in_past`'
+          description: '`invalid_input`, `tariff_gap_or_overlap` (một thứ nào đó không phủ kín 00:00–24:00), `effective_from_in_past`, `invalid_idle_fee` (T253, chỉ POST …/tariff-plans)'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -4073,6 +4078,9 @@ paths:
               required: [effective_from]
               properties:
                 site_id: { $ref: '#/components/schemas/Id' }
+                region_id:
+                  description: 'T253 (0.36.0), chỉ Admin (Operator gửi → 403): khu vực thôi dùng giá riêng, dùng giá chung từ ngày đó. Không đi cùng `site_id` (400). Trả `TariffBoard` của khu vực đó: `site` null, `region` = khu vực đó.'
+                  $ref: '#/components/schemas/Id'
                 effective_from: { type: string, format: date }
       responses:
         '200':
@@ -10460,6 +10468,13 @@ components:
       additionalProperties: false
       required: [band, time_start, time_end, price_per_kwh_vnd]
       properties:
+        days:
+          type: array
+          minItems: 1
+          maxItems: 7
+          uniqueItems: true
+          items: { type: integer, minimum: 1, maximum: 7 }
+          description: 'T253 (0.36.0, BR-P66): thứ áp dụng, ISO 1 = thứ Hai … 7 = Chủ nhật; lưu tăng dần. Bỏ trống khi ghi = đủ 7 thứ. Route `/tariff-plans` luôn trả; `GET /tariffs` chỉ trả khi không đủ 7 thứ. Mỗi thứ phải phủ kín 00:00–24:00 (400 `tariff_gap_or_overlap`); ngày lễ tính theo thứ của nó.'
         band: { type: string, enum: [off_peak, normal, peak], description: 'Enum `tariff_band` trong DB (xem mục mơ hồ #3)' }
         time_start: { type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$' }
         time_end: { type: string, pattern: '^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$', description: 'Không bao gồm; 24:00 = hết ngày' }
@@ -10476,7 +10491,7 @@ components:
       type: object
       required: [current, upcoming]
       properties:
-        source: { type: string, enum: [site, operator], description: Nguồn của giá hiện hành khi chọn trạm }
+        source: { type: string, enum: [site, region, operator], description: 'Nguồn của giá hiện hành khi chọn trạm: giá riêng, giá khu vực của trạm (T253), giá chung' }
         current:
           oneOf:
             - $ref: '#/components/schemas/TariffSchedule'
@@ -10533,14 +10548,17 @@ components:
             items: { type: array, items: { $ref: '#/components/schemas/Promotion' } }
     TariffPlan:
       type: object
-      description: T210c. Một lần tạo giá mới (lịch sử; danh sách, không có khung giờ). Không sửa, không xoá.
-      required: [id, scope, site_id, state, effective_from, effective_to, band_count, min_price_vnd, max_price_vnd, created_by, created_at, replaced_at, replaced_by]
+      description: T210c. Một lần tạo giá mới (lịch sử; danh sách, không có khung giờ). Không sửa, không xoá. T253 (0.36.0) là một phiên bản giá đã công bố (BR-P65); bản nháp không xuất hiện.
+      required: [id, version_no, scope, site_id, region_id, state, effective_from, effective_to, band_count, min_price_vnd, max_price_vnd, created_by, created_at, replaced_at, replaced_by]
       properties:
         id: { $ref: '#/components/schemas/Id' }
-        scope: { type: string, enum: [default, site] }
+        version_no: { type: integer, minimum: 1, description: 'T253: số phiên bản trong phạm vi (đơn vị, khu vực, trạm)' }
+        scope: { type: string, enum: [default, region, site], description: 'region (T253): giá của khu vực, Admin đặt' }
         site_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
         site_name: { type: [string, 'null'] }
         site_code: { type: [string, 'null'] }
+        region_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }], description: 'T253: khu vực của giá khu vực' }
+        region_name: { type: [string, 'null'] }
         state: { type: string, enum: [upcoming, in_use, ended, replaced] }
         effective_from: { type: string, format: date, description: 'Ngày bắt đầu, 00:00 giờ VN' }
         effective_to: { type: [string, 'null'], format: date, description: 'Ngày cuối; null = chưa có giá sau, hoặc đã bị thay' }
@@ -10557,9 +10575,32 @@ components:
       allOf:
         - $ref: '#/components/schemas/TariffPlan'
         - type: object
-          required: [periods]
+          required: [periods, idle_fee]
           properties:
             periods: { type: array, minItems: 1, maxItems: 24, items: { $ref: '#/components/schemas/TariffPeriod' } }
+            idle_fee: { $ref: '#/components/schemas/IdleFee' }
+    IdleFee:
+      type: object
+      additionalProperties: false
+      description: 'T253 (0.36.0, BR-P67): phí chiếm chỗ của phiên bản giá. Phút đếm từ lúc trụ ngừng cấp điện, tính cả phút miễn phí; phiên lấy biểu phí của phiên bản áp lúc bắt đầu sạc. Mặc định: miễn phí 10 phút, 11–60: 1 000 đ/phút, 61–120: 2 000, từ 121: 4 000, trần 1 000 000.'
+      required: [grace_min, cap_vnd, steps]
+      properties:
+        grace_min: { type: integer, minimum: 0, description: 'Phút ≤ grace_min luôn miễn phí' }
+        cap_vnd: { type: integer, minimum: 0, description: 'Trần mỗi phiên; 0 = không thu phí chiếm chỗ' }
+        on_ac: { type: boolean, default: true, description: 'Có thu ở trụ AC không' }
+        steps:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: 'Bậc liền nhau; bậc đầu bắt đầu trong phút 1 … grace_min + 1; chỉ bậc cuối có to_minute null'
+          items:
+            type: object
+            additionalProperties: false
+            required: [from_minute, to_minute, vnd_per_minute]
+            properties:
+              from_minute: { type: integer, minimum: 0 }
+              to_minute: { type: [integer, 'null'], minimum: 0 }
+              vnd_per_minute: { type: integer, minimum: 0 }
     TariffPlanCreate:
       type: object
       additionalProperties: false
@@ -10568,7 +10609,13 @@ components:
         site_id:
           description: 'Bỏ trống / null: biểu giá chung (Admin). Operator: trạm của mình.'
           oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }]
-        effective_from: { type: string, format: date, description: 'Trạm: từ ngày mai; giá chung: từ hôm nay (giờ VN)' }
+        region_id:
+          description: 'T253 (0.36.0), chỉ Admin (Operator gửi → 403): giá của khu vực. Không đi cùng `site_id` (400). Khu vực không có hoặc đã lưu trữ → 404 `region_not_found`.'
+          oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }]
+        idle_fee:
+          description: 'T253 (0.36.0), chỉ Admin (Operator gửi → 403). Sai → 400 `invalid_idle_fee`. Bỏ trống: chép từ phiên bản đang áp cho phạm vi đó vào ngày bắt đầu (trạm → khu vực → chung; giá khu vực: khu vực → chung; giá chung: chính nó), không có thì mặc định.'
+          $ref: '#/components/schemas/IdleFee'
+        effective_from: { type: string, format: date, description: 'Trạm và khu vực: từ ngày mai; giá chung: từ hôm nay (giờ VN)' }
         periods: { type: array, minItems: 1, maxItems: 24, items: { $ref: '#/components/schemas/TariffPeriod' } }
     TariffPlanPage:
       allOf:
@@ -10585,11 +10632,14 @@ components:
         upcoming: { type: array, items: { $ref: '#/components/schemas/TariffPlan' } }
     TariffBoard:
       type: object
-      required: [site, default, source]
+      required: [site, region, default, source]
       properties:
         site: { oneOf: [{ $ref: '#/components/schemas/TariffBoardScope' }, { type: 'null' }] }
+        region:
+          description: 'T253 (0.36.0): giá của khu vực của trạm; với use-default `region_id`: khu vực đó (khi ấy `site` null). null khi không chọn trạm hay khu vực.'
+          oneOf: [{ $ref: '#/components/schemas/TariffBoardScope' }, { type: 'null' }]
         default: { $ref: '#/components/schemas/TariffBoardScope' }
-        source: { type: [string, 'null'], enum: [site, operator, null] }
+        source: { type: [string, 'null'], enum: [site, region, operator, null], description: 'Như tariffScope: giá trạm → giá khu vực → giá chung' }
 
     # ---- doanh thu (BR-P46) -------------------------------------------------------------------
     RevenueBucket:
