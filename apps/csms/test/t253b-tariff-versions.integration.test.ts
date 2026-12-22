@@ -778,6 +778,26 @@ describeDb('T253b — bảng giá có phiên bản, khung giờ theo thứ, giá
         { ...CUSTOM, steps: [{ from_minute: 6, to_minute: 30, vnd_per_minute: 1 }] },
         { ...CUSTOM, extra: 1 },
         'mien phi',
+        // Quá 100 000 phút: hợp lệ với checkIdleFeeSchedule nhưng vượt cột integer → 400, không 500.
+        {
+          ...CUSTOM,
+          grace_min: 3_000_000_000,
+          steps: [{ from_minute: 1, to_minute: null, vnd_per_minute: 500 }],
+        },
+        {
+          ...CUSTOM,
+          steps: [
+            { from_minute: 6, to_minute: 100_000, vnd_per_minute: 500 },
+            { from_minute: 100_001, to_minute: null, vnd_per_minute: 1500 },
+          ],
+        },
+        {
+          ...CUSTOM,
+          steps: [
+            { from_minute: 6, to_minute: 3_000_000_000, vnd_per_minute: 500 },
+            { from_minute: 3_000_000_001, to_minute: null, vnd_per_minute: 1500 },
+          ],
+        },
       ])
         expect((await create({ ...body, idle_fee })).body.error).toBe('invalid_idle_fee');
       expect(

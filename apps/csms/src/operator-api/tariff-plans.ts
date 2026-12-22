@@ -100,19 +100,6 @@ export async function today(client: Querier) {
 
 const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
 
-/** BR-P02 / settlement: exactly one period at every minute of the day. */
-export function coversDay(periods: { time_start: string; time_end: string }[]) {
-  const sorted = [...periods].sort((a, b) => minutes(a.time_start) - minutes(b.time_start));
-  let at = 0;
-  for (const p of sorted) {
-    const start = minutes(p.time_start);
-    const end = minutes(p.time_end);
-    if (start !== at || end <= start) return false;
-    at = end;
-  }
-  return at === 24 * 60;
-}
-
 /**
  * The bands of a schedule or plan: shape (400 invalid_input), then coverage of every weekday
  * (400 tariff_gap_or_overlap). `days` left out = every day; stored ascending.
@@ -388,6 +375,12 @@ async function inheritIdleFee(
 }
 
 /** `idle_fee` of POST /tariff-plans (Admin): any mistake → 400 invalid_idle_fee. */
+/**
+ * Số phút lớn nhất của biểu phí chiếm chỗ (≈ 69 ngày): cột phút là `integer`, số lớn hơn qua được
+ * `checkIdleFeeSchedule` nhưng vỡ khi ghi (22003 → 500), nên chặn ở API thành 400.
+ */
+const MAX_IDLE_MINUTE = 100_000;
+
 function parseIdleFee(v: unknown): VersionIdleFee {
   const bad = (): never => {
     throw new AuthError(400, 'invalid_idle_fee');
@@ -418,6 +411,13 @@ function parseIdleFee(v: unknown): VersionIdleFee {
   } catch {
     bad();
   }
+  if (
+    schedule.graceMin > MAX_IDLE_MINUTE ||
+    schedule.steps.some(
+      (s) => s.fromMinute > MAX_IDLE_MINUTE || (s.toMinute ?? 0) > MAX_IDLE_MINUTE,
+    )
+  )
+    bad();
   return { schedule, onAc: typeof on_ac === 'boolean' ? on_ac : true };
 }
 
