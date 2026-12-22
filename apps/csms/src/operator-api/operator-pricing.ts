@@ -43,8 +43,6 @@ import {
   validDate,
 } from './tariff-plans.js';
 
-export { coversDay } from './tariff-plans.js';
-
 const CODE_RE = /^[A-Z0-9_-]{3,20}$/;
 
 export type PricingRoute = (

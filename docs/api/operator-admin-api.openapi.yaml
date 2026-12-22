@@ -10382,21 +10382,21 @@ components:
       description: 'T253 (0.36.0, BR-P67): phí chiếm chỗ của phiên bản giá. Phút đếm từ lúc trụ ngừng cấp điện, tính cả phút miễn phí; phiên lấy biểu phí của phiên bản áp lúc bắt đầu sạc. Mặc định: miễn phí 10 phút, 11–60: 1 000 đ/phút, 61–120: 2 000, từ 121: 4 000, trần 1 000 000.'
       required: [grace_min, cap_vnd, steps]
       properties:
-        grace_min: { type: integer, minimum: 0, description: 'Phút ≤ grace_min luôn miễn phí' }
+        grace_min: { type: integer, minimum: 0, maximum: 100000, description: 'Phút ≤ grace_min luôn miễn phí' }
         cap_vnd: { type: integer, minimum: 0, description: 'Trần mỗi phiên; 0 = không thu phí chiếm chỗ' }
         on_ac: { type: boolean, default: true, description: 'Có thu ở trụ AC không' }
         steps:
           type: array
           minItems: 1
           maxItems: 20
-          description: 'Bậc liền nhau; bậc đầu bắt đầu trong phút 1 … grace_min + 1; chỉ bậc cuối có to_minute null'
+          description: 'Bậc liền nhau; bậc đầu bắt đầu trong phút 1 … grace_min + 1; chỉ bậc cuối có to_minute null. grace_min, from_minute, to_minute tối đa 100 000 (lớn hơn → 400 `invalid_idle_fee`)'
           items:
             type: object
             additionalProperties: false
             required: [from_minute, to_minute, vnd_per_minute]
             properties:
-              from_minute: { type: integer, minimum: 0 }
-              to_minute: { type: [integer, 'null'], minimum: 0 }
+              from_minute: { type: integer, minimum: 0, maximum: 100000 }
+              to_minute: { type: [integer, 'null'], minimum: 0, maximum: 100000 }
               vnd_per_minute: { type: integer, minimum: 0 }
     TariffPlanCreate:
       type: object

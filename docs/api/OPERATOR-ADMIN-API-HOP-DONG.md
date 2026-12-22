@@ -2025,7 +2025,8 @@ Migration 0056, [ADR-0029](../adr/0029-bang-gia-co-phien-ban-va-phi-chiem-cho.md
   giá trạm → giá khu vực của trạm → giá chung. `scope` / bộ lọc `scope=` / `source` thêm `region`;
   `TariffBoard` thêm khối `region`. `use-default` với `region_id` trả bảng của khu vực đó, `site` null.
 - **Phí chiếm chỗ** (BR-P67, Admin): `idle_fee {grace_min, cap_vnd, on_ac, steps[]}` ở
-  `POST …/tariff-plans`; sai → 400 `invalid_idle_fee`. Bỏ trống: chép từ phiên bản đang áp cho phạm vi
+  `POST …/tariff-plans`; sai (kể cả `grace_min` / `from_minute` / `to_minute` > 100 000) → 400
+  `invalid_idle_fee`. Bỏ trống: chép từ phiên bản đang áp cho phạm vi
   đó vào ngày bắt đầu (đọc trước khi bản cùng ngày bị thay), không có thì mặc định. Chi tiết biểu giá
   trả `idle_fee`. Quyết toán chưa thu phí này (T253 phần C).
 - Operator gửi `region_id` hoặc `idle_fee` → 403. Operator đọc được giá trạm mình, giá khu vực của

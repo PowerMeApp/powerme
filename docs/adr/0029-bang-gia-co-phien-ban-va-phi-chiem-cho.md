@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Trạng thái | Đề xuất |
+| Trạng thái | Chấp nhận |
 | Ngày | 22/12/2026 |
 | Người quyết định | WP5 |
 | Liên quan | T253 (A: #431, B: migration 0056, C: tính phí chiếm chỗ, D: sự kiện cho T254), T257, T259, ADR-0013, ADR-0026, ADR-0028 |
