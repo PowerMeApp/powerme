@@ -958,3 +958,7 @@ Projection tests use an explicit loopback credit_booking_test_* database locally
 ## AuthRepository và xác minh email
 
 Trên form đăng ký, gửi hoặc gửi lại mã qua `POST /auth/registration-otp` với `email`. CSMS trả `expires_in: 300`, `resend_after: 60` (giây). Gọi `POST /auth/register` với trường `otp` gồm sáu chữ số cùng email. Mã dùng một lần, hết hạn hoặc sai trả `400 otp_invalid_or_expired`. `DriverApiSession` giữ mã lỗi này để `ApiAuthRepository` trả `AuthFailure.otpInvalid` cho form. Giới hạn 5 lần nhập, 5 lượt gửi/email/giờ và 30 lượt/IP/giờ. Quá giới hạn gửi trả 429. Gửi mail lỗi trả 503. CSMS một instance giữ thử thách trong RAM; sau khi CSMS khởi động lại, người dùng cần xin mã mới. Cấu hình `RESEND_API_KEY` và địa chỉ gửi đã xác minh `REGISTRATION_EMAIL_FROM` trên CSMS.
+
+## T243 — suggestion input formatter repair
+
+Existing Stations presentation/PKG-3 only: ApiSuggestionsScreen reuses a private TextInputFormatter.withFunction for current (100) and target (80). An ASCII digits/optional single decimal-separator grammar rejects whole invalid edits before finite/range checks; empty and separator-only drafts preserve existing edit behavior and remain subject to submit validation. Raw text is preserved; comma normalization is used for parsing only. Existing validSmartSearch and the UI submit cap keep current < target and finite bounds independent of keyboard formatting. No class/interface/dependency/API/provider changes or external source adaptation; routine bug fix. [Local verification and audit](t243-input-audit.md).
