@@ -5,13 +5,14 @@
  * của trạm: mỗi nhóm (operator, trạm, effective_from) thành một biểu giá, dòng cũ trỏ về nó, giá
  * không đổi. Luồng nghiệp vụ ở `t210c-tariff-plans.integration.test.ts`.
  *
+ * `migrate()` áp tiếp tới migration mới nhất: từ 0056 bảng tên `tariff_versions`, cột
+ * `tariff_periods.tariff_version_id` (T253), nên các câu đọc dùng tên mới.
+ *
  * Cần DATABASE_URL (DB test riêng — test DROP SCHEMA public); thiếu thì describe DB bị skip.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { getTableConfig } from 'drizzle-orm/pg-core';
 import { createDb, type Db } from '../src/db/db.module.js';
-import { promotions, tariffPeriods, tariffPlans } from '../src/db/schema/tariffs.js';
 import { listMigrations, migrate, MIGRATIONS_DIR } from './helpers/apply-migrations.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
@@ -24,38 +25,7 @@ describe('migration 0052 — tĩnh', () => {
   it('chỉ một file mang số 0052', () => {
     expect(listMigrations().filter((n) => n.startsWith('0052'))).toEqual([M0052]);
   });
-
-  it('schema TS khai khớp: cột NOT NULL, CHECK, index', () => {
-    const plans = getTableConfig(tariffPlans);
-    expect(plans.columns.filter((c) => c.notNull).map((c) => c.name)).toEqual([
-      'id',
-      'operator_id',
-      'periods',
-      'effective_from',
-      'created_at',
-      'updated_at',
-    ]);
-    expect(plans.checks.map((c) => c.name).sort()).toEqual([
-      'tariff_plans_periods_check',
-      'tariff_plans_replaced_check',
-    ]);
-    expect(plans.indexes.map((i) => i.config.name).sort()).toEqual([
-      'tariff_plans_created_by_idx',
-      'tariff_plans_replaced_by_idx',
-      'tariff_plans_scope_idx',
-      'tariff_plans_site_id_idx',
-    ]);
-    expect(getTableConfig(tariffPeriods).indexes.map((i) => i.config.name)).toContain(
-      'tariff_periods_plan_id_idx',
-    );
-    expect(getTableConfig(promotions).indexes.map((i) => i.config.name)).toEqual(
-      expect.arrayContaining([
-        'promotions_created_by_idx',
-        'promotions_updated_by_idx',
-        'promotions_ended_by_idx',
-      ]),
-    );
-  });
+  // Schema TS của các bảng này soi ở migration-0056 (0056 đổi tên tariff_plans → tariff_versions).
 });
 
 describeDb('migration 0052 — nâng cấp DB có dữ liệu', () => {
@@ -115,7 +85,7 @@ describeDb('migration 0052 — nâng cấp DB có dữ liệu', () => {
     const plans = await q(
       `SELECT to_char(effective_from,'YYYY-MM-DD') AS f, site_id::text AS site_id, periods,
          replaced_at, created_by
-       FROM tariff_plans WHERE operator_id=$1 ORDER BY id`,
+       FROM tariff_versions WHERE operator_id=$1 ORDER BY id`,
       [op],
     );
     expect(plans).toEqual([
@@ -135,13 +105,13 @@ describeDb('migration 0052 — nâng cấp DB có dữ liệu', () => {
   });
 
   it('mọi dòng giá trỏ về biểu giá của nhóm mình; giá và ngày không đổi', async () => {
-    expect(await q('SELECT count(*)::int AS n FROM tariff_periods WHERE plan_id IS NULL')).toEqual([
-      { n: 0 },
-    ]);
+    expect(
+      await q('SELECT count(*)::int AS n FROM tariff_periods WHERE tariff_version_id IS NULL'),
+    ).toEqual([{ n: 0 }]);
     const rows = await q(
       `SELECT to_char(p.effective_from,'YYYY-MM-DD') AS plan, to_char(t.effective_from,'YYYY-MM-DD') AS f, to_char(t.effective_to,'YYYY-MM-DD') AS t,
          t.price_per_kwh_vnd::int AS price
-       FROM tariff_periods t JOIN tariff_plans p ON p.id=t.plan_id
+       FROM tariff_periods t JOIN tariff_versions p ON p.id=t.tariff_version_id
        WHERE t.band='off_peak' ORDER BY t.effective_from`,
     );
     expect(rows).toEqual([
@@ -160,19 +130,20 @@ describeDb('migration 0052 — nâng cấp DB có dữ liệu', () => {
   });
 
   it('CHECK: khung giờ 1–24 phần tử; replaced_by cần replaced_at', async () => {
+    let no = 10;
     const add = (periods: string, extra = '', values = '') =>
       code(
         q(
-          `INSERT INTO tariff_plans(operator_id,periods,effective_from${extra})
-           VALUES($1,$2::jsonb,'2027-01-01'${values})`,
-          [op, periods],
+          `INSERT INTO tariff_versions(operator_id,periods,effective_from,version_no${extra})
+           VALUES($1,$2::jsonb,'2027-01-01',$3${values})`,
+          [op, periods, (no += 1)],
         ),
       );
     expect(await add('[{"band":"normal"}]')).toBe('ok');
-    expect(await add('[]')).toBe('tariff_plans_periods_check');
-    const [{ id }] = await q('SELECT id::text AS id FROM tariff_plans ORDER BY id LIMIT 1');
+    expect(await add('[]')).toBe('tariff_versions_periods_check');
+    const [{ id }] = await q('SELECT id::text AS id FROM tariff_versions ORDER BY id LIMIT 1');
     expect(await add('[{"band":"normal"}]', ',replaced_by', `,${id}`)).toBe(
-      'tariff_plans_replaced_check',
+      'tariff_versions_replaced_check',
     );
   });
 });

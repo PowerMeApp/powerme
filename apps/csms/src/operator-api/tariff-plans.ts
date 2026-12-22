@@ -9,13 +9,14 @@
  * /api/admin/v1/operators/{id} (the Admin: the default and every site).
  *
  * Prices are only created, never edited, deleted or reused: the list is the history. Creating one
- * from a date writes its bands as `tariff_periods` rows (`plan_id`) at once, slotted into the
+ * from a date writes its bands as `tariff_periods` rows (`tariff_version_id`) at once, slotted into the
  * timeline of its scope (`createSchedule`); billing (`tariffScope`) is unchanged. An upcoming price
  * with the SAME start date is replaced: its rows go, the plan stays as `replaced`.
  */
 import type { PoolClient } from 'pg';
 import type { Db } from '../db/db.module.js';
 import { chargeTransaction } from '../sessions/charge-sql.js';
+import { DEFAULT_IDLE_FEE, type IdleFeeSchedule } from '../sessions/idle-fee.js';
 import { AuthError } from '../users/auth.js';
 import { DEFAULT_PAGE_SIZE, intParam, MAX_PAGE, MAX_PAGE_SIZE } from './operator-faults.js';
 
@@ -145,7 +146,7 @@ async function writeScope(client: Querier, caller: PlanCaller, siteId: unknown) 
 async function planUsed(client: Querier, planId: string) {
   const r = await client.query(
     `SELECT 1 FROM tariff_periods tp JOIN session_tariff_segments sts ON sts.tariff_period_id=tp.id
-     WHERE tp.plan_id=$1 LIMIT 1`,
+     WHERE tp.tariff_version_id=$1 LIMIT 1`,
     [planId],
   );
   return !!r.rowCount;
@@ -164,16 +165,17 @@ async function replaceSameDay(
   by: string | null,
 ) {
   const same = await client.query<{ id: string }>(
-    `SELECT id::text AS id FROM tariff_plans
+    `SELECT id::text AS id FROM tariff_versions
      WHERE operator_id=$1 AND site_id IS NOT DISTINCT FROM $2::bigint AND effective_from=$3::date
        AND replaced_at IS NULL AND id <> coalesce($4::bigint, 0)`,
     [operatorId, siteId, from, by],
   );
   for (const { id } of same.rows) {
     if (await planUsed(client, id)) throw new AuthError(409, 'schedule_in_use');
-    await client.query('DELETE FROM tariff_periods WHERE plan_id=$1', [id]);
+    await client.query('DELETE FROM tariff_periods WHERE tariff_version_id=$1', [id]);
     await client.query(
-      'UPDATE tariff_plans SET replaced_at=now(), replaced_by=$2, updated_at=now() WHERE id=$1',
+      `UPDATE tariff_versions SET status='retired', replaced_at=now(), replaced_by=$2, updated_at=now()
+       WHERE id=$1`,
       [id, by],
     );
   }
@@ -209,13 +211,18 @@ export async function createSchedule(
   await adoptIn(client, operatorId);
   const day = await today(client);
   if (from < day || (siteId && from === day)) throw new AuthError(400, 'effective_from_in_past');
+  // T253: draft → bậc phí → published, trong transaction này (trigger chặn sửa bản đã công bố).
   const id = (
     await client.query<{ id: string }>(
-      `INSERT INTO tariff_plans(operator_id,site_id,periods,effective_from,created_by)
-       VALUES($1,$2,$3::jsonb,$4::date,$5) RETURNING id::text AS id`,
+      `INSERT INTO tariff_versions(operator_id,site_id,periods,effective_from,created_by,version_no)
+       VALUES($1,$2,$3::jsonb,$4::date,$5,
+         (SELECT coalesce(max(version_no),0)+1 FROM tariff_versions
+          WHERE operator_id=$1 AND site_id IS NOT DISTINCT FROM $2::bigint AND region_id IS NULL))
+       RETURNING id::text AS id`,
       [operatorId, siteId, JSON.stringify(periods), from, userId],
     )
   ).rows[0]!.id;
+  await publishVersions(client, [id], DEFAULT_VERSION_IDLE_FEE, userId);
   await replaceSameDay(client, operatorId, siteId, from, id);
   await endBefore(client, operatorId, siteId, from);
   const next = (
@@ -227,7 +234,7 @@ export async function createSchedule(
   ).rows[0]!.to;
   for (const p of periods)
     await client.query(
-      `INSERT INTO tariff_periods(operator_id,band,time_start,time_end,price_per_kwh_vnd,effective_from,effective_to,site_id,plan_id)
+      `INSERT INTO tariff_periods(operator_id,band,time_start,time_end,price_per_kwh_vnd,effective_from,effective_to,site_id,tariff_version_id)
        VALUES($1,$2,$3::time,$4::time,$5,$6::date,$7::date,$8,$9)`,
       [operatorId, p.band, p.time_start, p.time_end, p.price_per_kwh_vnd, from, next, siteId, id],
     );
@@ -242,7 +249,7 @@ export async function createSchedule(
  */
 export async function adoptLooseRows(db: Db, operatorId: string) {
   const loose = await db.$client.query(
-    'SELECT 1 FROM tariff_periods WHERE operator_id=$1 AND plan_id IS NULL LIMIT 1',
+    'SELECT 1 FROM tariff_periods WHERE operator_id=$1 AND tariff_version_id IS NULL LIMIT 1',
     [operatorId],
   );
   if (loose.rowCount === 0) return;
@@ -253,30 +260,83 @@ export async function adoptLooseRows(db: Db, operatorId: string) {
 }
 
 async function adoptIn(client: Querier, operatorId: string) {
-  const groups = await client.query<{ site_id: string | null; from: string }>(
-    `INSERT INTO tariff_plans(operator_id,site_id,periods,effective_from,created_at,updated_at)
-     SELECT $1, site_id,
-       jsonb_agg(jsonb_build_object(
-         'band', band::text,
-         'time_start', to_char(time_start,'HH24:MI'),
-         'time_end', CASE WHEN time_end='24:00:00' THEN '24:00' ELSE to_char(time_end,'HH24:MI') END,
-         'price_per_kwh_vnd', price_per_kwh_vnd
-       ) ORDER BY time_start),
-       effective_from, min(created_at), min(created_at)
-     FROM tariff_periods WHERE operator_id=$1 AND plan_id IS NULL
-     GROUP BY site_id, effective_from
-     RETURNING site_id::text AS site_id, to_char(effective_from,'YYYY-MM-DD') AS "from"`,
+  // One version per group (scope, effective_from), numbered after the scope's last version.
+  const created = await client.query<{ id: string }>(
+    `INSERT INTO tariff_versions(operator_id,site_id,region_id,periods,effective_from,version_no,created_at,updated_at)
+     SELECT $1, g.site_id, g.region_id, g.periods, g.effective_from,
+       coalesce((SELECT max(v.version_no) FROM tariff_versions v WHERE v.operator_id=$1
+         AND v.site_id IS NOT DISTINCT FROM g.site_id AND v.region_id IS NOT DISTINCT FROM g.region_id),0)
+         + row_number() OVER (PARTITION BY g.site_id, g.region_id ORDER BY g.effective_from),
+       g.created_at, g.created_at
+     FROM (
+       SELECT site_id, region_id, effective_from, min(created_at) AS created_at,
+         jsonb_agg(jsonb_build_object(
+           'band', band::text,
+           'time_start', to_char(time_start,'HH24:MI'),
+           'time_end', CASE WHEN time_end='24:00:00' THEN '24:00' ELSE to_char(time_end,'HH24:MI') END,
+           'price_per_kwh_vnd', price_per_kwh_vnd
+         ) ORDER BY time_start) AS periods
+       FROM tariff_periods WHERE operator_id=$1 AND tariff_version_id IS NULL
+       GROUP BY site_id, region_id, effective_from
+     ) g
+     RETURNING id::text AS id`,
     [operatorId],
   );
-  if (!groups.rowCount) return;
+  if (!created.rowCount) return;
+  await publishVersions(
+    client,
+    created.rows.map((r) => r.id),
+    DEFAULT_VERSION_IDLE_FEE,
+    null,
+  );
   await client.query(
-    `UPDATE tariff_periods tp SET plan_id=p.id, updated_at=now()
-     FROM tariff_plans p
-     WHERE tp.operator_id=$1 AND tp.plan_id IS NULL AND p.operator_id=$1
-       AND p.site_id IS NOT DISTINCT FROM tp.site_id AND p.effective_from=tp.effective_from
-       AND p.replaced_at IS NULL
-       AND NOT EXISTS(SELECT 1 FROM tariff_periods o WHERE o.plan_id=p.id)`,
-    [operatorId],
+    `UPDATE tariff_periods tp SET tariff_version_id=p.id, updated_at=now()
+     FROM tariff_versions p
+     WHERE tp.operator_id=$1 AND tp.tariff_version_id IS NULL AND p.id=ANY($2::bigint[])
+       AND p.site_id IS NOT DISTINCT FROM tp.site_id AND p.region_id IS NOT DISTINCT FROM tp.region_id
+       AND p.effective_from=tp.effective_from`,
+    [operatorId, created.rows.map((r) => r.id)],
+  );
+}
+
+/** Biểu phí chiếm chỗ của một phiên bản (BR-P67) và có thu ở trụ AC không. */
+export interface VersionIdleFee {
+  schedule: IdleFeeSchedule;
+  onAc: boolean;
+}
+
+export const DEFAULT_VERSION_IDLE_FEE: VersionIdleFee = { schedule: DEFAULT_IDLE_FEE, onAc: true };
+
+/**
+ * T253: draft versions get their idle fee (columns, then `idle_fee_steps`) and are published, in
+ * this order: once published neither may change (trigger `tariff_version_immutable`).
+ */
+async function publishVersions(
+  client: Querier,
+  ids: string[],
+  fee: VersionIdleFee,
+  userId: string | null,
+) {
+  await client.query(
+    `UPDATE tariff_versions SET idle_grace_min=$2, idle_cap_vnd=$3, idle_on_ac=$4, updated_at=now()
+     WHERE id=ANY($1::bigint[]) AND status='draft'`,
+    [ids, fee.schedule.graceMin, fee.schedule.capVnd, fee.onAc],
+  );
+  await client.query(
+    `INSERT INTO idle_fee_steps(tariff_version_id,from_minute,to_minute,vnd_per_minute)
+     SELECT v.id, s.f, s.t, s.p FROM unnest($1::bigint[]) AS v(id)
+     CROSS JOIN unnest($2::int[], $3::int[], $4::bigint[]) AS s(f, t, p)`,
+    [
+      ids,
+      fee.schedule.steps.map((x) => x.fromMinute),
+      fee.schedule.steps.map((x) => x.toMinute),
+      fee.schedule.steps.map((x) => x.vndPerMinute),
+    ],
+  );
+  await client.query(
+    `UPDATE tariff_versions SET status='published', published_at=now(), published_by=$2, updated_at=now()
+     WHERE id=ANY($1::bigint[]) AND status='draft'`,
+    [ids, userId],
   );
 }
 
@@ -311,11 +371,12 @@ const PLANS_SQL = `SELECT * FROM (
          WHEN g.effective_to IS NULL OR g.effective_to >= ${TODAY_SQL} THEN 'in_use'
          ELSE 'ended' END AS state,
     p.operator_id
-  FROM tariff_plans p
+  FROM tariff_versions p
   LEFT JOIN sites s ON s.id=p.site_id
   LEFT JOIN LATERAL (
-    SELECT x.effective_to FROM tariff_periods x WHERE x.plan_id=p.id LIMIT 1
+    SELECT x.effective_to FROM tariff_periods x WHERE x.tariff_version_id=p.id LIMIT 1
   ) g ON true
+  WHERE p.status <> 'draft'
 ) v`;
 
 function summary(r: PlanRow) {
@@ -407,7 +468,7 @@ async function listPlans(db: Db, caller: PlanCaller, query: URLSearchParams) {
 /** The price whose rows price today in one scope (null = none). */
 async function planInForce(client: Querier, operatorId: string, siteId: string | null) {
   const r = await client.query<{ plan_id: string | null }>(
-    `SELECT plan_id::text AS plan_id FROM tariff_periods
+    `SELECT tariff_version_id::text AS plan_id FROM tariff_periods
      WHERE operator_id=$1 AND site_id IS NOT DISTINCT FROM $2::bigint
        AND effective_from <= ${TODAY_SQL} AND (effective_to IS NULL OR effective_to >= ${TODAY_SQL})
      LIMIT 1`,
