@@ -12,6 +12,7 @@ import type { CsmsConfig } from '../src/config.js';
 import { createDb, Db } from '../src/db/db.module.js';
 import { ConnectionRegistry } from '../src/ocpp-gateway/connection-registry.js';
 import { ReconciliationService } from '../src/reconciliation/reconciliation.service.js';
+import { IdleFeeService } from '../src/sessions/idle-fee.service.js';
 import { ChargeRecoveryService } from '../src/sessions/charge-recovery.service.js';
 import { ChargeSettlementService } from '../src/sessions/charge-settlement.service.js';
 import { ChargePolicy } from '../src/sessions/charge-start-policy.js';
@@ -289,6 +290,7 @@ describeDb('BE-18 hard cap orphaned → review (STM-1 #16a)', () => {
       ),
       driverCharging,
       timers,
+      new IdleFeeService(db, new CreditLedgerService(db)),
     );
     await recovery.tick();
     expect((await row(id)).status).toBe('review');

@@ -81,6 +81,9 @@ export interface SessionRow {
   site_name?: string | null;
   /** Sum of the amount corrections so far. */
   corrected_vnd?: number;
+  /** T253: idle fee charged; null = not final yet or no tariff snapshot. */
+  idle_fee_vnd?: number | null;
+  idle_minutes?: number | null;
   /**
    * T223, Operator list only: `assign` = stopped without a driver and not decided yet (Gán tài xế /
    * Đóng); `resolve` = in review (Chốt đối soát). Empty = nothing to decide.

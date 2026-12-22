@@ -72,11 +72,13 @@ export const ITEM_SQL = `
     (SELECT -d.amount_vnd FROM credit_transactions d
      WHERE d.session_id = s.id AND d.transaction_type = 'session_debit') AS debit_vnd,
     (SELECT coalesce(sum(c.amount_vnd), 0) FROM credit_transactions c
-     WHERE c.session_id = s.id AND c.adjustment_reason = 'session_correction') AS corrected_vnd
+     WHERE c.session_id = s.id AND c.adjustment_reason = 'session_correction') AS corrected_vnd,
+    idle_snap.idle_fee_vnd, idle_snap.idle_minutes
   FROM sessions s
   JOIN charge_points cp ON cp.id = s.charge_point_id
   LEFT JOIN sites st ON st.id = cp.site_id
-  LEFT JOIN users u ON u.id = s.driver_id`;
+  LEFT JOIN users u ON u.id = s.driver_id
+  LEFT JOIN session_tariff_snapshots idle_snap ON idle_snap.session_id = s.id`;
 
 export type Row = Record<string, unknown>;
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
@@ -111,6 +113,9 @@ export function toItem(r: Row) {
     site_id: (r['site_id'] as string | null) ?? null,
     site_name: (r['site_name'] as string | null) ?? null,
     corrected_vnd: Number(r['corrected_vnd']),
+    // T253 phần C: phí chiếm chỗ đã chốt (dòng `idle_fee`); null = chưa chốt hoặc không có snapshot.
+    idle_fee_vnd: num(r['idle_fee_vnd']),
+    idle_minutes: num(r['idle_minutes']),
   };
 }
 

@@ -1,9 +1,13 @@
 // T253: dòng sổ ví `idle_fee` (phí chiếm chỗ) và loại chưa biết không được làm hỏng màn sổ ví.
+import 'package:driver_app/features/profile/domain/driver_profile.dart';
 import 'package:driver_app/features/payments/application/charging_credit_controller.dart';
 import 'package:driver_app/features/payments/domain/charging_credit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'account_closure_api_test.dart' show preview;
+import 'account_closure_widget_test.dart' as closure;
 import 'credit_ledger_filter_test.dart' as ledger;
+import 'driver_api_fixture.dart';
 import 'phase1_refund_rfid_test.dart' as phase;
 
 List<Map<String, Object?>> idleRows() => [
@@ -54,4 +58,29 @@ void main() {
       '2',
     ]);
   });
+
+  testWidgets(
+    'đóng tài khoản: connector_not_released chặn và hiện câu rút súng',
+    (tester) async {
+      final api = phase.fixture(
+        (r) async => reply(
+          200,
+          preview(
+            blockers: [
+              {'code': 'connector_not_released', 'session_id': '41'},
+            ],
+          ),
+        ),
+      );
+      await closure.open(tester, api, AppLanguage.vietnamese);
+      expect(closure.continueButton(tester).onPressed, isNull);
+      expect(
+        find.text(
+          'Súng sạc của phiên gần đây chưa rút khỏi xe. Rút súng rồi thử lại sau ít phút.',
+        ),
+        findsOneWidget,
+      );
+      expect(closure.posts(api), 0);
+    },
+  );
 }
