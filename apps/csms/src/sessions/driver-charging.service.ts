@@ -33,6 +33,7 @@ export type { ChargeStartInput, EnergyStartInput } from './charge-mode-policy.js
 import { readTimeLeft } from './time-left-query.js';
 import { chargeTransaction } from './charge-sql.js';
 import { loadSessionBreakdown, loadStatementDetail } from './session-breakdown.js';
+import { loadIdleFeeStatement } from './session-tariff-snapshot.js';
 import { SessionStateMachine, SessionStatus } from './session-state-machine.js';
 
 import { ChargingError } from './charging-error.js';
@@ -1395,6 +1396,8 @@ export class DriverChargingService {
         ...row,
         ...(await loadStatementDetail(c, sessionId)),
         breakdown: await loadSessionBreakdown(c, sessionId),
+        // T253 phần C: phí chiếm chỗ, cùng transaction (cùng ảnh chụp với tiền điện).
+        idle_fee: await loadIdleFeeStatement(c, sessionId),
       };
     });
   }

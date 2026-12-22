@@ -63,6 +63,8 @@ export function blockerText(b: ClosureBlocker): string {
       return 'intent_id' in b
         ? `Lệnh sạc #${b.intent_id} chưa xong`
         : `Phiên sạc #${b.session_id} chưa tất toán`;
+    case 'connector_not_released':
+      return `Súng sạc của phiên #${b.session_id} chưa rút khỏi xe (phí chiếm chỗ chưa chốt)`;
     case 'rfid_hold':
       return `Thẻ RFID đang giữ tiền cho phiên #${b.session_id}`;
     case 'reservation_active':

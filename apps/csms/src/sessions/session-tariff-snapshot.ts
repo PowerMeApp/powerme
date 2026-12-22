@@ -5,7 +5,8 @@
  * transaction: phiên bản lấy bằng `tariffScope` (giá trạm → khu vực → chung, theo thứ) cho ngày VN của
  * `at`. Không có giá, trạm chưa gán hoặc dòng giá chưa có phiên bản → không có dòng, không ném lỗi;
  * trụ không bao giờ bị từ chối vì chuyện này. Phần C (phí chiếm chỗ) đọc lại bằng
- * `loadSessionIdleSchedule`; phiên không có snapshot thì không thu phí chiếm chỗ.
+ * `loadSessionIdleSchedule` và ghi kết quả vào cùng dòng (`IdleFeeService`); phiên không có snapshot
+ * thì không thu phí chiếm chỗ.
  */
 import { type SQL, sql } from 'drizzle-orm';
 import type { PoolClient } from 'pg';
@@ -85,4 +86,62 @@ export async function loadSessionIdleSchedule(
     'n.session_id=$1',
     sessionId,
   );
+}
+
+/** Phí chiếm chỗ của phiên trên bảng kê tài xế (T253 phần C). */
+export type IdleFeeStatement =
+  | {
+      state: 'pending';
+      minutes: null;
+      amount_vnd: null;
+      delivery_ended_at: null;
+      ended_at: null;
+      end_reason: null;
+    }
+  | {
+      state: 'final';
+      minutes: number;
+      amount_vnd: number;
+      delivery_ended_at: Date;
+      ended_at: Date;
+      end_reason: string;
+    };
+
+/** null = phiên không có snapshot (không thu phí chiếm chỗ); `pending` = chưa chốt. */
+export async function loadIdleFeeStatement(
+  c: Querier,
+  sessionId: number,
+): Promise<IdleFeeStatement | null> {
+  const row = (
+    await c.query<{
+      idle_minutes: number | null;
+      idle_fee_vnd: string | null;
+      delivery_ended_at: Date | null;
+      idle_ended_at: Date | null;
+      idle_end_reason: string | null;
+    }>(
+      `SELECT idle_minutes, idle_fee_vnd::text AS idle_fee_vnd, delivery_ended_at, idle_ended_at,
+         idle_end_reason
+       FROM session_tariff_snapshots WHERE session_id = $1`,
+      [sessionId],
+    )
+  ).rows[0];
+  if (!row) return null;
+  if (row.idle_fee_vnd === null)
+    return {
+      state: 'pending',
+      minutes: null,
+      amount_vnd: null,
+      delivery_ended_at: null,
+      ended_at: null,
+      end_reason: null,
+    };
+  return {
+    state: 'final',
+    minutes: row.idle_minutes!,
+    amount_vnd: Number(row.idle_fee_vnd),
+    delivery_ended_at: row.delivery_ended_at!,
+    ended_at: row.idle_ended_at!,
+    end_reason: row.idle_end_reason!,
+  };
 }

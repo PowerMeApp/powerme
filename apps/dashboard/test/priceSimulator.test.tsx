@@ -65,6 +65,8 @@ const settled = (over: Partial<AdminSessionItem> = {}): AdminSessionItem => ({
   site_id: '2',
   site_name: 'Trạm Quận 1',
   corrected_vnd: 0,
+  idle_fee_vnd: null,
+  idle_minutes: null,
   ...over,
 });
 

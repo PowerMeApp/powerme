@@ -97,6 +97,25 @@ describe('sortBlockers', () => {
     ]);
   });
 
+  it('connector_not_released (T253) ngay sau session_unsettled, theo id phiên; JSON có session_id', () => {
+    const list: ClosureBlocker[] = [
+      { code: 'refund_open', refundId: '10', kind: 'top_up' },
+      { code: 'connector_not_released', sessionId: '12' },
+      { code: 'session_unsettled', sessionId: '30' },
+      { code: 'connector_not_released', sessionId: '9' },
+    ];
+    expect(sortBlockers(list)).toEqual([
+      { code: 'session_unsettled', sessionId: '30' },
+      { code: 'connector_not_released', sessionId: '9' },
+      { code: 'connector_not_released', sessionId: '12' },
+      { code: 'refund_open', refundId: '10', kind: 'top_up' },
+    ]);
+    expect(blockerJson({ code: 'connector_not_released', sessionId: '9' })).toEqual({
+      code: 'connector_not_released',
+      session_id: '9',
+    });
+  });
+
   it('reservation_active (T228b) xếp cuối, theo số đặt chỗ; JSON có reservation_no dạng số', () => {
     const list: ClosureBlocker[] = [
       { code: 'reservation_active', reservationNo: 12 },

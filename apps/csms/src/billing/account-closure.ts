@@ -21,6 +21,8 @@ export type ClosureBlockerCode =
   | 'negative_balance'
   | 'top_up_pending'
   | 'session_unsettled'
+  /** T253 phần C: phiên đã quyết toán nhưng phí chiếm chỗ chưa chốt (súng chưa rút khỏi xe). */
+  | 'connector_not_released'
   | 'refund_open'
   | 'rfid_hold'
   | 'reservation_active';
@@ -31,6 +33,7 @@ export type ClosureBlocker =
   | { code: 'top_up_pending'; topUpId: string }
   | { code: 'session_unsettled'; sessionId: string }
   | { code: 'session_unsettled'; intentId: string }
+  | { code: 'connector_not_released'; sessionId: string }
   | { code: 'refund_open'; refundId: string; kind: string }
   | { code: 'rfid_hold'; sessionId: string }
   | { code: 'reservation_active'; reservationNo: number };
@@ -46,6 +49,8 @@ export function blockerJson(b: ClosureBlocker): Record<string, unknown> {
       return 'intentId' in b
         ? { code: b.code, intent_id: b.intentId }
         : { code: b.code, session_id: b.sessionId };
+    case 'connector_not_released':
+      return { code: b.code, session_id: b.sessionId };
     case 'refund_open':
       return { code: b.code, refund_id: b.refundId, kind: b.kind };
     case 'rfid_hold':
@@ -60,6 +65,7 @@ export const BLOCKER_ORDER: readonly ClosureBlockerCode[] = [
   'negative_balance',
   'top_up_pending',
   'session_unsettled',
+  'connector_not_released',
   'refund_open',
   'rfid_hold',
   'reservation_active',
@@ -172,6 +178,17 @@ export async function computeBlockers(
   const unsettled = await findUnsettledSessions(c, driverId);
   for (const id of unsettled.sessionIds) out.push({ code: 'session_unsettled', sessionId: id });
   for (const id of unsettled.intentIds) out.push({ code: 'session_unsettled', intentId: id });
+
+  // T253 phần C: phiên đã quyết toán (phiên chưa quyết toán đã là session_unsettled) mà phí chiếm chỗ
+  // chưa chốt. Chỉ đọc; vòng quét khoá phiên → snapshot → ví, nên đọc dưới khoá ví vẫn đúng: snapshot
+  // chưa commit thì còn NULL → chặn thừa, không bao giờ cho đóng sai. Phiên không snapshot không chặn.
+  const idle = await c.query<{ id: string }>(
+    `SELECT n.session_id::text AS id FROM session_tariff_snapshots n
+     JOIN charging_statements cs ON cs.session_id = n.session_id
+     WHERE cs.driver_id = $1 AND n.idle_fee_vnd IS NULL`,
+    [driverId],
+  );
+  for (const r of idle.rows) out.push({ code: 'connector_not_released', sessionId: r.id });
 
   // Mọi kind; refund `account_closure` không thể có trước khi đóng.
   const refunds = await c.query<{ id: string; kind: string }>(

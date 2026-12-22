@@ -126,6 +126,8 @@ export type ClosureBlocker =
   | { code: 'top_up_pending'; top_up_id: string }
   | { code: 'session_unsettled'; session_id: string }
   | { code: 'session_unsettled'; intent_id: string }
+  /** T253: the session is settled but its idle fee is not final yet (gun still in the car). */
+  | { code: 'connector_not_released'; session_id: string }
   | { code: 'rfid_hold'; session_id: string }
   /** T228b: a booking still holding credit; the Admin waits for it to expire (no Admin cancel). */
   | { code: 'reservation_active'; reservation_no: number };

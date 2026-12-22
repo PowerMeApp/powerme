@@ -14,6 +14,7 @@ import { CHARGE_POLICY, ChargeSettlementService } from '../sessions/charge-settl
 import { loadChargePolicy } from '../sessions/charge-policy.config.js';
 import { ChargeRecoveryService } from '../sessions/charge-recovery.service.js';
 import { DriverChargingService } from '../sessions/driver-charging.service.js';
+import { IdleFeeService } from '../sessions/idle-fee.service.js';
 import { SessionReviewService } from '../sessions/session-review.service.js';
 import { SessionTimersService } from '../sessions/session-timers.service.js';
 import { UnattributedSessionService } from '../sessions/unattributed-session.service.js';
@@ -36,6 +37,7 @@ import { OfflineGraceService } from './offline-grace.service.js';
     OcppMessageLogger,
     ChargeSettlementService,
     ChargeRecoveryService,
+    IdleFeeService,
     DriverChargingService,
     SessionTimersService,
     SessionReviewService,
@@ -53,6 +55,7 @@ import { OfflineGraceService } from './offline-grace.service.js';
     OfflineGraceService,
     DriverChargingService,
     ChargeSettlementService,
+    IdleFeeService,
     SessionReviewService,
     UnattributedSessionService,
   ],

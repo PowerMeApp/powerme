@@ -283,6 +283,10 @@ String _blockerText(String code, AppCopy copy) => switch (code) {
     'Có phiên sạc hoặc lệnh sạc chưa kết thúc, hoặc phiên chưa tất toán (app/RFID).',
     'An app/RFID session or charging command is unfinished, or a session is unsettled.',
   ),
+  'connector_not_released' => copy.text(
+    'Súng sạc của phiên gần đây chưa rút khỏi xe. Rút súng rồi thử lại sau ít phút.',
+    'The charging gun of a recent session is still plugged in. Unplug it and try again in a few minutes.',
+  ),
   'refund_open' => copy.text(
     'Có yêu cầu hoàn tiền chưa hoàn tất. Vui lòng liên hệ CSKH.',
     'A refund request is unfinished. Please contact support.',
