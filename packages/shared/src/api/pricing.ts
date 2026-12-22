@@ -13,6 +13,11 @@ export interface TariffPeriod {
   /** HH:MM or 24:00 (end of day), exclusive. */
   time_end: string;
   price_per_kwh_vnd: number;
+  /**
+   * T253 (BR-P66): ISO weekdays the band applies to (1 = Monday … 7 = Sunday), ascending. Left out
+   * on write = every day. Plan routes always return it; GET /tariffs only when not every day.
+   */
+  days?: number[];
 }
 
 /** One schedule: periods covering the whole day from `effective_from`. */
@@ -24,7 +29,8 @@ export interface TariffSchedule {
 
 /** GET /api/operator/v1/tariffs */
 export interface TariffScheduleView {
-  source?: 'site' | 'operator';
+  /** For a site: its own schedule, its region's (T253) or the Operator default. */
+  source?: 'site' | 'region' | 'operator';
   current: TariffSchedule | null;
   upcoming: TariffSchedule[];
 }
@@ -100,11 +106,18 @@ export type TariffPlanState = 'upcoming' | 'in_use' | 'ended' | 'replaced';
 /** A row of GET …/tariff-plans: one price created from a date (no bands). Never edited or deleted. */
 export interface TariffPlan {
   id: string;
-  /** default = the company default set by the Admin; site = one site's own price. */
-  scope: 'default' | 'site';
+  /** T253: version number within its scope (Operator, region, site). */
+  version_no: number;
+  /**
+   * default = the company default set by the Admin; region = the price of a region (Admin, T253);
+   * site = one site's own price.
+   */
+  scope: 'default' | 'region' | 'site';
   site_id: string | null;
   site_name: string | null;
   site_code: string | null;
+  region_id: string | null;
+  region_name: string | null;
   state: TariffPlanState;
   /** First day (00:00 Vietnam time). */
   effective_from: string;
@@ -120,8 +133,27 @@ export interface TariffPlan {
   replaced_by: string | null;
 }
 
+/** T253 (BR-P67): idle fee of a price version; minutes count from when charging stopped. */
+export interface IdleFeeStep {
+  from_minute: number;
+  /** null = no upper bound (last step only). */
+  to_minute: number | null;
+  vnd_per_minute: number;
+}
+
+export interface IdleFee {
+  /** Minutes free of charge (minute ≤ grace_min is always free). */
+  grace_min: number;
+  /** Cap per session; 0 = no idle fee. */
+  cap_vnd: number;
+  /** Whether AC stations charge it. */
+  on_ac: boolean;
+  steps: IdleFeeStep[];
+}
+
 export interface TariffPlanDetail extends TariffPlan {
   periods: TariffPeriod[];
+  idle_fee: IdleFee;
 }
 
 export interface TariffPlanPage {
@@ -132,7 +164,7 @@ export interface TariffPlanPage {
 }
 
 export interface TariffPlanQuery {
-  scope?: '' | 'default' | 'site';
+  scope?: '' | 'default' | 'region' | 'site';
   site_id?: string;
   state?: '' | TariffPlanState;
   from?: string;
@@ -144,6 +176,10 @@ export interface TariffPlanQuery {
 export interface TariffPlanCreate {
   /** Omitted / null: the company default (Admin). An Operator account: its own site. */
   site_id?: string | null;
+  /** T253, Admin only: the price of a region (not with `site_id`); tomorrow at the earliest. */
+  region_id?: string | null;
+  /** T253, Admin only. Omitted: copied from the version in force for that scope on the start day. */
+  idle_fee?: IdleFee;
   /** Site: tomorrow at the earliest; default: today at the earliest (Vietnam time). */
   effective_from: string;
   periods: TariffPeriod[];
@@ -157,7 +193,9 @@ export interface TariffBoardScope {
 /** GET …/tariff-plans/current: what prices a site today, and the company default. */
 export interface TariffBoard {
   site: TariffBoardScope | null;
+  /** T253: the site's region (or, for use-default of a region, that region); null without one. */
+  region: TariffBoardScope | null;
   default: TariffBoardScope;
-  /** site: its own price; operator: the company default; null: no price at all. */
-  source: 'site' | 'operator' | null;
+  /** site: its own price; region: its region's; operator: the company default; null: no price. */
+  source: 'site' | 'region' | 'operator' | null;
 }
