@@ -1,3 +1,7 @@
+import '../../features/charging/domain/session_telemetry.dart';
+import '../../features/charging/application/session_telemetry_controller.dart';
+import '../../features/charging/data/api_session_telemetry_repository.dart';
+import '../../features/charging/data/session_telemetry_socket.dart';
 import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -56,12 +60,14 @@ class ApiApp extends StatelessWidget {
     super.key,
     required this.config,
     this.httpAdapter,
+    this.telemetryRepository,
     this.vietmapConfig,
     this.locationRepository,
   });
 
   final ApiConfig config;
   final HttpClientAdapter? httpAdapter;
+  final SessionTelemetryRepository? telemetryRepository;
   final VietmapConfig? vietmapConfig;
   final MapLocationRepository? locationRepository;
 
@@ -124,6 +130,13 @@ class ApiApp extends StatelessWidget {
       ),
       ownedSessionRepositoryProvider.overrideWith(
         (ref) => ApiOwnedSessionRepository(ref.watch(_apiSessionProvider)),
+      ),
+      sessionTelemetryRepositoryProvider.overrideWith(
+        (ref) =>
+            telemetryRepository ??
+            (telemetrySupported
+                ? ApiSessionTelemetryRepository(ref.watch(_apiSessionProvider))
+                : null),
       ),
       chargeSessionRepositoryProvider.overrideWith(
         (ref) => ApiChargeSessionRepository(ref.watch(_apiSessionProvider)),

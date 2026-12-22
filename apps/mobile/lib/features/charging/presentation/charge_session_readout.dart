@@ -28,12 +28,14 @@ class ChargeSessionReadout extends StatelessWidget {
     required this.progress,
     required this.waitingForStop,
     required this.hasStopRequest,
+    this.showSoc = true,
   });
 
   final AppCopy copy;
   final ChargeProgress progress;
   final bool waitingForStop;
   final bool hasStopRequest;
+  final bool showSoc;
 
   @override
   Widget build(BuildContext context) {
@@ -111,7 +113,7 @@ class ChargeSessionReadout extends StatelessWidget {
         ),
         EvCapabilityReadout(
           copy: copy,
-          info: progress.evInfo,
+          info: showSoc ? progress.evInfo : null,
           fit: progress.evFit,
           live:
               progress.status == SessionState.active &&
@@ -289,10 +291,12 @@ class ChargeProgressCard extends StatelessWidget {
     super.key,
     required this.progress,
     required this.copy,
+    this.showSoc = true,
   });
 
   final ChargeProgress progress;
   final AppCopy copy;
+  final bool showSoc;
 
   @override
   Widget build(BuildContext context) {
@@ -355,7 +359,7 @@ class ChargeProgressCard extends StatelessWidget {
         ),
         EvCapabilityReadout(
           copy: copy,
-          info: progress.evInfo,
+          info: showSoc ? progress.evInfo : null,
           fit: progress.evFit,
           live:
               progress.status == SessionState.active &&
