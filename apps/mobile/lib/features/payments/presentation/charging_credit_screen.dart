@@ -731,6 +731,8 @@ class _TransactionCard extends StatelessWidget {
       LedgerKind.refund => Icons.replay,
       LedgerKind.adjustment => Icons.tune,
       LedgerKind.reservationFee => Icons.event_outlined,
+      LedgerKind.idleFee => Icons.timer_outlined,
+      LedgerKind.other => Icons.receipt_long_outlined,
     },
     onTap: onDetail,
   );
@@ -846,6 +848,8 @@ String _ledgerLabel(
     copy.text('Điều chỉnh từ CSKH', 'Customer support adjustment'),
   LedgerKind.adjustment => copy.text('Điều chỉnh', 'Adjustment'),
   LedgerKind.reservationFee => copy.text('Phí giữ chỗ', 'Reservation fee'),
+  LedgerKind.idleFee => copy.text('Phí chiếm chỗ', 'Idle fee'),
+  LedgerKind.other => copy.text('Giao dịch khác', 'Other transaction'),
 };
 
 String _filterLabel(CreditLedgerFilter choice, AppCopy copy) =>

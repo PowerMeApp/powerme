@@ -28,7 +28,13 @@ import {
 export type LedgerClient = Pick<PoolClient, 'query'>;
 
 export type CreditTransactionType =
-  'top_up' | 'session_debit' | 'refund' | 'adjustment' | 'reservation_fee';
+  | 'top_up'
+  | 'session_debit'
+  | 'refund'
+  | 'adjustment'
+  | 'reservation_fee'
+  // T253 phần C (BR-P67): phí chiếm chỗ, ghi bởi `IdleFeeService` sau khi chốt lúc dừng đếm.
+  | 'idle_fee';
 
 export type CreditAccountStatus = 'active' | 'in_shortfall' | 'closed';
 
@@ -90,6 +96,7 @@ const SIGN_OK: Record<CreditTransactionType, (amount: number) => boolean> = {
   session_debit: (a) => a <= 0,
   refund: (a) => a < 0,
   reservation_fee: (a) => a < 0,
+  idle_fee: (a) => a < 0,
   adjustment: (a) => a !== 0,
 };
 
@@ -130,8 +137,8 @@ export class CreditLedgerService {
    * @throws LedgerPostRejected sai dấu / thiếu tham chiếu (gồm `adjustmentReason` có ↔ `adjustment`) /
    *   tham chiếu không thuộc tài khoản / tài khoản closed nhận loại không cho phép hoặc bị âm.
    * @throws CreditAccountNotFound
-   * @throws LedgerEntryExists đã có dòng cùng (top-up, loại), session_debit cùng phiên, hoặc
-   *   reservation_fee cùng reservation.
+   * @throws LedgerEntryExists đã có dòng cùng (top-up, loại), session_debit / idle_fee cùng phiên,
+   *   hoặc reservation_fee cùng reservation.
    */
   async post(
     tx: LedgerClient,
@@ -147,6 +154,7 @@ export class CreditLedgerService {
     if (
       (type === 'top_up' && !isId(ref.topUpId)) ||
       (type === 'session_debit' && !isId(ref.sessionId)) ||
+      (type === 'idle_fee' && !isId(ref.sessionId)) ||
       (type === 'reservation_fee') !== isId(ref.reservationId) ||
       (type === 'adjustment') !== (ref.adjustmentReason !== undefined) ||
       (ref.adjustmentReason !== undefined && !ADJUSTMENT_REASONS.has(ref.adjustmentReason)) ||
@@ -219,6 +227,16 @@ export class CreditLedgerService {
       ).rows[0];
       if (dup)
         throw new LedgerEntryExists(toEntry(dup), 'credit_transactions_one_debit_per_session');
+    }
+    if (type === 'idle_fee') {
+      const dup = (
+        await tx.query<LedgerRow>(
+          `SELECT ${LEDGER_COLUMNS} FROM credit_transactions WHERE session_id=$1 AND transaction_type='idle_fee'`,
+          [ref.sessionId],
+        )
+      ).rows[0];
+      if (dup)
+        throw new LedgerEntryExists(toEntry(dup), 'credit_transactions_one_idle_fee_per_session');
     }
     if (type === 'reservation_fee') {
       // Unique reservation_id là toàn bảng; chưa kiểm reservation thuộc ví (chưa có bên gọi), nên

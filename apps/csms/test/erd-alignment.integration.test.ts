@@ -298,6 +298,8 @@ describeDb('migration 0010–0012 — ERD alignment (Physical ERD v1.0)', () => 
           'refund',
           'adjustment',
           'reservation_fee',
+          // T253 phần C (0057): phí chiếm chỗ, thêm sau reservation_fee.
+          'idle_fee',
         ]);
       });
     });

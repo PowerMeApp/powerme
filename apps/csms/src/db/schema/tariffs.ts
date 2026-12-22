@@ -24,6 +24,7 @@ import {
   uniqueIndex,
   varchar,
 } from 'drizzle-orm/pg-core';
+import { creditTransactions } from './billing.js';
 import { discountTypeEnum, tariffBandEnum } from './enums.js';
 import { sessions } from './sessions.js';
 import { operators, regions, sites } from './stations.js';
@@ -273,6 +274,29 @@ export const sessionTariffSnapshots = pgTable(
       .references(() => tariffVersions.id),
     idleMinutes: integer('idle_minutes'),
     idleFeeVnd: bigint('idle_fee_vnd', { mode: 'number' }),
+    /** T253 phần C (0057): lúc ngừng cấp điện (giờ CSMS nhận); bắt đầu đếm phút chiếm chỗ. */
+    deliveryEndedAt: timestamp('delivery_ended_at', { withTimezone: true }),
+    /** T253 phần C (0057): lúc dừng đếm (giờ CSMS nhận). */
+    idleEndedAt: timestamp('idle_ended_at', { withTimezone: true }),
+    /** T253 phần C (0057): lý do dừng đếm / không thu (`idle-window.ts`), hoặc `before_rollout`. */
+    idleEndReason: text('idle_end_reason', {
+      enum: [
+        'not_charged',
+        'offline_stop',
+        'fault',
+        'released',
+        'disconnected',
+        'next_session',
+        'cap',
+        'timeout',
+        'account_closed',
+        'before_rollout',
+      ],
+    }),
+    /** T253 phần C (0057): dòng sổ cái `idle_fee`; có ⇔ `idle_fee_vnd > 0`. */
+    idleDebitId: bigint('idle_debit_id', { mode: 'number' }).references(
+      () => creditTransactions.id,
+    ),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
@@ -284,6 +308,23 @@ export const sessionTariffSnapshots = pgTable(
     check(
       'session_tariff_snapshots_idle_check',
       sql`(${t.idleMinutes} IS NULL OR ${t.idleMinutes} >= 0) AND (${t.idleFeeVnd} IS NULL OR ${t.idleFeeVnd} >= 0)`,
+    ),
+    // T253 phần C (0057).
+    index('session_tariff_snapshots_idle_pending_idx')
+      .on(t.sessionId)
+      .where(sql`${t.idleFeeVnd} IS NULL`),
+    unique('session_tariff_snapshots_idle_debit_id_key').on(t.idleDebitId),
+    check(
+      'session_tariff_snapshots_idle_reason_check',
+      sql`${t.idleEndReason} IN ('not_charged','offline_stop','fault','released','disconnected','next_session','cap','timeout','account_closed','before_rollout')`,
+    ),
+    check(
+      'session_tariff_snapshots_idle_result_check',
+      sql`(${t.idleMinutes} IS NULL AND ${t.idleFeeVnd} IS NULL AND ${t.idleEndReason} IS NULL AND ${t.deliveryEndedAt} IS NULL AND ${t.idleEndedAt} IS NULL) OR (${t.idleMinutes} IS NOT NULL AND ${t.idleFeeVnd} IS NOT NULL AND ${t.idleEndReason} IS NOT NULL AND ${t.deliveryEndedAt} IS NOT NULL AND ${t.idleEndedAt} IS NOT NULL)`,
+    ),
+    check(
+      'session_tariff_snapshots_idle_debit_check',
+      sql`(coalesce(${t.idleFeeVnd}, 0) > 0) = (${t.idleDebitId} IS NOT NULL)`,
     ),
   ],
 );

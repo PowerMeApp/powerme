@@ -1,0 +1,57 @@
+// T253: dòng sổ ví `idle_fee` (phí chiếm chỗ) và loại chưa biết không được làm hỏng màn sổ ví.
+import 'package:driver_app/features/payments/application/charging_credit_controller.dart';
+import 'package:driver_app/features/payments/domain/charging_credit.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'credit_ledger_filter_test.dart' as ledger;
+import 'phase1_refund_rfid_test.dart' as phase;
+
+List<Map<String, Object?>> idleRows() => [
+  {...ledger.filterEntry(3, 'idle_fee', -15000), 'session_id': '41'},
+  ledger.filterEntry(2, 'future_kind', -2000),
+  ledger.filterEntry(1, 'top_up', 50000),
+];
+
+void main() {
+  testWidgets('idle_fee hiện "Phí chiếm chỗ", loại lạ hiện nhãn chung', (
+    tester,
+  ) async {
+    final fixture = ledger.filterFixture(pages: {1: idleRows()}, total: 3);
+    await ledger.openFilterCredit(tester, fixture);
+
+    final rows = phase
+        .container(tester)
+        .read(creditTransactionsControllerProvider)
+        .items;
+    expect(rows.map((r) => r.kind), [
+      LedgerKind.idleFee,
+      LedgerKind.other,
+      LedgerKind.topUp,
+    ]);
+    expect(rows.first.sessionId, '41');
+    expect(rows.first.amountVnd, -15000);
+
+    final idle = find.byKey(const ValueKey('credit-transaction-3'));
+    await ledger.revealFilterTarget(tester, idle);
+    expect(
+      find.descendant(of: idle, matching: find.text('Phí chiếm chỗ')),
+      findsOneWidget,
+    );
+    final other = find.byKey(const ValueKey('credit-transaction-2'));
+    await ledger.revealFilterTarget(tester, other);
+    expect(
+      find.descendant(of: other, matching: find.text('Giao dịch khác')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('lọc "đã trừ" gồm phí chiếm chỗ', (tester) async {
+    final fixture = ledger.filterFixture(pages: {1: idleRows()}, total: 3);
+    await ledger.openFilterCredit(tester, fixture);
+    await ledger.selectFilter(tester, CreditLedgerFilter.debits);
+    await ledger.expectProjectedRows(tester, CreditLedgerFilter.debits, [
+      '3',
+      '2',
+    ]);
+  });
+}

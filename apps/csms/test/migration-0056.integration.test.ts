@@ -35,6 +35,7 @@ const describeDb = DATABASE_URL ? describe : describe.skip;
 
 const M0056 = '0056_tariff-versions';
 const BEFORE = listMigrations().filter((n) => n < M0056);
+const AFTER = listMigrations().filter((n) => n > M0056);
 
 describe('migration 0056 — tĩnh', () => {
   it('chỉ một file mang số 0056', () => {
@@ -86,9 +87,10 @@ describe('migration 0056 — tĩnh', () => {
     expect(getTableConfig(idleFeeSteps).checks.map((c) => c.name)).toEqual([
       'idle_fee_steps_values_check',
     ]);
-    expect(getTableConfig(sessionTariffSnapshots).indexes.map((i) => i.config.name)).toEqual([
-      'session_tariff_snapshots_tariff_version_id_idx',
-    ]);
+    // 0057 (T253 phần C) thêm index quét idle_fee_vnd IS NULL.
+    expect(getTableConfig(sessionTariffSnapshots).indexes.map((i) => i.config.name)).toEqual(
+      expect.arrayContaining(['session_tariff_snapshots_tariff_version_id_idx']),
+    );
     // Chuyển từ migration-0052: người tạo / sửa / kết thúc khuyến mãi.
     expect(getTableConfig(promotions).indexes.map((i) => i.config.name)).toEqual(
       expect.arrayContaining([
@@ -264,7 +266,7 @@ describeDb('migration 0056 — nâng cấp DB có dữ liệu', () => {
       beforeWindows.push(
         await withClient((c) => oldSource(ids['op']!, site as string).windows(c, SPAN[0], SPAN[1])),
       );
-    expect(await migrate(db.$client)).toEqual([M0056]);
+    expect(await migrate(db.$client)).toEqual([M0056, ...AFTER]);
   });
   afterAll(async () => {
     await db?.$client.end();

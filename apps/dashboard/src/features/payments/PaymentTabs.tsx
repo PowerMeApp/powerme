@@ -373,6 +373,7 @@ export const TX_TYPES = [
   'refund',
   'adjustment',
   'reservation_fee',
+  'idle_fee',
 ] as const;
 const TX_REASONS = [
   'manual',

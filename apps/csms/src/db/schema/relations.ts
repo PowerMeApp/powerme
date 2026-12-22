@@ -226,6 +226,10 @@ export const sessionTariffSnapshotsRelations = relations(sessionTariffSnapshots,
     fields: [sessionTariffSnapshots.tariffVersionId],
     references: [tariffVersions.id],
   }),
+  idleDebit: one(creditTransactions, {
+    fields: [sessionTariffSnapshots.idleDebitId],
+    references: [creditTransactions.id],
+  }),
 }));
 
 export const promotionsRelations = relations(promotions, ({ one, many }) => ({

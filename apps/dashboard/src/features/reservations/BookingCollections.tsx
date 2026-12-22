@@ -63,7 +63,7 @@ const definitions: Record<
   },
   transactions: {
     label: 'Giao dịch liên quan',
-    types: ['top_up', 'session_debit', 'refund', 'adjustment', 'reservation_fee'],
+    types: ['top_up', 'session_debit', 'refund', 'adjustment', 'reservation_fee', 'idle_fee'],
     columns: ['ID', 'Tạo lúc', 'Loại', 'Số tiền'],
   },
   sessions: {

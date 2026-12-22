@@ -5,7 +5,16 @@ typedef CreditRead<T> = ({Future<T> result, void Function() cancel});
 
 enum CreditStatus { active, inShortfall, closed, none }
 
-enum LedgerKind { topUp, sessionDebit, refund, adjustment, reservationFee }
+// T253: idleFee = phí chiếm chỗ; other = loại server thêm sau, hiện nhãn chung thay vì làm hỏng sổ.
+enum LedgerKind {
+  topUp,
+  sessionDebit,
+  refund,
+  adjustment,
+  reservationFee,
+  idleFee,
+  other,
+}
 
 enum LedgerAdjustmentReason { manual, sessionCorrection, other }
 

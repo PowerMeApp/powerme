@@ -273,6 +273,14 @@ export const creditTransactions = pgTable(
     uniqueIndex('credit_transactions_one_per_top_up_and_type')
       .on(t.topUpId, t.transactionType)
       .where(sql`${t.topUpId} IS NOT NULL`),
+    // T253 phần C (0057): một phiên tối đa một dòng phí chiếm chỗ, luôn gắn phiên.
+    uniqueIndex('credit_transactions_one_idle_fee_per_session')
+      .on(t.sessionId)
+      .where(sql`${t.transactionType} = 'idle_fee'`),
+    check(
+      'credit_transactions_idle_fee_check',
+      sql`${t.transactionType} <> 'idle_fee' OR ${t.sessionId} IS NOT NULL`,
+    ),
     check(
       'credit_transactions_session_debit_check',
       sql`${t.transactionType} <> 'session_debit' OR ${t.sessionId} IS NOT NULL`,

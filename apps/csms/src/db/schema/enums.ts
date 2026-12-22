@@ -116,6 +116,8 @@ export const creditTransactionTypeEnum = pgEnum('credit_transaction_type', [
   'adjustment',
   // Migration 0010 (ERD alignment, BR-P27): phí no-show của đặt chỗ là một dòng sổ cái.
   'reservation_fee',
+  // Migration 0057 (T253 phần C, BR-P67): phí chiếm chỗ sau khi sạc xong, một dòng mỗi phiên.
+  'idle_fee',
 ]);
 /**
  * Migration 0036 (T162): lý do của dòng credit `adjustment` (bắt buộc ⇔ adjustment).
