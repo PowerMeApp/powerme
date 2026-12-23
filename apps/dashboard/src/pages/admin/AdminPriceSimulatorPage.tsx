@@ -31,7 +31,8 @@ import type {
 } from '@powerme/shared';
 import {
   useGetPricingTemplatesQuery,
-  useListAdminSessionsQuery,
+  SETTLED_PAGE_SIZE,
+  useSettledSessionsQuery,
   SITE_PICKER_SIZE,
   useListAdminSitesQuery,
   useSimulatePricingMutation,
@@ -51,6 +52,7 @@ import { DataTable, EmptyState } from '../../ui/DataTable';
 import { SearchInput } from '../../ui/FilterBar';
 import { Notice } from '../../ui/Notice';
 import { PageHeader } from '../../ui/PageHeader';
+import { Pager, pageCount } from '../../ui/Pager';
 import { StatCard } from '../../ui/StatCard';
 
 type SourceTab = 'session' | 'profile';
@@ -64,9 +66,14 @@ function SessionPicker({
 }) {
   const [search, setSearch] = useState('');
   const q = useDebounced(search);
-  const { data, isLoading, error } = useListAdminSessionsQuery({ q });
-  // Phiên đã quyết toán = đã có khoản trừ `session_debit` (cùng transaction với bảng kê).
-  const settled = (data?.items ?? []).filter((s) => s.debit_vnd !== null);
+  const [page, setPage] = useState(1);
+  // CSMS chỉ trả phiên đã quyết toán (đã có khoản trừ `session_debit`), lọc trước khi phân trang.
+  const { data, isLoading, error } = useSettledSessionsQuery({ q, page });
+  const settled = data?.items ?? [];
+  const total = data?.total ?? 0;
+  const pages = pageCount(total, SETTLED_PAGE_SIZE);
+  if (data && page > pages) setPage(pages);
+  const first = ((data?.page ?? 1) - 1) * SETTLED_PAGE_SIZE + 1;
   return (
     <>
       <SearchInput
@@ -74,7 +81,10 @@ function SessionPicker({
         value={search}
         placeholder="Mã phiên hoặc email tài xế"
         maxLength={254}
-        onChange={setSearch}
+        onChange={(v) => {
+          setSearch(v);
+          setPage(1);
+        }}
       />
       {isLoading ? (
         <Loader size="sm" aria-label="Đang tải…" />
@@ -83,7 +93,22 @@ function SessionPicker({
       ) : settled.length === 0 ? (
         <EmptyState>Không có phiên đã quyết toán nào khớp.</EmptyState>
       ) : (
-        <DataTable minWidth={760}>
+        <DataTable
+          minWidth={760}
+          footer={
+            pages > 1 ? (
+              <Pager
+                label="Phân trang phiên đã quyết toán"
+                first={first}
+                last={first + settled.length - 1}
+                total={total}
+                page={page}
+                pages={pages}
+                onPage={setPage}
+              />
+            ) : undefined
+          }
+        >
           <Table.Thead>
             <Table.Tr>
               <Table.Th scope="col">Mã phiên</Table.Th>

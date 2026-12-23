@@ -272,11 +272,33 @@ báo "Trụ đang nóng, giảm còn N kW" khi vượt mốc. Ảnh (Edge headle
    `seed-app.sql`; CI chạy `--check` nên quên bước này thì CI đỏ. Ghi chú nguồn của `curve` tối đa
    300 ký tự (script báo lỗi, không tự cắt).
 
+## Cây kịch bản (T251 PR D, ADR-0032)
+
+Danh sách kịch bản cố định cho T263, sinh từ 6 điểm rẽ (trụ, xe, pin, SoC, sự kiện, kết thúc). Bảng cho người
+đọc: `docs/demo/KICH-BAN-SIMULATOR-T251.md`.
+
+```bash
+node simulator/d1-hmi/scenarios/run.mjs                      # offline: mọi ca ở ×480, trụ + CSMS giả cùng tiến trình
+node simulator/d1-hmi/scenarios/run.mjs --speed 240          # như CI (×240, lệch thời gian ~1 %)
+node simulator/d1-hmi/scenarios/run.mjs --quick              # 7 ca, đủ mỗi mức sự kiện và kết thúc
+node simulator/d1-hmi/scenarios/run.mjs KB-05 --json kq.json
+node simulator/d1-hmi/scenarios/run.mjs --hmi http://127.0.0.1:8100 --cp <cpId> --list   # ca chạy được trên trụ này
+node simulator/d1-hmi/scenarios/run.mjs --hmi http://127.0.0.1:8100 --cp <cpId> KB-05     # HMI ×20, người làm bước CSMS
+# staging qua /sim/: --hmi https://<user>:<mật-khẩu>@<domain>/sim (không commit mật khẩu thật)
+```
+
+Thêm một mức: sửa `scenarios/tree.json` (thêm mức vào điểm rẽ, thêm ràng buộc nếu cần, kèm lý do) → chạy
+`node simulator/d1-hmi/scenarios/generate.mjs` → commit cả `scenarios/catalog.json` và
+`docs/demo/KICH-BAN-SIMULATOR-T251.md`. Mức mới cần cách chạy riêng thì sửa `buildCase` trong `generate.mjs`.
+Xe lấy thẳng từ `vehicle-profiles.json`: thêm xe ở đó rồi chạy lại generator. CI chạy `generate.mjs --check`,
+nên quên sinh lại thì CI đỏ; số ca vượt 60 thì generator báo lỗi.
+
 ## Kiểm thử
 
 ```bash
 node simulator/d1-hmi/smoke.mjs
 node --test simulator/d1-hmi/*.test.mjs   # gồm station-spec (QA-11), station-add (QA-12), station-pending (QA-16), station-power (T251)
+node --test simulator/d1-hmi/scenarios/*.test.mjs   # cây kịch bản T251: generator, runner offline, --hmi
 ```
 
 Dựng một CSMS ocpp-rpc tối thiểu trong chính script, chạy `server.mjs` trỏ vào đó, điều khiển qua HTTP như HMI thật và khẳng định chuỗi bản tin OCPP (Boot → Status ×3 → Authorize → Start → MeterValues → rớt mạng → nối lại không Boot → phát bù với timestamp cũ → RemoteStop/Stop → lỗi → half-open → reboot). Phần 10 (QA-03) chạy thêm một tiến trình `CP_IDS=SMOKE-M1,SMOKE-M2`: mỗi trụ boot riêng bằng mật khẩu riêng, `/api/tong`, trang/API/SSE theo cpId (cpId lạ → 404), RemoteStart vào trụ 2 không làm trụ 1 gửi gì, ×20 làm timestamp MeterValues chạy ≈ 20 lần giờ thật chỉ ở trụ 2, hành trình phiên đủ bước, "Về giờ thật". In PASS/FAIL từng dòng, exit code ≠ 0 nếu có FAIL. Không nằm trong CI (~1,5 phút).
@@ -298,6 +320,7 @@ Dựng một CSMS ocpp-rpc tối thiểu trong chính script, chạy `server.mjs
 | `public/tru-sac.css`, `public/tru-sac.js` | Hình trụ sạc minh hoạ có hoạt ảnh (QA-02); phục vụ qua `GET /static/<tên>.css\|js` (chỉ tên file đơn trong `public/`, `..` và gạch chéo bị 404) |
 | `rfid-reader.mjs`, `public/rfid-reader.js` | Đầu đọc RFID USB (T146): kiểm khung 10 chữ số, che mã; ô nhập theo súng trên trang trụ |
 | `smoke.mjs` | Kiểm thử chuỗi bản tin |
+| `scenarios/` | Cây kịch bản T251: `tree.json` (điểm rẽ, ràng buộc), `generate.mjs` → `catalog.json` + tài liệu, `run.mjs` (offline / `--hmi`), `steps.mjs`, `fake-csms.mjs` |
 | `rfid-*.test.mjs` | Test đầu đọc: hành động, loopback OCPP + route HTTP (cả `/api/<cpId>/swipeReader` nhiều trụ), giao diện |
 | `docs/` | Ảnh chụp HMI và trang tổng/trang trụ |
 

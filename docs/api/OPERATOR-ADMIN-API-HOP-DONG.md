@@ -5,7 +5,7 @@
 CSV — T108) · **sửa 20/11/2026** (T108a: 4 route doanh thu đã chạy, `unsettled`, K2 / K3 / K6, §4)
 **Task:** T98 — hợp đồng API Operator/Admin, cần có trước T97 (Nghĩa nối dashboard) và T108 (màn hình doanh thu)
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2) — hợp đồng; route theo cột "Người làm" ở §3
-**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.26.0 — T236, 04/12/2026)
+**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.34.0 — 21/12/2026)
 **Mẫu theo:** [`DRIVER-API-HOP-DONG.md`](DRIVER-API-HOP-DONG.md) và [`driver-api.openapi.yaml`](driver-api.openapi.yaml)
 — cùng quy ước JSON, lỗi, id chuỗi, phân trang.
 **Trạng thái trên `main` 9c90f34:** đăng nhập và RolesGuard **đã chạy** (FE-01a #118,
@@ -1998,3 +1998,14 @@ sách: `source`, `site_id`, `connector_id`, `session`, `acknowledged_by`, `statu
 - Admin chuyển trạm bằng `PUT /api/admin/v1/sites/{id}/region` với `{region_id}`. Admin gán hoặc bỏ gán bằng `POST /api/admin/v1/regions/{id}/operators` với `{operator_user_id, action: 'assign' | 'unassign'}`. Một thay đổi thật ghi một sự kiện có người thực hiện. Gửi lại yêu cầu trả `changed: false`.
 - `GET /api/operator/v1/sites` liệt kê trạm cùng đơn vị thuộc các khu vực được giao, kèm `region_id`. Các API nghiệp vụ nhận `X-Site-Id` để chọn trạm đang thao tác. CSMS kiểm lại quyền từ DB mỗi request. Khi không chọn, API dùng trạm ưu tiên còn hợp lệ hoặc trạm có ID nhỏ nhất. API có đường dẫn `/sites/{id}/…` lấy trạm theo đường dẫn khi không có header.
 - Chọn trạm ngoài phạm vi trả `404 not_found`. Tài khoản chưa có khu vực đang hoạt động nhận `403 no_region_assigned` trên các route nghiệp vụ. `/me` vẫn cho tải hồ sơ và trả `region_ids`.
+
+## Dữ liệu bị cắt trên dashboard — `energy-series`, `settled` (API 0.34.0)
+
+- `GET /{operator|admin}/v1/sessions/{id}/energy-series`: điện năng (kWh) và công suất (kW) của **trọn
+  phiên** cho biểu đồ, tối đa 500 điểm cách đều mỗi đường, kèm tổng số mẫu thật. Trước đây biểu đồ dùng
+  `meter_values` trong chi tiết phiên (100 mẫu mới nhất, chung mọi measurand) nên phiên dài mất phần đầu.
+  Operator chỉ đọc phiên của trạm đang chọn (`X-Site-Id`, T245); ngoài phạm vi → 404, chưa được gán khu vực →
+  403 `no_region_assigned` (BR-P63). `meter_values` trong chi tiết giữ nguyên.
+- `GET /admin/v1/sessions?settled=true`: chỉ phiên đã trừ tiền, lọc trước khi phân trang (màn Giả lập giá).
+
+Không đổi route cũ, không có migration.

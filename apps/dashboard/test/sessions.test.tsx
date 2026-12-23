@@ -78,6 +78,25 @@ const CHARGE_POINTS: FakeResponse = {
   },
 };
 
+const CHARGE_POINT_1: FakeResponse = {
+  status: 200,
+  body: (CHARGE_POINTS.body as { items: unknown[] }).items[0],
+};
+
+const SERIES: FakeResponse = {
+  status: 200,
+  body: {
+    energy: [
+      { at: '2026-12-01T02:00:00.000Z', kwh: 0 },
+      { at: '2026-12-01T02:30:00.000Z', kwh: 10 },
+    ],
+    energy_total: 2,
+    power: [{ at: '2026-12-01T02:30:00.000Z', kw: 20 }],
+    power_total: 1,
+    replayed_total: 1,
+  },
+};
+
 const detail = (over: Partial<SessionDetailView> = {}): SessionDetailView => ({
   ...row(),
   cp_started_at: '2026-12-01T02:00:05.000Z',
@@ -203,6 +222,7 @@ describe('T223 danh sách phiên sạc', () => {
     const seen = fakeCsms({
       [OP_LIST]: page([row()]),
       'GET /api/operator/v1/charge-points': CHARGE_POINTS,
+      'GET /api/operator/v1/charge-points/1': CHARGE_POINT_1,
     });
     const { user } = renderApp('/operator/sessions', session(STAFF));
     expect(await screen.findByRole('row', { name: 'Phiên 41' })).toHaveTextContent('Q1-01');
@@ -220,7 +240,10 @@ describe('T223 danh sách phiên sạc', () => {
       screen.getByRole('combobox', { name: 'Hình thức thanh toán' }),
       'unattributed',
     );
-    await user.selectOptions(await screen.findByRole('combobox', { name: 'Trụ' }), '1');
+    // The charge points load when the list opens; the guns are those of the chosen one.
+    await user.click(screen.getByRole('combobox', { name: 'Trụ' }));
+    await user.click(await screen.findByRole('option', { name: /Q1-01/ }));
+    await screen.findByRole('option', { name: 'Súng A' });
     const gun = screen.getByRole('combobox', { name: 'Súng' });
     expect(
       within(gun)
@@ -303,17 +326,26 @@ describe('T223 danh sách phiên sạc', () => {
         Array.from({ length: 20 }, (_, i) => row({ id: String(100 + i) })),
         25,
       ),
-      'GET /api/admin/v1/sites': {
+      'GET /api/admin/v1/sites/5': {
         status: 200,
-        body: { items: [{ site_id: '5', site_name: 'Trạm Q1' }] },
+        body: { site_id: '5', site_code: 'HCM-Q1', site_name: 'Trạm Q1' },
       },
       'GET /api/admin/v1/network/charge-points': CHARGE_POINTS,
     });
     const { user } = renderApp('/admin/sessions?site_id=5', session(ADMIN));
     expect(await screen.findByRole('row', { name: 'Phiên 100' })).toBeInTheDocument();
     expect(lastQuery(seen, '/api/admin/v1/sessions')).toMatchObject({ site_id: '5', page: '1' });
-    expect(lastQuery(seen, '/api/admin/v1/network/charge-points')).toMatchObject({ site_id: '5' });
-    expect(await screen.findByRole('combobox', { name: 'Trạm' })).toHaveValue('5');
+    // The name of a station that came from the URL is read from its own route.
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Trạm' })).toHaveValue('HCM-Q1 · Trạm Q1'),
+    );
+    // "Trụ" searches inside the chosen station only.
+    await user.click(screen.getByRole('combobox', { name: 'Trụ' }));
+    await waitFor(() =>
+      expect(lastQuery(seen, '/api/admin/v1/network/charge-points')).toMatchObject({
+        site_id: '5',
+      }),
+    );
     await user.click(screen.getByRole('button', { name: 'Sau ›' }));
     await waitFor(() =>
       expect(lastQuery(seen, '/api/admin/v1/sessions')).toMatchObject({ site_id: '5', page: '2' }),
@@ -617,6 +649,7 @@ describe('T223 trang chi tiết phiên', () => {
     for (const k of ['pauses', 'reconciliation_records'] as const) delete operatorDetail[k];
     const seen = fakeCsms({
       'GET /api/operator/v1/sessions/41': { status: 200, body: operatorDetail },
+      'GET /api/operator/v1/sessions/41/energy-series': SERIES,
       'GET /api/operator/v1/sessions/41/status-history': { status: 200, body: HISTORY },
     });
     const { user } = renderApp('/operator/sessions/41', session(STAFF));
@@ -669,7 +702,7 @@ describe('T223 trang chi tiết phiên', () => {
     await user.click(screen.getByRole('tab', { name: 'Biểu đồ điện năng' }));
     const energy = screen.getByRole('tabpanel', { name: 'Biểu đồ điện năng' });
     expect(
-      within(energy).getByRole('region', { name: 'Điện năng đã sạc (kWh)' }),
+      await within(energy).findByRole('region', { name: 'Điện năng đã sạc (kWh)' }),
     ).toHaveTextContent('2 số đo · cuối cùng 10 kWh');
     expect(within(energy).getByRole('region', { name: 'Công suất (kW)' })).toBeInTheDocument();
     expect(within(energy).queryAllByRole('button')).toEqual([]);
@@ -698,13 +731,16 @@ describe('T223 trang chi tiết phiên', () => {
         status: 200,
         body: {
           ...detail(),
-          meter_values_total: 240,
           pauses_total: 1,
           reconciliation_records_total: 1,
           correctable_vnd: 80_000,
           correction_blocked_reason: null,
           corrections: [],
         },
+      },
+      'GET /api/admin/v1/sessions/41/energy-series': {
+        status: 200,
+        body: { ...(SERIES.body as object), energy_total: 5000 },
       },
       'GET /api/admin/v1/sessions/41/status-history': {
         status: 200,
@@ -725,11 +761,13 @@ describe('T223 trang chi tiết phiên', () => {
     await user.click(screen.getByRole('tab', { name: 'Biểu đồ điện năng' }));
     const energy = screen.getByRole('tabpanel', { name: 'Biểu đồ điện năng' });
     expect(
-      within(energy).getByRole('region', { name: 'Điện năng đã sạc (kWh)' }),
-    ).toHaveTextContent('2 số đo · cuối cùng 10 kWh');
+      await within(energy).findByRole('region', { name: 'Điện năng đã sạc (kWh)' }),
+    ).toHaveTextContent('5.000 số đo · cuối cùng 10 kWh');
     expect(within(energy).getByRole('region', { name: 'Công suất (kW)' })).toBeInTheDocument();
     expect(within(energy).getByText(/1 số đo được trụ gửi lại/)).toBeInTheDocument();
-    expect(within(energy).getByText('Đang hiện 3 số đo mới nhất trên tổng 240.')).toBeVisible();
+    expect(
+      within(energy).getByText('Phiên dài: mỗi biểu đồ vẽ tối đa 2 điểm cách đều.'),
+    ).toBeVisible();
 
     await user.click(screen.getByRole('tab', { name: 'Lịch sử trạng thái' }));
     expect(
@@ -760,6 +798,18 @@ describe('T223 trang chi tiết phiên', () => {
     expect(cost.getByRole('row', { name: 'Tổng' })).toHaveTextContent('50.000 ₫');
   });
 
+  it('energy tab: a session without samples says so', async () => {
+    fakeCsms({
+      'GET /api/operator/v1/sessions/41': { status: 200, body: detail() },
+      'GET /api/operator/v1/sessions/41/energy-series': {
+        status: 200,
+        body: { energy: [], energy_total: 0, power: [], power_total: 0, replayed_total: 0 },
+      },
+    });
+    renderApp('/operator/sessions/41?tab=energy', session(STAFF));
+    expect(await screen.findByText('Chưa có số đo điện năng của phiên này.')).toBeInTheDocument();
+  });
+
   it('works against a CSMS without the T221 / T222 fields (empty tabs, not errors)', async () => {
     const bare = detail();
     for (const k of [
@@ -776,9 +826,9 @@ describe('T223 trang chi tiết phiên', () => {
     fakeCsms({ 'GET /api/operator/v1/sessions/41': { status: 200, body: bare } });
     const { user } = renderApp('/operator/sessions/41?tab=cost', session(STAFF));
     expect(await screen.findByText(/Chưa có chi phí theo khung giờ/)).toBeInTheDocument();
-    // T241 field missing (older CSMS): the energy tab is an empty state, not an error.
+    // Route missing (older CSMS, 404): the energy tab is an empty state, not an error.
     await user.click(screen.getByRole('tab', { name: 'Biểu đồ điện năng' }));
-    expect(screen.getByText('Chưa có số đo điện năng của phiên này.')).toBeInTheDocument();
+    expect(await screen.findByText(/Máy chủ chưa hỗ trợ biểu đồ điện năng/)).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Lịch sử trạng thái' }));
     expect(
       await screen.findByText('Máy chủ chưa trả lịch sử trạng thái của phiên này.'),

@@ -5,11 +5,12 @@
  */
 import { gunLabel } from '../chargePoints/connectorPolicy';
 import { AreaChart, LineChart } from '@mantine/charts';
-import { Anchor, Stack, Table, Text } from '@mantine/core';
+import { Anchor, Loader, Stack, Table, Text } from '@mantine/core';
 import { Link } from 'react-router';
-import type { SessionDetailView, SessionMeterValue } from '@powerme/shared';
+import type { SessionDetailView } from '@powerme/shared';
 import {
   errorMessage,
+  useSessionEnergySeriesQuery,
   useSessionStatusHistoryQuery,
   type ApiError,
   type SessionScope,
@@ -29,6 +30,7 @@ import {
   PAYMENT,
   RECORD,
   SESSION_EVENT,
+  SESSION_POLL_MS,
   SESSION_STATUS,
   STOP_REASON,
   vnd,
@@ -258,8 +260,6 @@ export function PaymentTab({ s, scope }: { s: S; scope: SessionScope }) {
   );
 }
 
-const ENERGY = 'Energy.Active.Import.Register';
-const POWER = 'Power.Active.Import';
 const clock = (iso: string) =>
   new Date(iso).toLocaleTimeString('vi-VN', {
     hour: '2-digit',
@@ -267,46 +267,51 @@ const clock = (iso: string) =>
     timeZone: 'Asia/Ho_Chi_Minh',
   });
 
-/** Meter values → points of the energy delivered (kWh) and power (kW) charts, oldest first. */
-export function energySeries(values: SessionMeterValue[], startWh?: number) {
-  const whole = values
-    .filter((v) => !v.phase)
-    .sort((a, b) => Date.parse(a.cp_timestamp) - Date.parse(b.cp_timestamp));
-  const energy = whole.filter((v) => (v.measurand || ENERGY) === ENERGY);
-  const base =
-    startWh ??
-    (energy[0] ? (energy[0].unit === 'kWh' ? energy[0].value * 1000 : energy[0].value) : 0);
-  return {
-    energy: energy.map((v) => ({
-      time: clock(v.cp_timestamp),
-      kwh: Math.max(0, ((v.unit === 'kWh' ? v.value * 1000 : v.value) - base) / 1000),
-    })),
-    power: whole
-      .filter((v) => v.measurand === POWER)
-      .map((v) => ({
-        time: clock(v.cp_timestamp),
-        kw: v.unit === 'kW' ? v.value : v.value / 1000,
-      })),
-    replayed: whole.filter((v) => v.replayed).length,
-  };
-}
-
 const num = (n: number) => n.toLocaleString('vi-VN', { maximumFractionDigits: 2 });
 
-export function EnergyTab({ s }: { s: S }) {
-  const { energy, power, replayed } = energySeries(s.meter_values ?? [], s.meter_start_wh);
-  if (energy.length === 0 && power.length === 0)
+const RUNNING = ['active', 'paused', 'orphaned'];
+
+/** Energy and power of the whole session, computed by the CSMS; reloads while it is running. */
+export function EnergyTab({ s, scope }: { s: S; scope: SessionScope }) {
+  const { data, error, isLoading } = useSessionEnergySeriesQuery(
+    { scope, id: s.id },
+    RUNNING.includes(s.status)
+      ? { pollingInterval: SESSION_POLL_MS, skipPollingIfUnfocused: true }
+      : {},
+  );
+  if (isLoading) return <Loader size="sm" aria-label="Đang tải…" />;
+  // 404: a CSMS without this route yet (the page itself already loaded the session). Not the same as
+  // a session without samples.
+  if (error && !data)
+    return (error as ApiError).status === 404 ? (
+      <EmptyState>
+        Máy chủ chưa hỗ trợ biểu đồ điện năng. Hãy cập nhật và khởi động lại CSMS.
+      </EmptyState>
+    ) : (
+      <Notice tone="error">{errorMessage(error)}</Notice>
+    );
+  const energy = (data?.energy ?? []).map((p) => ({ time: clock(p.at), kwh: p.kwh }));
+  const power = (data?.power ?? []).map((p) => ({ time: clock(p.at), kw: p.kw }));
+  if (!data || (energy.length === 0 && power.length === 0))
     return <EmptyState>Chưa có số đo điện năng của phiên này.</EmptyState>;
+  const thinned = data.energy_total > energy.length || data.power_total > power.length;
   return (
     <Stack gap="md">
-      <PartialNote shown={s.meter_values?.length} total={s.meter_values_total} what="số đo" />
-      {replayed > 0 && (
-        <Notice tone="warn">{replayed} số đo được trụ gửi lại sau khi nối lại (gửi bù).</Notice>
+      {thinned && (
+        <Text size="sm" c="dimmed">
+          Phiên dài: mỗi biểu đồ vẽ tối đa {Math.max(energy.length, power.length)} điểm cách đều.
+        </Text>
+      )}
+      {data.replayed_total > 0 && (
+        <Notice tone="warn">
+          {data.replayed_total} số đo được trụ gửi lại sau khi nối lại (gửi bù).
+        </Notice>
       )}
       {energy.length > 0 && (
         <Section label="Điện năng đã sạc (kWh)">
           <Text size="sm" c="dimmed">
-            {energy.length} số đo · cuối cùng {num(energy.at(-1)!.kwh)} kWh
+            {data.energy_total.toLocaleString('vi-VN')} số đo · cuối cùng {num(energy.at(-1)!.kwh)}{' '}
+            kWh
           </Text>
           <AreaChart
             h={260}
