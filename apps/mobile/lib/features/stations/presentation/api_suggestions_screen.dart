@@ -244,6 +244,7 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                     key: const Key('suggestion-soc'),
                     focusNode: _editFocus,
                     controller: _soc,
+                    inputFormatters: [_batteryInputFormatter(100)],
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
@@ -269,17 +270,7 @@ class _SuggestionsState extends ConsumerState<_Suggestions> {
                     TextField(
                       key: const Key('suggestion-target'),
                       controller: _target,
-                      inputFormatters: [
-                        TextInputFormatter.withFunction((oldValue, newValue) {
-                          final value = double.tryParse(
-                            newValue.text.trim().replaceAll(',', '.'),
-                          );
-                          return value != null &&
-                                  (!value.isFinite || value > 80)
-                              ? oldValue
-                              : newValue;
-                        }),
-                      ],
+                      inputFormatters: [_batteryInputFormatter(80)],
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
@@ -817,3 +808,15 @@ String _nearestUnavailable(NearestUnavailable? reason, AppCopy copy) =>
         'Could not confirm the nearest stations by road. Please retry.',
       ),
     };
+
+TextInputFormatter _batteryInputFormatter(double maximum) =>
+    TextInputFormatter.withFunction((oldValue, newValue) {
+      final text = newValue.text;
+      if (!RegExp(r'^[0-9]*([.,][0-9]*)?$').hasMatch(text)) return oldValue;
+      // Keep empty edits and a decimal separator usable while typing.
+      if (text.isEmpty || text == '.' || text == ',') return newValue;
+      final value = double.tryParse(text.replaceAll(',', '.'));
+      return value != null && value.isFinite && value >= 0 && value <= maximum
+          ? newValue
+          : oldValue;
+    });
