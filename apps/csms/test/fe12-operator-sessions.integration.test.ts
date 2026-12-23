@@ -416,6 +416,20 @@ describeDb('FE-12 operator session queues (screen 23; UC-OPS-05, F-12, STM-1 #17
     for (const query of ['unknown=1', 'page=0', 'page=1&page=2'])
       expect((await get(path + '?' + query, tokens['a'])).status).toBe(400);
     expect((await post(path, tokens['a'], {})).status).toBe(405);
+    // Energy chart: the whole session, oldest first, relative to the start meter; same scope.
+    const series = `/sessions/${ids['Areview']}/energy-series`;
+    const chart = await get(series, tokens['a']);
+    expect(chart.status).toBe(200);
+    expect(chart.body).toMatchObject({ energy_total: 3, power_total: 1, replayed_total: 0 });
+    expect(chart.body.power[0].kw).toBe(7.2);
+    const times = chart.body.energy.map((p: { at: string }) => Date.parse(p.at));
+    expect(times).toEqual([...times].sort((x, y) => x - y));
+    expect((await get(series, tokens['b'])).status).toBe(404);
+    expect((await get('/sessions/999999/energy-series', tokens['a'])).status).toBe(404);
+    expect((await get('/sessions/abc/energy-series', tokens['a'])).status).toBe(400);
+    expect((await get(series + '?page=1', tokens['a'])).status).toBe(400);
+    expect((await get(series)).status).toBe(401);
+    expect((await post(series, tokens['a'], {})).status).toBe(405);
     // Pauses and reconciliation records are not opened to the Operator.
     for (const collection of ['pauses', 'reconciliation-records'])
       expect((await get(`/sessions/${ids['Areview']}/${collection}`, tokens['a'])).status).toBe(

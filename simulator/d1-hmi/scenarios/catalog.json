@@ -1,0 +1,4379 @@
+{
+  "note": "Sinh tự động bởi simulator/d1-hmi/scenarios/generate.mjs từ tree.json. Không sửa tay.",
+  "seed": 251,
+  "candidates": 50,
+  "tries": [{ "candidates": 50, "cases": 58 }],
+  "stats": {
+    "cases": 58,
+    "bySeed": { "money": 11, "hot": 2, "pairwise": 45 },
+    "moneyRisk": 42,
+    "pairsCovered": 501,
+    "pairsTotal": 501,
+    "combinations": 33600,
+    "excluded": [
+      {
+        "id": "vehicle-gun",
+        "count": 840,
+        "reason": "xe không cắm được súng của trụ (compatible() trong power-model.mjs; vd. vf3 không có type2)"
+      },
+      {
+        "id": "gun2-needs-two-guns",
+        "count": 980,
+        "reason": "trụ AC 22 kW chỉ có một súng, không cắm được súng 2"
+      },
+      {
+        "id": "offline-no-remote",
+        "count": 1560,
+        "reason": "CSMS không gửi được RemoteStopTransaction tới trụ đang offline"
+      },
+      {
+        "id": "reconnect-before-full",
+        "count": 176,
+        "reason": "mất mạng rồi nối lại + đầy → Stop cần phiên đủ dài (≥ 35 phút mô phỏng) để trụ nối lại trước khi đầy"
+      }
+    ],
+    "hotStation": { "cases": 10, "reach55": 2 }
+  },
+  "factors": [
+    {
+      "id": "charger",
+      "label": "Loại trụ",
+      "levels": [
+        { "id": "d1-60", "label": "RHDC60K-D1" },
+        { "id": "yj-120", "label": "RHDC120K-YJ-EU (súng 200 A)" },
+        { "id": "d1-120", "label": "RHDC120K-D1 (súng 250 A)" },
+        { "id": "d1-160", "label": "RHDC160K-D1" },
+        { "id": "ac-22", "label": "AC 22 kW (ac22:22)" }
+      ]
+    },
+    {
+      "id": "vehicle",
+      "label": "Xe",
+      "levels": [
+        { "id": "vf3", "label": "VinFast VF 3" },
+        { "id": "vf5", "label": "VinFast VF 5 Plus" },
+        { "id": "vf8", "label": "VinFast VF 8 Plus" },
+        { "id": "atto3", "label": "BYD Atto 3" },
+        { "id": "ioniq5", "label": "Hyundai Ioniq 5" },
+        { "id": "vf6", "label": "VinFast VF 6 Plus" },
+        { "id": "ex2", "label": "Geely EX2" },
+        { "id": "m6", "label": "BYD M6" }
+      ]
+    },
+    {
+      "id": "battery",
+      "label": "Tình trạng pin",
+      "levels": [
+        { "id": "new", "label": "mới 25 °C" },
+        { "id": "soh85", "label": "SoH 85" },
+        { "id": "soh70", "label": "SoH 70" },
+        { "id": "cold", "label": "lạnh 5 °C" },
+        { "id": "hot", "label": "nóng 47 °C" }
+      ]
+    },
+    {
+      "id": "soc",
+      "label": "SoC đầu → mục tiêu",
+      "levels": [
+        { "id": "10-80", "label": "10→80" },
+        { "id": "20-100", "label": "20→100" },
+        { "id": "50-80", "label": "50→80" },
+        { "id": "80-100", "label": "80→100" }
+      ]
+    },
+    {
+      "id": "event",
+      "label": "Sự kiện trong phiên",
+      "levels": [
+        { "id": "none", "label": "không có" },
+        { "id": "gun2", "label": "súng 2 cắm giữa phiên" },
+        { "id": "profile", "label": "CSMS gửi profile giới hạn" },
+        { "id": "hot-station", "label": "trụ nóng (môi trường 45 °C)" },
+        { "id": "drop-reconnect", "label": "mất mạng 60 s rồi nối lại", "moneyRisk": true },
+        { "id": "drop-through-end", "label": "mất mạng qua lúc kết thúc", "moneyRisk": true }
+      ]
+    },
+    {
+      "id": "ending",
+      "label": "Kết thúc",
+      "levels": [
+        { "id": "full-stop", "label": "đầy → Stop" },
+        {
+          "id": "suspend-idle",
+          "label": "đạt mục tiêu → SuspendedEV, rút súng sau 75 phút",
+          "moneyRisk": true
+        },
+        { "id": "local", "label": "tài xế dừng trên trụ" },
+        { "id": "remote", "label": "dừng từ app" },
+        { "id": "unplug", "label": "rút súng giữa phiên", "moneyRisk": true },
+        { "id": "fault", "label": "lỗi súng giữa phiên", "moneyRisk": true },
+        { "id": "budget", "label": "CSMS dừng vì hết ngân sách/ví", "moneyRisk": true }
+      ]
+    }
+  ],
+  "quick": ["KB-02", "KB-07", "KB-08", "KB-13", "KB-30", "KB-41", "KB-50"],
+  "cases": [
+    {
+      "id": "KB-01",
+      "seededBy": "money",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "ac-22",
+        "vehicle": "vf5",
+        "battery": "soh70",
+        "soc": "10-80",
+        "event": "drop-reconnect",
+        "ending": "suspend-idle"
+      },
+      "charger": {
+        "model": "AC-22",
+        "series": "D1",
+        "spec": "ac22:22",
+        "kind": "ac",
+        "ratedKw": 22,
+        "guns": 1
+      },
+      "idTag": "DEMO-CARD-0001",
+      "drop": { "seconds": 60, "simMinAtX20": [20, 30], "throughEnd": false },
+      "predicted": { "minutes": 165.9, "offeredStartKw": 22, "kwStart": 6.6 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf5",
+            "soc": 10,
+            "sohPct": 70,
+            "batteryTempC": 25,
+            "targetSoc": 80,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "simMin": 54.5 },
+          "action": "drop",
+          "args": { "seconds": 60 },
+          "timeoutSimMin": 169
+        },
+        {
+          "at": { "status": "SuspendedEV", "simMin": 75, "net": "online" },
+          "action": "unplug",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 612
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "EVDisconnected",
+          "statusChain": ["Preparing", "Charging", "SuspendedEV", "Finishing", "Available"],
+          "limitedByStart": "vehicle",
+          "kwh": 18.243,
+          "replay": { "meterLoss": "floor(n × 0.25)", "stopWhileOffline": false }
+        },
+        "csms": [
+          "Phiên: active → orphaned khi socket đóng (#13, apps/csms/src/sessions/sessions.service.ts:751) → active khi có bản tin live (#18) → closed → reconciled/review — apps/csms/src/sessions/session-state-machine.ts:88-95",
+          "reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326",
+          "MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng; mất kết nối thì ngừng đếm — chưa áp dụng — chờ T253"
+        ]
+      },
+      "tc": ["TC-F20-03", "TC-F20-04", "TC-F20-05"]
+    },
+    {
+      "id": "KB-02",
+      "seededBy": "money",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-120",
+        "vehicle": "vf6",
+        "battery": "soh85",
+        "soc": "50-80",
+        "event": "drop-reconnect",
+        "ending": "unplug"
+      },
+      "charger": {
+        "model": "RHDC120K-D1",
+        "series": "D1",
+        "spec": "dc120:120/120",
+        "kind": "dc",
+        "ratedKw": 120,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "drop": { "seconds": 60, "simMinAtX20": [20, 30], "throughEnd": false },
+      "predicted": { "minutes": 12.3, "offeredStartKw": 100, "kwStart": 63.9 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf6",
+            "soc": 50,
+            "sohPct": 85,
+            "batteryTempC": 25,
+            "targetSoc": 80,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        { "at": { "soc": 60 }, "action": "drop", "args": { "seconds": 60 }, "timeoutSimMin": 71 },
+        {
+          "at": { "soc": 70, "net": "online" },
+          "action": "unplug",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 155
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "EVDisconnected",
+          "statusChain": ["Preparing", "Charging", "Finishing", "Available"],
+          "limitedByStart": "vehicle",
+          "replay": { "meterLoss": "floor(n × 0.25)", "stopWhileOffline": false }
+        },
+        "csms": [
+          "Phiên: active → orphaned khi socket đóng (#13, apps/csms/src/sessions/sessions.service.ts:751) → active khi có bản tin live (#18) → closed → reconciled/review — apps/csms/src/sessions/session-state-machine.ts:88-95",
+          "reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326",
+          "MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-03",
+      "seededBy": "money",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-60",
+        "vehicle": "vf8",
+        "battery": "cold",
+        "soc": "80-100",
+        "event": "drop-reconnect",
+        "ending": "fault"
+      },
+      "charger": {
+        "model": "RHDC60K-D1",
+        "series": "D1",
+        "spec": "dc60:60/60",
+        "kind": "dc",
+        "ratedKw": 60,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "drop": { "seconds": 60, "simMinAtX20": [20, 30], "throughEnd": false },
+      "predicted": { "minutes": 35.3, "offeredStartKw": 60, "kwStart": 31 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf8",
+            "soc": 80,
+            "sohPct": 100,
+            "batteryTempC": 5,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        { "at": { "soc": 87 }, "action": "drop", "args": { "seconds": 60 }, "timeoutSimMin": 89 },
+        {
+          "at": { "soc": 93, "net": "online" },
+          "action": "fault",
+          "args": { "connector": 1, "errorCode": "GroundFailure" },
+          "timeoutSimMin": 201
+        }
+      ],
+      "cleanup": [
+        { "action": "clearfault", "args": { "connector": 1 } },
+        { "action": "unplug", "args": { "connector": 1 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "Other",
+          "statusChain": ["Preparing", "Charging", "Finishing", "Faulted"],
+          "limitedByStart": "vehicle",
+          "replay": { "meterLoss": "floor(n × 0.25)", "stopWhileOffline": false }
+        },
+        "csms": [
+          "Phiên: active → orphaned khi socket đóng (#13, apps/csms/src/sessions/sessions.service.ts:751) → active khi có bản tin live (#18) → closed → reconciled/review — apps/csms/src/sessions/session-state-machine.ts:88-95",
+          "reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326",
+          "MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253",
+          "power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-04",
+      "seededBy": "money",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "yj-120",
+        "vehicle": "ioniq5",
+        "battery": "new",
+        "soc": "20-100",
+        "event": "drop-reconnect",
+        "ending": "budget"
+      },
+      "charger": {
+        "model": "RHDC120K-YJ-EU",
+        "series": "YJ-EU",
+        "spec": "dc120:120/120",
+        "kind": "dc",
+        "ratedKw": 120,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "drop": { "seconds": 60, "simMinAtX20": [20, 30], "throughEnd": false },
+      "predicted": { "minutes": 19.3, "offeredStartKw": 120, "kwStart": 120 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "ioniq5",
+            "soc": 20,
+            "sohPct": 100,
+            "batteryTempC": 25,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        { "at": { "soc": 47 }, "action": "drop", "args": { "seconds": 60 }, "timeoutSimMin": 80 },
+        {
+          "at": { "soc": 73, "net": "online" },
+          "action": "csms.budgetStop",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 169
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "Remote",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "charger",
+          "replay": { "meterLoss": "floor(n × 0.25)", "stopWhileOffline": false }
+        },
+        "csms": [
+          "Phiên: active → orphaned khi socket đóng (#13, apps/csms/src/sessions/sessions.service.ts:751) → active khi có bản tin live (#18) → closed → reconciled/review — apps/csms/src/sessions/session-state-machine.ts:88-95",
+          "reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326",
+          "MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Hết ngân sách/ví (ADR-0020): rfid_stop_jobs reason credit_cutoff — apps/csms/src/sessions/rfid-credit-protection.ts:135, apps/csms/src/sessions/rfid-credit-protection.ts:182-184 (hoặc insufficient_credit lúc bắt đầu — apps/csms/src/sessions/sessions.service.ts:339-342); CSMS gửi RemoteStopTransaction, trụ trả Stop reason Remote"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-05",
+      "seededBy": "money",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-120",
+        "vehicle": "vf3",
+        "battery": "new",
+        "soc": "80-100",
+        "event": "drop-through-end",
+        "ending": "suspend-idle"
+      },
+      "charger": {
+        "model": "RHDC120K-D1",
+        "series": "D1",
+        "spec": "dc120:120/120",
+        "kind": "dc",
+        "ratedKw": 120,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "drop": { "seconds": 180, "simMinAtX20": [60, 70], "throughEnd": true },
+      "predicted": { "minutes": 44.1, "offeredStartKw": 92.7, "kwStart": 11 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf3",
+            "soc": 80,
+            "sohPct": 100,
+            "batteryTempC": 25,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "status": "SuspendedEV", "simMin": 20 },
+          "action": "drop",
+          "args": { "seconds": 180 },
+          "timeoutSimMin": 189
+        },
+        {
+          "at": { "status": "SuspendedEV", "simMin": 75, "net": "offline" },
+          "action": "unplug",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 369
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "EVDisconnected",
+          "statusChain": ["Preparing", "Charging", "SuspendedEV", "Finishing", "Available"],
+          "limitedByStart": "vehicle",
+          "kwh": 3.728,
+          "replay": { "meterLoss": "floor(n × 0.25)", "stopWhileOffline": true }
+        },
+        "csms": [
+          "Phiên: active/paused → orphaned (#13/#14, apps/csms/src/sessions/sessions.service.ts:751); StopTransaction tới sau khi nối lại là bản phát lại → reconciled (#16) hoặc review (#16a) — apps/csms/src/sessions/session-state-machine.ts:88-93",
+          "reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326",
+          "MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng; mất kết nối thì ngừng đếm — chưa áp dụng — chờ T253",
+          "power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
+        ]
+      },
+      "tc": ["TC-F20-03", "TC-F20-04", "TC-F20-05"]
+    },
+    {
+      "id": "KB-06",
+      "seededBy": "money",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-60",
+        "vehicle": "vf5",
+        "battery": "hot",
+        "soc": "20-100",
+        "event": "drop-through-end",
+        "ending": "unplug"
+      },
+      "charger": {
+        "model": "RHDC60K-D1",
+        "series": "D1",
+        "spec": "dc60:60/60",
+        "kind": "dc",
+        "ratedKw": 60,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "drop": { "seconds": 60, "simMinAtX20": [20, 30], "throughEnd": true },
+      "predicted": { "minutes": 44, "offeredStartKw": 60, "kwStart": 34 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf5",
+            "soc": 20,
+            "sohPct": 100,
+            "batteryTempC": 47,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        { "at": { "soc": 73 }, "action": "drop", "args": { "seconds": 60 }, "timeoutSimMin": 148 },
+        {
+          "at": { "net": "offline" },
+          "action": "unplug",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 218
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "EVDisconnected",
+          "statusChain": ["Preparing", "Charging", "Finishing", "Available"],
+          "limitedByStart": "vehicle",
+          "replay": { "meterLoss": "floor(n × 0.25)", "stopWhileOffline": true }
+        },
+        "csms": [
+          "Phiên: active/paused → orphaned (#13/#14, apps/csms/src/sessions/sessions.service.ts:751); StopTransaction tới sau khi nối lại là bản phát lại → reconciled (#16) hoặc review (#16a) — apps/csms/src/sessions/session-state-machine.ts:88-93",
+          "reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326",
+          "MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-07",
+      "seededBy": "money",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-160",
+        "vehicle": "ioniq5",
+        "battery": "soh70",
+        "soc": "50-80",
+        "event": "drop-through-end",
+        "ending": "fault"
+      },
+      "charger": {
+        "model": "RHDC160K-D1",
+        "series": "D1",
+        "spec": "dc160:160/160",
+        "kind": "dc",
+        "ratedKw": 160,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "drop": { "seconds": 60, "simMinAtX20": [20, 30], "throughEnd": true },
+      "predicted": { "minutes": 6, "offeredStartKw": 160, "kwStart": 108.6 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "ioniq5",
+            "soc": 50,
+            "sohPct": 70,
+            "batteryTempC": 25,
+            "targetSoc": 80,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        { "at": { "soc": 70 }, "action": "drop", "args": { "seconds": 60 }, "timeoutSimMin": 72 },
+        {
+          "at": { "net": "offline" },
+          "action": "fault",
+          "args": { "connector": 1, "errorCode": "GroundFailure" },
+          "timeoutSimMin": 142
+        }
+      ],
+      "cleanup": [
+        { "action": "clearfault", "args": { "connector": 1 } },
+        { "action": "unplug", "args": { "connector": 1 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "Other",
+          "statusChain": ["Preparing", "Charging", "Finishing", "Faulted"],
+          "limitedByStart": "vehicle",
+          "replay": { "meterLoss": "floor(n × 0.25)", "stopWhileOffline": true }
+        },
+        "csms": [
+          "Phiên: active/paused → orphaned (#13/#14, apps/csms/src/sessions/sessions.service.ts:751); StopTransaction tới sau khi nối lại là bản phát lại → reconciled (#16) hoặc review (#16a) — apps/csms/src/sessions/session-state-machine.ts:88-93",
+          "reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326",
+          "MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-08",
+      "seededBy": "money",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "yj-120",
+        "vehicle": "atto3",
+        "battery": "cold",
+        "soc": "50-80",
+        "event": "none",
+        "ending": "suspend-idle"
+      },
+      "charger": {
+        "model": "RHDC120K-YJ-EU",
+        "series": "YJ-EU",
+        "spec": "dc120:120/120",
+        "kind": "dc",
+        "ratedKw": 120,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 32.9, "offeredStartKw": 80.6, "kwStart": 41.2 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "atto3",
+            "soc": 50,
+            "sohPct": 100,
+            "batteryTempC": 5,
+            "targetSoc": 80,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "status": "SuspendedEV", "simMin": 75 },
+          "action": "unplug",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 346
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "EVDisconnected",
+          "statusChain": ["Preparing", "Charging", "SuspendedEV", "Finishing", "Available"],
+          "limitedByStart": "vehicle",
+          "kwh": 18.144
+        },
+        "csms": [
+          "Phiên: active (qua paused #5 khi SuspendedEV) → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng — chưa áp dụng — chờ T253"
+        ]
+      },
+      "tc": ["TC-F20-03", "TC-F20-04", "TC-F20-05"]
+    },
+    {
+      "id": "KB-09",
+      "seededBy": "money",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-160",
+        "vehicle": "ex2",
+        "battery": "new",
+        "soc": "10-80",
+        "event": "none",
+        "ending": "unplug"
+      },
+      "charger": {
+        "model": "RHDC160K-D1",
+        "series": "D1",
+        "spec": "dc160:160/160",
+        "kind": "dc",
+        "ratedKw": 160,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 17.3, "offeredStartKw": 91.4, "kwStart": 49 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "ex2",
+            "soc": 10,
+            "sohPct": 100,
+            "batteryTempC": 25,
+            "targetSoc": 80,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        { "at": { "soc": 57 }, "action": "unplug", "args": { "connector": 1 }, "timeoutSimMin": 95 }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "EVDisconnected",
+          "statusChain": ["Preparing", "Charging", "Finishing", "Available"],
+          "limitedByStart": "vehicle"
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-10",
+      "seededBy": "money",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "ac-22",
+        "vehicle": "m6",
+        "battery": "soh85",
+        "soc": "20-100",
+        "event": "none",
+        "ending": "fault"
+      },
+      "charger": {
+        "model": "AC-22",
+        "series": "D1",
+        "spec": "ac22:22",
+        "kind": "ac",
+        "ratedKw": 22,
+        "guns": 1
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 214, "offeredStartKw": 22, "kwStart": 7 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "m6",
+            "soc": 20,
+            "sohPct": 85,
+            "batteryTempC": 25,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "simMin": 214 },
+          "action": "fault",
+          "args": { "connector": 1, "errorCode": "GroundFailure" },
+          "timeoutSimMin": 488
+        }
+      ],
+      "cleanup": [
+        { "action": "clearfault", "args": { "connector": 1 } },
+        { "action": "unplug", "args": { "connector": 1 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "Other",
+          "statusChain": ["Preparing", "Charging", "Finishing", "Faulted"],
+          "limitedByStart": "vehicle"
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-11",
+      "seededBy": "money",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-120",
+        "vehicle": "vf8",
+        "battery": "hot",
+        "soc": "10-80",
+        "event": "none",
+        "ending": "budget"
+      },
+      "charger": {
+        "model": "RHDC120K-D1",
+        "series": "D1",
+        "spec": "dc120:120/120",
+        "kind": "dc",
+        "ratedKw": 120,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 38.3, "offeredStartKw": 95.9, "kwStart": 50.3 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf8",
+            "soc": 10,
+            "sohPct": 100,
+            "batteryTempC": 47,
+            "targetSoc": 80,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 57 },
+          "action": "csms.budgetStop",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 137
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "Remote",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle"
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Hết ngân sách/ví (ADR-0020): rfid_stop_jobs reason credit_cutoff — apps/csms/src/sessions/rfid-credit-protection.ts:135, apps/csms/src/sessions/rfid-credit-protection.ts:182-184 (hoặc insufficient_credit lúc bắt đầu — apps/csms/src/sessions/sessions.service.ts:339-342); CSMS gửi RemoteStopTransaction, trụ trả Stop reason Remote"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-12",
+      "seededBy": "hot",
+      "moneyRisk": false,
+      "levels": {
+        "charger": "d1-120",
+        "vehicle": "ioniq5",
+        "battery": "cold",
+        "soc": "20-100",
+        "event": "hot-station",
+        "ending": "remote"
+      },
+      "charger": {
+        "model": "RHDC120K-D1",
+        "series": "D1",
+        "spec": "dc120:120/120",
+        "kind": "dc",
+        "ratedKw": 120,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 22.3, "offeredStartKw": 120, "kwStart": 112.9 },
+      "steps": [
+        { "at": "start", "action": "ambient", "args": { "value": 45 }, "timeoutSimMin": 60 },
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "ioniq5",
+            "soc": 20,
+            "sohPct": 100,
+            "batteryTempC": 5,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 73 },
+          "action": "csms.remoteStop",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 105
+        }
+      ],
+      "cleanup": [
+        { "action": "unplug", "args": { "connector": 1 } },
+        { "action": "ambient", "args": { "value": 30 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "Remote",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "temperatureRises": true,
+          "predictedMaxTempC": 58,
+          "powerDrops": true
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Dừng từ app: CSMS ghi remote_commands RemoteStopTransaction — apps/csms/src/sessions/driver-charging.service.ts:790; trụ trả Stop reason Remote",
+          "power_limit_reason dự kiến: station_limiting_power (apps/csms/src/console/telemetry.ts:95)"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-13",
+      "seededBy": "hot",
+      "moneyRisk": false,
+      "levels": {
+        "charger": "d1-60",
+        "vehicle": "vf8",
+        "battery": "new",
+        "soc": "50-80",
+        "event": "hot-station",
+        "ending": "local"
+      },
+      "charger": {
+        "model": "RHDC60K-D1",
+        "series": "D1",
+        "spec": "dc60:60/60",
+        "kind": "dc",
+        "ratedKw": 60,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 17.7, "offeredStartKw": 60, "kwStart": 60 },
+      "steps": [
+        { "at": "start", "action": "ambient", "args": { "value": 45 }, "timeoutSimMin": 60 },
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf8",
+            "soc": 50,
+            "sohPct": 100,
+            "batteryTempC": 25,
+            "targetSoc": 80,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        { "at": { "soc": 70 }, "action": "stop", "args": { "connector": 1 }, "timeoutSimMin": 96 }
+      ],
+      "cleanup": [
+        { "action": "unplug", "args": { "connector": 1 } },
+        { "action": "ambient", "args": { "value": 30 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "Local",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "charger",
+          "temperatureRises": true,
+          "predictedMaxTempC": 58.4,
+          "powerDrops": true
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "power_limit_reason dự kiến: station_limiting_power (apps/csms/src/console/telemetry.ts:95)"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-14",
+      "seededBy": "pairwise",
+      "moneyRisk": false,
+      "levels": {
+        "charger": "yj-120",
+        "vehicle": "m6",
+        "battery": "soh70",
+        "soc": "80-100",
+        "event": "hot-station",
+        "ending": "full-stop"
+      },
+      "charger": {
+        "model": "RHDC120K-YJ-EU",
+        "series": "YJ-EU",
+        "spec": "dc120:120/120",
+        "kind": "dc",
+        "ratedKw": 120,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 129.7, "offeredStartKw": 82.9, "kwStart": 10.1 },
+      "steps": [
+        { "at": "start", "action": "ambient", "args": { "value": 45 }, "timeoutSimMin": 60 },
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "m6",
+            "soc": 80,
+            "sohPct": 70,
+            "batteryTempC": 25,
+            "targetSoc": 100,
+            "onFull": "stop"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        }
+      ],
+      "cleanup": [
+        { "action": "unplug", "args": { "connector": 1 } },
+        { "action": "ambient", "args": { "value": 30 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "Other",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "kwh": 7.756,
+          "temperatureRises": true,
+          "predictedMaxTempC": 45.5,
+          "powerDrops": false
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-15",
+      "seededBy": "pairwise",
+      "moneyRisk": false,
+      "levels": {
+        "charger": "d1-160",
+        "vehicle": "vf5",
+        "battery": "soh85",
+        "soc": "80-100",
+        "event": "profile",
+        "ending": "local"
+      },
+      "charger": {
+        "model": "RHDC160K-D1",
+        "series": "D1",
+        "spec": "dc160:160/160",
+        "kind": "dc",
+        "ratedKw": 160,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 41, "offeredStartKw": 90.7, "kwStart": 13.2 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf5",
+            "soc": 80,
+            "sohPct": 85,
+            "batteryTempC": 25,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 81 },
+          "action": "csms.setChargingProfile",
+          "args": { "connector": 1, "limitW": 7000 },
+          "timeoutSimMin": 63
+        },
+        { "at": { "soc": 93 }, "action": "stop", "args": { "connector": 1 }, "timeoutSimMin": 142 }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "Local",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "offeredMaxW": 7000
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-16",
+      "seededBy": "pairwise",
+      "moneyRisk": false,
+      "levels": {
+        "charger": "ac-22",
+        "vehicle": "ex2",
+        "battery": "hot",
+        "soc": "50-80",
+        "event": "profile",
+        "ending": "remote"
+      },
+      "charger": {
+        "model": "AC-22",
+        "series": "D1",
+        "spec": "ac22:22",
+        "kind": "ac",
+        "ratedKw": 22,
+        "guns": 1
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 143.8, "offeredStartKw": 22, "kwStart": 6.6 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "ex2",
+            "soc": 50,
+            "sohPct": 100,
+            "batteryTempC": 47,
+            "targetSoc": 80,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "simMin": 3.5 },
+          "action": "csms.setChargingProfile",
+          "args": { "connector": 1, "limitW": 3000 },
+          "timeoutSimMin": 67
+        },
+        {
+          "at": { "simMin": 143.8 },
+          "action": "csms.remoteStop",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 348
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "Remote",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "offeredMaxW": 3000
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Dừng từ app: CSMS ghi remote_commands RemoteStopTransaction — apps/csms/src/sessions/driver-charging.service.ts:790; trụ trả Stop reason Remote"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-17",
+      "seededBy": "pairwise",
+      "moneyRisk": false,
+      "levels": {
+        "charger": "d1-60",
+        "vehicle": "ioniq5",
+        "battery": "soh85",
+        "soc": "10-80",
+        "event": "gun2",
+        "ending": "full-stop"
+      },
+      "charger": {
+        "model": "RHDC60K-D1",
+        "series": "D1",
+        "spec": "dc60:60/60",
+        "kind": "dc",
+        "ratedKw": 60,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 43.2, "offeredStartKw": 60, "kwStart": 60 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "ioniq5",
+            "soc": 10,
+            "sohPct": 85,
+            "batteryTempC": 25,
+            "targetSoc": 80,
+            "onFull": "stop"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 33 },
+          "action": "plug",
+          "args": {
+            "connector": 2,
+            "vehicle": "ioniq5",
+            "soc": 30,
+            "targetSoc": 80,
+            "onFull": "stop"
+          },
+          "timeoutSimMin": 89
+        },
+        {
+          "at": { "soc": 33 },
+          "action": "swipe",
+          "args": { "connector": 2, "card": "valid2" },
+          "timeoutSimMin": 89
+        }
+      ],
+      "cleanup": [
+        { "action": "stop", "args": { "connector": 2 } },
+        { "action": "unplug", "args": { "connector": 2 } },
+        { "action": "unplug", "args": { "connector": 1 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "Other",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "charger",
+          "kwh": 43.197,
+          "offeredDropsAfterGun2": true
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "power_limit_reason dự kiến: station_sharing_power (apps/csms/src/console/telemetry.ts:102)"
+        ]
+      },
+      "tc": ["TC-F21-02"]
+    },
+    {
+      "id": "KB-18",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "ac-22",
+        "vehicle": "vf6",
+        "battery": "cold",
+        "soc": "10-80",
+        "event": "drop-through-end",
+        "ending": "local"
+      },
+      "charger": {
+        "model": "AC-22",
+        "series": "D1",
+        "spec": "ac22:22",
+        "kind": "ac",
+        "ratedKw": 22,
+        "guns": 1
+      },
+      "idTag": "DEMO-CARD-0001",
+      "drop": { "seconds": 60, "simMinAtX20": [20, 30], "throughEnd": true },
+      "predicted": { "minutes": 152.8, "offeredStartKw": 22, "kwStart": 11 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf6",
+            "soc": 10,
+            "sohPct": 100,
+            "batteryTempC": 5,
+            "targetSoc": 80,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "simMin": 152.8 },
+          "action": "drop",
+          "args": { "seconds": 60 },
+          "timeoutSimMin": 366
+        },
+        {
+          "at": { "net": "offline" },
+          "action": "stop",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 436
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "Local",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "replay": { "meterLoss": "floor(n × 0.25)", "stopWhileOffline": true }
+        },
+        "csms": [
+          "Phiên: active/paused → orphaned (#13/#14, apps/csms/src/sessions/sessions.service.ts:751); StopTransaction tới sau khi nối lại là bản phát lại → reconciled (#16) hoặc review (#16a) — apps/csms/src/sessions/session-state-machine.ts:88-93",
+          "reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326",
+          "MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-19",
+      "seededBy": "pairwise",
+      "moneyRisk": false,
+      "levels": {
+        "charger": "d1-120",
+        "vehicle": "atto3",
+        "battery": "soh70",
+        "soc": "20-100",
+        "event": "gun2",
+        "ending": "local"
+      },
+      "charger": {
+        "model": "RHDC120K-D1",
+        "series": "D1",
+        "spec": "dc120:120/120",
+        "kind": "dc",
+        "ratedKw": 120,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 33.2, "offeredStartKw": 97.1, "kwStart": 51.9 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "atto3",
+            "soc": 20,
+            "sohPct": 70,
+            "batteryTempC": 25,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 47 },
+          "action": "plug",
+          "args": {
+            "connector": 2,
+            "vehicle": "ioniq5",
+            "soc": 30,
+            "targetSoc": 80,
+            "onFull": "stop"
+          },
+          "timeoutSimMin": 88
+        },
+        {
+          "at": { "soc": 47 },
+          "action": "swipe",
+          "args": { "connector": 2, "card": "valid2" },
+          "timeoutSimMin": 88
+        },
+        { "at": { "soc": 73 }, "action": "stop", "args": { "connector": 1 }, "timeoutSimMin": 127 }
+      ],
+      "cleanup": [
+        { "action": "stop", "args": { "connector": 2 } },
+        { "action": "unplug", "args": { "connector": 2 } },
+        { "action": "unplug", "args": { "connector": 1 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "Local",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "offeredDropsAfterGun2": true
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "power_limit_reason dự kiến: station_sharing_power (apps/csms/src/console/telemetry.ts:102)"
+        ]
+      },
+      "tc": ["TC-F21-02"]
+    },
+    {
+      "id": "KB-20",
+      "seededBy": "pairwise",
+      "moneyRisk": false,
+      "levels": {
+        "charger": "d1-160",
+        "vehicle": "vf3",
+        "battery": "cold",
+        "soc": "20-100",
+        "event": "profile",
+        "ending": "full-stop"
+      },
+      "charger": {
+        "model": "RHDC160K-D1",
+        "series": "D1",
+        "spec": "dc160:160/160",
+        "kind": "dc",
+        "ratedKw": 160,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 195, "offeredStartKw": 86.3, "kwStart": 12.6 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf3",
+            "soc": 20,
+            "sohPct": 100,
+            "batteryTempC": 5,
+            "targetSoc": 100,
+            "onFull": "stop"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 21 },
+          "action": "csms.setChargingProfile",
+          "args": { "connector": 1, "limitW": 6000 },
+          "timeoutSimMin": 62
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "Other",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "kwh": 14.912,
+          "offeredMaxW": 6000
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-21",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "yj-120",
+        "vehicle": "vf6",
+        "battery": "hot",
+        "soc": "80-100",
+        "event": "gun2",
+        "ending": "fault"
+      },
+      "charger": {
+        "model": "RHDC120K-YJ-EU",
+        "series": "YJ-EU",
+        "spec": "dc120:120/120",
+        "kind": "dc",
+        "ratedKw": 120,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 29, "offeredStartKw": 82.9, "kwStart": 23.8 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf6",
+            "soc": 80,
+            "sohPct": 100,
+            "batteryTempC": 47,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 87 },
+          "action": "plug",
+          "args": {
+            "connector": 2,
+            "vehicle": "ioniq5",
+            "soc": 30,
+            "targetSoc": 80,
+            "onFull": "stop"
+          },
+          "timeoutSimMin": 85
+        },
+        {
+          "at": { "soc": 87 },
+          "action": "swipe",
+          "args": { "connector": 2, "card": "valid2" },
+          "timeoutSimMin": 85
+        },
+        {
+          "at": { "soc": 93 },
+          "action": "fault",
+          "args": { "connector": 1, "errorCode": "GroundFailure" },
+          "timeoutSimMin": 118
+        }
+      ],
+      "cleanup": [
+        { "action": "stop", "args": { "connector": 2 } },
+        { "action": "unplug", "args": { "connector": 2 } },
+        { "action": "clearfault", "args": { "connector": 1 } },
+        { "action": "unplug", "args": { "connector": 1 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "Other",
+          "statusChain": ["Preparing", "Charging", "Finishing", "Faulted"],
+          "limitedByStart": "vehicle",
+          "offeredDropsAfterGun2": true
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253",
+          "power_limit_reason dự kiến: station_sharing_power (apps/csms/src/console/telemetry.ts:102), battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
+        ]
+      },
+      "tc": ["TC-F21-02"]
+    },
+    {
+      "id": "KB-22",
+      "seededBy": "pairwise",
+      "moneyRisk": false,
+      "levels": {
+        "charger": "d1-60",
+        "vehicle": "vf3",
+        "battery": "soh70",
+        "soc": "80-100",
+        "event": "none",
+        "ending": "remote"
+      },
+      "charger": {
+        "model": "RHDC60K-D1",
+        "series": "D1",
+        "spec": "dc60:60/60",
+        "kind": "dc",
+        "ratedKw": 60,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 67.2, "offeredStartKw": 60, "kwStart": 3.1 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf3",
+            "soc": 80,
+            "sohPct": 70,
+            "batteryTempC": 25,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 93 },
+          "action": "csms.remoteStop",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 195
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "Remote",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle"
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Dừng từ app: CSMS ghi remote_commands RemoteStopTransaction — apps/csms/src/sessions/driver-charging.service.ts:790; trụ trả Stop reason Remote",
+          "power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-23",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-160",
+        "vehicle": "m6",
+        "battery": "cold",
+        "soc": "50-80",
+        "event": "gun2",
+        "ending": "budget"
+      },
+      "charger": {
+        "model": "RHDC160K-D1",
+        "series": "D1",
+        "spec": "dc160:160/160",
+        "kind": "dc",
+        "ratedKw": 160,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 24.7, "offeredStartKw": 100, "kwStart": 31.5 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "m6",
+            "soc": 50,
+            "sohPct": 100,
+            "batteryTempC": 5,
+            "targetSoc": 80,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 60 },
+          "action": "plug",
+          "args": {
+            "connector": 2,
+            "vehicle": "ioniq5",
+            "soc": 30,
+            "targetSoc": 80,
+            "onFull": "stop"
+          },
+          "timeoutSimMin": 83
+        },
+        {
+          "at": { "soc": 60 },
+          "action": "swipe",
+          "args": { "connector": 2, "card": "valid2" },
+          "timeoutSimMin": 83
+        },
+        {
+          "at": { "soc": 70 },
+          "action": "csms.budgetStop",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 110
+        }
+      ],
+      "cleanup": [
+        { "action": "stop", "args": { "connector": 2 } },
+        { "action": "unplug", "args": { "connector": 2 } },
+        { "action": "unplug", "args": { "connector": 1 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "Remote",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "offeredDropsAfterGun2": true
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Hết ngân sách/ví (ADR-0020): rfid_stop_jobs reason credit_cutoff — apps/csms/src/sessions/rfid-credit-protection.ts:135, apps/csms/src/sessions/rfid-credit-protection.ts:182-184 (hoặc insufficient_credit lúc bắt đầu — apps/csms/src/sessions/sessions.service.ts:339-342); CSMS gửi RemoteStopTransaction, trụ trả Stop reason Remote",
+          "power_limit_reason dự kiến: station_sharing_power (apps/csms/src/console/telemetry.ts:102)"
+        ]
+      },
+      "tc": ["TC-F21-02"]
+    },
+    {
+      "id": "KB-24",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "ac-22",
+        "vehicle": "atto3",
+        "battery": "soh85",
+        "soc": "80-100",
+        "event": "hot-station",
+        "ending": "budget"
+      },
+      "charger": {
+        "model": "AC-22",
+        "series": "D1",
+        "spec": "ac22:22",
+        "kind": "ac",
+        "ratedKw": 22,
+        "guns": 1
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 58.5, "offeredStartKw": 22, "kwStart": 7 },
+      "steps": [
+        { "at": "start", "action": "ambient", "args": { "value": 45 }, "timeoutSimMin": 60 },
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "atto3",
+            "soc": 80,
+            "sohPct": 85,
+            "batteryTempC": 25,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "simMin": 58.5 },
+          "action": "csms.budgetStop",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 177
+        }
+      ],
+      "cleanup": [
+        { "action": "unplug", "args": { "connector": 1 } },
+        { "action": "ambient", "args": { "value": 30 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "Remote",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "temperatureRises": true,
+          "predictedMaxTempC": 51.2,
+          "powerDrops": false
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Hết ngân sách/ví (ADR-0020): rfid_stop_jobs reason credit_cutoff — apps/csms/src/sessions/rfid-credit-protection.ts:135, apps/csms/src/sessions/rfid-credit-protection.ts:182-184 (hoặc insufficient_credit lúc bắt đầu — apps/csms/src/sessions/sessions.service.ts:339-342); CSMS gửi RemoteStopTransaction, trụ trả Stop reason Remote"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-25",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-160",
+        "vehicle": "atto3",
+        "battery": "hot",
+        "soc": "10-80",
+        "event": "drop-reconnect",
+        "ending": "remote"
+      },
+      "charger": {
+        "model": "RHDC160K-D1",
+        "series": "D1",
+        "spec": "dc160:160/160",
+        "kind": "dc",
+        "ratedKw": 160,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "drop": { "seconds": 60, "simMinAtX20": [20, 30], "throughEnd": false },
+      "predicted": { "minutes": 30.2, "offeredStartKw": 95.9, "kwStart": 58.5 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "atto3",
+            "soc": 10,
+            "sohPct": 100,
+            "batteryTempC": 47,
+            "targetSoc": 80,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        { "at": { "soc": 33 }, "action": "drop", "args": { "seconds": 60 }, "timeoutSimMin": 89 },
+        {
+          "at": { "soc": 57, "net": "online" },
+          "action": "csms.remoteStop",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 191
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "Remote",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "replay": { "meterLoss": "floor(n × 0.25)", "stopWhileOffline": false }
+        },
+        "csms": [
+          "Phiên: active → orphaned khi socket đóng (#13, apps/csms/src/sessions/sessions.service.ts:751) → active khi có bản tin live (#18) → closed → reconciled/review — apps/csms/src/sessions/session-state-machine.ts:88-95",
+          "reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326",
+          "MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Dừng từ app: CSMS ghi remote_commands RemoteStopTransaction — apps/csms/src/sessions/driver-charging.service.ts:790; trụ trả Stop reason Remote"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-26",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-120",
+        "vehicle": "m6",
+        "battery": "new",
+        "soc": "10-80",
+        "event": "profile",
+        "ending": "fault"
+      },
+      "charger": {
+        "model": "RHDC120K-D1",
+        "series": "D1",
+        "spec": "dc120:120/120",
+        "kind": "dc",
+        "ratedKw": 120,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 35.8, "offeredStartKw": 95.2, "kwStart": 86 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "m6",
+            "soc": 10,
+            "sohPct": 100,
+            "batteryTempC": 25,
+            "targetSoc": 80,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 11 },
+          "action": "csms.setChargingProfile",
+          "args": { "connector": 1, "limitW": 43000 },
+          "timeoutSimMin": 61
+        },
+        {
+          "at": { "soc": 57 },
+          "action": "fault",
+          "args": { "connector": 1, "errorCode": "GroundFailure" },
+          "timeoutSimMin": 132
+        }
+      ],
+      "cleanup": [
+        { "action": "clearfault", "args": { "connector": 1 } },
+        { "action": "unplug", "args": { "connector": 1 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "Other",
+          "statusChain": ["Preparing", "Charging", "Finishing", "Faulted"],
+          "limitedByStart": "vehicle",
+          "offeredMaxW": 43000
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-27",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-160",
+        "vehicle": "vf6",
+        "battery": "hot",
+        "soc": "20-100",
+        "event": "hot-station",
+        "ending": "suspend-idle"
+      },
+      "charger": {
+        "model": "RHDC160K-D1",
+        "series": "D1",
+        "spec": "dc160:160/160",
+        "kind": "dc",
+        "ratedKw": 160,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 130.1, "offeredStartKw": 96.4, "kwStart": 68 },
+      "steps": [
+        { "at": "start", "action": "ambient", "args": { "value": 45 }, "timeoutSimMin": 60 },
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf6",
+            "soc": 20,
+            "sohPct": 100,
+            "batteryTempC": 47,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "status": "SuspendedEV", "simMin": 75 },
+          "action": "unplug",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 541
+        }
+      ],
+      "cleanup": [
+        { "action": "unplug", "args": { "connector": 1 } },
+        { "action": "ambient", "args": { "value": 30 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "EVDisconnected",
+          "statusChain": ["Preparing", "Charging", "SuspendedEV", "Finishing", "Available"],
+          "limitedByStart": "vehicle",
+          "kwh": 47.68,
+          "temperatureRises": true,
+          "predictedMaxTempC": 50.4,
+          "powerDrops": false
+        },
+        "csms": [
+          "Phiên: active (qua paused #5 khi SuspendedEV) → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng — chưa áp dụng — chờ T253",
+          "power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
+        ]
+      },
+      "tc": ["TC-F20-03", "TC-F20-04", "TC-F20-05"]
+    },
+    {
+      "id": "KB-28",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "yj-120",
+        "vehicle": "vf8",
+        "battery": "soh70",
+        "soc": "80-100",
+        "event": "profile",
+        "ending": "unplug"
+      },
+      "charger": {
+        "model": "RHDC120K-YJ-EU",
+        "series": "YJ-EU",
+        "spec": "dc120:120/120",
+        "kind": "dc",
+        "ratedKw": 120,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 72.3, "offeredStartKw": 83.5, "kwStart": 14 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf8",
+            "soc": 80,
+            "sohPct": 70,
+            "batteryTempC": 25,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 81 },
+          "action": "csms.setChargingProfile",
+          "args": { "connector": 1, "limitW": 7000 },
+          "timeoutSimMin": 66
+        },
+        {
+          "at": { "soc": 93 },
+          "action": "unplug",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 205
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "EVDisconnected",
+          "statusChain": ["Preparing", "Charging", "Finishing", "Available"],
+          "limitedByStart": "vehicle",
+          "offeredMaxW": 7000
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-29",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "yj-120",
+        "vehicle": "ex2",
+        "battery": "soh85",
+        "soc": "10-80",
+        "event": "drop-through-end",
+        "ending": "suspend-idle"
+      },
+      "charger": {
+        "model": "RHDC120K-YJ-EU",
+        "series": "YJ-EU",
+        "spec": "dc120:120/120",
+        "kind": "dc",
+        "ratedKw": 120,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "drop": { "seconds": 180, "simMinAtX20": [60, 70], "throughEnd": true },
+      "predicted": { "minutes": 32.9, "offeredStartKw": 73.1, "kwStart": 39.5 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "ex2",
+            "soc": 10,
+            "sohPct": 85,
+            "batteryTempC": 25,
+            "targetSoc": 80,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "status": "SuspendedEV", "simMin": 20 },
+          "action": "drop",
+          "args": { "seconds": 180 },
+          "timeoutSimMin": 166
+        },
+        {
+          "at": { "status": "SuspendedEV", "simMin": 75, "net": "offline" },
+          "action": "unplug",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 346
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "EVDisconnected",
+          "statusChain": ["Preparing", "Charging", "SuspendedEV", "Finishing", "Available"],
+          "limitedByStart": "vehicle",
+          "kwh": 22.015,
+          "replay": { "meterLoss": "floor(n × 0.25)", "stopWhileOffline": true }
+        },
+        "csms": [
+          "Phiên: active/paused → orphaned (#13/#14, apps/csms/src/sessions/sessions.service.ts:751); StopTransaction tới sau khi nối lại là bản phát lại → reconciled (#16) hoặc review (#16a) — apps/csms/src/sessions/session-state-machine.ts:88-93",
+          "reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326",
+          "MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng; mất kết nối thì ngừng đếm — chưa áp dụng — chờ T253"
+        ]
+      },
+      "tc": ["TC-F20-03", "TC-F20-04", "TC-F20-05"]
+    },
+    {
+      "id": "KB-30",
+      "seededBy": "pairwise",
+      "moneyRisk": false,
+      "levels": {
+        "charger": "yj-120",
+        "vehicle": "vf5",
+        "battery": "new",
+        "soc": "50-80",
+        "event": "gun2",
+        "ending": "remote"
+      },
+      "charger": {
+        "model": "RHDC120K-YJ-EU",
+        "series": "YJ-EU",
+        "spec": "dc120:120/120",
+        "kind": "dc",
+        "ratedKw": 120,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 12.8, "offeredStartKw": 70, "kwStart": 39 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf5",
+            "soc": 50,
+            "sohPct": 100,
+            "batteryTempC": 25,
+            "targetSoc": 80,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 60 },
+          "action": "plug",
+          "args": {
+            "connector": 2,
+            "vehicle": "ioniq5",
+            "soc": 30,
+            "targetSoc": 80,
+            "onFull": "stop"
+          },
+          "timeoutSimMin": 73
+        },
+        {
+          "at": { "soc": 60 },
+          "action": "swipe",
+          "args": { "connector": 2, "card": "valid2" },
+          "timeoutSimMin": 73
+        },
+        {
+          "at": { "soc": 70 },
+          "action": "csms.remoteStop",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 86
+        }
+      ],
+      "cleanup": [
+        { "action": "stop", "args": { "connector": 2 } },
+        { "action": "unplug", "args": { "connector": 2 } },
+        { "action": "unplug", "args": { "connector": 1 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "Remote",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "offeredDropsAfterGun2": true
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Dừng từ app: CSMS ghi remote_commands RemoteStopTransaction — apps/csms/src/sessions/driver-charging.service.ts:790; trụ trả Stop reason Remote",
+          "power_limit_reason dự kiến: station_sharing_power (apps/csms/src/console/telemetry.ts:102)"
+        ]
+      },
+      "tc": ["TC-F21-02"]
+    },
+    {
+      "id": "KB-31",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-60",
+        "vehicle": "vf6",
+        "battery": "soh70",
+        "soc": "80-100",
+        "event": "profile",
+        "ending": "budget"
+      },
+      "charger": {
+        "model": "RHDC60K-D1",
+        "series": "D1",
+        "spec": "dc60:60/60",
+        "kind": "dc",
+        "ratedKw": 60,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 129.3, "offeredStartKw": 60, "kwStart": 9.3 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf6",
+            "soc": 80,
+            "sohPct": 70,
+            "batteryTempC": 25,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 81 },
+          "action": "csms.setChargingProfile",
+          "args": { "connector": 1, "limitW": 5000 },
+          "timeoutSimMin": 66
+        },
+        {
+          "at": { "soc": 93 },
+          "action": "csms.budgetStop",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 319
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "Remote",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "offeredMaxW": 5000
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Hết ngân sách/ví (ADR-0020): rfid_stop_jobs reason credit_cutoff — apps/csms/src/sessions/rfid-credit-protection.ts:135, apps/csms/src/sessions/rfid-credit-protection.ts:182-184 (hoặc insufficient_credit lúc bắt đầu — apps/csms/src/sessions/sessions.service.ts:339-342); CSMS gửi RemoteStopTransaction, trụ trả Stop reason Remote",
+          "power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-32",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "ac-22",
+        "vehicle": "atto3",
+        "battery": "new",
+        "soc": "50-80",
+        "event": "drop-through-end",
+        "ending": "full-stop"
+      },
+      "charger": {
+        "model": "AC-22",
+        "series": "D1",
+        "spec": "ac22:22",
+        "kind": "ac",
+        "ratedKw": 22,
+        "guns": 1
+      },
+      "idTag": "DEMO-CARD-0001",
+      "drop": { "seconds": 60, "simMinAtX20": [20, 30], "throughEnd": true },
+      "predicted": { "minutes": 155.5, "offeredStartKw": 22, "kwStart": 7 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "atto3",
+            "soc": 50,
+            "sohPct": 100,
+            "batteryTempC": 25,
+            "targetSoc": 80,
+            "onFull": "stop"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "simMin": 147.5 },
+          "action": "drop",
+          "args": { "seconds": 60 },
+          "timeoutSimMin": 372
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "Other",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "kwh": 18.144,
+          "replay": { "meterLoss": "floor(n × 0.25)", "stopWhileOffline": true }
+        },
+        "csms": [
+          "Phiên: active/paused → orphaned (#13/#14, apps/csms/src/sessions/sessions.service.ts:751); StopTransaction tới sau khi nối lại là bản phát lại → reconciled (#16) hoặc review (#16a) — apps/csms/src/sessions/session-state-machine.ts:88-93",
+          "reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326",
+          "MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-33",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "yj-120",
+        "vehicle": "vf3",
+        "battery": "hot",
+        "soc": "50-80",
+        "event": "drop-reconnect",
+        "ending": "local"
+      },
+      "charger": {
+        "model": "RHDC120K-YJ-EU",
+        "series": "YJ-EU",
+        "spec": "dc120:120/120",
+        "kind": "dc",
+        "ratedKw": 120,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "drop": { "seconds": 60, "simMinAtX20": [20, 30], "throughEnd": false },
+      "predicted": { "minutes": 20.7, "offeredStartKw": 71.6, "kwStart": 12.2 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf3",
+            "soc": 50,
+            "sohPct": 100,
+            "batteryTempC": 47,
+            "targetSoc": 80,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        { "at": { "soc": 60 }, "action": "drop", "args": { "seconds": 60 }, "timeoutSimMin": 80 },
+        {
+          "at": { "soc": 70, "net": "online" },
+          "action": "stop",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 172
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "Local",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "replay": { "meterLoss": "floor(n × 0.25)", "stopWhileOffline": false }
+        },
+        "csms": [
+          "Phiên: active → orphaned khi socket đóng (#13, apps/csms/src/sessions/sessions.service.ts:751) → active khi có bản tin live (#18) → closed → reconciled/review — apps/csms/src/sessions/session-state-machine.ts:88-95",
+          "reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326",
+          "MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-34",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-120",
+        "vehicle": "ex2",
+        "battery": "soh70",
+        "soc": "20-100",
+        "event": "drop-reconnect",
+        "ending": "full-stop"
+      },
+      "charger": {
+        "model": "RHDC120K-D1",
+        "series": "D1",
+        "spec": "dc120:120/120",
+        "kind": "dc",
+        "ratedKw": 120,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "drop": { "seconds": 60, "simMinAtX20": [20, 30], "throughEnd": false },
+      "predicted": { "minutes": 187.3, "offeredStartKw": 92.5, "kwStart": 40.5 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "ex2",
+            "soc": 20,
+            "sohPct": 70,
+            "batteryTempC": 25,
+            "targetSoc": 100,
+            "onFull": "stop"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        { "at": { "simMin": 2 }, "action": "drop", "args": { "seconds": 60 }, "timeoutSimMin": 64 }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "Other",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "kwh": 20.72,
+          "replay": { "meterLoss": "floor(n × 0.25)", "stopWhileOffline": false }
+        },
+        "csms": [
+          "Phiên: active → orphaned khi socket đóng (#13, apps/csms/src/sessions/sessions.service.ts:751) → active khi có bản tin live (#18) → closed → reconciled/review — apps/csms/src/sessions/session-state-machine.ts:88-95",
+          "reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326",
+          "MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-35",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "ac-22",
+        "vehicle": "ioniq5",
+        "battery": "hot",
+        "soc": "80-100",
+        "event": "none",
+        "ending": "unplug"
+      },
+      "charger": {
+        "model": "AC-22",
+        "series": "D1",
+        "spec": "ac22:22",
+        "kind": "ac",
+        "ratedKw": 22,
+        "guns": 1
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 54, "offeredStartKw": 22, "kwStart": 10.5 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "ioniq5",
+            "soc": 80,
+            "sohPct": 100,
+            "batteryTempC": 47,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "simMin": 54 },
+          "action": "unplug",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 168
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "EVDisconnected",
+          "statusChain": ["Preparing", "Charging", "Finishing", "Available"],
+          "limitedByStart": "vehicle"
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-36",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-60",
+        "vehicle": "ex2",
+        "battery": "cold",
+        "soc": "80-100",
+        "event": "hot-station",
+        "ending": "unplug"
+      },
+      "charger": {
+        "model": "RHDC60K-D1",
+        "series": "D1",
+        "spec": "dc60:60/60",
+        "kind": "dc",
+        "ratedKw": 60,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 32.8, "offeredStartKw": 60, "kwStart": 18.9 },
+      "steps": [
+        { "at": "start", "action": "ambient", "args": { "value": 45 }, "timeoutSimMin": 60 },
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "ex2",
+            "soc": 80,
+            "sohPct": 100,
+            "batteryTempC": 5,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 93 },
+          "action": "unplug",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 126
+        }
+      ],
+      "cleanup": [
+        { "action": "unplug", "args": { "connector": 1 } },
+        { "action": "ambient", "args": { "value": 30 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "EVDisconnected",
+          "statusChain": ["Preparing", "Charging", "Finishing", "Available"],
+          "limitedByStart": "vehicle",
+          "temperatureRises": true,
+          "predictedMaxTempC": 46.4,
+          "powerDrops": false
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-37",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-160",
+        "vehicle": "vf8",
+        "battery": "soh85",
+        "soc": "20-100",
+        "event": "gun2",
+        "ending": "suspend-idle"
+      },
+      "charger": {
+        "model": "RHDC160K-D1",
+        "series": "D1",
+        "spec": "dc160:160/160",
+        "kind": "dc",
+        "ratedKw": 160,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 121.9, "offeredStartKw": 97.1, "kwStart": 76 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf8",
+            "soc": 20,
+            "sohPct": 85,
+            "batteryTempC": 25,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 47 },
+          "action": "plug",
+          "args": {
+            "connector": 2,
+            "vehicle": "ioniq5",
+            "soc": 30,
+            "targetSoc": 80,
+            "onFull": "stop"
+          },
+          "timeoutSimMin": 92
+        },
+        {
+          "at": { "soc": 47 },
+          "action": "swipe",
+          "args": { "connector": 2, "card": "valid2" },
+          "timeoutSimMin": 92
+        },
+        {
+          "at": { "status": "SuspendedEV", "simMin": 75 },
+          "action": "unplug",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 524
+        }
+      ],
+      "cleanup": [
+        { "action": "stop", "args": { "connector": 2 } },
+        { "action": "unplug", "args": { "connector": 2 } },
+        { "action": "unplug", "args": { "connector": 1 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "EVDisconnected",
+          "statusChain": ["Preparing", "Charging", "SuspendedEV", "Finishing", "Available"],
+          "limitedByStart": "vehicle",
+          "kwh": 59.636,
+          "offeredDropsAfterGun2": true
+        },
+        "csms": [
+          "Phiên: active (qua paused #5 khi SuspendedEV) → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng — chưa áp dụng — chờ T253",
+          "power_limit_reason dự kiến: station_sharing_power (apps/csms/src/console/telemetry.ts:102), battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
+        ]
+      },
+      "tc": ["TC-F21-02", "TC-F20-03", "TC-F20-04", "TC-F20-05"]
+    },
+    {
+      "id": "KB-38",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-120",
+        "vehicle": "vf5",
+        "battery": "cold",
+        "soc": "10-80",
+        "event": "hot-station",
+        "ending": "fault"
+      },
+      "charger": {
+        "model": "RHDC120K-D1",
+        "series": "D1",
+        "spec": "dc120:120/120",
+        "kind": "dc",
+        "ratedKw": 120,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 45.2, "offeredStartKw": 83.3, "kwStart": 24.2 },
+      "steps": [
+        { "at": "start", "action": "ambient", "args": { "value": 45 }, "timeoutSimMin": 60 },
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf5",
+            "soc": 10,
+            "sohPct": 100,
+            "batteryTempC": 5,
+            "targetSoc": 80,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 57 },
+          "action": "fault",
+          "args": { "connector": 1, "errorCode": "GroundFailure" },
+          "timeoutSimMin": 151
+        }
+      ],
+      "cleanup": [
+        { "action": "clearfault", "args": { "connector": 1 } },
+        { "action": "unplug", "args": { "connector": 1 } },
+        { "action": "ambient", "args": { "value": 30 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "Other",
+          "statusChain": ["Preparing", "Charging", "Finishing", "Faulted"],
+          "limitedByStart": "vehicle",
+          "temperatureRises": true,
+          "predictedMaxTempC": 48.3,
+          "powerDrops": false
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-39",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-120",
+        "vehicle": "vf3",
+        "battery": "soh85",
+        "soc": "10-80",
+        "event": "gun2",
+        "ending": "unplug"
+      },
+      "charger": {
+        "model": "RHDC120K-D1",
+        "series": "D1",
+        "spec": "dc120:120/120",
+        "kind": "dc",
+        "ratedKw": 120,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 28.3, "offeredStartKw": 85.2, "kwStart": 17.4 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf3",
+            "soc": 10,
+            "sohPct": 85,
+            "batteryTempC": 25,
+            "targetSoc": 80,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 33 },
+          "action": "plug",
+          "args": {
+            "connector": 2,
+            "vehicle": "ioniq5",
+            "soc": 30,
+            "targetSoc": 80,
+            "onFull": "stop"
+          },
+          "timeoutSimMin": 85
+        },
+        {
+          "at": { "soc": 33 },
+          "action": "swipe",
+          "args": { "connector": 2, "card": "valid2" },
+          "timeoutSimMin": 85
+        },
+        {
+          "at": { "soc": 57 },
+          "action": "unplug",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 117
+        }
+      ],
+      "cleanup": [
+        { "action": "stop", "args": { "connector": 2 } },
+        { "action": "unplug", "args": { "connector": 2 } },
+        { "action": "unplug", "args": { "connector": 1 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "EVDisconnected",
+          "statusChain": ["Preparing", "Charging", "Finishing", "Available"],
+          "limitedByStart": "vehicle",
+          "offeredDropsAfterGun2": true
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "power_limit_reason dự kiến: station_sharing_power (apps/csms/src/console/telemetry.ts:102)"
+        ]
+      },
+      "tc": ["TC-F21-02"]
+    },
+    {
+      "id": "KB-40",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-60",
+        "vehicle": "m6",
+        "battery": "hot",
+        "soc": "20-100",
+        "event": "drop-through-end",
+        "ending": "suspend-idle"
+      },
+      "charger": {
+        "model": "RHDC60K-D1",
+        "series": "D1",
+        "spec": "dc60:60/60",
+        "kind": "dc",
+        "ratedKw": 60,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "drop": { "seconds": 180, "simMinAtX20": [60, 70], "throughEnd": true },
+      "predicted": { "minutes": 114, "offeredStartKw": 60, "kwStart": 60 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "m6",
+            "soc": 20,
+            "sohPct": 100,
+            "batteryTempC": 47,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "status": "SuspendedEV", "simMin": 20 },
+          "action": "drop",
+          "args": { "seconds": 180 },
+          "timeoutSimMin": 328
+        },
+        {
+          "at": { "status": "SuspendedEV", "simMin": 75, "net": "offline" },
+          "action": "unplug",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 508
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "EVDisconnected",
+          "statusChain": ["Preparing", "Charging", "SuspendedEV", "Finishing", "Available"],
+          "limitedByStart": "charger",
+          "kwh": 44.32,
+          "replay": { "meterLoss": "floor(n × 0.25)", "stopWhileOffline": true }
+        },
+        "csms": [
+          "Phiên: active/paused → orphaned (#13/#14, apps/csms/src/sessions/sessions.service.ts:751); StopTransaction tới sau khi nối lại là bản phát lại → reconciled (#16) hoặc review (#16a) — apps/csms/src/sessions/session-state-machine.ts:88-93",
+          "reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326",
+          "MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng; mất kết nối thì ngừng đếm — chưa áp dụng — chờ T253",
+          "power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
+        ]
+      },
+      "tc": ["TC-F20-03", "TC-F20-04", "TC-F20-05"]
+    },
+    {
+      "id": "KB-41",
+      "seededBy": "pairwise",
+      "moneyRisk": false,
+      "levels": {
+        "charger": "ac-22",
+        "vehicle": "vf5",
+        "battery": "hot",
+        "soc": "80-100",
+        "event": "none",
+        "ending": "full-stop"
+      },
+      "charger": {
+        "model": "AC-22",
+        "series": "D1",
+        "spec": "ac22:22",
+        "kind": "ac",
+        "ratedKw": 22,
+        "guns": 1
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 79.9, "offeredStartKw": 22, "kwStart": 6.6 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf5",
+            "soc": 80,
+            "sohPct": 100,
+            "batteryTempC": 47,
+            "targetSoc": 100,
+            "onFull": "stop"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "Other",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "kwh": 7.446,
+          "chargeMinutes": 79.9,
+          "tolerance": 0.03
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-42",
+      "seededBy": "pairwise",
+      "moneyRisk": false,
+      "levels": {
+        "charger": "d1-60",
+        "vehicle": "vf6",
+        "battery": "new",
+        "soc": "20-100",
+        "event": "none",
+        "ending": "full-stop"
+      },
+      "charger": {
+        "model": "RHDC60K-D1",
+        "series": "D1",
+        "spec": "dc60:60/60",
+        "kind": "dc",
+        "ratedKw": 60,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 96.6, "offeredStartKw": 60, "kwStart": 60 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf6",
+            "soc": 20,
+            "sohPct": 100,
+            "batteryTempC": 25,
+            "targetSoc": 100,
+            "onFull": "stop"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "Other",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "charger",
+          "kwh": 47.68,
+          "chargeMinutes": 96.9,
+          "tolerance": 0.03
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-43",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-60",
+        "vehicle": "atto3",
+        "battery": "cold",
+        "soc": "50-80",
+        "event": "profile",
+        "ending": "fault"
+      },
+      "charger": {
+        "model": "RHDC60K-D1",
+        "series": "D1",
+        "spec": "dc60:60/60",
+        "kind": "dc",
+        "ratedKw": 60,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 33.7, "offeredStartKw": 60, "kwStart": 41.2 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "atto3",
+            "soc": 50,
+            "sohPct": 100,
+            "batteryTempC": 5,
+            "targetSoc": 80,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 51 },
+          "action": "csms.setChargingProfile",
+          "args": { "connector": 1, "limitW": 21000 },
+          "timeoutSimMin": 62
+        },
+        {
+          "at": { "soc": 70 },
+          "action": "fault",
+          "args": { "connector": 1, "errorCode": "GroundFailure" },
+          "timeoutSimMin": 128
+        }
+      ],
+      "cleanup": [
+        { "action": "clearfault", "args": { "connector": 1 } },
+        { "action": "unplug", "args": { "connector": 1 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "Other",
+          "statusChain": ["Preparing", "Charging", "Finishing", "Faulted"],
+          "limitedByStart": "vehicle",
+          "offeredMaxW": 21000
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-44",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-60",
+        "vehicle": "ioniq5",
+        "battery": "soh70",
+        "soc": "20-100",
+        "event": "profile",
+        "ending": "suspend-idle"
+      },
+      "charger": {
+        "model": "RHDC60K-D1",
+        "series": "D1",
+        "spec": "dc60:60/60",
+        "kind": "dc",
+        "ratedKw": 60,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 128.8, "offeredStartKw": 60, "kwStart": 60 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "ioniq5",
+            "soc": 20,
+            "sohPct": 70,
+            "batteryTempC": 25,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 21 },
+          "action": "csms.setChargingProfile",
+          "args": { "connector": 1, "limitW": 30000 },
+          "timeoutSimMin": 62
+        },
+        {
+          "at": { "status": "SuspendedEV", "simMin": 75 },
+          "action": "unplug",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 538
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "EVDisconnected",
+          "statusChain": ["Preparing", "Charging", "SuspendedEV", "Finishing", "Available"],
+          "limitedByStart": "charger",
+          "kwh": 40.656,
+          "offeredMaxW": 30000
+        },
+        "csms": [
+          "Phiên: active (qua paused #5 khi SuspendedEV) → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng — chưa áp dụng — chờ T253",
+          "power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
+        ]
+      },
+      "tc": ["TC-F20-03", "TC-F20-04", "TC-F20-05"]
+    },
+    {
+      "id": "KB-45",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "ac-22",
+        "vehicle": "vf8",
+        "battery": "hot",
+        "soc": "50-80",
+        "event": "drop-through-end",
+        "ending": "full-stop"
+      },
+      "charger": {
+        "model": "AC-22",
+        "series": "D1",
+        "spec": "ac22:22",
+        "kind": "ac",
+        "ratedKw": 22,
+        "guns": 1
+      },
+      "idTag": "DEMO-CARD-0001",
+      "drop": { "seconds": 60, "simMinAtX20": [20, 30], "throughEnd": true },
+      "predicted": { "minutes": 143.5, "offeredStartKw": 22, "kwStart": 11 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf8",
+            "soc": 50,
+            "sohPct": 100,
+            "batteryTempC": 47,
+            "targetSoc": 80,
+            "onFull": "stop"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "simMin": 135.5 },
+          "action": "drop",
+          "args": { "seconds": 60 },
+          "timeoutSimMin": 348
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "Other",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "kwh": 26.31,
+          "replay": { "meterLoss": "floor(n × 0.25)", "stopWhileOffline": true }
+        },
+        "csms": [
+          "Phiên: active/paused → orphaned (#13/#14, apps/csms/src/sessions/sessions.service.ts:751); StopTransaction tới sau khi nối lại là bản phát lại → reconciled (#16) hoặc review (#16a) — apps/csms/src/sessions/session-state-machine.ts:88-93",
+          "reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326",
+          "MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-46",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "yj-120",
+        "vehicle": "m6",
+        "battery": "soh85",
+        "soc": "80-100",
+        "event": "drop-reconnect",
+        "ending": "remote"
+      },
+      "charger": {
+        "model": "RHDC120K-YJ-EU",
+        "series": "YJ-EU",
+        "spec": "dc120:120/120",
+        "kind": "dc",
+        "ratedKw": 120,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "drop": { "seconds": 60, "simMinAtX20": [20, 30], "throughEnd": false },
+      "predicted": { "minutes": 36.5, "offeredStartKw": 82.9, "kwStart": 20.8 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "m6",
+            "soc": 80,
+            "sohPct": 85,
+            "batteryTempC": 25,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        { "at": { "soc": 87 }, "action": "drop", "args": { "seconds": 60 }, "timeoutSimMin": 86 },
+        {
+          "at": { "soc": 93, "net": "online" },
+          "action": "csms.remoteStop",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 203
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "Remote",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "replay": { "meterLoss": "floor(n × 0.25)", "stopWhileOffline": false }
+        },
+        "csms": [
+          "Phiên: active → orphaned khi socket đóng (#13, apps/csms/src/sessions/sessions.service.ts:751) → active khi có bản tin live (#18) → closed → reconciled/review — apps/csms/src/sessions/session-state-machine.ts:88-95",
+          "reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326",
+          "MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Dừng từ app: CSMS ghi remote_commands RemoteStopTransaction — apps/csms/src/sessions/driver-charging.service.ts:790; trụ trả Stop reason Remote",
+          "power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-47",
+      "seededBy": "pairwise",
+      "moneyRisk": false,
+      "levels": {
+        "charger": "yj-120",
+        "vehicle": "ex2",
+        "battery": "hot",
+        "soc": "20-100",
+        "event": "gun2",
+        "ending": "local"
+      },
+      "charger": {
+        "model": "RHDC120K-YJ-EU",
+        "series": "YJ-EU",
+        "spec": "dc120:120/120",
+        "kind": "dc",
+        "ratedKw": 120,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 29.8, "offeredStartKw": 74, "kwStart": 44.2 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "ex2",
+            "soc": 20,
+            "sohPct": 100,
+            "batteryTempC": 47,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 47 },
+          "action": "plug",
+          "args": {
+            "connector": 2,
+            "vehicle": "ioniq5",
+            "soc": 30,
+            "targetSoc": 80,
+            "onFull": "stop"
+          },
+          "timeoutSimMin": 88
+        },
+        {
+          "at": { "soc": 47 },
+          "action": "swipe",
+          "args": { "connector": 2, "card": "valid2" },
+          "timeoutSimMin": 88
+        },
+        { "at": { "soc": 73 }, "action": "stop", "args": { "connector": 1 }, "timeoutSimMin": 120 }
+      ],
+      "cleanup": [
+        { "action": "stop", "args": { "connector": 2 } },
+        { "action": "unplug", "args": { "connector": 2 } },
+        { "action": "unplug", "args": { "connector": 1 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "Local",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "offeredDropsAfterGun2": true
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "power_limit_reason dự kiến: station_sharing_power (apps/csms/src/console/telemetry.ts:102)"
+        ]
+      },
+      "tc": ["TC-F21-02"]
+    },
+    {
+      "id": "KB-48",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-120",
+        "vehicle": "vf3",
+        "battery": "hot",
+        "soc": "20-100",
+        "event": "hot-station",
+        "ending": "fault"
+      },
+      "charger": {
+        "model": "RHDC120K-D1",
+        "series": "D1",
+        "spec": "dc120:120/120",
+        "kind": "dc",
+        "ratedKw": 120,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 48, "offeredStartKw": 86.3, "kwStart": 16.3 },
+      "steps": [
+        { "at": "start", "action": "ambient", "args": { "value": 45 }, "timeoutSimMin": 60 },
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf3",
+            "soc": 20,
+            "sohPct": 100,
+            "batteryTempC": 47,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 73 },
+          "action": "fault",
+          "args": { "connector": 1, "errorCode": "GroundFailure" },
+          "timeoutSimMin": 156
+        }
+      ],
+      "cleanup": [
+        { "action": "clearfault", "args": { "connector": 1 } },
+        { "action": "unplug", "args": { "connector": 1 } },
+        { "action": "ambient", "args": { "value": 30 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "Other",
+          "statusChain": ["Preparing", "Charging", "Finishing", "Faulted"],
+          "limitedByStart": "vehicle",
+          "temperatureRises": true,
+          "predictedMaxTempC": 46.6,
+          "powerDrops": false
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-49",
+      "seededBy": "pairwise",
+      "moneyRisk": false,
+      "levels": {
+        "charger": "d1-60",
+        "vehicle": "m6",
+        "battery": "soh85",
+        "soc": "20-100",
+        "event": "none",
+        "ending": "local"
+      },
+      "charger": {
+        "model": "RHDC60K-D1",
+        "series": "D1",
+        "spec": "dc60:60/60",
+        "kind": "dc",
+        "ratedKw": 60,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 33.3, "offeredStartKw": 60, "kwStart": 60 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "m6",
+            "soc": 20,
+            "sohPct": 85,
+            "batteryTempC": 25,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        { "at": { "soc": 73 }, "action": "stop", "args": { "connector": 1 }, "timeoutSimMin": 127 }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "Local",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "charger"
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-50",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-160",
+        "vehicle": "vf5",
+        "battery": "soh85",
+        "soc": "20-100",
+        "event": "profile",
+        "ending": "budget"
+      },
+      "charger": {
+        "model": "RHDC160K-D1",
+        "series": "D1",
+        "spec": "dc160:160/160",
+        "kind": "dc",
+        "ratedKw": 160,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 52.5, "offeredStartKw": 84.4, "kwStart": 39 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf5",
+            "soc": 20,
+            "sohPct": 85,
+            "batteryTempC": 25,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 21 },
+          "action": "csms.setChargingProfile",
+          "args": { "connector": 1, "limitW": 19000 },
+          "timeoutSimMin": 61
+        },
+        {
+          "at": { "soc": 73 },
+          "action": "csms.budgetStop",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 165
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "Remote",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "offeredMaxW": 19000
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Hết ngân sách/ví (ADR-0020): rfid_stop_jobs reason credit_cutoff — apps/csms/src/sessions/rfid-credit-protection.ts:135, apps/csms/src/sessions/rfid-credit-protection.ts:182-184 (hoặc insufficient_credit lúc bắt đầu — apps/csms/src/sessions/sessions.service.ts:339-342); CSMS gửi RemoteStopTransaction, trụ trả Stop reason Remote"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-51",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "ac-22",
+        "vehicle": "ex2",
+        "battery": "soh85",
+        "soc": "80-100",
+        "event": "hot-station",
+        "ending": "budget"
+      },
+      "charger": {
+        "model": "AC-22",
+        "series": "D1",
+        "spec": "ac22:22",
+        "kind": "ac",
+        "ratedKw": 22,
+        "guns": 1
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 50.5, "offeredStartKw": 22, "kwStart": 6.6 },
+      "steps": [
+        { "at": "start", "action": "ambient", "args": { "value": 45 }, "timeoutSimMin": 60 },
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "ex2",
+            "soc": 80,
+            "sohPct": 85,
+            "batteryTempC": 25,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "simMin": 50.5 },
+          "action": "csms.budgetStop",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 161
+        }
+      ],
+      "cleanup": [
+        { "action": "unplug", "args": { "connector": 1 } },
+        { "action": "ambient", "args": { "value": 30 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "Remote",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "temperatureRises": true,
+          "predictedMaxTempC": 48.9,
+          "powerDrops": false
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Hết ngân sách/ví (ADR-0020): rfid_stop_jobs reason credit_cutoff — apps/csms/src/sessions/rfid-credit-protection.ts:135, apps/csms/src/sessions/rfid-credit-protection.ts:182-184 (hoặc insufficient_credit lúc bắt đầu — apps/csms/src/sessions/sessions.service.ts:339-342); CSMS gửi RemoteStopTransaction, trụ trả Stop reason Remote"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-52",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-160",
+        "vehicle": "m6",
+        "battery": "new",
+        "soc": "50-80",
+        "event": "gun2",
+        "ending": "unplug"
+      },
+      "charger": {
+        "model": "RHDC160K-D1",
+        "series": "D1",
+        "spec": "dc160:160/160",
+        "kind": "dc",
+        "ratedKw": 160,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 13, "offeredStartKw": 100, "kwStart": 60 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "m6",
+            "soc": 50,
+            "sohPct": 100,
+            "batteryTempC": 25,
+            "targetSoc": 80,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 60 },
+          "action": "plug",
+          "args": {
+            "connector": 2,
+            "vehicle": "ioniq5",
+            "soc": 30,
+            "targetSoc": 80,
+            "onFull": "stop"
+          },
+          "timeoutSimMin": 72
+        },
+        {
+          "at": { "soc": 60 },
+          "action": "swipe",
+          "args": { "connector": 2, "card": "valid2" },
+          "timeoutSimMin": 72
+        },
+        { "at": { "soc": 70 }, "action": "unplug", "args": { "connector": 1 }, "timeoutSimMin": 86 }
+      ],
+      "cleanup": [
+        { "action": "stop", "args": { "connector": 2 } },
+        { "action": "unplug", "args": { "connector": 2 } },
+        { "action": "unplug", "args": { "connector": 1 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "EVDisconnected",
+          "statusChain": ["Preparing", "Charging", "Finishing", "Available"],
+          "limitedByStart": "vehicle",
+          "offeredDropsAfterGun2": true
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "power_limit_reason dự kiến: station_sharing_power (apps/csms/src/console/telemetry.ts:102)"
+        ]
+      },
+      "tc": ["TC-F21-02"]
+    },
+    {
+      "id": "KB-53",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "ac-22",
+        "vehicle": "ex2",
+        "battery": "cold",
+        "soc": "50-80",
+        "event": "hot-station",
+        "ending": "fault"
+      },
+      "charger": {
+        "model": "AC-22",
+        "series": "D1",
+        "spec": "ac22:22",
+        "kind": "ac",
+        "ratedKw": 22,
+        "guns": 1
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 67.3, "offeredStartKw": 22, "kwStart": 6.6 },
+      "steps": [
+        { "at": "start", "action": "ambient", "args": { "value": 45 }, "timeoutSimMin": 60 },
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "ex2",
+            "soc": 50,
+            "sohPct": 100,
+            "batteryTempC": 5,
+            "targetSoc": 80,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "simMin": 67.3 },
+          "action": "fault",
+          "args": { "connector": 1, "errorCode": "GroundFailure" },
+          "timeoutSimMin": 195
+        }
+      ],
+      "cleanup": [
+        { "action": "clearfault", "args": { "connector": 1 } },
+        { "action": "unplug", "args": { "connector": 1 } },
+        { "action": "ambient", "args": { "value": 30 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "Other",
+          "statusChain": ["Preparing", "Charging", "Finishing", "Faulted"],
+          "limitedByStart": "vehicle",
+          "temperatureRises": true,
+          "predictedMaxTempC": 51,
+          "powerDrops": false
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-54",
+      "seededBy": "pairwise",
+      "moneyRisk": false,
+      "levels": {
+        "charger": "yj-120",
+        "vehicle": "ioniq5",
+        "battery": "cold",
+        "soc": "10-80",
+        "event": "gun2",
+        "ending": "local"
+      },
+      "charger": {
+        "model": "RHDC120K-YJ-EU",
+        "series": "YJ-EU",
+        "spec": "dc120:120/120",
+        "kind": "dc",
+        "ratedKw": 120,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 18.8, "offeredStartKw": 120, "kwStart": 110.3 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "ioniq5",
+            "soc": 10,
+            "sohPct": 100,
+            "batteryTempC": 5,
+            "targetSoc": 80,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 33 },
+          "action": "plug",
+          "args": {
+            "connector": 2,
+            "vehicle": "ioniq5",
+            "soc": 30,
+            "targetSoc": 80,
+            "onFull": "stop"
+          },
+          "timeoutSimMin": 78
+        },
+        {
+          "at": { "soc": 33 },
+          "action": "swipe",
+          "args": { "connector": 2, "card": "valid2" },
+          "timeoutSimMin": 78
+        },
+        { "at": { "soc": 57 }, "action": "stop", "args": { "connector": 1 }, "timeoutSimMin": 98 }
+      ],
+      "cleanup": [
+        { "action": "stop", "args": { "connector": 2 } },
+        { "action": "unplug", "args": { "connector": 2 } },
+        { "action": "unplug", "args": { "connector": 1 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "Local",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "offeredDropsAfterGun2": true
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "power_limit_reason dự kiến: station_sharing_power (apps/csms/src/console/telemetry.ts:102)"
+        ]
+      },
+      "tc": ["TC-F21-02"]
+    },
+    {
+      "id": "KB-55",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-60",
+        "vehicle": "atto3",
+        "battery": "cold",
+        "soc": "80-100",
+        "event": "profile",
+        "ending": "unplug"
+      },
+      "charger": {
+        "model": "RHDC60K-D1",
+        "series": "D1",
+        "spec": "dc60:60/60",
+        "kind": "dc",
+        "ratedKw": 60,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 38, "offeredStartKw": 60, "kwStart": 24.7 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "atto3",
+            "soc": 80,
+            "sohPct": 100,
+            "batteryTempC": 5,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 81 },
+          "action": "csms.setChargingProfile",
+          "args": { "connector": 1, "limitW": 12000 },
+          "timeoutSimMin": 64
+        },
+        {
+          "at": { "soc": 93 },
+          "action": "unplug",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 136
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "EVDisconnected",
+          "statusChain": ["Preparing", "Charging", "Finishing", "Available"],
+          "limitedByStart": "vehicle",
+          "offeredMaxW": 12000
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-56",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-60",
+        "vehicle": "vf8",
+        "battery": "hot",
+        "soc": "20-100",
+        "event": "drop-reconnect",
+        "ending": "remote"
+      },
+      "charger": {
+        "model": "RHDC60K-D1",
+        "series": "D1",
+        "spec": "dc60:60/60",
+        "kind": "dc",
+        "ratedKw": 60,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "drop": { "seconds": 60, "simMinAtX20": [20, 30], "throughEnd": false },
+      "predicted": { "minutes": 47.3, "offeredStartKw": 60, "kwStart": 60 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf8",
+            "soc": 20,
+            "sohPct": 100,
+            "batteryTempC": 47,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        { "at": { "soc": 47 }, "action": "drop", "args": { "seconds": 60 }, "timeoutSimMin": 108 },
+        {
+          "at": { "soc": 73, "net": "online" },
+          "action": "csms.remoteStop",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 225
+        }
+      ],
+      "cleanup": [{ "action": "unplug", "args": { "connector": 1 } }],
+      "expect": {
+        "station": {
+          "stopReason": "Remote",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "charger",
+          "replay": { "meterLoss": "floor(n × 0.25)", "stopWhileOffline": false }
+        },
+        "csms": [
+          "Phiên: active → orphaned khi socket đóng (#13, apps/csms/src/sessions/sessions.service.ts:751) → active khi có bản tin live (#18) → closed → reconciled/review — apps/csms/src/sessions/session-state-machine.ts:88-95",
+          "reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326",
+          "MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Dừng từ app: CSMS ghi remote_commands RemoteStopTransaction — apps/csms/src/sessions/driver-charging.service.ts:790; trụ trả Stop reason Remote"
+        ]
+      },
+      "tc": []
+    },
+    {
+      "id": "KB-57",
+      "seededBy": "pairwise",
+      "moneyRisk": false,
+      "levels": {
+        "charger": "yj-120",
+        "vehicle": "vf6",
+        "battery": "soh70",
+        "soc": "80-100",
+        "event": "gun2",
+        "ending": "remote"
+      },
+      "charger": {
+        "model": "RHDC120K-YJ-EU",
+        "series": "YJ-EU",
+        "spec": "dc120:120/120",
+        "kind": "dc",
+        "ratedKw": 120,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 127.3, "offeredStartKw": 82.9, "kwStart": 9.3 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf6",
+            "soc": 80,
+            "sohPct": 70,
+            "batteryTempC": 25,
+            "targetSoc": 100,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 87 },
+          "action": "plug",
+          "args": {
+            "connector": 2,
+            "vehicle": "ioniq5",
+            "soc": 30,
+            "targetSoc": 80,
+            "onFull": "stop"
+          },
+          "timeoutSimMin": 147
+        },
+        {
+          "at": { "soc": 87 },
+          "action": "swipe",
+          "args": { "connector": 2, "card": "valid2" },
+          "timeoutSimMin": 147
+        },
+        {
+          "at": { "soc": 93 },
+          "action": "csms.remoteStop",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 315
+        }
+      ],
+      "cleanup": [
+        { "action": "stop", "args": { "connector": 2 } },
+        { "action": "unplug", "args": { "connector": 2 } },
+        { "action": "unplug", "args": { "connector": 1 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "Remote",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "offeredDropsAfterGun2": true
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Dừng từ app: CSMS ghi remote_commands RemoteStopTransaction — apps/csms/src/sessions/driver-charging.service.ts:790; trụ trả Stop reason Remote",
+          "power_limit_reason dự kiến: station_sharing_power (apps/csms/src/console/telemetry.ts:102), battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
+        ]
+      },
+      "tc": ["TC-F21-02"]
+    },
+    {
+      "id": "KB-58",
+      "seededBy": "pairwise",
+      "moneyRisk": true,
+      "levels": {
+        "charger": "d1-120",
+        "vehicle": "vf3",
+        "battery": "soh85",
+        "soc": "10-80",
+        "event": "gun2",
+        "ending": "budget"
+      },
+      "charger": {
+        "model": "RHDC120K-D1",
+        "series": "D1",
+        "spec": "dc120:120/120",
+        "kind": "dc",
+        "ratedKw": 120,
+        "guns": 2
+      },
+      "idTag": "DEMO-CARD-0001",
+      "predicted": { "minutes": 28.3, "offeredStartKw": 85.2, "kwStart": 17.4 },
+      "steps": [
+        {
+          "at": "start",
+          "action": "plug",
+          "args": {
+            "connector": 1,
+            "vehicle": "vf3",
+            "soc": 10,
+            "sohPct": 85,
+            "batteryTempC": 25,
+            "targetSoc": 80,
+            "onFull": "suspend"
+          },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": "start",
+          "action": "swipe",
+          "args": { "connector": 1, "card": "valid" },
+          "timeoutSimMin": 60
+        },
+        {
+          "at": { "soc": 33 },
+          "action": "plug",
+          "args": {
+            "connector": 2,
+            "vehicle": "ioniq5",
+            "soc": 30,
+            "targetSoc": 80,
+            "onFull": "stop"
+          },
+          "timeoutSimMin": 85
+        },
+        {
+          "at": { "soc": 33 },
+          "action": "swipe",
+          "args": { "connector": 2, "card": "valid2" },
+          "timeoutSimMin": 85
+        },
+        {
+          "at": { "soc": 57 },
+          "action": "csms.budgetStop",
+          "args": { "connector": 1 },
+          "timeoutSimMin": 117
+        }
+      ],
+      "cleanup": [
+        { "action": "stop", "args": { "connector": 2 } },
+        { "action": "unplug", "args": { "connector": 2 } },
+        { "action": "unplug", "args": { "connector": 1 } }
+      ],
+      "expect": {
+        "station": {
+          "stopReason": "Remote",
+          "statusChain": ["Preparing", "Charging", "Finishing"],
+          "limitedByStart": "vehicle",
+          "offeredDropsAfterGun2": true
+        },
+        "csms": [
+          "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
+          "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
+          "Hết ngân sách/ví (ADR-0020): rfid_stop_jobs reason credit_cutoff — apps/csms/src/sessions/rfid-credit-protection.ts:135, apps/csms/src/sessions/rfid-credit-protection.ts:182-184 (hoặc insufficient_credit lúc bắt đầu — apps/csms/src/sessions/sessions.service.ts:339-342); CSMS gửi RemoteStopTransaction, trụ trả Stop reason Remote",
+          "power_limit_reason dự kiến: station_sharing_power (apps/csms/src/console/telemetry.ts:102)"
+        ]
+      },
+      "tc": ["TC-F21-02"]
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.33.0
+  version: 0.34.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -5899,6 +5899,10 @@ paths:
         - name: q
           in: query
           schema: { type: string, minLength: 1, maxLength: 254 }
+        - name: settled
+          in: query
+          description: Chỉ phiên đã quyết toán (có `session_debit`), lọc trước khi phân trang. Giá trị khác `true` → 400.
+          schema: { type: boolean, enum: [true] }
         - $ref: '#/components/parameters/page'
         - name: page_size
           in: query
@@ -7976,6 +7980,63 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SessionMeterPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /operator/v1/sessions/{sessionId}/energy-series:
+    get:
+      tags: [sessions]
+      operationId: operatorSessionEnergySeries
+      x-roles: [operator_staff]
+      x-status: implemented
+      x-source: 'operator-api/operator-api.http.ts → sessions/session-energy-series.ts'
+      x-owner: Nghĩa
+      x-refs: [UC-OPS-05, FR-29, BR-P58]
+      summary: Điện năng và công suất của trọn phiên cho biểu đồ (chỉ đọc)
+      description: |
+        Cũ nhất trước (đồng hồ trụ). `kwh` tính từ công tơ đầu phiên, đã đổi Wh/kWh và W/kW; bỏ mẫu theo
+        pha. Mỗi đường tối đa 500 điểm cách đều (giữ điểm đầu và cuối); `*_total` là số mẫu thật. Khác
+        `meter_values` trong chi tiết phiên (100 mẫu mới nhất). Không nhận query (400); phiên ngoài phạm
+        vi hoặc không có → 404. Trạm đang chọn lấy theo `X-Site-Id` (T245); Operator chưa có khu
+        vực → 403 `no_region_assigned`.
+      parameters:
+        - $ref: '#/components/parameters/sessionId'
+      responses:
+        '200':
+          description: Chuỗi điểm
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionEnergySeries' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/sessions/{sessionId}/energy-series:
+    get:
+      tags: [sessions]
+      operationId: adminSessionEnergySeries
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/operator-api.http.ts → sessions/session-energy-series.ts'
+      x-owner: Nghĩa
+      x-refs: [UC-OPS-05, FR-29]
+      summary: Điện năng và công suất của trọn phiên cho biểu đồ (chỉ đọc)
+      description: |
+        Cũ nhất trước (đồng hồ trụ). `kwh` tính từ công tơ đầu phiên, đã đổi Wh/kWh và W/kW; bỏ mẫu theo
+        pha. Mỗi đường tối đa 500 điểm cách đều (giữ điểm đầu và cuối); `*_total` là số mẫu thật. Khác
+        `meter_values` trong chi tiết phiên (100 mẫu mới nhất). Không nhận query (400); phiên ngoài phạm
+        vi hoặc không có → 404.
+      parameters:
+        - $ref: '#/components/parameters/sessionId'
+      responses:
+        '200':
+          description: Chuỗi điểm
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionEnergySeries' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -12903,6 +12964,31 @@ components:
         pauses_total: { type: integer, minimum: 0 }
         reconciliation_records: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/ReconciliationRecord' } }
         reconciliation_records_total: { type: integer, minimum: 0 }
+    SessionEnergySeries:
+      type: object
+      required: [energy, energy_total, power, power_total, replayed_total]
+      properties:
+        energy:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            required: [at, kwh]
+            properties:
+              at: { type: string, format: date-time }
+              kwh: { type: number, minimum: 0 }
+        energy_total: { type: integer, minimum: 0 }
+        power:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            required: [at, kw]
+            properties:
+              at: { type: string, format: date-time }
+              kw: { type: number }
+        power_total: { type: integer, minimum: 0 }
+        replayed_total: { type: integer, minimum: 0, description: Số mẫu trụ gửi bù sau khi nối lại }
     SessionMeterPage:
       allOf:
         - $ref: '#/components/schemas/PageMeta'

@@ -23,9 +23,6 @@ import type { SessionListQuery, SessionRow } from '@powerme/shared';
 import {
   errorMessage,
   SESSION_LIST_PAGE_SIZE,
-  useAdminNetworkQuery,
-  useListAdminSitesQuery,
-  useOperatorChargePointsQuery,
   useOperatorSummaryQuery,
   useSessionListQuery,
   type SessionScope,
@@ -43,6 +40,7 @@ import {
 import { Notice, type Note } from '../../ui/Notice';
 import { Pager, pageCount } from '../../ui/Pager';
 import { StatusBadge } from '../../ui/StatusBadge';
+import { ChargePointFilter, SiteFilter, useChargePointById } from '../filters/RemoteFilters';
 import { DecisionDialog, type Decision } from './DecisionDialog';
 import {
   kwh,
@@ -84,13 +82,6 @@ const day = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0
 
 /** Base path of the session pages of this area. */
 export const sessionsPath = (scope: SessionScope) => `/${scope}/sessions`;
-
-interface CpOption {
-  id: string;
-  serial_number: string;
-  display_code: string | null;
-  connectors: { connector_id: string; connector_no: number }[];
-}
 
 const cpName = (c: { serial_number: string; display_code?: string | null }) =>
   c.display_code ?? c.serial_number;
@@ -232,7 +223,7 @@ export function SessionList({
   fixed?: SessionListFixed;
   /**
    * T226: the guns of the pinned charge point (from its page), for the "Súng" select. Without it
-   * the options come from the first 100 charge points of the list, which may not hold this one.
+   * the chosen charge point is read for its guns.
    */
   guns?: readonly { connector_id: string; connector_no: number }[];
 }) {
@@ -302,49 +293,17 @@ export function SessionList({
   });
   const pending = summary ? summary.unattributed_sessions + summary.sessions_to_review : undefined;
 
-  // Options of the Trạm / Trụ / Súng selects.
-  const sites = useListAdminSitesQuery(undefined, { skip: !showSite });
-  const needCps = showCp || (showConnector && !guns);
-  const opCps = useOperatorChargePointsQuery(
-    { page: 1, pageSize: 100 },
-    { skip: admin || !needCps },
-  );
-  const adminCps = useAdminNetworkQuery(
-    { page: 1, pageSize: 100, ...(site ? { site_id: site } : {}) },
-    { skip: !admin || !needCps },
-  );
-  const cps: CpOption[] = (admin ? adminCps.data?.items : opCps.data?.items) ?? [];
-  const cpOptions: [string, string][] = [
-    ['', 'Tất cả'],
-    ...cps.map((c) => [c.id, cpName(c)] as [string, string]),
-  ];
-  if (cp && !cps.some((c) => c.id === cp)) cpOptions.push([cp, `Trụ #${cp}`]);
-  // A chosen charge point only ever offers its own guns (none while they are unknown), never the
-  // guns of every other charge point.
-  const ownGuns = guns ?? cps.find((c) => c.id === cp)?.connectors;
+  // Trạm and Trụ search on the server (RemoteFilters). Guns belong to one charge point, so the Súng
+  // select offers those of the chosen one.
+  const chosen = useChargePointById(scope, showConnector && !guns ? cp : '');
   const connectorOptions: [string, string][] = [
-    ['', 'Tất cả'],
-    ...(cp
-      ? (ownGuns ?? []).map(
-          (g) => [g.connector_id, `Súng ${gunLabel(g.connector_no)}`] as [string, string],
-        )
-      : cps.flatMap((c) =>
-          c.connectors.map(
-            (g) =>
-              [g.connector_id, `${cpName(c)} · Súng ${gunLabel(g.connector_no)}`] as [
-                string,
-                string,
-              ],
-          ),
-        )),
+    ['', cp ? 'Tất cả' : 'Chọn trụ trước'],
+    ...(guns ?? chosen?.connectors ?? []).map(
+      (g) => [g.connector_id, `Súng ${gunLabel(g.connector_no)}`] as [string, string],
+    ),
   ];
   if (connector && !connectorOptions.some(([v]) => v === connector))
     connectorOptions.push([connector, `Súng #${connector}`]);
-  const siteOptions: [string, string][] = [
-    ['', 'Tất cả'],
-    ...(sites.data?.items ?? []).map((s) => [s.site_id, s.site_name] as [string, string]),
-  ];
-  if (site && !siteOptions.some(([v]) => v === site)) siteOptions.push([site, `Trạm #${site}`]);
 
   const filtered = !!(
     needsAction ||
@@ -419,18 +378,16 @@ export function SessionList({
           onChange={(v) => update({ payment_mode: v })}
         />
         {showSite && (
-          <SelectFilter
-            label="Trạm"
+          <SiteFilter
             value={site}
-            options={siteOptions}
             onChange={(v) => update({ site_id: v, charge_point_id: null, connector_id: null })}
           />
         )}
         {showCp && (
-          <SelectFilter
-            label="Trụ"
+          <ChargePointFilter
+            scope={scope}
+            {...(site ? { siteId: site } : {})}
             value={cp}
-            options={cpOptions}
             onChange={(v) => update({ charge_point_id: v, connector_id: null })}
           />
         )}

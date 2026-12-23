@@ -3,7 +3,7 @@ import { FILTER_KEYS, filterSql, sessionFilters } from '../sessions/session-quer
 /**
  * T151 — Admin tra phiên và sửa số tiền phiên bằng bút toán bù (contract §3.9 / §3.9a), RolesGuard
  * `admin`, dưới /api/admin/v1:
- *   GET  /sessions[?q=&page=&page_size=]              tìm phiên theo mã phiên / tài xế / idTag (T236)
+ *   GET  /sessions[?q=&settled=true&page=&page_size=] tìm phiên theo mã phiên / tài xế / idTag (T236)
  *   GET  /sessions/{sessionId}                        chi tiết chỉ đọc + các lần sửa
  *   POST /sessions/{sessionId}/credit-corrections     { amount_vnd, note } + Idempotency-Key
  *                                                     → SessionCorrectionService.correct (201 / 200)
@@ -42,7 +42,13 @@ export function matchAdminSessionsRoute(rest: string): AdminSessionsRoute | null
     : { kind: 'detail', sessionId: Number(m[1]), methods: ['GET'] };
 }
 
-const LIST_KEYS = ['q', 'page', 'page_size', ...FILTER_KEYS.filter((k) => k !== 'vehicle_id')];
+const LIST_KEYS = [
+  'q',
+  'settled',
+  'page',
+  'page_size',
+  ...FILTER_KEYS.filter((k) => k !== 'vehicle_id'),
+];
 export const SESSION_PAGE_SIZE = 50;
 const MAX_PAGE = 10_000;
 const NOTE_MIN = 10;
@@ -111,6 +117,7 @@ export function toItem(r: Row) {
 /** Kiểm query của GET /sessions; sai → 400 `invalid_input`. */
 export function parseSessionSearch(query: URLSearchParams): {
   q: string | null;
+  settled: boolean;
   page: number;
   pageSize: number;
 } {
@@ -122,12 +129,13 @@ export function parseSessionSearch(query: URLSearchParams): {
   if (
     keys.some((k) => !LIST_KEYS.includes(k)) ||
     new Set(keys).size !== keys.length ||
+    (query.has('settled') && query.get('settled') !== 'true') ||
     (q !== null && ([...q].length < 1 || [...q].length > 254)) ||
     !(page >= 1 && page <= MAX_PAGE) ||
     !(pageSize >= 1 && pageSize <= SESSION_PAGE_SIZE)
   )
     throw new AuthError(400, 'invalid_input');
-  return { q, page, pageSize };
+  return { q, settled: query.has('settled'), page, pageSize };
 }
 
 /**
@@ -136,13 +144,17 @@ export function parseSessionSearch(query: URLSearchParams): {
  * phần email không còn ra kết quả — để không dò được email đầy đủ từ bản che.
  */
 export async function listAdminSessions(db: Db, query: URLSearchParams) {
-  const { q, page, pageSize } = parseSessionSearch(query);
+  const { q, settled, page, pageSize } = parseSessionSearch(query);
   const id = q !== null && /^[0-9]{1,15}$/.test(q) ? q : null;
   const params: unknown[] = q === null ? [] : [id, ...driverMatchParams(q)];
   const filters = filterSql(sessionFilters(query, LIST_KEYS), params);
   // $5 = q nguyên văn (tham số UID của driverMatchParams) — dùng lại cho idTag.
   if (q !== null)
     filters.push(`(s.id = $1::bigint OR s.id_tag = $5::text OR ${driverMatchSql('u', 2)})`);
+  // Lọc trước khi phân trang (màn Giả lập giá chỉ chọn được phiên đã quyết toán = có `session_debit`).
+  if (settled)
+    filters.push(`EXISTS (SELECT 1 FROM credit_transactions d
+      WHERE d.session_id = s.id AND d.transaction_type = 'session_debit')`);
   const where = filters.length ? filters.join(' AND ') : 'TRUE';
   params.push(pageSize, (page - 1) * pageSize);
   const { rows } = await db.$client.query(
