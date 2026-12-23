@@ -1,3 +1,4 @@
+import '../features/charging/presentation/session_completion_observer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -12,6 +13,8 @@ class PowerMeApp extends ConsumerWidget {
     title: 'PowerMe',
     debugShowCheckedModeBanner: false,
     theme: powerMeTheme(),
+    builder: (context, child) =>
+        SessionCompletionObserver(child: child ?? const SizedBox.shrink()),
     routerConfig: ref.watch(routerProvider),
   );
 }

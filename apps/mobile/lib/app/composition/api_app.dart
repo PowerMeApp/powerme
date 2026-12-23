@@ -1,3 +1,6 @@
+import '../../features/charging/domain/completion_alerts.dart';
+import '../../features/charging/data/local_completion_alerts.dart';
+import '../../features/charging/application/session_completion_controller.dart';
 import '../../features/charging/domain/session_telemetry.dart';
 import '../../features/charging/application/session_telemetry_controller.dart';
 import '../../features/charging/data/api_session_telemetry_repository.dart';
@@ -60,6 +63,7 @@ class ApiApp extends StatelessWidget {
     super.key,
     required this.config,
     this.httpAdapter,
+    this.completionAlerts,
     this.telemetryRepository,
     this.vietmapConfig,
     this.locationRepository,
@@ -67,6 +71,7 @@ class ApiApp extends StatelessWidget {
 
   final ApiConfig config;
   final HttpClientAdapter? httpAdapter;
+  final CompletionAlerts? completionAlerts;
   final SessionTelemetryRepository? telemetryRepository;
   final VietmapConfig? vietmapConfig;
   final MapLocationRepository? locationRepository;
@@ -75,6 +80,9 @@ class ApiApp extends StatelessWidget {
   Widget build(BuildContext context) => ProviderScope(
     overrides: [
       apiRouterProvider.overrideWithValue(true),
+      completionAlertsProvider.overrideWith(
+        (ref) => completionAlerts ?? nativeCompletionAlerts(),
+      ),
       registrationOptionsProvider.overrideWithValue((
         enabled: config.consentVersion != null,
         needsVehicle: false,

@@ -13,9 +13,40 @@ class MainActivity : FlutterActivity() {
     private var stationMapsChannel: MethodChannel? = null
     private var vnpayCheckoutChannel: MethodChannel? = null
     private var invoicePdfChannel: MethodChannel? = null
+    private var completionChannel: MethodChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        completionChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger, "powerme/session_completion",
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                val preferences = getSharedPreferences("powerme.session_completion", MODE_PRIVATE)
+                if (call.method == "permissionOnce") {
+                    if (preferences.getBoolean("permission_prompted", false)) result.success(false)
+                    else if (preferences.edit().putBoolean("permission_prompted", true).commit()) result.success(true)
+                    else result.error("storage_unavailable", "Notification preferences unavailable", null)
+                } else if (call.method == "claim") {
+                    val args = call.arguments as? Map<*, *>
+                    val account = args?.get("account") as? String
+                    val session = args?.get("session") as? String
+                    fun validId(value: String?) = value != null &&
+                        Regex("[1-9][0-9]{0,18}").matches(value) && value.toLongOrNull() != null
+                    if (!validId(account) || !validId(session)) {
+                        result.error("invalid_id", "Invalid notification identity", null)
+                    } else {
+                        val key = "done/$account/$session"
+                        if (preferences.getBoolean(key, false)) result.success(null)
+                        else {
+                            val previous = preferences.getInt("next_id", 254000)
+                            val id = if (previous >= Int.MAX_VALUE - 1) 254000 else previous + 1
+                            if (preferences.edit().putBoolean(key, true).putInt("next_id", id).commit()) result.success(id)
+                            else result.error("storage_unavailable", "Notification preferences unavailable", null)
+                        }
+                    }
+                } else result.notImplemented()
+            }
+        }
         discoverySharingChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "powerme/discovery_sharing",
@@ -117,6 +148,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        completionChannel?.setMethodCallHandler(null)
+        completionChannel = null
         discoverySharingChannel?.setMethodCallHandler(null)
         discoverySharingChannel = null
         stationMapsChannel?.setMethodCallHandler(null)

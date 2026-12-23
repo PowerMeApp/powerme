@@ -1,3 +1,4 @@
+import '../application/session_completion_controller.dart';
 import '../application/session_telemetry_controller.dart';
 import 'session_telemetry_panel.dart';
 import 'package:flutter/material.dart' hide ConnectionState;
@@ -68,6 +69,7 @@ class _ChargeSessionView extends ConsumerStatefulWidget {
 class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
     with WidgetsBindingObserver {
   late final ChargeSessionController _controller;
+  SessionCompletionController? _completion;
   late final SessionTelemetryController _telemetry;
   late bool _foreground;
   ModalRoute<dynamic>? _route;
@@ -83,6 +85,7 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
     _foreground =
         binding.lifecycleState == null ||
         binding.lifecycleState == AppLifecycleState.resumed;
+    _completion = ref.read(sessionCompletionProvider);
     _controller = ChargeSessionController(
       ref.read(chargeSessionRepositoryProvider),
       widget.target,
@@ -97,6 +100,7 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
                 .read(chargeStartProvider.notifier)
                 .recordProgress(target, progress);
         if (accepted) {
+          _completion?.observeProgress(target, progress);
           ref
               .read(chargeStopProvider.notifier)
               .recordProgress(target, progress);
@@ -165,6 +169,7 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
   }
 
   void _syncVisibility() {
+    _completion?.setProgressVisible(widget.target.id, _visible);
     if (!_visible) {
       _controller.setVisible(false);
       _telemetry.setVisible(false);
@@ -191,6 +196,7 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _router?.routerDelegate.removeListener(_syncVisibility);
+    _completion?.setProgressVisible(widget.target.id, false);
     _controller.removeListener(_syncTelemetry);
     _telemetry.removeListener(_telemetryChanged);
     _telemetry.dispose();

@@ -1,0 +1,25 @@
+# T254a — confirmed session-end local notifications
+
+Local implementation only; no Git publication, branch change, backend, tracking service, push, fee or SoC changes. T250 and all prior WIP retained. Native Android/iOS local notification, contextual permission request once per installation, private Android channel, per-account/session local dedup via SharedPreferences/UserDefaults. Stored values are IDs/boolean markers/notification counter only; no token or personal notification payload. Device notification failure/denial/disabled app or channel gives a localized dismissible in-app banner. Notification text reports an ended session, not charging success or settled billing.
+
+Signal reuse: existing ActiveSessionsController callback, confirmed app start and accepted REST progress feed the account-owned monitor. It issues no sessions/active discovery request and no idle polling. Existing visible progress reads are reused; only previously observed off-screen live QR/RFID sessions need five-second progress reads. Handled sessions are removed, unavailable stops immediately, other read errors stop after three failures. Existing paging and page-size contracts remain unchanged; this feature adds no list endpoint call. Auth/generation guards run after permission, claim and show awaits. Pending confirmed delivery survives app pause within this process; a successful native show is not repeated. Only REST confirmsEnd proves end, retaining final-meter plus closed/reconciled/review/failed semantics. Initial terminal/history reads and pending/uncertain Stop alone never notify. No background service; while suspended/terminated, detection waits for foreground resume. Native/disk claims are at-most-once: process termination after claim before delivery can suppress that alert; no guaranteed exactly-once delivery is claimed.
+
+## Approved source and compatibility
+
+Apollo research supplied before edits: https://github.com/MaikuB/flutter_local_notifications/tree/master/flutter_local_notifications , native Android source, Dart facade and android_flutter_local_notifications_test.dart; BSD-3-Clause. Compared with awesome_notifications, chosen package gives direct platform permission/channel controls without an external service or broader abstraction. Atlas inspected actual downloaded release Dart/native source, permission/channel tests and LICENSE; no upstream source copied.
+
+Pinned flutter_local_notifications 21.0.0, https://pub.dev/packages/flutter_local_notifications/versions/21.0.0 . Installed Flutter 3.44.2/Dart 3.12.2 satisfies >=3.38.1/^3.10.0. Actual plugin Android build uses compileSdk36/minSdk24/Java17; existing app SDK36/AGP9.0.1/Gradle9.1.0 retained. Version 23.2.0 was considered/resolved first but rejected because it requires SDK37 and newer AGP. No SDK/AGP upgrade or dependency override. Required Android desugar_jdk_libs 2.1.4, POST_NOTIFICATIONS, monochrome icon; iOS UserNotifications delegate and deferred alert/sound permission. iOS target13 retained. Pub added only package transitives; xml 7.0.1 -> 6.6.1 is required by flutter_local_notifications_windows 3.0.0 constraint ^6.5.0. Exact upstream commit unverified; version and pubspec.lock SHA pin downloaded source. Generated macOS/Windows registration reflects Flutter pub resolution, not runtime enablement there. BSD notice remains in plugin package/Flutter license collection; no vendored library code.
+
+## Exact verification
+
+From apps/mobile, process-local TMP/TEMP E:/Project/PowerMe/.review:
+
+flutter test --no-pub --concurrency=1 --reporter expanded test/session_completion_test.dart test/local_completion_alerts_test.dart test/session_completion_widget_test.dart test/t146_session_widget_test.dart test/driver_charge_session_widget_test.dart
+
+Final result: 63/63 PASS, exit0 (12 completion controller, 5 platform gateway, 10 VI/EN QR-all-modes/RFID widgets, 11 existing RFID, 25 existing session cases). Includes account switch after permission await, pause during claim/show, no idle/duplicate polling, failed retry bounds, durable account/session dedup, initial terminal/missing meter guards and fallback outside progress. Initial banner layout overflow at 320px/200% was fixed by overlaying without shrinking the existing page; final cases passed.
+
+flutter analyze --no-pub lib test integration_test — No issues found, exit0. Initial style lints fixed. Final combined analysis including the separate T250 fixes also clean.
+
+flutter build apk --debug --no-pub — PASS exit0, initial build230.3s; final source incremental build29.6s. Artifact build/app/outputs/flutter-apk/app-debug.apk. Existing Vietmap KGP forward-compatibility warning remains. No toolchain upgrades.
+
+No iOS build (Windows host), native permission UX/device notification delivery, staging, live charging or full suite tested. Platform-method mocks and Android compile do not establish physical-device delivery. See separate Hermes handoff for isolated T250 review changes. All 35 original dirty/untracked files matched before append-only documentation updates.
