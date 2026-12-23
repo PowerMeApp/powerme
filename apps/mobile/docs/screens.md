@@ -773,6 +773,10 @@ T267 kiểm bước 2 trên Driver Web staging. Với mã sai hoặc hết hạn
 
 Trên form đăng ký, gửi hoặc gửi lại mã qua `POST /auth/registration-otp` với `email`. CSMS trả `expires_in: 300`, `resend_after: 60` (giây). Gọi `POST /auth/register` với trường `otp` gồm sáu chữ số cùng email. Mã dùng một lần, hết hạn hoặc sai trả `400 otp_invalid_or_expired`. Giới hạn 5 lần nhập, 5 lượt gửi/email/giờ và 30 lượt/IP/giờ. Quá giới hạn gửi trả 429. Gửi mail lỗi trả 503. CSMS một instance giữ thử thách trong RAM; sau khi CSMS khởi động lại, người dùng cần xin mã mới. Cấu hình `RESEND_API_KEY` và địa chỉ gửi đã xác minh `REGISTRATION_EMAIL_FROM` trên CSMS.
 
+## T243 — suggestion battery input validation
+
+View 15 → FR-03/21, UC-CHG-07, BR-P41, NFR-US-01 → existing PKG-3 Stations presentation, CD-1/SD-1a. The current and optional target fields reject a whole invalid edit, retaining old text/selection; dot/comma decimal drafts and clearing remain usable. Finite numeric bounds are 0..100 and 0..80 respectively; existing submit validation independently requires current < target. No API/ranking/domain changes. Local targeted fixtures passed 18/18, including invalid paste, clearing, limits and submit guards; native/staging pending. [Commands and numeric-field audit](t243-input-audit.md). Prior screen-document WIP is preserved above.
+
 ## T250 — native session telemetry
 
 Views 6/7, FR-05/08, UC-CHG-03/04, BR-P08/19/32/39/45, NFR-RES-02/SEC-01/US-01/02 → existing PKG-3 Charging/Shared UI, CD-1/SD-1a/b. Typed telemetry repository/decoder, conditional native transport and screen-owned controller add cursor recovery, lifecycle guards and collapsed charts; REST state/Stop/settlement remains authoritative. Valid REST SoC is retained when WS lacks it, without duplicate summaries. No new dependency. Local verification: 46/46 final confirmation plus 47/47 related regressions, analysis clean; device/staging pending. [Sources, tests and limits](t250-session-telemetry.md). Prior WIP remains above.
