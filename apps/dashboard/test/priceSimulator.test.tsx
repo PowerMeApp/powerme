@@ -136,8 +136,8 @@ function setup(extra: Parameters<typeof fakeCsms>[0] = {}) {
     [TEMPLATES]: { body: catalog },
     [SESSIONS]: {
       body: {
-        items: [settled(), settled({ id: '42', debit_vnd: null, status: 'closed' })],
-        total: 2,
+        items: [settled()],
+        total: 1,
         page: 1,
         page_size: 50,
       },
@@ -212,7 +212,10 @@ describe('T234 Giả lập giá (admin)', () => {
     const { seen, user } = setup();
     // Chỉ phiên đã có khoản trừ (đã quyết toán) được liệt kê.
     const row = await screen.findByRole('row', { name: 'Phiên 41' });
-    expect(screen.queryByRole('row', { name: 'Phiên 42' })).toBeNull();
+    // CSMS lọc trước khi phân trang, dashboard không tự lọc lại.
+    expect(seen.find((r) => r.path === '/api/admin/v1/sessions')!.search).toBe(
+      '?settled=true&page=1&page_size=10',
+    );
     await user.click(within(row).getByRole('button', { name: 'Chọn' }));
     expect(
       screen.getByRole('checkbox', { name: /Bảng giá thật của trạm \(Trạm Quận 1\)/ }),
