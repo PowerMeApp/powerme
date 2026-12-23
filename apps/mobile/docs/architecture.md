@@ -962,3 +962,7 @@ Trên form đăng ký, gửi hoặc gửi lại mã qua `POST /auth/registration
 ## T243 — suggestion input formatter repair
 
 Existing Stations presentation/PKG-3 only: ApiSuggestionsScreen reuses a private TextInputFormatter.withFunction for current (100) and target (80). An ASCII digits/optional single decimal-separator grammar rejects whole invalid edits before finite/range checks; empty and separator-only drafts preserve existing edit behavior and remain subject to submit validation. Raw text is preserved; comma normalization is used for parsing only. Existing validSmartSearch and the UI submit cap keep current < target and finite bounds independent of keyboard formatting. No class/interface/dependency/API/provider changes or external source adaptation; routine bug fix. [Local verification and audit](t243-input-audit.md).
+
+## T250 — native session telemetry
+
+Views 6/7, FR-05/08, UC-CHG-03/04, BR-P08/19/32/39/45, NFR-RES-02/SEC-01/US-01/02 → existing PKG-3 Charging/Shared UI, CD-1/SD-1a/b. Typed telemetry repository/decoder, conditional native transport and screen-owned controller add cursor recovery, lifecycle guards and collapsed charts; REST state/Stop/settlement remains authoritative. Valid REST SoC is retained when WS lacks it, without duplicate summaries. No new dependency. Local verification: 46/46 final confirmation plus 47/47 related regressions, analysis clean; device/staging pending. [Sources, tests and limits](t250-session-telemetry.md). Prior WIP remains above.

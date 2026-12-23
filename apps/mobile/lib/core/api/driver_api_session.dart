@@ -596,6 +596,34 @@ class DriverApiSession {
     'page_size': pageSize,
   });
 
+  Future<({Uri uri, String token, bool Function() isCurrent})>
+  telemetryCredentials(
+    String principalId,
+    String sessionId, {
+    required bool renew,
+  }) async {
+    _validateSessionId(sessionId);
+    final session = _ownedSession(principalId);
+    if (renew) {
+      try {
+        await _refreshOnce(session);
+      } on DriverApiException catch (error) {
+        _endOnAuthFailure(session, error);
+        rethrow;
+      }
+    }
+    _requireCurrent(session);
+    final base = Uri.parse(_dio.options.baseUrl);
+    return (
+      uri: base
+          .resolve('sessions/$sessionId/telemetry')
+          .replace(scheme: base.scheme == 'https' ? 'wss' : 'ws'),
+      token: session.accessToken,
+      isCurrent: () =>
+          identical(_session, session) && session.account?.id == principalId,
+    );
+  }
+
   Future<Map<String, dynamic>> readChargeProgress(
     String principalId,
     String sessionId,
