@@ -110,6 +110,19 @@ export interface SessionMeterValue {
   replayed: boolean;
 }
 
+/**
+ * GET /api/{operator|admin}/v1/sessions/{id}/energy-series: the whole session for the energy chart,
+ * oldest first. At most 500 evenly spaced points per line; `*_total` counts the real samples.
+ */
+export interface SessionEnergySeries {
+  energy: { at: string; kwh: number }[];
+  energy_total: number;
+  power: { at: string; kw: number }[];
+  power_total: number;
+  /** Samples the charge point sent again after a reconnect. */
+  replayed_total: number;
+}
+
 /** One pause of the session (StatusNotification SuspendedEV / SuspendedEVSE). */
 export interface SessionPause {
   paused_at: string;

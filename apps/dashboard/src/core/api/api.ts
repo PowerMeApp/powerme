@@ -151,6 +151,7 @@ import type {
   SimulatePricingResponse,
   RemoteStartDriver,
   SessionDetailView,
+  SessionEnergySeries,
   SessionListQuery,
   SessionRowPage,
   SessionStatusHistory,
@@ -199,6 +200,8 @@ export const DRIVER_SEARCH_SIZE = 10;
 
 /** T223: rows per page of the "Phiên sạc" lists. */
 export const SESSION_LIST_PAGE_SIZE = 20;
+/** Giả lập giá: settled sessions per page. */
+export const SETTLED_PAGE_SIZE = 10;
 /** T223: which API a session screen reads. */
 export type SessionScope = 'operator' | 'admin';
 
@@ -924,12 +927,22 @@ export const api = createApi({
       query: (body) => ({ url: 'admin/v1/pricing/simulate', method: 'POST', body }),
     }),
     // T234 (Giả lập giá) picks a settled session from the plain Admin search list.
-    listAdminSessions: b.query<AdminSessionPage, { q: string }>({
-      query: ({ q }) =>
-        q.trim()
-          ? `admin/v1/sessions?${new URLSearchParams({ q: q.trim() })}`
-          : 'admin/v1/sessions',
+    settledSessions: b.query<AdminSessionPage, { q: string; page: number }>({
+      query: ({ q, page }) => {
+        const p = new URLSearchParams({
+          settled: 'true',
+          page: String(page),
+          page_size: String(SETTLED_PAGE_SIZE),
+        });
+        if (q.trim()) p.set('q', q.trim());
+        return `admin/v1/sessions?${p}`;
+      },
       providesTags: ['AdminSession'],
+    }),
+    // The whole session for the chart (the detail embeds the newest 100 samples only).
+    sessionEnergySeries: b.query<SessionEnergySeries, { scope: SessionScope; id: string }>({
+      query: ({ scope, id }) => `${scope}/v1/sessions/${id}/energy-series`,
+      providesTags: ['Session', 'AdminSession'],
     }),
     sessionDetail: b.query<SessionDetailView, { scope: SessionScope; id: string }>({
       query: ({ scope, id }) => `${scope}/v1/sessions/${id}`,
@@ -1481,7 +1494,8 @@ export const {
   useImportCatalogMutation,
   // T223
   useSessionListQuery,
-  useListAdminSessionsQuery,
+  useSettledSessionsQuery,
+  useSessionEnergySeriesQuery,
   useSessionDetailQuery,
   useSessionStatusHistoryQuery,
   useCorrectSessionCreditMutation,

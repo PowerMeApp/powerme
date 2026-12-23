@@ -13,6 +13,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Field, FieldError } from '../../components/Field';
 import {
   useCreateUserMutation,
+  SITE_PICKER_SIZE,
   useListAdminSitesQuery,
   useOperatorAccountsQuery,
   useSetUserLockMutation,
@@ -37,7 +38,7 @@ type Done = (text: string) => void;
 
 /** Sites an account may take: those with no Operator account yet, plus `own` (its current one). */
 function useFreeSites(own: string | null | undefined) {
-  const sites = useListAdminSitesQuery();
+  const sites = useListAdminSitesQuery({ page_size: SITE_PICKER_SIZE });
   const accounts = useOperatorAccountsQuery();
   const taken = new Set(
     (accounts.data ?? []).map((a) => a.site_id).filter((id): id is string => !!id && id !== own),

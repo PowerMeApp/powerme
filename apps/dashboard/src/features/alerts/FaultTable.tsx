@@ -7,20 +7,19 @@
  * (no actions column).
  */
 import { Loader, Table } from '@mantine/core';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import type { FaultListStatus, FaultSeverity } from '@powerme/shared';
 import {
-  CHARGE_POINT_MAP_SIZE,
   type DetailScope,
   errorMessage,
   FAULT_PAGE_SIZE,
-  useOperatorChargePointsQuery,
   useOperatorFaultsQuery,
 } from '../../core/api/api';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { FilterBar, SelectFilter } from '../../ui/FilterBar';
 import { Notice } from '../../ui/Notice';
 import { Pager, pageCount } from '../../ui/Pager';
+import { ChargePointFilter } from '../filters/RemoteFilters';
 import { FaultRow } from './FaultRow';
 
 export const POLL_MS = 3000;
@@ -58,21 +57,6 @@ export function FaultTable({
   const [severity, setSeverity] = useState<'' | FaultSeverity>('');
   const [page, setPage] = useState(1);
   const [fast, setFast] = useState(false);
-  // Screen 21 only: the charge points to filter by (up to the contract maximum, one request).
-  const cps = useOperatorChargePointsQuery(
-    { page: 1, pageSize: CHARGE_POINT_MAP_SIZE },
-    { skip: !!chargePointId || admin },
-  );
-  const cpOptions = useMemo(
-    () =>
-      [
-        ['', 'Tất cả'] as const,
-        ...(cps.data?.items ?? []).map(
-          (cp) => [cp.id, cp.display_code ?? cp.serial_number] as const,
-        ),
-      ] as readonly (readonly [string, string])[],
-    [cps.data],
-  );
   const cpFilter = chargePointId ?? picked;
   const { data, error, isLoading } = useOperatorFaultsQuery(
     {
@@ -118,10 +102,10 @@ export function FaultTable({
           }}
         />
         {!chargePointId && (
-          <SelectFilter
+          <ChargePointFilter
             label="Trụ sạc"
+            scope={scope}
             value={picked}
-            options={cpOptions}
             onChange={(v) => {
               setPicked(v);
               setPage(1);

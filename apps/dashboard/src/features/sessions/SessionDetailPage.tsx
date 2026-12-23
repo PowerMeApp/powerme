@@ -166,7 +166,11 @@ export function SessionDetailPage({ scope }: { scope: SessionScope }) {
           { value: 'payment', label: 'Thanh toán', content: <PaymentTab s={s} scope={scope} /> },
           // T241: Admin and Operator (own site, read-only) both see the chart; without meter
           // values (older CSMS) the tab shows its empty state.
-          { value: 'energy', label: 'Biểu đồ điện năng', content: <EnergyTab s={s} /> },
+          {
+            value: 'energy',
+            label: 'Biểu đồ điện năng',
+            content: <EnergyTab s={s} scope={scope} />,
+          },
           {
             value: 'history',
             label: 'Lịch sử trạng thái',
