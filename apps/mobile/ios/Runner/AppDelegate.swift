@@ -1,6 +1,7 @@
 import Flutter
 import MapKit
 import UIKit
+import UserNotifications
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -8,11 +9,36 @@ import UIKit
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    UNUserNotificationCenter.current().delegate = self as? UNUserNotificationCenterDelegate
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    let completion = FlutterMethodChannel(
+      name: "powerme/session_completion", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    completion.setMethodCallHandler { call, result in
+      let preferences = UserDefaults.standard
+      let promptKey = "powerme.completion.permission_prompted"
+      if call.method == "permissionOnce" {
+        if preferences.bool(forKey: promptKey) { result(false) }
+        else { preferences.set(true, forKey: promptKey); result(true) }
+      } else if call.method == "claim" {
+        guard let args = call.arguments as? [String: String],
+          let account = args["account"], let session = args["session"],
+          account.range(of: "^[1-9][0-9]{0,18}$", options: .regularExpression) != nil,
+          session.range(of: "^[1-9][0-9]{0,18}$", options: .regularExpression) != nil,
+          Int64(account) != nil, Int64(session) != nil
+        else { result(FlutterError(code: "invalid_id", message: "Invalid notification identity", details: nil)); return }
+        let key = "powerme.completion.done/\(account)/\(session)"
+        if preferences.bool(forKey: key) { result(nil); return }
+        let previous = preferences.integer(forKey: "powerme.completion.next_id")
+        let id = previous < 254000 || previous >= 2147483646 ? 254001 : previous + 1
+        preferences.set(true, forKey: key)
+        preferences.set(id, forKey: "powerme.completion.next_id")
+        result(id)
+      } else { result(FlutterMethodNotImplemented) }
+    }
     let discoverySharing = FlutterMethodChannel(
       name: "powerme/discovery_sharing",
       binaryMessenger: engineBridge.applicationRegistrar.messenger())

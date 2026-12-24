@@ -1,3 +1,4 @@
+import '../application/session_completion_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -94,6 +95,8 @@ class _DiscoveryViewState extends ConsumerState<_DiscoveryView>
       ref.read(ownedSessionRepositoryProvider),
       widget.scope,
       contextToken: () => _contextToken,
+      onObserved: (items) =>
+          ref.read(sessionCompletionProvider)?.observeActive(items),
     );
   }
 

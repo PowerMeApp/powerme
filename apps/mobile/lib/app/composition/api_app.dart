@@ -1,3 +1,10 @@
+import '../../features/charging/domain/completion_alerts.dart';
+import '../../features/charging/data/local_completion_alerts.dart';
+import '../../features/charging/application/session_completion_controller.dart';
+import '../../features/charging/domain/session_telemetry.dart';
+import '../../features/charging/application/session_telemetry_controller.dart';
+import '../../features/charging/data/api_session_telemetry_repository.dart';
+import '../../features/charging/data/session_telemetry_socket.dart';
 import 'package:flutter/foundation.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -56,12 +63,16 @@ class ApiApp extends StatelessWidget {
     super.key,
     required this.config,
     this.httpAdapter,
+    this.completionAlerts,
+    this.telemetryRepository,
     this.vietmapConfig,
     this.locationRepository,
   });
 
   final ApiConfig config;
   final HttpClientAdapter? httpAdapter;
+  final CompletionAlerts? completionAlerts;
+  final SessionTelemetryRepository? telemetryRepository;
   final VietmapConfig? vietmapConfig;
   final MapLocationRepository? locationRepository;
 
@@ -69,6 +80,9 @@ class ApiApp extends StatelessWidget {
   Widget build(BuildContext context) => ProviderScope(
     overrides: [
       apiRouterProvider.overrideWithValue(true),
+      completionAlertsProvider.overrideWith(
+        (ref) => completionAlerts ?? nativeCompletionAlerts(),
+      ),
       registrationOptionsProvider.overrideWithValue((
         enabled: config.consentVersion != null,
         needsVehicle: false,
@@ -124,6 +138,13 @@ class ApiApp extends StatelessWidget {
       ),
       ownedSessionRepositoryProvider.overrideWith(
         (ref) => ApiOwnedSessionRepository(ref.watch(_apiSessionProvider)),
+      ),
+      sessionTelemetryRepositoryProvider.overrideWith(
+        (ref) =>
+            telemetryRepository ??
+            (telemetrySupported
+                ? ApiSessionTelemetryRepository(ref.watch(_apiSessionProvider))
+                : null),
       ),
       chargeSessionRepositoryProvider.overrideWith(
         (ref) => ApiChargeSessionRepository(ref.watch(_apiSessionProvider)),

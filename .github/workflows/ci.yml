@@ -110,6 +110,14 @@ jobs:
       - name: Simulator OCPP log and site directory
         run: node --test simulator/d1-hmi/log-directory-ui.test.mjs simulator/d1-hmi/rfid-loopback.test.mjs simulator/d1-hmi/power-model.test.mjs simulator/d1-hmi/station-power.test.mjs simulator/d1-hmi/station-spec.test.mjs
 
+      # Runner offline chạy toàn bộ catalog ở ×240 (lệch thời gian ~1 %), không ở ×480 mặc định của máy:
+      # ×480 lệch tới 2,33 % trên 2 lõi, chỉ còn biên 0,7 % so với mức 3 % nên dễ đỏ ngẫu nhiên trên runner.
+      - name: Cây kịch bản simulator (T251)
+        run: |
+          node simulator/d1-hmi/scenarios/generate.mjs --check
+          node --test simulator/d1-hmi/scenarios/*.test.mjs
+          node simulator/d1-hmi/scenarios/run.mjs --speed 240
+
   # App tài xế (Flutter) nằm ngoài npm workspaces nên job trên không chạm tới.
   # Ghim đúng phiên bản trong apps/mobile/.metadata (3.44.2 = c9a6c484).
   flutter:

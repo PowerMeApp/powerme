@@ -1,4 +1,7 @@
-import 'package:flutter/material.dart';
+import '../application/session_completion_controller.dart';
+import '../application/session_telemetry_controller.dart';
+import 'session_telemetry_panel.dart';
+import 'package:flutter/material.dart' hide ConnectionState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -66,6 +69,8 @@ class _ChargeSessionView extends ConsumerStatefulWidget {
 class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
     with WidgetsBindingObserver {
   late final ChargeSessionController _controller;
+  SessionCompletionController? _completion;
+  late final SessionTelemetryController _telemetry;
   late bool _foreground;
   ModalRoute<dynamic>? _route;
   GoRouter? _router;
@@ -80,6 +85,7 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
     _foreground =
         binding.lifecycleState == null ||
         binding.lifecycleState == AppLifecycleState.resumed;
+    _completion = ref.read(sessionCompletionProvider);
     _controller = ChargeSessionController(
       ref.read(chargeSessionRepositoryProvider),
       widget.target,
@@ -94,6 +100,7 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
                 .read(chargeStartProvider.notifier)
                 .recordProgress(target, progress);
         if (accepted) {
+          _completion?.observeProgress(target, progress);
           ref
               .read(chargeStopProvider.notifier)
               .recordProgress(target, progress);
@@ -101,8 +108,17 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
         return accepted;
       },
     );
+    _telemetry = SessionTelemetryController(
+      ref.read(sessionTelemetryRepositoryProvider),
+      widget.target,
+    );
+    _controller.addListener(_syncTelemetry);
+    _telemetry.addListener(_telemetryChanged);
     ref.listenManual(confirmedChargeSessionProvider, (_, target) {
-      if (target != widget.target) _controller.setVisible(false);
+      if (target != widget.target) {
+        _controller.setVisible(false);
+        _telemetry.setVisible(false);
+      }
     });
   }
 
@@ -130,14 +146,41 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
         ref.read(confirmedChargeSessionProvider) == widget.target;
   }
 
+  void _telemetryChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _syncTelemetry() {
+    final progress = _controller.progress;
+    _telemetry.setVisible(
+      _visible &&
+          _controller.progressIssue == null &&
+          progress != null &&
+          !progress.closed &&
+          !progress.inReview &&
+          progress.meterStopWh == null &&
+          {
+            SessionState.active,
+            SessionState.paused,
+            SessionState.stopping,
+            SessionState.orphaned,
+          }.contains(progress.status),
+    );
+  }
+
   void _syncVisibility() {
+    _completion?.setProgressVisible(widget.target.id, _visible);
     if (!_visible) {
       _controller.setVisible(false);
+      _telemetry.setVisible(false);
     } else if (!_scheduled) {
       _scheduled = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _scheduled = false;
-        if (mounted && _visible) _controller.setVisible(true);
+        if (mounted && _visible) {
+          _controller.setVisible(true);
+          _syncTelemetry();
+        }
       });
       WidgetsBinding.instance.ensureVisualUpdate();
     }
@@ -153,6 +196,10 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _router?.routerDelegate.removeListener(_syncVisibility);
+    _completion?.setProgressVisible(widget.target.id, false);
+    _controller.removeListener(_syncTelemetry);
+    _telemetry.removeListener(_telemetryChanged);
+    _telemetry.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -235,6 +282,29 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
             (stop == null || stop.outcome == ChargeStopOutcome.rejected) &&
             _controller.canRequestStop(retry: false);
         final issue = _controller.progressIssue;
+        final showTelemetry =
+            progress != null &&
+            !progress.closed &&
+            !progress.confirmsEnd &&
+            !progress.inReview &&
+            progress.meterStopWh == null &&
+            {
+              SessionState.active,
+              SessionState.paused,
+              SessionState.stopping,
+              SessionState.orphaned,
+            }.contains(progress.status) &&
+            _telemetry.repository != null;
+
+        final useRestSoc =
+            showTelemetry &&
+            _telemetry.current?.soc == null &&
+            issue == null &&
+            progress.status == SessionState.active &&
+            progress.connection == ConnectionState.online &&
+            progress.quality == DataQuality.observed &&
+            progress.evInfo?.socNow != null;
+
         final awaitingStopMeter =
             progress?.closed == true &&
             progress?.settlement == SettlementState.posted &&
@@ -355,9 +425,20 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
                 progress: progress,
                 waitingForStop: waitingForStop,
                 hasStopRequest: stop != null,
+                showSoc: !showTelemetry || useRestSoc,
               )
             else if (progress != null && _controller.statement == null)
-              ChargeProgressCard(progress: progress, copy: copy),
+              ChargeProgressCard(
+                progress: progress,
+                copy: copy,
+                showSoc: !showTelemetry || useRestSoc,
+              ),
+            if (showTelemetry)
+              SessionTelemetryPanel(
+                controller: _telemetry,
+                copy: copy,
+                showSoc: !useRestSoc,
+              ),
             if (issue != null)
               FailureNotice(switch (issue) {
                 ChargeSessionIssue.unavailable => _unavailable(copy),
@@ -458,7 +539,11 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
                     ),
                   ),
                   children: [
-                    ChargeProgressCard(progress: progress, copy: copy),
+                    ChargeProgressCard(
+                      progress: progress,
+                      copy: copy,
+                      showSoc: !showTelemetry || useRestSoc,
+                    ),
                   ],
                 ),
               ),

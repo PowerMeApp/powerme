@@ -1074,3 +1074,15 @@ changes were made. [Screen trace](docs/screens.md#bookinghistory-readability-and
 Session history and credit transactions use a heading filter icon and a separate page with local drafts. Back discards; Reset changes the draft; Apply commits. Fixed session route scopes remain visible and locked. Credit filters project loaded rows only; pagination, receipts and the legacy settled-session projection retain their existing contracts.
 
 Local checks: 35/35 focused tests passed (`history_filter_pages_test`, `credit_ledger_filter_test`, `t230_history_test`, `t230_ledger_owner_test`, `t230_render_test`). Thirteen new cases cover draft/reset/Back/Apply, exact session query bounds and fixed scopes, all six credit kinds, retained controllers/scroll, owner changes/stale callbacks, empty/error access, VI/EN 390px/100% and 320px/200%, keyboard insets and 48dp actions. SDK-font fixture captures include actual lists, filter pages and applied summaries. Final wrapping confirmation passed 13/13 new cases; scoped `flutter analyze --no-pub lib test integration_test` found no issues, format checked 280 files with zero changes, and git diff check passed. No full-suite rerun, native/emulator/staging/live API or financial effects are claimed; integration remains pending.
+
+## T243 — battery input validation
+
+The approved suggestion-form bug fix rejects invalid whole edits, preserves empty/decimal drafts and accepts dot/comma decimals, with current SoC 0..100 and optional target 0..80. Submit still independently requires current < target. Local targeted tests passed 18/18; analysis outcome and read-only numeric-field audit: [T243 evidence](docs/t243-input-audit.md). Native/device/staging and full-suite checks were not run.
+
+## T250 — native session telemetry
+
+Views 6/7, FR-05/08, UC-CHG-03/04, BR-P08/19/32/39/45, NFR-RES-02/SEC-01/US-01/02 → existing PKG-3 Charging/Shared UI, CD-1/SD-1a/b. Typed telemetry repository/decoder, conditional native transport and screen-owned controller add cursor recovery, lifecycle guards and collapsed charts; REST state/Stop/settlement remains authoritative. Valid REST SoC is retained when WS lacks it, without duplicate summaries. No new dependency. Local verification: 46/46 final confirmation plus 47/47 related regressions, analysis clean; device/staging pending. [Sources, tests and limits](docs/t250-session-telemetry.md). Prior WIP remains above.
+
+## T254a — confirmed completion alerts
+
+Views 6/7 and app shell → FR-05/08, UC-CHG-03/04, BR-P08/19/32/39/45, NFR-SEC-01/RES-02/US-01/02 → existing PKG-3 Charging and CD-1/SD-1a/b. Existing discovery/start/REST progress signals feed the account monitor; only tracked off-screen sessions poll. REST confirmsEnd remains authoritative. Native local notifications use contextual permission, account/session dedup and localized fallback. No new backend/push/fees/SoC work. Pin flutter_local_notifications21.0.0 with required native setup; no unrelated upgrades. Local63/63 tests, clean analysis and Android debug build; iOS/device/staging pending. [Evidence](docs/t254a-completion-notifications.md).

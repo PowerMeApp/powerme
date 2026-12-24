@@ -865,6 +865,80 @@ void main() {
     },
   );
 
+  testWidgets('battery edits reject invalid paste and preserve selection', (
+    tester,
+  ) async {
+    final fixture = DriverApiFixture(
+      (r) async => switch (r.path) {
+        'auth/login' => reply(200, tokens(accessA)),
+        'me' => reply(200, account(vehicles: [leafVehicle()])),
+        'stations' => reply(200, page([])),
+        _ => throw StateError('Unexpected ${r.path}'),
+      },
+    );
+    await _login(tester, fixture);
+    await _tap(tester, _key('open-suggestions'));
+    await _tap(tester, _key('charging-need-details'));
+    for (final (key, maximum) in [
+      ('suggestion-soc', '100'),
+      ('suggestion-target', '80'),
+    ]) {
+      final field = _key(key);
+      final controller = tester.widget<TextField>(field).controller!;
+      for (final text in ['0', '25', '25,', '25,5', '25.', '25.5', maximum]) {
+        await _text(tester, key, text);
+        expect(controller.text, text, reason: '$key accepts $text');
+      }
+      for (final text in [
+        'abc',
+        '25abc',
+        'a25',
+        '25%',
+        ' 25',
+        '25 ',
+        '-1',
+        '+25',
+        '1e1',
+        'NaN',
+        'Infinity',
+        '25..5',
+        '25,,5',
+        '25,5.5',
+        '101',
+        '100.1',
+        if (maximum == '80') ...['81', '80,1'],
+      ]) {
+        await _text(tester, key, '25,5');
+        final oldValue = controller.value.copyWith(
+          selection: const TextSelection(baseOffset: 1, extentOffset: 3),
+        );
+        controller.value = oldValue;
+        // A paste replaces the selection in a single platform edit.
+        tester.testTextInput.updateEditingValue(
+          TextEditingValue(
+            text: text,
+            selection: TextSelection.collapsed(offset: text.length),
+          ),
+        );
+        await tester.pump();
+        expect(controller.value, oldValue, reason: '$key rejects $text');
+      }
+      await _text(tester, key, '');
+      expect(controller.text, isEmpty);
+      await _text(tester, key, '0.5');
+      expect(controller.text, '0.5');
+      await _text(tester, key, '');
+    }
+    expect(
+      _requests(
+        fixture,
+        'stations',
+      ).where((r) => r.uri.queryParameters['sort'] == 'smart'),
+      isEmpty,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('optional target blocks edits above 80 and guards submission', (
     tester,
   ) async {
@@ -1053,7 +1127,11 @@ void main() {
       expect(missing, findsNothing);
       await reveal(field, -160);
       for (final value in ['-1', '101', 'NaN', 'Infinity', 'abc']) {
-        await _text(tester, 'suggestion-soc', value);
+        // Exercise submit validation independently of platform input filters.
+        final widget = tester.widget<TextField>(field);
+        widget.controller!.text = value;
+        widget.onChanged!(value);
+        await tester.pump();
         await _tap(tester, submit);
         expect(find.textContaining('từ 0% đến 100%'), findsOneWidget);
         expect(disclosure, findsNothing);
