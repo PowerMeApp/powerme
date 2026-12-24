@@ -25,12 +25,12 @@ import { Notice, type Note } from '../../ui/Notice';
 import { PageHeader } from '../../ui/PageHeader';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { DecisionDialog, type Decision } from './DecisionDialog';
+import { OcppFramesTab, TelemetryTab } from '../telemetry/TelemetryInspector';
 import { NOT_ASSIGNABLE, RUNNING, SESSION_STATUS } from './format';
 import { decisionSubject, StopDialog } from './SessionActions';
 import { sessionsPath } from './SessionList';
 import {
   CostTab,
-  EnergyTab,
   HistoryTab,
   openRecords,
   OverviewTab,
@@ -164,12 +164,17 @@ export function SessionDetailPage({ scope }: { scope: SessionScope }) {
           { value: 'overview', label: 'Tổng quan', content: <OverviewTab s={s} scope={scope} /> },
           { value: 'cost', label: 'Chi phí theo khung giờ', content: <CostTab s={s} /> },
           { value: 'payment', label: 'Thanh toán', content: <PaymentTab s={s} scope={scope} /> },
-          // T241: Admin and Operator (own site, read-only) both see the chart; without meter
-          // values (older CSMS) the tab shows its empty state.
+          // T252 (UI-51): Session Telemetry Inspector, Admin and Operator (its station, read-only).
+          // Replaces the kWh / kW charts of T241: every measurand, live while charging.
           {
-            value: 'energy',
-            label: 'Biểu đồ điện năng',
-            content: <EnergyTab s={s} scope={scope} />,
+            value: 'telemetry',
+            label: 'Đo đạc',
+            content: <TelemetryTab sessionId={s.id} status={s.status} scope={scope} />,
+          },
+          {
+            value: 'ocpp',
+            label: 'Bản tin OCPP',
+            content: <OcppFramesTab sessionId={s.id} scope={scope} />,
           },
           {
             value: 'history',

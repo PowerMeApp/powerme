@@ -8,7 +8,7 @@ const csms = process.env['CSMS_URL'] ?? 'http://127.0.0.1:3000';
 
 export default defineConfig({
   plugins: [react()],
-  server: { port: 5173, host: '127.0.0.1', proxy: { '/api': { target: csms } } },
+  server: { port: 5173, host: '127.0.0.1', proxy: { '/api': { target: csms, ws: true } } },
   test: {
     environment: 'jsdom',
     globals: true,

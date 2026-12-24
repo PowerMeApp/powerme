@@ -123,6 +123,91 @@ export interface SessionEnergySeries {
   replayed_total: number;
 }
 
+// ---- T252: Session Telemetry Inspector (UI-51, FR-26, BR-P75/P76) ----
+
+export type TelemetryMeasurand =
+  | 'Energy.Active.Import.Register'
+  | 'Power.Active.Import'
+  | 'Power.Offered'
+  | 'Current.Import'
+  | 'Current.Offered'
+  | 'Voltage'
+  | 'SoC'
+  | 'Temperature';
+/** BR-P76; null = no reason found (or not enough data). */
+export type PowerLimitReason =
+  'battery_nearly_full' | 'station_limiting_power' | 'station_sharing_power' | null;
+
+export interface TelemetryPoint {
+  at: string;
+  value: number;
+  /** `ocpp_message_log.id` of the MeterValues frame; null for samples before migration 0054. */
+  frame_id: string | null;
+  replayed: boolean;
+}
+
+/** GET …/sessions/{id}/telemetry-series. */
+export interface SessionTelemetrySeries {
+  lines: {
+    measurand: TelemetryMeasurand;
+    unit: 'kWh' | 'kW' | 'A' | 'V' | '%' | '°C';
+    total: number;
+    points: TelemetryPoint[];
+  }[];
+  /** `after` for the T249 socket: only samples newer than this history. */
+  cursor: string;
+  meter_start_wh: number;
+  max_points: number;
+  replayed_total: number;
+  /** Only where the reason changed. */
+  reasons: { at: string; frame_id: string | null; reason: PowerLimitReason }[];
+  current_reason: PowerLimitReason;
+}
+
+/** One sample pushed by `wss …/sessions/{id}/telemetry` (T249, docs/api/session-telemetry.md). */
+export interface LiveTelemetrySample {
+  id: string;
+  cp_timestamp: string;
+  received_at: string;
+  measurand: string;
+  value: string | number;
+  unit: string | null;
+  context?: string | null;
+  phase: string | null;
+  replayed: boolean;
+  message_log_id: string | null;
+  power_limit_reason: PowerLimitReason;
+}
+
+export interface SessionOcppFrame {
+  id: string;
+  direction: 'in' | 'out';
+  /** 2 CALL, 3 CALLRESULT, 4 CALLERROR; null for a frame that could not be parsed. */
+  message_type: 2 | 3 | 4 | null;
+  unique_id: string;
+  /** A reply carries the action of its CALL. */
+  action: string | null;
+  cp_timestamp: string | null;
+  received_at: string;
+  replayed: boolean | null;
+  validation_error: string | null;
+}
+
+export interface SessionOcppFramePage {
+  items: SessionOcppFrame[];
+  total: number;
+  page: number;
+  page_size: number;
+  /** Actions present in the session, for the filter. */
+  actions: string[];
+}
+
+/** GET …/ocpp-frames/{frameId}: the frame (idTag masked, T236) and its CALL or reply. */
+export interface SessionOcppFrameView {
+  frame: SessionOcppFrame & { raw: unknown };
+  pair: (SessionOcppFrame & { raw: unknown }) | null;
+}
+
 /** One pause of the session (StatusNotification SuspendedEV / SuspendedEVSE). */
 export interface SessionPause {
   paused_at: string;
