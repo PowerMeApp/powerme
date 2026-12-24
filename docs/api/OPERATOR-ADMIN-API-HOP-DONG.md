@@ -5,7 +5,7 @@
 CSV — T108) · **sửa 20/11/2026** (T108a: 4 route doanh thu đã chạy, `unsettled`, K2 / K3 / K6, §4)
 **Task:** T98 — hợp đồng API Operator/Admin, cần có trước T97 (Nghĩa nối dashboard) và T108 (màn hình doanh thu)
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2) — hợp đồng; route theo cột "Người làm" ở §3
-**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.35.0 — 21/12/2026)
+**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.36.0 — 23/12/2026)
 **Mẫu theo:** [`DRIVER-API-HOP-DONG.md`](DRIVER-API-HOP-DONG.md) và [`driver-api.openapi.yaml`](driver-api.openapi.yaml)
 — cùng quy ước JSON, lỗi, id chuỗi, phân trang.
 **Trạng thái trên `main` 9c90f34:** đăng nhập và RolesGuard **đã chạy** (FE-01a #118,
@@ -429,6 +429,8 @@ Công suất, loại súng và số súng **khoá theo model**, không có trư�
 | `POST /operator/v1/faults/{id}/close` | operator_staff | STM-6 t7, BR-P42 | **console** · Nghĩa | |
 | `GET /operator/v1/faults/stats` | operator_staff | UC-OPS-02, UC-OPS-03 | **đã chạy** (thống kê trang tổng quan, màn 17) | `from`, `to` (ngày, tối đa 366 ngày, như `revenue`); sự cố **phát sinh** trong kỳ của trụ thuộc Operator người gọi: theo ngày (UTC+7) × mức độ, theo nguồn (`faulted` / `offline` / `driver_report`), số đã `resolved`, thời gian xử lý trung bình (giây), 5 trụ nhiều sự cố nhất. Mức độ tính từ `error_code` như danh sách. `operator_id` → 400 |
 | `GET /admin/v1/faults/stats` | admin | UC-ADM-07 | **đã chạy** (thống kê trang tổng quan, màn 27) | như route operator, toàn nền tảng (bỏ trạm lab như `/admin/v1/summary`), lọc `operator_id` |
+| `GET /operator/v1/home-summary` | operator_staff | UC-OPS-09, BR-P63 | **đã chạy** 0.36.0 · Nghĩa · `home-summary.ts` | thẻ doanh thu trang tổng quan (màn 17) của trạm đang chọn: hôm nay, 7 ngày, tháng này, tháng trước, kèm % so với kỳ trước, và 30 ngày theo ngày; không nhận tham số; chưa có khu vực → 403 `no_region_assigned` |
+| `GET /admin/v1/home-summary` | admin | UC-ADM-10 | **đã chạy** 0.36.0 · Nghĩa | như route operator, toàn nền tảng (màn 27) |
 | `GET /admin/v1/faults` | admin | UC-OPS-03, STM-6 | **đã chạy** (T226, tab Sự cố trang trụ Admin) · Nghĩa · `operator-faults.ts` | như `GET /operator/v1/faults` (cùng tham số, cùng kết quả) nhưng mọi Operator; chỉ xem: `POST /admin/v1/faults/{id}/…` → 404 |
 | `GET /admin/v1/faults/{id}` | admin | UC-OPS-03 | **đã chạy** (trang chi tiết sự cố của Admin) · Nghĩa · `operator-fault-detail.ts` | như route operator nhưng mọi Operator; `allowed_actions` rỗng, `reports[].driver_id` có giá trị (link trang khách hàng) |
 
@@ -513,7 +515,7 @@ thuộc Platform Administration; Operator xem doanh thu trạm mình qua `/opera
 | `GET /admin/v1/users/{id}/loyalty` | admin | UC-ADM-01, UC-PAY-04 | **implemented** T228 · Khang · `admin-customers.ts` | tóm tắt điểm + lịch sử; §3.8f |
 | `GET /admin/v1/users/{id}/rfid-cards` | admin | UC-ADM-01, UC-ADM-04 | **implemented** T228 · Khang · `admin-customers.ts` | §3.8f |
 | `GET /admin/v1/users/{id}/vehicles` | admin | UC-ADM-01 | **implemented** T228 · Khang · `admin-customers.ts` | gồm xe đã gỡ; §3.8f |
-| `GET /admin/v1/operators` | admin | UC-ADM-02, BR-P11 | **implemented** FE-18 · Nghĩa · `admin-operators.ts` | để gán nhân viên và lọc báo cáo (màn 31, 28); `status`, `page`/`page_size` (1–100, mặc định 50), sắp theo tên; không có operator lab (LOADTEST01) |
+| `GET /admin/v1/operators` | admin | UC-ADM-02, BR-P11 | **implemented** FE-18 · Nghĩa · `admin-operators.ts` | để gán nhân viên và lọc báo cáo (màn 31, 28); `status`, `q` (tên hoặc mã số thuế, 0.36.0), `page`/`page_size` (1–100, mặc định 50), sắp theo tên; không có operator lab (LOADTEST01) |
 | `GET /admin/v1/rfid-cards` | admin | UC-ADM-04, FR-15, BR-P15 | **implemented local (chưa merge/deploy)** WP3/T146 · `admin-rfid-cards.ts` | |
 | `POST /admin/v1/rfid-cards` | admin | UC-ADM-04, BR-P15, BR-P23 | **implemented local (chưa merge/deploy)** WP3/T146 · `admin-rfid-cards.ts` | `card_kind` ∈ `online`, `free_vend` |
 | `PATCH /admin/v1/rfid-cards/{id}` | admin | UC-ADM-04, BR-P15 | **implemented local (chưa merge/deploy)** WP3/T146 · `admin-rfid-cards.ts` | gắn/bỏ tài xế, khoá/mở; không đổi loại |
@@ -1594,6 +1596,8 @@ sửa test.
 | 84 | `PUT /api/operator/v1/tariffs` | 401 | 403 | ✓ | 403 | implemented (QA-29 + T209: chỉ `site_id` của trạm mình) |
 | 85 | `GET /api/admin/v1/pricing/templates` | 401 | 403 | 403 | ✓ | implemented (T234) |
 | 86 | `POST /api/admin/v1/pricing/simulate` | 401 | 403 | 403 | ✓ | implemented (T234) |
+| 87 | `GET /api/operator/v1/home-summary` | 401 | 403 | ✓ | 403 | implemented (0.36.0) |
+| 88 | `GET /api/admin/v1/home-summary` | 401 | 403 | 403 | ✓ | implemented (0.36.0) |
 | 87–91 | `GET/POST /api/operator/v1/tariff-plans`, `GET …/current`, `POST …/use-default`, `GET …/{id}` | 401 | 403 | ✓ | 403 | implemented (T210c; tạo biểu giá chung → 403, trạm khác → 404) |
 | 92–96 | cùng 5 route dưới `/api/admin/v1/operators/{operatorId}/tariff-plans…` | 401 | 403 | 403 | ✓ | implemented (T210c) |
 
@@ -2043,3 +2047,14 @@ nhân sự (`role` là tài khoản nhân sự) sắp được theo `full_name`,
 **Trường mới:** `model_id` ở sổ đăng ký trụ, `vehicle_model_id` ở xe của khách hàng.
 
 Không có migration.
+
+## Tính ở server thay cho trình duyệt — `home-summary`, tìm đơn vị vận hành (API 0.36.0)
+
+- **`GET /{operator|admin}/v1/home-summary`** (mới): bốn thẻ doanh thu của trang tổng quan (hôm nay, 7 ngày,
+  tháng này, tháng trước) với phần trăm so với kỳ trước, và 30 ngày theo ngày cho hai biểu đồ. Trước đây
+  dashboard tải doanh thu theo ngày của tối đa 62 ngày rồi tự cộng. Operator: trạm đang chọn (`X-Site-Id`).
+- **`GET /admin/v1/operators?q=`**: tìm theo tên hoặc mã số thuế. Ô lọc "Đơn vị vận hành" và "Trạm sạc" của
+  danh sách giao dịch tìm trên server (`/admin/v1/operators`, `/admin/v1/sites?operator_id=`), thay cho hai
+  báo cáo doanh thu tải cả kỳ chỉ để lấy tên; ô lọc nay có mọi đơn vị và trạm, không chỉ nơi có doanh thu.
+
+Không có migration. Đơn vị mặc định ở form tài khoản nhân sự để lại cho T246 (form đó đổi sang khu vực).

@@ -1,6 +1,12 @@
 /** Screen 27 — Admin Dashboard (FE-14) against a fake CSMS. */
 import { screen, waitFor, within } from '@testing-library/react';
-import type { AdminSummary, FaultStats, RevenueReport, RevenueRow } from '@powerme/shared';
+import type {
+  AdminSummary,
+  FaultStats,
+  HomeSummary,
+  RevenueReport,
+  RevenueRow,
+} from '@powerme/shared';
 import { defaultPeriod } from '../src/features/revenue/revenueModel';
 import { ADMIN, fakeCsms, renderApp, session } from './render';
 
@@ -260,6 +266,76 @@ describe('Tổng quan nền tảng (màn 27)', () => {
     expect(screen.queryByRole('region', { name: 'Đơn vị vận hành và trạm sạc' })).toBeNull();
     const sites = within(screen.getByRole('region', { name: 'Trạm sạc' }));
     expect(sites.getByText('7')).toBeInTheDocument();
+  });
+
+  it('revenue cards and trends come from the server home summary, not from day rows', async () => {
+    const bucket = (vnd: number, sessions: number) => ({
+      csms_billed_session_count: sessions,
+      csms_billed_energy_wh: sessions * 10_000,
+      csms_billed_revenue_vnd: vnd,
+      unattributed_session_count: 0,
+      unattributed_energy_wh: 0,
+    });
+    const span = (from: string, to: string) => ({ from, to });
+    const HOME: HomeSummary = {
+      today: '2026-11-30',
+      periods: [
+        {
+          key: 'today',
+          ...span('2026-11-30', '2026-11-30'),
+          ...bucket(150_000, 3),
+          previous: { ...span('2026-11-29', '2026-11-29'), csms_billed_revenue_vnd: 100_000 },
+          change_pct: 50,
+        },
+        {
+          key: 'week',
+          ...span('2026-11-24', '2026-11-30'),
+          ...bucket(150_000, 3),
+          previous: { ...span('2026-11-17', '2026-11-23'), csms_billed_revenue_vnd: 0 },
+          change_pct: null,
+        },
+        {
+          key: 'month',
+          ...span('2026-11-01', '2026-11-30'),
+          ...bucket(150_000, 3),
+          previous: { ...span('2026-10-01', '2026-10-30'), csms_billed_revenue_vnd: 300_000 },
+          change_pct: -50,
+        },
+        {
+          key: 'last_month',
+          ...span('2026-10-01', '2026-10-31'),
+          ...bucket(300_000, 6),
+          previous: null,
+          change_pct: null,
+        },
+      ],
+      days: Array.from({ length: 30 }, (_, i) => ({
+        day: `2026-11-${String(i + 1).padStart(2, '0')}`,
+        ...bucket(i === 29 ? 150_000 : 0, i === 29 ? 3 : 0),
+      })),
+      generated_at: '2026-11-30T05:00:00Z',
+    };
+    const seen = fakeCsms({
+      ...routes(SUMMARY),
+      'GET /api/admin/v1/home-summary': { status: 200, body: HOME },
+    });
+    renderApp('/admin', session(ADMIN));
+    const today = within(await screen.findByRole('region', { name: 'Doanh thu hôm nay' }));
+    expect(today.getByText('150.000 ₫')).toBeInTheDocument();
+    expect(today.getByText(/\+50%/)).toBeInTheDocument();
+    const week = within(screen.getByRole('region', { name: 'Doanh thu 7 ngày qua' }));
+    expect(week.getByText(/Chưa có số liệu 7 ngày trước đó để so sánh/)).toBeInTheDocument();
+    const month = within(screen.getByRole('region', { name: 'Doanh thu tháng này' }));
+    expect(month.getByText(/-50%/)).toBeInTheDocument();
+    const last = within(screen.getByRole('region', { name: 'Doanh thu tháng trước' }));
+    expect(last.getByText('300.000 ₫')).toBeInTheDocument();
+    expect(last.queryByText(/so với/)).toBeNull();
+    // The sessions trend uses the server's days.
+    const trend = within(screen.getByRole('region', { name: 'Phiên sạc theo ngày' }));
+    expect(trend.getByText(/^3 phiên · /)).toBeInTheDocument();
+    // The browser no longer asks revenue by day to add it up.
+    expect(seen.filter((r) => r.path === '/api/admin/v1/home-summary')).toHaveLength(1);
+    expect(seen.some((r) => r.search.includes('group_by=day'))).toBe(false);
   });
 });
 

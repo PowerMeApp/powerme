@@ -33,6 +33,7 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  *        operator-sessions.ts; logic in Trí's SessionReviewService / UnattributedSessionService)
  *   GET  /api/operator/v1/revenue[.csv], GET /api/admin/v1/revenue[.csv]  (T108a, revenue-report.ts)
  *   GET  /api/operator/v1/faults/stats, GET /api/admin/v1/faults/stats  (home page charts, fault-stats.ts)
+ *   GET  /api/operator/v1/home-summary, GET /api/admin/v1/home-summary  (home page revenue, home-summary.ts)
  *   GET  /api/admin/v1/faults  admin, list only, every Operator  (T226, operator-faults.ts)
  *   GET  /api/admin/v1/charge-points/{id}/metrics  admin, any site  (T226, operator-metrics.ts)
  *   GET  /api/admin/v1/transactions[.csv]  (T108b, admin-transactions.ts)
@@ -93,6 +94,7 @@ import {
   type AdminBillingDeps,
 } from './admin-billing.js';
 import { faultStats, matchFaultStatsRoute } from './fault-stats.js';
+import { homeSummary, matchHomeSummaryRoute } from './home-summary.js';
 import { operatorMetrics } from './operator-metrics.js';
 import {
   matchFaultReportRoute,
@@ -598,6 +600,20 @@ export function createOperatorApiListener(
           siteId: surface === 'operator' ? principal.siteId! : null,
           realOnly: surface === 'admin',
         }),
+      );
+    }
+    if (matchHomeSummaryRoute(rest ?? '', url.searchParams)) {
+      allow(req, res, 'GET');
+      // Operator: trạm đang chọn (`X-Site-Id`, T245); chưa được gán khu vực → 403 (BR-P63).
+      return send(
+        res,
+        200,
+        await homeSummary(
+          db,
+          surface === 'operator'
+            ? { operatorId: principal.operatorId!, siteId: requireSite(principal) }
+            : { operatorId: null, siteId: null },
+        ),
       );
     }
     const rejection =

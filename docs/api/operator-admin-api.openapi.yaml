@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.35.0
+  version: 0.36.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -4218,6 +4218,36 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
+  /operator/v1/home-summary:
+    get:
+      tags: [revenue]
+      operationId: getOperatorHomeSummary
+      x-roles: [operator_staff]
+      x-status: implemented
+      x-source: 'operator-api/home-summary.ts'
+      x-owner: Nghĩa
+      x-refs: [UC-OPS-09, BR-P46, BR-P63, 'Table 5 #17']
+      summary: Doanh thu trang tổng quan của trạm đang chọn, tính ở server
+      description: |
+        Không nhận tham số (có query → 400 `invalid_input`). Trạm là trạm đang chọn (`X-Site-Id`,
+        T245); chưa được gán khu vực → 403 `no_region_assigned`. Ngày theo giờ Việt Nam.
+        `periods` luôn có bốn kỳ theo thứ tự: `today` (so với hôm qua), `week` (7 ngày đến hôm nay,
+        so với 7 ngày trước đó), `month` (đầu tháng đến hôm nay, so với cùng số ngày của tháng
+        trước, cắt ở cuối tháng), `last_month` (cả tháng trước, `previous = null`). `change_pct`
+        là phần trăm thay đổi doanh thu, làm tròn; null khi kỳ trước bằng 0. `days` là 30 ngày gần
+        nhất, hôm nay là ngày cuối, ngày không có phiên là 0. Cách xếp phiên vào nhóm như `revenue`,
+        nên số khớp báo cáo doanh thu của cùng khoảng ngày.
+      responses:
+        '200':
+          description: Số liệu trang tổng quan
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HomeSummary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: forbidden/account_locked/operator_inactive/no_region_assigned as applicable
+
   /operator/v1/revenue:
     get:
       tags: [revenue]
@@ -4327,6 +4357,27 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/FaultStats' }
         '400': { $ref: '#/components/responses/RevenueBadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/v1/home-summary:
+    get:
+      tags: [revenue]
+      operationId: getPlatformHomeSummary
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/home-summary.ts'
+      x-owner: Nghĩa
+      x-refs: [UC-ADM-10, BR-P46, 'Table 5 #27']
+      summary: Doanh thu trang tổng quan toàn nền tảng, tính ở server
+      description: Như route operator, trên mọi trạm. Không nhận tham số.
+      responses:
+        '200':
+          description: Số liệu trang tổng quan
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HomeSummary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
@@ -5753,6 +5804,10 @@ paths:
         - name: status
           in: query
           schema: { type: string, enum: [active, suspended, closed] }
+        - name: q
+          in: query
+          description: Tìm trong tên pháp lý và mã số thuế (không dấu, không phân biệt hoa thường; 0.36.0)
+          schema: { type: string, maxLength: 100 }
         - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/pageSize'
       responses:
@@ -10542,6 +10597,46 @@ components:
         csms_billed_revenue_vnd: { type: integer, minimum: 0, description: 'Σ session_debit, mỗi phiên một lần' }
         unattributed_session_count: { type: integer, minimum: 0, description: 'Phiên payment_mode = unattributed đã dừng, gồm cả free vend' }
         unattributed_energy_wh: { type: integer, minimum: 0, description: 'Không quy ra tiền' }
+    HomeSummary:
+      type: object
+      required: [today, periods, days, generated_at]
+      properties:
+        today: { type: string, format: date, description: 'Hôm nay theo giờ Việt Nam' }
+        periods:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items:
+            allOf:
+              - $ref: '#/components/schemas/RevenueBucket'
+              - type: object
+                required: [key, from, to, previous, change_pct]
+                properties:
+                  key: { type: string, enum: [today, week, month, last_month] }
+                  from: { type: string, format: date }
+                  to: { type: string, format: date }
+                  previous:
+                    oneOf:
+                      - type: 'null'
+                      - type: object
+                        required: [from, to, csms_billed_revenue_vnd]
+                        properties:
+                          from: { type: string, format: date }
+                          to: { type: string, format: date }
+                          csms_billed_revenue_vnd: { type: integer, minimum: 0 }
+                  change_pct: { type: [integer, 'null'] }
+        days:
+          type: array
+          minItems: 30
+          maxItems: 30
+          items:
+            allOf:
+              - $ref: '#/components/schemas/RevenueBucket'
+              - type: object
+                required: [day]
+                properties:
+                  day: { type: string, format: date }
+        generated_at: { type: string, format: date-time }
     RevenueRow:
       allOf:
         - type: object

@@ -144,6 +144,7 @@ import type {
   UpdateRfidCardRequest,
   UserAccountPage,
   FaultStats,
+  HomeSummary,
   AdminVehicleModel,
   VehicleModelInput,
   AdminChargePointModel,
@@ -761,6 +762,11 @@ export const api = createApi({
         `${scope}/v1/revenue?${revenueSearch(q)}${view ? `&${pageSearch(view)}` : ''}`,
       providesTags: ['Revenue'],
     }),
+    // Home pages (screens 17 / 27): revenue cards and the 30-day trend, summed on the server.
+    homeSummary: b.query<HomeSummary, RevenueScope>({
+      query: (scope) => `${scope}/v1/home-summary`,
+      providesTags: ['Revenue'],
+    }),
     // Home pages (screens 17 / 27): faults raised per day, by severity and kind, in a period.
     faultStats: b.query<FaultStats, { scope: RevenueScope; from: string; to: string }>({
       query: ({ scope, from, to }) =>
@@ -880,6 +886,17 @@ export const api = createApi({
     }),
     adminOperators: b.query<PlatformOperatorPage, void>({
       query: () => 'admin/v1/operators?page_size=100',
+    }),
+    // Ô lọc "Đơn vị vận hành": tìm trên server, không giới hạn 100 đơn vị.
+    searchOperators: b.query<
+      PlatformOperatorPage,
+      { q?: string; page?: number; page_size?: number }
+    >({
+      query: ({ q, page = 1, page_size = 20 }) => {
+        const p = new URLSearchParams({ page: String(page), page_size: String(page_size) });
+        if (q?.trim()) p.set('q', q.trim());
+        return `admin/v1/operators?${p}`;
+      },
     }),
     // "Trạm & trụ" (QA-25): sites with charge point counts, and provisioning N charge points by
     // catalog model. New charge points also show on the registry, network and home counts.
@@ -1509,6 +1526,7 @@ export const {
   useRevenueQuery,
   useRevenueCsvMutation,
   useFaultStatsQuery,
+  useHomeSummaryQuery,
   useAdminTransactionsQuery,
   useAdminTransactionsCsvMutation,
   useAdminRfidCardsQuery,
@@ -1559,6 +1577,7 @@ export const {
   useAdminRegistryQuery,
   useAdminNetworkQuery,
   useAdminOperatorsQuery,
+  useSearchOperatorsQuery,
   useChangeChargePointSiteMutation,
   useSetFreeVendTagMutation,
   useRegisterDeviceMutation,
