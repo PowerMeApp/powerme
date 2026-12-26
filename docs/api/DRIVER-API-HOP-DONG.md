@@ -604,6 +604,9 @@ hai mốc phí). Xe sạc lại thì các mốc của lần ngừng cũ biến m
   thời gian trôi trên máy kể từ lúc nhận phản hồi. Không dùng đồng hồ máy làm mốc. `{n}` của MSG45 =
   `fee_starts_at − counts_from` (phút).
 - Chống báo trùng theo `key` (lưu các khoá đã báo theo phiên). Gọi lại nhiều lần ra cùng khoá.
+- App mở muộn có thể nhận nhiều mốc cũ cùng lúc. Chỉ báo mốc mới nhất chưa báo; các mốc cũ hơn đánh
+  dấu đã xử lý theo `key`, không hiện. Không hiện `idle_grace_ending` khi `server_time` đã qua
+  `fee_starts_at`.
 - `idle_fee_applies = false` (phiên không có giá, trần 0, trụ AC không thu, lỗi trụ, mất kết nối…)
   thì **không** được nói sẽ tính phí; chỉ báo đã ngừng sạc. Trường này có thể đổi từ `true` sang
   `false` với cùng khoá (ví dụ sau đó phiên dừng vì lỗi trụ): luôn đọc bản mới nhất.
