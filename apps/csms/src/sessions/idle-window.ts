@@ -1,11 +1,15 @@
 /**
- * T253 phần C (BR-P67, ADR-0029) — cửa sổ chiếm chỗ của một phiên đã dừng, hàm thuần.
+ * T253 phần C + D (BR-P67, ADR-0029) — cửa sổ chiếm chỗ của một phiên, hàm thuần.
  *
  * Nhận dữ liệu đã đọc sẵn và `now`; không đọc DB, không đọc giờ hệ thống. Chỉ dùng GIỜ CSMS NHẬN
  * (`received_at`), không dùng giờ trụ.
  *
- * - Bắt đầu đếm (D): lúc nhận StopTransaction; lùi về lúc nhận `SuspendedEV` đầu tiên sau lần
- *   `Charging` cuối khi pin đã đầy (SoC cuối ≥ 99) — xe tự ngừng nhận điện mà tài xế chưa dừng phiên.
+ * - Bắt đầu đếm (D), `idleCountStart` (phần D gom mọi quy tắc chọn D vào đây để dễ đổi):
+ *   1. pin đã đầy (SoC cuối ≥ 99) và có `SuspendedEV` sau lần `Charging` cuối → lúc nhận `SuspendedEV`
+ *      đó (phần C);
+ *   2. phần D: một đoạn `SuspendedEV` liên tục `IDLE_SUSPENDED_MIN` phút sau lần `Charging` cuối, trọn
+ *      trong một kết nối → đầu đoạn + 30 phút, nếu sớm hơn lúc dừng;
+ *   3. lúc nhận StopTransaction; phiên chưa dừng thì chưa có D.
  * - Không thu (0 phút): trần 0 / trụ AC không thu, StopTransaction phát lại, phiên dừng do lỗi trụ,
  *   súng đã trống, hoặc trụ đã mất kết nối ngay tại D.
  * - Dừng đếm: sự kiện sớm nhất sau D trong `END_ORDER`; chưa có thì `open`.
@@ -46,7 +50,8 @@ export interface IdleConnection {
 
 export interface IdleWindowInput {
   now: Date;
-  receivedStoppedAt: Date;
+  /** null = phiên chưa dừng (phần D, `progress`): D chỉ đến từ quy tắc 1 hoặc 2. */
+  receivedStoppedAt: Date | null;
   deliveredOffline: boolean;
   stopReason: string | null;
   connectorType: string;
@@ -64,7 +69,9 @@ export interface IdleWindowInput {
 }
 
 export type IdleWindow =
-  | { state: 'open' }
+  /** Chưa có D (phiên chưa dừng, xe chưa ngừng nhận điện đủ lâu). */
+  | { state: 'none' }
+  | { state: 'open'; deliveryEndedAt: Date }
   | {
       state: 'closed';
       deliveryEndedAt: Date;
@@ -75,6 +82,8 @@ export type IdleWindow =
 
 /** Mốc SoC coi là pin đầy (lựa chọn của nhóm, ADR-0029). */
 export const IDLE_FULL_SOC = 99;
+/** Phần D: `SuspendedEV` liên tục ngần này phút thì coi như sạc xong (lựa chọn của nhóm, ADR-0029). */
+export const IDLE_SUSPENDED_MIN = 30;
 /** Không phiên nào đếm quá 24 giờ (lựa chọn của nhóm, ADR-0029). */
 export const IDLE_TIMEOUT_MIN = 24 * 60;
 
@@ -103,25 +112,159 @@ const END_ORDER: readonly IdleEndReason[] = [
 const ms = (d: Date) => d.getTime();
 const addMinutes = (d: Date, m: number) => new Date(ms(d) + m * 60_000);
 
-/** Lúc ngừng cấp điện (bắt đầu đếm). */
-export function deliveryEndedAt(
-  input: Pick<IdleWindowInput, 'receivedStoppedAt' | 'statuses' | 'lastSoc' | 'connectorNo'>,
-): Date {
+type CountInput = Pick<
+  IdleWindowInput,
+  'now' | 'receivedStoppedAt' | 'statuses' | 'lastSoc' | 'connectorNo' | 'connections'
+>;
+
+export interface IdleCountStart {
+  /** D; null = chưa có (phiên chưa dừng). */
+  at: Date | null;
+  rule: 'full_soc' | 'suspended' | 'stop' | null;
+  /** Đầu đoạn `SuspendedEV` hiện tại (chưa bị cắt, kết nối còn mở); null = không có. */
+  suspendedAt: Date | null;
+  /** D dự kiến khi đang chờ đủ `IDLE_SUSPENDED_MIN` phút (chưa có D); null = không chờ. */
+  expectedAt: Date | null;
+  /** Đầu các đoạn `SuspendedEV` (quy tắc 2) bắt đầu không muộn hơn D (hoặc `now`), theo thời gian. */
+  pausedAt: Date[];
+}
+
+interface Segment {
+  start: Date;
+  /** Trạng thái khác của súng / lỗi cả trụ cắt đoạn; null = chưa. */
+  cutAt: Date | null;
+  /** Lúc mất kết nối của epoch chứa `start`; null = epoch mới nhất chưa đóng. */
+  lostAt: Date | null;
+  /** Epoch mới nhất chưa đóng: lúc nghe trụ gần nhất. */
+  heardAt: Date | null;
+  /** Không có epoch nào mở trước `start`. */
+  orphan: boolean;
+}
+
+/** Epoch chứa `t` và lúc mất kết nối của nó (cùng quy tắc với `resolveIdleWindow`). */
+function epochAt(connections: readonly IdleConnection[], t: Date) {
+  let idx = -1;
+  connections.forEach((c, i) => {
+    if (ms(c.openedAt) <= ms(t)) idx = i;
+  });
+  if (idx < 0) return null;
+  const epoch = connections[idx]!;
+  const superseded = idx < connections.length - 1;
+  const lostAt = epoch.closedAt ?? (superseded ? (epoch.lastMessageAt ?? t) : null);
+  return { epoch, lostAt };
+}
+
+/**
+ * Lúc bắt đầu đếm (D) và các mốc phụ cho `progress`. Mọi quy tắc chọn D nằm ở đây (phần D: nhóm còn
+ * cân nhắc quy tắc 30 phút khi app chưa có push, ADR-0029).
+ */
+export function idleCountStart(input: CountInput): IdleCountStart {
   const stop = input.receivedStoppedAt;
-  if (input.lastSoc === null || input.lastSoc < IDLE_FULL_SOC) return stop;
+  const seen = (s: IdleStatusEvent) =>
+    stop ? ms(s.receivedAt) < ms(stop) : ms(s.receivedAt) <= ms(input.now);
   const own = input.statuses
-    .filter((s) => s.connectorNo === input.connectorNo && ms(s.receivedAt) < ms(stop))
+    .filter((s) => s.connectorNo === input.connectorNo && seen(s))
     .sort((a, b) => ms(a.receivedAt) - ms(b.receivedAt));
   let lastCharging = -1;
   own.forEach((s, i) => {
     if (s.status === 'Charging') lastCharging = i;
   });
-  const full = own.slice(lastCharging + 1).find((s) => s.status === 'SuspendedEV');
-  return full ? full.receivedAt : stop;
+  const fallback = (extra: Partial<IdleCountStart> = {}): IdleCountStart => ({
+    at: stop,
+    rule: stop ? 'stop' : null,
+    suspendedAt: null,
+    expectedAt: null,
+    pausedAt: [],
+    ...extra,
+  });
+
+  // 1. Pin đầy (phần C).
+  if (input.lastSoc !== null && input.lastSoc >= IDLE_FULL_SOC) {
+    const full = own.slice(lastCharging + 1).find((s) => s.status === 'SuspendedEV');
+    return full
+      ? {
+          at: full.receivedAt,
+          rule: 'full_soc',
+          suspendedAt: full.receivedAt,
+          expectedAt: null,
+          pausedAt: [],
+        }
+      : fallback();
+  }
+
+  // 2. Phần D: SuspendedEV liên tục 30 phút, sau ít nhất một Charging, trong một kết nối.
+  if (lastCharging < 0 || input.connections.length === 0) return fallback();
+  const connections = [...input.connections].sort((a, b) => ms(a.openedAt) - ms(b.openedAt));
+  const since = ms(own[lastCharging]!.receivedAt);
+  const events = input.statuses
+    .filter(
+      (s) =>
+        seen(s) &&
+        ms(s.receivedAt) > since &&
+        (s.connectorNo === input.connectorNo || (s.connectorNo === 0 && FAULTED.has(s.status))),
+    )
+    .sort((a, b) => ms(a.receivedAt) - ms(b.receivedAt));
+  const segments: Segment[] = [];
+  let current: Segment | null = null;
+  for (const e of events) {
+    if (e.connectorNo === input.connectorNo && e.status === 'SuspendedEV') {
+      // SuspendedEV lặp lại không đặt lại mốc, trừ khi kết nối của đoạn đã mất trước đó.
+      if (
+        current &&
+        current.cutAt === null &&
+        !(current.lostAt && ms(current.lostAt) <= ms(e.receivedAt))
+      )
+        continue;
+      const found = epochAt(connections, e.receivedAt);
+      current = {
+        start: e.receivedAt,
+        cutAt: null,
+        lostAt: found?.lostAt ?? null,
+        heardAt: found && found.lostAt === null ? found.epoch.lastMessageAt : null,
+        orphan: !found,
+      };
+      segments.push(current);
+    } else if (current && current.cutAt === null) {
+      current.cutAt = e.receivedAt;
+    }
+  }
+  const valid = (seg: Segment) => {
+    const mark = addMinutes(seg.start, IDLE_SUSPENDED_MIN);
+    if (seg.orphan) return null;
+    if (seg.cutAt && ms(seg.cutAt) < ms(mark)) return null;
+    if (seg.lostAt ? ms(seg.lostAt) < ms(mark) : !seg.heardAt || ms(seg.heardAt) < ms(mark))
+      return null;
+    if (stop ? ms(mark) >= ms(stop) : ms(mark) > ms(input.now)) return null;
+    return mark;
+  };
+  for (const seg of segments) {
+    const mark = valid(seg);
+    if (!mark) continue;
+    return {
+      at: mark,
+      rule: 'suspended',
+      suspendedAt: seg.start,
+      expectedAt: null,
+      pausedAt: segments.filter((s) => ms(s.start) <= ms(seg.start)).map((s) => s.start),
+    };
+  }
+  const last = segments.at(-1);
+  const open = last && !last.orphan && last.cutAt === null && last.lostAt === null ? last : null;
+  return fallback({
+    suspendedAt: open?.start ?? null,
+    expectedAt: open && !stop ? addMinutes(open.start, IDLE_SUSPENDED_MIN) : null,
+    pausedAt: segments.map((s) => s.start),
+  });
+}
+
+/** Lúc bắt đầu đếm (D); null = chưa có. */
+export function deliveryEndedAt(input: CountInput): Date | null {
+  return idleCountStart(input).at;
 }
 
 export function resolveIdleWindow(input: IdleWindowInput): IdleWindow {
   const d = deliveryEndedAt(input);
+  if (!d) return { state: 'none' };
   const zero = (reason: IdleEndReason): IdleWindow => ({
     state: 'closed',
     deliveryEndedAt: d,
@@ -194,7 +337,7 @@ export function resolveIdleWindow(input: IdleWindowInput): IdleWindow {
     if (!at || ms(at) > ms(input.now)) continue;
     if (!best || ms(at) < ms(best.at)) best = { reason, at };
   }
-  if (!best) return { state: 'open' };
+  if (!best) return { state: 'open', deliveryEndedAt: d };
   const minutes = Math.min(idleMinutes(d, best.at), cap ?? Number.POSITIVE_INFINITY);
   return { state: 'closed', deliveryEndedAt: d, endedAt: best.at, minutes, reason: best.reason };
 }

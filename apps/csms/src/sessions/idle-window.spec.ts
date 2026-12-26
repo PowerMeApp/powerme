@@ -5,6 +5,7 @@
 import { DEFAULT_IDLE_FEE, idleFee, type IdleFeeSchedule } from './idle-fee.js';
 import {
   IDLE_TIMEOUT_MIN,
+  idleCountStart,
   resolveIdleWindow,
   type IdleConnection,
   type IdleStatusEvent,
@@ -46,6 +47,7 @@ const withEvents = (...extra: IdleStatusEvent[]) =>
 /** Kết quả gọn để so bảng: phút, phí, lý do (hoặc 'open'). */
 function result(i: IdleWindowInput) {
   const w = resolveIdleWindow(i);
+  if (w.state === 'none') return 'none';
   if (w.state === 'open') return 'open';
   return { minutes: w.minutes, fee: idleFee(w.minutes, i.schedule), reason: w.reason };
 }
@@ -434,5 +436,179 @@ describe('resolveIdleWindow — CSMS tắt đột ngột (epoch chưa ghi closed
       reason: 'cap',
     });
     expect(result(input({ now: at('15:27:59'), connections: [] }))).toBe('open');
+  });
+});
+
+/**
+ * Phần D (bảng §6 của đề T253-D): Charging 08:00, SuspendedEV 09:00, SoC 80, dừng 10:55,
+ * Available 11:00, một kết nối thông suốt, biểu phí mặc định. Mỗi ca chỉ đổi phần ghi ra.
+ */
+describe('resolveIdleWindow — phần D, SuspendedEV liên tục 30 phút', () => {
+  const epoch1 = (closedAt: Date | null = null, last: Date | null = at('23:59:00')) => ({
+    openedAt: at('07:00:00'),
+    closedAt,
+    lastMessageAt: last,
+  });
+  const epoch2 = (openedAt: string) => ({
+    openedAt: at(openedAt),
+    closedAt: null,
+    lastMessageAt: at('23:59:00'),
+  });
+  const base = [
+    ev('08:00:00', 'Preparing'),
+    ev('08:00:30', 'Charging'),
+    ev('09:00:00', 'SuspendedEV'),
+  ];
+  function d(over: Partial<IdleWindowInput> = {}, extra: IdleStatusEvent[] = []): IdleWindowInput {
+    return input({
+      receivedStoppedAt: at('10:55:00'),
+      lastSoc: 80,
+      statuses: [...base, ...extra, ev('11:00:00', 'Available')],
+      connections: [epoch1()],
+      ...over,
+    });
+  }
+  function row(i: IdleWindowInput) {
+    const w = resolveIdleWindow(i);
+    if (w.state !== 'closed') return w.state;
+    return {
+      d: w.deliveryEndedAt.toISOString(),
+      minutes: w.minutes,
+      fee: idleFee(w.minutes, i.schedule),
+      reason: w.reason,
+    };
+  }
+  const iso = (t: string) => at(t).toISOString();
+  const cases: [string, IdleWindowInput, ReturnType<typeof row>][] = [
+    ['Ca gốc', d(), { d: iso('09:30:00'), minutes: 90, fee: 110_000, reason: 'released' }],
+    [
+      'SoC không có (AC, on_ac = true)',
+      d({ lastSoc: null, connectorType: 'type2', onAc: true }),
+      { d: iso('09:30:00'), minutes: 90, fee: 110_000, reason: 'released' },
+    ],
+    [
+      'SoC 100 (quy tắc cũ)',
+      d({ lastSoc: 100 }),
+      { d: iso('09:00:00'), minutes: 120, fee: 170_000, reason: 'released' },
+    ],
+    [
+      'Dừng 9:20, Available 9:50',
+      d({
+        receivedStoppedAt: at('09:20:00'),
+        statuses: [...base, ev('09:50:00', 'Available')],
+      }),
+      { d: iso('09:20:00'), minutes: 30, fee: 20_000, reason: 'released' },
+    ],
+    [
+      'SuspendedEV lặp lại 9:10',
+      d({}, [ev('09:10:00', 'SuspendedEV')]),
+      { d: iso('09:30:00'), minutes: 90, fee: 110_000, reason: 'released' },
+    ],
+    [
+      'Charging 9:45, dừng 10:30, Available 10:40',
+      d({
+        receivedStoppedAt: at('10:30:00'),
+        statuses: [...base, ev('09:45:00', 'Charging'), ev('10:40:00', 'Available')],
+      }),
+      { d: iso('10:30:00'), minutes: 10, fee: 0, reason: 'released' },
+    ],
+    [
+      'SuspendedEVSE 9:10, SuspendedEV 9:20',
+      d({}, [ev('09:10:00', 'SuspendedEVSE'), ev('09:20:00', 'SuspendedEV')]),
+      { d: iso('09:50:00'), minutes: 70, fee: 70_000, reason: 'released' },
+    ],
+    [
+      'Faulted 9:15, SuspendedEV 9:20',
+      d({}, [ev('09:15:00', 'Faulted'), ev('09:20:00', 'SuspendedEV')]),
+      { d: iso('09:50:00'), minutes: 70, fee: 70_000, reason: 'released' },
+    ],
+    [
+      'Faulted 9:15, không có gì thêm',
+      d({}, [ev('09:15:00', 'Faulted')]),
+      { d: iso('10:55:00'), minutes: 0, fee: 0, reason: 'fault' },
+    ],
+    [
+      'Mất kết nối 9:10, nối lại 9:15, SuspendedEV 9:15',
+      d({ connections: [epoch1(at('09:10:00')), epoch2('09:15:00')] }, [
+        ev('09:15:00', 'SuspendedEV'),
+      ]),
+      { d: iso('09:45:00'), minutes: 75, fee: 80_000, reason: 'released' },
+    ],
+    [
+      'Mất kết nối 9:10, nối lại 9:15, không gửi lại trạng thái',
+      d({ connections: [epoch1(at('09:10:00')), epoch2('09:15:00')] }),
+      { d: iso('10:55:00'), minutes: 5, fee: 0, reason: 'released' },
+    ],
+    [
+      'Mất kết nối 9:50',
+      d({ connections: [epoch1(at('09:50:00')), epoch2('09:55:00')] }),
+      { d: iso('09:30:00'), minutes: 20, fee: 10_000, reason: 'disconnected' },
+    ],
+    [
+      'Không có Charging nào',
+      d({
+        statuses: [
+          ev('08:00:00', 'Preparing'),
+          ev('09:00:00', 'SuspendedEV'),
+          ev('11:00:00', 'Available'),
+        ],
+      }),
+      { d: iso('10:55:00'), minutes: 5, fee: 0, reason: 'released' },
+    ],
+    [
+      'Epoch chưa ghi closed_at, đã có epoch mới (bản tin cuối 9:10, epoch 2 từ 9:15)',
+      d({ connections: [epoch1(null, at('09:10:00')), epoch2('09:15:00')] }),
+      { d: iso('10:55:00'), minutes: 5, fee: 0, reason: 'released' },
+    ],
+    [
+      'Epoch mới nhất chưa đóng nhưng im lặng (bản tin cuối 9:20 < mốc 9:30)',
+      d({ connections: [epoch1(null, at('09:20:00'))] }),
+      { d: iso('10:55:00'), minutes: 5, fee: 0, reason: 'released' },
+    ],
+    [
+      'Trụ không có dòng kết nối nào → không áp dụng quy tắc 30 phút',
+      d({ connections: [] }),
+      { d: iso('10:55:00'), minutes: 5, fee: 0, reason: 'released' },
+    ],
+  ];
+  it.each(cases)('%s', (_name, i, expected) => {
+    expect(row(i)).toEqual(expected);
+  });
+
+  it('stop_reason = PowerLoss → 0 phút, fault', () => {
+    expect(result(d({ stopReason: 'PowerLoss' }))).toEqual({ minutes: 0, fee: 0, reason: 'fault' });
+  });
+
+  it('phiên chưa dừng: chưa đủ 30 phút → none; đủ 30 phút → open từ 9:30', () => {
+    const live = (now: string) =>
+      d({
+        now: at(now),
+        receivedStoppedAt: null,
+        statuses: base,
+        connections: [epoch1(null, at(now))],
+      });
+    expect(resolveIdleWindow(live('09:20:00'))).toEqual({ state: 'none' });
+    expect(idleCountStart(live('09:20:00'))).toMatchObject({
+      at: null,
+      suspendedAt: at('09:00:00'),
+      expectedAt: at('09:30:00'),
+      pausedAt: [at('09:00:00')],
+    });
+    expect(resolveIdleWindow(live('09:35:00'))).toEqual({
+      state: 'open',
+      deliveryEndedAt: at('09:30:00'),
+    });
+  });
+
+  it('phiên chưa dừng, không có Charging → không chờ, không có mốc ngừng', () => {
+    expect(
+      idleCountStart(
+        d({
+          now: at('09:40:00'),
+          receivedStoppedAt: null,
+          statuses: [ev('08:00:00', 'Preparing'), ev('09:00:00', 'SuspendedEV')],
+        }),
+      ),
+    ).toEqual({ at: null, rule: null, suspendedAt: null, expectedAt: null, pausedAt: [] });
   });
 });
