@@ -66,6 +66,7 @@ import {
 } from '../reconciliation/tariff-clock.js';
 import { isConnectorStatus, isExpectedTransition } from './connectors/valid-transitions.js';
 import { SessionEvent, SessionStateMachine, SessionStatus } from './session-state-machine.js';
+import { tariffSnapshotSql } from './session-tariff-snapshot.js';
 
 export const ENERGY_MEASURAND = 'Energy.Active.Import.Register';
 const METER_EVIDENCE_CONFLICT = 'METER_EVIDENCE_CONFLICT';
@@ -393,6 +394,14 @@ export class SessionsService {
       await this.recordHistory(tx, created.id, null, status, 'START_TRANSACTION', ctx.receivedAt, {
         note: this.frameNote(ctx),
       });
+
+      // T253 (BR-P65): phiên bản giá áp cho phiên, cho phí chiếm chỗ (phần C). Ngày VN lúc nhận; bản
+      // tin phát lại: giờ trụ. Không có giá thì không có dòng, không bao giờ từ chối trụ.
+      const tariffAt =
+        ctx.replay.replayed && Number.isFinite(cpStartedAt.getTime())
+          ? cpStartedAt
+          : ctx.receivedAt;
+      await tx.execute(tariffSnapshotSql(created.id, ctx.chargePointId, tariffAt));
 
       if (reusedApp) {
         await this.reconciliation.recordAppIntentReuse(

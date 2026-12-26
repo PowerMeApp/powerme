@@ -13,6 +13,11 @@ export interface TariffPeriod {
   /** HH:MM or 24:00 (end of day), exclusive. */
   time_end: string;
   price_per_kwh_vnd: number;
+  /**
+   * T253 (BR-P66): ISO weekdays the band applies to (1 = Monday … 7 = Sunday), ascending. Left out
+   * on write = every day. Plan routes always return it; GET /tariffs only when not every day.
+   */
+  days?: number[];
 }
 
 /** One schedule: periods covering the whole day from `effective_from`. */
@@ -100,6 +105,8 @@ export type TariffPlanState = 'upcoming' | 'in_use' | 'ended' | 'replaced';
 /** A row of GET …/tariff-plans: one price created from a date (no bands). Never edited or deleted. */
 export interface TariffPlan {
   id: string;
+  /** T253: version number within its scope (the company default, or one site). */
+  version_no: number;
   /** default = the company default set by the Admin; site = one site's own price. */
   scope: 'default' | 'site';
   site_id: string | null;
@@ -120,8 +127,27 @@ export interface TariffPlan {
   replaced_by: string | null;
 }
 
+/** T253 (BR-P67): idle fee of a price version; minutes count from when charging stopped. */
+export interface IdleFeeStep {
+  from_minute: number;
+  /** null = no upper bound (last step only). */
+  to_minute: number | null;
+  vnd_per_minute: number;
+}
+
+export interface IdleFee {
+  /** Minutes free of charge (minute ≤ grace_min is always free). */
+  grace_min: number;
+  /** Cap per session; 0 = no idle fee. */
+  cap_vnd: number;
+  /** Whether AC stations charge it. */
+  on_ac: boolean;
+  steps: IdleFeeStep[];
+}
+
 export interface TariffPlanDetail extends TariffPlan {
   periods: TariffPeriod[];
+  idle_fee: IdleFee;
 }
 
 export interface TariffPlanPage {
@@ -144,6 +170,8 @@ export interface TariffPlanQuery {
 export interface TariffPlanCreate {
   /** Omitted / null: the company default (Admin). An Operator account: its own site. */
   site_id?: string | null;
+  /** T253, Admin only. Omitted: copied from the version in force for that scope on the start day. */
+  idle_fee?: IdleFee;
   /** Site: tomorrow at the earliest; default: today at the earliest (Vietnam time). */
   effective_from: string;
   periods: TariffPeriod[];

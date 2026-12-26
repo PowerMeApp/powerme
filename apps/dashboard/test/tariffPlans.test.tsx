@@ -30,6 +30,7 @@ const day = (offset: number) => {
 const dmy = (ymd: string) => ymd.split('-').reverse().join('/');
 const plan = (id: string, over: Partial<TariffPlanDetail> = {}): TariffPlanDetail => ({
   id,
+  version_no: Number(id),
   scope: 'default',
   site_id: null,
   site_name: null,
@@ -45,6 +46,7 @@ const plan = (id: string, over: Partial<TariffPlanDetail> = {}): TariffPlanDetai
   replaced_at: null,
   replaced_by: null,
   periods: PERIODS.map((p) => ({ ...p })),
+  idle_fee: { grace_min: 10, cap_vnd: 1_000_000, on_ac: true, steps: [] },
   ...over,
 });
 const IN_USE = plan('1');
