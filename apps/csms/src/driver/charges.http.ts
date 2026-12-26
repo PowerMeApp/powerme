@@ -186,6 +186,9 @@ function progressJson(row: Record<string, any>) {
     // QA-18 / ADR-0022: thông số pin xe trụ DC báo (DataTransfer) + mức phù hợp; null = chưa có.
     ev_info: row['ev_info'] ?? null,
     ev_fit: row['ev_fit'] ?? null,
+    // T253 phần D (T250, T254): chiếm chỗ + mốc thông báo; `idle` null = phiên không có snapshot giá.
+    idle: row['idle'] ?? null,
+    notices: row['notices'] ?? [],
     charge_point: {
       lifecycle: row['lifecycle'],
       is_online: row['is_online'],

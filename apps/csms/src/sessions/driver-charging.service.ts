@@ -33,6 +33,7 @@ export type { ChargeStartInput, EnergyStartInput } from './charge-mode-policy.js
 import { readTimeLeft } from './time-left-query.js';
 import { chargeTransaction } from './charge-sql.js';
 import { loadSessionBreakdown, loadStatementDetail } from './session-breakdown.js';
+import { loadIdleProgress } from './idle-evidence.js';
 import { loadIdleFeeStatement } from './session-tariff-snapshot.js';
 import { SessionStateMachine, SessionStatus } from './session-state-machine.js';
 
@@ -1517,7 +1518,8 @@ export class DriverChargingService {
 
   // BE-22: mọi origin của tài xế; phiên ngoài app có reserved_vnd null.
   // Giá cao nhất hiện hành của operator giữ cận trên BR-P18 (hợp đồng §5).
-  async progress(driverId: number, sessionId: number) {
+  // T253 phần D: `now` chỉ cho `idle` / `notices` (test truyền giờ cố định); HTTP dùng giờ hiện tại.
+  async progress(driverId: number, sessionId: number, now: Date = new Date()) {
     this.validateIds(driverId, sessionId);
     return chargeTransaction(this.db, async (c) => {
       await this.driver(c, driverId);
@@ -1526,9 +1528,12 @@ export class DriverChargingService {
           `SELECT s.id,s.connector_id,s.status,s.origin,s.payment_mode,${SESSION_CAPABILITIES_SQL},s.updated_at,s.energy_wh,s.meter_start_wh,s.meter_stop_wh,
         s.billing_mode,s.limit_value,greatest(0,floor(extract(epoch FROM (coalesce(s.received_stopped_at,now())-s.received_started_at))))::bigint AS elapsed_seconds,coalesce(i.billing_review_required,false) AS billing_review_required,j.state AS settlement_state,j.reason AS settlement_reason,j.next_attempt_at AS settlement_retry_at,i.reserved_vnd,cp.lifecycle,cp.is_online,cp.online_changed_at,cp.last_message_at,
         (SELECT max(t.price_per_kwh_vnd) FROM tariff_periods t WHERE t.operator_id=st.operator_id
-          AND ${tariffScope('st.id')}) AS price_per_kwh_vnd
+          AND ${tariffScope('st.id')}) AS price_per_kwh_vnd,
+        s.charge_point_id::text AS idle_cp_id,s.connector_no AS idle_connector_no,s.received_started_at AS idle_started_at,
+        s.received_stopped_at AS idle_stopped_at,s.delivered_offline AS idle_delivered_offline,s.stop_reason AS idle_stop_reason,
+        k.connector_type::text AS idle_connector_type
         FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id
-        JOIN sites st ON st.id=cp.site_id
+        JOIN sites st ON st.id=cp.site_id JOIN connectors k ON k.id=s.connector_id
         LEFT JOIN driver_charge_intents i ON i.session_id=s.id AND i.driver_id=s.driver_id
         LEFT JOIN charge_settlement_jobs j ON j.session_id=s.id
         WHERE s.id=$1 AND s.driver_id=$2`,
@@ -1536,6 +1541,16 @@ export class DriverChargingService {
         )
       ).rows[0];
       if (!row) throw new ChargingError('not_found');
+      const {
+        idle_cp_id: idleCpId,
+        idle_connector_no: idleConnectorNo,
+        idle_started_at: idleStartedAt,
+        idle_stopped_at: idleStoppedAt,
+        idle_delivered_offline: idleDeliveredOffline,
+        idle_stop_reason: idleStopReason,
+        idle_connector_type: idleConnectorType,
+        ...rest
+      } = row;
       const meter = await this.settlement.meteredProgress(
         c,
         sessionId,
@@ -1556,9 +1571,28 @@ export class DriverChargingService {
           : null;
       // QA-18 / ADR-0022: thông số pin xe trụ DC báo qua DataTransfer + mức phù hợp với súng này.
       const ev = await this.evProgress(c, sessionId);
+      // T253 phần D: trạng thái chiếm chỗ + mốc thông báo, cùng đường đọc với vòng quét. Chỉ đọc.
+      const idle = await loadIdleProgress(
+        c,
+        {
+          sessionId,
+          chargePointId: idleCpId,
+          connectorId: String(row.connector_id),
+          connectorNo: idleConnectorNo,
+          receivedStartedAt: idleStartedAt,
+          receivedStoppedAt: idleStoppedAt,
+          deliveredOffline: idleDeliveredOffline,
+          stopReason: idleStopReason,
+          connectorType: idleConnectorType,
+        },
+        now,
+        ev.ev_info?.full_soc ?? null,
+      );
       return {
-        ...row,
+        ...rest,
         ...ev,
+        idle: idle.idle,
+        notices: idle.notices,
         time_left: await readTimeLeft(
           c,
           String(row.connector_id),

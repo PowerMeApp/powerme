@@ -8,7 +8,9 @@
  * phiên chưa dừng → `now`.
  */
 import type { PoolClient } from 'pg';
+import { idleLive, type IdleNotice, type IdleProgress } from './idle-live.js';
 import { IDLE_TIMEOUT_MIN, type IdleConnection, type IdleStatusEvent } from './idle-window.js';
+import { loadIdleFeeStatement, loadSessionIdleSchedule } from './session-tariff-snapshot.js';
 
 type Querier = Pick<PoolClient, 'query'>;
 
@@ -114,4 +116,71 @@ export async function loadIdleEvidence(
     connections,
     nextSessionStartedAt: next?.at ?? null,
   };
+}
+
+export interface IdleProgressRef extends IdleSessionRef {
+  deliveredOffline: boolean;
+  stopReason: string | null;
+  connectorType: string;
+}
+
+/**
+ * T253 phần D — `idle` và `notices` cho `GET /sessions/{id}/progress`. Chỉ đọc. Phiên chưa dừng mà
+ * đang sạc bình thường (không có `SuspendedEV` sau `Charging` cuối) thì không đọc thêm SoC / kết nối.
+ */
+export async function loadIdleProgress(
+  c: Querier,
+  s: IdleProgressRef,
+  now: Date,
+  fullSoc: number | null,
+): Promise<{ idle: IdleProgress | null; notices: IdleNotice[] }> {
+  const fee = await loadSessionIdleSchedule(c, s.sessionId);
+  const statuses = await loadIdleStatuses(c, s, now);
+  const target =
+    fullSoc === null
+      ? null
+      : ((
+          await c.query<{ at: Date }>(
+            `SELECT received_at AS at FROM meter_values
+             WHERE session_id = $1 AND measurand = 'SoC' AND value::float8 >= $2
+             ORDER BY received_at, id LIMIT 1`,
+            [s.sessionId, fullSoc],
+          )
+        ).rows[0]?.at ?? null);
+  const common = {
+    now,
+    receivedStoppedAt: s.receivedStoppedAt,
+    deliveredOffline: s.deliveredOffline,
+    stopReason: s.stopReason,
+    connectorType: s.connectorType,
+    connectorNo: s.connectorNo,
+    fee,
+    targetSocReachedAt: target,
+  };
+  if (!s.receivedStoppedAt && !pausedAfterLastCharging(statuses, s.connectorNo, now))
+    return idleLive({
+      ...common,
+      statuses,
+      lastSoc: null,
+      connections: [],
+      nextSessionStartedAt: null,
+      final: null,
+    });
+  const statement = s.receivedStoppedAt ? await loadIdleFeeStatement(c, s.sessionId) : null;
+  return idleLive({
+    ...common,
+    ...(await loadIdleEvidence(c, s, now, statuses)),
+    final: statement?.state === 'final' ? statement : null,
+  });
+}
+
+/** Súng có `SuspendedEV` sau lần `Charging` cuối (hoặc từ đầu phiên nếu chưa có `Charging`). */
+function pausedAfterLastCharging(statuses: IdleStatusEvent[], connectorNo: number, now: Date) {
+  let paused = false;
+  for (const e of statuses) {
+    if (e.connectorNo !== connectorNo || e.receivedAt.getTime() > now.getTime()) continue;
+    if (e.status === 'Charging') paused = false;
+    else if (e.status === 'SuspendedEV') paused = true;
+  }
+  return paused;
 }
