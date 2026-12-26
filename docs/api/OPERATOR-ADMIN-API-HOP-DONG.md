@@ -5,7 +5,7 @@
 CSV — T108) · **sửa 20/11/2026** (T108a: 4 route doanh thu đã chạy, `unsettled`, K2 / K3 / K6, §4)
 **Task:** T98 — hợp đồng API Operator/Admin, cần có trước T97 (Nghĩa nối dashboard) và T108 (màn hình doanh thu)
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2) — hợp đồng; route theo cột "Người làm" ở §3
-**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.39.0 — 26/12/2026)
+**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.43.0 — 28/12/2026)
 **Mẫu theo:** [`DRIVER-API-HOP-DONG.md`](DRIVER-API-HOP-DONG.md) và [`driver-api.openapi.yaml`](driver-api.openapi.yaml)
 — cùng quy ước JSON, lỗi, id chuỗi, phân trang.
 **Trạng thái trên `main` 9c90f34:** đăng nhập và RolesGuard **đã chạy** (FE-01a #118,
@@ -628,7 +628,7 @@ token cũ của app 401 ngay.
 
 - `POST /users/{id}/close` `{note}` (1–500): chỉ tài xế `suspended`. Chặn bởi lý do của T162
   `session_unsettled`, `top_up_pending`, `rfid_hold`, `reservation_active` (API 0.31.0, kèm
-  `reservation_no`), `connector_not_released` (API 0.37.0, T253: phí chiếm chỗ chưa chốt vì súng chưa
+  `reservation_no`), `connector_not_released` (API 0.43.0, T253: phí chiếm chỗ chưa chốt vì súng chưa
   rút, kèm `session_id`) → 409 `{error: 'account_closure_blocked', detail, blockers[]}` (cùng dạng với preview
   của app). Admin **không** huỷ được đặt chỗ (API đặt chỗ của Admin chỉ đọc): với `reservation_active`
   chờ đặt chỗ hết hạn (tối đa 15 phút), hoặc nhờ nhân viên vận hành trạm huỷ (không phí), rồi đóng lại;
@@ -815,7 +815,7 @@ Trả `{items, total, page, page_size}`, phiên mới nhất trước. Mỗi ite
 - trường T151:
   - `driver` (`{id, email}` hoặc `null`), `site_id`, `site_name`;
   - `corrected_vnd`: tổng các lần sửa.
-- T253 phần C (API 0.37.0): `idle_fee_vnd`, `idle_minutes` — phí chiếm chỗ đã chốt (dòng sổ cái
+- T253 phần C (API 0.43.0): `idle_fee_vnd`, `idle_minutes` — phí chiếm chỗ đã chốt (dòng sổ cái
   `idle_fee`; 0 = không thu) và số phút đã tính; `null` khi chưa chốt hoặc phiên không có phiên bản giá.
   `debit_vnd` vẫn chỉ là tiền điện. Có cả ở danh sách / chi tiết phiên của Operator.
 
@@ -2051,12 +2051,12 @@ trước: giá riêng của trạm → giá chung.
   `POST …/tariff-plans`; sai (kể cả `grace_min` / `from_minute` / `to_minute` > 100 000) → 400
   `invalid_idle_fee`. Bỏ trống: chép từ phiên bản đang áp cho phạm vi
   đó vào ngày bắt đầu (đọc trước khi bản cùng ngày bị thay), không có thì mặc định. Chi tiết biểu giá
-  trả `idle_fee`. Phí này thu ở T253 phần C (API 0.37.0, mục dưới).
+  trả `idle_fee`. Phí này thu ở T253 phần C (API 0.43.0, mục dưới).
 - Operator gửi `idle_fee` → 403. Operator đọc được giá trạm mình và giá chung; giá của trạm khác →
   404, không hiện trong danh sách.
 - Driver API không đổi: xem trước và giữ tiền chỉ lấy dòng giá của thứ hôm nay.
 
-## T253 phần C — phí chiếm chỗ (API 0.37.0)
+## T253 phần C — phí chiếm chỗ (API 0.43.0)
 
 Migration 0061, [ADR-0029 phần C](../adr/0029-bang-gia-co-phien-ban-va-phi-chiem-cho.md). Không thêm route.
 

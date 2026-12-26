@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.37.0
+  version: 0.43.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -5345,7 +5345,7 @@ paths:
       description: |
         Chỉ tài khoản `driver` đang `suspended` (staff / admin, đang `active`, đã `closed` → 409
         `invalid_transition`). Chặn bởi các lý do của T162: `session_unsettled`, `top_up_pending`,
-        `connector_not_released` (0.37.0: phí chiếm chỗ của phiên chưa chốt, súng chưa rút), `rfid_hold`,
+        `connector_not_released` (0.43.0: phí chiếm chỗ của phiên chưa chốt, súng chưa rút), `rfid_hold`,
         `reservation_active` (0.31.0) → 409 `account_closure_blocked` kèm `blockers[]`
         (cùng dạng với `GET /api/driver/v1/me/account/close-preview`). Số dư âm và refund đang mở
         KHÔNG chặn. Admin không huỷ được đặt chỗ (API đặt chỗ của Admin chỉ đọc): với
@@ -10134,8 +10134,8 @@ components:
             site_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
             site_name: { type: [string, 'null'] }
             corrected_vnd: { type: integer, minimum: 0, description: 'Σ các lần sửa (session_correction)' }
-            idle_fee_vnd: { type: [integer, 'null'], minimum: 0, description: 'T253 phần C (0.37.0): phí chiếm chỗ đã chốt (dòng sổ cái idle_fee; 0 = không thu). null = chưa chốt hoặc phiên không có phiên bản giá' }
-            idle_minutes: { type: [integer, 'null'], minimum: 0, description: 'T253 phần C (0.37.0): số phút chiếm chỗ đã tính, gồm phút miễn phí; null như idle_fee_vnd' }
+            idle_fee_vnd: { type: [integer, 'null'], minimum: 0, description: 'T253 phần C (0.43.0): phí chiếm chỗ đã chốt (dòng sổ cái idle_fee; 0 = không thu). null = chưa chốt hoặc phiên không có phiên bản giá' }
+            idle_minutes: { type: [integer, 'null'], minimum: 0, description: 'T253 phần C (0.43.0): số phút chiếm chỗ đã tính, gồm phút miễn phí; null như idle_fee_vnd' }
     AdminSessionPage:
       allOf:
         - $ref: '#/components/schemas/PageMeta'
@@ -10175,8 +10175,8 @@ components:
             site_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
             site_name: { type: [string, 'null'] }
             corrected_vnd: { type: integer, minimum: 0, description: 'Σ các lần sửa (session_correction)' }
-            idle_fee_vnd: { type: [integer, 'null'], minimum: 0, description: 'T253 phần C (0.37.0): phí chiếm chỗ đã chốt (dòng sổ cái idle_fee; 0 = không thu). null = chưa chốt hoặc phiên không có phiên bản giá' }
-            idle_minutes: { type: [integer, 'null'], minimum: 0, description: 'T253 phần C (0.37.0): số phút chiếm chỗ đã tính, gồm phút miễn phí; null như idle_fee_vnd' }
+            idle_fee_vnd: { type: [integer, 'null'], minimum: 0, description: 'T253 phần C (0.43.0): phí chiếm chỗ đã chốt (dòng sổ cái idle_fee; 0 = không thu). null = chưa chốt hoặc phiên không có phiên bản giá' }
+            idle_minutes: { type: [integer, 'null'], minimum: 0, description: 'T253 phần C (0.43.0): số phút chiếm chỗ đã tính, gồm phút miễn phí; null như idle_fee_vnd' }
             cp_started_at: { $ref: '#/components/schemas/Timestamp' }
             cp_stopped_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
             needs_action:
@@ -13353,8 +13353,8 @@ components:
             site_id: { type: [string, 'null'] }
             site_name: { type: [string, 'null'] }
             corrected_vnd: { type: integer }
-            idle_fee_vnd: { type: [integer, 'null'], minimum: 0, description: 'T253 phần C (0.37.0): phí chiếm chỗ đã chốt (dòng sổ cái idle_fee; 0 = không thu). null = chưa chốt hoặc phiên không có phiên bản giá' }
-            idle_minutes: { type: [integer, 'null'], minimum: 0, description: 'T253 phần C (0.37.0): số phút chiếm chỗ đã tính, gồm phút miễn phí; null như idle_fee_vnd' }
+            idle_fee_vnd: { type: [integer, 'null'], minimum: 0, description: 'T253 phần C (0.43.0): phí chiếm chỗ đã chốt (dòng sổ cái idle_fee; 0 = không thu). null = chưa chốt hoặc phiên không có phiên bản giá' }
+            idle_minutes: { type: [integer, 'null'], minimum: 0, description: 'T253 phần C (0.43.0): số phút chiếm chỗ đã tính, gồm phút miễn phí; null như idle_fee_vnd' }
 
     VehicleModelMapping:
       type: object
