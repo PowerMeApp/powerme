@@ -11,10 +11,10 @@ import { MAX_POINTS, thin } from './session-energy-series.js';
  *   `MAX_POINTS` points, each point keeping the id of the OCPP frame it came from (FR-26: every value
  *   traceable to a stored frame). Live samples come over the T249 WebSocket; this is the history.
  * - `ocpp-frames`: the frames of this session — its StartTransaction, MeterValues, StopTransaction,
- *   the connector's StatusNotification, commands sent for it — and their replies, from
+ *   the connector's status and maintenance commands — and their replies, from
  *   `ocpp_message_log` (partitioned by `received_at`, so every query is bounded by the session's
  *   time window).
- * - `ocpp-frames/{frameId}`: one frame and the frame it pairs with (same OCPP message id).
+ * - `ocpp-frames/{frameId}`: one frame and its pair within the same connection epoch.
  *
  * T236: an idTag inside a frame is a driver's card UID, so it is masked (`maskTag`) everywhere.
  */
@@ -275,21 +275,35 @@ export function maskFrame(value: unknown): unknown {
 }
 
 /**
- * Frames that belong to the session (CALLs), inside its window: a frame naming its transactionId,
- * a frame that produced one of its meter samples, its StartTransaction / StatusNotification /
- * connector commands on its connector, and the StartTransaction reply that gave the transactionId.
- * Replies (CALLRESULT / CALLERROR) are added by message id afterwards.
+ * The start is identified by the transaction ID assigned in its reply. A remote start request
+ * only names the connector and cannot establish ownership of a session. Connector status and
+ * maintenance messages provide context and carry no transaction identity.
  */
 const OWN_CALLS = `
-  m.charge_point_id=$1 AND m.received_at >= $2 AND m.received_at <= $3 AND (
+  m.charge_point_id=$1 AND m.received_at >= $2 AND m.received_at <= $3 AND m.message_type=2 AND (
     (m.raw->3->>'transactionId') = $4::text
-    OR (m.raw->2->>'transactionId') = $4::text
     OR m.id IN (SELECT mv.message_log_id FROM meter_values mv WHERE mv.session_id=$5
                  AND mv.message_log_id IS NOT NULL)
-    OR (m.message_type=2 AND m.action IN ('StartTransaction','StatusNotification',
-          'RemoteStartTransaction','ChangeAvailability','UnlockConnector')
-        AND (m.raw->3->>'connectorId') = $6::text)
+    OR ((m.raw->3->>'connectorId') = $6::text AND (
+      m.action IN ('StatusNotification','ChangeAvailability','UnlockConnector')
+      OR (m.action='StartTransaction' AND m.direction='in' AND EXISTS (
+        SELECT 1 FROM ocpp_message_log r
+        WHERE r.charge_point_id=$1 AND r.received_at >= $2 AND r.received_at <= $3
+          AND r.epoch=m.epoch AND r.unique_id=m.unique_id AND r.direction='out'
+          AND r.message_type=3 AND (r.raw->2->>'transactionId')=$4::text
+          AND (r.received_at,r.id) > (m.received_at,m.id)
+      ))
+    ))
   )`;
+
+const SESSION_CALLS = `WITH calls AS (
+  SELECT m.id, m.epoch, m.unique_id, m.direction, m.action, m.received_at
+  FROM ocpp_message_log m WHERE ${OWN_CALLS}
+)`;
+
+// The same message ID can be used again after the charger reconnects.
+const CALL_REPLY = `m.message_type IN (3,4) AND c.epoch=m.epoch AND c.unique_id=m.unique_id
+  AND c.direction<>m.direction AND (m.received_at,m.id) > (c.received_at,c.id)`;
 
 const FRAME_SELECT = `m.id::text, m.direction, m.message_type, m.unique_id, m.action,
   m.cp_timestamp, m.received_at, m.replayed, m.validation_error`;
@@ -333,16 +347,13 @@ export async function sessionOcppFrames(db: Db, id: string, q: URLSearchParams, 
   const f = frameQuery(q);
   const s = await sessionWindow(db, id, scope);
   const base = [s.charge_point_id, s.from, s.to, s.transaction_no, s.id, s.connector_no];
-  const own = `WITH calls AS (SELECT m.unique_id, m.direction, m.action FROM ocpp_message_log m
-                 WHERE ${OWN_CALLS} AND m.message_type=2),
+  const own = `${SESSION_CALLS},
     frames AS (
       SELECT ${FRAME_SELECT.replace('m.action', 'coalesce(m.action, c.action) AS action')}, m.id AS sort_id
       FROM ocpp_message_log m
-      LEFT JOIN calls c ON m.message_type IN (3,4) AND c.unique_id=m.unique_id
-        AND c.direction<>m.direction
+      LEFT JOIN calls c ON ${CALL_REPLY}
       WHERE m.charge_point_id=$1 AND m.received_at >= $2 AND m.received_at <= $3
-        AND ((m.message_type=2 AND EXISTS (SELECT 1 FROM calls k WHERE k.unique_id=m.unique_id
-                AND k.direction=m.direction))
+        AND (EXISTS (SELECT 1 FROM calls k WHERE k.id=m.id AND k.received_at=m.received_at)
           OR c.unique_id IS NOT NULL))`;
   const params = [...base, f.action, f.page_size, (f.page - 1) * f.page_size];
   const [page, actions] = await Promise.all([
@@ -373,34 +384,31 @@ export async function sessionOcppFrame(db: Db, id: string, frameId: string, scop
   const s = await sessionWindow(db, id, scope);
   const base = [s.charge_point_id, s.from, s.to, s.transaction_no, s.id, s.connector_no];
   // The frame must be one of the session's CALLs, or the reply to one.
-  const { rows } = await db.$client.query<FrameRow>(
-    `SELECT ${FRAME_SELECT}, m.raw FROM ocpp_message_log m
+  const { rows } = await db.$client.query<FrameRow & { epoch: number; pair_at: string }>(
+    `${SESSION_CALLS}
+     SELECT ${FRAME_SELECT}, m.raw, m.epoch, m.received_at::text AS pair_at FROM ocpp_message_log m
      WHERE m.id=$7 AND m.charge_point_id=$1 AND m.received_at >= $2 AND m.received_at <= $3
        AND (
-         (m.message_type=2 AND ${OWN_CALLS})
-         OR (m.message_type IN (3,4) AND EXISTS (
-           SELECT 1 FROM ocpp_message_log k WHERE k.unique_id=m.unique_id AND k.message_type=2
-             AND k.direction<>m.direction AND ${OWN_CALLS.replaceAll('m.', 'k.')})))`,
+         EXISTS (SELECT 1 FROM calls c WHERE c.id=m.id AND c.received_at=m.received_at)
+         OR EXISTS (SELECT 1 FROM calls c WHERE ${CALL_REPLY}))`,
     [...base, frameId],
   );
-  const frame = rows[0];
-  if (!frame) throw new AuthError(404, 'not_found');
-  // The pair: the reply of a CALL, or the CALL of a reply (other direction, same message id).
+  if (!rows[0]) throw new AuthError(404, 'not_found');
+  const { epoch, pair_at, ...frame } = rows[0];
+  // For a reply, select only a CALL that belongs to this session.
   const pair = await db.$client.query<FrameRow>(
-    `SELECT ${FRAME_SELECT}, m.raw FROM ocpp_message_log m
+    `${SESSION_CALLS}
+     SELECT ${FRAME_SELECT}, m.raw FROM ocpp_message_log m
      WHERE m.charge_point_id=$1 AND m.received_at >= $2 AND m.received_at <= $3
-       AND m.unique_id=$4 AND m.direction<>$5 AND m.id<>$6
-       AND (m.message_type=2) = ($7::smallint IN (3,4))
-     ORDER BY m.received_at LIMIT 1`,
-    [
-      s.charge_point_id,
-      s.from,
-      s.to,
-      frame.unique_id,
-      frame.direction,
-      frame.id,
-      frame.message_type,
-    ],
+       AND m.epoch=$7 AND m.unique_id=$8 AND m.direction<>$9
+       AND CASE WHEN $10::smallint=2 THEN
+         m.message_type IN (3,4) AND (m.received_at,m.id) > ($11::timestamptz,$12::bigint)
+       ELSE
+         (m.received_at,m.id) < ($11::timestamptz,$12::bigint)
+         AND EXISTS (SELECT 1 FROM calls c WHERE c.id=m.id AND c.received_at=m.received_at)
+       END
+     ORDER BY m.received_at, m.id LIMIT 1`,
+    [...base, epoch, frame.unique_id, frame.direction, frame.message_type, pair_at, frame.id],
   );
   const show = (r: FrameRow) => ({ ...r, raw: maskFrame(r.raw) });
   return { frame: show(frame), pair: pair.rows[0] ? show(pair.rows[0]) : null };

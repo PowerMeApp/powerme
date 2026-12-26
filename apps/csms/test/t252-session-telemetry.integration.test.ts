@@ -31,14 +31,15 @@ describeDb('T252: đo đạc và bản tin OCPP của phiên qua HTTP', () => {
     uniqueId: string,
     seconds: number,
     raw: unknown[],
+    epoch = 1,
   ) {
     const action = type === 2 ? (raw[2] as string) : null;
     const { rows } = await q(
       `INSERT INTO ocpp_message_log(charge_point_id,epoch,direction,message_type,unique_id,action,
          cp_timestamp,received_at,raw)
-       VALUES($1,1,$2,$3,$4,$5,now() - interval '1 hour' + $6 * interval '1 second',
+       VALUES($1,$8,$2,$3,$4,$5,now() - interval '1 hour' + $6 * interval '1 second',
               now() - interval '1 hour' + $6 * interval '1 second',$7) RETURNING id::text`,
-      [cp, direction, type, uniqueId, action, seconds, JSON.stringify(raw)],
+      [cp, direction, type, uniqueId, action, seconds, JSON.stringify(raw), epoch],
     );
     frames[name] = rows[0].id;
     return rows[0].id as string;
@@ -226,6 +227,71 @@ describeDb('T252: đo đạc và bản tin OCPP của phiên qua HTTP', () => {
     expect((await admin(session + '/ocpp-frames/abc')).status).toBe(400);
     expect((await admin(session + '/ocpp-frames/' + frames['start'] + '?x=1')).status).toBe(400);
     expect((await admin('999999/ocpp-frames')).status).toBe(404);
+  });
+
+  it('không lẫn StartTransaction của xe kế tiếp trên cùng súng dù dùng lại message ID', async () => {
+    const {
+      rows: [next],
+    } = await q(
+      `INSERT INTO sessions(transaction_no,charge_point_id,connector_id,connector_no,id_tag,origin,
+        payment_mode,status,meter_start_wh,cp_started_at,received_started_at,received_stopped_at)
+       SELECT 252003,charge_point_id,connector_id,connector_no,'CARD0001253',origin,
+         payment_mode,'closed',3000,cp_started_at + interval '90 seconds',
+         received_started_at + interval '90 seconds',received_stopped_at + interval '90 seconds'
+       FROM sessions WHERE id=$1 RETURNING id::text`,
+      [session],
+    );
+    await frame(
+      'nextRemote',
+      'out',
+      2,
+      'u-remote',
+      85,
+      [2, 'u-remote', 'RemoteStartTransaction', { connectorId: 1, idTag: 'CARD0001253' }],
+      2,
+    );
+    await frame(
+      'nextStart',
+      'in',
+      2,
+      'u-start',
+      90,
+      [2, 'u-start', 'StartTransaction', { connectorId: 1, idTag: 'CARD0001253' }],
+      2,
+    );
+    await frame('nextReply', 'out', 3, 'u-start', 91, [3, 'u-start', { transactionId: 252003 }], 2);
+    const first = await admin(session + '/ocpp-frames?action=StartTransaction');
+    expect(first.body.items.map((f: { id: string }) => f.id)).toEqual([
+      frames['start'],
+      frames['startReply'],
+    ]);
+    for (const name of ['nextRemote', 'nextStart', 'nextReply']) {
+      expect((await operator(session + '/ocpp-frames/' + frames[name])).status).toBe(404);
+    }
+    const second = await admin(next.id + '/ocpp-frames');
+    expect(second.body.items.map((f: { id: string }) => f.id)).toEqual([
+      frames['nextStart'],
+      frames['nextReply'],
+    ]);
+  });
+
+  it('chỉ ghép bản tin trả lời trong cùng epoch', async () => {
+    await frame('foreignReply', 'out', 3, 'u-mv2', 21, [3, 'u-mv2', {}], 2);
+    const result = await admin(session + '/ocpp-frames?action=MeterValues');
+    expect(result.body.items.map((f: { id: string }) => f.id)).toEqual([
+      frames['mv1'],
+      frames['mv1Reply'],
+      frames['mv2'],
+    ]);
+    expect((await admin(session + '/ocpp-frames/' + frames['mv2'])).body.pair).toBeNull();
+    expect((await admin(session + '/ocpp-frames/' + frames['foreignReply'])).status).toBe(404);
+    await frame('mv2Reply', 'out', 3, 'u-mv2', 22, [3, 'u-mv2', {}]);
+    expect((await admin(session + '/ocpp-frames/' + frames['mv2'])).body.pair.id).toBe(
+      frames['mv2Reply'],
+    );
+    expect((await admin(session + '/ocpp-frames/' + frames['mv2Reply'])).body.pair.id).toBe(
+      frames['mv2'],
+    );
   });
 
   it('Operator: phiên ở trạm của mình xem được; trạm khác 404; chưa có khu vực 403', async () => {

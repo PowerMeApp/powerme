@@ -8085,9 +8085,11 @@ paths:
       summary: T252 — bản tin OCPP của phiên, cũ trước, kèm bản tin trả lời (0.38.0)
       description: |
         Bản tin của trụ trong khoảng phiên (1 phút trước StartTransaction tới 1 phút sau khi dừng): bản
-        tin có `transactionId` của phiên, bản tin sinh mẫu đo của phiên, StartTransaction /
-        StatusNotification / lệnh theo súng của phiên, cùng CALLRESULT / CALLERROR của chúng (cùng
-        message id, chiều ngược lại; `action` lấy theo CALL). Không có `raw`: mở từng bản tin để xem.
+        tin có `transactionId` của phiên, bản tin sinh mẫu đo, và StartTransaction được xác định từ
+        transactionId trong CALLRESULT. StatusNotification, ChangeAvailability và UnlockConnector
+        là sự kiện theo súng. RemoteStartTransaction chỉ có mã súng nên không đủ căn cứ gắn phiên.
+        Bản tin cặp có cùng message id và epoch, chiều ngược lại. `action` lấy theo CALL.
+        Không có `raw`: mở từng bản tin để xem.
         `actions` = các action có trong phiên, cho ô lọc. Tham số lạ, lặp hoặc sai → 400. Trạm đang chọn theo `X-Site-Id` (T245); Operator chưa có khu vực → 403
         `no_region_assigned`; phiên ở trạm khác hoặc không có → 404.
       parameters:
@@ -8119,7 +8121,7 @@ paths:
       description: |
         `raw` là frame OCPP-J nguyên văn, trừ `idTag` / `parentIdTag` được che (T236, `***` + 4 ký tự
         cuối) ở mọi độ sâu. `pair` = CALLRESULT / CALLERROR của một CALL, hoặc CALL của một trả lời;
-        null nếu chưa có. Bản tin không thuộc phiên → 404. Không nhận query (400). Trạm đang chọn theo `X-Site-Id` (T245); Operator chưa có khu vực → 403
+        null nếu chưa có bản tin cặp trong cùng epoch. Bản tin không thuộc phiên → 404. Không nhận query (400). Trạm đang chọn theo `X-Site-Id` (T245); Operator chưa có khu vực → 403
         `no_region_assigned`; phiên ở trạm khác hoặc không có → 404.
       parameters:
         - $ref: '#/components/parameters/sessionId'
@@ -8185,9 +8187,11 @@ paths:
       summary: T252 — bản tin OCPP của phiên, cũ trước, kèm bản tin trả lời (0.38.0)
       description: |
         Bản tin của trụ trong khoảng phiên (1 phút trước StartTransaction tới 1 phút sau khi dừng): bản
-        tin có `transactionId` của phiên, bản tin sinh mẫu đo của phiên, StartTransaction /
-        StatusNotification / lệnh theo súng của phiên, cùng CALLRESULT / CALLERROR của chúng (cùng
-        message id, chiều ngược lại; `action` lấy theo CALL). Không có `raw`: mở từng bản tin để xem.
+        tin có `transactionId` của phiên, bản tin sinh mẫu đo, và StartTransaction được xác định từ
+        transactionId trong CALLRESULT. StatusNotification, ChangeAvailability và UnlockConnector
+        là sự kiện theo súng. RemoteStartTransaction chỉ có mã súng nên không đủ căn cứ gắn phiên.
+        Bản tin cặp có cùng message id và epoch, chiều ngược lại. `action` lấy theo CALL.
+        Không có `raw`: mở từng bản tin để xem.
         `actions` = các action có trong phiên, cho ô lọc. Tham số lạ, lặp hoặc sai → 400. Mọi phiên; không có → 404.
       parameters:
         - $ref: '#/components/parameters/sessionId'
@@ -8218,7 +8222,7 @@ paths:
       description: |
         `raw` là frame OCPP-J nguyên văn, trừ `idTag` / `parentIdTag` được che (T236, `***` + 4 ký tự
         cuối) ở mọi độ sâu. `pair` = CALLRESULT / CALLERROR của một CALL, hoặc CALL của một trả lời;
-        null nếu chưa có. Bản tin không thuộc phiên → 404. Không nhận query (400). Mọi phiên; không có → 404.
+        null nếu chưa có bản tin cặp trong cùng epoch. Bản tin không thuộc phiên → 404. Không nhận query (400). Mọi phiên; không có → 404.
       parameters:
         - $ref: '#/components/parameters/sessionId'
         - { name: frameId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }

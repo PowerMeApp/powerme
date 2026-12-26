@@ -171,7 +171,12 @@ describe('Đo đạc (UI-51)', () => {
     last().open();
     // The token and the cursor of the history go in the first message.
     expect(last().sent).toEqual([{ token: 'token-10', after: '9000' }]);
-    expect(tab.getByText('Trực tiếp')).toBeInTheDocument();
+    expect(tab.queryByText('Trực tiếp')).toBeNull();
+    last().push('9999', []);
+    last().push('9999', [
+      live('9001', '2026-12-24T02:00:30.000Z', 'Power.Active.Import', 30000, 'W'),
+    ]);
+    expect(tab.queryByText('Trực tiếp')).toBeNull();
     const table = () => within(tab.getByRole('table', { name: 'Số đo của biểu đồ' }));
     expect(table().getAllByRole('row')).toHaveLength(3); // header + 2 samples
     last().push('9002', [
@@ -181,6 +186,7 @@ describe('Đo đạc (UI-51)', () => {
       live('9002', '2026-12-24T02:00:30.000Z', 'Power.Offered', 30, 'kW'),
     ]);
     await waitFor(() => expect(table().getAllByRole('row')).toHaveLength(4));
+    expect(tab.getByText('Trực tiếp')).toBeInTheDocument();
     // Newest first, in kW whatever unit the charger used.
     expect(table().getAllByRole('row')[1]).toHaveTextContent('30');
     expect(tab.getByLabelText('Lý do giảm công suất')).toHaveTextContent(
@@ -193,6 +199,25 @@ describe('Đo đạc (UI-51)', () => {
     await waitFor(() => expect(FakeSocket.all).toHaveLength(2), { timeout: 2500 });
     last().open();
     expect(last().sent).toEqual([{ token: 'token-10', after: '9002' }]);
+    expect(tab.queryByText('Trực tiếp')).toBeNull();
+  });
+
+  it('preserves reconnect backoff when a socket opens and drops before any sample', async () => {
+    fakeCsms(routes('operator'));
+    renderApp('/operator/sessions/41?tab=telemetry', session(STAFF));
+    await waitFor(() => expect(FakeSocket.all).toHaveLength(1));
+    last().open();
+    last().drop();
+    await waitFor(() => expect(FakeSocket.all).toHaveLength(2), { timeout: 2500 });
+    const timer = vi.spyOn(globalThis, 'setTimeout');
+    try {
+      last().open();
+      last().drop();
+      expect(timer).toHaveBeenCalledWith(expect.any(Function), 2000);
+      expect(screen.queryByText('Trực tiếp')).toBeNull();
+    } finally {
+      timer.mockRestore();
+    }
   });
 
   it('an expired login: renews the token, then reconnects with the new one', async () => {

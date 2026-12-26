@@ -22,6 +22,29 @@ const MAX_DELAY_MS = 15_000;
 /** A token this close to its expiry is renewed before (re)connecting. */
 const RENEW_MARGIN_MS = 30_000;
 
+const isSampleId = (value: unknown): value is string =>
+  typeof value === 'string' && /^[1-9]\d{0,18}$/.test(value);
+
+function isSample(value: unknown): value is LiveTelemetrySample {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Record<string, unknown>;
+  return (
+    isSampleId(row.id) &&
+    typeof row.cp_timestamp === 'string' &&
+    typeof row.received_at === 'string' &&
+    typeof row.measurand === 'string' &&
+    (typeof row.value === 'string' || typeof row.value === 'number') &&
+    (row.unit === null || typeof row.unit === 'string') &&
+    (row.phase === null || typeof row.phase === 'string') &&
+    typeof row.replayed === 'boolean' &&
+    (row.message_log_id === null || isSampleId(row.message_log_id)) &&
+    (row.power_limit_reason === null ||
+      row.power_limit_reason === 'battery_nearly_full' ||
+      row.power_limit_reason === 'station_limiting_power' ||
+      row.power_limit_reason === 'station_sharing_power')
+  );
+}
+
 export function telemetryUrl(scope: SessionScope, id: string, loc: Location = window.location) {
   const proto = loc.protocol === 'https:' ? 'wss' : 'ws';
   return `${proto}://${loc.host}${env.apiBase}/${scope}/v1/sessions/${id}/telemetry`;
@@ -92,23 +115,37 @@ export function useLiveTelemetry({
       const socket = new WebSocket(telemetryUrl(scope, id));
       ws = socket;
       socket.onopen = () => {
+        if (stopped || ws !== socket) return;
         socket.send(JSON.stringify({ token, after: cursor.current ?? '0' }));
-        // The CSMS sends nothing until there is a new sample, and a refusal closes the socket
-        // right away, so an open subscription is live.
-        attempt = 0;
-        setStatus('live');
       };
       socket.onmessage = (e) => {
-        let msg: { type?: string; cursor?: string; samples?: LiveTelemetrySample[] };
+        if (stopped || ws !== socket) return;
+        let msg: { type?: unknown; cursor?: unknown; samples?: unknown } | null;
         try {
           msg = JSON.parse(String(e.data));
         } catch {
           return;
         }
-        if (msg.type !== 'telemetry') return;
+        if (
+          msg?.type !== 'telemetry' ||
+          !isSampleId(msg.cursor) ||
+          !Array.isArray(msg.samples) ||
+          msg.samples.length === 0 ||
+          msg.samples.length > 256 ||
+          !msg.samples.every(isSample)
+        )
+          return;
+        let previous = BigInt(cursor.current ?? '0');
+        for (const sample of msg.samples) {
+          const next = BigInt(sample.id);
+          if (next <= previous) return;
+          previous = next;
+        }
+        if (msg.samples.at(-1)?.id !== msg.cursor) return;
+        cursor.current = msg.cursor;
         attempt = 0;
-        if (msg.cursor) cursor.current = msg.cursor;
-        if (msg.samples?.length) handler.current(msg.samples);
+        setStatus('live');
+        handler.current(msg.samples);
       };
       socket.onclose = (e) => {
         if (stopped || ws !== socket) return;

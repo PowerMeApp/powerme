@@ -2025,7 +2025,9 @@ Operator (trạm đang chọn, `X-Site-Id`) và Admin (mọi phiên). Mẫu mớ
   `reasons`).
 - **`GET …/sessions/{id}/ocpp-frames`**: bản tin của phiên kèm bản tin trả lời, cũ trước, lọc `action`,
   phân trang (mặc định 50, tối đa 200). Chỉ đọc trong khoảng thời gian của phiên để chạm đúng partition.
-- **`GET …/sessions/{id}/ocpp-frames/{frameId}`**: JSON gốc và bản tin cặp (cùng message id). `idTag`,
-  `parentIdTag` được che như T236 ở mọi độ sâu.
+  `StartTransaction` được gắn theo transaction ID trong phản hồi. Trạng thái và lệnh bảo trì theo
+  súng cung cấp ngữ cảnh. `RemoteStartTransaction` thiếu transaction ID nên không gắn vào phiên.
+- **`GET …/sessions/{id}/ocpp-frames/{frameId}`**: JSON gốc và bản tin cặp (cùng message id và
+  epoch, chiều ngược lại). `idTag`, `parentIdTag` được che như T236 ở mọi độ sâu.
 
 `energy-series` giữ nguyên cho client cũ. Không có migration (dùng `meter_values.message_log_id` của 0054).
