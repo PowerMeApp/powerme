@@ -188,14 +188,6 @@ health_public() {
   esac
 }
 
-# Public UI and catalog must both be reachable through the deployed Caddy routes.
-health_price_simulator() {
-  local domain
-  domain="$(env_get DOMAIN)"
-  curl --fail --silent --show-error --max-time 15 "https://$domain/price-simulator/" >/dev/null &&
-    curl --fail --silent --show-error --max-time 15 "https://$domain/api/public/v1/pricing/templates" >/dev/null
-}
-
 # Driver web must reach its own static module and an allowed API origin.
 health_driver_web() {
   local domain
@@ -213,16 +205,6 @@ rollback_driver_web() {
   else
     docker compose stop driver-web
     warn "Tag cũ chưa có Driver App web — đã dừng giao diện tài xế web"
-  fi
-}
-
-# Older release tags have no public UI image. Stop the new UI on those rollbacks.
-rollback_price_simulator() {
-  if docker compose pull price-simulator; then
-    docker compose up -d price-simulator
-  else
-    docker compose stop price-simulator
-    warn "Tag cũ chưa có Price Simulator công khai — đã dừng giao diện công khai"
   fi
 }
 
