@@ -278,6 +278,7 @@ export function AppShell() {
                     label="Model trụ"
                     onNavigate={close}
                   />
+                  <Item to="/admin/faults" icon="alert" label="Cảnh báo sự cố" onNavigate={close} />
                 </NavGroup>
                 <Item to="/admin/sessions" icon="charging" label="Phiên sạc" onNavigate={close} />
                 <NavGroup label="Khách hàng & thẻ" icon="users" match={ADMIN_CUSTOMERS}>

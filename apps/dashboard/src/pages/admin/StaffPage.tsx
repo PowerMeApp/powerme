@@ -30,6 +30,10 @@ import { Notice, type Note } from '../../ui/Notice';
 import { PageHeader } from '../../ui/PageHeader';
 import { Pager, pageCount } from '../../ui/Pager';
 import { StatusBadge } from '../../ui/StatusBadge';
+import { SortTh, useSort } from '../../ui/sort';
+
+/** Columns the API can sort by. */
+const SORT_COLUMNS = ['full_name', 'email', 'role', 'site_code', 'account_status', 'created_at'];
 
 type StaffRole = Exclude<UserAccount['role'], 'driver'>;
 const STAFF_ROLES: StaffRole[] = ['operator_staff', 'admin'];
@@ -137,6 +141,7 @@ export function StaffPage() {
   const [status, setStatus] = useState<UserAccount['account_status'] | ''>('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const sort = useSort(SORT_COLUMNS, () => setPage(1));
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [note, setNote] = useState<Note>(null);
   const q = useDebounced(search);
@@ -145,6 +150,7 @@ export function StaffPage() {
   // `q` needs 2+ characters on the server; shorter text is not sent.
   const query = q.trim().length >= 2 ? q : '';
   const { data, error, isLoading, refetch } = useAdminUsersQuery({
+    ...(sort.value ? { sort: sort.value } : {}),
     page,
     role: role || 'staff_all',
     ...(status ? { account_status: status } : {}),
@@ -237,12 +243,24 @@ export function StaffPage() {
         >
           <Table.Thead>
             <Table.Tr>
-              <Table.Th scope="col">Họ tên</Table.Th>
-              <Table.Th scope="col">Email · điện thoại</Table.Th>
-              <Table.Th scope="col">Vai trò</Table.Th>
-              <Table.Th scope="col">Trạm</Table.Th>
-              <Table.Th scope="col">Trạng thái</Table.Th>
-              <Table.Th scope="col">Ngày tạo</Table.Th>
+              <SortTh by={sort} column="full_name">
+                Họ tên
+              </SortTh>
+              <SortTh by={sort} column="email">
+                Email · điện thoại
+              </SortTh>
+              <SortTh by={sort} column="role">
+                Vai trò
+              </SortTh>
+              <SortTh by={sort} column="site_code">
+                Trạm
+              </SortTh>
+              <SortTh by={sort} column="account_status">
+                Trạng thái
+              </SortTh>
+              <SortTh by={sort} column="created_at" first="desc">
+                Ngày tạo
+              </SortTh>
               <Table.Th scope="col">Thao tác</Table.Th>
             </Table.Tr>
           </Table.Thead>

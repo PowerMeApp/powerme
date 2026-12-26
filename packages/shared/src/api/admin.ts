@@ -67,6 +67,8 @@ export interface NetworkChargePoint extends OperatorChargePoint {
 export interface NetworkChargePointPage {
   items: NetworkChargePoint[];
   total: number;
+  /** Charge points online among all `total` rows, not only this page. */
+  online: number;
   page: number;
   page_size: number;
 }

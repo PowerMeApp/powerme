@@ -367,7 +367,7 @@ describe('T226 trang chi tiết trụ — Operator', () => {
   });
 
   it('Lịch sử trạng thái: sự kiện vòng đời có người làm, lý do; lọc theo trạng thái', async () => {
-    fakeCsms({
+    const seen = fakeCsms({
       [OP_DETAIL]: ok(DETAIL),
       'GET /api/operator/v1/charge-points/5/lifecycle-events': ok({
         items: [
@@ -390,6 +390,9 @@ describe('T226 trang chi tiết trụ — Operator', () => {
             at: '2026-11-20T02:00:00Z',
           },
         ],
+        total: 12,
+        page: 1,
+        page_size: 10,
       }),
     });
     const { user } = renderApp('/operator/charge-points/5?tab=history', session(STAFF));
@@ -398,8 +401,11 @@ describe('T226 trang chi tiết trụ — Operator', () => {
     // T225 sends the actor's id only.
     expect(table.getByText('Người dùng #10')).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('Trạng thái sau'), 'registered');
-    expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2);
-    expect(screen.getByText('Đăng ký')).toBeInTheDocument();
+    const last = () => seen.filter((r) => r.path.endsWith('/lifecycle-events')).at(-1)!.search;
+    await waitFor(() => expect(last()).toMatch(/state=registered/));
+    expect(last()).toMatch(/page=1&/);
+    await user.click(screen.getByRole('button', { name: 'Sau ›' }));
+    await waitFor(() => expect(last()).toMatch(/page=2&/));
   });
 
   it('Operator: không có tab Kết nối (T225 chỉ mở route cho Admin)', async () => {
@@ -409,8 +415,8 @@ describe('T226 trang chi tiết trụ — Operator', () => {
     expect(screen.queryByRole('tab', { name: 'Kết nối' })).toBeNull();
   });
 
-  it('Kết nối (Admin): mỗi lần nối là một dòng nối và một dòng ngắt', async () => {
-    fakeCsms({
+  it('Kết nối (Admin): mỗi lần nối là một dòng, có lúc ngắt và lý do; CSMS lọc', async () => {
+    const seen = fakeCsms({
       [ADMIN_DETAIL]: ok(DETAIL),
       'GET /api/admin/v1/charge-points/5/connections': ok({
         items: [
@@ -422,13 +428,23 @@ describe('T226 trang chi tiết trụ — Operator', () => {
             close_reason: 'heartbeat_timeout',
           },
         ],
+        total: 1,
+        page: 1,
+        page_size: 10,
       }),
     });
-    renderApp('/admin/charge-points/5?tab=connections', session(ADMIN));
+    const { user } = renderApp('/admin/charge-points/5?tab=connections', session(ADMIN));
     const table = within(await screen.findByRole('table', { name: 'Lịch sử kết nối' }));
-    expect(table.getAllByRole('row')).toHaveLength(3);
-    expect(table.getByText('heartbeat_timeout')).toBeInTheDocument();
-    expect(table.getByText('Lần nối #3 · 10.0.0.5')).toBeInTheDocument();
+    expect(table.getAllByRole('row')).toHaveLength(2);
+    expect(table.getByText('Lần nối #3 · heartbeat_timeout')).toBeInTheDocument();
+    expect(table.getByText('10.0.0.5')).toBeInTheDocument();
+    expect(table.getByText(/^Ngắt lúc/)).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Trạng thái sau'), 'open');
+    await waitFor(() =>
+      expect(seen.filter((r) => r.path.endsWith('/connections')).at(-1)!.search).toMatch(
+        /state=open/,
+      ),
+    );
   });
 
   it('card súng xuống dòng: trụ 6 súng có 6 card A–F', async () => {
@@ -769,6 +785,7 @@ describe('T226 liên kết và sổ đăng ký', () => {
     serial_number: `SIM-000${id}`,
     display_code: null,
     model: null,
+    model_id: null,
     firmware_version: null,
     rated_power_kw: null,
     warranty_until: null,

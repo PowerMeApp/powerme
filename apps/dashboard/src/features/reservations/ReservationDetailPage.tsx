@@ -80,11 +80,18 @@ function BookingDetail({ subject }: { subject: BookingSubject }) {
     );
   const r = data;
   const fields: [string, ReactNode][] = [
-    ['Tài xế', `ID ${r.driver_id}`],
+    [
+      'Tài xế',
+      subject.scope === 'admin' ? (
+        <Link to={'/admin/customers/' + r.driver_id}>ID {r.driver_id}</Link>
+      ) : (
+        `ID ${r.driver_id}`
+      ),
+    ],
     [
       'Trạm',
       subject.scope === 'admin' ? (
-        <Link to={'/admin/reservations?site_id=' + r.site.id}>{r.site.name}</Link>
+        <Link to={'/admin/sites/' + r.site.id}>{r.site.name}</Link>
       ) : (
         r.site.name
       ),

@@ -136,6 +136,7 @@ import { matchUsersRoute, searchUsers } from './admin-users.js';
 import { matchVehicleModelsRoute, runVehicleModelsRoute } from './admin-vehicle-models.js';
 import {
   listChargePointModels,
+  getChargePointModel,
   matchChargePointModelsRoute,
   runChargePointModelsRoute,
 } from './admin-charge-point-models.js';
@@ -183,7 +184,7 @@ import {
   runPricingRoute,
 } from './operator-pricing.js';
 import { toRevenueCsv } from './revenue-csv.js';
-import { matchRevenueRoute, revenueReport } from './revenue-report.js';
+import { matchRevenueRoute, revenuePage, revenueReport } from './revenue-report.js';
 import { toTransactionsCsv } from './transactions-csv.js';
 
 /** FE-03: what the monitoring routes need besides the DB. */
@@ -211,7 +212,7 @@ export const OPERATOR_API_PATH = /^\/api\/(auth|operator|admin)\/v1(?:\/|\?|$)/;
 
 /** Paths that take a query string (contract §2.2a: RolesGuard runs first, then the parameters). */
 const QUERY_PATHS =
-  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|tariff-plans(?:\/current)?|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults(?:\/stats)?|users|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events|pii-access-log)|operators|network\/charge-points|places\/(?:autocomplete|resolve|reverse)|billing\/(?:refunds(?:\/all)?|top-ups|ledger)|credit-adjustments|sites|sessions|charge-point-models(?:\/import)?|vehicle-models(?:\/[1-9][0-9]{0,18}(?:\/(?:connector-types|compatible-sites|vehicles|stats|spec-events))?|\/import)?|operators\/[1-9][0-9]{0,18}\/(?:tariffs|tariff-plans(?:\/current)?|promotions)))$/;
+  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|tariff-plans(?:\/current)?|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults(?:\/stats)?|users|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events|pii-access-log)|operators|network\/charge-points|places\/(?:autocomplete|resolve|reverse)|billing\/(?:exceptions|refunds(?:\/all)?|top-ups|ledger)|credit-adjustments|sites|sessions|charge-point-models(?:\/import)?|vehicle-models(?:\/[1-9][0-9]{0,18}(?:\/(?:connector-types|compatible-sites|vehicles|stats|spec-events))?|\/import)?|operators\/[1-9][0-9]{0,18}\/(?:tariffs|tariff-plans(?:\/current)?|promotions)))$/;
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const BODY_LIMIT = 16 * 1024;
 /** T173: catalog imports carry up to 100 rows. */
@@ -798,7 +799,8 @@ export function createOperatorApiListener(
         operatorId: surface === 'operator' ? principal.operatorId! : revenueRoute.operatorId,
         siteId: surface === 'operator' ? principal.siteId! : revenueRoute.siteId,
       });
-      if (revenueRoute.format === 'json') return send(res, 200, report);
+      if (revenueRoute.format === 'json')
+        return send(res, 200, revenueRoute.view ? revenuePage(report, revenueRoute.view) : report);
       return sendCsv(
         res,
         `revenue_${revenueRoute.from}_${revenueRoute.to}.csv`,
@@ -810,7 +812,11 @@ export function createOperatorApiListener(
     if (txRoute) {
       allow(req, res, 'GET');
       if (txRoute.format === 'json')
-        return send(res, 200, await listTransactions(db, txRoute, txRoute.page, txRoute.pageSize));
+        return send(
+          res,
+          200,
+          await listTransactions(db, txRoute, txRoute.page, txRoute.pageSize, txRoute.sort),
+        );
       // Over the row cap the service throws 400 `export_too_large` before any byte is sent (K10).
       return sendCsv(
         res,
@@ -925,6 +931,8 @@ export function createOperatorApiListener(
       }
       if (cpModels.kind === 'list')
         return send(res, 200, await listChargePointModels(db, url.searchParams));
+      if (cpModels.kind === 'detail')
+        return send(res, 200, await getChargePointModel(db, cpModels.id));
       const body = await readJsonObject(
         req,
         res,

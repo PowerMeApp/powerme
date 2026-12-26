@@ -69,6 +69,8 @@ export interface ReservationQuery {
   driver_q?: string;
   date_from?: string;
   date_to?: string;
+  sort?: string;
+  order?: 'asc' | 'desc';
   page?: number;
   page_size?: number;
 }

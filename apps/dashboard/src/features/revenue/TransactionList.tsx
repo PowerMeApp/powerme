@@ -50,6 +50,10 @@ import { Notice } from '../../ui/Notice';
 import { Pager } from '../../ui/Pager';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { saveCsv } from './saveCsv';
+import { SortTh, useSort } from '../../ui/sort';
+
+/** Columns the API can sort by. */
+const SORT_COLUMNS = ['period_at', 'site_name', 'energy_wh', 'amount_vnd'];
 
 /** Badge tone of each transaction kind. */
 const KIND_TONE: Record<TransactionKind, string> = {
@@ -117,9 +121,10 @@ export function TransactionList() {
   const [paging, setPaging] = useState({ key: filterKey, page: 1 });
   const page = paging.key === filterKey ? paging.page : 1;
   const setPage = (p: number) => setPaging({ key: filterKey, page: p });
+  const sort = useSort(SORT_COLUMNS, () => setPage(1));
 
   const { data, error, isFetching } = useAdminTransactionsQuery(
-    { ...query, page },
+    { ...query, page, ...(sort.value ? { sort: sort.value } : {}) },
     { skip: !valid },
   );
   // Operators of the period for the filter: same request as the revenue report "by Operator".
@@ -268,17 +273,21 @@ export function TransactionList() {
             <Table.Thead>
               <Table.Tr>
                 <Table.Th scope="col">Phiên</Table.Th>
-                <Table.Th scope="col">Thời điểm</Table.Th>
+                <SortTh by={sort} column="period_at" first="desc">
+                  Thời điểm
+                </SortTh>
                 <Table.Th scope="col">Đơn vị vận hành</Table.Th>
-                <Table.Th scope="col">Trạm · trụ sạc</Table.Th>
+                <SortTh by={sort} column="site_name">
+                  Trạm · trụ sạc
+                </SortTh>
                 <Table.Th scope="col">Nguồn</Table.Th>
                 <Table.Th scope="col">Loại</Table.Th>
-                <Table.Th scope="col" className="revenue-num">
+                <SortTh by={sort} column="energy_wh" first="desc" className="revenue-num">
                   Năng lượng
-                </Table.Th>
-                <Table.Th scope="col" className="revenue-num">
+                </SortTh>
+                <SortTh by={sort} column="amount_vnd" first="desc" className="revenue-num">
                   Số tiền
-                </Table.Th>
+                </SortTh>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>

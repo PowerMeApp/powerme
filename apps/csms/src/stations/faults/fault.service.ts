@@ -19,7 +19,13 @@ import {
   FaultTrigger,
   InvalidFaultTransitionError,
 } from './fault-state-machine.js';
-import { countFaults, getFault, listFaults, reportsOf } from './fault-queries.js';
+import {
+  countFaults,
+  getFault,
+  listFaults,
+  reportsOf,
+  type FaultListExtra,
+} from './fault-queries.js';
 import {
   attachWaitingReports,
   clearReports,
@@ -437,8 +443,20 @@ export class FaultService implements OnApplicationBootstrap, OnApplicationShutdo
     chargePointId?: number,
     severity?: FaultSeverity,
     siteId?: number,
+    extra: FaultListExtra = {},
   ): Promise<FaultListItem[]> {
-    return listFaults(this.db, filter, limit, operatorId, offset, chargePointId, severity, siteId);
+    return listFaults(
+      this.db,
+      filter,
+      limit,
+      operatorId,
+      offset,
+      chargePointId,
+      severity,
+      siteId,
+      undefined,
+      extra,
+    );
   }
 
   async count(
@@ -447,8 +465,9 @@ export class FaultService implements OnApplicationBootstrap, OnApplicationShutdo
     chargePointId?: number,
     severity?: FaultSeverity,
     siteId?: number,
+    extra: FaultListExtra = {},
   ): Promise<number> {
-    return countFaults(this.db, filter, operatorId, chargePointId, severity, siteId);
+    return countFaults(this.db, filter, operatorId, chargePointId, severity, siteId, extra);
   }
 
   async get(faultId: number, operatorId?: number, siteId?: number) {

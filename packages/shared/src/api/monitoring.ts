@@ -141,6 +141,8 @@ export interface ChargePointQuery {
 export interface ChargePointPage {
   items: OperatorChargePoint[];
   total: number;
+  /** Charge points online among all `total` rows, not only this page. */
+  online: number;
   page: number;
   page_size: number;
 }

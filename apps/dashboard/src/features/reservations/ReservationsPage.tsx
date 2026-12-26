@@ -12,6 +12,7 @@ import { FilterBar, SelectFilter, ClearFiltersButton } from '../../ui/FilterBar'
 import { Notice } from '../../ui/Notice';
 import { PageHeader } from '../../ui/PageHeader';
 import { Pager } from '../../ui/Pager';
+import { SortTh, useSort } from '../../ui/sort';
 import { BOOKING_PAGE_SIZE, useReservationsQuery } from './api';
 import { BookingSites } from './BookingLocations';
 
@@ -82,6 +83,9 @@ export function ReservationsPage({ scope }: { scope: ReservationScope }) {
     );
   return <BookingList key={`${scope}:${principal}`} scope={scope} principal={principal} />;
 }
+/** Columns the API can sort by. */
+const SORT_COLUMNS = ['status', 'created_at', 'expires_at'];
+
 function BookingList({
   scope,
   principal,
@@ -106,6 +110,7 @@ function BookingList({
     );
   }
   const [query, setQuery] = useState<ReservationQuery>({ page: 1, page_size: BOOKING_PAGE_SIZE });
+  const sort = useSort(SORT_COLUMNS, () => setQuery((q) => ({ ...q, page: 1 })));
   const [driverText, setDriverText] = useState('');
   const driverQ = useDebounced(driverText.trim());
   const driverSearch = [...driverQ].length >= 2 ? driverQ : '';
@@ -126,6 +131,7 @@ function BookingList({
       principal,
       query: {
         ...query,
+        ...sort.value,
         page: effectivePage,
         ...(siteId ? { site_id: siteId } : {}),
         ...(scope === 'operator' && driverSearch ? { driver_q: driverSearch } : {}),
@@ -247,19 +253,21 @@ function BookingList({
             >
               <Table.Thead>
                 <Table.Tr>
-                  {[
-                    'Số đặt chỗ',
-                    'Trạng thái',
-                    'Tài xế',
-                    'Trạm / trụ / súng',
-                    'Tạo lúc',
-                    'Hết hạn',
-                    'Đang giữ',
-                    'Phí đã ghi nhận',
-                    'Gửi tới trụ',
-                  ].map((t) => (
-                    <Table.Th key={t}>{t}</Table.Th>
-                  ))}
+                  <Table.Th scope="col">Số đặt chỗ</Table.Th>
+                  <SortTh by={sort} column="status">
+                    Trạng thái
+                  </SortTh>
+                  <Table.Th scope="col">Tài xế</Table.Th>
+                  <Table.Th scope="col">Trạm / trụ / súng</Table.Th>
+                  <SortTh by={sort} column="created_at" first="desc">
+                    Tạo lúc
+                  </SortTh>
+                  <SortTh by={sort} column="expires_at" first="desc">
+                    Hết hạn
+                  </SortTh>
+                  <Table.Th scope="col">Đang giữ</Table.Th>
+                  <Table.Th scope="col">Phí đã ghi nhận</Table.Th>
+                  <Table.Th scope="col">Gửi tới trụ</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
@@ -272,7 +280,15 @@ function BookingList({
                     </Table.Td>
                     <Table.Td>{BOOKING_STATUS[r.status] ?? r.status}</Table.Td>
                     <Table.Td>
-                      {r.driver_name ?? 'Tài xế'} · #{r.driver_id}
+                      {scope === 'admin' ? (
+                        <Link to={`/admin/customers/${r.driver_id}`}>
+                          {r.driver_name ?? 'Tài xế'} · #{r.driver_id}
+                        </Link>
+                      ) : (
+                        <>
+                          {r.driver_name ?? 'Tài xế'} · #{r.driver_id}
+                        </>
+                      )}
                     </Table.Td>
                     <Table.Td>
                       {siteName ?? assignedSiteName ?? 'Trạm được phân công'} ·{' '}

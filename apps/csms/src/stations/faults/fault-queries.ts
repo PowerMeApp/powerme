@@ -2,6 +2,7 @@
  * Phía đọc của WF-04: danh sách cảnh báo (console, màn 21 / 20 / 17), đếm, một sự cố, báo cáo của
  * tài xế. Không khoá, không ghi.
  */
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { and, desc, eq, ne, SQL, sql, SQLWrapper } from 'drizzle-orm';
 import type { DbExecutor } from '../../db/db.module.js';
 import {
@@ -36,6 +37,26 @@ function severityRankSql(column: SQLWrapper): SQL {
   return sql`CASE ${column} ${sql.join(whens, sql` `)} ELSE ${sql.raw(String(severityRank(guideFor(null).severity)))} END`;
 }
 
+/** Bộ lọc và thứ tự thêm của danh sách sự cố; đã kiểm ở route (operator-faults.ts). */
+export interface FaultListExtra {
+  /** ORDER BY từ FAULT_SORT; null = mở trước, nặng trước, mới trước. */
+  sort?: string | null;
+  /** Phát sinh trong [from, to), ISO 8601. */
+  from?: string;
+  to?: string;
+  /** Admin lọc theo trạm (khác `siteId` phạm vi của Operator). */
+  siteId?: number;
+}
+
+/** Cột sắp xếp được của danh sách sự cố; mức độ: `desc` = nặng trước. */
+export const FAULT_SORT = {
+  raised_at: '"fault_events"."raised_at"',
+  severity: `-(${new PgDialect().sqlToQuery(severityRankSql(sql.raw('"fault_events"."error_code"'))).sql})`,
+  status: '"fault_events"."status"',
+  serial_number: '"charge_points"."serial_number"',
+  site_name: '"sites"."site_name"',
+};
+
 /**
  * Danh sách cảnh báo: sự cố mở trước, nặng trước, mới trước — sắp XẾP TRONG SQL rồi mới LIMIT, để
  * 25 lỗi nhẹ mới hơn không đẩy một lỗi nghiêm trọng cũ ra khỏi trang (review #61).
@@ -56,6 +77,7 @@ export async function listFaults(
   siteId?: number,
   /** Fault detail: only this FaultEvent (same row shape as the list). */
   faultId?: number,
+  extra: FaultListExtra = {},
 ): Promise<FaultListItem[]> {
   const rows = await db
     .select({
@@ -86,8 +108,9 @@ export async function listFaults(
     .leftJoin(sites, eq(sites.id, chargePoints.siteId))
     .leftJoin(connectors, eq(connectors.id, faultEvents.connectorId))
     .leftJoin(remoteCommands, eq(remoteCommands.id, faultEvents.resetCommandId))
-    .where(listWhere(filter, operatorId, chargePointId, severity, siteId, faultId))
+    .where(listWhere(filter, operatorId, chargePointId, severity, siteId, faultId, extra))
     .orderBy(
+      ...(extra.sort ? [sql.raw(extra.sort)] : []),
       sql`(${faultEvents.status} = 'resolved')`,
       severityRankSql(faultEvents.errorCode),
       desc(faultEvents.raisedAt),
@@ -115,13 +138,14 @@ export async function countFaults(
   chargePointId?: number,
   severity?: FaultSeverity,
   siteId?: number,
+  extra: FaultListExtra = {},
 ): Promise<number> {
   const [row] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(faultEvents)
     .innerJoin(chargePoints, eq(chargePoints.id, faultEvents.chargePointId))
     .leftJoin(sites, eq(sites.id, chargePoints.siteId))
-    .where(listWhere(filter, operatorId, chargePointId, severity, siteId));
+    .where(listWhere(filter, operatorId, chargePointId, severity, siteId, undefined, extra));
   return row?.n ?? 0;
 }
 
@@ -132,8 +156,14 @@ export function listWhere(
   severity?: FaultSeverity,
   siteId?: number,
   faultId?: number,
+  extra: FaultListExtra = {},
 ) {
   return and(
+    extra.siteId === undefined ? undefined : eq(sites.id, extra.siteId),
+    extra.from === undefined
+      ? undefined
+      : sql`${faultEvents.raisedAt} >= ${extra.from}::timestamptz`,
+    extra.to === undefined ? undefined : sql`${faultEvents.raisedAt} < ${extra.to}::timestamptz`,
     faultId === undefined ? undefined : eq(faultEvents.id, faultId),
     filter === 'open'
       ? ne(faultEvents.status, 'resolved')
