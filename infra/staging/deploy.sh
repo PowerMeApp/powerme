@@ -110,9 +110,9 @@ STEP="pull ảnh"
 log "Kéo ảnh $TAG_NEW"
 set_env TAG "$TAG_NEW"
 if [ "$SIM_ON" = true ]; then
-  docker compose pull csms dashboard price-simulator driver-web simulator
+  docker compose pull csms dashboard driver-web simulator
 else
-  docker compose pull csms dashboard price-simulator driver-web
+  docker compose pull csms dashboard driver-web
 fi
 
 STEP="khởi động Postgres"
@@ -141,7 +141,7 @@ STEP="khởi động ứng dụng"
 if [ "$SIM_ON" = true ]; then log "Khởi động CSMS + dashboard + Caddy + simulator"; else log "Khởi động CSMS + dashboard + Caddy"; fi
 APP_TOUCHED=true
 # BE-46: dashboard là file tĩnh; Caddy KHÔNG depends_on nó (thiếu dashboard → 502 ở trang, OCPP/API vẫn chạy).
-docker compose up -d csms dashboard price-simulator driver-web caddy
+docker compose up -d csms dashboard driver-web caddy
 # BE-43: Caddyfile là bind mount MỘT FILE. `git checkout` thay file bằng inode mới, container vẫn giữ
 # inode cũ, nên `up -d` (và cả `caddy reload`) không thấy cấu hình mới — lần 17/11 hai đường VNPay
 # thêm ở review-15 vẫn chưa có trong Caddy sau 7 lần deploy. So mã băm và tạo lại container khi đổi
@@ -157,10 +157,25 @@ if [ "$STATION_ON" = true ]; then
   log "Cập nhật trụ luôn nối (demo-station)"
   docker compose --profile demo-station up -d demo-station
 fi
+# T257 (BR-P69): service price-simulator đã bỏ khỏi compose, nhưng container cũ vẫn chạy trên VPS.
+# Dừng + xoá đúng container mồ côi của service đó theo nhãn compose. Không dùng --remove-orphans
+# (sẽ đụng cả container khác). Không có thì bỏ qua; lỗi chỉ cảnh báo, không làm hỏng deploy.
+remove_retired_price_simulator() {
+  local project ids
+  project="$(docker compose config 2>/dev/null | sed -n 's/^name:[[:space:]]*//p' | head -n 1 | tr -d "\"'")"
+  [ -n "$project" ] || return 1
+  ids="$(docker ps -aq --filter "label=com.docker.compose.project=$project" \
+    --filter "label=com.docker.compose.service=price-simulator")" || return 1
+  [ -n "$ids" ] || return 0
+  log "Dừng và xoá container price-simulator cũ (project $project)"
+  # shellcheck disable=SC2086 # mỗi id một từ
+  docker rm -f $ids >/dev/null
+}
+remove_retired_price_simulator || warn "Không dọn được container price-simulator cũ — kiểm: docker ps -a --filter label=com.docker.compose.service=price-simulator"
 
 STEP="kiểm sức khoẻ"
 log "Kiểm sức khoẻ: trong container (GET /health) + công khai (https://$(env_get DOMAIN)/ocpp/HEALTHCHECK)"
-if wait_healthy 30 && health_price_simulator && health_driver_web; then
+if wait_healthy 30 && health_driver_web; then
   if [ -n "$TAG_OLD" ] && [ "$TAG_OLD" != "$TAG_NEW" ]; then echo "$TAG_OLD" >.deploy/previous_tag; fi
   echo "$TAG_NEW" >.deploy/current_tag
   # Ghi migration của lần này để rollback.sh biết lùi ảnh có an toàn không.
@@ -189,7 +204,6 @@ if [ -n "$TAG_OLD" ] && [ "$TAG_OLD" != "$TAG_NEW" ]; then
   docker compose up -d csms caddy
   # Tag cũ (trước BE-46) không có image dashboard: bỏ qua, không làm hỏng việc lùi CSMS.
   { docker compose pull dashboard && docker compose up -d dashboard; } || warn "Không có image dashboard cho $TAG_OLD — dashboard dừng ở bản hiện tại"
-  rollback_price_simulator
   rollback_driver_web
   if [ "$SIM_ON" = true ]; then docker compose up -d simulator; fi
   if wait_healthy 12; then
