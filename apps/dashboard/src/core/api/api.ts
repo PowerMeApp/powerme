@@ -154,7 +154,9 @@ import type {
   SimulatePricingResponse,
   RemoteStartDriver,
   SessionDetailView,
-  SessionEnergySeries,
+  SessionOcppFramePage,
+  SessionOcppFrameView,
+  SessionTelemetrySeries,
   SessionListQuery,
   SessionRowPage,
   SessionStatusHistory,
@@ -322,6 +324,9 @@ export interface ApiError {
   /** T228: 409 `account_closure_blocked` lists what still blocks closing the account. */
   blockers?: ClosureBlocker[];
 }
+
+/** T252: OCPP frames per page on the session's "Bản tin OCPP" tab. */
+export const FRAME_PAGE_SIZE = 50;
 
 const SESSION_ENDED = new Set(['account_locked', 'operator_inactive', 'forbidden']);
 
@@ -1000,10 +1005,39 @@ export const api = createApi({
       },
       providesTags: ['AdminSession'],
     }),
-    // The whole session for the chart (the detail embeds the newest 100 samples only).
-    sessionEnergySeries: b.query<SessionEnergySeries, { scope: SessionScope; id: string }>({
-      query: ({ scope, id }) => `${scope}/v1/sessions/${id}/energy-series`,
+    // ---- T252: Session Telemetry Inspector (UI-51) ----
+    sessionTelemetrySeries: b.query<SessionTelemetrySeries, { scope: SessionScope; id: string }>({
+      query: ({ scope, id }) => `${scope}/v1/sessions/${id}/telemetry-series`,
       providesTags: ['Session', 'AdminSession'],
+    }),
+    sessionOcppFrames: b.query<
+      SessionOcppFramePage,
+      { scope: SessionScope; id: string; page: number; action?: string }
+    >({
+      query: ({ scope, id, page, action }) => {
+        const p = new URLSearchParams({ page: String(page), page_size: String(FRAME_PAGE_SIZE) });
+        if (action) p.set('action', action);
+        return `${scope}/v1/sessions/${id}/ocpp-frames?${p}`;
+      },
+      providesTags: ['Session', 'AdminSession'],
+    }),
+    sessionOcppFrame: b.query<
+      SessionOcppFrameView,
+      { scope: SessionScope; id: string; frameId: string }
+    >({
+      query: ({ scope, id, frameId }) => `${scope}/v1/sessions/${id}/ocpp-frames/${frameId}`,
+    }),
+    /**
+     * T252: renews the access token for a WebSocket (it sends the token once, so it cannot use the
+     * 401 retry of `baseQuery`). Shares the one refresh in flight with the HTTP requests.
+     */
+    renewAccessToken: b.mutation<null, void>({
+      queryFn: async (_arg, api, extra) => {
+        const r = await refreshAccess(api, extra as Parameters<Raw>[2]);
+        return r === 'ok'
+          ? { data: null }
+          : { error: { status: r === 'network' ? 'network' : 401 } as ApiError };
+      },
     }),
     sessionDetail: b.query<SessionDetailView, { scope: SessionScope; id: string }>({
       query: ({ scope, id }) => `${scope}/v1/sessions/${id}`,
@@ -1581,7 +1615,10 @@ export const {
   // T223
   useSessionListQuery,
   useSettledSessionsQuery,
-  useSessionEnergySeriesQuery,
+  useSessionTelemetrySeriesQuery,
+  useSessionOcppFramesQuery,
+  useSessionOcppFrameQuery,
+  useRenewAccessTokenMutation,
   useSessionDetailQuery,
   useSessionStatusHistoryQuery,
   useCorrectSessionCreditMutation,

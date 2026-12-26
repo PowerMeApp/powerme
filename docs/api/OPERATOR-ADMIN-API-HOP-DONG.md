@@ -5,7 +5,7 @@
 CSV — T108) · **sửa 20/11/2026** (T108a: 4 route doanh thu đã chạy, `unsettled`, K2 / K3 / K6, §4)
 **Task:** T98 — hợp đồng API Operator/Admin, cần có trước T97 (Nghĩa nối dashboard) và T108 (màn hình doanh thu)
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2) — hợp đồng; route theo cột "Người làm" ở §3
-**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.35.0 — 21/12/2026)
+**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.39.0 — 26/12/2026)
 **Mẫu theo:** [`DRIVER-API-HOP-DONG.md`](DRIVER-API-HOP-DONG.md) và [`driver-api.openapi.yaml`](driver-api.openapi.yaml)
 — cùng quy ước JSON, lỗi, id chuỗi, phân trang.
 **Trạng thái trên `main` 9c90f34:** đăng nhập và RolesGuard **đã chạy** (FE-01a #118,
@@ -1596,6 +1596,8 @@ sửa test.
 | 86 | `POST /api/admin/v1/pricing/simulate` | 401 | 403 | 403 | ✓ | implemented (T234) |
 | 87–91 | `GET/POST /api/operator/v1/tariff-plans`, `GET …/current`, `POST …/use-default`, `GET …/{id}` | 401 | 403 | ✓ | 403 | implemented (T210c; tạo biểu giá chung → 403, trạm khác → 404) |
 | 92–96 | cùng 5 route dưới `/api/admin/v1/operators/{operatorId}/tariff-plans…` | 401 | 403 | 403 | ✓ | implemented (T210c) |
+| 99–101 | `GET /api/operator/v1/sessions/{id}/telemetry-series`, `…/ocpp-frames`, `…/ocpp-frames/{frameId}` | 401 | 403 | ✓ | 403 | implemented (T252, 0.38.0) |
+| 102–104 | cùng 3 route dưới `/api/admin/v1/sessions/{id}/…` | 401 | 403 | 403 | ✓ | implemented (T252, 0.38.0) |
 
 T209 (BR-P58): ✓ ở cột `operator_staff` nghĩa là tài khoản **đã được giao trạm**; tài khoản chưa giao
 trạm nhận 403 `site_not_assigned` ở mọi dòng `operator_staff` trừ `/me`. Test NFR-05 vì vậy giao cho
@@ -2010,7 +2012,27 @@ sách: `source`, `site_id`, `connector_id`, `session`, `acknowledged_by`, `statu
 
 Không đổi route cũ, không có migration.
 
-## Sắp xếp, phân trang, bộ lọc và trang chi tiết (API 0.35.0)
+## T252 — Session Telemetry Inspector (UI-51, API 0.38.0)
+
+Ba route chỉ đọc cho tab "Đo đạc" và "Bản tin OCPP" của trang phiên (UC-OPS-14, FR-26, BR-P75/P76), cho
+Operator (trạm đang chọn, `X-Site-Id`) và Admin (mọi phiên). Mẫu mới trong lúc sạc đến qua WebSocket T249
+(`session-telemetry.md`); các route này là lịch sử và bản tin gốc.
+
+- **`GET …/sessions/{id}/telemetry-series`**: mọi measurand của trọn phiên (điện năng, công suất, công suất
+  cho phép, dòng, điện áp, SoC, nhiệt độ), mỗi đường tối đa 500 điểm, mỗi điểm giữ `frame_id` của bản tin
+  MeterValues sinh ra nó. `reasons` là các lần lý do giảm công suất đổi, cùng luật với socket.
+  `current_reason` là lý do đang áp dụng, luôn `null` khi phiên đã kết thúc (lý do cuối vẫn ở
+  `reasons`).
+- **`GET …/sessions/{id}/ocpp-frames`**: bản tin của phiên kèm bản tin trả lời, cũ trước, lọc `action`,
+  phân trang (mặc định 50, tối đa 200). Chỉ đọc trong khoảng thời gian của phiên để chạm đúng partition.
+  `StartTransaction` được gắn theo transaction ID trong phản hồi. Trạng thái và lệnh bảo trì theo
+  súng cung cấp ngữ cảnh. `RemoteStartTransaction` thiếu transaction ID nên không gắn vào phiên.
+- **`GET …/sessions/{id}/ocpp-frames/{frameId}`**: JSON gốc và bản tin cặp (cùng message id và
+  epoch, chiều ngược lại). `idTag`, `parentIdTag` được che như T236 ở mọi độ sâu.
+
+`energy-series` giữ nguyên cho client cũ. Không có migration (dùng `meter_values.message_log_id` của 0054).
+
+## Sắp xếp, phân trang, bộ lọc và trang chi tiết (API 0.39.0)
 
 **Sắp xếp.** `?sort=<cột>&order=asc|desc` (thiếu `order` = `asc`). Mỗi route có danh sách cột riêng trong
 OpenAPI. Cột lạ, `order` không kèm `sort`, tham số lặp → 400 `invalid_input`. Ô trống luôn ở cuối; khi bằng

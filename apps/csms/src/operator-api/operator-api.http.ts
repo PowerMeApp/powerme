@@ -11,6 +11,11 @@ import {
 import { requestCancellation } from '../sessions/reservation-cancellation.js';
 import { sessionCollection, type SessionCollection } from '../sessions/session-collections.js';
 import { sessionEnergySeries } from '../sessions/session-energy-series.js';
+import {
+  sessionOcppFrame,
+  sessionOcppFrames,
+  sessionTelemetrySeries,
+} from '../sessions/session-telemetry.js';
 import { stationCommand } from './station-command.js';
 import type { DriverChargingService } from '../sessions/driver-charging.service.js';
 import { ChargingError } from '../sessions/charging-error.js';
@@ -502,7 +507,7 @@ export function createOperatorApiListener(
     const role = surface === 'operator' ? 'operator_staff' : 'admin';
     const principal = await rolesGuard(req, role, db, config, driverConfig);
     const sessionCollectionPath =
-      /^\/sessions\/[^/]+\/(status-history|meter-values|pauses|reconciliation-records)$/.test(
+      /^\/sessions\/[^/]+\/(status-history|meter-values|pauses|reconciliation-records|ocpp-frames)$/.test(
         rest ?? '',
       );
     if (url.search && !QUERY_PATHS.test(url.pathname) && !sessionCollectionPath && !isSiteQueryPath)
@@ -676,6 +681,21 @@ export function createOperatorApiListener(
           surface === 'admin' ? { admin: true } : { principal },
         ),
       );
+    }
+    // T252 (UI-51): the Session Telemetry Inspector — every measurand, the OCPP frames, one frame.
+    const telemetry = /^\/sessions\/([^/]+)\/(telemetry-series|ocpp-frames)(?:\/([^/]+))?$/.exec(
+      rest ?? '',
+    );
+    if (telemetry && !(telemetry[2] === 'telemetry-series' && telemetry[3] !== undefined)) {
+      allow(req, res, 'GET');
+      const scope = surface === 'admin' ? ({ admin: true } as const) : { principal };
+      const [, id, kind, frameId] = telemetry as unknown as [string, string, string, string?];
+      if (kind === 'telemetry-series')
+        return send(res, 200, await sessionTelemetrySeries(db, id, scope));
+      if (frameId === undefined)
+        return send(res, 200, await sessionOcppFrames(db, id, url.searchParams, scope));
+      if (url.search) throw new AuthError(400, 'invalid_input');
+      return send(res, 200, await sessionOcppFrame(db, id, frameId, scope));
     }
     const sessionRoute =
       surface === 'operator' ? matchSessionRoute(rest ?? '', url.searchParams) : null;

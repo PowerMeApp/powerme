@@ -83,17 +83,33 @@ const CHARGE_POINT_1: FakeResponse = {
   body: (CHARGE_POINTS.body as { items: unknown[] }).items[0],
 };
 
+/** T252: the history of the "Đo đạc" tab (telemetry-series). */
 const SERIES: FakeResponse = {
   status: 200,
   body: {
-    energy: [
-      { at: '2026-12-01T02:00:00.000Z', kwh: 0 },
-      { at: '2026-12-01T02:30:00.000Z', kwh: 10 },
+    lines: [
+      {
+        measurand: 'Energy.Active.Import.Register',
+        unit: 'kWh',
+        total: 2,
+        points: [
+          { at: '2026-12-01T02:00:00.000Z', value: 0, frame_id: '700', replayed: false },
+          { at: '2026-12-01T02:30:00.000Z', value: 10, frame_id: '701', replayed: true },
+        ],
+      },
+      {
+        measurand: 'Power.Active.Import',
+        unit: 'kW',
+        total: 1,
+        points: [{ at: '2026-12-01T02:30:00.000Z', value: 20, frame_id: '701', replayed: true }],
+      },
     ],
-    energy_total: 2,
-    power: [{ at: '2026-12-01T02:30:00.000Z', kw: 20 }],
-    power_total: 1,
+    cursor: '9000',
+    meter_start_wh: 0,
+    max_points: 500,
     replayed_total: 1,
+    reasons: [],
+    current_reason: null,
   },
 };
 
@@ -660,7 +676,7 @@ describe('T223 trang chi tiết phiên', () => {
     for (const k of ['pauses', 'reconciliation_records'] as const) delete operatorDetail[k];
     const seen = fakeCsms({
       'GET /api/operator/v1/sessions/41': { status: 200, body: operatorDetail },
-      'GET /api/operator/v1/sessions/41/energy-series': SERIES,
+      'GET /api/operator/v1/sessions/41/telemetry-series': SERIES,
       'GET /api/operator/v1/sessions/41/status-history': { status: 200, body: HISTORY },
     });
     const { user } = renderApp('/operator/sessions/41', session(STAFF));
@@ -669,7 +685,8 @@ describe('T223 trang chi tiết phiên', () => {
       'Tổng quan',
       'Chi phí theo khung giờ',
       'Thanh toán',
-      'Biểu đồ điện năng',
+      'Đo đạc',
+      'Bản tin OCPP',
       'Lịch sử trạng thái',
       'Đối soát',
     ]);
@@ -709,14 +726,15 @@ describe('T223 trang chi tiết phiên', () => {
     expect(within(pay).queryByRole('button', { name: 'Sửa số tiền phiên' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Sửa số tiền phiên' })).toBeNull();
 
-    // T241: read-only energy chart of the own-site session, same as the Admin's.
-    await user.click(screen.getByRole('tab', { name: 'Biểu đồ điện năng' }));
-    const energy = screen.getByRole('tabpanel', { name: 'Biểu đồ điện năng' });
+    // T252: the telemetry of the own-site session, same as the Admin's (read-only).
+    await user.click(screen.getByRole('tab', { name: 'Đo đạc' }));
+    const energy = screen.getByRole('tabpanel', { name: 'Đo đạc' });
     expect(
-      await within(energy).findByRole('region', { name: 'Điện năng đã sạc (kWh)' }),
-    ).toHaveTextContent('2 số đo · cuối cùng 10 kWh');
-    expect(within(energy).getByRole('region', { name: 'Công suất (kW)' })).toBeInTheDocument();
-    expect(within(energy).queryAllByRole('button')).toEqual([]);
+      await within(energy).findByRole('region', { name: 'Biểu đồ công suất (kW)' }),
+    ).toBeInTheDocument();
+    expect(within(energy).getByText('Phiên đã kết thúc: số đo của cả phiên.')).toBeVisible();
+    expect(within(energy).getByText(/Trụ không gửi: Công suất trụ cho phép/)).toBeVisible();
+    expect(within(energy).queryByRole('button', { name: /Dừng|Sửa/ })).toBeNull();
 
     await user.click(screen.getByRole('tab', { name: 'Lịch sử trạng thái' }));
     const history = await screen.findByRole('table', { name: 'Lịch sử trạng thái phiên' });
@@ -749,9 +767,12 @@ describe('T223 trang chi tiết phiên', () => {
           corrections: [],
         },
       },
-      'GET /api/admin/v1/sessions/41/energy-series': {
+      'GET /api/admin/v1/sessions/41/telemetry-series': {
         status: 200,
-        body: { ...(SERIES.body as object), energy_total: 5000 },
+        body: {
+          ...(SERIES.body as object),
+          lines: (SERIES.body as { lines: object[] }).lines.map((l) => ({ ...l, total: 5000 })),
+        },
       },
       'GET /api/admin/v1/sessions/41/status-history': {
         status: 200,
@@ -764,20 +785,20 @@ describe('T223 trang chi tiết phiên', () => {
       'Tổng quan',
       'Chi phí theo khung giờ',
       'Thanh toán',
-      'Biểu đồ điện năng',
+      'Đo đạc',
+      'Bản tin OCPP',
       'Lịch sử trạng thái',
       'Đối soát1',
     ]);
 
-    await user.click(screen.getByRole('tab', { name: 'Biểu đồ điện năng' }));
-    const energy = screen.getByRole('tabpanel', { name: 'Biểu đồ điện năng' });
+    await user.click(screen.getByRole('tab', { name: 'Đo đạc' }));
+    const energy = screen.getByRole('tabpanel', { name: 'Đo đạc' });
     expect(
-      await within(energy).findByRole('region', { name: 'Điện năng đã sạc (kWh)' }),
-    ).toHaveTextContent('5.000 số đo · cuối cùng 10 kWh');
-    expect(within(energy).getByRole('region', { name: 'Công suất (kW)' })).toBeInTheDocument();
+      await within(energy).findByRole('region', { name: 'Biểu đồ công suất (kW)' }),
+    ).toBeInTheDocument();
     expect(within(energy).getByText(/1 số đo được trụ gửi lại/)).toBeInTheDocument();
     expect(
-      within(energy).getByText('Phiên dài: mỗi biểu đồ vẽ tối đa 2 điểm cách đều.'),
+      within(energy).getByText('Phiên dài: mỗi đường vẽ tối đa 500 điểm cách đều.'),
     ).toBeVisible();
 
     await user.click(screen.getByRole('tab', { name: 'Lịch sử trạng thái' }));
@@ -809,16 +830,16 @@ describe('T223 trang chi tiết phiên', () => {
     expect(cost.getByRole('row', { name: 'Tổng' })).toHaveTextContent('50.000 ₫');
   });
 
-  it('energy tab: a session without samples says so', async () => {
+  it('telemetry tab: a finished session without samples says so', async () => {
     fakeCsms({
       'GET /api/operator/v1/sessions/41': { status: 200, body: detail() },
-      'GET /api/operator/v1/sessions/41/energy-series': {
+      'GET /api/operator/v1/sessions/41/telemetry-series': {
         status: 200,
-        body: { energy: [], energy_total: 0, power: [], power_total: 0, replayed_total: 0 },
+        body: { ...(SERIES.body as object), lines: [], replayed_total: 0 },
       },
     });
-    renderApp('/operator/sessions/41?tab=energy', session(STAFF));
-    expect(await screen.findByText('Chưa có số đo điện năng của phiên này.')).toBeInTheDocument();
+    renderApp('/operator/sessions/41?tab=telemetry', session(STAFF));
+    expect(await screen.findByText('Phiên này không có số đo nào.')).toBeInTheDocument();
   });
 
   it('works against a CSMS without the T221 / T222 fields (empty tabs, not errors)', async () => {
@@ -837,9 +858,11 @@ describe('T223 trang chi tiết phiên', () => {
     fakeCsms({ 'GET /api/operator/v1/sessions/41': { status: 200, body: bare } });
     const { user } = renderApp('/operator/sessions/41?tab=cost', session(STAFF));
     expect(await screen.findByText(/Chưa có chi phí theo khung giờ/)).toBeInTheDocument();
-    // Route missing (older CSMS, 404): the energy tab is an empty state, not an error.
-    await user.click(screen.getByRole('tab', { name: 'Biểu đồ điện năng' }));
-    expect(await screen.findByText(/Máy chủ chưa hỗ trợ biểu đồ điện năng/)).toBeInTheDocument();
+    // Route missing (older CSMS, 404): the telemetry tabs are empty states, not errors.
+    await user.click(screen.getByRole('tab', { name: 'Đo đạc' }));
+    expect(await screen.findByText(/Máy chủ chưa hỗ trợ xem đo đạc/)).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Bản tin OCPP' }));
+    expect(await screen.findByText(/Máy chủ chưa hỗ trợ xem bản tin OCPP/)).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Lịch sử trạng thái' }));
     expect(
       await screen.findByText('Máy chủ chưa trả lịch sử trạng thái của phiên này.'),
