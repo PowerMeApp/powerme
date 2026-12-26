@@ -164,7 +164,9 @@ describeDb('migration 0027 — unfinished_claims, retry_exhausted (T32 Phần 8c
     it('bốn bảng có unfinished_claims integer NOT NULL DEFAULT 0', async () => {
       const cols = await q(
         `SELECT table_name, data_type, is_nullable, column_default FROM information_schema.columns
-         WHERE column_name = 'unfinished_claims' ORDER BY table_name`,
+         WHERE column_name = 'unfinished_claims' AND table_name = ANY($1) ORDER BY table_name`,
+        // T271 (0059) thêm session_notifications; ca này chỉ kiểm bốn bảng của 0027.
+        [[...TABLES]],
       );
       expect(cols).toEqual(
         [...TABLES].sort().map((table_name) => ({

@@ -21,8 +21,9 @@ import { availableConnector } from '../sessions/availability.js';
 import type { EstimateStationRoads, StationSearchInput } from '../sessions/station-search.js';
 import { normalizeEmail, DriverAccounts, DriverRateLimited } from './driver-account.js';
 import {
-  authenticateDriver,
+  authenticateDriverSession,
   databaseId,
+  type DriverPrincipal,
   DriverApiConfig,
   DriverApiError,
   driverClientIp,
@@ -52,6 +53,7 @@ import {
   handleAccountClosureRoute,
   isAccountClosurePath,
 } from './account-closure.http.js';
+import { handlePushDeviceRoute, PUSH_DEVICE_ALLOW, PUSH_DEVICE_PATH } from './push-device.http.js';
 import type { AccountClosureService } from '../billing/account-closure.service.js';
 import { RoadDiscovery } from './road-discovery.js';
 import { ProviderUnavailable, VietmapAdapter } from './vietmap.js';
@@ -158,8 +160,13 @@ export function createDriverListener(
           preflightPath.startsWith(BASE + '/reservations') ||
           preflightPath === CLOSE_PATH;
         // BE-49: PATCH /me/profile cần Content-Type như route xe.
+        // T271: PUT/DELETE thiết bị nhận push cần Content-Type.
         const vehicleAllow =
-          preflightPath === PROFILE_PATH ? 'GET, PATCH, OPTIONS' : vehicleRouteAllow(preflightPath);
+          preflightPath === PROFILE_PATH
+            ? 'GET, PATCH, OPTIONS'
+            : preflightPath === PUSH_DEVICE_PATH
+              ? PUSH_DEVICE_ALLOW
+              : vehicleRouteAllow(preflightPath);
         res.setHeader(
           'Access-Control-Allow-Methods',
           (preflightPath.startsWith(BASE + '/reservations') ? 'GET, POST, OPTIONS' : null) ??
@@ -214,8 +221,10 @@ export function createDriverListener(
         return;
       }
       let driverId: string;
+      let principal: DriverPrincipal;
       try {
-        driverId = await authenticateDriver(req, db, config);
+        principal = await authenticateDriverSession(req, db, config);
+        driverId = principal.driverId;
       } catch (error) {
         const owner = navigationOwner(url.pathname);
         if (req.method === 'POST' && owner?.[2]) await navigation.revokeIneligible(owner[1]!);
@@ -444,6 +453,19 @@ export function createDriverListener(
         if (url.search) throw new DriverApiError(400, 'invalid_input');
         await drainBody(req, res);
         await accounts.logoutAll(driverId);
+        send(res, 204, null);
+        return;
+      }
+      if (path === PUSH_DEVICE_PATH) {
+        await handlePushDeviceRoute({
+          req,
+          search: url.search,
+          principal,
+          db,
+          setAllow: (methods) => res.setHeader('Allow', methods),
+          readJson: () => readJsonObject(req, res),
+          drain: () => drainBody(req, res),
+        });
         send(res, 204, null);
         return;
       }

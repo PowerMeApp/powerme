@@ -26,14 +26,20 @@ import { Logger } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import type { LedgerClient } from './credit-ledger.service.js';
 
-/** Không có `refunds`: hoàn tiền thủ công, không có worker refund (D1). */
-export type LeasedTable = 'e_invoices' | 'invoice_adjustments' | 'top_ups';
+/**
+ * Không có `refunds`: hoàn tiền thủ công, không có worker refund (D1). `session_notifications`:
+ * hàng đợi push / email của T271 (`notifications/notification.service.ts`).
+ */
+export type LeasedTable =
+  'e_invoices' | 'invoice_adjustments' | 'top_ups' | 'session_notifications';
 
 /** Enum của cột `status` (cast tham số để dùng được index `(status, next_attempt_at)`). */
 const STATUS_ENUM: Record<LeasedTable, string> = {
   e_invoices: 'e_invoice_status',
   invoice_adjustments: 'e_invoice_status',
   top_ups: 'top_up_status',
+  // T271: cột `status` là text + CHECK, không phải pg enum; bảng chỉ đi nhánh FIXED_DUE_STATUS.
+  session_notifications: 'text',
 };
 
 /**
@@ -45,6 +51,8 @@ const STATUS_ENUM: Record<LeasedTable, string> = {
 const FIXED_DUE_STATUS: Partial<Record<LeasedTable, { statuses: readonly string[]; sql: string }>> =
   {
     top_ups: { statuses: ['pending'], sql: "status = 'pending'" },
+    // T271: `session_notifications_pending_next_attempt_idx` cùng dạng partial index.
+    session_notifications: { statuses: ['pending'], sql: "status = 'pending'" },
   };
 
 /**
