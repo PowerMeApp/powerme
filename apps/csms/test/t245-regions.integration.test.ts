@@ -190,7 +190,7 @@ describeDb('T245: khu vực và phạm vi Operator qua HTTP', () => {
     });
     // Đang chọn trạm A: phiên của trạm B ngoài phạm vi.
     expect(await operator(path, siteA)).toMatchObject({ status: 404 });
-    // home-summary theo trạm đang chọn: trạm B được, trạm ngoài khu vực thì không.
+    // home-summary theo trạm đang chọn: trạm B được, trạm không được gán thì không.
     const home = await operator('/home-summary', siteB);
     expect(home.status).toBe(200);
     expect(home.body.periods.map((p: { key: string }) => p.key)).toEqual([

@@ -1,16 +1,14 @@
 /**
- * Tabs of the session page (T223): Tổng quan, Chi phí theo khung giờ, Thanh toán, Biểu đồ điện năng,
- * Lịch sử trạng thái, Đối soát. Each one reads the session detail already loaded by the page; the
+ * Tabs of the session page (T223): Tổng quan, Chi phí theo khung giờ, Thanh toán, Lịch sử trạng thái,
+ * Đối soát. T252: "Đo đạc" and "Bản tin OCPP" live in features/telemetry. Each one reads the session detail already loaded by the page; the
  * status history is its own request, made when its tab opens.
  */
 import { gunLabel } from '../chargePoints/connectorPolicy';
-import { AreaChart, LineChart } from '@mantine/charts';
-import { Anchor, Loader, Stack, Table, Text } from '@mantine/core';
+import { Anchor, Stack, Table, Text } from '@mantine/core';
 import { Link } from 'react-router';
 import type { SessionDetailView } from '@powerme/shared';
 import {
   errorMessage,
-  useSessionEnergySeriesQuery,
   useSessionStatusHistoryQuery,
   type ApiError,
   type SessionScope,
@@ -30,7 +28,6 @@ import {
   PAYMENT,
   RECORD,
   SESSION_EVENT,
-  SESSION_POLL_MS,
   SESSION_STATUS,
   STOP_REASON,
   vnd,
@@ -251,89 +248,6 @@ export function PaymentTab({ s, scope }: { s: S; scope: SessionScope }) {
       <Section label="Các lần sửa">
         <Corrections items={corrections} />
       </Section>
-    </Stack>
-  );
-}
-
-const clock = (iso: string) =>
-  new Date(iso).toLocaleTimeString('vi-VN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'Asia/Ho_Chi_Minh',
-  });
-
-const num = (n: number) => n.toLocaleString('vi-VN', { maximumFractionDigits: 2 });
-
-const RUNNING = ['active', 'paused', 'orphaned'];
-
-/** Energy and power of the whole session, computed by the CSMS; reloads while it is running. */
-export function EnergyTab({ s, scope }: { s: S; scope: SessionScope }) {
-  const { data, error, isLoading } = useSessionEnergySeriesQuery(
-    { scope, id: s.id },
-    RUNNING.includes(s.status)
-      ? { pollingInterval: SESSION_POLL_MS, skipPollingIfUnfocused: true }
-      : {},
-  );
-  if (isLoading) return <Loader size="sm" aria-label="Đang tải…" />;
-  // 404: a CSMS without this route yet (the page itself already loaded the session). Not the same as
-  // a session without samples.
-  if (error && !data)
-    return (error as ApiError).status === 404 ? (
-      <EmptyState>
-        Máy chủ chưa hỗ trợ biểu đồ điện năng. Hãy cập nhật và khởi động lại CSMS.
-      </EmptyState>
-    ) : (
-      <Notice tone="error">{errorMessage(error)}</Notice>
-    );
-  const energy = (data?.energy ?? []).map((p) => ({ time: clock(p.at), kwh: p.kwh }));
-  const power = (data?.power ?? []).map((p) => ({ time: clock(p.at), kw: p.kw }));
-  if (!data || (energy.length === 0 && power.length === 0))
-    return <EmptyState>Chưa có số đo điện năng của phiên này.</EmptyState>;
-  const thinned = data.energy_total > energy.length || data.power_total > power.length;
-  return (
-    <Stack gap="md">
-      {thinned && (
-        <Text size="sm" c="dimmed">
-          Phiên dài: mỗi biểu đồ vẽ tối đa {Math.max(energy.length, power.length)} điểm cách đều.
-        </Text>
-      )}
-      {data.replayed_total > 0 && (
-        <Notice tone="warn">
-          {data.replayed_total} số đo được trụ gửi lại sau khi nối lại (gửi bù).
-        </Notice>
-      )}
-      {energy.length > 0 && (
-        <Section label="Điện năng đã sạc (kWh)">
-          <Text size="sm" c="dimmed">
-            {data.energy_total.toLocaleString('vi-VN')} số đo · cuối cùng {num(energy.at(-1)!.kwh)}{' '}
-            kWh
-          </Text>
-          <AreaChart
-            h={260}
-            data={energy}
-            dataKey="time"
-            series={[{ name: 'kwh', label: 'Điện năng (kWh)', color: 'teal.6' }]}
-            curveType="monotone"
-            withDots={false}
-            valueFormatter={num}
-            xAxisProps={{ minTickGap: 24 }}
-          />
-        </Section>
-      )}
-      {power.length > 0 && (
-        <Section label="Công suất (kW)">
-          <LineChart
-            h={220}
-            data={power}
-            dataKey="time"
-            series={[{ name: 'kw', label: 'Công suất (kW)', color: 'blue.5' }]}
-            curveType="monotone"
-            withDots={false}
-            valueFormatter={num}
-            xAxisProps={{ minTickGap: 24 }}
-          />
-        </Section>
-      )}
     </Stack>
   );
 }
