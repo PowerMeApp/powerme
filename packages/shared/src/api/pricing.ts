@@ -29,8 +29,7 @@ export interface TariffSchedule {
 
 /** GET /api/operator/v1/tariffs */
 export interface TariffScheduleView {
-  /** For a site: its own schedule, its region's (T253) or the Operator default. */
-  source?: 'site' | 'region' | 'operator';
+  source?: 'site' | 'operator';
   current: TariffSchedule | null;
   upcoming: TariffSchedule[];
 }
@@ -106,18 +105,13 @@ export type TariffPlanState = 'upcoming' | 'in_use' | 'ended' | 'replaced';
 /** A row of GET …/tariff-plans: one price created from a date (no bands). Never edited or deleted. */
 export interface TariffPlan {
   id: string;
-  /** T253: version number within its scope (Operator, region, site). */
+  /** T253: version number within its scope (the company default, or one site). */
   version_no: number;
-  /**
-   * default = the company default set by the Admin; region = the price of a region (Admin, T253);
-   * site = one site's own price.
-   */
-  scope: 'default' | 'region' | 'site';
+  /** default = the company default set by the Admin; site = one site's own price. */
+  scope: 'default' | 'site';
   site_id: string | null;
   site_name: string | null;
   site_code: string | null;
-  region_id: string | null;
-  region_name: string | null;
   state: TariffPlanState;
   /** First day (00:00 Vietnam time). */
   effective_from: string;
@@ -164,7 +158,7 @@ export interface TariffPlanPage {
 }
 
 export interface TariffPlanQuery {
-  scope?: '' | 'default' | 'region' | 'site';
+  scope?: '' | 'default' | 'site';
   site_id?: string;
   state?: '' | TariffPlanState;
   from?: string;
@@ -176,8 +170,6 @@ export interface TariffPlanQuery {
 export interface TariffPlanCreate {
   /** Omitted / null: the company default (Admin). An Operator account: its own site. */
   site_id?: string | null;
-  /** T253, Admin only: the price of a region (not with `site_id`); tomorrow at the earliest. */
-  region_id?: string | null;
   /** T253, Admin only. Omitted: copied from the version in force for that scope on the start day. */
   idle_fee?: IdleFee;
   /** Site: tomorrow at the earliest; default: today at the earliest (Vietnam time). */
@@ -193,9 +185,7 @@ export interface TariffBoardScope {
 /** GET …/tariff-plans/current: what prices a site today, and the company default. */
 export interface TariffBoard {
   site: TariffBoardScope | null;
-  /** T253: the site's region (or, for use-default of a region, that region); null without one. */
-  region: TariffBoardScope | null;
   default: TariffBoardScope;
-  /** site: its own price; region: its region's; operator: the company default; null: no price. */
-  source: 'site' | 'region' | 'operator' | null;
+  /** site: its own price; operator: the company default; null: no price at all. */
+  source: 'site' | 'operator' | null;
 }

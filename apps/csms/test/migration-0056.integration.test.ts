@@ -1,6 +1,6 @@
 /**
  * Test tích hợp migration 0056 (T253 phần B): `tariff_plans` → `tariff_versions` có số phiên bản và
- * trạng thái, `idle_fee_steps`, `tariff_periods.tariff_version_id / region_id / days`,
+ * trạng thái, `idle_fee_steps`, `tariff_periods.tariff_version_id / days`,
  * `session_tariff_snapshots`, trigger chống sửa bản đã công bố (BR-P65).
  * Nâng cấp từ DB có mọi migration trước 0056: giá chung đổi hai lần (kèm một bản bị thay trước khi
  * bắt đầu) và một giá riêng của trạm. Kiểm thêm: một phiên đã dừng tính trên bảng giá cũ ra đúng các
@@ -61,13 +61,11 @@ describe('migration 0056 — tĩnh', () => {
       'tariff_versions_amounts_check',
       'tariff_versions_periods_check',
       'tariff_versions_replaced_check',
-      'tariff_versions_scope_check',
       'tariff_versions_status_check',
     ]);
     expect(versions.indexes.map((i) => i.config.name).sort()).toEqual([
       'tariff_versions_created_by_idx',
       'tariff_versions_published_by_idx',
-      'tariff_versions_region_id_idx',
       'tariff_versions_replaced_by_idx',
       'tariff_versions_scope_idx',
       'tariff_versions_site_id_idx',
@@ -75,14 +73,14 @@ describe('migration 0056 — tĩnh', () => {
     expect(versions.uniqueConstraints.map((u) => u.name)).toEqual(['tariff_versions_version_key']);
     const periods = getTableConfig(tariffPeriods);
     expect(periods.indexes.map((i) => i.config.name)).toEqual(
-      expect.arrayContaining([
-        'tariff_periods_tariff_version_id_idx',
-        'tariff_periods_region_id_idx',
-      ]),
+      expect.arrayContaining(['tariff_periods_tariff_version_id_idx']),
     );
     expect(periods.checks.map((c) => c.name)).toEqual(
-      expect.arrayContaining(['tariff_periods_days_check', 'tariff_periods_scope_check']),
+      expect.arrayContaining(['tariff_periods_days_check']),
     );
+    // Giá chỉ có hai phạm vi: trạm và giá chung.
+    for (const t of [versions, periods])
+      expect(t.columns.map((c) => c.name)).not.toContain('region_id');
     expect(getTableConfig(idleFeeSteps).checks.map((c) => c.name)).toEqual([
       'idle_fee_steps_values_check',
     ]);
@@ -299,7 +297,7 @@ describeDb('migration 0056 — nâng cấp DB có dữ liệu', () => {
     expect(
       await q(
         `SELECT id::text AS id, version_no, status, published_at = created_at AS at_created,
-           published_by::text AS by, region_id
+           published_by::text AS by
          FROM tariff_versions ORDER BY id`,
       ),
     ).toEqual([
@@ -309,7 +307,6 @@ describeDb('migration 0056 — nâng cấp DB có dữ liệu', () => {
         status: 'published',
         at_created: true,
         by: null,
-        region_id: null,
       },
       {
         id: ids['p3'],
@@ -317,7 +314,6 @@ describeDb('migration 0056 — nâng cấp DB có dữ liệu', () => {
         status: 'retired',
         at_created: true,
         by: ids['user'],
-        region_id: null,
       },
       {
         id: ids['p2'],
@@ -325,7 +321,6 @@ describeDb('migration 0056 — nâng cấp DB có dữ liệu', () => {
         status: 'published',
         at_created: true,
         by: null,
-        region_id: null,
       },
       {
         id: ids['s1'],
@@ -333,7 +328,6 @@ describeDb('migration 0056 — nâng cấp DB có dữ liệu', () => {
         status: 'published',
         at_created: true,
         by: null,
-        region_id: null,
       },
     ]);
   });
@@ -359,19 +353,22 @@ describeDb('migration 0056 — nâng cấp DB có dữ liệu', () => {
       });
   });
 
-  it('dòng giá cũ: trỏ về phiên bản của mình, áp đủ 7 thứ, không có khu vực', async () => {
+  it('dòng giá cũ: trỏ về phiên bản của mình, áp đủ 7 thứ', async () => {
     expect(
       await q(
-        `SELECT tariff_version_id::text AS v, days, region_id FROM tariff_periods
+        `SELECT tariff_version_id::text AS v, days FROM tariff_periods
          WHERE band='off_peak' ORDER BY effective_from`,
       ),
-    ).toEqual(
-      [ids['p1'], ids['p2'], ids['s1']].map((v) => ({
-        v,
-        days: [1, 2, 3, 4, 5, 6, 7],
-        region_id: null,
-      })),
-    );
+    ).toEqual([ids['p1'], ids['p2'], ids['s1']].map((v) => ({ v, days: [1, 2, 3, 4, 5, 6, 7] })));
+  });
+
+  it('tariff_versions và tariff_periods không có cột region_id', async () => {
+    expect(
+      await q(
+        `SELECT table_name FROM information_schema.columns WHERE table_schema='public'
+           AND table_name IN ('tariff_versions','tariff_periods') AND column_name='region_id'`,
+      ),
+    ).toEqual([]);
   });
 
   it('tên constraint, index, sequence đã theo tên bảng mới', async () => {
@@ -405,8 +402,7 @@ describeDb('migration 0056 — nâng cấp DB có dữ liệu', () => {
     ]);
   });
 
-  it('CHECK: phạm vi, trạng thái, số tiền, thứ, bậc phí; UNIQUE số phiên bản theo phạm vi', async () => {
-    const region = await one("INSERT INTO regions(code,name) VALUES('M56-R','R') RETURNING id");
+  it('CHECK: trạng thái, số tiền, thứ, bậc phí; UNIQUE số phiên bản theo phạm vi', async () => {
     const add = (cols: string, vals: string, params: unknown[] = []) =>
       code(
         q(
@@ -415,12 +411,12 @@ describeDb('migration 0056 — nâng cấp DB có dữ liệu', () => {
           [ids['op'], ...params],
         ),
       );
-    expect(await add('version_no,region_id', '1,$2', [region])).toBe('ok');
-    expect(await add('version_no,region_id', '1,$2', [region])).toBe('tariff_versions_version_key');
-    expect(await add('version_no', '3')).toBe('tariff_versions_version_key');
-    expect(await add('version_no,site_id,region_id', '9,$2,$3', [ids['site'], region])).toBe(
-      'tariff_versions_scope_check',
+    // Trạm đã có bản 1 (s1): bản 2 được, lặp lại bản 2 thì trùng; giá chung đã có bản 3.
+    expect(await add('version_no,site_id', '2,$2', [ids['site']])).toBe('ok');
+    expect(await add('version_no,site_id', '2,$2', [ids['site']])).toBe(
+      'tariff_versions_version_key',
     );
+    expect(await add('version_no', '3')).toBe('tariff_versions_version_key');
     expect(await add('version_no,status', "9,'retired'")).toBe('tariff_versions_status_check');
     expect(await add('version_no,status', "9,'live'")).toBe('tariff_versions_status_check');
     expect(await add('version_no,idle_cap_vnd', '9,-1')).toBe('tariff_versions_amounts_check');
@@ -437,15 +433,6 @@ describeDb('migration 0056 — nâng cấp DB có dữ liệu', () => {
     expect(await band('{6,7}')).toBe('ok');
     expect(await band('{1,2,3,4,5}')).toBe('ok');
     expect(await band('{6,7}')).toBe('tariff_periods_operator_band_range_key');
-    expect(
-      await code(
-        q(
-          `INSERT INTO tariff_periods(operator_id,band,time_start,time_end,price_per_kwh_vnd,effective_from,site_id,region_id)
-           VALUES($1,'normal','00:00','24:00',1,'2027-02-01',$2,$3)`,
-          [ids['op'], ids['site'], region],
-        ),
-      ),
-    ).toBe('tariff_periods_scope_check');
   });
 
   it('bản đã công bố không sửa được (cả bậc phí); chỉ đổi trạng thái thay thế; bản draft sửa được', async () => {

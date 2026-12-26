@@ -14,8 +14,8 @@
  * its rows go, the plan stays as `replaced`.
  *
  * T253 (0056, ADR-0029): a plan is a numbered, published `tariff_versions` row (BR-P65). Scopes:
- * a site's own price, a region's price (Admin) and the Operator default; billing picks them in that
- * order (`tariffScope`). Bands carry `days` (ISO weekdays, BR-P66), each weekday covered 00:00–24:00.
+ * a site's own price and the Operator default; billing picks them in that order (`tariffScope`).
+ * Bands carry `days` (ISO weekdays, BR-P66), each weekday covered 00:00–24:00.
  * Each version has its idle fee (BR-P67, Admin only); left out, it is copied from the version in
  * force for that scope on the start day.
  */
@@ -55,16 +55,14 @@ export interface PeriodInput {
 
 export const ALL_DAYS: IsoWeekday[] = [1, 2, 3, 4, 5, 6, 7];
 
-/** Where a price applies: a site, a region (Admin), or both null = the Operator default. */
+/** Where a price applies: a site, or null = the Operator default. */
 export interface PlanScope {
   siteId: string | null;
-  regionId: string | null;
 }
 
-const DEFAULT_SCOPE: PlanScope = { siteId: null, regionId: null };
-/** SQL: rows of one scope, `$s` / `$r` the site and region parameters. */
-const sameScope = (s: string, r: string, alias = '') =>
-  `${alias}site_id IS NOT DISTINCT FROM ${s}::bigint AND ${alias}region_id IS NOT DISTINCT FROM ${r}::bigint`;
+const DEFAULT_SCOPE: PlanScope = { siteId: null };
+/** SQL: rows of one scope, `$s` the site parameter. */
+const sameScope = (s: string) => `site_id IS NOT DISTINCT FROM ${s}::bigint`;
 
 /** Who calls: the Operator account's own site, or null for the Admin. */
 export interface PlanCaller {
@@ -185,51 +183,22 @@ async function requireSiteOf(client: Querier, operatorId: string, siteId: string
 
 /**
  * The scope a write goes to. An Operator account writes its own site only (`site_id` left out or
- * equal to it); the default and regions are the Admin's (403). Another site → 404; a region that does
- * not exist or is archived → 404 region_not_found; both a site and a region → 400.
+ * equal to it); the default is the Admin's (403). Another site → 404.
  */
 async function writeScope(
   client: Querier,
   caller: PlanCaller,
-  body: Record<string, unknown>,
+  siteId: unknown,
 ): Promise<PlanScope> {
-  const siteId = body['site_id'];
-  const regionId = body['region_id'];
   if (caller.ownSite !== null) {
-    if ('region_id' in body) throw new AuthError(403, 'forbidden');
     if (siteId === null) throw new AuthError(403, 'forbidden');
     if (siteId !== undefined && siteId !== caller.ownSite) throw new AuthError(404, 'not_found');
-    return { siteId: caller.ownSite, regionId: null };
+    return { siteId: caller.ownSite };
   }
-  const site = siteId === undefined ? null : siteId;
-  const region = regionId === undefined ? null : regionId;
-  if (site !== null && region !== null) invalid();
-  if (region !== null) {
-    if (typeof region !== 'string' || !ID_RE.test(region)) invalid();
-    await requireRegion(client, region);
-    return { siteId: null, regionId: region };
-  }
-  if (site === null) return DEFAULT_SCOPE;
-  if (typeof site !== 'string') invalid();
-  await requireSiteOf(client, caller.operatorId, site);
-  return { siteId: site, regionId: null };
-}
-
-/** An active region (404 region_not_found otherwise). */
-async function requireRegion(client: Querier, regionId: string) {
-  const r = await client.query('SELECT 1 FROM regions WHERE id=$1 AND archived_at IS NULL', [
-    regionId,
-  ]);
-  if (!r.rowCount) throw new AuthError(404, 'region_not_found');
-}
-
-/** The region of a site (every site has one since 0055). */
-async function regionOf(client: Querier, siteId: string) {
-  const r = await client.query<{ id: string }>(
-    'SELECT region_id::text AS id FROM sites WHERE id=$1',
-    [siteId],
-  );
-  return r.rows[0]?.id ?? null;
+  if (siteId === undefined || siteId === null) return DEFAULT_SCOPE;
+  if (typeof siteId !== 'string') invalid();
+  await requireSiteOf(client, caller.operatorId, siteId);
+  return { siteId };
 }
 
 /** Whether a session was priced with this plan's rows. */
@@ -244,7 +213,7 @@ async function planUsed(client: Querier, planId: string) {
 
 /**
  * The not-yet-replaced price of one scope starting exactly on `from` loses its rows and is kept as
- * replaced (by `by`, or null when the scope goes back to the next one). 409 schedule_in_use if a
+ * replaced (by `by`, or null when the site goes back to the default). 409 schedule_in_use if a
  * session was already priced with it (only possible for a default starting today).
  */
 async function replaceSameDay(
@@ -256,9 +225,9 @@ async function replaceSameDay(
 ) {
   const same = await client.query<{ id: string }>(
     `SELECT id::text AS id FROM tariff_versions
-     WHERE operator_id=$1 AND ${sameScope('$2', '$5')} AND effective_from=$3::date
+     WHERE operator_id=$1 AND ${sameScope('$2')} AND effective_from=$3::date
        AND replaced_at IS NULL AND status <> 'draft' AND id <> coalesce($4::bigint, 0)`,
-    [operatorId, scope.siteId, from, by, scope.regionId],
+    [operatorId, scope.siteId, from, by],
   );
   for (const { id } of same.rows) {
     if (await planUsed(client, id)) throw new AuthError(409, 'schedule_in_use');
@@ -275,19 +244,19 @@ async function replaceSameDay(
 async function endBefore(client: Querier, operatorId: string, scope: PlanScope, from: string) {
   await client.query(
     `UPDATE tariff_periods SET effective_to = $3::date - 1, updated_at = now()
-     WHERE operator_id=$1 AND ${sameScope('$2', '$4')} AND effective_from < $3::date
+     WHERE operator_id=$1 AND ${sameScope('$2')} AND effective_from < $3::date
        AND (effective_to IS NULL OR effective_to >= $3::date)`,
-    [operatorId, scope.siteId, from, scope.regionId],
+    [operatorId, scope.siteId, from],
   );
 }
 
 /**
  * Creates a price for one scope from `from` (inside the caller's transaction) and slots it into
- * that scope's timeline: no past date, a site or region never starts today (sessions running today
- * keep one price); a price starting the same day is replaced; the one open on that day ends the day
- * before; the new one ends the day before the next later start (an upcoming price with another date
- * stays). `idleFee` left out: copied from the version in force for the scope on `from`, read BEFORE
- * the same-day price is replaced. Also the old PUT /tariffs.
+ * that scope's timeline: no past date, a site never starts today (sessions running today keep one
+ * price); a price starting the same day is replaced; the one open on that day ends the day before;
+ * the new one ends the day before the next later start (an upcoming price with another date stays).
+ * `idleFee` left out: copied from the version in force for the scope on `from`, read BEFORE the
+ * same-day price is replaced. Also the old PUT /tariffs.
  */
 export async function createSchedule(
   client: PoolClient,
@@ -302,18 +271,18 @@ export async function createSchedule(
   await client.query('SELECT id FROM operators WHERE id=$1 FOR UPDATE', [operatorId]);
   await adoptIn(client, operatorId);
   const day = await today(client);
-  if (from < day || ((scope.siteId || scope.regionId) && from === day))
+  if (from < day || (scope.siteId && from === day))
     throw new AuthError(400, 'effective_from_in_past');
   const fee = idleFee ?? (await inheritIdleFee(client, operatorId, scope, from));
   // T253: draft → idle fee → published, in this transaction (published versions cannot change).
   const id = (
     await client.query<{ id: string }>(
-      `INSERT INTO tariff_versions(operator_id,site_id,region_id,periods,effective_from,created_by,version_no)
-       VALUES($1,$2,$6,$3::jsonb,$4::date,$5,
+      `INSERT INTO tariff_versions(operator_id,site_id,periods,effective_from,created_by,version_no)
+       VALUES($1,$2,$3::jsonb,$4::date,$5,
          (SELECT coalesce(max(version_no),0)+1 FROM tariff_versions
-          WHERE operator_id=$1 AND ${sameScope('$2', '$6')}))
+          WHERE operator_id=$1 AND ${sameScope('$2')}))
        RETURNING id::text AS id`,
-      [operatorId, scope.siteId, JSON.stringify(periods), from, userId, scope.regionId],
+      [operatorId, scope.siteId, JSON.stringify(periods), from, userId],
     )
   ).rows[0]!.id;
   await publishVersions(client, [id], fee, userId);
@@ -322,15 +291,15 @@ export async function createSchedule(
   const next = (
     await client.query<{ to: string | null }>(
       `SELECT to_char(min(effective_from) - 1,'YYYY-MM-DD') AS "to" FROM tariff_periods
-       WHERE operator_id=$1 AND ${sameScope('$2', '$4')} AND effective_from > $3::date`,
-      [operatorId, scope.siteId, from, scope.regionId],
+       WHERE operator_id=$1 AND ${sameScope('$2')} AND effective_from > $3::date`,
+      [operatorId, scope.siteId, from],
     )
   ).rows[0]!.to;
   for (const p of periods)
     await client.query(
       `INSERT INTO tariff_periods(operator_id,band,time_start,time_end,price_per_kwh_vnd,effective_from,
-         effective_to,site_id,region_id,days,tariff_version_id)
-       VALUES($1,$2,$3::time,$4::time,$5,$6::date,$7::date,$8,$9,$10::smallint[],$11)`,
+         effective_to,site_id,days,tariff_version_id)
+       VALUES($1,$2,$3::time,$4::time,$5,$6::date,$7::date,$8,$9::smallint[],$10)`,
       [
         operatorId,
         p.band,
@@ -340,7 +309,6 @@ export async function createSchedule(
         from,
         next,
         scope.siteId,
-        scope.regionId,
         p.days,
         id,
       ],
@@ -350,8 +318,8 @@ export async function createSchedule(
 
 /**
  * The idle fee of the version in force on `day` for this scope, falling back like billing does
- * within the scope only: a site → its region → the default; a region → the default; the default →
- * itself. None → `DEFAULT_VERSION_IDLE_FEE`.
+ * within the scope only: a site → the default; the default → itself. None →
+ * `DEFAULT_VERSION_IDLE_FEE`.
  */
 async function inheritIdleFee(
   client: Querier,
@@ -359,17 +327,14 @@ async function inheritIdleFee(
   scope: PlanScope,
   day: string,
 ): Promise<VersionIdleFee> {
-  const region = scope.regionId ?? (scope.siteId ? await regionOf(client, scope.siteId) : null);
   const r = await client.query<{ id: string }>(
     `SELECT t.tariff_version_id::text AS id FROM tariff_periods t
      WHERE t.operator_id=$1 AND t.tariff_version_id IS NOT NULL
-       AND t.effective_from<=$4::date AND (t.effective_to IS NULL OR t.effective_to>=$4::date)
-       AND ((t.site_id=$2::bigint)
-         OR (t.site_id IS NULL AND t.region_id=$3::bigint)
-         OR (t.site_id IS NULL AND t.region_id IS NULL))
-     ORDER BY (t.site_id IS NULL), (t.region_id IS NULL), t.effective_from DESC
+       AND t.effective_from<=$3::date AND (t.effective_to IS NULL OR t.effective_to>=$3::date)
+       AND (t.site_id=$2::bigint OR t.site_id IS NULL)
+     ORDER BY (t.site_id IS NULL), t.effective_from DESC
      LIMIT 1`,
-    [operatorId, scope.siteId, region, day],
+    [operatorId, scope.siteId, day],
   );
   return r.rows[0] ? loadVersionIdleFee(client, r.rows[0].id) : DEFAULT_VERSION_IDLE_FEE;
 }
@@ -442,14 +407,14 @@ export async function adoptLooseRows(db: Db, operatorId: string) {
 async function adoptIn(client: Querier, operatorId: string) {
   // One version per group (scope, effective_from), numbered after the scope's last version.
   const created = await client.query<{ id: string }>(
-    `INSERT INTO tariff_versions(operator_id,site_id,region_id,periods,effective_from,version_no,created_at,updated_at)
-     SELECT $1, g.site_id, g.region_id, g.periods, g.effective_from,
+    `INSERT INTO tariff_versions(operator_id,site_id,periods,effective_from,version_no,created_at,updated_at)
+     SELECT $1, g.site_id, g.periods, g.effective_from,
        coalesce((SELECT max(v.version_no) FROM tariff_versions v WHERE v.operator_id=$1
-         AND v.site_id IS NOT DISTINCT FROM g.site_id AND v.region_id IS NOT DISTINCT FROM g.region_id),0)
-         + row_number() OVER (PARTITION BY g.site_id, g.region_id ORDER BY g.effective_from),
+         AND v.site_id IS NOT DISTINCT FROM g.site_id),0)
+         + row_number() OVER (PARTITION BY g.site_id ORDER BY g.effective_from),
        g.created_at, g.created_at
      FROM (
-       SELECT site_id, region_id, effective_from, min(created_at) AS created_at,
+       SELECT site_id, effective_from, min(created_at) AS created_at,
          jsonb_agg(jsonb_build_object(
            'band', band::text,
            'time_start', to_char(time_start,'HH24:MI'),
@@ -458,7 +423,7 @@ async function adoptIn(client: Querier, operatorId: string) {
            'days', to_jsonb(days)
          ) ORDER BY time_start, days[1]) AS periods
        FROM tariff_periods WHERE operator_id=$1 AND tariff_version_id IS NULL
-       GROUP BY site_id, region_id, effective_from
+       GROUP BY site_id, effective_from
      ) g
      RETURNING id::text AS id`,
     [operatorId],
@@ -474,8 +439,7 @@ async function adoptIn(client: Querier, operatorId: string) {
     `UPDATE tariff_periods tp SET tariff_version_id=p.id, updated_at=now()
      FROM tariff_versions p
      WHERE tp.operator_id=$1 AND tp.tariff_version_id IS NULL AND p.id=ANY($2::bigint[])
-       AND p.site_id IS NOT DISTINCT FROM tp.site_id AND p.region_id IS NOT DISTINCT FROM tp.region_id
-       AND p.effective_from=tp.effective_from`,
+       AND p.site_id IS NOT DISTINCT FROM tp.site_id AND p.effective_from=tp.effective_from`,
     [operatorId, created.rows.map((r) => r.id)],
   );
 }
@@ -517,7 +481,7 @@ async function publishVersions(
 
 // ---- Reading plans -------------------------------------------------------------------------
 
-type PlanKind = 'default' | 'region' | 'site';
+type PlanKind = 'default' | 'site';
 
 interface PlanRow {
   id: string;
@@ -526,8 +490,6 @@ interface PlanRow {
   site_id: string | null;
   site_name: string | null;
   site_code: string | null;
-  region_id: string | null;
-  region_name: string | null;
   periods: (Omit<PeriodInput, 'days'> & { days?: IsoWeekday[] })[];
   state: PlanState;
   effective_from: string;
@@ -541,9 +503,7 @@ interface PlanRow {
 /** Every published price of the Operator with its state (from its rows and `replaced_at`). */
 const PLANS_SQL = `SELECT * FROM (
   SELECT p.id::text AS id, p.version_no, p.site_id::text AS site_id, s.site_name, s.site_code,
-    p.region_id::text AS region_id, r.name AS region_name, p.periods,
-    CASE WHEN p.site_id IS NOT NULL THEN 'site' WHEN p.region_id IS NOT NULL THEN 'region'
-         ELSE 'default' END AS scope,
+    p.periods, CASE WHEN p.site_id IS NOT NULL THEN 'site' ELSE 'default' END AS scope,
     p.created_at, p.replaced_at, p.replaced_by::text AS replaced_by,
     (SELECT json_build_object('id',u.id::text,'full_name',u.full_name) FROM users u WHERE u.id=p.created_by) AS created_by,
     to_char(p.effective_from,'YYYY-MM-DD') AS effective_from,
@@ -557,7 +517,6 @@ const PLANS_SQL = `SELECT * FROM (
     p.operator_id
   FROM tariff_versions p
   LEFT JOIN sites s ON s.id=p.site_id
-  LEFT JOIN regions r ON r.id=p.region_id
   LEFT JOIN LATERAL (
     SELECT x.effective_to FROM tariff_periods x WHERE x.tariff_version_id=p.id LIMIT 1
   ) g ON true
@@ -565,13 +524,11 @@ const PLANS_SQL = `SELECT * FROM (
 ) v`;
 
 /**
- * SQL: the plans an Operator account (`$n` = its site) may see: its site's, its site's region's and
- * the default (QA-29, T253). `$n` NULL (Admin) = all.
+ * SQL: the plans an Operator account (`$n` = its site) may see: its site's and the default (QA-29).
+ * `$n` NULL (Admin) = all.
  */
-const visibleTo = (
-  n: string,
-) => `(${n}::bigint IS NULL OR v.scope='default' OR v.site_id::bigint=${n}
-    OR v.region_id::bigint=(SELECT vs.region_id FROM sites vs WHERE vs.id=${n}::bigint))`;
+const visibleTo = (n: string) =>
+  `(${n}::bigint IS NULL OR v.scope='default' OR v.site_id::bigint=${n})`;
 
 function summary(r: PlanRow) {
   const prices = r.periods.map((p) => p.price_per_kwh_vnd);
@@ -582,8 +539,6 @@ function summary(r: PlanRow) {
     site_id: r.site_id,
     site_name: r.site_name,
     site_code: r.site_code,
-    region_id: r.region_id,
-    region_name: r.region_name,
     state: r.state,
     effective_from: r.effective_from,
     effective_to: r.state === 'replaced' ? null : r.effective_to,
@@ -604,7 +559,7 @@ async function detail(client: Querier, caller: PlanCaller, id: string) {
       [id, caller.operatorId, caller.ownSite],
     )
   ).rows[0];
-  // An Operator account sees its own site's prices, its region's and the default ones, nothing else.
+  // An Operator account sees its own site's prices and the default ones (QA-29), nothing else.
   if (!row) throw new AuthError(404, 'not_found');
   const fee = await loadVersionIdleFee(client, id);
   return {
@@ -633,7 +588,7 @@ async function listPlans(db: Db, caller: PlanCaller, query: URLSearchParams) {
   const page = intParam(query.get('page'), 1);
   const pageSize = intParam(query.get('page_size'), DEFAULT_PAGE_SIZE);
   if (
-    (scope !== null && scope !== 'default' && scope !== 'site' && scope !== 'region') ||
+    (scope !== null && scope !== 'default' && scope !== 'site') ||
     (siteId !== null && !ID_RE.test(siteId)) ||
     (state !== null && !PLAN_STATES.includes(state as PlanState)) ||
     (from !== null && !validDate(from)) ||
@@ -679,10 +634,10 @@ async function listPlans(db: Db, caller: PlanCaller, query: URLSearchParams) {
 async function planInForce(client: Querier, operatorId: string, scope: PlanScope) {
   const r = await client.query<{ plan_id: string | null }>(
     `SELECT tariff_version_id::text AS plan_id FROM tariff_periods
-     WHERE operator_id=$1 AND ${sameScope('$2', '$3')}
+     WHERE operator_id=$1 AND ${sameScope('$2')}
        AND effective_from <= ${TODAY_SQL} AND (effective_to IS NULL OR effective_to >= ${TODAY_SQL})
      LIMIT 1`,
-    [operatorId, scope.siteId, scope.regionId],
+    [operatorId, scope.siteId],
   );
   return r.rows[0]?.plan_id ?? null;
 }
@@ -690,8 +645,8 @@ async function planInForce(client: Querier, operatorId: string, scope: PlanScope
 async function upcomingPlans(client: Querier, caller: PlanCaller, scope: PlanScope) {
   const r = await client.query<PlanRow>(
     `${PLANS_SQL} WHERE v.operator_id=$1 AND v.site_id IS NOT DISTINCT FROM $2::text
-       AND v.region_id IS NOT DISTINCT FROM $3::text AND v.state='upcoming' ORDER BY v.start_day`,
-    [caller.operatorId, scope.siteId, scope.regionId],
+       AND v.state='upcoming' ORDER BY v.start_day`,
+    [caller.operatorId, scope.siteId],
   );
   return r.rows.map(summary);
 }
@@ -706,34 +661,17 @@ async function scopeBoard(client: Querier, caller: PlanCaller, scope: PlanScope)
 }
 
 /**
- * What prices a site today (`source` site | region | operator, like `tariffScope`): the site's own
- * price, its region's and the default the Admin set, for the Operator's board and the station page.
- * Without `site_id` (Admin) only the default; with `regionId` (use-default of a region) that region
- * and the default.
+ * What prices a site today (`source` site | operator, like `tariffScope`) and the default the Admin
+ * set, for the Operator's board and the station page. Without `site_id` (Admin) only the default.
  */
-async function board(
-  client: Querier,
-  caller: PlanCaller,
-  siteId: string | null,
-  regionId: string | null = null,
-) {
+async function board(client: Querier, caller: PlanCaller, siteId: string | null) {
   const def = await scopeBoard(client, caller, DEFAULT_SCOPE);
-  const region = siteId ? await regionOf(client, siteId) : regionId;
-  const reg = region ? await scopeBoard(client, caller, { siteId: null, regionId: region }) : null;
-  if (siteId === null && reg === null)
-    return { site: null, region: null, default: def, source: null };
-  const site = siteId ? await scopeBoard(client, caller, { siteId, regionId: null }) : null;
+  if (siteId === null) return { site: null, default: def, source: null };
+  const site = await scopeBoard(client, caller, { siteId });
   return {
     site,
-    region: reg,
     default: def,
-    source: site?.current
-      ? ('site' as const)
-      : reg?.current
-        ? ('region' as const)
-        : def.current
-          ? ('operator' as const)
-          : null,
+    source: site.current ? ('site' as const) : def.current ? ('operator' as const) : null,
   };
 }
 
@@ -750,11 +688,10 @@ function readSiteParam(caller: PlanCaller, query: URLSearchParams) {
 // ---- Creating prices -----------------------------------------------------------------------
 
 async function createPlan(db: Db, caller: PlanCaller, body: Record<string, unknown>) {
-  const keys = ['site_id', 'region_id', 'effective_from', 'periods', 'idle_fee'];
+  const keys = ['site_id', 'effective_from', 'periods', 'idle_fee'];
   if (Object.keys(body).some((k) => !keys.includes(k))) invalid();
-  // T253: regions and the idle fee are the Admin's.
-  if (caller.ownSite !== null && ('region_id' in body || 'idle_fee' in body))
-    throw new AuthError(403, 'forbidden');
+  // T253: the idle fee is the Admin's.
+  if (caller.ownSite !== null && 'idle_fee' in body) throw new AuthError(403, 'forbidden');
   const from = body['effective_from'];
   if (typeof from !== 'string' || !validDate(from)) invalid();
   const periods = parsePeriods(body['periods']);
@@ -763,7 +700,7 @@ async function createPlan(db: Db, caller: PlanCaller, body: Record<string, unkno
       ? undefined
       : parseIdleFee(body['idle_fee']);
   return chargeTransaction(db, async (client) => {
-    const scope = await writeScope(client, caller, body);
+    const scope = await writeScope(client, caller, body['site_id']);
     const id = await createSchedule(
       client,
       caller.operatorId,
@@ -778,34 +715,28 @@ async function createPlan(db: Db, caller: PlanCaller, body: Record<string, unkno
 }
 
 /**
- * A site (or, Admin, a region) stops using its own price from `effective_from` (≥ tomorrow) and
- * falls back like billing does (`tariffScope`): a site to its region's price, else the default; a
- * region to the default. Its own price starting that day is replaced, the one open that day ends the
- * day before; later own prices stay. Needs a price to fall back to that day (409 no_default_tariff).
- * Answers the board of the site, or of the region (`site` null).
+ * The site stops using its own price from `effective_from` (≥ tomorrow) and falls back to the
+ * default (`tariffScope`): its own price starting that day is replaced, the one open that day ends
+ * the day before; later own prices stay. Needs a default in force that day (409 no_default_tariff).
  */
 async function useDefault(db: Db, caller: PlanCaller, body: Record<string, unknown>) {
-  if (Object.keys(body).some((k) => !['site_id', 'region_id', 'effective_from'].includes(k)))
-    invalid();
-  if (caller.ownSite !== null && 'region_id' in body) throw new AuthError(403, 'forbidden');
+  if (Object.keys(body).some((k) => k !== 'site_id' && k !== 'effective_from')) invalid();
   const from = body['effective_from'];
   if (typeof from !== 'string' || !validDate(from)) invalid();
-  if (caller.ownSite === null && body['site_id'] == null && body['region_id'] == null) invalid();
+  if (caller.ownSite === null && body['site_id'] == null) invalid();
   return chargeTransaction(db, async (client) => {
-    const scope = await writeScope(client, caller, body);
+    const scope = await writeScope(client, caller, body['site_id']);
     await client.query('SELECT id FROM operators WHERE id=$1 FOR UPDATE', [caller.operatorId]);
     if (from <= (await today(client))) throw new AuthError(400, 'effective_from_in_past');
-    const region = scope.siteId ? await regionOf(client, scope.siteId) : null;
-    const fallback = await client.query(
+    const def = await client.query(
       `SELECT 1 FROM tariff_periods WHERE operator_id=$1 AND site_id IS NULL
-         AND (region_id IS NULL OR region_id=$3::bigint)
          AND effective_from <= $2::date AND (effective_to IS NULL OR effective_to >= $2::date) LIMIT 1`,
-      [caller.operatorId, from, region],
+      [caller.operatorId, from],
     );
-    if (!fallback.rowCount) throw new AuthError(409, 'no_default_tariff');
+    if (!def.rowCount) throw new AuthError(409, 'no_default_tariff');
     await replaceSameDay(client, caller.operatorId, scope, from, null);
     await endBefore(client, caller.operatorId, scope, from);
-    return board(client, caller, scope.siteId, scope.regionId);
+    return board(client, caller, scope.siteId);
   });
 }
 

@@ -1,9 +1,9 @@
 /**
  * T253 phần B (ADR-0029, migration 0056) trên Postgres thật:
- * - chọn giá theo thứ và khu vực (`tariffScope`): giá trạm → giá khu vực của trạm → giá chung;
+ * - chọn giá theo thứ (`tariffScope`): giá trạm → giá chung;
  * - quyết toán thật theo khung EVN qua StartTransaction → MeterValues → StopTransaction → gán →
  *   quyết toán, theo giờ trụ (`priced_clock = 'cp'`);
- * - API biểu giá: `days`, `region_id`, `idle_fee`, phạm vi đọc của Operator, use-default khu vực.
+ * - API biểu giá: `days`, `idle_fee`, phạm vi đọc của Operator; `region_id` → 400.
  *
  * Ba operator riêng để các nhóm ca không đụng nhau: OP1 bảng chọn giá (ngày cố định), OP2 quyết toán
  * (ngày đã qua 19–20/12/2026), OP3 API (ngày tính từ hôm nay). Ca nào dùng "hôm nay" tính thứ hiện
@@ -75,7 +75,7 @@ const evnApi = (): Band[] =>
     days: [...b.days],
   }));
 
-describeDb('T253b — bảng giá có phiên bản, khung giờ theo thứ, giá theo khu vực', () => {
+describeDb('T253b — bảng giá có phiên bản, khung giờ theo thứ', () => {
   let db: Db;
   let server: ConsoleServer;
   let settlement: ChargeSettlementService;
@@ -110,22 +110,21 @@ describeDb('T253b — bảng giá có phiên bản, khung giờ theo thứ, giá
    */
   async function version(
     op: string,
-    scope: { site?: string; region?: string },
+    scope: { site?: string },
     from: string,
     bands: Band[],
     idle: IdleFeeSchedule = DEFAULT_IDLE_FEE,
   ) {
     const site = scope.site ?? null;
-    const region = scope.region ?? null;
     const id = await one(
-      `INSERT INTO tariff_versions(operator_id,site_id,region_id,periods,effective_from,version_no,
+      `INSERT INTO tariff_versions(operator_id,site_id,periods,effective_from,version_no,
          idle_grace_min,idle_cap_vnd)
-       VALUES($1,$2,$3,$4::jsonb,$5::date,
+       VALUES($1,$2,$3::jsonb,$4::date,
          (SELECT coalesce(max(version_no),0)+1 FROM tariff_versions WHERE operator_id=$1
-            AND site_id IS NOT DISTINCT FROM $2::bigint AND region_id IS NOT DISTINCT FROM $3::bigint),
-         $6,$7)
+            AND site_id IS NOT DISTINCT FROM $2::bigint),
+         $5,$6)
        RETURNING id`,
-      [op, site, region, JSON.stringify(bands), from, idle.graceMin, idle.capVnd],
+      [op, site, JSON.stringify(bands), from, idle.graceMin, idle.capVnd],
     );
     for (const s of idle.steps)
       await q(
@@ -139,21 +138,10 @@ describeDb('T253b — bảng giá có phiên bản, khung giờ theo thứ, giá
     );
     for (const b of bands)
       await q(
-        `INSERT INTO tariff_periods(operator_id,site_id,region_id,band,time_start,time_end,
+        `INSERT INTO tariff_periods(operator_id,site_id,band,time_start,time_end,
            price_per_kwh_vnd,effective_from,days,tariff_version_id)
-         VALUES($1,$2,$3,$4,$5::time,$6::time,$7,$8::date,$9::smallint[],$10)`,
-        [
-          op,
-          site,
-          region,
-          b.band,
-          b.time_start,
-          b.time_end,
-          b.price_per_kwh_vnd,
-          from,
-          b.days ?? ALL,
-          id,
-        ],
+         VALUES($1,$2,$3,$4::time,$5::time,$6,$7::date,$8::smallint[],$9)`,
+        [op, site, b.band, b.time_start, b.time_end, b.price_per_kwh_vnd, from, b.days ?? ALL, id],
       );
     return id;
   }
@@ -262,32 +250,26 @@ describeDb('T253b — bảng giá có phiên bản, khung giờ theo thứ, giá
         `04002530${op.slice(2)}`,
         `T253b ${op}`,
       ]);
-    for (const r of ['R1', 'R2', 'R3', 'R_OLD'])
-      ids[r] = await one(`INSERT INTO regions(code,name) VALUES($1,$2) RETURNING id`, [
-        `T253B-${r}`,
-        `Khu ${r}`,
-      ]);
-    // OP1: S1 và S4 ở R1, S2 ở R2, S3 khu vực riêng không có giá.
-    for (const [s, op, r] of [
-      ['S1', 'OP1', 'R1'],
-      ['S2', 'OP1', 'R2'],
-      ['S3', 'OP1', null],
-      ['S4', 'OP1', 'R1'],
-      ['E1', 'OP2', null],
-      ['A1', 'OP3', 'R1'],
-      ['A2', 'OP3', 'R2'],
+    // OP1: S1 và S2 có giá riêng, S3 và S4 dùng giá chung.
+    for (const [s, op] of [
+      ['S1', 'OP1'],
+      ['S2', 'OP1'],
+      ['S3', 'OP1'],
+      ['S4', 'OP1'],
+      ['E1', 'OP2'],
+      ['A1', 'OP3'],
+      ['A2', 'OP3'],
+      ['A3', 'OP3'],
     ] as const)
       ids[s] = await one(
-        `INSERT INTO sites(site_code,operator_id,site_name,region_id) VALUES($1,$2,$3,$4) RETURNING id`,
-        [`T253B-${s}`, ids[op], `Trạm ${s}`, r ? ids[r] : null],
+        `INSERT INTO sites(site_code,operator_id,site_name) VALUES($1,$2,$3) RETURNING id`,
+        [`T253B-${s}`, ids[op], `Trạm ${s}`],
       );
-    await q('UPDATE regions SET archived_at=now(), updated_at=now() WHERE id=$1', [ids['R_OLD']]);
 
     // Bảng chọn giá (OP1).
     await version(ids['OP1']!, {}, '2026-01-01', [flat(1000)]);
-    await version(ids['OP1']!, { region: ids['R1'] }, '2026-01-01', [flat(2222)]);
     await version(ids['OP1']!, { site: ids['S1'] }, '2026-01-01', [flat(3000)]);
-    await version(ids['OP1']!, { region: ids['R2'] }, '2026-01-01', [
+    await version(ids['OP1']!, { site: ids['S2'] }, '2026-01-01', [
       flat(2500, [1, 2, 3, 4, 5, 6]),
       flat(2000, [7]),
     ]);
@@ -349,12 +331,12 @@ describeDb('T253b — bảng giá có phiên bản, khung giờ theo thứ, giá
     Logger.overrideLogger(['log', 'error', 'warn', 'debug', 'verbose']);
   });
 
-  describe('chọn giá: trạm → khu vực → chung, theo thứ (26/12/2026 thứ Bảy, 27/12 Chủ nhật)', () => {
+  describe('chọn giá: trạm → chung, theo thứ (26/12/2026 thứ Bảy, 27/12 Chủ nhật)', () => {
     it.each([
       ['S1', 3000, 3000],
       ['S2', 2500, 2000],
       ['S3', 1000, 1000],
-      ['S4', 2222, 2222],
+      ['S4', 1000, 1000],
     ])('%s: thứ Bảy %d, Chủ nhật %d', async (site, sat, sun) => {
       expect(await pricesOn(ids['OP1']!, ids[site]!, '2026-12-26')).toEqual([sat]);
       expect(await pricesOn(ids['OP1']!, ids[site]!, '2026-12-27')).toEqual([sun]);
@@ -373,10 +355,10 @@ describeDb('T253b — bảng giá có phiên bản, khung giờ theo thứ, giá
       expect(s2.periods).toEqual([
         { band: 'normal', time_start: '00:00', time_end: '24:00', price_per_kwh_vnd: expected },
       ]);
-      expect(previews.get(ids['S4']!)?.max_price_per_kwh_vnd).toBe(2222);
+      expect(previews.get(ids['S4']!)?.max_price_per_kwh_vnd).toBe(1000);
     });
 
-    it('GET /tariffs của trạm không có giá riêng lấy giá khu vực (source region)', async () => {
+    it('GET /tariffs của trạm không có giá riêng lấy giá chung (source operator)', async () => {
       const r = await call(
         'GET',
         `/api/admin/v1/operators/${ids['OP1']}/tariffs?site_id=${ids['S4']}`,
@@ -384,10 +366,10 @@ describeDb('T253b — bảng giá có phiên bản, khung giờ theo thứ, giá
       );
       expect(r.status).toBe(200);
       expect(r.body).toMatchObject({
-        source: 'region',
+        source: 'operator',
         current: {
           periods: [
-            { band: 'normal', time_start: '00:00', time_end: '24:00', price_per_kwh_vnd: 2222 },
+            { band: 'normal', time_start: '00:00', time_end: '24:00', price_per_kwh_vnd: 1000 },
           ],
         },
       });
@@ -397,6 +379,7 @@ describeDb('T253b — bảng giá có phiên bản, khung giờ theo thứ, giá
         tokens['admin']!,
       );
       // Khung không đủ 7 thứ thì hiện `days`.
+      expect(s2.body.source).toBe('site');
       expect(s2.body.current.periods).toEqual([
         {
           band: 'normal',
@@ -419,11 +402,11 @@ describeDb('T253b — bảng giá có phiên bản, khung giờ theo thứ, giá
         tokens['admin']!,
       );
       expect(board.body).toMatchObject({
-        source: 'region',
+        source: 'operator',
         site: { current: null },
-        region: { current: { scope: 'region', region_id: ids['R1'], region_name: 'Khu R1' } },
         default: { current: { scope: 'default' } },
       });
+      expect(board.body).not.toHaveProperty('region');
     });
   });
 
@@ -709,13 +692,8 @@ describeDb('T253b — bảng giá có phiên bản, khung giờ theo thứ, giá
       const periods = evnApi().map((p) => ({ ...p, days: [...p.days!].reverse() }));
       const r = await create({ effective_from: day['d1'], periods });
       expect(r.status).toBe(201);
-      expect(r.body).toMatchObject({
-        scope: 'default',
-        version_no: 1,
-        region_id: null,
-        region_name: null,
-        idle_fee: DEFAULT_FEE,
-      });
+      expect(r.body).toMatchObject({ scope: 'default', version_no: 1, idle_fee: DEFAULT_FEE });
+      expect(r.body).not.toHaveProperty('region_id');
       // Sắp theo giờ bắt đầu rồi thứ đầu tiên.
       expect(
         r.body.periods.map((p: Band) => `${p.band} ${p.time_start} ${p.days!.join('')}`),
@@ -748,29 +726,12 @@ describeDb('T253b — bảng giá có phiên bản, khung giờ theo thứ, giá
       expect([r.status, r.body.error]).toEqual([400, 'invalid_input']);
     });
 
-    it('region_id và idle_fee chỉ Admin: Operator gửi → 403; cả site lẫn region → 400; khu vực không có / lưu trữ → 404', async () => {
+    it('idle_fee chỉ Admin: Operator gửi → 403; idle_fee sai → 400; trạm không bắt đầu hôm nay', async () => {
       const body = { effective_from: day['d2'], periods: [flat(5000)] };
-      for (const extra of [{ region_id: ids['R1'] }, { idle_fee: CUSTOM }, { region_id: null }]) {
-        const r = await call('POST', mine(''), tokens['a1']!, { ...body, ...extra });
-        expect([r.status, r.body.error]).toEqual([403, 'forbidden']);
-      }
+      const r = await call('POST', mine(''), tokens['a1']!, { ...body, idle_fee: CUSTOM });
+      expect([r.status, r.body.error]).toEqual([403, 'forbidden']);
       expect(
-        (
-          await call('POST', mine('/use-default'), tokens['a1']!, {
-            region_id: ids['R1'],
-            effective_from: day['d2'],
-          })
-        ).status,
-      ).toBe(403);
-      expect((await create({ ...body, site_id: ids['A1'], region_id: ids['R1'] })).body.error).toBe(
-        'invalid_input',
-      );
-      for (const region of [ids['R_OLD'], '999999']) {
-        const r = await create({ ...body, region_id: region });
-        expect([r.status, r.body.error]).toEqual([404, 'region_not_found']);
-      }
-      expect(
-        (await create({ ...body, region_id: ids['R1'], effective_from: day['today'] })).body.error,
+        (await create({ ...body, site_id: ids['A1'], effective_from: day['today'] })).body.error,
       ).toBe('effective_from_in_past');
       for (const idle_fee of [
         { ...CUSTOM, grace_min: -1 },
@@ -807,21 +768,53 @@ describeDb('T253b — bảng giá có phiên bản, khung giờ theo thứ, giá
       ).toEqual([{ n: 1 }]);
     });
 
-    it('giá khu vực không đóng hay thay giá chung cùng ngày, và ngược lại', async () => {
+    it('không còn giá khu vực: region_id → 400 (Admin, Operator, tạo giá, use-default); scope=region → 400', async () => {
+      const body = { effective_from: day['d2'], periods: [flat(5000)] };
+      const useDefault = { site_id: ids['A1'], effective_from: day['d2'] };
+      for (const region_id of ['1', null]) {
+        for (const [path, token, sent] of [
+          [admin(''), tokens['admin']!, { ...body, region_id }],
+          [admin(''), tokens['admin']!, { ...body, site_id: ids['A1'], region_id }],
+          [mine(''), tokens['a1']!, { ...body, region_id }],
+          [admin('/use-default'), tokens['admin']!, { ...useDefault, region_id }],
+          [mine('/use-default'), tokens['a1']!, { effective_from: day['d2'], region_id }],
+        ] as const) {
+          const r = await call('POST', path, token, sent);
+          expect([r.status, r.body.error]).toEqual([400, 'invalid_input']);
+        }
+      }
+      // Admin bỏ giá riêng phải nêu trạm.
+      const noSite = await call('POST', admin('/use-default'), tokens['admin']!, {
+        effective_from: day['d2'],
+      });
+      expect([noSite.status, noSite.body.error]).toEqual([400, 'invalid_input']);
+      for (const [path, token] of [
+        [admin('?scope=region'), tokens['admin']!],
+        [mine('?scope=region'), tokens['a1']!],
+      ] as const) {
+        const r = await call('GET', path, token);
+        expect([r.status, r.body.error]).toEqual([400, 'invalid_input']);
+      }
+      expect(
+        await q('SELECT count(*)::int AS n FROM tariff_versions WHERE operator_id=$1', [
+          ids['OP3'],
+        ]),
+      ).toEqual([{ n: 1 }]);
+    });
+
+    it('giá trạm không đóng hay thay giá chung cùng ngày, và ngược lại', async () => {
       const def = await create({ effective_from: day['d3'], periods: [flat(3333)] });
-      const reg = await create({
+      const site = await create({
         effective_from: day['d3'],
-        region_id: ids['R1'],
+        site_id: ids['A3'],
         periods: [flat(4444)],
         idle_fee: CUSTOM,
       });
-      expect([def.status, reg.status]).toEqual([201, 201]);
-      expect(reg.body).toMatchObject({
-        scope: 'region',
+      expect([def.status, site.status]).toEqual([201, 201]);
+      expect(site.body).toMatchObject({
+        scope: 'site',
         version_no: 1,
-        region_id: ids['R1'],
-        region_name: 'Khu R1',
-        site_id: null,
+        site_id: ids['A3'],
         idle_fee: CUSTOM,
       });
       const def2 = await create({ effective_from: day['d3'], periods: [flat(3334)] });
@@ -830,22 +823,26 @@ describeDb('T253b — bảng giá có phiên bản, khung giờ theo thứ, giá
         state: 'replaced',
         replaced_by: def2.body.id,
       });
-      expect(await get(reg.body.id)).toMatchObject({ state: 'upcoming', replaced_at: null });
-      const reg2 = await create({
+      expect(await get(site.body.id)).toMatchObject({ state: 'upcoming', replaced_at: null });
+      const site2 = await create({
         effective_from: day['d4'],
-        region_id: ids['R1'],
+        site_id: ids['A3'],
         periods: [flat(4445)],
       });
       expect(await get(def2.body.id)).toMatchObject({ state: 'upcoming', effective_to: null });
-      expect(await get(reg.body.id)).toMatchObject({ effective_to: day['d3'] });
-      // Bỏ trống idle_fee: chép từ bản khu vực đang áp ngày bắt đầu, không phải từ giá chung.
-      expect(reg2.body).toMatchObject({ version_no: 2, idle_fee: CUSTOM });
-      // Tạo giá chung không chép từ khu vực.
+      expect(await get(site.body.id)).toMatchObject({ effective_to: day['d3'] });
+      // Bỏ trống idle_fee: chép từ bản của trạm đang áp ngày bắt đầu, không phải từ giá chung.
+      expect(site2.body).toMatchObject({ version_no: 2, idle_fee: CUSTOM });
+      // Tạo giá chung không chép từ giá trạm.
       const def3 = await create({ effective_from: day['d4'], periods: [flat(3335)] });
       expect(def3.body.idle_fee).toEqual(DEFAULT_FEE);
-      const list = await call('GET', admin('?scope=region'), tokens['admin']!);
-      expect(list.body.items.map((p: { id: string }) => p.id)).toEqual([reg2.body.id, reg.body.id]);
-      ids['regR1'] = reg2.body.id;
+      const list = await call('GET', admin(`?scope=site&site_id=${ids['A3']}`), tokens['admin']!);
+      expect(list.body.items.map((p: { id: string }) => p.id)).toEqual([
+        site2.body.id,
+        site.body.id,
+      ]);
+      ids['siteA3'] = site2.body.id;
+      ids['defD4'] = def3.body.id;
     });
 
     it('bản sắp áp có biểu phí riêng bị thay cùng ngày, idle_fee bỏ trống → giữ biểu phí của bản bị thay', async () => {
@@ -866,7 +863,8 @@ describeDb('T253b — bảng giá có phiên bản, khung giờ theo thứ, giá
         state: 'replaced',
         replaced_by: again.body.id,
       });
-      // A2 chưa có giá riêng, khu vực R2 chưa có giá → chép từ giá chung đang áp ngày d4.
+      ids['siteA1'] = again.body.id;
+      // A2 chưa có giá riêng → chép từ giá chung đang áp ngày d4.
       const site2 = await create({
         effective_from: day['d4'],
         site_id: ids['A2'],
@@ -875,60 +873,21 @@ describeDb('T253b — bảng giá có phiên bản, khung giờ theo thứ, giá
       expect(site2.body.idle_fee).toEqual(DEFAULT_FEE);
     });
 
-    it('Operator thấy giá trạm mình, khu vực của trạm mình và giá chung; khu vực khác → 404', async () => {
-      const r2 = await create({
-        effective_from: day['d2'],
-        region_id: ids['R2'],
-        periods: [flat(7000)],
-      });
-      expect(r2.status).toBe(201);
-      expect((await call('GET', mine(`/${r2.body.id}`), tokens['a1']!)).status).toBe(404);
-      expect((await call('GET', mine(`/${ids['regR1']}`), tokens['a1']!)).status).toBe(200);
+    it('Operator thấy giá trạm mình và giá chung; giá trạm khác cùng đơn vị → 404, không có trong danh sách', async () => {
+      expect((await call('GET', mine(`/${ids['siteA3']}`), tokens['a1']!)).status).toBe(404);
+      expect((await call('GET', mine(`/${ids['siteA1']}`), tokens['a1']!)).status).toBe(200);
+      expect((await call('GET', mine(`/${ids['defD4']}`), tokens['a1']!)).status).toBe(200);
       const list = (await call('GET', mine('?page_size=100'), tokens['a1']!)).body.items as {
         id: string;
         scope: string;
-        region_id: string | null;
         site_id: string | null;
       }[];
-      expect(list.some((p) => p.id === r2.body.id)).toBe(false);
-      expect([...new Set(list.map((p) => p.scope))].sort()).toEqual(['default', 'region', 'site']);
+      expect(list.some((p) => p.id === ids['siteA3'])).toBe(false);
+      expect([...new Set(list.map((p) => p.scope))].sort()).toEqual(['default', 'site']);
       expect(list.every((p) => p.site_id === null || p.site_id === ids['A1'])).toBe(true);
-      expect(list.every((p) => p.region_id === null || p.region_id === ids['R1'])).toBe(true);
       const board = (await call('GET', mine('/current'), tokens['a1']!)).body;
-      expect(board.region).toMatchObject({ current: null });
-      expect(board.region.upcoming.map((p: { id: string }) => p.id)).toContain(ids['regR1']);
-    });
-
-    it('use-default với region_id: khu vực bỏ giá riêng từ ngày đó; trả bảng của khu vực, site null', async () => {
-      // R1 có bản từ d3 (đã kết thúc d3) và bản từ d4 (regR1). Bỏ giá riêng từ d4: bản d4 bị thay.
-      const r = await call('POST', admin('/use-default'), tokens['admin']!, {
-        region_id: ids['R1'],
-        effective_from: day['d4'],
-      });
-      expect(r.status).toBe(200);
-      expect(r.body.site).toBeNull();
-      expect(r.body.region.current).toBeNull();
-      expect(r.body.region.upcoming).toHaveLength(1);
-      expect(r.body.region.upcoming[0]).toMatchObject({
-        scope: 'region',
-        region_id: ids['R1'],
-        effective_from: day['d3'],
-        effective_to: day['d3'],
-      });
-      expect(r.body.default.upcoming.length).toBeGreaterThan(0);
-      expect((await call('GET', admin(`/${ids['regR1']}`), tokens['admin']!)).body).toMatchObject({
-        state: 'replaced',
-        replaced_by: null,
-      });
-      expect(
-        (
-          await call('POST', admin('/use-default'), tokens['admin']!, {
-            region_id: ids['R1'],
-            site_id: ids['A1'],
-            effective_from: day['d4'],
-          })
-        ).status,
-      ).toBe(400);
+      expect(board).not.toHaveProperty('region');
+      expect(board.site.upcoming.map((p: { id: string }) => p.id)).toContain(ids['siteA1']);
     });
   });
 });

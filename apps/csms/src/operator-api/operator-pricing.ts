@@ -158,14 +158,13 @@ interface PeriodRow {
   days: number[];
 }
 
-/** Rows of one scope: `$3` site, `$4` region (both null = the Operator default). */
+/** Rows of one scope: `$3` site (null = the Operator default). */
 const PERIODS_SQL = `SELECT to_char(effective_from,'YYYY-MM-DD') AS effective_from,
     to_char(effective_to,'YYYY-MM-DD') AS effective_to,band::text AS band,
     to_char(time_start,'HH24:MI') AS time_start,
     CASE WHEN time_end='24:00:00' THEN '24:00' ELSE to_char(time_end,'HH24:MI') END AS time_end,
     price_per_kwh_vnd::text AS price_per_kwh_vnd, days
-  FROM tariff_periods WHERE operator_id=$1 AND site_id IS NOT DISTINCT FROM $3::bigint
-    AND region_id IS NOT DISTINCT FROM $4::bigint`;
+  FROM tariff_periods WHERE operator_id=$1 AND site_id IS NOT DISTINCT FROM $3::bigint`;
 
 /**
  * Rows grouped into schedules, one per `effective_from`, periods by start time. T253: a band shows
@@ -200,12 +199,11 @@ async function scopeSchedules(
   at: string | null,
   day: string,
   siteId: string | null,
-  regionId: string | null,
 ) {
   const { rows } = await db.$client.query<PeriodRow>(
     `${PERIODS_SQL} AND (effective_to IS NULL OR effective_to >= coalesce($2::date, ${TODAY_SQL}))
      ORDER BY effective_from, time_start, days[1]`,
-    [operatorId, at, siteId, regionId],
+    [operatorId, at, siteId],
   );
   const all = schedules(rows);
   return {
@@ -216,7 +214,7 @@ async function scopeSchedules(
 
 /**
  * The schedule in force on `at` (default today) and the ones that start later. For a site: its own,
- * else its region's (T253), else the Operator default, as billing picks it (`source`).
+ * else the Operator default, as billing picks it (`source`).
  */
 async function tariffView(
   db: Db,
@@ -226,20 +224,13 @@ async function tariffView(
 ): Promise<{
   current: ReturnType<typeof schedules>[number] | null;
   upcoming: ReturnType<typeof schedules>;
-  source?: 'site' | 'region' | 'operator';
+  source?: 'site' | 'operator';
 }> {
   const day = at ?? (await today(db.$client));
-  const own = await scopeSchedules(db, operatorId, at, day, siteId, null);
+  const own = await scopeSchedules(db, operatorId, at, day, siteId);
   if (!siteId) return own;
   if (own.current) return { source: 'site', ...own };
-  const region = (
-    await db.$client.query<{ id: string }>('SELECT region_id::text AS id FROM sites WHERE id=$1', [
-      siteId,
-    ])
-  ).rows[0]?.id;
-  const reg = region ? await scopeSchedules(db, operatorId, at, day, null, region) : null;
-  if (reg?.current) return { source: 'region', current: reg.current, upcoming: own.upcoming };
-  const def = await scopeSchedules(db, operatorId, at, day, null, null);
+  const def = await scopeSchedules(db, operatorId, at, day, null);
   return { source: 'operator', current: def.current, upcoming: own.upcoming };
 }
 
@@ -261,14 +252,7 @@ async function putSchedule(
 ) {
   const input = parseSchedule(body);
   await chargeTransaction(db, (client) =>
-    createSchedule(
-      client,
-      operatorId,
-      { siteId, regionId: null },
-      input.effective_from,
-      input.periods,
-      userId,
-    ),
+    createSchedule(client, operatorId, { siteId }, input.effective_from, input.periods, userId),
   );
   return tariffView(db, operatorId, null, siteId);
 }

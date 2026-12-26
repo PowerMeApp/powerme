@@ -35,8 +35,6 @@ const plan = (id: string, over: Partial<TariffPlanDetail> = {}): TariffPlanDetai
   site_id: null,
   site_name: null,
   site_code: null,
-  region_id: null,
-  region_name: null,
   state: 'in_use',
   effective_from: '2026-12-01',
   effective_to: null,
@@ -77,7 +75,6 @@ const board = (over: Partial<TariffBoard> = {}): { status: number; body: TariffB
   status: 200,
   body: {
     site: null,
-    region: null,
     default: { current: IN_USE, upcoming: [UPCOMING] },
     source: null,
     ...over,

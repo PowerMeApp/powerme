@@ -188,8 +188,8 @@ CROSS JOIN (VALUES
 WHERE o.tax_code = '0312345678'
 ON CONFLICT ON CONSTRAINT tariff_periods_operator_band_range_key DO NOTHING;
 
--- T253 (0056): dòng giá ghi ngoài API chưa có phiên bản. Gom theo (operator, trạm, khu vực, ngày bắt
--- đầu) thành phiên bản đã công bố, như adoptIn (operator-api/tariff-plans.ts): draft → bậc phí mặc
+-- T253 (0056): dòng giá ghi ngoài API chưa có phiên bản. Gom theo (operator, trạm, ngày bắt đầu)
+-- thành phiên bản đã công bố, như adoptIn (operator-api/tariff-plans.ts): draft → bậc phí mặc
 -- định (= DEFAULT_IDLE_FEE) → published, rồi gắn dòng giá. Chạy lại không có dòng nào chưa gắn → không
 -- làm gì. Không đổi mức giá. DB chưa tới 0056 (test migration cũ nạp seed này lên schema cũ) → bỏ qua;
 -- plpgsql chỉ phân tích câu lệnh khi chạy tới nên các cột mới không làm khối lỗi.
@@ -201,7 +201,7 @@ BEGIN
     RETURN;
   END IF;
   WITH g AS (
-    SELECT operator_id, site_id, region_id, effective_from, min(created_at) AS created_at,
+    SELECT operator_id, site_id, effective_from, min(created_at) AS created_at,
       jsonb_agg(jsonb_build_object(
         'band', band::text,
         'time_start', to_char(time_start, 'HH24:MI'),
@@ -210,14 +210,14 @@ BEGIN
         'days', to_jsonb(days)
       ) ORDER BY time_start, days[1]) AS periods
     FROM tariff_periods WHERE tariff_version_id IS NULL
-    GROUP BY operator_id, site_id, region_id, effective_from
+    GROUP BY operator_id, site_id, effective_from
   ), ins AS (
-    INSERT INTO tariff_versions (operator_id, site_id, region_id, periods, effective_from, version_no,
+    INSERT INTO tariff_versions (operator_id, site_id, periods, effective_from, version_no,
                                  created_at, updated_at)
-    SELECT g.operator_id, g.site_id, g.region_id, g.periods, g.effective_from,
+    SELECT g.operator_id, g.site_id, g.periods, g.effective_from,
       coalesce((SELECT max(v.version_no) FROM tariff_versions v WHERE v.operator_id = g.operator_id
-        AND v.site_id IS NOT DISTINCT FROM g.site_id AND v.region_id IS NOT DISTINCT FROM g.region_id), 0)
-        + row_number() OVER (PARTITION BY g.operator_id, g.site_id, g.region_id ORDER BY g.effective_from),
+        AND v.site_id IS NOT DISTINCT FROM g.site_id), 0)
+        + row_number() OVER (PARTITION BY g.operator_id, g.site_id ORDER BY g.effective_from),
       g.created_at, g.created_at
     FROM g
     RETURNING id
@@ -234,8 +234,7 @@ BEGIN
   UPDATE tariff_periods tp SET tariff_version_id = v.id, updated_at = now()
   FROM tariff_versions v
   WHERE v.id = ANY (created) AND tp.tariff_version_id IS NULL AND tp.operator_id = v.operator_id
-    AND tp.site_id IS NOT DISTINCT FROM v.site_id AND tp.region_id IS NOT DISTINCT FROM v.region_id
-    AND tp.effective_from = v.effective_from;
+    AND tp.site_id IS NOT DISTINCT FROM v.site_id AND tp.effective_from = v.effective_from;
 END
 $adopt$;
 

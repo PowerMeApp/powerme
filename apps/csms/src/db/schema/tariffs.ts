@@ -26,7 +26,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { discountTypeEnum, tariffBandEnum } from './enums.js';
 import { sessions } from './sessions.js';
-import { operators, regions, sites } from './stations.js';
+import { operators, sites } from './stations.js';
 import { users } from './users.js';
 
 /** Khung giờ của một biểu giá như người dùng nhập (T210c). */
@@ -39,8 +39,7 @@ export interface TariffPlanPeriod {
 
 /**
  * T253 (0056, trước là `tariff_plans` 0052): phiên bản biểu giá. Phạm vi: `siteId` (giá riêng của
- * trạm), `regionId` (giá khu vực), cả hai NULL = giá chung. draft → published → retired; bản đã công
- * bố không sửa được (trigger `tariff_version_immutable`, BR-P65), chỉ được đánh dấu bị thay
+ * trạm), NULL = giá chung. draft → published → retired; bản đã công bố không sửa được (trigger `tariff_version_immutable`, BR-P65), chỉ được đánh dấu bị thay
  * (`replacedAt`). Ngày kết thúc suy từ `tariff_periods.tariff_version_id`. Biểu phí chiếm chỗ
  * (BR-P67) theo phiên bản: `idleGraceMin`, `idleCapVnd` (0 = không thu), `idleOnAc`, `idleFeeSteps`.
  */
@@ -52,7 +51,6 @@ export const tariffVersions = pgTable(
       .notNull()
       .references(() => operators.id, { onDelete: 'cascade' }),
     siteId: bigint('site_id', { mode: 'number' }).references(() => sites.id),
-    regionId: bigint('region_id', { mode: 'number' }).references(() => regions.id),
     versionNo: integer('version_no').notNull(),
     status: text('status').$type<'draft' | 'published' | 'retired'>().notNull().default('draft'),
     periods: jsonb('periods').$type<TariffPlanPeriod[]>().notNull(),
@@ -78,12 +76,11 @@ export const tariffVersions = pgTable(
   (t) => [
     index('tariff_versions_scope_idx').on(t.operatorId, t.siteId, t.effectiveFrom),
     index('tariff_versions_site_id_idx').on(t.siteId),
-    index('tariff_versions_region_id_idx').on(t.regionId),
     index('tariff_versions_replaced_by_idx').on(t.replacedBy),
     index('tariff_versions_published_by_idx').on(t.publishedBy),
     index('tariff_versions_created_by_idx').on(t.createdBy),
     unique('tariff_versions_version_key')
-      .on(t.operatorId, t.regionId, t.siteId, t.versionNo)
+      .on(t.operatorId, t.siteId, t.versionNo)
       .nullsNotDistinct(),
     check(
       'tariff_versions_periods_check',
@@ -92,10 +89,6 @@ export const tariffVersions = pgTable(
     check(
       'tariff_versions_replaced_check',
       sql`${t.replacedBy} IS NULL OR ${t.replacedAt} IS NOT NULL`,
-    ),
-    check(
-      'tariff_versions_scope_check',
-      sql`NOT (${t.siteId} IS NOT NULL AND ${t.regionId} IS NOT NULL)`,
     ),
     check(
       'tariff_versions_status_check',
@@ -148,8 +141,6 @@ export const tariffPeriods = pgTable(
     tariffVersionId: bigint('tariff_version_id', { mode: 'number' }).references(
       () => tariffVersions.id,
     ),
-    /** T253 (0056): giá của khu vực; không có cùng lúc với `siteId`. */
-    regionId: bigint('region_id', { mode: 'number' }).references(() => regions.id),
     /** T253 (0056, BR-P66): thứ áp dụng, ISO 1 = thứ Hai … 7 = Chủ nhật. */
     days: smallint('days')
       .array()
@@ -164,27 +155,13 @@ export const tariffPeriods = pgTable(
   (t) => [
     index('tariff_periods_site_id_idx').on(t.siteId),
     index('tariff_periods_tariff_version_id_idx').on(t.tariffVersionId),
-    index('tariff_periods_region_id_idx').on(t.regionId),
     unique('tariff_periods_operator_band_range_key')
-      .on(
-        t.operatorId,
-        t.siteId,
-        t.regionId,
-        t.band,
-        t.timeStart,
-        t.timeEnd,
-        t.effectiveFrom,
-        t.days,
-      )
+      .on(t.operatorId, t.siteId, t.band, t.timeStart, t.timeEnd, t.effectiveFrom, t.days)
       .nullsNotDistinct(),
     check('tariff_periods_price_check', sql`${t.pricePerKwhVnd} >= 0`),
     check(
       'tariff_periods_days_check',
       sql`cardinality(${t.days}) BETWEEN 1 AND 7 AND ${t.days} <@ '{1,2,3,4,5,6,7}'::smallint[]`,
-    ),
-    check(
-      'tariff_periods_scope_check',
-      sql`NOT (${t.siteId} IS NOT NULL AND ${t.regionId} IS NOT NULL)`,
     ),
     check(
       'tariff_periods_effective_check',

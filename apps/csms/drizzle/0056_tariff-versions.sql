@@ -6,11 +6,11 @@
 -- Nhật ký từng thay đổi + cách kiểm: docs/NHAT-KY-MIGRATION-0056.md. Quyết định: ADR-0029.
 --
 -- 1. tariff_plans (0052) → tariff_versions: mỗi biểu giá là một PHIÊN BẢN đánh số theo phạm vi
---    (giá chung / khu vực / trạm), có trạng thái draft → published → retired. Bản đã công bố không
+--    (giá chung / trạm), có trạng thái draft → published → retired. Bản đã công bố không
 --    sửa được (BR-P65), chỉ được đánh dấu bị thay. Thêm biểu phí chiếm chỗ theo phiên bản (BR-P67):
 --    phút miễn phí, trần, có thu ở trụ AC không, và bảng idle_fee_steps.
--- 2. tariff_periods: plan_id → tariff_version_id; thêm region_id (giá theo khu vực) và days (thứ
---    trong tuần, ISO 1 = thứ Hai … 7 = Chủ nhật, BR-P66). Dòng cũ áp đủ 7 thứ → tiền không đổi.
+-- 2. tariff_periods: plan_id → tariff_version_id; thêm days (thứ trong tuần, ISO 1 = thứ Hai …
+--    7 = Chủ nhật, BR-P66). Dòng cũ áp đủ 7 thứ → tiền không đổi.
 -- 3. session_tariff_snapshots: phiên bản giá áp cho phiên lúc bắt đầu sạc (phần C tính phí chiếm
 --    chỗ theo đó). Phiên cũ không có dòng.
 -- 4. Trigger chống sửa bản đã công bố và bậc phí của nó (SQLSTATE 23514).
@@ -38,7 +38,6 @@ ALTER INDEX tariff_plans_replaced_by_idx RENAME TO tariff_versions_replaced_by_i
 ALTER INDEX tariff_plans_created_by_idx RENAME TO tariff_versions_created_by_idx;
 
 ALTER TABLE tariff_versions
-  ADD COLUMN region_id       bigint REFERENCES regions (id),
   ADD COLUMN version_no      int,
   ADD COLUMN status          text NOT NULL DEFAULT 'draft',
   ADD COLUMN session_fee_vnd bigint NOT NULL DEFAULT 0,
@@ -60,7 +59,6 @@ WHERE n.id = v.id;
 
 ALTER TABLE tariff_versions
   ALTER COLUMN version_no SET NOT NULL,
-  ADD CONSTRAINT tariff_versions_scope_check CHECK (NOT (site_id IS NOT NULL AND region_id IS NOT NULL)),
   ADD CONSTRAINT tariff_versions_status_check CHECK (
     status IN ('draft', 'published', 'retired') AND (status = 'retired') = (replaced_at IS NOT NULL)
   ),
@@ -68,14 +66,13 @@ ALTER TABLE tariff_versions
     session_fee_vnd >= 0 AND idle_grace_min >= 0 AND idle_cap_vnd >= 0
   ),
   ADD CONSTRAINT tariff_versions_version_key
-    UNIQUE NULLS NOT DISTINCT (operator_id, region_id, site_id, version_no);
-CREATE INDEX tariff_versions_region_id_idx ON tariff_versions (region_id);
+    UNIQUE NULLS NOT DISTINCT (operator_id, site_id, version_no);
 CREATE INDEX tariff_versions_published_by_idx ON tariff_versions (published_by);
 
 COMMENT ON TABLE tariff_versions IS
-  'T253 (0056, trước là tariff_plans 0052): phiên bản biểu giá. Phạm vi: site_id (giá riêng của trạm), region_id (giá khu vực), cả hai NULL = giá chung. draft → published → retired; bản đã công bố không sửa được (trigger tariff_version_immutable, BR-P65).';
+  'T253 (0056, trước là tariff_plans 0052): phiên bản biểu giá. Phạm vi: site_id (giá riêng của trạm), NULL = giá chung. draft → published → retired; bản đã công bố không sửa được (trigger tariff_version_immutable, BR-P65).';
 COMMENT ON COLUMN tariff_versions.version_no IS
-  'Số phiên bản trong phạm vi (operator, khu vực, trạm), cấp khi giữ khoá operators FOR UPDATE.';
+  'Số phiên bản trong phạm vi (operator, trạm), cấp khi giữ khoá operators FOR UPDATE.';
 COMMENT ON COLUMN tariff_versions.status IS
   'draft (đang soạn, sửa được) · published (đã công bố) · retired (bị thay trước khi bắt đầu, có replaced_at).';
 COMMENT ON COLUMN tariff_versions.session_fee_vnd IS
@@ -107,26 +104,21 @@ SELECT v.id, s.f, s.t, s.p
 FROM tariff_versions v
 CROSS JOIN (VALUES (11, 60, 1000), (61, 120, 2000), (121, NULL, 4000)) AS s(f, t, p);
 
--- 2. tariff_periods: phiên bản, khu vực, thứ trong tuần.
+-- 2. tariff_periods: phiên bản, thứ trong tuần.
 ALTER TABLE tariff_periods RENAME COLUMN plan_id TO tariff_version_id;
 ALTER TABLE tariff_periods RENAME CONSTRAINT tariff_periods_plan_id_fkey TO tariff_periods_tariff_version_id_fkey;
 ALTER INDEX tariff_periods_plan_id_idx RENAME TO tariff_periods_tariff_version_id_idx;
 ALTER TABLE tariff_periods
-  ADD COLUMN region_id bigint REFERENCES regions (id),
   ADD COLUMN days smallint[] NOT NULL DEFAULT '{1,2,3,4,5,6,7}',
   ADD CONSTRAINT tariff_periods_days_check CHECK (
     cardinality(days) BETWEEN 1 AND 7 AND days <@ '{1,2,3,4,5,6,7}'::smallint[]
-  ),
-  ADD CONSTRAINT tariff_periods_scope_check CHECK (NOT (site_id IS NOT NULL AND region_id IS NOT NULL));
-CREATE INDEX tariff_periods_region_id_idx ON tariff_periods (region_id);
--- Giữ tên (demo/seed.sql dùng ON CONFLICT ON CONSTRAINT), thêm khu vực và thứ.
+  );
+-- Giữ tên (demo/seed.sql dùng ON CONFLICT ON CONSTRAINT), thêm thứ.
 ALTER TABLE tariff_periods DROP CONSTRAINT tariff_periods_operator_band_range_key;
 ALTER TABLE tariff_periods ADD CONSTRAINT tariff_periods_operator_band_range_key
-  UNIQUE NULLS NOT DISTINCT (operator_id, site_id, region_id, band, time_start, time_end, effective_from, days);
+  UNIQUE NULLS NOT DISTINCT (operator_id, site_id, band, time_start, time_end, effective_from, days);
 COMMENT ON COLUMN tariff_periods.tariff_version_id IS
   'T253 (0056, trước là plan_id): phiên bản sinh ra dòng này. NULL = ghi ngoài API (SQL tay); API gom lại khi đọc.';
-COMMENT ON COLUMN tariff_periods.region_id IS
-  'T253 (0056): giá của khu vực. Không có cùng lúc với site_id. Chọn giá: trạm → khu vực → chung (tariffScope).';
 COMMENT ON COLUMN tariff_periods.days IS
   'T253 (0056, BR-P66): thứ áp dụng, ISO 1 = thứ Hai … 7 = Chủ nhật. Ngày lễ tính theo thứ của ngày đó.';
 

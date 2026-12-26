@@ -139,11 +139,11 @@ BEGIN
     IF paid THEN
       -- Dùng biểu giá demo trong seed.sql để giữ đúng ba mốc giao khung giá của kịch bản.
       SELECT * INTO STRICT first_rate FROM tariff_periods
-      WHERE operator_id = demo_site.operator_id AND site_id IS NULL AND region_id IS NULL
+      WHERE operator_id = demo_site.operator_id AND site_id IS NULL
         AND time_start <= slot AND time_end = slot + interval '30 minutes'
         AND effective_from = DATE '2026-01-01';
       SELECT * INTO STRICT second_rate FROM tariff_periods
-      WHERE operator_id = demo_site.operator_id AND site_id IS NULL AND region_id IS NULL
+      WHERE operator_id = demo_site.operator_id AND site_id IS NULL
         AND time_start = slot + interval '30 minutes' AND time_end >= slot + interval '1 hour'
         AND effective_from = DATE '2026-01-01';
       amount := energy / 2000 * (first_rate.price_per_kwh_vnd + second_rate.price_per_kwh_vnd);

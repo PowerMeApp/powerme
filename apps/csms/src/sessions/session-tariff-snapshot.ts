@@ -2,7 +2,7 @@
  * T253 phần B (BR-P65, ADR-0029) — phiên bản giá áp cho một phiên sạc.
  *
  * `onStartTransaction` ghi một dòng `session_tariff_snapshots` ngay sau khi tạo phiên, cùng
- * transaction: phiên bản lấy bằng `tariffScope` (giá trạm → khu vực → chung, theo thứ) cho ngày VN của
+ * transaction: phiên bản lấy bằng `tariffScope` (giá trạm → giá chung, theo thứ) cho ngày VN của
  * `at`. Không có giá, trạm chưa gán hoặc dòng giá chưa có phiên bản → không có dòng, không ném lỗi;
  * trụ không bao giờ bị từ chối vì chuyện này. Phần C (phí chiếm chỗ) đọc lại bằng
  * `loadSessionIdleSchedule`; phiên không có snapshot thì không thu phí chiếm chỗ.
