@@ -34,6 +34,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { jwtVerify, SignJWT } from 'jose';
 import type { Db } from '../db/db.module.js';
+import type { PoolClient } from 'pg';
+import { revokeAllDevices, revokeSessionDevices } from '../notifications/push-devices.js';
 import {
   hashChargePointPassword as hashPassword,
   verifyChargePointPassword as verifyPassword,
@@ -351,11 +353,15 @@ export class DriverAccounts {
   async logout(body: Record<string, unknown>): Promise<void> {
     this.assertConfigured();
     const { subject, sessionId, expiresAt } = await this.verifyRefresh(body);
-    await this.db.$client.query(
-      `INSERT INTO driver_refresh_revocations(jti,user_id,expires_at) VALUES($1,$2,$3)
-       ON CONFLICT (jti) DO NOTHING`,
-      [sessionId, subject, expiresAt],
-    );
+    // T271: thiết bị nhận push của phiên này bị thu hồi cùng transaction với refresh token.
+    await this.transaction(async (c) => {
+      await c.query(
+        `INSERT INTO driver_refresh_revocations(jti,user_id,expires_at) VALUES($1,$2,$3)
+         ON CONFLICT (jti) DO NOTHING`,
+        [sessionId, subject, expiresAt],
+      );
+      await revokeSessionDevices(c, subject, sessionId, 'logout');
+    });
   }
 
   /**
@@ -364,10 +370,27 @@ export class DriverAccounts {
    * và refresh token đã phát, trên mọi thiết bị kể cả thiết bị đang gọi, bị từ chối ngay.
    */
   async logoutAll(driverId: string): Promise<void> {
-    await this.db.$client.query(
-      'UPDATE users SET token_version=token_version+1,updated_at=now() WHERE id=$1',
-      [driverId],
-    );
+    // T271: mọi thiết bị nhận push bị thu hồi cùng transaction.
+    await this.transaction(async (c) => {
+      await c.query('UPDATE users SET token_version=token_version+1,updated_at=now() WHERE id=$1', [
+        driverId,
+      ]);
+      await revokeAllDevices(c, driverId, 'logout_all');
+    });
+  }
+
+  private async transaction(fn: (c: PoolClient) => Promise<void>): Promise<void> {
+    const c = await this.db.$client.connect();
+    try {
+      await c.query('BEGIN');
+      await fn(c);
+      await c.query('COMMIT');
+    } catch (err) {
+      await c.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      c.release();
+    }
   }
 
   /**
