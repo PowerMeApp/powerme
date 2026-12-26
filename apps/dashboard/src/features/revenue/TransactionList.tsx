@@ -34,7 +34,6 @@ import {
   TRANSACTION_PAGE_SIZE,
   useAdminTransactionsCsvMutation,
   useAdminTransactionsQuery,
-  useRevenueQuery,
 } from '../../core/api/api';
 import {
   defaultPeriod,
@@ -50,6 +49,11 @@ import { Notice } from '../../ui/Notice';
 import { Pager } from '../../ui/Pager';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { saveCsv } from './saveCsv';
+import { SortTh, useSort } from '../../ui/sort';
+import { OperatorFilter, SiteFilter } from '../filters/RemoteFilters';
+
+/** Columns the API can sort by. */
+const SORT_COLUMNS = ['period_at', 'site_name', 'energy_wh', 'amount_vnd'];
 
 /** Badge tone of each transaction kind. */
 const KIND_TONE: Record<TransactionKind, string> = {
@@ -117,24 +121,11 @@ export function TransactionList() {
   const [paging, setPaging] = useState({ key: filterKey, page: 1 });
   const page = paging.key === filterKey ? paging.page : 1;
   const setPage = (p: number) => setPaging({ key: filterKey, page: p });
+  const sort = useSort(SORT_COLUMNS, () => setPage(1));
 
   const { data, error, isFetching } = useAdminTransactionsQuery(
-    { ...query, page },
+    { ...query, page, ...(sort.value ? { sort: sort.value } : {}) },
     { skip: !valid },
-  );
-  // Operators of the period for the filter: same request as the revenue report "by Operator".
-  const { data: byOperator } = useRevenueQuery(
-    { scope: 'admin', from, to, group_by: 'operator' },
-    { skip: !valid },
-  );
-  const operators = (byOperator?.rows ?? []).filter((r) => r.operator_id);
-  // Stations of the period (of the chosen Operator), from the report "by station".
-  const { data: bySite } = useRevenueQuery(
-    { scope: 'admin', from, to, group_by: 'site' },
-    { skip: !valid },
-  );
-  const sites = (bySite?.rows ?? []).filter(
-    (r) => r.site_id && (!operatorId || r.operator_id === operatorId),
   );
   const [csv, csvState] = useAdminTransactionsCsvMutation();
   const [exportError, setExportError] = useState<string | null>(null);
@@ -177,29 +168,17 @@ export function TransactionList() {
       </div>
       <Card component="section" className="revenue-filters" aria-label="Lọc giao dịch" padding="md">
         <Group gap="sm" align="flex-end" wrap="wrap" className="filters">
-          <NativeSelect
-            className="select-field"
-            label="Đơn vị vận hành"
+          {/* Searched on the server (every Operator and station, not only those of the period). */}
+          <OperatorFilter
             value={operatorId}
             // A station of another Operator would match nothing: clear it.
-            onChange={(e) => update({ tx_operator: e.currentTarget.value, tx_site: '' })}
-            data={[
-              { value: '', label: 'Tất cả' },
-              ...operators.map((o) => ({
-                value: o.operator_id!,
-                label: o.operator_name ?? o.operator_id!,
-              })),
-            ]}
+            onChange={(id) => update({ tx_operator: id, tx_site: '' })}
           />
-          <NativeSelect
-            className="select-field"
+          <SiteFilter
             label="Trạm sạc"
             value={siteId}
-            onChange={(e) => update({ tx_site: e.currentTarget.value })}
-            data={[
-              { value: '', label: 'Tất cả' },
-              ...sites.map((s) => ({ value: s.site_id!, label: s.site_name ?? s.site_id! })),
-            ]}
+            {...(operatorId ? { operatorId } : {})}
+            onChange={(id) => update({ tx_site: id })}
           />
           <NativeSelect
             className="select-field"
@@ -268,17 +247,21 @@ export function TransactionList() {
             <Table.Thead>
               <Table.Tr>
                 <Table.Th scope="col">Phiên</Table.Th>
-                <Table.Th scope="col">Thời điểm</Table.Th>
+                <SortTh by={sort} column="period_at" first="desc">
+                  Thời điểm
+                </SortTh>
                 <Table.Th scope="col">Đơn vị vận hành</Table.Th>
-                <Table.Th scope="col">Trạm · trụ sạc</Table.Th>
+                <SortTh by={sort} column="site_name">
+                  Trạm · trụ sạc
+                </SortTh>
                 <Table.Th scope="col">Nguồn</Table.Th>
                 <Table.Th scope="col">Loại</Table.Th>
-                <Table.Th scope="col" className="revenue-num">
+                <SortTh by={sort} column="energy_wh" first="desc" className="revenue-num">
                   Năng lượng
-                </Table.Th>
-                <Table.Th scope="col" className="revenue-num">
+                </SortTh>
+                <SortTh by={sort} column="amount_vnd" first="desc" className="revenue-num">
                   Số tiền
-                </Table.Th>
+                </SortTh>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>

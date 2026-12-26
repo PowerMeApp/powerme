@@ -1,3 +1,4 @@
+import { orderBy, takeSort } from './list-sort.js';
 import type { Db } from '../db/db.module.js';
 import { PLATE_KEY_SQL } from '../driver/vehicles.http.js';
 import { maskPlate, plateKey } from '../users/pii-mask.js';
@@ -62,12 +63,23 @@ async function paged(db: Db, select: string, values: unknown[], page: number, pa
   );
   return { status: 200, body: { ...r.rows[0], page, page_size: pageSize } };
 }
+/** `?sort=` (list-sort.ts): tên cột của danh sách, vì `paged` sắp trên CTE đã lọc. */
+const VEHICLE_MODEL_SORT = {
+  model_name: "concat(brand,' ',model_name)",
+  battery_capacity_kwh: 'battery_capacity_kwh',
+  rated_range_km: 'rated_range_km',
+  max_dc_kw: 'max_dc_kw',
+  vehicles_in_use: 'vehicles_in_use',
+  specs_updated_at: 'specs_updated_at',
+};
+
 export async function listVehicleModelCatalog(
   db: Db,
-  q: URLSearchParams,
+  search: URLSearchParams,
   select: string,
   serialize: (r: Row) => Row,
 ): Promise<VehicleModelsResult> {
+  const { rest: q, sort } = takeSort(search, VEHICLE_MODEL_SORT);
   try {
     const { v, page, pageSize } = params(q, [
       'q',
@@ -99,7 +111,7 @@ export async function listVehicleModelCatalog(
     // Mapping and catalog predicates share the same statement snapshot as the total.
     const result = await paged(
       db,
-      `${select} WHERE ${where.join(' AND ')} ORDER BY m.is_active DESC,m.brand,m.model_name,m.id`,
+      `${select} WHERE ${where.join(' AND ')} ORDER BY ${orderBy(sort, 'm.is_active DESC,m.brand,m.model_name,m.id')}`,
       args,
       page,
       pageSize,

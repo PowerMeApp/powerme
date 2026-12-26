@@ -18,7 +18,8 @@ import { FaultActionError } from '../console/fault-actions.js';
 import type { Db } from '../db/db.module.js';
 import { breakdownFields, loadSessionBreakdown } from '../sessions/session-breakdown.js';
 import { meterTelemetry } from '../sessions/session-collections.js';
-import { ITEM_SQL, toItem, type Row } from './admin-sessions.js';
+import { ITEM_SQL, SESSION_SORT, toItem, type Row } from './admin-sessions.js';
+import { orderBy, takeSort } from './list-sort.js';
 import {
   DECISION_EVENTS,
   NOT_ASSIGNABLE_SQL,
@@ -78,7 +79,7 @@ export function matchSessionRoute(rest: string, query: URLSearchParams): Session
     return { kind: 'action', id: Number(m[1]), action: m[2] as SessionAction };
   }
   if (!query.has('queue')) {
-    collectionPage(takeNeedsAction(query).rest, [
+    collectionPage(takeQ(takeNeedsAction(takeSort(query, SESSION_SORT).rest).rest).rest, [
       'status',
       'payment_mode',
       'charge_point_id',
@@ -176,6 +177,18 @@ export function takeNeedsAction(query: URLSearchParams): {
   return { needsAction: true, rest };
 }
 
+/** `q` của danh sách Operator: 1–100 ký tự, không ký tự điều khiển; sai hoặc lặp → 400. */
+export function takeQ(query: URLSearchParams): { q: string | null; rest: URLSearchParams } {
+  const values = query.getAll('q');
+  if (values.length === 0) return { q: null, rest: query };
+  const q = values[0]!.trim();
+  if (values.length > 1 || !q || q.length > 100 || /[\x00-\x1f\x7f]/.test(q))
+    throw new FaultActionError(400, 'invalid_input', 'q');
+  const rest = new URLSearchParams(query);
+  rest.delete('q');
+  return { q, rest };
+}
+
 /**
  * The same rules as the two decision queues (screen 23), per session `s`:
  * - assign: UnattributedSessionService.listPending (stopped, no driver, no decision yet);
@@ -189,8 +202,11 @@ const ASSIGN_SQL = `(s.payment_mode='unattributed' AND s.received_stopped_at IS 
 const RESOLVE_SQL = `(s.status='review')`;
 
 export async function listOperatorSessions(db: Db, principal: Principal, query: URLSearchParams) {
-  const { needsAction, rest } = takeNeedsAction(query);
-  const { page, pageSize, filters } = collectionPage(rest, GENERAL_KEYS);
+  const sorted = takeSort(query, SESSION_SORT);
+  const order = orderBy(sorted.sort, 'started_at DESC,id::bigint DESC');
+  const { needsAction, rest } = takeNeedsAction(sorted.rest);
+  const { q, rest: general } = takeQ(rest);
+  const { page, pageSize, filters } = collectionPage(general, GENERAL_KEYS);
   const params: unknown[] = [
     STOPPED_STATUSES,
     DECISION_EVENTS,
@@ -198,6 +214,14 @@ export async function listOperatorSessions(db: Db, principal: Principal, query: 
     principal.siteId,
   ];
   const where = filterSql(filters, params);
+  if (q !== null) {
+    // Mã phiên / mã giao dịch chính xác, hoặc một phần seri / mã trụ. Không tìm theo tài xế, idTag
+    // (BR-P58, T236).
+    params.push(q);
+    const n = `$${params.length}::text`;
+    where.push(`(s.id::text=${n} OR s.transaction_no::text=${n}
+      OR strpos(lower(concat_ws(' ',cp.serial_number,cp.display_code)),lower(${n}))>0)`);
+  }
   if (needsAction) where.push(`(${ASSIGN_SQL} OR ${RESOLVE_SQL})`);
   params.push(pageSize, (page - 1) * pageSize);
   const { rows } = await db.$client.query(
@@ -211,12 +235,12 @@ export async function listOperatorSessions(db: Db, principal: Principal, query: 
            CASE WHEN ${RESOLVE_SQL} THEN 'resolve' END
          ], NULL) AS needs_action,
          ${NOT_ASSIGNABLE_SQL} AS not_assignable_reason
-       FROM (SELECT * FROM filtered ORDER BY started_at DESC,id::bigint DESC
+       FROM (SELECT *,row_number() OVER(ORDER BY ${order}) AS pos FROM filtered ORDER BY pos
          LIMIT $${params.length - 1} OFFSET $${params.length}) f
        JOIN sessions s ON s.id=f.id::bigint
        LEFT JOIN rfid_cards rc ON rc.id=s.rfid_card_id
      ) p ON true
-     ORDER BY p.started_at DESC,p.id::bigint DESC`,
+     ORDER BY p.pos`,
     params,
   );
   return {

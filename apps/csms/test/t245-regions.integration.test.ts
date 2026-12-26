@@ -190,6 +190,21 @@ describeDb('T245: khu vực và phạm vi Operator qua HTTP', () => {
     });
     // Đang chọn trạm A: phiên của trạm B ngoài phạm vi.
     expect(await operator(path, siteA)).toMatchObject({ status: 404 });
+    // home-summary theo trạm đang chọn: trạm B được, trạm không được gán thì không.
+    const home = await operator('/home-summary', siteB);
+    expect(home.status).toBe(200);
+    expect(home.body.periods.map((p: { key: string }) => p.key)).toEqual([
+      'today',
+      'week',
+      'month',
+      'last_month',
+    ]);
+    expect(home.body.days).toHaveLength(30);
+    expect(await operator('/home-summary?from=2026-01-01', siteB)).toMatchObject({
+      status: 400,
+      body: { error: 'invalid_input' },
+    });
+    expect(await call('GET', '/home-summary')).toMatchObject({ status: 200 });
     expect(await change(regionB, 'unassign')).toMatchObject({ status: 200 });
   });
 
@@ -207,6 +222,10 @@ describeDb('T245: khu vực và phạm vi Operator qua HTTP', () => {
       body: { error: 'no_region_assigned' },
     });
     expect(await operator('/sessions/' + sessionB + '/energy-series')).toMatchObject({
+      status: 403,
+      body: { error: 'no_region_assigned' },
+    });
+    expect(await operator('/home-summary')).toMatchObject({
       status: 403,
       body: { error: 'no_region_assigned' },
     });

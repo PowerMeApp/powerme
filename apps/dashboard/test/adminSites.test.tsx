@@ -808,7 +808,8 @@ describe('Trạm & trụ', () => {
           ],
           total: 1,
           page: 1,
-          page_size: 100,
+          page_size: 10,
+          online: 1,
         },
       },
     });
@@ -830,7 +831,7 @@ describe('Trạm & trụ', () => {
       '/admin/charge-points/31',
     );
     expect(seen.find((r) => r.path === '/api/admin/v1/network/charge-points')!.search).toBe(
-      '?site_id=7&page=1&page_size=100',
+      '?site_id=7&page=1&page_size=10',
     );
     expect(screen.getByRole('button', { name: 'Thêm trụ' })).toBeInTheDocument();
   });

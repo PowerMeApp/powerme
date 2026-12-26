@@ -3,6 +3,7 @@ import type { Db } from '../db/db.module.js';
 import { chargeTransaction } from '../sessions/charge-sql.js';
 import { reservationDetail } from '../sessions/reservation-detail.js';
 import { escapeLike, maskName } from '../users/pii-mask.js';
+import { orderBy, takeSort } from './list-sort.js';
 import { AuthError } from '../users/auth.js';
 import { requireSite, type Principal } from '../users/roles-guard.js';
 
@@ -47,7 +48,14 @@ export async function managementReservation(db: Db, p: Principal, number: string
   const row = await scopedReservation(db, p, number);
   return { ...row, ...(await reservationDetail(db, row.id, true)) };
 }
-export async function listReservations(db: Db, p: Principal, q: URLSearchParams) {
+/** `?sort=` (list-sort.ts); không có tên tài xế (T236). */
+const RESERVATION_SORT = {
+  created_at: 'r.created_at',
+  expires_at: 'r.expires_at',
+  status: 'r.status',
+};
+export async function listReservations(db: Db, p: Principal, search: URLSearchParams) {
+  const { rest: q, sort } = takeSort(search, RESERVATION_SORT);
   const keys = [...q.keys()];
   const [operator, site] = scope(p);
   // Check a foreign scope before other filter validation, just like a foreign detail path.
@@ -119,7 +127,7 @@ export async function listReservations(db: Db, p: Principal, q: URLSearchParams)
     driverQ === null ? null : '%' + escapeLike(driverQ) + '%',
   ];
   const result = await db.$client.query(
-    `SELECT ${fields} ${joins} ${where} ORDER BY r.id DESC LIMIT $9 OFFSET $10`,
+    `SELECT ${fields} ${joins} ${where} ORDER BY ${orderBy(sort, 'r.id DESC')} LIMIT $9 OFFSET $10`,
     [...args, Number(size), (Number(page) - 1) * Number(size)],
   );
   const total = (await db.$client.query(`SELECT count(*) ${joins} ${where}`, args)).rows[0].count;

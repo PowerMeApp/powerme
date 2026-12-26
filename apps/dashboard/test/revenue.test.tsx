@@ -5,7 +5,6 @@ import { afterEach, vi } from 'vitest';
 import {
   defaultPeriod,
   EMPTY_BUCKET,
-  fillDays,
   formatGenerated,
   formatKwh,
   formatVnd,
@@ -68,21 +67,6 @@ const ok = (body: unknown) => ({ status: 200, body });
 const PERIOD = '?from=2026-11-01&to=2026-11-05';
 
 describe('revenueModel', () => {
-  it('fillDays adds a zero row for every day without sessions, in order, keeping real rows', () => {
-    const d2 = row({ key: '2026-11-02', day: '2026-11-02', csms_billed_session_count: 4 });
-    const d4 = row({ key: '2026-11-04', day: '2026-11-04', csms_billed_session_count: 1 });
-    const out = fillDays([d4, d2], '2026-11-01', '2026-11-05');
-    expect(out.map((r) => r.day)).toEqual([
-      '2026-11-01',
-      '2026-11-02',
-      '2026-11-03',
-      '2026-11-04',
-      '2026-11-05',
-    ]);
-    expect(out[1]).toBe(d2);
-    expect(out[0]).toMatchObject({ csms_billed_session_count: 0, csms_billed_revenue_vnd: 0 });
-  });
-
   it('periods follow Vietnam time and the 366-day limit', () => {
     // 30/11 23:30 UTC is already 01/12 in Vietnam: a new month.
     expect(defaultPeriod(Date.parse('2026-11-30T17:30:00Z'))).toEqual({
@@ -118,7 +102,7 @@ describe('Doanh thu (màn 25, Operator)', () => {
     await waitFor(() =>
       expect(seen.find((r) => r.path === '/api/operator/v1/revenue')).toMatchObject({
         path: '/api/operator/v1/revenue',
-        search: `?from=${from}&to=${to}&group_by=charge_point`,
+        search: `?from=${from}&to=${to}&group_by=charge_point&page=1&page_size=20`,
       }),
     );
     const revenue = within(await screen.findByRole('region', { name: 'Doanh thu' }));
@@ -157,19 +141,17 @@ describe('Doanh thu (màn 25, Operator)', () => {
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
   });
 
-  it('by day: every day of the period is listed, empty ones as 0', async () => {
+  it('by day: the empty days sent by the CSMS are listed, muted', async () => {
     const days = [
+      row({ key: '2026-11-01', day: '2026-11-01' }),
       row({ key: '2026-11-02', day: '2026-11-02', csms_billed_session_count: 4 }),
-      row({ key: '2026-11-04', day: '2026-11-04', csms_billed_session_count: 1 }),
     ];
     fakeCsms({ [OP]: ok(report({ group_by: 'day', rows: days })) });
     renderApp(`/operator/revenue${PERIOD}&group_by=day`, session(STAFF));
-    await screen.findByRole('row', { name: '02/11/2026' });
-    for (const d of ['01', '03', '05'])
-      expect(screen.getByRole('row', { name: `${d}/11/2026` })).toHaveClass('muted');
-    expect(
-      within(screen.getByRole('row', { name: '04/11/2026' })).getByText('1'),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('row', { name: '01/11/2026' })).toHaveClass('muted');
+    const second = screen.getByRole('row', { name: '02/11/2026' });
+    expect(second).not.toHaveClass('muted');
+    expect(within(second).getByText('4')).toBeInTheDocument();
   });
 
   it('by station: each station links to its own page (no drill-down on this page)', async () => {
@@ -186,7 +168,7 @@ describe('Doanh thu (màn 25, Operator)', () => {
     expect(screen.queryByText(/Đang xem:/)).toBeNull();
   });
 
-  it('pages the table 20 rows at a time; the period total stays on every page', async () => {
+  it('the CSMS searches, sorts and pages; the period total stays on every page', async () => {
     const many = Array.from({ length: 45 }, (_, i) =>
       row({
         key: String(100 + i),
@@ -195,76 +177,69 @@ describe('Doanh thu (màn 25, Operator)', () => {
         csms_billed_session_count: 1,
       }),
     );
-    const { user } = (() => {
-      fakeCsms({ [OP]: ok(report({ rows: many })) });
-      return renderApp(`/operator/revenue${PERIOD}`, session(STAFF));
-    })();
+    const seen = fakeCsms({
+      [OP]: (query) => {
+        const n = Number(query.get('page'));
+        const found = many.filter((r) =>
+          r.serial_number!.toLowerCase().includes(query.get('q') ?? ''),
+        );
+        return ok(
+          report({
+            rows: found.slice((n - 1) * 20, n * 20),
+            total: found.length,
+            all_total: many.length,
+            page: n,
+            page_size: 20,
+          }),
+        );
+      },
+    });
+    const last = () =>
+      new URLSearchParams(seen.filter((r) => r.path === '/api/operator/v1/revenue').at(-1)!.search);
+    const { user } = renderApp(`/operator/revenue${PERIOD}`, session(STAFF));
     await screen.findByRole('row', { name: 'RH-01' });
     expect(screen.getByText('Hiển thị 1–20 / 45')).toBeInTheDocument();
-    expect(screen.queryByRole('row', { name: 'RH-21' })).toBeNull();
     const total = () => within(screen.getByRole('row', { name: 'Tổng' })).getByText('1.250.000 ₫');
     expect(total()).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Sau ›' }));
-    expect(screen.getByText('Hiển thị 21–40 / 45')).toBeInTheDocument();
+    expect(await screen.findByText('Hiển thị 21–40 / 45')).toBeInTheDocument();
     expect(screen.getByRole('row', { name: 'RH-21' })).toBeInTheDocument();
-    expect(screen.queryByRole('row', { name: 'RH-01' })).toBeNull();
     expect(total()).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Sau ›' }));
-    expect(screen.getByText('Hiển thị 41–45 / 45')).toBeInTheDocument();
-    // Search covers every row of the period, not just the page shown (FE-07).
+    // A search or another order goes back to page 1.
     const box = () => screen.getByRole('searchbox', { name: 'Tìm trụ sạc' });
     await user.type(box(), 'rh-2');
-    expect(screen.getByText(/Hiển thị 1–10 \/ 10/)).toHaveTextContent('(lọc từ 45)');
-    expect(screen.getByRole('row', { name: 'RH-29' })).toBeInTheDocument();
-    expect(screen.queryByRole('row', { name: 'RH-01' })).toBeNull();
+    expect(await screen.findByText(/Hiển thị 1–10 \/ 10/)).toHaveTextContent('(lọc từ 45)');
+    expect(last().get('q')).toBe('rh-2');
+    expect(last().get('page')).toBe('1');
     expect(total()).toBeInTheDocument(); // still the period total
+    await user.click(screen.getByRole('button', { name: /^Doanh thu/ }));
+    await waitFor(() => expect(last().get('sort')).toBe('csms_billed_revenue_vnd'));
     await user.clear(box());
     await user.type(box(), 'không có');
-    expect(screen.getByText('Không có dòng nào khớp ô tìm kiếm.')).toBeInTheDocument();
-    await user.clear(box());
-    // Changing the period (or the grouping) goes back to page 1.
+    expect(await screen.findByText('Không có dòng nào khớp ô tìm kiếm.')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Từ ngày'), { target: { value: '2026-11-02' } });
-    await waitFor(() => expect(screen.getByText('Hiển thị 1–20 / 45')).toBeInTheDocument());
+    await waitFor(() => expect(last().get('from')).toBe('2026-11-02'));
+    expect(last().get('page')).toBe('1');
   });
 
-  it('station search ignores case and accents and stays in the URL; by charge point, two boxes', async () => {
-    const sites = [
-      row({ key: '5', site_id: '5', site_name: 'Trạm Q1' }),
-      row({ key: '6', site_id: '6', site_name: 'Trạm Thủ Đức' }),
-    ];
-    fakeCsms({ ['GET /api/admin/v1/revenue']: ok(report({ group_by: 'site', rows: sites })) });
-    renderApp(`/admin/revenue${PERIOD}&group_by=site&site_search=tram%20q1`, session(ADMIN));
-    expect(await screen.findByRole('row', { name: 'Trạm Q1' })).toBeInTheDocument();
-    expect(screen.queryByRole('row', { name: 'Trạm Thủ Đức' })).toBeNull();
-    expect(screen.getByRole('searchbox', { name: 'Tìm trạm sạc' })).toHaveValue('tram q1');
+  it('the search in the URL is sent to the CSMS: by station one box (q), by charge point two', async () => {
+    const seen = fakeCsms({ [AD]: ok(report()) });
+    const last = () =>
+      // The transaction list below asks for the names of its filters without a page.
+      new URLSearchParams(
+        seen.filter((r) => r.path.endsWith('/revenue') && /page=/.test(r.search)).at(-1)!.search,
+      );
+    const { user } = renderApp(
+      `/admin/revenue${PERIOD}&group_by=site&site_search=tram%20q1`,
+      session(ADMIN),
+    );
+    expect(await screen.findByRole('searchbox', { name: 'Tìm trạm sạc' })).toHaveValue('tram q1');
     expect(screen.queryByRole('searchbox', { name: 'Tìm trụ sạc' })).toBeNull();
-  });
-
-  it('by charge point: a charge point box and a station box, both must match (station by id too)', async () => {
-    const cps = [
-      row({
-        key: '11',
-        charge_point_id: '11',
-        serial_number: 'RH-1',
-        site_id: '5',
-        site_name: 'Trạm Q1',
-      }),
-      row({
-        key: '12',
-        charge_point_id: '12',
-        serial_number: 'RH-2',
-        site_id: '6',
-        site_name: 'Trạm Thủ Đức',
-      }),
-    ];
-    fakeCsms({ ['GET /api/admin/v1/revenue']: ok(report({ rows: cps })) });
-    const { user } = renderApp(`/admin/revenue${PERIOD}&group_by=charge_point`, session(ADMIN));
-    await screen.findByRole('row', { name: 'RH-1' });
-    await user.type(screen.getByRole('searchbox', { name: 'Tìm trạm sạc' }), '6');
-    expect(screen.getByRole('row', { name: 'RH-2' })).toBeInTheDocument();
-    expect(screen.queryByRole('row', { name: 'RH-1' })).toBeNull();
+    await waitFor(() => expect(last().get('q')).toBe('tram q1'));
+    await user.selectOptions(screen.getByLabelText('Nhóm theo'), 'charge_point');
     await user.type(screen.getByRole('searchbox', { name: 'Tìm trụ sạc' }), 'rh-1');
-    expect(screen.getByText('Không có dòng nào khớp ô tìm kiếm.')).toBeInTheDocument();
+    await waitFor(() => expect(last().get('q')).toBe('rh-1'));
+    expect(last().get('site_q')).toBe('tram q1');
   });
 
   it('an invalid period is caught before asking; the server’s invalid_period is shown too', async () => {
@@ -333,15 +308,12 @@ describe('Doanh thu & giao dịch (màn 35, Admin)', () => {
     expect(r.queryByRole('button')).toBeNull();
     expect(seen[0]).toMatchObject({
       path: '/api/admin/v1/revenue',
-      search: `${PERIOD}&group_by=operator`,
+      search: `${PERIOD}&group_by=operator&page=1&page_size=20`,
     });
     expect(screen.getByRole('link', { name: 'Doanh thu & giao dịch' })).toHaveAttribute(
       'href',
       '/admin/revenue',
     );
-    expect(screen.getByRole('button', { name: 'Doanh thu' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(screen.getByRole('button', { name: 'Doanh thu', pressed: true })).toBeInTheDocument();
   });
 });

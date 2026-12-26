@@ -19,20 +19,20 @@ import { errorMessage, useAdminNetworkQuery, useGetAdminSiteQuery } from '../../
 import { modelsSummary } from '../../features/sites/format';
 import { SiteAccountInfo } from '../../features/sites/OperatorAccount';
 import { AddChargePointsDialog, ProvisionResultDialog } from '../../features/sites/SiteDialogs';
+import { usePage } from '../../features/payments/PaymentTabs';
 import { StationView } from '../../features/sites/StationView';
 import { Notice } from '../../ui/Notice';
 import { NETWORK_POLL_MS } from './NetworkMonitorPage';
 
-/** Contract maximum page size: a station has far fewer charge points. */
-const STATION_PAGE_SIZE = 100;
 const CRUMBS = [{ label: 'Trạm & trụ' }, { label: 'Trạm sạc', to: '/admin/sites' }];
 
 export function AdminSitePage() {
   const { id = '' } = useParams();
   const sites = useGetAdminSiteQuery(id, { skip: !/^[1-9][0-9]{0,15}$/.test(id) });
   const site = sites.data?.site_id === id ? sites.data : undefined;
+  const [page, setPage] = usePage({ id });
   const network = useAdminNetworkQuery(
-    { page: 1, site_id: id, pageSize: STATION_PAGE_SIZE },
+    { page, site_id: id },
     { skip: !site, pollingInterval: NETWORK_POLL_MS, skipPollingIfUnfocused: true },
   );
   const [adding, setAdding] = useState(false);
@@ -62,7 +62,8 @@ export function AdminSitePage() {
         siteId={id}
         site={site}
         operatorId={site.operator_id}
-        chargePoints={network.data?.items ?? []}
+        chargePoints={network.data}
+        onPage={setPage}
         crumbs={CRUMBS}
         chargePointHref={(cpId) => `/admin/charge-points/${cpId}`}
         // T226: màn Giá của Admin chưa có route; thêm pricingHref khi có.

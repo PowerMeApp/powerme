@@ -2,14 +2,14 @@
  * T233 (A3) — màn "Giao dịch thanh toán" của Admin (RolesGuard `admin`), dưới /api/admin/v1, chỉ đọc
  * (`billing/payments.query.ts`):
  *   GET /billing/top-ups[?status&from&to&used_points&invoice_status&q&page&page_size]
- *   GET /billing/refunds/all[?status&kind&from&to&page&page_size]   (mọi trạng thái; hàng chờ CSKH
+ *   GET /billing/refunds/all[?status&kind&q&from&to&page&page_size]   (mọi trạng thái; hàng chờ CSKH
  *       `GET /billing/refunds` giữ nguyên cho Billing Exceptions)
  *   GET /billing/ledger[?driver_id&transaction_type&adjustment_reason&from&to&page&page_size]
  *   GET /billing/top-ups/{id}   chi tiết: lịch sử trạng thái, cổng thanh toán, hoá đơn, refund, bút toán
  *   GET /billing/refunds/{id}   chi tiết refund: top-up gốc, đợt đóng tài khoản, lịch sử, hoá đơn điều
  *       chỉnh, bút toán, hành động được phép (T233b)
  * Danh sách `{items,total,page,page_size}`, mới nhất trước; `page` 1–10000, `page_size` 1–100 (mặc
- * định 50). `from` / `to` = ngày giờ Việt Nam `YYYY-MM-DD`, mỗi đầu tuỳ chọn, from ≤ to, tối đa 366
+ * định 50). Top-up và refund nhận `sort` / `order` (list-sort.ts). `from` / `to` = ngày giờ Việt Nam `YYYY-MM-DD`, mỗi đầu tuỳ chọn, from ≤ to, tối đa 366
  * ngày khi có cả hai. Tham số lạ, lặp, sai giá trị → 400 `invalid_input`; from > to → 400
  * `invalid_period`. Top-up / refund không có → 404.
  */
@@ -17,7 +17,9 @@ import {
   listAllRefunds,
   listLedger,
   listTopUps,
+  REFUND_SORT,
   refundDetail,
+  TOP_UP_SORT,
   topUpDetail,
   type InvoiceFilter,
 } from '../billing/payments.query.js';
@@ -25,6 +27,7 @@ import { parseDayRange, TRANSACTION_TYPES } from '../billing/ledger-filter.js';
 import { isDatabaseId } from '../db/database-id.js';
 import type { Db } from '../db/db.module.js';
 import { AuthError } from '../users/auth.js';
+import { takeSort } from './list-sort.js';
 import { DEFAULT_PAGE_SIZE, intParam, MAX_PAGE, MAX_PAGE_SIZE } from './operator-faults.js';
 
 const TOP_UP_STATUSES = ['pending', 'credited', 'failed', 'expired', 'refunded'];
@@ -90,8 +93,8 @@ export async function runPaymentsRoute(
 ): Promise<{ status: number; body: unknown }> {
   switch (route.kind) {
     case 'top_ups': {
-      const q = route.query;
-      const base = common(q, ['status', 'used_points', 'invoice_status', 'q']);
+      const { rest: q, sort } = takeSort(route.query, TOP_UP_SORT);
+      const base = { ...common(q, ['status', 'used_points', 'invoice_status', 'q']), sort };
       const used = oneOf(q, 'used_points', ['true', 'false']);
       const text = q.get('q')?.trim();
       if (text !== undefined && ([...text].length < 1 || [...text].length > Q_MAX)) invalid();
@@ -109,14 +112,17 @@ export async function runPaymentsRoute(
       };
     }
     case 'refunds': {
-      const q = route.query;
-      const base = common(q, ['status', 'kind']);
+      const { rest: q, sort } = takeSort(route.query, REFUND_SORT);
+      const base = { ...common(q, ['status', 'kind', 'q']), sort };
+      const text = q.get('q')?.trim();
+      if (text !== undefined && ([...text].length < 1 || [...text].length > Q_MAX)) invalid();
       return {
         status: 200,
         body: await listAllRefunds(db, {
           ...base,
           ...(q.has('status') && { status: oneOf(q, 'status', REFUND_STATUSES)! }),
           ...(q.has('kind') && { kind: oneOf(q, 'kind', REFUND_KINDS)! }),
+          ...(text !== undefined && { q: text }),
         }),
       };
     }

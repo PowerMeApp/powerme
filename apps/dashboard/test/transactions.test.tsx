@@ -157,7 +157,20 @@ describe('Danh sách giao dịch (màn 35, Admin)', () => {
   });
 
   it('filters go to the API and back to page 1; paging asks the next page', async () => {
-    const seen = fakeCsms({ [REV]: ok(revenue), [TX]: ok(txPage({ total: 120 })) });
+    const seen = fakeCsms({
+      [REV]: ok(revenue),
+      [TX]: ok(txPage({ total: 120 })),
+      'GET /api/admin/v1/operators': ok({
+        items: [{ id: '3', tax_code: '0300000003', legal_name: 'Đơn vị Ba', status: 'active' }],
+        total: 1,
+        page: 1,
+        page_size: 20,
+      }),
+      'GET /api/admin/v1/sites': ok({
+        items: [{ site_id: '5', site_code: 'S-5', site_name: 'Trạm Năm', address: null }],
+        total: 1,
+      }),
+    });
     const { user } = renderApp(`/admin/revenue${PERIOD}`, session(ADMIN));
     await screen.findByRole('row', { name: 'Phiên #101' });
     expect(screen.getByText(/Trang 1 \/ 12/)).toBeInTheDocument();
@@ -170,14 +183,18 @@ describe('Danh sách giao dịch (màn 35, Admin)', () => {
     await waitFor(() =>
       expect(txCalls(seen)).toContain(`${PERIOD}&kind=unattributed&page=1&page_size=10`),
     );
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Đơn vị vận hành' }), '3');
+    // Searched on the server: every Operator, not only those with revenue in the period.
+    await user.click(screen.getByRole('combobox', { name: 'Đơn vị vận hành' }));
+    await user.click(await screen.findByRole('option', { name: /Đơn vị Ba/ }));
     await waitFor(() =>
       expect(txCalls(seen)).toContain(
         `${PERIOD}&operator_id=3&kind=unattributed&page=1&page_size=10`,
       ),
     );
     // Station filter beside the Operator filter (the chosen Operator's stations).
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Trạm sạc' }), '5');
+    await user.click(screen.getByRole('combobox', { name: 'Trạm sạc' }));
+    await user.click(await screen.findByRole('option', { name: /Trạm Năm/ }));
+    expect(seen.find((r) => r.path === '/api/admin/v1/sites')!.search).toContain('operator_id=3');
     await waitFor(() =>
       expect(txCalls(seen)).toContain(
         `${PERIOD}&operator_id=3&site_id=5&kind=unattributed&page=1&page_size=10`,

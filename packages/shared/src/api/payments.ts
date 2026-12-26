@@ -54,6 +54,9 @@ export interface PaymentPageQuery {
   to?: string;
   page?: number;
   page_size?: number;
+  /** Top-ups and refunds: a column the API allows. */
+  sort?: string;
+  order?: 'asc' | 'desc';
 }
 
 export type InvoiceStatusFilter = 'requested' | 'issued' | 'failed' | 'needs_review' | 'none';
@@ -75,6 +78,8 @@ export interface PaymentTopUp extends CustomerTopUp {
 export interface PaymentRefundsQuery extends PaymentPageQuery {
   status?: 'requested' | 'done' | 'failed';
   kind?: RefundKind;
+  /** Refund / top-up number, gateway numbers, or the driver. */
+  q?: string;
 }
 
 /** GET /billing/refunds/all item: any status. */

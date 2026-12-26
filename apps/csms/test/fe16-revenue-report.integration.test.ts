@@ -10,6 +10,7 @@ import {
   type RevenueGroupBy,
   type RevenueParams,
 } from '../src/operator-api/revenue-report.js';
+import { homeSummary } from '../src/operator-api/home-summary.js';
 import { resetAndMigrate } from './helpers/apply-migrations.js';
 import {
   buildRevenueFixture,
@@ -49,6 +50,42 @@ describeDb('T108a revenue report (BR-P46, K2, K3, K6, K11)', () => {
   });
   afterAll(async () => {
     await db?.$client.end();
+  });
+
+  it('home-summary: các thẻ và 30 ngày khớp báo cáo doanh thu của cùng khoảng ngày', async () => {
+    // 01/12/2026 12:00 giờ VN: hôm nay = 01/12, tháng trước = cả tháng 11.
+    const now = Date.parse('2026-12-01T05:00:00Z');
+    for (const operatorId of [null, ids['opA']!]) {
+      const s = await homeSummary(db, { operatorId, siteId: null }, now);
+      const totals = async (from: string, to: string) =>
+        (await report({ from, to, operatorId, groupBy: 'day' })).totals;
+      const byKey = Object.fromEntries(s.periods.map((p) => [p.key, p]));
+      expect(s.today).toBe('2026-12-01');
+      const pick = ({ key, from, to, previous, change_pct, ...bucket }: any) => bucket;
+      expect(pick(byKey['last_month'])).toEqual(await totals('2026-11-01', '2026-11-30'));
+      expect(byKey['last_month']).toMatchObject({ previous: null, change_pct: null });
+      expect(pick(byKey['today'])).toEqual(await totals('2026-12-01', '2026-12-01'));
+      expect(pick(byKey['week'])).toEqual(await totals('2026-11-25', '2026-12-01'));
+      const prevWeek = await totals('2026-11-18', '2026-11-24');
+      expect(byKey['week']!.previous).toEqual({
+        from: '2026-11-18',
+        to: '2026-11-24',
+        csms_billed_revenue_vnd: prevWeek.csms_billed_revenue_vnd,
+      });
+      // Hôm nay có doanh thu, hôm qua (30/11) cũng có → phần trăm; tháng 11 ngày 01 không có → null.
+      const yesterday = (await totals('2026-11-30', '2026-11-30')).csms_billed_revenue_vnd;
+      expect(byKey['today']!.change_pct).toBe(
+        yesterday === 0
+          ? null
+          : Math.round(((byKey['today']!.csms_billed_revenue_vnd - yesterday) / yesterday) * 100),
+      );
+      expect(byKey['month']!.previous).toMatchObject({ from: '2026-11-01', to: '2026-11-01' });
+      // 30 ngày liền, ngày trống là 0, tổng bằng báo cáo của cả khoảng.
+      expect(s.days).toHaveLength(30);
+      expect([s.days[0]!.day, s.days.at(-1)!.day]).toEqual(['2026-11-02', '2026-12-01']);
+      const sum = await totals('2026-11-02', '2026-12-01');
+      for (const k of BUCKET_KEYS) expect(s.days.reduce((n, d) => n + d[k], 0)).toBe(sum[k]);
+    }
   });
 
   it('TC-F16-01 counts only csms_billed reconciled sessions with a session_debit, once each (§4 scenario)', async () => {
