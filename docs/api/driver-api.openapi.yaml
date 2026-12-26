@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Driver API
-  version: 0.36.0
+  version: 0.37.0
   summary: Hợp đồng REST cho app tài xế (T77, phiếu v1.3 §3.2g)
   description: |
     Hợp đồng giữa CSMS (WP2) và app tài xế Flutter (WP3) cho trạng thái súng sạc, thời gian còn lại,
@@ -19,7 +19,7 @@ info:
       đường `sessions/*` trả cả phiên đó nếu `driver_id` khớp; `charges/*` chỉ có với phiên bắt đầu
       từ app.
   x-owner: Trí (WP2) — hợp đồng; Sơn (WP3) — route và client Dart
-  x-status: MB03 — brief 07/11 smart station search, address search and canonical road routes implemented locally; BE-21 email/password register, login and refresh implemented; BE-30 login by email or phone number (E.164); BE-22 charges, sessions (progress/stop/statement) and credit implemented; T146 owned-session list and origin/payment/capabilities implemented; Flutter discovery/history locally integrated and fixture-verified, pending deployment/device proof; T148 deferred; BE-34 vehicle models and add/set-default/remove vehicles (soft delete) implemented; T32 Phần 5 billing/top-ups implemented, usable by the app since T32 Phần 8 (IPN and return page since T32 Phần 6, documented as paths at the CSMS root since 0.28.0); T149 loyalty summary and points history implemented; time-left phase 1 implemented locally, uncalibrated; station arrival-wait batch integration implemented locally with explicit canonical-cost batch fallback; T32 Phần 14 driver e-invoice PDF view (invoice field, invoice-link, e-invoices/file) implemented; T221 statement tariff-window breakdown (segments, gross/rounding/credit_capped, adjustments, meter_values) implemented; T253 phần C idle fee (statement idle_fee / total_vnd, ledger type idle_fee, closure blocker connector_not_released) implemented locally
+  x-status: MB03 — brief 07/11 smart station search, address search and canonical road routes implemented locally; BE-21 email/password register, login and refresh implemented; BE-30 login by email or phone number (E.164); BE-22 charges, sessions (progress/stop/statement) and credit implemented; T146 owned-session list and origin/payment/capabilities implemented; Flutter discovery/history locally integrated and fixture-verified, pending deployment/device proof; T148 deferred; BE-34 vehicle models and add/set-default/remove vehicles (soft delete) implemented; T32 Phần 5 billing/top-ups implemented, usable by the app since T32 Phần 8 (IPN and return page since T32 Phần 6, documented as paths at the CSMS root since 0.28.0); T149 loyalty summary and points history implemented; time-left phase 1 implemented locally, uncalibrated; station arrival-wait batch integration implemented locally with explicit canonical-cost batch fallback; T32 Phần 14 driver e-invoice PDF view (invoice field, invoice-link, e-invoices/file) implemented; T221 statement tariff-window breakdown (segments, gross/rounding/credit_capped, adjustments, meter_values) implemented; T253 phần C idle fee (statement idle_fee / total_vnd, ledger type idle_fee, closure blocker connector_not_released) implemented locally; T253 phần D progress idle / notices (0.37.0, polling only) implemented locally
 servers:
   - url: http://localhost:3000/api/driver/v1
     description: CSMS cục bộ (cùng tiến trình với console /api/admin)
@@ -3918,6 +3918,17 @@ components:
         ev_fit:
           description: QA-18 — xe này ở súng này; null khi ev_info null
           oneOf: [{ $ref: '#/components/schemas/EvFit' }, { type: 'null' }]
+        idle:
+          description: >-
+            T253 phần D (0.37.0, T250) — trạng thái chiếm chỗ, tính lại mỗi lần gọi (chỉ đọc). null = phiên
+            không có phiên bản giá (không thu phí chiếm chỗ).
+          oneOf: [{ $ref: '#/components/schemas/IdleProgress' }, { type: 'null' }]
+        notices:
+          description: >-
+            T253 phần D (0.37.0, T254, BR-P68) — mốc thông báo đã tới, theo thời gian; luôn có (có thể rỗng,
+            kể cả khi idle null). App chống báo trùng theo key.
+          type: array
+          items: { $ref: '#/components/schemas/IdleNotice' }
         charge_point:
           type: object
           required: [lifecycle, is_online]
@@ -3926,6 +3937,51 @@ components:
             is_online: { type: boolean }
             online_changed_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
             last_message_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
+
+    IdleProgress:
+      type: object
+      description: >-
+        T253 phần D (0.37.0). Xe báo SuspendedEV liên tục 30 phút thì coi như sạc xong (D = lúc ngừng + 30
+        phút); số phút gồm phút miễn phí, làm tròn xuống, không vượt mốc trần. Đếm ngược theo server_time.
+      required: [state, server_time, provisional, suspended_at, counts_from, fee_starts_at, minutes, amount_vnd, rate_vnd_per_minute, next_rate_at, next_rate_vnd_per_minute, cap_vnd, cap_at, ended_at, end_reason]
+      properties:
+        state:
+          type: string
+          enum: [none, waiting, grace, accruing, closed, final]
+          description: none = đang sạc / chưa có gì để đếm; waiting = SuspendedEV chưa đủ 30 phút; grace = đã qua D, còn miễn phí; accruing = đang tính phí; closed = đã dừng đếm, chưa ghi sổ; final = đã chốt (đọc từ snapshot)
+        server_time: { $ref: '#/components/schemas/Timestamp' }
+        provisional: { type: boolean, description: 'true khi phiên chưa dừng: xe sạc lại thì số này bị huỷ' }
+        suspended_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }], description: Đầu đoạn SuspendedEV hiện tại }
+        counts_from: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }], description: D; ở waiting là D dự kiến }
+        fee_starts_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }], description: Lúc hết miễn phí; null = không bao giờ thu }
+        minutes: { type: integer, minimum: 0 }
+        amount_vnd: { type: integer, minimum: 0 }
+        rate_vnd_per_minute: { type: integer, minimum: 0, description: Giá phút đang chạy; 0 khi còn miễn phí hoặc đã chạm trần }
+        next_rate_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
+        next_rate_vnd_per_minute: { oneOf: [{ type: integer, minimum: 0 }, { type: 'null' }] }
+        cap_vnd: { type: integer, minimum: 0 }
+        cap_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
+        ended_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
+        end_reason:
+          oneOf: [{ type: string }, { type: 'null' }]
+          description: Như idle_fee.end_reason của bảng kê (released, fault, disconnected, next_session, cap, timeout, not_charged, offline_stop, before_rollout, account_closed)
+
+    IdleNotice:
+      type: object
+      description: >-
+        T253 phần D (0.37.0). key = kind + '@' + at (ISO), cùng khoá khi gọi lại. Chỉ mốc có at ≤ server_time
+        và không muộn hơn lúc dừng đếm.
+      required: [key, kind, at]
+      properties:
+        key: { type: string, example: 'charging_ended@2026-12-10T02:30:00.000Z' }
+        kind:
+          type: string
+          enum: [target_soc_reached, vehicle_paused, charging_ended, idle_grace_ending, idle_fee_started]
+        at: { $ref: '#/components/schemas/Timestamp' }
+        rate_vnd_per_minute: { type: integer, minimum: 0, description: Chỉ idle_fee_started }
+        idle_fee_applies:
+          type: boolean
+          description: Chỉ vehicle_paused và charging_ended. false = phiên này không thu phí chiếm chỗ (không snapshot, trần 0, trụ AC không thu, lỗi trụ, mất kết nối…); app không được báo sẽ tính phí
 
     ChargingStatement:
       type: object

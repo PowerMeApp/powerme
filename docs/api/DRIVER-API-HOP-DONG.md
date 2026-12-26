@@ -44,6 +44,9 @@ và thông tin phiên; trường cũ giữ nguyên — xem §12a.
 ADR-0029): bảng kê thêm `idle_fee`, `total_vnd`; sổ ví có loại dòng `idle_fee`; đóng tài khoản có lý do
 chặn `connector_not_released` — xem §6 (cuối), §12 và §12b. **App bản cũ ném lỗi khi gặp loại dòng lạ
 trong sổ ví, phải cài bản mới trước khi deploy.**
+**T253 phần D (26/12/2026, OpenAPI 0.37.0, WP5 — Khang):** `GET /sessions/{id}/progress` thêm `idle`
+(trạng thái chiếm chỗ, đếm ngược) và `notices` (mốc thông báo); xe ngừng nhận điện liên tục 30 phút thì
+coi như sạc xong — xem §12c. Trường cũ giữ nguyên, app bản cũ bỏ qua hai trường mới.
 
 **T148 sync main (25/11/2026, chuẩn bị PR; chưa staging):** quyết toán RFID online có chủ và
 `csms_billed` dùng chung ledger/loyalty sau đối soát; không cần intent/xe mặc định.
@@ -533,6 +536,84 @@ Ví thiếu vẫn trừ đủ: số dư có thể âm (`status: in_shortfall`), 
 Phí được chốt bằng vòng quét nền (khoảng 10 giây) sau khi quyết toán và sau khi súng trống, nên bảng
 kê có thể còn `pending` vài giây sau lúc rút súng. App hiển thị dòng `idle_fee` là "Phí chiếm chỗ"; loại
 dòng chưa biết về sau hiển thị "Giao dịch khác" thay vì báo lỗi.
+
+### 12c. T253 phần D — chiếm chỗ và mốc thông báo trong `progress` (OpenAPI 0.37.0)
+
+Phần C đếm phí chiếm chỗ từ lúc dừng sạc (hoặc từ lúc xe báo đầy pin ≥ 99 %). Phần D thêm quy tắc: xe
+báo `SuspendedEV` (tự ngừng nhận điện, ví dụ đã tới giới hạn 80 % đặt trên xe) **liên tục 30 phút** thì
+coi như sạc xong; mốc bắt đầu đếm (D) = lúc ngừng + 30 phút, rồi mới tới phút miễn phí của biểu phí
+(ADR-0029 phần D). Xe sạc lại trong 30 phút thì không có gì xảy ra.
+
+`progress` thêm hai trường, **chỉ đọc**, tính lại mỗi lần gọi từ dữ liệu OCPP đã lưu (không có push,
+SSE hay FCM trong bản này; app hỏi `progress` 5 giây một lần như hiện nay).
+
+**`idle`** — `null` khi phiên không có phiên bản giá (không thu). Còn lại:
+
+| Trường | Ý nghĩa |
+|---|---|
+| `state` | `none` (đang sạc / chưa có gì để đếm), `waiting` (đang `SuspendedEV`, chưa đủ 30 phút), `grace` (đã qua D, còn miễn phí), `accruing` (đang tính phí), `closed` (đã dừng đếm, chưa ghi sổ), `final` (đã chốt, số đọc từ bảng kê) |
+| `server_time` | giờ CSMS lúc trả lời — đếm ngược theo độ lệch so với giờ này, không theo đồng hồ máy |
+| `provisional` | `true` khi phiên chưa dừng: xe sạc lại thì số này bị huỷ |
+| `suspended_at` | đầu đoạn `SuspendedEV` hiện tại, hoặc `null` |
+| `counts_from` | D; ở `waiting` là D dự kiến |
+| `fee_starts_at` | lúc hết miễn phí (mặc định D + 10 phút); `null` = không bao giờ thu |
+| `minutes`, `amount_vnd` | số phút (gồm miễn phí, làm tròn xuống, không vượt mốc trần) và phí tới lúc này. Phút đầu của `accruing` vẫn có thể 0 đồng |
+| `rate_vnd_per_minute` | giá phút đang chạy; 0 khi còn miễn phí hoặc đã chạm trần |
+| `next_rate_at`, `next_rate_vnd_per_minute` | lần đổi giá kế tiếp, `null` nếu không còn |
+| `cap_vnd`, `cap_at` | trần phí và lúc chạm trần (`null` nếu không chạm / không thu) |
+| `ended_at`, `end_reason` | có giá trị ở `closed` / `final`; lý do như `idle_fee.end_reason` của bảng kê |
+
+**`notices`** — luôn có (có thể rỗng, kể cả khi `idle` null), xếp theo thời gian. Mỗi phần tử
+`{key, kind, at}`:
+
+| `kind` | `at` | Thêm | Câu gợi ý |
+|---|---|---|---|
+| `target_soc_reached` | mẫu SoC đầu tiên ≥ `full_soc` xe báo | | Pin đã đạt mức đặt trước |
+| `vehicle_paused` | đầu đoạn `SuspendedEV` (SoC < 99 hoặc không rõ) | `idle_fee_applies` | Xe đã ngừng nhận điện. Nếu không sạc lại trong 30 phút, thời gian chiếm chỗ bắt đầu được tính |
+| `charging_ended` | D | `idle_fee_applies` | MSG45: Đã ngừng sạc. Rút súng trong {n} phút để tránh phí |
+| `idle_grace_ending` | `fee_starts_at` − 2 phút (bỏ nếu không muộn hơn D) | | MSG46: Còn 2 phút miễn phí |
+| `idle_fee_started` | `fee_starts_at` | `rate_vnd_per_minute` | MSG47: Đang tính phí {rate} đ/phút |
+
+Chỉ có mốc đã tới (`at ≤ server_time`) và không muộn hơn lúc dừng đếm (rút súng ở phút 5 thì không có
+hai mốc phí). Xe sạc lại thì các mốc của lần ngừng cũ biến mất; ngừng lần nữa thì có khoá mới.
+
+```json
+"idle": {
+  "state": "accruing", "server_time": "2026-12-10T02:50:00.000Z", "provisional": true,
+  "suspended_at": "2026-12-10T02:00:00.000Z", "counts_from": "2026-12-10T02:30:00.000Z",
+  "fee_starts_at": "2026-12-10T02:40:00.000Z", "minutes": 20, "amount_vnd": 10000,
+  "rate_vnd_per_minute": 1000, "next_rate_at": "2026-12-10T03:30:00.000Z",
+  "next_rate_vnd_per_minute": 2000, "cap_vnd": 1000000, "cap_at": "2026-12-10T07:58:00.000Z",
+  "ended_at": null, "end_reason": null
+},
+"notices": [
+  { "key": "vehicle_paused@2026-12-10T02:00:00.000Z", "kind": "vehicle_paused",
+    "at": "2026-12-10T02:00:00.000Z", "idle_fee_applies": true },
+  { "key": "charging_ended@2026-12-10T02:30:00.000Z", "kind": "charging_ended",
+    "at": "2026-12-10T02:30:00.000Z", "idle_fee_applies": true },
+  { "key": "idle_grace_ending@2026-12-10T02:38:00.000Z", "kind": "idle_grace_ending",
+    "at": "2026-12-10T02:38:00.000Z" },
+  { "key": "idle_fee_started@2026-12-10T02:40:00.000Z", "kind": "idle_fee_started",
+    "at": "2026-12-10T02:40:00.000Z", "rate_vnd_per_minute": 1000 }
+]
+```
+
+**Cho Sơn (T250 màn đếm ngược, T254 thông báo):**
+
+- Đếm ngược: lấy `fee_starts_at − server_time` (hoặc `counts_from − server_time` ở `waiting`), cộng
+  thời gian trôi trên máy kể từ lúc nhận phản hồi. Không dùng đồng hồ máy làm mốc. `{n}` của MSG45 =
+  `fee_starts_at − counts_from` (phút).
+- Chống báo trùng theo `key` (lưu các khoá đã báo theo phiên). Gọi lại nhiều lần ra cùng khoá.
+- `idle_fee_applies = false` (phiên không có giá, trần 0, trụ AC không thu, lỗi trụ, mất kết nối…)
+  thì **không** được nói sẽ tính phí; chỉ báo đã ngừng sạc. Trường này có thể đổi từ `true` sang
+  `false` với cùng khoá (ví dụ sau đó phiên dừng vì lỗi trụ): luôn đọc bản mới nhất.
+- Được đặt trước thông báo trên máy theo `fee_starts_at` (và `fee_starts_at − 2 phút`), nhưng phải huỷ
+  khi `state` về `none`, `closed` hoặc `final`.
+- Người dùng tắt thông báo hệ thống thì vẫn hiện banner trong app.
+- **App tắt hoặc chạy nền thì không nhận được mốc mới** (chưa có push); phí vẫn tính theo quy tắc.
+- Heartbeat mặc định của trụ là 300 giây. Trụ không gửi MeterValues lúc xe tạm ngừng thì `waiting` có
+  thể chuyển sang `grace` muộn tới khoảng 5 phút sau mốc 30 phút; `counts_from` vẫn là giờ đúng.
+- `GET /sessions/{id}/statement` không đổi; số cuối cùng vẫn đọc ở `idle_fee` của bảng kê.
 
 ## 13. BE-34 — quản lý xe (cho Sơn, màn hình 13 Profile & Vehicles)
 
