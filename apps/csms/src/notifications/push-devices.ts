@@ -162,5 +162,5 @@ export function activeDeviceSql(ttlParam: string): string {
     AND d.token_version = u.token_version
     AND d.last_seen_at > now() - ${ttlParam} * interval '1 second'
     AND (d.login_session_id IS NULL OR NOT EXISTS (
-      SELECT 1 FROM driver_refresh_revocations r WHERE r.jti = d.login_session_id))`;
+      SELECT 1 FROM driver_refresh_revocations rv WHERE rv.jti = d.login_session_id))`;
 }

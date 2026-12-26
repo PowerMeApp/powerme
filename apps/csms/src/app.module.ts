@@ -9,6 +9,7 @@ import { BillingModule } from './billing/billing.module.js';
 import { ConfigModule } from './config.js';
 import { ConsoleModule } from './console/console.module.js';
 import { DbModule } from './db/db.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 import { OcppGatewayModule } from './ocpp-gateway/ocpp-gateway.module.js';
 import { ReconciliationModule } from './reconciliation/reconciliation.module.js';
 import { SessionsModule } from './sessions/sessions.module.js';
@@ -22,6 +23,8 @@ import { StationsModule } from './stations/stations.module.js';
     SessionsModule,
     StationsModule,
     BillingModule,
+    // T271-A: hàng đợi push / email (việc nền session-notification-send).
+    NotificationsModule,
     OcppGatewayModule,
     ConsoleModule,
   ],
