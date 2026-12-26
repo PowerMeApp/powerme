@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Driver API
-  version: 0.35.0
+  version: 0.38.0
   summary: Hợp đồng REST cho app tài xế (T77, phiếu v1.3 §3.2g)
   description: |
     Hợp đồng giữa CSMS (WP2) và app tài xế Flutter (WP3) cho trạng thái súng sạc, thời gian còn lại,
@@ -840,6 +840,8 @@ paths:
         (401 `unauthorized` / `invalid_refresh_token`). **Thiết bị khác của tài xế không bị ảnh hưởng**;
         muốn thoát mọi máy dùng `POST /me/logout-all`.
 
+        T271 (0.38.0): thiết bị nhận push của phiên này bị thu hồi cùng transaction (máy này hết nhận push).
+
         Idempotent: gửi lại cùng refresh token → vẫn 204. Tài khoản bị khoá vẫn đăng xuất được.
         **App luôn xoá token cục bộ**, kể cả khi nhận 401 hay lỗi mạng. Access token phát trước BE-49
         không có `sid` nên sống tới khi hết 15 phút.
@@ -1002,12 +1004,60 @@ paths:
         CSMS tăng `users.token_version` (migration 0033) → mọi access và refresh token đã phát cho tài
         xế, **kể cả máy đang gọi**, bị từ chối từ request kế tiếp. App: sau 204 xoá token cục bộ và về
         màn đăng nhập. Gọi lại bằng token cũ → 401 (token đã chết), không thu hồi thêm.
+        T271 (0.38.0): mọi thiết bị nhận push của tài xế bị thu hồi cùng transaction.
       responses:
         '204': { description: Đã đăng xuất mọi thiết bị }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '503': { $ref: '#/components/responses/AuthUnavailable' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /me/push-device:
+    put:
+      tags: [auth]
+      operationId: registerPushDevice
+      x-status: implemented — T271-A (0.38.0)
+      summary: Đăng ký máy này nhận push (FCM)
+      description: |
+        App gọi sau khi đăng nhập, mỗi lần mở app và khi Firebase đổi mã. Không nhận query.
+        Một phiên đăng nhập (`sid` của access token) có một thiết bị: mã mới của cùng phiên thay mã cũ.
+        Mã đang thuộc tài khoản khác hoặc phiên đăng nhập khác (đổi tài khoản trên cùng máy) → dòng cũ
+        bị thu hồi, push của người cũ không còn tới máy này. Gửi lại cùng mã, cùng phiên → chỉ cập nhật
+        lần thấy cuối. Tối đa 10 thiết bị còn hiệu lực mỗi tài xế; vượt thì thiết bị lâu không mở app
+        nhất bị thu hồi. Thiết bị hết hiệu lực khi đăng xuất, đăng xuất mọi thiết bị, hoặc không đăng
+        ký lại trong thời hạn refresh token (mặc định 30 ngày).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PushDeviceRegistration' }
+      responses:
+        '204': { description: Đã ghi nhận }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '#/components/responses/AuthUnavailable' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      tags: [auth]
+      operationId: unregisterPushDevice
+      x-status: implemented — T271-A (0.38.0)
+      summary: Máy này thôi nhận push
+      description: |
+        Không body, không query. Thu hồi thiết bị của phiên đăng nhập hiện tại (vd người dùng tắt
+        thông báo trong app). Gọi lại vẫn 204. Không cần gọi trước khi đăng xuất: `POST /auth/logout`
+        tự thu hồi.
+      responses:
+        '204': { description: Đã thu hồi (hoặc không có gì để thu hồi) }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '503': { $ref: '#/components/responses/AuthUnavailable' }
         '500': { $ref: '#/components/responses/InternalError' }
   /me/account/close-preview:
@@ -3040,6 +3090,27 @@ components:
       type: number
       minimum: 0
       description: 'Tổng mét heavy/severe từ Vietmap khi dữ liệu phủ toàn tuyến và các đoạn ùn tắc có mét khớp chỉ số. Thiếu dữ liệu thì bỏ trường. 0 là dữ liệu xác nhận không có đoạn heavy/severe.'
+    PushDeviceRegistration:
+      type: object
+      additionalProperties: false
+      required: [registration_kind, registration_id, platform]
+      description: Khoá lạ, sai kiểu hoặc sai dạng → 400 `invalid_input`.
+      properties:
+        registration_kind:
+          type: string
+          enum: [fid, token]
+          description: |
+            `fid` = Firebase Installation ID (`firebase_messaging` ≥ 17); `token` = registration token cũ.
+            CSMS gửi vào `message.fid` hoặc `message.token` tương ứng.
+        registration_id:
+          type: string
+          minLength: 10
+          maxLength: 4096
+          pattern: '^[A-Za-z0-9_:.-]+$'
+          description: Mã Firebase. Không ghi log.
+        platform:
+          type: string
+          enum: [android]
     Id:
       type: string
       pattern: '^[1-9][0-9]{0,18}$'

@@ -42,3 +42,4 @@ Dùng [_template.md](_template.md) làm khuôn.
 | [0032](0032-mo-hinh-cong-suat-simulator.md) | Mô hình công suất sạc của simulator theo xe, độ chai pin và dòng súng | Chấp nhận | 17/12/2026 | P = min(trụ cấp, dòng súng × áp pin, trần súng, profile, đường cong xe × SoH × nhiệt); 5 xe, 8 model trụ trong JSON có nguồn; hệ số là giả định (T251 PR A) |
 
 | [0028](0028-phan-quyen-operator-theo-khu-vuc.md) | Phân quyền Operator theo khu vực | Chấp nhận | T245 | Phạm vi khu vực, chuyển đổi gán trạm cũ và lịch sử phân quyền |
+| [0033](0033-thong-bao-push-fcm-va-email.md) | Thông báo push FCM và email qua hàng đợi trong Postgres | Đề xuất | 26/12/2026 | FCM HTTP v1 gọi thẳng bằng fetch + jose; bảng session_notifications vừa là hàng đợi vừa là nhật ký; chống trùng theo episode_at; thiết bị theo sid và token_version (T271) |

@@ -1306,3 +1306,56 @@ không gọi Vietmap; sort=smart không SoC vẫn theo đường bộ Vietmap hi
 ## Đăng ký qua OTP email
 
 Trên form đăng ký, gửi hoặc gửi lại mã qua `POST /auth/registration-otp` với `email`. CSMS trả `expires_in: 300`, `resend_after: 60` (giây). Gọi `POST /auth/register` với trường `otp` gồm sáu chữ số cùng email. Mã dùng một lần, hết hạn hoặc sai trả `400 otp_invalid_or_expired`. Giới hạn 5 lần nhập, 5 lượt gửi/email/giờ và 30 lượt/IP/giờ. Quá giới hạn gửi trả 429. Gửi mail lỗi trả 503. CSMS một instance giữ thử thách trong RAM; sau khi CSMS khởi động lại, người dùng cần xin mã mới. Với Gmail, đặt `REGISTRATION_EMAIL_PROVIDER=gmail`, `REGISTRATION_GMAIL_USER` và `REGISTRATION_GMAIL_APP_PASSWORD` trên CSMS; Gmail đã xác thực là địa chỉ gửi. Với Resend (mặc định), cấu hình `RESEND_API_KEY` và địa chỉ gửi đã xác minh `REGISTRATION_EMAIL_FROM` trên CSMS.
+
+## T271 — thông báo push và email từ máy chủ (OpenAPI 0.38.0)
+
+Từ T271, CSMS tự gửi push (Firebase Cloud Messaging HTTP v1) và email, kể cả khi app đã đóng. Phần A
+(PR này) dựng nền: đăng ký thiết bị, hàng đợi, bộ gửi, thử lại, nhật ký. Phần A **chưa tự gửi thông
+báo nào** từ phiên sạc; phần B (sau T253-D) quét phiên và đưa thông báo vào hàng đợi. Quyết định:
+[ADR-0033](../adr/0033-thong-bao-push-fcm-va-email.md).
+
+| Method | Đường dẫn | Kết quả |
+|---|---|---|
+| `PUT` | `/me/push-device` | body `{registration_kind, registration_id, platform}` → 204 |
+| `DELETE` | `/me/push-device` | không body → 204, gọi lại vẫn 204 |
+
+- Bearer như các route `/me/*`. Method khác → 405 `Allow: PUT, DELETE, OPTIONS`; có query → 400;
+  khoá lạ, `registration_kind` ∉ {`fid`,`token`}, `platform` ≠ `android`, `registration_id` không phải
+  10–4096 ký tự `[A-Za-z0-9_:.-]` → 400 `invalid_input`; Content-Type khác JSON → 415.
+- Một phiên đăng nhập (claim `sid`) một thiết bị. Mã mới của cùng phiên thay mã cũ. Mã đang thuộc tài
+  khoản khác hoặc phiên khác (đổi tài khoản trên cùng máy) → dòng cũ bị thu hồi: push của người cũ
+  không tới máy này nữa. Tối đa 10 thiết bị còn hiệu lực mỗi tài xế.
+- `POST /auth/logout` thu hồi thiết bị của phiên đó; `POST /me/logout-all` thu hồi mọi thiết bị.
+  Thiết bị không đăng ký lại trong thời hạn refresh token (`DRIVER_API_REFRESH_TTL_S`, mặc định 30
+  ngày) không nhận push.
+- Ai nhận gì (quy tắc Ân): push tới mọi máy tài xế đang đăng nhập; "ngừng sạc" và "bắt đầu tính phí"
+  gửi thêm email. Thông báo chỉ để nhắc: gửi lỗi không đổi tiền, không có nhánh miễn phí.
+
+### Cho Sơn
+
+- **Khi nào gọi:** `PUT` ngay sau đăng nhập / đăng ký, mỗi lần mở app (kể cả khi mã không đổi: CSMS dựa
+  vào lần gọi này để biết máy còn dùng), và trong `onTokenRefresh` khi Firebase đổi mã. `DELETE` khi
+  người dùng tắt thông báo trong app. Đăng xuất không cần gọi `DELETE` trước (CSMS tự thu hồi).
+- **`fid` hay `token`:** dùng `firebase_messaging` ≥ 17 thì gửi `registration_kind: "fid"` với Firebase
+  Installation ID. Nếu bản đó không hợp với Gradle hiện tại thì gửi `"token"` với registration token.
+  CSMS đặt đúng trường (`message.fid` / `message.token`).
+- **Kênh Android `charging_alerts_v1`:** app phải tự tạo kênh này lúc khởi động, mức quan trọng cao
+  (`Importance.high`). Thiếu kênh thì Android 8+ dùng kênh mặc định, có thể không kêu.
+- **Thân tin:** `notification {title, body}` để hệ thống tự hiện khi app đóng; `data` có ba khoá, đều là
+  chuỗi:
+
+  | Khoá | Ví dụ | Ý nghĩa |
+  |---|---|---|
+  | `kind` | `charging_ended` | `target_soc_reached`, `charging_ended`, `idle_grace_ending`, `idle_fee_started` |
+  | `session_id` | `"1234"` | phiên sạc |
+  | `notice_key` | `charging_ended@2026-12-10T02:30:00.000Z` | `<kind>@<ISO notice_at>`, **trùng khoá `key` của `progress`** (T253-D) |
+
+- **Bấm thông báo** mở đúng màn phiên `session_id`.
+- **Không báo trùng:** push và `progress` dùng cùng khoá; app chống báo trùng theo cặp
+  `(session_id, notice_key)`, kể cả với thông báo cục bộ của #433. Android `tag` = `session-<id>`: cùng
+  phiên thì thông báo mới thay thông báo cũ trên khay.
+- **"Buộc dừng"** app trong Cài đặt Android thì máy không nhận push cho tới khi người dùng mở lại app
+  (hành vi của Android, không sửa được ở máy chủ).
+- Thử trên máy thật: lấy `id` dòng `driver_push_devices` rồi chạy
+  `node apps/csms/scripts/send-test-push.mjs <id>` (cần `npm run build -w @powerme/csms`,
+  `DATABASE_URL`, `FCM_SERVICE_ACCOUNT_BASE64`).
