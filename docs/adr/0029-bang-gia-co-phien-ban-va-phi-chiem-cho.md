@@ -1,11 +1,11 @@
-# ADR-0029 — Bảng giá có phiên bản, khung giờ theo thứ, giá khu vực và phí chiếm chỗ theo phiên bản
+# ADR-0029 — Bảng giá có phiên bản, khung giờ theo thứ và phí chiếm chỗ theo phiên bản
 
 | | |
 |---|---|
 | Trạng thái | Chấp nhận |
 | Ngày | 22/12/2026 |
 | Người quyết định | WP5 |
-| Liên quan | T253 (A: #431, B: migration 0056, C: tính phí chiếm chỗ, D: sự kiện cho T254), T257, T259, ADR-0013, ADR-0026, ADR-0028 |
+| Liên quan | T253 (A: #431, B: migration 0056, C: tính phí chiếm chỗ, D: sự kiện cho T254), T257, T259, ADR-0013, ADR-0026 |
 
 ## Bối cảnh
 
@@ -17,8 +17,6 @@ R3 và tracker thêm ba quy tắc giá mà CSMS chưa có:
   khung riêng được.
 - **BR-P67**: phút miễn phí, bậc phí và trần phí chiếm chỗ đặt theo từng phiên bản giá.
 
-Thêm phạm vi giá theo khu vực (`regions`, ADR-0028): giá riêng của trạm → giá của khu vực → giá chung.
-
 Hiện trạng trước 0056: `tariff_periods` là dòng giá theo giờ trong ngày, giống nhau mọi thứ;
 `tariff_plans` (0052, T210c) đã là lịch sử biểu giá chỉ thêm, mỗi lần tạo giá là một dòng; cả 10 chỗ
 tính tiền và hiện giá đi qua một hàm `tariffScope(site, day)` (`sessions/tariff-scope.ts`). Ràng buộc
@@ -27,25 +25,26 @@ cứng: tiền của mọi phiên hiện có và phiên mới theo giá hiện c
 ## Quyết định
 
 1. **Nâng cấp `tariff_plans` thành `tariff_versions`**, không tạo bảng lịch sử thứ hai. Thêm số phiên
-   bản theo phạm vi, trạng thái `draft` → `published` → `retired`, phạm vi khu vực, biểu phí chiếm
-   chỗ (`idle_grace_min`, `idle_cap_vnd`, `idle_on_ac`, bảng `idle_fee_steps`). Trigger chặn sửa bản
+   bản theo phạm vi, trạng thái `draft` → `published` → `retired`, biểu phí chiếm chỗ
+   (`idle_grace_min`, `idle_cap_vnd`, `idle_on_ac`, bảng `idle_fee_steps`). Trigger chặn sửa bản
    đã công bố và bậc phí của nó; chỉ được đánh dấu bị thay. Đường dẫn API `/tariff-plans` giữ nguyên.
-2. **Chọn giá một chỗ**: `tariffScope` thêm hai điều kiện, không chỗ gọi nào phải đổi:
-   - phạm vi: giá trạm (nếu trạm có dòng giá còn hiệu lực ngày đó) → giá khu vực của trạm (nếu khu vực
-     có) → giá chung. Hai bước lùi chỉ xét hiệu lực, không xét thứ: mỗi phiên bản phải phủ đủ 7 thứ,
-     nên trạm có giá riêng thì dùng giá riêng cả tuần;
+2. **Giá chỉ có hai phạm vi: giá riêng của trạm và giá chung.**
+3. **Chọn giá một chỗ**: `tariffScope` thêm điều kiện thứ, không chỗ gọi nào phải đổi:
+   - phạm vi giữ như cũ: giá trạm (nếu trạm có dòng giá còn hiệu lực ngày đó) → giá chung. Bước lùi
+     chỉ xét hiệu lực, không xét thứ: mỗi phiên bản phải phủ đủ 7 thứ, nên trạm có giá riêng thì dùng
+     giá riêng cả tuần;
    - thứ: chỉ dòng có thứ (ISO) của ngày đang xét. Dòng giá cũ nhận đủ 7 thứ.
-3. **Ngày lễ, Tết tính như ngày thường** theo thứ của ngày đó. Không có lịch ngày lễ.
-4. **Tiền điện vẫn tính theo từng khung giờ** như hiện nay (`splitByWindows`, đồng hồ trụ, ADR-0013).
+4. **Ngày lễ, Tết tính như ngày thường** theo thứ của ngày đó. Không có lịch ngày lễ.
+5. **Tiền điện vẫn tính theo từng khung giờ** như hiện nay (`splitByWindows`, đồng hồ trụ, ADR-0013).
    **Phí chiếm chỗ theo phiên bản giá lúc bắt đầu sạc**: `onStartTransaction` ghi
    `session_tariff_snapshots` trong cùng transaction, chọn bằng `tariffScope` theo ngày VN lúc CSMS
    nhận (bản tin phát lại: giờ trụ). Đổi giá giữa phiên không đổi biểu phí của phiên đó.
-5. **Phiên không có snapshot thì không thu phí chiếm chỗ**: phiên trước 0056, trạm chưa có giá, dòng
+6. **Phiên không có snapshot thì không thu phí chiếm chỗ**: phiên trước 0056, trạm chưa có giá, dòng
    giá chưa có phiên bản. Trụ không bao giờ bị từ chối vì thiếu snapshot.
-6. **Phí chiếm chỗ là một dòng sổ cái riêng** (T253 phần C), không cộng vào `session_debit` tiền điện.
+7. **Phí chiếm chỗ là một dòng sổ cái riêng** (T253 phần C), không cộng vào `session_debit` tiền điện.
    `idle_cap_vnd = 0` nghĩa là không thu, không có cột bật/tắt riêng.
-7. Giá khu vực và biểu phí chiếm chỗ do Admin đặt. Operator đọc được giá của trạm mình, giá khu vực
-   của trạm đó và giá chung; gửi `region_id` hoặc `idle_fee` lên → 403.
+8. Biểu phí chiếm chỗ do Admin đặt. Operator đọc được giá của trạm mình và giá chung; gửi `idle_fee`
+   lên → 403.
 
 ## Hệ quả
 
@@ -59,12 +58,9 @@ cứng: tiền của mọi phiên hiện có và phiên mới theo giá hiện c
 
 **Mất:**
 
-- Truy vấn chọn giá thêm hai truy vấn con (khu vực của trạm, giá khu vực còn hiệu lực).
+- Truy vấn chọn giá thêm một điều kiện theo thứ; số truy vấn con giữ nguyên (một, tìm giá riêng của
+  trạm còn hiệu lực).
 - Bản sắp áp không sửa được, phải tạo phiên bản mới (nháp/công bố là T257).
-- **Giới hạn đã biết**: khu vực của trạm lấy theo hiện tại (`sites.region_id`, đổi bằng
-  `PUT /api/admin/v1/sites/{id}/region` ở `admin-regions.ts`). Phiên chưa quyết toán lúc trạm đổi
-  khu vực sẽ tính tiền điện theo giá khu vực mới; snapshot phí chiếm chỗ đã ghi thì không đổi. Không
-  sửa trong T253.
 - Sau deploy có migration 0056, `deploy.sh` không tự lùi ảnh; muốn lùi phải khôi phục DB từ bản sao
   lưu.
 
