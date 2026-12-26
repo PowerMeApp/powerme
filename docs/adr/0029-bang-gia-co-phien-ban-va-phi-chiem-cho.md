@@ -137,7 +137,10 @@ nào giữ cách cũ.
 
 **Giới hạn đã biết:**
 
-- Xe đặt giới hạn sạc dưới 99 % → D là lúc nhận StopTransaction, không lùi về `SuspendedEV`.
+- Xe đặt giới hạn sạc dưới 99 % (ví dụ 80 %) tự ngừng nhận điện mà tài xế không dừng phiên → D là lúc
+  nhận StopTransaction, không lùi về `SuspendedEV`: thời gian đỗ trước StopTransaction chưa bị tính
+  phí. Lệch này chỉ làm thu thiếu, không thu sai. Phần D xử lý bằng quy tắc `SuspendedEV` liên tục
+  30 phút (đếm phí từ phút thứ 30), kèm thông báo cho tài xế.
 - Trụ không báo `Available` sau khi rút súng → đếm tới trần (hoặc 24 giờ); Admin trả lại bằng điều
   chỉnh credit thủ công (T233). Sửa số tiền phiên (T151) chỉ sửa `session_debit`, không đụng phí chiếm
   chỗ.
