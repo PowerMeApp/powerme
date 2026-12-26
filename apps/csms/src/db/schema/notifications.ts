@@ -60,7 +60,7 @@ export const driverPushDevices = pgTable(
     ),
     check(
       'driver_push_devices_registration_id_check',
-      sql`${t.registrationId} IS NULL OR (${t.registrationId} ~ '^[A-Za-z0-9_:.-]+$' AND char_length(${t.registrationId}) BETWEEN 10 AND 4096)`,
+      sql`${t.registrationId} IS NULL OR (${t.registrationId} ~ '^[A-Za-z0-9_:.-]+$' AND char_length(${t.registrationId}) BETWEEN 10 AND 1024)`,
     ),
     check('driver_push_devices_platform_check', sql`${t.platform} IN ('android')`),
     check('driver_push_devices_token_version_check', sql`${t.tokenVersion} >= 0`),

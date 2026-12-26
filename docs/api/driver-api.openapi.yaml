@@ -3105,7 +3105,7 @@ components:
         registration_id:
           type: string
           minLength: 10
-          maxLength: 4096
+          maxLength: 1024
           pattern: '^[A-Za-z0-9_:.-]+$'
           description: Mã Firebase. Không ghi log.
         platform:

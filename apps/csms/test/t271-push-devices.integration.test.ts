@@ -197,6 +197,19 @@ describeDb('T271-A: thiết bị nhận push của tài xế', () => {
     expect(rows[0]).toMatchObject({ registration_id: null, revoked_reason: 'replaced' });
   });
 
+  it('mã Firebase dài tối đa 1024 ký tự: 1024 ký tự ngẫu nhiên → 204, 1025 → 400', async () => {
+    // Ngẫu nhiên để btree không nén được: UNIQUE chỉ chứa khoảng 2704 byte mỗi khoá.
+    const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_:.-';
+    const random = (len: number) =>
+      Array.from(randomBytes(len), (b) => ALPHABET[b % ALPHABET.length]).join('');
+    const l = login(await f.driver());
+    const long = random(1024);
+    expect((await put(l, long)).status).toBe(204);
+    expect((await active(l.driver)).map((d) => d['registration_id'])).toEqual([long]);
+    expect((await put(l, random(1025))).status).toBe(400);
+    expect((await active(l.driver)).map((d) => d['registration_id'])).toEqual([long]);
+  });
+
   it('body sai, method sai, query lạ, không đăng nhập', async () => {
     const l = login(await f.driver());
     const ok = { registration_kind: 'fid', registration_id: code(), platform: 'android' };
@@ -205,7 +218,6 @@ describeDb('T271-A: thiết bị nhận push của tài xế', () => {
       { ...ok, platform: 'ios' },
       { ...ok, registration_id: 'short' },
       { ...ok, registration_id: 'has space here' },
-      { ...ok, registration_id: 'x'.repeat(4097) },
       { ...ok, registration_id: 12345678901 },
       { ...ok, extra: 1 },
       { registration_id: ok.registration_id, platform: 'android' },

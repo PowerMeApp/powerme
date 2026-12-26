@@ -195,11 +195,16 @@ export class NotificationService implements BackgroundWork, OnModuleInit {
         );
       },
     };
-    const counts = await Promise.all(
+    // allSettled: một làn lỗi vẫn chờ các làn khác ghi xong kết quả, để runner (và shutdown đóng
+    // pool) không tưởng lượt chạy đã xong khi còn làn đang gửi.
+    const results = await Promise.allSettled(
       Array.from({ length: lanes }, () =>
         runLeasedBatch(this.db.$client, spec, (row) => this.deliver(row), signal, this.logger),
       ),
     );
+    const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+    if (failed) throw failed.reason;
+    const counts = results.map((r) => (r as PromiseFulfilledResult<number>).value);
     return Math.min(
       limit,
       counts.reduce((a, b) => a + b, 0),

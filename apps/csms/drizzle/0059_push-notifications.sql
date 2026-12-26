@@ -9,6 +9,7 @@
 --
 -- 1. Bảng driver_push_devices: mỗi phiên đăng nhập của tài xế tối đa một mã Firebase (FID hoặc
 --    registration token). Thu hồi chứ không xoá dòng (lịch sử gửi còn trỏ tới); thu hồi thì xoá mã.
+--    Mã tối đa 1024 ký tự: UNIQUE btree chỉ chứa được khoảng 2704 byte mỗi khoá.
 -- 2. Bảng session_notifications: vừa là hàng đợi gửi (giữ chỗ có hạn, billing/due-rows.ts) vừa là
 --    nhật ký kết quả từng lần gửi cho Admin tra cứu. UNIQUE NULLS NOT DISTINCT chống gửi trùng.
 -- 3. Index (mọi FK có index, A5) + COMMENT.
@@ -36,7 +37,7 @@ CREATE TABLE driver_push_devices (
   CONSTRAINT driver_push_devices_registration_id_key UNIQUE (registration_id),
   CONSTRAINT driver_push_devices_registration_kind_check CHECK (registration_kind IN ('fid', 'token')),
   CONSTRAINT driver_push_devices_registration_id_check CHECK (registration_id IS NULL
-    OR (registration_id ~ '^[A-Za-z0-9_:.-]+$' AND char_length(registration_id) BETWEEN 10 AND 4096)),
+    OR (registration_id ~ '^[A-Za-z0-9_:.-]+$' AND char_length(registration_id) BETWEEN 10 AND 1024)),
   CONSTRAINT driver_push_devices_platform_check CHECK (platform IN ('android')),
   CONSTRAINT driver_push_devices_token_version_check CHECK (token_version >= 0),
   CONSTRAINT driver_push_devices_revoked_reason_check CHECK (revoked_reason IS NULL

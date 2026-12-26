@@ -20,7 +20,8 @@ export type RevokeReason = 'logout' | 'logout_all' | 'replaced' | 'unregistered'
 
 /** Tối đa thiết bị còn hiệu lực mỗi tài xế; vượt thì thu hồi dòng `last_seen_at` cũ nhất. */
 export const MAX_ACTIVE_DEVICES = 10;
-export const REGISTRATION_ID = /^[A-Za-z0-9_:.-]{10,4096}$/;
+/** 10–1024 ký tự: UNIQUE btree chỉ chứa được khoảng 2704 byte mỗi khoá, mã dài hơn làm INSERT lỗi. */
+export const REGISTRATION_ID = /^[A-Za-z0-9_:.-]{10,1024}$/;
 
 export interface DeviceRegistration {
   driverId: string;

@@ -1321,7 +1321,7 @@ báo nào** từ phiên sạc; phần B (sau T253-D) quét phiên và đưa thô
 
 - Bearer như các route `/me/*`. Method khác → 405 `Allow: PUT, DELETE, OPTIONS`; có query → 400;
   khoá lạ, `registration_kind` ∉ {`fid`,`token`}, `platform` ≠ `android`, `registration_id` không phải
-  10–4096 ký tự `[A-Za-z0-9_:.-]` → 400 `invalid_input`; Content-Type khác JSON → 415.
+  10–1024 ký tự `[A-Za-z0-9_:.-]` → 400 `invalid_input`; Content-Type khác JSON → 415.
 - Một phiên đăng nhập (claim `sid`) một thiết bị. Mã mới của cùng phiên thay mã cũ. Mã đang thuộc tài
   khoản khác hoặc phiên khác (đổi tài khoản trên cùng máy) → dòng cũ bị thu hồi: push của người cũ
   không tới máy này nữa. Tối đa 10 thiết bị còn hiệu lực mỗi tài xế.
@@ -1334,7 +1334,8 @@ báo nào** từ phiên sạc; phần B (sau T253-D) quét phiên và đưa thô
 ### Cho Sơn
 
 - **Khi nào gọi:** `PUT` ngay sau đăng nhập / đăng ký, mỗi lần mở app (kể cả khi mã không đổi: CSMS dựa
-  vào lần gọi này để biết máy còn dùng), và trong `onTokenRefresh` khi Firebase đổi mã. `DELETE` khi
+  vào lần gọi này để biết máy còn dùng), và khi Firebase báo mã đổi (dùng callback của đúng loại mã
+  đang dùng: FID hoặc token). `DELETE` khi
   người dùng tắt thông báo trong app. Đăng xuất không cần gọi `DELETE` trước (CSMS tự thu hồi).
 - **`fid` hay `token`:** dùng `firebase_messaging` ≥ 17 thì gửi `registration_kind: "fid"` với Firebase
   Installation ID. Nếu bản đó không hợp với Gradle hiện tại thì gửi `"token"` với registration token.

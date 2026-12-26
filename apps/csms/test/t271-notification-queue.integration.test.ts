@@ -521,6 +521,30 @@ describeDb('T271-A: hàng đợi thông báo', () => {
       ]);
     });
 
+    it('một làn lỗi khi giữ chỗ, làn khác đang gửi → runDue chỉ kết thúc sau khi làn kia ghi xong', async () => {
+      const s = await setup();
+      await enqueue(service(), [item(s)]);
+      // Lần connect thứ hai (= làn thứ hai giữ chỗ) lỗi; các lần khác đi pool thật.
+      let calls = 0;
+      const pool = {
+        connect: () =>
+          ++calls === 2 ? Promise.reject(new Error('claim_boom')) : db.$client.connect(),
+      };
+      const svc = new NotificationService(
+        { $client: pool } as unknown as Db,
+        CONFIG,
+        async () => undefined,
+        push,
+        runner,
+        WORK,
+      );
+      push.delayMs = 300;
+      await expect(svc.runDue(4, new AbortController().signal)).rejects.toThrow('claim_boom');
+      // Ngay lúc runDue kết thúc, làn đang gửi đã ghi xong kết quả.
+      expect(push.sent).toHaveLength(1);
+      expect(await rows(s.session)).toMatchObject([{ status: 'sent', attempt_count: 1 }]);
+    });
+
     it('kết quả về muộn khi dòng đã không còn pending → không ghi đè', async () => {
       const s = await setup();
       const svc = service();

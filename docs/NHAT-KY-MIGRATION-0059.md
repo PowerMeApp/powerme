@@ -26,7 +26,7 @@ Số 0056, 0057 (T253-B, C) và 0058 (T270) do PR khác giữ chỗ. `migrate.mj
 | `login_session_id uuid` | claim `sid` của access token (= jti refresh token); NULL với token cũ / đăng nhập dev |
 | `token_version int` | claim `ver` lúc đăng ký (đăng nhập dev: `users.token_version` lúc đó). Còn hiệu lực khi bằng `users.token_version` |
 | `registration_kind` | `fid` (Firebase Installation ID) \| `token` (registration token cũ) |
-| `registration_id` | mã Firebase, UNIQUE, `[A-Za-z0-9_:.-]` 10–4096 ký tự. NULL khi đã thu hồi |
+| `registration_id` | mã Firebase, UNIQUE, `[A-Za-z0-9_:.-]` 10–1024 ký tự (UNIQUE btree chỉ chứa được khoảng 2704 byte mỗi khoá). NULL khi đã thu hồi |
 | `platform` | `android` |
 | `last_seen_at` | cập nhật mỗi lần app đăng ký lại |
 | `revoked_at`, `revoked_reason` | `logout`, `logout_all`, `replaced`, `unregistered`, `app_request` |
@@ -64,5 +64,5 @@ DATABASE_URL=postgresql://powerme:powerme@127.0.0.1:54330/powerme_test \
   node scripts/run-jest.cjs --runInBand test/migration-0059
 ```
 
-Ghi chú: biểu thức chính quy của Postgres không nhận số lặp quá 255 (`{10,4096}` lỗi
+Ghi chú: biểu thức chính quy của Postgres không nhận số lặp quá 255 (`{10,1024}` lỗi
 `invalid repetition count`), nên CHECK mã Firebase tách thành `~ '^[A-Za-z0-9_:.-]+$'` + `char_length`.
