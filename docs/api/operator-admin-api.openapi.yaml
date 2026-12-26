@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.34.0
+  version: 0.38.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -8042,6 +8042,209 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /operator/v1/sessions/{sessionId}/telemetry-series:
+    get:
+      tags: [sessions]
+      operationId: operatorSessionTelemetrySeries
+      x-roles: [operator_staff]
+      x-status: implemented
+      x-source: 'operator-api/operator-api.http.ts → sessions/session-telemetry.ts'
+      x-owner: Nghĩa
+      x-refs: [UC-OPS-14, FR-26, BR-P75, BR-P76, UI-51]
+      summary: T252 — mọi measurand của trọn phiên, mỗi điểm kèm bản tin OCPP gốc (0.38.0)
+      description: |
+        Lịch sử cho Session Telemetry Inspector; mẫu mới đến qua WebSocket T249
+        (`docs/api/session-telemetry.md`). Một đường cho mỗi measurand trụ đã gửi (bỏ mẫu theo pha),
+        theo đơn vị hiển thị (kWh tính từ công tơ đầu phiên, kW, A, V, %, °C), tối đa 500 điểm cách đều
+        mỗi đường; `total` là số mẫu thật. `frame_id` = `ocpp_message_log.id` của bản tin MeterValues
+        (null với mẫu cũ trước 0054). `reasons`: chỉ những lần lý do giảm công suất (BR-P76) đổi, cùng
+        luật và thứ tự với socket. Không nhận query (400). Trạm đang chọn theo `X-Site-Id` (T245); Operator chưa có khu vực → 403
+        `no_region_assigned`; phiên ở trạm khác hoặc không có → 404.
+      parameters:
+        - $ref: '#/components/parameters/sessionId'
+      responses:
+        '200':
+          description: Các đường đo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionTelemetrySeries' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /operator/v1/sessions/{sessionId}/ocpp-frames:
+    get:
+      tags: [sessions]
+      operationId: operatorSessionOcppFrames
+      x-roles: [operator_staff]
+      x-status: implemented
+      x-source: 'operator-api/operator-api.http.ts → sessions/session-telemetry.ts'
+      x-owner: Nghĩa
+      x-refs: [UC-OPS-14, FR-26, UI-51]
+      summary: T252 — bản tin OCPP của phiên, cũ trước, kèm bản tin trả lời (0.38.0)
+      description: |
+        Bản tin của trụ trong khoảng phiên (1 phút trước StartTransaction tới 1 phút sau khi dừng): bản
+        tin có `transactionId` của phiên, bản tin sinh mẫu đo, và StartTransaction được xác định từ
+        transactionId trong CALLRESULT. StatusNotification, ChangeAvailability và UnlockConnector
+        là sự kiện theo súng. RemoteStartTransaction chỉ có mã súng nên không đủ căn cứ gắn phiên.
+        Bản tin cặp có cùng message id và epoch, chiều ngược lại. `action` lấy theo CALL.
+        Không có `raw`: mở từng bản tin để xem.
+        `actions` = các action có trong phiên, cho ô lọc. Tham số lạ, lặp hoặc sai → 400. Trạm đang chọn theo `X-Site-Id` (T245); Operator chưa có khu vực → 403
+        `no_region_assigned`; phiên ở trạm khác hoặc không có → 404.
+      parameters:
+        - $ref: '#/components/parameters/sessionId'
+        - { name: action, in: query, required: false, schema: { type: string, pattern: '^[A-Za-z]{1,40}$' } }
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: page_size, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        '200':
+          description: Một trang bản tin
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionOcppFramePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /operator/v1/sessions/{sessionId}/ocpp-frames/{frameId}:
+    get:
+      tags: [sessions]
+      operationId: operatorSessionOcppFrame
+      x-roles: [operator_staff]
+      x-status: implemented
+      x-source: 'operator-api/operator-api.http.ts → sessions/session-telemetry.ts'
+      x-owner: Nghĩa
+      x-refs: [UC-OPS-14, FR-26, UI-51]
+      summary: T252 — một bản tin OCPP của phiên với JSON gốc và bản tin cặp (0.38.0)
+      description: |
+        `raw` là frame OCPP-J nguyên văn, trừ `idTag` / `parentIdTag` được che (T236, `***` + 4 ký tự
+        cuối) ở mọi độ sâu. `pair` = CALLRESULT / CALLERROR của một CALL, hoặc CALL của một trả lời;
+        null nếu chưa có bản tin cặp trong cùng epoch. Bản tin không thuộc phiên → 404. Không nhận query (400). Trạm đang chọn theo `X-Site-Id` (T245); Operator chưa có khu vực → 403
+        `no_region_assigned`; phiên ở trạm khác hoặc không có → 404.
+      parameters:
+        - $ref: '#/components/parameters/sessionId'
+        - { name: frameId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: Bản tin và bản tin cặp
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [frame, pair]
+                properties:
+                  frame: { $ref: '#/components/schemas/SessionOcppFrameDetail' }
+                  pair:
+                    oneOf:
+                      - $ref: '#/components/schemas/SessionOcppFrameDetail'
+                      - type: 'null'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/sessions/{sessionId}/telemetry-series:
+    get:
+      tags: [sessions]
+      operationId: adminSessionTelemetrySeries
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/operator-api.http.ts → sessions/session-telemetry.ts'
+      x-owner: Nghĩa
+      x-refs: [UC-OPS-14, FR-26, BR-P75, BR-P76, UI-51]
+      summary: T252 — mọi measurand của trọn phiên, mỗi điểm kèm bản tin OCPP gốc (0.38.0)
+      description: |
+        Lịch sử cho Session Telemetry Inspector; mẫu mới đến qua WebSocket T249
+        (`docs/api/session-telemetry.md`). Một đường cho mỗi measurand trụ đã gửi (bỏ mẫu theo pha),
+        theo đơn vị hiển thị (kWh tính từ công tơ đầu phiên, kW, A, V, %, °C), tối đa 500 điểm cách đều
+        mỗi đường; `total` là số mẫu thật. `frame_id` = `ocpp_message_log.id` của bản tin MeterValues
+        (null với mẫu cũ trước 0054). `reasons`: chỉ những lần lý do giảm công suất (BR-P76) đổi, cùng
+        luật và thứ tự với socket. Không nhận query (400). Mọi phiên; không có → 404.
+      parameters:
+        - $ref: '#/components/parameters/sessionId'
+      responses:
+        '200':
+          description: Các đường đo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionTelemetrySeries' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/sessions/{sessionId}/ocpp-frames:
+    get:
+      tags: [sessions]
+      operationId: adminSessionOcppFrames
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/operator-api.http.ts → sessions/session-telemetry.ts'
+      x-owner: Nghĩa
+      x-refs: [UC-OPS-14, FR-26, UI-51]
+      summary: T252 — bản tin OCPP của phiên, cũ trước, kèm bản tin trả lời (0.38.0)
+      description: |
+        Bản tin của trụ trong khoảng phiên (1 phút trước StartTransaction tới 1 phút sau khi dừng): bản
+        tin có `transactionId` của phiên, bản tin sinh mẫu đo, và StartTransaction được xác định từ
+        transactionId trong CALLRESULT. StatusNotification, ChangeAvailability và UnlockConnector
+        là sự kiện theo súng. RemoteStartTransaction chỉ có mã súng nên không đủ căn cứ gắn phiên.
+        Bản tin cặp có cùng message id và epoch, chiều ngược lại. `action` lấy theo CALL.
+        Không có `raw`: mở từng bản tin để xem.
+        `actions` = các action có trong phiên, cho ô lọc. Tham số lạ, lặp hoặc sai → 400. Mọi phiên; không có → 404.
+      parameters:
+        - $ref: '#/components/parameters/sessionId'
+        - { name: action, in: query, required: false, schema: { type: string, pattern: '^[A-Za-z]{1,40}$' } }
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: page_size, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        '200':
+          description: Một trang bản tin
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionOcppFramePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/v1/sessions/{sessionId}/ocpp-frames/{frameId}:
+    get:
+      tags: [sessions]
+      operationId: adminSessionOcppFrame
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/operator-api.http.ts → sessions/session-telemetry.ts'
+      x-owner: Nghĩa
+      x-refs: [UC-OPS-14, FR-26, UI-51]
+      summary: T252 — một bản tin OCPP của phiên với JSON gốc và bản tin cặp (0.38.0)
+      description: |
+        `raw` là frame OCPP-J nguyên văn, trừ `idTag` / `parentIdTag` được che (T236, `***` + 4 ký tự
+        cuối) ở mọi độ sâu. `pair` = CALLRESULT / CALLERROR của một CALL, hoặc CALL của một trả lời;
+        null nếu chưa có bản tin cặp trong cùng epoch. Bản tin không thuộc phiên → 404. Không nhận query (400). Mọi phiên; không có → 404.
+      parameters:
+        - $ref: '#/components/parameters/sessionId'
+        - { name: frameId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: Bản tin và bản tin cặp
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [frame, pair]
+                properties:
+                  frame: { $ref: '#/components/schemas/SessionOcppFrameDetail' }
+                  pair:
+                    oneOf:
+                      - $ref: '#/components/schemas/SessionOcppFrameDetail'
+                      - type: 'null'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /admin/v1/sessions/{sessionId}/status-history:
     get:
       tags: [sessions]
@@ -12964,6 +13167,83 @@ components:
         pauses_total: { type: integer, minimum: 0 }
         reconciliation_records: { type: array, maxItems: 100, items: { $ref: '#/components/schemas/ReconciliationRecord' } }
         reconciliation_records_total: { type: integer, minimum: 0 }
+    SessionTelemetrySeries:
+      type: object
+      required: [lines, cursor, meter_start_wh, max_points, replayed_total, reasons, current_reason]
+      properties:
+        cursor:
+          type: string
+          description: '`meter_values.id` mới nhất của phiên (kể cả mẫu theo pha); gửi làm `after` khi mở WebSocket T249 để chỉ nhận mẫu mới hơn'
+        lines:
+          type: array
+          description: Chỉ measurand trụ có gửi, theo thứ tự cố định
+          items:
+            type: object
+            required: [measurand, unit, total, points]
+            properties:
+              measurand:
+                type: string
+                enum: [Energy.Active.Import.Register, Power.Active.Import, Power.Offered, Current.Import, Current.Offered, Voltage, SoC, Temperature]
+              unit: { type: string, enum: [kWh, kW, A, V, '%', '°C'] }
+              total: { type: integer, minimum: 1 }
+              points:
+                type: array
+                maxItems: 500
+                items:
+                  type: object
+                  required: [at, value, frame_id, replayed]
+                  properties:
+                    at: { $ref: '#/components/schemas/Timestamp' }
+                    value: { type: number }
+                    frame_id: { type: [string, 'null'] }
+                    replayed: { type: boolean }
+        meter_start_wh: { type: number, description: Công tơ lúc bắt đầu phiên; điện năng của mẫu trực tiếp tính từ đây }
+        max_points: { type: integer }
+        replayed_total: { type: integer, minimum: 0 }
+        reasons:
+          type: array
+          items:
+            type: object
+            required: [at, frame_id, reason]
+            properties:
+              at: { $ref: '#/components/schemas/Timestamp' }
+              frame_id: { type: [string, 'null'] }
+              reason: { $ref: '#/components/schemas/PowerLimitReason' }
+        current_reason:
+          description: 'Lý do giới hạn công suất hiện tại; luôn `null` khi phiên đã kết thúc (không còn `active`/`paused`/`orphaned`). Lý do cuối vẫn nằm trong `reasons`.'
+          allOf: [{ $ref: '#/components/schemas/PowerLimitReason' }]
+    PowerLimitReason:
+      type: [string, 'null']
+      enum: [battery_nearly_full, station_limiting_power, station_sharing_power, null]
+    SessionOcppFrame:
+      type: object
+      required: [id, direction, message_type, unique_id, action, cp_timestamp, received_at, replayed, validation_error]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        direction: { type: string, enum: [in, out] }
+        message_type: { type: [integer, 'null'], enum: [2, 3, 4, null] }
+        unique_id: { type: string }
+        action: { type: [string, 'null'] }
+        cp_timestamp: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
+        received_at: { $ref: '#/components/schemas/Timestamp' }
+        replayed: { type: [boolean, 'null'] }
+        validation_error: { type: [string, 'null'] }
+    SessionOcppFrameDetail:
+      allOf:
+        - $ref: '#/components/schemas/SessionOcppFrame'
+        - type: object
+          required: [raw]
+          properties:
+            raw: { description: 'Frame OCPP-J đã parse, idTag che (T236)' }
+    SessionOcppFramePage:
+      type: object
+      required: [items, total, page, page_size, actions]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/SessionOcppFrame' } }
+        total: { type: integer, minimum: 0 }
+        page: { type: integer, minimum: 1 }
+        page_size: { type: integer, minimum: 1, maximum: 200 }
+        actions: { type: array, items: { type: string } }
     SessionEnergySeries:
       type: object
       required: [energy, energy_total, power, power_total, replayed_total]
