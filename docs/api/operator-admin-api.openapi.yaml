@@ -1743,6 +1743,68 @@ paths:
                   changed: { type: boolean }
         '404': { description: region_not_found hoặc operator_staff_not_found }
         '409': { description: region_archived }
+  /admin/v1/site-assignments:
+    get:
+      tags: [onboarding]
+      x-roles: [admin]
+      operationId: listAdminSiteAssignments
+      summary: T270 — danh sách gán trạm trực tiếp
+      responses:
+        '200':
+          description: Operator kèm các trạm đã gán và danh sách trạm chưa có Operator
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [operators, unassigned_sites]
+                properties:
+                  operators: { type: array, items: { type: object } }
+                  unassigned_sites: { type: array, items: { type: object } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/v1/sites/{siteId}/operator:
+    put:
+      tags: [onboarding]
+      x-roles: [admin]
+      operationId: assignAdminSiteOperator
+      summary: T270 — gán hoặc bỏ gán Operator
+      parameters:
+        - { name: siteId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [operator_user_id]
+              additionalProperties: false
+              properties:
+                operator_user_id:
+                  anyOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }]
+      responses:
+        '200': { description: 'Kết quả gồm site_id và operator_user_id (null nếu đã bỏ gán)' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: site_has_operator }
+
+  /admin/v1/sites/{siteId}/assignment-events:
+    get:
+      tags: [onboarding]
+      x-roles: [admin]
+      operationId: listAdminSiteAssignmentEvents
+      summary: T270 — lịch sử gán và bỏ gán theo trạm
+      parameters:
+        - { name: siteId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
+      responses:
+        '200':
+          description: 'Danh sách items, mới nhất trước, gồm id, site_id, operator_user_id, actor_id, action, created_at'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /admin/v1/sites/{siteId}/region:
     parameters:
       - { in: path, name: siteId, required: true, schema: { type: string } }

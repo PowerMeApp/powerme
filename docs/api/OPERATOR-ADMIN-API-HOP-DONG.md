@@ -2031,3 +2031,14 @@ Operator (trạm đang chọn, `X-Site-Id`) và Admin (mọi phiên). Mẫu mớ
   epoch, chiều ngược lại). `idTag`, `parentIdTag` được che như T236 ở mọi độ sâu.
 
 `energy-series` giữ nguyên cho client cũ. Không có migration (dùng `meter_values.message_log_id` của 0054).
+
+## T270 · Gán trạm trực tiếp
+
+- `GET /admin/v1/site-assignments` trả `{operators, unassigned_sites}`. Mỗi Operator có
+  `operator_user_id`, `operator_id`, `full_name`, `account_status`, `operator_status` và `sites`.
+  Mỗi trạm có `site_id`, `site_code`, `site_name`, `operator_id`.
+- `PUT /admin/v1/sites/{siteId}/operator` nhận duy nhất `operator_user_id` dạng chuỗi ID hoặc
+  `null` để bỏ gán. Kết quả gồm `site_id` và `operator_user_id`. Trạm đã thuộc Operator khác
+  trả `409 site_has_operator`; yêu cầu lặp lại không ghi thêm lịch sử.
+- `GET /admin/v1/sites/{siteId}/assignment-events` trả `items` gồm `id`, `site_id`,
+  `operator_user_id`, `actor_id`, `action` và `created_at`, mới nhất trước.

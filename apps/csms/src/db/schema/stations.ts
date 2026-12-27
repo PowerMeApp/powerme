@@ -8,6 +8,7 @@ import {
   bigint,
   boolean,
   check,
+  type AnyPgColumn,
   date,
   index,
   integer,
@@ -26,7 +27,7 @@ import {
   connectorTypeEnum,
   operatorStatusEnum,
 } from './enums.js';
-import { users } from './users.js';
+import { operatorStaff, users } from './users.js';
 
 /** Trạm Hoạt động / Tạm ngừng (T220 cột `sites.status`, T224 lịch sử). */
 export const SITE_STATUSES = ['active', 'suspended'] as const;
@@ -69,6 +70,9 @@ export const sites = pgTable(
       .notNull()
       .references(() => operators.id),
     siteName: text('site_name').notNull(),
+    operatorUserId: bigint('operator_user_id', { mode: 'number' }).references(
+      (): AnyPgColumn => operatorStaff.userId,
+    ),
     regionId: bigint('region_id', { mode: 'number' })
       .notNull()
       .default(0)
@@ -89,6 +93,29 @@ export const sites = pgTable(
     check('sites_status_check', sql`${t.status} IN ('active', 'suspended')`),
     index('sites_operator_id_idx').on(t.operatorId),
     index('sites_region_id_idx').on(t.regionId),
+    index('sites_operator_user_id_idx').on(t.operatorUserId),
+  ],
+);
+
+export const siteAssignmentEvents = pgTable(
+  'site_assignment_events',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    siteId: bigint('site_id', { mode: 'number' })
+      .notNull()
+      .references(() => sites.id),
+    operatorUserId: bigint('operator_user_id', { mode: 'number' })
+      .notNull()
+      .references(() => users.id),
+    actorId: bigint('actor_id', { mode: 'number' }).references(() => users.id),
+    action: text('action', { enum: ['assign', 'unassign'] }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check('site_assignment_events_action_check', sql`${t.action} IN ('assign', 'unassign')`),
+    index('site_assignment_events_site_id_idx').on(t.siteId, t.id),
+    index('site_assignment_events_operator_user_id_idx').on(t.operatorUserId),
+    index('site_assignment_events_actor_id_idx').on(t.actorId),
   ],
 );
 

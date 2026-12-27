@@ -652,3 +652,9 @@ JSON không có đường cong.
 ### T245 · Phạm vi khu vực (0055)
 
 `sites.region_id` bắt buộc và lập chỉ mục. `regions` giữ mã duy nhất, tên và thời điểm lưu trữ. `operator_region_assignments` dùng khóa ghép `(operator_user_id, region_id)` và lưu người gán. `region_assignment_events` chỉ ghi thêm, lưu hành động gán/bỏ gán, người thực hiện và thời điểm. Cột `operator_staff.site_id` dùng làm trạm ưu tiên để tương thích dashboard hiện tại.
+
+### T270 · Gán trạm trực tiếp (0057)
+
+`sites.operator_user_id` là FK nullable có chỉ mục đến `operator_staff.user_id`. Lịch sử
+`site_assignment_events` ghi trạm, Operator, Admin thực hiện, hành động và thời điểm. Lịch sử chỉ
+cho phép ghi thêm. Bước chuyển quyền từ T245 được thực hiện sau khi kiểm lại dữ liệu và #436 đã merge.

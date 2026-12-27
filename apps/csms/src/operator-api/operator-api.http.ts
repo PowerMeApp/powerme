@@ -80,6 +80,7 @@ import { driverClientIp, type DriverApiConfig } from '../driver/driver-auth.js';
 import { FaultActionError, type FaultActions } from '../console/fault-actions.js';
 import { AuthError, StaffAccounts, type DashboardAuthConfig } from '../users/auth.js';
 import { matchRegionRoute, runRegionRoute } from './admin-regions.js';
+import { matchSiteAssignmentRoute, runSiteAssignmentRoute } from './admin-site-assignments.js';
 import { requireSite, rolesGuard, type Principal } from '../users/roles-guard.js';
 import type { ConnectionRegistry } from '../ocpp-gateway/connection-registry.js';
 import { matchAdminRoute, runAdminSummary } from './admin-platform.js';
@@ -512,6 +513,12 @@ export function createOperatorApiListener(
     if (url.search && !QUERY_PATHS.test(url.pathname) && !sessionCollectionPath && !isSiteQueryPath)
       throw new AuthError(400, 'invalid_input');
     if (surface === 'admin') {
+      const assignment = matchSiteAssignmentRoute(rest ?? '');
+      if (assignment) {
+        allow(req, res, assignment.method);
+        const body = assignment.method === 'PUT' ? await readJsonObject(req, res) : {};
+        return send(res, 200, await runSiteAssignmentRoute(db, principal.userId, assignment, body));
+      }
       const regionRoute = matchRegionRoute(rest ?? '');
       if (regionRoute) {
         const methods =
