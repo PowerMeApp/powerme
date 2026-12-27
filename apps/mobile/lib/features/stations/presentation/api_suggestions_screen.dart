@@ -672,7 +672,9 @@ class _SuggestionResult extends StatelessWidget {
               Icons.battery_charging_full_outlined,
             ),
             MetricItem(
-              '${copy.text("Lái + chờ", "Drive + wait")}${hit.targetSoc == null ? "" : copy.text(" + sạc", " + charge")}',
+              hit.targetSoc == null
+                  ? copy.text('Lái + chờ', 'Drive + wait')
+                  : copy.text('Tổng thời gian ước tính', 'Estimated total time'),
               estimatedMinutes(hit.totalMinutes, copy),
               Icons.schedule_outlined,
             ),
