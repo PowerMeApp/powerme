@@ -674,7 +674,10 @@ class _SuggestionResult extends StatelessWidget {
             MetricItem(
               hit.targetSoc == null
                   ? copy.text('Lái + chờ', 'Drive + wait')
-                  : copy.text('Tổng thời gian ước tính', 'Estimated total time'),
+                  : copy.text(
+                      'Tổng thời gian ước tính',
+                      'Estimated total time',
+                    ),
               estimatedMinutes(hit.totalMinutes, copy),
               Icons.schedule_outlined,
             ),
