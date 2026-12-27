@@ -187,7 +187,9 @@ describeDb('T234 Price Simulator (HTTP + Postgres thật)', () => {
     }
     await q('INSERT INTO admins(user_id) VALUES($1)', [ids['admin']]);
     await q(
-      "INSERT INTO operator_staff(user_id,operator_id,staff_role,site_id) VALUES($1,$2,'manager',$3)",
+      `WITH staff AS (INSERT INTO operator_staff(user_id,operator_id,staff_role,site_id)
+         VALUES($1,$2,'manager',$3) RETURNING user_id,site_id)
+       UPDATE sites SET operator_user_id=staff.user_id,updated_at=now() FROM staff WHERE sites.id=staff.site_id`,
       [ids['staff'], ids['op'], ids['S1']],
     );
     ids['model'] = await num(

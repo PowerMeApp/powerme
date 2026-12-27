@@ -309,7 +309,7 @@ paths:
       x-source: 'operator-api/operator-sites.ts (FE-02)'
       x-owner: Nghĩa (FE-02)
       x-refs: [UC-OPS-01, BR-P11, 'Table 5 #19']
-      summary: Các trạm trong khu vực được giao cho Operator
+      summary: Các trạm được gán trực tiếp cho Operator
       parameters:
         - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/pageSize'
@@ -6919,7 +6919,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BookingError'
         '403':
-          description: forbidden/account_locked/operator_inactive/no_region_assigned as applicable
+          description: forbidden/account_locked/operator_inactive/site_not_assigned as applicable
           content:
             application/json:
               schema:
@@ -6998,7 +6998,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BookingError'
         '403':
-          description: forbidden/account_locked/operator_inactive/no_region_assigned as applicable
+          description: forbidden/account_locked/operator_inactive/site_not_assigned as applicable
           content:
             application/json:
               schema:
@@ -7244,7 +7244,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BookingError'
         '403':
-          description: forbidden/account_locked/operator_inactive/no_region_assigned as applicable
+          description: forbidden/account_locked/operator_inactive/site_not_assigned as applicable
           content:
             application/json:
               schema:
@@ -7323,7 +7323,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BookingError'
         '403':
-          description: forbidden/account_locked/operator_inactive/no_region_assigned as applicable
+          description: forbidden/account_locked/operator_inactive/site_not_assigned as applicable
           content:
             application/json:
               schema:
@@ -7817,7 +7817,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BookingError'
         '403':
-          description: 'forbidden, account_locked, operator_inactive or no_region_assigned'
+          description: 'forbidden, account_locked, operator_inactive or site_not_assigned'
           content:
             application/json:
               schema:
@@ -8061,8 +8061,7 @@ paths:
         Cũ nhất trước (đồng hồ trụ). `kwh` tính từ công tơ đầu phiên, đã đổi Wh/kWh và W/kW; bỏ mẫu theo
         pha. Mỗi đường tối đa 500 điểm cách đều (giữ điểm đầu và cuối); `*_total` là số mẫu thật. Khác
         `meter_values` trong chi tiết phiên (100 mẫu mới nhất). Không nhận query (400); phiên ngoài phạm
-        vi hoặc không có → 404. Trạm đang chọn lấy theo `X-Site-Id` (T245); Operator chưa có khu
-        vực → 403 `no_region_assigned`.
+        vi hoặc không có → 404. Trạm đang chọn lấy theo `X-Site-Id` (T270); Operator chưa được gán trạm → 403 `site_not_assigned`.
       parameters:
         - $ref: '#/components/parameters/sessionId'
       responses:
@@ -8120,8 +8119,8 @@ paths:
         theo đơn vị hiển thị (kWh tính từ công tơ đầu phiên, kW, A, V, %, °C), tối đa 500 điểm cách đều
         mỗi đường; `total` là số mẫu thật. `frame_id` = `ocpp_message_log.id` của bản tin MeterValues
         (null với mẫu cũ trước 0054). `reasons`: chỉ những lần lý do giảm công suất (BR-P76) đổi, cùng
-        luật và thứ tự với socket. Không nhận query (400). Trạm đang chọn theo `X-Site-Id` (T245); Operator chưa có khu vực → 403
-        `no_region_assigned`; phiên ở trạm khác hoặc không có → 404.
+        luật và thứ tự với socket. Không nhận query (400). Trạm đang chọn theo `X-Site-Id` (T270); Operator chưa được gán trạm → 403
+        `site_not_assigned`; phiên ở trạm khác hoặc không có → 404.
       parameters:
         - $ref: '#/components/parameters/sessionId'
       responses:
@@ -8152,8 +8151,8 @@ paths:
         là sự kiện theo súng. RemoteStartTransaction chỉ có mã súng nên không đủ căn cứ gắn phiên.
         Bản tin cặp có cùng message id và epoch, chiều ngược lại. `action` lấy theo CALL.
         Không có `raw`: mở từng bản tin để xem.
-        `actions` = các action có trong phiên, cho ô lọc. Tham số lạ, lặp hoặc sai → 400. Trạm đang chọn theo `X-Site-Id` (T245); Operator chưa có khu vực → 403
-        `no_region_assigned`; phiên ở trạm khác hoặc không có → 404.
+        `actions` = các action có trong phiên, cho ô lọc. Tham số lạ, lặp hoặc sai → 400. Trạm đang chọn theo `X-Site-Id` (T270); Operator chưa được gán trạm → 403
+        `site_not_assigned`; phiên ở trạm khác hoặc không có → 404.
       parameters:
         - $ref: '#/components/parameters/sessionId'
         - { name: action, in: query, required: false, schema: { type: string, pattern: '^[A-Za-z]{1,40}$' } }
@@ -8183,8 +8182,8 @@ paths:
       description: |
         `raw` là frame OCPP-J nguyên văn, trừ `idTag` / `parentIdTag` được che (T236, `***` + 4 ký tự
         cuối) ở mọi độ sâu. `pair` = CALLRESULT / CALLERROR của một CALL, hoặc CALL của một trả lời;
-        null nếu chưa có bản tin cặp trong cùng epoch. Bản tin không thuộc phiên → 404. Không nhận query (400). Trạm đang chọn theo `X-Site-Id` (T245); Operator chưa có khu vực → 403
-        `no_region_assigned`; phiên ở trạm khác hoặc không có → 404.
+        null nếu chưa có bản tin cặp trong cùng epoch. Bản tin không thuộc phiên → 404. Không nhận query (400). Trạm đang chọn theo `X-Site-Id` (T270); Operator chưa được gán trạm → 403
+        `site_not_assigned`; phiên ở trạm khác hoặc không có → 404.
       parameters:
         - $ref: '#/components/parameters/sessionId'
         - { name: frameId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
@@ -8926,10 +8925,6 @@ components:
         `role = admin` ba khoá này **vắng mặt**, không phải `null`.
       required: [user_id, email, full_name, role]
       properties:
-        region_ids:
-          type: array
-          items: { type: string }
-          description: Khu vực đang hoạt động được gán, trả từ /me của Operator
         user_id: { $ref: '#/components/schemas/Id' }
         email: { type: string, description: 'Như lưu trong `users.email`' }
         full_name: { type: string }
@@ -8964,7 +8959,6 @@ components:
       type: object
       required: [id, site_code, site_name, status]
       properties:
-        region_id: { type: string }
         id: { $ref: '#/components/schemas/Id' }
         site_code: { type: string, maxLength: 20 }
         site_name: { type: string }

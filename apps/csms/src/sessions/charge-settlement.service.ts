@@ -336,10 +336,10 @@ export class ChargeSettlementService {
       const row = (
         await c.query<BillableSession>(
           `SELECT s.*,st.operator_id,st.id AS site_id FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id
-        JOIN sites st ON st.id=cp.site_id JOIN operator_staff staff ON staff.operator_id=st.operator_id
+        JOIN sites st ON st.id=cp.site_id JOIN operator_staff staff ON staff.operator_id=st.operator_id AND staff.user_id=st.operator_user_id
         JOIN users u ON u.id=staff.user_id AND u.role='operator_staff' AND u.account_status='active'
         JOIN operators o ON o.id=st.operator_id AND o.status='active'
-        WHERE s.id=$1 AND u.id=$2 FOR UPDATE OF s`,
+        WHERE s.id=$1 AND u.id=$2 FOR UPDATE OF s FOR SHARE OF st`,
           [sessionId, operatorId],
         )
       ).rows[0];

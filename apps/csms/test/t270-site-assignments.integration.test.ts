@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createDb, type Db } from '../src/db/db.module.js';
 import { startAdminConsole } from './helpers/admin-console.js';
 import { resetAndMigrate } from './helpers/apply-migrations.js';
@@ -88,6 +89,52 @@ describeDb('T270: gán trạm trực tiếp và lịch sử', () => {
     await expect(
       db.$client.query('DELETE FROM site_assignment_events WHERE site_id=$1', [assigned]),
     ).rejects.toThrow();
+  });
+
+  it('TC-F17-03/04/05/06: phạm vi 5 trạm, 1 trạm, ngoài phạm vi và sau thu hồi', async () => {
+    const five = await Promise.all(
+      Array.from({ length: 5 }, (_, index) => site('T270-SCOPE-' + index)),
+    );
+    const outside = await site('T270-OUTSIDE');
+    const email = 't270-scope@example.test';
+    const password = randomUUID();
+    const created = await consoleApi.call('POST', '/admin/v1/users', consoleApi.adminToken, {
+      email,
+      full_name: 'Operator Scope',
+      initial_password: password,
+      role: 'operator_staff',
+      staff_role: 'manager',
+      site_id: five[0],
+    });
+    expect(created.status).toBe(201);
+    for (const id of five.slice(1))
+      await request('/sites/' + id + '/operator', { operator_user_id: created.body.id });
+    const login = await consoleApi.call('POST', '/auth/v1/login', undefined, { email, password });
+    expect(login.status).toBe(200);
+    // Reuse the same token while the Admin changes assignments.
+    const get = (path: string, id?: string) =>
+      consoleApi.call(
+        'GET',
+        '/operator/v1' + path,
+        login.body.access_token,
+        undefined,
+        id ? { 'X-Site-Id': id } : {},
+      );
+    const list = await get('/sites');
+    expect(list.status).toBe(200);
+    expect(list.body.items.map((item: { id: string }) => item.id)).toEqual(five);
+    expect((await get('/summary', five[1])).status).toBe(200);
+    expect((await get('/summary', outside)).status).toBe(404);
+    for (const id of five.slice(0, -1))
+      await request('/sites/' + id + '/operator', { operator_user_id: null });
+    const remaining = five.at(-1);
+    expect((await get('/sites')).body.items).toMatchObject([{ id: remaining }]);
+    expect((await get('/me')).body.site_id).toBe(remaining);
+    await request('/sites/' + remaining + '/operator', { operator_user_id: null });
+    expect(await get('/summary')).toMatchObject({
+      status: 403,
+      body: { error: 'site_not_assigned' },
+    });
   });
 
   it('TC-F17-07 hai yêu cầu gán cạnh tranh: một thành công, một trả 409 và không ghi lịch sử', async () => {

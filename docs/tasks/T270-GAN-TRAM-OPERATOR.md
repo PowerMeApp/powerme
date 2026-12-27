@@ -21,8 +21,8 @@ trạm cho người khác. Khóa hàng trạm trong transaction. Cập nhật qu
 cùng transaction. Gửi lại cùng giá trị không phát sinh thêm sự kiện.
 
 `rolesGuard` đọc quyền từ DB ở mỗi request. Giữ `X-Site-Id` và dùng trạm hợp lệ mặc định khi người
-dùng chưa chọn. `GET /api/auth/v1/me` và danh sách trạm Operator dùng `site_ids`, bỏ trường khu vực
-cũ. Operator chưa có trạm nhận `403 site_not_assigned`. Khi đã có trạm và chọn trạm ngoài quyền,
+dùng chưa chọn. `GET /api/operator/v1/me` trả `site_id` đang chọn. Danh sách trạm trả tất cả trạm
+được gán trực tiếp và bỏ trường khu vực. Operator chưa có trạm nhận `403 site_not_assigned`. Khi đã có trạm và chọn trạm ngoài quyền,
 trả 404. Telemetry WebSocket kiểm lại danh sách trạm được gán trong mỗi lượt đọc.
 
 ## Chuyển dữ liệu và triển khai
@@ -37,7 +37,7 @@ trả 404. Telemetry WebSocket kiểm lại danh sách trạm được gán tron
 3. Cập nhật luồng tạo/sửa nhân sự và seed để gán theo trạm. Rà `admin-sites` (lọc trạm có người),
    `operator-sites`, `roles-guard`, onboarding, telemetry, dashboard chọn trạm, Shared API và
    hai bản hợp đồng. Bỏ route `/regions` và `/sites/{id}/region`, cập nhật ADR-0028 và ERD.
-4. Cùng migration chuyển dữ liệu mới, gỡ trigger/hàm `ensure_site_region` và
+4. Trong migration dọn dẹp sau 0057, gỡ trigger/hàm `ensure_site_region` và
    `sync_legacy_staff_region`, rồi gỡ FK/cột và bảng khu vực sau khi xác nhận không còn phụ thuộc.
 
 Đối chiếu staging trước #436: 17 trạm, 14 trạm có đúng một tài khoản đủ điều kiện, 3 trạm chưa có

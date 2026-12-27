@@ -866,6 +866,16 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
             )
           )[0]!.id
         : null;
+      if (staffUser) {
+        await q(
+          "INSERT INTO operator_staff(user_id,operator_id,staff_role) VALUES($1,$2,'manager')",
+          [staffUser, row.operator_id],
+        );
+        await q('UPDATE sites SET operator_user_id=$1,updated_at=now() WHERE id=$2', [
+          staffUser,
+          row.site_id,
+        ]);
+      }
       const staff = assisted
         ? {
             userId: staffUser,
@@ -1055,6 +1065,10 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     );
     await q(
       `INSERT INTO operator_staff(user_id,operator_id,staff_role) SELECT $1,operator_id,'manager' FROM sites LIMIT 1`,
+      [id],
+    );
+    await q(
+      'UPDATE sites SET operator_user_id=$1,updated_at=now() WHERE id=(SELECT id FROM sites LIMIT 1)',
       [id],
     );
     return id;
@@ -4082,7 +4096,13 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     const userId = await operator();
     const assignment = (
       await q(
-        'UPDATE operator_staff SET site_id=(SELECT id FROM sites LIMIT 1) WHERE user_id=$1 RETURNING operator_id::text,site_id::text',
+        `WITH staff AS (
+           UPDATE operator_staff SET site_id=(SELECT id FROM sites LIMIT 1)
+           WHERE user_id=$1 RETURNING user_id,operator_id,site_id
+         ), assigned AS (
+           UPDATE sites SET operator_user_id=staff.user_id,updated_at=now()
+           FROM staff WHERE sites.id=staff.site_id
+         ) SELECT operator_id::text,site_id::text FROM staff`,
         [userId],
       )
     )[0];
@@ -4214,7 +4234,12 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
           "INSERT INTO sites(site_code,site_name,operator_id) SELECT 'OTHER','Other',operator_id FROM sites LIMIT 1 RETURNING id",
         )
       )[0];
-      await q('UPDATE operator_staff SET site_id=$1 WHERE user_id=$2', [foreign.id, h.op.userId]);
+      await q(
+        `WITH staff AS (UPDATE operator_staff SET site_id=$1 WHERE user_id=$2 RETURNING user_id,site_id)
+       UPDATE sites SET operator_user_id=CASE WHEN sites.id=staff.site_id THEN staff.user_id ELSE NULL END,
+         updated_at=now() FROM staff WHERE sites.id=staff.site_id OR sites.operator_user_id=staff.user_id`,
+        [foreign.id, h.op.userId],
+      );
       expect((await h.get(path, h.opToken)).status).toBe(404);
       expect((await h.get(path, h.adminToken)).status).toBe(403);
       expect(
@@ -4381,7 +4406,12 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
           "INSERT INTO sites(site_code,site_name,operator_id) SELECT 'CANCEL-OTHER','Other',operator_id FROM sites LIMIT 1 RETURNING id",
         )
       )[0];
-      await q('UPDATE operator_staff SET site_id=$1 WHERE user_id=$2', [site.id, h.op.userId]);
+      await q(
+        `WITH staff AS (UPDATE operator_staff SET site_id=$1 WHERE user_id=$2 RETURNING user_id,site_id)
+       UPDATE sites SET operator_user_id=CASE WHEN sites.id=staff.site_id THEN staff.user_id ELSE NULL END,
+         updated_at=now() FROM staff WHERE sites.id=staff.site_id OR sites.operator_user_id=staff.user_id`,
+        [site.id, h.op.userId],
+      );
       expect(
         (await h.get(path + '?bad=1', h.opToken, { method: 'POST', body: 'bad' })).status,
       ).toBe(404);
@@ -4850,12 +4880,9 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
       await q("UPDATE users SET account_status='suspended' WHERE id=$1", [h.op.userId]);
       await expect(requestCancellation(db, registry, input)).rejects.toMatchObject({ status: 403 });
       await q("UPDATE users SET account_status='active' WHERE id=$1", [h.op.userId]);
-      const site = (
-        await q(
-          "INSERT INTO sites(site_code,site_name,operator_id) SELECT 'MOVED','Moved',operator_id FROM sites LIMIT 1 RETURNING id",
-        )
-      )[0];
-      await q('UPDATE operator_staff SET site_id=$1 WHERE user_id=$2', [site.id, h.op.userId]);
+      // Revoking the direct assignment invalidates the in-flight principal, even if the
+      // preference and the existing token still name this site.
+      await q('UPDATE sites SET operator_user_id=NULL,updated_at=now() WHERE id=$1', [h.op.siteId]);
       await expect(requestCancellation(db, registry, input)).rejects.toMatchObject({ status: 404 });
       expect(await q('SELECT * FROM reservation_cancellations')).toEqual([]);
       expect(calls()).toBe(0);
@@ -5011,6 +5038,7 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
         site,
         480,
       );
+      await q('UPDATE operator_staff SET site_id=NULL WHERE user_id=$1', [h.op.userId]);
       const response = await operatorCancel(h, booking.reservation_no);
       expect(response.status).toBe(202);
       expect(await response.json()).toMatchObject({
@@ -5287,7 +5315,12 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
           "INSERT INTO sites(site_code,site_name,operator_id) SELECT 'PAGE-OTHER','Other',operator_id FROM sites LIMIT 1 RETURNING id",
         )
       )[0];
-      await q('UPDATE operator_staff SET site_id=$1 WHERE user_id=$2', [foreign.id, h.op.userId]);
+      await q(
+        `WITH staff AS (UPDATE operator_staff SET site_id=$1 WHERE user_id=$2 RETURNING user_id,site_id)
+       UPDATE sites SET operator_user_id=CASE WHEN sites.id=staff.site_id THEN staff.user_id ELSE NULL END,
+         updated_at=now() FROM staff WHERE sites.id=staff.site_id OR sites.operator_user_id=staff.user_id`,
+        [foreign.id, h.op.userId],
+      );
       for (const collection of ['events', 'actions', 'transactions', 'sessions', 'connectors'])
         expect(
           (

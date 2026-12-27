@@ -657,4 +657,5 @@ JSON không có đường cong.
 
 `sites.operator_user_id` là FK nullable có chỉ mục đến `operator_staff.user_id`. Lịch sử
 `site_assignment_events` ghi trạm, Operator, Admin thực hiện, hành động và thời điểm. Lịch sử chỉ
-cho phép ghi thêm. Bước chuyển quyền từ T245 được thực hiện sau khi kiểm lại dữ liệu và #436 đã merge.
+cho phép ghi thêm. Migration 0057 chuyển các quyền T245 có thể xác định người phụ trách duy nhất.
+Admin xử lý các trạm còn lại qua API gán trạm trực tiếp.

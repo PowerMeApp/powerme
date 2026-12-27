@@ -117,7 +117,12 @@ describeDb('BE-44 onboarding and registry routes behind RolesGuard', () => {
 
     // T209 (BR-P58): one account per site. The technician is the account of HCM-BE44-A, where the
     // charge points are registered; the manager gets another site of Operator A.
-    await q('UPDATE operator_staff SET site_id=$2 WHERE user_id=$1', [ids['techa'], ids['siteA']]);
+    await q(
+      `WITH staff AS (UPDATE operator_staff SET site_id=$2 WHERE user_id=$1 RETURNING user_id,site_id)
+       UPDATE sites SET operator_user_id=CASE WHEN sites.id=staff.site_id THEN staff.user_id ELSE NULL END,
+         updated_at=now() FROM staff WHERE sites.id=staff.site_id OR sites.operator_user_id=staff.user_id`,
+      [ids['techa'], ids['siteA']],
+    );
     await assignStaffSites(db.$client);
     const config: CsmsConfig = {
       ...loadConfig({ DATABASE_URL }),

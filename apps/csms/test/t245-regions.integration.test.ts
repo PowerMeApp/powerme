@@ -61,7 +61,7 @@ describeDb('T245: khu vực và phạm vi Operator qua HTTP', () => {
     await db?.$client.end();
   });
 
-  it('giữ phạm vi site cũ, từ chối site ngoài khu vực và mở quyền bằng assignment', async () => {
+  it('giữ lịch sử khu vực mà không cấp thêm quyền vào trạm', async () => {
     expect(await visibleSites()).toEqual([siteA]);
     expect(await operator('/sites/' + siteB + '/status-events')).toMatchObject({ status: 404 });
     expect(await operator('/summary', siteB)).toMatchObject({ status: 404 });
@@ -70,9 +70,9 @@ describeDb('T245: khu vực và phạm vi Operator qua HTTP', () => {
       status: 200,
       body: { changed: false },
     });
-    expect(await visibleSites()).toEqual(expect.arrayContaining([siteA, siteB]));
-    expect(await operator('/summary', siteB)).toMatchObject({ status: 200 });
-    expect(await operator('/sites/' + siteB + '/status-events')).toMatchObject({ status: 200 });
+    expect(await visibleSites()).toEqual([siteA]);
+    expect(await operator('/summary', siteB)).toMatchObject({ status: 404 });
+    expect(await operator('/sites/' + siteB + '/status-events')).toMatchObject({ status: 404 });
     expect(await change(regionB, 'unassign')).toMatchObject({
       status: 200,
       body: { changed: true },
@@ -183,32 +183,38 @@ describeDb('T245: khu vực và phạm vi Operator qua HTTP', () => {
     const path = '/sessions/' + sessionB + '/energy-series';
     // Chưa có khu vực của trạm B: chọn trạm B cũng không được.
     expect(await operator(path, siteB)).toMatchObject({ status: 404 });
-    expect(await change(regionB, 'assign')).toMatchObject({ status: 200, body: { changed: true } });
+    expect(
+      await call('PUT', '/sites/' + siteB + '/operator', { operator_user_id: consoleApi.staffId }),
+    ).toMatchObject({ status: 200 });
     expect(await operator(path, siteB)).toMatchObject({
       status: 200,
       body: { energy: [], energy_total: 0 },
     });
     // Đang chọn trạm A: phiên của trạm B ngoài phạm vi.
     expect(await operator(path, siteA)).toMatchObject({ status: 404 });
-    expect(await change(regionB, 'unassign')).toMatchObject({ status: 200 });
+    expect(
+      await call('PUT', '/sites/' + siteB + '/operator', { operator_user_id: null }),
+    ).toMatchObject({ status: 200 });
   });
 
-  it('bỏ gán khu vực cuối cùng thu hồi ngay quyền của token cũ', async () => {
-    expect(await change(regionA, 'unassign')).toMatchObject({
+  it('bỏ gán trạm cuối cùng thu hồi ngay quyền của token cũ', async () => {
+    expect(
+      await call('PUT', '/sites/' + siteA + '/operator', { operator_user_id: null }),
+    ).toMatchObject({
       status: 200,
-      body: { changed: true },
+      body: { operator_user_id: null },
     });
     expect(await operator('/sites')).toMatchObject({
       status: 403,
-      body: { error: 'no_region_assigned' },
+      body: { error: 'site_not_assigned' },
     });
     expect(await operator('/summary')).toMatchObject({
       status: 403,
-      body: { error: 'no_region_assigned' },
+      body: { error: 'site_not_assigned' },
     });
     expect(await operator('/sessions/' + sessionB + '/energy-series')).toMatchObject({
       status: 403,
-      body: { error: 'no_region_assigned' },
+      body: { error: 'site_not_assigned' },
     });
     // Kiểm cả trong hàm, không chỉ dựa vào cổng chung của listener.
     await expect(
@@ -218,13 +224,13 @@ describeDb('T245: khu vực và phạm vi Operator qua HTTP', () => {
           role: 'operator_staff',
           operatorId: '1',
           siteId: null,
-          regionIds: [],
+          siteIds: [],
         },
       }),
-    ).rejects.toMatchObject({ status: 403, code: 'no_region_assigned' });
+    ).rejects.toMatchObject({ status: 403, code: 'site_not_assigned' });
     expect(await operator('/me')).toMatchObject({
       status: 200,
-      body: { site_id: null, region_ids: [] },
+      body: { site_id: null },
     });
   });
 });

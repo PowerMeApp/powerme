@@ -539,8 +539,8 @@ export function createOperatorApiListener(
         return send(res, result.status, result.body);
       }
     }
-    if (surface === 'operator' && rest === '/sites' && principal.regionIds?.length === 0)
-      throw new AuthError(403, 'no_region_assigned');
+    if (surface === 'operator' && rest === '/sites' && principal.siteIds?.length === 0)
+      throw new AuthError(403, 'site_not_assigned');
     if (surface === 'operator' && rest !== '/me' && rest !== '/sites') requireSite(principal);
     const stationAction =
       surface === 'operator' &&
@@ -1091,8 +1091,7 @@ export function createOperatorApiListener(
             operator_id: p.operatorId,
             operator_name: row.operator_name,
             staff_role: p.staffRole,
-            region_ids: p.regionIds,
-            // T209: the one site of this account (null = not assigned, every other route is 403).
+            // Station selected for this request (null when the account has no assignments).
             site_id: p.siteId ?? null,
             site_code: row.site_code,
             site_name: row.site_name,

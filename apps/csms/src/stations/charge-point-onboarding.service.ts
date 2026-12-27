@@ -1,4 +1,4 @@
-import { operatorRegionScope } from '../users/region-scope.js';
+import { operatorSiteScope } from '../users/site-scope.js';
 import { MAX_CONNECTORS_PER_CP, isConnectorNo } from './connector-policy.js';
 /**
  * ChargePointOnboardingService — WF-05 "Onboard a charge point and bring it into service", back-end half.
@@ -361,8 +361,7 @@ export class ChargePointOnboardingService {
         and(
           eq(chargePoints.id, chargePointId),
           eq(sites.operatorId, operatorId),
-          // T209 (BR-P58): an account with a site activates only there.
-          siteId === null ? undefined : eq(sites.id, siteId),
+          eq(sites.id, siteId),
         ),
       );
     if (!cp) throw new OnboardingError('charge_point_not_found', 'Unknown assigned charge point');
@@ -401,8 +400,8 @@ export class ChargePointOnboardingService {
       this.reject(staffUserId, serialNumber, 'site_not_found');
       throw new OnboardingError('site_not_found', `site ${input.siteId} does not exist`);
     }
-    // T209 (BR-P58): an account with a site onboards only into that site.
-    if (site.operatorId !== operatorId || (ownSite !== null && site.id !== ownSite)) {
+    // The target must match the selected assigned site.
+    if (site.operatorId !== operatorId || site.id !== ownSite) {
       this.reject(staffUserId, serialNumber, 'site_of_other_operator');
       throw new OnboardingError('site_of_other_operator', 'site belongs to another operator');
     }
@@ -611,12 +610,7 @@ export class ChargePointOnboardingService {
         .where(eq(chargePoints.id, chargePointId))
         .for('update', { of: chargePoints })
         .limit(1);
-      if (
-        !row ||
-        (scope &&
-          (row.operatorId !== scope.operatorId ||
-            (scope.siteId !== null && row.siteId !== scope.siteId)))
-      )
+      if (!row || (scope && (row.operatorId !== scope.operatorId || row.siteId !== scope.siteId)))
         throw new OnboardingError(
           'charge_point_not_found',
           `charge point ${chargePointId} not found`,
@@ -949,20 +943,24 @@ export class ChargePointOnboardingService {
     }
   }
 
-  private async operatorOf(staffUserId: number): Promise<number> {
-    return (await this.staffScope(staffUserId)).operatorId;
-  }
-
-  /** The staff's Operator and (T209, BR-P58) assigned site; null site = not assigned yet. */
+  /** The staff’s Operator and selected assigned site. */
   private async staffScope(
     staffUserId: number,
     selectedSite?: string,
-  ): Promise<{ operatorId: number; siteId: number | null }> {
+  ): Promise<{ operatorId: number; siteId: number }> {
     const [row] = await this.db
       .select({ operatorId: operatorStaff.operatorId, siteId: operatorStaff.siteId })
       .from(operatorStaff)
       .innerJoin(users, eq(users.id, operatorStaff.userId))
-      .where(and(eq(operatorStaff.userId, staffUserId), eq(users.accountStatus, 'active')))
+      .innerJoin(operators, eq(operators.id, operatorStaff.operatorId))
+      .where(
+        and(
+          eq(operatorStaff.userId, staffUserId),
+          eq(users.role, 'operator_staff'),
+          eq(users.accountStatus, 'active'),
+          eq(operators.status, 'active'),
+        ),
+      )
       .limit(1);
     if (!row) {
       throw new OnboardingError(
@@ -970,17 +968,16 @@ export class ChargePointOnboardingService {
         `user ${staffUserId} is not active operator staff`,
       );
     }
-    if (selectedSite !== undefined) {
-      await operatorRegionScope(
-        this.db,
-        String(staffUserId),
-        String(row.operatorId),
-        null,
-        selectedSite,
-      );
-      return { operatorId: row.operatorId, siteId: Number(selectedSite) };
-    }
-    return row;
+    const scope = await operatorSiteScope(
+      this.db,
+      String(staffUserId),
+      String(row.operatorId),
+      row.siteId === null ? null : String(row.siteId),
+      selectedSite,
+    );
+    if (scope.siteId === null)
+      throw new OnboardingError('forbidden_role', 'The staff has no assigned site');
+    return { operatorId: row.operatorId, siteId: Number(scope.siteId) };
   }
 
   private reject(userId: number, serial: string, code: OnboardingErrorCode): void {

@@ -310,12 +310,12 @@ describeDb('T252: đo đạc và bản tin OCPP của phiên qua HTTP', () => {
     await q('UPDATE charge_points SET site_id=$1, updated_at=now() WHERE id=$2', [away.id, cp]);
     expect(await operator(session + '/ocpp-frames')).toMatchObject({ status: 404 });
     expect(await operator(session + '/telemetry-series')).toMatchObject({ status: 404 });
-    await q(`DELETE FROM operator_region_assignments WHERE operator_user_id=$1`, [
+    await q(`UPDATE sites SET operator_user_id=NULL,updated_at=now() WHERE operator_user_id=$1`, [
       consoleApi.staffId,
     ]);
     expect(await operator(session + '/telemetry-series')).toMatchObject({
       status: 403,
-      body: { error: 'no_region_assigned' },
+      body: { error: 'site_not_assigned' },
     });
     // Admin keeps seeing every session.
     expect(await admin(session + '/telemetry-series')).toMatchObject({ status: 200 });
