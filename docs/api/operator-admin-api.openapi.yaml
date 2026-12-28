@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.40.0
+  version: 0.41.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -218,6 +218,165 @@ paths:
         '413': { $ref: '#/components/responses/PayloadTooLarge' }
         '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '503': { $ref: '#/components/responses/AuthUnavailable' }
+
+  # ============================================================================================
+  # TÀI KHOẢN CỦA MÌNH VÀ MẬT KHẨU (ADR-0034, Nghĩa) — account-routes.ts, rate-limit.ts
+  # ============================================================================================
+  /auth/v1/me:
+    get:
+      tags: [auth]
+      operationId: getMyProfile
+      x-roles: [operator_staff, admin]
+      x-status: implemented
+      x-source: 'operator-api/account-routes.ts (ADR-0034)'
+      x-owner: Nghĩa
+      x-refs: [F-13, UC-ACC-04, ADR-0034]
+      summary: Hồ sơ của chính mình (cả Admin và nhân viên Operator)
+      description: |
+        Một route cho hai vai trò: RolesGuard kiểm token như mọi route (chữ ký, `ver` = phiên bản
+        token, khoá tài khoản). Admin: `is_master`. Nhân viên: đơn vị, chức vụ, các trạm được phép
+        thao tác (`sites`) và trạm đang chọn (`current_site_id`, theo `X-Site-Id`).
+      responses:
+        '200':
+          description: Hồ sơ
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyProfile' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    patch:
+      tags: [auth]
+      operationId: updateMyProfile
+      x-roles: [operator_staff, admin]
+      x-status: implemented
+      x-source: 'operator-api/account-routes.ts (ADR-0034)'
+      x-owner: Nghĩa
+      x-refs: [F-13, ADR-0034]
+      summary: Sửa họ tên, số điện thoại của mình (email không đổi ở đây)
+      description: |
+        Khoá lạ (vd `email`, `role`) → 400. SĐT trùng → 409 `phone_taken`. Ghi nhật ký
+        `profile_updated`. Giới hạn 20 lần / phút / người (429).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateMyProfileRequest' }
+      responses:
+        '200':
+          description: Hồ sơ sau khi sửa
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MyProfile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '429': { $ref: '#/components/responses/TooManyAttempts' }
+        '409': { $ref: '#/components/responses/InvalidTransition' }
+
+  /auth/v1/me/password:
+    put:
+      tags: [auth]
+      operationId: changeMyPassword
+      x-roles: [operator_staff, admin]
+      x-status: implemented
+      x-source: 'operator-api/account-routes.ts (ADR-0034)'
+      x-owner: Nghĩa
+      x-refs: [F-13, NFR-SEC-01, ADR-0034]
+      summary: Đổi mật khẩu của mình; mọi phiên khác bị đăng xuất, trả cặp token mới
+      description: |
+        - Mật khẩu hiện tại sai → 403 `invalid_current_password` (đếm vào giới hạn: 5 lần sai /
+          15 phút / người + IP → 429; ghi nhật ký `password_change_failed`).
+        - Mật khẩu mới phải đạt luật (`password-policy.ts`): 10–128 ký tự → 400
+          `password_too_short` / `password_too_long`; quá phổ biến → `password_too_common`; chứa
+          email / họ tên → `password_contains_identity`; trùng mật khẩu cũ → `password_unchanged`.
+        - Thành công: tăng `users.token_version` (mọi access / refresh token cũ, kể cả của phiên
+          này, → 401), huỷ mọi mã đặt lại / lời mời còn lại, email báo chủ tài khoản, trả cặp token
+          mới để phiên hiện tại tiếp tục.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangePasswordRequest' }
+      responses:
+        '200':
+          description: Cặp token mới
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenPair' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '429': { $ref: '#/components/responses/TooManyAttempts' }
+
+  /auth/v1/password/forgot:
+    post:
+      tags: [auth]
+      operationId: forgotPassword
+      x-roles: [public]
+      x-status: implemented
+      x-source: 'operator-api/account-routes.ts (ADR-0034)'
+      x-owner: Nghĩa
+      x-refs: [F-13, NFR-SEC-01, ADR-0034]
+      summary: Gửi email đặt lại mật khẩu (luôn 202, không lộ email có tồn tại)
+      description: |
+        Luôn **202** `{status: accepted}` sau ít nhất 400 ms, kể cả khi email không tồn tại, là tài
+        xế, tài khoản bị khoá hay đã quá giới hạn theo email (3 lần / 15 phút; im lặng bỏ qua).
+        Chỉ tài khoản Admin / nhân viên đang hoạt động nhận email: link
+        `<DASHBOARD_PUBLIC_URL>/reset-password#token=…`, dùng một lần, hết hạn 30 phút; yêu cầu mới
+        huỷ link cũ. Theo IP: 10 lần / giờ → 429. Email sai định dạng → 400.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ForgotPasswordRequest' }
+      responses:
+        '202':
+          description: Đã nhận (cùng câu cho mọi email)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AcceptedResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '429': { $ref: '#/components/responses/TooManyAttempts' }
+
+  /auth/v1/password/reset:
+    post:
+      tags: [auth]
+      operationId: resetPassword
+      x-roles: [public]
+      x-status: implemented
+      x-source: 'operator-api/account-routes.ts (ADR-0034)'
+      x-owner: Nghĩa
+      x-refs: [F-13, NFR-SEC-01, ADR-0034]
+      summary: Đặt mật khẩu bằng mã trong email (đặt lại hoặc lời mời)
+      description: |
+        Mã sai, đã dùng, đã huỷ, hết hạn hoặc tài khoản không còn hoạt động: cùng 400
+        `invalid_token`. Mật khẩu không đạt luật → 400 với mã như đổi mật khẩu, và mã **vẫn dùng
+        được** (transaction rollback). Thành công: mật khẩu mới, tăng `token_version`, huỷ mọi mã
+        khác, nhật ký `password_reset` / `password_set_by_invite`, email báo (trừ lời mời).
+        Theo IP: 10 lần / 15 phút → 429.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResetPasswordRequest' }
+      responses:
+        '200':
+          description: Đã đặt mật khẩu; `email` để điền sẵn màn đăng nhập
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResetPasswordResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '429': { $ref: '#/components/responses/TooManyAttempts' }
 
   /operator/v1/me:
     get:
@@ -5417,13 +5576,15 @@ paths:
       description: |
         T228: đi qua state machine tài khoản; `note` lưu vào `user_status_events.reason` kèm Admin và
         thời điểm (`GET /admin/v1/users/{userId}/status-events`), không còn chỉ ghi log.
+        ADR-0034: khoá Admin khác chỉ Admin chính, kèm `current_password`; không khoá được Admin chính
+        đang hoạt động cuối cùng (409 `last_master_admin`); email báo chủ tài khoản (nhân viên, Admin).
       parameters:
         - $ref: '#/components/parameters/userId'
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/NoteRequest' }
+            schema: { $ref: '#/components/schemas/AccountLockRequest' }
       responses:
         '200':
           description: Sau khi khoá
@@ -5452,13 +5613,14 @@ paths:
       summary: Mở khoá (suspended → active); tài khoản closed không mở lại được
       description: |
         T228: đi qua state machine tài khoản; `note` lưu vào `user_status_events.reason`.
+        ADR-0034: mở khoá Admin khác chỉ Admin chính, kèm `current_password`; email báo chủ tài khoản.
       parameters:
         - $ref: '#/components/parameters/userId'
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/NoteRequest' }
+            schema: { $ref: '#/components/schemas/AccountLockRequest' }
       responses:
         '200':
           description: Sau khi mở
@@ -5522,6 +5684,106 @@ paths:
                 oneOf:
                   - $ref: '#/components/schemas/Error'
                   - $ref: '#/components/schemas/AccountClosureBlocked'
+
+  /admin/v1/users/{userId}/master:
+    put:
+      tags: [accounts]
+      operationId: setMasterAdmin
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-user-actions.ts, accounts/master-admin.ts (ADR-0034)'
+      x-owner: Nghĩa
+      x-refs: [UC-ADM-02, BR-P16, ADR-0034]
+      summary: Cấp / gỡ quyền Admin chính (chỉ Admin chính, hỏi lại mật khẩu)
+      description: |
+        Admin thường → 403 `master_admin_required`; thiếu / sai `current_password` → 403
+        `reauth_required` / `invalid_current_password`; tự đổi quyền của mình → 409
+        `cannot_change_own_master`; tài khoản không phải Admin → 409 `not_an_admin`; gỡ Admin chính
+        đang hoạt động cuối cùng → 409 `last_master_admin` (kiểm dưới khoá hàng `admins`). Email báo
+        người được đổi, nhật ký `master_granted` / `master_revoked`.
+      parameters:
+        - $ref: '#/components/parameters/userId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetMasterRequest' }
+      responses:
+        '200':
+          description: Tài khoản sau khi đổi
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserAccount' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InvalidTransition' }
+        '429': { $ref: '#/components/responses/TooManyAttempts' }
+
+  /admin/v1/users/{userId}/invite:
+    post:
+      tags: [accounts]
+      operationId: resendInvite
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-user-actions.ts (ADR-0034)'
+      x-owner: Nghĩa
+      x-refs: [UC-ADM-01, ADR-0034]
+      summary: Gửi lại email lời mời đặt mật khẩu (tài khoản chưa có mật khẩu)
+      description: |
+        Huỷ link cũ, gửi link mới 72 giờ. Đã có mật khẩu → 409 `password_already_set`; tài khoản
+        không hoạt động → 409 `account_not_active`; tài xế → 409. Tài khoản Admin: chỉ Admin chính,
+        hỏi lại mật khẩu (`current_password`). 3 lần / giờ / tài khoản → 429.
+      parameters:
+        - $ref: '#/components/parameters/userId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReauthRequest' }
+      responses:
+        '202':
+          description: Đã đưa vào hàng đợi email
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QueuedResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/InvalidTransition' }
+        '429': { $ref: '#/components/responses/TooManyAttempts' }
+
+  /admin/v1/audit-events:
+    get:
+      tags: [accounts]
+      operationId: listAuditEvents
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'accounts/admin-audit.ts (ADR-0034)'
+      x-owner: Nghĩa
+      x-refs: [NFR-SEC-01, ADR-0034]
+      summary: Nhật ký thay đổi tài khoản (chỉ Admin chính), mới nhất trước
+      description: |
+        `admin_audit_events` (chỉ thêm): tạo / sửa / khoá Admin và nhân viên, đổi vai trò, quyền
+        Admin chính, lời mời, yêu cầu đặt lại, đặt lại / đổi mật khẩu, lần đổi mật khẩu sai. Không
+        có mật khẩu hay mã. Admin thường → 403 `master_admin_required`. Lọc `action`, `user_id`
+        (người làm hoặc người bị đổi); `page`, `page_size` (≤ 100).
+      parameters:
+        - { name: action, in: query, schema: { type: string, pattern: '^[a-z_]{3,40}$' } }
+        - { name: user_id, in: query, schema: { $ref: '#/components/schemas/Id' } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200':
+          description: Một trang
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditEventPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
 
   /admin/v1/users/{userId}/status-events:
     get:
@@ -11145,6 +11407,139 @@ components:
           description: T209 — trạm của tài khoản operator_staff; null = chưa giao / không phải staff
         site_code: { type: [string, 'null'] }
         created_at: { $ref: '#/components/schemas/Timestamp' }
+        is_master: { type: boolean, description: 'ADR-0034 — Admin chính (luôn false nếu không phải Admin)' }
+        password_set: { type: boolean, description: 'ADR-0034 — false = lời mời chưa dùng (chưa có mật khẩu)' }
+    AccountLockRequest:
+      type: object
+      additionalProperties: false
+      required: [note]
+      description: ADR-0034 — `current_password` bắt buộc khi khoá / mở khoá một Admin khác
+      properties:
+        note: { type: string, minLength: 1, maxLength: 500 }
+        current_password: { type: string, maxLength: 128, writeOnly: true }
+    ReauthRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        current_password: { type: string, maxLength: 128, writeOnly: true }
+    SetMasterRequest:
+      type: object
+      additionalProperties: false
+      required: [is_master, current_password]
+      properties:
+        is_master: { type: boolean }
+        current_password: { type: string, maxLength: 128, writeOnly: true }
+    QueuedResponse:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, const: queued }
+    AcceptedResponse:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, const: accepted }
+    MyProfile:
+      type: object
+      required: [user_id, email, full_name, phone_number, role, account_status, created_at, is_master]
+      properties:
+        user_id: { $ref: '#/components/schemas/Id' }
+        email: { type: string, format: email }
+        full_name: { type: string }
+        phone_number: { type: [string, 'null'] }
+        role: { type: string, enum: [operator_staff, admin] }
+        account_status: { $ref: '#/components/schemas/AccountStatus' }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        is_master: { type: boolean }
+        operator:
+          description: Chỉ nhân viên
+          type: object
+          properties:
+            id: { $ref: '#/components/schemas/Id' }
+            legal_name: { type: [string, 'null'] }
+        staff_role: { type: [string, 'null'], enum: [manager, technician, null] }
+        sites:
+          description: Chỉ nhân viên — các trạm được phép thao tác
+          type: array
+          items:
+            type: object
+            required: [id, site_code, site_name]
+            properties:
+              id: { $ref: '#/components/schemas/Id' }
+              site_code: { type: string }
+              site_name: { type: string }
+        current_site_id:
+          oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }]
+    UpdateMyProfileRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        full_name: { type: string, minLength: 1, maxLength: 100 }
+        phone_number: { type: [string, 'null'] }
+    ChangePasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [current_password, new_password]
+      properties:
+        current_password: { type: string, maxLength: 128, writeOnly: true }
+        new_password: { type: string, minLength: 10, maxLength: 128, writeOnly: true }
+    ForgotPasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+    ResetPasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [token, new_password]
+      properties:
+        token: { type: string, pattern: '^[A-Za-z0-9_-]{43}$', writeOnly: true, description: 'Mã sau #token= trong link email' }
+        new_password: { type: string, minLength: 10, maxLength: 128, writeOnly: true }
+    ResetPasswordResponse:
+      type: object
+      required: [status, email, invite]
+      properties:
+        status: { type: string, const: password_set }
+        email: { type: string, format: email }
+        invite: { type: boolean, description: 'true = mật khẩu đầu tiên đặt từ lời mời' }
+    TokenPair:
+      type: object
+      required: [access_token, token_type, expires_in, refresh_token, refresh_expires_in]
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, const: Bearer }
+        expires_in: { type: integer, const: 900 }
+        refresh_token: { type: string }
+        refresh_expires_in: { type: integer }
+    AuditEvent:
+      type: object
+      required: [id, action, detail, ip, created_at, actor, target]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        action: { type: string }
+        detail: { type: object, additionalProperties: true }
+        ip: { type: [string, 'null'] }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        actor:
+          oneOf: [{ $ref: '#/components/schemas/AuditPerson' }, { type: 'null' }]
+        target:
+          oneOf: [{ $ref: '#/components/schemas/AuditPerson' }, { type: 'null' }]
+    AuditPerson:
+      type: object
+      required: [id, email, role]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        email: { type: [string, 'null'] }
+        role: { type: string }
+    AuditEventPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/AuditEvent' } }
     UserAccountPage:
       allOf:
         - $ref: '#/components/schemas/PageMeta'
@@ -11155,7 +11550,10 @@ components:
     CreateStaffUserRequest:
       type: object
       additionalProperties: false
-      required: [email, full_name, role, initial_password]
+      required: [email, full_name, role]
+      description: |
+        ADR-0034: không gửi `initial_password` → tài khoản chưa có mật khẩu và nhận email lời mời
+        (72 giờ). Tạo Admin: chỉ Admin chính, kèm `current_password` của người tạo.
       properties:
         email: { type: string, format: email, maxLength: 254 }
         full_name: { type: string, minLength: 1, maxLength: 100 }
@@ -11168,7 +11566,8 @@ components:
           allOf: [{ $ref: '#/components/schemas/Id' }]
           description: T209 (BR-P58) — bắt buộc khi role = operator_staff; trạm chưa có tài khoản
         staff_role: { type: string, enum: [manager, technician], description: 'Bắt buộc khi role = operator_staff' }
-        initial_password: { type: string, minLength: 8, maxLength: 128, writeOnly: true }
+        initial_password: { type: string, minLength: 10, maxLength: 128, writeOnly: true, description: 'Tuỳ chọn; phải đạt luật mật khẩu (ADR-0034)' }
+        current_password: { type: string, maxLength: 128, writeOnly: true, description: 'Bắt buộc khi role = admin (hỏi lại mật khẩu)' }
     UpdateUserRequest:
       type: object
       additionalProperties: false
@@ -11179,6 +11578,7 @@ components:
         site_id:
           oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }]
           description: T209 — giao / đổi (id) hoặc bỏ (null) trạm của tài khoản operator_staff
+        current_password: { type: string, maxLength: 128, writeOnly: true }
     SetRoleRequest:
       type: object
       additionalProperties: false

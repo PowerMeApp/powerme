@@ -60,5 +60,45 @@ export function userError(err: unknown): string {
     case 'invalid_input':
       return 'Dữ liệu không hợp lệ';
   }
+  return accountError(err);
+}
+
+/** ADR-0034: refusals of the account and password routes, in the words the user sees. */
+export function accountError(err: unknown): string {
+  switch ((err as Partial<ApiError> | undefined)?.code) {
+    case 'password_too_short':
+      return 'Mật khẩu cần ít nhất 10 ký tự';
+    case 'password_too_long':
+      return 'Mật khẩu tối đa 128 ký tự';
+    case 'password_too_common':
+      return 'Mật khẩu quá dễ đoán, hãy chọn mật khẩu khác';
+    case 'password_contains_identity':
+      return 'Mật khẩu không được chứa email hay họ tên của bạn';
+    case 'password_unchanged':
+      return 'Mật khẩu mới phải khác mật khẩu hiện tại';
+    case 'invalid_current_password':
+      return 'Mật khẩu hiện tại không đúng';
+    case 'reauth_required':
+      return 'Nhập mật khẩu của bạn để xác nhận';
+    case 'master_admin_required':
+      return 'Chỉ Quản trị viên chính được làm việc này';
+    case 'last_master_admin':
+      return 'Phải luôn còn ít nhất một Quản trị viên chính đang hoạt động';
+    case 'cannot_change_own_master':
+      return 'Không tự đổi quyền Quản trị viên chính của chính mình';
+    case 'not_an_admin':
+      return 'Tài khoản này không phải quản trị viên';
+    case 'password_already_set':
+      return 'Tài khoản đã có mật khẩu, không cần lời mời';
+    case 'account_not_active':
+      return 'Tài khoản không ở trạng thái hoạt động';
+    case 'invalid_token':
+      return 'Link không còn dùng được (đã dùng, đã hết hạn hoặc đã có link mới hơn). Hãy yêu cầu link mới.';
+    case 'too_many_attempts':
+      return 'Thử quá nhiều lần, vui lòng đợi một lúc rồi thử lại';
+  }
   return errorMessage(err);
 }
+
+/** Client-side hint, the same minimum as the CSMS (the CSMS checks the rest). */
+export const PASSWORD_MIN = 10;

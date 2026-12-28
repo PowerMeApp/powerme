@@ -4,6 +4,8 @@
  * on every request, so locking a user or Operator, or moving staff, stops a live token at once.
  * The Operator a request is scoped to comes from the DB, never from the request.
  * T245: region assignments are read from the DB on each operator request.
+ * ADR-0034: the token's `ver` must equal `users.token_version` (a password change or reset bumps it),
+ * and the Admin's master flag is read here too, so a demotion applies on the next request.
  */
 import { operatorRegionScope } from './region-scope.js';
 import type { IncomingMessage } from 'node:http';
@@ -28,6 +30,8 @@ export interface Principal {
   siteId?: string | null;
   regionIds?: string[];
   siteIds?: string[];
+  /** ADR-0034: Admin chính (đọc từ DB mỗi request); chỉ có với Admin. */
+  isMaster?: boolean;
 }
 
 /** Requires an accessible site; a requested site must first pass the DB region scope. */
@@ -99,8 +103,10 @@ export async function rolesGuard(
       operator_status: string | null;
       staff_role: StaffRole | null;
       site_id: string | null;
+      token_version: number;
+      is_master: boolean | null;
     }>(
-      `SELECT u.role,u.account_status,(a.user_id IS NOT NULL) AS is_admin,
+      `SELECT u.role,u.account_status,(a.user_id IS NOT NULL) AS is_admin,u.token_version,a.is_master,
          s.operator_id::text AS operator_id,o.status AS operator_status,s.staff_role,
          s.site_id::text AS site_id
        FROM users u LEFT JOIN admins a ON a.user_id=u.id
@@ -111,10 +117,12 @@ export async function rolesGuard(
   ).rows[0];
   if (!row) throw new AuthError(401, 'unauthorized');
   if (row.role !== surface) throw new AuthError(403, 'forbidden');
+  // ADR-0034: mật khẩu đã đổi / đặt lại sau khi cấp token → token cũ hết hiệu lực ngay.
+  if (claims['ver'] !== Number(row.token_version)) throw new AuthError(401, 'unauthorized');
   if (row.account_status !== 'active') throw new AuthError(403, 'account_locked');
   if (surface === 'admin') {
     if (!row.is_admin) throw new AuthError(403, 'forbidden');
-    return { userId: claims.sub, role: 'admin' };
+    return { userId: claims.sub, role: 'admin', isMaster: row.is_master === true };
   }
   // Staff moved to another Operator since login → log in again.
   if (row.operator_id === null || row.operator_id !== operatorClaim)

@@ -1,3 +1,5 @@
+import { ForgotPasswordPage, ResetPasswordPage } from '../pages/PasswordPages';
+import { ProfilePage } from '../pages/ProfilePage';
 import { VehicleModelDetailPage } from '../pages/admin/VehicleModelDetailPage';
 import { ReservationsPage } from '../features/reservations/ReservationsPage';
 import { ReservationDetailPage } from '../features/reservations/ReservationDetailPage';
@@ -76,6 +78,10 @@ export const routes: RouteObject[] = [
   { path: '/', element: <RootRedirect /> },
   { path: '/operator/login', element: <LoginPage role="operator_staff" /> }, // 16
   { path: '/admin/login', element: <LoginPage role="admin" /> }, // 26
+  // ADR-0034: forgot password (per area, like login) and the emailed set / reset link.
+  { path: '/operator/forgot-password', element: <ForgotPasswordPage role="operator_staff" /> },
+  { path: '/admin/forgot-password', element: <ForgotPasswordPage role="admin" /> },
+  { path: '/reset-password', element: <ResetPasswordPage /> },
   {
     path: '/operator',
     element: (
@@ -105,6 +111,7 @@ export const routes: RouteObject[] = [
       // Station detail (FE-07): outside Table 5, reached from screens 18, 20 and 25.
       { path: 'stations', element: <AssignedStationRedirect /> }, // T173 Trạm sạc (nhóm "Trạm & trụ")
       { path: 'stations/:id', element: <StationPage /> },
+      { path: 'profile', element: <ProfilePage /> }, // ADR-0034
       { path: '*', element: <Navigate to="/operator" replace /> },
     ],
   },
@@ -123,6 +130,7 @@ export const routes: RouteObject[] = [
       { path: 'customers', element: <CustomersPage /> },
       { path: 'customers/:id', element: <CustomerDetailPage /> },
       { path: 'staff', element: <StaffPage /> },
+      { path: 'profile', element: <ProfilePage /> }, // ADR-0034
       { path: 'users', element: <Navigate to="/admin/staff" replace /> }, // 28 (old path)
       { path: 'charge-points', element: <AdminChargePointsPage /> }, // 29 + 31 (tabs)
       // T226: the charge point page in Admin mode (any site).

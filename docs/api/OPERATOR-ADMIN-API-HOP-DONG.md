@@ -5,7 +5,7 @@
 CSV — T108) · **sửa 20/11/2026** (T108a: 4 route doanh thu đã chạy, `unsettled`, K2 / K3 / K6, §4)
 **Task:** T98 — hợp đồng API Operator/Admin, cần có trước T97 (Nghĩa nối dashboard) và T108 (màn hình doanh thu)
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2) — hợp đồng; route theo cột "Người làm" ở §3
-**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.40.0 — 26/12/2026)
+**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.41.0 — 28/12/2026)
 **Mẫu theo:** [`DRIVER-API-HOP-DONG.md`](DRIVER-API-HOP-DONG.md) và [`driver-api.openapi.yaml`](driver-api.openapi.yaml)
 — cùng quy ước JSON, lỗi, id chuỗi, phân trang.
 **Trạng thái trên `main` 9c90f34:** đăng nhập và RolesGuard **đã chạy** (FE-01a #118,
@@ -324,6 +324,10 @@ tiền tố `/api`.
 |---|---|---|---|---|
 | `POST /auth/v1/login` | công khai | F-13, UC-ACC-04/05, BR-P16, ADR-0018, T125 | **implemented** (900 s + refresh, T125) · Nghĩa (#118, T125) | một endpoint cho nhân viên và Admin; mã lỗi ở §2.2; trả kèm `refresh_token`, `refresh_expires_in` (§2.2b) |
 | `POST /auth/v1/refresh` | công khai | F-13, UC-ACC-04/05, BR-P16, T125 (theo BE-21) | **implemented** · Nghĩa (T125) | đổi refresh token lấy access 900 s; không xoay vòng; kiểm lại DB mỗi lần (§2.2b) |
+| `GET /auth/v1/me`, `PATCH /auth/v1/me` | operator_staff, admin | F-13, ADR-0034 | **implemented** 0.41.0 · Nghĩa · `account-routes.ts` | hồ sơ của mình; sửa họ tên, SĐT (mục "Tài khoản dashboard") |
+| `PUT /auth/v1/me/password` | operator_staff, admin | F-13, NFR-SEC-01, ADR-0034 | **implemented** 0.41.0 · Nghĩa | đổi mật khẩu; mọi phiên khác đăng xuất; trả cặp token mới |
+| `POST /auth/v1/password/forgot` | công khai | F-13, ADR-0034 | **implemented** 0.41.0 · Nghĩa | luôn 202, không lộ email; email link 30 phút |
+| `POST /auth/v1/password/reset` | công khai | F-13, ADR-0034 | **implemented** 0.41.0 · Nghĩa | đặt mật khẩu bằng mã trong email (đặt lại hoặc lời mời) |
 | `GET /operator/v1/me` | operator_staff | BR-P16, Table 5 #17 | **đã chạy** (FE-01a #118) · Nghĩa | `DashboardUser` phẳng có `operator_id`, `operator_name`, `staff_role` |
 | `GET /admin/v1/me` | admin | Table 5 #27 | **đã chạy** (FE-01a #118) · Nghĩa | `DashboardUser` không có ba trường Operator |
 
@@ -507,6 +511,9 @@ thuộc Platform Administration; Operator xem doanh thu trạm mình qua `/opera
 | `PUT /admin/v1/users/{id}/role` | admin | UC-ADM-02, BR-P16 | **implemented** FE-19 · Nghĩa | một role mỗi user; tài xế không đổi role được (409) |
 | `POST /admin/v1/users/{id}/lock` | admin | UC-ADM-01, F-13 | **implemented** FE-19 · Nghĩa | `active → suspended`, có hiệu lực ở request kế tiếp |
 | `POST /admin/v1/users/{id}/unlock` | admin | UC-ADM-01, F-13 | **implemented** FE-19 · Nghĩa | `closed` không mở lại |
+| `PUT /admin/v1/users/{id}/master` | admin (Admin chính) | UC-ADM-02, ADR-0034 | **implemented** 0.41.0 · Nghĩa · `admin-user-actions.ts` | cấp / gỡ quyền Admin chính; hỏi lại mật khẩu; luôn còn một Admin chính |
+| `POST /admin/v1/users/{id}/invite` | admin | UC-ADM-01, ADR-0034 | **implemented** 0.41.0 · Nghĩa | gửi lại email lời mời (tài khoản chưa có mật khẩu) |
+| `GET /admin/v1/audit-events` | admin (Admin chính) | NFR-SEC-01, ADR-0034 | **implemented** 0.41.0 · Nghĩa · `accounts/admin-audit.ts` | nhật ký thay đổi tài khoản |
 | `POST /admin/v1/users/{id}/close` | admin | UC-ADM-01, F-13, WF-02 D6 | **implemented** T228 · Khang · `admin-user-actions.ts` → `billing/admin-account-closure.ts` | tài xế `suspended → closed`, body `{note}`; xem §3.8f |
 | `GET /admin/v1/users/{id}/status-events` | admin | UC-ADM-01, F-13 | **implemented** T228 · Khang · `admin-customers.ts` | lịch sử khoá / mở khoá / đóng, mọi role; §3.8f |
 | `GET /admin/v1/users/{id}/credit-transactions` | admin | UC-ADM-01 | **implemented** T228 · Khang · `admin-customers.ts` | trang khách hàng, chỉ tài xế; §3.8f; lọc `transaction_type`, `from`, `to` (T233b, §3.9f) |
@@ -1598,6 +1605,14 @@ sửa test.
 | 86 | `POST /api/admin/v1/pricing/simulate` | 401 | 403 | 403 | ✓ | implemented (T234) |
 | 87 | `GET /api/operator/v1/home-summary` | 401 | 403 | ✓ | 403 | implemented (0.40.0) |
 | 88 | `GET /api/admin/v1/home-summary` | 401 | 403 | 403 | ✓ | implemented (0.40.0) |
+| 89 | `GET /api/auth/v1/me` | 401 | 403 | ✓ | ✓ | implemented (0.41.0) |
+| 90 | `PATCH /api/auth/v1/me` | 401 | 403 | ✓ | ✓ | implemented (0.41.0) |
+| 91 | `PUT /api/auth/v1/me/password` | 401 | 403 | ✓ | ✓ | implemented (0.41.0) |
+| 92 | `POST /api/auth/v1/password/forgot` | công khai | — | — | — | implemented (0.41.0) |
+| 93 | `POST /api/auth/v1/password/reset` | công khai | — | — | — | implemented (0.41.0) |
+| 94 | `PUT /api/admin/v1/users/{userId}/master` | 401 | 403 | 403 | ✓ (Admin chính) | implemented (0.41.0) |
+| 95 | `POST /api/admin/v1/users/{userId}/invite` | 401 | 403 | 403 | ✓ | implemented (0.41.0) |
+| 96 | `GET /api/admin/v1/audit-events` | 401 | 403 | 403 | ✓ (Admin chính) | implemented (0.41.0) |
 | 87–91 | `GET/POST /api/operator/v1/tariff-plans`, `GET …/current`, `POST …/use-default`, `GET …/{id}` | 401 | 403 | ✓ | 403 | implemented (T210c; tạo biểu giá chung → 403, trạm khác → 404) |
 | 92–96 | cùng 5 route dưới `/api/admin/v1/operators/{operatorId}/tariff-plans…` | 401 | 403 | 403 | ✓ | implemented (T210c) |
 | 99–101 | `GET /api/operator/v1/sessions/{id}/telemetry-series`, `…/ocpp-frames`, `…/ocpp-frames/{frameId}` | 401 | 403 | ✓ | 403 | implemented (T252, 0.38.0) |
@@ -2080,3 +2095,51 @@ Không có migration.
   báo cáo doanh thu tải cả kỳ chỉ để lấy tên; ô lọc nay có mọi đơn vị và trạm, không chỉ nơi có doanh thu.
 
 Không có migration. Đơn vị mặc định ở form tài khoản nhân sự chưa đổi trong phần này.
+
+## Tài khoản dashboard — Admin chính, hồ sơ, mật khẩu, email tài khoản (API 0.41.0, ADR-0034)
+
+**Admin chính** (`admins.is_master`, migration 0060). Chỉ Admin chính được tạo Admin, sửa / khoá / mở khoá
+Admin khác, đổi vai trò từ hoặc sang Admin, cấp / gỡ quyền Admin chính (`PUT /admin/v1/users/{id}/master`)
+và xem nhật ký (`GET /admin/v1/audit-events`). Admin thường → 403 `master_admin_required` và chỉ quản lý
+nhân viên Operator. Việc nhạy cảm (tạo / khoá / mở khoá / đổi vai trò một Admin, đổi quyền Admin chính, gửi
+lại lời mời cho Admin) kèm `current_password` của người làm: thiếu → 403 `reauth_required`, sai → 403
+`invalid_current_password`. Luôn còn ít nhất một Admin chính đang hoạt động (409 `last_master_admin`, kiểm
+dưới khoá hàng). Migration đặt Admin đang hoạt động có id nhỏ nhất làm Admin chính.
+
+**Tạo tài khoản và lời mời.** `POST /admin/v1/users` không có `initial_password` → tài khoản chưa có mật
+khẩu, email lời mời (link 72 giờ, dùng một lần). Có `initial_password` → phải đạt luật mật khẩu. `UserAccount`
+thêm `is_master`, `password_set`. `POST /admin/v1/users/{id}/invite` gửi lại lời mời (huỷ link cũ).
+
+**Của mình** (cả hai vai trò, `/api/auth/v1`): `GET|PATCH /me` (họ tên, SĐT; nhân viên thấy đơn vị, chức vụ,
+các trạm), `PUT /me/password` (mật khẩu hiện tại + mới; trả cặp token mới), `POST /password/forgot` (luôn
+202 `accepted` sau ≥ 400 ms, kể cả email không có, là tài xế, bị khoá hay quá giới hạn), `POST
+/password/reset` (`{token, new_password}`; mọi lỗi của mã là 400 `invalid_token`; mật khẩu không đạt luật
+thì mã vẫn dùng được).
+
+**Luật mật khẩu:** 10–128 ký tự; không phổ biến (`password_too_common`); không chứa email / họ tên
+(`password_contains_identity`); khác mật khẩu cũ khi đổi (`password_unchanged`). Băm scrypt (ADR-0011).
+
+**Phiên:** token dashboard thêm claim `ver` = `users.token_version`. Đổi hoặc đặt lại mật khẩu tăng số này,
+nên mọi access / refresh token cũ → 401 ngay ở request kế tiếp. Token phát trước bản này không có `ver` →
+đăng nhập lại một lần sau khi deploy.
+
+**Mã một lần:** 32 byte ngẫu nhiên; DB chỉ lưu SHA-256 (`account_tokens`); link
+`<DASHBOARD_PUBLIC_URL>/reset-password#token=…` (mã sau `#`, không vào log máy chủ hay Referer); đặt lại 30
+phút, lời mời 72 giờ; cấp mã mới hoặc đổi mật khẩu huỷ mọi mã cũ.
+
+**Email tài khoản** (`account_emails`, việc nền `account-email-send`, cùng hộp thư với OTP và T271): lời mời,
+đặt lại mật khẩu, báo đổi mật khẩu, khoá / mở khoá, đổi vai trò, đổi quyền Admin chính. Tiêu đề không chứa
+mã. Biến mới: `ACCOUNT_EMAIL_ENABLED` (mặc định false), `DASHBOARD_PUBLIC_URL` (https, chỉ localhost được
+http), `ACCOUNT_EMAIL_LOG_LINKS` (chỉ demo cục bộ: ghi link vào log khi không gửi được).
+
+**Giới hạn tần suất** (`rate-limit.ts`, chạy trước RolesGuard và trước khi đọc body; 429
+`too_many_attempts` + `Retry-After`): quên mật khẩu 10 / giờ / IP và 3 / 15 phút / email (im lặng); đặt lại
+10 / 15 phút / IP; đổi mật khẩu 5 lần sai / 15 phút / người; sửa hồ sơ 20 / phút; gửi lại lời mời 3 / giờ /
+tài khoản; hành động tài khoản của Admin 30 / phút / Admin; mật khẩu xác nhận (`current_password`) sai 5
+lần / 15 phút / Admin. Đăng nhập giữ bộ đếm riêng (§2.2).
+
+**Nhật ký** (`admin_audit_events`, chỉ thêm): mọi thay đổi trên, kèm người làm, người bị đổi, IP; không có mật
+khẩu hay mã.
+
+Migration 0060 (`docs/NHAT-KY-MIGRATION-0060.md`). Không đổi route cũ ngoài các trường thêm vào `UserAccount`
+và `CreateStaffUserRequest.initial_password` thành tuỳ chọn (tối thiểu 10 ký tự).

@@ -133,6 +133,14 @@ import type {
   SitePage,
   UpdateUserRequest,
   UserAccount,
+  AuditEventPage,
+  ChangePasswordRequest,
+  MyProfile,
+  ResetPasswordRequest,
+  ResetPasswordResponse,
+  SetMasterRequest,
+  TokenPair,
+  UpdateMyProfileRequest,
   UserQuery,
   TariffBoard,
   TariffPlanCreate,
@@ -162,7 +170,7 @@ import type {
   SessionRowPage,
   SessionStatusHistory,
 } from '@powerme/shared';
-import { loggedOut, tokenRefreshed, type AuthState } from '../auth/authSlice';
+import { loggedOut, tokenRefreshed, tokensReplaced, type AuthState } from '../auth/authSlice';
 import { env } from '../config/env';
 import { sortQuery, type Sort } from '../search/sort';
 
@@ -184,6 +192,8 @@ export const MODEL_PAGE_SIZE = 20;
 export const RFID_PAGE_SIZE = 10;
 /** Rows per page on screen 28. */
 export const USER_PAGE_SIZE = 10;
+/** ADR-0034: rows per page of the master Admin's account audit log. */
+export const AUDIT_PAGE_SIZE = 20;
 /** T228: rows per page of each customer-page tab. */
 export const CUSTOMER_PAGE_SIZE = 10;
 
@@ -423,6 +433,7 @@ export const api = createApi({
     'Tariff',
     'Promotion',
     'User',
+    'Me',
     'Billing',
     'PendingActivation',
     'AdminSite',
@@ -1177,12 +1188,53 @@ export const api = createApi({
       invalidatesTags: ['User', 'AdminSummary'],
     }),
     setUserLock: b.mutation<UserAccount, { id: string; lock: boolean } & NoteRequest>({
-      query: ({ id, lock, note }) => ({
+      query: ({ id, lock, note, current_password }) => ({
         url: `admin/v1/users/${id}/${lock ? 'lock' : 'unlock'}`,
         method: 'POST',
-        body: { note },
+        body: { note, ...(current_password ? { current_password } : {}) },
       }),
       invalidatesTags: ['User', 'AdminSummary', 'Customer'],
+    }),
+    // ADR-0034: master Admin, invites, audit log (master only) and the signed-in user's own account.
+    setMasterAdmin: b.mutation<UserAccount, { id: string } & SetMasterRequest>({
+      query: ({ id, ...body }) => ({ url: `admin/v1/users/${id}/master`, method: 'PUT', body }),
+      invalidatesTags: ['User', 'Me'],
+    }),
+    resendInvite: b.mutation<{ status: 'queued' }, { id: string; current_password?: string }>({
+      query: ({ id, ...body }) => ({ url: `admin/v1/users/${id}/invite`, method: 'POST', body }),
+      invalidatesTags: ['User'],
+    }),
+    auditEvents: b.query<AuditEventPage, { page: number; action?: string; user_id?: string }>({
+      query: ({ page, action, user_id }) =>
+        `admin/v1/audit-events?page=${page}&page_size=${AUDIT_PAGE_SIZE}` +
+        (action ? `&action=${encodeURIComponent(action)}` : '') +
+        (user_id ? `&user_id=${encodeURIComponent(user_id)}` : ''),
+      providesTags: ['User'],
+    }),
+    myProfile: b.query<MyProfile, void>({
+      query: () => 'auth/v1/me',
+      providesTags: ['Me'],
+    }),
+    updateMyProfile: b.mutation<MyProfile, UpdateMyProfileRequest>({
+      query: (body) => ({ url: 'auth/v1/me', method: 'PATCH', body }),
+      invalidatesTags: ['Me', 'User'],
+    }),
+    /** New token pair: every other session (and the old tokens of this one) stop working. */
+    changeMyPassword: b.mutation<TokenPair, ChangePasswordRequest>({
+      query: (body) => ({ url: 'auth/v1/me/password', method: 'PUT', body }),
+      async onQueryStarted(_, { dispatch, queryFulfilled }) {
+        try {
+          dispatch(tokensReplaced((await queryFulfilled).data));
+        } catch {
+          // Refused (wrong current password…): the page shows the error; the tokens stay.
+        }
+      },
+    }),
+    forgotPassword: b.mutation<{ status: 'accepted' }, { email: string }>({
+      query: (body) => ({ url: 'auth/v1/password/forgot', method: 'POST', body }),
+    }),
+    resetPassword: b.mutation<ResetPasswordResponse, ResetPasswordRequest>({
+      query: (body) => ({ url: 'auth/v1/password/reset', method: 'POST', body }),
     }),
     // T228: Admin closes a suspended driver's account; a balance goes to Billing Exceptions.
     closeUser: b.mutation<CloseAccountResult, { id: string; note: string }>({
@@ -1596,6 +1648,14 @@ export const {
   useUpdateUserMutation,
   useSetUserRoleMutation,
   useSetUserLockMutation,
+  useSetMasterAdminMutation,
+  useResendInviteMutation,
+  useAuditEventsQuery,
+  useMyProfileQuery,
+  useUpdateMyProfileMutation,
+  useChangeMyPasswordMutation,
+  useForgotPasswordMutation,
+  useResetPasswordMutation,
   useCloseUserMutation,
   useCustomerCreditTransactionsQuery,
   useCustomerTopUpsQuery,

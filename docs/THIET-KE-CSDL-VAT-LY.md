@@ -665,3 +665,13 @@ JSON không có đường cong.
 `UNIQUE NULLS NOT DISTINCT (session_id, kind, episode_at, channel, device_id)` chống gửi trùng kể cả
 sau khởi động lại; partial index `(next_attempt_at) WHERE status = 'pending'` cho worker giữ chỗ có hạn
 (`billing/due-rows.ts`). Nhật ký: `docs/NHAT-KY-MIGRATION-0059.md`, ADR-0033.
+
+### ADR-0034 · Admin chính, mã một lần, email và nhật ký tài khoản (0060)
+
+`admins.is_master`: Admin chính quản lý Admin khác; luôn còn ít nhất một (kiểm ở API, khoá hàng `admins`).
+`account_tokens` (FK `user_id`): mã đặt lại mật khẩu / lời mời, chỉ lưu SHA-256 32 byte
+(`token_hash` UNIQUE), dùng một lần (`used_at`), huỷ khi có mã mới hoặc đổi mật khẩu (`voided_at`).
+`account_emails` (FK `user_id`): hàng đợi email tài khoản kiêm nhật ký, cùng cột giữ chỗ có hạn với
+`session_notifications` (`next_attempt_at`, `unfinished_claims`, partial index `WHERE status = 'pending'`);
+không chứa mã: mã tạo lúc gửi. `admin_audit_events` (FK `actor_user_id`, `target_user_id`): nhật ký chỉ thêm
+(trigger) của thay đổi tài khoản nhạy cảm. Nhật ký: `docs/NHAT-KY-MIGRATION-0060.md`, ADR-0034.

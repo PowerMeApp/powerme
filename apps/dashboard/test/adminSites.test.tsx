@@ -125,7 +125,7 @@ type Scope = ReturnType<typeof within>;
 async function fillNewAccount(user: UserEvent, dialog: Scope) {
   await user.type(dialog.getByLabelText('Email'), 'td3@pm.vn');
   await user.type(dialog.getByLabelText('Họ tên'), 'Tú');
-  await user.type(dialog.getByLabelText('Mật khẩu ban đầu'), 'matkhau1');
+  await user.type(dialog.getByLabelText('Mật khẩu ban đầu'), 'matkhau-tram-1');
 }
 
 async function fillSite(user: UserEvent, dialog: Scope) {
@@ -301,11 +301,11 @@ describe('Trạm & trụ', () => {
       site_id: '8',
       email: 'td3@pm.vn',
       full_name: 'Tú',
-      initial_password: 'matkhau1',
+      initial_password: 'matkhau-tram-1',
     });
     expect(result.getByText('td3@pm.vn')).toBeInTheDocument();
     expect(result.getByText(/Giao mật khẩu ban đầu cho người dùng/)).toBeInTheDocument();
-    expect(result.queryByText('matkhau1')).toBeNull();
+    expect(result.queryByText('matkhau-tram-1')).toBeNull();
     // WF-05 option A: only serials and models; no printed code, password or copy / download.
     const first = within(result.getByRole('row', { name: 'Trụ RH26110001' }));
     expect(first.getByText('RHDC120K-D1')).toBeInTheDocument();
@@ -639,7 +639,9 @@ describe('Trạm & trụ', () => {
     await user.click(dialog.getByRole('button', { name: 'Tạo trạm' }));
     expect(await dialog.findByText('Email không hợp lệ')).toBeInTheDocument();
     expect(dialog.getByText('Nhập họ tên')).toBeInTheDocument();
-    expect(dialog.getByText('Ít nhất 8 ký tự')).toBeInTheDocument();
+    expect(
+      dialog.getByText('Ít nhất 10 ký tự, hoặc để trống để gửi email mời'),
+    ).toBeInTheDocument();
     await user.click(dialog.getByLabelText('Chọn tài khoản có sẵn'));
     await user.click(dialog.getByRole('button', { name: 'Tạo trạm' }));
     expect(

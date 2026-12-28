@@ -55,6 +55,10 @@ export interface UserRow {
   site_id: string | null;
   site_code: string | null;
   created_at: Date;
+  /** ADR-0034: Admin chính (null khi không phải Admin). */
+  is_master: boolean | null;
+  /** ADR-0034: đã có mật khẩu (false = lời mời chưa dùng). */
+  password_set: boolean;
 }
 
 /** Matches `rest` (path after /api/admin/v1) and checks the query; null if it is another route. */
@@ -137,10 +141,11 @@ export async function searchUsers(db: Db, s: UserSearch) {
 /** Columns and joins of one `UserAccount` (OpenAPI), shared with the account actions (FE-19). */
 export const USER_COLUMNS = `SELECT u.id::text AS id,u.email,u.full_name,u.phone_number,u.role::text AS role,
   u.account_status::text AS account_status,o.id::text AS operator_id,o.legal_name,
-  os.staff_role::text AS staff_role,os.site_id::text AS site_id,st.site_code,u.created_at`;
+  os.staff_role::text AS staff_role,os.site_id::text AS site_id,st.site_code,u.created_at,
+  adm.is_master,(u.password_hash IS NOT NULL) AS password_set`;
 export const USER_FROM = ` FROM users u
   LEFT JOIN operator_staff os ON os.user_id=u.id LEFT JOIN operators o ON o.id=os.operator_id
-  LEFT JOIN sites st ON st.id=os.site_id`;
+  LEFT JOIN sites st ON st.id=os.site_id LEFT JOIN admins adm ON adm.user_id=u.id`;
 
 /** T236: a driver account is masked (name, email, phone); staff / admin accounts are not. */
 export function presentUser(r: UserRow) {
@@ -157,5 +162,8 @@ export function presentUser(r: UserRow) {
     site_id: r.site_id,
     site_code: r.site_code,
     created_at: r.created_at.toISOString(),
+    // ADR-0034: chỉ tài khoản nhân sự / Admin có hai trường này ý nghĩa; tài xế luôn false.
+    is_master: r.role === 'admin' && r.is_master === true,
+    password_set: driver ? true : r.password_set,
   };
 }

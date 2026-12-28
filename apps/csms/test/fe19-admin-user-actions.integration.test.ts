@@ -87,7 +87,8 @@ describeDb('FE-19 admin user actions (screen 28, UC-ADM-01/02)', () => {
         [hash],
       )
     )[0].id;
-    await q('INSERT INTO admins(user_id) VALUES($1)', [adminId]);
+    // ADR-0034: creating or promoting an Admin needs a master Admin and the current password.
+    await q('INSERT INTO admins(user_id,is_master) VALUES($1,true)', [adminId]);
     driverId = (
       await q(
         `INSERT INTO users(email,full_name,role,password_hash) VALUES('driver@fe19.test','Driver','driver',$1)
@@ -141,6 +142,8 @@ describeDb('FE-19 admin user actions (screen 28, UC-ADM-01/02)', () => {
       site_id: siteId,
       site_code: 'FE19-1',
       created_at: expect.any(String),
+      is_master: false,
+      password_set: true,
     });
     techId = r.body.id;
     const l = await login('tech.new@fe19.test', NEW_PASSWORD);
@@ -154,6 +157,7 @@ describeDb('FE-19 admin user actions (screen 28, UC-ADM-01/02)', () => {
       full_name: 'Admin Hai',
       role: 'admin',
       initial_password: NEW_PASSWORD,
+      current_password: PASSWORD,
     });
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({ role: 'admin', operator: null, staff_role: null });
@@ -191,7 +195,7 @@ describeDb('FE-19 admin user actions (screen 28, UC-ADM-01/02)', () => {
       [staffBody({ email: 'x3@fe19.test', role: 'driver' }), 400, 'invalid_input'],
       [staffBody({ email: 'x4@fe19.test', staff_role: undefined }), 400, 'invalid_input'],
       [{ ...staffBody({ email: 'x5@fe19.test' }), role: 'admin' }, 400, 'invalid_input'],
-      [staffBody({ email: 'x6@fe19.test', initial_password: 'short' }), 400, 'invalid_input'],
+      [staffBody({ email: 'x6@fe19.test', initial_password: 'short' }), 400, 'password_too_short'],
       [staffBody({ email: 'not-an-email' }), 400, 'invalid_input'],
     ] as const) {
       const r = await call('POST', '/admin/v1/users', adminToken, body);
@@ -225,7 +229,10 @@ describeDb('FE-19 admin user actions (screen 28, UC-ADM-01/02)', () => {
   });
 
   it('PUT role: staff → admin moves the role rows; drivers and own role are refused', async () => {
-    const r = await call('PUT', `/admin/v1/users/${techId}/role`, adminToken, { role: 'admin' });
+    const r = await call('PUT', `/admin/v1/users/${techId}/role`, adminToken, {
+      role: 'admin',
+      current_password: PASSWORD,
+    });
     expect(r.body).toMatchObject({ role: 'admin', operator: null, staff_role: null });
     expect((await q('SELECT 1 FROM operator_staff WHERE user_id=$1', [techId])).length).toBe(0);
     expect((await q('SELECT 1 FROM admins WHERE user_id=$1', [techId])).length).toBe(1);
@@ -233,6 +240,7 @@ describeDb('FE-19 admin user actions (screen 28, UC-ADM-01/02)', () => {
       role: 'operator_staff',
       operator_id: operatorId,
       staff_role: 'manager',
+      current_password: PASSWORD,
     });
     expect(back.body).toMatchObject({ role: 'operator_staff', staff_role: 'manager' });
     for (const [id, code] of [

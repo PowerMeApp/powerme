@@ -6,13 +6,17 @@
  * "Tạo tài khoản" creates operator staff or an admin. Per row: Sửa, Đổi vai trò, Khoá / Mở khoá with
  * a note. The signed-in Admin cannot change their own role or lock themselves. No delete.
  * T210 (BR-P58): operator staff can be assigned or unassigned from their one site.
+ * ADR-0034: only a master Admin acts on Admin rows (the CSMS refuses the rest; the buttons are
+ * hidden here), grants / removes the master flag and sees the account audit log. Invited accounts
+ * without a password show "Chưa đặt mật khẩu" with "Gửi lại lời mời".
  */
 import { Button, Group, Loader, Table } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import type { UserAccount } from '@powerme/shared';
-import { useAdminUsersQuery, USER_PAGE_SIZE } from '../../core/api/api';
+import { useAdminUsersQuery, useMyProfileQuery, USER_PAGE_SIZE } from '../../core/api/api';
+import { AuditLog } from '../../features/users/AuditLog';
 import { useSoleOperator } from '../../features/operators/useSoleOperator';
 import { useAppSelector } from '../../core/store/store';
 import { useDebounced } from '../../core/search/search';
@@ -20,7 +24,9 @@ import { ROLE, STAFF_ROLE, STATUS, userError } from '../../features/users/format
 import {
   CreateUserDialog,
   EditUserDialog,
+  InviteDialog,
   LockDialog,
+  MasterDialog,
   RoleDialog,
   UnassignSiteDialog,
 } from '../../features/users/UserDialogs';
@@ -38,7 +44,7 @@ const SORT_COLUMNS = ['full_name', 'email', 'role', 'site_code', 'account_status
 type StaffRole = Exclude<UserAccount['role'], 'driver'>;
 const STAFF_ROLES: StaffRole[] = ['operator_staff', 'admin'];
 
-type Action = 'edit' | 'role' | 'lock' | 'unassign';
+type Action = 'edit' | 'role' | 'lock' | 'unassign' | 'master' | 'invite';
 type Dialog = { kind: 'create' } | { kind: Action; user: UserAccount };
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('vi-VN');
@@ -46,13 +52,19 @@ const day = (iso: string) => new Date(iso).toLocaleDateString('vi-VN');
 function Row({
   u,
   self,
+  master,
   onAction,
 }: {
   u: UserAccount;
   self: boolean;
+  /** The signed-in Admin is a master Admin. */
+  master: boolean;
   onAction: (kind: Action) => void;
 }) {
   const [label, tone] = STATUS[u.account_status];
+  // ADR-0034: another Admin's row is a master Admin's business (self-edit is on "Hồ sơ của tôi").
+  const locked = u.role === 'admin' && !self && !master;
+  const invite = u.password_set === false && u.account_status === 'active';
   return (
     <Table.Tr
       aria-label={`Tài khoản ${u.email}`}
@@ -60,6 +72,22 @@ function Row({
     >
       <Table.Td>
         <span className="cell-title">{u.full_name}</span>
+        {u.is_master && (
+          <>
+            {' '}
+            <StatusBadge tone="ok" size="sm">
+              Quản trị viên chính
+            </StatusBadge>
+          </>
+        )}
+        {u.password_set === false && (
+          <>
+            {' '}
+            <StatusBadge tone="major" size="sm">
+              Chưa đặt mật khẩu
+            </StatusBadge>
+          </>
+        )}
         {self && (
           <>
             {' '}
@@ -95,41 +123,70 @@ function Row({
       </Table.Td>
       <Table.Td className="nowrap">{day(u.created_at)}</Table.Td>
       <Table.Td>
-        <Group gap={6} wrap="nowrap">
-          <Button type="button" size="compact-sm" variant="light" onClick={() => onAction('edit')}>
-            Sửa
-          </Button>
-          {!self && (
+        {locked ? (
+          <span className="muted small">Chỉ Quản trị viên chính</span>
+        ) : (
+          <Group gap={6} wrap="nowrap">
             <Button
               type="button"
               size="compact-sm"
-              variant="default"
-              onClick={() => onAction('role')}
+              variant="light"
+              onClick={() => onAction('edit')}
             >
-              Đổi vai trò
+              Sửa
             </Button>
-          )}
-          {u.role === 'operator_staff' && u.site_id && (
-            <Button
-              type="button"
-              size="compact-sm"
-              variant="default"
-              onClick={() => onAction('unassign')}
-            >
-              Bỏ gán trạm
-            </Button>
-          )}
-          {!self && u.account_status !== 'closed' && (
-            <Button
-              type="button"
-              size="compact-sm"
-              variant="default"
-              onClick={() => onAction('lock')}
-            >
-              {u.account_status === 'active' ? 'Khoá' : 'Mở khoá'}
-            </Button>
-          )}
-        </Group>
+            {invite && (
+              <Button
+                type="button"
+                size="compact-sm"
+                variant="default"
+                onClick={() => onAction('invite')}
+              >
+                Gửi lại lời mời
+              </Button>
+            )}
+            {master && u.role === 'admin' && !self && (
+              <Button
+                type="button"
+                size="compact-sm"
+                variant="default"
+                onClick={() => onAction('master')}
+              >
+                {u.is_master ? 'Gỡ quyền chính' : 'Cấp quyền chính'}
+              </Button>
+            )}
+            {!self && (
+              <Button
+                type="button"
+                size="compact-sm"
+                variant="default"
+                onClick={() => onAction('role')}
+              >
+                Đổi vai trò
+              </Button>
+            )}
+            {u.role === 'operator_staff' && u.site_id && (
+              <Button
+                type="button"
+                size="compact-sm"
+                variant="default"
+                onClick={() => onAction('unassign')}
+              >
+                Bỏ gán trạm
+              </Button>
+            )}
+            {!self && u.account_status !== 'closed' && (
+              <Button
+                type="button"
+                size="compact-sm"
+                variant="default"
+                onClick={() => onAction('lock')}
+              >
+                {u.account_status === 'active' ? 'Khoá' : 'Mở khoá'}
+              </Button>
+            )}
+          </Group>
+        )}
       </Table.Td>
     </Table.Tr>
   );
@@ -137,6 +194,8 @@ function Row({
 
 export function StaffPage() {
   const selfId = useAppSelector((s) => s.auth.user?.user_id);
+  // ADR-0034: the CSMS decides; this only hides what a plain Admin cannot do.
+  const master = useMyProfileQuery().data?.is_master === true;
   const [role, setRole] = useState<StaffRole | ''>('');
   const [status, setStatus] = useState<UserAccount['account_status'] | ''>('');
   const [search, setSearch] = useState('');
@@ -270,6 +329,7 @@ export function StaffPage() {
                 key={u.id}
                 u={u}
                 self={u.id === selfId}
+                master={master}
                 onAction={(kind) => {
                   setNote(null);
                   setDialog({ kind, user: u });
@@ -304,6 +364,13 @@ export function StaffPage() {
           onStale={() => void refetch()}
         />
       )}
+      {dialog?.kind === 'master' && (
+        <MasterDialog user={dialog.user} onDone={done} onCancel={() => setDialog(null)} />
+      )}
+      {dialog?.kind === 'invite' && (
+        <InviteDialog user={dialog.user} onDone={done} onCancel={() => setDialog(null)} />
+      )}
+      {master && <AuditLog />}
     </>
   );
 }

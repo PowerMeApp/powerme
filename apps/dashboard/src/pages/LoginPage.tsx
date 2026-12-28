@@ -105,6 +105,9 @@ export function LoginPage({ role }: { role: DashboardRole }) {
               <Button type="submit" fullWidth disabled={isLoading}>
                 {isLoading ? 'Đang đăng nhập…' : 'Đăng nhập'}
               </Button>
+              <Anchor component={Link} to={`${homePath(role)}/forgot-password`} size="sm">
+                Quên mật khẩu?
+              </Anchor>
               <Text size="sm" c="dimmed">
                 Tài khoản {other.account}?{' '}
                 <Anchor component={Link} to={loginPath(area.other)} size="sm">

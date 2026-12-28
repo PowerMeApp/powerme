@@ -129,6 +129,8 @@ interface TokenSubject {
   role: DashboardRole;
   operatorId?: string;
   staffRole?: StaffRole;
+  /** ADR-0034: `users.token_version`; đổi / đặt lại mật khẩu tăng số này → mọi token cũ hết hiệu lực. */
+  tokenVersion: number;
 }
 
 interface AccountRow {
@@ -143,9 +145,11 @@ interface AccountRow {
   operator_name: string | null;
   operator_status: string | null;
   staff_role: StaffRole | null;
+  token_version: number;
 }
 
 const ACCOUNT_SQL = `SELECT u.id::text AS id,u.email,u.full_name,u.role,u.account_status,u.password_hash,
+   u.token_version,
    (a.user_id IS NOT NULL) AS is_admin,s.operator_id::text AS operator_id,
    o.legal_name AS operator_name,o.status AS operator_status,s.staff_role
  FROM users u LEFT JOIN admins a ON a.user_id=u.id
@@ -212,22 +216,12 @@ export class StaffAccounts {
       const subject: TokenSubject = {
         userId: user.user_id,
         role: user.role,
+        tokenVersion: Number(row.token_version),
         ...(staff ? { operatorId: user.operator_id!, staffRole: user.staff_role! } : {}),
       };
       const now = Math.floor(Date.now() / 1000);
       const ttl = this.refreshTtlS;
-      const refresh = await new SignJWT({
-        token_use: 'refresh',
-        ...(staff ? { operator_id: user.operator_id } : {}),
-      })
-        .setProtectedHeader({ alg: 'HS256', typ: REFRESH_TYP })
-        .setSubject(user.user_id)
-        .setIssuer(issuer)
-        .setAudience(audience)
-        .setIssuedAt(now)
-        .setExpirationTime(now + ttl)
-        .setJti(randomUUID())
-        .sign(secret);
+      const refresh = await this.refreshToken(subject, now);
       return {
         ...(await this.access(subject, now)),
         refresh_token: refresh,
@@ -254,6 +248,7 @@ export class StaffAccounts {
     const ttl = this.refreshTtlS;
     let sub: string;
     let operatorClaim: unknown;
+    let versionClaim: unknown;
     try {
       const { payload } = await jwtVerify(token, secret, {
         algorithms: ['HS256'],
@@ -276,6 +271,7 @@ export class StaffAccounts {
         throw new Error('claims');
       sub = payload.sub;
       operatorClaim = payload['operator_id'];
+      versionClaim = payload['ver'];
     } catch {
       throw new AuthError(401, 'invalid_refresh_token');
     }
@@ -289,12 +285,16 @@ export class StaffAccounts {
     // Role or Operator changed since login (the claim records staff + Operator) → log in again.
     if (staff ? row.operator_id !== operatorClaim : operatorClaim !== undefined)
       throw new AuthError(401, 'invalid_refresh_token');
+    // ADR-0034: mật khẩu đã đổi / đặt lại sau khi cấp token này → đăng nhập lại.
+    if (versionClaim !== Number(row.token_version))
+      throw new AuthError(401, 'invalid_refresh_token');
     if (row.account_status !== 'active') throw new AuthError(403, 'account_locked');
     if (staff && row.operator_status !== 'active') throw new AuthError(403, 'operator_inactive');
     return this.access(
       {
         userId: row.id,
         role: row.role as DashboardRole,
+        tokenVersion: Number(row.token_version),
         ...(staff ? { operatorId: row.operator_id!, staffRole: row.staff_role! } : {}),
       },
       Math.floor(Date.now() / 1000),
@@ -305,10 +305,54 @@ export class StaffAccounts {
     return this.config.refreshTtlS ?? DEFAULT_DASHBOARD_REFRESH_TTL_S;
   }
 
+  /** Refresh token: `ver` = phiên bản token lúc cấp (ADR-0034), `operator_id` cho nhân sự. */
+  private async refreshToken(subject: TokenSubject, now: number): Promise<string> {
+    const { secret, issuer, audience } = assertConfigured(this.config);
+    return new SignJWT({
+      token_use: 'refresh',
+      ver: subject.tokenVersion,
+      ...(subject.operatorId ? { operator_id: subject.operatorId } : {}),
+    })
+      .setProtectedHeader({ alg: 'HS256', typ: REFRESH_TYP })
+      .setSubject(subject.userId)
+      .setIssuer(issuer)
+      .setAudience(audience)
+      .setIssuedAt(now)
+      .setExpirationTime(now + this.refreshTtlS)
+      .setJti(randomUUID())
+      .sign(secret);
+  }
+
+  /**
+   * ADR-0034: cấp lại cặp token cho chính người dùng sau khi họ đổi mật khẩu (phiên bản token đã tăng,
+   * nên token cũ của mọi thiết bị, kể cả thiết bị này, hết hiệu lực). Đọc lại từ DB như login.
+   */
+  async issueTokens(userId: string) {
+    const row = (await this.db.$client.query<AccountRow>(`${ACCOUNT_SQL} WHERE u.id=$1`, [userId]))
+      .rows[0];
+    const staff = row?.role === 'operator_staff' && row.operator_id !== null;
+    const admin = row?.role === 'admin' && row.is_admin;
+    if (!row || !(staff || admin) || row.account_status !== 'active')
+      throw new AuthError(403, 'forbidden');
+    const subject: TokenSubject = {
+      userId: row.id,
+      role: row.role as DashboardRole,
+      tokenVersion: Number(row.token_version),
+      ...(staff ? { operatorId: row.operator_id!, staffRole: row.staff_role! } : {}),
+    };
+    const now = Math.floor(Date.now() / 1000);
+    return {
+      ...(await this.access(subject, now)),
+      refresh_token: await this.refreshToken(subject, now),
+      refresh_expires_in: this.refreshTtlS,
+    };
+  }
+
   private async access(subject: TokenSubject, now: number) {
     const { secret, issuer, audience } = assertConfigured(this.config);
     const token = await new SignJWT({
       role: subject.role,
+      ver: subject.tokenVersion,
       ...(subject.operatorId
         ? { operator_id: subject.operatorId, staff_role: subject.staffRole }
         : {}),

@@ -16,6 +16,8 @@ import {
   SITE_PICKER_SIZE,
   useListAdminSitesQuery,
   useOperatorAccountsQuery,
+  useResendInviteMutation,
+  useSetMasterAdminMutation,
   useSetUserLockMutation,
   useSetUserRoleMutation,
   useUpdateUserMutation,
@@ -24,17 +26,51 @@ import { ROLE, STAFF_ROLE, userError, userErrorField } from './format';
 import {
   createUserSchema,
   editUserSchema,
-  noteSchema,
+  lockSchema,
+  reauthSchema,
   roleSchema,
   type CreateUserForm,
   type CreateUserValues,
   type EditUserForm,
-  type NoteForm,
+  type LockForm,
+  type ReauthForm,
   type RoleForm,
   type RoleValues,
 } from './schema';
 
 type Done = (text: string) => void;
+
+/**
+ * ADR-0034: the signed-in master Admin's own password, asked again for actions on Admins. The
+ * server checks it; a wrong one comes back as `invalid_current_password` under this field.
+ */
+function ReauthField({
+  register,
+  error,
+}: {
+  register: (name: 'current_password') => object;
+  error?: string;
+}) {
+  return (
+    <Field label="Mật khẩu của bạn (xác nhận)" error={error}>
+      {(a11y) => (
+        <input
+          {...a11y}
+          {...register('current_password')}
+          className="input"
+          type="password"
+          autoComplete="current-password"
+        />
+      )}
+    </Field>
+  );
+}
+
+/** A refusal about the confirmation password goes under that field. */
+const reauthCode = (err: unknown) => {
+  const code = (err as { code?: string } | undefined)?.code;
+  return code === 'invalid_current_password' || code === 'reauth_required';
+};
 
 /** Sites an account may take: those with no Operator account yet, plus `own` (its current one). */
 function useFreeSites(own: string | null | undefined) {
@@ -159,9 +195,12 @@ export function CreateUserDialog({
       operator_id: operators[0]?.id ?? '',
       staff_role: 'technician',
       site_id: '',
+      password_mode: 'invite',
+      current_password: '',
     },
   });
   const staff = watch('role') === 'operator_staff';
+  const setPassword = watch('password_mode') === 'set';
   const free = useFreeSites(null);
 
   async function onValid(v: CreateUserValues) {
@@ -170,12 +209,13 @@ export function CreateUserDialog({
     const base = {
       email: v.email,
       full_name: v.full_name,
-      initial_password: v.initial_password,
+      // ADR-0034: no password → the CSMS emails an invite (72 h link).
+      ...(v.password_mode === 'set' ? { initial_password: v.initial_password } : {}),
       ...(v.phone_number ? { phone_number: v.phone_number } : {}),
     };
     const res = await create(
       v.role === 'admin'
-        ? { ...base, role: 'admin' }
+        ? { ...base, role: 'admin', current_password: v.current_password }
         : {
             ...base,
             role: 'operator_staff',
@@ -185,11 +225,15 @@ export function CreateUserDialog({
           },
     );
     if ('error' in res)
-      return setError(userErrorField(res.error) ?? 'root.server', {
-        type: 'server',
-        message: userError(res.error),
-      });
-    onDone(`Đã tạo tài khoản ${v.email}`);
+      return setError(
+        reauthCode(res.error) ? 'current_password' : (userErrorField(res.error) ?? 'root.server'),
+        { type: 'server', message: userError(res.error) },
+      );
+    onDone(
+      v.password_mode === 'set'
+        ? `Đã tạo tài khoản ${v.email}`
+        : `Đã tạo tài khoản ${v.email} và gửi email mời đặt mật khẩu`,
+    );
   }
 
   return (
@@ -241,18 +285,41 @@ export function CreateUserDialog({
           <input {...a11y} {...register('phone_number')} className="input" inputMode="tel" />
         )}
       </Field>
-      <Field label="Mật khẩu ban đầu" error={errors.initial_password?.message}>
-        {(a11y) => (
-          <input
-            {...a11y}
-            {...register('initial_password')}
-            className="input"
-            type="password"
-            autoComplete="new-password"
-          />
-        )}
-      </Field>
-      <p className="muted small">Mật khẩu ban đầu được giao cho người dùng ngoài hệ thống.</p>
+      <fieldset className="choice" aria-label="Mật khẩu">
+        <label>
+          <input type="radio" value="invite" {...register('password_mode')} /> Gửi email mời người
+          dùng tự đặt mật khẩu (khuyên dùng, link 72 giờ)
+        </label>
+        <label>
+          <input type="radio" value="set" {...register('password_mode')} /> Tự đặt mật khẩu ban đầu
+        </label>
+      </fieldset>
+      {setPassword && (
+        <>
+          <Field label="Mật khẩu ban đầu" error={errors.initial_password?.message}>
+            {(a11y) => (
+              <input
+                {...a11y}
+                {...register('initial_password')}
+                className="input"
+                type="password"
+                autoComplete="new-password"
+              />
+            )}
+          </Field>
+          <p className="muted small">
+            Ít nhất 10 ký tự. Bạn phải tự giao mật khẩu này cho người dùng ngoài hệ thống.
+          </p>
+        </>
+      )}
+      {!staff && (
+        <>
+          <p className="muted small">
+            Chỉ Quản trị viên chính được tạo quản trị viên. Nhập mật khẩu của bạn để xác nhận.
+          </p>
+          <ReauthField register={register as never} error={errors.current_password?.message} />
+        </>
+      )}
       <p className="muted small">Tài xế tự đăng ký trên ứng dụng nên không tạo ở đây.</p>
       <FieldError message={errors.root?.server?.message} />
     </ConfirmDialog>
@@ -398,23 +465,36 @@ export function RoleDialog({
       role: user.role === 'admin' ? 'admin' : 'operator_staff',
       operator_id: user.operator?.id ?? operators[0]?.id ?? '',
       staff_role: user.staff_role ?? 'technician',
+      admin_before: user.role === 'admin',
+      current_password: '',
     },
   });
   const staff = watch('role') === 'operator_staff';
+  const adminInvolved = user.role === 'admin' || !staff;
 
   async function onValid(v: RoleValues) {
     const res = await setRole({
       id: user.id,
-      body:
-        v.role === 'admin'
-          ? { role: 'admin' }
-          : { role: 'operator_staff', operator_id: v.operator_id, staff_role: v.staff_role },
+      body: {
+        ...(v.role === 'admin'
+          ? { role: 'admin' as const }
+          : {
+              role: 'operator_staff' as const,
+              operator_id: v.operator_id,
+              staff_role: v.staff_role,
+            }),
+        ...(adminInvolved ? { current_password: v.current_password } : {}),
+      },
     });
     if ('error' in res)
-      return setError(userErrorField(res.error) === 'operator_id' ? 'operator_id' : 'root.server', {
-        type: 'server',
-        message: userError(res.error),
-      });
+      return setError(
+        reauthCode(res.error)
+          ? 'current_password'
+          : userErrorField(res.error) === 'operator_id'
+            ? 'operator_id'
+            : 'root.server',
+        { type: 'server', message: userError(res.error) },
+      );
     onDone(`Đã đổi vai trò của ${user.email}`);
   }
 
@@ -444,6 +524,9 @@ export function RoleDialog({
           error={errors.operator_id?.message}
         />
       )}
+      {adminInvolved && (
+        <ReauthField register={register as never} error={errors.current_password?.message} />
+      )}
       <FieldError message={errors.root?.server?.message} />
     </ConfirmDialog>
   );
@@ -467,15 +550,23 @@ export function LockDialog({
     handleSubmit,
     setError,
     formState: { errors, isSubmitting },
-  } = useForm<NoteForm>({
-    resolver: zodResolver(noteSchema),
+  } = useForm<LockForm>({
+    resolver: zodResolver(lockSchema),
     mode: 'onTouched',
-    defaultValues: { note: '' },
+    defaultValues: { note: '', current_password: '', admin_target: user.role === 'admin' },
   });
+  const admin = user.role === 'admin';
 
-  async function onValid(v: NoteForm) {
-    const res = await setLock({ id: user.id, lock, note: v.note.trim() });
+  async function onValid(v: LockForm) {
+    const res = await setLock({
+      id: user.id,
+      lock,
+      note: v.note.trim(),
+      ...(admin ? { current_password: v.current_password } : {}),
+    });
     if ('error' in res) {
+      if (reauthCode(res.error))
+        return setError('current_password', { type: 'server', message: userError(res.error) });
       onStale();
       return setError('root.server', { type: 'server', message: userError(res.error) });
     }
@@ -501,6 +592,125 @@ export function LockDialog({
           <textarea {...a11y} {...register('note')} className="input" rows={3} maxLength={500} />
         )}
       </Field>
+      {admin && (
+        <ReauthField register={register as never} error={errors.current_password?.message} />
+      )}
+      <FieldError message={errors.root?.server?.message} />
+    </ConfirmDialog>
+  );
+}
+
+/** ADR-0034: grant or remove the master Admin flag (master Admin only, password asked). */
+export function MasterDialog({
+  user,
+  onDone,
+  onCancel,
+}: {
+  user: UserAccount;
+  onDone: Done;
+  onCancel: () => void;
+}) {
+  const grant = !user.is_master;
+  const [setMaster, { isLoading }] = useSetMasterAdminMutation();
+  const {
+    register,
+    handleSubmit,
+    setError,
+    formState: { errors, isSubmitting },
+  } = useForm<ReauthForm>({
+    resolver: zodResolver(reauthSchema),
+    mode: 'onTouched',
+    defaultValues: { current_password: '' },
+  });
+  async function onValid(v: ReauthForm) {
+    const res = await setMaster({
+      id: user.id,
+      is_master: grant,
+      current_password: v.current_password,
+    });
+    if ('error' in res)
+      return setError(reauthCode(res.error) ? 'current_password' : 'root.server', {
+        type: 'server',
+        message: userError(res.error),
+      });
+    onDone(
+      grant
+        ? `${user.email} đã là Quản trị viên chính`
+        : `Đã gỡ quyền Quản trị viên chính của ${user.email}`,
+    );
+  }
+  return (
+    <ConfirmDialog
+      title={
+        grant
+          ? `Cấp quyền Quản trị viên chính cho ${user.email}`
+          : `Gỡ quyền Quản trị viên chính của ${user.email}`
+      }
+      danger={!grant}
+      confirmLabel={grant ? 'Cấp quyền' : 'Gỡ quyền'}
+      busy={isLoading || isSubmitting}
+      onCancel={onCancel}
+      onConfirm={() => void handleSubmit(onValid)()}
+    >
+      <p>
+        {grant
+          ? 'Quản trị viên chính được tạo, sửa, khoá các quản trị viên khác và xem nhật ký tài khoản.'
+          : 'Người này vẫn là quản trị viên nhưng không quản lý được các quản trị viên khác nữa.'}{' '}
+        Người này sẽ nhận email báo.
+      </p>
+      <ReauthField register={register as never} error={errors.current_password?.message} />
+      <FieldError message={errors.root?.server?.message} />
+    </ConfirmDialog>
+  );
+}
+
+/** ADR-0034: email a new invite link (account without a password yet; the old link stops working). */
+export function InviteDialog({
+  user,
+  onDone,
+  onCancel,
+}: {
+  user: UserAccount;
+  onDone: Done;
+  onCancel: () => void;
+}) {
+  const admin = user.role === 'admin';
+  const [resend, { isLoading }] = useResendInviteMutation();
+  const {
+    register,
+    handleSubmit,
+    setError,
+    formState: { errors, isSubmitting },
+  } = useForm<ReauthForm>({
+    // Only an Admin account needs the password; the field is not shown otherwise.
+    resolver: admin ? zodResolver(reauthSchema) : undefined,
+    mode: 'onTouched',
+    defaultValues: { current_password: '' },
+  });
+  async function onValid(v: ReauthForm) {
+    const res = await resend({
+      id: user.id,
+      ...(admin ? { current_password: v.current_password } : {}),
+    });
+    if ('error' in res)
+      return setError(reauthCode(res.error) ? 'current_password' : 'root.server', {
+        type: 'server',
+        message: userError(res.error),
+      });
+    onDone(`Đã gửi lại email mời đặt mật khẩu tới ${user.email}`);
+  }
+  return (
+    <ConfirmDialog
+      title={`Gửi lại lời mời cho ${user.email}`}
+      confirmLabel="Gửi lại"
+      busy={isLoading || isSubmitting}
+      onCancel={onCancel}
+      onConfirm={() => void handleSubmit(onValid)()}
+    >
+      <p>Người này chưa đặt mật khẩu. Link cũ sẽ hết hiệu lực; link mới dùng được trong 72 giờ.</p>
+      {admin && (
+        <ReauthField register={register as never} error={errors.current_password?.message} />
+      )}
       <FieldError message={errors.root?.server?.message} />
     </ConfirmDialog>
   );

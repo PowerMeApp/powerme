@@ -43,3 +43,4 @@ Dùng [_template.md](_template.md) làm khuôn.
 
 | [0028](0028-phan-quyen-operator-theo-khu-vuc.md) | Phân quyền Operator theo khu vực | Chấp nhận | T245 | Phạm vi khu vực, chuyển đổi gán trạm cũ và lịch sử phân quyền |
 | [0033](0033-thong-bao-push-fcm-va-email.md) | Thông báo push FCM và email qua hàng đợi trong Postgres | Đề xuất | 26/12/2026 | FCM HTTP v1 gọi thẳng bằng fetch + jose; bảng session_notifications vừa là hàng đợi vừa là nhật ký; chống trùng theo episode_at; thiết bị theo sid và token_version (T271) |
+| [0034](0034-admin-chinh-mat-khau-va-email-tai-khoan.md) | Admin chính, quên / đổi mật khẩu và email tài khoản dashboard | Đề xuất | 28/12/2026 | admins.is_master + hỏi lại mật khẩu; token mang ver = token_version; lời mời và đặt lại bằng mã một lần (chỉ lưu SHA-256, #token=); quên mật khẩu không lộ email; giới hạn tần suất dạng middleware; hàng đợi account_emails; nhật ký chỉ thêm |

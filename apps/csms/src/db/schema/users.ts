@@ -8,6 +8,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  boolean,
   check,
   index,
   integer,
@@ -70,6 +71,8 @@ export const admins = pgTable('admins', {
   userId: bigint('user_id', { mode: 'number' })
     .primaryKey()
     .references(() => users.id, { onDelete: 'cascade' }),
+  /** Migration 0060: Admin chính quản lý các Admin khác (ADR-0034). */
+  isMaster: boolean('is_master').notNull().default(false),
 });
 
 /** Bảng mở rộng của User với role = operator_staff. PK = FK tới users. */

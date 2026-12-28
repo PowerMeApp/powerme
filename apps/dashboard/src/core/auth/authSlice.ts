@@ -6,7 +6,13 @@
  * restored. Logging out only drops the tokens (ADR-0018).
  */
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
-import type { DashboardRole, DashboardUser, LoginResponse, RefreshResponse } from '@powerme/shared';
+import type {
+  DashboardRole,
+  DashboardUser,
+  LoginResponse,
+  RefreshResponse,
+  TokenPair,
+} from '@powerme/shared';
 
 export const SESSION_KEY = 'powerme.dashboard.session';
 
@@ -88,11 +94,26 @@ const authSlice = createSlice({
       },
       prepare: (response: RefreshResponse) => ({ payload: { ...response, at: Date.now() } }),
     },
+    /**
+     * ADR-0034: after changing the password the CSMS bumps the token version (every old token stops
+     * working) and returns a new pair; the user stays.
+     */
+    tokensReplaced: {
+      reducer: (state, action: PayloadAction<TokenPair & { at: number }>) => {
+        if (!state.user) return state;
+        const p = action.payload;
+        state.token = p.access_token;
+        state.expiresAt = p.at + p.expires_in * 1000;
+        state.refreshToken = p.refresh_token;
+        state.refreshExpiresAt = p.at + p.refresh_expires_in * 1000;
+      },
+      prepare: (response: TokenPair) => ({ payload: { ...response, at: Date.now() } }),
+    },
     loggedOut: () => signedOut,
   },
 });
 
-export const { loggedIn, loggedOut, tokenRefreshed } = authSlice.actions;
+export const { loggedIn, loggedOut, tokenRefreshed, tokensReplaced } = authSlice.actions;
 export const authReducer = authSlice.reducer;
 
 export const homePath = (role: DashboardRole) => (role === 'admin' ? '/admin' : '/operator');

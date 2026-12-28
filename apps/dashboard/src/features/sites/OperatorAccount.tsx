@@ -89,7 +89,8 @@ export function useLinkAccount() {
         site_id: site.site_id,
         email: v.email.trim(),
         full_name: v.full_name.trim(),
-        initial_password: v.initial_password,
+        // ADR-0034: empty → the CSMS emails an invite to set the password.
+        ...(v.initial_password ? { initial_password: v.initial_password } : {}),
         ...(v.phone_number.trim() ? { phone_number: v.phone_number.trim() } : {}),
       });
       return 'error' in res
@@ -216,6 +217,7 @@ export function AccountFields({
           {input('full_name', 'Họ tên')}
           {input('phone_number', 'Số điện thoại (tuỳ chọn)')}
           {input('initial_password', 'Mật khẩu ban đầu')}
+          <p className="muted small">Để trống: người dùng nhận email mời tự đặt mật khẩu.</p>
           <SearchSelect
             label="Chức vụ"
             value={v.staff_role}
