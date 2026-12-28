@@ -131,6 +131,7 @@ import {
   matchPricingSimulatorRoute,
   runPricingSimulation,
 } from './admin-pricing-simulator.js';
+import { matchPricingLabRoute, runPricingLab } from './admin-pricing-lab.js';
 import type { ChargeSettlementService } from '../sessions/charge-settlement.service.js';
 import { matchUsersRoute, searchUsers } from './admin-users.js';
 import { matchVehicleModelsRoute, runVehicleModelsRoute } from './admin-vehicle-models.js';
@@ -887,6 +888,13 @@ export function createOperatorApiListener(
         monitoring.pricing,
         await readJsonObject(req, res),
       );
+      return send(res, reply.status, reply.body);
+    }
+    // T257: Pricing Lab — chạy lại phiên đã quyết toán theo giá nháp (admin-pricing-lab.ts).
+    const pricingLab = surface === 'admin' ? matchPricingLabRoute(rest ?? '') : null;
+    if (pricingLab) {
+      allow(req, res, pricingLab.methods[0]);
+      const reply = await runPricingLab(db, await readJsonObject(req, res));
       return send(res, reply.status, reply.body);
     }
     // T151: Admin tra phiên, sửa số tiền phiên (admin-sessions.ts).
