@@ -8,5 +8,4 @@ hoạt động. Nếu chỉ có một ứng viên thì gán thẳng. Nếu có n
 người chọn trạm này làm trạm ưu tiên trước đây. Các trường hợp còn lại để Admin xử lý. Bản ghi
 lịch sử do migration tạo có `actor_id = NULL`.
 
-Chạy `docs/tasks/t270-preflight.sql` để đối chiếu ứng viên trước khi áp trên staging. Việc gỡ
-`regions` thuộc migration riêng sau khi #436 merge.
+Chạy `docs/tasks/t270-preflight.sql` để đối chiếu ứng viên trước khi áp trên staging. Migration 0058 gỡ `regions` sau bước này.

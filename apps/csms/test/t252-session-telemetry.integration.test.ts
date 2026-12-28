@@ -300,7 +300,7 @@ describeDb('T252: đo đạc và bản tin OCPP của phiên qua HTTP', () => {
       status: 200,
       body: { frame: { raw: [2, 'u-stop', 'StopTransaction', { idTag: '***1252' }] } },
     });
-    // Move the charge point to a station outside the Operator's regions.
+    // Move the charge point to a station outside the Operator's assignments.
     const {
       rows: [away],
     } = await q(

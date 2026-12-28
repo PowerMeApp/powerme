@@ -199,6 +199,7 @@ export async function seedSiteStaff(client, log = () => {}, passwordHash = null)
       SELECT s.id AS site_id, s.operator_id, s.site_name,
              CASE s.site_code
                WHEN 'HCM-DEMO-01' THEN $2::text
+               WHEN 'HCM-APP-TD-03' THEN $2::text
                WHEN 'HCM-ONB-FPT-01' THEN $3::text
                ELSE 'staff.' || lower(s.site_code) || '@powerme.test'
              END AS email
@@ -209,13 +210,13 @@ export async function seedSiteStaff(client, log = () => {}, passwordHash = null)
         AND NOT EXISTS (SELECT 1 FROM site_assignment_events e WHERE e.site_id=s.id)
     ), created AS (
       INSERT INTO users (email, full_name, role, account_status, password_hash)
-      SELECT email, left('Quản lý ' || site_name, 100), 'operator_staff', 'active', $1
-      FROM candidates
+      SELECT email, left('Quản lý ' || min(site_name), 100), 'operator_staff', 'active', $1
+      FROM candidates GROUP BY email
       ON CONFLICT (email) DO NOTHING
       RETURNING id, email
     ), staff AS (
       INSERT INTO operator_staff (user_id, operator_id, staff_role)
-      SELECT u.id, s.operator_id, 'manager'
+      SELECT DISTINCT u.id, s.operator_id, 'manager'::staff_role
       FROM created u JOIN candidates s USING (email)
       RETURNING user_id
     ), eligible AS (

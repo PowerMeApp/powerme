@@ -249,7 +249,6 @@ export async function getAdminSite(db: Db, siteId: number) {
 
 interface SiteRow {
   site_id: string;
-  region_id: string;
   site_code: string;
   site_name: string;
   operator_id: string;
@@ -343,7 +342,7 @@ const siteParams = (f: AdminSiteFilter) => [f.operatorId, f.siteId, f.q, f.statu
 async function selectSites(db: Db, f: AdminSiteFilter) {
   const rows = (
     await db.$client.query<SiteRow>(
-      `SELECT s.id::text AS site_id,s.region_id::text,s.site_code,s.site_name,s.operator_id::text AS operator_id,
+      `SELECT s.id::text AS site_id,s.site_code,s.site_name,s.operator_id::text AS operator_id,
          o.legal_name AS operator_name,s.address,s.latitude::text AS latitude,s.longitude::text AS longitude,
          s.status,
          (s.operator_user_id IS NOT NULL) AS has_operator,
