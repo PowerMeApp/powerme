@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.41.0
+  version: 0.42.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -6005,7 +6005,7 @@ paths:
           schema: { type: string, enum: [active, suspended, closed] }
         - name: q
           in: query
-          description: Tìm trong tên pháp lý và mã số thuế (không dấu, không phân biệt hoa thường; 0.40.0)
+          description: Tìm trong tên pháp lý và mã số thuế (không dấu, không phân biệt hoa thường; 0.41.0)
           schema: { type: string, maxLength: 100 }
         - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/pageSize'
