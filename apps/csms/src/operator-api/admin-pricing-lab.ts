@@ -3,6 +3,7 @@
  * và lãi gộp với số đã thu.
  *
  *   POST /api/admin/v1/pricing-lab/simulations   { site_ids, from, to, periods, assumptions }
+ *   GET  /api/admin/v1/competitor-prices          ?country=VN&item=energy (tuỳ chọn)
  *
  * Nháp chỉ nằm trong body; route chạy trong transaction READ ONLY nên quyết toán, sổ cái và số tiền
  * hiện có không đổi. Cách tính ở `sessions/pricing-replay.ts` và `sessions/pricing-lab.ts`. Kiểm body
@@ -30,11 +31,14 @@ import {
 } from '../sessions/tariff-bands.js';
 import { AuthError } from '../users/auth.js';
 
-export type PricingLabRoute = { kind: 'simulations'; methods: readonly ['POST'] };
+export type PricingLabRoute =
+  | { kind: 'simulations'; methods: readonly ['POST'] }
+  | { kind: 'competitor-prices'; methods: readonly ['GET'] };
 
 /** `rest` = đường dẫn sau /api/admin/v1. */
 export function matchPricingLabRoute(rest: string): PricingLabRoute | null {
   if (rest === '/pricing-lab/simulations') return { kind: 'simulations', methods: ['POST'] };
+  if (rest === '/competitor-prices') return { kind: 'competitor-prices', methods: ['GET'] };
   return null;
 }
 
@@ -326,4 +330,74 @@ export async function runPricingLab(
   } finally {
     release();
   }
+}
+
+/** Một dòng giá đối thủ (bảng `competitor_price_refs`, migration 0062). */
+export interface CompetitorPrice {
+  id: number;
+  operator: string;
+  country: string;
+  tier: string;
+  charger_type: string;
+  item: 'energy' | 'idle';
+  time_band: string;
+  price: number;
+  currency: string;
+  unit: 'per_kwh' | 'per_minute' | 'per_session';
+  price_vnd: number;
+  /** null = nguồn không ghi rõ. */
+  vat_included: boolean | null;
+  source_url: string;
+  source_date: string;
+  check_date: string;
+  confidence: 'high' | 'medium' | 'low';
+  note: string | null;
+  /** Quá 90 ngày kể từ `check_date` (ngày Việt Nam). */
+  stale: boolean;
+  /** `confidence` khác `low`: màn hình được dùng làm giá so sánh mặc định. */
+  usable_as_default: boolean;
+}
+
+/** Số ngày kể từ `check_date` mà dòng giá còn được coi là mới. */
+export const COMPETITOR_STALE_AFTER_DAYS = 90;
+
+/**
+ * GET /competitor-prices. Query chỉ nhận `country` (mã 2 chữ hoa) và `item` (`energy` | `idle`), mỗi
+ * khoá tối đa một lần; sai → 400 `invalid_input`. Việt Nam trước, rồi theo nước, đơn vị, mục, gói.
+ */
+export async function listCompetitorPrices(
+  db: Db,
+  query: URLSearchParams,
+): Promise<{ as_of: string; items: CompetitorPrice[] }> {
+  const keys = [...query.keys()];
+  if (keys.some((k) => k !== 'country' && k !== 'item') || new Set(keys).size !== keys.length)
+    invalid();
+  const country = query.get('country');
+  const item = query.get('item');
+  if (country !== null && !/^[A-Z]{2}$/.test(country)) invalid();
+  if (item !== null && item !== 'energy' && item !== 'idle') invalid();
+  const { rows } = await db.$client.query<
+    Omit<CompetitorPrice, 'id' | 'price'> & { id: string; price: string; as_of: string }
+  >(
+    `WITH today AS (SELECT (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS d)
+     SELECT r.id::text AS id, r.operator, r.country, r.tier, r.charger_type, r.item, r.time_band,
+       r.price::text AS price, r.currency, r.unit, r.price_vnd::text AS price_vnd, r.vat_included,
+       r.source_url, r.source_date, r.check_date::text AS check_date, r.confidence, r.note,
+       (today.d - r.check_date) > $3 AS stale, r.confidence <> 'low' AS usable_as_default,
+       today.d::text AS as_of
+     FROM competitor_price_refs r CROSS JOIN today
+     WHERE ($1::text IS NULL OR r.country = $1) AND ($2::text IS NULL OR r.item = $2)
+     ORDER BY r.country <> 'VN', r.country, r.operator, r.item, r.tier, r.time_band, r.id`,
+    [country, item, COMPETITOR_STALE_AFTER_DAYS],
+  );
+  const asOf = rows[0]?.as_of ?? new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
+  return {
+    as_of: asOf,
+    items: rows.map(({ as_of: _asOf, ...r }) => ({
+      ...r,
+      id: Number(r.id),
+      price: Number(r.price),
+      price_vnd: Number(r.price_vnd),
+    })),
+  };
 }
