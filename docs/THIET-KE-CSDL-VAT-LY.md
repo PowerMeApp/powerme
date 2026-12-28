@@ -660,3 +660,7 @@ JSON không có đường cong.
 ### T245 · Phạm vi khu vực (0055)
 
 `sites.region_id` bắt buộc và lập chỉ mục. `regions` giữ mã duy nhất, tên và thời điểm lưu trữ. `operator_region_assignments` dùng khóa ghép `(operator_user_id, region_id)` và lưu người gán. `region_assignment_events` chỉ ghi thêm, lưu hành động gán/bỏ gán, người thực hiện và thời điểm. Cột `operator_staff.site_id` dùng làm trạm ưu tiên để tương thích dashboard hiện tại.
+
+### T257 · Giá đối thủ tham khảo (0062)
+
+`competitor_price_refs`: giá công bố của mạng sạc khác, chỉ để Admin tham khảo trong Pricing Lab. Không luồng tính tiền nào đọc bảng này. Cột `price` giữ số và đơn vị của nguồn. `price_vnd` là số quy đổi do người nhập ghi. `vat_included` NULL nghĩa là nguồn không ghi rõ. `source_date` là text vì có nguồn chỉ ghi năm-tháng. CHECK: `item` (`energy` | `idle`), `unit` (`per_kwh` | `per_minute` | `per_session`), `confidence` (`high` | `medium` | `low`), mã nước 2 chữ hoa, mã tiền 3 chữ hoa, ngày nguồn `YYYY-MM[-DD]`, URL https, giá ≥ 0. UNIQUE `(operator, country, tier, charger_type, item, time_band)`. Migration nạp 24 dòng T258 và chạy lại không nhân đôi. Nhật ký: `docs/NHAT-KY-MIGRATION-0062.md`.
