@@ -162,14 +162,6 @@ services:
       - '8080'
     logging: *default-logging
 
-  # Public research UI. No credentials, database or host ports.
-  price-simulator:
-    image: ${REGISTRY}/powerme-price-simulator:${TAG}
-    restart: unless-stopped
-    expose:
-      - '8110'
-    logging: *default-logging
-
   driver-web:
     image: ${REGISTRY}/powerme-driver-web:${TAG}
     restart: unless-stopped
