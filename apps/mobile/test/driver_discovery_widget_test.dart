@@ -1141,6 +1141,63 @@ void main() {
     },
   );
 
+  testWidgets('suggestions show estimated total time with a charge target', (
+    tester,
+  ) async {
+    final fixture = DriverApiFixture(
+      (r) async => switch (r.path) {
+        'auth/login' => reply(200, tokens(accessA)),
+        'me' => reply(200, account(vehicles: [leafVehicle()])),
+        'stations' when r.uri.queryParameters['sort'] == 'smart' => reply(
+          200,
+          page(
+            [
+              {
+                ...station('31', 'Trạm Công viên', smart: true),
+                'reach': 'ok',
+                'arrival_forecast': {'arrival_soc_percent': 23},
+                'charge_forecast': {'end_soc_percent': 60},
+                'road_estimate': {
+                  'distance_m': 3200,
+                  'duration_s': 510,
+                  'computed_at': '2026-11-13T01:30:00Z',
+                  'congested_distance_m': 0,
+                },
+              },
+            ],
+            pageSize: 3,
+            rangeKm: 40,
+            rankingSource: 'vietmap_route',
+          ),
+        ),
+        'stations' => reply(200, page([])),
+        _ => throw StateError('Unexpected ${r.path}'),
+      },
+    );
+    await _login(
+      tester,
+      fixture,
+      size: const Size(390, 844),
+      location: _DeviceLocation(() async => const MapLocation(10.77, 106.66)),
+    );
+    await _tap(tester, _key('open-suggestions'));
+    await _tap(tester, _key('open-discovery-origin'));
+    await _tap(tester, _key('discovery-use-location'));
+    await _tap(tester, _key('charging-need-details'));
+    await _text(tester, 'suggestion-soc', '25');
+    await _text(tester, 'suggestion-target', '60');
+    await _tap(tester, _key('submit-smart-search'));
+    await tester.scrollUntilVisible(
+      _key('suggestion-result-31'),
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Tổng thời gian ước tính'), findsOneWidget);
+    expect(find.text('25 phút'), findsOneWidget);
+    expect(find.text('Lái + chờ'), findsNothing);
+  });
+
   testWidgets(
     'suggestions send zero and decimal battery and require explicit Vietmap consent',
     (tester) async {
@@ -1244,6 +1301,8 @@ void main() {
       );
       expect(find.text('Gợi ý hàng đầu'), findsNothing);
       expect(find.text('4,2 km đường bộ · 12 phút ước tính'), findsOneWidget);
+      expect(find.text('Lái + chờ'), findsOneWidget);
+      expect(find.text('Tổng thời gian ước tính'), findsNothing);
       expect(find.text('650 m ùn tắc nặng trở lên'), findsOneWidget);
       await _tap(tester, find.text('Chi tiết ước tính'));
       expect(find.textContaining('Trụ TRU-12 · Súng A'), findsOneWidget);

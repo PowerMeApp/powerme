@@ -436,8 +436,10 @@ describeDb('migration 0010–0012 — ERD alignment (Physical ERD v1.0)', () => 
         ['connectors', 'connectors_charge_point_id_fkey'],
         ['connector_status_events', 'connector_status_events_charge_point_id_fkey'],
         ['tariff_periods', 'tariff_periods_operator_id_fkey'],
-        // T210c (0051): biểu giá có tên cũng thuộc về operator, như tariff_periods.
-        ['tariff_plans', 'tariff_plans_operator_id_fkey'],
+        // T210c (0051): biểu giá có tên cũng thuộc về operator, như tariff_periods (0056: đổi tên bảng).
+        ['tariff_versions', 'tariff_versions_operator_id_fkey'],
+        // T253 (0056): bậc phí chiếm chỗ đi cùng phiên bản giá của nó.
+        ['idle_fee_steps', 'idle_fee_steps_tariff_version_id_fkey'],
         ['session_pauses', 'session_pauses_session_id_fkey'],
       ];
       const restrict: [string, string][] = [
@@ -447,6 +449,8 @@ describeDb('migration 0010–0012 — ERD alignment (Physical ERD v1.0)', () => 
         ['meter_values', 'meter_values_session_id_fkey'],
         ['reconciliation_records', 'reconciliation_records_session_id_fkey'],
         ['session_tariff_segments', 'session_tariff_segments_session_id_fkey'],
+        // T253 (0056): phiên bản giá đã áp cho phiên, giữ như session_tariff_segments.
+        ['session_tariff_snapshots', 'session_tariff_snapshots_session_id_fkey'],
         ['session_status_history', 'session_status_history_session_id_fkey'], // từ 0001, không đổi
       ];
       it.each(cascade)('%s (%s) = CASCADE', async (t, c) => {
