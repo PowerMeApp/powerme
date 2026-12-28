@@ -5,7 +5,7 @@
 CSV — T108) · **sửa 20/11/2026** (T108a: 4 route doanh thu đã chạy, `unsettled`, K2 / K3 / K6, §4)
 **Task:** T98 — hợp đồng API Operator/Admin, cần có trước T97 (Nghĩa nối dashboard) và T108 (màn hình doanh thu)
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2) — hợp đồng; route theo cột "Người làm" ở §3
-**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.42.0 — 28/12/2026)
+**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.43.0 — 28/12/2026)
 **Mẫu theo:** [`DRIVER-API-HOP-DONG.md`](DRIVER-API-HOP-DONG.md) và [`driver-api.openapi.yaml`](driver-api.openapi.yaml)
 — cùng quy ước JSON, lỗi, id chuỗi, phân trang.
 **Trạng thái trên `main` 9c90f34:** đăng nhập và RolesGuard **đã chạy** (FE-01a #118,
@@ -323,10 +323,10 @@ tiền tố `/api`.
 |---|---|---|---|---|
 | `POST /auth/v1/login` | công khai | F-13, UC-ACC-04/05, BR-P16, ADR-0018, T125 | **implemented** (900 s + refresh, T125) · Nghĩa (#118, T125) | một endpoint cho nhân viên và Admin; mã lỗi ở §2.2; trả kèm `refresh_token`, `refresh_expires_in` (§2.2b) |
 | `POST /auth/v1/refresh` | công khai | F-13, UC-ACC-04/05, BR-P16, T125 (theo BE-21) | **implemented** · Nghĩa (T125) | đổi refresh token lấy access 900 s; không xoay vòng; kiểm lại DB mỗi lần (§2.2b) |
-| `GET /auth/v1/me`, `PATCH /auth/v1/me` | operator_staff, admin | F-13, ADR-0034 | **implemented** 0.42.0 · Nghĩa · `account-routes.ts` | hồ sơ của mình; sửa họ tên, SĐT (mục "Tài khoản dashboard") |
-| `PUT /auth/v1/me/password` | operator_staff, admin | F-13, NFR-SEC-01, ADR-0034 | **implemented** 0.42.0 · Nghĩa | đổi mật khẩu; mọi phiên khác đăng xuất; trả cặp token mới |
-| `POST /auth/v1/password/forgot` | công khai | F-13, ADR-0034 | **implemented** 0.42.0 · Nghĩa | luôn 202, không lộ email; email link 30 phút |
-| `POST /auth/v1/password/reset` | công khai | F-13, ADR-0034 | **implemented** 0.42.0 · Nghĩa | đặt lại mật khẩu bằng mã trong email quên mật khẩu |
+| `GET /auth/v1/me`, `PATCH /auth/v1/me` | operator_staff, admin | F-13, ADR-0034 | **implemented** 0.43.0 · Nghĩa · `account-routes.ts` | hồ sơ của mình; sửa họ tên, SĐT (mục "Tài khoản dashboard") |
+| `PUT /auth/v1/me/password` | operator_staff, admin | F-13, NFR-SEC-01, ADR-0034 | **implemented** 0.43.0 · Nghĩa | đổi mật khẩu; mọi phiên khác đăng xuất; trả cặp token mới |
+| `POST /auth/v1/password/forgot` | công khai | F-13, ADR-0034 | **implemented** 0.43.0 · Nghĩa | luôn 202, không lộ email; email link 30 phút |
+| `POST /auth/v1/password/reset` | công khai | F-13, ADR-0034 | **implemented** 0.43.0 · Nghĩa | đặt lại mật khẩu bằng mã trong email quên mật khẩu |
 | `GET /operator/v1/me` | operator_staff | BR-P16, Table 5 #17 | **đã chạy** (FE-01a #118) · Nghĩa | `DashboardUser` phẳng có `operator_id`, `operator_name` |
 | `GET /admin/v1/me` | admin | Table 5 #27 | **đã chạy** (FE-01a #118) · Nghĩa | `DashboardUser` không có ba trường Operator |
 
@@ -510,7 +510,7 @@ thuộc Platform Administration; Operator xem doanh thu trạm mình qua `/opera
 | `PUT /admin/v1/users/{id}/role` | admin | UC-ADM-02, BR-P16 | **implemented** FE-19 · Nghĩa | một role mỗi user; tài xế không đổi role được (409) |
 | `POST /admin/v1/users/{id}/lock` | admin | UC-ADM-01, F-13 | **implemented** FE-19 · Nghĩa | `active → suspended`, có hiệu lực ở request kế tiếp |
 | `POST /admin/v1/users/{id}/unlock` | admin | UC-ADM-01, F-13 | **implemented** FE-19 · Nghĩa | `closed` không mở lại |
-| `GET /admin/v1/audit-events` | admin (Admin chính) | NFR-SEC-01, ADR-0034 | **implemented** 0.42.0 · Nghĩa · `accounts/admin-audit.ts` | nhật ký thay đổi tài khoản |
+| `GET /admin/v1/audit-events` | admin (Admin chính) | NFR-SEC-01, ADR-0034 | **implemented** 0.43.0 · Nghĩa · `accounts/admin-audit.ts` | nhật ký thay đổi tài khoản |
 | `POST /admin/v1/users/{id}/close` | admin | UC-ADM-01, F-13, WF-02 D6 | **implemented** T228 · Khang · `admin-user-actions.ts` → `billing/admin-account-closure.ts` | tài xế `suspended → closed`, body `{note}`; xem §3.8f |
 | `GET /admin/v1/users/{id}/status-events` | admin | UC-ADM-01, F-13 | **implemented** T228 · Khang · `admin-customers.ts` | lịch sử khoá / mở khoá / đóng, mọi role; §3.8f |
 | `GET /admin/v1/users/{id}/credit-transactions` | admin | UC-ADM-01 | **implemented** T228 · Khang · `admin-customers.ts` | trang khách hàng, chỉ tài xế; §3.8f; lọc `transaction_type`, `from`, `to` (T233b, §3.9f) |
@@ -1152,6 +1152,9 @@ không đổi. Bảng dưới cộng 10 route vào nhóm "Biểu giá & khuyến
 04/12 (T233b, OpenAPI 0.27.0): thêm 1 route đã chạy (§3.9f): `GET …/billing/refunds/{id}`; thêm tham số lọc
 cho `…/users/{id}/credit-transactions` và `…/billing/ledger` (không thêm route). Bảng dưới chỉ cộng nhóm T233.
 
+28/12 (T257, OpenAPI 0.42.0): thêm 2 route Admin đã chạy (mục T257-B cuối file):
+`POST …/pricing-lab/simulations`, `GET …/competitor-prices`. Bảng dưới chỉ cộng nhóm T257.
+
 **86 endpoint** (bản 02/12 trước QA-29: 85; trước T209: 83; bản 01/12 trước T189: 81; bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
 công khai — hai route công khai duy nhất), 41 dưới `/api/operator/v1`, 40 dưới `/api/admin/v1`. So
 với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
@@ -1172,7 +1175,8 @@ với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 | Giả lập giá (T234) | 2 | 2 | 0 | 0 | 0 | 0 |
 | Điều chỉnh credit & giao dịch thanh toán (T233) | 8 | 8 | 0 | 0 | 0 | 0 |
 | Xem đầy đủ PII tài xế (T236) | 2 | 2 | 0 | 0 | 0 | 0 |
-| **Cộng** | **108** | **68** | **14** | **9** | **2** | **15** |
+| Pricing Lab (T257) | 2 | 2 | 0 | 0 | 0 | 0 |
+| **Cộng** | **110** | **70** | **14** | **9** | **2** | **15** |
 
 ## 4. Doanh thu theo BR-P46
 
@@ -1600,18 +1604,20 @@ sửa test.
 | 84 | `PUT /api/operator/v1/tariffs` | 401 | 403 | ✓ | 403 | implemented (QA-29 + T209: chỉ `site_id` của trạm mình) |
 | 85 | `GET /api/admin/v1/pricing/templates` | 401 | 403 | 403 | ✓ | implemented (T234) |
 | 86 | `POST /api/admin/v1/pricing/simulate` | 401 | 403 | 403 | ✓ | implemented (T234) |
-| 87 | `GET /api/operator/v1/home-summary` | 401 | 403 | ✓ | 403 | implemented (0.41.0) |
-| 88 | `GET /api/admin/v1/home-summary` | 401 | 403 | 403 | ✓ | implemented (0.41.0) |
-| 89 | `GET /api/auth/v1/me` | 401 | 403 | ✓ | ✓ | implemented (0.42.0) |
-| 90 | `PATCH /api/auth/v1/me` | 401 | 403 | ✓ | ✓ | implemented (0.42.0) |
-| 91 | `PUT /api/auth/v1/me/password` | 401 | 403 | ✓ | ✓ | implemented (0.42.0) |
-| 92 | `POST /api/auth/v1/password/forgot` | công khai | — | — | — | implemented (0.42.0) |
-| 93 | `POST /api/auth/v1/password/reset` | công khai | — | — | — | implemented (0.42.0) |
-| 94 | `GET /api/admin/v1/audit-events` | 401 | 403 | 403 | ✓ (Admin chính) | implemented (0.42.0) |
 | 87–91 | `GET/POST /api/operator/v1/tariff-plans`, `GET …/current`, `POST …/use-default`, `GET …/{id}` | 401 | 403 | ✓ | 403 | implemented (T210c; tạo biểu giá chung → 403, trạm khác → 404) |
 | 92–96 | cùng 5 route dưới `/api/admin/v1/operators/{operatorId}/tariff-plans…` | 401 | 403 | 403 | ✓ | implemented (T210c) |
 | 99–101 | `GET /api/operator/v1/sessions/{id}/telemetry-series`, `…/ocpp-frames`, `…/ocpp-frames/{frameId}` | 401 | 403 | ✓ | 403 | implemented (T252, 0.38.0) |
 | 102–104 | cùng 3 route dưới `/api/admin/v1/sessions/{id}/…` | 401 | 403 | 403 | ✓ | implemented (T252, 0.38.0) |
+| 105 | `POST /api/admin/v1/pricing-lab/simulations` | 401 | 403 | 403 | ✓ | implemented (T257, 0.42.0) |
+| 106 | `GET /api/admin/v1/competitor-prices` | 401 | 403 | 403 | ✓ | implemented (T257, 0.42.0) |
+| 107 | `GET /api/operator/v1/home-summary` | 401 | 403 | ✓ | 403 | implemented (0.41.0) |
+| 108 | `GET /api/admin/v1/home-summary` | 401 | 403 | 403 | ✓ | implemented (0.41.0) |
+| 109 | `GET /api/auth/v1/me` | 401 | 403 | ✓ | ✓ | implemented (0.43.0) |
+| 110 | `PATCH /api/auth/v1/me` | 401 | 403 | ✓ | ✓ | implemented (0.43.0) |
+| 111 | `PUT /api/auth/v1/me/password` | 401 | 403 | ✓ | ✓ | implemented (0.43.0) |
+| 112 | `POST /api/auth/v1/password/forgot` | công khai | — | — | — | implemented (0.43.0) |
+| 113 | `POST /api/auth/v1/password/reset` | công khai | — | — | — | implemented (0.43.0) |
+| 114 | `GET /api/admin/v1/audit-events` | 401 | 403 | 403 | ✓ (Admin chính) | implemented (0.43.0) |
 
 T209 (BR-P58): ✓ ở cột `operator_staff` nghĩa là tài khoản **đã được giao trạm**; tài khoản chưa giao
 trạm nhận 403 `site_not_assigned` ở mọi dòng `operator_staff` trừ `/me`. Test NFR-05 vì vậy giao cho
@@ -2111,7 +2117,50 @@ Không có migration.
 
 Không có migration. Đơn vị mặc định ở form tài khoản nhân sự chưa đổi trong phần này.
 
-## Tài khoản dashboard — Admin chính, hồ sơ, mật khẩu, email tài khoản (API 0.42.0, ADR-0034)
+## T257-B — Pricing Lab (API 0.42.0)
+
+Hai route chỉ Admin (Operator → 403) cho màn Pricing Lab (F-19, BR-P77): thử một bộ giá nháp trên
+các phiên **đã quyết toán** thật rồi so doanh thu và lãi gộp với số đã thu, kèm bảng giá đối thủ để
+tham khảo. Nháp chỉ nằm trong body: không lưu, không công bố, không đụng quyết toán (transaction
+`READ ONLY`). Mã nguồn: `operator-api/admin-pricing-lab.ts`, `sessions/pricing-replay.ts`,
+`sessions/pricing-lab.ts`; kiểu dùng chung `packages/shared/src/api/pricingLab.ts`.
+
+- **`POST /admin/v1/pricing-lab/simulations`** — body `{site_ids?, from, to, periods, assumptions?}`.
+  - `site_ids`: bỏ / `null` / rỗng = mọi trạm, tối đa 200; trạm không có → 404 `site_not_found`.
+  - `from`, `to`: ngày Việt Nam, tối đa 90 ngày tính cả hai đầu. Lấy phiên có `charging_statements`
+    bắt đầu (giờ CSMS nhận) trong khoảng đó; phiên miễn phí, chưa quyết toán không được tính.
+  - `periods`: 1–24 khung `{band, time_start, time_end, price_per_kwh_vnd, days?}`, phủ kín 7 × 24 giờ
+    và không chồng (cùng luật biểu giá tuần), sai → 400 `tariff_gap_or_overlap`. Khung qua nửa đêm
+    tách làm hai dòng; `time_end` được là `24:00`.
+  - `assumptions`: `voltage` `low` (mặc định) / `medium` theo giá EVN cho trạm sạc (QĐ 2892/QĐ-BCT,
+    hiệu lực 01/11/2026), `efficiency_percent` số nguyên 50–100 (mặc định 95), `vat_percent`
+    0/5/8/10 (mặc định thuế suất đang áp lúc gọi). Câu trả lời ghi lại giả định đã áp và nguồn EVN.
+  - Khoá lạ ở bất kỳ cấp nào → 400 `invalid_input`. Đang chạy một mô phỏng khác → 409
+    `simulation_busy` (màn hình hiện "thử lại sau", không tự gọi lại liên tục). Truy vấn quá 20 s →
+    503 `simulation_timeout` (gợi ý thu hẹp trạm / khoảng ngày).
+- **`GET /admin/v1/competitor-prices?country=&item=`** — 24 dòng nạp ở migration 0062, chỉ đọc,
+  Việt Nam trước. `stale` = quá 90 ngày kể từ `check_date` (hiện nhãn "cần kiểm lại");
+  `usable_as_default` = `confidence` khác `low` (chỉ các dòng này được chọn sẵn để so sánh).
+  `vat_included` có thể `null` (nguồn không ghi rõ).
+
+**Đọc kết quả.** `totals`, `by_band` (chỉ khung có trong nháp, thứ tự `off_peak`, `normal`, `peak`) và
+`by_site` cùng một hình dạng: `energy_wh`, hai nhánh `actual` / `draft` (doanh thu gồm VAT, trước VAT,
+giá vốn điện, lãi gộp, lãi gộp / kWh, giá bình quân / kWh), `diff_revenue_vnd`, `diff_margin_vnd`;
+`totals` và `by_site` có thêm `sessions`, `credit_capped_vnd`.
+
+- `actual` là số tính lúc quyết toán, **trước** khi kẹp theo số dư (phần bị kẹp ở
+  `credit_capped_vnd`), chưa trừ khoản Admin trả lại sau đó (`session_correction`).
+- `draft` giữ nguyên số phiên, giờ sạc và điện năng; chỉ đổi giá. Lãi gộp = doanh thu trước VAT −
+  điện năng × giá EVN ÷ hiệu suất; hai nhánh cùng VAT, cùng giá vốn.
+- `energy_wh` và `revenue_vnd` khớp tuyệt đối giữa `totals`, tổng `by_band`, tổng `by_site`. Các số
+  suy ra (trước VAT, giá vốn, lãi gộp, số trung bình) làm tròn riêng từng khối, nên cộng các nhóm có
+  thể lệch `totals` **vài đồng** — màn hình hiển thị số CSMS trả, không tự cộng lại.
+- Số trung bình / kWh là `null` khi `energy_wh` = 0 (hiện "—"). Không có phiên nào → mọi khối bằng 0,
+  `by_band` vẫn đủ khung của nháp, `by_site` rỗng.
+- `skipped.by_reason` (`missing_timeline`, `segments_inconsistent`, `not_priceable`): phiên không dựng
+  lại được, **không** nằm trong các khối trên. `notes` là các giả định, hiển thị nguyên văn.
+
+## Tài khoản dashboard — Admin chính, hồ sơ, mật khẩu, email tài khoản (API 0.43.0, ADR-0034)
 
 **Admin chính** (`admins.is_master`, migration 0060): **đúng một, cố định** (index duy nhất
 `admins_single_master_key`; không có route cấp / gỡ). Migration đặt Admin đang hoạt động có id nhỏ nhất; DB

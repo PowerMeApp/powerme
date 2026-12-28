@@ -684,3 +684,7 @@ sau khởi động lại; partial index `(next_attempt_at) WHERE status = 'pendi
 không chứa mã (tạo lúc gửi); mật khẩu ban đầu của email chào mừng chỉ ở dạng mã hoá, xoá khi xong.
 `users.activated_at`: NULL = tài khoản nhân viên / Admin chờ kích hoạt (chưa đăng nhập lần nào). `admin_audit_events` (FK `actor_user_id`, `target_user_id`): nhật ký chỉ thêm
 (trigger) của thay đổi tài khoản nhạy cảm. Nhật ký: `docs/NHAT-KY-MIGRATION-0060.md`, ADR-0034.
+
+### T257 · Giá đối thủ tham khảo (0062)
+
+`competitor_price_refs`: giá công bố của mạng sạc khác, chỉ để Admin tham khảo trong Pricing Lab. Không luồng tính tiền nào đọc bảng này. Cột `price` giữ số và đơn vị của nguồn. `price_vnd` là số quy đổi do người nhập ghi. `vat_included` NULL nghĩa là nguồn không ghi rõ. `source_date` là text vì có nguồn chỉ ghi năm-tháng. CHECK: `item` (`energy` | `idle`), `unit` (`per_kwh` | `per_minute` | `per_session`), `confidence` (`high` | `medium` | `low`), mã nước 2 chữ hoa, mã tiền 3 chữ hoa, ngày nguồn `YYYY-MM[-DD]`, URL https, giá ≥ 0. UNIQUE `(operator, country, tier, charger_type, item, time_band)`. Migration nạp 24 dòng T258 và chạy lại không nhân đôi. Nhật ký: `docs/NHAT-KY-MIGRATION-0062.md`.
