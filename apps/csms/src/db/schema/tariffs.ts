@@ -1,18 +1,22 @@
 /**
  * Module chủ: `tariffs` (WP5).
- * tariff_plans, tariff_periods, promotions, session_tariff_segments.
+ * tariff_versions, idle_fee_steps, tariff_periods, promotions, session_tariff_segments,
+ * session_tariff_snapshots.
  */
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
   bigint,
+  boolean,
   check,
   date,
   index,
+  integer,
   jsonb,
   numeric,
   pgTable,
   primaryKey,
+  smallint,
   text,
   time,
   timestamp,
@@ -34,24 +38,34 @@ export interface TariffPlanPeriod {
 }
 
 /**
- * T210c (0052): lịch sử biểu giá, chỉ thêm. `siteId` NULL = biểu giá chung (Admin), có = giá riêng
- * của trạm (Operator). Mỗi lần tạo giá mới là một dòng, không sửa / xoá / dùng lại. Ngày kết thúc
- * và trạng thái suy ra từ `tariff_periods.plan_id`; `replacedAt` = bị thay trước khi bắt đầu.
+ * T253 (0056, trước là `tariff_plans` 0052): phiên bản biểu giá. Phạm vi: `siteId` (giá riêng của
+ * trạm), NULL = giá chung. draft → published → retired; bản đã công bố không sửa được (trigger `tariff_version_immutable`, BR-P65), chỉ được đánh dấu bị thay
+ * (`replacedAt`). Ngày kết thúc suy từ `tariff_periods.tariff_version_id`. Biểu phí chiếm chỗ
+ * (BR-P67) theo phiên bản: `idleGraceMin`, `idleCapVnd` (0 = không thu), `idleOnAc`, `idleFeeSteps`.
  */
-export const tariffPlans = pgTable(
-  'tariff_plans',
+export const tariffVersions = pgTable(
+  'tariff_versions',
   {
     id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
     operatorId: bigint('operator_id', { mode: 'number' })
       .notNull()
       .references(() => operators.id, { onDelete: 'cascade' }),
     siteId: bigint('site_id', { mode: 'number' }).references(() => sites.id),
+    versionNo: integer('version_no').notNull(),
+    status: text('status').$type<'draft' | 'published' | 'retired'>().notNull().default('draft'),
     periods: jsonb('periods').$type<TariffPlanPeriod[]>().notNull(),
     effectiveFrom: date('effective_from').notNull(),
+    /** Chưa dùng: quyết toán chưa tính phí phiên, không đưa ra API. */
+    sessionFeeVnd: bigint('session_fee_vnd', { mode: 'number' }).notNull().default(0),
+    idleGraceMin: integer('idle_grace_min').notNull().default(10),
+    idleCapVnd: bigint('idle_cap_vnd', { mode: 'number' }).notNull().default(1_000_000),
+    idleOnAc: boolean('idle_on_ac').notNull().default(true),
     replacedAt: timestamp('replaced_at', { withTimezone: true }),
     replacedBy: bigint('replaced_by', { mode: 'number' }).references(
-      (): AnyPgColumn => tariffPlans.id,
+      (): AnyPgColumn => tariffVersions.id,
     ),
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+    publishedBy: bigint('published_by', { mode: 'number' }).references(() => users.id),
     createdBy: bigint('created_by', { mode: 'number' }).references(() => users.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
@@ -60,17 +74,49 @@ export const tariffPlans = pgTable(
       .$onUpdate(() => new Date()),
   },
   (t) => [
-    index('tariff_plans_scope_idx').on(t.operatorId, t.siteId, t.effectiveFrom),
-    index('tariff_plans_site_id_idx').on(t.siteId),
-    index('tariff_plans_replaced_by_idx').on(t.replacedBy),
-    index('tariff_plans_created_by_idx').on(t.createdBy),
+    index('tariff_versions_scope_idx').on(t.operatorId, t.siteId, t.effectiveFrom),
+    index('tariff_versions_site_id_idx').on(t.siteId),
+    index('tariff_versions_replaced_by_idx').on(t.replacedBy),
+    index('tariff_versions_published_by_idx').on(t.publishedBy),
+    index('tariff_versions_created_by_idx').on(t.createdBy),
+    unique('tariff_versions_version_key')
+      .on(t.operatorId, t.siteId, t.versionNo)
+      .nullsNotDistinct(),
     check(
-      'tariff_plans_periods_check',
+      'tariff_versions_periods_check',
       sql`jsonb_typeof(${t.periods}) = 'array' AND jsonb_array_length(${t.periods}) BETWEEN 1 AND 24`,
     ),
     check(
-      'tariff_plans_replaced_check',
+      'tariff_versions_replaced_check',
       sql`${t.replacedBy} IS NULL OR ${t.replacedAt} IS NOT NULL`,
+    ),
+    check(
+      'tariff_versions_status_check',
+      sql`${t.status} IN ('draft', 'published', 'retired') AND (${t.status} = 'retired') = (${t.replacedAt} IS NOT NULL)`,
+    ),
+    check(
+      'tariff_versions_amounts_check',
+      sql`${t.sessionFeeVnd} >= 0 AND ${t.idleGraceMin} >= 0 AND ${t.idleCapVnd} >= 0`,
+    ),
+  ],
+);
+
+/** T253 (0056): bậc phí chiếm chỗ của một phiên bản giá; `toMinute` NULL = không giới hạn. */
+export const idleFeeSteps = pgTable(
+  'idle_fee_steps',
+  {
+    tariffVersionId: bigint('tariff_version_id', { mode: 'number' })
+      .notNull()
+      .references(() => tariffVersions.id, { onDelete: 'cascade' }),
+    fromMinute: integer('from_minute').notNull(),
+    toMinute: integer('to_minute'),
+    vndPerMinute: bigint('vnd_per_minute', { mode: 'number' }).notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'idle_fee_steps_pkey', columns: [t.tariffVersionId, t.fromMinute] }),
+    check(
+      'idle_fee_steps_values_check',
+      sql`${t.fromMinute} >= 0 AND ${t.vndPerMinute} >= 0 AND (${t.toMinute} IS NULL OR ${t.toMinute} >= ${t.fromMinute})`,
     ),
   ],
 );
@@ -91,8 +137,15 @@ export const tariffPeriods = pgTable(
     pricePerKwhVnd: bigint('price_per_kwh_vnd', { mode: 'number' }).notNull(),
     effectiveFrom: date('effective_from').notNull(),
     effectiveTo: date('effective_to'),
-    /** T210c (0052): biểu giá sinh ra dòng này khi được đặt làm đang dùng. */
-    planId: bigint('plan_id', { mode: 'number' }).references(() => tariffPlans.id),
+    /** Phiên bản sinh ra dòng này (0052 `plan_id`, đổi tên ở 0056). */
+    tariffVersionId: bigint('tariff_version_id', { mode: 'number' }).references(
+      () => tariffVersions.id,
+    ),
+    /** T253 (0056, BR-P66): thứ áp dụng, ISO 1 = thứ Hai … 7 = Chủ nhật. */
+    days: smallint('days')
+      .array()
+      .notNull()
+      .default(sql`'{1,2,3,4,5,6,7}'`),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true })
       .notNull()
@@ -101,11 +154,15 @@ export const tariffPeriods = pgTable(
   },
   (t) => [
     index('tariff_periods_site_id_idx').on(t.siteId),
-    index('tariff_periods_plan_id_idx').on(t.planId),
+    index('tariff_periods_tariff_version_id_idx').on(t.tariffVersionId),
     unique('tariff_periods_operator_band_range_key')
-      .on(t.operatorId, t.siteId, t.band, t.timeStart, t.timeEnd, t.effectiveFrom)
+      .on(t.operatorId, t.siteId, t.band, t.timeStart, t.timeEnd, t.effectiveFrom, t.days)
       .nullsNotDistinct(),
     check('tariff_periods_price_check', sql`${t.pricePerKwhVnd} >= 0`),
+    check(
+      'tariff_periods_days_check',
+      sql`cardinality(${t.days}) BETWEEN 1 AND 7 AND ${t.days} <@ '{1,2,3,4,5,6,7}'::smallint[]`,
+    ),
     check(
       'tariff_periods_effective_check',
       sql`${t.effectiveTo} IS NULL OR ${t.effectiveTo} >= ${t.effectiveFrom}`,
@@ -175,5 +232,35 @@ export const sessionTariffSegments = pgTable(
     index('session_tariff_segments_tariff_period_id_idx').on(t.tariffPeriodId),
     check('session_tariff_segments_range_check', sql`${t.segmentEnd} >= ${t.segmentStart}`),
     check('session_tariff_segments_nonneg_check', sql`${t.energyWh} >= 0 AND ${t.amountVnd} >= 0`),
+  ],
+);
+
+/**
+ * T253 (0056, BR-P65): phiên bản giá áp cho phiên, chọn lúc StartTransaction. Không có dòng = không
+ * thu phí chiếm chỗ. `idleMinutes` / `idleFeeVnd` NULL = chưa tính (T253 phần C).
+ */
+export const sessionTariffSnapshots = pgTable(
+  'session_tariff_snapshots',
+  {
+    sessionId: bigint('session_id', { mode: 'number' })
+      .primaryKey()
+      .references(() => sessions.id, { onDelete: 'restrict' }),
+    tariffVersionId: bigint('tariff_version_id', { mode: 'number' })
+      .notNull()
+      .references(() => tariffVersions.id),
+    idleMinutes: integer('idle_minutes'),
+    idleFeeVnd: bigint('idle_fee_vnd', { mode: 'number' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    index('session_tariff_snapshots_tariff_version_id_idx').on(t.tariffVersionId),
+    check(
+      'session_tariff_snapshots_idle_check',
+      sql`(${t.idleMinutes} IS NULL OR ${t.idleMinutes} >= 0) AND (${t.idleFeeVnd} IS NULL OR ${t.idleFeeVnd} >= 0)`,
+    ),
   ],
 );

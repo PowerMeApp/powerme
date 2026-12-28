@@ -48,17 +48,11 @@
 		reverse_proxy csms:3000
 	}
 
-	# Public hypothetical pricing only. Keep the original URI exact, including case/encoding.
-	@publicPricing path /api/public/v1/pricing/templates /api/public/v1/pricing/simulate
-	handle @publicPricing {
-		@unsafePricing expression `!{http.request.orig_uri}.matches(r'^/api/public/v1/pricing/(templates|simulate)$')`
-		respond @unsafePricing 400
-		reverse_proxy csms:3000
-	}
-
-	redir /price-simulator /price-simulator/ 308
-	handle /price-simulator/* {
-		reverse_proxy price-simulator:8110
+	# T257 (BR-P69): không có trang giả lập giá công khai. Đường cũ trả 404 tại đây, không rơi vào
+	# dashboard (SPA sẽ trả 200). /api/public/* đã 404 ở khối `handle /api*` bên dưới.
+	@removedPriceSimulator path /price-simulator /price-simulator/*
+	handle @removedPriceSimulator {
+		respond 404
 	}
 
 	redir /driver /driver/ 308
