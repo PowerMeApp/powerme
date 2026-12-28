@@ -5,7 +5,7 @@
 CSV — T108) · **sửa 20/11/2026** (T108a: 4 route doanh thu đã chạy, `unsettled`, K2 / K3 / K6, §4)
 **Task:** T98 — hợp đồng API Operator/Admin, cần có trước T97 (Nghĩa nối dashboard) và T108 (màn hình doanh thu)
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2) — hợp đồng; route theo cột "Người làm" ở §3
-**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.38.0 — 24/12/2026)
+**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.39.0 — 26/12/2026)
 **Mẫu theo:** [`DRIVER-API-HOP-DONG.md`](DRIVER-API-HOP-DONG.md) và [`driver-api.openapi.yaml`](driver-api.openapi.yaml)
 — cùng quy ước JSON, lỗi, id chuỗi, phân trang.
 **Trạng thái trên `main` 9c90f34:** đăng nhập và RolesGuard **đã chạy** (FE-01a #118,
@@ -472,8 +472,8 @@ gọi); đơn vị không có → 404 `operator_not_found`. Cách tính giá kh�
 | `POST /admin/v1/operators/{id}/promotions` (trước T209: `POST /operator/v1/promotions`) | admin | UC-OPS-07, BR-P58 | **implemented** FE-06 · Nghĩa | mã duy nhất toàn nền tảng (409 `promotion_code_taken`); chỉ lưu, chưa áp dụng khi tính tiền (K6) |
 | `PATCH /admin/v1/operators/{id}/promotions/{pid}` (trước T209: `PATCH /operator/v1/promotions/{id}`) | admin | UC-OPS-07, BR-P58 | **implemented** FE-06 · Nghĩa | loại, giá trị, thời gian; không đổi mã; đã hết hạn → 409 `promotion_expired`; của operator khác → 404 |
 | `POST /admin/v1/operators/{id}/promotions/{pid}/deactivate` (trước T209: `POST /operator/v1/promotions/{id}/deactivate`) | admin | UC-OPS-07, BR-P58 | **implemented** FE-06 · Nghĩa | `valid_to = now()` (bảng không có cột active); chưa bắt đầu thì `valid_from` lùi về trước đó; đã hết hạn → 409 `promotion_expired` |
-| `GET /operator/v1/tariff-plans`, `GET /admin/v1/operators/{id}/tariff-plans` | operator_staff / admin | UC-OPS-06, BR-P58 | **implemented** T210c · Nghĩa · `tariff-plans.ts` | lịch sử biểu giá (mới nhất trước); lọc `scope=default\|site`, `site_id`, `state=upcoming\|in_use\|ended\|replaced`, `from`/`to` (ngày, chồng khoảng áp dụng; biểu giá bị thay tính ngày bắt đầu), `page`/`page_size`; Operator thấy trạm mình + biểu giá chung, `site_id` trạm khác → 404 |
-| `POST …/tariff-plans` | operator_staff / admin | UC-OPS-06, BR-P02, BR-P45 | **implemented** T210c · Nghĩa | `{site_id?, effective_from, periods}` → 201, tạo **và áp dụng ngay** từ ngày đó (00:00 giờ VN; trạm từ ngày mai, giá chung từ hôm nay, 400 `effective_from_in_past`); giá cùng phạm vi bắt đầu đúng ngày đó bị thay (giữ trong lịch sử, `state: replaced`; đã có phiên dùng → 409 `schedule_in_use`); giá đang mở kết thúc ngày trước; giá sắp áp dụng khác ngày được giữ; Operator: chỉ trạm mình (`site_id: null` → 403) |
+| `GET /operator/v1/tariff-plans`, `GET /admin/v1/operators/{id}/tariff-plans` | operator_staff / admin | UC-OPS-06, BR-P58 | **implemented** T210c · Nghĩa · `tariff-plans.ts` | lịch sử biểu giá (mới nhất trước); lọc `scope=default\|site`, `site_id`, `state=upcoming\|in_use\|ended\|replaced`, `from`/`to` (ngày, chồng khoảng áp dụng; biểu giá bị thay tính ngày bắt đầu), `page`/`page_size`; Operator thấy trạm mình + biểu giá chung, `site_id` trạm khác → 404. T253 (0.39.0): mục có `version_no` |
+| `POST …/tariff-plans` | operator_staff / admin | UC-OPS-06, BR-P02, BR-P45 | **implemented** T210c · Nghĩa | `{site_id?, effective_from, periods}` → 201, tạo **và áp dụng ngay** từ ngày đó (00:00 giờ VN; trạm từ ngày mai, giá chung từ hôm nay, 400 `effective_from_in_past`); giá cùng phạm vi bắt đầu đúng ngày đó bị thay (giữ trong lịch sử, `state: replaced`; đã có phiên dùng → 409 `schedule_in_use`); giá đang mở kết thúc ngày trước; giá sắp áp dụng khác ngày được giữ; Operator: chỉ trạm mình (`site_id: null` → 403). T253 (0.39.0): `periods[].days` (khung theo thứ, mỗi thứ phủ kín), Admin thêm `idle_fee` (400 `invalid_idle_fee`; Operator gửi → 403) |
 | `GET …/tariff-plans/current?site_id=` | operator_staff / admin | UC-OPS-06, QA-29 | **implemented** T210c · Nghĩa | giá đang áp dụng của trạm và biểu giá chung (`source` `site`\|`operator`, như `tariffScope`) |
 | `POST …/tariff-plans/use-default` | operator_staff / admin | UC-OPS-06, QA-29 | **implemented** T210c · Nghĩa | `{site_id?, effective_from ≥ ngày mai}`: giá riêng bắt đầu đúng ngày đó bị thay, giá riêng đang mở kết thúc ngày trước, giá riêng sau đó giữ nguyên; trạm dùng giá chung; không có giá chung ngày đó → 409 `no_default_tariff` |
 | `GET …/tariff-plans/{pid}` | operator_staff / admin | UC-OPS-06, BR-P02 | **implemented** T210c · Nghĩa | chi tiết: khung giờ, ngày bắt đầu / kết thúc, trạng thái, người tạo, `replaced_at` / `replaced_by`. Không có sửa, xoá hay áp dụng lại: biểu giá chỉ được tạo mới |
@@ -2031,3 +2031,23 @@ Operator (trạm đang chọn, `X-Site-Id`) và Admin (mọi phiên). Mẫu mớ
   epoch, chiều ngược lại). `idTag`, `parentIdTag` được che như T236 ở mọi độ sâu.
 
 `energy-series` giữ nguyên cho client cũ. Không có migration (dùng `meter_values.message_log_id` của 0054).
+
+## T253 — bảng giá có phiên bản, khung giờ theo thứ (API 0.39.0)
+
+Migration 0056, [ADR-0029](../adr/0029-bang-gia-co-phien-ban-va-phi-chiem-cho.md). Route giữ nguyên
+(`…/tariff-plans`, `…/tariffs`); không bỏ, không đổi nghĩa trường cũ. Giá chỉ có hai phạm vi như
+trước: giá riêng của trạm → giá chung.
+
+- Mỗi biểu giá là một **phiên bản đã công bố** (BR-P65): `version_no` theo phạm vi, không sửa được;
+  bản nháp không xuất hiện ở các route này.
+- `periods[].days` (BR-P66): thứ ISO 1–7, không trùng, lưu tăng dần; bỏ trống = đủ 7 thứ. Mỗi thứ phải
+  phủ kín 00:00–24:00 → không thì 400 `tariff_gap_or_overlap`; `days` sai → 400 `invalid_input`; vẫn tối
+  đa 24 dòng. `GET /tariffs` chỉ trả `days` khi khung không đủ 7 thứ.
+- **Phí chiếm chỗ** (BR-P67, Admin): `idle_fee {grace_min, cap_vnd, on_ac, steps[]}` ở
+  `POST …/tariff-plans`; sai (kể cả `grace_min` / `from_minute` / `to_minute` > 100 000) → 400
+  `invalid_idle_fee`. Bỏ trống: chép từ phiên bản đang áp cho phạm vi
+  đó vào ngày bắt đầu (đọc trước khi bản cùng ngày bị thay), không có thì mặc định. Chi tiết biểu giá
+  trả `idle_fee`. Quyết toán chưa thu phí này (T253 phần C).
+- Operator gửi `idle_fee` → 403. Operator đọc được giá trạm mình và giá chung; giá của trạm khác →
+  404, không hiện trong danh sách.
+- Driver API không đổi: xem trước và giữ tiền chỉ lấy dòng giá của thứ hôm nay.

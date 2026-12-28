@@ -72,7 +72,7 @@ describeDb('T210c named tariff plans', () => {
   /** The price billing uses for `site` at 12:00 on `day`, and which plan it comes from (`#id`). */
   async function billed(site: string, day: string) {
     const r = await q(
-      `SELECT t.price_per_kwh_vnd::int AS price, '#' || t.plan_id AS name FROM tariff_periods t
+      `SELECT t.price_per_kwh_vnd::int AS price, '#' || t.tariff_version_id AS name FROM tariff_periods t
        WHERE t.operator_id=$1 AND ${tariffScope('$2::bigint', '$3::date')}
          AND t.time_start <= '12:00' AND t.time_end > '12:00'`,
       [ids['opA'], site, day],
@@ -251,7 +251,7 @@ describeDb('T210c named tariff plans', () => {
       const r = await call('admin', 'PUT', '/tariffs', { effective_from: d5, periods: bands(500) });
       expect(r.status).toBe(200);
       const [row] = await q(
-        `SELECT id::text AS id, created_by IS NOT NULL AS by FROM tariff_plans
+        `SELECT id::text AS id, created_by IS NOT NULL AS by FROM tariff_versions
          WHERE operator_id=$1 AND site_id IS NULL AND effective_from=$2::date`,
         [ids['opA'], d5],
       );
@@ -441,7 +441,7 @@ describeDb('T210c named tariff plans', () => {
     );
     expect(
       await q(
-        'SELECT count(*)::int AS n FROM tariff_periods WHERE operator_id=$1 AND plan_id IS NULL',
+        'SELECT count(*)::int AS n FROM tariff_periods WHERE operator_id=$1 AND tariff_version_id IS NULL',
         [op],
       ),
     ).toEqual([{ n: 0 }]);
