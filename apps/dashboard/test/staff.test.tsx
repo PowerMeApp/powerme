@@ -18,16 +18,15 @@ const user = (id: string, over: Partial<UserAccount> = {}): UserAccount => ({
   role: 'operator_staff',
   account_status: 'active',
   operator: { id: '1', legal_name: 'An Phát EV' },
-  staff_role: 'technician',
   created_at: CREATED,
   ...over,
 });
 const USERS = {
   items: [
-    user('1', { email: 'admin@powerme.test', role: 'admin', operator: null, staff_role: null }),
+    user('1', { email: 'admin@powerme.test', role: 'admin', operator: null }),
     user('5', { site_id: '7', site_code: 'HCM-Q1-01' }),
     user('6', { account_status: 'suspended', site_id: null, site_code: null }),
-    user('7', { role: 'admin', operator: null, staff_role: null, phone_number: '+84901234567' }),
+    user('7', { role: 'admin', operator: null, phone_number: '+84901234567' }),
   ],
   total: 4,
   page: 1,
@@ -95,7 +94,6 @@ describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
     renderApp('/admin/staff', session(ADMIN)); // ADMIN.user_id = '1'
     const staff = within(await screen.findByRole('row', { name: 'Tài khoản user5@powerme.test' }));
     expect(staff.getByText('Nhân viên vận hành')).toBeInTheDocument();
-    expect(staff.getByText('Kỹ thuật viên')).toBeInTheDocument();
     expect(staff.queryByText(/An Phát EV/)).toBeNull();
     expect(staff.getByText('Đang hoạt động')).toBeInTheDocument();
     expect(buttons('user5@powerme.test')).toEqual(['Sửa', 'Đổi vai trò', 'Bỏ gán trạm', 'Khoá']);
@@ -106,13 +104,8 @@ describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
     const unassigned = within(screen.getByRole('row', { name: 'Tài khoản user6@powerme.test' }));
     expect(unassigned.getByText('Chưa gán trạm')).toBeInTheDocument();
     expect(buttons('user6@powerme.test')).toEqual(['Sửa', 'Đổi vai trò', 'Mở khoá']);
-    // Another admin: a master Admin may also grant the master flag (ADR-0034).
-    expect(buttons('user7@powerme.test')).toEqual([
-      'Sửa',
-      'Cấp quyền chính',
-      'Đổi vai trò',
-      'Khoá',
-    ]);
+    // Another admin: the master Admin manages it; there is no "grant master" (one fixed master).
+    expect(buttons('user7@powerme.test')).toEqual(['Sửa', 'Đổi vai trò', 'Khoá']);
     expect(buttons('admin@powerme.test')).toEqual(['Sửa']); // yourself
     // T228: the CSMS filters staff + admins (`staff_all`); no driver ever reaches this screen.
     expect(seen.find((r) => r.path === '/api/admin/v1/users')!.search).toBe(
@@ -124,53 +117,50 @@ describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
     );
   });
 
-  it('ADR-0034: a plain Admin sees no actions on other Admins; invited accounts can be re-invited', async () => {
-    const seen = fakeCsms(
+  it('ADR-0034: a plain Admin manages Operator staff only: no role change, no Admin to create', async () => {
+    fakeCsms(
       routes({
         'GET /api/auth/v1/me': me(false),
+        // The CSMS leaves other Admins out of a plain Admin's list.
         [LIST]: {
           status: 200,
           body: {
             ...USERS,
             items: [
-              ...USERS.items,
-              user('8', { email: 'moi@powerme.test', password_set: false, site_id: null }),
+              ...USERS.items.filter((x) => x.email !== 'user7@powerme.test'),
+              user('8', { email: 'moi@powerme.test', activated: false, site_id: null }),
             ],
-            total: 5,
+            total: 4,
           },
         },
-        'POST /api/admin/v1/users/8/invite': { status: 202, body: { status: 'queued' } },
       }),
     );
     const { user: u } = renderApp('/admin/staff', session(ADMIN));
-    const other = within(await screen.findByRole('row', { name: 'Tài khoản user7@powerme.test' }));
-    await waitFor(() => expect(other.getByText('Chỉ Quản trị viên chính')).toBeInTheDocument());
-    expect(buttons('user7@powerme.test')).toEqual([]);
-    expect(buttons('admin@powerme.test')).toEqual(['Sửa']); // own row stays editable
-    const invited = within(screen.getByRole('row', { name: 'Tài khoản moi@powerme.test' }));
-    expect(invited.getByText('Chưa đặt mật khẩu')).toBeInTheDocument();
-    await u.click(invited.getByRole('button', { name: 'Gửi lại lời mời' }));
-    const dialog = within(
-      screen.getByRole('dialog', { name: 'Gửi lại lời mời cho moi@powerme.test' }),
+    await screen.findByRole('row', { name: 'Tài khoản user5@powerme.test' });
+    await waitFor(() =>
+      expect(buttons('user5@powerme.test')).toEqual(['Sửa', 'Bỏ gán trạm', 'Khoá']),
     );
-    // A staff account: no password asked.
-    expect(dialog.queryByLabelText('Mật khẩu của bạn (xác nhận)')).toBeNull();
-    await u.click(dialog.getByRole('button', { name: 'Gửi lại' }));
+    expect(buttons('admin@powerme.test')).toEqual(['Sửa']); // own row stays editable
+    const fresh = within(screen.getByRole('row', { name: 'Tài khoản moi@powerme.test' }));
+    expect(fresh.getByText('Chờ kích hoạt')).toBeInTheDocument();
     expect(
-      await screen.findByText('Đã gửi lại email mời đặt mật khẩu tới moi@powerme.test'),
-    ).toBeInTheDocument();
-    expect(seen.find((r) => r.path === '/api/admin/v1/users/8/invite')!.body).toEqual({});
+      within(screen.getByRole('row', { name: 'Tài khoản user5@powerme.test' })).queryByText(
+        'Chờ kích hoạt',
+      ),
+    ).toBeNull();
     // No audit log for a plain Admin.
     expect(screen.queryByRole('region', { name: 'Nhật ký thay đổi tài khoản' })).toBeNull();
+    // Creating: only Operator staff can be picked.
+    await u.click(screen.getByRole('button', { name: 'Tạo tài khoản' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Tạo tài khoản' }));
+    expect(
+      [...(dialog.getByLabelText('Vai trò') as HTMLSelectElement).options].map((o) => o.value),
+    ).toEqual(['operator_staff']);
   });
 
-  it('ADR-0034: master flag asks for the password; the audit log is shown to a master Admin', async () => {
-    const seen = fakeCsms(
+  it('ADR-0034: the audit log is shown to the master Admin', async () => {
+    fakeCsms(
       routes({
-        'PUT /api/admin/v1/users/7/master': {
-          status: 200,
-          body: user('7', { role: 'admin', operator: null, staff_role: null, is_master: true }),
-        },
         'GET /api/admin/v1/audit-events': {
           status: 200,
           body: {
@@ -192,30 +182,10 @@ describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
         },
       }),
     );
-    const { user: u } = renderApp('/admin/staff', session(ADMIN));
+    renderApp('/admin/staff', session(ADMIN));
     const log = within(await screen.findByRole('table', { name: 'Nhật ký thay đổi tài khoản' }));
     expect(log.getByText('Đặt lại mật khẩu')).toBeInTheDocument();
     expect(log.getByText('10.0.0.5')).toBeInTheDocument();
-    const row = within(screen.getByRole('row', { name: 'Tài khoản user7@powerme.test' }));
-    await u.click(row.getByRole('button', { name: 'Cấp quyền chính' }));
-    const dialog = within(
-      screen.getByRole('dialog', {
-        name: 'Cấp quyền Quản trị viên chính cho user7@powerme.test',
-      }),
-    );
-    await u.click(dialog.getByRole('button', { name: 'Cấp quyền' }));
-    expect(errorUnder(dialog.getByLabelText('Mật khẩu của bạn (xác nhận)'))).toHaveTextContent(
-      'Nhập mật khẩu của bạn để xác nhận',
-    );
-    await u.type(dialog.getByLabelText('Mật khẩu của bạn (xác nhận)'), 'mat-khau-cua-toi');
-    await u.click(dialog.getByRole('button', { name: 'Cấp quyền' }));
-    expect(
-      await screen.findByText('user7@powerme.test đã là Quản trị viên chính'),
-    ).toBeInTheDocument();
-    expect(seen.find((r) => r.path === '/api/admin/v1/users/7/master')!.body).toEqual({
-      is_master: true,
-      current_password: 'mat-khau-cua-toi',
-    });
   });
 
   it('filters by role, status and search (2+ characters); no Operator filter', async () => {
@@ -254,9 +224,10 @@ describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
     expect(dialog.queryByLabelText('Đơn vị vận hành')).toBeNull();
     await u.click(dialog.getByRole('button', { name: 'Tạo' }));
     expect(errorUnder(dialog.getByLabelText('Email'))).toHaveTextContent('Email không hợp lệ');
-    // ADR-0034: an invite is the default; choosing to set a password makes it required.
-    expect(dialog.queryByLabelText('Mật khẩu ban đầu')).toBeNull();
-    await u.click(dialog.getByLabelText(/Tự đặt mật khẩu ban đầu/));
+    // ADR-0034: the Admin always sets the password; it is emailed to the person.
+    expect(errorUnder(dialog.getByLabelText('Mật khẩu ban đầu'))).toHaveTextContent(
+      'Ít nhất 10 ký tự',
+    );
     await u.type(dialog.getByLabelText('Mật khẩu ban đầu'), 'ngan');
     await u.click(dialog.getByRole('button', { name: 'Tạo' }));
     expect(errorUnder(dialog.getByLabelText('Mật khẩu ban đầu'))).toHaveTextContent(
@@ -275,7 +246,6 @@ describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
       ).toEqual(['— Chọn trạm (chỉ trạm chưa có tài khoản) —', 'HCM-Q3-02 · Trạm HCM-Q3-02']),
     );
     await u.selectOptions(siteOf(), '8');
-    await u.selectOptions(dialog.getByLabelText('Chức vụ'), 'manager');
     await u.type(dialog.getByLabelText('Email'), 'new@powerme.test');
     await u.type(dialog.getByLabelText('Họ tên'), 'Nguyễn Quản Lý');
     await u.type(dialog.getByLabelText('Mật khẩu ban đầu'), 'mat-khau-ban-dau-1');
@@ -290,9 +260,39 @@ describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
       initial_password: 'mat-khau-ban-dau-1',
       role: 'operator_staff',
       operator_id: '1',
-      staff_role: 'manager',
       site_id: '8',
     });
+  });
+
+  it('create staff: stations of a suspended Operator are not offered (its staff cannot log in)', async () => {
+    fakeCsms(
+      routes({
+        [OPERATORS]: {
+          status: 200,
+          body: {
+            ...OPS,
+            items: [
+              ...OPS.items,
+              { id: '5', tax_code: '0400000555', legal_name: 'Đồng Nai', status: 'suspended' },
+            ],
+          },
+        },
+        [SITES]: {
+          status: 200,
+          body: { items: [...SITE_LIST.items, { ...site('9', 'BH-01'), operator_id: '5' }] },
+        },
+      }),
+    );
+    const { user: u } = renderApp('/admin/users', session(ADMIN));
+    await u.click(await screen.findByRole('button', { name: 'Tạo tài khoản' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Tạo tài khoản' }));
+    await waitFor(() =>
+      expect(
+        within(dialog.getByLabelText('Trạm phụ trách'))
+          .getAllByRole('option')
+          .map((o) => o.textContent),
+      ).toEqual(['— Chọn trạm (chỉ trạm chưa có tài khoản) —', 'HCM-Q3-02 · Trạm HCM-Q3-02']),
+    );
   });
 
   it('create staff: a site taken meanwhile (409 site_has_operator) shows under Trạm', async () => {
@@ -312,6 +312,7 @@ describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
     await u.selectOptions(siteOf(), '8');
     await u.type(dialog.getByLabelText('Email'), 'new@powerme.test');
     await u.type(dialog.getByLabelText('Họ tên'), 'Nguyễn Văn B');
+    await u.type(dialog.getByLabelText('Mật khẩu ban đầu'), 'mat-khau-ban-dau-2');
     await u.click(dialog.getByRole('button', { name: 'Tạo' }));
     await waitFor(() =>
       expect(errorUnder(dialog.getByLabelText('Trạm phụ trách'))).toHaveTextContent(
@@ -368,15 +369,19 @@ describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
     expect(dialog.queryByLabelText('Đơn vị vận hành')).toBeNull();
     await u.type(dialog.getByLabelText('Email'), 'admin2@powerme.test');
     await u.type(dialog.getByLabelText('Họ tên'), 'Admin Hai');
-    // ADR-0034: creating an Admin asks for the master Admin's own password; an invite is emailed.
+    // ADR-0034: creating an Admin asks for the master Admin's own password; the new password is emailed.
+    await u.type(dialog.getByLabelText('Mật khẩu ban đầu'), 'mat-khau-admin-hai');
     await u.type(dialog.getByLabelText('Mật khẩu của bạn (xác nhận)'), 'mat-khau-cua-toi');
     await u.click(dialog.getByRole('button', { name: 'Tạo' }));
     expect(
-      await screen.findByText('Đã tạo tài khoản admin2@powerme.test và gửi email mời đặt mật khẩu'),
+      await screen.findByText(
+        'Đã tạo tài khoản admin2@powerme.test và gửi email thông tin đăng nhập',
+      ),
     ).toBeInTheDocument();
     expect(seen.find((r) => r.method === 'POST')!.body).toEqual({
       email: 'admin2@powerme.test',
       full_name: 'Admin Hai',
+      initial_password: 'mat-khau-admin-hai',
       role: 'admin',
       current_password: 'mat-khau-cua-toi',
     });

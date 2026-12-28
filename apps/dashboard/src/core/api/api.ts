@@ -138,7 +138,6 @@ import type {
   MyProfile,
   ResetPasswordRequest,
   ResetPasswordResponse,
-  SetMasterRequest,
   TokenPair,
   UpdateMyProfileRequest,
   UserQuery,
@@ -1195,15 +1194,7 @@ export const api = createApi({
       }),
       invalidatesTags: ['User', 'AdminSummary', 'Customer'],
     }),
-    // ADR-0034: master Admin, invites, audit log (master only) and the signed-in user's own account.
-    setMasterAdmin: b.mutation<UserAccount, { id: string } & SetMasterRequest>({
-      query: ({ id, ...body }) => ({ url: `admin/v1/users/${id}/master`, method: 'PUT', body }),
-      invalidatesTags: ['User', 'Me'],
-    }),
-    resendInvite: b.mutation<{ status: 'queued' }, { id: string; current_password?: string }>({
-      query: ({ id, ...body }) => ({ url: `admin/v1/users/${id}/invite`, method: 'POST', body }),
-      invalidatesTags: ['User'],
-    }),
+    // ADR-0034: master Admin, audit log (master only) and the signed-in user's own account.
     auditEvents: b.query<AuditEventPage, { page: number; action?: string; user_id?: string }>({
       query: ({ page, action, user_id }) =>
         `admin/v1/audit-events?page=${page}&page_size=${AUDIT_PAGE_SIZE}` +
@@ -1648,8 +1639,6 @@ export const {
   useUpdateUserMutation,
   useSetUserRoleMutation,
   useSetUserLockMutation,
-  useSetMasterAdminMutation,
-  useResendInviteMutation,
   useAuditEventsQuery,
   useMyProfileQuery,
   useUpdateMyProfileMutation,

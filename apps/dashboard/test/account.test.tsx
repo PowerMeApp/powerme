@@ -19,7 +19,6 @@ const staffMe: MyProfile = {
   created_at: CREATED,
   is_master: false,
   operator: { id: '1', legal_name: 'SaiGon EV Partners' },
-  staff_role: 'manager',
   sites: [
     { id: '5', site_code: 'HCM-Q1', site_name: 'Trạm Q1' },
     { id: '6', site_code: 'HCM-Q3', site_name: 'Trạm Q3' },
@@ -78,11 +77,13 @@ describe('Đặt mật khẩu từ link (ADR-0034)', () => {
     ).toBeInTheDocument();
     answer = {
       status: 200,
-      body: { status: 'password_set', email: 'moi@powerme.test', invite: true },
+      body: { status: 'password_set', email: 'moi@powerme.test' },
     };
     await user.click(form.getByRole('button', { name: 'Đặt mật khẩu' }));
     expect(
-      await screen.findByText('Mật khẩu của moi@powerme.test đã được đặt.'),
+      await screen.findByText(
+        'Mật khẩu của moi@powerme.test đã được đặt lại. Mọi phiên đăng nhập cũ đã bị đăng xuất.',
+      ),
     ).toBeInTheDocument();
     expect(seen.filter((r) => r.method === 'POST').at(-1)!.body).toEqual({
       token: TOKEN,

@@ -34,7 +34,6 @@ import {
   type ApiError,
   type DetailScope,
 } from '../../core/api/api';
-import { useAppSelector } from '../../core/store/store';
 import { FaultTable } from '../../features/alerts/FaultTable';
 import { ActivateDialog } from '../../features/chargePoints/ActivateDialog';
 import { ActivateFlow } from '../../features/chargePoints/ActivateFlow';
@@ -73,8 +72,7 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
   const [editing, setEditing] = useState(false);
   const [lifecycle, setLifecycle] = useState<LifecycleAction | null>(null);
   const [note, setNote] = useState<Note>(null);
-  // QA-23: chỉ quản lý của đơn vị sửa thông số trụ (CSMS kiểm lại, kỹ thuật viên nhận 403).
-  const manager = useAppSelector((s) => s.auth.user?.staff_role === 'manager');
+  // QA-23: nhân viên vận hành sửa thông số trụ (ADR-0034: không còn chức vụ, ai cũng sửa được).
   const poll = { pollingInterval: DETAIL_POLL_MS, skipPollingIfUnfocused: true };
   const operatorQuery = useOperatorChargePointQuery(id, { ...poll, skip: admin });
   const adminQuery = useAdminChargePointQuery(id, { ...poll, skip: !admin });
@@ -108,7 +106,7 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
   // WF-05 option A: a registered charge point is activated first (screen 19 or here).
   const registered = data.lifecycle === 'registered';
   const canActivate = !admin && registered;
-  const canEdit = !admin && manager && data.lifecycle !== 'decommissioned' && !registered;
+  const canEdit = !admin && data.lifecycle !== 'decommissioned' && !registered;
   // T177 (STM-3 #4 / #5): any staff of the site, or Admin (T225); the CSMS checks the state again.
   const toggle =
     data.lifecycle === 'in_service' ? 'disable' : data.lifecycle === 'disabled' ? 'enable' : null;

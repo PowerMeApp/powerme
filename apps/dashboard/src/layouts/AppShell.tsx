@@ -26,7 +26,7 @@ import { Icon } from '../components/Icon';
 import { api, errorMessage, useOperatorMeQuery, useOperatorSummaryQuery } from '../core/api/api';
 import { homePath, loggedOut, loginPath } from '../core/auth/authSlice';
 import { useAppDispatch, useAppSelector } from '../core/store/store';
-import { ROLE, STAFF_ROLE } from '../features/users/format';
+import { ROLE } from '../features/users/format';
 
 import { Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
@@ -223,7 +223,7 @@ export function AppShell() {
             <small>
               {admin
                 ? 'Quản trị viên · toàn nền tảng'
-                : `${user.staff_role ? STAFF_ROLE[user.staff_role] : ROLE.operator_staff} · ${user.operator_name ?? ''}`}
+                : `${ROLE.operator_staff} · ${user.operator_name ?? ''}`}
             </small>
           </div>
         </Group>

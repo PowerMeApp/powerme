@@ -7,32 +7,40 @@ quan trọng. Nếu một PR khác lấy 0060 trước thì đổi số file nà
 ## Thay đổi
 
 1. `admins.is_master boolean NOT NULL DEFAULT false`. Backfill: Admin `active` có id nhỏ nhất thành Admin
-   chính (trên demo là `admin.demo@powerme.test`). Luật "luôn còn một Admin chính" kiểm ở API dưới khoá hàng.
-2. `account_tokens`: `user_id` (FK users), `purpose` ∈ `password_reset|invite`, `token_hash bytea`
+   chính. Partial unique index `admins_single_master_key ON admins (is_master) WHERE is_master`: không quá
+   một Admin chính. DB mới (chưa có Admin lúc migrate): `demo/seed.sql` đặt `admin.demo@powerme.test`.
+2. `account_tokens`: `user_id` (FK users), `purpose` = `password_reset`, `token_hash bytea`
    UNIQUE, đúng 32 byte (SHA-256), `expires_at > created_at`, `used_at` / `voided_at` (không cùng có).
    Index `user_id`.
-3. `account_emails`: hàng đợi + nhật ký email tài khoản. `kind` ∈ `invite, password_reset,
-   password_changed, account_locked, account_unlocked, role_changed, master_changed`; `status` ∈ `pending,
-   sent, failed, skipped, cancelled, expired`; `detail jsonb` object (không chứa mã / mật khẩu);
+3. `account_emails`: hàng đợi + nhật ký email tài khoản. `kind` ∈ `welcome, password_reset,
+   password_changed, account_locked, account_unlocked, role_changed`; `status` ∈ `pending,
+   sent, failed, skipped, cancelled, expired`; `detail jsonb` object (không chứa mã; email chào mừng giữ mật khẩu ban đầu
+   ở dạng mã hoá trong `detail.sealed`, xoá khi email kết thúc);
    `sent_at` có ⇔ `sent`. Index `user_id` và partial `(next_attempt_at) WHERE status = 'pending'`.
 4. `admin_audit_events`: `actor_user_id`, `target_user_id` (FK users, có thể NULL), `action` (chữ thường,
    gạch dưới, 3–40 ký tự), `detail jsonb` object, `ip` ≤ 64 ký tự. Trigger
    `session_status_history_append_only()` chặn UPDATE / DELETE. Index actor, target, `(created_at DESC, id
    DESC)`.
+5. `users.activated_at timestamptz DEFAULT now()`: lần đăng nhập dashboard thành công đầu tiên. Tài khoản
+   nhân viên / Admin do Admin tạo chèn NULL ("chờ kích hoạt"); đăng nhập lần đầu đặt `now()` (một câu lệnh,
+   kèm nhật ký `account_activated`). Backfill: mọi tài khoản đã có = `created_at`; tài xế mới nhận mặc định.
+6. `operator_staff.staff_role`: bỏ chức vụ (ADR-0034, một vai trò Operator). Cột giữ lại, `DEFAULT 'manager'`,
+   mọi dòng `technician` thành `manager`, có COMMENT "không dùng". Ứng dụng không đọc / ghi nữa; xoá cột và
+   enum `staff_role` ở migration sau.
 
-Một transaction. Không đổi bảng có sẵn ngoài cột mới của `admins`.
+Một transaction. Bảng có sẵn chỉ đổi: cột mới của `admins` và `users`, mặc định + dữ liệu `operator_staff.staff_role`.
 
-Drizzle: `src/db/schema/accounts.ts` (ba bảng mới), `src/db/schema/users.ts` (`admins.isMaster`). Thiết kế
+Drizzle: `src/db/schema/accounts.ts` (ba bảng mới), `src/db/schema/users.ts` (`admins.isMaster`, `users.activatedAt`, `operatorStaff.staffRole` có mặc định). Thiết kế
 vật lý: `docs/THIET-KE-CSDL-VAT-LY.md` (mục ADR-0034).
 
 ## Vì sao
 
-ADR-0034: chỉ Admin chính quản lý Admin khác; người dùng tự đặt / đặt lại / đổi mật khẩu bằng link email
-dùng một lần; mọi thay đổi nhạy cảm có nhật ký và email báo chủ tài khoản.
+ADR-0034: chỉ Admin chính quản lý Admin khác; Admin đặt mật khẩu ban đầu, email chào mừng gửi kèm, tài khoản
+kích hoạt ở lần đăng nhập đầu; người dùng tự đặt lại (link email dùng một lần) / đổi mật khẩu; mọi thay đổi nhạy cảm có nhật ký và email báo chủ tài khoản.
 
 ## Kiểm
 
 - `test/staff-accounts.integration.test.ts`: trigger chỉ thêm của `admin_audit_events`; DB chỉ giữ hash của
-  mã trong email; luật Admin chính, lời mời, quên / đặt lại / đổi mật khẩu, email, nhật ký, giới hạn.
+  mã trong email; luật Admin chính, email chào mừng, kích hoạt, quên / đặt lại / đổi mật khẩu, email, nhật ký, giới hạn.
 - `test/fe19-admin-user-actions.integration.test.ts`, `test/nfr05-role-matrix.integration.test.ts`: Admin
   của test là Admin chính.

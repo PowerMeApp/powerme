@@ -1,14 +1,19 @@
 /**
- * Email tài khoản dashboard (migration 0060 `account_emails`, ADR-0034): lời mời đặt mật khẩu, đặt lại
- * mật khẩu, báo đổi mật khẩu, khoá / mở khoá, đổi vai trò, đổi quyền Admin chính.
+ * Email tài khoản dashboard (migration 0060 `account_emails`, ADR-0034): chào mừng (tên, vai trò, email
+ * đăng nhập và mật khẩu ban đầu do Admin đặt), đặt lại mật khẩu, báo đổi mật khẩu, khoá / mở khoá, đổi
+ * vai trò.
  *
  * Cùng cách với hàng đợi T271 (`notifications/notification.service.ts`), nhưng tự giữ chỗ trên bảng
  * của mình để không sửa `billing/due-rows.ts` (file chung, #438 đang sửa):
  *
  * - `enqueueAccountEmail` chỉ INSERT trong transaction của bên gọi; bên gọi `kick()` sau COMMIT.
  * - Việc nền `account-email-send`: tx1 giữ chỗ có hạn (`next_attempt_at = now() + lease`, tăng
- *   `unfinished_claims`) → tx kiểm lại và, với lời mời / đặt lại, CẤP MÃ lúc đó (mã không nằm trong
+ *   `unfinished_claims`) → tx kiểm lại và, với đặt lại mật khẩu, CẤP MÃ lúc đó (mã không nằm trong
  *   hàng đợi) → gửi NGOÀI transaction → tx2 ghi kết quả nếu lease còn của mình.
+ * - Email chào mừng: mật khẩu ban đầu nằm trong `detail.sealed` (AES-256-GCM, `sealed-secret.ts`), chỉ
+ *   mở ra lúc gửi. Mọi trạng thái kết thúc (gửi xong, lỗi hẳn, huỷ, bỏ qua, hết hạn) xoá `sealed` khỏi
+ *   dòng. Không bao giờ ghi mật khẩu vào log, kể cả với `ACCOUNT_EMAIL_LOG_LINKS`. Người đó đã đăng
+ *   nhập (đã kích hoạt) trước khi email đi → huỷ (`already_activated`).
  * - Thử lại tối đa 4 lượt (30 s, 1 phút, 2 phút); quá hạn → `expired`; giữ chỗ quá 5 lần không ra
  *   kết quả → `failed` (`lease_exhausted`).
  * - Link đặt mật khẩu: `<DASHBOARD_PUBLIC_URL>/reset-password#token=…` (mã nằm sau `#` nên không đi
@@ -26,6 +31,7 @@ import { DB, Db } from '../db/db.module.js';
 import { isReservedEmailDomain } from '../notifications/notification.service.js';
 import { ACCOUNT_EMAIL_CONFIG, type AccountEmailConfig } from './account-email.config.js';
 import { issueToken, TOKEN_TTL_MS } from './account-tokens.js';
+import { unsealSecret } from './sealed-secret.js';
 
 export const ACCOUNT_EMAIL_WORK = 'account-email-send';
 export const ACCOUNT_MAIL_SENDER = Symbol('ACCOUNT_MAIL_SENDER');
@@ -35,28 +41,29 @@ const UNFINISHED_CLAIM_LIMIT = 5;
 const MIN_LEASE_MS = 60_000;
 
 export type AccountEmailKind =
-  | 'invite'
+  | 'welcome'
   | 'password_reset'
   | 'password_changed'
   | 'account_locked'
   | 'account_unlocked'
-  | 'role_changed'
-  | 'master_changed';
+  | 'role_changed';
 
-/** Chỉ giá trị hiển thị (vai trò mới, cách đổi…); không bao giờ là mã hay mật khẩu. */
+/** Giá trị hiển thị (vai trò mới, cách đổi…); mật khẩu ban đầu chỉ ở dạng mã hoá (`sealed`). */
 export type AccountEmailDetail = Record<string, string | boolean>;
 
 const LIFETIME_MS: Record<AccountEmailKind, number> = {
-  invite: TOKEN_TTL_MS.invite,
+  welcome: 24 * 3600_000,
   password_reset: TOKEN_TTL_MS.password_reset,
   password_changed: 24 * 3600_000,
   account_locked: 24 * 3600_000,
   account_unlocked: 24 * 3600_000,
   role_changed: 24 * 3600_000,
-  master_changed: 24 * 3600_000,
 };
 
-const LINK_KINDS: readonly AccountEmailKind[] = ['invite', 'password_reset'];
+const LINK_KINDS: readonly AccountEmailKind[] = ['password_reset'];
+
+/** SQL: bỏ bản mã mật khẩu khỏi dòng khi email kết thúc. */
+const DROP_SEALED = `detail = detail - 'sealed'`;
 
 type Client = Pick<PoolClient, 'query'>;
 
@@ -67,7 +74,7 @@ export async function enqueueAccountEmail(
   kind: AccountEmailKind,
   detail: AccountEmailDetail = {},
 ): Promise<void> {
-  if (kind === 'invite' || kind === 'password_reset') {
+  if (kind === 'password_reset') {
     // Một yêu cầu mới thay yêu cầu cũ còn chờ (chỉ link mới nhất có giá trị).
     await client.query(
       `UPDATE account_emails SET status = 'cancelled', status_reason = 'superseded', updated_at = now()
@@ -94,27 +101,36 @@ const TIME = (d: Date) =>
     timeZone: 'Asia/Ho_Chi_Minh',
   });
 
-/** Nội dung văn bản thuần, tiếng Việt. `link` chỉ có với lời mời / đặt lại. */
+/**
+ * Nội dung văn bản thuần, tiếng Việt. `link`: link đặt lại (đặt lại mật khẩu) hoặc trang đăng nhập
+ * (chào mừng, có thể null). `login`: email đăng nhập và mật khẩu ban đầu, chỉ cho email chào mừng.
+ */
 export function accountEmailText(
   kind: AccountEmailKind,
   name: string,
   detail: AccountEmailDetail,
   link: string | null,
   now = new Date(),
+  login?: { email: string; password: string },
 ): { subject: string; text: string } {
   const hi = `Xin chào ${name},\n\n`;
   const notYou =
     '\n\nNếu không phải bạn thực hiện, hãy đổi mật khẩu ngay và báo cho quản trị viên PowerMe.';
   const sign = '\n\nPowerMe\n(Email tự động, vui lòng không trả lời.)';
   switch (kind) {
-    case 'invite':
+    case 'welcome':
       return {
-        subject: 'Mời bạn đặt mật khẩu tài khoản PowerMe',
+        subject: 'Tài khoản PowerMe của bạn đã được tạo',
         text:
           hi +
-          `Quản trị viên vừa tạo tài khoản ${ROLE_LABEL[String(detail['role'])] ?? ''} PowerMe cho bạn.\n` +
-          `Đặt mật khẩu tại link dưới đây (dùng được một lần, hết hạn sau 72 giờ):\n\n${link}\n\n` +
-          'Sau đó đăng nhập dashboard bằng email này và mật khẩu vừa đặt.' +
+          'Quản trị viên vừa tạo tài khoản PowerMe cho bạn.\n\n' +
+          `Họ tên: ${name}\n` +
+          `Vai trò: ${ROLE_LABEL[String(detail['role'])] ?? String(detail['role'])}\n` +
+          `Email đăng nhập: ${login?.email ?? ''}\n` +
+          `Mật khẩu: ${login?.password ?? ''}\n\n` +
+          (link ? `Đăng nhập tại: ${link}\n\n` : '') +
+          'Tài khoản được kích hoạt khi bạn đăng nhập thành công lần đầu. Bạn có thể đổi mật khẩu ở ' +
+          '"Hồ sơ của tôi" sau khi đăng nhập. Không chuyển tiếp email này cho người khác.' +
           sign,
       };
     case 'password_reset':
@@ -161,19 +177,6 @@ export function accountEmailText(
           notYou +
           sign,
       };
-    case 'master_changed':
-      return {
-        subject: detail['granted']
-          ? 'Bạn đã được cấp quyền Quản trị viên chính PowerMe'
-          : 'Quyền Quản trị viên chính PowerMe của bạn đã bị gỡ',
-        text:
-          hi +
-          (detail['granted']
-            ? 'Bạn vừa được cấp quyền Quản trị viên chính: tạo, sửa, khoá các quản trị viên khác.'
-            : 'Quyền Quản trị viên chính của bạn vừa bị gỡ. Bạn vẫn là quản trị viên.') +
-          notYou +
-          sign,
-      };
   }
 }
 
@@ -190,7 +193,8 @@ interface Checked {
   detail: AccountEmailDetail;
   expired: boolean;
   account_status: string;
-  password_set: boolean;
+  activated: boolean;
+  role: string;
   email: string;
   full_name: string;
 }
@@ -258,7 +262,8 @@ export class AccountEmailService implements BackgroundWork, OnModuleInit {
 
   private async exhaust(row: Claimed): Promise<void> {
     await this.db.$client.query(
-      `UPDATE account_emails SET status = 'failed', status_reason = 'lease_exhausted', updated_at = now()
+      `UPDATE account_emails SET status = 'failed', status_reason = 'lease_exhausted',
+         ${DROP_SEALED}, updated_at = now()
        WHERE id = $1 AND next_attempt_at = $2::timestamptz AND status = 'pending'`,
       [row.id, row.lease],
     );
@@ -283,7 +288,7 @@ export class AccountEmailService implements BackgroundWork, OnModuleInit {
         await c.query<Checked>(
           `SELECT e.id::text AS id, e.user_id::text AS user_id, e.kind, e.detail,
              e.expires_at <= now() AS expired, u.account_status::text AS account_status,
-             (u.password_hash IS NOT NULL) AS password_set, u.email, u.full_name
+             (u.activated_at IS NOT NULL) AS activated, u.role::text AS role, u.email, u.full_name
            FROM account_emails e JOIN users u ON u.id = e.user_id
            WHERE e.id = $1 AND e.next_attempt_at = $2::timestamptz AND e.status = 'pending'
            FOR UPDATE OF e`,
@@ -294,33 +299,45 @@ export class AccountEmailService implements BackgroundWork, OnModuleInit {
         await c.query('ROLLBACK');
         return null;
       }
-      const stop = this.stopReason(r);
+      // Chào mừng: mở mật khẩu ban đầu; không mở được (khoá đổi, khởi động lại) → lỗi hẳn.
+      const password = r.kind === 'welcome' ? unsealSecret(r.detail['sealed']) : null;
+      const stop =
+        this.stopReason(r) ??
+        (r.kind === 'welcome' && password === null
+          ? { status: 'failed', reason: 'sealed_secret_unreadable' }
+          : null);
       const link = LINK_KINDS.includes(r.kind);
-      // Lời mời / đặt lại: mã cấp ở đây, trong transaction; gửi lỗi thì lượt sau cấp mã mới.
+      // Đặt lại: mã cấp ở đây, trong transaction; gửi lỗi thì lượt sau cấp mã mới.
       const token =
         link && (!stop || (stop.status === 'skipped' && this.config.logLinks))
-          ? (await issueToken(c, r.user_id, r.kind === 'invite' ? 'invite' : 'password_reset'))
-              .token
+          ? (await issueToken(c, r.user_id, 'password_reset')).token
           : null;
       const url = token
         ? `${this.config.dashboardUrl ?? 'http://localhost:5173'}/reset-password#token=${token}`
-        : null;
+        : r.kind === 'welcome' && this.config.dashboardUrl
+          ? `${this.config.dashboardUrl}/${r.role === 'admin' ? 'admin' : 'operator'}/login`
+          : null;
       if (stop) {
         await c.query(
           `UPDATE account_emails SET status = $2, status_reason = $3, unfinished_claims = 0,
-             updated_at = now() WHERE id = $1`,
+             ${DROP_SEALED}, updated_at = now() WHERE id = $1`,
           [row.id, stop.status, stop.reason],
         );
         await c.query('COMMIT');
         this.logResult(r.id, r.kind, stop.status, stop.reason);
-        if (url && this.config.logLinks)
+        if (token && url && this.config.logLinks)
           this.logger.warn(
             JSON.stringify({ event: 'account_email_link', id: Number(r.id), kind: r.kind, url }),
           );
         return null;
       }
       await c.query('COMMIT');
-      return { to: r.email, kind: r.kind, ...accountEmailText(r.kind, r.full_name, r.detail, url) };
+      const login = password === null ? undefined : { email: r.email, password };
+      return {
+        to: r.email,
+        kind: r.kind,
+        ...accountEmailText(r.kind, r.full_name, r.detail, url, new Date(), login),
+      };
     } catch (err) {
       await c.query('ROLLBACK').catch(() => undefined);
       throw err;
@@ -332,9 +349,9 @@ export class AccountEmailService implements BackgroundWork, OnModuleInit {
   private stopReason(r: Checked): { status: string; reason: string | null } | null {
     if (r.expired) return { status: 'expired', reason: null };
     if (r.account_status === 'closed') return { status: 'cancelled', reason: 'account_closed' };
-    if (r.kind === 'invite' && r.password_set)
-      return { status: 'cancelled', reason: 'password_already_set' };
-    if (LINK_KINDS.includes(r.kind) && r.account_status !== 'active')
+    if (r.kind === 'welcome' && r.activated)
+      return { status: 'cancelled', reason: 'already_activated' };
+    if ((LINK_KINDS.includes(r.kind) || r.kind === 'welcome') && r.account_status !== 'active')
       return { status: 'cancelled', reason: 'account_inactive' };
     if (!this.config.enabled) return { status: 'skipped', reason: 'email_disabled' };
     if (LINK_KINDS.includes(r.kind) && !this.config.dashboardUrl)
@@ -381,7 +398,7 @@ export class AccountEmailService implements BackgroundWork, OnModuleInit {
       if (outcome.kind === 'sent') {
         await c.query(
           `UPDATE account_emails SET status = 'sent', status_reason = NULL, sent_at = now(),
-             attempt_count = $2, unfinished_claims = 0, updated_at = now() WHERE id = $1`,
+             ${DROP_SEALED}, attempt_count = $2, unfinished_claims = 0, updated_at = now() WHERE id = $1`,
           [row.id, attempt],
         );
       } else if (outcome.kind === 'failed' || attempt >= ACCOUNT_EMAIL_MAX_ATTEMPTS) {
@@ -389,7 +406,7 @@ export class AccountEmailService implements BackgroundWork, OnModuleInit {
         reason = outcome.code;
         await c.query(
           `UPDATE account_emails SET status = 'failed', status_reason = $2, attempt_count = $3,
-             unfinished_claims = 0, updated_at = now() WHERE id = $1`,
+             ${DROP_SEALED}, unfinished_claims = 0, updated_at = now() WHERE id = $1`,
           [row.id, outcome.code, attempt],
         );
       } else {
@@ -399,6 +416,8 @@ export class AccountEmailService implements BackgroundWork, OnModuleInit {
             `UPDATE account_emails
              SET status = CASE WHEN now() + $3 * interval '1 millisecond' > expires_at
                                THEN 'expired' ELSE 'pending' END,
+                 detail = CASE WHEN now() + $3 * interval '1 millisecond' > expires_at
+                               THEN detail - 'sealed' ELSE detail END,
                  next_attempt_at = now() + $3 * interval '1 millisecond',
                  status_reason = $2, attempt_count = $4, unfinished_claims = 0, updated_at = now()
              WHERE id = $1 RETURNING status, next_attempt_at`,

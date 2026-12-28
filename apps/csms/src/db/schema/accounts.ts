@@ -19,7 +19,7 @@ import { users } from './users.js';
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
 
-/** Đặt lại mật khẩu (30 phút) và lời mời (72 giờ). Chỉ lưu SHA-256; dùng một lần. */
+/** Đặt lại mật khẩu (30 phút). Chỉ lưu SHA-256; dùng một lần. */
 export const accountTokens = pgTable(
   'account_tokens',
   {
@@ -27,7 +27,7 @@ export const accountTokens = pgTable(
     userId: bigint('user_id', { mode: 'number' })
       .notNull()
       .references(() => users.id),
-    purpose: text('purpose', { enum: ['password_reset', 'invite'] }).notNull(),
+    purpose: text('purpose', { enum: ['password_reset'] }).notNull(),
     tokenHash: bytea('token_hash').notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     usedAt: timestamp('used_at', { withTimezone: true }),
@@ -36,7 +36,7 @@ export const accountTokens = pgTable(
   },
   (t) => [
     unique('account_tokens_token_hash_key').on(t.tokenHash),
-    check('account_tokens_purpose_check', sql`${t.purpose} IN ('password_reset', 'invite')`),
+    check('account_tokens_purpose_check', sql`${t.purpose} = 'password_reset'`),
     check('account_tokens_hash_length_check', sql`octet_length(${t.tokenHash}) = 32`),
     check('account_tokens_expiry_check', sql`${t.expiresAt} > ${t.createdAt}`),
     check('account_tokens_single_end_check', sql`${t.usedAt} IS NULL OR ${t.voidedAt} IS NULL`),
@@ -45,13 +45,12 @@ export const accountTokens = pgTable(
 );
 
 export const ACCOUNT_EMAIL_KINDS = [
-  'invite',
+  'welcome',
   'password_reset',
   'password_changed',
   'account_locked',
   'account_unlocked',
   'role_changed',
-  'master_changed',
 ] as const;
 
 /** Hàng đợi + nhật ký email tài khoản. `detail` không chứa mã hay mật khẩu. */
@@ -84,7 +83,7 @@ export const accountEmails = pgTable(
   (t) => [
     check(
       'account_emails_kind_check',
-      sql`${t.kind} IN ('invite', 'password_reset', 'password_changed', 'account_locked', 'account_unlocked', 'role_changed', 'master_changed')`,
+      sql`${t.kind} IN ('welcome', 'password_reset', 'password_changed', 'account_locked', 'account_unlocked', 'role_changed')`,
     ),
     check(
       'account_emails_status_check',

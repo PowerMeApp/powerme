@@ -1,7 +1,7 @@
 /**
  * IAuth (Report 4 component 03 `users`, ADR-0018, F-13): one login for operator staff and admins.
  * HS256 tokens with their own key (`DASHBOARD_JWT_*`). Access token 900 s: claims `sub`, `role`, and
- * for staff `operator_id` / `staff_role`. Refresh token (T125, contract §2.2b): same key, header
+ * for staff `operator_id` (ADR-0034: no `staff_role`). Refresh token (T125, contract §2.2b): same key, header
  * `typ: refresh+jwt`, claim `token_use: refresh`, no `role`, lives `DASHBOARD_JWT_REFRESH_TTL_S`
  * (12 h) from login and is not rotated. RolesGuard needs `typ: JWT` + `role`, `refresh()` needs
  * `typ: refresh+jwt` + `token_use`, so neither token works in place of the other. Passwords: scrypt
@@ -34,7 +34,6 @@ export const STAFF_LOGIN_LIMITS: ChargePointLoginLimits = {
 };
 
 export type DashboardRole = 'operator_staff' | 'admin';
-export type StaffRole = 'manager' | 'technician';
 export interface DashboardAuthConfig {
   secret?: Uint8Array;
   issuer?: string;
@@ -120,7 +119,6 @@ export interface DashboardUser {
   role: DashboardRole;
   operator_id?: string;
   operator_name?: string;
-  staff_role?: StaffRole;
 }
 
 /** What the access token carries; read from the DB at login and again at each refresh. */
@@ -128,7 +126,6 @@ interface TokenSubject {
   userId: string;
   role: DashboardRole;
   operatorId?: string;
-  staffRole?: StaffRole;
   /** ADR-0034: `users.token_version`; đổi / đặt lại mật khẩu tăng số này → mọi token cũ hết hiệu lực. */
   tokenVersion: number;
 }
@@ -144,14 +141,13 @@ interface AccountRow {
   operator_id: string | null;
   operator_name: string | null;
   operator_status: string | null;
-  staff_role: StaffRole | null;
   token_version: number;
 }
 
 const ACCOUNT_SQL = `SELECT u.id::text AS id,u.email,u.full_name,u.role,u.account_status,u.password_hash,
    u.token_version,
    (a.user_id IS NOT NULL) AS is_admin,s.operator_id::text AS operator_id,
-   o.legal_name AS operator_name,o.status AS operator_status,s.staff_role
+   o.legal_name AS operator_name,o.status AS operator_status
  FROM users u LEFT JOIN admins a ON a.user_id=u.id
  LEFT JOIN operator_staff s ON s.user_id=u.id LEFT JOIN operators o ON o.id=s.operator_id`;
 
@@ -199,6 +195,17 @@ export class StaffAccounts {
       this.limiter.recordSuccess(email, ip);
       if (row.account_status !== 'active') throw new AuthError(403, 'account_locked');
       if (staff && row.operator_status !== 'active') throw new AuthError(403, 'operator_inactive');
+      // ADR-0034: lần đăng nhập thành công đầu tiên kích hoạt tài khoản do Admin tạo (một câu lệnh,
+      // nên hai lần đăng nhập cùng lúc chỉ ghi một dòng nhật ký).
+      await this.db.$client.query(
+        `WITH first AS (
+           UPDATE users SET activated_at = now(), updated_at = now()
+           WHERE id = $1 AND activated_at IS NULL RETURNING id
+         )
+         INSERT INTO admin_audit_events (actor_user_id, target_user_id, action, ip)
+         SELECT id, id, 'account_activated', $2 FROM first`,
+        [row.id, ip.slice(0, 64) || null],
+      );
 
       const user: DashboardUser = {
         user_id: row.id,
@@ -209,7 +216,6 @@ export class StaffAccounts {
           ? {
               operator_id: row.operator_id!,
               operator_name: row.operator_name!,
-              staff_role: row.staff_role!,
             }
           : {}),
       };
@@ -217,7 +223,7 @@ export class StaffAccounts {
         userId: user.user_id,
         role: user.role,
         tokenVersion: Number(row.token_version),
-        ...(staff ? { operatorId: user.operator_id!, staffRole: user.staff_role! } : {}),
+        ...(staff ? { operatorId: user.operator_id! } : {}),
       };
       const now = Math.floor(Date.now() / 1000);
       const ttl = this.refreshTtlS;
@@ -295,7 +301,7 @@ export class StaffAccounts {
         userId: row.id,
         role: row.role as DashboardRole,
         tokenVersion: Number(row.token_version),
-        ...(staff ? { operatorId: row.operator_id!, staffRole: row.staff_role! } : {}),
+        ...(staff ? { operatorId: row.operator_id! } : {}),
       },
       Math.floor(Date.now() / 1000),
     );
@@ -338,7 +344,7 @@ export class StaffAccounts {
       userId: row.id,
       role: row.role as DashboardRole,
       tokenVersion: Number(row.token_version),
-      ...(staff ? { operatorId: row.operator_id!, staffRole: row.staff_role! } : {}),
+      ...(staff ? { operatorId: row.operator_id! } : {}),
     };
     const now = Math.floor(Date.now() / 1000);
     return {
@@ -353,9 +359,7 @@ export class StaffAccounts {
     const token = await new SignJWT({
       role: subject.role,
       ver: subject.tokenVersion,
-      ...(subject.operatorId
-        ? { operator_id: subject.operatorId, staff_role: subject.staffRole }
-        : {}),
+      ...(subject.operatorId ? { operator_id: subject.operatorId } : {}),
     })
       .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
       .setSubject(subject.userId)

@@ -171,7 +171,6 @@ describeDb('FE-01a dashboard login and RolesGuard (F-13, ADR-0018)', () => {
       role: 'operator_staff',
       operator_id: ids['opA'],
       operator_name: 'Operator A',
-      staff_role: 'manager',
     });
     const claims = JSON.parse(
       Buffer.from(staff.body.access_token.split('.')[1], 'base64url').toString(),
@@ -375,7 +374,6 @@ describeDb('FE-01a dashboard login and RolesGuard (F-13, ADR-0018)', () => {
       expect(c).toMatchObject({
         role: 'operator_staff',
         operator_id: ids['opA'],
-        staff_role: 'technician',
       });
     });
 

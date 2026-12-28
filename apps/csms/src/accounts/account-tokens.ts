@@ -1,21 +1,20 @@
 /**
- * Mã dùng một lần cho tài khoản dashboard (migration 0060, ADR-0034): đặt lại mật khẩu và lời mời.
+ * Mã dùng một lần cho tài khoản dashboard (migration 0060, ADR-0034): đặt lại mật khẩu.
  *
  * - Mã = 32 byte ngẫu nhiên (base64url, 43 ký tự). DB chỉ lưu SHA-256; mã thật chỉ nằm trong email.
  *   Mã có 256 bit ngẫu nhiên nên băm nhanh là đủ (không như mật khẩu); tra theo hash là so khớp
  *   hằng thời gian ở mức ứng dụng vì không có chuỗi bí mật nào được so từng ký tự.
- * - Cấp mã mới thì mọi mã chưa dùng của người đó (mọi mục đích) bị huỷ: chỉ link mới nhất dùng được.
+ * - Cấp mã mới thì mọi mã chưa dùng của người đó bị huỷ: chỉ link mới nhất dùng được.
  * - Dùng mã: khoá hàng trong transaction của bên gọi, kiểm chưa dùng, chưa huỷ, chưa hết hạn, rồi
  *   đánh dấu đã dùng. Đổi mật khẩu bằng bất kỳ cách nào cũng huỷ mọi mã còn lại (`voidTokens`).
  */
 import { createHash, randomBytes } from 'node:crypto';
 import type { PoolClient } from 'pg';
 
-export type TokenPurpose = 'password_reset' | 'invite';
+export type TokenPurpose = 'password_reset';
 
 export const TOKEN_TTL_MS: Record<TokenPurpose, number> = {
   password_reset: 30 * 60_000,
-  invite: 72 * 3600_000,
 };
 
 /** 43 ký tự base64url = 32 byte; mọi chuỗi khác bị từ chối trước khi chạm DB. */

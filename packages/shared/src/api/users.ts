@@ -3,7 +3,6 @@
  * snake_case as on the wire. Sources: apps/csms/src/operator-api/admin-users.ts (list) and
  * admin-user-actions.ts (create, edit, role, lock / unlock).
  */
-import type { StaffRole } from './auth.js';
 
 export type UserAccountStatus = 'active' | 'suspended' | 'closed';
 
@@ -16,15 +15,14 @@ export interface UserAccount {
   role: 'driver' | 'operator_staff' | 'admin';
   account_status: UserAccountStatus;
   operator: { id: string; legal_name: string } | null;
-  staff_role: 'manager' | 'technician' | null;
   /** T209 (BR-P58): site of an operator_staff account; null = not assigned / not staff. */
   site_id?: string | null;
   site_code?: string | null;
   created_at: string;
   /** ADR-0034: master Admin (manages the other Admins). Always false for non-Admins. */
   is_master?: boolean;
-  /** ADR-0034: false = invited, no password yet. */
-  password_set?: boolean;
+  /** ADR-0034: false = waiting for the first successful login (chờ kích hoạt). */
+  activated?: boolean;
 }
 
 /** GET /api/admin/v1/users (OpenAPI `UserAccountPage`). */
@@ -51,8 +49,8 @@ export type CreateStaffUserRequest = {
   email: string;
   full_name: string;
   phone_number?: string | null;
-  /** ADR-0034: optional; without it the account gets an invite email to set its own password. */
-  initial_password?: string;
+  /** ADR-0034: set by the Admin and emailed to the user in the welcome email (password policy). */
+  initial_password: string;
   /** ADR-0034: required when creating an Admin (the master Admin's own password). */
   current_password?: string;
 } & (
@@ -60,7 +58,6 @@ export type CreateStaffUserRequest = {
   | {
       role: 'operator_staff';
       operator_id: string;
-      staff_role: StaffRole;
       /** T209 (BR-P58): required for operator_staff (400 without it); the account is the site's. */
       site_id: string;
     }
@@ -77,8 +74,7 @@ export interface UpdateUserRequest {
 
 /** PUT /api/admin/v1/users/{id}/role */
 export type SetRoleRequest = (
-  | { role: 'admin' }
-  | { role: 'operator_staff'; operator_id: string; staff_role: StaffRole; site_id?: string }
+  { role: 'admin' } | { role: 'operator_staff'; operator_id: string; site_id?: string }
 ) & {
   /** ADR-0034: required when the account is, or becomes, an Admin. */
   current_password?: string;
@@ -89,12 +85,6 @@ export interface NoteRequest {
   note: string;
   /** ADR-0034: required to lock / unlock another Admin. */
   current_password?: string;
-}
-
-/** PUT /api/admin/v1/users/{id}/master (ADR-0034, master Admin only). */
-export interface SetMasterRequest {
-  is_master: boolean;
-  current_password: string;
 }
 
 /** GET|PATCH /api/auth/v1/me (ADR-0034): the signed-in Admin or Operator staff. */
@@ -108,7 +98,6 @@ export interface MyProfile {
   created_at: string;
   is_master: boolean;
   operator?: { id: string; legal_name: string | null };
-  staff_role?: StaffRole | null;
   /** Stations this Operator staff may work on. */
   sites?: { id: string; site_code: string; site_name: string }[];
   current_site_id?: string | null;
@@ -141,8 +130,6 @@ export interface ResetPasswordRequest {
 export interface ResetPasswordResponse {
   status: 'password_set';
   email: string;
-  /** true = first password, set from an invite. */
-  invite: boolean;
 }
 
 /** GET /api/admin/v1/audit-events (ADR-0034, master Admin only). */

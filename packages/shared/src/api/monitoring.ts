@@ -170,7 +170,7 @@ export interface OperatorSummary {
   uncertain_starts: number;
 }
 
-/** QA-23 — PUT /api/operator/v1/charge-points/{id}/specs (operator_staff, staff_role = manager). */
+/** QA-23 — PUT /api/operator/v1/charge-points/{id}/specs (operator_staff; ADR-0034: mọi nhân viên vận hành). */
 export interface ChargePointSpecsConnector {
   connector_no: number;
   connector_type: ConnectorType;

@@ -23,7 +23,7 @@ import {
   useUpdateMyProfileMutation,
 } from '../core/api/api';
 import { InfoList } from '../features/payments/detail';
-import { accountError, PASSWORD_MIN, ROLE, STAFF_ROLE, STATUS } from '../features/users/format';
+import { accountError, PASSWORD_MIN, ROLE, STATUS } from '../features/users/format';
 import { Notice, type Note } from '../ui/Notice';
 import { PageHeader, Section } from '../ui/PageHeader';
 import { StatusBadge } from '../ui/StatusBadge';
@@ -45,10 +45,7 @@ function AccountInfo({ me }: { me: MyProfile }) {
             </Group>,
           ],
           ...(me.operator
-            ? ([
-                ['Đơn vị vận hành', me.operator.legal_name ?? '—'],
-                ['Chức vụ', me.staff_role ? STAFF_ROLE[me.staff_role] : '—'],
-              ] as [string, string][])
+            ? ([['Đơn vị vận hành', me.operator.legal_name ?? '—']] as [string, string][])
             : []),
           [
             'Trạng thái',

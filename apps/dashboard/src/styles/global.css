@@ -1509,21 +1509,6 @@ textarea.input {
 }
 
 /* T210c: short lists inside a tile (promotions on a station page). */
-/* ADR-0034: a short list of radio choices inside a form dialog. */
-.choice {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 6px;
-}
-.choice label {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  font-size: 0.875rem;
-}
-
 .plain-list {
   list-style: none;
   margin: 4px 0;

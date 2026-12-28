@@ -5,8 +5,8 @@
  *   PATCH /me                {full_name?, phone_number?}; email không đổi ở đây
  *   PUT   /me/password       {current_password, new_password} → cặp token mới (mọi phiên khác đăng xuất)
  *   POST  /password/forgot   {email} → luôn 202, cùng câu, cùng thời gian tối thiểu (không lộ email)
- *   POST  /password/reset    {token, new_password} → đặt mật khẩu bằng mã trong email (đặt lại hoặc
- *                            lời mời); mã dùng một lần
+ *   POST  /password/reset    {token, new_password} → đặt mật khẩu mới bằng mã trong email quên mật
+ *                            khẩu; mã dùng một lần
  *
  * Bảo vệ: giới hạn tần suất ở `rate-limit.ts` (router gọi trước), luật mật khẩu
  * (`password-policy.ts`), đổi / đặt lại mật khẩu tăng `token_version` và huỷ mọi mã còn lại, nhật ký
@@ -163,7 +163,6 @@ export async function profile(db: Db, p: Principal) {
     ...(p.operatorId
       ? {
           operator: { id: p.operatorId, legal_name: u.operator_name },
-          staff_role: p.staffRole ?? null,
           sites,
           current_site_id: p.siteId ?? null,
         }
@@ -321,7 +320,7 @@ async function forgotPassword(
 }
 
 /**
- * Đặt mật khẩu bằng mã (đặt lại hoặc lời mời). Mọi lỗi của mã (sai, đã dùng, hết hạn, tài khoản không
+ * Đặt lại mật khẩu bằng mã. Mọi lỗi của mã (sai, đã dùng, hết hạn, tài khoản không
  * còn hoạt động) là cùng 400 `invalid_token`. Mật khẩu không đạt luật → rollback, mã vẫn dùng được.
  */
 async function resetPassword(d: AccountRouteDeps, body: Record<string, unknown>, ip: string) {
@@ -356,17 +355,15 @@ async function resetPassword(d: AccountRouteDeps, body: Record<string, unknown>,
       [used.userId, hash],
     );
     await voidTokens(client, used.userId);
-    const invite = used.purpose === 'invite';
     await audit(client, {
       actorUserId: used.userId,
       targetUserId: used.userId,
-      action: invite ? 'password_set_by_invite' : 'password_reset',
+      action: 'password_reset',
       ip,
     });
-    if (!invite)
-      await enqueueAccountEmail(client, used.userId, 'password_changed', { via: 'reset' });
-    return { email: user.email, invite };
+    await enqueueAccountEmail(client, used.userId, 'password_changed', { via: 'reset' });
+    return { email: user.email };
   });
   d.kick?.();
-  return { status: 'password_set', email: result.email, invite: result.invite };
+  return { status: 'password_set', email: result.email };
 }

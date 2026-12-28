@@ -33,8 +33,8 @@ describe('RATE_POLICIES', () => {
     expect(name('POST', '/api/auth/v1/password/reset')).toBe('password_reset');
     expect(name('PUT', '/api/auth/v1/me/password')).toBe('password_change');
     expect(name('PATCH', '/api/auth/v1/me')).toBe('profile_update');
-    expect(name('POST', '/api/admin/v1/users/7/invite')).toBe('invite_resend');
-    expect(name('PUT', '/api/admin/v1/users/7/master')).toBe('admin_account_action');
+    expect(name('POST', '/api/admin/v1/users/7/invite')).toBeNull();
+    expect(name('PUT', '/api/admin/v1/users/7/role')).toBe('admin_account_action');
     expect(name('POST', '/api/admin/v1/users')).toBe('admin_account_action');
     expect(name('GET', '/api/admin/v1/users')).toBeNull();
     expect(name('GET', '/api/auth/v1/me')).toBeNull();

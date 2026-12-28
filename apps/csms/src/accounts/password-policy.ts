@@ -1,5 +1,5 @@
 /**
- * Mật khẩu tài khoản dashboard (ADR-0034): đặt qua lời mời, đặt lại, tự đổi, hoặc Admin nhập khi tạo.
+ * Mật khẩu tài khoản dashboard (ADR-0034): Admin nhập khi tạo, đặt lại, hoặc tự đổi.
  * Băm bằng scrypt của ADR-0011 (`hashChargePointPassword`), như đăng nhập đang dùng.
  *
  * Luật: 10–128 ký tự; không trùng email, phần trước @ hay họ tên (không phân biệt hoa thường, dấu);

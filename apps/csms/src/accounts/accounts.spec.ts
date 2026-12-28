@@ -5,6 +5,7 @@ import { loadAccountEmailConfig } from './account-email.config.js';
 import { accountEmailText } from './account-email.service.js';
 import { hashToken, TOKEN_SHAPE, TOKEN_TTL_MS } from './account-tokens.js';
 import { fold, passwordProblem } from './password-policy.js';
+import { sealSecret, unsealSecret } from './sealed-secret.js';
 
 const who = { email: 'nguyen.van.an@powerme.vn', fullName: 'Nguyễn Văn An' };
 
@@ -81,13 +82,32 @@ describe('loadAccountEmailConfig', () => {
 describe('accountEmailText', () => {
   const link = 'https://staging.powerme.vn/reset-password#token=abc';
 
-  it('puts the link only in the body, never in the subject', () => {
-    for (const kind of ['invite', 'password_reset'] as const) {
-      const m = accountEmailText(kind, 'An', { role: 'admin' }, link);
-      expect(m.text).toContain(link);
-      expect(m.subject).not.toContain('token');
-      expect(m.subject).not.toContain('abc');
-    }
+  it('puts the reset link only in the body, never in the subject', () => {
+    const m = accountEmailText('password_reset', 'An', {}, link);
+    expect(m.text).toContain(link);
+    expect(m.subject).not.toContain('token');
+    expect(m.subject).not.toContain('abc');
+  });
+
+  it('welcome email carries name, role, login email, initial password and login page', () => {
+    const login = { email: 'an@powerme-qa.vn', password: 'Mat-khau-ban-dau-7' };
+    const page = 'https://staging.powerme.vn/operator/login';
+    const m = accountEmailText(
+      'welcome',
+      'Trần An',
+      { role: 'operator_staff' },
+      page,
+      undefined,
+      login,
+    );
+    expect(m.subject).toBe('Tài khoản PowerMe của bạn đã được tạo');
+    expect(m.subject).not.toContain(login.password);
+    for (const part of ['Trần An', 'Nhân viên vận hành', login.email, login.password, page])
+      expect(m.text).toContain(part);
+    expect(m.text).toMatch(/kích hoạt khi bạn đăng nhập thành công lần đầu/);
+    const noLink = accountEmailText('welcome', 'An', { role: 'admin' }, null, undefined, login);
+    expect(noLink.text).toContain('Quản trị viên');
+    expect(noLink.text).not.toMatch(/Đăng nhập tại/);
   });
 
   it('security notices tell the owner what to do if it was not them', () => {
@@ -96,12 +116,6 @@ describe('accountEmailText', () => {
         /Nếu không phải bạn/,
       );
     }
-    expect(accountEmailText('master_changed', 'An', { granted: true }, null).subject).toMatch(
-      /cấp quyền/,
-    );
-    expect(accountEmailText('master_changed', 'An', { granted: false }, null).subject).toMatch(
-      /gỡ/,
-    );
   });
 });
 
@@ -112,6 +126,19 @@ describe('one-time tokens', () => {
     expect(TOKEN_SHAPE.test('A'.repeat(42))).toBe(false);
     expect(TOKEN_SHAPE.test('A'.repeat(42) + '=')).toBe(false);
     expect(TOKEN_TTL_MS.password_reset).toBe(30 * 60_000);
-    expect(TOKEN_TTL_MS.invite).toBe(72 * 3600_000);
+  });
+});
+
+describe('sealed initial password', () => {
+  it('round-trips, differs every time and rejects tampering or foreign values', () => {
+    const a = sealSecret('Mat-khau-ban-dau-7');
+    const b = sealSecret('Mat-khau-ban-dau-7');
+    expect(a).not.toBe(b);
+    expect(a).not.toContain('Mat-khau');
+    expect(unsealSecret(a)).toBe('Mat-khau-ban-dau-7');
+    const flipped = a.slice(0, -2) + (a.endsWith('A') ? 'B' : 'A') + a.slice(-1);
+    expect(unsealSecret(flipped)).toBeNull();
+    for (const bad of [undefined, 42, '', 'v1.', 'v2.' + a.slice(3), 'Mat-khau-ban-dau-7'])
+      expect(unsealSecret(bad)).toBeNull();
   });
 });

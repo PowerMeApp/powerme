@@ -208,7 +208,7 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
                 creditAdjustments: this.creditAdjustments,
               }
             : undefined,
-          // ADR-0034: email tài khoản (lời mời, đặt lại mật khẩu) gửi ngay sau COMMIT.
+          // ADR-0034: email tài khoản (chào mừng, đặt lại mật khẩu) gửi ngay sau COMMIT.
           this.accountEmails,
         )
       : null;

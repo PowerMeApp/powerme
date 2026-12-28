@@ -1,7 +1,7 @@
 /**
  * Screen 28 form rules (FE-19, D43: zod), the same as the CSMS (`admin-user-actions.ts`): email
  * ≤ 254, full name 1–100, optional phone (the server normalises it), initial password 8–128; staff
- * need an Operator and manager / technician, and a new staff account needs its site (T209/T210,
+ * need an Operator (ADR-0034: no Chức vụ any more), and a new staff account needs its site (T209/T210,
  * BR-P58: the API answers 400 without `site_id`); lock / unlock need a note of 1–500 characters.
  */
 import { z } from 'zod';
@@ -9,7 +9,6 @@ import { z } from 'zod';
 const roleFields = {
   role: z.enum(['operator_staff', 'admin']),
   operator_id: z.string(),
-  staff_role: z.enum(['manager', 'technician']),
 };
 
 /** Operator and staff role are required only for operator staff. */
@@ -29,14 +28,11 @@ const accountFields = {
     .string()
     .trim()
     .refine((v) => v === '' || /^\+?[0-9 .()-]{9,20}$/.test(v), 'Số điện thoại không hợp lệ'),
-  // ADR-0034: empty = the CSMS emails an invite so the person sets their own password.
+  // ADR-0034: set by the Admin and emailed to the person with their name and role.
   initial_password: z
     .string()
     .max(128, 'Tối đa 128 ký tự')
-    .refine(
-      (v) => v === '' || [...v].length >= 10,
-      'Ít nhất 10 ký tự, hoặc để trống để gửi email mời',
-    ),
+    .refine((v) => [...v].length >= 10, 'Ít nhất 10 ký tự'),
 };
 
 /** ADR-0034: the signed-in master Admin's own password, asked again for actions on Admins. */
@@ -54,28 +50,18 @@ export const createUserSchema = z
     ...roleFields,
     ...reauth,
     site_id: z.string(),
-    password_mode: z.enum(['invite', 'set']),
   })
   .superRefine((v, ctx) => {
     staffNeedsOperator(v, ctx);
     if (v.role === 'operator_staff' && !v.site_id)
       ctx.addIssue({ code: 'custom', path: ['site_id'], message: 'Chọn trạm' });
-    if (v.password_mode === 'set' && !v.initial_password)
-      ctx.addIssue({
-        code: 'custom',
-        path: ['initial_password'],
-        message: 'Nhập mật khẩu ban đầu',
-      });
     if (v.role === 'admin' && !v.current_password) needsReauth(ctx);
   });
 export type CreateUserForm = z.input<typeof createUserSchema>;
 export type CreateUserValues = z.output<typeof createUserSchema>;
 
 /** T210: the one Operator account of a new site (the Operator is the site's). */
-export const operatorAccountSchema = z.object({
-  ...accountFields,
-  staff_role: roleFields.staff_role,
-});
+export const operatorAccountSchema = z.object(accountFields);
 export type OperatorAccountForm = z.input<typeof operatorAccountSchema>;
 
 /** `site_id` is only shown for operator staff: '' = not assigned (T210). */
@@ -116,9 +102,4 @@ export const lockSchema = z
     if (v.admin_target && !v.current_password) needsReauth(ctx);
   });
 
-/** ADR-0034: master flag and invite resend of an Admin ask for the password. */
-export const reauthSchema = z.object({
-  current_password: z.string().min(1, 'Nhập mật khẩu của bạn để xác nhận').max(128),
-});
-export type ReauthForm = z.input<typeof reauthSchema>;
 export type LockForm = z.input<typeof lockSchema>;

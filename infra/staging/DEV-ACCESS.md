@@ -120,7 +120,7 @@ Cùng tunnel cổng 3000 (không cần mở thêm `permitopen`). Tài khoản: `
 TOKEN=$(curl -s -X POST http://127.0.0.1:3000/api/auth/v1/login -H 'content-type: application/json' \
   -d '{"email":"staff.demo@powerme.test","password":"<mật khẩu nhận riêng>"}' | sed -E 's/.*"access_token":"([^"]+)".*/\1/')
 curl -s http://127.0.0.1:3000/api/operator/v1/me -H "authorization: Bearer $TOKEN"
-# → 200 {user_id, email, role: "operator_staff", operator_id, operator_name, staff_role}
+# → 200 {user_id, email, role: "operator_staff", operator_id, operator_name}
 # admin.demo@powerme.test: thay bằng /api/admin/v1/me. Token sai vai trò → 403; 503 auth_unavailable = staging chưa có DASHBOARD_JWT_* (báo Trí)
 ```
 

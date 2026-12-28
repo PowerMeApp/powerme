@@ -56,7 +56,6 @@ describeDb('FE-19 admin user actions (screen 28, UC-ADM-01/02)', () => {
     role: 'operator_staff',
     operator_id: operatorId,
     site_id: siteId,
-    staff_role: 'technician',
     initial_password: NEW_PASSWORD,
     ...over,
   });
@@ -138,12 +137,11 @@ describeDb('FE-19 admin user actions (screen 28, UC-ADM-01/02)', () => {
       role: 'operator_staff',
       account_status: 'active',
       operator: { id: operatorId, legal_name: 'FE19 Operator' },
-      staff_role: 'technician',
       site_id: siteId,
       site_code: 'FE19-1',
       created_at: expect.any(String),
       is_master: false,
-      password_set: true,
+      activated: false,
     });
     techId = r.body.id;
     const l = await login('tech.new@fe19.test', NEW_PASSWORD);
@@ -160,7 +158,7 @@ describeDb('FE-19 admin user actions (screen 28, UC-ADM-01/02)', () => {
       current_password: PASSWORD,
     });
     expect(r.status).toBe(201);
-    expect(r.body).toMatchObject({ role: 'admin', operator: null, staff_role: null });
+    expect(r.body).toMatchObject({ role: 'admin', operator: null });
     expect((await q('SELECT 1 FROM admins WHERE user_id=$1', [r.body.id])).length).toBe(1);
     const token = (await login('admin2@fe19.test', NEW_PASSWORD)).body.access_token;
     expect((await call('GET', '/admin/v1/me', token)).status).toBe(200);
@@ -193,7 +191,8 @@ describeDb('FE-19 admin user actions (screen 28, UC-ADM-01/02)', () => {
       ],
       [staffBody({ email: 'x9@fe19.test', site_id: undefined }), 400, 'invalid_input'],
       [staffBody({ email: 'x3@fe19.test', role: 'driver' }), 400, 'invalid_input'],
-      [staffBody({ email: 'x4@fe19.test', staff_role: undefined }), 400, 'invalid_input'],
+      // ADR-0034: Chức vụ is gone; sending it is an unknown key.
+      [staffBody({ email: 'x4@fe19.test', staff_role: 'manager' }), 400, 'invalid_input'],
       [{ ...staffBody({ email: 'x5@fe19.test' }), role: 'admin' }, 400, 'invalid_input'],
       [staffBody({ email: 'x6@fe19.test', initial_password: 'short' }), 400, 'password_too_short'],
       [staffBody({ email: 'not-an-email' }), 400, 'invalid_input'],
@@ -233,16 +232,16 @@ describeDb('FE-19 admin user actions (screen 28, UC-ADM-01/02)', () => {
       role: 'admin',
       current_password: PASSWORD,
     });
-    expect(r.body).toMatchObject({ role: 'admin', operator: null, staff_role: null });
+    expect(r.body).toMatchObject({ role: 'admin', operator: null });
     expect((await q('SELECT 1 FROM operator_staff WHERE user_id=$1', [techId])).length).toBe(0);
     expect((await q('SELECT 1 FROM admins WHERE user_id=$1', [techId])).length).toBe(1);
     const back = await call('PUT', `/admin/v1/users/${techId}/role`, adminToken, {
       role: 'operator_staff',
       operator_id: operatorId,
-      staff_role: 'manager',
       current_password: PASSWORD,
     });
-    expect(back.body).toMatchObject({ role: 'operator_staff', staff_role: 'manager' });
+    expect(back.body).toMatchObject({ role: 'operator_staff' });
+    expect(back.body).not.toHaveProperty('staff_role');
     for (const [id, code] of [
       [driverId, 'role_change_not_allowed'],
       [adminId, 'cannot_change_own_role'],

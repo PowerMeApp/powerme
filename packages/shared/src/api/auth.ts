@@ -4,7 +4,6 @@
  * Source: apps/csms/src/users/auth.ts and src/operator-api/operator-api.http.ts.
  */
 export type DashboardRole = 'operator_staff' | 'admin';
-export type StaffRole = 'manager' | 'technician';
 
 /** POST /api/auth/v1/login */
 export interface LoginRequest {
@@ -19,7 +18,6 @@ export interface DashboardUser {
   role: DashboardRole;
   operator_id?: string;
   operator_name?: string;
-  staff_role?: StaffRole;
   /** Region membership is returned by GET /me for Operator accounts. */
   region_ids?: string[];
   /** Selected or default authorized site. */

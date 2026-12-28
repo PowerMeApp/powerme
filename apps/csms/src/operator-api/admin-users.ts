@@ -50,15 +50,14 @@ export interface UserRow {
   account_status: string;
   operator_id: string | null;
   legal_name: string | null;
-  staff_role: string | null;
   /** T209 (BR-P58): the site of an operator_staff account; null = not assigned / not staff. */
   site_id: string | null;
   site_code: string | null;
   created_at: Date;
   /** ADR-0034: Admin chính (null khi không phải Admin). */
   is_master: boolean | null;
-  /** ADR-0034: đã có mật khẩu (false = lời mời chưa dùng). */
-  password_set: boolean;
+  /** ADR-0034: đã đăng nhập thành công lần đầu (false = chờ kích hoạt). */
+  activated: boolean;
 }
 
 /** Matches `rest` (path after /api/admin/v1) and checks the query; null if it is another route. */
@@ -99,7 +98,16 @@ export function matchUsersRoute(rest: string, search: URLSearchParams): UserSear
   return { role, accountStatus, operatorId, q, page, pageSize, sort };
 }
 
-export async function searchUsers(db: Db, s: UserSearch) {
+/**
+ * ADR-0034: who is looking. A plain Admin sees Operator staff, drivers and their own account, never
+ * another Admin; the master Admin sees everyone.
+ */
+export interface UserViewer {
+  userId: string;
+  isMaster: boolean;
+}
+
+export async function searchUsers(db: Db, s: UserSearch, viewer: UserViewer) {
   const params = [
     s.role,
     s.accountStatus,
@@ -107,6 +115,8 @@ export async function searchUsers(db: Db, s: UserSearch) {
     s.q === null ? null : '%' + escapeLike(s.q) + '%',
     s.q === null ? null : normalizePhoneNumber(s.q),
     ...(s.q === null ? [null, null, null, null, null] : driverMatchParams(s.q)),
+    viewer.isMaster,
+    viewer.userId,
   ];
   const where = `${USER_FROM}
     WHERE ($1::text IS NULL OR u.role::text=$1
@@ -116,7 +126,8 @@ export async function searchUsers(db: Db, s: UserSearch) {
       AND ($4::text IS NULL
            OR (u.role<>'driver' AND (u.full_name ILIKE $4 ESCAPE E'\\\\' OR u.email ILIKE $4 ESCAPE E'\\\\'
                OR ($5::text IS NOT NULL AND u.phone_number=$5)))
-           OR (u.role='driver' AND ${driverMatchSql('u', 6)}))`;
+           OR (u.role='driver' AND ${driverMatchSql('u', 6)}))
+      AND ($11::boolean OR u.role<>'admin' OR u.id=$12::bigint)`;
   return chargeTransaction(db, async (client) => {
     // total and items from one snapshot, like the RFID list.
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
@@ -125,7 +136,7 @@ export async function searchUsers(db: Db, s: UserSearch) {
     );
     const rows = (
       await client.query<UserRow>(
-        USER_COLUMNS + where + ` ORDER BY ${orderBy(s.sort, 'u.id DESC')} LIMIT $11 OFFSET $12`,
+        USER_COLUMNS + where + ` ORDER BY ${orderBy(s.sort, 'u.id DESC')} LIMIT $13 OFFSET $14`,
         [...params, s.pageSize, (s.page - 1) * s.pageSize],
       )
     ).rows;
@@ -141,8 +152,8 @@ export async function searchUsers(db: Db, s: UserSearch) {
 /** Columns and joins of one `UserAccount` (OpenAPI), shared with the account actions (FE-19). */
 export const USER_COLUMNS = `SELECT u.id::text AS id,u.email,u.full_name,u.phone_number,u.role::text AS role,
   u.account_status::text AS account_status,o.id::text AS operator_id,o.legal_name,
-  os.staff_role::text AS staff_role,os.site_id::text AS site_id,st.site_code,u.created_at,
-  adm.is_master,(u.password_hash IS NOT NULL) AS password_set`;
+  os.site_id::text AS site_id,st.site_code,u.created_at,
+  adm.is_master,(u.activated_at IS NOT NULL) AS activated`;
 export const USER_FROM = ` FROM users u
   LEFT JOIN operator_staff os ON os.user_id=u.id LEFT JOIN operators o ON o.id=os.operator_id
   LEFT JOIN sites st ON st.id=os.site_id LEFT JOIN admins adm ON adm.user_id=u.id`;
@@ -158,12 +169,11 @@ export function presentUser(r: UserRow) {
     role: r.role,
     account_status: r.account_status,
     operator: r.operator_id ? { id: r.operator_id, legal_name: r.legal_name } : null,
-    staff_role: r.staff_role,
     site_id: r.site_id,
     site_code: r.site_code,
     created_at: r.created_at.toISOString(),
     // ADR-0034: chỉ tài khoản nhân sự / Admin có hai trường này ý nghĩa; tài xế luôn false.
     is_master: r.role === 'admin' && r.is_master === true,
-    password_set: driver ? true : r.password_set,
+    activated: driver ? true : r.activated,
   };
 }

@@ -16,7 +16,6 @@ const driver = (over: Partial<UserAccount> = {}): UserAccount => ({
   role: 'driver',
   account_status: 'active',
   operator: null,
-  staff_role: null,
   created_at: AT,
   ...over,
 });

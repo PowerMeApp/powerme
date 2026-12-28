@@ -105,7 +105,6 @@ export function AdminSiteCreatePage() {
         ? {
             ok: true,
             email: linked.account.email,
-            staff_role: linked.account.staff_role ?? account.staff_role,
             created: account.mode === 'new',
           }
         : { ok: false, reason: linked.reason },

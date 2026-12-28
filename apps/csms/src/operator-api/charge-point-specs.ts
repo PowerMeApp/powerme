@@ -1,7 +1,8 @@
 import { MAX_CONNECTORS_PER_CP, isConnectorNo } from '../stations/connector-policy.js';
 /**
- * QA-23 — quản lý của đơn vị vận hành sửa thông số trụ của đơn vị mình:
- *   PUT /api/operator/v1/charge-points/{id}/specs   operator_staff, staff_role = manager
+ * QA-23 — nhân viên vận hành sửa thông số trụ của đơn vị mình:
+ *   PUT /api/operator/v1/charge-points/{id}/specs   operator_staff (ADR-0034: không còn chức vụ,
+ *   trước đây chỉ `manager`)
  *   body { reason, rated_power_kw?: number | null, connectors: [{ connector_no, connector_type, max_power_kw }] }
  *   → 200 { charge_point_id, rated_power_kw, model_code, connectors: [...] }
  *
@@ -13,7 +14,7 @@ import { MAX_CONNECTORS_PER_CP, isConnectorNo } from '../stations/connector-poli
  * Smart Charging, ngoài phạm vi). Simulator giữ cấu hình lúc onboard cho tới khi được thêm lại.
  *
  * LUẬT
- *   - Chỉ `manager` (kỹ thuật viên 403 manager_only); trụ phải thuộc Operator của token (DB, ADR-0018),
+ *   - Mọi nhân viên vận hành của đơn vị (ADR-0034 bỏ chức vụ); trụ phải thuộc Operator của token (DB, ADR-0018),
  *     trụ của Operator khác trả 404 như không tồn tại. Không lấy operator/actor từ body.
  *   - Lifecycle awaiting_connection / in_service / disabled (409 invalid_lifecycle).
  *   - Trụ đang có phiên chưa kết thúc (pending/active/paused/stopping/orphaned) → 409
@@ -132,11 +133,6 @@ export async function runSpecsRoute(
   db: Db,
   body: unknown,
 ): Promise<SpecsRouteResult> {
-  if (principal.staffRole !== 'manager')
-    return {
-      status: 403,
-      body: { error: 'manager_only', detail: 'Chỉ quản lý của đơn vị được sửa thông số trụ' },
-    };
   if (!principal.operatorId) throw new AuthError(403, 'forbidden');
   try {
     const input = parseSpecsBody(body);

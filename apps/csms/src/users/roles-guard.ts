@@ -18,14 +18,12 @@ import {
   DASHBOARD_TOKEN_TTL_S,
   type DashboardAuthConfig,
   type DashboardRole,
-  type StaffRole,
 } from './auth.js';
 
 export interface Principal {
   userId: string;
   role: DashboardRole;
   operatorId?: string;
-  staffRole?: StaffRole;
   /** Site selected within the authorized regions, or null. */
   siteId?: string | null;
   regionIds?: string[];
@@ -101,13 +99,12 @@ export async function rolesGuard(
       is_admin: boolean;
       operator_id: string | null;
       operator_status: string | null;
-      staff_role: StaffRole | null;
       site_id: string | null;
       token_version: number;
       is_master: boolean | null;
     }>(
       `SELECT u.role,u.account_status,(a.user_id IS NOT NULL) AS is_admin,u.token_version,a.is_master,
-         s.operator_id::text AS operator_id,o.status AS operator_status,s.staff_role,
+         s.operator_id::text AS operator_id,o.status AS operator_status,
          s.site_id::text AS site_id
        FROM users u LEFT JOIN admins a ON a.user_id=u.id
        LEFT JOIN operator_staff s ON s.user_id=u.id LEFT JOIN operators o ON o.id=s.operator_id
@@ -149,7 +146,6 @@ export async function rolesGuard(
     userId: claims.sub,
     role: 'operator_staff',
     operatorId: row.operator_id,
-    staffRole: row.staff_role!,
     ...scope,
   };
 }

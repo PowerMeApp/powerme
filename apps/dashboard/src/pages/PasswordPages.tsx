@@ -1,5 +1,5 @@
 /**
- * ADR-0034: "Quên mật khẩu" and "Đặt mật khẩu" (link from the email: reset or first-time invite).
+ * ADR-0034: "Quên mật khẩu" and "Đặt lại mật khẩu" (link from the forgot-password email).
  *
  * - Forgot: one email field; the CSMS always answers the same (it never says whether the email
  *   exists), so the page always shows the same "check your inbox" text.
@@ -115,7 +115,7 @@ export function ResetPasswordPage() {
   const [password, setPassword] = useState('');
   const [again, setAgain] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ email: string; invite: boolean } | null>(null);
+  const [done, setDone] = useState<string | null>(null);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -125,7 +125,7 @@ export function ResetPasswordPage() {
     if (password !== again) return setError('Hai lần nhập mật khẩu không khớp');
     const res = await reset({ token, new_password: password });
     if ('error' in res) return setError(accountError(res.error));
-    setDone({ email: res.data.email, invite: res.data.invite });
+    setDone(res.data.email);
   };
 
   const logins = (
@@ -143,10 +143,9 @@ export function ResetPasswordPage() {
 
   if (done)
     return (
-      <AuthFrame title={done.invite ? 'Đã đặt mật khẩu' : 'Đã đổi mật khẩu'}>
+      <AuthFrame title="Đã đổi mật khẩu">
         <Notice tone="ok">
-          Mật khẩu của {done.email} đã được đặt.
-          {done.invite ? '' : ' Mọi phiên đăng nhập cũ đã bị đăng xuất.'}
+          Mật khẩu của {done} đã được đặt lại. Mọi phiên đăng nhập cũ đã bị đăng xuất.
         </Notice>
         {logins}
       </AuthFrame>

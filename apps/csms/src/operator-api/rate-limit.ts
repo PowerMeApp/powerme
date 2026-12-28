@@ -9,7 +9,7 @@
  *    theo khoá + IP và theo IP riêng (như giới hạn đăng nhập), nên người lạ ở IP khác không khoá được
  *    tài khoản thật.
  *
- * Hai cách đếm: `every` (mọi yêu cầu: quên mật khẩu, đặt lại, gửi lại lời mời, hành động Admin) và
+ * Hai cách đếm: `every` (mọi yêu cầu: quên mật khẩu, đặt lại, hành động Admin) và
  * `failures` (chỉ lần sai: mật khẩu hiện tại sai khi đổi mật khẩu). Đăng nhập giữ bộ giới hạn riêng
  * của `StaffAccounts` (cùng số: 5 / phút / email + IP, 20 / phút / IP, khoá 15 phút).
  *
@@ -78,17 +78,9 @@ export const RATE_POLICIES: readonly RatePolicy[] = [
     key: { max: 20, windowMs: MIN, lockMs: MIN },
   },
   {
-    name: 'invite_resend',
-    method: 'POST',
-    path: /^\/api\/admin\/v1\/users\/[1-9][0-9]{0,18}\/invite$/,
-    mode: 'every',
-    ip: { max: 30, windowMs: 60 * MIN, lockMs: 15 * MIN },
-    key: { max: 3, windowMs: 60 * MIN, lockMs: 60 * MIN },
-  },
-  {
     name: 'admin_account_action',
     method: '*',
-    path: /^\/api\/admin\/v1\/users(?:\/[1-9][0-9]{0,18}(?:\/(?:role|lock|unlock|master))?)?$/,
+    path: /^\/api\/admin\/v1\/users(?:\/[1-9][0-9]{0,18}(?:\/(?:role|lock|unlock))?)?$/,
     mode: 'every',
     ip: { max: 60, windowMs: MIN, lockMs: MIN },
     key: { max: 30, windowMs: MIN, lockMs: MIN },

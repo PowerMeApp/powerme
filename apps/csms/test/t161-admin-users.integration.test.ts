@@ -125,14 +125,13 @@ describeDb('T161 GET /api/admin/v1/users (driver picker of screen 30)', () => {
     role: 'driver',
     account_status: 'active',
     operator: null,
-    staff_role: null,
     // T209: UserAccount carries the site of a staff account (null otherwise).
     site_id: null,
     site_code: null,
     created_at: expect.any(String),
     // ADR-0034: master Admin flag and password state (a driver is never master, always "set").
     is_master: false,
-    password_set: true,
+    activated: true,
     ...over,
   });
 
@@ -156,7 +155,7 @@ describeDb('T161 GET /api/admin/v1/users (driver picker of screen 30)', () => {
     expect(r.body.total).toBe(1);
   });
 
-  it('without role: staff carry their Operator and staff_role; operator_id filters staff', async () => {
+  it('without role: staff carry their Operator; operator_id filters staff', async () => {
     const all = await get('?q=nguyen', tokens['admin']);
     expect(all.body.total).toBe(4); // admin, staff, khoa, lan
     const staff = await get(`?operator_id=${operatorId}`, tokens['admin']);
@@ -169,12 +168,11 @@ describeDb('T161 GET /api/admin/v1/users (driver picker of screen 30)', () => {
         role: 'operator_staff',
         account_status: 'active',
         operator: { id: operatorId, legal_name: 'T161 Operator' },
-        staff_role: 'manager',
         site_id: expect.any(String),
         site_code: expect.any(String),
         created_at: expect.any(String),
         is_master: false,
-        password_set: true,
+        activated: true,
       },
     ]);
   });

@@ -306,16 +306,7 @@ describe('QA-23 sửa thông số trụ (chỉ quản lý)', () => {
     expect(seen.some((r) => r.method === 'PUT')).toBe(false);
   });
 
-  it('kỹ thuật viên không thấy nút; trụ theo model khoá loại đầu nối; đang sạc thì không lưu được', async () => {
-    fakeCsms({ [DETAIL_URL]: { status: 200, body: IDLE }, [FAULTS_URL]: faults });
-    const tech = renderApp(
-      '/operator/charge-points/5',
-      session({ ...STAFF, staff_role: 'technician' }),
-    );
-    expect(await screen.findByRole('heading', { name: 'PM-D1-HCM-0001' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Sửa thông số' })).not.toBeInTheDocument();
-    tech.unmount();
-
+  it('trụ theo model khoá loại đầu nối; đang sạc thì không lưu được', async () => {
     fakeCsms({
       [DETAIL_URL]: {
         status: 200,
@@ -346,10 +337,7 @@ describe('T177 tạm ngừng / hoạt động lại (STM-3 #4 / #5)', () => {
       [FAULTS_URL]: faults,
       [DISABLE_URL]: { status: 200, body: { charge_point_id: '5', lifecycle: 'disabled' } },
     });
-    const { user } = renderApp(
-      '/operator/charge-points/5',
-      session({ ...STAFF, staff_role: 'technician' }),
-    );
+    const { user } = renderApp('/operator/charge-points/5', session(STAFF));
     expect(screen.queryByRole('button', { name: 'Hoạt động lại' })).not.toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'Tạm ngừng' }));
     const dialog = within(screen.getByRole('dialog'));

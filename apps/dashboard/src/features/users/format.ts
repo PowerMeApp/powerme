@@ -7,7 +7,6 @@ export const ROLE: Record<UserAccount['role'], string> = {
   operator_staff: 'Nhân viên vận hành',
   admin: 'Quản trị viên',
 };
-export const STAFF_ROLE = { manager: 'Quản lý', technician: 'Kỹ thuật viên' } as const;
 export const STATUS: Record<UserAccount['account_status'], [string, string]> = {
   active: ['Đang hoạt động', ''],
   suspended: ['Đang bị khoá', 'major'],
@@ -28,6 +27,7 @@ export function userErrorField(
     case 'site_has_operator':
     case 'site_not_found':
     case 'site_of_other_operator':
+    case 'operator_inactive':
       return 'site_id';
   }
   return null;
@@ -45,6 +45,8 @@ export function userError(err: unknown): string {
       return 'Trạm này đã có tài khoản Operator';
     case 'site_of_other_operator':
       return 'Trạm thuộc đơn vị vận hành khác';
+    case 'operator_inactive':
+      return 'Đơn vị vận hành của trạm này đã ngừng hoạt động, nhân viên không đăng nhập được';
     case 'site_not_found':
       return 'Không tìm thấy trạm này';
     case 'role_change_not_allowed':
@@ -82,14 +84,6 @@ export function accountError(err: unknown): string {
       return 'Nhập mật khẩu của bạn để xác nhận';
     case 'master_admin_required':
       return 'Chỉ Quản trị viên chính được làm việc này';
-    case 'last_master_admin':
-      return 'Phải luôn còn ít nhất một Quản trị viên chính đang hoạt động';
-    case 'cannot_change_own_master':
-      return 'Không tự đổi quyền Quản trị viên chính của chính mình';
-    case 'not_an_admin':
-      return 'Tài khoản này không phải quản trị viên';
-    case 'password_already_set':
-      return 'Tài khoản đã có mật khẩu, không cần lời mời';
     case 'account_not_active':
       return 'Tài khoản không ở trạng thái hoạt động';
     case 'invalid_token':

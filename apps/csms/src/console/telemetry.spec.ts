@@ -20,7 +20,6 @@ it('streams persisted samples after the cursor and rejects an operator outside t
               account_status: 'active',
               operator_id: '2',
               operator_status: 'active',
-              staff_role: 'manager',
               site_id: site,
               token_version: 0, // ADR-0034: compared with the token's `ver`
             },

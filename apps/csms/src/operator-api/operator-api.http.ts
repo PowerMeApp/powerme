@@ -28,7 +28,7 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  *   GET|PATCH /api/auth/v1/me, PUT …/me/password, POST …/password/forgot|reset  self service
  *        (ADR-0034, account-routes.ts); rate limits for these and for account actions run first
  *        (rate-limit.ts)
- *   PUT  /api/admin/v1/users/{id}/master, POST …/users/{id}/invite, GET /api/admin/v1/audit-events
+ *   GET /api/admin/v1/audit-events
  *        master Admin only (ADR-0034)
  *   GET  /api/operator/v1/me  operator_staff
  *   GET  /api/operator/v1/faults, POST …/faults/{id}/acknowledge|reset|close  (FE-04a, operator-faults.ts)
@@ -1080,13 +1080,9 @@ export function createOperatorApiListener(
       // T228 (A4): a driver's profile is the driver's own; refused before the body is read.
       if (userAction.kind === 'user' && req.method === 'PATCH')
         await assertEditableProfile(db, userAction.id);
-      // ADR-0034: giới hạn theo Admin đang làm (và theo tài khoản đích với "gửi lại lời mời").
+      // ADR-0034: giới hạn theo Admin đang làm.
       if (ratePolicy && req.method !== 'GET') {
-        const key =
-          ratePolicy.name === 'invite_resend' && 'id' in userAction
-            ? `target:${userAction.id}`
-            : principal.userId;
-        const wait = limits.hit(ratePolicy, key, ip);
+        const wait = limits.hit(ratePolicy, principal.userId, ip);
         if (wait) throw new AuthError(429, 'too_many_attempts', wait);
       }
       const body = req.method === 'GET' ? undefined : await readJsonObject(req, res);
@@ -1119,7 +1115,14 @@ export function createOperatorApiListener(
     const usersRoute = surface === 'admin' ? matchUsersRoute(rest ?? '', url.searchParams) : null;
     if (usersRoute) {
       allow(req, res, 'GET');
-      return send(res, 200, await searchUsers(db, usersRoute));
+      return send(
+        res,
+        200,
+        await searchUsers(db, usersRoute, {
+          userId: principal.userId,
+          isMaster: principal.isMaster === true,
+        }),
+      );
     }
     const adminRoute = surface === 'admin' ? matchAdminRoute(rest ?? '') : null;
     if (adminRoute) {
@@ -1177,7 +1180,6 @@ export function createOperatorApiListener(
         ? {
             operator_id: p.operatorId,
             operator_name: row.operator_name,
-            staff_role: p.staffRole,
             region_ids: p.regionIds,
             // T209: the one site of this account (null = not assigned, every other route is 403).
             site_id: p.siteId ?? null,

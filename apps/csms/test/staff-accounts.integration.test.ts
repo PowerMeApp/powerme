@@ -1,5 +1,5 @@
 /**
- * ADR-0034 — Admin chính, hồ sơ của mình, quên / đặt lại / đổi mật khẩu, lời mời, email tài khoản,
+ * ADR-0034 — Admin chính, hồ sơ của mình, quên / đặt lại / đổi mật khẩu, email chào mừng và kích hoạt, email tài khoản,
  * nhật ký và giới hạn tần suất, qua HTTP thật (ConsoleServer) và Postgres. Email gửi bằng bộ gửi giả
  * (AccountEmailService chạy tay). Needs DATABASE_URL.
  *
@@ -8,8 +8,6 @@
 import { randomBytes } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { AccountEmailService } from '../src/accounts/account-email.service.js';
-import { hashToken } from '../src/accounts/account-tokens.js';
-import { assertMasterRemains } from '../src/accounts/master-admin.js';
 import { MailUnavailableError, type MailMessage } from '../src/common/mailer.js';
 import { loadConfig, type CsmsConfig } from '../src/config.js';
 import { ConsoleCommands } from '../src/console/console.commands.js';
@@ -35,6 +33,7 @@ const BINH_RESET = 'Binh-doi-mat-khau-2026';
 const BINH_NEXT = 'Mot-mat-khau-moi-99';
 const BINH_WEAK = 'TranThiBinh-1';
 const NOT_MINE = 'not-my-password';
+const FIRST_PW = 'Tram-sac-dem-mua-7';
 
 describeDb('ADR-0034 staff accounts: master admin, passwords, account emails', () => {
   let db: Db;
@@ -94,12 +93,15 @@ describeDb('ADR-0034 staff accounts: master admin, passwords, account emails', (
     )[0].id;
     ids['operator'] = op;
     const sites = await q(
-      `INSERT INTO sites(site_code,operator_id,site_name) VALUES('ACC-1',$1,'Trạm A'),('ACC-2',$1,'Trạm B')
+      `INSERT INTO sites(site_code,operator_id,site_name) VALUES('ACC-1',$1,'Trạm A'),('ACC-2',$1,'Trạm B'),
+         ('ACC-3',$1,'Trạm C'),('ACC-4',$1,'Trạm D')
        RETURNING id::text AS id`,
       [op],
     );
     ids['site1'] = sites[0].id;
     ids['site2'] = sites[1].id;
+    ids['site3'] = sites[2].id;
+    ids['site4'] = sites[3].id;
     const hash = await hashChargePointPassword(PASSWORD);
     for (const [key, email, role] of [
       ['master', `master${D}`, 'admin'],
@@ -173,7 +175,12 @@ describeDb('ADR-0034 staff accounts: master admin, passwords, account emails', (
   it('only a master Admin acts on Admins; sensitive actions ask for the current password', async () => {
     const plain = await token(`admin${D}`);
     const master = await token(`master${D}`);
-    const newAdmin = { email: `new.admin${D}`, full_name: 'Admin Mới', role: 'admin' };
+    const newAdmin = {
+      email: `new.admin${D}`,
+      full_name: 'Admin Mới',
+      role: 'admin',
+      initial_password: FIRST_PW,
+    };
     const r1 = await call('POST', '/admin/v1/users', plain, newAdmin);
     expect([r1.status, r1.body.error]).toEqual([403, 'master_admin_required']);
     const r2 = await call('POST', `/admin/v1/users/${ids['master']}/lock`, plain, { note: 'x' });
@@ -192,64 +199,142 @@ describeDb('ADR-0034 staff accounts: master admin, passwords, account emails', (
       current_password: PASSWORD,
     });
     expect(r6.status).toBe(201);
-    // No initial_password → invite: no password yet, an invite email is queued.
-    expect(r6.body).toMatchObject({ role: 'admin', is_master: false, password_set: false });
+    // The Admin sets the password; the account waits for its first login.
+    expect(r6.body).toMatchObject({ role: 'admin', is_master: false, activated: false });
     ids['newAdmin'] = r6.body.id;
     expect(await audits('admin_created', ids['newAdmin']!)).toBe(1);
-    expect(await audits('invite_sent', ids['newAdmin']!)).toBe(1);
-    // A plain Admin still manages Operator staff.
-    const staff = await call('POST', '/admin/v1/users', plain, {
-      email: `invited.staff${D}`,
-      full_name: 'Nhân Viên Mời',
+    // A plain Admin still manages Operator staff. The password is required and checked.
+    const staffBody = {
+      email: `new.staff${D}`,
+      full_name: 'Nhân Viên Mới',
       role: 'operator_staff',
       operator_id: ids['operator'],
       site_id: ids['site2'],
-      staff_role: 'technician',
-    });
-    expect(staff.status).toBe(201);
-    expect(staff.body.password_set).toBe(false);
-    ids['invited'] = staff.body.id;
-  });
-
-  it('invite email → set password with the link → log in; the link works once', async () => {
-    const out = await deliver();
-    const msg = out.find((m) => m.to === `invited.staff${D}`)!;
-    expect(msg.subject).toBe('Mời bạn đặt mật khẩu tài khoản PowerMe');
-    expect(msg.subject).not.toMatch(/token/);
-    expect(msg.text).toMatch(/^https:\/\/dash\.powerme-qa\.vn\/reset-password#token=/m);
-    const t = linkToken(msg);
-    // The DB holds only the SHA-256 of the emailed token.
-    expect(
-      (
-        await q('SELECT count(*)::int AS n FROM account_tokens WHERE token_hash=$1', [hashToken(t)])
-      )[0].n,
-    ).toBe(1);
-    // A weak password is refused and the token stays usable (the transaction rolled back).
-    const weak = await call('POST', '/auth/v1/password/reset', undefined, {
-      token: t,
-      new_password: '1234567890',
+    };
+    const none = await call('POST', '/admin/v1/users', plain, staffBody);
+    expect([none.status, none.body.error]).toEqual([400, 'invalid_input']);
+    const weak = await call('POST', '/admin/v1/users', plain, {
+      ...staffBody,
+      initial_password: '1234567890',
     });
     expect([weak.status, weak.body.error]).toEqual([400, 'password_too_common']);
-    const ok = await call('POST', '/auth/v1/password/reset', undefined, {
-      token: t,
-      new_password: 'tram-sac-dem-mua-7',
+    const staff = await call('POST', '/admin/v1/users', plain, {
+      ...staffBody,
+      initial_password: FIRST_PW,
     });
-    expect(ok.body).toEqual({ status: 'password_set', email: `invited.staff${D}`, invite: true });
-    expect((await login(`invited.staff${D}`, 'tram-sac-dem-mua-7')).status).toBe(200);
-    const again = await call('POST', '/auth/v1/password/reset', undefined, {
-      token: t,
-      new_password: 'tram-sac-dem-mua-8',
-    });
-    expect([again.status, again.body.error]).toEqual([400, 'invalid_token']);
-    expect(await audits('password_set_by_invite', ids['invited']!)).toBe(1);
-    // Resending an invite to an account that has a password is refused.
-    const resend = await call(
-      'POST',
-      `/admin/v1/users/${ids['invited']}/invite`,
-      await token(`admin${D}`),
-      {},
+    expect(staff.status).toBe(201);
+    expect(staff.body.activated).toBe(false);
+    ids['newStaff'] = staff.body.id;
+    // The old invite route is gone.
+    const invite = await call('POST', `/admin/v1/users/${ids['newStaff']}/invite`, plain, {});
+    expect(invite.status).toBe(404);
+  });
+
+  it('welcome email: name, role, login and password; the queue never holds it in clear', async () => {
+    const queued = await q(
+      "SELECT detail FROM account_emails WHERE user_id=$1 AND kind='welcome' AND status='pending'",
+      [ids['newStaff']],
     );
-    expect([resend.status, resend.body.error]).toEqual([409, 'password_already_set']);
+    expect(queued).toHaveLength(1);
+    expect(JSON.stringify(queued[0].detail)).not.toContain(FIRST_PW);
+    expect(queued[0].detail.sealed).toMatch(/^v1\./);
+    const out = await deliver();
+    const msg = out.find((m) => m.to === `new.staff${D}`)!;
+    expect(msg.subject).toBe('Tài khoản PowerMe của bạn đã được tạo');
+    expect(msg.subject).not.toContain(FIRST_PW);
+    for (const part of ['Nhân Viên Mới', 'Nhân viên vận hành', `new.staff${D}`, FIRST_PW])
+      expect(msg.text).toContain(part);
+    expect(msg.text).toContain('https://dash.powerme-qa.vn/operator/login');
+    const adminMsg = out.find((m) => m.to === `new.admin${D}`)!;
+    expect(adminMsg.text).toContain('Quản trị viên');
+    expect(adminMsg.text).toContain('https://dash.powerme-qa.vn/admin/login');
+    // Sent rows no longer carry the sealed password.
+    const after = await q(
+      "SELECT status, detail ? 'sealed' AS has_sealed FROM account_emails WHERE kind='welcome'",
+    );
+    expect(after).toEqual([
+      { status: 'sent', has_sealed: false },
+      { status: 'sent', has_sealed: false },
+    ]);
+  });
+
+  it('first successful login activates the account, once', async () => {
+    const activated = async () =>
+      (await q('SELECT activated_at IS NOT NULL AS a FROM users WHERE id=$1', [ids['newStaff']]))[0]
+        .a;
+    expect((await login(`new.staff${D}`, 'not-the-password-1')).status).toBe(401);
+    expect(await activated()).toBe(false);
+    expect((await login(`new.staff${D}`, FIRST_PW)).status).toBe(200);
+    expect(await activated()).toBe(true);
+    expect((await login(`new.staff${D}`, FIRST_PW)).status).toBe(200);
+    expect(await audits('account_activated', ids['newStaff']!)).toBe(1);
+    const shown = await call('GET', `/admin/v1/users/${ids['newStaff']}`, await token(`admin${D}`));
+    expect(shown.body.activated).toBe(true);
+  });
+
+  it('a station of a suspended Operator cannot get an account (its staff could not log in)', async () => {
+    const op = (
+      await q(
+        "INSERT INTO operators(tax_code,legal_name,status) VALUES('0400000341','ACC Ngừng','suspended') RETURNING id::text AS id",
+      )
+    )[0].id;
+    const site = (
+      await q(
+        "INSERT INTO sites(site_code,operator_id,site_name) VALUES('ACC-S',$1,'Trạm ngừng') RETURNING id::text AS id",
+        [op],
+      )
+    )[0].id;
+    const plain = await token(`admin${D}`);
+    const r = await call('POST', '/admin/v1/users', plain, {
+      email: `off.staff${D}`,
+      full_name: 'Nhân Viên Ngừng',
+      role: 'operator_staff',
+      site_id: site,
+      initial_password: FIRST_PW,
+    });
+    expect([r.status, r.body.error]).toEqual([409, 'operator_inactive']);
+    expect(await q('SELECT 1 FROM users WHERE email=$1', [`off.staff${D}`])).toEqual([]);
+    // Moving an existing account onto that station is refused the same way.
+    const move = await call('PATCH', `/admin/v1/users/${ids['newStaff']}`, plain, {
+      site_id: site,
+    });
+    expect([move.status, move.body.error]).toEqual([409, 'operator_inactive']);
+  });
+
+  it('welcome email is cancelled if they logged in first, and fails if it cannot be unsealed', async () => {
+    const plain = await token(`admin${D}`);
+    const mk = async (email: string, siteKey: string) =>
+      (
+        await call('POST', '/admin/v1/users', plain, {
+          email,
+          full_name: 'Người Thử',
+          role: 'operator_staff',
+          operator_id: ids['operator'],
+          site_id: ids[siteKey],
+          initial_password: FIRST_PW,
+        })
+      ).body.id as string;
+    const early = await mk(`early${D}`, 'site3');
+    expect((await login(`early${D}`, FIRST_PW)).status).toBe(200);
+    const broken = await mk(`broken${D}`, 'site4');
+    await q(
+      "UPDATE account_emails SET detail = jsonb_set(detail,'{sealed}','\"v1.AAAA\"'), updated_at=now() WHERE user_id=$1",
+      [broken],
+    );
+    expect((await deliver()).map((m) => m.to)).toEqual([]);
+    const rows = await q(
+      "SELECT user_id::text AS id, status, status_reason, detail ? 'sealed' AS has_sealed FROM account_emails WHERE kind='welcome' AND user_id = ANY($1::bigint[]) ORDER BY id",
+      [[early, broken]],
+    );
+    expect(rows).toEqual([
+      { id: early, status: 'cancelled', status_reason: 'already_activated', has_sealed: false },
+      {
+        id: broken,
+        status: 'failed',
+        status_reason: 'sealed_secret_unreadable',
+        has_sealed: false,
+      },
+    ]);
   });
 
   it('forgot password answers the same for unknown, driver and real accounts', async () => {
@@ -334,7 +419,6 @@ describeDb('ADR-0034 staff accounts: master admin, passwords, account emails', (
       role: 'operator_staff',
       is_master: false,
       operator: { id: ids['operator'], legal_name: 'ACC Operator' },
-      staff_role: 'manager',
     });
     expect(me.body.sites.map((x: any) => x.site_code)).toContain('ACC-1');
     const patched = await call('PATCH', '/auth/v1/me', staff, {
@@ -350,43 +434,44 @@ describeDb('ADR-0034 staff accounts: master admin, passwords, account emails', (
     expect((await call('GET', '/auth/v1/me')).status).toBe(401);
   });
 
-  it('master flag: grant, refuse own change, emails the owner; last master cannot go', async () => {
+  it('one fixed master: a plain Admin sees no other Admin; only the master changes roles', async () => {
+    const plain = await token(`admin${D}`);
     const master = await token(`master${D}`);
-    const own = await call('PUT', `/admin/v1/users/${ids['master']}/master`, master, {
-      is_master: false,
-      current_password: PASSWORD,
-    });
-    expect([own.status, own.body.error]).toEqual([409, 'cannot_change_own_master']);
+    const emails = async (t: string) =>
+      (await call('GET', '/admin/v1/users?role=staff_all&page_size=100', t)).body.items.map(
+        (u: any) => u.email,
+      ) as string[];
+    const seenByPlain = await emails(plain);
+    expect(seenByPlain).toEqual(expect.arrayContaining([`admin${D}`, `staff${D}`]));
+    expect(seenByPlain).not.toContain(`master${D}`);
+    expect(seenByPlain).not.toContain(`new.admin${D}`);
+    expect(await emails(master)).toEqual(
+      expect.arrayContaining([`master${D}`, `admin${D}`, `new.admin${D}`, `staff${D}`]),
+    );
+    expect((await call('GET', `/admin/v1/users/${ids['master']}`, plain)).status).toBe(404);
+    expect((await call('GET', `/admin/v1/users/${ids['admin']}`, plain)).status).toBe(200);
+    // Only the master changes roles, even between Operator job titles.
+    const roleBody = {
+      role: 'operator_staff',
+      site_id: ids['site1'],
+    };
+    const byPlain = await call('PUT', `/admin/v1/users/${ids['staff']}/role`, plain, roleBody);
+    expect([byPlain.status, byPlain.body.error]).toEqual([403, 'master_admin_required']);
+    const byMaster = await call('PUT', `/admin/v1/users/${ids['staff']}/role`, master, roleBody);
+    expect(byMaster.status).toBe(200);
+    // No route grants the master flag, and the database allows only one master.
     const grant = await call('PUT', `/admin/v1/users/${ids['admin']}/master`, master, {
       is_master: true,
       current_password: PASSWORD,
     });
-    expect(grant.body).toMatchObject({ id: ids['admin'], is_master: true });
-    // Takes effect on the next request: the former plain Admin can now see the audit log.
-    expect((await call('GET', '/admin/v1/audit-events', await token(`admin${D}`))).status).toBe(
-      200,
-    );
-    const notStaff = await call('PUT', `/admin/v1/users/${ids['staff']}/master`, master, {
-      is_master: true,
-      current_password: PASSWORD,
-    });
-    expect([notStaff.status, notStaff.body.error]).toEqual([409, 'not_an_admin']);
-    const revoke = await call('PUT', `/admin/v1/users/${ids['admin']}/master`, master, {
-      is_master: false,
-      current_password: PASSWORD,
-    });
-    expect(revoke.body.is_master).toBe(false);
-    const out = await deliver();
-    expect(out.filter((m) => m.to === `admin${D}`).map((m) => m.subject)).toEqual([
-      'Bạn đã được cấp quyền Quản trị viên chính PowerMe',
-      'Quyền Quản trị viên chính PowerMe của bạn đã bị gỡ',
-    ]);
+    expect(grant.status).toBe(404);
     await expect(
-      chargeTransaction(db, (c) => assertMasterRemains(c, ids['master']!)),
-    ).rejects.toMatchObject({ status: 409, code: 'last_master_admin' });
+      q('UPDATE admins SET is_master = true WHERE user_id = $1', [ids['admin']]),
+    ).rejects.toThrow(/admins_single_master_key/);
   });
 
   it('lock and unlock of staff email the owner; audit log is master only', async () => {
+    await deliver(); // emails queued by earlier tests
     const plain = await token(`admin${D}`);
     expect((await call('GET', '/admin/v1/audit-events', plain)).body.error).toBe(
       'master_admin_required',
@@ -468,8 +553,8 @@ describeDb('ADR-0034 staff accounts: master admin, passwords, account emails', (
     for (let i = 0; i < 6; i++)
       codes.push(
         (
-          await call('PUT', `/admin/v1/users/${ids['admin']}/master`, master, {
-            is_master: true,
+          await call('POST', `/admin/v1/users/${ids['admin']}/lock`, master, {
+            note: 'Thử',
             current_password: `guess-${i}-password`,
           })
         ).body.error,

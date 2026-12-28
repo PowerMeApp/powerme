@@ -4,7 +4,8 @@
  *
  * - `ACCOUNT_EMAIL_ENABLED` (mặc định false): bật gửi thật. Tắt → dòng hàng đợi `skipped`.
  * - `DASHBOARD_PUBLIC_URL`: gốc của link trong email (vd. https://staging.powerme.vn). Bắt buộc https,
- *   trừ localhost / 127.0.0.1 khi chạy cục bộ. Thiếu → email có link (lời mời, đặt lại) bị `skipped`.
+ *   trừ localhost / 127.0.0.1 khi chạy cục bộ. Thiếu → email đặt lại mật khẩu bị `skipped`;
+ *   email chào mừng vẫn gửi nhưng không có link trang đăng nhập.
  * - `ACCOUNT_EMAIL_LOG_LINKS` (mặc định false, CHỈ dùng cho demo cục bộ): ghi link vào log CSMS khi
  *   không gửi được (tắt, chưa cấu hình, tên miền demo) để thử quên mật khẩu không cần hộp thư thật.
  *   Không bao giờ bật trên staging: link trong log là chìa khoá vào tài khoản.
