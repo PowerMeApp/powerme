@@ -1,9 +1,9 @@
 -- =============================================================================
 -- PowerMe CSMS — migration 0059_push-notifications (T271-A: thiết bị nhận push, hàng đợi thông báo)
 --
--- Migration VIẾT TAY (ADR-0008), áp LÊN DB đã có 0000 … 0055. Số 0056, 0057 (T253-B, C) và 0058
--- (T270) do PR khác giữ chỗ, chưa merge; migrate.mjs sắp theo tên file và chỉ bỏ qua file đã áp, nên
--- các số vào theo thứ tự nào cũng áp được. File này chỉ tham chiếu drivers, sessions.
+-- Migration VIẾT TAY (ADR-0008), áp LÊN DB đã có 0000 … 0056. 0056 là T253-B (đã merge); 0057 và
+-- 0058 là T270; T253-C dùng 0061. migrate.mjs sắp theo tên file và chỉ bỏ qua file đã áp, nên các số
+-- vào theo thứ tự nào cũng áp được. File này chỉ tham chiếu drivers, sessions.
 -- Schema Drizzle (apps/csms/src/db/schema/notifications.ts) phải khớp với file này.
 -- Nhật ký từng thay đổi + cách kiểm: docs/NHAT-KY-MIGRATION-0059.md. ADR-0033.
 --

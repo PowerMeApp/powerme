@@ -43,6 +43,10 @@ Ràng buộc có sẵn: một tiến trình CSMS, hẹn giờ trong RAM, việc 
    và ngừng thật; chặn theo phiên thì lần sau khách bị tính phí mà không được nhắc. `target_soc_reached`
    dùng lúc bắt đầu phiên nên chỉ gửi một lần. `data.notice_key` = `<kind>@<ISO notice_at>`, trùng khoá
    `key` của `progress` (T253-D), để app chống báo trùng theo `(session_id, notice_key)`.
+   **Ân chốt 28/12/2026:** ngừng sạc (`charging_ended`), còn 2 phút miễn phí (`idle_grace_ending`) và
+   bắt đầu tính phí (`idle_fee_started`): mỗi loại một lần cho mỗi lần ngừng sạc (`episode_at` = lần
+   ngừng đó). Đạt mức pin đặt trước (`target_soc_reached`): một lần mỗi phiên (`episode_at` = lúc bắt
+   đầu phiên). "Một lần" tính trên mỗi kênh và mỗi máy đang đăng nhập.
 5. **Thiết bị theo phiên đăng nhập.** `driver_push_devices` giữ `login_session_id` (claim `sid`) và
    `token_version` (claim `ver`). Thiết bị còn hiệu lực khi chưa thu hồi, `token_version` bằng
    `users.token_version`, sid chưa bị thu hồi và đăng ký lại trong thời hạn refresh token. Đăng xuất /
