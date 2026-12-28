@@ -51,6 +51,10 @@ export const tariffVersions = pgTable(
       .notNull()
       .references(() => operators.id, { onDelete: 'cascade' }),
     siteId: bigint('site_id', { mode: 'number' }).references(() => sites.id),
+    /**
+     * Số phiên bản trong phạm vi, cấp khi giữ khoá operators FOR UPDATE. Bản đã công bố / bị thay:
+     * 1, 2, 3… liền nhau. T257: nháp giữ số âm (−1, −2…) cho khỏi chiếm số công bố; API trả null.
+     */
     versionNo: integer('version_no').notNull(),
     status: text('status').$type<'draft' | 'published' | 'retired'>().notNull().default('draft'),
     periods: jsonb('periods').$type<TariffPlanPeriod[]>().notNull(),
