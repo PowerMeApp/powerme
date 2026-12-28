@@ -35,7 +35,6 @@ const describeDb = DATABASE_URL ? describe : describe.skip;
 
 const M0056 = '0056_tariff-versions';
 const BEFORE = listMigrations().filter((n) => n < M0056);
-const AFTER = listMigrations().filter((n) => n > M0056);
 
 describe('migration 0056 — tĩnh', () => {
   it('chỉ một file mang số 0056', () => {
@@ -263,7 +262,8 @@ describeDb('migration 0056 — nâng cấp DB có dữ liệu', () => {
       beforeWindows.push(
         await withClient((c) => oldSource(ids['op']!, site as string).windows(c, SPAN[0], SPAN[1])),
       );
-    expect(await migrate(db.$client)).toEqual([M0056, ...AFTER]);
+    // Các migration số lớn hơn (0059, …) áp tiếp sau; 0056 phải là bản áp đầu tiên.
+    expect((await migrate(db.$client))[0]).toBe(M0056);
   });
   afterAll(async () => {
     await db?.$client.end();

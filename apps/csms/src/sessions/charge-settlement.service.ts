@@ -24,6 +24,7 @@ import {
 import { ChargePolicy, validateChargePolicy } from './charge-start-policy.js';
 import { availableCreditSql } from './credit-availability.js';
 import { chargeTransaction } from './charge-sql.js';
+import { ENERGY_REGISTER_FILTER, ENERGY_WH_SQL } from './meter-energy-sql.js';
 import {
   allocateAmounts,
   grossOf,
@@ -672,9 +673,8 @@ export class ChargeSettlementService {
     offsetMs: number,
   ): Promise<MeterPoint[]> {
     const { rows } = await c.query<{ at: Date; wh: string }>(
-      `SELECT cp_timestamp AS at,CASE WHEN unit='kWh' THEN value*1000 ELSE value END AS wh
-       FROM meter_values WHERE session_id=$1 AND measurand='Energy.Active.Import.Register'
-         AND phase IS NULL AND (unit IN ('Wh','kWh') OR unit IS NULL)
+      `SELECT cp_timestamp AS at,${ENERGY_WH_SQL} AS wh
+       FROM meter_values WHERE session_id=$1 AND ${ENERGY_REGISTER_FILTER}
        ORDER BY cp_timestamp,received_at`,
       [session.id],
     );

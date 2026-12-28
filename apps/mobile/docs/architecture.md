@@ -970,3 +970,7 @@ Views 6/7, FR-05/08, UC-CHG-03/04, BR-P08/19/32/39/45, NFR-RES-02/SEC-01/US-01/0
 ## T254a — confirmed completion alerts
 
 Views 6/7 and app shell → FR-05/08, UC-CHG-03/04, BR-P08/19/32/39/45, NFR-SEC-01/RES-02/US-01/02 → existing PKG-3 Charging and CD-1/SD-1a/b. Existing discovery/start/REST progress signals feed the account monitor; only tracked off-screen sessions poll. REST confirmsEnd remains authoritative. Native local notifications use contextual permission, account/session dedup and localized fallback. No new backend/push/fees/SoC work. Pin flutter_local_notifications21.0.0 with required native setup; no unrelated upgrades. Local63/63 tests, clean analysis and Android debug build; iOS/device/staging pending. [Evidence](t254a-completion-notifications.md).
+
+## T244 Android Crashlytics
+
+Android release initialization in main delegates to core/crash_reporting.dart. Firebase fails open for app startup and only receives filtered Dart frames. Native SDK limits, Android build gates and dependencies are recorded in [T244](t244-crashlytics.md).

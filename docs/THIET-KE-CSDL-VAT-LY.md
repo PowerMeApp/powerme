@@ -667,3 +667,7 @@ JSON không có đường cong.
 `site_assignment_events` ghi trạm, Operator, Admin thực hiện, hành động và thời điểm. Lịch sử chỉ
 cho phép ghi thêm. Migration 0057 chuyển các quyền T245 có thể xác định người phụ trách duy nhất.
 Admin xử lý các trạm còn lại qua API gán trạm trực tiếp. Migration 0058 gỡ schema khu vực sau khi 0057 lưu quyền gán trạm.
+
+### T257 · Giá đối thủ tham khảo (0062)
+
+`competitor_price_refs`: giá công bố của mạng sạc khác, chỉ để Admin tham khảo trong Pricing Lab. Không luồng tính tiền nào đọc bảng này. Cột `price` giữ số và đơn vị của nguồn. `price_vnd` là số quy đổi do người nhập ghi. `vat_included` NULL nghĩa là nguồn không ghi rõ. `source_date` là text vì có nguồn chỉ ghi năm-tháng. CHECK: `item` (`energy` | `idle`), `unit` (`per_kwh` | `per_minute` | `per_session`), `confidence` (`high` | `medium` | `low`), mã nước 2 chữ hoa, mã tiền 3 chữ hoa, ngày nguồn `YYYY-MM[-DD]`, URL https, giá ≥ 0. UNIQUE `(operator, country, tier, charger_type, item, time_band)`. Migration nạp 24 dòng T258 và chạy lại không nhân đôi. Nhật ký: `docs/NHAT-KY-MIGRATION-0062.md`.
