@@ -673,3 +673,7 @@ JSON không có đường cong.
 `UNIQUE NULLS NOT DISTINCT (session_id, kind, episode_at, channel, device_id)` chống gửi trùng kể cả
 sau khởi động lại; partial index `(next_attempt_at) WHERE status = 'pending'` cho worker giữ chỗ có hạn
 (`billing/due-rows.ts`). Nhật ký: `docs/NHAT-KY-MIGRATION-0059.md`, ADR-0033.
+
+### T257 · Giá đối thủ tham khảo (0062)
+
+`competitor_price_refs`: giá công bố của mạng sạc khác, chỉ để Admin tham khảo trong Pricing Lab. Không luồng tính tiền nào đọc bảng này. Cột `price` giữ số và đơn vị của nguồn. `price_vnd` là số quy đổi do người nhập ghi. `vat_included` NULL nghĩa là nguồn không ghi rõ. `source_date` là text vì có nguồn chỉ ghi năm-tháng. CHECK: `item` (`energy` | `idle`), `unit` (`per_kwh` | `per_minute` | `per_session`), `confidence` (`high` | `medium` | `low`), mã nước 2 chữ hoa, mã tiền 3 chữ hoa, ngày nguồn `YYYY-MM[-DD]`, URL https, giá ≥ 0. UNIQUE `(operator, country, tier, charger_type, item, time_band)`. Migration nạp 24 dòng T258 và chạy lại không nhân đôi. Nhật ký: `docs/NHAT-KY-MIGRATION-0062.md`.
