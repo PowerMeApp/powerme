@@ -22,13 +22,31 @@ import {
   type ExceptionDriver,
   type RefundQueueItem,
 } from './billing-exceptions.query.js';
+import { orderBy } from '../operator-api/list-sort.js';
 import { closureRef } from './account-closure.js';
 import { RefundStateMachine, type RefundStatus } from './refund-state-machine.js';
 
 export interface PageQuery {
   page: number;
   pageSize: number;
+  /** ORDER BY từ TOP_UP_SORT / REFUND_SORT; không có = mới nhất trước. */
+  sort?: string | null;
 }
+
+/** Cột sắp xếp của `?sort=` (list-sort.ts); không có trường tài xế (T236). */
+export const TOP_UP_SORT = {
+  created_at: 't.created_at',
+  amount_vnd: 't.amount_vnd',
+  amount_paid_vnd: 't.amount_paid_vnd',
+  points_redeemed: 't.points_redeemed',
+  status: 't.status',
+};
+export const REFUND_SORT = {
+  created_at: 'f.created_at',
+  completed_at: 'f.completed_at',
+  amount_vnd: 'f.amount_vnd',
+  status: 'f.status',
+};
 
 export type { DayRange };
 
@@ -78,6 +96,8 @@ export interface PaymentTopUpItem extends TopUpListItem {
 export interface RefundListFilter extends PageQuery, DayRange {
   status?: string;
   kind?: string;
+  /** Mã hoàn / lần nạp / mã giao dịch chính xác, hoặc tài xế (T236: khớp nguyên giá trị). */
+  q?: string;
 }
 
 export interface PaymentRefundItem extends RefundQueueItem {
@@ -219,7 +239,7 @@ export async function listTopUps(
     db,
     `SELECT ${TOP_UP_COLS}`,
     `${TOP_UP_FROM} ${where(cond)}`,
-    't.created_at DESC, t.id DESC',
+    orderBy(f.sort ?? null, 't.created_at DESC, t.id DESC'),
     params,
     f,
   );
@@ -250,12 +270,22 @@ export async function listAllRefunds(
     params.push(f.kind);
     cond.push(`f.kind = $${params.length}::refund_kind`);
   }
+  if (f.q !== undefined) {
+    params.push(f.q);
+    const p = `$${params.length}`;
+    params.push(...driverMatchParams(f.q));
+    cond.push(
+      `(f.id::text = ${p} OR f.top_up_id::text = ${p} OR t.gateway_reference = ${p}
+        OR t.gateway_transaction_no = ${p} OR t.late_gateway_ref = ${p} OR f.gateway_refund_no = ${p}
+        OR ${driverMatchSql('u', params.length - 4)})`,
+    );
+  }
   cond.push(...dayRangeSql('f.created_at', f, params));
   const { rows, total } = await paged(
     db,
     `SELECT ${REFUND_ROW_COLS}, f.completed_at, f.gateway_refund_no`,
     `${REFUND_ROW_FROM} ${where(cond)}`,
-    'f.created_at DESC, f.id DESC',
+    orderBy(f.sort ?? null, 'f.created_at DESC, f.id DESC'),
     params,
     f,
   );

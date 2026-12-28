@@ -1,3 +1,4 @@
+import { orderBy, takeSort } from './list-sort.js';
 import { MAX_CONNECTORS_PER_CP } from '../stations/connector-policy.js';
 /**
  * T173 — Admin quản lý danh mục model trụ (RolesGuard `admin`, migration 0039):
@@ -52,7 +53,8 @@ export type ChargePointModelsRoute =
   | { kind: 'list'; methods: readonly ['GET', 'POST'] }
   | { kind: 'create'; methods: readonly ['GET', 'POST'] }
   | { kind: 'import'; methods: readonly ['POST'] }
-  | { kind: 'update'; id: number; methods: readonly ['PATCH'] };
+  | { kind: 'detail'; id: number; methods: readonly ['GET', 'PATCH'] }
+  | { kind: 'update'; id: number; methods: readonly ['GET', 'PATCH'] };
 
 /** `rest` = đường dẫn sau /api/admin/v1. */
 export function matchChargePointModelsRoute(
@@ -65,7 +67,11 @@ export function matchChargePointModelsRoute(
       : { kind: 'list', methods: ['GET', 'POST'] };
   if (rest === '/charge-point-models/import') return { kind: 'import', methods: ['POST'] };
   const m = /^\/charge-point-models\/([1-9][0-9]{0,15})$/.exec(rest);
-  return m ? { kind: 'update', id: Number(m[1]), methods: ['PATCH'] } : null;
+  if (!m) return null;
+  const id = Number(m[1]);
+  return method === 'GET'
+    ? { kind: 'detail', id, methods: ['GET', 'PATCH'] }
+    : { kind: 'update', id, methods: ['GET', 'PATCH'] };
 }
 
 /** A complete model after validation, in API field names. */
@@ -230,20 +236,78 @@ const wire = (r: ModelRow) => ({
   updated_at: r.updated_at instanceof Date ? r.updated_at.toISOString() : r.updated_at,
 });
 
-/** The list for screen "Model trụ" and the register picker (`active=true`). */
-export async function listChargePointModels(db: Db, query: URLSearchParams) {
+const MODEL_SORT = {
+  code: 'm.code',
+  rated_power_kw: 'm.rated_power_kw',
+  in_use: '(SELECT count(*) FROM charge_points cp WHERE cp.model_id=m.id)',
+  updated_at: 'm.updated_at',
+};
+const MODEL_LIST_KEYS = ['active', 'q', 'connector_type', 'page', 'page_size'];
+const MAX_MODEL_PAGE_SIZE = 100;
+
+/**
+ * Danh mục cho màn "Model trụ" và ô chọn model (`active=true`). Không có `page` → trả hết (ô chọn,
+ * xuất file); có `page` → một trang. `total` luôn là số dòng khớp bộ lọc.
+ */
+export async function listChargePointModels(db: Db, search: URLSearchParams) {
+  const { rest: query, sort } = takeSort(search, MODEL_SORT);
   const keys = [...query.keys()];
-  if (keys.some((k) => k !== 'active') || keys.length > 1)
-    throw new AuthError(400, 'invalid_input');
   const active = query.get('active');
-  if (active !== null && active !== 'true') throw new AuthError(400, 'invalid_input');
+  const type = query.get('connector_type');
+  const q = (query.get('q') ?? '').trim();
+  const int = (raw: string | null, fallback: number) =>
+    raw === null ? fallback : /^[1-9][0-9]{0,5}$/.test(raw) ? Number(raw) : NaN;
+  const page = int(query.get('page'), 1);
+  const pageSize = int(query.get('page_size'), 20);
+  if (
+    keys.some((k) => !MODEL_LIST_KEYS.includes(k)) ||
+    new Set(keys).size !== keys.length ||
+    (active !== null && active !== 'true' && active !== 'false') ||
+    (type !== null && !/^[A-Za-z0-9_-]{1,20}$/.test(type)) ||
+    q.length > 100 ||
+    /[\x00-\x1f\x7f]/.test(q) ||
+    (query.has('page_size') && !query.has('page')) ||
+    !(page >= 1) ||
+    !(pageSize >= 1 && pageSize <= MAX_MODEL_PAGE_SIZE)
+  )
+    throw new AuthError(400, 'invalid_input');
+  const where = `WHERE ($1::boolean IS NULL OR m.is_active=$1)
+    AND ($2::text IS NULL
+      OR strpos(lower(concat_ws(' ',m.code,m.vendor,m.series,m.display_prefix)),lower($2))>0)
+    AND ($3::text IS NULL OR EXISTS (SELECT 1 FROM jsonb_array_elements(m.connectors) c
+      WHERE c->>'type'=$3))`;
+  const params = [active === null ? null : active === 'true', q || null, type];
+  const paged = query.has('page');
   const rows = (
     await db.$client.query<ModelRow>(
-      `${SELECT} ${active ? 'WHERE m.is_active' : ''}
-       ORDER BY m.is_active DESC,m.series,m.rated_power_kw,m.code`,
+      `${SELECT} ${where}
+       ORDER BY ${orderBy(sort, 'm.is_active DESC,m.series,m.rated_power_kw,m.code')}
+       ${paged ? 'LIMIT $4 OFFSET $5' : ''}`,
+      paged ? [...params, pageSize, (page - 1) * pageSize] : params,
     )
   ).rows;
-  return { items: rows.map(wire) };
+  const total = paged
+    ? Number(
+        (
+          await db.$client.query<{ n: string }>(
+            `SELECT count(*)::text AS n FROM charge_point_models m ${where}`,
+            params,
+          )
+        ).rows[0]!.n,
+      )
+    : rows.length;
+  return {
+    items: rows.map(wire),
+    total,
+    ...(paged ? { page, page_size: pageSize } : {}),
+  };
+}
+
+/** Một model, kèm `in_use`; trụ dùng model lấy ở `GET /charge-points?model_id=`. */
+export async function getChargePointModel(db: Db, id: number) {
+  const row = (await db.$client.query<ModelRow>(`${SELECT} WHERE m.id=$1`, [id])).rows[0];
+  if (!row) throw new AuthError(404, 'not_found');
+  return wire(row);
 }
 
 /** API view of a row, for comparing and merging. */
@@ -277,7 +341,7 @@ export interface ChargePointModelsResult {
 export async function runChargePointModelsRoute(
   db: Db,
   adminUserId: string,
-  route: Exclude<ChargePointModelsRoute, { kind: 'list' }>,
+  route: Exclude<ChargePointModelsRoute, { kind: 'list' | 'detail' }>,
   body: Record<string, unknown>,
   query: URLSearchParams,
 ): Promise<ChargePointModelsResult> {

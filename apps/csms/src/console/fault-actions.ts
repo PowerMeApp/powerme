@@ -25,6 +25,7 @@ import {
   InvalidFaultTransitionError,
   ResetType,
 } from '../stations/faults/fault.service.js';
+import type { FaultListExtra } from '../stations/faults/fault-queries.js';
 import type { FaultSeverity } from '../stations/faults/error-code-guide.js';
 import type { FaultStatus, FaultTrigger } from '../stations/faults/fault-state-machine.js';
 
@@ -99,6 +100,7 @@ export class FaultActions {
     offset = 0,
     chargePointId?: number,
     severity?: FaultSeverity,
+    extra: FaultListExtra = {},
   ) {
     return this.requireFaults().list(
       filter,
@@ -108,6 +110,7 @@ export class FaultActions {
       chargePointId,
       severity,
       actor?.siteId,
+      extra,
     );
   }
 
@@ -117,6 +120,7 @@ export class FaultActions {
     actor: FaultActor | null = null,
     chargePointId?: number,
     severity?: FaultSeverity,
+    extra: FaultListExtra = {},
   ) {
     return this.requireFaults().count(
       filter,
@@ -124,6 +128,7 @@ export class FaultActions {
       chargePointId,
       severity,
       actor?.siteId,
+      extra,
     );
   }
 

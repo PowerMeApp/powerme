@@ -37,6 +37,10 @@ import { Pager, pageCount } from '../../ui/Pager';
 import { QueueSwitch } from '../../ui/QueueSwitch';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { onlineBadge } from '../../ui/tones';
+import { SortTh, useSort } from '../../ui/sort';
+
+/** Columns the API can sort by. */
+const SORT_COLUMNS = ['serial_number', 'site_name', 'lifecycle', 'last_message_at'];
 
 const ChargePointMap = lazy(() => import('../../features/chargePoints/ChargePointMap'));
 type MapFailure = import('../../features/chargePoints/ChargePointMap').MapFailure;
@@ -263,6 +267,7 @@ export function ChargePointListPage() {
   const [online, setOnline] = useState<OnlineFilter>('all');
   const [lifecycle, setLifecycle] = useState<ChargePointLifecycle | ''>('');
   const [page, setPage] = useState(1);
+  const sort = useSort(SORT_COLUMNS, () => setPage(1));
   const [activating, setActivating] = useState<OperatorChargePoint | null>(null);
   const [lifecycleAction, setLifecycleAction] = useState<{
     cp: OperatorChargePoint;
@@ -275,7 +280,9 @@ export function ChargePointListPage() {
   const now = useNow();
   const { data, error, isLoading } = useOperatorChargePointsQuery(
     {
-      ...(view === 'map' ? { page: 1, pageSize: CHARGE_POINT_MAP_SIZE } : { page }),
+      ...(view === 'map'
+        ? { page: 1, pageSize: CHARGE_POINT_MAP_SIZE }
+        : { page, ...(sort.value ? { sort: sort.value } : {}) }),
       ...(chargePointQ ? { chargePointQ } : {}),
       ...(lifecycle ? { lifecycle } : {}),
       ...(online === 'all' ? {} : { online: online === 'online' }),
@@ -362,10 +369,18 @@ export function ChargePointListPage() {
         >
           <Table.Thead>
             <Table.Tr>
-              <Table.Th scope="col">Trụ sạc</Table.Th>
-              <Table.Th scope="col">Trạm sạc</Table.Th>
-              <Table.Th scope="col">Vòng đời</Table.Th>
-              <Table.Th scope="col">Kết nối</Table.Th>
+              <SortTh by={sort} column="serial_number">
+                Trụ sạc
+              </SortTh>
+              <SortTh by={sort} column="site_name">
+                Trạm sạc
+              </SortTh>
+              <SortTh by={sort} column="lifecycle">
+                Vòng đời
+              </SortTh>
+              <SortTh by={sort} column="last_message_at" first="desc">
+                Kết nối
+              </SortTh>
               <Table.Th scope="col">Súng</Table.Th>
             </Table.Tr>
           </Table.Thead>

@@ -46,6 +46,19 @@ import { Notice, type Note } from '../../ui/Notice';
 import { Pager, pageCount } from '../../ui/Pager';
 import { QueueSwitch } from '../../ui/QueueSwitch';
 import { StatusBadge } from '../../ui/StatusBadge';
+import { SortTh, useSort } from '../../ui/sort';
+
+/** Columns the API can sort by. */
+const SORT_COLUMNS = [
+  'serial_number',
+  'display_code',
+  'model',
+  'rated_power_kw',
+  'warranty_until',
+  'lifecycle',
+  'site_name',
+  'created_at',
+];
 
 const LIFECYCLE_TONE: Record<ChargePointLifecycle, string> = {
   registered: 'muted',
@@ -274,7 +287,11 @@ function RegistryRow({
           ))}
       </Table.Td>
       <Table.Td>
-        {cp.model ?? dash}
+        {cp.model && cp.model_id ? (
+          <Link to={`/admin/charge-point-models/${cp.model_id}`}>{cp.model}</Link>
+        ) : (
+          (cp.model ?? dash)
+        )}
         {cp.firmware_version && <div className="muted small">Phần mềm {cp.firmware_version}</div>}
       </Table.Td>
       <Table.Td>{cp.rated_power_kw ?? dash}</Table.Td>
@@ -287,7 +304,7 @@ function RegistryRow({
       <Table.Td>
         {cp.site ? (
           <>
-            {cp.site.site_name}
+            <Link to={`/admin/sites/${cp.site.id}`}>{cp.site.site_name}</Link>
             <div className="muted small">{cp.site.site_code}</div>
           </>
         ) : (
@@ -345,6 +362,7 @@ export function DeviceRegistryView({
   const [search, setSearch] = useState('');
   const q = useDebounced(search.trim());
   const [page, setPage] = useState(1);
+  const sort = useSort(SORT_COLUMNS, () => setPage(1));
   const [moving, setMoving] = useState<RegistryChargePoint | null>(null);
   const [freeVend, setFreeVend] = useState<RegistryChargePoint | null>(null);
   const [unregistering, setUnregistering] = useState<RegistryChargePoint | null>(null);
@@ -352,6 +370,7 @@ export function DeviceRegistryView({
   const [note, setNote] = useState<Note>(null);
   const shown = view === 'pending' ? 'registered' : lifecycle;
   const { data, error, isLoading } = useAdminRegistryQuery({
+    ...(sort.value ? { sort: sort.value } : {}),
     page,
     ...(shown ? { lifecycle: shown } : {}),
     ...(q ? { q } : {}),
@@ -456,15 +475,31 @@ export function DeviceRegistryView({
         >
           <Table.Thead>
             <Table.Tr>
-              <Table.Th scope="col">Số seri</Table.Th>
-              <Table.Th scope="col">Mã hiển thị</Table.Th>
-              <Table.Th scope="col">Dòng máy / phần mềm</Table.Th>
-              <Table.Th scope="col">Công suất (kW)</Table.Th>
-              <Table.Th scope="col">Bảo hành đến</Table.Th>
-              <Table.Th scope="col">Vòng đời</Table.Th>
-              <Table.Th scope="col">Trạm</Table.Th>
+              <SortTh by={sort} column="serial_number">
+                Số seri
+              </SortTh>
+              <SortTh by={sort} column="display_code">
+                Mã hiển thị
+              </SortTh>
+              <SortTh by={sort} column="model">
+                Dòng máy / phần mềm
+              </SortTh>
+              <SortTh by={sort} column="rated_power_kw" first="desc">
+                Công suất (kW)
+              </SortTh>
+              <SortTh by={sort} column="warranty_until">
+                Bảo hành đến
+              </SortTh>
+              <SortTh by={sort} column="lifecycle">
+                Vòng đời
+              </SortTh>
+              <SortTh by={sort} column="site_name">
+                Trạm
+              </SortTh>
               <Table.Th scope="col">Sạc miễn phí</Table.Th>
-              <Table.Th scope="col">Ngày đăng ký</Table.Th>
+              <SortTh by={sort} column="created_at" first="desc">
+                Ngày đăng ký
+              </SortTh>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>

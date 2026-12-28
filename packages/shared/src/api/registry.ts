@@ -10,6 +10,8 @@ export interface RegistryChargePoint {
   serial_number: string;
   display_code: string | null;
   model: string | null;
+  /** Catalogue model; null for a charge point registered without one. */
+  model_id: string | null;
   firmware_version: string | null;
   rated_power_kw: number | null;
   /** YYYY-MM-DD */

@@ -61,6 +61,23 @@ export interface RevenueReport {
   unsettled: RevenueUnsettled;
   /** Query time; older periods can still change after a late reconciliation (K3). */
   generated_at: string;
+  /** Only with `page`: rows matching the search, all rows, and the page sent. Totals stay the period's. */
+  total?: number;
+  all_total?: number;
+  page?: number;
+  page_size?: number;
+}
+
+/** Paging, search and sort of the revenue rows, done by the CSMS (JSON only, not the CSV). */
+export interface RevenueView {
+  page: number;
+  page_size?: number;
+  /** Name or id of the grouped item, or a day as 05/11. */
+  q?: string;
+  /** `group_by=charge_point`: also search by station. */
+  site_q?: string;
+  sort?: keyof RevenueBucket;
+  order?: 'asc' | 'desc';
 }
 
 export interface RevenueQuery {
@@ -139,4 +156,27 @@ export interface TransactionQuery {
   charge_point_id?: string;
   kind?: TransactionKind;
   origin?: TransactionOrigin;
+}
+
+/** Kỳ của trang chủ: hôm nay, 7 ngày qua, tháng này, tháng trước. */
+export type HomePeriodKey = 'today' | 'week' | 'month' | 'last_month';
+
+/** Một thẻ doanh thu trang chủ (`GET /{operator|admin}/v1/home-summary`). */
+export interface HomePeriod extends RevenueBucket {
+  key: HomePeriodKey;
+  from: string;
+  to: string;
+  /** Kỳ để so sánh; null với "tháng trước". */
+  previous: { from: string; to: string; csms_billed_revenue_vnd: number } | null;
+  /** Thay đổi doanh thu so với `previous` (%, làm tròn); null khi kỳ trước bằng 0. */
+  change_pct: number | null;
+}
+
+/** Số liệu doanh thu trang chủ, tính ở server theo ngày Việt Nam. */
+export interface HomeSummary {
+  today: string;
+  periods: HomePeriod[];
+  /** 30 ngày gần nhất (hôm nay là ngày cuối), ngày không có phiên là 0. */
+  days: ({ day: string } & RevenueBucket)[];
+  generated_at: string;
 }

@@ -33,6 +33,8 @@ export function reservationSearch(
         'driver_q',
         'date_from',
         'date_to',
+        'sort',
+        'order',
       ];
   for (const key of keys) {
     const value = (q as unknown as Record<string, unknown>)[key];

@@ -1,3 +1,4 @@
+import { orderBy, takeSort } from './list-sort.js';
 import type { PoolClient } from 'pg';
 import type { Db } from '../db/db.module.js';
 import { chargeTransaction } from '../sessions/charge-sql.js';
@@ -31,7 +32,7 @@ export function matchRfidRoute(pathname: string) {
   if (pathname !== ROOT && !pathname.startsWith(ROOT + '/')) return null;
   return {
     cardId: pathname === ROOT ? null : pathname.slice(ROOT.length + 1),
-    methods: pathname === ROOT ? ['GET', 'POST'] : ['PATCH'],
+    methods: pathname === ROOT ? ['GET', 'POST'] : ['GET', 'PATCH'],
   };
 }
 
@@ -99,6 +100,10 @@ export async function runRfidRoute(
   body?: Record<string, unknown>,
 ) {
   if (cardId !== null) id(cardId);
+  if (method === 'GET' && cardId !== null) {
+    if ([...query.keys()].length) return invalid();
+    return { status: 200, body: await chargeTransaction(db, (client) => readCard(client, cardId)) };
+  }
   if (method === 'GET') return { status: 200, body: await listCards(db, query) };
   if ([...query.keys()].length || !body) return invalid();
   const keys = Object.keys(body);
@@ -185,7 +190,15 @@ export async function runRfidRoute(
   return { status: 200, body: card };
 }
 
-async function listCards(db: Db, query: URLSearchParams) {
+/** Không có UID / tài xế: API trả bản che (T236). */
+const CARD_SORT = {
+  issued_at: 'c.issued_at',
+  status: 'c.status',
+  card_kind: 'c.card_kind',
+};
+
+async function listCards(db: Db, search: URLSearchParams) {
+  const { rest: query, sort } = takeSort(search, CARD_SORT);
   const keys = [...query.keys()];
   if (
     keys.some(
@@ -224,11 +237,10 @@ async function listCards(db: Db, query: URLSearchParams) {
       ).rows[0]!.n,
     );
     const rows = (
-      await client.query<CardRow>(SELECT_CARD + where + ' ORDER BY c.id DESC LIMIT $5 OFFSET $6', [
-        ...params,
-        pageSize,
-        (page - 1) * pageSize,
-      ])
+      await client.query<CardRow>(
+        SELECT_CARD + where + ` ORDER BY ${orderBy(sort, 'c.id DESC')} LIMIT $5 OFFSET $6`,
+        [...params, pageSize, (page - 1) * pageSize],
+      )
     ).rows;
     return { items: rows.map(present), total, page, page_size: pageSize };
   });

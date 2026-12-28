@@ -11,6 +11,9 @@
  * Every Operator call is scoped to the token's Operator (a FaultEvent of another Operator is 404) and records
  * the staff user as actor. Manager and technician may both act (D42). Logic: console/fault-actions.ts.
  */
+import { takeSort } from './list-sort.js';
+import { sessionFilters } from '../sessions/session-query.js';
+import { FAULT_SORT, type FaultListExtra } from '../stations/faults/fault-queries.js';
 import { FaultActionError, type FaultActions, type FaultActor } from '../console/fault-actions.js';
 import { sql } from 'drizzle-orm';
 import type { Db, DbExecutor } from '../db/db.module.js';
@@ -53,6 +56,7 @@ export type FaultRoute =
       status: FaultListFilter;
       page: number;
       pageSize: number;
+      extra: FaultListExtra;
       /** FE-05: only this charge point (still scoped to the Operator). */
       chargePointId?: number;
       /** Screen 21 "Mức độ": the severity shown on the row. */
@@ -60,19 +64,43 @@ export type FaultRoute =
     }
   | { kind: 'action'; id: number; action: FaultAction };
 
+const FAULT_KEYS = [
+  'status',
+  'page',
+  'page_size',
+  'charge_point_id',
+  'severity',
+  'from',
+  'to',
+  'site_id',
+];
+
+/** `from` / `to` (RFC 3339, cùng quy tắc danh sách phiên) và `site_id`; sai → 400. */
+function faultPeriod(query: URLSearchParams): Omit<FaultListExtra, 'sort'> {
+  const picked = new URLSearchParams(
+    [...query].filter(([k]) => k === 'from' || k === 'to' || k === 'site_id'),
+  );
+  const { from, to, site_id: siteId } = sessionFilters(picked, ['from', 'to', 'site_id']);
+  if (siteId !== undefined && siteId.length > 15)
+    throw new FaultActionError(400, 'invalid_input', 'site_id');
+  return {
+    ...(from ? { from } : {}),
+    ...(to ? { to } : {}),
+    ...(siteId ? { siteId: Number(siteId) } : {}),
+  };
+}
+
 /** Matches `rest` (path after /api/operator/v1); null if it is not a fault route. */
-export function matchFaultRoute(rest: string, query: URLSearchParams): FaultRoute | null {
+export function matchFaultRoute(rest: string, search: URLSearchParams): FaultRoute | null {
   const m = FAULT_PATH.exec(rest);
   if (!m) return null;
+  const { rest: query, sort } = m[1] ? { rest: search, sort: null } : takeSort(search, FAULT_SORT);
   if (m[1]) {
     if ([...query.keys()].length > 0) throw new FaultActionError(400, 'invalid_input', 'query');
     return { kind: 'action', id: Number(m[1]), action: m[2] as FaultAction };
   }
   const keys = [...query.keys()];
-  if (
-    keys.some((k) => !['status', 'page', 'page_size', 'charge_point_id', 'severity'].includes(k)) ||
-    new Set(keys).size !== keys.length
-  )
+  if (keys.some((k) => !FAULT_KEYS.includes(k)) || new Set(keys).size !== keys.length)
     throw new FaultActionError(400, 'invalid_input', 'query');
   const status = query.get('status') ?? 'open';
   const page = intParam(query.get('page'), 1);
@@ -98,6 +126,7 @@ export function matchFaultRoute(rest: string, query: URLSearchParams): FaultRout
     status: status as FaultListFilter,
     page,
     pageSize,
+    extra: { sort, ...faultPeriod(query) },
     ...(cp === null ? {} : { chargePointId: Number(cp) }),
     ...(severity === null ? {} : { severity: severity as FaultSeverity }),
   };
@@ -135,8 +164,9 @@ export async function runFaultRoute(
         (route.page - 1) * route.pageSize,
         route.chargePointId,
         route.severity,
+        route.extra,
       ),
-      actions.count(route.status, actor, route.chargePointId, route.severity),
+      actions.count(route.status, actor, route.chargePointId, route.severity, route.extra),
     ]);
     return {
       items: rows.map((f) => toDto(f, actions)),

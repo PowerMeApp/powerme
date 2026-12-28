@@ -226,7 +226,7 @@ async function vehicles(db: Db, r: CustomerRoute) {
     WHERE v.driver_id = $1`;
   const rows = (
     await db.$client.query<{ vehicle: Record<string, unknown>; total: string }>(
-      `SELECT ${VEHICLE_JSON} || jsonb_build_object('removed', v.removed_at IS NOT NULL,
+      `SELECT ${VEHICLE_JSON} || jsonb_build_object('vehicle_model_id', m.id::text, 'removed', v.removed_at IS NOT NULL,
            'removed_at', v.removed_at, 'created_at', v.created_at) AS vehicle,
          count(*) OVER()::text AS total
        ${from} ORDER BY v.id DESC LIMIT $2 OFFSET $3`,

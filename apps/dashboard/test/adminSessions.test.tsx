@@ -113,7 +113,7 @@ describe('T151 Phiên sạc (admin)', () => {
     // The row opens the session page; its "Thanh toán" tab holds the money.
     await user.click(
       within(await screen.findByRole('row', { name: 'Phiên 41' })).getByRole('link', {
-        name: 'Xem',
+        name: '#41',
       }),
     );
     expect(await screen.findByRole('heading', { name: 'Phiên #41' })).toBeInTheDocument();
