@@ -43,8 +43,6 @@ import {
   validDate,
 } from './tariff-plans.js';
 
-export { coversDay } from './tariff-plans.js';
-
 const CODE_RE = /^[A-Z0-9_-]{3,20}$/;
 
 export type PricingRoute = (
@@ -157,16 +155,21 @@ interface PeriodRow {
   time_start: string;
   time_end: string;
   price_per_kwh_vnd: string;
+  days: number[];
 }
 
+/** Rows of one scope: `$3` site (null = the Operator default). */
 const PERIODS_SQL = `SELECT to_char(effective_from,'YYYY-MM-DD') AS effective_from,
     to_char(effective_to,'YYYY-MM-DD') AS effective_to,band::text AS band,
     to_char(time_start,'HH24:MI') AS time_start,
     CASE WHEN time_end='24:00:00' THEN '24:00' ELSE to_char(time_end,'HH24:MI') END AS time_end,
-    price_per_kwh_vnd::text AS price_per_kwh_vnd
+    price_per_kwh_vnd::text AS price_per_kwh_vnd, days
   FROM tariff_periods WHERE operator_id=$1 AND site_id IS NOT DISTINCT FROM $3::bigint`;
 
-/** Rows grouped into schedules, one per `effective_from`, periods by start time. */
+/**
+ * Rows grouped into schedules, one per `effective_from`, periods by start time. T253: a band shows
+ * `days` only when it does not apply every day (this older view keeps its shape for full weeks).
+ */
 function schedules(rows: PeriodRow[]) {
   const map = new Map<
     string,
@@ -183,12 +186,36 @@ function schedules(rows: PeriodRow[]) {
       time_start: r.time_start,
       time_end: r.time_end,
       price_per_kwh_vnd: Number(r.price_per_kwh_vnd),
+      ...(r.days.length < 7 ? { days: r.days } : {}),
     });
   }
   return [...map.values()];
 }
 
-/** The schedule in force on `at` (default today) and the ones that start later. */
+/** The schedule of one scope in force on `day` and the ones that start later. */
+async function scopeSchedules(
+  db: Db,
+  operatorId: string,
+  at: string | null,
+  day: string,
+  siteId: string | null,
+) {
+  const { rows } = await db.$client.query<PeriodRow>(
+    `${PERIODS_SQL} AND (effective_to IS NULL OR effective_to >= coalesce($2::date, ${TODAY_SQL}))
+     ORDER BY effective_from, time_start, days[1]`,
+    [operatorId, at, siteId],
+  );
+  const all = schedules(rows);
+  return {
+    current: all.filter((s) => s.effective_from <= day).at(-1) ?? null,
+    upcoming: all.filter((s) => s.effective_from > day),
+  };
+}
+
+/**
+ * The schedule in force on `at` (default today) and the ones that start later. For a site: its own,
+ * else the Operator default, as billing picks it (`source`).
+ */
 async function tariffView(
   db: Db,
   operatorId: string,
@@ -199,21 +226,12 @@ async function tariffView(
   upcoming: ReturnType<typeof schedules>;
   source?: 'site' | 'operator';
 }> {
-  const { rows } = await db.$client.query<PeriodRow & { on_date: string }>(
-    `${PERIODS_SQL} AND (effective_to IS NULL OR effective_to >= coalesce($2::date, ${TODAY_SQL}))
-     ORDER BY effective_from, time_start`,
-    [operatorId, at, siteId],
-  );
   const day = at ?? (await today(db.$client));
-  const all = schedules(rows);
-  const started = all.filter((s) => s.effective_from <= day);
-  const current = started.at(-1);
-  const fallback = siteId && !current ? await tariffView(db, operatorId, at, null) : null;
-  return {
-    ...(siteId ? { source: current ? 'site' : 'operator' } : {}),
-    current: current ?? fallback?.current ?? null,
-    upcoming: all.filter((s) => s.effective_from > day),
-  };
+  const own = await scopeSchedules(db, operatorId, at, day, siteId);
+  if (!siteId) return own;
+  if (own.current) return { source: 'site', ...own };
+  const def = await scopeSchedules(db, operatorId, at, day, null);
+  return { source: 'operator', current: def.current, upcoming: own.upcoming };
 }
 
 /** Body of the old PUT /tariffs: `effective_from` and the bands. */
@@ -234,7 +252,7 @@ async function putSchedule(
 ) {
   const input = parseSchedule(body);
   await chargeTransaction(db, (client) =>
-    createSchedule(client, operatorId, siteId, input.effective_from, input.periods, userId),
+    createSchedule(client, operatorId, { siteId }, input.effective_from, input.periods, userId),
   );
   return tariffView(db, operatorId, null, siteId);
 }

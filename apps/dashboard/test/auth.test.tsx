@@ -5,13 +5,14 @@ import { api } from '../src/core/api/api';
 import { SESSION_KEY } from '../src/core/auth/authSlice';
 import { ADMIN, currentPath, fakeCsms, renderApp, session, STAFF } from './render';
 
+// BR-P69: no public price simulator, so the login pages carry no link to one.
 it.each(['/operator/login', '/admin/login'])(
-  'opens the standalone public price module from %s',
+  'has no public price simulator link on %s',
   async (path) => {
     renderApp(path);
-    expect(
-      await screen.findByRole('link', { name: 'Giả lập giá công khai · không cần đăng nhập' }),
-    ).toHaveAttribute('href', '/price-simulator/');
+    expect(await screen.findByRole('button', { name: 'Đăng nhập' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /giả lập giá/i })).not.toBeInTheDocument();
+    expect(document.querySelector('a[href^="/price-simulator"]')).toBeNull();
   },
 );
 

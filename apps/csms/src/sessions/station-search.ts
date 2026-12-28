@@ -2,10 +2,12 @@ import {
   freshConnectorStatus,
   matchingVehicleConnector,
   operativeConnector,
-  visibleChargePoint,
+  activeSite,
+  inServiceChargePoint,
 } from './availability.js';
 import { arrivalForecast, chargeForecast } from './arrival-energy.js';
 import { readTimeLeftBatch } from './time-left-batch.js';
+import { stationCostVnd } from './station-cost.js';
 import { chooseArrivalConnector } from './station-wait.js';
 import type { TimeLeftEstimate } from './time-left.js';
 import type { WaitAtArrival } from './station-wait.js';
@@ -233,7 +235,10 @@ export async function searchStations(
   const smart = sort === 'smart' && socPercent !== undefined;
   const effectiveSort = sort === 'smart' ? (located ? 'distance' : 'name') : sort;
   const radius = radiusKm ?? null;
-  // Smart reads every matching candidate before ranking and slicing the requested page.
+  // Materialize status filters once. Otherwise OFFSET 0 keeps the indexed per-site probe
+  // local so EXISTS can stop as soon as one fresh connector qualifies.
+  const filterStatus = availability !== 'all';
+  // Count matching sites first. Only the page (six road candidates) needs connector JSON.
   const row = (
     await c.query<{
       items: (SearchStation & { max_tariff_vnd: string | null })[];
@@ -241,28 +246,32 @@ export async function searchStations(
       tariff_clock: TariffPreviewClock;
     }>(
       `
-    WITH base AS (
-      SELECT st.id AS site_id,st.site_code,st.site_name,st.address,st.latitude,st.longitude,
-        o.id AS operator_id,o.legal_name AS operator_name,c.id AS connector_id,c.connector_no,c.connector_type,
+    WITH open_connectors AS MATERIALIZED (
+      SELECT i.connector_id FROM driver_charge_intents i WHERE i.connector_released_at IS NULL
+        AND i.state NOT IN ('rejected','settled','released')
+      UNION ALL
+      SELECT s.connector_id FROM sessions s WHERE s.received_stopped_at IS NULL
+        AND s.status IN ('pending','active','paused','stopping','orphaned')
+    ), base AS (
+      SELECT cp.site_id,c.id AS connector_id,c.connector_no,c.connector_type,
         c.max_power_kw,cp.rated_power_kw,vmct.max_kw AS vehicle_kw,
         NOT (${operativeConnector}) AS suspended,c.status,c.status_changed_at AS status_updated_at,cp.id AS charge_point_id,
-        cp.display_code,cp.is_online,cp.online_changed_at,cp.last_message_at,cp.lifecycle,${CHARGER_MODEL_COLUMNS},
+        cp.display_code,cp.is_online,cp.online_changed_at,cp.last_message_at,cp.lifecycle,cp.model_id,
         CASE WHEN NOT cp.is_online OR cp.last_message_at IS NULL OR
           cp.last_message_at < now()-($8::bigint*interval '1 millisecond') THEN true ELSE false END AS offline,
         CASE WHEN c.status_changed_at IS NULL THEN 'unknown'
           WHEN ${freshConnectorStatus('$7')} THEN 'fresh' ELSE 'stale' END AS status_quality,
-        EXISTS(SELECT 1 FROM driver_charge_intents i WHERE i.connector_id=c.id AND i.connector_released_at IS NULL
-          AND i.state NOT IN ('rejected','settled','released')) OR
-        EXISTS(SELECT 1 FROM sessions s WHERE s.connector_id=c.id AND s.received_stopped_at IS NULL
-          AND s.status IN ('pending','active','paused','stopping','orphaned')) OR
+        (c.id IN (SELECT connector_id FROM open_connectors)) IS TRUE OR
         EXISTS(SELECT 1 FROM sessions s WHERE s.connector_id=c.id AND s.received_stopped_at>c.status_changed_at)
           AS occupied
-      FROM sites st JOIN operators o ON o.id=st.operator_id AND o.status='active'
-      JOIN charge_points cp ON cp.site_id=st.id
-      JOIN connectors c ON c.charge_point_id=cp.id
+      FROM charge_points cp
+      ${
+        filterStatus
+          ? 'JOIN connectors c ON c.charge_point_id=cp.id'
+          : 'CROSS JOIN LATERAL (SELECT * FROM connectors WHERE charge_point_id=cp.id OFFSET 0) c'
+      }
       JOIN vehicle_model_connector_types vmct ON ${matchingVehicleConnector('$1')}
-      LEFT JOIN charge_point_models pm ON pm.id=cp.model_id
-      WHERE ${visibleChargePoint}
+      WHERE ${inServiceChargePoint}
         -- A CP total alone cannot establish the capacity of an unrated physical gun.
         AND (NOT $15::boolean OR (c.connector_type<>'type2' AND c.max_power_kw>=150
           AND (cp.rated_power_kw IS NULL OR cp.rated_power_kw>=150)))
@@ -271,57 +280,73 @@ export async function searchStations(
         AND (NOT (${operativeConnector}) OR NOT EXISTS(SELECT 1 FROM fault_events f WHERE f.charge_point_id=cp.id
           AND (f.connector_id=c.id OR f.connector_id IS NULL)
           AND f.status<>'resolved'))
-    ), classified AS (
-      SELECT *,CASE WHEN suspended THEN 'unavailable' WHEN offline THEN 'offline'
+    ), classified AS ${filterStatus ? 'MATERIALIZED' : 'NOT MATERIALIZED'} (
+      SELECT site_id,connector_id,connector_no,connector_type,max_power_kw,rated_power_kw,vehicle_kw,suspended,status,
+        status_updated_at,charge_point_id,display_code,is_online,online_changed_at,last_message_at,lifecycle,model_id,status_quality,
+        CASE WHEN suspended THEN 'unavailable' WHEN offline THEN 'offline'
         WHEN status='Available' AND (status_quality<>'fresh' OR occupied) THEN 'unknown'
         WHEN status='Available' THEN 'available'
         WHEN status IN ('Preparing','Charging','SuspendedEV','SuspendedEVSE') THEN 'in_use'
-        WHEN status='Finishing' THEN 'freeing_soon' ELSE 'unavailable' END AS driver_status,
-        (status='Available' AND NOT suspended AND NOT offline AND status_quality='fresh' AND NOT occupied) AS available_now
+        WHEN status='Finishing' THEN 'freeing_soon' ELSE 'unavailable' END AS driver_status
       FROM base
-    ), grouped AS (
-      SELECT site_id,site_code,site_name,address,latitude,longitude,operator_id,operator_name,
+    ), filtered AS NOT MATERIALIZED (
+      SELECT * FROM classified WHERE NOT $15::boolean OR $5='all' OR driver_status=$5
+    ), eligible_sites AS (
+      SELECT st.id AS site_id,st.site_code,st.site_name,st.address,st.latitude,st.longitude,
+        o.id AS operator_id,o.legal_name AS operator_name,
         CASE WHEN $3::double precision IS NULL OR latitude IS NULL OR longitude IS NULL THEN NULL ELSE
           round((6371000*2*asin(sqrt(least(1.0,greatest(0.0,
             power(sin(radians(latitude::double precision-$3)/2),2)+
             cos(radians($3))*cos(radians(latitude::double precision))*
-            power(sin(radians(longitude::double precision-$4)/2),2))))))::numeric)::double precision END AS distance_m,
-        jsonb_agg(jsonb_build_object('connector_id',connector_id::text,'connector_no',connector_no,
-          'suspended',suspended,'vehicle_kw',vehicle_kw::text,'charge_point_id',charge_point_id::text,'display_code',display_code,'connector_type',connector_type,
-          'max_power_kw',max_power_kw::text,'rated_power_kw',rated_power_kw::text,'status',status,'driver_status',driver_status,
-          'status_quality',status_quality,'status_updated_at',status_updated_at,'last_message_at',last_message_at,
-          'is_online',is_online,'online_changed_at',online_changed_at,'lifecycle',lifecycle,
-          'available_now',available_now,'charger_model',${CHARGER_MODEL_JSON})
-          ORDER BY charge_point_id,connector_no) AS connectors
-      FROM classified
-      WHERE (NOT $15::boolean OR $5='all' OR driver_status=$5)
-      GROUP BY site_id,site_code,site_name,address,latitude,longitude,operator_id,operator_name
-      HAVING bool_or(strpos(powerme_search_text(concat_ws(' ',site_code,site_name,address,display_code)),$2)>0)
-        AND ($5='all' OR bool_or(driver_status=$5))
+            power(sin(radians(longitude::double precision-$4)/2),2))))))::numeric)::double precision END AS distance_m
+      FROM sites st JOIN operators o ON o.id=st.operator_id AND o.status='active'
+      WHERE ${activeSite}
+        -- A display code and the requested status may match different connectors at the same site.
+        AND ($2='' OR st.id IN (SELECT f.site_id FROM filtered f JOIN sites s ON s.id=f.site_id
+          WHERE strpos(powerme_search_text(concat_ws(' ',s.site_code,s.site_name,s.address,f.display_code)),$2)>0))
+        -- Smart matching below already proves connector existence unless fallback or a status filter needs it here.
+        AND (($14::boolean AND NOT $12::boolean AND $5='all') OR st.id IN (
+          SELECT site_id FROM filtered WHERE $5='all' OR driver_status=$5))
     ), matched AS (
-      SELECT * FROM grouped WHERE ($6::double precision IS NULL OR distance_m<=$6*1000)
+      SELECT * FROM eligible_sites g WHERE ($6::double precision IS NULL OR distance_m<=$6*1000)
         AND (NOT $14::boolean OR (distance_m IS NOT NULL AND EXISTS(
-          SELECT 1 FROM jsonb_array_elements(connectors) c WHERE c->>'status_quality'='fresh'
-            AND (c->>'is_online')::boolean AND c->>'driver_status' IN ('available','in_use','freeing_soon'))))
+          SELECT 1 FROM filtered f WHERE f.site_id=g.site_id AND f.status_quality='fresh'
+            AND f.is_online AND f.driver_status IN ('available','in_use','freeing_soon')${filterStatus ? '' : ' OFFSET 0'})))
     ), selected AS (
       SELECT * FROM matched
       UNION ALL
-      (SELECT * FROM grouped WHERE $12::boolean AND NOT EXISTS(SELECT 1 FROM matched)
+      (SELECT * FROM eligible_sites WHERE $12::boolean AND NOT EXISTS(SELECT 1 FROM matched)
         AND distance_m IS NOT NULL ORDER BY
-          EXISTS(SELECT 1 FROM jsonb_array_elements(connectors) c
-            WHERE c->>'driver_status' IN ('available','freeing_soon','in_use')
-            AND coalesce((c->>'max_power_kw')::numeric,(c->>'rated_power_kw')::numeric)>0) DESC,
+          EXISTS(SELECT 1 FROM filtered f WHERE f.site_id=eligible_sites.site_id
+            AND f.driver_status IN ('available','freeing_soon','in_use')
+            AND coalesce(f.max_power_kw,f.rated_power_kw)>0) DESC,
           distance_m,site_id LIMIT $13)
     ), priced AS (
       SELECT selected.*,${sort === 'price' ? currentTariffPriceSql('selected.site_id', 'selected.operator_id') : 'NULL::numeric'} AS current_price
       FROM selected
-    ), page AS (
+    ), page_sites AS (
       SELECT * FROM priced ORDER BY
         CASE WHEN $9='price' THEN current_price END ASC NULLS LAST,
         CASE WHEN $9='price' THEN site_id END ASC,
         CASE WHEN $9='distance' THEN distance_m END ASC NULLS LAST,
         CASE WHEN $14 THEN site_id END,
-        powerme_search_text(site_name) COLLATE "C",site_id LIMIT $10 OFFSET $11
+        CASE WHEN NOT $14 THEN powerme_search_text(site_name) END COLLATE "C",site_id LIMIT $10 OFFSET $11
+    ), page_connectors AS MATERIALIZED (
+      SELECT f.*,${CHARGER_MODEL_COLUMNS}
+      FROM page_sites p JOIN filtered f USING (site_id)
+      LEFT JOIN charge_point_models pm ON pm.id=f.model_id
+    ), payload AS (
+      SELECT site_id,
+        jsonb_agg(jsonb_build_object('connector_id',connector_id::text,'connector_no',connector_no,
+          'suspended',suspended,'vehicle_kw',vehicle_kw::text,'charge_point_id',charge_point_id::text,'display_code',display_code,'connector_type',connector_type,
+          'max_power_kw',max_power_kw::text,'rated_power_kw',rated_power_kw::text,'status',status,'driver_status',driver_status,
+          'status_quality',status_quality,'status_updated_at',status_updated_at,'last_message_at',last_message_at,
+          'is_online',is_online,'online_changed_at',online_changed_at,'lifecycle',lifecycle,
+          'available_now',driver_status='available','charger_model',${CHARGER_MODEL_JSON})
+          ORDER BY charge_point_id,connector_no) AS connectors
+      FROM page_connectors GROUP BY site_id
+    ), page AS (
+      SELECT * FROM page_sites JOIN payload USING (site_id)
     )
     SELECT (SELECT count(*)::integer FROM selected) AS total,
       jsonb_build_object('today',to_char(now() AT TIME ZONE 'Asia/Ho_Chi_Minh','YYYY-MM-DD'),
@@ -335,8 +360,8 @@ export async function searchStations(
           CASE WHEN $9='price' THEN current_price END ASC NULLS LAST,
           CASE WHEN $9='price' THEN site_id END ASC,
           CASE WHEN $9='distance' THEN distance_m END ASC NULLS LAST,
-        CASE WHEN $14 THEN site_id END,
-          powerme_search_text(site_name) COLLATE "C",site_id) FROM page),'[]'::jsonb) AS items
+          CASE WHEN $14 THEN site_id END,
+          CASE WHEN NOT $14 THEN powerme_search_text(site_name) END COLLATE "C",site_id) FROM page),'[]'::jsonb) AS items
     `,
       [
         vehicle.model_id,
@@ -556,14 +581,9 @@ export async function rankStationResults(
         time_left: best?.time_left ?? null,
         est_energy_kwh: charge.metered_need_kwh,
         est_cost_vnd_max:
-          target !== undefined &&
-          Number.isSafeInteger(s.tariff?.max_price_per_kwh_vnd) &&
-          charge.metered_need_kwh !== null &&
-          Number.isSafeInteger(
-            Math.ceil(charge.metered_need_kwh * s.tariff?.max_price_per_kwh_vnd!),
-          )
-            ? Math.ceil(charge.metered_need_kwh! * s.tariff?.max_price_per_kwh_vnd!)
-            : null,
+          charge.metered_need_kwh === null
+            ? null
+            : stationCostVnd(estimate, road.distance_m, s.tariff?.max_price_per_kwh_vnd),
         est_charge_min: charge.minutes,
         est_total_min:
           drive !== null && wait !== null && (target === undefined || charge.minutes !== null)

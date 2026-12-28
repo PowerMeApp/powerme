@@ -12,7 +12,7 @@ một hàng đợi bền: không gửi trùng khi CSMS khởi động lại, có
 Admin tra cứu. Gửi lỗi không được ảnh hưởng dừng sạc hay trừ tiền: hàng đợi nằm ngoài mọi transaction
 của phiên và quyết toán.
 
-Số 0056, 0057 (T253-B, C) và 0058 (T270) do PR khác giữ chỗ. `migrate.mjs` áp mọi file chưa có trong
+0056 là T253-B (đã merge); 0057 và 0058 là T270; T253-C dùng 0061. `migrate.mjs` áp mọi file chưa có trong
 `_migrations` theo tên, nên 0059 vào trước vẫn chạy; file này chỉ tham chiếu `drivers`, `sessions`.
 
 ## Thay đổi
