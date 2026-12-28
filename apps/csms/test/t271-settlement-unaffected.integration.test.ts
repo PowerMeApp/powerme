@@ -174,7 +174,9 @@ describeDb('T271-A: FCM và SMTP lỗi hoàn toàn, phiên vẫn dừng và quy�
         };
       };
       const sessions = app.get(SessionsService);
-      const startAt = new Date(Date.now() - 600_000);
+      // T271-B: thông báo được kiểm lại trước khi gửi, nên dòng phải ứng với một lần ngừng sạc có
+      // thật: Charging ngay sau khi bắt đầu, SuspendedEV liên tục từ 45 phút trước → D = 15 phút trước.
+      const startAt = new Date(Date.now() - 50 * 60_000);
       const start = {
         connectorId: 1,
         idTag: 'T271CARD',
@@ -191,6 +193,20 @@ describeDb('T271-A: FCM và SMTP lỗi hoàn toàn, phiên vẫn dừng và quy�
         ],
       );
 
+      const status = async (at: Date, value: string) => {
+        const req = {
+          connectorId: 1,
+          status: value,
+          errorCode: 'NoError',
+          timestamp: at.toISOString(),
+        };
+        await sessions.onStatusNotification(req as never, await ctx(at, 'StatusNotification', req));
+      };
+      const chargingAt = new Date(startAt.getTime() + 30_000);
+      await status(chargingAt, 'Charging');
+      await status(new Date(Date.now() - 45 * 60_000), 'SuspendedEV');
+      await ctx(new Date(Date.now() - 2 * 60_000), 'Heartbeat', {});
+
       const c = await db.$client.connect();
       try {
         await c.query('BEGIN');
@@ -199,7 +215,7 @@ describeDb('T271-A: FCM và SMTP lỗi hoàn toàn, phiên vẫn dừng và quy�
             sessionId,
             driverId: driver,
             kind: 'charging_ended',
-            episodeAt: startAt,
+            episodeAt: chargingAt,
             noticeAt: new Date(),
             title: 'Sạc đã ngừng',
             body: 'Xe đã ngừng nhận điện. Vui lòng rút súng.',

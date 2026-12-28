@@ -136,3 +136,29 @@ export interface CreditCorrectionResult {
   note: string;
   created_at: string;
 }
+
+/** T271-B: `GET /admin/v1/sessions/{id}/notifications` — một lần gửi push / email của phiên. */
+export interface SessionNotificationItem {
+  id: string;
+  kind: 'target_soc_reached' | 'charging_ended' | 'idle_grace_ending' | 'idle_fee_started';
+  channel: 'push' | 'email';
+  title: string;
+  body: string;
+  /** Mốc thật của sự kiện (phần sau `@` của `notice_key`). */
+  notice_at: string;
+  /** Lần ngừng sạc mà thông báo thuộc về (`target_soc_reached`: lúc bắt đầu phiên). */
+  episode_at: string;
+  status: 'pending' | 'sent' | 'failed' | 'cancelled' | 'expired' | 'skipped';
+  /** Mã lỗi / lý do huỷ (`connector_released`, `charging_resumed`, `fcm_unavailable`…); null = không có. */
+  status_reason: string | null;
+  attempt_count: number;
+  sent_at: string | null;
+  created_at: string;
+  /** Chỉ kênh `push`; email là null. */
+  device_id: string | null;
+  platform: 'android' | null;
+}
+
+export interface SessionNotificationList {
+  items: SessionNotificationItem[];
+}

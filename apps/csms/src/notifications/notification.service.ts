@@ -33,6 +33,8 @@ import { activeDeviceSql, revokeDevice } from './push-devices.js';
 export const NOTIFICATION_SEND_WORK = 'session-notification-send';
 export const PUSH_SENDER = Symbol('PUSH_SENDER');
 export const MAIL_SENDER = Symbol('MAIL_SENDER');
+/** T271-B: kiểm lại phiên ngay trước mỗi lần gửi (`session-notice-guard.ts`). Không có → gửi như phần A. */
+export const NOTIFICATION_GUARD = Symbol('NOTIFICATION_GUARD');
 
 export const NOTIFICATION_MAX_ATTEMPTS = 4;
 /** Chờ sau lượt 1, 2, 3 (lượt 4 là cuối). */
@@ -68,6 +70,33 @@ export interface NotificationItem {
    * nhận lại mốc cũ. Không truyền = mọi thiết bị còn hiệu lực (phần A).
    */
   devicesRegisteredBy?: Date;
+}
+
+/** Dòng đang được gửi, đưa cho `NotificationGuard`. */
+export interface GuardRow {
+  id: number;
+  sessionId: number;
+  kind: NotificationKind;
+  channel: 'push' | 'email';
+  episodeAt: Date;
+  noticeAt: Date;
+  expiresAt: Date;
+}
+
+export type GuardDecision =
+  | { action: 'send' }
+  /** Gửi với nội dung / mốc mới (soạn lại lúc gửi). */
+  | { action: 'rewrite'; title: string; body: string; noticeAt: Date; expiresAt: Date }
+  | { action: 'stop'; status: 'cancelled' | 'expired'; reason: string | null }
+  /** Chưa tới lúc: giữ `pending`, dời mốc, không tính vào `attempt_count`. `delayMs` tính từ lúc này. */
+  | { action: 'defer'; noticeAt: Date; expiresAt: Date; delayMs: number };
+
+/**
+ * T271-B: điểm nối kiểm lại trước khi gửi. Chạy trong tx ngắn đầu của `deliver`, sau khi dòng đã khoá
+ * theo lease; chỉ được đọc. Ném lỗi → tx ROLLBACK, dòng giữ lease rồi thử lại như mọi lỗi khác.
+ */
+export interface NotificationGuard {
+  check(c: Pick<PoolClient, 'query'>, row: GuardRow): Promise<GuardDecision>;
 }
 
 /** Khoá `data.notice_key`, trùng khoá `key` của `progress` (T253-D): `<kind>@<ISO notice_at>`. */
@@ -123,6 +152,7 @@ export class NotificationService implements BackgroundWork, OnModuleInit {
     @Optional() @Inject(PUSH_SENDER) private readonly push?: PushSender | null,
     @Optional() private readonly runner?: BackgroundWorkRunner,
     @Optional() @Inject(BACKGROUND_WORK_CONFIG) private readonly workConfig?: BackgroundWorkConfig,
+    @Optional() @Inject(NOTIFICATION_GUARD) private readonly guard?: NotificationGuard | null,
   ) {}
 
   /** Luôn đăng ký, kể cả khi `BILLING_WORKER_ENABLED=false` (billing/CLAUDE.md). */
@@ -256,7 +286,9 @@ export class NotificationService implements BackgroundWork, OnModuleInit {
         await c.query('ROLLBACK');
         return null;
       }
-      const stop = this.stopReason(r);
+      const decision: GuardDecision | Stop | null =
+        this.stopReason(r) ?? (await this.guard?.check(c, guardRow(r))) ?? null;
+      const stop = decision && 'status' in decision ? decision : null;
       if (stop) {
         await c.query(
           `UPDATE session_notifications SET status = $2, status_reason = $3, unfinished_claims = 0,
@@ -266,6 +298,36 @@ export class NotificationService implements BackgroundWork, OnModuleInit {
         await c.query('COMMIT');
         this.logResult(r, stop.status, stop.reason);
         return null;
+      }
+      if (decision && 'action' in decision && decision.action === 'defer') {
+        // Giữ chỗ trả lại: dòng đến hạn lại đúng mốc mới (giờ DB), bộ đếm giữ chỗ về 0.
+        await c.query(
+          `UPDATE session_notifications SET notice_at = $2, expires_at = $3,
+             next_attempt_at = now() + $4 * interval '1 millisecond', status_reason = 'notice_deferred',
+             unfinished_claims = 0, updated_at = now() WHERE id = $1`,
+          [row.id, decision.noticeAt, decision.expiresAt, Math.max(0, decision.delayMs)],
+        );
+        await c.query('COMMIT');
+        this.logResult(r, 'deferred', null);
+        this.runner?.kickAt(this.name, new Date(Date.now() + Math.max(0, decision.delayMs)));
+        return null;
+      }
+      if (decision && 'action' in decision && decision.action === 'rewrite') {
+        const ttl = (
+          await c.query<{ ttl_s: number }>(
+            `UPDATE session_notifications SET title = $2, body = $3, notice_at = $4, expires_at = $5,
+               updated_at = now() WHERE id = $1
+             RETURNING floor(extract(epoch FROM expires_at - now()))::int AS ttl_s`,
+            [row.id, decision.title, decision.body, decision.noticeAt, decision.expiresAt],
+          )
+        ).rows[0]!.ttl_s;
+        Object.assign(r, {
+          title: decision.title,
+          body: decision.body,
+          notice_at: decision.noticeAt,
+          expires_at: decision.expiresAt,
+          ttl_s: ttl,
+        });
       }
       await c.query('COMMIT');
       return r;
@@ -409,6 +471,18 @@ export class NotificationService implements BackgroundWork, OnModuleInit {
     if (status === 'failed') this.logger.warn(line);
     else this.logger.log(line);
   }
+}
+
+function guardRow(r: CheckedRow): GuardRow {
+  return {
+    id: Number(r.id),
+    sessionId: Number(r.session_id),
+    kind: r.kind as NotificationKind,
+    channel: r.channel,
+    episodeAt: r.episode_at,
+    noticeAt: r.notice_at,
+    expiresAt: r.expires_at,
+  };
 }
 
 function checkItem(item: NotificationItem): void {
