@@ -263,17 +263,18 @@ describeDb('T234 Price Simulator (HTTP + Postgres thật)', () => {
     expect((await call('GET', `${TEMPLATES}?region=VN`, tokens['admin'])).status).toBe(400);
   });
 
-  it('public profile results match Admin over midnight, rounding and time fees', async () => {
+  it('BR-P69: không còn API giả lập giá công khai — hai đường cũ trả 404, không cần đăng nhập', async () => {
     const body = {
       source: profile('2026-12-02T21:00:00', '2026-12-03T07:00:20', 10001),
       tariffs: ['cn-2-khung', 'eu-flat-per-minute', 'vn-3-khung'],
     };
-    const admin = await simulate(body);
-    const publicResult = await call('POST', '/api/public/v1/pricing/simulate', undefined, body);
-    expect(publicResult.status).toBe(200);
-    expect(admin.status).toBe(200);
-    expect(publicResult.body['results']).toEqual(admin.body['results']);
-    expect((await call('GET', '/api/public/v1/pricing/templates')).status).toBe(200);
+    expect((await simulate(body)).status).toBe(200);
+    const templates = await call('GET', '/api/public/v1/pricing/templates');
+    expect(templates.status).toBe(404);
+    expect(templates.body).toEqual({ error: 'not_found', detail: expect.any(String) });
+    const simulated = await call('POST', '/api/public/v1/pricing/simulate', undefined, body);
+    expect(simulated.status).toBe(404);
+    expect(simulated.body).toEqual({ error: 'not_found', detail: expect.any(String) });
   });
 
   it('TC-SIM-02 profile qua nửa đêm: band vắt ngày 22:00–06:00 thành một dòng, Wh nội suy đều; bảng giá trạm chia ở nửa đêm', async () => {
