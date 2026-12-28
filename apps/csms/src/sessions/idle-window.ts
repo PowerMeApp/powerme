@@ -112,7 +112,7 @@ const END_ORDER: readonly IdleEndReason[] = [
 const ms = (d: Date) => d.getTime();
 const addMinutes = (d: Date, m: number) => new Date(ms(d) + m * 60_000);
 
-type CountInput = Pick<
+export type CountInput = Pick<
   IdleWindowInput,
   'now' | 'receivedStoppedAt' | 'statuses' | 'lastSoc' | 'connectorNo' | 'connections'
 >;
@@ -154,14 +154,16 @@ function epochAt(connections: readonly IdleConnection[], t: Date) {
   return { epoch, lostAt };
 }
 
-/**
- * Lúc bắt đầu đếm (D) và các mốc phụ cho `progress`. Mọi quy tắc chọn D nằm ở đây (phần D: nhóm còn
- * cân nhắc quy tắc 30 phút khi app chưa có push, ADR-0029).
- */
-export function idleCountStart(input: CountInput): IdleCountStart {
+/** Bản tin trước lúc dừng (phiên đã dừng) hoặc tới `now` (phiên chưa dừng): phần dùng để chọn D. */
+function seenBy(input: Pick<CountInput, 'now' | 'receivedStoppedAt'>) {
   const stop = input.receivedStoppedAt;
-  const seen = (s: IdleStatusEvent) =>
+  return (s: IdleStatusEvent) =>
     stop ? ms(s.receivedAt) < ms(stop) : ms(s.receivedAt) <= ms(input.now);
+}
+
+/** Trạng thái của súng (không gồm cả trụ) đã thấy, theo thời gian, và vị trí `Charging` cuối. */
+function ownStatuses(input: CountInput) {
+  const seen = seenBy(input);
   const own = input.statuses
     .filter((s) => s.connectorNo === input.connectorNo && seen(s))
     .sort((a, b) => ms(a.receivedAt) - ms(b.receivedAt));
@@ -169,6 +171,47 @@ export function idleCountStart(input: CountInput): IdleCountStart {
   own.forEach((s, i) => {
     if (s.status === 'Charging') lastCharging = i;
   });
+  return { own, lastCharging };
+}
+
+/**
+ * T271-B: lúc nhận `Charging` cuối của súng (trước lúc dừng / tới `now`); null = chưa có. Đây là
+ * `episode_at` của thông báo về ngừng sạc và phí: D đổi quy tắc (SoC 99, phiên dừng sau đó) không đổi
+ * mốc này; xe sạc lại thì đổi.
+ */
+export function lastChargingAt(input: CountInput): Date | null {
+  const { own, lastCharging } = ownStatuses(input);
+  return lastCharging < 0 ? null : own[lastCharging]!.receivedAt;
+}
+
+/**
+ * T271-B: súng đã được rút sau lần `Charging` cuối (hoặc từ đầu phiên nếu chưa có `Charging`): đã có
+ * `Available` / `Reserved` của súng tới `now`, hoặc đã có phiên kế tiếp trên súng. Khác `end_reason`
+ * của cửa sổ: cửa sổ chốt ngay tại D (`not_charged`, `fault`, `disconnected`) vẫn giữ lý do đó dù sau
+ * đấy khách đã rút súng. Xét mọi bản tin tới `now`, kể cả sau lúc dừng.
+ */
+export function connectorReleased(
+  input: CountInput & { nextSessionStartedAt: Date | null },
+): boolean {
+  if (input.nextSessionStartedAt && ms(input.nextSessionStartedAt) <= ms(input.now)) return true;
+  const since = lastChargingAt(input);
+  return input.statuses.some(
+    (s) =>
+      s.connectorNo === input.connectorNo &&
+      RELEASED.has(s.status) &&
+      ms(s.receivedAt) <= ms(input.now) &&
+      (since === null || ms(s.receivedAt) > ms(since)),
+  );
+}
+
+/**
+ * Lúc bắt đầu đếm (D) và các mốc phụ cho `progress`. Mọi quy tắc chọn D nằm ở đây. Quy tắc 30 phút
+ * `SuspendedEV` đã chốt cùng push của T271 (ADR-0029 phần D, ADR-0033).
+ */
+export function idleCountStart(input: CountInput): IdleCountStart {
+  const stop = input.receivedStoppedAt;
+  const seen = seenBy(input);
+  const { own, lastCharging } = ownStatuses(input);
   const fallback = (extra: Partial<IdleCountStart> = {}): IdleCountStart => ({
     at: stop,
     rule: stop ? 'stop' : null,

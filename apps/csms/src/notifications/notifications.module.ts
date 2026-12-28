@@ -1,9 +1,9 @@
 /**
- * NotificationsModule (T271-A, ADR-0033): hàng đợi gửi push FCM / email cho phiên sạc.
+ * NotificationsModule (T271-A, ADR-0033): hàng đợi gửi push FCM / email cho phiên sạc. T271-B thêm
+ * vòng quét `session-notice-scan` (tự đưa 4 loại thông báo vào hàng đợi).
  *
  * Nhập BillingModule để lấy `BackgroundWorkRunner` (việc nền `session-notification-send`). BillingModule
- * không nhập ngược module này, nên không có vòng phụ thuộc. Phần B (quét phiên) đặt trong module này
- * và gọi `NotificationService.enqueue`.
+ * không nhập ngược module này, nên không có vòng phụ thuộc.
  *
  * Route thiết bị (`driver/push-device.http.ts`) và đăng xuất chỉ dùng hàm thuần của
  * `push-devices.ts`, không cần DI.
@@ -24,11 +24,16 @@ import {
   type NotificationConfig,
 } from './notification.config.js';
 import { MAIL_SENDER, NotificationService, PUSH_SENDER } from './notification.service.js';
+import { SessionNoticeScanService } from './session-notice-scan.service.js';
+import { SESSION_NOTICE_CLOCK, systemClock } from './session-notice-source.js';
 
 @Module({
   imports: [DbModule, BillingModule],
   providers: [
     NotificationService,
+    // T271-B: vòng quét đưa thông báo theo phiên vào hàng đợi.
+    SessionNoticeScanService,
+    { provide: SESSION_NOTICE_CLOCK, useValue: systemClock },
     {
       provide: NOTIFICATION_CONFIG,
       useFactory: (c: CsmsConfig) => loadNotificationConfig(process.env, c.driverApi?.refreshTtlS),

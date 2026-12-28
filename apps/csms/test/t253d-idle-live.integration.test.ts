@@ -512,12 +512,14 @@ describeDb('T253d — progress: trạng thái chiếm chỗ và mốc thông bá
         kind: 'vehicle_paused',
         at: iso('09:00'),
         idle_fee_applies: false,
+        episode_at: iso('08:00:30'),
       },
       {
         key: `charging_ended@${iso('09:30')}`,
         kind: 'charging_ended',
         at: iso('09:30'),
         idle_fee_applies: false,
+        episode_at: iso('08:00:30'),
       },
     ]);
   });

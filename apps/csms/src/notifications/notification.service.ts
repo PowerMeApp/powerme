@@ -5,7 +5,7 @@
  * không được gửi trùng kể cả khi CSMS khởi động lại. Nên:
  *
  * - `enqueue` chỉ INSERT trong transaction của người gọi (`ON CONFLICT DO NOTHING` trên khoá chống
- *   trùng); không gọi FCM / SMTP ở đó. Phần A không tự tạo thông báo nào; phần B (quét phiên) gọi.
+ *   trùng); không gọi FCM / SMTP ở đó. Phần B (`session-notice-scan.service.ts`) gọi; phần A không tự tạo thông báo.
  * - Việc nền `session-notification-send` (`BackgroundWorkRunner`, giữ chỗ có hạn `billing/due-rows.ts`):
  *   tx ngắn kiểm lại trước khi gửi → gọi nhà cung cấp NGOÀI transaction → tx2 `lockLeased` ghi kết quả,
  *   chỉ khi dòng vẫn `pending`. Không gắn vào `ChargeRecoveryService.tick()`.
@@ -63,6 +63,11 @@ export interface NotificationItem {
   expiresAt: Date;
   /** Thêm một dòng email (ngừng sạc, bắt đầu tính phí). */
   email: boolean;
+  /**
+   * T271-B: chỉ thiết bị đăng ký (`created_at`) không muộn hơn mốc này, để máy đăng nhập sau mốc không
+   * nhận lại mốc cũ. Không truyền = mọi thiết bị còn hiệu lực (phần A).
+   */
+  devicesRegisteredBy?: Date;
 }
 
 /** Khoá `data.notice_key`, trùng khoá `key` của `progress` (T253-D): `<kind>@<ISO notice_at>`. */
@@ -92,6 +97,8 @@ interface CheckedRow {
   title: string;
   body: string;
   notice_at: Date;
+  episode_at: Date;
+  expires_at: Date;
   expired: boolean;
   ttl_s: number;
   account_status: string;
@@ -140,6 +147,7 @@ export class NotificationService implements BackgroundWork, OnModuleInit {
         `WITH rows(channel, device_id) AS (
            SELECT 'push'::text, d.id FROM driver_push_devices d JOIN users u ON u.id = d.driver_id
            WHERE d.driver_id = $2 AND ${activeDeviceSql('$11::int')}
+             AND ($13::timestamptz IS NULL OR d.created_at <= $13::timestamptz)
            UNION ALL SELECT 'email'::text, NULL::bigint WHERE $12::boolean
          )
          INSERT INTO session_notifications
@@ -166,6 +174,7 @@ export class NotificationService implements BackgroundWork, OnModuleInit {
           this.config.emailEnabled,
           this.config.refreshTtlS,
           item.email,
+          item.devicesRegisteredBy ?? null,
         ],
       );
       inserted += rowCount ?? 0;
@@ -230,7 +239,7 @@ export class NotificationService implements BackgroundWork, OnModuleInit {
       const r = (
         await c.query<CheckedRow>(
           `SELECT n.id, n.session_id, n.kind, n.channel, n.device_id, n.title, n.body, n.notice_at,
-             n.expires_at <= now() AS expired,
+             n.episode_at, n.expires_at, n.expires_at <= now() AS expired,
              floor(extract(epoch FROM n.expires_at - now()))::int AS ttl_s,
              u.account_status::text AS account_status, u.email,
              d.registration_kind, d.registration_id,
@@ -294,6 +303,7 @@ export class NotificationService implements BackgroundWork, OnModuleInit {
             kind: r.kind,
             session_id: String(r.session_id),
             notice_key: noticeKey(r.kind, r.notice_at),
+            episode_at: new Date(r.episode_at).toISOString(),
           },
           ttlSeconds: r.ttl_s,
           tag: `session-${r.session_id}`,
@@ -406,9 +416,12 @@ function checkItem(item: NotificationItem): void {
     Number.isSafeInteger(item.sessionId) &&
     Number.isSafeInteger(item.driverId) &&
     KINDS.includes(item.kind) &&
-    [item.episodeAt, item.noticeAt, item.expiresAt].every(
-      (d) => d instanceof Date && !Number.isNaN(d.getTime()),
-    ) &&
+    [
+      item.episodeAt,
+      item.noticeAt,
+      item.expiresAt,
+      ...(item.devicesRegisteredBy === undefined ? [] : [item.devicesRegisteredBy]),
+    ].every((d) => d instanceof Date && !Number.isNaN(d.getTime())) &&
     typeof item.title === 'string' &&
     item.title.length >= 1 &&
     item.title.length <= 120 &&
