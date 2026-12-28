@@ -262,7 +262,8 @@ describeDb('migration 0056 — nâng cấp DB có dữ liệu', () => {
       beforeWindows.push(
         await withClient((c) => oldSource(ids['op']!, site as string).windows(c, SPAN[0], SPAN[1])),
       );
-    expect(await migrate(db.$client)).toEqual([M0056]);
+    // Các migration số lớn hơn (0059, …) áp tiếp sau; 0056 phải là bản áp đầu tiên.
+    expect((await migrate(db.$client))[0]).toBe(M0056);
   });
   afterAll(async () => {
     await db?.$client.end();
