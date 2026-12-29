@@ -18,6 +18,7 @@
  */
 import type { Db } from '../db/db.module.js';
 import { AuthError } from '../users/auth.js';
+import { searchText } from './operator-monitoring.js';
 
 /** K3: the stop time used for pricing (#120 / T134), else the charge point / CSMS stop time. */
 export const PERIOD_AT_SQL = `(CASE WHEN s.status='reconciled'
@@ -102,6 +103,109 @@ const MAX_DAYS = 366;
 export const ID = /^[1-9][0-9]{0,18}$/;
 const DAY = /^[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}$/;
 
+const VIEW_KEYS = ['page', 'page_size', 'q', 'site_q', 'sort', 'order'];
+/** Cột số sắp xếp được (tên và ngày giữ thứ tự mặc định của nhóm). */
+const VIEW_SORT = [
+  'csms_billed_session_count',
+  'csms_billed_energy_wh',
+  'csms_billed_revenue_vnd',
+  'unattributed_session_count',
+  'unattributed_energy_wh',
+] as const;
+
+export interface RevenueView {
+  page: number;
+  pageSize: number;
+  /** Tìm theo tên / mã của nhóm (trụ, trạm, đơn vị) hoặc ngày `05/11`. */
+  q: string;
+  /** Nhóm theo trụ: tìm thêm theo trạm. */
+  siteQ: string;
+  sort: (typeof VIEW_SORT)[number] | null;
+  desc: boolean;
+}
+
+function revenueView(query: URLSearchParams): RevenueView | null {
+  if (!query.has('page')) {
+    if (VIEW_KEYS.some((k) => query.has(k))) throw new AuthError(400, 'invalid_input');
+    return null;
+  }
+  const int = (key: string, fallback: number, max: number) => {
+    const raw = query.get(key);
+    if (raw === null) return fallback;
+    if (!/^[1-9][0-9]{0,5}$/.test(raw) || Number(raw) > max)
+      throw new AuthError(400, 'invalid_input');
+    return Number(raw);
+  };
+  const [q, siteQ] = [query.get('q') ?? '', query.get('site_q') ?? ''];
+  const sort = query.get('sort') as RevenueView['sort'];
+  const order = query.get('order');
+  if (
+    [q, siteQ].some((t) => t.length > 100 || /[\x00-\x1f\x7f]/.test(t)) ||
+    (sort !== null && !VIEW_SORT.includes(sort)) ||
+    (order !== null && (sort === null || (order !== 'asc' && order !== 'desc')))
+  )
+    throw new AuthError(400, 'invalid_input');
+  return {
+    page: int('page', 1, 100_000),
+    pageSize: int('page_size', 20, 100),
+    q: searchText(q.trim()),
+    siteQ: searchText(siteQ.trim()),
+    sort,
+    desc: order === 'desc',
+  };
+}
+
+const EMPTY_BUCKET: RevenueBucket = {
+  csms_billed_session_count: 0,
+  csms_billed_energy_wh: 0,
+  csms_billed_revenue_vnd: 0,
+  unattributed_session_count: 0,
+  unattributed_energy_wh: 0,
+};
+
+/** `group_by=day`: thêm dòng 0 cho ngày không có phiên, để thấy đủ kỳ theo thứ tự. */
+function fillDays(report: RevenueReport): RevenueRow[] {
+  const byDay = new Map(report.rows.map((r) => [r.day, r]));
+  const none = Object.fromEntries(ROW_FIELDS.map((f) => [f, null])) as Record<RowField, null>;
+  const out: RevenueRow[] = [];
+  for (let t = dayMs(report.from)!; t <= dayMs(report.to)!; t += 86_400_000) {
+    const day = new Date(t).toISOString().slice(0, 10);
+    out.push(byDay.get(day) ?? { ...none, key: day, day, ...EMPTY_BUCKET });
+  }
+  return out;
+}
+
+/**
+ * Một trang của báo cáo: điền ngày trống, tìm, sắp xếp rồi cắt trang. `totals` vẫn là cả kỳ;
+ * `total` = số dòng khớp ô tìm, `all_total` = số dòng khi không tìm.
+ */
+export function revenuePage(report: RevenueReport, view: RevenueView) {
+  const all = report.group_by === 'day' ? fillDays(report) : report.rows;
+  const has = (q: string, values: (string | null)[]) =>
+    !q || values.some((v) => v !== null && searchText(v).includes(q));
+  const names: Record<RevenueGroupBy, (r: RevenueRow) => (string | null)[]> = {
+    operator: (r) => [r.operator_name, r.operator_id],
+    site: (r) => [r.site_name, r.site_id],
+    charge_point: (r) => [r.serial_number, r.charge_point_id],
+    day: (r) => [r.day, r.day!.split('-').reverse().join('/')],
+  };
+  const rows = all.filter(
+    (r) => has(view.q, names[report.group_by](r)) && has(view.siteQ, [r.site_name, r.site_id]),
+  );
+  const { sort } = view;
+  // Array.prototype.sort ổn định: dòng bằng nhau giữ thứ tự của nhóm.
+  if (sort) rows.sort((a, b) => (view.desc ? b[sort] - a[sort] : a[sort] - b[sort]));
+  const start = (view.page - 1) * view.pageSize;
+  return {
+    ...report,
+    rows: rows.slice(start, start + view.pageSize),
+    total: rows.length,
+    all_total: all.length,
+    page: view.page,
+    page_size: view.pageSize,
+  };
+}
+
 export interface RevenueQuery {
   format: 'json' | 'csv';
   from: string;
@@ -111,6 +215,8 @@ export interface RevenueQuery {
   siteId: string | null;
   /** Admin route only; the operator route takes the Operator from RolesGuard. */
   operatorId: string | null;
+  /** Chỉ JSON, khi có `page`; null = mọi dòng như trước. */
+  view: RevenueView | null;
 }
 
 /** Matches `rest` (path after /api/{surface}/v1); null if it is not a revenue route. */
@@ -123,9 +229,10 @@ export function matchRevenueRoute(
   if (!m) return null;
   // Operator: its own stations (`site_id`). Admin: `operator_id` and, T173 station page, `site_id`.
   const filters = surface === 'operator' ? ['site_id'] : ['operator_id', 'site_id'];
+  const view = m[1] ? [] : VIEW_KEYS;
   const keys = [...query.keys()];
   if (
-    keys.some((k) => !['from', 'to', 'group_by', ...filters].includes(k)) ||
+    keys.some((k) => !['from', 'to', 'group_by', ...filters, ...view].includes(k)) ||
     new Set(keys).size !== keys.length
   )
     throw new AuthError(400, 'invalid_input');
@@ -146,6 +253,7 @@ export function matchRevenueRoute(
     groupBy: groupBy as RevenueGroupBy,
     siteId,
     operatorId,
+    view: revenueView(query),
   };
 }
 

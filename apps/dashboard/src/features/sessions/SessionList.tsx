@@ -1,8 +1,8 @@
 /**
  * "Phiên sạc" table (T223): every session the signed-in user may see — the Operator's own site, or
  * the whole platform for the Admin — newest first, paged by the server. Filters: Trạng thái, Hình
- * thức thanh toán, Trụ, Súng, Từ ngày – Đến ngày (Admin also Trạm and a search by session id /
- * driver email), with "Xóa lọc".
+ * thức thanh toán, Trụ, Súng, Từ ngày – Đến ngày and a search (Operator: session, transaction or
+ * charge point code; Admin also by driver) and, Admin only, Trạm, with "Xóa lọc".
  *
  * Filters live in the URL query (`status`, `payment_mode`, `site_id`, `charge_point_id`,
  * `connector_id`, `driver_id`, `from`, `to` as YYYY-MM-DD days, `q`, `page`), so a link from a
@@ -28,7 +28,7 @@ import {
   type SessionScope,
 } from '../../core/api/api';
 import { dayRange, when, type DayRange } from '../../core/format/time';
-import { useDebounced } from '../../core/search/search';
+import { MAX_SEARCH, useDebounced } from '../../core/search/search';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import {
   ClearFiltersButton,
@@ -52,11 +52,17 @@ import {
   vnd,
 } from './format';
 import { decisionSubject, StopDialog } from './SessionActions';
+import { SortTh, useSort } from '../../ui/sort';
+
+/** Columns the API can sort by. */
+const SORT_COLUMNS = ['serial_number', 'started_at', 'energy_wh', 'status', 'debit_vnd'];
 
 export interface SessionListFixed {
   site_id?: string;
   charge_point_id?: string;
   connector_id?: string;
+  /** RFID card page: only the sessions started with this card. */
+  rfid_card_id?: string;
 }
 
 /** URL keys the list owns (cleared by "Xóa lọc", except the fixed ones). */
@@ -99,6 +105,7 @@ function Row({
   onAction?: ((a: RowAction) => void) | undefined;
 }) {
   const [label, tone] = SESSION_STATUS[s.status] ?? [s.status, 'muted'];
+  const admin = scope === 'admin';
   const to = `${sessionsPath(scope)}/${s.id}`;
   const needs = s.needs_action ?? [];
   const assign = needs.includes('assign');
@@ -121,13 +128,25 @@ function Row({
         <div className="muted small">Mã GD {s.transaction_no}</div>
       </Table.Td>
       <Table.Td>
-        {s.site_name ?? cpName(s)}
-        <div className="muted small">
-          {s.site_name ? `${cpName(s)} · ` : ''}Súng {gunLabel(s.connector_no)}
+        {s.site_name &&
+          (s.site_id ? (
+            <Link to={`/${scope}/${admin ? 'sites' : 'stations'}/${s.site_id}`}>{s.site_name}</Link>
+          ) : (
+            s.site_name
+          ))}
+        <div className={s.site_name ? 'muted small' : undefined}>
+          <Link to={`/${scope}/charge-points/${s.charge_point_id}`}>{cpName(s)}</Link> · Súng{' '}
+          {gunLabel(s.connector_no)}
         </div>
       </Table.Td>
       <Table.Td>
-        {s.driver?.email ?? s.driver?.full_name ?? (s.id_tag ? s.id_tag : dash)}
+        {s.driver && admin ? (
+          <Link to={`/admin/customers/${s.driver.id}`}>
+            {s.driver.email ?? s.driver.full_name ?? `#${s.driver.id}`}
+          </Link>
+        ) : (
+          (s.driver?.email ?? s.driver?.full_name ?? (s.id_tag ? s.id_tag : dash))
+        )}
         {s.driver && s.id_tag && <div className="muted small">{s.id_tag}</div>}
       </Table.Td>
       <Table.Td className="nowrap">
@@ -166,50 +185,49 @@ function Row({
         {s.debit_vnd === null || s.debit_vnd === undefined ? dash : vnd(s.debit_vnd)}
         {!!s.corrected_vnd && <div className="muted small">đã hoàn {vnd(s.corrected_vnd)}</div>}
       </Table.Td>
-      <Table.Td>
-        <Group gap={6} wrap="nowrap">
-          {onAction && assign && (
-            <>
+      {onAction && (
+        <Table.Td>
+          <Group gap={6} wrap="nowrap">
+            {assign && (
+              <>
+                <Button
+                  type="button"
+                  size="compact-sm"
+                  disabled={!!blocked}
+                  title={blocked}
+                  onClick={() => decide('assign')}
+                >
+                  Gán tài xế
+                </Button>
+                <Button
+                  type="button"
+                  size="compact-sm"
+                  variant="default"
+                  onClick={() => decide('close')}
+                >
+                  Đóng
+                </Button>
+              </>
+            )}
+            {resolve && (
+              <Button type="button" size="compact-sm" onClick={() => decide('resolve')}>
+                Chốt đối soát
+              </Button>
+            )}
+            {(s.status === 'active' || s.status === 'paused') && (
               <Button
                 type="button"
                 size="compact-sm"
-                disabled={!!blocked}
-                title={blocked}
-                onClick={() => decide('assign')}
+                color="danger"
+                variant="light"
+                onClick={() => onAction({ kind: 'stop', s })}
               >
-                Gán tài xế
+                Dừng sạc
               </Button>
-              <Button
-                type="button"
-                size="compact-sm"
-                variant="default"
-                onClick={() => decide('close')}
-              >
-                Đóng
-              </Button>
-            </>
-          )}
-          {onAction && resolve && (
-            <Button type="button" size="compact-sm" onClick={() => decide('resolve')}>
-              Chốt đối soát
-            </Button>
-          )}
-          {onAction && (s.status === 'active' || s.status === 'paused') && (
-            <Button
-              type="button"
-              size="compact-sm"
-              color="danger"
-              variant="light"
-              onClick={() => onAction({ kind: 'stop', s })}
-            >
-              Dừng sạc
-            </Button>
-          )}
-          <Button component={Link} to={to} size="compact-sm" variant="default">
-            Xem
-          </Button>
-        </Group>
-      </Table.Td>
+            )}
+          </Group>
+        </Table.Td>
+      )}
     </Table.Tr>
   );
 }
@@ -229,6 +247,7 @@ export function SessionList({
 }) {
   const admin = scope === 'admin';
   const [params, setParams] = useSearchParams();
+  const sort = useSort(SORT_COLUMNS);
   const get = (k: Key) => params.get(k) ?? '';
   const status = get('status');
   const payment = get('payment_mode');
@@ -274,14 +293,15 @@ export function SessionList({
     ...(cp ? { charge_point_id: cp } : {}),
     ...(connector ? { connector_id: connector } : {}),
     ...(driver ? { driver_id: driver } : {}),
-    ...(admin && q ? { q } : {}),
+    ...(fixed.rfid_card_id ? { rfid_card_id: fixed.rfid_card_id } : {}),
+    ...(q ? { q } : {}),
     ...(needsAction ? { needs_action: true } : {}),
     ...dayRange(range),
     page,
     page_size: SESSION_LIST_PAGE_SIZE,
   };
   const { data, error, isLoading, isFetching } = useSessionListQuery(
-    { scope, ...query },
+    { scope, ...query, ...(sort.value ? { sort: sort.value } : {}) },
     // Operator: new sessions to decide appear without a reload (screen 23 polled too).
     admin ? {} : { pollingInterval: SESSION_POLL_MS, skipPollingIfUnfocused: true },
   );
@@ -315,7 +335,7 @@ export function SessionList({
     driver ||
     range[0] ||
     range[1] ||
-    (admin && q)
+    q
   );
 
   const total = data?.total ?? 0;
@@ -339,18 +359,20 @@ export function SessionList({
   return (
     <>
       <FilterBar>
-        {admin && (
-          <SearchInput
-            label="Tìm phiên"
-            value={search}
-            placeholder="Mã phiên, idTag, hoặc email / SĐT / biển số / UID đầy đủ, hoặc một phần họ tên"
-            maxLength={254}
-            onChange={(v) => {
-              setSearch(v);
-              update({ q: v.trim() || null });
-            }}
-          />
-        )}
+        <SearchInput
+          label="Tìm phiên"
+          value={search}
+          placeholder={
+            admin
+              ? 'Mã phiên, idTag, hoặc email / SĐT / biển số / UID đầy đủ, hoặc một phần họ tên'
+              : 'Mã phiên, mã giao dịch hoặc mã trụ'
+          }
+          maxLength={admin ? 254 : MAX_SEARCH}
+          onChange={(v) => {
+            setSearch(v);
+            update({ q: v.trim() || null });
+          }}
+        />
         {!admin && (
           <SelectFilter
             label="Cần xử lý"
@@ -448,16 +470,28 @@ export function SessionList({
           <Table.Thead>
             <Table.Tr>
               <Table.Th scope="col">Phiên</Table.Th>
-              <Table.Th scope="col">Trạm / trụ · súng</Table.Th>
+              <SortTh by={sort} column="serial_number">
+                Trạm / trụ · súng
+              </SortTh>
               <Table.Th scope="col">Tài xế / thẻ</Table.Th>
-              <Table.Th scope="col">Thời gian</Table.Th>
-              <Table.Th scope="col">Điện năng</Table.Th>
+              <SortTh by={sort} column="started_at" first="desc">
+                Thời gian
+              </SortTh>
+              <SortTh by={sort} column="energy_wh" first="desc">
+                Điện năng
+              </SortTh>
               <Table.Th scope="col">Thanh toán</Table.Th>
-              <Table.Th scope="col">Trạng thái</Table.Th>
-              <Table.Th scope="col">Đã trừ</Table.Th>
-              <Table.Th scope="col">
-                <VisuallyHidden>Thao tác</VisuallyHidden>
-              </Table.Th>
+              <SortTh by={sort} column="status">
+                Trạng thái
+              </SortTh>
+              <SortTh by={sort} column="debit_vnd" first="desc">
+                Đã trừ
+              </SortTh>
+              {!admin && (
+                <Table.Th scope="col">
+                  <VisuallyHidden>Thao tác</VisuallyHidden>
+                </Table.Th>
+              )}
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>

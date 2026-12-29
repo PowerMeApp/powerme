@@ -9,7 +9,7 @@
  *     (sent together, as the API requires).
  * Each change refreshes the list and the card counts of screen 27 (tags RfidCard, AdminSummary).
  */
-import { Anchor, Button, Group, Loader, NativeSelect, Table, TextInput } from '@mantine/core';
+import { Anchor, Button, Loader, NativeSelect, Table, TextInput } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -20,35 +20,20 @@ import {
   RFID_PAGE_SIZE,
   useAdminRfidCardsQuery,
   useCreateRfidCardMutation,
-  useUpdateRfidCardMutation,
-  type ApiError,
 } from '../../core/api/api';
+import { CardActions } from '../../features/rfidCards/CardActions';
 import { DriverPicker } from '../../features/rfidCards/DriverPicker';
-import {
-  cardActions,
-  KIND,
-  MAX_CARD_ID,
-  rfidError,
-  STATUS,
-  unblockNeedsDriver,
-  validCardId,
-  type CardAction,
-} from '../../features/rfidCards/format';
+import { KIND, MAX_CARD_ID, rfidError, STATUS, validCardId } from '../../features/rfidCards/format';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { FilterBar, SearchInput, SelectFilter } from '../../ui/FilterBar';
 import { Notice, type Note } from '../../ui/Notice';
 import { PageHeader } from '../../ui/PageHeader';
 import { Pager, pageCount } from '../../ui/Pager';
+import { SortTh, useSort } from '../../ui/sort';
 import { StatusBadge } from '../../ui/StatusBadge';
 
-type Dialog = { kind: 'register' } | { kind: CardAction; card: RfidCard };
-
-const ACTION_LABEL: Record<CardAction, string> = {
-  link: 'Gắn tài xế',
-  unlink: 'Bỏ gắn',
-  block: 'Khoá',
-  unblock: 'Mở khoá',
-};
+/** Columns the API can sort by; never the card id or driver (T236). */
+const SORT_COLUMNS = ['card_kind', 'status', 'issued_at'];
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('vi-VN');
 
@@ -113,89 +98,26 @@ function RegisterDialog({
   );
 }
 
-/** Link, unlink, block or unblock one card (T161 point 3). */
-function ActionDialog({
-  action,
+function CardRow({
   card,
-  onDone,
-  onCancel,
+  onNote,
   onStale,
 }: {
-  action: CardAction;
   card: RfidCard;
-  onDone: (t: string) => void;
-  onCancel: () => void;
+  onNote: (note: Note) => void;
   onStale: () => void;
 }) {
-  const [update, { isLoading }] = useUpdateRfidCardMutation();
-  const [driver, setDriver] = useState<UserAccount | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const needsDriver = action === 'link' || (action === 'unblock' && unblockNeedsDriver(card));
-  const id = card.card_identifier;
-
-  async function submit() {
-    if (needsDriver && !driver) return setError('Chọn một tài xế');
-    setError(null);
-    const body =
-      action === 'link'
-        ? { driver_id: driver!.id }
-        : action === 'unlink'
-          ? { driver_id: null }
-          : action === 'block'
-            ? { status: 'blocked' as const }
-            : { status: 'active' as const, ...(driver ? { driver_id: driver.id } : {}) };
-    const res = await update({ id: card.id, ...body });
-    if ('error' in res) {
-      const status = (res.error as ApiError).status;
-      if (status === 404 || status === 409) onStale();
-      return setError(rfidError(res.error));
-    }
-    onDone(
-      action === 'link'
-        ? `Đã gắn thẻ ${id} cho ${driver!.full_name}`
-        : action === 'unlink'
-          ? `Đã bỏ gắn thẻ ${id}`
-          : action === 'block'
-            ? `Đã khoá thẻ ${id}`
-            : `Đã mở khoá thẻ ${id}` + (driver ? ` và gắn cho ${driver.full_name}` : ''),
-    );
-  }
-
-  return (
-    <ConfirmDialog
-      title={`${ACTION_LABEL[action]} thẻ ${id}`}
-      confirmLabel={ACTION_LABEL[action]}
-      danger={action === 'block'}
-      busy={isLoading}
-      onCancel={onCancel}
-      onConfirm={() => void submit()}
-    >
-      {action === 'unlink' && (
-        <p>
-          Thẻ không còn gắn với {card.driver?.full_name ?? 'tài xế'} và chuyển về "Chưa gắn tài xế".
-          Lần quẹt sau tại trụ sẽ không được chấp nhận.
-        </p>
-      )}
-      {action === 'block' && (
-        <p>Thẻ bị chặn: lần quẹt sau tại trụ sẽ bị từ chối. Phiên đang chạy không bị dừng.</p>
-      )}
-      {action === 'unblock' && needsDriver && (
-        <p>Thẻ chưa gắn tài xế: chọn tài xế để mở khoá thẻ.</p>
-      )}
-      {needsDriver && <DriverPicker value={driver} onChange={setDriver} />}
-      <FieldError message={error ?? undefined} />
-    </ConfirmDialog>
-  );
-}
-
-function CardRow({ card, onAction }: { card: RfidCard; onAction: (a: CardAction) => void }) {
   const [label, tone] = STATUS[card.status];
   return (
     <Table.Tr
       aria-label={`Thẻ ${card.card_identifier}`}
       data-tone={card.status === 'blocked' ? 'major' : undefined}
     >
-      <Table.Td className="cell-title">{card.card_identifier}</Table.Td>
+      <Table.Td>
+        <Link className="cell-title" to={`/admin/rfid-cards/${card.id}`}>
+          {card.card_identifier}
+        </Link>
+      </Table.Td>
       <Table.Td>{KIND[card.card_kind]}</Table.Td>
       <Table.Td>
         <StatusBadge tone={tone}>{label}</StatusBadge>
@@ -214,19 +136,7 @@ function CardRow({ card, onAction }: { card: RfidCard; onAction: (a: CardAction)
       </Table.Td>
       <Table.Td className="nowrap">{day(card.issued_at)}</Table.Td>
       <Table.Td>
-        <Group gap={6} wrap="nowrap">
-          {cardActions(card).map((a) => (
-            <Button
-              key={a}
-              type="button"
-              size="compact-sm"
-              variant={a === 'block' || a === 'unlink' ? 'default' : 'light'}
-              onClick={() => onAction(a)}
-            >
-              {ACTION_LABEL[a]}
-            </Button>
-          ))}
-        </Group>
+        <CardActions card={card} onNote={onNote} onStale={onStale} />
       </Table.Td>
     </Table.Tr>
   );
@@ -237,11 +147,12 @@ export function RfidCardsPage() {
   const [kind, setKind] = useState<RfidCardKind | ''>('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [registering, setRegistering] = useState(false);
   const [note, setNote] = useState<Note>(null);
-  const [update] = useUpdateRfidCardMutation();
+  const sort = useSort(SORT_COLUMNS, () => setPage(1));
   const { data, error, isLoading, refetch } = useAdminRfidCardsQuery({
     page,
+    ...(sort.value ? { sort: sort.value } : {}),
     ...(status ? { status } : {}),
     ...(kind ? { card_kind: kind } : {}),
     ...(search.trim() ? { q: search } : {}),
@@ -251,21 +162,9 @@ export function RfidCardsPage() {
   if (data && page > pages) setPage(pages);
   const filtered = !!(status || kind || search.trim());
   const done = (text: string) => {
-    setDialog(null);
+    setRegistering(false);
     setNote({ tone: 'ok', text });
   };
-  /** Only Khoá and Bỏ gắn ask first (T161 point 3); a plain unblock is sent at once. */
-  async function act(card: RfidCard, a: CardAction) {
-    setNote(null);
-    if (a !== 'unblock' || unblockNeedsDriver(card)) return setDialog({ kind: a, card });
-    const res = await update({ id: card.id, status: 'active' });
-    if (!('error' in res))
-      return setNote({ tone: 'ok', text: `Đã mở khoá thẻ ${card.card_identifier}` });
-    const st = (res.error as ApiError).status;
-    if (st === 404 || st === 409) void refetch();
-    setNote({ tone: 'error', text: rfidError(res.error) });
-  }
-
   const first = ((data?.page ?? 1) - 1) * (data?.page_size ?? RFID_PAGE_SIZE) + 1;
 
   return (
@@ -278,7 +177,7 @@ export function RfidCardsPage() {
             leftSection={<IconPlus size={16} aria-hidden="true" />}
             onClick={() => {
               setNote(null);
-              setDialog({ kind: 'register' });
+              setRegistering(true);
             }}
           >
             Đăng ký thẻ
@@ -347,33 +246,27 @@ export function RfidCardsPage() {
           <Table.Thead>
             <Table.Tr>
               <Table.Th scope="col">Mã thẻ</Table.Th>
-              <Table.Th scope="col">Loại</Table.Th>
-              <Table.Th scope="col">Trạng thái</Table.Th>
+              <SortTh by={sort} column="card_kind">
+                Loại
+              </SortTh>
+              <SortTh by={sort} column="status">
+                Trạng thái
+              </SortTh>
               <Table.Th scope="col">Tài xế</Table.Th>
-              <Table.Th scope="col">Ngày đăng ký</Table.Th>
+              <SortTh by={sort} column="issued_at" first="desc">
+                Ngày đăng ký
+              </SortTh>
               <Table.Th scope="col">Thao tác</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
             {data.items.map((card) => (
-              <CardRow key={card.id} card={card} onAction={(a) => void act(card, a)} />
+              <CardRow key={card.id} card={card} onNote={setNote} onStale={() => void refetch()} />
             ))}
           </Table.Tbody>
         </DataTable>
       )}
-      {dialog?.kind === 'register' && (
-        <RegisterDialog onDone={done} onCancel={() => setDialog(null)} />
-      )}
-      {dialog && dialog.kind !== 'register' && (
-        <ActionDialog
-          key={dialog.card.id + dialog.kind}
-          action={dialog.kind}
-          card={dialog.card}
-          onDone={done}
-          onCancel={() => setDialog(null)}
-          onStale={() => void refetch()}
-        />
-      )}
+      {registering && <RegisterDialog onDone={done} onCancel={() => setRegistering(false)} />}
     </>
   );
 }

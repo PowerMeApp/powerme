@@ -11,6 +11,7 @@
  * T236: a DRIVER row is masked (`presentUser`) and matches `q` only by exact email / phone / plate /
  * RFID UID or part of the name (`driverMatchSql`); staff / admin rows keep the rule above.
  */
+import { orderBy, takeSort } from './list-sort.js';
 import type { Db } from '../db/db.module.js';
 import { normalizePhoneNumber } from '../driver/phone-number.js';
 import { chargeTransaction } from '../sessions/charge-sql.js';
@@ -31,6 +32,7 @@ const ROLES = ['driver', 'operator_staff', 'admin', 'staff_all'];
 const STATUSES = ['active', 'suspended', 'closed'];
 
 export interface UserSearch {
+  sort: string | null;
   role: string | null;
   accountStatus: string | null;
   operatorId: string | null;
@@ -56,8 +58,22 @@ export interface UserRow {
 }
 
 /** Matches `rest` (path after /api/admin/v1) and checks the query; null if it is another route. */
-export function matchUsersRoute(rest: string, query: URLSearchParams): UserSearch | null {
+const USER_SORT = {
+  created_at: 'u.created_at',
+  account_status: 'u.account_status',
+  role: 'u.role',
+  site_code: 'st.site_code',
+};
+/** Tài khoản nhân sự không che nên sắp theo tên / email được; danh sách có tài xế thì không (T236). */
+const STAFF_SORT = { ...USER_SORT, full_name: 'u.full_name', email: 'u.email' };
+const STAFF_ROLES = ['staff_all', 'operator_staff', 'admin'];
+
+export function matchUsersRoute(rest: string, search: URLSearchParams): UserSearch | null {
   if (rest !== '/users') return null;
+  const { rest: query, sort } = takeSort(
+    search,
+    STAFF_ROLES.includes(search.get('role') ?? '') ? STAFF_SORT : USER_SORT,
+  );
   const keys = [...query.keys()];
   const role = query.get('role');
   const accountStatus = query.get('account_status');
@@ -76,7 +92,7 @@ export function matchUsersRoute(rest: string, query: URLSearchParams): UserSearc
     !(pageSize >= 1 && pageSize <= MAX_PAGE_SIZE)
   )
     throw new AuthError(400, 'invalid_input');
-  return { role, accountStatus, operatorId, q, page, pageSize };
+  return { role, accountStatus, operatorId, q, page, pageSize, sort };
 }
 
 export async function searchUsers(db: Db, s: UserSearch) {
@@ -105,7 +121,7 @@ export async function searchUsers(db: Db, s: UserSearch) {
     );
     const rows = (
       await client.query<UserRow>(
-        USER_COLUMNS + where + ' ORDER BY u.id DESC LIMIT $11 OFFSET $12',
+        USER_COLUMNS + where + ` ORDER BY ${orderBy(s.sort, 'u.id DESC')} LIMIT $11 OFFSET $12`,
         [...params, s.pageSize, (s.page - 1) * s.pageSize],
       )
     ).rows;

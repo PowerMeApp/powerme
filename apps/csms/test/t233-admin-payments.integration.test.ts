@@ -250,11 +250,11 @@ describeDb('T233 màn Giao dịch thanh toán: GET /admin/v1/billing/…', () =>
     expect(ids((await get('/billing/refunds/all?from=2026-11-12')).body, 'refund_id')).toEqual([
       r['R1'],
     ]);
-    for (const qs of ['status=cancelled', 'kind=x', 'q=1', 'from=2026-13-01'])
+    for (const qs of ['status=cancelled', 'kind=x', 'q=', 'from=2026-13-01'])
       expect((await get(`/billing/refunds/all?${qs}`)).status).toBe(400);
     expect((await get('/billing/refunds/all', '')).status).toBe(401);
     expect((await get('/billing/refunds/all', h.staffToken)).status).toBe(403);
-    // Hàng chờ CSKH của Billing Exceptions không đổi: chỉ requested / failed, không phân trang.
+    // Hàng chờ CSKH của Billing Exceptions không đổi: chỉ requested / failed.
     const queue = await get('/billing/refunds?status=requested');
     expect(queue.status).toBe(200);
     expect(ids(queue.body, 'refund_id')).toEqual([r['R1']]);

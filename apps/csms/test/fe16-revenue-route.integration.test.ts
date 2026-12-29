@@ -205,7 +205,8 @@ describeDb('T108a revenue routes (UC-OPS-09, UC-ADM-10; BR-P16, K9)', () => {
     ['from=2026-01-01&to=2027-01-02', 'invalid_period'],
     [`${NOV}&group_by=operator`, 'invalid_input'],
     [`${NOV}&group_by=foo`, 'invalid_input'],
-    [`${NOV}&page=1`, 'invalid_input'],
+    [`${NOV}&page=0`, 'invalid_input'],
+    [`${NOV}&sort=serial_number`, 'invalid_input'],
     [`${NOV}&from=2026-11-02`, 'invalid_input'],
     [`${NOV}&site_id=abc`, 'invalid_input'],
   ])('400 on the operator route for %s', async (query, error) => {

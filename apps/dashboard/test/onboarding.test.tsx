@@ -42,6 +42,7 @@ const registered = (id: string, serial: string) => ({
   serial_number: serial,
   display_code: null,
   model: 'D1-120',
+  model_id: '1',
   firmware_version: null,
   rated_power_kw: 120,
   warranty_until: null,

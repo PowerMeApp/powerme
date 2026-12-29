@@ -75,7 +75,15 @@ export function HomeInsights({ scope }: { scope: RevenueScope }) {
   const p = insightPeriods();
   const byDay = useRevenueQuery({ scope, ...p.query, group_by: 'day' }, POLL);
   const topGroup = scope === 'operator' ? 'site' : 'operator';
-  const top = useRevenueQuery({ scope, ...p.month, group_by: topGroup }, POLL);
+  const top = useRevenueQuery(
+    {
+      scope,
+      ...p.month,
+      group_by: topGroup,
+      view: { page: 1, page_size: 5, sort: 'csms_billed_revenue_vnd', order: 'desc' },
+    },
+    POLL,
+  );
   const faults = useFaultStatsQuery({ scope, ...p.trend }, POLL);
   const days = byDay.data?.group_by === 'day' ? byDay.data : undefined;
   const revenuePage = scope === 'operator' ? '/operator/revenue' : '/admin/revenue';
@@ -322,10 +330,7 @@ function TopRevenue({
   scope: RevenueScope;
   month: Span;
 }) {
-  const rows = [...report.rows]
-    .filter((r) => r.csms_billed_revenue_vnd > 0)
-    .sort((a, b) => b.csms_billed_revenue_vnd - a.csms_billed_revenue_vnd)
-    .slice(0, 5);
+  const rows = report.rows.filter((r) => r.csms_billed_revenue_vnd > 0);
   const what = scope === 'operator' ? 'trạm sạc' : 'đơn vị vận hành';
   return (
     <StatCard
@@ -376,7 +381,7 @@ function FaultTrend({
       label="Sự cố theo ngày"
       icon={<IconAlertTriangle size={18} />}
       wide
-      to={scope === 'operator' ? '/operator/faults' : '/admin/charge-points?view=monitor'}
+      to={scope === 'operator' ? '/operator/faults' : '/admin/faults'}
     >
       <div className="chart-head">
         <ul className="inline-stats" aria-label="Sự cố 30 ngày qua">

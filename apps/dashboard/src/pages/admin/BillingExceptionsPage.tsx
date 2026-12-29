@@ -1,7 +1,7 @@
 /**
  * Screen 32 — Billing Exceptions (FE-09, UC-ADM-08, BR-P13, BR-P44), Admin only, on Khang's #212
  * routes (WF-02 D10): GET /api/admin/v1/billing/exceptions gives four work lists in one snapshot
- * (each ≤ 200 rows, no paging): late payments, e-invoices that need review, top-up exceptions,
+ * (each paged on its own by the CSMS): late payments, e-invoices that need review, top-up exceptions,
  * payment conflicts. One tab each, kept in the URL (`?tab=`), with a count badge.
  * Actions (screen 33 sheets): retry an e-invoice; "Kiểm tra lại" then "Đã xem" on a top-up exception
  * (D10 order); resolve a payment conflict with a note.
@@ -15,9 +15,10 @@
  * (`PendingAdjustments`, paged by the CSMS) with "Duyệt" / "Từ chối".
  */
 import { Anchor, Button, Group, Loader, Table } from '@mantine/core';
-import { Children, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import type {
+  BillingExceptionPages,
   ClosedAccountBalanceItem,
   InvoiceNeedsReviewItem,
   LatePaymentItem,
@@ -27,6 +28,7 @@ import type {
   TopUpExceptionItem,
 } from '@powerme/shared';
 import {
+  BILLING_PAGE_SIZE,
   useBillingExceptionsQuery,
   useCreditAdjustmentsQuery,
   useRecheckTopUpMutation,
@@ -58,7 +60,8 @@ import {
 } from '../../features/credit-adjustments/PendingAdjustments';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { Notice, type Note } from '../../ui/Notice';
-import { Pager, useClientPage } from '../../ui/Pager';
+import { Pager, pageCount } from '../../ui/Pager';
+import { serverPage } from '../../features/payments/format';
 import { PageHeader } from '../../ui/PageHeader';
 import { QueueSwitch } from '../../ui/QueueSwitch';
 import { StatusBadge } from '../../ui/StatusBadge';
@@ -84,20 +87,57 @@ type Sheet =
   | { kind: 'fail-refund'; item: RefundQueueItem }
   | { kind: 'redo-refund'; item: RefundQueueItem };
 
-function Driver({ d }: { d: { full_name: string; phone_number: string | null } }) {
+function Driver({
+  d,
+}: {
+  d: { driver_id: string; full_name: string; phone_number: string | null };
+}) {
   return (
     <>
-      {d.full_name}
+      <Anchor component={Link} to={`/admin/customers/${d.driver_id}`}>
+        {d.full_name}
+      </Anchor>
       {d.phone_number && <div className="muted small">{d.phone_number}</div>}
     </>
   );
 }
 
-/** One list, 20 rows a page (the API returns each list whole). */
-function ListTable({ head, children }: { head: string[]; children: ReactNode }) {
-  const { pageRows, paged, pagerProps } = useClientPage(Children.toArray(children));
+const TopUpLink = ({ id }: { id: string }) => (
+  <Link className="cell-title" to={`/admin/payments/top-ups/${id}`}>
+    #{id}
+  </Link>
+);
+
+interface PageOf {
+  total: number;
+  page: number;
+  onPage: (page: number) => void;
+}
+
+/** One list, BILLING_PAGE_SIZE rows a page, paged by the CSMS. */
+function ListTable({
+  head,
+  children,
+  rows,
+  of,
+}: {
+  head: string[];
+  children: ReactNode;
+  /** Rows on this page. */
+  rows: number;
+  of: PageOf;
+}) {
+  const pager = serverPage({
+    items: Array.from({ length: rows }),
+    total: of.total,
+    page: of.page,
+    page_size: BILLING_PAGE_SIZE,
+  });
   return (
-    <DataTable minWidth={820} footer={paged ? <Pager {...pagerProps} /> : undefined}>
+    <DataTable
+      minWidth={820}
+      footer={pager.pages > 1 ? <Pager {...pager} onPage={of.onPage} /> : undefined}
+    >
       <Table.Thead>
         <Table.Tr>
           {head.map((h) => (
@@ -107,7 +147,7 @@ function ListTable({ head, children }: { head: string[]; children: ReactNode }) 
           ))}
         </Table.Tr>
       </Table.Thead>
-      <Table.Tbody>{pageRows}</Table.Tbody>
+      <Table.Tbody>{children}</Table.Tbody>
     </DataTable>
   );
 }
@@ -115,11 +155,13 @@ function ListTable({ head, children }: { head: string[]; children: ReactNode }) 
 export function BillingExceptionsPage() {
   const [params, setParams] = useSearchParams();
   const tab: Tab = (TABS.find(([id]) => id === params.get('tab'))?.[0] ?? 'late') as Tab;
-  const { data, error, isLoading } = useBillingExceptionsQuery(undefined, {
+  const [pages, setPages] = useState<BillingExceptionPages>({});
+  const [refundPage, setRefundPage] = useState(1);
+  const { data, error, isLoading } = useBillingExceptionsQuery(pages, {
     pollingInterval: 30_000,
     skipPollingIfUnfocused: true,
   });
-  const refunds = useRefundQueueQuery(undefined, {
+  const refunds = useRefundQueueQuery(refundPage, {
     pollingInterval: 30_000,
     skipPollingIfUnfocused: true,
   });
@@ -130,6 +172,20 @@ export function BillingExceptionsPage() {
   const [recheck, r] = useRecheckTopUpMutation();
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [note, setNote] = useState<Note>(null);
+
+  // The last row of the last page was handled: go to the page that is now the last.
+  for (const [, , key] of TABS) {
+    if (!key || !data) continue;
+    const last = pageCount(data[key].total, BILLING_PAGE_SIZE);
+    if ((pages[key] ?? 1) > last) setPages({ ...pages, [key]: last });
+  }
+  const refundPages = pageCount(refunds.data?.total ?? 0, BILLING_PAGE_SIZE);
+  if (refunds.data && refundPage > refundPages) setRefundPage(refundPages);
+  const pageOf = (key: keyof BillingExceptionPages): PageOf => ({
+    total: data?.[key].total ?? 0,
+    page: pages[key] ?? 1,
+    onPage: (n) => setPages({ ...pages, [key]: n }),
+  });
 
   const switchTab = (next: Tab) => {
     setNote(null);
@@ -189,6 +245,11 @@ export function BillingExceptionsPage() {
       ) : tab === 'refunds' ? (
         <RefundTab
           queue={refunds}
+          of={{
+            total: refunds.data?.total ?? 0,
+            page: refundPage,
+            onPage: setRefundPage,
+          }}
           onConfirm={(item) => setSheet({ kind: 'confirm-refund', item })}
           onFail={(item) => setSheet({ kind: 'fail-refund', item })}
           onRedo={(item) => setSheet({ kind: 'redo-refund', item })}
@@ -203,10 +264,12 @@ export function BillingExceptionsPage() {
             Khoản trả sau khi lần nạp đã hết hạn hoặc thất bại: không cộng vào tín dụng sạc, quản
             trị viên tạo yêu cầu hoàn, CSKH hoàn trên cổng VNPay.
           </p>
-          {data.late_payments.items.length === 0 ? (
+          {data.late_payments.total === 0 ? (
             empty
           ) : (
             <ListTable
+              rows={data.late_payments.items.length}
+              of={pageOf('late_payments')}
               key={tab}
               head={['Lần nạp', 'Tài xế', 'Số tiền trả muộn', 'Mã giao dịch', 'Lúc trả', 'Xử lý']}
             >
@@ -217,7 +280,7 @@ export function BillingExceptionsPage() {
                   aria-label={`Trả muộn lần nạp #${l.top_up_id}`}
                 >
                   <Table.Td>
-                    <span className="cell-title">#{l.top_up_id}</span>
+                    <TopUpLink id={l.top_up_id} />
                     <div className="muted small">{l.gateway_reference}</div>
                   </Table.Td>
                   <Table.Td>
@@ -242,10 +305,12 @@ export function BillingExceptionsPage() {
           )}
         </>
       ) : tab === 'invoices' ? (
-        data.invoices_needs_review.items.length === 0 ? (
+        data.invoices_needs_review.total === 0 ? (
           empty
         ) : (
           <ListTable
+            rows={data.invoices_needs_review.items.length}
+            of={pageOf('invoices_needs_review')}
             key={tab}
             head={['Lần nạp', 'Tài xế', 'Số tiền', 'Lỗi nhà cung cấp', 'Số lần', 'Xử lý']}
           >
@@ -255,7 +320,9 @@ export function BillingExceptionsPage() {
                 key={i.e_invoice_id}
                 aria-label={`Hoá đơn lần nạp #${i.top_up_id}`}
               >
-                <Table.Td className="cell-title">#{i.top_up_id}</Table.Td>
+                <Table.Td>
+                  <TopUpLink id={i.top_up_id} />
+                </Table.Td>
                 <Table.Td>
                   <Driver d={i.driver} />
                 </Table.Td>
@@ -280,10 +347,15 @@ export function BillingExceptionsPage() {
           </ListTable>
         )
       ) : tab === 'exceptions' ? (
-        data.top_up_exceptions.items.length === 0 ? (
+        data.top_up_exceptions.total === 0 ? (
           empty
         ) : (
-          <ListTable key={tab} head={['Lần nạp', 'Tài xế', 'Ngoại lệ', 'Số tiền', 'Xử lý']}>
+          <ListTable
+            rows={data.top_up_exceptions.items.length}
+            of={pageOf('top_up_exceptions')}
+            key={tab}
+            head={['Lần nạp', 'Tài xế', 'Ngoại lệ', 'Số tiền', 'Xử lý']}
+          >
             {data.top_up_exceptions.items.map((x) => (
               <Table.Tr
                 data-tone="major"
@@ -291,7 +363,7 @@ export function BillingExceptionsPage() {
                 aria-label={`Ngoại lệ lần nạp #${x.top_up_id}`}
               >
                 <Table.Td>
-                  <span className="cell-title">#{x.top_up_id}</span>
+                  <TopUpLink id={x.top_up_id} />
                   <div className="muted small">{x.gateway_reference}</div>
                 </Table.Td>
                 <Table.Td>
@@ -330,10 +402,12 @@ export function BillingExceptionsPage() {
             Tài khoản Admin đã đóng khi ví còn số dư. CSKH xử lý số dư ngoài hệ thống rồi bấm
             &quot;Đã xử lý&quot;.
           </p>
-          {data.closed_account_balances.items.length === 0 ? (
+          {data.closed_account_balances.total === 0 ? (
             empty
           ) : (
             <ListTable
+              rows={data.closed_account_balances.items.length}
+              of={pageOf('closed_account_balances')}
               key={tab}
               head={['Khách hàng', 'Số dư lúc đóng', 'Người đóng', 'Thời điểm', 'Xử lý']}
             >
@@ -372,10 +446,15 @@ export function BillingExceptionsPage() {
             </ListTable>
           )}
         </>
-      ) : data.payment_conflicts.items.length === 0 ? (
+      ) : data.payment_conflicts.total === 0 ? (
         empty
       ) : (
-        <ListTable key={tab} head={['Lần nạp', 'Tài xế', 'Số tiền', 'Lý do', 'Lúc trả', 'Xử lý']}>
+        <ListTable
+          rows={data.payment_conflicts.items.length}
+          of={pageOf('payment_conflicts')}
+          key={tab}
+          head={['Lần nạp', 'Tài xế', 'Số tiền', 'Lý do', 'Lúc trả', 'Xử lý']}
+        >
           {data.payment_conflicts.items.map((c) => (
             <Table.Tr
               data-tone="critical"
@@ -383,7 +462,7 @@ export function BillingExceptionsPage() {
               aria-label={`Trả mâu thuẫn lần nạp #${c.top_up_id}`}
             >
               <Table.Td>
-                <span className="cell-title">#{c.top_up_id}</span>
+                <TopUpLink id={c.top_up_id} />
                 <div className="muted small">{c.gateway_transaction_no}</div>
               </Table.Td>
               <Table.Td>
@@ -444,11 +523,13 @@ export function BillingExceptionsPage() {
 /** Customer-service work list (BR-P51): requested and failed refunds, oldest first. */
 function RefundTab({
   queue: { data, error, isLoading },
+  of,
   onConfirm,
   onFail,
   onRedo,
 }: {
   queue: { data?: RefundQueue | undefined; error?: unknown; isLoading: boolean };
+  of: PageOf;
   onConfirm: (item: RefundQueueItem) => void;
   onFail: (item: RefundQueueItem) => void;
   onRedo: (item: RefundQueueItem) => void;
@@ -456,7 +537,7 @@ function RefundTab({
   if (isLoading) return <Loader size="sm" aria-label="Đang tải…" />;
   if (error && !data) return <Notice tone="error">{billingError(error)}</Notice>;
   if (!data) return null;
-  const blocking = data.items.filter((f) => f.blocks_account_closure).length;
+  const blocking = data.blocking_total;
   return (
     <>
       <p className="muted small">
@@ -469,10 +550,12 @@ function RefundTab({
           khoản&quot;). Xử lý xong thì tài xế mới đóng được.
         </Notice>
       )}
-      {data.items.length === 0 ? (
+      {data.total === 0 ? (
         <EmptyState>Không có yêu cầu hoàn nào đang chờ.</EmptyState>
       ) : (
         <ListTable
+          rows={data.items.length}
+          of={of}
           head={[
             'Ngày tạo',
             'Tài xế',
@@ -494,7 +577,7 @@ function RefundTab({
                 <Driver d={f.driver} />
               </Table.Td>
               <Table.Td>
-                <span className="cell-title">#{f.top_up_id}</span>
+                <TopUpLink id={f.top_up_id} />
                 <div className="muted small">{f.gateway_reference}</div>
                 {f.gateway_transaction_no && (
                   <div className="muted small">GD {f.gateway_transaction_no}</div>

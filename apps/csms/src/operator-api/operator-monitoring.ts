@@ -1,3 +1,4 @@
+import { takeSort } from './list-sort.js';
 import { operatorMetrics } from './operator-metrics.js';
 import { rfidProtectionOverview } from './rfid-protection-overview.js';
 /**
@@ -59,6 +60,8 @@ const MAX_QUERY = 100;
 export type MonitoringRoute =
   | {
       kind: 'charge-points';
+      /** ORDER BY đã kiểm (list-sort.ts); null = trụ cần chú ý trước. */
+      sort: string | null;
       siteId: string | null;
       lifecycle: Lifecycle | null;
       online: boolean | null;
@@ -100,10 +103,19 @@ export function matchMonitoringRoute(rest: string, query: URLSearchParams): Moni
  * The list filters of screen 18; with `admin` (FE-18, screen 31) also `operator_id`. Unknown or
  * repeated keys → 400.
  */
+const CHARGE_POINT_SORT = {
+  serial_number: 'f.serial_number',
+  display_code: 'f.display_code',
+  site_name: 'f.site_name',
+  lifecycle: 'f.lifecycle',
+  last_message_at: 'f.last_message_at',
+};
+
 export function parseChargePointList(
-  query: URLSearchParams,
+  search: URLSearchParams,
   admin: boolean,
 ): Extract<MonitoringRoute, { kind: 'charge-points' }> {
+  const { rest: query, sort } = takeSort(search, CHARGE_POINT_SORT);
   const keys = [...query.keys()];
   const allowed = [
     'site_id',
@@ -144,6 +156,7 @@ export function parseChargePointList(
     siteQ: siteQ ? searchText(siteQ) : null,
     page,
     pageSize,
+    sort,
     ...(admin ? { operatorId } : {}),
   };
 }
@@ -152,7 +165,7 @@ export function parseChargePointList(
  * Same normalisation as the SQL function `powerme_search_text` (migration 0006, used by the
  * driver's station search): NFD, drop combining marks, đ → d, lower case.
  */
-function searchText(text: string): string {
+export function searchText(text: string): string {
   return text
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -240,6 +253,7 @@ const DETAIL_PAGE = {
   siteQ: null,
   page: 1,
   pageSize: 1,
+  sort: null,
 } as const;
 
 /** Screen 20 (FE-05): one charge point of the Operator, its open faults and latest commands. */
@@ -339,6 +353,7 @@ export async function chargePoints(
   ];
   const { rows } = await db.$client.query<{
     total: number;
+    online: number;
     id: string;
     serial_number: string;
     display_code: string | null;
@@ -371,7 +386,8 @@ export async function chargePoints(
     oa_fallback: string | null;
   }>(
     `${FILTERED_CTE}
-     SELECT count(*) OVER()::int AS total,f.id::text,f.serial_number,f.display_code,f.model,
+     SELECT count(*) OVER()::int AS total,
+       count(*) FILTER (WHERE NOT f.offline) OVER()::int AS online,f.id::text,f.serial_number,f.display_code,f.model,
        f.lifecycle,f.is_online,f.last_message_at,f.site_id::text,f.site_code,f.site_name,
        f.operator_id::text,f.operator_name,
        coalesce((SELECT jsonb_agg(fe.error_code) FROM fault_events fe
@@ -402,24 +418,25 @@ export async function chargePoints(
      LEFT JOIN LATERAL (SELECT * FROM charge_point_offline_auth_checks k
        WHERE k.charge_point_id=f.id ORDER BY k.id DESC LIMIT 1) oa ON true
      -- Trụ có sự cố lên đầu: sự cố đang mở, rồi súng Faulted, rồi mất kết nối; sau đó theo trạm, seri.
-     ORDER BY EXISTS(SELECT 1 FROM fault_events fe
+     ORDER BY ${route.sort ? route.sort + ',' : ''}EXISTS(SELECT 1 FROM fault_events fe
          WHERE fe.charge_point_id=f.id AND fe.status<>'resolved') DESC,
        EXISTS(SELECT 1 FROM connectors c WHERE c.charge_point_id=f.id AND c.status='Faulted') DESC,
-       f.offline DESC,f.site_code,f.serial_number
+       f.offline DESC,f.site_code,f.serial_number,f.id
      LIMIT $10 OFFSET $11`,
     [...filters, staleAfterMs, route.pageSize, (route.page - 1) * route.pageSize],
   );
   // A page past the end has no rows to carry count(*) OVER(), so count separately only then.
-  const total =
-    rows[0]?.total ??
+  const { total, online } =
+    rows[0] ??
     (route.page > 1
       ? (
-          await db.$client.query<{ n: number }>(
-            `${FILTERED_CTE} SELECT count(*)::int AS n FROM filtered`,
+          await db.$client.query<{ total: number; online: number }>(
+            `${FILTERED_CTE} SELECT count(*)::int AS total,
+               count(*) FILTER (WHERE NOT offline)::int AS online FROM filtered`,
             filters,
           )
-        ).rows[0]!.n
-      : 0);
+        ).rows[0]!
+      : { total: 0, online: 0 });
   return {
     items: rows.map((r) => ({
       id: r.id,
@@ -481,6 +498,8 @@ export async function chargePoints(
       },
     })),
     total,
+    /** Số trụ đang kết nối trong mọi dòng khớp bộ lọc, không chỉ trang này. */
+    online,
     page: route.page,
     page_size: route.pageSize,
   };

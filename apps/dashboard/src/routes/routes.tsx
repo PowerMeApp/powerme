@@ -9,6 +9,9 @@ import { Navigate, useLocation, type RouteObject } from 'react-router';
 import { homePath } from '../core/auth/authSlice';
 import { useAppSelector } from '../core/store/store';
 import { AppShell } from '../layouts/AppShell';
+import { ChargePointModelPage } from '../pages/admin/ChargePointModelPage';
+import { RfidCardPage } from '../pages/admin/RfidCardPage';
+import { AdminFaultsPage } from '../pages/admin/AdminFaultsPage';
 import { AdminHomePage } from '../pages/admin/AdminHomePage';
 import { AdminPriceSimulatorPage } from '../pages/admin/AdminPriceSimulatorPage';
 import { AdminRevenuePage } from '../pages/admin/AdminRevenuePage';
@@ -124,15 +127,18 @@ export const routes: RouteObject[] = [
       { path: 'charge-points', element: <AdminChargePointsPage /> }, // 29 + 31 (tabs)
       // T226: the charge point page in Admin mode (any site).
       { path: 'charge-points/:id', element: <ChargePointDetailPage scope="admin" /> },
+      { path: 'faults', element: <AdminFaultsPage /> }, // sự cố toàn hệ thống, chỉ đọc
       { path: 'faults/:id', element: <FaultDetailPage scope="admin" /> }, // chi tiết sự cố, chỉ đọc
       { path: 'sites', element: <AdminSitesPage /> }, // QA-25 Trạm sạc (nhóm "Trạm & trụ")
       { path: 'sites/new', element: <AdminSiteCreatePage /> }, // Tạo trạm, trang riêng
       { path: 'sites/:id', element: <AdminSitePage /> }, // T173 trang một trạm
       { path: 'charge-point-models', element: <ChargePointModelsPage /> }, // T173 Model trụ
+      { path: 'charge-point-models/:id', element: <ChargePointModelPage /> },
       { path: 'sessions', element: <AdminSessionsPage /> }, // T151 → T223 Phiên sạc
       { path: 'sessions/:id', element: <SessionDetailPage scope="admin" /> }, // T223, sửa số tiền phiên
       { path: 'price-simulator', element: <AdminPriceSimulatorPage /> }, // T234 Giả lập giá
       { path: 'rfid-cards', element: <RfidCardsPage /> }, // 30
+      { path: 'rfid-cards/:id', element: <RfidCardPage /> },
       { path: 'vehicle-models/:id', element: <VehicleModelDetailPage /> },
       { path: 'vehicle-models', element: <VehicleModelsPage /> }, // QA-24
       { path: 'network', element: <Navigate to="/admin/charge-points?view=monitor" replace /> }, // 31 → tab of Trụ sạc

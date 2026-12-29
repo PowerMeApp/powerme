@@ -17,12 +17,11 @@ import {
   useOperatorMeQuery,
   useOperatorSitesQuery,
 } from '../../core/api/api';
+import { usePage } from '../../features/payments/PaymentTabs';
 import { StationView } from '../../features/sites/StationView';
 import { Notice } from '../../ui/Notice';
 import { LIST_POLL_MS } from './ChargePointListPage';
 
-/** Contract maximum page size: a station has far fewer charge points. */
-const STATION_PAGE_SIZE = 100;
 const CRUMBS = [{ label: 'Trạm & trụ' }];
 
 export function AssignedStationRedirect() {
@@ -36,8 +35,9 @@ export function StationPage() {
   const { id = '' } = useParams();
   const { data: me } = useOperatorMeQuery();
   const ownSite = me?.site_id === id;
+  const [page, setPage] = usePage({ id });
   const { data, error, isLoading } = useOperatorChargePointsQuery(
-    { page: 1, siteId: id, pageSize: STATION_PAGE_SIZE },
+    { page, siteId: id },
     { skip: !ownSite, pollingInterval: LIST_POLL_MS, skipPollingIfUnfocused: true },
   );
   // T173: the station comes from the Operator's station list, so one without charge points opens too.
@@ -65,7 +65,8 @@ export function StationPage() {
       scope="operator"
       siteId={id}
       site={site}
-      chargePoints={data?.items ?? []}
+      chargePoints={data}
+      onPage={setPage}
       crumbs={CRUMBS}
       chargePointHref={(cpId) => `/operator/charge-points/${cpId}`}
       pricingHref="/operator/pricing"
