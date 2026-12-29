@@ -1,4 +1,5 @@
 import { ChargeRecoveryService } from './charge-recovery.service.js';
+import type { IdleFeeService } from './idle-fee.service.js';
 import type { ChargeSettlementService } from './charge-settlement.service.js';
 import type { DriverChargingService } from './driver-charging.service.js';
 import type { SessionTimersService } from './session-timers.service.js';
@@ -20,6 +21,7 @@ it('reservation recovery is wired on bootstrap, survives a failed sweep, and sto
     settlement as unknown as ChargeSettlementService,
     driver as unknown as DriverChargingService,
     timers as unknown as SessionTimersService,
+    { sweep: jest.fn() } as unknown as IdleFeeService,
   );
   const interval = jest.spyOn(global, 'setInterval');
   const clear = jest.spyOn(global, 'clearInterval');

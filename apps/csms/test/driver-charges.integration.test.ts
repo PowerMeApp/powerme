@@ -27,6 +27,7 @@ import { OcppServer } from '../src/ocpp-gateway/ocpp-server.js';
 import { OfflineGraceService } from '../src/ocpp-gateway/offline-grace.service.js';
 import { ReconciliationService } from '../src/reconciliation/reconciliation.service.js';
 import { ReplayDetector } from '../src/reconciliation/replay-detector.js';
+import { IdleFeeService } from '../src/sessions/idle-fee.service.js';
 import { ChargeRecoveryService } from '../src/sessions/charge-recovery.service.js';
 import { SessionTimersService } from '../src/sessions/session-timers.service.js';
 import { ChargeSettlementService } from '../src/sessions/charge-settlement.service.js';
@@ -1181,6 +1182,7 @@ describeDb('BE-22 driver charges and credit over HTTP, real OCPP and dedicated P
       settlement,
       restarted,
       new SessionTimersService(db, config, restarted, new ReconciliationService(db, config)),
+      new IdleFeeService(db, new CreditLedgerService(db)),
     );
     meterStop = 1200;
     const before = stopCount;
