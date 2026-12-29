@@ -2,8 +2,8 @@
  * Home page statistics (screens 17 / 27) — pure helpers, no React. Days are Vietnam days
  * (Asia/Ho_Chi_Minh), as in the revenue report (revenueModel.ts) and the fault stats route.
  */
-import type { FaultSeverityCounts, FaultStats, RevenueBucket, RevenueRow } from '@powerme/shared';
-import { EMPTY_BUCKET, vnDay } from '../revenue/revenueModel';
+import type { FaultSeverityCounts, FaultStats, RevenueBucket } from '@powerme/shared';
+import { vnDay } from '../revenue/revenueModel';
 
 const DAY_MS = 86_400_000;
 const dayMs = (day: string) => Date.parse(`${day}T00:00:00Z`);
@@ -26,57 +26,22 @@ export interface Span {
 export const TREND_DAYS = 30;
 
 /**
- * The periods of the home page, from today in Vietnam:
- *   today / yesterday, last 7 days / the 7 before, this month so far / the same days of last month,
- *   last month (whole), the last 30 days (charts), and `query`: one span covering them all.
+ * Periods the browser still asks for, from today in Vietnam: this month so far (top 5) and the
+ * last 30 days (fault charts). The revenue cards and trends come from the server's home summary.
  */
 export function insightPeriods(now = Date.now()) {
   const today = vnDay(now);
-  const thisMonth = monthStart(today);
-  const lastMonthEnd = addDays(thisMonth, -1);
-  const lastMonthStart = monthStart(lastMonthEnd);
-  // Same days of last month: 1st → today's day number, cut at the end of last month.
-  const sameDay = Math.min(Number(today.slice(8)), Number(lastMonthEnd.slice(8)));
-  const trend: Span = { from: addDays(today, -(TREND_DAYS - 1)), to: today };
   return {
-    today: { from: today, to: today },
-    yesterday: { from: addDays(today, -1), to: addDays(today, -1) },
-    week: { from: addDays(today, -6), to: today },
-    prevWeek: { from: addDays(today, -13), to: addDays(today, -7) },
-    month: { from: thisMonth, to: today },
-    monthBefore: {
-      from: lastMonthStart,
-      to: `${lastMonthStart.slice(0, 8)}${String(sameDay).padStart(2, '0')}`,
-    },
-    lastMonth: { from: lastMonthStart, to: lastMonthEnd },
-    trend,
-    /** Revenue by day for all of the above in one request (at most 62 days). */
-    query: { from: lastMonthStart < trend.from ? lastMonthStart : trend.from, to: today },
+    month: { from: monthStart(today), to: today },
+    trend: { from: addDays(today, -(TREND_DAYS - 1)), to: today } as Span,
   };
 }
 
-/** Sum of the day rows whose day is in `span` (rows without a day are ignored). */
-export function sumRange(rows: readonly RevenueRow[], span: Span): RevenueBucket {
-  const sum = { ...EMPTY_BUCKET };
-  for (const r of rows) {
-    if (!r.day || r.day < span.from || r.day > span.to) continue;
-    sum.csms_billed_session_count += r.csms_billed_session_count;
-    sum.csms_billed_energy_wh += r.csms_billed_energy_wh;
-    sum.csms_billed_revenue_vnd += r.csms_billed_revenue_vnd;
-    sum.unattributed_session_count += r.unattributed_session_count;
-    sum.unattributed_energy_wh += r.unattributed_energy_wh;
-  }
-  return sum;
-}
-
-/** Change from `prev` to `cur` in percent, rounded; null when there is nothing to compare with. */
-export function deltaPct(cur: number, prev: number): number | null {
-  if (prev === 0) return null;
-  return Math.round(((cur - prev) / prev) * 100);
-}
+/** A day of revenue: a report row by day, or a day of the home summary. */
+export type DayBucket = { day: string | null } & RevenueBucket;
 
 /** One point per day of `span` (01/11 labels), from day rows; days without sessions are 0. */
-export function revenueSeries(rows: readonly RevenueRow[], span: Span) {
+export function revenueSeries(rows: readonly DayBucket[], span: Span) {
   const byDay = new Map(rows.filter((r) => r.day).map((r) => [r.day!, r]));
   return eachDay(span).map((day) => {
     const r = byDay.get(day);
