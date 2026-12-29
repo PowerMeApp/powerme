@@ -456,7 +456,7 @@ Công suất, loại súng và số súng **khoá theo model**, không có trư�
 | `POST /operator/v1/sessions/{id}/recover-stop` | operator_staff | BR-P01, T72, BE-17 | **service** `recoverStop` · Trí | 202 |
 | `POST /operator/v1/sessions/{id}/tariff-boundary` | operator_staff | BR-P02, BR-P45, T72 | **service** `recordTariffBoundary` · Trí | 204 |
 
-### 3.6 Biểu giá và khuyến mãi (8)
+### 3.6 Biểu giá và khuyến mãi (8, T257: + 6 route giá nháp)
 
 **T209 (02/12, OpenAPI 0.15.0):** Operator chỉ **xem** giá (`GET`); PUT / POST / PATCH trên đường dẫn
 operator → **403 `forbidden`**. Admin ghi giá của từng đơn vị dưới `/admin/v1/operators/{operatorId}/…`
@@ -479,6 +479,12 @@ gọi); đơn vị không có → 404 `operator_not_found`. Cách tính giá kh�
 | `GET …/tariff-plans/current?site_id=` | operator_staff / admin | UC-OPS-06, QA-29 | **implemented** T210c · Nghĩa | giá đang áp dụng của trạm và biểu giá chung (`source` `site`\|`operator`, như `tariffScope`) |
 | `POST …/tariff-plans/use-default` | operator_staff / admin | UC-OPS-06, QA-29 | **implemented** T210c · Nghĩa | `{site_id?, effective_from ≥ ngày mai}`: giá riêng bắt đầu đúng ngày đó bị thay, giá riêng đang mở kết thúc ngày trước, giá riêng sau đó giữ nguyên; trạm dùng giá chung; không có giá chung ngày đó → 409 `no_default_tariff` |
 | `GET …/tariff-plans/{pid}` | operator_staff / admin | UC-OPS-06, BR-P02 | **implemented** T210c · Nghĩa | chi tiết: khung giờ, ngày bắt đầu / kết thúc, trạng thái, người tạo, `replaced_at` / `replaced_by`. Không có sửa, xoá hay áp dụng lại: biểu giá chỉ được tạo mới |
+| `POST /admin/v1/tariff-versions` | admin | FR-24, BR-P69 | **implemented** T257 · Khang · `admin-tariff-versions.ts` | `{operator_id, site_id?, effective_from, periods}` → 201 nháp; không có dòng `tariff_periods` nên không ảnh hưởng tính tiền; ngày dự kiến được phép đã qua; giá ≤ 100 000 đ/kWh; đơn vị / trạm không có → 404 |
+| `GET /admin/v1/tariff-versions` | admin | FR-24 | **implemented** T257 · Khang | chỉ nháp, mới sửa trước; `operator_id`, `site_id`, `page`/`page_size` tùy chọn |
+| `GET /admin/v1/tariff-versions/{id}` | admin | FR-24, BR-P65 | **implemented** T257 · Khang | phiên bản ở mọi trạng thái; `version_no: null` khi còn nháp |
+| `PUT /admin/v1/tariff-versions/{id}` | admin | FR-24, BR-P65 | **implemented** T257 · Khang | `{effective_from, periods}` (thay cả hai); không còn là nháp → 409 `tariff_version_immutable` (trước khi kiểm body) |
+| `DELETE /admin/v1/tariff-versions/{id}` | admin | FR-24, BR-P65 | **implemented** T257 · Khang | 204; không còn là nháp → 409 `tariff_version_immutable` |
+| `POST /admin/v1/tariff-versions/{id}/publish` | admin | FR-24, BR-P65, BR-P69 | **implemented** T257 · Khang | `{}` hoặc `{effective_from}` → 200 `TariffPlanDetail`; cùng quy tắc với `POST …/tariff-plans` (xem mục T257-C cuối file) |
 
 GET `/operator/v1/tariffs` và cả hai route tariffs của Admin nhận `site_id` tùy chọn; PUT của Operator bắt buộc `site_id` bằng trạm của tài khoản (T209). Trạm khác (khác đơn vị, hoặc với Operator là trạm khác trạm mình) trả 404. Giá riêng chỉ bắt đầu từ ngày mai (giờ Việt Nam). Khi chọn trạm, `source` cho biết giá đang dùng là giá của trạm hay giá chung.
 
@@ -1155,6 +1161,10 @@ cho `…/users/{id}/credit-transactions` và `…/billing/ledger` (không thêm 
 28/12 (T257, OpenAPI 0.42.0): thêm 2 route Admin đã chạy (mục T257-B cuối file):
 `POST …/pricing-lab/simulations`, `GET …/competitor-prices`. Bảng dưới chỉ cộng nhóm T257.
 
+28/12 (T257-C, OpenAPI 0.47.0): thêm 6 route Admin đã chạy cho giá nháp (§3.6, mục T257-C cuối file):
+`GET/POST …/tariff-versions`, `GET/PUT/DELETE …/tariff-versions/{id}`, `POST …/tariff-versions/{id}/publish`.
+Bảng dưới cộng 6 route vào nhóm "Biểu giá & khuyến mãi".
+
 **86 endpoint** (bản 02/12 trước QA-29: 85; trước T209: 83; bản 01/12 trước T189: 81; bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
 công khai — hai route công khai duy nhất), 41 dưới `/api/operator/v1`, 40 dưới `/api/admin/v1`. So
 với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
@@ -1166,7 +1176,7 @@ với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 | Giám sát & lệnh | 7 | 3 | 2 | 0 | 0 | 2 |
 | Sự cố | 7 | 3 | 4 | 0 | 0 | 0 |
 | Phiên, đối soát, T72 | 15 | 0 | 3 | 9 | 2 | 1 |
-| Biểu giá & khuyến mãi | 19 | 19 | 0 | 0 | 0 | 0 |
+| Biểu giá & khuyến mãi | 25 | 25 | 0 | 0 | 0 | 0 |
 | Doanh thu & giao dịch | 6 | 6 | 0 | 0 | 0 | 0 |
 | Tài khoản & role | 8 | 0 | 0 | 0 | 0 | 8 |
 | Thẻ RFID | 3 | 3 | 0 | 0 | 0 | 0 |
@@ -1176,7 +1186,7 @@ với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 | Điều chỉnh credit & giao dịch thanh toán (T233) | 8 | 8 | 0 | 0 | 0 | 0 |
 | Xem đầy đủ PII tài xế (T236) | 2 | 2 | 0 | 0 | 0 | 0 |
 | Pricing Lab (T257) | 2 | 2 | 0 | 0 | 0 | 0 |
-| **Cộng** | **110** | **70** | **14** | **9** | **2** | **15** |
+| **Cộng** | **116** | **76** | **14** | **9** | **2** | **15** |
 
 ## 4. Doanh thu theo BR-P46
 
@@ -1612,6 +1622,7 @@ sửa test.
 | 106 | `GET /api/admin/v1/competitor-prices` | 401 | 403 | 403 | ✓ | implemented (T257, 0.42.0) |
 | 107 | `GET /api/operator/v1/home-summary` | 401 | 403 | ✓ | 403 | implemented (0.47.0) |
 | 108 | `GET /api/admin/v1/home-summary` | 401 | 403 | 403 | ✓ | implemented (0.47.0) |
+| 109–114 | `GET/POST /api/admin/v1/tariff-versions`, `GET/PUT/DELETE …/{id}`, `POST …/{id}/publish` | 401 | 403 | 403 | ✓ | implemented (T257, 0.47.0) |
 
 T209 (BR-P58): ✓ ở cột `operator_staff` nghĩa là tài khoản **đã được giao trạm**; tài khoản chưa giao
 trạm nhận 403 `site_not_assigned` ở mọi dòng `operator_staff` trừ `/me`. Test NFR-05 vì vậy giao cho
@@ -2120,6 +2131,43 @@ giá vốn điện, lãi gộp, lãi gộp / kWh, giá bình quân / kWh), `diff
   `by_band` vẫn đủ khung của nháp, `by_site` rỗng.
 - `skipped.by_reason` (`missing_timeline`, `segments_inconsistent`, `not_priceable`): phiên không dựng
   lại được, **không** nằm trong các khối trên. `notes` là các giả định, hiển thị nguyên văn.
+
+## T257-C — giá nháp, công bố thành phiên bản (API 0.47.0)
+
+[ADR-0029](../adr/0029-bang-gia-co-phien-ban-va-phi-chiem-cho.md) mục "Giá nháp". Không có migration:
+nháp là dòng `tariff_versions` có `status = 'draft'` và **không có dòng `tariff_periods` nào**. Mọi chỗ
+tính tiền và hiện giá (quyết toán, giữ tiền, giá tài xế thấy, phiên bản lưu vào phiên, `/tariffs`,
+`/tariff-plans`) chỉ đọc `tariff_periods` hoặc đã lọc bỏ nháp, nên nháp không ảnh hưởng gì (BR-P69).
+Chỉ Admin; Operator gọi bất kỳ route nào → 403, không đổi gì.
+
+- **Công bố** (`POST /admin/v1/tariff-versions/{id}/publish`) đi cùng đường với
+  `POST …/tariff-plans`, trong một transaction: giá chung sớm nhất từ hôm nay, giá trạm sớm nhất từ
+  ngày mai (400 `effective_from_in_past`, nháp vẫn là nháp — gửi `effective_from` mới để công bố ngày
+  khác); phí chiếm chỗ chép từ phiên bản đang áp cho phạm vi đó **lúc công bố**, không phải lúc lưu
+  nháp; bản cùng phạm vi cùng ngày bị thay (`retired`; đã có phiên dùng → 409 `schedule_in_use`, không
+  dòng giá nào bị ghi hay xoá); bản đang mở kết thúc ngày trước; bản sắp áp khác ngày được giữ.
+- **Số phiên bản:** nháp trả `version_no: null`. Công bố cấp số dương kế tiếp của phạm vi, nên số đã
+  công bố luôn liền nhau, theo **thứ tự công bố** (không phải thứ tự tạo nháp). Xoá nháp hay tạo giá
+  trực tiếp lúc đang có nháp không làm nhảy số. Trong DB nháp giữ số âm tạm (−1, −2…) cho khỏi trùng
+  ràng buộc `UNIQUE (operator_id, site_id, version_no)`; số này không ra API.
+- **Bất biến:** `PUT`, `DELETE`, `publish` trên bản `published` hoặc `retired` → 409
+  `tariff_version_immutable`, bất kể body (body phải là JSON object; không phải → 400, thiếu
+  Content-Type → 415, như mọi route).
+- **Đồng thời:** mọi route ghi khoá đơn vị trước rồi mới khoá nháp, như tạo giá trực tiếp. Hai lần
+  công bố cùng lúc → một 200, một 409; công bố và sửa cùng lúc → công bố đúng một trong hai bản trọn
+  vẹn (hoặc PUT nhận 409).
+
+**Cho người làm màn hình (phần D):**
+
+1. Tạo nháp (`POST /tariff-versions`) → sửa (`PUT`) bao nhiêu lần cũng được.
+2. Mô phỏng bằng Pricing Lab (#443) với đúng khung giá của nháp.
+3. Công bố (`POST /tariff-versions/{id}/publish`) → dẫn sang lịch sử giá bằng
+   `GET /admin/v1/operators/{operator_id}/tariff-plans/{id}` (cùng `id`).
+
+Công bố lấy **nội dung nháp đang lưu trong DB**, không phải nội dung đang hiện trên màn. Người dùng
+sửa giá sau lần mô phỏng cuối thì màn hình phải `PUT` rồi mô phỏng lại trước khi cho bấm công bố.
+Request công bố luôn gửi body JSON, tối thiểu `{}`. Sau 409 `tariff_version_immutable` thì tải lại
+nháp: có người đã công bố hoặc nháp không còn.
 
 ## Sắp xếp, phân trang, bộ lọc và trang chi tiết (API 0.46.0)
 

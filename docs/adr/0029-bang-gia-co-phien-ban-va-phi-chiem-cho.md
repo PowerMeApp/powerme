@@ -46,6 +46,24 @@ cứng: tiền của mọi phiên hiện có và phiên mới theo giá hiện c
 8. Biểu phí chiếm chỗ do Admin đặt. Operator đọc được giá của trạm mình và giá chung; gửi `idle_fee`
    lên → 403.
 
+### Giá nháp (T257 phần C, 28/12/2026)
+
+9. **Nháp lưu ở cùng bảng `tariff_versions`** (`status = 'draft'`) và **không có dòng
+   `tariff_periods`**: mọi chỗ tính tiền và hiện giá chỉ đọc `tariff_periods` hoặc đã lọc nháp, nên nháp
+   không ảnh hưởng tính tiền (BR-P69). Chỉ Admin tạo, sửa, xoá, công bố. Không cần migration: 0056 đã
+   có `status`, `published_at`, `published_by` và trigger `tariff_version_immutable` (trigger cho sửa
+   khi còn nháp).
+10. **Số phiên bản cấp lúc công bố.** `version_no` là NOT NULL và UNIQUE theo phạm vi, nên nháp giữ
+    một số âm tạm (−1, −2…, dưới khoá `operators FOR UPDATE`); API trả `null`. Mọi chỗ cấp số công bố
+    (`createSchedule`, `adoptIn`, khối adopt của `demo/seed.sql`) chỉ tính số dương:
+    `max(version_no) FILTER (WHERE version_no > 0) + 1`. Số đã công bố vì vậy liền nhau theo thứ tự
+    công bố; xoá nháp hay tạo giá trực tiếp lúc có nháp không làm nhảy số. `COMMENT ON COLUMN
+    version_no` trong DB chưa nhắc số âm (sửa cần migration); comment ở schema Drizzle đã ghi.
+11. **Công bố đi cùng đường với tạo giá trực tiếp**: `placeVersion` (`tariff-plans.ts`) làm từ kiểm
+    ngày tới ghi `tariff_periods`; tạo trực tiếp thì `INSERT` dòng mới, công bố thì `UPDATE` nháp đã
+    khoá. Thứ tự khoá ở mọi route ghi: `operators` rồi dòng nháp, nên không deadlock với tạo trực
+    tiếp. **Phí chiếm chỗ chép lúc công bố** từ phiên bản đang áp cho phạm vi, không lưu trong nháp.
+
 ## Hệ quả
 
 **Được:**
@@ -60,7 +78,7 @@ cứng: tiền của mọi phiên hiện có và phiên mới theo giá hiện c
 
 - Truy vấn chọn giá thêm một điều kiện theo thứ; số truy vấn con giữ nguyên (một, tìm giá riêng của
   trạm còn hiệu lực).
-- Bản sắp áp không sửa được, phải tạo phiên bản mới (nháp/công bố là T257).
+- Bản sắp áp không sửa được, phải tạo phiên bản mới (nháp rồi công bố: T257 phần C, mục 9–11).
 - Sau deploy có migration 0056, `deploy.sh` không tự lùi ảnh; muốn lùi phải khôi phục DB từ bản sao
   lưu.
 

@@ -4112,6 +4112,202 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
   # ============================================================================================
+  # T257 phần C — giá nháp của Admin, công bố thành phiên bản (0.47.0)
+  # ============================================================================================
+  /admin/v1/tariff-versions:
+    get:
+      tags: [tariffs]
+      operationId: adminListTariffDrafts
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-tariff-versions.ts (T257)'
+      x-owner: Khang (T257)
+      x-refs: [FR-24, BR-P69]
+      summary: Danh sách giá nháp (mới sửa trước)
+      description: |
+        Chỉ bản nháp (`status: draft`), sắp theo `updated_at` giảm dần. Lịch sử bản đã công bố vẫn ở
+        `GET /admin/v1/operators/{operatorId}/tariff-plans`. Mọi tham số tùy chọn; không có
+        `operator_id` = nháp của mọi đơn vị.
+      parameters:
+        - name: operator_id
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - name: site_id
+          in: query
+          schema: { $ref: '#/components/schemas/Id' }
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: Nháp
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TariffVersionPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+    post:
+      tags: [tariffs]
+      operationId: adminCreateTariffDraft
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-tariff-versions.ts (T257)'
+      x-owner: Khang (T257)
+      x-refs: [FR-24, BR-P69]
+      summary: Lưu một bộ giá nháp (không ảnh hưởng tính tiền)
+      description: |
+        Nháp không có dòng `tariff_periods`, nên không đổi giá tài xế thấy, giữ tiền, quyết toán hay
+        phiên bản lưu vào phiên mới. `effective_from` là ngày dự kiến, được phép đã qua (chỉ chặn
+        lúc công bố). Phạm vi (`operator_id`, `site_id`) không đổi được sau khi tạo.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TariffVersionCreate' }
+      responses:
+        '201':
+          description: Nháp vừa lưu
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TariffVersion' }
+        '400':
+          description: '`invalid_input` (khoá lạ, thiếu trường, ngày sai, giá > 100 000 đ/kWh), `tariff_gap_or_overlap`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+  /admin/v1/tariff-versions/{tariffVersionId}:
+    get:
+      tags: [tariffs]
+      operationId: adminGetTariffVersion
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-tariff-versions.ts (T257)'
+      x-owner: Khang (T257)
+      x-refs: [FR-24, BR-P65]
+      summary: Chi tiết một phiên bản giá, mọi trạng thái
+      parameters:
+        - $ref: '#/components/parameters/tariffVersionId'
+      responses:
+        '200':
+          description: Phiên bản
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TariffVersion' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+    put:
+      tags: [tariffs]
+      operationId: adminUpdateTariffDraft
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-tariff-versions.ts (T257)'
+      x-owner: Khang (T257)
+      x-refs: [FR-24, BR-P65, BR-P69]
+      summary: Thay ngày dự kiến và khung giá của nháp
+      description: |
+        Thay cả `effective_from` và `periods`. Bản đã công bố hoặc đã bị thay → 409
+        `tariff_version_immutable`, kiểm **trước** body (body sai cũng nhận 409).
+      parameters:
+        - $ref: '#/components/parameters/tariffVersionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TariffVersionUpdate' }
+      responses:
+        '200':
+          description: Nháp sau khi sửa
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TariffVersion' }
+        '400':
+          description: '`invalid_input`, `tariff_gap_or_overlap`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`tariff_version_immutable` (không còn là nháp)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    delete:
+      tags: [tariffs]
+      operationId: adminDeleteTariffDraft
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-tariff-versions.ts (T257)'
+      x-owner: Khang (T257)
+      x-refs: [FR-24, BR-P65]
+      summary: Xoá nháp
+      parameters:
+        - $ref: '#/components/parameters/tariffVersionId'
+      responses:
+        '204': { description: Đã xoá }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`tariff_version_immutable` (không còn là nháp)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+  /admin/v1/tariff-versions/{tariffVersionId}/publish:
+    post:
+      tags: [tariffs]
+      operationId: adminPublishTariffDraft
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-tariff-versions.ts → tariff-plans.ts placeVersion (T257)'
+      x-owner: Khang (T257)
+      x-refs: [FR-24, BR-P65, BR-P69, TC-F19-01, TC-F19-06, TC-F19-07]
+      summary: Công bố nháp thành phiên bản giá (áp dụng từ ngày hiệu lực)
+      description: |
+        Lấy nội dung nháp **đang lưu trong DB**. Cùng đường với `POST …/tariff-plans`: số phiên bản
+        dương kế tiếp của phạm vi, giá chung từ hôm nay / giá trạm từ ngày mai (400
+        `effective_from_in_past`), phí chiếm chỗ chép từ phiên bản đang áp cho phạm vi **lúc công
+        bố**, bản cùng ngày bị thay (`retired`), bản đang mở kết thúc ngày trước, ghi dòng giá. Một
+        transaction: lỗi ở bước nào thì nháp vẫn nguyên là nháp. Luôn gửi body JSON (tối thiểu
+        `{}`; không có Content-Type → 415).
+      parameters:
+        - $ref: '#/components/parameters/tariffVersionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TariffVersionPublish' }
+      responses:
+        '200':
+          description: Phiên bản vừa công bố, cùng dạng `GET …/operators/{operatorId}/tariff-plans/{id}`
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TariffPlanDetail' }
+        '400':
+          description: '`invalid_input`, `effective_from_in_past`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '409':
+          description: '`tariff_version_immutable` (không còn là nháp, kể cả lần công bố thứ hai), `schedule_in_use` (bản cùng ngày đã có phiên dùng)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+  # ============================================================================================
   # REVENUE (operator + admin) — BR-P46
   # ============================================================================================
   /operator/v1/faults/stats:
@@ -8777,6 +8973,12 @@ components:
       in: path
       required: true
       schema: { $ref: '#/components/schemas/Id' }
+    tariffVersionId:
+      name: tariffVersionId
+      in: path
+      required: true
+      description: 'T257: id phiên bản giá (cùng id với `tariffPlanId` khi đã công bố)'
+      schema: { $ref: '#/components/schemas/Id' }
     operatorId:
       name: operatorId
       in: path
@@ -10833,6 +11035,68 @@ components:
           $ref: '#/components/schemas/IdleFee'
         effective_from: { type: string, format: date, description: 'Trạm: từ ngày mai; giá chung: từ hôm nay (giờ VN)' }
         periods: { type: array, minItems: 1, maxItems: 24, items: { $ref: '#/components/schemas/TariffPeriod' } }
+    TariffVersion:
+      type: object
+      description: |
+        T257 (0.47.0). Một phiên bản giá ở mọi trạng thái: `draft` (sửa, xoá được; không ảnh hưởng
+        tính tiền), `published`, `retired` (bị thay trước khi bắt đầu). Khớp
+        `packages/shared/src/api/tariffVersions.ts`.
+      required: [id, operator_id, scope, site_id, site_name, site_code, status, version_no, effective_from, periods, created_by, created_at, updated_at, published_at, published_by]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        operator_id: { $ref: '#/components/schemas/Id' }
+        scope: { type: string, enum: [default, site] }
+        site_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
+        site_name: { type: [string, 'null'] }
+        site_code: { type: [string, 'null'] }
+        status: { type: string, enum: [draft, published, retired] }
+        version_no:
+          type: [integer, 'null']
+          minimum: 1
+          description: 'null khi còn nháp. Công bố cấp số dương kế tiếp của phạm vi, nên số công bố liền nhau theo thứ tự công bố (xoá nháp không làm nhảy số)'
+        effective_from: { type: string, format: date, description: 'Nháp: ngày dự kiến (có thể đã qua)' }
+        periods: { type: array, minItems: 1, maxItems: 24, items: { $ref: '#/components/schemas/TariffPeriod' } }
+        created_by: { $ref: '#/components/schemas/PersonRef' }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        updated_at: { $ref: '#/components/schemas/Timestamp' }
+        published_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
+        published_by: { $ref: '#/components/schemas/PersonRef' }
+    TariffVersionPage:
+      allOf:
+        - $ref: '#/components/schemas/PageMeta'
+        - type: object
+          required: [items]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/TariffVersion' } }
+    TariffVersionCreate:
+      type: object
+      additionalProperties: false
+      required: [operator_id, effective_from, periods]
+      properties:
+        operator_id: { $ref: '#/components/schemas/Id' }
+        site_id:
+          description: 'Bỏ trống / null: giá chung của đơn vị. Trạm không thuộc đơn vị → 404'
+          oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }]
+        effective_from: { type: string, format: date }
+        periods:
+          type: array
+          minItems: 1
+          maxItems: 24
+          description: 'Như `TariffPlanCreate.periods`, thêm giá tối đa 100 000 đ/kWh (như Pricing Lab) để nháp nào lưu được cũng mô phỏng được'
+          items: { $ref: '#/components/schemas/TariffPeriod' }
+    TariffVersionUpdate:
+      type: object
+      additionalProperties: false
+      required: [effective_from, periods]
+      properties:
+        effective_from: { type: string, format: date }
+        periods: { type: array, minItems: 1, maxItems: 24, items: { $ref: '#/components/schemas/TariffPeriod' } }
+    TariffVersionPublish:
+      type: object
+      additionalProperties: false
+      description: 'Gửi `{}` để công bố đúng ngày đã lưu; `effective_from` đổi ngày ngay lúc công bố'
+      properties:
+        effective_from: { type: string, format: date }
     TariffPlanPage:
       allOf:
         - $ref: '#/components/schemas/PageMeta'
