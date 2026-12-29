@@ -452,6 +452,23 @@ p {
   font-weight: 600;
   white-space: nowrap;
 }
+.sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  color: inherit;
+}
+.sort-button > svg {
+  opacity: 0.45;
+}
+.sort-button:hover > svg,
+.sort-button[data-active] > svg {
+  opacity: 1;
+}
+.sort-button[data-active] {
+  color: var(--teal);
+}
 .data-table td {
   vertical-align: top;
 }

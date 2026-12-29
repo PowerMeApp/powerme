@@ -13,6 +13,7 @@ import {
   useListAdminSitesQuery,
   useOperatorChargePointQuery,
   useOperatorChargePointsQuery,
+  useSearchOperatorsQuery,
   type DetailScope,
 } from '../../core/api/api';
 import { useDebounced } from '../../core/search/search';
@@ -40,19 +41,26 @@ function useRemoteSearch(value: string) {
 const siteLabel = (s: { site_code?: string; site_name: string }) =>
   [s.site_code, s.site_name].filter(Boolean).join(' · ');
 
-/** Admin: any site. */
+/** Admin: any site, or the sites of `operatorId`. */
 export function SiteFilter({
   value,
   onChange,
+  operatorId,
   label = 'Trạm',
 }: {
   value: string;
   onChange: (siteId: string) => void;
+  operatorId?: string;
   label?: string;
 }) {
   const s = useRemoteSearch(value);
   const list = useListAdminSitesQuery(
-    { ...(s.q ? { q: s.q } : {}), page: 1, page_size: PAGE },
+    {
+      ...(s.q ? { q: s.q } : {}),
+      ...(operatorId ? { operator_id: operatorId } : {}),
+      page: 1,
+      page_size: PAGE,
+    },
     { skip: !s.opened },
   );
   const own = useGetAdminSiteQuery(value, { skip: !value || !!s.picked });
@@ -87,6 +95,54 @@ export function SiteFilter({
       loading={pending}
       error={list.error ? errorMessage(list.error) : undefined}
       maxLength={48}
+    />
+  );
+}
+
+/** Admin: any Operator of the platform (searched by legal name or tax code). */
+export function OperatorFilter({
+  value,
+  onChange,
+  label = 'Đơn vị vận hành',
+}: {
+  value: string;
+  onChange: (operatorId: string) => void;
+  label?: string;
+}) {
+  const s = useRemoteSearch(value);
+  const list = useSearchOperatorsQuery(
+    { ...(s.q ? { q: s.q } : {}), page: 1, page_size: PAGE },
+    { skip: !s.opened },
+  );
+  // No single-Operator route: a value from the URL shows its id until it is picked again.
+  const selected: RemoteOption | null = !value
+    ? null
+    : (s.picked ?? { value, label: `Đơn vị #${value}` });
+  const pending = s.text !== s.q || list.isFetching;
+  return (
+    <RemoteSelect
+      label={label}
+      selected={selected}
+      onChange={(o) => {
+        s.setPicked(o);
+        onChange(o?.value ?? '');
+      }}
+      options={
+        pending
+          ? undefined
+          : list.currentData?.items.map((o) => ({
+              value: o.id,
+              label: o.legal_name,
+              detail: `MST ${o.tax_code}`,
+            }))
+      }
+      total={list.currentData?.total ?? 0}
+      query={s.text}
+      onQuery={s.setText}
+      onOpen={s.open}
+      loading={pending}
+      error={list.error ? errorMessage(list.error) : undefined}
+      maxLength={100}
     />
   );
 }

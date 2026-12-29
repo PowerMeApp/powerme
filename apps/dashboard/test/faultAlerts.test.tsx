@@ -624,15 +624,10 @@ describe('Cảnh báo sự cố (màn 21)', () => {
       'href',
       '/admin/charge-points/1',
     );
-    // The Admin has no fault list: the trail goes through the charge point's Sự cố tab.
     const crumbs = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
-    expect(crumbs.getByRole('link', { name: 'Trụ sạc' })).toHaveAttribute(
+    expect(crumbs.getByRole('link', { name: 'Cảnh báo sự cố' })).toHaveAttribute(
       'href',
-      '/admin/charge-points',
-    );
-    expect(crumbs.getByRole('link', { name: 'RH24D1-00001' })).toHaveAttribute(
-      'href',
-      '/admin/charge-points/1?tab=faults',
+      '/admin/faults',
     );
     expect(href('Tram sac demo Quan 1')).toBe('/admin/sites/3');
     await user.click(screen.getByRole('tab', { name: /^Phiên sạc bị ảnh hưởng/ }));

@@ -668,6 +668,19 @@ JSON không có đường cong.
 cho phép ghi thêm. Migration 0057 chuyển các quyền T245 có thể xác định người phụ trách duy nhất.
 Admin xử lý các trạm còn lại qua API gán trạm trực tiếp. Migration 0058 gỡ schema khu vực sau khi 0057 lưu quyền gán trạm.
 
+### T271 · Thiết bị nhận push và hàng đợi thông báo (0059)
+
+`driver_push_devices` (FK `driver_id` → `drivers`): mã Firebase của từng phiên đăng nhập
+(`login_session_id` = claim `sid`, `token_version` = claim `ver` lúc đăng ký), loại `fid` hoặc
+`token`, chỉ `android`. `registration_id` UNIQUE; thu hồi thì đặt NULL kèm `revoked_at` và
+`revoked_reason` (CHECK cặp), không xoá dòng. Thiết bị còn hiệu lực khi chưa thu hồi,
+`token_version = users.token_version`, sid không nằm trong `driver_refresh_revocations` và
+`last_seen_at` trong TTL refresh token. `session_notifications` (FK `session_id`, `driver_id`,
+`device_id`): hàng đợi gửi push / email kiêm nhật ký kết quả; `device_id` có ⇔ kênh `push`;
+`UNIQUE NULLS NOT DISTINCT (session_id, kind, episode_at, channel, device_id)` chống gửi trùng kể cả
+sau khởi động lại; partial index `(next_attempt_at) WHERE status = 'pending'` cho worker giữ chỗ có hạn
+(`billing/due-rows.ts`). Nhật ký: `docs/NHAT-KY-MIGRATION-0059.md`, ADR-0033.
+
 ### T257 · Giá đối thủ tham khảo (0062)
 
 `competitor_price_refs`: giá công bố của mạng sạc khác, chỉ để Admin tham khảo trong Pricing Lab. Không luồng tính tiền nào đọc bảng này. Cột `price` giữ số và đơn vị của nguồn. `price_vnd` là số quy đổi do người nhập ghi. `vat_included` NULL nghĩa là nguồn không ghi rõ. `source_date` là text vì có nguồn chỉ ghi năm-tháng. CHECK: `item` (`energy` | `idle`), `unit` (`per_kwh` | `per_minute` | `per_session`), `confidence` (`high` | `medium` | `low`), mã nước 2 chữ hoa, mã tiền 3 chữ hoa, ngày nguồn `YYYY-MM[-DD]`, URL https, giá ≥ 0. UNIQUE `(operator, country, tier, charger_type, item, time_band)`. Migration nạp 24 dòng T258 và chạy lại không nhân đôi. Nhật ký: `docs/NHAT-KY-MIGRATION-0062.md`.

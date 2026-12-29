@@ -172,7 +172,7 @@ function withDays(periods: (Omit<PeriodInput, 'days'> & { days?: IsoWeekday[] })
 }
 
 /** A site of this Operator (404 otherwise). */
-async function requireSiteOf(client: Querier, operatorId: string, siteId: string) {
+export async function requireSiteOf(client: Querier, operatorId: string, siteId: string) {
   if (!ID_RE.test(siteId)) invalid();
   const site = await client.query('SELECT 1 FROM sites WHERE id=$1 AND operator_id=$2', [
     siteId,
@@ -270,21 +270,43 @@ export async function createSchedule(
   // One schedule change per Operator at a time; version numbers are given under this lock.
   await client.query('SELECT id FROM operators WHERE id=$1 FOR UPDATE', [operatorId]);
   await adoptIn(client, operatorId);
+  // T253: draft → idle fee → published, in this transaction (published versions cannot change).
+  // T257: drafts hold negative numbers (admin-tariff-versions.ts); published ones count from 1.
+  const insert = async () =>
+    (
+      await client.query<{ id: string }>(
+        `INSERT INTO tariff_versions(operator_id,site_id,periods,effective_from,created_by,version_no)
+         VALUES($1,$2,$3::jsonb,$4::date,$5,
+           (SELECT coalesce(max(version_no) FILTER (WHERE version_no > 0),0)+1 FROM tariff_versions
+            WHERE operator_id=$1 AND ${sameScope('$2')}))
+         RETURNING id::text AS id`,
+        [operatorId, scope.siteId, JSON.stringify(periods), from, userId],
+      )
+    ).rows[0]!.id;
+  return placeVersion(client, operatorId, scope, from, periods, userId, idleFee, insert);
+}
+
+/**
+ * T257: the part of `createSchedule` after the operators lock and `adoptIn`, shared with publishing
+ * a draft: date check, idle fee (left out: inherited on `from`, read before the same-day price is
+ * replaced), `save` (writes the still-draft version row, returns its id), publish, then the timeline
+ * (same-day replaced, the open one ends the day before, rows end before the next later start).
+ */
+export async function placeVersion(
+  client: PoolClient,
+  operatorId: string,
+  scope: PlanScope,
+  from: string,
+  periods: PeriodInput[],
+  userId: string | null,
+  idleFee: VersionIdleFee | undefined,
+  save: () => Promise<string>,
+) {
   const day = await today(client);
   if (from < day || (scope.siteId && from === day))
     throw new AuthError(400, 'effective_from_in_past');
   const fee = idleFee ?? (await inheritIdleFee(client, operatorId, scope, from));
-  // T253: draft → idle fee → published, in this transaction (published versions cannot change).
-  const id = (
-    await client.query<{ id: string }>(
-      `INSERT INTO tariff_versions(operator_id,site_id,periods,effective_from,created_by,version_no)
-       VALUES($1,$2,$3::jsonb,$4::date,$5,
-         (SELECT coalesce(max(version_no),0)+1 FROM tariff_versions
-          WHERE operator_id=$1 AND ${sameScope('$2')}))
-       RETURNING id::text AS id`,
-      [operatorId, scope.siteId, JSON.stringify(periods), from, userId],
-    )
-  ).rows[0]!.id;
+  const id = await save();
   await publishVersions(client, [id], fee, userId);
   await replaceSameDay(client, operatorId, scope, from, id);
   await endBefore(client, operatorId, scope, from);
@@ -404,13 +426,14 @@ export async function adoptLooseRows(db: Db, operatorId: string) {
   });
 }
 
-async function adoptIn(client: Querier, operatorId: string) {
-  // One version per group (scope, effective_from), numbered after the scope's last version.
+export async function adoptIn(client: Querier, operatorId: string) {
+  // One version per group (scope, effective_from), numbered after the scope's last published
+  // version (drafts hold negative numbers, T257).
   const created = await client.query<{ id: string }>(
     `INSERT INTO tariff_versions(operator_id,site_id,periods,effective_from,version_no,created_at,updated_at)
      SELECT $1, g.site_id, g.periods, g.effective_from,
        coalesce((SELECT max(v.version_no) FROM tariff_versions v WHERE v.operator_id=$1
-         AND v.site_id IS NOT DISTINCT FROM g.site_id),0)
+         AND v.site_id IS NOT DISTINCT FROM g.site_id AND v.version_no > 0),0)
          + row_number() OVER (PARTITION BY g.site_id ORDER BY g.effective_from),
        g.created_at, g.created_at
      FROM (
@@ -552,7 +575,7 @@ function summary(r: PlanRow) {
   };
 }
 
-async function detail(client: Querier, caller: PlanCaller, id: string) {
+export async function detail(client: Querier, caller: PlanCaller, id: string) {
   const row = (
     await client.query<PlanRow>(
       `${PLANS_SQL} WHERE v.id=$1 AND v.operator_id=$2 AND ${visibleTo('$3')}`,

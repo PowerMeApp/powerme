@@ -10,6 +10,7 @@
  * The page, `total` and every sum come from ONE statement (one snapshot): `t` aggregates the whole
  * filtered set, `p` is the page, `t LEFT JOIN p` keeps the totals when the page is past the end.
  */
+import { orderBy, takeSort } from './list-sort.js';
 import type { Db } from '../db/db.module.js';
 import { AuthError } from '../users/auth.js';
 import { DEFAULT_PAGE_SIZE, intParam, MAX_PAGE, MAX_PAGE_SIZE } from './operator-faults.js';
@@ -52,16 +53,27 @@ export interface TransactionFilter {
   origin: string | null;
 }
 export type TransactionsQuery = TransactionFilter &
-  ({ format: 'json'; page: number; pageSize: number } | { format: 'csv' });
+  ({ format: 'json'; page: number; pageSize: number; sort: string | null } | { format: 'csv' });
 
 /** Matches `rest` (path after /api/admin/v1); null if it is not a transactions route. */
+const TRANSACTION_SORT = {
+  period_at: 'period_at',
+  energy_wh: 'energy_wh',
+  amount_vnd: 'debit_vnd',
+  site_name: 'site_name',
+};
+
 export function matchTransactionsRoute(
   rest: string,
-  query: URLSearchParams,
+  search: URLSearchParams,
 ): TransactionsQuery | null {
   const m = /^\/transactions(\.csv)?$/.exec(rest);
   if (!m) return null;
   const csv = Boolean(m[1]);
+  // CSV giữ thứ tự cố định: `sort` ở đó là khoá lạ (400) như `page`.
+  const { rest: query, sort } = csv
+    ? { rest: search, sort: null }
+    : takeSort(search, TRANSACTION_SORT);
   // The CSV has no paging: `page` / `page_size` there are unknown keys (contract §4.1).
   const allowed = csv ? FILTER_KEYS : [...FILTER_KEYS, 'page', 'page_size'];
   const keys = [...query.keys()];
@@ -91,7 +103,7 @@ export function matchTransactionsRoute(
   const pageSize = intParam(query.get('page_size'), DEFAULT_PAGE_SIZE);
   if (!(page >= 1 && page <= MAX_PAGE) || !(pageSize >= 1 && pageSize <= MAX_PAGE_SIZE))
     throw new AuthError(400, 'invalid_input');
-  return { ...filter, format: 'json', page, pageSize };
+  return { ...filter, format: 'json', page, pageSize, sort };
 }
 
 export interface TransactionRow {
@@ -142,11 +154,13 @@ export async function listTransactions(
   f: TransactionFilter,
   page: number,
   pageSize: number,
+  sort: string | null = null,
 ): Promise<TransactionPage> {
   const { all_energy_wh: _, ...r } = await queryTransactions(db, f, {
     limit: pageSize,
     offset: (page - 1) * pageSize,
     cap: null,
+    sort,
   });
   return { ...r, page, page_size: pageSize };
 }
@@ -157,7 +171,7 @@ export async function exportTransactions(
   f: TransactionFilter,
   maxRows = TRANSACTIONS_CSV_MAX_ROWS,
 ): Promise<TransactionExport> {
-  const r = await queryTransactions(db, f, { limit: null, offset: 0, cap: maxRows });
+  const r = await queryTransactions(db, f, { limit: null, offset: 0, cap: maxRows, sort: null });
   if (r.total > maxRows) throw new AuthError(400, 'export_too_large');
   return r;
 }
@@ -208,7 +222,7 @@ interface Row {
 async function queryTransactions(
   db: Db,
   f: TransactionFilter,
-  o: { limit: number | null; offset: number; cap: number | null },
+  o: { limit: number | null; offset: number; cap: number | null; sort: string | null },
 ): Promise<TransactionExport> {
   const { rows } = await db.$client.query<Row>(
     `WITH k AS (
@@ -248,13 +262,13 @@ async function queryTransactions(
        FROM f
      ),
      p AS (
-       SELECT * FROM f
+       SELECT *,row_number() OVER(ORDER BY ${orderBy(o.sort, 'period_at DESC,sid DESC')}) AS pos FROM f
        WHERE $10::int IS NULL OR (SELECT total FROM t) <= $10
-       ORDER BY period_at DESC,sid DESC
+       ORDER BY pos
        LIMIT $8::int OFFSET $9::int
      )
      SELECT t.*,p.* FROM t LEFT JOIN p ON true
-     ORDER BY p.period_at DESC,p.sid DESC`,
+     ORDER BY p.pos`,
     [
       f.from,
       f.to,

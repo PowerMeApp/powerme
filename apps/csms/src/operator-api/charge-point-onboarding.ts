@@ -1,6 +1,8 @@
 /** WF-05 (T172): admin assigns the serial, catalog model and site. Staff can list and
  * activate registered devices at their operator's sites. Activation returns credentials once.
  */
+import { collectionPage } from '../sessions/session-query.js';
+import { orderBy, takeSort } from './list-sort.js';
 import type { Db } from '../db/db.module.js';
 import type { ConnectionRegistry } from '../ocpp-gateway/connection-registry.js';
 import { parseAssignedRegisterBody } from '../console/console.router.js';
@@ -95,6 +97,50 @@ export interface OnboardingRouteResult {
 }
 
 /** Runs after RolesGuard; `body` is the parsed JSON object for POST routes. */
+/** Trạng thái lọc được của hai lịch sử trụ. */
+const HISTORY = {
+  'lifecycle-events': {
+    states: LIFECYCLES,
+    from: 'charge_point_lifecycle_events',
+    where: '"to"::text',
+    time: 'at',
+    columns: 'id::text,"from","to",event,actor_user_id::text,reason,at',
+    order: 'id DESC',
+  },
+  connections: {
+    states: ['open', 'closed'] as readonly string[],
+    from: 'charge_point_connections',
+    where: "CASE WHEN closed_at IS NULL THEN 'open' ELSE 'closed' END",
+    time: 'opened_at',
+    columns: 'epoch,opened_at,closed_at,remote_address,close_reason',
+    order: 'epoch DESC',
+  },
+} as const;
+
+/** Một trang lịch sử, mới nhất trước: `page`, `page_size` ≤ 100, `from` / `to` (RFC 3339), `state`. */
+async function chargePointHistory(
+  db: Db,
+  kind: keyof typeof HISTORY,
+  chargePointId: string,
+  search: URLSearchParams,
+) {
+  const spec = HISTORY[kind];
+  const { page, pageSize, filters } = collectionPage(search, ['from', 'to', 'state'], 100, 100);
+  const state = search.get('state');
+  if (state !== null && !spec.states.includes(state)) throw new AuthError(400, 'invalid_input');
+  const where = `WHERE charge_point_id=$1 AND ($2::text IS NULL OR ${spec.where}=$2)
+    AND ($3::timestamptz IS NULL OR ${spec.time}>=$3) AND ($4::timestamptz IS NULL OR ${spec.time}<$4)`;
+  const params = [chargePointId, state, filters['from'] ?? null, filters['to'] ?? null];
+  const [rows, count] = await Promise.all([
+    db.$client.query(
+      `SELECT ${spec.columns} FROM ${spec.from} ${where} ORDER BY ${spec.order} LIMIT $5 OFFSET $6`,
+      [...params, pageSize, (page - 1) * pageSize],
+    ),
+    db.$client.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${spec.from} ${where}`, params),
+  ]);
+  return { items: rows.rows, total: count.rows[0]!.n, page, page_size: pageSize };
+}
+
 export async function runOnboardingRoute(
   route: OnboardingRoute,
   principal: Principal,
@@ -113,7 +159,8 @@ export async function runOnboardingRoute(
       // T209 (BR-P58): only the caller's one site.
       body: await listRegistry(db, query, 'registered', principal.operatorId!, principal.siteId!),
     };
-  if ([...query.keys()].length) throw new AuthError(400, 'invalid_input');
+  if (route.kind !== 'lifecycle-events' && route.kind !== 'connections' && [...query.keys()].length)
+    throw new AuthError(400, 'invalid_input');
   if (route.kind === 'lifecycle-events' || route.kind === 'connections') {
     if (route.role === 'operator_staff' && !principal.siteId)
       throw new AuthError(403, 'site_not_assigned');
@@ -123,15 +170,10 @@ export async function runOnboardingRoute(
       parameters,
     );
     if (!cp.rowCount) throw new AuthError(404, 'not_found');
-    const result = await db.$client.query(
-      route.kind === 'lifecycle-events'
-        ? `SELECT id::text,"from","to",event,actor_user_id::text,reason,at
-         FROM charge_point_lifecycle_events WHERE charge_point_id=$1 ORDER BY id DESC LIMIT 100`
-        : `SELECT epoch,opened_at,closed_at,remote_address,close_reason
-         FROM charge_point_connections WHERE charge_point_id=$1 ORDER BY epoch DESC LIMIT 100`,
-      [route.chargePointId],
-    );
-    return { status: 200, body: { items: result.rows } };
+    return {
+      status: 200,
+      body: await chargePointHistory(db, route.kind, route.chargePointId!, query),
+    };
   }
   if (!service)
     return {
@@ -264,18 +306,30 @@ function prefixPattern(q: string | null): string | null {
   return `${t.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
 
+const REGISTRY_SORT = {
+  serial_number: 'cp.serial_number',
+  display_code: 'cp.display_code',
+  model: 'cp.model',
+  rated_power_kw: 'cp.rated_power_kw',
+  warranty_until: 'cp.warranty_until',
+  lifecycle: 'cp.lifecycle',
+  site_name: 's.site_name',
+  created_at: 'cp.created_at',
+};
+
 /** Admin registry, or (`fixed` = 'registered') the operator's "not yet onboarded" list. */
 async function listRegistry(
   db: Db,
-  query: URLSearchParams,
+  search: URLSearchParams,
   fixed?: 'registered',
   operatorId?: string,
   siteId?: string,
 ) {
+  const { rest: query, sort } = takeSort(search, REGISTRY_SORT);
   const keys = [...query.keys()];
   const allowed = fixed
     ? ['q', 'page', 'page_size']
-    : ['lifecycle', 'q', 'page', 'page_size', 'site_id'];
+    : ['lifecycle', 'q', 'page', 'page_size', 'site_id', 'model_id'];
   if (keys.some((k) => !allowed.includes(k)) || new Set(keys).size !== keys.length)
     throw new AuthError(400, 'invalid_input');
   const lifecycle = fixed ?? query.get('lifecycle');
@@ -285,6 +339,9 @@ async function listRegistry(
       throw new AuthError(400, 'invalid_input');
     siteId = selectedSite;
   }
+  const modelId = query.get('model_id');
+  if (modelId !== null && !/^[1-9][0-9]{0,17}$/.test(modelId))
+    throw new AuthError(400, 'invalid_input');
   const q = prefixPattern(query.get('q'));
   const page = intParam(query.get('page'), 1);
   const pageSize = intParam(query.get('page_size'), DEFAULT_PAGE_SIZE);
@@ -294,16 +351,16 @@ async function listRegistry(
     !(pageSize >= 1 && pageSize <= MAX_PAGE_SIZE)
   )
     throw new AuthError(400, 'invalid_input');
-  const filter = { lifecycle, q, operatorId, siteId };
+  const filter = { lifecycle, q, operatorId, siteId, modelId };
   const total = Number(
     (
       await db.$client.query<{ n: string }>(
         `SELECT count(*)::text AS n FROM charge_points cp LEFT JOIN sites s ON s.id=cp.site_id WHERE ${REGISTRY_WHERE}`,
-        [null, lifecycle, q, operatorId ?? null, siteId ?? null],
+        [null, lifecycle, q, operatorId ?? null, siteId ?? null, modelId],
       )
     ).rows[0]!.n,
   );
-  const items = await registryRows(db, filter, pageSize, (page - 1) * pageSize);
+  const items = await registryRows(db, filter, pageSize, (page - 1) * pageSize, sort);
   return { items, total, page, page_size: pageSize };
 }
 
@@ -312,6 +369,7 @@ interface RegistryRow {
   serial_number: string;
   display_code: string | null;
   model: string | null;
+  model_id: string | null;
   firmware_version: string | null;
   rated_power_kw: string | null;
   warranty_until: string | null;
@@ -328,14 +386,15 @@ interface RegistryRow {
 
 /**
  * $1 id, $2 lifecycle, $3 serial / display code / model prefix pattern, $4 operator owning the
- * assigned site, $5 the assigned site itself (T209: the Operator account's one site).
+ * assigned site, $6 catalogue model, $5 the assigned site itself (T209: the Operator account's one site).
  */
 const REGISTRY_WHERE = `($1::bigint IS NULL OR cp.id=$1)
   AND cp.lifecycle<>'decommissioned'
   AND ($2::charge_point_lifecycle IS NULL OR cp.lifecycle=$2)
   AND ($3::text IS NULL OR cp.serial_number ILIKE $3 OR cp.display_code ILIKE $3 OR cp.model ILIKE $3)
   AND ($4::bigint IS NULL OR s.operator_id=$4)
-  AND ($5::bigint IS NULL OR s.id=$5)`;
+  AND ($5::bigint IS NULL OR s.id=$5)
+  AND ($6::bigint IS NULL OR cp.model_id=$6)`;
 
 /** RegistryChargePoint rows, newest first; `id` picks one row (after register, free-vend tag). */
 export async function registryRows(
@@ -346,13 +405,15 @@ export async function registryRows(
     q?: string | null;
     operatorId?: string;
     siteId?: string;
+    modelId?: string | null;
   },
   limit: number,
   offset: number,
+  sort: string | null = null,
 ) {
   const rows = (
     await db.$client.query<RegistryRow>(
-      `SELECT cp.id::text AS id,cp.serial_number,cp.display_code,cp.model,cp.firmware_version,
+      `SELECT cp.id::text AS id,cp.serial_number,cp.display_code,cp.model,cp.model_id::text AS model_id,cp.firmware_version,
          cp.rated_power_kw::text AS rated_power_kw,to_char(cp.warranty_until,'YYYY-MM-DD') AS warranty_until,
          cp.lifecycle::text AS lifecycle,cp.is_online,cp.free_vend_tag,
          o.id::text AS operator_id,o.legal_name AS operator_name,
@@ -360,13 +421,14 @@ export async function registryRows(
        FROM charge_points cp LEFT JOIN sites s ON s.id=cp.site_id
        LEFT JOIN operators o ON o.id=s.operator_id
        WHERE ${REGISTRY_WHERE}
-       ORDER BY cp.id DESC LIMIT $6 OFFSET $7`,
+       ORDER BY ${orderBy(sort, 'cp.id DESC')} LIMIT $7 OFFSET $8`,
       [
         filter.id ?? null,
         filter.lifecycle ?? null,
         filter.q ?? null,
         filter.operatorId ?? null,
         filter.siteId ?? null,
+        filter.modelId ?? null,
         limit,
         offset,
       ],
@@ -377,6 +439,7 @@ export async function registryRows(
     serial_number: r.serial_number,
     display_code: r.display_code,
     model: r.model,
+    model_id: r.model_id,
     firmware_version: r.firmware_version,
     rated_power_kw: r.rated_power_kw === null ? null : Number(r.rated_power_kw),
     warranty_until: r.warranty_until,

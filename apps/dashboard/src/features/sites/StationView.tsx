@@ -23,7 +23,8 @@ import { RevenueReportView } from '../revenue/RevenueReportView';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { DetailTabs } from '../../ui/DetailTabs';
 import { PageHeader } from '../../ui/PageHeader';
-import { Pager, useClientPage } from '../../ui/Pager';
+import { Pager } from '../../ui/Pager';
+import { serverPage } from '../payments/format';
 import { StatusBadge } from '../../ui/StatusBadge';
 import type { Crumb } from '../../components/Breadcrumbs';
 import { SiteInfoCard, type SiteInfo } from './SiteInfoCard';
@@ -36,7 +37,8 @@ export function StationView({
   scope,
   siteId,
   site,
-  chargePoints,
+  chargePoints: list,
+  onPage,
   crumbs,
   actions,
   infoRows = [],
@@ -50,7 +52,17 @@ export function StationView({
   site: SiteInfo & { site_name: string; status: SiteStatus };
   /** Admin: the station's Operator (its tariff is read per Operator). */
   operatorId?: string | undefined;
-  chargePoints: readonly (OperatorChargePoint & Partial<Pick<NetworkChargePoint, 'open_faults'>>)[];
+  /** One page of the station's charge points; `total` and `online` cover all of them. */
+  chargePoints:
+    | {
+        items: (OperatorChargePoint & Partial<Pick<NetworkChargePoint, 'open_faults'>>)[];
+        total: number;
+        online: number;
+        page: number;
+        page_size: number;
+      }
+    | undefined;
+  onPage: (page: number) => void;
   /** Breadcrumbs above the station's own name. */
   crumbs: Crumb[];
   actions?: ReactNode;
@@ -63,18 +75,24 @@ export function StationView({
   emptyText: string;
 }) {
   const now = useNow();
-  const online = chargePoints.filter((cp) => !isOffline(cp)).length;
-  const { pageRows, paged, pagerProps } = useClientPage(chargePoints);
+  const chargePoints = list?.items ?? [];
+  const total = list?.total ?? 0;
+  const online = list?.online ?? 0;
+  const pager = list ? serverPage(list) : undefined;
   const withFaults = chargePoints.some((cp) => cp.open_faults);
 
   const chargePointTable = (
     <>
-      {chargePoints.length === 0 ? (
+      {total === 0 ? (
         <EmptyState>{emptyText}</EmptyState>
       ) : (
         <DataTable
           minWidth={680}
-          footer={paged ? <Pager label="Phân trang trụ sạc" {...pagerProps} /> : undefined}
+          footer={
+            pager && pager.pages > 1 ? (
+              <Pager label="Phân trang trụ sạc" {...pager} onPage={onPage} />
+            ) : undefined
+          }
         >
           <Table.Thead>
             <Table.Tr>
@@ -86,7 +104,7 @@ export function StationView({
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {pageRows.map((cp) => {
+            {chargePoints.map((cp) => {
               const name = cp.display_code ?? cp.serial_number;
               const faults = cp.open_faults;
               return (
@@ -151,7 +169,7 @@ export function StationView({
         title={site.site_name}
         subtitle={
           <>
-            Trạm sạc {site.site_code} · {online}/{chargePoints.length} trụ sạc đang kết nối ·{' '}
+            Trạm sạc {site.site_code} · {online}/{total} trụ sạc đang kết nối ·{' '}
             <SiteStatusBadge status={site.status} />
           </>
         }
@@ -178,7 +196,7 @@ export function StationView({
                         status={site.status}
                       />,
                     ],
-                    ['Trụ sạc', `${online} đang kết nối · ${chargePoints.length} tổng`],
+                    ['Trụ sạc', `${online} đang kết nối · ${total} tổng`],
                     ...infoRows,
                   ]}
                 />
@@ -189,7 +207,7 @@ export function StationView({
           {
             value: 'charge-points',
             label: 'Trụ sạc',
-            count: chargePoints.length,
+            count: total,
             content: chargePointTable,
           },
           {

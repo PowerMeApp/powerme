@@ -62,36 +62,6 @@ export function periodDays(from: string, to: string): number | null {
   return n >= 1 && n <= MAX_PERIOD_DAYS ? n : null;
 }
 
-/**
- * `group_by=day`: the report only has days with sessions (T108); add a zero row for every other
- * day of the period so the table shows the whole period in order. Existing rows are kept as is.
- */
-export function fillDays(rows: readonly RevenueRow[], from: string, to: string): RevenueRow[] {
-  const n = periodDays(from, to);
-  if (n === null) return [...rows];
-  const byDay = new Map(rows.map((r) => [r.day ?? r.key, r]));
-  const out: RevenueRow[] = [];
-  for (let i = 0; i < n; i++) {
-    const day = new Date(dayMs(from) + i * DAY_MS).toISOString().slice(0, 10);
-    out.push(
-      byDay.get(day) ?? {
-        key: day,
-        operator_id: null,
-        operator_name: null,
-        site_id: null,
-        site_name: null,
-        charge_point_id: null,
-        serial_number: null,
-        day,
-        ...EMPTY_BUCKET,
-      },
-    );
-  }
-  // Rows outside the period (should not happen) are kept at the end rather than dropped.
-  for (const r of rows) if (!out.includes(r)) out.push(r);
-  return out;
-}
-
 /** Name shown for a row in the given grouping. */
 export function rowLabel(row: RevenueRow, groupBy: RevenueGroupBy): string {
   switch (groupBy) {

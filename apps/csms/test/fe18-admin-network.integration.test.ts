@@ -211,6 +211,14 @@ describeDb('FE-18 admin network monitor (screen 31, UC-ADM-07)', () => {
     });
     const active = await get('/admin/v1/operators?status=active', tokens['admin']);
     expect(active.body.items.map((o: any) => o.legal_name)).toEqual(['An Phat EV']);
+    // q: tên hoặc mã số thuế, không dấu, không phân biệt hoa thường.
+    const byName = await get(
+      `/admin/v1/operators?q=${encodeURIComponent('bình MINH')}`,
+      tokens['admin'],
+    );
+    expect(byName.body).toMatchObject({ total: 1, items: [{ id: ops['b'] }] });
+    const byTax = await get('/admin/v1/operators?q=0400000181', tokens['admin']);
+    expect(byTax.body.items.map((o: any) => o.id)).toEqual([ops['a']]);
   });
 
   it('400 invalid_input for bad queries on both routes', async () => {
@@ -220,7 +228,7 @@ describeDb('FE-18 admin network monitor (screen 31, UC-ADM-07)', () => {
       '/admin/v1/network/charge-points?x=1',
       '/admin/v1/network/charge-points?page_size=101',
       '/admin/v1/operators?status=locked',
-      '/admin/v1/operators?q=a',
+      `/admin/v1/operators?q=${'a'.repeat(101)}`,
       '/admin/v1/operators?page=1&page=2',
     ]) {
       const r = await get(path, tokens['admin']);

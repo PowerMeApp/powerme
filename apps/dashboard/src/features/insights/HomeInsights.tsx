@@ -1,9 +1,8 @@
 /**
  * Statistics of the home pages (screen 17 Operator, screen 27 Admin): the whole Operator or the
- * whole platform, not one station. Three requests, polled every minute:
- *   - T108 revenue by day over the last 30 days and last month (one span, at most 62 days) →
- *     today / 7 days / this month / last month with the change against the period before, the
- *     revenue per day and the sessions per day;
+ * whole platform (Operator: the selected station). Three requests, polled every minute:
+ *   - home-summary: today / 7 days / this month / last month with the change against the period
+ *     before, and the last 30 days by day (revenue and sessions per day), all summed on the server;
  *   - T108 revenue of this month by station (Operator) or by Operator (Admin) → the top 5;
  *   - fault stats of the last 30 days → faults per day by severity, by kind, the resolve time and
  *     the charge points with the most faults.
@@ -22,22 +21,22 @@ import {
 } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import type { FaultKind, FaultStats, RevenueReport, RevenueRow } from '@powerme/shared';
+import type { FaultKind, FaultStats, HomeSummary, RevenueReport } from '@powerme/shared';
 import {
   errorMessage,
   useFaultStatsQuery,
+  useHomeSummaryQuery,
   useRevenueQuery,
   type RevenueScope,
 } from '../../core/api/api';
 import { formatCount, formatDay, formatKwh, formatVnd } from '../revenue/revenueModel';
 import {
   compactVnd,
-  deltaPct,
   faultSeries,
   formatDuration,
   insightPeriods,
   revenueSeries,
-  sumRange,
+  type DayBucket,
   type Span,
 } from './insightsModel';
 import { Section } from '../../ui/PageHeader';
@@ -73,24 +72,34 @@ const axis = {
 
 export function HomeInsights({ scope }: { scope: RevenueScope }) {
   const p = insightPeriods();
-  const byDay = useRevenueQuery({ scope, ...p.query, group_by: 'day' }, POLL);
+  const summary = useHomeSummaryQuery(scope, POLL);
   const topGroup = scope === 'operator' ? 'site' : 'operator';
-  const top = useRevenueQuery({ scope, ...p.month, group_by: topGroup }, POLL);
+  const top = useRevenueQuery(
+    {
+      scope,
+      ...p.month,
+      group_by: topGroup,
+      view: { page: 1, page_size: 5, sort: 'csms_billed_revenue_vnd', order: 'desc' },
+    },
+    POLL,
+  );
   const faults = useFaultStatsQuery({ scope, ...p.trend }, POLL);
-  const days = byDay.data?.group_by === 'day' ? byDay.data : undefined;
+  const s = summary.data;
+  // The server's 30 days (its "today" may differ from the browser's around midnight).
+  const trend: Span | undefined = s?.days[0] ? { from: s.days[0].day, to: s.today } : undefined;
   const revenuePage = scope === 'operator' ? '/operator/revenue' : '/admin/revenue';
 
   return (
     <Section label="Doanh thu và sự cố" className="insights">
-      <Status query={byDay} data={days}>
-        {(d) => <RevenueKpis rows={d.rows} periods={p} to={revenuePage} />}
+      <Status query={summary} data={s}>
+        {(d) => <RevenueKpis summary={d} to={revenuePage} />}
       </Status>
       <div className="insights-grid">
         {/* The KPI row above already says when this request failed. */}
-        {days && (
+        {s && trend && (
           <>
-            <RevenueTrend rows={days.rows} trend={p.trend} to={revenuePage} />
-            <SessionsTrend rows={days.rows} trend={p.trend} />
+            <RevenueTrend rows={s.days} trend={trend} to={revenuePage} />
+            <SessionsTrend rows={s.days} trend={trend} />
           </>
         )}
         <Status query={top} data={top.data?.group_by === topGroup ? top.data : undefined}>
@@ -130,8 +139,7 @@ function Status<T>({
   return null;
 }
 
-function Delta({ cur, prev, against }: { cur: number; prev: number; against: string }) {
-  const d = deltaPct(cur, prev);
+function Delta({ d, against }: { d: number | null; against: string }) {
   if (d === null) return <p className="muted small">Chưa có số liệu {against} để so sánh</p>;
   const arrow = d > 0 ? '▲' : d < 0 ? '▼' : '■';
   return (
@@ -142,47 +150,34 @@ function Delta({ cur, prev, against }: { cur: number; prev: number; against: str
   );
 }
 
-function RevenueKpis({
-  rows,
-  periods: p,
-  to,
-}: {
-  rows: RevenueRow[];
-  periods: ReturnType<typeof insightPeriods>;
-  to: string;
-}) {
-  const cards: [string, Span, Span | null, string][] = [
-    ['Hôm nay', p.today, p.yesterday, 'hôm qua'],
-    ['7 ngày qua', p.week, p.prevWeek, '7 ngày trước đó'],
-    ['Tháng này', p.month, p.monthBefore, 'cùng kỳ tháng trước'],
-    ['Tháng trước', p.lastMonth, null, ''],
-  ];
+const CARDS: Record<HomeSummary['periods'][number]['key'], [string, string]> = {
+  today: ['Hôm nay', 'hôm qua'],
+  week: ['7 ngày qua', '7 ngày trước đó'],
+  month: ['Tháng này', 'cùng kỳ tháng trước'],
+  last_month: ['Tháng trước', ''],
+};
+
+function RevenueKpis({ summary, to }: { summary: HomeSummary; to: string }) {
   return (
     <div className="tiles insight-kpis">
-      {cards.map(([title, span, prev, against], i) => {
-        const cur = sumRange(rows, span);
+      {summary.periods.map((cur) => {
+        const [title, against] = CARDS[cur.key];
         const sessions = cur.csms_billed_session_count + cur.unattributed_session_count;
         return (
           <StatCard
-            key={title}
+            key={cur.key}
             label={`Doanh thu ${title.toLowerCase()}`}
             title={title}
             icon={<IconReportMoney size={18} />}
-            {...(i === 3 ? { to, linkText: 'Báo cáo doanh thu →' } : {})}
+            {...(cur.key === 'last_month' ? { to, linkText: 'Báo cáo doanh thu →' } : {})}
           >
             <Figure value={formatVnd(cur.csms_billed_revenue_vnd)} />
             <p className="muted small">
               {formatCount(sessions)} phiên ·{' '}
               {formatKwh(cur.csms_billed_energy_wh + cur.unattributed_energy_wh)}
-              {span.from !== span.to && ` · ${formatDay(span.from)} – ${formatDay(span.to)}`}
+              {cur.from !== cur.to && ` · ${formatDay(cur.from)} – ${formatDay(cur.to)}`}
             </p>
-            {prev && (
-              <Delta
-                cur={cur.csms_billed_revenue_vnd}
-                prev={sumRange(rows, prev).csms_billed_revenue_vnd}
-                against={against}
-              />
-            )}
+            {cur.previous && <Delta d={cur.change_pct} against={against} />}
           </StatCard>
         );
       })}
@@ -211,7 +206,15 @@ function useRange(trend: Span) {
 const lastDays = (to: string, n: number) =>
   new Date(Date.parse(`${to}T00:00:00Z`) - (n - 1) * 86_400_000).toISOString().slice(0, 10);
 
-function RevenueTrend({ rows, trend, to }: { rows: RevenueRow[]; trend: Span; to: string }) {
+function RevenueTrend({
+  rows,
+  trend,
+  to,
+}: {
+  rows: readonly DayBucket[];
+  trend: Span;
+  to: string;
+}) {
   const { span, control } = useRange(trend);
   const data = revenueSeries(rows, span);
   const total = data.reduce((n, d) => n + d.revenue, 0);
@@ -251,7 +254,7 @@ function RevenueTrend({ rows, trend, to }: { rows: RevenueRow[]; trend: Span; to
   );
 }
 
-function SessionsTrend({ rows, trend }: { rows: RevenueRow[]; trend: Span }) {
+function SessionsTrend({ rows, trend }: { rows: readonly DayBucket[]; trend: Span }) {
   const { span, control } = useRange(trend);
   const data = revenueSeries(rows, span);
   const sessions = data.reduce((n, d) => n + d.sessions, 0);
@@ -322,10 +325,7 @@ function TopRevenue({
   scope: RevenueScope;
   month: Span;
 }) {
-  const rows = [...report.rows]
-    .filter((r) => r.csms_billed_revenue_vnd > 0)
-    .sort((a, b) => b.csms_billed_revenue_vnd - a.csms_billed_revenue_vnd)
-    .slice(0, 5);
+  const rows = report.rows.filter((r) => r.csms_billed_revenue_vnd > 0);
   const what = scope === 'operator' ? 'trạm sạc' : 'đơn vị vận hành';
   return (
     <StatCard
@@ -376,7 +376,7 @@ function FaultTrend({
       label="Sự cố theo ngày"
       icon={<IconAlertTriangle size={18} />}
       wide
-      to={scope === 'operator' ? '/operator/faults' : '/admin/charge-points?view=monitor'}
+      to={scope === 'operator' ? '/operator/faults' : '/admin/faults'}
     >
       <div className="chart-head">
         <ul className="inline-stats" aria-label="Sự cố 30 ngày qua">

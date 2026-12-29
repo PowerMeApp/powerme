@@ -247,9 +247,19 @@ describe('T223 danh sách phiên sạc', () => {
       '/operator/sessions',
     );
     expect(lastQuery(seen, '/api/operator/v1/sessions')).toEqual({ page: '1', page_size: '20' });
-    // Operator: own site only, no station filter, no search.
+    // Operator: own site only, no station filter; the search takes no driver data.
     expect(screen.queryByRole('combobox', { name: 'Trạm' })).toBeNull();
-    expect(screen.queryByRole('searchbox')).toBeNull();
+    const search = screen.getByRole('searchbox', { name: 'Tìm phiên' });
+    expect(search).toHaveAttribute('placeholder', 'Mã phiên, mã giao dịch hoặc mã trụ');
+    await user.type(search, 'Q1');
+    await waitFor(() =>
+      expect(lastQuery(seen, '/api/operator/v1/sessions')).toEqual({
+        q: 'Q1',
+        page: '1',
+        page_size: '20',
+      }),
+    );
+    await user.clear(search);
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Trạng thái' }), 'review');
     await user.selectOptions(
@@ -490,10 +500,10 @@ describe('T223 một bảng phiên sạc: nhãn và xử lý ngay trên dòng (t
     expect(lost.getByText('Mất kết nối')).toBeInTheDocument();
     expect(lost.queryByRole('button', { name: 'Dừng sạc' })).toBeNull();
     expect(screen.getByRole('row', { name: 'Phiên 9' })).toHaveAttribute('data-tone', 'major');
-    // A normal finished session: just "Xem".
+    // A normal finished session: only its links.
     const ok = within(screen.getByRole('row', { name: 'Phiên 10' }));
     expect(ok.queryAllByRole('button')).toEqual([]);
-    expect(ok.getByRole('link', { name: 'Xem' })).toBeInTheDocument();
+    expect(ok.getByRole('link', { name: '#10' })).toHaveAttribute('href', '/operator/sessions/10');
     expect(screen.getByRole('row', { name: 'Phiên 10' })).not.toHaveAttribute('data-tone');
 
     const menu = within(screen.getByRole('navigation', { name: 'Vận hành' }));
@@ -648,7 +658,8 @@ describe('T223 một bảng phiên sạc: nhãn và xử lý ngay trên dòng (t
     const review = within(await screen.findByRole('row', { name: 'Phiên 7' }));
     expect(review.getByText('Cần xem lại')).toBeInTheDocument();
     expect(review.queryAllByRole('button')).toEqual([]);
-    expect(review.getByRole('link', { name: 'Xem' })).toBeInTheDocument();
+    expect(review.getByRole('link', { name: '#7' })).toHaveAttribute('href', '/admin/sessions/7');
+    expect(screen.queryByRole('columnheader', { name: 'Thao tác' })).toBeNull();
     expect(
       within(screen.getByRole('row', { name: 'Phiên 8' })).queryByRole('button', {
         name: 'Dừng sạc',

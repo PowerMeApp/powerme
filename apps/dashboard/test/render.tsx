@@ -44,7 +44,10 @@ export interface Seen {
 }
 
 /** Stubs `fetch`. `routes` maps "METHOD /path" to a response (or a thrown network error). */
-export function fakeCsms(routes: Record<string, FakeResponse | 'network'>) {
+/** A route may be a function of the query, for a list the CSMS searches, sorts or pages. */
+export function fakeCsms(
+  routes: Record<string, FakeResponse | 'network' | ((query: URLSearchParams) => FakeResponse)>,
+) {
   const seen: Seen[] = [];
   vi.stubGlobal(
     'fetch',
@@ -59,8 +62,9 @@ export function fakeCsms(routes: Record<string, FakeResponse | 'network'>) {
         idempotencyKey: input.headers.get('Idempotency-Key'),
         body: text ? JSON.parse(text) : null,
       });
+      const route = routes[`${input.method} ${url.pathname}`];
       const r =
-        routes[`${input.method} ${url.pathname}`] ??
+        (typeof route === 'function' ? route(url.searchParams) : route) ??
         (input.method === 'GET' && url.pathname === '/api/operator/v1/me'
           ? { status: 200, body: STAFF }
           : undefined);
