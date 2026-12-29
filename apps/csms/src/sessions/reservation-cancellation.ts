@@ -52,7 +52,8 @@ export async function requestCancellation(
     if (input.cause === 'operator') {
       const actor = (
         await c.query(
-          `SELECT u.role,u.account_status,s.operator_id::text,s.site_id::text,o.status AS operator_status,
+          `SELECT u.role,u.account_status,s.operator_id::text,o.status AS operator_status,
+          st.operator_user_id::text AS assigned_user,
           cp.site_id::text AS booking_site,st.operator_id::text AS booking_operator
          FROM users u JOIN operator_staff s ON s.user_id=u.id JOIN operators o ON o.id=s.operator_id
          JOIN connectors x ON x.id=$2 JOIN charge_points cp ON cp.id=x.charge_point_id JOIN sites st ON st.id=cp.site_id
@@ -69,8 +70,8 @@ export async function requestCancellation(
         throw new AuthError(403, 'forbidden');
       if (
         actor.operator_id !== input.operatorId ||
-        actor.site_id !== input.siteId ||
-        actor.site_id !== actor.booking_site ||
+        actor.assigned_user !== input.actor ||
+        input.siteId !== actor.booking_site ||
         actor.operator_id !== actor.booking_operator
       )
         throw new AuthError(404, 'reservation_not_found');

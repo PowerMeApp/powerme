@@ -25,12 +25,9 @@ it('streams persisted samples after the cursor and rejects an operator outside t
             },
           ],
         };
-      if (sql.includes('FROM operator_region_assignments'))
+      if (sql.includes('FROM sites WHERE operator_user_id'))
         return {
-          rows: [
-            { region_id: '7', site_id: '8' },
-            { region_id: '7', site_id: site },
-          ],
+          rows: [{ site_id: '8' }, { site_id: site }],
         };
       if (sql.startsWith('SELECT 1')) return { rowCount: params[2]?.includes('3') ? 1 : 0 };
       expect(params).toEqual(['4', null, ['8', '3'], '10']);

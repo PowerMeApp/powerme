@@ -108,8 +108,18 @@ describeDb('QA-25 Admin dựng trạm và trụ theo model', () => {
       ]);
 
     // T209 (BR-P58): one site per Operator account; techa (no route here uses it) stays unassigned.
-    await q('UPDATE operator_staff SET site_id=$2 WHERE user_id=$1', [ids['staffa'], ids['siteA']]);
-    await q('UPDATE operator_staff SET site_id=$2 WHERE user_id=$1', [ids['staffb'], ids['siteB']]);
+    await q(
+      `WITH staff AS (UPDATE operator_staff SET site_id=$2 WHERE user_id=$1 RETURNING user_id,site_id)
+       UPDATE sites SET operator_user_id=CASE WHEN sites.id=staff.site_id THEN staff.user_id ELSE NULL END,
+         updated_at=now() FROM staff WHERE sites.id=staff.site_id OR sites.operator_user_id=staff.user_id`,
+      [ids['staffa'], ids['siteA']],
+    );
+    await q(
+      `WITH staff AS (UPDATE operator_staff SET site_id=$2 WHERE user_id=$1 RETURNING user_id,site_id)
+       UPDATE sites SET operator_user_id=CASE WHEN sites.id=staff.site_id THEN staff.user_id ELSE NULL END,
+         updated_at=now() FROM staff WHERE sites.id=staff.site_id OR sites.operator_user_id=staff.user_id`,
+      [ids['staffb'], ids['siteB']],
+    );
     const config: CsmsConfig = {
       ...loadConfig({ DATABASE_URL }),
       ocppPort: 0,

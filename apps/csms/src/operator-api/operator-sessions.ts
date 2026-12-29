@@ -33,7 +33,7 @@ import {
   UnattributedSessionError,
   type UnattributedSessionService,
 } from '../sessions/unattributed-session.service.js';
-import type { Principal } from '../users/roles-guard.js';
+import { requireSite, type Principal } from '../users/roles-guard.js';
 import { maskDriver, maskTag } from '../users/pii-mask.js';
 
 export interface SessionQueueDeps {
@@ -244,22 +244,22 @@ export async function runSessionRoute(
   body?: Record<string, unknown>,
 ): Promise<unknown> {
   const operatorId = Number(principal.operatorId);
-  // T209 (BR-P58): the caller's one site; actions check it again in lockOperatorSession.
-  const siteId = Number(principal.siteId);
+  // Mutations recheck the selected site inside the transaction.
+  const siteId = requireSite(principal);
   const staffId = Number(principal.userId);
   return mapDecisionErrors(async () => {
     if (route.kind === 'list') {
       const rows =
         route.queue === 'unattributed'
-          ? (await requireUnattributed(deps).listPending(QUEUE_CAP, operatorId, siteId)).map(
-              ({ operator_id: _op, station, ...r }) => ({
-                ...r,
-                id_tag: maskTag(r.id_tag)!, // T236
-                session_id: String(r.session_id),
-                charge_point_serial: station,
-              }),
-            )
-          : (await requireReview(deps).listInReview(QUEUE_CAP, operatorId, siteId)).map(
+          ? (
+              await requireUnattributed(deps).listPending(QUEUE_CAP, operatorId, Number(siteId))
+            ).map(({ operator_id: _op, station, ...r }) => ({
+              ...r,
+              id_tag: maskTag(r.id_tag)!, // T236
+              session_id: String(r.session_id),
+              charge_point_serial: station,
+            }))
+          : (await requireReview(deps).listInReview(QUEUE_CAP, operatorId, Number(siteId))).map(
               ({ operator_id: _op, station, ...r }) => ({
                 ...r,
                 id_tag: maskTag(r.id_tag)!, // T236
@@ -280,7 +280,12 @@ export async function runSessionRoute(
       const query = text(body, 'query').trim();
       if (query.length < 2 || query.length > 254)
         throw new FaultActionError(400, 'invalid_input', 'query');
-      const options = await requireUnattributed(deps).assignmentOptions(route.id, staffId, query);
+      const options = await requireUnattributed(deps).assignmentOptions(
+        route.id,
+        staffId,
+        query,
+        siteId,
+      );
       // T236: Operator chỉ thấy bản che của tài xế tìm được.
       return { ...options, items: options.items.map(maskDriver) };
     }
@@ -299,6 +304,7 @@ export async function runSessionRoute(
           driverId(body),
           note,
           amount,
+          siteId,
         );
         return {
           session_id: String(r.sessionId),
@@ -316,6 +322,7 @@ export async function runSessionRoute(
           staffId,
           text(body, 'reason'),
           note,
+          siteId,
         );
         return {
           session_id: String(r.sessionId),
@@ -332,6 +339,7 @@ export async function runSessionRoute(
           staffId,
           text(body, 'resolution'),
           note,
+          siteId,
         );
         return {
           session_id: String(r.sessionId),

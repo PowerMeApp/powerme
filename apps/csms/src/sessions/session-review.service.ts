@@ -63,6 +63,7 @@ export class SessionReviewService {
     operatorUserId: number,
     resolution: string,
     note: string,
+    siteId?: string,
   ): Promise<ResolveReviewResult> {
     if (
       ![sessionId, operatorUserId].every((n) => Number.isSafeInteger(n) && n > 0) ||
@@ -77,7 +78,7 @@ export class SessionReviewService {
 
     const outcome = await chargeTransaction(this.db, async (c) => {
       // Quyền + khoá dòng: dùng chung với UnattributedSessionService (operator-session-access.ts).
-      const lock = await lockOperatorSession(c, sessionId, operatorUserId);
+      const lock = await lockOperatorSession(c, sessionId, operatorUserId, siteId);
       if (!lock.ok) throw new SessionReviewError(lock.code);
       const { session } = lock;
       if (!this.stateMachine.canApply(session.status as SessionStatus, 'OPERATOR_RESOLVED'))
