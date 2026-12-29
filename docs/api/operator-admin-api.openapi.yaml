@@ -4155,7 +4155,7 @@ paths:
       summary: Doanh thu trang tổng quan của trạm đang chọn, tính ở server
       description: |
         Không nhận tham số (có query → 400 `invalid_input`). Trạm là trạm đang chọn (`X-Site-Id`,
-        T245); chưa được gán trạm → 403 `no_region_assigned`. Ngày theo giờ Việt Nam.
+        T245); chưa được gán trạm → 403 `site_not_assigned`. Ngày theo giờ Việt Nam.
         `periods` luôn có bốn kỳ theo thứ tự: `today` (so với hôm qua), `week` (7 ngày đến hôm nay,
         so với 7 ngày trước đó), `month` (đầu tháng đến hôm nay, so với cùng số ngày của tháng
         trước, cắt ở cuối tháng), `last_month` (cả tháng trước, `previous = null`). `change_pct`
@@ -4171,7 +4171,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403':
-          description: forbidden/account_locked/operator_inactive/no_region_assigned as applicable
+          description: forbidden/account_locked/operator_inactive/site_not_assigned as applicable
 
   /operator/v1/revenue:
     get:
