@@ -2,8 +2,8 @@
  * FE-02 — `GET /api/operator/v1/sites` (contract §3.x, OpenAPI `listOperatorSites`, UC-OPS-01,
  * BR-P11) behind RolesGuard `operator_staff`: the Charging Stations of the caller's Operator, for
  * the station picker of screen 19 (Charge Point Onboarding). Scope from RolesGuard's DB read, never
- * from the request (BR-P16); since T209 (BR-P58) that is the caller's one site, so the page has 1 row. Only `page` / `page_size` (1–100, default 50); ordered
- * by `site_code`. Returns `SitePage`.
+ * from the request (BR-P16). T270 lists all sites directly assigned to the caller. Ordered by
+ * `site_code`, with `page` and `page_size` (1–100, default 50). Returns `SitePage`.
  */
 import type { Db } from '../db/db.module.js';
 import { AuthError } from '../users/auth.js';
@@ -16,7 +16,6 @@ export interface SitesRoute {
 
 interface SiteRow {
   id: string;
-  region_id: string;
   site_code: string;
   site_name: string;
   address: string | null;
@@ -49,7 +48,7 @@ export async function listSites(db: Db, siteIds: string[], r: SitesRoute) {
       [siteIds],
     ),
     db.$client.query<SiteRow>(
-      `SELECT id::text AS id,region_id::text,site_code,site_name,address,status,
+      `SELECT id::text AS id,site_code,site_name,address,status,
          latitude::text AS latitude,longitude::text AS longitude
        FROM sites WHERE id=ANY($1::bigint[]) ORDER BY site_code LIMIT $2 OFFSET $3`,
       [siteIds, r.pageSize, (r.page - 1) * r.pageSize],

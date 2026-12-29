@@ -92,14 +92,18 @@ describeDb('FR-10 remote start: driver search (T226)', () => {
     db = createDb(DATABASE_URL!);
     await resetAndMigrate(db.$client);
     ids = (await buildRevenueFixture(db, await hashChargePointPassword(PASSWORD))).ids;
-    await q('UPDATE operator_staff SET site_id=$2 WHERE user_id=$1', [
-      ids['staffA'],
-      ids['siteA1'],
-    ]);
-    await q('UPDATE operator_staff SET site_id=$2 WHERE user_id=$1', [
-      ids['staffB'],
-      ids['siteB1'],
-    ]);
+    await q(
+      `WITH staff AS (UPDATE operator_staff SET site_id=$2 WHERE user_id=$1 RETURNING user_id,site_id)
+       UPDATE sites SET operator_user_id=CASE WHEN sites.id=staff.site_id THEN staff.user_id ELSE NULL END,
+         updated_at=now() FROM staff WHERE sites.id=staff.site_id OR sites.operator_user_id=staff.user_id`,
+      [ids['staffA'], ids['siteA1']],
+    );
+    await q(
+      `WITH staff AS (UPDATE operator_staff SET site_id=$2 WHERE user_id=$1 RETURNING user_id,site_id)
+       UPDATE sites SET operator_user_id=CASE WHEN sites.id=staff.site_id THEN staff.user_id ELSE NULL END,
+         updated_at=now() FROM staff WHERE sites.id=staff.site_id OR sites.operator_user_id=staff.user_id`,
+      [ids['staffB'], ids['siteB1']],
+    );
     const config: CsmsConfig = {
       ...loadConfig({ DATABASE_URL }),
       consolePort: 0,

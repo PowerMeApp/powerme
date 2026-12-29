@@ -122,6 +122,8 @@ export interface RefundQueue {
   generated_at: string;
   limit: number;
   total: number;
+  /** Số yêu cầu đang chặn đóng tài khoản, trong mọi dòng. */
+  blocking_total: number;
   items: RefundQueueItem[];
 }
 
@@ -135,7 +137,23 @@ export interface BillingExceptions {
   closed_account_balances: Section<ClosedAccountBalanceItem>;
 }
 
+export const EXCEPTION_SECTIONS = [
+  'late_payments',
+  'invoices_needs_review',
+  'top_up_exceptions',
+  'payment_conflicts',
+  'closed_account_balances',
+] as const;
+export type ExceptionSection = (typeof EXCEPTION_SECTIONS)[number];
+
 type Row = Record<string, unknown> & { total: number };
+
+/** `count(*) OVER()` tính trước LIMIT; trang quá cuối không có dòng nào mang nó thì đếm lại từ đầu. */
+async function totalOf(c: PoolClient, rows: Row[], sql: string, offset: number): Promise<number> {
+  if (rows[0]) return rows[0].total;
+  if (offset === 0) return 0;
+  return (await c.query<Row>(sql, [1, 0])).rows[0]?.total ?? 0;
+}
 
 /** Cột tài xế + JOIN từ `top_ups t`. */
 const DRIVER_COLS = `a.driver_id::text AS driver_id, u.full_name, u.phone_number`;
@@ -187,18 +205,27 @@ export const refundRowJson = (r: Record<string, unknown>): RefundQueueItem => ({
 export class BillingExceptionsQuery {
   constructor(private readonly db: Db) {}
 
-  async list(limit = BILLING_EXCEPTIONS_LIMIT): Promise<BillingExceptions> {
+  /** Mỗi mục một trang `limit` dòng; `pages` = số trang (từ 1) của từng mục, mặc định trang 1. */
+  async list(
+    limit = BILLING_EXCEPTIONS_LIMIT,
+    pages: Partial<Record<ExceptionSection, number>> = {},
+  ): Promise<BillingExceptions> {
     return this.snapshot(async (c) => {
-      const section = async <T>(sql: string, map: (r: Row) => T): Promise<Section<T>> => {
-        const { rows } = await c.query<Row>(sql, [limit]);
-        // `count(*) OVER()` tính trước LIMIT; mục rỗng thì total 0.
-        return { total: rows[0]?.total ?? 0, items: rows.map(map) };
+      const section = async <T>(
+        key: ExceptionSection,
+        sql: string,
+        map: (r: Row) => T,
+      ): Promise<Section<T>> => {
+        const offset = ((pages[key] ?? 1) - 1) * limit;
+        const { rows } = await c.query<Row>(sql, [limit, offset]);
+        return { total: await totalOf(c, rows, sql, offset), items: rows.map(map) };
       };
       const generatedAt = (await c.query<{ now: Date }>('SELECT now() AS now')).rows[0]!.now;
       return {
         generated_at: generatedAt.toISOString(),
         limit,
         late_payments: await section(
+          'late_payments',
           `SELECT t.id::text AS top_up_id, t.gateway_reference, t.status::text AS status,
              t.late_amount_vnd::text AS late_amount_vnd, t.late_gateway_ref, t.late_paid_at,
              ${DRIVER_COLS}, count(*) OVER()::int AS total
@@ -206,7 +233,7 @@ export class BillingExceptionsQuery {
            WHERE t.late_gateway_ref IS NOT NULL
              AND NOT EXISTS (SELECT 1 FROM refunds f
                              WHERE f.top_up_id = t.id AND f.kind = 'late_payment')
-           ORDER BY t.late_paid_at DESC NULLS LAST, t.id DESC LIMIT $1`,
+           ORDER BY t.late_paid_at DESC NULLS LAST, t.id DESC LIMIT $1 OFFSET $2`,
           (r) => ({
             top_up_id: r['top_up_id'] as string,
             gateway_reference: r['gateway_reference'] as string,
@@ -218,13 +245,14 @@ export class BillingExceptionsQuery {
           }),
         ),
         invoices_needs_review: await section(
+          'invoices_needs_review',
           `SELECT e.id::text AS e_invoice_id, e.top_up_id::text AS top_up_id,
              e.amount_vnd::text AS amount_vnd, e.attempt_count,
              e.last_error_kind::text AS last_error_kind, e.last_error_message, e.updated_at,
              ${DRIVER_COLS}, count(*) OVER()::int AS total
            FROM e_invoices e JOIN top_ups t ON t.id = e.top_up_id ${DRIVER_JOIN}
            WHERE e.status = 'needs_review'
-           ORDER BY e.updated_at DESC, e.id DESC LIMIT $1`,
+           ORDER BY e.updated_at DESC, e.id DESC LIMIT $1 OFFSET $2`,
           (r) => ({
             e_invoice_id: r['e_invoice_id'] as string,
             top_up_id: r['top_up_id'] as string,
@@ -237,12 +265,13 @@ export class BillingExceptionsQuery {
           }),
         ),
         top_up_exceptions: await section(
+          'top_up_exceptions',
           `SELECT t.id::text AS top_up_id, t.gateway_reference, t.status::text AS status,
              t.exception_kind::text AS exception_kind, t.amount_paid_vnd::text AS amount_paid_vnd,
              t.completed_at, ${DRIVER_COLS}, count(*) OVER()::int AS total
            FROM top_ups t ${DRIVER_JOIN}
            WHERE t.exception_kind IS NOT NULL AND t.exception_reviewed_at IS NULL
-           ORDER BY t.completed_at DESC NULLS LAST, t.id DESC LIMIT $1`,
+           ORDER BY t.completed_at DESC NULLS LAST, t.id DESC LIMIT $1 OFFSET $2`,
           (r) => ({
             top_up_id: r['top_up_id'] as string,
             gateway_reference: r['gateway_reference'] as string,
@@ -254,13 +283,14 @@ export class BillingExceptionsQuery {
           }),
         ),
         payment_conflicts: await section(
+          'payment_conflicts',
           `SELECT p.id::text AS conflict_id, p.top_up_id::text AS top_up_id, t.gateway_reference,
              p.gateway_transaction_no, p.amount_vnd::text AS amount_vnd, p.paid_at,
              p.source::text AS source, p.reason::text AS reason, p.created_at, ${DRIVER_COLS},
              count(*) OVER()::int AS total
            FROM top_up_payment_conflicts p JOIN top_ups t ON t.id = p.top_up_id ${DRIVER_JOIN}
            WHERE p.reviewed_at IS NULL
-           ORDER BY p.created_at DESC, p.id DESC LIMIT $1`,
+           ORDER BY p.created_at DESC, p.id DESC LIMIT $1 OFFSET $2`,
           (r) => ({
             conflict_id: r['conflict_id'] as string,
             top_up_id: r['top_up_id'] as string,
@@ -275,6 +305,7 @@ export class BillingExceptionsQuery {
           }),
         ),
         closed_account_balances: await section(
+          'closed_account_balances',
           `SELECT r.id::text AS review_id, r.balance_vnd::text AS balance_vnd, r.created_at,
              b.id::text AS closed_by_id, b.full_name AS closed_by_name, b.email AS closed_by_email,
              b.role::text AS closed_by_role,
@@ -282,7 +313,7 @@ export class BillingExceptionsQuery {
            FROM account_closure_reviews r JOIN users u ON u.id = r.user_id
            JOIN users b ON b.id = r.created_by
            WHERE r.resolved_at IS NULL
-           ORDER BY r.created_at DESC, r.id DESC LIMIT $1`,
+           ORDER BY r.created_at DESC, r.id DESC LIMIT $1 OFFSET $2`,
           (r) => ({
             review_id: r['review_id'] as string,
             balance_vnd: Number(r['balance_vnd']),
@@ -314,20 +345,31 @@ export class BillingExceptionsQuery {
   async listRefunds(
     statuses: readonly RefundQueueStatus[],
     limit = BILLING_EXCEPTIONS_LIMIT,
+    page = 1,
   ): Promise<RefundQueue> {
     return this.snapshot(async (c) => {
       const generatedAt = (await c.query<{ now: Date }>('SELECT now() AS now')).rows[0]!.now;
       const { rows } = await c.query<Row>(
-        `SELECT ${REFUND_ROW_COLS}, count(*) OVER()::int AS total
-         ${REFUND_ROW_FROM}
+        `SELECT ${REFUND_ROW_COLS} ${REFUND_ROW_FROM}
          WHERE f.status = ANY($1::refund_status[])
-         ORDER BY f.created_at, f.id LIMIT $2`,
-        [statuses, limit],
+         ORDER BY f.created_at, f.id LIMIT $2 OFFSET $3`,
+        [statuses, limit, (page - 1) * limit],
       );
+      // Đếm mọi dòng, không chỉ trang này.
+      const counts = (
+        await c.query<{ total: number; blocking: number }>(
+          `SELECT count(*)::int AS total,
+             count(*) FILTER (WHERE q.blocks_account_closure)::int AS blocking
+           FROM (SELECT ${REFUND_ROW_COLS} ${REFUND_ROW_FROM}
+             WHERE f.status = ANY($1::refund_status[])) q`,
+          [statuses],
+        )
+      ).rows[0]!;
       return {
         generated_at: generatedAt.toISOString(),
         limit,
-        total: rows[0]?.total ?? 0,
+        total: counts.total,
+        blocking_total: counts.blocking,
         items: rows.map(refundRowJson),
       };
     });

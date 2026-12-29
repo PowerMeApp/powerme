@@ -25,6 +25,7 @@ import {
 } from '../../core/api/api';
 import { REFUND_KIND, vnd, when } from '../billing/format';
 import { compact, TX_TYPES, usePage, useUrlFilters } from '../payments/PaymentTabs';
+import { SESSION_STATUS } from '../sessions/format';
 import { STATUS } from '../users/format';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { ClearFiltersButton, DateRangeFilter, FilterBar, SelectFilter } from '../../ui/FilterBar';
@@ -214,7 +215,9 @@ export function VehiclesTab({ id, plates }: { id: string; plates?: Record<string
         <Table.Tr key={v.vehicle_id} aria-label={`Xe ${plates?.[v.vehicle_id] ?? v.plate_number}`}>
           <Table.Td className="cell-title">{plates?.[v.vehicle_id] ?? v.plate_number}</Table.Td>
           <Table.Td>
-            {v.brand} {v.model_name}
+            <Link to={`/admin/vehicle-models/${v.vehicle_model_id}`}>
+              {v.brand} {v.model_name}
+            </Link>
           </Table.Td>
           <Table.Td>{v.is_default ? 'Có' : '—'}</Table.Td>
           <Table.Td>
@@ -243,14 +246,19 @@ export function SessionsTab({ id }: { id: string }) {
       empty="Khách chưa có phiên sạc nào."
       row={(s) => (
         <Table.Tr key={s.id} aria-label={`Phiên ${s.id}`}>
-          <Table.Td className="cell-title">#{s.id}</Table.Td>
           <Table.Td>
-            {s.site_name ?? '—'} · {s.serial_number}
+            <Link className="cell-title" to={`/admin/sessions/${s.id}`}>
+              #{s.id}
+            </Link>
+          </Table.Td>
+          <Table.Td>
+            {s.site_name ?? '—'} ·{' '}
+            <Link to={`/admin/charge-points/${s.charge_point_id}`}>{s.serial_number}</Link>
           </Table.Td>
           <Table.Td className="nowrap">{when(s.started_at)}</Table.Td>
           <Table.Td className="nowrap">{kwh(s.energy_wh)}</Table.Td>
           <Table.Td className="nowrap">{s.debit_vnd === null ? '—' : vnd(s.debit_vnd)}</Table.Td>
-          <Table.Td>{s.status}</Table.Td>
+          <Table.Td>{SESSION_STATUS[s.status]?.[0] ?? s.status}</Table.Td>
         </Table.Tr>
       )}
     />
@@ -343,7 +351,9 @@ export function TopUpsTab({ id }: { id: string }) {
         return (
           <Table.Tr key={t.top_up_id} aria-label={`Lần nạp #${t.top_up_id}`}>
             <Table.Td>
-              <span className="cell-title">#{t.top_up_id}</span>
+              <Link className="cell-title" to={`/admin/payments/top-ups/${t.top_up_id}`}>
+                #{t.top_up_id}
+              </Link>
               <div className="muted small">{t.gateway_reference}</div>
             </Table.Td>
             <Table.Td className="nowrap">{when(t.created_at)}</Table.Td>
@@ -385,7 +395,24 @@ export function RefundsTab({ id }: { id: string }) {
       row={(r) => (
         <Table.Tr key={`${r.type}-${r.id}`} aria-label={`${r.type} ${r.id}`}>
           <Table.Td className="nowrap">{when(r.created_at)}</Table.Td>
-          <Table.Td>{r.type === 'refund' ? 'Hoàn tiền' : 'Điều chỉnh'}</Table.Td>
+          <Table.Td>
+            {r.type === 'refund' ? (
+              <Link to={`/admin/payments/refunds/${r.id}`}>Hoàn tiền #{r.id}</Link>
+            ) : (
+              'Điều chỉnh'
+            )}
+            {r.top_up_id ? (
+              <div className="small">
+                <Link to={`/admin/payments/top-ups/${r.top_up_id}`}>Nạp #{r.top_up_id}</Link>
+              </div>
+            ) : (
+              r.session_id && (
+                <div className="small">
+                  <Link to={`/admin/sessions/${r.session_id}`}>Phiên #{r.session_id}</Link>
+                </div>
+              )
+            )}
+          </Table.Td>
           <Table.Td>
             {r.type === 'refund'
               ? (REFUND_KIND[r.reason as keyof typeof REFUND_KIND] ?? r.reason)
@@ -456,7 +483,11 @@ export function RfidTab({ id, uids }: { id: string; uids?: Record<string, string
         const uid = uids?.[c.id] ?? c.card_identifier;
         return (
           <Table.Tr key={c.id} aria-label={`Thẻ ${uid}`}>
-            <Table.Td className="cell-title">{uid}</Table.Td>
+            <Table.Td>
+              <Link className="cell-title" to={`/admin/rfid-cards/${c.id}`}>
+                {uid}
+              </Link>
+            </Table.Td>
             <Table.Td>
               <StatusBadge tone={tone}>{label}</StatusBadge>
             </Table.Td>

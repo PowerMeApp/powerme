@@ -219,6 +219,7 @@ describeDb('T148 RFID settlement over OCPP and owner-scoped JWT HTTP', () => {
       staff,
       op,
     ]);
+    await q('UPDATE sites SET operator_user_id=$1,updated_at=now() WHERE id=$2', [staff, site]);
     config = {
       ...loadConfig({
         DATABASE_URL: url,

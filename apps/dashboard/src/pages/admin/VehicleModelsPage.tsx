@@ -30,6 +30,7 @@ import { ImportDialog } from '../../ui/ImportDialog';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { Notice, type Note } from '../../ui/Notice';
 import { PageHeader } from '../../ui/PageHeader';
+import { SortTh, useSort } from '../../ui/sort';
 import { StatusBadge } from '../../ui/StatusBadge';
 
 type Dialog = { kind: 'create' } | { kind: 'edit'; model: AdminVehicleModel } | { kind: 'import' };
@@ -84,16 +85,30 @@ function ModelRow({ m, onEdit }: { m: AdminVehicleModel; onEdit: () => void }) {
   );
 }
 
+/** Columns the API can sort by. */
+const SORT_COLUMNS = [
+  'model_name',
+  'battery_capacity_kwh',
+  'rated_range_km',
+  'max_dc_kw',
+  'vehicles_in_use',
+  'specs_updated_at',
+];
+
 export function VehicleModelsPage() {
   const [page, setPage] = useState(1),
     [query, setQuery] = useState(''),
-    [active, setActive] = useState('');
+    [active, setActive] = useState(''),
+    [connector, setConnector] = useState('');
+  const sort = useSort(SORT_COLUMNS, () => setPage(1));
   const { data, error, isLoading, refetch } = useAdminVehicleModelsQuery(
     new URLSearchParams({
       page: String(page),
       page_size: '20',
       ...(query ? { q: query } : {}),
       ...(active ? { is_active: active } : {}),
+      ...(connector ? { connector_type: connector } : {}),
+      ...sort.value,
     }).toString(),
   );
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -146,6 +161,7 @@ export function VehicleModelsPage() {
       <Group mb="md" align="end">
         <TextInput
           label="Tìm mẫu xe"
+          placeholder="Hãng hoặc tên mẫu"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -165,6 +181,18 @@ export function VehicleModelsPage() {
             { value: 'false', label: 'Đã ẩn' },
           ]}
         />
+        <Select
+          label="Đầu nối"
+          value={connector}
+          onChange={(v) => {
+            setConnector(v ?? '');
+            setPage(1);
+          }}
+          data={[
+            { value: '', label: 'Tất cả' },
+            ...Object.entries(CONNECTOR_LABEL).map(([value, label]) => ({ value, label })),
+          ]}
+        />
       </Group>
       {note && <Notice tone={note.tone}>{note.text}</Notice>}
       {isLoading ? (
@@ -172,20 +200,36 @@ export function VehicleModelsPage() {
       ) : error && !data ? (
         <Notice tone="error">{vehicleModelError(error)}</Notice>
       ) : !data || data.items.length === 0 ? (
-        <EmptyState>Chưa có mẫu xe nào.</EmptyState>
+        <EmptyState>
+          {query || active || connector
+            ? 'Không có mẫu xe nào khớp bộ lọc.'
+            : 'Chưa có mẫu xe nào.'}
+        </EmptyState>
       ) : (
         <DataTable minWidth={1100}>
           <Table.Thead>
             <Table.Tr>
-              <Table.Th scope="col">Mẫu xe</Table.Th>
+              <SortTh by={sort} column="model_name">
+                Mẫu xe
+              </SortTh>
               <Table.Th scope="col">Đầu nối</Table.Th>
-              <Table.Th scope="col">Pin (kWh)</Table.Th>
-              <Table.Th scope="col">Tầm đi (km)</Table.Th>
-              <Table.Th scope="col">DC tối đa (kW)</Table.Th>
+              <SortTh by={sort} column="battery_capacity_kwh" first="desc">
+                Pin (kWh)
+              </SortTh>
+              <SortTh by={sort} column="rated_range_km" first="desc">
+                Tầm đi (km)
+              </SortTh>
+              <SortTh by={sort} column="max_dc_kw" first="desc">
+                DC tối đa (kW)
+              </SortTh>
               <Table.Th scope="col">Nguồn</Table.Th>
               <Table.Th scope="col">Tin cậy</Table.Th>
-              <Table.Th scope="col">Xe đang dùng</Table.Th>
-              <Table.Th scope="col">Cập nhật</Table.Th>
+              <SortTh by={sort} column="vehicles_in_use" first="desc">
+                Xe đang dùng
+              </SortTh>
+              <SortTh by={sort} column="specs_updated_at" first="desc">
+                Cập nhật
+              </SortTh>
               <Table.Th scope="col">Thao tác</Table.Th>
             </Table.Tr>
           </Table.Thead>

@@ -243,7 +243,7 @@ describeDb('WP3/T146 admin RFID registry over HTTP and isolated PostgreSQL', () 
     }
     const r = await call('DELETE', ROOT + '/1');
     expectError(r, 405, 'method_not_allowed');
-    expect(r.headers.get('allow')).toBe('PATCH, OPTIONS');
+    expect(r.headers.get('allow')).toBe('GET, PATCH, OPTIONS');
   });
 
   it.each(['0', '-1', '01', '1.0', '9223372036854775808', 'abc', '1/extra', '%31', ''])(

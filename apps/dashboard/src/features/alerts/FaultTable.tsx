@@ -1,7 +1,7 @@
 /**
  * The fault table of screen 21, also the fault history of screen 20 (FE-05, filtered by charge
  * point). One table in the server's order (open → severity → newest, D39), filtered by status and
- * (on screen 21) by charge point, paged on the server (FAULT_PAGE_SIZE rows). Polling (D5): 3 s, 1 s while a fault on the page is
+ * (on screen 21) by charge point and days, Admin also by station, paged on the server (FAULT_PAGE_SIZE rows). Polling (D5): 3 s, 1 s while a fault on the page is
  * resetting so t5 / t6 show quickly. Realtime push is a known gap (W2).
  * T226: `scope="admin"` is the Admin charge point page: same list over every Operator, read only
  * (no actions column).
@@ -16,11 +16,16 @@ import {
   useOperatorFaultsQuery,
 } from '../../core/api/api';
 import { DataTable, EmptyState } from '../../ui/DataTable';
-import { FilterBar, SelectFilter } from '../../ui/FilterBar';
+import { dayRange, NO_RANGE, type DayRange } from '../../core/format/time';
+import { ClearFiltersButton, DateRangeFilter, FilterBar, SelectFilter } from '../../ui/FilterBar';
 import { Notice } from '../../ui/Notice';
 import { Pager, pageCount } from '../../ui/Pager';
-import { ChargePointFilter } from '../filters/RemoteFilters';
+import { ChargePointFilter, SiteFilter } from '../filters/RemoteFilters';
 import { FaultRow } from './FaultRow';
+import { SortTh, useSort } from '../../ui/sort';
+
+/** Columns the API can sort by. */
+const SORT_COLUMNS = ['serial_number', 'severity', 'status', 'raised_at'];
 
 export const POLL_MS = 3000;
 export const FAST_POLL_MS = 1000;
@@ -55,18 +60,32 @@ export function FaultTable({
   const [status, setStatus] = useState<FaultListStatus>(defaultStatus);
   const [picked, setPicked] = useState('');
   const [severity, setSeverity] = useState<'' | FaultSeverity>('');
+  const [site, setSite] = useState('');
+  const [range, setRange] = useState<DayRange>(NO_RANGE);
   const [page, setPage] = useState(1);
+  const sort = useSort(SORT_COLUMNS, () => setPage(1));
   const [fast, setFast] = useState(false);
   const cpFilter = chargePointId ?? picked;
   const { data, error, isLoading } = useOperatorFaultsQuery(
     {
+      ...(sort.value ? { sort: sort.value } : {}),
       status,
       page,
       ...(cpFilter ? { chargePointId: cpFilter } : {}),
       ...(severity ? { severity } : {}),
+      ...(site ? { siteId: site } : {}),
+      ...dayRange(range),
       ...(admin ? { scope } : {}),
     },
     { pollingInterval: fast ? FAST_POLL_MS : POLL_MS, skipPollingIfUnfocused: true },
+  );
+  const filtered = !!(
+    status !== defaultStatus ||
+    severity ||
+    site ||
+    picked ||
+    range[0] ||
+    range[1]
   );
   const faults = data?.items ?? [];
   const total = data?.total ?? 0;
@@ -101,8 +120,19 @@ export function FaultTable({
             setPage(1);
           }}
         />
+        {admin && !chargePointId && (
+          <SiteFilter
+            value={site}
+            onChange={(v) => {
+              setSite(v);
+              setPicked('');
+              setPage(1);
+            }}
+          />
+        )}
         {!chargePointId && (
           <ChargePointFilter
+            {...(site ? { siteId: site } : {})}
             label="Trụ sạc"
             scope={scope}
             value={picked}
@@ -112,6 +142,25 @@ export function FaultTable({
             }}
           />
         )}
+        <DateRangeFilter
+          label="Phát sinh từ – đến"
+          value={range}
+          onChange={(v) => {
+            setRange(v);
+            setPage(1);
+          }}
+        />
+        <ClearFiltersButton
+          active={filtered}
+          onClear={() => {
+            setStatus(defaultStatus);
+            setSeverity('');
+            setSite('');
+            setPicked('');
+            setRange(NO_RANGE);
+            setPage(1);
+          }}
+        />
       </FilterBar>
       {isLoading ? (
         <Loader size="sm" aria-label="Đang tải…" />
@@ -119,15 +168,17 @@ export function FaultTable({
         <Notice tone="error">{errorMessage(error)}</Notice>
       ) : faults.length === 0 ? (
         <EmptyState>
-          {severity
-            ? 'Không có sự cố ở mức độ này.'
-            : picked
-              ? 'Trụ sạc này không có sự cố ở trạng thái này.'
-              : status === 'open'
-                ? chargePointId
-                  ? 'Trụ sạc này không có sự cố đang mở.'
-                  : 'Không có cảnh báo. Mọi súng đang hoạt động bình thường.'
-                : 'Không có sự cố ở trạng thái này.'}
+          {site || range[0] || range[1]
+            ? 'Không có sự cố nào khớp bộ lọc.'
+            : severity
+              ? 'Không có sự cố ở mức độ này.'
+              : picked
+                ? 'Trụ sạc này không có sự cố ở trạng thái này.'
+                : status === 'open'
+                  ? chargePointId
+                    ? 'Trụ sạc này không có sự cố đang mở.'
+                    : 'Không có cảnh báo. Mọi súng đang hoạt động bình thường.'
+                  : 'Không có sự cố ở trạng thái này.'}
         </EmptyState>
       ) : (
         <DataTable
@@ -147,10 +198,18 @@ export function FaultTable({
             <Table.Tr>
               <Table.Th scope="col">#</Table.Th>
               <Table.Th scope="col">Sự cố</Table.Th>
-              <Table.Th scope="col">Trụ sạc</Table.Th>
-              <Table.Th scope="col">Mức độ</Table.Th>
-              <Table.Th scope="col">Trạng thái</Table.Th>
-              <Table.Th scope="col">Phát sinh</Table.Th>
+              <SortTh by={sort} column="serial_number">
+                Trụ sạc
+              </SortTh>
+              <SortTh by={sort} column="severity" first="desc">
+                Mức độ
+              </SortTh>
+              <SortTh by={sort} column="status">
+                Trạng thái
+              </SortTh>
+              <SortTh by={sort} column="raised_at" first="desc">
+                Phát sinh
+              </SortTh>
               {!admin && <Table.Th scope="col">Thao tác</Table.Th>}
             </Table.Tr>
           </Table.Thead>

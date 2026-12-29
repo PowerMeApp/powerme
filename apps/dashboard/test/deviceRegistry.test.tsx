@@ -11,6 +11,7 @@ const cp = (id: string, over: Partial<RegistryChargePoint> = {}): RegistryCharge
   serial_number: `SIM-000${id}`,
   display_code: null,
   model: null,
+  model_id: null,
   firmware_version: null,
   rated_power_kw: null,
   warranty_until: null,

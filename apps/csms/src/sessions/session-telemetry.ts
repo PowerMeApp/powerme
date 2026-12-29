@@ -38,8 +38,8 @@ interface SessionWindow {
 /**
  * The session if the caller may see it, with the time window of its frames: a minute before the
  * StartTransaction arrived (Authorize, status changes) to a minute after it stopped (late replies);
- * a running session up to now. Operator: the station being worked on (`X-Site-Id`, T245); no
- * region → 403 `no_region_assigned` (BR-P63); another station → 404.
+ * a running session up to now. Operator: the station being worked on (`X-Site-Id`, T270); no
+ * site → 403 `site_not_assigned`; another station → 404.
  */
 async function sessionWindow(db: Db, id: string, scope: Scope): Promise<SessionWindow> {
   if (!validId(id)) throw new AuthError(400, 'invalid_input');

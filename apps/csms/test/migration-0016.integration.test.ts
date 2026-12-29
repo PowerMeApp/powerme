@@ -110,7 +110,7 @@ describeDb('migration 0016 — bỏ thẻ wallet và payment_mode station_wallet
         `INSERT INTO credit_accounts (driver_id, status, balance_vnd) VALUES ($1, 'active', 200000)`,
         [driverId],
       );
-      // Operator, site và nhân viên vận hành để gọi UnattributedSessionService (quyền theo operator).
+      // Operator, site và nhân viên vận hành để gọi UnattributedSessionService sau khi nâng cấp.
       const op = (
         await one(
           `INSERT INTO operators (tax_code, legal_name) VALUES ('M16OP', 'Op') RETURNING id`,
@@ -369,7 +369,11 @@ describeDb('migration 0016 — bỏ thẻ wallet và payment_mode station_wallet
         )['balance_vnd'],
       });
 
-      beforeAll(() => {
+      beforeAll(async () => {
+        // T270: the upgraded service requires an explicitly assigned site.
+        await q("UPDATE sites SET operator_user_id=$1,updated_at=now() WHERE site_code='M16'", [
+          ids['staff'],
+        ]);
         service = new UnattributedSessionService(
           db,
           new ChargeSettlementService(
