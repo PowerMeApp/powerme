@@ -5,10 +5,12 @@ import 'package:flutter/services.dart';
 import 'app/composition/api_app.dart';
 import 'app/composition/vietmap_config.dart';
 import 'core/api/api_config.dart';
+import 'core/crash_reporting.dart';
 import 'core/theme/powerme_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await initializeCrashReporting();
   try {
     final config = await ApiConfig.load(
       rootBundle,

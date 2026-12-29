@@ -131,6 +131,7 @@ import {
   matchPricingSimulatorRoute,
   runPricingSimulation,
 } from './admin-pricing-simulator.js';
+import { listCompetitorPrices, matchPricingLabRoute, runPricingLab } from './admin-pricing-lab.js';
 import type { ChargeSettlementService } from '../sessions/charge-settlement.service.js';
 import { matchUsersRoute, searchUsers } from './admin-users.js';
 import { matchVehicleModelsRoute, runVehicleModelsRoute } from './admin-vehicle-models.js';
@@ -212,7 +213,7 @@ export const OPERATOR_API_PATH = /^\/api\/(auth|operator|admin)\/v1(?:\/|\?|$)/;
 
 /** Paths that take a query string (contract §2.2a: RolesGuard runs first, then the parameters). */
 const QUERY_PATHS =
-  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|tariff-plans(?:\/current)?|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:(?:revenue|transactions)(?:\.csv)?|faults(?:\/stats)?|users|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events|pii-access-log)|operators|network\/charge-points|places\/(?:autocomplete|resolve|reverse)|billing\/(?:exceptions|refunds(?:\/all)?|top-ups|ledger)|credit-adjustments|sites|sessions|charge-point-models(?:\/import)?|vehicle-models(?:\/[1-9][0-9]{0,18}(?:\/(?:connector-types|compatible-sites|vehicles|stats|spec-events))?|\/import)?|operators\/[1-9][0-9]{0,18}\/(?:tariffs|tariff-plans(?:\/current)?|promotions)))$/;
+  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|tariff-plans(?:\/current)?|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:competitor-prices|(?:revenue|transactions)(?:\.csv)?|faults(?:\/stats)?|users|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events|pii-access-log)|operators|network\/charge-points|places\/(?:autocomplete|resolve|reverse)|billing\/(?:exceptions|refunds(?:\/all)?|top-ups|ledger)|credit-adjustments|sites|sessions|charge-point-models(?:\/import)?|vehicle-models(?:\/[1-9][0-9]{0,18}(?:\/(?:connector-types|compatible-sites|vehicles|stats|spec-events))?|\/import)?|operators\/[1-9][0-9]{0,18}\/(?:tariffs|tariff-plans(?:\/current)?|promotions)))$/;
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const BODY_LIMIT = 16 * 1024;
 /** T173: catalog imports carry up to 100 rows. */
@@ -893,6 +894,15 @@ export function createOperatorApiListener(
         monitoring.pricing,
         await readJsonObject(req, res),
       );
+      return send(res, reply.status, reply.body);
+    }
+    // T257: Pricing Lab — chạy lại phiên đã quyết toán theo giá nháp (admin-pricing-lab.ts).
+    const pricingLab = surface === 'admin' ? matchPricingLabRoute(rest ?? '') : null;
+    if (pricingLab) {
+      allow(req, res, pricingLab.methods[0]);
+      if (pricingLab.kind === 'competitor-prices')
+        return send(res, 200, await listCompetitorPrices(db, url.searchParams));
+      const reply = await runPricingLab(db, await readJsonObject(req, res));
       return send(res, reply.status, reply.body);
     }
     // T151: Admin tra phiên, sửa số tiền phiên (admin-sessions.ts).

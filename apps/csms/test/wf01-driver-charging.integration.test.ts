@@ -5376,4 +5376,459 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
       await d.close();
     }
   });
+
+  // ---------------------------------------------------------------------------------------------
+  // T257 — Pricing Lab: chạy lại phiên đã quyết toán (pricing-replay.ts) đối chiếu với quyết toán và
+  // với `priceStoppedSession`, trên phiên đi qua gateway OCPP thật. Khối này chỉ dùng fixture sẵn có
+  // (`clockSession`, `pricingFixture`, `twoBands`, `operator`, `utcTime`), không sửa chúng.
+  // ---------------------------------------------------------------------------------------------
+  describe('T257 Pricing Lab đối chiếu quyết toán', () => {
+    type Lab = typeof import('../src/sessions/pricing-replay.js');
+    type Core = typeof import('../src/sessions/pricing-core.js');
+    let lab: Lab;
+    let core: Core;
+    beforeAll(async () => {
+      lab = await import('../src/sessions/pricing-replay.js');
+      core = await import('../src/sessions/pricing-core.js');
+    });
+    const ALL = [1, 2, 3, 4, 5, 6, 7] as const;
+    /** Khung theo thứ, đủ 7 ngày: [giờ bắt đầu, giờ kết thúc, giá, loại khung]. */
+    const bands = (rows: [string, string, number, 'off_peak' | 'normal' | 'peak'][]) =>
+      rows.map(([timeStart, timeEnd, pricePerKwhVnd, band], i) => ({
+        id: `d${i}`,
+        band,
+        timeStart,
+        timeEnd,
+        days: [...ALL],
+        pricePerKwhVnd,
+      }));
+    /** Giờ UTC hôm nay có giây (utcTime chỉ có giờ, phút). */
+    const at = (h: number, m: number, s = 0) => new Date(utcTime(h, m).getTime() + s * 1000);
+    /** Ngày Việt Nam của các phiên trong khối (11:55–12:05 giờ VN). */
+    const day = () => utcTime(5, 0).toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+
+    /**
+     * Như `clockSession` nhưng MeterValues mang `sampledValue` tuỳ ý (đơn vị kWh, measurand khác).
+     * Phiên 1000 → `stopWh` Wh.
+     */
+    async function labSession(
+      frames: {
+        action: 'start' | 'meter' | 'stop';
+        cp: Date;
+        received: Date;
+        sampled?: { value: string; unit?: string; measurand?: string }[];
+      }[],
+      stopWh = 1800,
+    ) {
+      await service.start(driver, 'start', input);
+      let conn = registry.get('T31-CP')!;
+      const opened = new Date(
+        Math.min(...frames.flatMap((f) => [f.cp.getTime(), f.received.getTime()])) - 3600000,
+      );
+      await q(
+        'UPDATE charge_point_connections SET opened_at=$2 WHERE charge_point_id=$1 AND epoch=$3',
+        [conn.chargePointId, opened, conn.epoch],
+      );
+      conn = { ...conn, epochOpenedAt: opened };
+      for (const [i, frame] of frames.entries()) {
+        const timestamp = frame.cp.toISOString();
+        const result = await server.processCall(
+          conn,
+          {
+            action: { start: 'StartTransaction', meter: 'MeterValues', stop: 'StopTransaction' }[
+              frame.action
+            ],
+            messageId: `lab-session-${i}`,
+            params:
+              frame.action === 'start'
+                ? { connectorId: 1, idTag: tag, meterStart: 1000, timestamp }
+                : frame.action === 'stop'
+                  ? { transactionId: transaction, meterStop: stopWh, timestamp }
+                  : {
+                      connectorId: 1,
+                      transactionId: transaction,
+                      meterValue: [{ timestamp, sampledValue: frame.sampled }],
+                    },
+          },
+          frame.received,
+        );
+        if (frame.action === 'start') transaction = Number(result.transactionId);
+      }
+      return (await service.getStart(driver, 'start')).sessionId!;
+    }
+
+    async function withClient<T>(fn: (c: import('pg').PoolClient) => Promise<T>) {
+      const c = await db.$client.connect();
+      try {
+        await c.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+        return await fn(c);
+      } finally {
+        await c.query('ROLLBACK').catch(() => undefined);
+        c.release();
+      }
+    }
+    /** Chạy lại cả ngày, trả kết quả của đúng phiên `sid` (không phiên nào bị bỏ qua). */
+    async function replayOne(
+      c: import('pg').PoolClient,
+      sid: number,
+      draft: ReturnType<typeof bands>,
+    ) {
+      const run = await lab.replaySessions(
+        c,
+        { siteIds: null, from: day(), to: day() },
+        draft,
+        'low',
+      );
+      expect(run.skipped).toEqual({
+        missing_timeline: 0,
+        segments_inconsistent: 0,
+        not_priceable: 0,
+      });
+      return { run, mine: run.sessions.find((s) => s.sessionId === String(sid))! };
+    }
+    /** Dòng đã chốt: gross = round(Σ exact / 1000) (T221). */
+    async function settledGross(sid: number) {
+      const [row] = await q(
+        `SELECT coalesce(sum(exact_amount_milli_vnd),0)::text AS milli FROM session_tariff_segments
+         WHERE session_id=$1`,
+        [sid],
+      );
+      return (BigInt(row!.milli) + 500n) / 1000n;
+    }
+
+    /**
+     * Nháp KHÁC giá đang áp (một phần đã quyết toán 5 000 đ/kWh cả ngày): từng phần nháp phải trùng
+     * `priceStoppedSession` với nguồn dựng từ chính bộ khung nháp (không bằng chứng biên).
+     */
+    async function expectSameAsSettlementPath(
+      sid: number,
+      draft: ReturnType<typeof bands>,
+      clock: string,
+      boundaries: number,
+    ) {
+      return withClient(async (c) => {
+        const ref = (await settlement.priceStoppedSession(c, sid, lab.bandsTariffSource(draft)))!;
+        expect(ref.timeline.clock).toBe(clock);
+        const { run, mine } = await replayOne(c, sid, draft);
+        expect(run.boundariesRead).toBe(boundaries);
+        const segments = ref.priced!.segments;
+        expect(segments).toHaveLength(boundaries + 1);
+        expect(
+          mine.pieces.map((p) => ({
+            start: p.start,
+            end: p.end,
+            wh: p.energyWh,
+            milli: p.draftMilli,
+          })),
+        ).toEqual(
+          segments.map((s) => ({
+            start: s.start.getTime(),
+            end: s.end.getTime(),
+            wh: s.energy,
+            milli: s.numerator,
+          })),
+        );
+        expect(mine.draftGrossVnd).toBe(core.grossOf(segments));
+        // Phần thực tế: đúng số đã chốt, chia theo Wh của mảnh.
+        expect(mine.actualGrossVnd).toBe(await settledGross(sid));
+        return mine;
+      });
+    }
+
+    /** Mẫu không đều trên giờ thật 11:55–12:05 VN; trụ lệch `offsetS` giây (giờ trụ = thật − lệch). */
+    function irregularFrames(offsetS: number) {
+      const sent = (
+        real: Date,
+        sampled?: { value: string; unit?: string; measurand?: string }[],
+      ) => ({
+        cp: new Date(real.getTime() - offsetS * 1000),
+        received: new Date(real.getTime() + 200),
+        sampled,
+      });
+      return [
+        { action: 'start' as const, ...sent(at(4, 55)) },
+        { action: 'meter' as const, ...sent(at(4, 56, 20), [{ value: '1100', unit: 'Wh' }]) },
+        // 11:58:00 đúng biên nháp; đơn vị kWh; công suất xen trong cùng bản tin.
+        {
+          action: 'meter' as const,
+          ...sent(at(4, 58), [
+            { value: '7400', unit: 'W', measurand: 'Power.Active.Import' },
+            { value: '1.25', unit: 'kWh' },
+          ]),
+        },
+        {
+          action: 'meter' as const,
+          ...sent(at(4, 59, 10), [
+            { value: '1330', unit: 'Wh' },
+            { value: '55', unit: 'Percent', measurand: 'SoC' },
+          ]),
+        },
+        // 12:01:00 đúng biên nháp.
+        { action: 'meter' as const, ...sent(at(5, 1), [{ value: '1500', unit: 'Wh' }]) },
+        {
+          action: 'meter' as const,
+          ...sent(at(5, 2, 30), [{ value: '9000', unit: 'W', measurand: 'Power.Active.Import' }]),
+        },
+        { action: 'meter' as const, ...sent(at(5, 4, 40), [{ value: '1.75', unit: 'kWh' }]) },
+        { action: 'stop' as const, ...sent(at(5, 5)) },
+      ];
+    }
+    /** Một biên giữa phiên (12:00 VN). */
+    const ONE = bands([
+      ['00:00', '12:00', 4000, 'normal'],
+      ['12:00', '24:00', 9000, 'peak'],
+    ]);
+    /** Hai biên trùng đúng mẫu (11:58, 12:01). */
+    const TWO_ON_SAMPLES = bands([
+      ['00:00', '11:58', 4000, 'normal'],
+      ['11:58', '12:01', 9000, 'peak'],
+      ['12:01', '24:00', 4500, 'normal'],
+    ]);
+    /** Hai biên giữa hai mẫu (11:57, 12:03). */
+    const TWO_BETWEEN = bands([
+      ['00:00', '11:57', 4000, 'normal'],
+      ['11:57', '12:03', 9000, 'peak'],
+      ['12:03', '24:00', 4500, 'normal'],
+    ]);
+
+    it.each([
+      [0, 'cp'],
+      [600, 'cp_offset'],
+    ])(
+      'T257 nháp khác giá đang áp, mẫu không đều, kWh, measurand xen (offset %s s, %s) = priceStoppedSession',
+      async (offsetS, clock) => {
+        const sid = await labSession(irregularFrames(offsetS));
+        expect(await settlement.settle(sid)).toBe('already_posted');
+        expect(await q('SELECT priced_clock FROM sessions WHERE id=$1', [sid])).toEqual([
+          { priced_clock: clock },
+        ]);
+        const one = await expectSameAsSettlementPath(sid, ONE, clock, 1);
+        // 12:00 nội suy giữa 11:59:10 (1330) và 12:01 (1500): 1330 + 170 × 50/110 = 1407,27 → 1407.
+        expect(one.pieces.map((p) => p.energyWh)).toEqual([407n, 393n]);
+        const two = await expectSameAsSettlementPath(sid, TWO_ON_SAMPLES, clock, 2);
+        // Mẫu đúng biên: 1250 (kWh) và 1500.
+        expect(two.pieces.map((p) => p.energyWh)).toEqual([250n, 250n, 300n]);
+        await expectSameAsSettlementPath(sid, TWO_BETWEEN, clock, 2);
+      },
+    );
+
+    it.each([
+      [0, 'cp'],
+      [600, 'cp_offset'],
+    ])(
+      'T257 không có mẫu nào giữa phiên (offset %s s, %s): nội suy giữa hai đầu = priceStoppedSession',
+      async (offsetS, clock) => {
+        const frames = irregularFrames(offsetS);
+        const sid = await labSession([frames[0]!, frames.at(-1)!]);
+        expect(await settlement.settle(sid)).toBe('already_posted');
+        const one = await expectSameAsSettlementPath(sid, ONE, clock, 1);
+        // 800 Wh đều trên 10 phút: 12:00 → 400 Wh.
+        expect(one.pieces.map((p) => p.energyWh)).toEqual([400n, 400n]);
+        await expectSameAsSettlementPath(sid, TWO_BETWEEN, clock, 2);
+      },
+    );
+
+    /**
+     * Cùng phép tính của `priceStoppedSession` với nguồn nháp, nhưng trên trục giờ đã chốt: đọc đủ
+     * chuỗi số đo bằng đúng câu của `ChargeSettlementService.meterPoints` rồi `splitByWindows`.
+     */
+    async function expectSameAsFullSeries(
+      sid: number,
+      draft: ReturnType<typeof bands>,
+      boundaries: number,
+    ) {
+      return withClient(async (c) => {
+        const [s] = (
+          await c.query(
+            `SELECT cp_started_at,cp_stopped_at,priced_ended_at,meter_start_wh,meter_stop_wh,energy_wh
+             FROM sessions WHERE id=$1`,
+            [sid],
+          )
+        ).rows;
+        const offset = s.priced_ended_at.getTime() - s.cp_stopped_at.getTime();
+        const start = new Date(s.cp_started_at.getTime() + offset);
+        const end = s.priced_ended_at as Date;
+        const rows = (
+          await c.query(
+            `SELECT cp_timestamp AS at,CASE WHEN unit='kWh' THEN value*1000 ELSE value END AS wh
+             FROM meter_values WHERE session_id=$1 AND measurand='Energy.Active.Import.Register'
+               AND phase IS NULL AND (unit IN ('Wh','kWh') OR unit IS NULL)
+             ORDER BY cp_timestamp,received_at`,
+            [sid],
+          )
+        ).rows;
+        const tariffs = await import('../src/sessions/tariff-bands.js');
+        const expected = core.splitByWindows({
+          start,
+          end,
+          meterStartWh: BigInt(s.meter_start_wh),
+          meterStopWh: BigInt(s.meter_stop_wh),
+          energyWh: BigInt(s.energy_wh),
+          windows: tariffs.windowsFromBands(draft, start, end),
+          boundaryEvidence: new Map(),
+          meterPoints: [
+            { at: start.getTime(), wh: Number(s.meter_start_wh) },
+            ...rows
+              .map((r) => ({ at: r.at.getTime() + offset, wh: Number(r.wh) }))
+              .filter((p) => p.at > start.getTime() && p.at < end.getTime()),
+            { at: end.getTime(), wh: Number(s.meter_stop_wh) },
+          ],
+        })!;
+        const { run, mine } = await replayOne(c, sid, draft);
+        expect(run.boundariesRead).toBe(boundaries);
+        expect(mine.pieces.map((p) => [p.start, p.end, p.energyWh, p.draftMilli])).toEqual(
+          expected.segments.map((e) => [e.start.getTime(), e.end.getTime(), e.energy, e.numerator]),
+        );
+        expect(mine.draftGrossVnd).toBe(core.grossOf(expected.segments));
+        return mine;
+      });
+    }
+
+    it('T257 hai mẫu cùng cp_timestamp khác received_at: cùng thứ tự với meterPoints', async () => {
+      const sid = await labSession(irregularFrames(0));
+      expect(await settlement.settle(sid)).toBe('already_posted');
+      // Gateway dedup theo (phiên, cp_timestamp, measurand) nên không bao giờ lưu hai mẫu trùng giờ
+      // trụ; chèn thẳng mẫu thứ hai lúc 12:01, nhận sau 0,5 s, sau khi đã quyết toán. Dòng này không có
+      // bản tin trong ocpp_message_log nên `priceStoppedSession` sẽ dựng lại trục giờ thành `csms`:
+      // so với cùng phép tính trên trục giờ đã chốt (`expectSameAsFullSeries`).
+      await q(
+        `INSERT INTO meter_values(session_id,cp_timestamp,received_at,measurand,value,unit,replayed,epoch)
+         SELECT session_id,cp_timestamp,received_at+interval '500 milliseconds',measurand,1520,unit,replayed,epoch
+         FROM meter_values WHERE session_id=$1 AND cp_timestamp=$2
+           AND measurand='Energy.Active.Import.Register'`,
+        [sid, at(5, 1)],
+      );
+      // 12:01 trùng mốc → mẫu nhận trước (1500).
+      const two = await expectSameAsFullSeries(sid, TWO_ON_SAMPLES, 2);
+      expect(two.pieces.map((p) => p.energyWh)).toEqual([250n, 250n, 300n]);
+      // 12:03: mẫu ngay trước là mẫu 12:01 nhận SAU (1520); nội suy tới (12:04:40, 1750):
+      // 1520 + 230 × 120/220 = 1645,45 → 1645.
+      const between = await expectSameAsFullSeries(sid, TWO_BETWEEN, 2);
+      expect(between.pieces.at(-1)!.energyWh).toBe(1800n - 1645n);
+    });
+
+    /** Giá đang áp có 0 / 1 / 2 biên trong 11:55–12:05 VN; nháp = đúng giá đó. */
+    async function currentTariff(cuts: 0 | 1 | 2) {
+      const rows: [string, string, number, 'off_peak' | 'normal' | 'peak'][] =
+        cuts === 0
+          ? [['00:00', '24:00', 5000, 'normal']]
+          : cuts === 1
+            ? [
+                ['00:00', '12:00', 1000, 'normal'],
+                ['12:00', '24:00', 3000, 'peak'],
+              ]
+            : [
+                ['00:00', '11:58', 1000, 'normal'],
+                ['11:58', '12:02', 3000, 'peak'],
+                ['12:02', '24:00', 2000, 'off_peak'],
+              ];
+      await q('DELETE FROM tariff_periods');
+      for (const [start, end, price, band] of rows)
+        await q(
+          `INSERT INTO tariff_periods(operator_id,band,time_start,time_end,price_per_kwh_vnd,effective_from)
+           SELECT operator_id,$1,$2::time,$3::time,$4,current_date-2 FROM sites LIMIT 1`,
+          [band, start, end, price],
+        );
+      return bands(rows);
+    }
+    /** Nháp = giá đang áp → tiền từng phiên = priceStoppedSession = số đã quyết toán. */
+    async function expectDraftEqualsSettled(
+      sid: number,
+      draft: ReturnType<typeof bands>,
+      clock: string,
+    ) {
+      await withClient(async (c) => {
+        const ref = (await settlement.priceStoppedSession(c, sid))!;
+        expect(ref.timeline.clock).toBe(clock);
+        const { mine } = await replayOne(c, sid, draft);
+        const settled = await settledGross(sid);
+        expect(core.grossOf(ref.priced!.segments)).toBe(settled);
+        expect(mine.actualGrossVnd).toBe(settled);
+        expect(mine.draftGrossVnd).toBe(settled);
+        expect(mine.pieces.map((p) => p.draftMilli)).toEqual(mine.pieces.map((p) => p.actualMilli));
+        // Điện từng phần cũ không đổi.
+        const lines = await q(
+          'SELECT segment_start,energy_wh FROM session_tariff_segments WHERE session_id=$1 ORDER BY segment_start',
+          [sid],
+        );
+        expect(lines.map((l) => BigInt(l.energy_wh))).toEqual(
+          lines.map((l, i) => {
+            const from = l.segment_start.getTime();
+            const to = lines[i + 1]?.segment_start.getTime() ?? Infinity;
+            return mine.pieces
+              .filter((p) => p.start >= from && p.start < to)
+              .reduce((s, p) => s + p.energyWh, 0n);
+          }),
+        );
+      });
+    }
+
+    it.each([
+      [0, 'cp', 0],
+      [0, 'cp', 1],
+      [0, 'cp', 2],
+      [600, 'cp_offset', 0],
+      [600, 'cp_offset', 1],
+      [600, 'cp_offset', 2],
+    ] as const)(
+      'T257 nháp = giá đang áp (offset %s s, %s, %s biên): mỗi phiên = priceStoppedSession = số đã quyết toán',
+      async (offsetS, clock, cuts) => {
+        const draft = await currentTariff(cuts);
+        const sid = await labSession(irregularFrames(offsetS));
+        expect(await settlement.settle(sid)).toBe('already_posted');
+        expect(
+          (
+            await q('SELECT count(*)::int AS n FROM session_tariff_segments WHERE session_id=$1', [
+              sid,
+            ])
+          )[0]!.n,
+        ).toBe(cuts + 1);
+        await expectDraftEqualsSettled(sid, draft, clock);
+      },
+    );
+
+    it.each([0, 1, 2] as const)(
+      'T257 nháp = giá đang áp, giờ CSMS (%s biên trong giờ thật): một khung lúc bắt đầu = số đã quyết toán',
+      async (cuts) => {
+        const draft = await currentTariff(cuts);
+        await q("UPDATE tariff_periods SET effective_from='2026-01-01'");
+        const sid = await pricingFixture(at(4, 55), at(5, 5), 800, {
+          startRaw: '2026-02-30T04:00:00Z',
+        });
+        expect(await settlement.settle(sid)).toBe('posted');
+        await expectDraftEqualsSettled(sid, draft, 'csms');
+      },
+    );
+
+    it('T257 phiên có bằng chứng biên của operator: actual = số đã chốt; nháp = giá đang áp → draft cũng vậy', async () => {
+      await twoBands();
+      await q("UPDATE tariff_periods SET price_per_kwh_vnd=1000 WHERE band='normal'");
+      await q("UPDATE tariff_periods SET price_per_kwh_vnd=3000 WHERE band='peak'");
+      const sid = await pricingFixture(utcTime(4, 59), utcTime(5, 1), 800);
+      await settlement.recordTariffBoundary(
+        await operator(),
+        sid,
+        utcTime(5, 0),
+        1400,
+        'Synthetic verified boundary meter',
+      );
+      expect(await settlement.retryPending()).toBe(1);
+      const draft = bands([
+        ['00:00', '12:00', 1000, 'normal'],
+        ['12:00', '24:00', 3000, 'peak'],
+      ]);
+      await expectDraftEqualsSettled(sid, draft, 'cp');
+      await withClient(async (c) => {
+        const { mine } = await replayOne(c, sid, draft);
+        // 400 Wh × 1000 + 400 Wh × 3000 = 1600 (Wh tại biên lấy từ bằng chứng 1400, không nội suy).
+        expect(mine.pieces.map((p) => p.energyWh)).toEqual([400n, 400n]);
+        expect(mine.actualGrossVnd).toBe(1600n);
+        // Nháp đổi giá: Wh ở biên cũ vẫn là 1400 của operator.
+        const other = bands([['00:00', '24:00', 2000, 'normal']]);
+        const { mine: flat } = await replayOne(c, sid, other);
+        expect(flat.draftGrossVnd).toBe(1600n);
+        expect(flat.pieces.map((p) => p.energyWh)).toEqual([400n, 400n]);
+      });
+    });
+  });
 });
