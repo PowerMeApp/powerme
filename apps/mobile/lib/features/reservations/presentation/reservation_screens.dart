@@ -1110,6 +1110,7 @@ String _typeLabel(String type, AppCopy c) => switch (type) {
   'status_changed' => c.text('Đổi trạng thái', 'Status changed'),
   'cancellation_requested' => c.text('Yêu cầu hủy', 'Cancellation requested'),
   'reservation_fee' => c.text('Phí đặt chỗ', 'Booking fee'),
+  'idle_fee' => c.text('Phí chiếm chỗ', 'Idle fee'),
   'app_qr' => c.text('Ứng dụng', 'App'),
   'rfid' => 'RFID',
   'hmi_password' => c.text('Mã tại trụ', 'Charger PIN'),

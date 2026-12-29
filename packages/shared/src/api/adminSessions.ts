@@ -29,6 +29,10 @@ export interface AdminSessionItem {
   site_name: string | null;
   /** Sum of the corrections so far. */
   corrected_vnd: number;
+  /** T253: idle fee charged (`idle_fee` row); null = not final yet or no tariff snapshot. */
+  idle_fee_vnd: number | null;
+  /** T253: idle minutes counted (incl. the free minutes); null = not final yet or no snapshot. */
+  idle_minutes: number | null;
 }
 
 export interface AdminSessionPage {
