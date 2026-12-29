@@ -157,3 +157,26 @@ export interface TransactionQuery {
   kind?: TransactionKind;
   origin?: TransactionOrigin;
 }
+
+/** Kỳ của trang chủ: hôm nay, 7 ngày qua, tháng này, tháng trước. */
+export type HomePeriodKey = 'today' | 'week' | 'month' | 'last_month';
+
+/** Một thẻ doanh thu trang chủ (`GET /{operator|admin}/v1/home-summary`). */
+export interface HomePeriod extends RevenueBucket {
+  key: HomePeriodKey;
+  from: string;
+  to: string;
+  /** Kỳ để so sánh; null với "tháng trước". */
+  previous: { from: string; to: string; csms_billed_revenue_vnd: number } | null;
+  /** Thay đổi doanh thu so với `previous` (%, làm tròn); null khi kỳ trước bằng 0. */
+  change_pct: number | null;
+}
+
+/** Số liệu doanh thu trang chủ, tính ở server theo ngày Việt Nam. */
+export interface HomeSummary {
+  today: string;
+  periods: HomePeriod[];
+  /** 30 ngày gần nhất (hôm nay là ngày cuối), ngày không có phiên là 0. */
+  days: ({ day: string } & RevenueBucket)[];
+  generated_at: string;
+}

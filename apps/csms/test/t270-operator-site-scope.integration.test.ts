@@ -86,6 +86,21 @@ describeDb('T270: gỡ khu vực và kiểm quyền Operator qua HTTP', () => {
     });
     // Đang chọn trạm A: phiên của trạm B ngoài phạm vi.
     expect(await operator(path, siteA)).toMatchObject({ status: 404 });
+    // home-summary theo trạm đang chọn (#435): trạm B đã gán thì được; query lạ → 400.
+    const home = await operator('/home-summary', siteB);
+    expect(home.status).toBe(200);
+    expect(home.body.periods.map((p: { key: string }) => p.key)).toEqual([
+      'today',
+      'week',
+      'month',
+      'last_month',
+    ]);
+    expect(home.body.days).toHaveLength(30);
+    expect(await operator('/home-summary?from=2026-01-01', siteB)).toMatchObject({
+      status: 400,
+      body: { error: 'invalid_input' },
+    });
+    expect(await call('GET', '/home-summary')).toMatchObject({ status: 200 });
     expect(
       await call('PUT', '/sites/' + siteB + '/operator', { operator_user_id: null }),
     ).toMatchObject({ status: 200 });
@@ -103,6 +118,10 @@ describeDb('T270: gỡ khu vực và kiểm quyền Operator qua HTTP', () => {
       body: { error: 'site_not_assigned' },
     });
     expect(await operator('/summary')).toMatchObject({
+      status: 403,
+      body: { error: 'site_not_assigned' },
+    });
+    expect(await operator('/home-summary')).toMatchObject({
       status: 403,
       body: { error: 'site_not_assigned' },
     });
