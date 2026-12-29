@@ -1,7 +1,7 @@
 /**
  * IAuth (Report 4 component 03 `users`, ADR-0018, F-13): one login for operator staff and admins.
  * HS256 tokens with their own key (`DASHBOARD_JWT_*`). Access token 900 s: claims `sub`, `role`, and
- * for staff `operator_id` (ADR-0034: no `staff_role`). Refresh token (T125, contract §2.2b): same key, header
+ * for staff `operator_id` (ADR-0035: no `staff_role`). Refresh token (T125, contract §2.2b): same key, header
  * `typ: refresh+jwt`, claim `token_use: refresh`, no `role`, lives `DASHBOARD_JWT_REFRESH_TTL_S`
  * (12 h) from login and is not rotated. RolesGuard needs `typ: JWT` + `role`, `refresh()` needs
  * `typ: refresh+jwt` + `token_use`, so neither token works in place of the other. Passwords: scrypt
@@ -126,7 +126,7 @@ interface TokenSubject {
   userId: string;
   role: DashboardRole;
   operatorId?: string;
-  /** ADR-0034: `users.token_version`; đổi / đặt lại mật khẩu tăng số này → mọi token cũ hết hiệu lực. */
+  /** ADR-0035: `users.token_version`; đổi / đặt lại mật khẩu tăng số này → mọi token cũ hết hiệu lực. */
   tokenVersion: number;
 }
 
@@ -195,7 +195,7 @@ export class StaffAccounts {
       this.limiter.recordSuccess(email, ip);
       if (row.account_status !== 'active') throw new AuthError(403, 'account_locked');
       if (staff && row.operator_status !== 'active') throw new AuthError(403, 'operator_inactive');
-      // ADR-0034: lần đăng nhập thành công đầu tiên kích hoạt tài khoản do Admin tạo (một câu lệnh,
+      // ADR-0035: lần đăng nhập thành công đầu tiên kích hoạt tài khoản do Admin tạo (một câu lệnh,
       // nên hai lần đăng nhập cùng lúc chỉ ghi một dòng nhật ký).
       await this.db.$client.query(
         `WITH first AS (
@@ -291,7 +291,7 @@ export class StaffAccounts {
     // Role or Operator changed since login (the claim records staff + Operator) → log in again.
     if (staff ? row.operator_id !== operatorClaim : operatorClaim !== undefined)
       throw new AuthError(401, 'invalid_refresh_token');
-    // ADR-0034: mật khẩu đã đổi / đặt lại sau khi cấp token này → đăng nhập lại.
+    // ADR-0035: mật khẩu đã đổi / đặt lại sau khi cấp token này → đăng nhập lại.
     if (versionClaim !== Number(row.token_version))
       throw new AuthError(401, 'invalid_refresh_token');
     if (row.account_status !== 'active') throw new AuthError(403, 'account_locked');
@@ -311,7 +311,7 @@ export class StaffAccounts {
     return this.config.refreshTtlS ?? DEFAULT_DASHBOARD_REFRESH_TTL_S;
   }
 
-  /** Refresh token: `ver` = phiên bản token lúc cấp (ADR-0034), `operator_id` cho nhân sự. */
+  /** Refresh token: `ver` = phiên bản token lúc cấp (ADR-0035), `operator_id` cho nhân sự. */
   private async refreshToken(subject: TokenSubject, now: number): Promise<string> {
     const { secret, issuer, audience } = assertConfigured(this.config);
     return new SignJWT({
@@ -330,7 +330,7 @@ export class StaffAccounts {
   }
 
   /**
-   * ADR-0034: cấp lại cặp token cho chính người dùng sau khi họ đổi mật khẩu (phiên bản token đã tăng,
+   * ADR-0035: cấp lại cặp token cho chính người dùng sau khi họ đổi mật khẩu (phiên bản token đã tăng,
    * nên token cũ của mọi thiết bị, kể cả thiết bị này, hết hiệu lực). Đọc lại từ DB như login.
    */
   async issueTokens(userId: string) {

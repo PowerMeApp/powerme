@@ -235,7 +235,7 @@ describeDb('QA-23 manager edits charge point specs', () => {
     ]);
   });
 
-  it('ADR-0034: không còn chức vụ (nhân viên nào cũng qua), trụ của đơn vị khác 404, không token 401', async () => {
+  it('ADR-0035: không còn chức vụ (nhân viên nào cũng qua), trụ của đơn vị khác 404, không token 401', async () => {
     // Body sai để không đổi trụ: qua được kiểm quyền thì gặp 400, không còn 403 manager_only.
     const tech = await call('PUT', specs(ids['free']!), tokens['tech'], body({ kw: -1 }));
     expect([tech.status, tech.body.error]).toEqual([400, 'invalid_input']);

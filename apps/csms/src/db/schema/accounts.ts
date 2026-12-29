@@ -1,5 +1,5 @@
 /**
- * Migration 0060 (ADR-0034): mã dùng một lần, hàng đợi email tài khoản, nhật ký thay đổi tài khoản.
+ * Migration 0060 (ADR-0035): mã dùng một lần, hàng đợi email tài khoản, nhật ký thay đổi tài khoản.
  * File SQL `drizzle/0060_staff-accounts.sql` là nguồn; file này phải khớp từng cột.
  */
 import { sql } from 'drizzle-orm';

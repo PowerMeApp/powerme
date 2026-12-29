@@ -86,7 +86,7 @@ describeDb('FE-19 admin user actions (screen 28, UC-ADM-01/02)', () => {
         [hash],
       )
     )[0].id;
-    // ADR-0034: creating or promoting an Admin needs a master Admin and the current password.
+    // ADR-0035: creating or promoting an Admin needs a master Admin and the current password.
     await q('INSERT INTO admins(user_id,is_master) VALUES($1,true)', [adminId]);
     driverId = (
       await q(
@@ -191,7 +191,7 @@ describeDb('FE-19 admin user actions (screen 28, UC-ADM-01/02)', () => {
       ],
       [staffBody({ email: 'x9@fe19.test', site_id: undefined }), 400, 'invalid_input'],
       [staffBody({ email: 'x3@fe19.test', role: 'driver' }), 400, 'invalid_input'],
-      // ADR-0034: Chức vụ is gone; sending it is an unknown key.
+      // ADR-0035: Chức vụ is gone; sending it is an unknown key.
       [staffBody({ email: 'x4@fe19.test', staff_role: 'manager' }), 400, 'invalid_input'],
       [{ ...staffBody({ email: 'x5@fe19.test' }), role: 'admin' }, 400, 'invalid_input'],
       [staffBody({ email: 'x6@fe19.test', initial_password: 'short' }), 400, 'password_too_short'],

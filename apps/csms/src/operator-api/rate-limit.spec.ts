@@ -1,5 +1,5 @@
 /**
- * ADR-0034: middleware giới hạn tần suất của route tài khoản (bảng luật, khoá theo IP / theo khoá,
+ * ADR-0035: middleware giới hạn tần suất của route tài khoản (bảng luật, khoá theo IP / theo khoá,
  * hai cách đếm, Retry-After, dọn bộ nhớ).
  */
 import { AuthError } from '../users/auth.js';

@@ -36,7 +36,7 @@ describeDb('WP3/T146 admin RFID registry over HTTP and isolated PostgreSQL', () 
   const uid = () => `T146-${++serial}`;
   async function token(who: string, role = 'admin', driver = false) {
     const cfg = driver ? DRIVER : DASH;
-    // ADR-0034: dashboard tokens carry `ver` (= users.token_version, 0 for these users).
+    // ADR-0035: dashboard tokens carry `ver` (= users.token_version, 0 for these users).
     return new SignJWT(driver ? { role } : { role, ver: 0 })
       .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
       .setSubject(ids[who]!)

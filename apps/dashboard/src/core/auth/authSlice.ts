@@ -95,7 +95,7 @@ const authSlice = createSlice({
       prepare: (response: RefreshResponse) => ({ payload: { ...response, at: Date.now() } }),
     },
     /**
-     * ADR-0034: after changing the password the CSMS bumps the token version (every old token stops
+     * ADR-0035: after changing the password the CSMS bumps the token version (every old token stops
      * working) and returns a new pair; the user stays.
      */
     tokensReplaced: {

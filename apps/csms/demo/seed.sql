@@ -139,7 +139,7 @@ SELECT u.id FROM users u
 WHERE u.email = 'admin.demo@powerme.test'
 ON CONFLICT (user_id) DO NOTHING;
 
--- ADR-0034: admin.demo là Admin chính. Migration 0060 chạy TRƯỚC seed này trên DB mới (lúc đó chưa
+-- ADR-0035: admin.demo là Admin chính. Migration 0060 chạy TRƯỚC seed này trên DB mới (lúc đó chưa
 -- có Admin nào để chọn), nên seed tự gán. Chỉ khi chưa có Admin chính nào: chạy lại seed (mỗi lần
 -- khởi động demo) không giành lại quyền đã được chuyển cho người khác. Bỏ qua trên schema trước 0060
 -- (test nâng cấp nạp seed này lên DB cũ).

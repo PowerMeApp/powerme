@@ -1,4 +1,4 @@
-# ADR-0034 — Admin chính, quên / đổi mật khẩu và email tài khoản dashboard
+# ADR-0035 — Admin chính, quên / đổi mật khẩu và email tài khoản dashboard
 
 | | |
 |---|---|

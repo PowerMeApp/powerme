@@ -1,7 +1,7 @@
 /**
  * Screen 28 form rules (FE-19, D43: zod), the same as the CSMS (`admin-user-actions.ts`): email
  * ≤ 254, full name 1–100, optional phone (the server normalises it), initial password 8–128; staff
- * need an Operator (ADR-0034: no Chức vụ any more), and a new staff account needs its site (T209/T210,
+ * need an Operator (ADR-0035: no Chức vụ any more), and a new staff account needs its site (T209/T210,
  * BR-P58: the API answers 400 without `site_id`); lock / unlock need a note of 1–500 characters.
  */
 import { z } from 'zod';
@@ -28,14 +28,14 @@ const accountFields = {
     .string()
     .trim()
     .refine((v) => v === '' || /^\+?[0-9 .()-]{9,20}$/.test(v), 'Số điện thoại không hợp lệ'),
-  // ADR-0034: set by the Admin and emailed to the person with their name and role.
+  // ADR-0035: set by the Admin and emailed to the person with their name and role.
   initial_password: z
     .string()
     .max(128, 'Tối đa 128 ký tự')
     .refine((v) => [...v].length >= 10, 'Ít nhất 10 ký tự'),
 };
 
-/** ADR-0034: the signed-in master Admin's own password, asked again for actions on Admins. */
+/** ADR-0035: the signed-in master Admin's own password, asked again for actions on Admins. */
 const reauth = { current_password: z.string().max(128) };
 const needsReauth = (ctx: z.RefinementCtx) =>
   ctx.addIssue({
@@ -75,7 +75,7 @@ export const editUserSchema = z.object({
 });
 export type EditUserForm = z.input<typeof editUserSchema>;
 
-/** The account is, or becomes, an Admin → the password is asked (ADR-0034). */
+/** The account is, or becomes, an Admin → the password is asked (ADR-0035). */
 export const roleSchema = z
   .object({ ...roleFields, ...reauth, admin_before: z.boolean() })
   .superRefine((v, ctx) => {
@@ -90,12 +90,12 @@ export const noteSchema = z.object({
 });
 export type NoteForm = z.input<typeof noteSchema>;
 
-/** Lock / unlock: a note, plus the password when the account is an Admin (ADR-0034). */
+/** Lock / unlock: a note, plus the password when the account is an Admin (ADR-0035). */
 export const lockSchema = z
   .object({
     note: z.string().trim().min(1, 'Nhập ghi chú').max(500, 'Tối đa 500 ký tự'),
     ...reauth,
-    /** ADR-0034: locking / unlocking an Admin asks for the password. */
+    /** ADR-0035: locking / unlocking an Admin asks for the password. */
     admin_target: z.boolean(),
   })
   .superRefine((v, ctx) => {

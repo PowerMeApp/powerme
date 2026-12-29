@@ -130,7 +130,7 @@ paths:
         - Chưa cấu hình `DASHBOARD_JWT_*` (cả ba trống) → 503 `auth_unavailable`.
         - Access token: JWT HS256 `typ: JWT`, khoá `DASHBOARD_JWT_SECRET_BASE64`, `iss` / `aud`
           theo `DASHBOARD_JWT_ISSUER` / `_AUDIENCE`; claim `sub` (users.id), `role`, `iat`, `exp`,
-          `jti` (UUID); nhân viên thêm `operator_id` (ADR-0034: không còn `staff_role`).
+          `jti` (UUID); nhân viên thêm `operator_id` (ADR-0035: không còn `staff_role`).
         - `exp` = `iat` + **900 s** (T125, Ân chốt 12/11); response kèm `refresh_token` +
           `refresh_expires_in` (xem `POST /auth/v1/refresh`).
       security: []
@@ -222,7 +222,7 @@ paths:
         '503': { $ref: '#/components/responses/AuthUnavailable' }
 
   # ============================================================================================
-  # TÀI KHOẢN CỦA MÌNH VÀ MẬT KHẨU (ADR-0034, Nghĩa) — account-routes.ts, rate-limit.ts
+  # TÀI KHOẢN CỦA MÌNH VÀ MẬT KHẨU (ADR-0035, Nghĩa) — account-routes.ts, rate-limit.ts
   # ============================================================================================
   /auth/v1/me:
     get:
@@ -230,9 +230,9 @@ paths:
       operationId: getMyProfile
       x-roles: [operator_staff, admin]
       x-status: implemented
-      x-source: 'operator-api/account-routes.ts (ADR-0034)'
+      x-source: 'operator-api/account-routes.ts (ADR-0035)'
       x-owner: Nghĩa
-      x-refs: [F-13, UC-ACC-04, ADR-0034]
+      x-refs: [F-13, UC-ACC-04, ADR-0035]
       summary: Hồ sơ của chính mình (cả Admin và nhân viên Operator)
       description: |
         Một route cho hai vai trò: RolesGuard kiểm token như mọi route (chữ ký, `ver` = phiên bản
@@ -251,9 +251,9 @@ paths:
       operationId: updateMyProfile
       x-roles: [operator_staff, admin]
       x-status: implemented
-      x-source: 'operator-api/account-routes.ts (ADR-0034)'
+      x-source: 'operator-api/account-routes.ts (ADR-0035)'
       x-owner: Nghĩa
-      x-refs: [F-13, ADR-0034]
+      x-refs: [F-13, ADR-0035]
       summary: Sửa họ tên, số điện thoại của mình (email không đổi ở đây)
       description: |
         Khoá lạ (vd `email`, `role`) → 400. SĐT trùng → 409 `phone_taken`. Ghi nhật ký
@@ -283,9 +283,9 @@ paths:
       operationId: changeMyPassword
       x-roles: [operator_staff, admin]
       x-status: implemented
-      x-source: 'operator-api/account-routes.ts (ADR-0034)'
+      x-source: 'operator-api/account-routes.ts (ADR-0035)'
       x-owner: Nghĩa
-      x-refs: [F-13, NFR-SEC-01, ADR-0034]
+      x-refs: [F-13, NFR-SEC-01, ADR-0035]
       summary: Đổi mật khẩu của mình; mọi phiên khác bị đăng xuất, trả cặp token mới
       description: |
         - Mật khẩu hiện tại sai → 403 `invalid_current_password` (đếm vào giới hạn: 5 lần sai /
@@ -320,9 +320,9 @@ paths:
       operationId: forgotPassword
       x-roles: [public]
       x-status: implemented
-      x-source: 'operator-api/account-routes.ts (ADR-0034)'
+      x-source: 'operator-api/account-routes.ts (ADR-0035)'
       x-owner: Nghĩa
-      x-refs: [F-13, NFR-SEC-01, ADR-0034]
+      x-refs: [F-13, NFR-SEC-01, ADR-0035]
       summary: Gửi email đặt lại mật khẩu (luôn 202, không lộ email có tồn tại)
       description: |
         Luôn **202** `{status: accepted}` sau ít nhất 400 ms, kể cả khi email không tồn tại, là tài
@@ -353,9 +353,9 @@ paths:
       operationId: resetPassword
       x-roles: [public]
       x-status: implemented
-      x-source: 'operator-api/account-routes.ts (ADR-0034)'
+      x-source: 'operator-api/account-routes.ts (ADR-0035)'
       x-owner: Nghĩa
-      x-refs: [F-13, NFR-SEC-01, ADR-0034]
+      x-refs: [F-13, NFR-SEC-01, ADR-0035]
       summary: Đặt lại mật khẩu bằng mã trong email quên mật khẩu
       description: |
         Mã sai, đã dùng, đã huỷ, hết hạn hoặc tài khoản không còn hoạt động: cùng 400
@@ -794,7 +794,7 @@ paths:
       x-refs: [UC-OPS-01, UC-ADM-03, QA-23]
       summary: Nhân viên vận hành sửa thông số trụ của đơn vị mình (chỉ trong CSMS)
       description: |
-        Mọi nhân viên của đơn vị (ADR-0034 bỏ chức vụ, trước đây chỉ `manager`). Sửa kW trụ, loại đầu nối và kW từng súng trong CSMS; không gửi
+        Mọi nhân viên của đơn vị (ADR-0035 bỏ chức vụ, trước đây chỉ `manager`). Sửa kW trụ, loại đầu nối và kW từng súng trong CSMS; không gửi
         lệnh xuống trụ. `connectors` phải liệt kê đúng các súng hiện có. Trụ theo danh mục model: kW
         trụ và loại đầu nối cố định, chỉ hạ được kW súng. Trụ có phiên chưa kết thúc → 409.
         `reason` bắt buộc. Thông số trước và sau của từng súng thay đổi được lưu trong lịch sử.
@@ -5385,7 +5385,7 @@ paths:
       description: |
         Làm trước cho ô chọn tài xế của màn 30 (T161): `role=driver&account_status=active&q=…`.
         Key lạ hoặc lặp → 400 `invalid_input`. Thứ tự id giảm dần (contract §3.8b).
-        ADR-0034: Admin thường không thấy Admin khác (chỉ chính mình); Admin chính thấy tất cả.
+        ADR-0035: Admin thường không thấy Admin khác (chỉ chính mình); Admin chính thấy tất cả.
       parameters:
         - { name: sort, in: query, required: false, schema: { type: string, enum: [created_at, account_status, role, site_code, full_name, email] } }
         - $ref: '#/components/parameters/sortOrder'
@@ -5431,7 +5431,7 @@ paths:
         Tài xế tự đăng ký (UC-ACC-01, cần consent BR-P05) nên route này chỉ nhận `operator_staff`
         hoặc `admin`. `operator_staff` bắt buộc `site_id` (T209, BR-P58: một tài
         khoản Operator cho mỗi trạm); tài khoản thuộc Operator của trạm, `operator_id` gửi kèm thì
-        phải đúng Operator đó (khác → 409 `site_of_other_operator`). ADR-0034: Admin đặt
+        phải đúng Operator đó (khác → 409 `site_of_other_operator`). ADR-0035: Admin đặt
         `initial_password`; hệ thống gửi email chào mừng (họ tên, vai trò, email đăng nhập, mật khẩu,
         link trang đăng nhập). Tài khoản `activated: false` tới lần đăng nhập thành công đầu tiên
         (nhật ký `account_activated`); không buộc đổi mật khẩu, mật khẩu không hết hạn. Trạm của
@@ -5472,7 +5472,7 @@ paths:
       x-owner: Nghĩa (FE-19)
       x-refs: [UC-ADM-01]
       summary: Một tài khoản
-      description: ADR-0034 — Admin thường xem Admin khác → 404 `not_found`.
+      description: ADR-0035 — Admin thường xem Admin khác → 404 `not_found`.
       parameters:
         - $ref: '#/components/parameters/userId'
       responses:
@@ -5547,7 +5547,7 @@ paths:
         Mỗi user đúng một role (BR-P16). Tài khoản tài xế không đổi role được (có credit, điểm,
         consent) → 409 `role_change_not_allowed`. Admin không tự hạ role của chính mình →
         409 `cannot_change_own_role`. Có hiệu lực ở request kế tiếp vì mọi request kiểm DB.
-        ADR-0034: chỉ Admin chính (Admin thường → 403 `master_admin_required`); từ hoặc sang Admin
+        ADR-0035: chỉ Admin chính (Admin thường → 403 `master_admin_required`); từ hoặc sang Admin
         thì kèm `current_password`.
       parameters:
         - $ref: '#/components/parameters/userId'
@@ -5585,7 +5585,7 @@ paths:
       description: |
         T228: đi qua state machine tài khoản; `note` lưu vào `user_status_events.reason` kèm Admin và
         thời điểm (`GET /admin/v1/users/{userId}/status-events`), không còn chỉ ghi log.
-        ADR-0034: khoá Admin khác chỉ Admin chính, kèm `current_password`; Admin chính không bị khoá
+        ADR-0035: khoá Admin khác chỉ Admin chính, kèm `current_password`; Admin chính không bị khoá
         (không ai khác tác động được lên Admin, không tự khoá mình); email báo chủ tài khoản.
       parameters:
         - $ref: '#/components/parameters/userId'
@@ -5622,7 +5622,7 @@ paths:
       summary: Mở khoá (suspended → active); tài khoản closed không mở lại được
       description: |
         T228: đi qua state machine tài khoản; `note` lưu vào `user_status_events.reason`.
-        ADR-0034: mở khoá Admin khác chỉ Admin chính, kèm `current_password`; email báo chủ tài khoản.
+        ADR-0035: mở khoá Admin khác chỉ Admin chính, kèm `current_password`; email báo chủ tài khoản.
       parameters:
         - $ref: '#/components/parameters/userId'
       requestBody:
@@ -5700,9 +5700,9 @@ paths:
       operationId: listAuditEvents
       x-roles: [admin]
       x-status: implemented
-      x-source: 'accounts/admin-audit.ts (ADR-0034)'
+      x-source: 'accounts/admin-audit.ts (ADR-0035)'
       x-owner: Nghĩa
-      x-refs: [NFR-SEC-01, ADR-0034]
+      x-refs: [NFR-SEC-01, ADR-0035]
       summary: Nhật ký thay đổi tài khoản (chỉ Admin chính), mới nhất trước
       description: |
         `admin_audit_events` (chỉ thêm): tạo / sửa / khoá Admin và nhân viên, đổi vai trò,
@@ -9368,7 +9368,7 @@ components:
         `packages/shared/src/api/auth.ts` `DashboardUser` (= `DashboardMe`). Phẳng, không lồng
         object `operator`. Với `role = operator_staff` luôn có đủ `operator_id`, `operator_name`
         (Operator đã được guard kiểm tồn tại); với `role = admin` hai khoá này **vắng mặt**, không
-        phải `null`. ADR-0034: không còn `staff_role` (một vai trò Operator).
+        phải `null`. ADR-0035: không còn `staff_role` (một vai trò Operator).
       required: [user_id, email, full_name, role]
       properties:
         region_ids:
@@ -11490,13 +11490,13 @@ components:
           description: T209 — trạm của tài khoản operator_staff; null = chưa giao / không phải staff
         site_code: { type: [string, 'null'] }
         created_at: { $ref: '#/components/schemas/Timestamp' }
-        is_master: { type: boolean, description: 'ADR-0034 — Admin chính (luôn false nếu không phải Admin)' }
-        activated: { type: boolean, description: 'ADR-0034 — false = chờ kích hoạt (chưa đăng nhập thành công lần nào); tài xế luôn true' }
+        is_master: { type: boolean, description: 'ADR-0035 — Admin chính (luôn false nếu không phải Admin)' }
+        activated: { type: boolean, description: 'ADR-0035 — false = chờ kích hoạt (chưa đăng nhập thành công lần nào); tài xế luôn true' }
     AccountLockRequest:
       type: object
       additionalProperties: false
       required: [note]
-      description: ADR-0034 — `current_password` bắt buộc khi khoá / mở khoá một Admin khác
+      description: ADR-0035 — `current_password` bắt buộc khi khoá / mở khoá một Admin khác
       properties:
         note: { type: string, minLength: 1, maxLength: 500 }
         current_password: { type: string, maxLength: 128, writeOnly: true }
@@ -11621,7 +11621,7 @@ components:
       additionalProperties: false
       required: [email, full_name, role, initial_password]
       description: |
-        ADR-0034: `initial_password` do Admin đặt, được gửi trong email chào mừng (hàng đợi chỉ giữ
+        ADR-0035: `initial_password` do Admin đặt, được gửi trong email chào mừng (hàng đợi chỉ giữ
         bản mã hoá). Tạo Admin: chỉ Admin chính, kèm `current_password` của người tạo.
       properties:
         email: { type: string, format: email, maxLength: 254 }
@@ -11634,7 +11634,7 @@ components:
         site_id:
           allOf: [{ $ref: '#/components/schemas/Id' }]
           description: T209 (BR-P58) — bắt buộc khi role = operator_staff; trạm chưa có tài khoản
-        initial_password: { type: string, minLength: 10, maxLength: 128, writeOnly: true, description: 'Phải đạt luật mật khẩu (ADR-0034); gửi cho người dùng qua email chào mừng' }
+        initial_password: { type: string, minLength: 10, maxLength: 128, writeOnly: true, description: 'Phải đạt luật mật khẩu (ADR-0035); gửi cho người dùng qua email chào mừng' }
         current_password: { type: string, maxLength: 128, writeOnly: true, description: 'Bắt buộc khi role = admin (hỏi lại mật khẩu)' }
     UpdateUserRequest:
       type: object

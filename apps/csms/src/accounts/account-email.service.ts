@@ -1,5 +1,5 @@
 /**
- * Email tài khoản dashboard (migration 0060 `account_emails`, ADR-0034): chào mừng (tên, vai trò, email
+ * Email tài khoản dashboard (migration 0060 `account_emails`, ADR-0035): chào mừng (tên, vai trò, email
  * đăng nhập và mật khẩu ban đầu do Admin đặt), đặt lại mật khẩu, báo đổi mật khẩu, khoá / mở khoá, đổi
  * vai trò.
  *

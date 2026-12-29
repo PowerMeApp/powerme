@@ -770,7 +770,7 @@ describe('T226 drawer súng', () => {
     await waitFor(() => expect(query(seen, path)).toMatchObject({ cleared: 'true' }));
   });
 
-  it('ADR-0034: mọi nhân viên vận hành tạm ngừng và sửa thông số súng (không còn chức vụ)', async () => {
+  it('ADR-0035: mọi nhân viên vận hành tạm ngừng và sửa thông số súng (không còn chức vụ)', async () => {
     fakeCsms({ [OP_DETAIL]: ok(DETAIL) });
     renderApp('/operator/charge-points/5?gun=11', session(STAFF));
     const drawer = within(await screen.findByRole('dialog'));

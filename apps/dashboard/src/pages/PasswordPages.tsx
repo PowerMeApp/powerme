@@ -1,5 +1,5 @@
 /**
- * ADR-0034: "Quên mật khẩu" and "Đặt lại mật khẩu" (link from the forgot-password email).
+ * ADR-0035: "Quên mật khẩu" and "Đặt lại mật khẩu" (link from the forgot-password email).
  *
  * - Forgot: one email field; the CSMS always answers the same (it never says whether the email
  *   exists), so the page always shows the same "check your inbox" text.

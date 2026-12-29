@@ -65,7 +65,7 @@ export function userError(err: unknown): string {
   return accountError(err);
 }
 
-/** ADR-0034: refusals of the account and password routes, in the words the user sees. */
+/** ADR-0035: refusals of the account and password routes, in the words the user sees. */
 export function accountError(err: unknown): string {
   switch ((err as Partial<ApiError> | undefined)?.code) {
     case 'password_too_short':

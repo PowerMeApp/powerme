@@ -191,7 +191,7 @@ export const MODEL_PAGE_SIZE = 20;
 export const RFID_PAGE_SIZE = 10;
 /** Rows per page on screen 28. */
 export const USER_PAGE_SIZE = 10;
-/** ADR-0034: rows per page of the master Admin's account audit log. */
+/** ADR-0035: rows per page of the master Admin's account audit log. */
 export const AUDIT_PAGE_SIZE = 20;
 /** T228: rows per page of each customer-page tab. */
 export const CUSTOMER_PAGE_SIZE = 10;
@@ -1194,7 +1194,7 @@ export const api = createApi({
       }),
       invalidatesTags: ['User', 'AdminSummary', 'Customer'],
     }),
-    // ADR-0034: master Admin, audit log (master only) and the signed-in user's own account.
+    // ADR-0035: master Admin, audit log (master only) and the signed-in user's own account.
     auditEvents: b.query<AuditEventPage, { page: number; action?: string; user_id?: string }>({
       query: ({ page, action, user_id }) =>
         `admin/v1/audit-events?page=${page}&page_size=${AUDIT_PAGE_SIZE}` +

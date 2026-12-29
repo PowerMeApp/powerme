@@ -1,5 +1,5 @@
 /**
- * Nhật ký thay đổi tài khoản (migration 0060 `admin_audit_events`, chỉ thêm; ADR-0034).
+ * Nhật ký thay đổi tài khoản (migration 0060 `admin_audit_events`, chỉ thêm; ADR-0035).
  * Ghi trong cùng transaction với thay đổi, nên thay đổi rollback thì dòng nhật ký cũng không còn.
  * `detail` không bao giờ chứa mật khẩu, mã hay email đầy đủ của người khác.
  */

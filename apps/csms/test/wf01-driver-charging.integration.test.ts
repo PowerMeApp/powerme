@@ -4092,7 +4092,7 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
       siteId: assignment.site_id,
     };
     const tokens = async (id: number, role: string, operatorId?: string) =>
-      // ADR-0034: dashboard tokens carry `ver` = users.token_version (0 for these accounts).
+      // ADR-0035: dashboard tokens carry `ver` = users.token_version (0 for these accounts).
       new SignJWT({ role, ver: 0, ...(operatorId ? { operator_id: operatorId } : {}) })
         .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
         .setSubject(String(id))

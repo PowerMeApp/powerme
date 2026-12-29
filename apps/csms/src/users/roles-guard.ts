@@ -4,7 +4,7 @@
  * on every request, so locking a user or Operator, or moving staff, stops a live token at once.
  * The Operator a request is scoped to comes from the DB, never from the request.
  * T245: region assignments are read from the DB on each operator request.
- * ADR-0034: the token's `ver` must equal `users.token_version` (a password change or reset bumps it),
+ * ADR-0035: the token's `ver` must equal `users.token_version` (a password change or reset bumps it),
  * and the Admin's master flag is read here too, so a demotion applies on the next request.
  */
 import { operatorRegionScope } from './region-scope.js';
@@ -28,7 +28,7 @@ export interface Principal {
   siteId?: string | null;
   regionIds?: string[];
   siteIds?: string[];
-  /** ADR-0034: Admin chính (đọc từ DB mỗi request); chỉ có với Admin. */
+  /** ADR-0035: Admin chính (đọc từ DB mỗi request); chỉ có với Admin. */
   isMaster?: boolean;
 }
 
@@ -114,7 +114,7 @@ export async function rolesGuard(
   ).rows[0];
   if (!row) throw new AuthError(401, 'unauthorized');
   if (row.role !== surface) throw new AuthError(403, 'forbidden');
-  // ADR-0034: mật khẩu đã đổi / đặt lại sau khi cấp token → token cũ hết hiệu lực ngay.
+  // ADR-0035: mật khẩu đã đổi / đặt lại sau khi cấp token → token cũ hết hiệu lực ngay.
   if (claims['ver'] !== Number(row.token_version)) throw new AuthError(401, 'unauthorized');
   if (row.account_status !== 'active') throw new AuthError(403, 'account_locked');
   if (surface === 'admin') {

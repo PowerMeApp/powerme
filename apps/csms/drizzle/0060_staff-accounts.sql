@@ -5,7 +5,7 @@
 -- PR khác giữ chỗ; migrate.mjs áp theo tên file và bỏ qua file đã áp, nên thứ tự merge không quan
 -- trọng. File này chỉ tham chiếu users, admins.
 -- Schema Drizzle (apps/csms/src/db/schema/accounts.ts, users.ts) phải khớp với file này.
--- Nhật ký từng thay đổi + cách kiểm: docs/NHAT-KY-MIGRATION-0060.md. ADR-0034.
+-- Nhật ký từng thay đổi + cách kiểm: docs/NHAT-KY-MIGRATION-0060.md. ADR-0035.
 --
 -- 1. admins.is_master: đúng một Admin chính, cố định (không có route cấp / gỡ). Chỉ Admin chính tạo,
 --    xem, sửa, khoá Admin khác và đổi vai trò. Backfill: Admin đang hoạt động có id nhỏ nhất. DB mới
@@ -89,7 +89,7 @@ CREATE INDEX account_emails_user_id_idx ON account_emails (user_id);
 CREATE INDEX account_emails_pending_next_attempt_idx ON account_emails (next_attempt_at)
   WHERE status = 'pending';
 COMMENT ON TABLE account_emails IS
-  'Hàng đợi + nhật ký email tài khoản (ADR-0034). Không chứa mã; mật khẩu ban đầu chỉ ở dạng mã hoá, xoá khi xong.';
+  'Hàng đợi + nhật ký email tài khoản (ADR-0035). Không chứa mã; mật khẩu ban đầu chỉ ở dạng mã hoá, xoá khi xong.';
 
 -- 4. Nhật ký thay đổi tài khoản (chỉ thêm).
 CREATE TABLE admin_audit_events (
@@ -122,6 +122,6 @@ COMMENT ON COLUMN users.activated_at IS
 ALTER TABLE operator_staff ALTER COLUMN staff_role SET DEFAULT 'manager';
 UPDATE operator_staff SET staff_role = 'manager' WHERE staff_role <> 'manager';
 COMMENT ON COLUMN operator_staff.staff_role IS
-  'KHÔNG DÙNG từ ADR-0034 (một vai trò Operator). Luôn manager; xoá ở migration sau.';
+  'KHÔNG DÙNG từ ADR-0035 (một vai trò Operator). Luôn manager; xoá ở migration sau.';
 
 COMMIT;

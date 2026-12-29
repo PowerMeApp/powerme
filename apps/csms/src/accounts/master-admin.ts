@@ -1,5 +1,5 @@
 /**
- * Luật Admin chính (ADR-0034), dùng trong transaction của route tài khoản Admin:
+ * Luật Admin chính (ADR-0035), dùng trong transaction của route tài khoản Admin:
  *
  * - Đúng một Admin chính, cố định (migration 0060 / seed demo chọn; không có route cấp / gỡ). Chỉ Admin
  *   chính được tạo Admin, xem / sửa / khoá / mở khoá Admin khác, đổi vai trò (mọi tài khoản) và xem

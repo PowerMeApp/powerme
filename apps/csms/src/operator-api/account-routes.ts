@@ -1,5 +1,5 @@
 /**
- * Tài khoản của chính người dùng dashboard và mật khẩu (ADR-0034), dưới `/api/auth/v1`:
+ * Tài khoản của chính người dùng dashboard và mật khẩu (ADR-0035), dưới `/api/auth/v1`:
  *
  *   GET   /me                hồ sơ của mình (Admin hoặc nhân sự): vai trò, Admin chính, đơn vị, trạm
  *   PATCH /me                {full_name?, phone_number?}; email không đổi ở đây

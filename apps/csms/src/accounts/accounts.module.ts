@@ -1,5 +1,5 @@
 /**
- * AccountsModule (ADR-0034): email tài khoản dashboard (chào mừng, đặt lại mật khẩu, thông báo bảo mật).
+ * AccountsModule (ADR-0035): email tài khoản dashboard (chào mừng, đặt lại mật khẩu, thông báo bảo mật).
  *
  * Nhập BillingModule để lấy `BackgroundWorkRunner` (việc nền `account-email-send`), như
  * NotificationsModule (T271). Gửi bằng `common/mailer.ts` (cùng hộp thư với OTP và T271).

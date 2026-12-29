@@ -59,7 +59,7 @@ const site = (id: string, code: string) =>
   }) as AdminSite;
 // Site 7 already has user 5; site 8 has no Operator account yet.
 const SITE_LIST = { items: [site('7', 'HCM-Q1-01'), site('8', 'HCM-Q3-02')] };
-/** ADR-0034: the signed-in Admin (ADMIN, id 1) is a master Admin unless a test says otherwise. */
+/** ADR-0035: the signed-in Admin (ADMIN, id 1) is a master Admin unless a test says otherwise. */
 const me = (is_master: boolean) => ({
   status: 200,
   body: {
@@ -117,7 +117,7 @@ describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
     );
   });
 
-  it('ADR-0034: a plain Admin manages Operator staff only: no role change, no Admin to create', async () => {
+  it('ADR-0035: a plain Admin manages Operator staff only: no role change, no Admin to create', async () => {
     fakeCsms(
       routes({
         'GET /api/auth/v1/me': me(false),
@@ -158,7 +158,7 @@ describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
     ).toEqual(['operator_staff']);
   });
 
-  it('ADR-0034: the audit log is shown to the master Admin', async () => {
+  it('ADR-0035: the audit log is shown to the master Admin', async () => {
     fakeCsms(
       routes({
         'GET /api/admin/v1/audit-events': {
@@ -224,7 +224,7 @@ describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
     expect(dialog.queryByLabelText('Đơn vị vận hành')).toBeNull();
     await u.click(dialog.getByRole('button', { name: 'Tạo' }));
     expect(errorUnder(dialog.getByLabelText('Email'))).toHaveTextContent('Email không hợp lệ');
-    // ADR-0034: the Admin always sets the password; it is emailed to the person.
+    // ADR-0035: the Admin always sets the password; it is emailed to the person.
     expect(errorUnder(dialog.getByLabelText('Mật khẩu ban đầu'))).toHaveTextContent(
       'Ít nhất 10 ký tự',
     );
@@ -369,7 +369,7 @@ describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
     expect(dialog.queryByLabelText('Đơn vị vận hành')).toBeNull();
     await u.type(dialog.getByLabelText('Email'), 'admin2@powerme.test');
     await u.type(dialog.getByLabelText('Họ tên'), 'Admin Hai');
-    // ADR-0034: creating an Admin asks for the master Admin's own password; the new password is emailed.
+    // ADR-0035: creating an Admin asks for the master Admin's own password; the new password is emailed.
     await u.type(dialog.getByLabelText('Mật khẩu ban đầu'), 'mat-khau-admin-hai');
     await u.type(dialog.getByLabelText('Mật khẩu của bạn (xác nhận)'), 'mat-khau-cua-toi');
     await u.click(dialog.getByRole('button', { name: 'Tạo' }));

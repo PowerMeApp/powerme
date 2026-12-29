@@ -1,5 +1,5 @@
 /**
- * ADR-0034 against a fake CSMS: "Quên mật khẩu" (always the same answer), "Đặt mật khẩu" from the
+ * ADR-0035 against a fake CSMS: "Quên mật khẩu" (always the same answer), "Đặt mật khẩu" from the
  * emailed link (token in the URL fragment), and "Hồ sơ của tôi" (stations of an Operator, edit
  * name / phone, change password → new tokens in the store).
  */
@@ -33,7 +33,7 @@ const TOKENS = {
   refresh_expires_in: 43200,
 };
 
-describe('Quên mật khẩu (ADR-0034)', () => {
+describe('Quên mật khẩu (ADR-0035)', () => {
   it('login links to it; the answer never says whether the email exists', async () => {
     const seen = fakeCsms({
       'POST /api/auth/v1/password/forgot': { status: 202, body: { status: 'accepted' } },
@@ -55,7 +55,7 @@ describe('Quên mật khẩu (ADR-0034)', () => {
   });
 });
 
-describe('Đặt mật khẩu từ link (ADR-0034)', () => {
+describe('Đặt mật khẩu từ link (ADR-0035)', () => {
   it('reads the token from the fragment, checks the two passwords, shows the server rule', async () => {
     let answer: { status: number; body: unknown } = {
       status: 400,
@@ -114,7 +114,7 @@ describe('Đặt mật khẩu từ link (ADR-0034)', () => {
   });
 });
 
-describe('Hồ sơ của tôi (ADR-0034)', () => {
+describe('Hồ sơ của tôi (ADR-0035)', () => {
   it('Operator: account, stations as links, edit name and phone', async () => {
     const seen = fakeCsms({
       'GET /api/auth/v1/me': { status: 200, body: staffMe },

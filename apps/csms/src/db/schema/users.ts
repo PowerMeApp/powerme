@@ -43,7 +43,7 @@ export const users = pgTable(
     passwordHash: text('password_hash'),
     /** BE-49 (0033): tăng khi tài xế đăng xuất; token có claim `ver` khác số này bị từ chối. */
     tokenVersion: integer('token_version').notNull().default(0),
-    /** ADR-0034 (0060): lần đăng nhập dashboard đầu tiên; NULL = nhân sự / Admin chờ kích hoạt. */
+    /** ADR-0035 (0060): lần đăng nhập dashboard đầu tiên; NULL = nhân sự / Admin chờ kích hoạt. */
     activatedAt: timestamp('activated_at', { withTimezone: true }).defaultNow(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -76,7 +76,7 @@ export const admins = pgTable(
     userId: bigint('user_id', { mode: 'number' })
       .primaryKey()
       .references(() => users.id, { onDelete: 'cascade' }),
-    /** Migration 0060: Admin chính duy nhất, cố định; quản lý các Admin khác (ADR-0034). */
+    /** Migration 0060: Admin chính duy nhất, cố định; quản lý các Admin khác (ADR-0035). */
     isMaster: boolean('is_master').notNull().default(false),
   },
   (t) => [
@@ -96,7 +96,7 @@ export const operatorStaff = pgTable(
     operatorId: bigint('operator_id', { mode: 'number' })
       .notNull()
       .references(() => operators.id),
-    /** KHÔNG DÙNG từ ADR-0034 (0060): một vai trò Operator; cột còn lại với mặc định `manager`. */
+    /** KHÔNG DÙNG từ ADR-0035 (0060): một vai trò Operator; cột còn lại với mặc định `manager`. */
     staffRole: staffRoleEnum('staff_role').notNull().default('manager'),
     /** Preferred site for legacy clients. Authorization comes from region assignments. */
     siteId: bigint('site_id', { mode: 'number' }).references(() => sites.id),

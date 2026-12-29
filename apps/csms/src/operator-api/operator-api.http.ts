@@ -26,10 +26,10 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  *   POST /api/auth/v1/login   public, staff and admins (screens 16, 26)
  *   POST /api/auth/v1/refresh public, refresh token → new 900 s access token (T125)
  *   GET|PATCH /api/auth/v1/me, PUT …/me/password, POST …/password/forgot|reset  self service
- *        (ADR-0034, account-routes.ts); rate limits for these and for account actions run first
+ *        (ADR-0035, account-routes.ts); rate limits for these and for account actions run first
  *        (rate-limit.ts)
  *   GET /api/admin/v1/audit-events
- *        master Admin only (ADR-0034)
+ *        master Admin only (ADR-0035)
  *   GET  /api/operator/v1/me  operator_staff
  *   GET  /api/operator/v1/faults, POST …/faults/{id}/acknowledge|reset|close  (FE-04a, operator-faults.ts)
  *   GET  /api/operator/v1/fault-reports?status=waiting  (WF-04, screen 21 waiting driver reports)
@@ -244,9 +244,9 @@ export function createOperatorApiListener(
   sessions: SessionQueueDeps = {},
   /** T32 Phần 10a. Missing → billing routes answer 503 `billing_unavailable`. */
   billing?: AdminBillingDeps,
-  /** ADR-0034: chạy việc gửi email tài khoản sau COMMIT (thiếu = chờ lượt quét kế). */
+  /** ADR-0035: chạy việc gửi email tài khoản sau COMMIT (thiếu = chờ lượt quét kế). */
   accountEmails?: { kick(): void },
-  /** ADR-0034: giới hạn tần suất (test truyền bộ riêng để điều khiển đồng hồ). */
+  /** ADR-0035: giới hạn tần suất (test truyền bộ riêng để điều khiển đồng hồ). */
   limits = new RequestRateLimits(undefined, Date.now, (policy, scope, fingerprint) =>
     rateLogger.warn(JSON.stringify({ event: 'rate_limited', policy, scope, key: fingerprint })),
   ),
@@ -293,7 +293,7 @@ export function createOperatorApiListener(
       return;
     }
     const url = new URL(req.url ?? '', 'http://operator-api.local');
-    // ADR-0034: giới hạn tần suất theo IP chạy trước RolesGuard và trước khi đọc body.
+    // ADR-0035: giới hạn tần suất theo IP chạy trước RolesGuard và trước khi đọc body.
     const ip = driverClientIp(req, driverConfig ?? {});
     const ratePolicy = limits.before(req.method ?? '', url.pathname, ip);
     const bookingRoute =
@@ -1090,13 +1090,13 @@ export function createOperatorApiListener(
       // T228 (A4): a driver's profile is the driver's own; refused before the body is read.
       if (userAction.kind === 'user' && req.method === 'PATCH')
         await assertEditableProfile(db, userAction.id);
-      // ADR-0034: giới hạn theo Admin đang làm.
+      // ADR-0035: giới hạn theo Admin đang làm.
       if (ratePolicy && req.method !== 'GET') {
         const wait = limits.hit(ratePolicy, principal.userId, ip);
         if (wait) throw new AuthError(429, 'too_many_attempts', wait);
       }
       const body = req.method === 'GET' ? undefined : await readJsonObject(req, res);
-      // ADR-0034: wrong confirmation passwords have their own strict counter per Admin.
+      // ADR-0035: wrong confirmation passwords have their own strict counter per Admin.
       const reauth = body?.['current_password'] !== undefined;
       if (reauth) limits.assertOpen(REAUTH_POLICY, principal.userId, ip);
       let result;

@@ -129,7 +129,7 @@ describeDb('T161 GET /api/admin/v1/users (driver picker of screen 30)', () => {
     site_id: null,
     site_code: null,
     created_at: expect.any(String),
-    // ADR-0034: master Admin flag and password state (a driver is never master, always "set").
+    // ADR-0035: master Admin flag and password state (a driver is never master, always "set").
     is_master: false,
     activated: true,
     ...over,

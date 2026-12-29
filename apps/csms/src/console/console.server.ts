@@ -72,7 +72,7 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly settlement?: ChargeSettlementService,
     /** T233: Admin điều chỉnh credit thủ công (BillingModule). */
     @Optional() private readonly creditAdjustments?: CreditAdjustmentService,
-    /** ADR-0034 (AccountsModule): hàng đợi email tài khoản dashboard. */
+    /** ADR-0035 (AccountsModule): hàng đợi email tài khoản dashboard. */
     @Optional() private readonly accountEmails?: AccountEmailService,
   ) {}
 
@@ -207,7 +207,7 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
                 creditAdjustments: this.creditAdjustments,
               }
             : undefined,
-          // ADR-0034: email tài khoản (chào mừng, đặt lại mật khẩu) gửi ngay sau COMMIT.
+          // ADR-0035: email tài khoản (chào mừng, đặt lại mật khẩu) gửi ngay sau COMMIT.
           this.accountEmails,
         )
       : null;

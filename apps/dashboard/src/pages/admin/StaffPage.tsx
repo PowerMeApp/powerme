@@ -6,7 +6,7 @@
  * "Tạo tài khoản" creates operator staff or an admin. Per row: Sửa, Đổi vai trò, Khoá / Mở khoá with
  * a note. The signed-in Admin cannot change their own role or lock themselves. No delete.
  * T210 (BR-P58): operator staff can be assigned or unassigned from their one site.
- * ADR-0034: one fixed master Admin. Only the master sees and manages other Admins, creates Admins,
+ * ADR-0035: one fixed master Admin. Only the master sees and manages other Admins, creates Admins,
  * changes roles and sees the account audit log; a plain Admin's list has Operator staff and their
  * own row (the CSMS filters; buttons are hidden here, the CSMS refuses the rest). Accounts that have
  * not logged in yet show "Chờ kích hoạt".
@@ -156,7 +156,7 @@ function Row({
 
 export function StaffPage() {
   const selfId = useAppSelector((s) => s.auth.user?.user_id);
-  // ADR-0034: the CSMS decides; this only hides what a plain Admin cannot do.
+  // ADR-0035: the CSMS decides; this only hides what a plain Admin cannot do.
   const master = useMyProfileQuery().data?.is_master === true;
   const [role, setRole] = useState<StaffRole | ''>('');
   const [status, setStatus] = useState<UserAccount['account_status'] | ''>('');

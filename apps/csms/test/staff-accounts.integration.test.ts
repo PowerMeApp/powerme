@@ -1,5 +1,5 @@
 /**
- * ADR-0034 — Admin chính, hồ sơ của mình, quên / đặt lại / đổi mật khẩu, email chào mừng và kích hoạt, email tài khoản,
+ * ADR-0035 — Admin chính, hồ sơ của mình, quên / đặt lại / đổi mật khẩu, email chào mừng và kích hoạt, email tài khoản,
  * nhật ký và giới hạn tần suất, qua HTTP thật (ConsoleServer) và Postgres. Email gửi bằng bộ gửi giả
  * (AccountEmailService chạy tay). Needs DATABASE_URL.
  *
@@ -35,7 +35,7 @@ const BINH_WEAK = 'TranThiBinh-1';
 const NOT_MINE = 'not-my-password';
 const FIRST_PW = 'Tram-sac-dem-mua-7';
 
-describeDb('ADR-0034 staff accounts: master admin, passwords, account emails', () => {
+describeDb('ADR-0035 staff accounts: master admin, passwords, account emails', () => {
   let db: Db;
   let server: ConsoleServer;
   let base = '';

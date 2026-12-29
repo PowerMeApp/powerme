@@ -160,7 +160,7 @@ Mọi FK "tới tài xế" trong schema trỏ vào `drivers.user_id`, không tr�
 Cột: `user_id` (PK, FK → `users`, `ON DELETE CASCADE`). Migration backfill từ `users.role = 'admin'`. **Quy ước:** mọi nơi tạo user admin phải chèn thêm một dòng `admins` cùng transaction (hiện chỉ test và công cụ seed ngoài repo; `demo/seed.sql` không tạo admin). Lý do tồn tại: FK "chỉ Admin" (vd `policy_templates.created_by`, B1 — Nghĩa, chưa làm) có đích thật thay vì dựa vào `role`. `policy_templates.created_by` vẫn → `users` cho tới khi B1 xong.
 
 **`operator_staff`** — mở rộng của `users` khi `role = operator_staff`.
-Cột: `user_id` (PK, FK → `users`), `operator_id` (FK → `operators`), `staff_role` (`manager` · `technician`; **không dùng** từ 0060 / ADR-0034, mặc định `manager`), `site_id` (FK → `sites`, null được; 0041 / T209).
+Cột: `user_id` (PK, FK → `users`), `operator_id` (FK → `operators`), `staff_role` (`manager` · `technician`; **không dùng** từ 0060 / ADR-0035, mặc định `manager`), `site_id` (FK → `sites`, null được; 0041 / T209).
 UNIQUE `operator_staff_site_id_key (site_id)` (0041, BR-P58): một trạm tối đa một tài khoản Operator; NULL = chưa giao trạm (nhiều NULL được), tài khoản đó bị 403 `site_not_assigned` ở operator API. Trạm phải thuộc `operator_id` của tài khoản: Admin API giữ (giao trạm thì `operator_id` theo đơn vị của trạm), DB không có CHECK. Nhật ký: `docs/NHAT-KY-MIGRATION-0041.md`.
 Các FK "người xử lý" (`fault_events.acknowledged_by`, `fault_reports.cleared_by`, `maintenance_tickets.assigned_to`) trỏ vào đây.
 
@@ -674,7 +674,7 @@ JSON không có đường cong.
 sau khởi động lại; partial index `(next_attempt_at) WHERE status = 'pending'` cho worker giữ chỗ có hạn
 (`billing/due-rows.ts`). Nhật ký: `docs/NHAT-KY-MIGRATION-0059.md`, ADR-0033.
 
-### ADR-0034 · Admin chính, mã một lần, email và nhật ký tài khoản (0060)
+### ADR-0035 · Admin chính, mã một lần, email và nhật ký tài khoản (0060)
 
 `admins.is_master`: Admin chính duy nhất, cố định (partial unique index `admins_single_master_key`), quản lý Admin khác.
 `account_tokens` (FK `user_id`): mã đặt lại mật khẩu, chỉ lưu SHA-256 32 byte
@@ -683,7 +683,7 @@ sau khởi động lại; partial index `(next_attempt_at) WHERE status = 'pendi
 `session_notifications` (`next_attempt_at`, `unfinished_claims`, partial index `WHERE status = 'pending'`);
 không chứa mã (tạo lúc gửi); mật khẩu ban đầu của email chào mừng chỉ ở dạng mã hoá, xoá khi xong.
 `users.activated_at`: NULL = tài khoản nhân viên / Admin chờ kích hoạt (chưa đăng nhập lần nào). `admin_audit_events` (FK `actor_user_id`, `target_user_id`): nhật ký chỉ thêm
-(trigger) của thay đổi tài khoản nhạy cảm. Nhật ký: `docs/NHAT-KY-MIGRATION-0060.md`, ADR-0034.
+(trigger) của thay đổi tài khoản nhạy cảm. Nhật ký: `docs/NHAT-KY-MIGRATION-0060.md`, ADR-0035.
 
 ### T257 · Giá đối thủ tham khảo (0062)
 

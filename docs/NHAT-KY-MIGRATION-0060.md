@@ -1,4 +1,4 @@
-# Nhật ký migration 0060 — Admin chính, mã một lần, email tài khoản, nhật ký tài khoản (ADR-0034)
+# Nhật ký migration 0060 — Admin chính, mã một lần, email tài khoản, nhật ký tài khoản (ADR-0035)
 
 Ngày 28/12/2026. File `apps/csms/drizzle/0060_staff-accounts.sql`, sau 0059 (T271). Số 0056, 0057 (T253) và
 0058 (T270) do PR khác giữ chỗ; `migrate.mjs` áp theo tên file và bỏ qua file đã áp nên thứ tự merge không
@@ -24,18 +24,18 @@ quan trọng. Nếu một PR khác lấy 0060 trước thì đổi số file nà
 5. `users.activated_at timestamptz DEFAULT now()`: lần đăng nhập dashboard thành công đầu tiên. Tài khoản
    nhân viên / Admin do Admin tạo chèn NULL ("chờ kích hoạt"); đăng nhập lần đầu đặt `now()` (một câu lệnh,
    kèm nhật ký `account_activated`). Backfill: mọi tài khoản đã có = `created_at`; tài xế mới nhận mặc định.
-6. `operator_staff.staff_role`: bỏ chức vụ (ADR-0034, một vai trò Operator). Cột giữ lại, `DEFAULT 'manager'`,
+6. `operator_staff.staff_role`: bỏ chức vụ (ADR-0035, một vai trò Operator). Cột giữ lại, `DEFAULT 'manager'`,
    mọi dòng `technician` thành `manager`, có COMMENT "không dùng". Ứng dụng không đọc / ghi nữa; xoá cột và
    enum `staff_role` ở migration sau.
 
 Một transaction. Bảng có sẵn chỉ đổi: cột mới của `admins` và `users`, mặc định + dữ liệu `operator_staff.staff_role`.
 
 Drizzle: `src/db/schema/accounts.ts` (ba bảng mới), `src/db/schema/users.ts` (`admins.isMaster`, `users.activatedAt`, `operatorStaff.staffRole` có mặc định). Thiết kế
-vật lý: `docs/THIET-KE-CSDL-VAT-LY.md` (mục ADR-0034).
+vật lý: `docs/THIET-KE-CSDL-VAT-LY.md` (mục ADR-0035).
 
 ## Vì sao
 
-ADR-0034: chỉ Admin chính quản lý Admin khác; Admin đặt mật khẩu ban đầu, email chào mừng gửi kèm, tài khoản
+ADR-0035: chỉ Admin chính quản lý Admin khác; Admin đặt mật khẩu ban đầu, email chào mừng gửi kèm, tài khoản
 kích hoạt ở lần đăng nhập đầu; người dùng tự đặt lại (link email dùng một lần) / đổi mật khẩu; mọi thay đổi nhạy cảm có nhật ký và email báo chủ tài khoản.
 
 ## Kiểm

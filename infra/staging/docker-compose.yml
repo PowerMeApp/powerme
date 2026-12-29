@@ -98,7 +98,7 @@ services:
       # T271 (ADR-0033): trống → push tắt; email thông báo mặc định tắt.
       FCM_SERVICE_ACCOUNT_BASE64: ${FCM_SERVICE_ACCOUNT_BASE64:-}
       NOTIFICATION_EMAIL_ENABLED: ${NOTIFICATION_EMAIL_ENABLED:-false}
-      # ADR-0034: email tài khoản dashboard; link luôn về đúng domain staging. Không truyền
+      # ADR-0035: email tài khoản dashboard; link luôn về đúng domain staging. Không truyền
       # ACCOUNT_EMAIL_LOG_LINKS (chỉ cho demo cục bộ).
       ACCOUNT_EMAIL_ENABLED: ${ACCOUNT_EMAIL_ENABLED:-false}
       DASHBOARD_PUBLIC_URL: https://${DOMAIN}

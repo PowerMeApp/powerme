@@ -1,5 +1,5 @@
 /**
- * ADR-0034: luật mật khẩu, cấu hình và nội dung email tài khoản, hình dạng mã dùng một lần.
+ * ADR-0035: luật mật khẩu, cấu hình và nội dung email tài khoản, hình dạng mã dùng một lần.
  */
 import { loadAccountEmailConfig } from './account-email.config.js';
 import { accountEmailText } from './account-email.service.js';

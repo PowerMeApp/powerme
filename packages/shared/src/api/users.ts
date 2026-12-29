@@ -19,9 +19,9 @@ export interface UserAccount {
   site_id?: string | null;
   site_code?: string | null;
   created_at: string;
-  /** ADR-0034: master Admin (manages the other Admins). Always false for non-Admins. */
+  /** ADR-0035: master Admin (manages the other Admins). Always false for non-Admins. */
   is_master?: boolean;
-  /** ADR-0034: false = waiting for the first successful login (chờ kích hoạt). */
+  /** ADR-0035: false = waiting for the first successful login (chờ kích hoạt). */
   activated?: boolean;
 }
 
@@ -49,9 +49,9 @@ export type CreateStaffUserRequest = {
   email: string;
   full_name: string;
   phone_number?: string | null;
-  /** ADR-0034: set by the Admin and emailed to the user in the welcome email (password policy). */
+  /** ADR-0035: set by the Admin and emailed to the user in the welcome email (password policy). */
   initial_password: string;
-  /** ADR-0034: required when creating an Admin (the master Admin's own password). */
+  /** ADR-0035: required when creating an Admin (the master Admin's own password). */
   current_password?: string;
 } & (
   | { role: 'admin' }
@@ -76,18 +76,18 @@ export interface UpdateUserRequest {
 export type SetRoleRequest = (
   { role: 'admin' } | { role: 'operator_staff'; operator_id: string; site_id?: string }
 ) & {
-  /** ADR-0034: required when the account is, or becomes, an Admin. */
+  /** ADR-0035: required when the account is, or becomes, an Admin. */
   current_password?: string;
 };
 
 /** POST /api/admin/v1/users/{id}/lock | unlock | close (T228: kept in `user_status_events`) */
 export interface NoteRequest {
   note: string;
-  /** ADR-0034: required to lock / unlock another Admin. */
+  /** ADR-0035: required to lock / unlock another Admin. */
   current_password?: string;
 }
 
-/** GET|PATCH /api/auth/v1/me (ADR-0034): the signed-in Admin or Operator staff. */
+/** GET|PATCH /api/auth/v1/me (ADR-0035): the signed-in Admin or Operator staff. */
 export interface MyProfile {
   user_id: string;
   email: string;
@@ -132,7 +132,7 @@ export interface ResetPasswordResponse {
   email: string;
 }
 
-/** GET /api/admin/v1/audit-events (ADR-0034, master Admin only). */
+/** GET /api/admin/v1/audit-events (ADR-0035, master Admin only). */
 export interface AuditEvent {
   id: string;
   action: string;

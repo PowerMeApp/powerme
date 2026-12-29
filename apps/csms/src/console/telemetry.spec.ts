@@ -21,7 +21,7 @@ it('streams persisted samples after the cursor and rejects an operator outside t
               operator_id: '2',
               operator_status: 'active',
               site_id: site,
-              token_version: 0, // ADR-0034: compared with the token's `ver`
+              token_version: 0, // ADR-0035: compared with the token's `ver`
             },
           ],
         };

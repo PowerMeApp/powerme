@@ -1,5 +1,5 @@
 /**
- * Mật khẩu ban đầu trong hàng đợi email chào mừng (ADR-0034): Admin đặt mật khẩu khi tạo tài khoản,
+ * Mật khẩu ban đầu trong hàng đợi email chào mừng (ADR-0035): Admin đặt mật khẩu khi tạo tài khoản,
  * email gửi kèm mật khẩu đó, nhưng dòng `account_emails` không được giữ mật khẩu ở dạng rõ.
  *
  * AES-256-GCM, khoá dẫn xuất (HKDF-SHA256) từ `DASHBOARD_JWT_SECRET_BASE64` với nhãn riêng, nên không

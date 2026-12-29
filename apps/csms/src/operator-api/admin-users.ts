@@ -54,9 +54,9 @@ export interface UserRow {
   site_id: string | null;
   site_code: string | null;
   created_at: Date;
-  /** ADR-0034: Admin chính (null khi không phải Admin). */
+  /** ADR-0035: Admin chính (null khi không phải Admin). */
   is_master: boolean | null;
-  /** ADR-0034: đã đăng nhập thành công lần đầu (false = chờ kích hoạt). */
+  /** ADR-0035: đã đăng nhập thành công lần đầu (false = chờ kích hoạt). */
   activated: boolean;
 }
 
@@ -99,7 +99,7 @@ export function matchUsersRoute(rest: string, search: URLSearchParams): UserSear
 }
 
 /**
- * ADR-0034: who is looking. A plain Admin sees Operator staff, drivers and their own account, never
+ * ADR-0035: who is looking. A plain Admin sees Operator staff, drivers and their own account, never
  * another Admin; the master Admin sees everyone.
  */
 export interface UserViewer {
@@ -172,7 +172,7 @@ export function presentUser(r: UserRow) {
     site_id: r.site_id,
     site_code: r.site_code,
     created_at: r.created_at.toISOString(),
-    // ADR-0034: chỉ tài khoản nhân sự / Admin có hai trường này ý nghĩa; tài xế luôn false.
+    // ADR-0035: chỉ tài khoản nhân sự / Admin có hai trường này ý nghĩa; tài xế luôn false.
     is_master: r.role === 'admin' && r.is_master === true,
     activated: driver ? true : r.activated,
   };

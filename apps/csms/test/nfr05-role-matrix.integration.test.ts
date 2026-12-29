@@ -138,7 +138,7 @@ describeDb('NFR-05 endpoint × role matrix (TC-NFR-05, NFR-SEC-01)', () => {
         )
       )[0].id;
     }
-    // ADR-0034: a master Admin, the widest admin role (as the manager is for staff).
+    // ADR-0035: a master Admin, the widest admin role (as the manager is for staff).
     await q('INSERT INTO admins(user_id,is_master) VALUES($1,true)', [ids.admin]);
     await q("INSERT INTO drivers(user_id,consent_version,consent_given_at) VALUES($1,'v1',now())", [
       ids.driver,
@@ -209,7 +209,7 @@ describeDb('NFR-05 endpoint × role matrix (TC-NFR-05, NFR-SEC-01)', () => {
         o.roles.some((r) => !['public', ...dashboard].includes(r)),
     );
     expect(bad).toEqual([]);
-    // Role matches the surface (ADR-0018: the URL prefix decides the role). ADR-0034: `/auth/v1`
+    // Role matches the surface (ADR-0018: the URL prefix decides the role). ADR-0035: `/auth/v1`
     // also has the signed-in user's own routes, open to both dashboard roles.
     for (const o of OPERATIONS) {
       const surface = o.path.split('/')[1];

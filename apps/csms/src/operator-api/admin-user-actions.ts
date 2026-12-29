@@ -132,7 +132,7 @@ function roleFields(body: Record<string, unknown>, siteRequired: boolean): RoleF
 /**
  * T209: the site exists (404 `site_not_found`) and has no other Operator account (409
  * `site_has_operator`); returns its Operator. Locks the site row so it cannot move meanwhile.
- * ADR-0034: the site's Operator must be active (409 `operator_inactive`): staff of a suspended or
+ * ADR-0035: the site's Operator must be active (409 `operator_inactive`): staff of a suspended or
  * closed Operator cannot log in, so the welcome email would hand out credentials that do not work.
  */
 async function claimSite(client: PoolClient, siteId: string, userId: string | null) {
@@ -173,7 +173,7 @@ async function readUser(client: Pick<PoolClient, 'query'>, id: string) {
   return presentUser(row);
 }
 
-/** ADR-0034: a plain Admin does not see another Admin's account (404, as if it did not exist). */
+/** ADR-0035: a plain Admin does not see another Admin's account (404, as if it did not exist). */
 async function readVisibleUser(db: Db, actor: AccountActor, id: string) {
   const user = await readUser(db.$client, id);
   if (user.role === 'admin' && !actor.isMaster && id !== actor.userId)
@@ -206,14 +206,14 @@ async function setRoleRows(client: PoolClient, userId: string, f: RoleFields) {
   if (f.role === 'admin') await client.query('INSERT INTO admins(user_id) VALUES($1)', [userId]);
   else
     await client.query(
-      // ADR-0034: one Operator role; `staff_role` keeps its column default (unused).
+      // ADR-0035: one Operator role; `staff_role` keeps its column default (unused).
       'INSERT INTO operator_staff(user_id,operator_id,site_id) VALUES($1,$2,$3)',
       [userId, f.operatorId, f.siteId],
     );
 }
 
 /**
- * ADR-0034: `actor` = Admin đang làm (cờ Admin chính đọc từ DB ở RolesGuard) và IP cho nhật ký.
+ * ADR-0035: `actor` = Admin đang làm (cờ Admin chính đọc từ DB ở RolesGuard) và IP cho nhật ký.
  * `kick` chạy việc gửi email sau COMMIT (không có = email chờ lượt quét kế).
  */
 export async function runUserAction(
@@ -310,7 +310,7 @@ async function closeUser(db: Db, adminId: string, id: string, body: Record<strin
 }
 
 /**
- * ADR-0034: Admin đặt `initial_password` (bắt buộc, đạt luật mật khẩu); hệ thống gửi email chào mừng
+ * ADR-0035: Admin đặt `initial_password` (bắt buộc, đạt luật mật khẩu); hệ thống gửi email chào mừng
  * kèm họ tên, vai trò, email đăng nhập và mật khẩu đó (mật khẩu chỉ nằm trong hàng đợi ở dạng mã hoá).
  * Tài khoản "chờ kích hoạt" (`activated_at` NULL) tới lần đăng nhập thành công đầu tiên.
  * Tạo Admin: chỉ Admin chính, hỏi lại mật khẩu.
@@ -378,7 +378,7 @@ async function patchUser(db: Db, actor: AccountActor, id: string, body: Record<s
   try {
     return await chargeTransaction(db, async (client) => {
       const current = await readUser(client, id);
-      // ADR-0034: sửa hồ sơ của Admin khác chỉ Admin chính (tự sửa ở /auth/v1/me).
+      // ADR-0035: sửa hồ sơ của Admin khác chỉ Admin chính (tự sửa ở /auth/v1/me).
       if (current.role === 'admin' && id !== actor.userId) assertMaster(actor);
       if (siteId !== undefined) {
         if (current.role !== 'operator_staff') invalid();
@@ -421,7 +421,7 @@ async function setRole(db: Db, actor: AccountActor, id: string, body: Record<str
   const fields = roleFields(roleBody, false);
   return chargeTransaction(db, async (client) => {
     const current = await readUser(client, id);
-    // ADR-0034: chỉ Admin chính đổi vai trò; từ hoặc sang Admin thì hỏi lại mật khẩu.
+    // ADR-0035: chỉ Admin chính đổi vai trò; từ hoặc sang Admin thì hỏi lại mật khẩu.
     assertMaster(actor);
     if (current.role === 'driver') throw new AuthError(409, 'role_change_not_allowed');
     if (id === adminId) throw new AuthError(409, 'cannot_change_own_role');
@@ -461,7 +461,7 @@ async function setLock(
         [id],
       )
     ).rows[0];
-    // ADR-0034: khoá / mở khoá Admin khác → Admin chính + hỏi lại mật khẩu. Admin chính không bị
+    // ADR-0035: khoá / mở khoá Admin khác → Admin chính + hỏi lại mật khẩu. Admin chính không bị
     // khoá: chỉ chính họ tác động được lên Admin, và không ai tự khoá mình (`cannot_lock_self`).
     if (target?.role === 'admin' && id !== actor.userId)
       await guardAdminTarget(client, actor, body);

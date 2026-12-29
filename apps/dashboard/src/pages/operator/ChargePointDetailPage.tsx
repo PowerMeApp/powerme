@@ -72,7 +72,7 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
   const [editing, setEditing] = useState(false);
   const [lifecycle, setLifecycle] = useState<LifecycleAction | null>(null);
   const [note, setNote] = useState<Note>(null);
-  // QA-23: nhân viên vận hành sửa thông số trụ (ADR-0034: không còn chức vụ, ai cũng sửa được).
+  // QA-23: nhân viên vận hành sửa thông số trụ (ADR-0035: không còn chức vụ, ai cũng sửa được).
   const poll = { pollingInterval: DETAIL_POLL_MS, skipPollingIfUnfocused: true };
   const operatorQuery = useOperatorChargePointQuery(id, { ...poll, skip: admin });
   const adminQuery = useAdminChargePointQuery(id, { ...poll, skip: !admin });

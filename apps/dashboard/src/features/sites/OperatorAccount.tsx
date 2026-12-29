@@ -85,7 +85,7 @@ export function useLinkAccount() {
         site_id: site.site_id,
         email: v.email.trim(),
         full_name: v.full_name.trim(),
-        // ADR-0034: the CSMS emails this password to the person with their name and role.
+        // ADR-0035: the CSMS emails this password to the person with their name and role.
         initial_password: v.initial_password,
         ...(v.phone_number.trim() ? { phone_number: v.phone_number.trim() } : {}),
       });

@@ -329,7 +329,7 @@ export function AppShell() {
       </Shell.Navbar>
       <Shell.Main className="main">
         <div className="content">
-          {/* ADR-0034: an Operator with no station can still open their own profile. */}
+          {/* ADR-0035: an Operator with no station can still open their own profile. */}
           {admin || isProfile || (assigned && !me.isError && !unassigned) ? (
             <Outlet />
           ) : me.isFetching ? (

@@ -1,5 +1,5 @@
 /**
- * Cấu hình email tài khoản (ADR-0034). Dùng chung hộp thư gửi của OTP / T271 (`common/mailer.ts`,
+ * Cấu hình email tài khoản (ADR-0035). Dùng chung hộp thư gửi của OTP / T271 (`common/mailer.ts`,
  * biến `REGISTRATION_*`, `RESEND_API_KEY`); file này chỉ thêm:
  *
  * - `ACCOUNT_EMAIL_ENABLED` (mặc định false): bật gửi thật. Tắt → dòng hàng đợi `skipped`.

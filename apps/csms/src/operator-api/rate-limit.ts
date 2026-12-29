@@ -1,5 +1,5 @@
 /**
- * Giới hạn tần suất cho route tài khoản của dashboard (ADR-0034), dạng middleware của router
+ * Giới hạn tần suất cho route tài khoản của dashboard (ADR-0035), dạng middleware của router
  * operator-api: MỘT bảng luật (`RATE_POLICIES`) cạnh route, để mọi route bị giới hạn nằm một chỗ.
  *
  * Hai bước:

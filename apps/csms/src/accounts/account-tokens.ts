@@ -1,5 +1,5 @@
 /**
- * Mã dùng một lần cho tài khoản dashboard (migration 0060, ADR-0034): đặt lại mật khẩu.
+ * Mã dùng một lần cho tài khoản dashboard (migration 0060, ADR-0035): đặt lại mật khẩu.
  *
  * - Mã = 32 byte ngẫu nhiên (base64url, 43 ký tự). DB chỉ lưu SHA-256; mã thật chỉ nằm trong email.
  *   Mã có 256 bit ngẫu nhiên nên băm nhanh là đủ (không như mật khẩu); tra theo hash là so khớp

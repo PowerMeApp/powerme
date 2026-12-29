@@ -38,7 +38,7 @@ import {
 type Done = (text: string) => void;
 
 /**
- * ADR-0034: the signed-in master Admin's own password, asked again for actions on Admins. The
+ * ADR-0035: the signed-in master Admin's own password, asked again for actions on Admins. The
  * server checks it; a wrong one comes back as `invalid_current_password` under this field.
  */
 function ReauthField({
@@ -170,7 +170,7 @@ export function CreateUserDialog({
   onCancel,
 }: {
   operators: PlatformOperator[];
-  /** ADR-0034: only the master Admin creates Admins; a plain Admin creates Operator staff only. */
+  /** ADR-0035: only the master Admin creates Admins; a plain Admin creates Operator staff only. */
   canCreateAdmin: boolean;
   onDone: Done;
   onCancel: () => void;
@@ -205,7 +205,7 @@ export function CreateUserDialog({
     const base = {
       email: v.email,
       full_name: v.full_name,
-      // ADR-0034: the CSMS emails this password to the person with their name and role.
+      // ADR-0035: the CSMS emails this password to the person with their name and role.
       initial_password: v.initial_password,
       ...(v.phone_number ? { phone_number: v.phone_number } : {}),
     };

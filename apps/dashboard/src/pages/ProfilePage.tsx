@@ -1,5 +1,5 @@
 /**
- * ADR-0034: "Hồ sơ của tôi" for Admins and Operator staff (GET|PATCH /api/auth/v1/me, PUT
+ * ADR-0035: "Hồ sơ của tôi" for Admins and Operator staff (GET|PATCH /api/auth/v1/me, PUT
  * …/me/password). Shows the account (role, master Admin, company, staff role, status), the stations
  * an Operator may work on (links to each station), edits name and phone, and changes the password:
  * the CSMS signs out every other session and returns a new token pair, so this one carries on.
