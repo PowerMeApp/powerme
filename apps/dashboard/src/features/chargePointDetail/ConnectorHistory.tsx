@@ -7,7 +7,6 @@
  * cover the whole history and not only the rows on screen.
  */
 import { Loader, Table } from '@mantine/core';
-import { useState } from 'react';
 import type {
   ConnectorAdminEvent,
   ConnectorAdminEventKind,
@@ -19,77 +18,20 @@ import type {
   ConnectorStatusHistoryQuery,
 } from '@powerme/shared';
 import {
-  errorMessage,
   useConnectorAdminEventsQuery,
   useConnectorFaultReportsQuery,
   useConnectorStatusHistoryQuery,
   type DetailScope,
 } from '../../core/api/api';
-import { dayRange, NO_RANGE, when, type DayRange } from '../../core/format/time';
+import { dayRange, when } from '../../core/format/time';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { ClearFiltersButton, DateRangeFilter, FilterBar, SelectFilter } from '../../ui/FilterBar';
 import { HistoryTable, type HistoryRow } from '../../ui/HistoryTable';
 import { Notice } from '../../ui/Notice';
-import { Pager, pageCount } from '../../ui/Pager';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { CONNECTOR_LABEL } from '../chargePoints/onboardSchema';
+import { useServerHistory } from './useServerHistory';
 import { ADMIN_EVENT_STATES, CONNECTOR_STATES, FAULT_REPORT_STATUS } from './labels';
-
-/**
- * T226: page and filters of one history tab, all applied by the CSMS (`?page=&page_size=10&from=&to=`
- * plus the route's own filter). Back to page 1 when a filter or the connector changes. While another
- * page loads the previous rows stay on screen, so the arrows do not flash a loader.
- */
-function useServerHistory<
-  T extends { page: number; page_size: number; total: number; items: unknown[] },
-  Q,
->(
-  hook: (arg: { scope: DetailScope; id: string; page: number } & Q) => {
-    data?: T | undefined;
-    error?: unknown;
-    isLoading: boolean;
-  },
-  scope: DetailScope,
-  id: string,
-  toQuery: (state: string, range: DayRange) => Q,
-  noun: string,
-) {
-  const blank = { id, page: 1, state: '', range: NO_RANGE };
-  const [view, setView] = useState(blank);
-  const current = view.id === id ? view : blank;
-  const { data, error, isLoading } = hook({
-    scope,
-    id,
-    page: current.page,
-    ...toQuery(current.state, current.range),
-  });
-  const first = data ? (data.page - 1) * data.page_size : 0;
-  const pager =
-    data && data.total > data.page_size ? (
-      <Pager
-        label="Trang lịch sử"
-        note={noun}
-        first={data.items.length ? first + 1 : 0}
-        last={first + data.items.length}
-        total={data.total}
-        page={data.page}
-        pages={pageCount(data.total, data.page_size)}
-        onPage={(page) => setView({ ...current, page })}
-      />
-    ) : null;
-  return {
-    data,
-    loading: isLoading && !data,
-    failed: error ? errorMessage(error) : undefined,
-    state: current.state,
-    range: current.range,
-    filtered: !!(current.state || current.range[0] || current.range[1]),
-    pager,
-    onState: (state: string) => setView({ ...current, state, page: 1 }),
-    onRange: (range: DayRange) => setView({ ...current, range, page: 1 }),
-    onClear: () => setView(blank),
-  };
-}
 
 export function ConnectorStatusHistory({ scope, id }: { scope: DetailScope; id: string }) {
   const h = useServerHistory(

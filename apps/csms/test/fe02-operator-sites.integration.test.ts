@@ -80,7 +80,9 @@ describeDb('FE-02 GET /api/operator/v1/sites (station picker of screen 19)', () 
 
     // T209 (BR-P58): the account works on one site, HCM-B; HCM-A and HN-C are its Operator's too.
     await q(
-      "UPDATE operator_staff SET site_id=(SELECT id FROM sites WHERE site_code='HCM-B') WHERE user_id=$1",
+      `WITH staff AS (UPDATE operator_staff SET site_id=(SELECT id FROM sites WHERE site_code='HCM-B') WHERE user_id=$1 RETURNING user_id,site_id)
+       UPDATE sites SET operator_user_id=CASE WHEN sites.id=staff.site_id THEN staff.user_id ELSE NULL END,
+         updated_at=now() FROM staff WHERE sites.id=staff.site_id OR sites.operator_user_id=staff.user_id`,
       [staff],
     );
     const config: CsmsConfig = {
@@ -116,14 +118,13 @@ describeDb('FE-02 GET /api/operator/v1/sites (station picker of screen 19)', () 
     Logger.overrideLogger(['log', 'error', 'warn', 'debug', 'verbose']);
   });
 
-  it("lists only the caller's site (T209: one site per Operator account), as a SitePage", async () => {
+  it('lists directly assigned sites as a SitePage', async () => {
     const r = await get('', tokens['staff']);
     expect(r.status).toBe(200);
     expect(r.body).toEqual({
       items: [
         {
           id: expect.any(String),
-          region_id: expect.any(String),
           site_code: 'HCM-B',
           site_name: 'Tram B',
           address: '12 Le Loi',

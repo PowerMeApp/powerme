@@ -44,10 +44,11 @@ const REVENUE: RevenueReport = {
   operator_id: null,
   currency: 'VND',
   rows: [
-    op('1', 'A Operator', 300_000),
+    // The CSMS sends the top five, highest first.
     op('2', 'B Operator', 900_000),
-    op('3', 'C Operator', 0),
     op('4', 'D Operator', 500_000),
+    op('1', 'A Operator', 300_000),
+    op('3', 'C Operator', 0),
   ],
   totals: {
     csms_billed_session_count: 40,
@@ -230,7 +231,8 @@ describe('Tổng quan nền tảng (màn 27)', () => {
         seen.some(
           (r) =>
             r.path === '/api/admin/v1/revenue' &&
-            r.search === `?from=${from}&to=${to}&group_by=operator`,
+            r.search ===
+              `?from=${from}&to=${to}&group_by=operator&page=1&page_size=5&sort=csms_billed_revenue_vnd&order=desc`,
         ),
       ).toBe(true),
     );

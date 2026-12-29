@@ -5,7 +5,7 @@
 CSV — T108) · **sửa 20/11/2026** (T108a: 4 route doanh thu đã chạy, `unsettled`, K2 / K3 / K6, §4)
 **Task:** T98 — hợp đồng API Operator/Admin, cần có trước T97 (Nghĩa nối dashboard) và T108 (màn hình doanh thu)
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2) — hợp đồng; route theo cột "Người làm" ở §3
-**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.44.0 — 28/12/2026)
+**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.47.0 — 28/12/2026)
 **Mẫu theo:** [`DRIVER-API-HOP-DONG.md`](DRIVER-API-HOP-DONG.md) và [`driver-api.openapi.yaml`](driver-api.openapi.yaml)
 — cùng quy ước JSON, lỗi, id chuỗi, phân trang.
 **Trạng thái trên `main` 9c90f34:** đăng nhập và RolesGuard **đã chạy** (FE-01a #118,
@@ -181,8 +181,8 @@ Thứ tự:
    - Admin thiếu dòng `admins` → 403 `forbidden`;
    - nhân viên không còn dòng `operator_staff`, hoặc `operator_id` trong DB khác claim (bị chuyển
      Operator) → **401** (đăng nhập lại); Operator ≠ `active` → **403 `operator_inactive`**;
-   - T245 (BR-P61–64): quyền của nhân viên lấy từ khu vực đang hoạt động được gán và trạm thuộc đơn vị.
-     Chưa được gán khu vực trả **403 `no_region_assigned`** trên các route nghiệp vụ. `/me` vẫn trả hồ sơ.
+   - T270: quyền của nhân viên lấy từ các trạm được gán trực tiếp cho tài khoản trong cùng đơn vị.
+     Chưa được gán trạm trả **403 `site_not_assigned`** trên route nghiệp vụ. `/me` vẫn trả hồ sơ.
 
 Trên route theo trạm, `X-Site-Id` chọn một trạm trong phạm vi mà CSMS đã kiểm tra từ DB. Nếu không có
 header, dùng trạm ưu tiên còn được phép hoặc trạm hợp lệ đầu tiên. Các route `/sites/{id}/…` kiểm trạm
@@ -1155,7 +1155,7 @@ cho `…/users/{id}/credit-transactions` và `…/billing/ledger` (không thêm 
 28/12 (T257, OpenAPI 0.42.0): thêm 2 route Admin đã chạy (mục T257-B cuối file):
 `POST …/pricing-lab/simulations`, `GET …/competitor-prices`. Bảng dưới chỉ cộng nhóm T257.
 
-28/12 (T257-C, OpenAPI 0.44.0): thêm 6 route Admin đã chạy cho giá nháp (§3.6, mục T257-C cuối file):
+28/12 (T257-C, OpenAPI 0.47.0): thêm 6 route Admin đã chạy cho giá nháp (§3.6, mục T257-C cuối file):
 `GET/POST …/tariff-versions`, `GET/PUT/DELETE …/tariff-versions/{id}`, `POST …/tariff-versions/{id}/publish`.
 Bảng dưới cộng 6 route vào nhóm "Biểu giá & khuyến mãi".
 
@@ -1614,7 +1614,7 @@ sửa test.
 | 102–104 | cùng 3 route dưới `/api/admin/v1/sessions/{id}/…` | 401 | 403 | 403 | ✓ | implemented (T252, 0.38.0) |
 | 105 | `POST /api/admin/v1/pricing-lab/simulations` | 401 | 403 | 403 | ✓ | implemented (T257, 0.42.0) |
 | 106 | `GET /api/admin/v1/competitor-prices` | 401 | 403 | 403 | ✓ | implemented (T257, 0.42.0) |
-| 107–112 | `GET/POST /api/admin/v1/tariff-versions`, `GET/PUT/DELETE …/{id}`, `POST …/{id}/publish` | 401 | 403 | 403 | ✓ | implemented (T257, 0.44.0) |
+| 107–112 | `GET/POST /api/admin/v1/tariff-versions`, `GET/PUT/DELETE …/{id}`, `POST …/{id}/publish` | 401 | 403 | 403 | ✓ | implemented (T257, 0.47.0) |
 
 T209 (BR-P58): ✓ ở cột `operator_staff` nghĩa là tài khoản **đã được giao trạm**; tài khoản chưa giao
 trạm nhận 403 `site_not_assigned` ở mọi dòng `operator_staff` trừ `/me`. Test NFR-05 vì vậy giao cho
@@ -2011,20 +2011,21 @@ mọi Operator, chỉ xem (`allowed_actions: []`), thấy `driver_id` của báo
 sách: `source`, `site_id`, `connector_id`, `session`, `acknowledged_by`, `status_event`, `reports`,
 `resets`, `timeline` (lược đồ `FaultDetail`). Không đổi route cũ, không có migration.
 
-## T245 — Khu vực và phạm vi Operator
+## T270 — Phạm vi Operator theo trạm
 
-- Admin lấy danh sách và tạo khu vực qua `GET|POST /api/admin/v1/regions`. `PATCH /regions/{id}` đổi tên. `DELETE /regions/{id}` lưu trữ và trả `409 region_has_sites` khi khu vực còn trạm. Mã bắt đầu bằng `SITE-` dành cho trạm được tạo theo luồng hiện hữu.
-- Admin chuyển trạm bằng `PUT /api/admin/v1/sites/{id}/region` với `{region_id}`. Admin gán hoặc bỏ gán bằng `POST /api/admin/v1/regions/{id}/operators` với `{operator_user_id, action: 'assign' | 'unassign'}`. Một thay đổi thật ghi một sự kiện có người thực hiện. Gửi lại yêu cầu trả `changed: false`.
-- `GET /api/operator/v1/sites` liệt kê trạm cùng đơn vị thuộc các khu vực được giao, kèm `region_id`. Các API nghiệp vụ nhận `X-Site-Id` để chọn trạm đang thao tác. CSMS kiểm lại quyền từ DB mỗi request. Khi không chọn, API dùng trạm ưu tiên còn hợp lệ hoặc trạm có ID nhỏ nhất. API có đường dẫn `/sites/{id}/…` lấy trạm theo đường dẫn khi không có header.
-- Chọn trạm ngoài phạm vi trả `404 not_found`. Tài khoản chưa có khu vực đang hoạt động nhận `403 no_region_assigned` trên các route nghiệp vụ. `/me` vẫn cho tải hồ sơ và trả `region_ids`.
+- `GET /api/operator/v1/sites` trả các trạm được giao trực tiếp. `X-Site-Id` chọn trạm cho request,
+  mặc định là trạm ưu tiên còn hợp lệ hoặc trạm có ID nhỏ nhất. `/me` trả `site_id` đang chọn.
+- Chọn trạm ngoài phạm vi trả 404. Tài khoản chưa được gán trạm trả 403 `site_not_assigned`.
+  Thu hồi quyền có hiệu lực ngay với token đang dùng, từ request kế tiếp.
+- Các API khu vực của T245 đã được gỡ. Admin dùng các API gán trạm trực tiếp của T270.
 
 ## Dữ liệu bị cắt trên dashboard — `energy-series`, `settled` (API 0.34.0)
 
 - `GET /{operator|admin}/v1/sessions/{id}/energy-series`: điện năng (kWh) và công suất (kW) của **trọn
   phiên** cho biểu đồ, tối đa 500 điểm cách đều mỗi đường, kèm tổng số mẫu thật. Trước đây biểu đồ dùng
   `meter_values` trong chi tiết phiên (100 mẫu mới nhất, chung mọi measurand) nên phiên dài mất phần đầu.
-  Operator chỉ đọc phiên của trạm đang chọn (`X-Site-Id`, T245); ngoài phạm vi → 404, chưa được gán khu vực →
-  403 `no_region_assigned` (BR-P63). `meter_values` trong chi tiết giữ nguyên.
+  Operator chỉ đọc phiên của trạm đang chọn (`X-Site-Id`, T270); ngoài phạm vi → 404, chưa được gán trạm →
+  403 `site_not_assigned`. `meter_values` trong chi tiết giữ nguyên.
 - `GET /admin/v1/sessions?settled=true`: chỉ phiên đã trừ tiền, lọc trước khi phân trang (màn Giả lập giá).
 
 Không đổi route cũ, không có migration.
@@ -2048,6 +2049,17 @@ Operator (trạm đang chọn, `X-Site-Id`) và Admin (mọi phiên). Mẫu mớ
   epoch, chiều ngược lại). `idTag`, `parentIdTag` được che như T236 ở mọi độ sâu.
 
 `energy-series` giữ nguyên cho client cũ. Không có migration (dùng `meter_values.message_log_id` của 0054).
+
+## T270 · Gán trạm trực tiếp (API 0.45.0)
+
+- `GET /admin/v1/site-assignments` trả `{operators, unassigned_sites}`. Mỗi Operator có
+  `operator_user_id`, `operator_id`, `full_name`, `account_status`, `operator_status` và `sites`.
+  Mỗi trạm có `site_id`, `site_code`, `site_name`, `operator_id`.
+- `PUT /admin/v1/sites/{siteId}/operator` nhận duy nhất `operator_user_id` dạng chuỗi ID hoặc
+  `null` để bỏ gán. Kết quả gồm `site_id` và `operator_user_id`. Trạm đã thuộc Operator khác
+  trả `409 site_has_operator`; yêu cầu lặp lại không ghi thêm lịch sử.
+- `GET /admin/v1/sites/{siteId}/assignment-events` trả `items` gồm `id`, `site_id`,
+  `operator_user_id`, `actor_id`, `action` và `created_at`, mới nhất trước.
 
 ## T253 — bảng giá có phiên bản, khung giờ theo thứ (API 0.39.0)
 
@@ -2112,7 +2124,7 @@ giá vốn điện, lãi gộp, lãi gộp / kWh, giá bình quân / kWh), `diff
 - `skipped.by_reason` (`missing_timeline`, `segments_inconsistent`, `not_priceable`): phiên không dựng
   lại được, **không** nằm trong các khối trên. `notes` là các giả định, hiển thị nguyên văn.
 
-## T257-C — giá nháp, công bố thành phiên bản (API 0.44.0)
+## T257-C — giá nháp, công bố thành phiên bản (API 0.47.0)
 
 [ADR-0029](../adr/0029-bang-gia-co-phien-ban-va-phi-chiem-cho.md) mục "Giá nháp". Không có migration:
 nháp là dòng `tariff_versions` có `status = 'draft'` và **không có dòng `tariff_periods` nào**. Mọi chỗ
@@ -2148,3 +2160,37 @@ Công bố lấy **nội dung nháp đang lưu trong DB**, không phải nội d
 sửa giá sau lần mô phỏng cuối thì màn hình phải `PUT` rồi mô phỏng lại trước khi cho bấm công bố.
 Request công bố luôn gửi body JSON, tối thiểu `{}`. Sau 409 `tariff_version_immutable` thì tải lại
 nháp: có người đã công bố hoặc nháp không còn.
+
+## Sắp xếp, phân trang, bộ lọc và trang chi tiết (API 0.46.0)
+
+**Sắp xếp.** `?sort=<cột>&order=asc|desc` (thiếu `order` = `asc`). Mỗi route có danh sách cột riêng trong
+OpenAPI. Cột lạ, `order` không kèm `sort`, tham số lặp → 400 `invalid_input`. Ô trống luôn ở cuối; khi bằng
+nhau thì theo thứ tự cũ của route, nên lật trang không trùng, không sót. Không có `sort` thì thứ tự như trước.
+Không sắp được theo họ tên, email, SĐT, UID của tài xế vì thứ tự sẽ lộ giá trị đã che (T236); riêng danh sách
+nhân sự (`role` là tài khoản nhân sự) sắp được theo `full_name`, `email`.
+
+| Danh sách | Route |
+|---|---|
+| Trụ (Operator, mạng lưới, sổ đăng ký) | `/operator/v1/charge-points`, `/admin/v1/network/charge-points`, `/admin/v1/charge-points` |
+| Phiên, sự cố, đặt chỗ, doanh thu | `/{operator\|admin}/v1/sessions`, `/faults`, `/reservations`, `/revenue` |
+| Trạm, tài khoản, thẻ RFID, model trụ, mẫu xe | `/admin/v1/sites`, `/users`, `/rfid-cards`, `/charge-point-models`, `/vehicle-models` |
+| Giao dịch, nạp tiền, hoàn tiền | `/admin/v1/transactions`, `/billing/top-ups`, `/billing/refunds/all` |
+
+**Phân trang ở server** (trước đây dashboard tự cắt hoặc bị giới hạn 100 / 200 dòng)
+- `/charge-points/{id}/lifecycle-events` và `/connections`: `page`, `page_size`, `from`, `to`, `state`;
+  trả thêm `total`, `page`, `page_size`.
+- `/{operator|admin}/v1/revenue`: có `page` thì CSMS tìm (`q`, `site_q`), sắp xếp, cắt trang và điền ngày
+  trống; `totals` vẫn là tổng cả kỳ. Không có `page` thì như cũ. CSV không nhận các tham số này.
+- `/billing/exceptions`: `page_size` và số trang riêng của từng mục. `/billing/refunds`: `page`, `page_size`,
+  thêm `blocking_total`.
+- Danh sách trụ: thêm `online`, đếm trên cả danh sách lọc.
+
+**Bộ lọc mới**
+- `/faults`: `from`, `to`, `site_id`. `/operator/v1/sessions`: `q` (mã phiên, mã giao dịch, mã trụ; không tìm
+  theo tài xế). `/admin/v1/sessions`: `rfid_card_id`. `/admin/v1/charge-points`: `model_id`.
+  `/billing/refunds/all`: `q`. `/charge-point-models`: `q`, `connector_type`, `active=false`, `page`.
+
+**Route chi tiết mới** (Admin): `GET /admin/v1/charge-point-models/{id}`, `GET /admin/v1/rfid-cards/{id}`.
+**Trường mới:** `model_id` ở sổ đăng ký trụ, `vehicle_model_id` ở xe của khách hàng.
+
+Không có migration.

@@ -10,6 +10,7 @@ export const FILTER_KEYS = [
   'connector_id',
   'driver_id',
   'vehicle_id',
+  'rfid_card_id',
   'from',
   'to',
 ];

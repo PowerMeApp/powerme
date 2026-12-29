@@ -8,12 +8,14 @@ import { Anchor, Loader, Table } from '@mantine/core';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import type {
+  CreditAdjustmentListQuery,
   CustomerPage,
   PaymentLedgerQuery,
   PaymentRefundsQuery,
   PaymentTopUpsQuery,
 } from '@powerme/shared';
 import {
+  useCreditAdjustmentsQuery,
   usePaymentLedgerQuery,
   usePaymentRefundsQuery,
   usePaymentTopUpsQuery,
@@ -30,6 +32,7 @@ import {
 } from '../../ui/FilterBar';
 import { Notice } from '../../ui/Notice';
 import { Pager } from '../../ui/Pager';
+import { SortTh, useSort, type SortControl } from '../../ui/sort';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { billingError, REFUND_KIND, vnd, when } from '../billing/format';
 import {
@@ -39,6 +42,7 @@ import {
   REFUND_STATUS,
   TOP_UP_STATUS,
 } from '../customers/format';
+import { ADJUSTMENT_STATUS, MANUAL_REASON } from '../credit-adjustments/format';
 import { INVOICE_FILTER, PAYMENTS_PAGE_SIZE, serverPage } from './format';
 
 /** Filters of the open tab, read from and written to the URL (`?tab=` is kept). */
@@ -80,12 +84,16 @@ export function compact<T extends object>(q: T): T {
   return Object.fromEntries(Object.entries(q).filter(([, v]) => v !== '' && v !== undefined)) as T;
 }
 
+/** A header the CSMS can sort by; plain text otherwise. `desc`: largest / newest first. */
+type Head = string | { label: string; column: string; first?: 'asc' | 'desc' };
+
 function Paged<T>({
   label,
   result: { data, error, isFetching },
   page,
   onPage,
   head,
+  sort,
   row,
   minWidth = 960,
 }: {
@@ -93,7 +101,8 @@ function Paged<T>({
   result: { data?: CustomerPage<T> | undefined; error?: unknown; isFetching: boolean };
   page: number;
   onPage: (page: number) => void;
-  head: string[];
+  head: Head[];
+  sort?: SortControl;
   row: (item: T) => ReactNode;
   minWidth?: number;
 }) {
@@ -111,11 +120,20 @@ function Paged<T>({
     >
       <Table.Thead>
         <Table.Tr>
-          {head.map((h) => (
-            <Table.Th key={h} scope="col">
-              {h}
-            </Table.Th>
-          ))}
+          {head.map((h) => {
+            if (typeof h !== 'string' && sort)
+              return (
+                <SortTh key={h.column} by={sort} column={h.column} first={h.first ?? 'desc'}>
+                  {h.label}
+                </SortTh>
+              );
+            const label = typeof h === 'string' ? h : h.label;
+            return (
+              <Table.Th key={label} scope="col">
+                {label}
+              </Table.Th>
+            );
+          })}
         </Table.Tr>
       </Table.Thead>
       <Table.Tbody>{current.items.map(row)}</Table.Tbody>
@@ -134,6 +152,10 @@ function DriverLink({ d }: { d: { driver_id: string; full_name: string } }) {
     </Anchor>
   );
 }
+
+/** Columns the API can sort by. */
+const TOP_UP_SORT = ['created_at', 'amount_vnd', 'points_redeemed', 'amount_paid_vnd', 'status'];
+const REFUND_SORT = ['amount_vnd', 'status', 'completed_at'];
 
 const TOP_UP_STATUSES = ['pending', 'credited', 'failed', 'expired', 'refunded'] as const;
 const INVOICE_VALUES = INVOICE_FILTER.map(([v]) => v).filter(Boolean) as Exclude<
@@ -162,8 +184,14 @@ export function TopUpsTab() {
     from: f.get('from') || undefined,
     to: f.get('to') || undefined,
   });
-  const [page, setPage] = usePage(query);
-  const result = usePaymentTopUpsQuery({ ...query, page, page_size: PAYMENTS_PAGE_SIZE });
+  const sort = useSort(TOP_UP_SORT);
+  const [page, setPage] = usePage({ ...query, ...sort.value });
+  const result = usePaymentTopUpsQuery({
+    ...query,
+    ...sort.value,
+    page,
+    page_size: PAYMENTS_PAGE_SIZE,
+  });
   const filtered = Object.keys(query).length > 0;
   return (
     <>
@@ -216,13 +244,14 @@ export function TopUpsTab() {
         head={[
           'Lần nạp',
           'Tài xế',
-          'Lúc tạo',
-          'Số tiền',
-          'Điểm dùng',
-          'Đã trả',
-          'Trạng thái',
+          { label: 'Lúc tạo', column: 'created_at' },
+          { label: 'Số tiền', column: 'amount_vnd' },
+          { label: 'Điểm dùng', column: 'points_redeemed' },
+          { label: 'Đã trả', column: 'amount_paid_vnd' },
+          { label: 'Trạng thái', column: 'status', first: 'asc' },
           'Hoá đơn',
         ]}
+        sort={sort}
         row={(t) => {
           const [label, tone] = TOP_UP_STATUS[t.status];
           const to = `/admin/payments/top-ups/${t.top_up_id}`;
@@ -279,19 +308,38 @@ const REFUND_KINDS = ['top_up', 'late_payment', 'account_closure'] as const;
 export function RefundsTab() {
   const f = useUrlFilters();
   const navigate = useNavigate();
+  const [search, setSearch] = useState(f.get('q'));
+  const q = useDebounced(search.trim());
+  const urlQ = f.get('q');
+  useEffect(() => {
+    if (q !== urlQ) f.update({ q });
+  }, [q]);
   const status = f.pick('status', REFUND_STATUSES);
   const kind = f.pick('kind', REFUND_KINDS);
   const query = compact<PaymentRefundsQuery>({
     status: status || undefined,
     kind: kind || undefined,
+    q: q || undefined,
     from: f.get('from') || undefined,
     to: f.get('to') || undefined,
   });
-  const [page, setPage] = usePage(query);
-  const result = usePaymentRefundsQuery({ ...query, page, page_size: PAYMENTS_PAGE_SIZE });
+  const sort = useSort(REFUND_SORT);
+  const [page, setPage] = usePage({ ...query, ...sort.value });
+  const result = usePaymentRefundsQuery({
+    ...query,
+    ...sort.value,
+    page,
+    page_size: PAYMENTS_PAGE_SIZE,
+  });
   return (
     <>
       <FilterBar>
+        <SearchInput
+          label="Tìm"
+          placeholder="Mã hoàn tiền, lần nạp, giao dịch hoặc email tài xế"
+          value={search}
+          onChange={setSearch}
+        />
         <DateRangeFilter value={f.range.value} onChange={f.range.onChange} />
         <SelectFilter
           label="Trạng thái"
@@ -307,7 +355,10 @@ export function RefundsTab() {
         />
         <ClearFiltersButton
           active={Object.keys(query).length > 0}
-          onClear={() => f.update({ status: '', kind: '', from: '', to: '' })}
+          onClear={() => {
+            setSearch('');
+            f.update({ q: '', status: '', kind: '', from: '', to: '' });
+          }}
         />
       </FilterBar>
       <Paged
@@ -315,7 +366,16 @@ export function RefundsTab() {
         result={result}
         page={page}
         onPage={setPage}
-        head={['Hoàn tiền', 'Tài xế', 'Lần nạp', 'Loại', 'Số tiền', 'Trạng thái', 'Hoàn xong']}
+        head={[
+          'Hoàn tiền',
+          'Tài xế',
+          'Lần nạp',
+          'Loại',
+          { label: 'Số tiền', column: 'amount_vnd' },
+          { label: 'Trạng thái', column: 'status', first: 'asc' },
+          { label: 'Hoàn xong', column: 'completed_at' },
+        ]}
+        sort={sort}
         row={(r) => (
           <Table.Tr
             key={r.refund_id}
@@ -478,6 +538,85 @@ export function LedgerTab() {
             </Table.Td>
           </Table.Tr>
         )}
+      />
+    </>
+  );
+}
+
+const ADJUSTMENT_STATUSES = ['pending_approval', 'applied', 'rejected'] as const;
+
+/** Every manual credit adjustment (T233); approving or rejecting stays on "Ngoại lệ thanh toán". */
+export function AdjustmentsTab() {
+  const f = useUrlFilters();
+  const status = f.pick('status', ADJUSTMENT_STATUSES);
+  const query = compact<CreditAdjustmentListQuery>({ status: status || undefined });
+  const [page, setPage] = usePage(query);
+  const result = useCreditAdjustmentsQuery({ ...query, page, page_size: PAYMENTS_PAGE_SIZE });
+  return (
+    <>
+      <FilterBar>
+        <SelectFilter
+          label="Trạng thái"
+          value={status}
+          options={[
+            ['', 'Tất cả'],
+            ...ADJUSTMENT_STATUSES.map((s) => [s, ADJUSTMENT_STATUS[s][0]] as const),
+          ]}
+          onChange={(v) => f.update({ status: v })}
+        />
+        <ClearFiltersButton active={!!status} onClear={() => f.update({ status: '' })} />
+      </FilterBar>
+      <Paged
+        label="Điều chỉnh credit"
+        result={result}
+        page={page}
+        onPage={setPage}
+        head={[
+          'Thời điểm',
+          'Khách hàng',
+          'Số tiền',
+          'Lý do',
+          'Người tạo',
+          'Trạng thái',
+          'Người duyệt',
+        ]}
+        row={(a) => {
+          const [label, tone] = ADJUSTMENT_STATUS[a.status];
+          return (
+            <Table.Tr key={a.id} aria-label={`Điều chỉnh #${a.id}`}>
+              <Table.Td className="nowrap">
+                {when(a.created_at)}
+                <div className="muted small">#{a.id}</div>
+              </Table.Td>
+              <Table.Td>
+                <Anchor component={Link} to={`/admin/customers/${a.driver.id}`}>
+                  {a.driver.full_name}
+                </Anchor>
+                <div className="muted small">{a.driver.email}</div>
+              </Table.Td>
+              <Table.Td className="nowrap">{signed(a.amount_vnd)}</Table.Td>
+              <Table.Td className="small">
+                {MANUAL_REASON[a.reason_code]}
+                <div className="muted small">{a.note}</div>
+              </Table.Td>
+              <Table.Td className="small">{a.created_by.email}</Table.Td>
+              <Table.Td>
+                {a.status === 'pending_approval' ? (
+                  <Anchor component={Link} to="/admin/billing?tab=adjustments">
+                    {label}
+                  </Anchor>
+                ) : (
+                  <StatusBadge tone={tone}>{label}</StatusBadge>
+                )}
+              </Table.Td>
+              <Table.Td className="small">
+                {a.decided_by?.email ?? '—'}
+                {a.decided_at && <div className="muted small">{when(a.decided_at)}</div>}
+                {a.decision_note && <div className="muted small">{a.decision_note}</div>}
+              </Table.Td>
+            </Table.Tr>
+          );
+        }}
       />
     </>
   );

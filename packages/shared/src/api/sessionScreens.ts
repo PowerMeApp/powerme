@@ -40,6 +40,8 @@ export interface SessionListQuery {
   charge_point_id?: string;
   connector_id?: string;
   driver_id?: string;
+  /** Sessions started with this RFID card. */
+  rfid_card_id?: string;
   from?: string;
   to?: string;
   q?: string;

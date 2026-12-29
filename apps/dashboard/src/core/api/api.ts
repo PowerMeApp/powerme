@@ -61,6 +61,9 @@ import type {
   ResolvedPlace,
   AdminSummary,
   BillingExceptions,
+  BillingExceptionPages,
+  ChargePointHistoryQuery,
+  RevenueView,
   InvoiceRetryResult,
   RecheckResult,
   RefundConfirmed,
@@ -160,6 +163,7 @@ import type {
 } from '@powerme/shared';
 import { loggedOut, tokenRefreshed, type AuthState } from '../auth/authSlice';
 import { env } from '../config/env';
+import { sortQuery, type Sort } from '../search/sort';
 
 /** Rows per page on screen 21. */
 export const FAULT_PAGE_SIZE = 10;
@@ -171,6 +175,10 @@ export const SESSION_PAGE_SIZE = 10;
 export const CHARGE_POINT_PAGE_SIZE = 10;
 /** Rows per page of the transaction list on screen 35. */
 export const TRANSACTION_PAGE_SIZE = 10;
+/** Rows per page of each Billing Exceptions list. */
+export const BILLING_PAGE_SIZE = 10;
+/** Rows per page of "Model trụ". */
+export const MODEL_PAGE_SIZE = 20;
 /** Rows per page on screen 30. */
 export const RFID_PAGE_SIZE = 10;
 /** Rows per page on screen 28. */
@@ -218,6 +226,7 @@ export function sessionListSearch(q: SessionListQuery): string {
     'charge_point_id',
     'connector_id',
     'driver_id',
+    'rfid_card_id',
     'from',
     'to',
   ] as const;
@@ -243,6 +252,7 @@ export interface ChargePointFilter {
   siteId?: string;
   /** Default CHARGE_POINT_PAGE_SIZE; the station page and the map ask for up to 100. */
   pageSize?: number;
+  sort?: Sort;
   /** FE-07 searches: charge point code / serial / id, and station code / name / id, separately. */
   chargePointQ?: string;
   siteQ?: string;
@@ -250,6 +260,18 @@ export interface ChargePointFilter {
 
 /** One catalog model of GET admin/v1/charge-point-models (QA-17, T173). */
 export type ChargePointModel = AdminChargePointModel;
+export interface ChargePointModelFilter {
+  q?: string;
+  connector_type?: string;
+  active?: 'true' | 'false';
+  sort?: Sort;
+}
+export interface ChargePointModelPage {
+  items: ChargePointModel[];
+  total: number;
+  page: number;
+  page_size: number;
+}
 
 /** T226: the charge point detail page serves both areas; read routes exist under each. */
 export type DetailScope = 'operator' | 'admin';
@@ -263,13 +285,17 @@ type ScopedPage<Q> = ScopedId & Q & { page: number };
 export const CONNECTOR_HISTORY_PAGE_SIZE = 10;
 
 /** `?page=&page_size=` plus every filter that is set, for a connector history route. */
-function historyUrl(path: string, { scope, id, page, ...filters }: ScopedPage<object>) {
+function historyUrl(
+  path: string,
+  { scope, id, page, ...filters }: ScopedPage<object>,
+  of: 'connectors' | 'charge-points' = 'connectors',
+) {
   const p = new URLSearchParams({
     page: String(page),
     page_size: String(CONNECTOR_HISTORY_PAGE_SIZE),
   });
   for (const [key, value] of Object.entries(filters)) if (value) p.set(key, String(value));
-  return `${scope}/v1/connectors/${id}/${path}?${p}`;
+  return `${scope}/v1/${of}/${id}/${path}?${p}`;
 }
 
 /** GET …/charge-points/{id}/metrics (7 and 30 days, whole charge point and per connector). */
@@ -432,12 +458,32 @@ export const api = createApi({
         chargePointId?: string;
         severity?: FaultSeverity;
         scope?: DetailScope;
+        /** Admin only: one station. */
+        siteId?: string;
+        /** Raised in [from, to), ISO instants. */
+        from?: string;
+        to?: string;
+        sort?: Sort;
       }
     >({
-      query: ({ status, page, chargePointId, severity, scope = 'operator' }) =>
+      query: ({
+        status,
+        page,
+        chargePointId,
+        severity,
+        scope = 'operator',
+        siteId,
+        from,
+        to,
+        sort,
+      }) =>
         `${scope}/v1/faults?status=${status}&page=${page}&page_size=${FAULT_PAGE_SIZE}` +
         (chargePointId ? `&charge_point_id=${chargePointId}` : '') +
-        (severity ? `&severity=${severity}` : ''),
+        (severity ? `&severity=${severity}` : '') +
+        (siteId ? `&site_id=${siteId}` : '') +
+        (from ? `&from=${encodeURIComponent(from)}` : '') +
+        (to ? `&to=${encodeURIComponent(to)}` : '') +
+        sortQuery(sort),
       providesTags: ['Fault'],
     }),
     // Screen 21, "Báo cáo chờ xác minh" (WF-04): driver reports still below BR-P42. Tagged Fault so
@@ -484,6 +530,7 @@ export const api = createApi({
         chargePointQ,
         siteQ,
         pageSize = CHARGE_POINT_PAGE_SIZE,
+        sort,
       }) => {
         const q = new URLSearchParams();
         if (siteId) q.set('site_id', siteId);
@@ -493,7 +540,7 @@ export const api = createApi({
         if (online !== undefined) q.set('online', String(online));
         q.set('page', String(page));
         q.set('page_size', String(pageSize));
-        return `operator/v1/charge-points?${q}`;
+        return `operator/v1/charge-points?${q}${sortQuery(sort)}`;
       },
       providesTags: ['ChargePoint'],
     }),
@@ -714,8 +761,9 @@ export const api = createApi({
       invalidatesTags: ['Session', 'Summary'],
     }),
     // Screens 25 / 35 (FE-07, UC-OPS-09 / UC-ADM-10): revenue report of T108 (BR-P46).
-    revenue: b.query<RevenueReport, { scope: RevenueScope } & RevenueQuery>({
-      query: ({ scope, ...q }) => `${scope}/v1/revenue?${revenueSearch(q)}`,
+    revenue: b.query<RevenueReport, { scope: RevenueScope; view?: RevenueView } & RevenueQuery>({
+      query: ({ scope, view, ...q }) =>
+        `${scope}/v1/revenue?${revenueSearch(q)}${view ? `&${pageSearch(view)}` : ''}`,
       providesTags: ['Revenue'],
     }),
     // Home pages (screens 17 / 27): faults raised per day, by severity and kind, in a period.
@@ -733,9 +781,9 @@ export const api = createApi({
       }),
     }),
     // Screen 35 (UC-ADM-10): transaction list of T108b, one stopped session per row (contract §4.1).
-    adminTransactions: b.query<TransactionPage, TransactionQuery & { page: number }>({
-      query: ({ page, ...q }) =>
-        `admin/v1/transactions?${transactionSearch(q)}&page=${page}&page_size=${TRANSACTION_PAGE_SIZE}`,
+    adminTransactions: b.query<TransactionPage, TransactionQuery & { page: number; sort?: Sort }>({
+      query: ({ page, sort, ...q }) =>
+        `admin/v1/transactions?${transactionSearch(q)}&page=${page}&page_size=${TRANSACTION_PAGE_SIZE}${sortQuery(sort)}`,
       providesTags: ['Revenue'],
     }),
     // Same filters, no paging (page / page_size → 400); whole filtered set plus a TOTAL line.
@@ -747,15 +795,19 @@ export const api = createApi({
     }),
     // Screen 30 (T161, UC-ADM-04): RFID card registry of T146 (contract §3.8a). A change also
     // changes the card counts of screen 27 (T161 point 5).
-    adminRfidCards: b.query<RfidCardPage, RfidCardQuery & { page: number }>({
-      query: ({ page, ...f }) => {
+    adminRfidCard: b.query<RfidCard, string>({
+      query: (id) => `admin/v1/rfid-cards/${id}`,
+      providesTags: ['RfidCard'],
+    }),
+    adminRfidCards: b.query<RfidCardPage, RfidCardQuery & { page: number; sort?: Sort }>({
+      query: ({ page, sort, ...f }) => {
         const p = new URLSearchParams();
         if (f.status) p.set('status', f.status);
         if (f.card_kind) p.set('card_kind', f.card_kind);
         if (f.q?.trim()) p.set('q', f.q.trim());
         p.set('page', String(page));
         p.set('page_size', String(RFID_PAGE_SIZE));
-        return `admin/v1/rfid-cards?${p}`;
+        return `admin/v1/rfid-cards?${p}${sortQuery(sort)}`;
       },
       providesTags: ['RfidCard'],
     }),
@@ -771,16 +823,24 @@ export const api = createApi({
     // one also changes the charge point counts of the admin home page.
     adminRegistry: b.query<
       RegistryChargePointPage,
-      { page: number; lifecycle?: ChargePointLifecycle; q?: string; siteId?: string }
+      {
+        page: number;
+        lifecycle?: ChargePointLifecycle;
+        q?: string;
+        siteId?: string;
+        modelId?: string;
+        sort?: Sort;
+      }
     >({
-      query: ({ page, lifecycle, q, siteId }) => {
+      query: ({ page, lifecycle, q, siteId, modelId, sort }) => {
         const p = new URLSearchParams();
         if (siteId) p.set('site_id', siteId);
+        if (modelId) p.set('model_id', modelId);
         if (lifecycle) p.set('lifecycle', lifecycle);
         if (q?.trim()) p.set('q', q.trim());
         p.set('page', String(page));
         p.set('page_size', String(REGISTRY_PAGE_SIZE));
-        return `admin/v1/charge-points?${p}`;
+        return `admin/v1/charge-points?${p}${sortQuery(sort)}`;
       },
       providesTags: ['Registry'],
     }),
@@ -807,9 +867,9 @@ export const api = createApi({
     // Screen 31 (FE-18, UC-ADM-07): every Operator's charge points, live; and the Operators.
     adminNetwork: b.query<
       NetworkChargePointPage,
-      NetworkQuery & { page: number; pageSize?: number }
+      NetworkQuery & { page: number; pageSize?: number; sort?: Sort }
     >({
-      query: ({ page, pageSize = NETWORK_PAGE_SIZE, ...f }) => {
+      query: ({ page, pageSize = NETWORK_PAGE_SIZE, sort, ...f }) => {
         const p = new URLSearchParams();
         if (f.operator_id) p.set('operator_id', f.operator_id);
         if (f.site_id) p.set('site_id', f.site_id);
@@ -819,7 +879,7 @@ export const api = createApi({
         if (f.online !== undefined) p.set('online', String(f.online));
         p.set('page', String(page));
         p.set('page_size', String(pageSize));
-        return `admin/v1/network/charge-points?${p}`;
+        return `admin/v1/network/charge-points?${p}${sortQuery(sort)}`;
       },
       providesTags: ['Network'],
     }),
@@ -829,7 +889,7 @@ export const api = createApi({
     // "Trạm & trụ" (QA-25): sites with charge point counts, and provisioning N charge points by
     // catalog model. New charge points also show on the registry, network and home counts.
     // T224: filters and paging on the server; no argument = the first page of 50.
-    listAdminSites: b.query<AdminSiteList, AdminSiteQuery | void>({
+    listAdminSites: b.query<AdminSiteList, (AdminSiteQuery & { sort?: Sort }) | void>({
       query: (f) => `admin/v1/sites${adminSiteSearch(f ?? {})}`,
       providesTags: ['AdminSite', 'SiteStatus'],
     }),
@@ -920,8 +980,9 @@ export const api = createApi({
     // T223: "Phiên sạc" list and detail (Operator: own site, Admin: platform). Filters, status
     // history and the detail fields of T221 / T222; tagged so screen 23 decisions and T151
     // corrections refresh them.
-    sessionList: b.query<SessionRowPage, { scope: SessionScope } & SessionListQuery>({
-      query: ({ scope, ...q }) => `${scope}/v1/sessions?${sessionListSearch(q)}`,
+    sessionList: b.query<SessionRowPage, { scope: SessionScope; sort?: Sort } & SessionListQuery>({
+      query: ({ scope, sort, ...q }) =>
+        `${scope}/v1/sessions?${sessionListSearch(q)}${sortQuery(sort)}`,
       providesTags: ['Session', 'AdminSession'],
     }),
     // T234: Price Simulator — every amount comes from the CSMS (same path as settlement).
@@ -1006,6 +1067,20 @@ export const api = createApi({
       query: (f) => `admin/v1/charge-point-models${f?.active ? '?active=true' : ''}`,
       providesTags: ['ChargePointModel'],
     }),
+    /** Screen "Model trụ": one page with its filters. */
+    chargePointModelPage: b.query<ChargePointModelPage, ChargePointModelFilter & { page: number }>({
+      query: ({ page, sort, ...f }) =>
+        `admin/v1/charge-point-models?${pageSearch({ ...f, page, page_size: MODEL_PAGE_SIZE })}${sortQuery(sort)}`,
+      providesTags: ['ChargePointModel'],
+    }),
+    /** Every model matching the filters, for "Xuất danh sách". */
+    allChargePointModels: b.query<{ items: ChargePointModel[] }, ChargePointModelFilter>({
+      query: ({ sort, ...f }) => `admin/v1/charge-point-models?${pageSearch(f)}${sortQuery(sort)}`,
+    }),
+    chargePointModel: b.query<ChargePointModel, string>({
+      query: (id) => `admin/v1/charge-point-models/${id}`,
+      providesTags: ['ChargePointModel'],
+    }),
     createChargePointModel: b.mutation<ChargePointModel, ChargePointModelInput>({
       query: (body) => ({ url: 'admin/v1/charge-point-models', method: 'POST', body }),
       invalidatesTags: ['ChargePointModel'],
@@ -1036,8 +1111,8 @@ export const api = createApi({
         a.dryRun ? [] : [a.catalog === 'vehicle-models' ? 'VehicleModel' : 'ChargePointModel'],
     }),
     // Screen 28 (FE-19, UC-ADM-01/02): accounts and roles. Changes also move the screen-27 counts.
-    adminUsers: b.query<UserAccountPage, UserQuery & { page: number }>({
-      query: ({ page, ...f }) => {
+    adminUsers: b.query<UserAccountPage, UserQuery & { page: number; sort?: Sort }>({
+      query: ({ page, sort, ...f }) => {
         const p = new URLSearchParams();
         if (f.role) p.set('role', f.role);
         if (f.account_status) p.set('account_status', f.account_status);
@@ -1045,7 +1120,7 @@ export const api = createApi({
         if (f.q?.trim()) p.set('q', f.q.trim());
         p.set('page', String(page));
         p.set('page_size', String(USER_PAGE_SIZE));
-        return `admin/v1/users?${p}`;
+        return `admin/v1/users?${p}${sortQuery(sort)}`;
       },
       providesTags: ['User'],
     }),
@@ -1161,8 +1236,10 @@ export const api = createApi({
     }),
     // Screens 32 / 33 (FE-09, UC-ADM-08) on Khang's #212 routes. Each action also moves the
     // billing counts of screen 27.
-    billingExceptions: b.query<BillingExceptions, void>({
-      query: () => 'admin/v1/billing/exceptions',
+    // Each list has its own page (BILLING_PAGE_SIZE rows), all from one snapshot.
+    billingExceptions: b.query<BillingExceptions, BillingExceptionPages>({
+      query: (pages) =>
+        `admin/v1/billing/exceptions?${pageSearch({ page_size: BILLING_PAGE_SIZE, ...pages })}`,
       providesTags: ['Billing'],
     }),
     retryInvoice: b.mutation<InvoiceRetryResult, string>({
@@ -1196,8 +1273,8 @@ export const api = createApi({
     }),
     // Manual refunds (Khang's #257, BR-P51): customer service refunds in the VNPay merchant portal,
     // the Admin asks for the refund and records the outcome here.
-    refundQueue: b.query<RefundQueue, void>({
-      query: () => 'admin/v1/billing/refunds',
+    refundQueue: b.query<RefundQueue, number>({
+      query: (page) => `admin/v1/billing/refunds?page=${page}&page_size=${BILLING_PAGE_SIZE}`,
       providesTags: ['Billing'],
     }),
     refundTopUp: b.mutation<RefundRequested, string>({
@@ -1342,14 +1419,19 @@ export const api = createApi({
     adminChargePointMetrics: b.query<OperatorMetrics, string>({
       query: (id) => `admin/v1/charge-points/${id}/metrics`,
     }),
-    chargePointLifecycleEvents: b.query<ChargePointLifecycleEventList, ScopedId>({
-      query: ({ scope, id }) => `${scope}/v1/charge-points/${id}/lifecycle-events`,
+    chargePointLifecycleEvents: b.query<
+      ChargePointLifecycleEventList,
+      ScopedPage<ChargePointHistoryQuery>
+    >({
+      query: (q) => historyUrl('lifecycle-events', q, 'charge-points'),
       providesTags: ['ChargePointHistory'],
     }),
-    chargePointConnections: b.query<ChargePointConnectionList, ScopedId>({
-      query: ({ scope, id }) => `${scope}/v1/charge-points/${id}/connections`,
-      providesTags: ['ChargePointHistory'],
-    }),
+    chargePointConnections: b.query<ChargePointConnectionList, ScopedPage<ChargePointHistoryQuery>>(
+      {
+        query: (q) => historyUrl('connections', q, 'charge-points'),
+        providesTags: ['ChargePointHistory'],
+      },
+    ),
     // T225: disabled → decommissioned, or registered (never activated) → decommissioned.
     decommissionChargePoint: b.mutation<ChargePointLifecycleResult, { id: string; reason: string }>(
       {
@@ -1464,6 +1546,7 @@ export const {
   useAdminTransactionsQuery,
   useAdminTransactionsCsvMutation,
   useAdminRfidCardsQuery,
+  useAdminRfidCardQuery,
   useCreateRfidCardMutation,
   useUpdateRfidCardMutation,
   useDriverSearchQuery,
@@ -1523,6 +1606,9 @@ export const {
   useAddSiteChargePointsMutation,
   useUpdateAdminSiteMutation,
   useListChargePointModelsQuery,
+  useChargePointModelPageQuery,
+  useLazyAllChargePointModelsQuery,
+  useChargePointModelQuery,
   useCreateChargePointModelMutation,
   useUpdateChargePointModelMutation,
   useImportCatalogMutation,
@@ -1578,7 +1664,7 @@ export function revenueSearch(q: RevenueQuery): string {
 }
 
 /** T224: query string of GET admin/v1/sites, in a fixed order; '' when nothing is set. */
-export function adminSiteSearch(f: AdminSiteQuery): string {
+export function adminSiteSearch(f: AdminSiteQuery & { sort?: Sort }): string {
   const p = new URLSearchParams();
   if (f.q?.trim()) p.set('q', f.q.trim());
   if (f.status) p.set('status', f.status);
@@ -1586,6 +1672,10 @@ export function adminSiteSearch(f: AdminSiteQuery): string {
   if (f.operator_id) p.set('operator_id', f.operator_id);
   if (f.page) p.set('page', String(f.page));
   if (f.page_size) p.set('page_size', String(f.page_size));
+  if (f.sort) {
+    p.set('sort', f.sort.sort);
+    p.set('order', f.sort.order);
+  }
   const t = p.toString();
   return t ? `?${t}` : '';
 }

@@ -31,7 +31,12 @@ export async function assignStaffSites(client: {
           [`T209-AUTO-${s.user_id}`, s.operator_id, `T209-AUTO-${s.user_id}`],
         )
       ).rows[0].id as string;
-    await client.query('UPDATE operator_staff SET site_id=$2 WHERE user_id=$1', [s.user_id, site]);
+    await client.query(
+      `WITH staff AS (UPDATE operator_staff SET site_id=$2 WHERE user_id=$1 RETURNING user_id,site_id)
+       UPDATE sites SET operator_user_id=CASE WHEN sites.id=staff.site_id THEN staff.user_id ELSE NULL END,
+         updated_at=now() FROM staff WHERE sites.id=staff.site_id OR sites.operator_user_id=staff.user_id`,
+      [s.user_id, site],
+    );
     out[s.user_id] = site;
   }
   return out;

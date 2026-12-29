@@ -63,6 +63,18 @@ export interface PaymentConflictItem {
 }
 
 /** GET /api/admin/v1/billing/exceptions — no paging: each section ≤ `limit` rows, newest first. */
+/** `?page_size=&<list>=<page>`: each list has its own page, all in one snapshot. */
+export type BillingExceptionPages = Partial<
+  Record<
+    | 'late_payments'
+    | 'invoices_needs_review'
+    | 'top_up_exceptions'
+    | 'payment_conflicts'
+    | 'closed_account_balances',
+    number
+  >
+>;
+
 export interface BillingExceptions {
   generated_at: string;
   limit: number;
@@ -155,6 +167,8 @@ export interface RefundQueue {
   generated_at: string;
   limit: number;
   total: number;
+  /** Requests that keep a driver from closing the account, over the whole queue. */
+  blocking_total: number;
   items: RefundQueueItem[];
 }
 

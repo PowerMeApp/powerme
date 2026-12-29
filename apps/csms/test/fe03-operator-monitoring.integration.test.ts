@@ -329,6 +329,7 @@ describeDb('FE-03 operator monitoring (screens 17, 18; BR-P16, D19–D25)', () =
     expect(page2.items.map((c: any) => c.serial_number)).toEqual(['A-FRESH']);
     expect((await get('/charge-points?page=9&page_size=3', t)).body).toEqual({
       items: [],
+      online: 2,
       total: 4,
       page: 9,
       page_size: 3,

@@ -248,28 +248,14 @@ export function FaultDetailPage({ scope }: { scope: DetailScope }) {
     !data || data.status === 'resolved' ? 0 : data.status === 'resetting' ? FAST_POLL_MS : POLL_MS;
   if (wanted !== poll) setPoll(wanted);
 
-  // The Admin has no fault list: the trail goes through the charge point instead.
-  const trail = (f?: OperatorFaultDetail): Crumb[] =>
-    scope === 'operator'
-      ? [{ label: 'Cảnh báo sự cố', to: '/operator/faults' }]
-      : [
-          { label: 'Trụ sạc', to: '/admin/charge-points' },
-          ...(f
-            ? [
-                {
-                  label: f.charge_point_serial,
-                  to: `/admin/charge-points/${f.charge_point_id}?tab=faults`,
-                },
-              ]
-            : []),
-        ];
+  const trail: Crumb[] = [{ label: 'Cảnh báo sự cố', to: `/${scope}/faults` }];
 
   if (isLoading) return <Loader size="sm" aria-label="Đang tải…" />;
   if (!data) {
     const notFound = (error as ApiError | undefined)?.status === 404;
     return (
       <>
-        <Breadcrumbs items={[...trail(), { label: notFound ? 'Không tìm thấy' : `#${id}` }]} />
+        <Breadcrumbs items={[...trail, { label: notFound ? 'Không tìm thấy' : `#${id}` }]} />
         <Notice tone="error" role="alert">
           {notFound
             ? scope === 'operator'
@@ -286,7 +272,7 @@ export function FaultDetailPage({ scope }: { scope: DetailScope }) {
   return (
     <>
       <PageHeader
-        crumbs={[...trail(f), { label: `#${f.event_no}` }]}
+        crumbs={[...trail, { label: `#${f.event_no}` }]}
         title={`Sự cố #${f.event_no}`}
         badges={
           <>

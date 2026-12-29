@@ -8,7 +8,6 @@ import type { SiteStatus } from './siteStatus.js';
 /** One site in GET /api/admin/v1/sites (decommissioned charge points not counted). */
 export interface AdminSite {
   site_id: string;
-  region_id?: string;
   site_code: string;
   site_name: string;
   operator_id: string;

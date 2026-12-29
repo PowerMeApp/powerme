@@ -61,6 +61,23 @@ export interface RevenueReport {
   unsettled: RevenueUnsettled;
   /** Query time; older periods can still change after a late reconciliation (K3). */
   generated_at: string;
+  /** Only with `page`: rows matching the search, all rows, and the page sent. Totals stay the period's. */
+  total?: number;
+  all_total?: number;
+  page?: number;
+  page_size?: number;
+}
+
+/** Paging, search and sort of the revenue rows, done by the CSMS (JSON only, not the CSV). */
+export interface RevenueView {
+  page: number;
+  page_size?: number;
+  /** Name or id of the grouped item, or a day as 05/11. */
+  q?: string;
+  /** `group_by=charge_point`: also search by station. */
+  site_q?: string;
+  sort?: keyof RevenueBucket;
+  order?: 'asc' | 'desc';
 }
 
 export interface RevenueQuery {
