@@ -24,9 +24,9 @@ Ngày neo là ngày Việt Nam. Lệnh mẫu sinh phiên từ 30/09 đến hết
 
 ## Phạm vi của bộ mẫu
 
-- 28 trạm và 34 trụ, 68 súng. Bốn Operator có trạm, một Operator chưa có trạm. Bốn trạm nền phục vụ các kịch bản trực tiếp nằm ngoài bảng xếp hạng. Các vị trí trạm và tên tài xế sinh cho demo.
+- 28 trạm và 34 trụ, 68 súng. Công ty PowerMe Demo có bốn tài khoản Operator được gán trạm và một tài khoản chưa được gán. Bốn trạm nền phục vụ các kịch bản trực tiếp nằm ngoài bảng xếp hạng. Các vị trí trạm và tên tài xế sinh cho demo.
 - Các phiên dựa trên đường cong T251, giới hạn công suất và dòng của trụ, loại súng và số phiên đồng thời. Phiên AC và DC có nhịp lấy mẫu riêng. Có 30 phiên DC mẫu đo mỗi 30 giây và có mẫu tại ranh giới biểu giá. Có sự cố, lưu vết kết nối, phiên phát lại, phiên cần xem lại và trạm tạm ngừng hai ngày.
-- Hai phiên bản biểu giá theo giờ và theo thứ. Tiền được phân bổ theo năng lượng ở từng khung rồi làm tròn một lần. Phiên có thu tiền có bảng kê và sổ cái. Khuyến mãi Hà Nội nằm ở các phiên lịch sử đã tính sẵn, do luồng quyết toán hiện tại chưa tự áp khuyến mãi. Có snapshot phiên bản giá. Phí chiếm chỗ và gói thành viên thuộc đợt B.
+- Hai phiên bản biểu giá chung của công ty, theo giờ và theo thứ. Tiền được phân bổ theo năng lượng ở từng khung rồi làm tròn một lần. Phiên có thu tiền có bảng kê và sổ cái. Schema khuyến mãi hiện chỉ có phạm vi công ty. Bộ sinh chỉ gắn đợt giảm giá Hà Nội vào các phiên lịch sử đã tính sẵn của 6 trạm HN; luồng quyết toán hiện tại chưa tự áp khuyến mãi. Có snapshot phiên bản giá. Phí chiếm chỗ và gói thành viên thuộc đợt B.
 - Booking có các trạng thái cuối và lịch sử từ lúc đặt, gồm hủy muộn và phí không đến. Có đúng 5 ví thiếu hụt từ ca RFID. Ba hóa đơn lỗi lịch sử được để lịch thử lại xa, và các khoản chờ hoàn là luồng thủ công. Bộ dữ liệu không gửi thanh toán hay hóa đơn thật.
 
 ## Chuẩn bị bản nạp staging về sau

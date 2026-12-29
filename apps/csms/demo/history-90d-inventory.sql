@@ -10,18 +10,18 @@ SELECT code,'PowerMe Demo','DEMO','H90',kw,types[1]::connector_type,2,
 FROM h90_model CROSS JOIN h90_parameters p
 ON CONFLICT (code) DO NOTHING;
 
-INSERT INTO operators(tax_code,legal_name,created_at,updated_at)
-SELECT '24890000'||i,'PowerMe Demo 90 ngày — Đơn vị '||i,p.begin_at,p.begin_at
-FROM generate_series(1,5) i CROSS JOIN h90_parameters p;
+-- T247: năm tài khoản nhân viên của cùng một công ty, theo phạm vi trạm của T270.
+CREATE TEMP TABLE h90_company ON COMMIT DROP AS
+SELECT id AS operator_id FROM operators WHERE tax_code='0312345678' AND status='active';
 INSERT INTO users(email,full_name,role,account_status,password_hash,created_at,updated_at)
 SELECT 'operator'||i||'.t248@powerme.test','Quản lý demo '||i,'operator_staff','active',
   p.staff_hash,p.begin_at,p.begin_at
 FROM generate_series(1,5) i CROSS JOIN h90_parameters p;
 CREATE TEMP TABLE h90_staff ON COMMIT DROP AS
-SELECT i AS n,o.id AS operator_id,u.id AS user_id
+SELECT i AS n,o.operator_id,u.id AS user_id
 FROM generate_series(1,5) i
-JOIN operators o ON o.tax_code='24890000'||i
-JOIN users u ON u.email='operator'||i||'.t248@powerme.test';
+JOIN users u ON u.email='operator'||i||'.t248@powerme.test'
+CROSS JOIN h90_company o;
 INSERT INTO operator_staff(user_id,operator_id,staff_role)
 SELECT user_id,operator_id,'manager' FROM h90_staff;
 
@@ -91,30 +91,38 @@ INSERT INTO promotions (promotion_code,operator_id,discount_type,discount_value,
   created_by,updated_by,created_at,updated_at)
 SELECT x.code,g.operator_id,'percent',10,p.end_at+x.opens*interval '1 day',p.end_at+x.closes*interval '1 day',
   p.admin_id,p.admin_id,p.begin_at,p.begin_at
-FROM (VALUES ('T248-HN-10',2,-60,-46),('T248-NEXT',3,2,16)) x(code,n,opens,closes)
-JOIN h90_staff g ON g.n=x.n CROSS JOIN h90_parameters p;
+FROM (VALUES ('T248-HN-10',-60,-46),('T248-NEXT',2,16)) x(code,opens,closes)
+CROSS JOIN h90_company g CROSS JOIN h90_parameters p;
 
-INSERT INTO tariff_versions (operator_id,version_no,effective_from,created_by,published_by,published_at,
-  periods,created_at,updated_at,status)
-SELECT g.operator_id,v.no,x.rate_day,p.admin_id,p.admin_id,x.rate_at,
-  (SELECT jsonb_agg(jsonb_build_object('band',b.band,'time_start',b.start_time,'time_end',b.end_time,
-    'days',b.days,'price_per_kwh_vnd',CASE v.no WHEN 1 THEN b.first_rate ELSE b.second_rate END) ORDER BY b.i)
-   FROM h90_period b),x.rate_at,x.rate_at,'published'
-FROM h90_staff g CROSS JOIN h90_parameters p CROSS JOIN (VALUES (1,90),(2,30)) v(no,age)
-CROSS JOIN LATERAL (SELECT p.end_at-v.age*interval '1 day' rate_at,
-  ((p.end_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date-v.age) rate_day) x
-WHERE g.n<=4;
+CREATE TEMP TABLE h90_versions ON COMMIT DROP AS
+WITH sequence_base AS (
+  SELECT g.operator_id,coalesce(max(t.version_no),0) AS previous_no
+  FROM h90_company g LEFT JOIN tariff_versions t ON t.operator_id=g.operator_id AND t.site_id IS NULL
+  GROUP BY g.operator_id
+), inserted AS (
+  INSERT INTO tariff_versions (operator_id,version_no,effective_from,created_by,published_by,published_at,
+    periods,created_at,updated_at,status)
+  SELECT g.operator_id,g.previous_no+v.no,x.rate_day,p.admin_id,p.admin_id,x.rate_at,
+    (SELECT jsonb_agg(jsonb_build_object('band',b.band,'time_start',b.start_time,'time_end',b.end_time,
+      'days',b.days,'price_per_kwh_vnd',CASE v.no WHEN 1 THEN b.first_rate ELSE b.second_rate END) ORDER BY b.i)
+     FROM h90_period b),x.rate_at,x.rate_at,'published'
+  FROM sequence_base g CROSS JOIN h90_parameters p CROSS JOIN (VALUES (1,90),(2,30)) v(no,age)
+  CROSS JOIN LATERAL (SELECT p.end_at-v.age*interval '1 day' rate_at,
+    ((p.end_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date-v.age) rate_day) x
+  RETURNING id,operator_id,version_no,effective_from,created_at
+)
+SELECT t.id,t.operator_id,t.version_no-g.previous_no AS demo_version,t.effective_from,t.created_at
+FROM inserted t JOIN sequence_base g ON g.operator_id=t.operator_id;
 
 INSERT INTO tariff_periods (operator_id,tariff_version_id,band,time_start,time_end,days,price_per_kwh_vnd,
   effective_from,created_at,updated_at)
 SELECT v.operator_id,v.id,b.band::tariff_band,b.start_time::time,b.end_time::time,b.days,
-  CASE v.version_no WHEN 1 THEN b.first_rate ELSE b.second_rate END,v.effective_from,v.created_at,v.created_at
-FROM tariff_versions v JOIN h90_staff g ON g.operator_id=v.operator_id CROSS JOIN h90_period b;
+  CASE v.demo_version WHEN 1 THEN b.first_rate ELSE b.second_rate END,v.effective_from,v.created_at,v.created_at
+FROM h90_versions v CROSS JOIN h90_period b;
 
 CREATE TEMP TABLE h90_rates ON COMMIT DROP AS
-SELECT v.operator_id,v.version_no,b.i,t.id AS tariff_id,v.id AS version_id
-FROM tariff_periods t JOIN tariff_versions v ON v.id=t.tariff_version_id
-JOIN h90_staff g ON g.operator_id=v.operator_id
+SELECT v.operator_id,v.demo_version,b.i,t.id AS tariff_id
+FROM tariff_periods t JOIN h90_versions v ON v.id=t.tariff_version_id
 JOIN h90_period b ON b.start_time::time=t.time_start AND b.end_time::time=t.time_end AND b.days=t.days;
 
 INSERT INTO users(email,full_name,role,account_status,password_hash,created_at,updated_at)

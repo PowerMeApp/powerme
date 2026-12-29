@@ -79,10 +79,10 @@ INSERT INTO session_tariff_segments(session_id,tariff_period_id,segment_start,se
   amount_vnd,exact_amount_milli_vnd,created_at)
 SELECT x.id,r.tariff_id,to_timestamp(s.start),to_timestamp(s.stop),s.wh,s.amount,s.exact,to_timestamp(x.stop)
 FROM h90_segment s JOIN h90_sessions x ON x.n=s.n
-JOIN h90_rates r ON r.operator_id=x.operator_id AND r.version_no=s.version AND r.i=s.period;
+JOIN h90_rates r ON r.operator_id=x.operator_id AND r.demo_version=s.version AND r.i=s.period;
 INSERT INTO session_tariff_snapshots(session_id,tariff_version_id,created_at,updated_at)
 SELECT x.id,v.id,to_timestamp(x.start),to_timestamp(x.start)
-FROM h90_sessions x JOIN tariff_versions v ON v.operator_id=x.operator_id AND v.version_no=x.version
+FROM h90_sessions x JOIN h90_versions v ON v.operator_id=x.operator_id AND v.demo_version=x.version
 WHERE NOT x.failed AND x.origin<>'free_vend';
 
 INSERT INTO connector_status_events(charge_point_id,connector_no,connector_id,status,error_code,cp_timestamp,received_at)

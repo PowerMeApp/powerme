@@ -42,6 +42,16 @@ WITH ledger_entries AS (
     WHERE a.balance_vnd IS DISTINCT FROM (SELECT sum(l.amount) FROM h90_ledger l WHERE l.driver=d.n)
   UNION ALL SELECT 'loyalty_balance',count(*) FROM h90_drivers d JOIN loyalty_accounts a ON a.driver_id=d.driver_id
     WHERE a.points_balance IS DISTINCT FROM (SELECT coalesce(sum(l.points),0) FROM h90_loyalty l WHERE l.driver=d.n)
+  UNION ALL SELECT 'company_scope',1 WHERE
+    (SELECT count(*) FROM operators)<>1
+    OR (SELECT count(*) FROM h90_company)<>1
+    OR (SELECT count(*) FROM h90_managed_sites)<>32
+    OR (SELECT count(*) FROM h90_staff g JOIN operator_staff a ON a.user_id=g.user_id
+      JOIN h90_company o ON o.operator_id=a.operator_id)<>5
+    OR EXISTS(SELECT 1 FROM h90_managed_sites s WHERE s.operator_id IS DISTINCT FROM (SELECT operator_id FROM h90_company))
+    OR (SELECT count(*) FROM h90_versions)<>2
+    OR EXISTS(SELECT 1 FROM promotions f CROSS JOIN h90_company o
+      WHERE f.promotion_code IN ('T248-HN-10','T248-NEXT') AND f.operator_id<>o.operator_id)
   UNION ALL SELECT 'assigned_sites',count(*) FROM h90_staff g
     WHERE (SELECT count(*) FROM h90_managed_sites s WHERE s.operator_user_id=g.user_id AND s.opens IS NOT NULL)
       <> (ARRAY[8,9,5,6,0])[g.n]
