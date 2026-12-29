@@ -12,7 +12,7 @@
  * merchant portal, the Admin records the result here:
  *   POST /billing/top-ups/{id}/refund               → TopUpService.refund (202)
  *   POST /billing/top-ups/{id}/late-refund          → TopUpService.refundLatePayment (202)
- *   GET  /billing/refunds[?status=requested|failed] → BillingExceptionsQuery.listRefunds (200)
+ *   GET  /billing/refunds[?status=requested|failed&page=&page_size=] → BillingExceptionsQuery.listRefunds (200)
  *   POST /billing/refunds/{id}/confirm  { gateway_refund_no } → RefundService.confirmDone (200)
  *   POST /billing/refunds/{id}/fail     { reason }            → RefundService.markFailed (200)
  *   POST /billing/refunds/{id}/redo                           → RefundService.redo (200)
@@ -24,7 +24,10 @@
  */
 import { Logger } from '@nestjs/common';
 import {
+  BILLING_EXCEPTIONS_LIMIT,
   BillingExceptionsQuery,
+  EXCEPTION_SECTIONS,
+  type ExceptionSection,
   type RefundQueueStatus,
 } from '../billing/billing-exceptions.query.js';
 import {
@@ -51,6 +54,7 @@ import {
 import type { RecheckResult, RefundDecision, TopUpService } from '../billing/top-up.service.js';
 import { AuthError } from '../users/auth.js';
 import type { Principal } from '../users/roles-guard.js';
+import { intParam, MAX_PAGE } from './operator-faults.js';
 
 /** Billing services the routes need (BillingModule, via ConsoleServer). */
 export interface AdminBillingDeps {
@@ -66,7 +70,7 @@ export interface AdminBillingDeps {
 }
 
 export type BillingRoute =
-  | { kind: 'exceptions' }
+  | { kind: 'exceptions'; pageSize: number; pages: Partial<Record<ExceptionSection, number>> }
   | { kind: 'invoice_retry'; id: number }
   | { kind: 'recheck'; id: number }
   | { kind: 'exception_reviewed'; id: number }
@@ -74,7 +78,7 @@ export type BillingRoute =
   | { kind: 'closure_resolve'; id: string }
   | { kind: 'refund_top_up'; id: number }
   | { kind: 'refund_late'; id: number }
-  | { kind: 'refunds'; statuses: RefundQueueStatus[] }
+  | { kind: 'refunds'; statuses: RefundQueueStatus[]; page: number; pageSize: number }
   | { kind: 'refund_confirm'; id: number }
   | { kind: 'refund_fail'; id: number }
   | { kind: 'refund_redo'; id: number };
@@ -109,8 +113,8 @@ export function matchBillingRoute(
   rest: string,
   query: URLSearchParams = new URLSearchParams(),
 ): BillingRoute | null {
-  if (rest === '/billing/exceptions') return { kind: 'exceptions' };
-  if (rest === '/billing/refunds') return { kind: 'refunds', statuses: refundStatuses(query) };
+  if (rest === '/billing/exceptions') return exceptionsRoute(query);
+  if (rest === '/billing/refunds') return refundsRoute(query);
   const m = ACTION_PATH.exec(rest);
   if (!m) return null;
   const kind = ACTIONS[`${m[1]}/${m[3]}`];
@@ -123,13 +127,42 @@ export function matchBillingRoute(
   return { kind, id: Number(m[2]) };
 }
 
-function refundStatuses(query: URLSearchParams): RefundQueueStatus[] {
+function invalid(): never {
+  throw new AuthError(400, 'invalid_input');
+}
+
+/** Khoá thuộc `allowed`, không lặp; `page_size` 1–200 (mặc định 200). */
+function pageParams(query: URLSearchParams, allowed: readonly string[]) {
   const keys = [...query.keys()];
-  if (keys.length === 0) return [...REFUND_QUEUE_STATUSES];
-  const status = query.get('status') as RefundQueueStatus;
-  if (keys.length !== 1 || keys[0] !== 'status' || !REFUND_QUEUE_STATUSES.includes(status))
-    throw new AuthError(400, 'invalid_input');
-  return [status];
+  if (keys.some((k) => !allowed.includes(k)) || new Set(keys).size !== keys.length) invalid();
+  const int = (key: string, fallback: number, max: number) => {
+    const n = intParam(query.get(key), fallback);
+    return n >= 1 && n <= max ? n : invalid();
+  };
+  return {
+    pageSize: int('page_size', BILLING_EXCEPTIONS_LIMIT, BILLING_EXCEPTIONS_LIMIT),
+    page: (key: string) => int(key, 1, MAX_PAGE),
+  };
+}
+
+/** `?page_size=&<mục>=<trang>`: mỗi mục có trang riêng, cùng một snapshot. */
+function exceptionsRoute(query: URLSearchParams): BillingRoute {
+  const p = pageParams(query, ['page_size', ...EXCEPTION_SECTIONS]);
+  const pages: Partial<Record<ExceptionSection, number>> = {};
+  for (const key of EXCEPTION_SECTIONS) if (query.has(key)) pages[key] = p.page(key);
+  return { kind: 'exceptions', pageSize: p.pageSize, pages };
+}
+
+function refundsRoute(query: URLSearchParams): BillingRoute {
+  const p = pageParams(query, ['status', 'page', 'page_size']);
+  const status = query.get('status') as RefundQueueStatus | null;
+  if (status !== null && !REFUND_QUEUE_STATUSES.includes(status)) invalid();
+  return {
+    kind: 'refunds',
+    statuses: status === null ? [...REFUND_QUEUE_STATUSES] : [status],
+    page: p.page('page'),
+    pageSize: p.pageSize,
+  };
 }
 
 export const billingRouteMethod = (r: BillingRoute) =>
@@ -174,7 +207,7 @@ export async function runBillingRoute(
   const adminId = Number(principal.userId);
   switch (route.kind) {
     case 'exceptions':
-      return { status: 200, body: await exceptions.list() };
+      return { status: 200, body: await exceptions.list(route.pageSize, route.pages) };
     case 'invoice_retry':
       try {
         const r = await deps.eInvoices.adminRetry(route.id, adminId);
@@ -272,7 +305,10 @@ export async function runBillingRoute(
     case 'refund_late':
       return createRefund(route.kind, route.id, adminId, deps.topUps);
     case 'refunds':
-      return { status: 200, body: await exceptions.listRefunds(route.statuses) };
+      return {
+        status: 200,
+        body: await exceptions.listRefunds(route.statuses, route.pageSize, route.page),
+      };
     case 'refund_confirm': {
       const refundNo = parseGatewayRefundNo(onlyString(body, 'gateway_refund_no'));
       if (refundNo === null) throw new AuthError(400, 'invalid_input');

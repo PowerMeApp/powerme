@@ -182,7 +182,7 @@ export class DriverChargingService {
     driverId: number,
     key: string,
     input: ChargeStartInput,
-    /** Dashboard remote start; T209 (BR-P58): only a charge point of the staff's `siteId`. */
+    /** Dashboard remote start on the selected, directly assigned site. */
     staff?: { userId: string; operatorId: string; siteId: string; chargePointId: string },
   ): Promise<ChargeSnapshot> {
     this.validateKey(key);
@@ -196,8 +196,8 @@ export class DriverChargingService {
     const prepared = await chargeTransaction(this.db, async (c) => {
       if (staff) {
         const owned = await c.query(
-          `SELECT 1 FROM connectors co JOIN charge_points cp ON cp.id=co.charge_point_id JOIN sites st ON st.id=cp.site_id WHERE co.id=$1 AND cp.id=$2 AND st.operator_id=$3 AND st.id=$4 FOR SHARE OF cp,st`,
-          [input.connectorId, staff.chargePointId, staff.operatorId, staff.siteId],
+          `SELECT 1 FROM connectors co JOIN charge_points cp ON cp.id=co.charge_point_id JOIN sites st ON st.id=cp.site_id WHERE co.id=$1 AND cp.id=$2 AND st.operator_id=$3 AND st.id=$4 AND st.operator_user_id=$5 FOR SHARE OF cp,st`,
+          [input.connectorId, staff.chargePointId, staff.operatorId, staff.siteId, staff.userId],
         );
         if (!owned.rowCount) throw new ChargingError('not_found');
       }
@@ -675,10 +675,10 @@ export class DriverChargingService {
         `SELECT i.*,cp.serial_number,cp.id AS charge_point_id,c.connector_no
       FROM driver_charge_intents i JOIN connectors c ON c.id=i.connector_id
       JOIN charge_points cp ON cp.id=c.charge_point_id JOIN sites st ON st.id=cp.site_id
-      JOIN operator_staff staff ON staff.operator_id=st.operator_id
+      JOIN operator_staff staff ON staff.operator_id=st.operator_id AND staff.user_id=st.operator_user_id
       JOIN users u ON u.id=staff.user_id AND u.role='operator_staff' AND u.account_status='active'
       JOIN operators o ON o.id=st.operator_id AND o.status='active'
-      WHERE i.id=$1 AND u.id=$2 FOR UPDATE OF i`,
+      WHERE i.id=$1 AND u.id=$2 FOR UPDATE OF i FOR SHARE OF st`,
         [intentId, operatorId],
       )
     ).rows[0];

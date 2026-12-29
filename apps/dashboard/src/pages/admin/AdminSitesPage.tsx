@@ -29,6 +29,10 @@ import { ClearFiltersButton, FilterBar, SearchInput, SelectFilter } from '../../
 import { Notice } from '../../ui/Notice';
 import { PageHeader } from '../../ui/PageHeader';
 import { Pager, pageCount } from '../../ui/Pager';
+import { SortTh, useSort } from '../../ui/sort';
+
+/** Columns the API can sort by. */
+const SORT_COLUMNS = ['site_code', 'site_name', 'status', 'charge_points'];
 
 const dash = <span className="muted">—</span>;
 
@@ -98,6 +102,7 @@ export function AdminSitesPage() {
   const [search, setSearch] = useState('');
   const q = useDebounced(search.trim());
   const [page, setPage] = useState(1);
+  const sort = useSort(SORT_COLUMNS, () => setPage(1));
   const [status, setStatus] = useState<'' | SiteStatus>('');
   const [hasOperator, setHasOperator] = useState<'' | 'true' | 'false'>('');
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -108,6 +113,7 @@ export function AdminSitesPage() {
     ...(hasOperator ? { has_operator: hasOperator === 'true' } : {}),
     page,
     page_size: ADMIN_SITE_PAGE_SIZE,
+    ...(sort.value ? { sort: sort.value } : {}),
   });
   const filtered = !!(q || status || hasOperator);
   const pages = pageCount(data?.total ?? 0, ADMIN_SITE_PAGE_SIZE);
@@ -197,12 +203,20 @@ export function AdminSitesPage() {
         >
           <Table.Thead>
             <Table.Tr>
-              <Table.Th scope="col">Mã trạm</Table.Th>
-              <Table.Th scope="col">Tên trạm</Table.Th>
-              <Table.Th scope="col">Trạng thái</Table.Th>
+              <SortTh by={sort} column="site_code">
+                Mã trạm
+              </SortTh>
+              <SortTh by={sort} column="site_name">
+                Tên trạm
+              </SortTh>
+              <SortTh by={sort} column="status">
+                Trạng thái
+              </SortTh>
               <Table.Th scope="col">Địa chỉ</Table.Th>
               <Table.Th scope="col">Tài khoản Operator</Table.Th>
-              <Table.Th scope="col">Số trụ (hoạt động / chờ kết nối / tổng)</Table.Th>
+              <SortTh by={sort} column="charge_points" first="desc">
+                Số trụ (hoạt động / chờ kết nối / tổng)
+              </SortTh>
               <Table.Th scope="col">Model</Table.Th>
               <Table.Th scope="col">
                 <VisuallyHidden>Thao tác</VisuallyHidden>

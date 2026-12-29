@@ -18,6 +18,7 @@
  * Công suất, loại súng, số súng khoá theo model: Admin không khai tay. Đơn vị (quản lý) chỉnh sau ở
  * trang trụ (QA-23).
  */
+import { orderBy, takeSort } from './list-sort.js';
 import { Logger } from '@nestjs/common';
 import type { Db } from '../db/db.module.js';
 import {
@@ -249,7 +250,6 @@ export async function getAdminSite(db: Db, siteId: number) {
 
 interface SiteRow {
   site_id: string;
-  region_id: string;
   site_code: string;
   site_name: string;
   operator_id: string;
@@ -268,6 +268,7 @@ interface SiteRow {
 
 /** T224: filters of the Admin site list; null = not filtered. */
 export interface AdminSiteFilter {
+  sort: string | null;
   operatorId: string | null;
   /** Normalised like `powerme_search_text` (marks dropped, đ → d, lower case). */
   q: string | null;
@@ -292,6 +293,14 @@ const ALL_SITES: AdminSiteFilter = {
   siteId: null,
   page: 1,
   pageSize: 1,
+  sort: null,
+};
+const SITE_SORT = {
+  site_code: 's.site_code',
+  site_name: 's.site_name',
+  status: 's.status',
+  charge_points: 'count(cp.id)',
+  created_at: 's.created_at',
 };
 
 /** Same normalisation as the SQL function `powerme_search_text` (migration 0006). */
@@ -303,7 +312,8 @@ const searchText = (t: string) =>
     .toLowerCase();
 
 /** Query of GET /api/admin/v1/sites; 400 on any unknown, repeated or malformed parameter. */
-export function parseAdminSiteQuery(query: URLSearchParams): AdminSiteFilter {
+export function parseAdminSiteQuery(search: URLSearchParams): AdminSiteFilter {
+  const { rest: query, sort } = takeSort(search, SITE_SORT);
   const keys = [...query.keys()];
   const operatorId = query.get('operator_id');
   const q = (query.get('q') ?? '').trim();
@@ -331,22 +341,23 @@ export function parseAdminSiteQuery(query: URLSearchParams): AdminSiteFilter {
     siteId: null,
     page,
     pageSize,
+    sort,
   };
 }
 
 const SITE_WHERE = `WHERE ($1::bigint IS NULL OR s.operator_id=$1) AND ($2::bigint IS NULL OR s.id=$2)
     AND ($3::text IS NULL OR strpos(powerme_search_text(concat_ws(' ',s.site_code,s.site_name,s.address)),$3)>0)
     AND ($4::text IS NULL OR s.status::text=$4)
-    AND ($5::boolean IS NULL OR EXISTS (SELECT 1 FROM operator_region_assignments a JOIN operator_staff os ON os.user_id=a.operator_user_id WHERE a.region_id=s.region_id AND os.operator_id=s.operator_id) = $5)`;
+    AND ($5::boolean IS NULL OR (s.operator_user_id IS NOT NULL) = $5)`;
 const siteParams = (f: AdminSiteFilter) => [f.operatorId, f.siteId, f.q, f.status, f.hasOperator];
 
 async function selectSites(db: Db, f: AdminSiteFilter) {
   const rows = (
     await db.$client.query<SiteRow>(
-      `SELECT s.id::text AS site_id,s.region_id::text,s.site_code,s.site_name,s.operator_id::text AS operator_id,
+      `SELECT s.id::text AS site_id,s.site_code,s.site_name,s.operator_id::text AS operator_id,
          o.legal_name AS operator_name,s.address,s.latitude::text AS latitude,s.longitude::text AS longitude,
          s.status,
-         EXISTS (SELECT 1 FROM operator_region_assignments a JOIN operator_staff os ON os.user_id=a.operator_user_id WHERE a.region_id=s.region_id AND os.operator_id=s.operator_id) AS has_operator,
+         (s.operator_user_id IS NOT NULL) AS has_operator,
          count(cp.id)::int AS charge_points,
          count(cp.id) FILTER (WHERE cp.lifecycle='in_service')::int AS in_service,
          count(cp.id) FILTER (WHERE cp.lifecycle='awaiting_connection')::int AS awaiting_connection,
@@ -358,7 +369,7 @@ async function selectSites(db: Db, f: AdminSiteFilter) {
        LEFT JOIN charge_points cp ON cp.site_id=s.id AND cp.lifecycle<>'decommissioned'
        ${SITE_WHERE}
        GROUP BY s.id,o.legal_name
-       ORDER BY s.id DESC LIMIT $6 OFFSET $7`,
+       ORDER BY ${orderBy(f.sort, 's.id DESC')} LIMIT $6 OFFSET $7`,
       [...siteParams(f), f.pageSize, (f.page - 1) * f.pageSize],
     )
   ).rows;

@@ -399,6 +399,21 @@ WHERE u.id = os.user_id AND u.email = 'staff.onboard.demo@powerme.test'
   AND NOT EXISTS (SELECT 1 FROM operator_staff o2 WHERE o2.site_id = s.id);
     $sql$;
   END IF;
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = current_schema() AND table_name = 'sites'
+               AND column_name = 'operator_user_id') THEN
+    WITH assigned AS (
+      UPDATE sites s SET operator_user_id=os.user_id,updated_at=now()
+      FROM operator_staff os JOIN users u ON u.id=os.user_id
+      WHERE u.email='staff.onboard.demo@powerme.test' AND u.role='operator_staff' AND u.account_status='active'
+        AND os.operator_id=s.operator_id AND s.site_code='HCM-ONB-FPT-01'
+        AND s.operator_user_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM site_assignment_events e WHERE e.site_id=s.id)
+      RETURNING s.id,s.operator_user_id
+    )
+    INSERT INTO site_assignment_events(site_id,operator_user_id,action)
+    SELECT id,operator_user_id,'assign' FROM assigned;
+  END IF;
 END
 $seed$;
 

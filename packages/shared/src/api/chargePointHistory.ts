@@ -26,6 +26,9 @@ export interface ChargePointLifecycleEvent {
 }
 export interface ChargePointLifecycleEventList {
   items: ChargePointLifecycleEvent[];
+  total: number;
+  page: number;
+  page_size: number;
 }
 
 /** GET …/charge-points/{id}/connections — one OCPP WebSocket connection (epoch). */
@@ -38,8 +41,17 @@ export interface ChargePointConnection {
   close_reason?: string | null;
   remote_address?: string | null;
 }
+/** Filters of the two charge point histories; `state` = resulting lifecycle, or open / closed. */
+export interface ChargePointHistoryQuery {
+  from?: string;
+  to?: string;
+  state?: string;
+}
 export interface ChargePointConnectionList {
   items: ChargePointConnection[];
+  total: number;
+  page: number;
+  page_size: number;
 }
 
 /** T227: operational status set by the Operator, separate from the OCPP status. */

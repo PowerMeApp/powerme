@@ -658,9 +658,29 @@ không giả định thì bắt buộc `source_url` (https, ≤ 500). `source_no
 mẫu (`specs_updated_by IS NULL`), vì trigger lịch sử ghi actor là `specs_updated_by`. Mẫu không có trong
 JSON không có đường cong.
 
-### T245 · Phạm vi khu vực (0055)
+### T245 · Phạm vi khu vực lịch sử (0055, đã gỡ ở 0058)
 
 `sites.region_id` bắt buộc và lập chỉ mục. `regions` giữ mã duy nhất, tên và thời điểm lưu trữ. `operator_region_assignments` dùng khóa ghép `(operator_user_id, region_id)` và lưu người gán. `region_assignment_events` chỉ ghi thêm, lưu hành động gán/bỏ gán, người thực hiện và thời điểm. Cột `operator_staff.site_id` dùng làm trạm ưu tiên để tương thích dashboard hiện tại.
+
+### T270 · Gán trạm trực tiếp (0057)
+
+`sites.operator_user_id` là FK nullable có chỉ mục đến `operator_staff.user_id`. Lịch sử
+`site_assignment_events` ghi trạm, Operator, Admin thực hiện, hành động và thời điểm. Lịch sử chỉ
+cho phép ghi thêm. Migration 0057 chuyển các quyền T245 có thể xác định người phụ trách duy nhất.
+Admin xử lý các trạm còn lại qua API gán trạm trực tiếp. Migration 0058 gỡ schema khu vực sau khi 0057 lưu quyền gán trạm.
+
+### T271 · Thiết bị nhận push và hàng đợi thông báo (0059)
+
+`driver_push_devices` (FK `driver_id` → `drivers`): mã Firebase của từng phiên đăng nhập
+(`login_session_id` = claim `sid`, `token_version` = claim `ver` lúc đăng ký), loại `fid` hoặc
+`token`, chỉ `android`. `registration_id` UNIQUE; thu hồi thì đặt NULL kèm `revoked_at` và
+`revoked_reason` (CHECK cặp), không xoá dòng. Thiết bị còn hiệu lực khi chưa thu hồi,
+`token_version = users.token_version`, sid không nằm trong `driver_refresh_revocations` và
+`last_seen_at` trong TTL refresh token. `session_notifications` (FK `session_id`, `driver_id`,
+`device_id`): hàng đợi gửi push / email kiêm nhật ký kết quả; `device_id` có ⇔ kênh `push`;
+`UNIQUE NULLS NOT DISTINCT (session_id, kind, episode_at, channel, device_id)` chống gửi trùng kể cả
+sau khởi động lại; partial index `(next_attempt_at) WHERE status = 'pending'` cho worker giữ chỗ có hạn
+(`billing/due-rows.ts`). Nhật ký: `docs/NHAT-KY-MIGRATION-0059.md`, ADR-0033.
 
 ### T257 · Giá đối thủ tham khảo (0062)
 

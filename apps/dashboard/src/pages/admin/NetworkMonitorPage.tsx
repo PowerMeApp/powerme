@@ -34,6 +34,10 @@ import {
   ONLINE_FILTERS,
   type OnlineFilter,
 } from '../operator/ChargePointListPage';
+import { SortTh, useSort } from '../../ui/sort';
+
+/** Columns the API can sort by. */
+const SORT_COLUMNS = ['serial_number', 'site_name', 'lifecycle', 'last_message_at'];
 
 export const NETWORK_POLL_MS = 10_000;
 
@@ -76,7 +80,7 @@ export function NetworkRow({
       </Table.Td>
       {showSite && (
         <Table.Td>
-          {cp.site.site_name}
+          <Link to={`/admin/sites/${cp.site.id}`}>{cp.site.site_name}</Link>
           <div className="muted small">{cp.site.site_code}</div>
         </Table.Td>
       )}
@@ -155,11 +159,13 @@ export function NetworkMonitorView() {
   const [cpSearch, setCpSearch] = useState('');
   const [siteSearch, setSiteSearch] = useState('');
   const [page, setPage] = useState(1);
+  const sort = useSort(SORT_COLUMNS, () => setPage(1));
   const now = useNow();
   const cpQ = useDebounced(cpSearch);
   const siteQ = useDebounced(siteSearch);
   const { data, error, isLoading } = useAdminNetworkQuery(
     {
+      ...(sort.value ? { sort: sort.value } : {}),
       page,
       ...(online !== 'all' ? { online: online === 'online' } : {}),
       ...(lifecycle ? { lifecycle } : {}),
@@ -250,10 +256,18 @@ export function NetworkMonitorView() {
         >
           <Table.Thead>
             <Table.Tr>
-              <Table.Th scope="col">Trụ sạc</Table.Th>
-              <Table.Th scope="col">Trạm sạc</Table.Th>
-              <Table.Th scope="col">Vòng đời</Table.Th>
-              <Table.Th scope="col">Kết nối</Table.Th>
+              <SortTh by={sort} column="serial_number">
+                Trụ sạc
+              </SortTh>
+              <SortTh by={sort} column="site_name">
+                Trạm sạc
+              </SortTh>
+              <SortTh by={sort} column="lifecycle">
+                Vòng đời
+              </SortTh>
+              <SortTh by={sort} column="last_message_at" first="desc">
+                Kết nối
+              </SortTh>
               <Table.Th scope="col">Súng</Table.Th>
               <Table.Th scope="col">Sự cố đang mở</Table.Th>
             </Table.Tr>

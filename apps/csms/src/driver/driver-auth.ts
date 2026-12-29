@@ -127,6 +127,24 @@ export async function authenticateDriver(
   db: Db,
   config: DriverApiConfig,
 ): Promise<string> {
+  return (await authenticateDriverSession(req, db, config)).driverId;
+}
+
+/** T271: tài xế đã xác thực kèm phiên đăng nhập, cho route cần biết máy nào đang gọi. */
+export interface DriverPrincipal {
+  driverId: string;
+  /** Claim `sid`; null = token phát trước BE-49 hoặc đăng nhập dev. */
+  sessionId: string | null;
+  /** Claim `ver`; đăng nhập dev: `users.token_version` lúc kiểm. */
+  tokenVersion: number;
+}
+
+/** Như `authenticateDriver`, trả thêm `sid` và `ver` (T271, đăng ký thiết bị nhận push). */
+export async function authenticateDriverSession(
+  req: IncomingMessage,
+  db: Db,
+  config: DriverApiConfig,
+): Promise<DriverPrincipal> {
   const authorizationCount = req.rawHeaders.filter(
     (_, i) => i % 2 === 0 && req.rawHeaders[i]?.toLowerCase() === 'authorization',
   ).length;
@@ -195,5 +213,5 @@ export async function authenticateDriver(
     throw new DriverApiError(401, 'unauthorized');
   if (row.role !== 'driver' || row.account_status !== 'active' || !row.user_id)
     throw new DriverApiError(403, 'forbidden');
-  return subject;
+  return { driverId: subject, sessionId, tokenVersion: version ?? Number(row.token_version) };
 }

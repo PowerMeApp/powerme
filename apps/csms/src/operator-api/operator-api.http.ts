@@ -38,6 +38,7 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  *        operator-sessions.ts; logic in Trí's SessionReviewService / UnattributedSessionService)
  *   GET  /api/operator/v1/revenue[.csv], GET /api/admin/v1/revenue[.csv]  (T108a, revenue-report.ts)
  *   GET  /api/operator/v1/faults/stats, GET /api/admin/v1/faults/stats  (home page charts, fault-stats.ts)
+ *   GET  /api/operator/v1/home-summary, GET /api/admin/v1/home-summary  (home page revenue, home-summary.ts)
  *   GET  /api/admin/v1/faults  admin, list only, every Operator  (T226, operator-faults.ts)
  *   GET  /api/admin/v1/charge-points/{id}/metrics  admin, any site  (T226, operator-metrics.ts)
  *   GET  /api/admin/v1/transactions[.csv]  (T108b, admin-transactions.ts)
@@ -79,7 +80,7 @@ import type { Db } from '../db/db.module.js';
 import { driverClientIp, type DriverApiConfig } from '../driver/driver-auth.js';
 import { FaultActionError, type FaultActions } from '../console/fault-actions.js';
 import { AuthError, StaffAccounts, type DashboardAuthConfig } from '../users/auth.js';
-import { matchRegionRoute, runRegionRoute } from './admin-regions.js';
+import { matchSiteAssignmentRoute, runSiteAssignmentRoute } from './admin-site-assignments.js';
 import { requireSite, rolesGuard, type Principal } from '../users/roles-guard.js';
 import type { ConnectionRegistry } from '../ocpp-gateway/connection-registry.js';
 import { matchAdminRoute, runAdminSummary } from './admin-platform.js';
@@ -98,6 +99,7 @@ import {
   type AdminBillingDeps,
 } from './admin-billing.js';
 import { faultStats, matchFaultStatsRoute } from './fault-stats.js';
+import { homeSummary, matchHomeSummaryRoute } from './home-summary.js';
 import { operatorMetrics } from './operator-metrics.js';
 import {
   matchFaultReportRoute,
@@ -137,6 +139,7 @@ import { matchUsersRoute, searchUsers } from './admin-users.js';
 import { matchVehicleModelsRoute, runVehicleModelsRoute } from './admin-vehicle-models.js';
 import {
   listChargePointModels,
+  getChargePointModel,
   matchChargePointModelsRoute,
   runChargePointModelsRoute,
 } from './admin-charge-point-models.js';
@@ -184,7 +187,7 @@ import {
   runPricingRoute,
 } from './operator-pricing.js';
 import { toRevenueCsv } from './revenue-csv.js';
-import { matchRevenueRoute, revenueReport } from './revenue-report.js';
+import { matchRevenueRoute, revenuePage, revenueReport } from './revenue-report.js';
 import { toTransactionsCsv } from './transactions-csv.js';
 
 /** FE-03: what the monitoring routes need besides the DB. */
@@ -212,7 +215,7 @@ export const OPERATOR_API_PATH = /^\/api\/(auth|operator|admin)\/v1(?:\/|\?|$)/;
 
 /** Paths that take a query string (contract §2.2a: RolesGuard runs first, then the parameters). */
 const QUERY_PATHS =
-  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|tariff-plans(?:\/current)?|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:competitor-prices|(?:revenue|transactions)(?:\.csv)?|faults(?:\/stats)?|users|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events|pii-access-log)|operators|network\/charge-points|places\/(?:autocomplete|resolve|reverse)|billing\/(?:refunds(?:\/all)?|top-ups|ledger)|credit-adjustments|sites|sessions|charge-point-models(?:\/import)?|vehicle-models(?:\/[1-9][0-9]{0,18}(?:\/(?:connector-types|compatible-sites|vehicles|stats|spec-events))?|\/import)?|operators\/[1-9][0-9]{0,18}\/(?:tariffs|tariff-plans(?:\/current)?|promotions)))$/;
+  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|tariff-plans(?:\/current)?|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:competitor-prices|(?:revenue|transactions)(?:\.csv)?|faults(?:\/stats)?|users|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events|pii-access-log)|operators|network\/charge-points|places\/(?:autocomplete|resolve|reverse)|billing\/(?:exceptions|refunds(?:\/all)?|top-ups|ledger)|credit-adjustments|sites|sessions|charge-point-models(?:\/import)?|vehicle-models(?:\/[1-9][0-9]{0,18}(?:\/(?:connector-types|compatible-sites|vehicles|stats|spec-events))?|\/import)?|operators\/[1-9][0-9]{0,18}\/(?:tariffs|tariff-plans(?:\/current)?|promotions)))$/;
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const BODY_LIMIT = 16 * 1024;
 /** T173: catalog imports carry up to 100 rows. */
@@ -513,28 +516,15 @@ export function createOperatorApiListener(
     if (url.search && !QUERY_PATHS.test(url.pathname) && !sessionCollectionPath && !isSiteQueryPath)
       throw new AuthError(400, 'invalid_input');
     if (surface === 'admin') {
-      const regionRoute = matchRegionRoute(rest ?? '');
-      if (regionRoute) {
-        const methods =
-          regionRoute.kind === 'list'
-            ? ['GET', 'POST']
-            : regionRoute.kind === 'region'
-              ? ['PATCH', 'DELETE']
-              : regionRoute.kind === 'site'
-                ? ['PUT']
-                : ['POST'];
-        if (!methods.includes(req.method ?? '')) {
-          res.setHeader('Allow', [...methods, 'OPTIONS'].join(', '));
-          throw new AuthError(405, 'method_not_allowed');
-        }
-        const body =
-          req.method === 'GET' || req.method === 'DELETE' ? {} : await readJsonObject(req, res);
-        const result = await runRegionRoute(db, principal.userId, regionRoute, req.method!, body);
-        return send(res, result.status, result.body);
+      const assignment = matchSiteAssignmentRoute(rest ?? '');
+      if (assignment) {
+        allow(req, res, assignment.method);
+        const body = assignment.method === 'PUT' ? await readJsonObject(req, res) : {};
+        return send(res, 200, await runSiteAssignmentRoute(db, principal.userId, assignment, body));
       }
     }
-    if (surface === 'operator' && rest === '/sites' && principal.regionIds?.length === 0)
-      throw new AuthError(403, 'no_region_assigned');
+    if (surface === 'operator' && rest === '/sites' && principal.siteIds?.length === 0)
+      throw new AuthError(403, 'site_not_assigned');
     if (surface === 'operator' && rest !== '/me' && rest !== '/sites') requireSite(principal);
     const stationAction =
       surface === 'operator' &&
@@ -603,6 +593,20 @@ export function createOperatorApiListener(
           siteId: surface === 'operator' ? principal.siteId! : null,
           realOnly: surface === 'admin',
         }),
+      );
+    }
+    if (matchHomeSummaryRoute(rest ?? '', url.searchParams)) {
+      allow(req, res, 'GET');
+      // Operator: trạm đang chọn (`X-Site-Id`, T245); chưa được gán trạm → 403 (BR-P63).
+      return send(
+        res,
+        200,
+        await homeSummary(
+          db,
+          surface === 'operator'
+            ? { operatorId: principal.operatorId!, siteId: requireSite(principal) }
+            : { operatorId: null, siteId: null },
+        ),
       );
     }
     const rejection =
@@ -799,7 +803,8 @@ export function createOperatorApiListener(
         operatorId: surface === 'operator' ? principal.operatorId! : revenueRoute.operatorId,
         siteId: surface === 'operator' ? principal.siteId! : revenueRoute.siteId,
       });
-      if (revenueRoute.format === 'json') return send(res, 200, report);
+      if (revenueRoute.format === 'json')
+        return send(res, 200, revenueRoute.view ? revenuePage(report, revenueRoute.view) : report);
       return sendCsv(
         res,
         `revenue_${revenueRoute.from}_${revenueRoute.to}.csv`,
@@ -811,7 +816,11 @@ export function createOperatorApiListener(
     if (txRoute) {
       allow(req, res, 'GET');
       if (txRoute.format === 'json')
-        return send(res, 200, await listTransactions(db, txRoute, txRoute.page, txRoute.pageSize));
+        return send(
+          res,
+          200,
+          await listTransactions(db, txRoute, txRoute.page, txRoute.pageSize, txRoute.sort),
+        );
       // Over the row cap the service throws 400 `export_too_large` before any byte is sent (K10).
       return sendCsv(
         res,
@@ -935,6 +944,8 @@ export function createOperatorApiListener(
       }
       if (cpModels.kind === 'list')
         return send(res, 200, await listChargePointModels(db, url.searchParams));
+      if (cpModels.kind === 'detail')
+        return send(res, 200, await getChargePointModel(db, cpModels.id));
       const body = await readJsonObject(
         req,
         res,
@@ -1094,8 +1105,7 @@ export function createOperatorApiListener(
             operator_id: p.operatorId,
             operator_name: row.operator_name,
             staff_role: p.staffRole,
-            region_ids: p.regionIds,
-            // T209: the one site of this account (null = not assigned, every other route is 403).
+            // Station selected for this request (null when the account has no assignments).
             site_id: p.siteId ?? null,
             site_code: row.site_code,
             site_name: row.site_name,

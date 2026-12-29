@@ -108,6 +108,7 @@ export interface CustomerLoyaltyEntry {
 /** GET …/vehicles — removed vehicles included. */
 export interface CustomerVehicle {
   vehicle_id: string;
+  vehicle_model_id: string;
   plate_number: string;
   is_default: boolean;
   brand: string;
