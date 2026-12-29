@@ -9,6 +9,15 @@
         android:label="PowerMe"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+        <!-- Gate native startup before Dart runs, including on debug installs. -->
+        <provider
+            android:name="com.google.firebase.provider.FirebaseInitProvider"
+            android:authorities="${applicationId}.firebaseinitprovider"
+            android:enabled="${crashReporting}"
+            android:exported="false" />
+        <meta-data
+            android:name="firebase_crashlytics_collection_enabled"
+            android:value="${crashReporting}" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

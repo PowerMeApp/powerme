@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.41.0
+  version: 0.44.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -86,6 +86,8 @@ tags:
     description: UC-ADM-08 — ngoại lệ thanh toán (hình dạng chi tiết ở WF-02 D10, Khang)
   - name: price-simulator
     description: T234 — giả lập giá một phiên dưới bảng giá trạm và bảng giá mẫu (chỉ Admin)
+  - name: pricing-lab
+    description: T257 — Pricing Lab, chạy lại phiên đã quyết toán theo giá nháp và bảng giá đối thủ (chỉ Admin)
 
 security:
   - bearerAuth: []
@@ -5806,7 +5808,7 @@ paths:
           schema: { type: string, enum: [active, suspended, closed] }
         - name: q
           in: query
-          description: Tìm trong tên pháp lý và mã số thuế (không dấu, không phân biệt hoa thường; 0.41.0)
+          description: Tìm trong tên pháp lý và mã số thuế (không dấu, không phân biệt hoa thường; 0.44.0)
           schema: { type: string, maxLength: 100 }
         - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/pageSize'
@@ -8085,6 +8087,119 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/v1/pricing-lab/simulations:
+    post:
+      tags: [pricing-lab]
+      operationId: runPricingLabSimulation
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-pricing-lab.ts → sessions/pricing-replay.ts, sessions/pricing-lab.ts (T257)'
+      x-owner: Khang
+      x-refs: [T257, F-19, BR-P77, NFR-09, TC-F19-03, TC-F19-04, TC-F19-05]
+      summary: Chạy lại các phiên đã quyết toán theo một bộ giá nháp, so doanh thu và lãi gộp
+      description: |
+        Chỉ đọc (transaction `REPEATABLE READ READ ONLY`, `statement_timeout` 20 s), không ghi gì;
+        nháp chỉ nằm trong body. Lấy mọi phiên có `charging_statements` của các trạm chọn, giờ bắt
+        đầu (CSMS nhận) trong `[from 00:00, to + 1 ngày 00:00)` giờ Việt Nam. Phiên miễn phí /
+        chưa quyết toán không có `charging_statements` nên không được tính.
+
+        Mỗi phiên giữ nguyên trục giờ tính giá của quyết toán (`priced_clock` `cp` / `cp_offset` /
+        `csms`) và Wh đã chốt ở từng phần cũ (`session_tariff_segments`); biên mới của nháp và của
+        giá EVN nằm giữa một phần cũ thì Wh tại biên nội suy từ `meter_values` như quyết toán
+        (`splitByWindows`, không dùng bằng chứng biên). Phiên `csms`: một khung nháp và một khung
+        EVN lúc bắt đầu cho cả phiên.
+
+        - `actual` = số tiền điện lúc quyết toán, **trước** khi kẹp theo số dư; phần bị kẹp ở
+          `credit_capped_vnd`. Chưa trừ các khoản Admin trả lại sau đó (`session_correction`).
+        - `draft` = cùng điện năng dưới giá nháp, làm tròn một lần mỗi phiên (BR-P45).
+        - Lãi gộp (BR-P77) = doanh thu trước VAT − điện năng × giá EVN ÷ hiệu suất. Hai nhánh dùng
+          cùng VAT và cùng giá vốn nên `diff_margin_vnd` chỉ do giá bán.
+        - `energy_wh`, `revenue_vnd` khớp tuyệt đối giữa `totals`, `by_band`, `by_site`; các số
+          suy ra làm tròn riêng từng khối nên có thể lệch vài đồng.
+
+        Mỗi lúc chỉ chạy một mô phỏng (CSMS một instance): lần thứ hai → 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PricingLabSimulationRequest' }
+      responses:
+        '200':
+          description: Kết quả
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PricingLabSimulation' }
+        '400':
+          description: |
+            `invalid_input` — thiếu / thừa khoá ở bất kỳ cấp nào, `site_ids` quá 200 / trùng / không
+            phải số nguyên dương, ngày không có thật, `from > to`, quá 90 ngày (tính cả hai đầu),
+            `periods` rỗng / quá 24, giờ sai `HH:MM`, `time_start >= time_end`, giá ngoài 0–100.000,
+            `days` rỗng / trùng / ngoài 1–7, `efficiency_percent` ngoài 50–100 hoặc không nguyên,
+            `vat_percent` khác 0 / 5 / 8 / 10 · `tariff_gap_or_overlap` — các khung không phủ kín
+            hoặc chồng nhau trong tuần
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`site_not_found` — một trong `site_ids` không có'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '409':
+          description: '`simulation_busy` — đang chạy một mô phỏng khác, thử lại sau'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '503':
+          description: '`simulation_timeout` — truy vấn vượt 20 s, thu hẹp trạm hoặc khoảng ngày'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /admin/v1/competitor-prices:
+    get:
+      tags: [pricing-lab]
+      operationId: listCompetitorPrices
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-pricing-lab.ts ← bảng competitor_price_refs (migration 0062, T257)'
+      x-owner: Khang
+      x-refs: [T257, F-19]
+      summary: Bảng giá đối thủ để tham khảo (chỉ đọc)
+      description: |
+        24 dòng nạp sẵn ở migration 0062, chép nguyên từ nguồn công khai; không có route sửa.
+        Việt Nam trước, rồi theo `country`, `operator`, `item`, `tier`, `time_band`.
+        `stale` = quá 90 ngày kể từ `check_date` (ngày Việt Nam); `usable_as_default` =
+        `confidence` khác `low` (màn hình chỉ lấy các dòng này làm giá so sánh mặc định).
+      parameters:
+        - name: country
+          in: query
+          required: false
+          schema: { type: string, pattern: '^[A-Z]{2}$' }
+        - name: item
+          in: query
+          required: false
+          schema: { type: string, enum: [energy, idle] }
+      responses:
+        '200':
+          description: Danh sách
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CompetitorPriceList' }
+        '400':
+          description: '`invalid_input` — khoá query lạ hoặc lặp, `country` / `item` sai'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
 
   /operator/v1/sessions/{sessionId}/status-history:
     get:
@@ -13403,6 +13518,187 @@ components:
         results:
           type: array
           items: { $ref: '#/components/schemas/SimulatedTariffResult' }
+
+    # ---- T257 Pricing Lab ---------------------------------------------------------------------
+    PricingLabPeriod:
+      type: object
+      additionalProperties: false
+      required: [band, time_start, time_end, price_per_kwh_vnd]
+      properties:
+        band: { type: string, enum: [off_peak, normal, peak] }
+        time_start: { type: string, pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$', description: Giờ Việt Nam }
+        time_end:
+          type: string
+          pattern: '^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$'
+          description: Lớn hơn `time_start`; khung qua nửa đêm tách làm hai dòng
+        price_per_kwh_vnd: { type: integer, minimum: 0, maximum: 100000, description: Đã gồm VAT }
+        days:
+          type: array
+          minItems: 1
+          maxItems: 7
+          uniqueItems: true
+          items: { type: integer, minimum: 1, maximum: 7 }
+          description: ISO (1 = thứ Hai … 7 = Chủ nhật); bỏ = cả tuần
+    PricingLabSimulationRequest:
+      type: object
+      additionalProperties: false
+      required: [from, to, periods]
+      properties:
+        site_ids:
+          type: [array, 'null']
+          maxItems: 200
+          uniqueItems: true
+          items: { type: integer, minimum: 1 }
+          description: Bỏ, null hoặc rỗng = mọi trạm
+        from: { type: string, format: date, description: Ngày Việt Nam, tính cả ngày }
+        to: { type: string, format: date, description: '`from <= to`, tối đa 90 ngày tính cả hai đầu' }
+        periods:
+          type: array
+          minItems: 1
+          maxItems: 24
+          items: { $ref: '#/components/schemas/PricingLabPeriod' }
+          description: Phải phủ kín 7 × 24 giờ, không chồng (cùng luật biểu giá tuần)
+        assumptions:
+          type: object
+          additionalProperties: false
+          properties:
+            voltage: { type: string, enum: [low, medium], default: low, description: Cấp điện áp EVN }
+            efficiency_percent: { type: integer, minimum: 50, maximum: 100, default: 95 }
+            vat_percent: { type: integer, enum: [0, 5, 8, 10], description: 'Mặc định: thuế suất đang áp lúc gọi' }
+    PricingLabBranch:
+      type: object
+      required:
+        [revenue_vnd, revenue_ex_vat_vnd, energy_cost_vnd, gross_margin_vnd, gross_margin_per_kwh_vnd, avg_price_per_kwh_vnd]
+      properties:
+        revenue_vnd: { type: integer, description: Đã gồm VAT }
+        revenue_ex_vat_vnd: { type: integer }
+        energy_cost_vnd: { type: integer, description: Điện năng × giá EVN ÷ hiệu suất }
+        gross_margin_vnd: { type: integer }
+        gross_margin_per_kwh_vnd: { type: [integer, 'null'], description: null khi energy_wh = 0 }
+        avg_price_per_kwh_vnd: { type: [integer, 'null'], description: null khi energy_wh = 0 }
+    PricingLabBlock:
+      type: object
+      required: [energy_wh, actual, draft, diff_revenue_vnd, diff_margin_vnd]
+      properties:
+        energy_wh: { type: integer }
+        actual: { $ref: '#/components/schemas/PricingLabBranch' }
+        draft: { $ref: '#/components/schemas/PricingLabBranch' }
+        diff_revenue_vnd: { type: integer, description: draft − actual }
+        diff_margin_vnd: { type: integer, description: Chênh lãi gộp (trước VAT) }
+    PricingLabSimulation:
+      type: object
+      required: [range, assumptions, sessions_priced, skipped, totals, by_band, by_site, notes]
+      properties:
+        range:
+          type: object
+          required: [from, to, starts_at, ends_at]
+          properties:
+            from: { type: string, format: date }
+            to: { type: string, format: date }
+            starts_at: { $ref: '#/components/schemas/Timestamp' }
+            ends_at: { $ref: '#/components/schemas/Timestamp' }
+        assumptions:
+          type: object
+          required: [voltage, efficiency_percent, vat_percent, evn]
+          properties:
+            voltage: { type: string, enum: [low, medium] }
+            efficiency_percent: { type: integer }
+            vat_percent: { type: integer }
+            evn:
+              type: object
+              required: [effective_from, basis, source_url, checked_at, prices_ex_vat_per_kwh_vnd]
+              properties:
+                effective_from: { type: string, format: date }
+                basis: { type: string, examples: ['QĐ 2892/QĐ-BCT'] }
+                source_url: { type: string, format: uri }
+                checked_at: { type: string, format: date }
+                prices_ex_vat_per_kwh_vnd:
+                  type: object
+                  required: [off_peak, normal, peak]
+                  properties:
+                    off_peak: { type: integer }
+                    normal: { type: integer }
+                    peak: { type: integer }
+        sessions_priced: { type: integer }
+        skipped:
+          type: object
+          required: [total, by_reason]
+          properties:
+            total: { type: integer }
+            by_reason:
+              type: object
+              required: [missing_timeline, segments_inconsistent, not_priceable]
+              properties:
+                missing_timeline: { type: integer, description: Không dựng được trục giờ tính giá }
+                segments_inconsistent: { type: integer, description: Phần cũ hở / chồng / lệch Wh với phiên }
+                not_priceable: { type: integer, description: Không chia được theo khung nháp }
+        totals:
+          allOf:
+            - { $ref: '#/components/schemas/PricingLabBlock' }
+            - type: object
+              required: [sessions, credit_capped_vnd]
+              properties:
+                sessions: { type: integer }
+                credit_capped_vnd: { type: integer, description: Phần tiền bị kẹp theo số dư }
+        by_band:
+          type: array
+          description: Chỉ các khung có trong nháp, thứ tự off_peak, normal, peak
+          items:
+            allOf:
+              - { $ref: '#/components/schemas/PricingLabBlock' }
+              - type: object
+                required: [band]
+                properties:
+                  band: { type: string, enum: [off_peak, normal, peak] }
+        by_site:
+          type: array
+          description: Trạm có ít nhất một phiên được tính, theo id
+          items:
+            allOf:
+              - { $ref: '#/components/schemas/PricingLabBlock' }
+              - type: object
+                required: [site_id, site_name, sessions, credit_capped_vnd]
+                properties:
+                  site_id: { $ref: '#/components/schemas/Id' }
+                  site_name: { type: string }
+                  sessions: { type: integer }
+                  credit_capped_vnd: { type: integer }
+        notes:
+          type: array
+          items: { type: string }
+          description: Giả định của mô phỏng, hiển thị nguyên văn
+    CompetitorPrice:
+      type: object
+      required:
+        [id, operator, country, tier, charger_type, item, time_band, price, currency, unit, price_vnd, vat_included, source_url, source_date, check_date, confidence, note, stale, usable_as_default]
+      properties:
+        id: { type: integer }
+        operator: { type: string }
+        country: { type: string, pattern: '^[A-Z]{2}$' }
+        tier: { type: string }
+        charger_type: { type: string }
+        item: { type: string, enum: [energy, idle] }
+        time_band: { type: string }
+        price: { type: number, description: Giá gốc theo `currency` }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        unit: { type: string, enum: [per_kwh, per_minute, per_session] }
+        price_vnd: { type: integer, description: Quy đổi tham khảo }
+        vat_included: { type: [boolean, 'null'], description: null = nguồn không ghi rõ }
+        source_url: { type: string, format: uri }
+        source_date: { type: string, pattern: '^\d{4}-\d{2}(-\d{2})?$' }
+        check_date: { type: string, format: date }
+        confidence: { type: string, enum: [high, medium, low] }
+        note: { type: [string, 'null'] }
+        stale: { type: boolean, description: Quá 90 ngày kể từ check_date }
+        usable_as_default: { type: boolean, description: confidence khác low }
+    CompetitorPriceList:
+      type: object
+      required: [as_of, items]
+      properties:
+        as_of: { type: string, format: date, description: Ngày Việt Nam dùng để tính stale }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/CompetitorPrice' }
 
     OperatorGeneralSessionPage:
       not: { required: [queue] }
