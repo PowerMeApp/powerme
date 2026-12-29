@@ -120,10 +120,13 @@ describeDb('ADR-0035 staff accounts: master admin, passwords, account emails', (
       ids['master'],
       ids['admin'],
     ]);
-    await q(
-      "INSERT INTO operator_staff(user_id,operator_id,staff_role,site_id) VALUES($1,$2,'manager',$3)",
-      [ids['staff'], op, ids['site1']],
-    );
+    await q('INSERT INTO operator_staff(user_id,operator_id,site_id) VALUES($1,$2,$3)', [
+      ids['staff'],
+      op,
+      ids['site1'],
+    ]);
+    // T270: quyền theo trạm đọc từ sites.operator_user_id.
+    await q('UPDATE sites SET operator_user_id=$1 WHERE id=$2', [ids['staff'], ids['site1']]);
     await q("INSERT INTO drivers(user_id,consent_version,consent_given_at) VALUES($1,'v1',now())", [
       ids['driver'],
     ]);
