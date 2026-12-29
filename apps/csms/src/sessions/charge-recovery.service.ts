@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 import { ChargeSettlementService } from './charge-settlement.service.js';
 import { DriverChargingService } from './driver-charging.service.js';
+import { IdleFeeService } from './idle-fee.service.js';
 import { SessionTimersService } from './session-timers.service.js';
 
 @Injectable()
@@ -13,6 +14,7 @@ export class ChargeRecoveryService implements OnApplicationBootstrap, OnApplicat
     private readonly settlement: ChargeSettlementService,
     private readonly driverCharging: DriverChargingService,
     private readonly timers: SessionTimersService,
+    private readonly idleFees: IdleFeeService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -48,6 +50,12 @@ export class ChargeRecoveryService implements OnApplicationBootstrap, OnApplicat
       await this.settlement.retryPending();
     } catch {
       this.logger.error('WP3/T72 settlement recovery unavailable; retained jobs will retry');
+    }
+    try {
+      // T253 phần C: chốt phí chiếm chỗ của phiên đã quyết toán (sau quyết toán cùng vòng).
+      await this.idleFees.sweep();
+    } catch {
+      this.logger.error('T253 idle-fee sweep unavailable; pending snapshots will be retried');
     }
     try {
       // BE-17: RemoteStop timeout → gửi lại có giới hạn; trạng thái nằm trong DB nên restart không mất.

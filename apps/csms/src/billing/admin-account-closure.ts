@@ -40,13 +40,15 @@ import { blockActiveCards, blockerJson, computeBlockers } from './account-closur
 /** Lý do chặn khi Admin đóng (tập con của T162). */
 const ADMIN_BLOCKERS: ReadonlySet<string> = new Set([
   'session_unsettled',
+  'connector_not_released',
   'top_up_pending',
   'rfid_hold',
   'reservation_active',
 ]);
 
 const DETAIL =
-  'Chưa đóng được tài khoản: còn top-up đang mở, phiên sạc chưa tất toán, thẻ RFID đang giữ tiền hoặc ' +
+  'Chưa đóng được tài khoản: còn top-up đang mở, phiên sạc chưa tất toán, súng sạc chưa rút khỏi xe, ' +
+  'thẻ RFID đang giữ tiền hoặc ' +
   'đặt chỗ đang giữ tiền. Admin không huỷ được đặt chỗ: chờ đặt chỗ hết hạn (tối đa 15 phút; phí không ' +
   'đến vẫn ghi vào tài khoản đang khoá), hoặc nhờ nhân viên vận hành trạm huỷ (không phí), rồi đóng lại';
 

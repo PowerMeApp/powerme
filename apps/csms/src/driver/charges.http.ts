@@ -220,6 +220,13 @@ function statementJson(row: Record<string, any>) {
     adjustments: row['adjustments'] ?? [],
     pricing_note: row['pricing_note'] ?? null,
     meter_values: row['meter_values'] ?? [],
+    // T253 phần C: `amount_vnd` vẫn là tiền điện; phí chiếm chỗ tách riêng, `total_vnd` = cộng hai
+    // (phí 0 khi còn `pending`). `idle_fee` null = phiên không có snapshot giá (không thu).
+    idle_fee: row['idle_fee'] ?? null,
+    total_vnd:
+      row['amount_vnd'] === null || row['amount_vnd'] === undefined
+        ? null
+        : Number(row['amount_vnd']) + (row['idle_fee']?.amount_vnd ?? 0),
   };
 }
 
