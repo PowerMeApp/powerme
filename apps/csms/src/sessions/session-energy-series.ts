@@ -58,7 +58,7 @@ export async function sessionEnergySeries(db: Db, id: string, scope: Scope) {
   const params: unknown[] = [id];
   let owner = 'TRUE';
   if ('principal' in scope) {
-    // T245: chưa được gán khu vực → 403 `no_region_assigned` (BR-P63), không phải 404.
+    // T270: chưa được gán trạm → 403 `site_not_assigned` (BR-P63), không phải 404.
     params.push(scope.principal.operatorId, requireSite(scope.principal));
     owner = 'st.operator_id=$2 AND st.id=$3';
   }

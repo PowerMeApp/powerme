@@ -304,17 +304,37 @@ describeDb('FE-04a operator fault API (D37–D42, BR-P16)', () => {
     // T209 (BR-P58): one account per site, so the technician can act on site A only while it is
     // the account of site A (an Admin would move the site; done here in SQL, then moved back).
     const swap = async (from: string, to: string) => {
-      await q('UPDATE operator_staff SET site_id=NULL WHERE user_id=$1', [ids[from]]);
-      await q('UPDATE operator_staff SET site_id=$2 WHERE user_id=$1', [ids[to], ids['siteA']]);
+      await q(
+        `WITH staff AS (UPDATE operator_staff SET site_id=NULL WHERE user_id=$1 RETURNING user_id,site_id)
+       UPDATE sites SET operator_user_id=CASE WHEN sites.id=staff.site_id THEN staff.user_id ELSE NULL END,
+         updated_at=now() FROM staff WHERE sites.id=staff.site_id OR sites.operator_user_id=staff.user_id`,
+        [ids[from]],
+      );
+      await q(
+        `WITH staff AS (UPDATE operator_staff SET site_id=$2 WHERE user_id=$1 RETURNING user_id,site_id)
+       UPDATE sites SET operator_user_id=CASE WHEN sites.id=staff.site_id THEN staff.user_id ELSE NULL END,
+         updated_at=now() FROM staff WHERE sites.id=staff.site_id OR sites.operator_user_id=staff.user_id`,
+        [ids[to], ids['siteA']],
+      );
     };
     const own = (await q('SELECT site_id FROM operator_staff WHERE user_id=$1', [ids['techA']]))[0]
       .site_id;
-    await q('UPDATE operator_staff SET site_id=NULL WHERE user_id=$1', [ids['techA']]);
+    await q(
+      `WITH staff AS (UPDATE operator_staff SET site_id=NULL WHERE user_id=$1 RETURNING user_id,site_id)
+       UPDATE sites SET operator_user_id=CASE WHEN sites.id=staff.site_id THEN staff.user_id ELSE NULL END,
+         updated_at=now() FROM staff WHERE sites.id=staff.site_id OR sites.operator_user_id=staff.user_id`,
+      [ids['techA']],
+    );
     await swap('staffA', 'techA');
     const [fa] = await list('techA');
     const r = await call('POST', `/faults/${fa.id}/acknowledge`, tokens['techA']);
     await swap('techA', 'staffA');
-    await q('UPDATE operator_staff SET site_id=$2 WHERE user_id=$1', [ids['techA'], own]);
+    await q(
+      `WITH staff AS (UPDATE operator_staff SET site_id=$2 WHERE user_id=$1 RETURNING user_id,site_id)
+       UPDATE sites SET operator_user_id=CASE WHEN sites.id=staff.site_id THEN staff.user_id ELSE NULL END,
+         updated_at=now() FROM staff WHERE sites.id=staff.site_id OR sites.operator_user_id=staff.user_id`,
+      [ids['techA'], own],
+    );
     expect(r).toEqual({ status: 200, body: { id: fa.id, status: 'acknowledged' } });
     const [row] = await db
       .select()

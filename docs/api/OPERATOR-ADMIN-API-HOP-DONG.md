@@ -5,7 +5,7 @@
 CSV — T108) · **sửa 20/11/2026** (T108a: 4 route doanh thu đã chạy, `unsettled`, K2 / K3 / K6, §4)
 **Task:** T98 — hợp đồng API Operator/Admin, cần có trước T97 (Nghĩa nối dashboard) và T108 (màn hình doanh thu)
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2) — hợp đồng; route theo cột "Người làm" ở §3
-**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.44.0 — 28/12/2026)
+**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.47.0 — 28/12/2026)
 **Mẫu theo:** [`DRIVER-API-HOP-DONG.md`](DRIVER-API-HOP-DONG.md) và [`driver-api.openapi.yaml`](driver-api.openapi.yaml)
 — cùng quy ước JSON, lỗi, id chuỗi, phân trang.
 **Trạng thái trên `main` 9c90f34:** đăng nhập và RolesGuard **đã chạy** (FE-01a #118,
@@ -181,8 +181,8 @@ Thứ tự:
    - Admin thiếu dòng `admins` → 403 `forbidden`;
    - nhân viên không còn dòng `operator_staff`, hoặc `operator_id` trong DB khác claim (bị chuyển
      Operator) → **401** (đăng nhập lại); Operator ≠ `active` → **403 `operator_inactive`**;
-   - T245 (BR-P61–64): quyền của nhân viên lấy từ khu vực đang hoạt động được gán và trạm thuộc đơn vị.
-     Chưa được gán khu vực trả **403 `no_region_assigned`** trên các route nghiệp vụ. `/me` vẫn trả hồ sơ.
+   - T270: quyền của nhân viên lấy từ các trạm được gán trực tiếp cho tài khoản trong cùng đơn vị.
+     Chưa được gán trạm trả **403 `site_not_assigned`** trên route nghiệp vụ. `/me` vẫn trả hồ sơ.
 
 Trên route theo trạm, `X-Site-Id` chọn một trạm trong phạm vi mà CSMS đã kiểm tra từ DB. Nếu không có
 header, dùng trạm ưu tiên còn được phép hoặc trạm hợp lệ đầu tiên. Các route `/sites/{id}/…` kiểm trạm
@@ -429,8 +429,8 @@ Công suất, loại súng và số súng **khoá theo model**, không có trư�
 | `POST /operator/v1/faults/{id}/close` | operator_staff | STM-6 t7, BR-P42 | **console** · Nghĩa | |
 | `GET /operator/v1/faults/stats` | operator_staff | UC-OPS-02, UC-OPS-03 | **đã chạy** (thống kê trang tổng quan, màn 17) | `from`, `to` (ngày, tối đa 366 ngày, như `revenue`); sự cố **phát sinh** trong kỳ của trụ thuộc Operator người gọi: theo ngày (UTC+7) × mức độ, theo nguồn (`faulted` / `offline` / `driver_report`), số đã `resolved`, thời gian xử lý trung bình (giây), 5 trụ nhiều sự cố nhất. Mức độ tính từ `error_code` như danh sách. `operator_id` → 400 |
 | `GET /admin/v1/faults/stats` | admin | UC-ADM-07 | **đã chạy** (thống kê trang tổng quan, màn 27) | như route operator, toàn nền tảng (bỏ trạm lab như `/admin/v1/summary`), lọc `operator_id` |
-| `GET /operator/v1/home-summary` | operator_staff | UC-OPS-09, BR-P63 | **đã chạy** 0.44.0 · Nghĩa · `home-summary.ts` | thẻ doanh thu trang tổng quan (màn 17) của trạm đang chọn: hôm nay, 7 ngày, tháng này, tháng trước, kèm % so với kỳ trước, và 30 ngày theo ngày; không nhận tham số; chưa được gán trạm → 403 `no_region_assigned` |
-| `GET /admin/v1/home-summary` | admin | UC-ADM-10 | **đã chạy** 0.44.0 · Nghĩa | như route operator, toàn nền tảng (màn 27) |
+| `GET /operator/v1/home-summary` | operator_staff | UC-OPS-09, BR-P63 | **đã chạy** 0.47.0 · Nghĩa · `home-summary.ts` | thẻ doanh thu trang tổng quan (màn 17) của trạm đang chọn: hôm nay, 7 ngày, tháng này, tháng trước, kèm % so với kỳ trước, và 30 ngày theo ngày; không nhận tham số; chưa được gán trạm → 403 `no_region_assigned` |
+| `GET /admin/v1/home-summary` | admin | UC-ADM-10 | **đã chạy** 0.47.0 · Nghĩa | như route operator, toàn nền tảng (màn 27) |
 | `GET /admin/v1/faults` | admin | UC-OPS-03, STM-6 | **đã chạy** (T226, tab Sự cố trang trụ Admin) · Nghĩa · `operator-faults.ts` | như `GET /operator/v1/faults` (cùng tham số, cùng kết quả) nhưng mọi Operator; chỉ xem: `POST /admin/v1/faults/{id}/…` → 404 |
 | `GET /admin/v1/faults/{id}` | admin | UC-OPS-03 | **đã chạy** (trang chi tiết sự cố của Admin) · Nghĩa · `operator-fault-detail.ts` | như route operator nhưng mọi Operator; `allowed_actions` rỗng, `reports[].driver_id` có giá trị (link trang khách hàng) |
 
@@ -515,7 +515,7 @@ thuộc Platform Administration; Operator xem doanh thu trạm mình qua `/opera
 | `GET /admin/v1/users/{id}/loyalty` | admin | UC-ADM-01, UC-PAY-04 | **implemented** T228 · Khang · `admin-customers.ts` | tóm tắt điểm + lịch sử; §3.8f |
 | `GET /admin/v1/users/{id}/rfid-cards` | admin | UC-ADM-01, UC-ADM-04 | **implemented** T228 · Khang · `admin-customers.ts` | §3.8f |
 | `GET /admin/v1/users/{id}/vehicles` | admin | UC-ADM-01 | **implemented** T228 · Khang · `admin-customers.ts` | gồm xe đã gỡ; §3.8f |
-| `GET /admin/v1/operators` | admin | UC-ADM-02, BR-P11 | **implemented** FE-18 · Nghĩa · `admin-operators.ts` | để gán nhân viên và lọc báo cáo (màn 31, 28); `status`, `q` (tên hoặc mã số thuế, 0.44.0), `page`/`page_size` (1–100, mặc định 50), sắp theo tên; không có operator lab (LOADTEST01) |
+| `GET /admin/v1/operators` | admin | UC-ADM-02, BR-P11 | **implemented** FE-18 · Nghĩa · `admin-operators.ts` | để gán nhân viên và lọc báo cáo (màn 31, 28); `status`, `q` (tên hoặc mã số thuế, 0.47.0), `page`/`page_size` (1–100, mặc định 50), sắp theo tên; không có operator lab (LOADTEST01) |
 | `GET /admin/v1/rfid-cards` | admin | UC-ADM-04, FR-15, BR-P15 | **implemented local (chưa merge/deploy)** WP3/T146 · `admin-rfid-cards.ts` | |
 | `POST /admin/v1/rfid-cards` | admin | UC-ADM-04, BR-P15, BR-P23 | **implemented local (chưa merge/deploy)** WP3/T146 · `admin-rfid-cards.ts` | `card_kind` ∈ `online`, `free_vend` |
 | `PATCH /admin/v1/rfid-cards/{id}` | admin | UC-ADM-04, BR-P15 | **implemented local (chưa merge/deploy)** WP3/T146 · `admin-rfid-cards.ts` | gắn/bỏ tài xế, khoá/mở; không đổi loại |
@@ -1606,8 +1606,8 @@ sửa test.
 | 102–104 | cùng 3 route dưới `/api/admin/v1/sessions/{id}/…` | 401 | 403 | 403 | ✓ | implemented (T252, 0.38.0) |
 | 105 | `POST /api/admin/v1/pricing-lab/simulations` | 401 | 403 | 403 | ✓ | implemented (T257, 0.42.0) |
 | 106 | `GET /api/admin/v1/competitor-prices` | 401 | 403 | 403 | ✓ | implemented (T257, 0.42.0) |
-| 107 | `GET /api/operator/v1/home-summary` | 401 | 403 | ✓ | 403 | implemented (0.44.0) |
-| 108 | `GET /api/admin/v1/home-summary` | 401 | 403 | 403 | ✓ | implemented (0.44.0) |
+| 107 | `GET /api/operator/v1/home-summary` | 401 | 403 | ✓ | 403 | implemented (0.47.0) |
+| 108 | `GET /api/admin/v1/home-summary` | 401 | 403 | 403 | ✓ | implemented (0.47.0) |
 
 T209 (BR-P58): ✓ ở cột `operator_staff` nghĩa là tài khoản **đã được giao trạm**; tài khoản chưa giao
 trạm nhận 403 `site_not_assigned` ở mọi dòng `operator_staff` trừ `/me`. Test NFR-05 vì vậy giao cho
@@ -2004,20 +2004,21 @@ mọi Operator, chỉ xem (`allowed_actions: []`), thấy `driver_id` của báo
 sách: `source`, `site_id`, `connector_id`, `session`, `acknowledged_by`, `status_event`, `reports`,
 `resets`, `timeline` (lược đồ `FaultDetail`). Không đổi route cũ, không có migration.
 
-## T245 — Khu vực và phạm vi Operator
+## T270 — Phạm vi Operator theo trạm
 
-- Admin lấy danh sách và tạo khu vực qua `GET|POST /api/admin/v1/regions`. `PATCH /regions/{id}` đổi tên. `DELETE /regions/{id}` lưu trữ và trả `409 region_has_sites` khi khu vực còn trạm. Mã bắt đầu bằng `SITE-` dành cho trạm được tạo theo luồng hiện hữu.
-- Admin chuyển trạm bằng `PUT /api/admin/v1/sites/{id}/region` với `{region_id}`. Admin gán hoặc bỏ gán bằng `POST /api/admin/v1/regions/{id}/operators` với `{operator_user_id, action: 'assign' | 'unassign'}`. Một thay đổi thật ghi một sự kiện có người thực hiện. Gửi lại yêu cầu trả `changed: false`.
-- `GET /api/operator/v1/sites` liệt kê trạm cùng đơn vị thuộc các khu vực được giao, kèm `region_id`. Các API nghiệp vụ nhận `X-Site-Id` để chọn trạm đang thao tác. CSMS kiểm lại quyền từ DB mỗi request. Khi không chọn, API dùng trạm ưu tiên còn hợp lệ hoặc trạm có ID nhỏ nhất. API có đường dẫn `/sites/{id}/…` lấy trạm theo đường dẫn khi không có header.
-- Chọn trạm ngoài phạm vi trả `404 not_found`. Tài khoản chưa có khu vực đang hoạt động nhận `403 no_region_assigned` trên các route nghiệp vụ. `/me` vẫn cho tải hồ sơ và trả `region_ids`.
+- `GET /api/operator/v1/sites` trả các trạm được giao trực tiếp. `X-Site-Id` chọn trạm cho request,
+  mặc định là trạm ưu tiên còn hợp lệ hoặc trạm có ID nhỏ nhất. `/me` trả `site_id` đang chọn.
+- Chọn trạm ngoài phạm vi trả 404. Tài khoản chưa được gán trạm trả 403 `site_not_assigned`.
+  Thu hồi quyền có hiệu lực ngay với token đang dùng, từ request kế tiếp.
+- Các API khu vực của T245 đã được gỡ. Admin dùng các API gán trạm trực tiếp của T270.
 
 ## Dữ liệu bị cắt trên dashboard — `energy-series`, `settled` (API 0.34.0)
 
 - `GET /{operator|admin}/v1/sessions/{id}/energy-series`: điện năng (kWh) và công suất (kW) của **trọn
   phiên** cho biểu đồ, tối đa 500 điểm cách đều mỗi đường, kèm tổng số mẫu thật. Trước đây biểu đồ dùng
   `meter_values` trong chi tiết phiên (100 mẫu mới nhất, chung mọi measurand) nên phiên dài mất phần đầu.
-  Operator chỉ đọc phiên của trạm đang chọn (`X-Site-Id`, T245); ngoài phạm vi → 404, chưa được gán khu vực →
-  403 `no_region_assigned` (BR-P63). `meter_values` trong chi tiết giữ nguyên.
+  Operator chỉ đọc phiên của trạm đang chọn (`X-Site-Id`, T270); ngoài phạm vi → 404, chưa được gán trạm →
+  403 `site_not_assigned`. `meter_values` trong chi tiết giữ nguyên.
 - `GET /admin/v1/sessions?settled=true`: chỉ phiên đã trừ tiền, lọc trước khi phân trang (màn Giả lập giá).
 
 Không đổi route cũ, không có migration.
@@ -2041,6 +2042,17 @@ Operator (trạm đang chọn, `X-Site-Id`) và Admin (mọi phiên). Mẫu mớ
   epoch, chiều ngược lại). `idTag`, `parentIdTag` được che như T236 ở mọi độ sâu.
 
 `energy-series` giữ nguyên cho client cũ. Không có migration (dùng `meter_values.message_log_id` của 0054).
+
+## T270 · Gán trạm trực tiếp (API 0.45.0)
+
+- `GET /admin/v1/site-assignments` trả `{operators, unassigned_sites}`. Mỗi Operator có
+  `operator_user_id`, `operator_id`, `full_name`, `account_status`, `operator_status` và `sites`.
+  Mỗi trạm có `site_id`, `site_code`, `site_name`, `operator_id`.
+- `PUT /admin/v1/sites/{siteId}/operator` nhận duy nhất `operator_user_id` dạng chuỗi ID hoặc
+  `null` để bỏ gán. Kết quả gồm `site_id` và `operator_user_id`. Trạm đã thuộc Operator khác
+  trả `409 site_has_operator`; yêu cầu lặp lại không ghi thêm lịch sử.
+- `GET /admin/v1/sites/{siteId}/assignment-events` trả `items` gồm `id`, `site_id`,
+  `operator_user_id`, `actor_id`, `action` và `created_at`, mới nhất trước.
 
 ## T253 — bảng giá có phiên bản, khung giờ theo thứ (API 0.39.0)
 
@@ -2105,7 +2117,7 @@ giá vốn điện, lãi gộp, lãi gộp / kWh, giá bình quân / kWh), `diff
 - `skipped.by_reason` (`missing_timeline`, `segments_inconsistent`, `not_priceable`): phiên không dựng
   lại được, **không** nằm trong các khối trên. `notes` là các giả định, hiển thị nguyên văn.
 
-## Sắp xếp, phân trang, bộ lọc và trang chi tiết (API 0.43.0)
+## Sắp xếp, phân trang, bộ lọc và trang chi tiết (API 0.46.0)
 
 **Sắp xếp.** `?sort=<cột>&order=asc|desc` (thiếu `order` = `asc`). Mỗi route có danh sách cột riêng trong
 OpenAPI. Cột lạ, `order` không kèm `sort`, tham số lặp → 400 `invalid_input`. Ô trống luôn ở cuối; khi bằng
@@ -2139,7 +2151,7 @@ nhân sự (`role` là tài khoản nhân sự) sắp được theo `full_name`,
 
 Không có migration.
 
-## Tính ở server thay cho trình duyệt — `home-summary`, tìm đơn vị vận hành (API 0.44.0)
+## Tính ở server thay cho trình duyệt — `home-summary`, tìm đơn vị vận hành (API 0.47.0)
 
 - **`GET /{operator|admin}/v1/home-summary`** (mới): bốn thẻ doanh thu của trang tổng quan (hôm nay, 7 ngày,
   tháng này, tháng trước) với phần trăm so với kỳ trước, và 30 ngày theo ngày cho hai biểu đồ. Trước đây

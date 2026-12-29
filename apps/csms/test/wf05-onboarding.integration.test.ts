@@ -137,6 +137,10 @@ describeDb('WF-05 — onboard a charge point and bring it into service (SD-5a, S
     await db
       .insert(operatorStaff)
       .values({ userId: staffAId, operatorId: opA!.id, staffRole: 'manager' });
+    await db.$client.query('UPDATE sites SET operator_user_id=$1,updated_at=now() WHERE id=$2', [
+      staffAId,
+      siteAId,
+    ]);
 
     onboarding = new ChargePointOnboardingService(db, CONFIG);
     const sessions = new SessionsService(

@@ -127,9 +127,9 @@ export class UnattributedSessionService {
   ) {}
 
   /** T236: tìm theo `driverMatchSql` (email / SĐT / biển số / UID chính xác, họ tên chứa); route che. */
-  async assignmentOptions(sessionId: number, staffId: number, query: string) {
+  async assignmentOptions(sessionId: number, staffId: number, query: string, siteId?: string) {
     return chargeTransaction(this.db, async (c) => {
-      const lock = await lockOperatorSession(c, sessionId, staffId);
+      const lock = await lockOperatorSession(c, sessionId, staffId, siteId);
       if (!lock.ok) throw new UnattributedSessionError(lock.code);
       if (await this.priorDecision(c, sessionId))
         throw new UnattributedSessionError('already_resolved');
@@ -156,6 +156,7 @@ export class UnattributedSessionService {
     driverId: number,
     note: string,
     expectedAmount?: number,
+    siteId?: string,
   ): Promise<AssignResult> {
     if (
       ![sessionId, operatorUserId, driverId].every((n) => Number.isSafeInteger(n) && n > 0) ||
@@ -165,7 +166,7 @@ export class UnattributedSessionService {
     const text = note.trim();
 
     const outcome = await chargeTransaction(this.db, async (c) => {
-      const lock = await lockOperatorSession(c, sessionId, operatorUserId);
+      const lock = await lockOperatorSession(c, sessionId, operatorUserId, siteId);
       if (!lock.ok) throw new UnattributedSessionError(lock.code);
       const { session } = lock;
       const prior = await this.priorDecision(c, sessionId);
@@ -252,6 +253,7 @@ export class UnattributedSessionService {
     operatorUserId: number,
     reason: string,
     note: string,
+    siteId?: string,
   ): Promise<CloseResult> {
     if (
       ![sessionId, operatorUserId].every((n) => Number.isSafeInteger(n) && n > 0) ||
@@ -263,7 +265,7 @@ export class UnattributedSessionService {
     const text = note.trim();
 
     const outcome = await chargeTransaction(this.db, async (c) => {
-      const lock = await lockOperatorSession(c, sessionId, operatorUserId);
+      const lock = await lockOperatorSession(c, sessionId, operatorUserId, siteId);
       if (!lock.ok) throw new UnattributedSessionError(lock.code);
       const { session } = lock;
       const prior = await this.priorDecision(c, sessionId);
