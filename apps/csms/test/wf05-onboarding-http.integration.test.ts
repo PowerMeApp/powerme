@@ -668,10 +668,12 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
 
       // Cùng đơn vị nhưng khác trạm.
       expect((await get('staff')).status).toBe(404);
-      await db.$client.query('UPDATE operator_staff SET site_id=$1 WHERE user_id=$2', [
-        site.id,
-        staffId,
-      ]);
+      await db.$client.query(
+        `WITH staff AS (UPDATE operator_staff SET site_id=$1 WHERE user_id=$2 RETURNING user_id)
+         UPDATE sites SET operator_user_id=staff.user_id,updated_at=now()
+         FROM staff WHERE sites.id=$1`,
+        [site.id, staffId],
+      );
       try {
         const own = await get('staff');
         expect(own.status).toBe(200);
@@ -683,7 +685,7 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
           ...(action === 'status-history' ? { unexpected_total: 0 } : {}),
         });
 
-        // Trạm vẫn khớp với tài khoản sau khi chuyển sang đơn vị khác.
+        // Giữ trạm gốc để xác nhận trạm khác đơn vị trả 404 dù còn gán tài khoản.
         await db.$client.query(
           'UPDATE sites SET operator_id=(SELECT operator_id FROM sites WHERE id=$2),updated_at=now() WHERE id=$1',
           [site.id, siteBId],
@@ -691,10 +693,12 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
         expect((await get('staff')).status).toBe(404);
         expect((await get('admin')).status).toBe(200);
       } finally {
-        await db.$client.query('UPDATE operator_staff SET site_id=$1 WHERE user_id=$2', [
-          siteAId,
-          staffId,
-        ]);
+        await db.$client.query(
+          `WITH staff AS (UPDATE operator_staff SET site_id=$1 WHERE user_id=$2 RETURNING user_id,site_id)
+       UPDATE sites SET operator_user_id=CASE WHEN sites.id=staff.site_id THEN staff.user_id ELSE NULL END,
+         updated_at=now() FROM staff WHERE sites.id=staff.site_id OR sites.operator_user_id=staff.user_id`,
+          [siteAId, staffId],
+        );
       }
     },
   );

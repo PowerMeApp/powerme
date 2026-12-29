@@ -147,6 +147,7 @@ describeDb('BE-18 operator resolves a review session (STM-1 #17)', () => {
       )[0]!.id,
     );
     opStaff = await staffOf(op, 'a@b18.test');
+    await q('UPDATE sites SET operator_user_id=$1,updated_at=now() WHERE id=$2', [opStaff, site]);
     otherOpStaff = await staffOf(other, 'b@b18.test');
     driverUser = await user('driver@b18.test', 'driver');
     adminUser = await user('admin@b18.test', 'admin');

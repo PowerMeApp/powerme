@@ -3,11 +3,11 @@
  * expired token → 401; valid token of another role (a driver token too) → 403; then the DB is read
  * on every request, so locking a user or Operator, or moving staff, stops a live token at once.
  * The Operator a request is scoped to comes from the DB, never from the request.
- * T245: region assignments are read from the DB on each operator request.
+ * T270: direct site assignments are read from the DB on each operator request.
  * ADR-0035: the token's `ver` must equal `users.token_version` (a password change or reset bumps it),
  * and the Admin's master flag is read here too, so a demotion applies on the next request.
  */
-import { operatorRegionScope } from './region-scope.js';
+import { operatorSiteScope } from './site-scope.js';
 import type { IncomingMessage } from 'node:http';
 import { jwtVerify, type JWTPayload } from 'jose';
 import type { Db } from '../db/db.module.js';
@@ -24,19 +24,18 @@ export interface Principal {
   userId: string;
   role: DashboardRole;
   operatorId?: string;
-  /** Site selected within the authorized regions, or null. */
+  /** Site selected within the authorized sites, or null. */
   siteId?: string | null;
-  regionIds?: string[];
   siteIds?: string[];
   /** ADR-0035: Admin chính (đọc từ DB mỗi request); chỉ có với Admin. */
   isMaster?: boolean;
 }
 
-/** Requires an accessible site; a requested site must first pass the DB region scope. */
+/** Requires an accessible site; a requested site must first pass the DB site scope. */
 export function requireSite(p: Principal): string {
-  if (p.regionIds?.length === 0) throw new AuthError(403, 'no_region_assigned');
+  if (p.siteIds?.length === 0) throw new AuthError(403, 'site_not_assigned');
   if (!p.siteId)
-    throw p.regionIds ? new AuthError(404, 'not_found') : new AuthError(403, 'site_not_assigned');
+    throw p.siteIds ? new AuthError(404, 'not_found') : new AuthError(403, 'site_not_assigned');
   return p.siteId;
 }
 
@@ -131,7 +130,7 @@ export async function rolesGuard(
   const pathSite = /^\/api\/operator\/v1\/sites\/([1-9][0-9]{0,17})(?:\/|$)/.exec(
     url.pathname,
   )?.[1];
-  const scope = await operatorRegionScope(
+  const scope = await operatorSiteScope(
     db,
     claims.sub,
     row.operator_id,

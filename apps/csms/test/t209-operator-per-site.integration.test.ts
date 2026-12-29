@@ -67,14 +67,18 @@ describeDb('T209 one Operator account per site (BR-P58)', () => {
     db = createDb(DATABASE_URL!);
     await resetAndMigrate(db.$client);
     ids = (await buildRevenueFixture(db, await hashChargePointPassword(PASSWORD))).ids;
-    await q('UPDATE operator_staff SET site_id=$2 WHERE user_id=$1', [
-      ids['staffA'],
-      ids['siteA1'],
-    ]);
-    await q('UPDATE operator_staff SET site_id=$2 WHERE user_id=$1', [
-      ids['staffB'],
-      ids['siteB1'],
-    ]);
+    await q(
+      `WITH staff AS (UPDATE operator_staff SET site_id=$2 WHERE user_id=$1 RETURNING user_id,site_id)
+       UPDATE sites SET operator_user_id=CASE WHEN sites.id=staff.site_id THEN staff.user_id ELSE NULL END,
+         updated_at=now() FROM staff WHERE sites.id=staff.site_id OR sites.operator_user_id=staff.user_id`,
+      [ids['staffA'], ids['siteA1']],
+    );
+    await q(
+      `WITH staff AS (UPDATE operator_staff SET site_id=$2 WHERE user_id=$1 RETURNING user_id,site_id)
+       UPDATE sites SET operator_user_id=CASE WHEN sites.id=staff.site_id THEN staff.user_id ELSE NULL END,
+         updated_at=now() FROM staff WHERE sites.id=staff.site_id OR sites.operator_user_id=staff.user_id`,
+      [ids['staffB'], ids['siteB1']],
+    );
     // A session in review and an open fault at site A2 (charge point A3), one fault at site A1.
     ids['A2.review'] = String(
       (
@@ -294,7 +298,7 @@ describeDb('T209 one Operator account per site (BR-P58)', () => {
     expect(staffA).toMatchObject({ site_id: ids['siteA1'], site_code: 'FE16-siteA1' });
   });
 
-  it('TC-BRP58-05 staff without a site gets 403 no_region_assigned (except /me)', async () => {
+  it('TC-BRP58-05 staff without a site gets 403 site_not_assigned (except /me)', async () => {
     for (const path of [
       '/api/operator/v1/sites',
       '/api/operator/v1/charge-points',
@@ -305,7 +309,7 @@ describeDb('T209 one Operator account per site (BR-P58)', () => {
       '/api/operator/v1/tariffs',
     ]) {
       const r = await call('GET', path, tokens['staffA2']);
-      expect([path, r.status, r.body.error]).toEqual([path, 403, 'no_region_assigned']);
+      expect([path, r.status, r.body.error]).toEqual([path, 403, 'site_not_assigned']);
     }
     const me = await call('GET', '/api/operator/v1/me', tokens['staffA2']);
     expect(me.status).toBe(200);

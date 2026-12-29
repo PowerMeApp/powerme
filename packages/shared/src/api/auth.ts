@@ -19,7 +19,6 @@ export interface DashboardUser {
   operator_id?: string;
   operator_name?: string;
   /** Region membership is returned by GET /me for Operator accounts. */
-  region_ids?: string[];
   /** Selected or default authorized site. */
   site_id?: string | null;
   site_code?: string | null;

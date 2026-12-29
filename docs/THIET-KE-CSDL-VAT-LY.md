@@ -657,9 +657,16 @@ không giả định thì bắt buộc `source_url` (https, ≤ 500). `source_no
 mẫu (`specs_updated_by IS NULL`), vì trigger lịch sử ghi actor là `specs_updated_by`. Mẫu không có trong
 JSON không có đường cong.
 
-### T245 · Phạm vi khu vực (0055)
+### T245 · Phạm vi khu vực lịch sử (0055, đã gỡ ở 0058)
 
 `sites.region_id` bắt buộc và lập chỉ mục. `regions` giữ mã duy nhất, tên và thời điểm lưu trữ. `operator_region_assignments` dùng khóa ghép `(operator_user_id, region_id)` và lưu người gán. `region_assignment_events` chỉ ghi thêm, lưu hành động gán/bỏ gán, người thực hiện và thời điểm. Cột `operator_staff.site_id` dùng làm trạm ưu tiên để tương thích dashboard hiện tại.
+
+### T270 · Gán trạm trực tiếp (0057)
+
+`sites.operator_user_id` là FK nullable có chỉ mục đến `operator_staff.user_id`. Lịch sử
+`site_assignment_events` ghi trạm, Operator, Admin thực hiện, hành động và thời điểm. Lịch sử chỉ
+cho phép ghi thêm. Migration 0057 chuyển các quyền T245 có thể xác định người phụ trách duy nhất.
+Admin xử lý các trạm còn lại qua API gán trạm trực tiếp. Migration 0058 gỡ schema khu vực sau khi 0057 lưu quyền gán trạm.
 
 ### T271 · Thiết bị nhận push và hàng đợi thông báo (0059)
 
