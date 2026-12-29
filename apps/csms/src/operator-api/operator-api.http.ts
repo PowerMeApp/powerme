@@ -79,7 +79,7 @@ import type { Db } from '../db/db.module.js';
 import { driverClientIp, type DriverApiConfig } from '../driver/driver-auth.js';
 import { FaultActionError, type FaultActions } from '../console/fault-actions.js';
 import { AuthError, StaffAccounts, type DashboardAuthConfig } from '../users/auth.js';
-import { matchRegionRoute, runRegionRoute } from './admin-regions.js';
+import { matchSiteAssignmentRoute, runSiteAssignmentRoute } from './admin-site-assignments.js';
 import { requireSite, rolesGuard, type Principal } from '../users/roles-guard.js';
 import type { ConnectionRegistry } from '../ocpp-gateway/connection-registry.js';
 import { matchAdminRoute, runAdminSummary } from './admin-platform.js';
@@ -514,28 +514,15 @@ export function createOperatorApiListener(
     if (url.search && !QUERY_PATHS.test(url.pathname) && !sessionCollectionPath && !isSiteQueryPath)
       throw new AuthError(400, 'invalid_input');
     if (surface === 'admin') {
-      const regionRoute = matchRegionRoute(rest ?? '');
-      if (regionRoute) {
-        const methods =
-          regionRoute.kind === 'list'
-            ? ['GET', 'POST']
-            : regionRoute.kind === 'region'
-              ? ['PATCH', 'DELETE']
-              : regionRoute.kind === 'site'
-                ? ['PUT']
-                : ['POST'];
-        if (!methods.includes(req.method ?? '')) {
-          res.setHeader('Allow', [...methods, 'OPTIONS'].join(', '));
-          throw new AuthError(405, 'method_not_allowed');
-        }
-        const body =
-          req.method === 'GET' || req.method === 'DELETE' ? {} : await readJsonObject(req, res);
-        const result = await runRegionRoute(db, principal.userId, regionRoute, req.method!, body);
-        return send(res, result.status, result.body);
+      const assignment = matchSiteAssignmentRoute(rest ?? '');
+      if (assignment) {
+        allow(req, res, assignment.method);
+        const body = assignment.method === 'PUT' ? await readJsonObject(req, res) : {};
+        return send(res, 200, await runSiteAssignmentRoute(db, principal.userId, assignment, body));
       }
     }
-    if (surface === 'operator' && rest === '/sites' && principal.regionIds?.length === 0)
-      throw new AuthError(403, 'no_region_assigned');
+    if (surface === 'operator' && rest === '/sites' && principal.siteIds?.length === 0)
+      throw new AuthError(403, 'site_not_assigned');
     if (surface === 'operator' && rest !== '/me' && rest !== '/sites') requireSite(principal);
     const stationAction =
       surface === 'operator' &&
@@ -1102,8 +1089,7 @@ export function createOperatorApiListener(
             operator_id: p.operatorId,
             operator_name: row.operator_name,
             staff_role: p.staffRole,
-            region_ids: p.regionIds,
-            // T209: the one site of this account (null = not assigned, every other route is 403).
+            // Station selected for this request (null when the account has no assignments).
             site_id: p.siteId ?? null,
             site_code: row.site_code,
             site_name: row.site_name,

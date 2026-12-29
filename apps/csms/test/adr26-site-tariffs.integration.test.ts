@@ -104,7 +104,9 @@ describeDb('ADR-0026 site price schedule overrides the Operator default', () => 
         [`${key}@adr26.test`, key, hash],
       );
       await q(
-        "INSERT INTO operator_staff(user_id,operator_id,staff_role,site_id) VALUES($1,$2,'manager',$3)",
+        `WITH staff AS (INSERT INTO operator_staff(user_id,operator_id,staff_role,site_id)
+         VALUES($1,$2,'manager',$3) RETURNING user_id,site_id)
+       UPDATE sites SET operator_user_id=staff.user_id,updated_at=now() FROM staff WHERE sites.id=staff.site_id`,
         [ids[key], ids['op'], ids[site]],
       );
     }

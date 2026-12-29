@@ -283,6 +283,7 @@ describeDb('BE-24 — phiên unattributed (F-12) và route review', () => {
       [op, PRICE],
     );
     opStaff = await staffOf(op, 'a@b24.test');
+    await q('UPDATE sites SET operator_user_id=$1,updated_at=now() WHERE id=$2', [opStaff, site]);
     otherOpStaff = await staffOf(other, 'b@b24.test');
     adminUser = await user('admin@b24.test', 'admin');
     driver = await driverWith('driver@b24.test');

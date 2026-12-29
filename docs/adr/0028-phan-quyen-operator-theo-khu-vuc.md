@@ -1,6 +1,6 @@
 # ADR-0028 · Phân quyền Operator theo khu vực
 
-**Trạng thái: Chấp nhận cho triển khai T245.**
+**Trạng thái: Đã được thay thế bởi [ADR-0034](0034-gan-tram-truc-tiep-cho-operator.md).**
 
 Một trạm thuộc một khu vực. Admin gán nhiều tài khoản Operator cho một khu vực và một tài khoản có thể được gán nhiều khu vực. Quyền nghiệp vụ lấy từ giao các khu vực được gán và các trạm của đơn vị trong hồ sơ Operator. Thao tác tài khoản, khu vực và lịch sử phân quyền thuộc Admin.
 

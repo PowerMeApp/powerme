@@ -199,27 +199,44 @@ export async function seedSiteStaff(client, log = () => {}, passwordHash = null)
       SELECT s.id AS site_id, s.operator_id, s.site_name,
              CASE s.site_code
                WHEN 'HCM-DEMO-01' THEN $2::text
+               WHEN 'HCM-APP-TD-03' THEN $2::text
                WHEN 'HCM-ONB-FPT-01' THEN $3::text
                ELSE 'staff.' || lower(s.site_code) || '@powerme.test'
              END AS email
       FROM sites s JOIN operators o ON o.id = s.operator_id
-      WHERE o.tax_code = '0312345678'
+      WHERE o.status='active' AND o.tax_code = '0312345678'
         AND s.site_code ~ '^(HCM-DEMO-01|HCM-APP-[A-Z0-9]+-[0-9]+|(HCM|DN|CT)-ONB-FPT-01)$'
-        AND NOT EXISTS (SELECT 1 FROM operator_staff os WHERE os.site_id = s.id)
+        AND s.operator_user_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM site_assignment_events e WHERE e.site_id=s.id)
     ), created AS (
       INSERT INTO users (email, full_name, role, account_status, password_hash)
-      SELECT email, left('Quản lý ' || site_name, 100), 'operator_staff', 'active', $1
-      FROM candidates
+      SELECT email, left('Quản lý ' || min(site_name), 100), 'operator_staff', 'active', $1
+      FROM candidates GROUP BY email
       ON CONFLICT (email) DO NOTHING
       RETURNING id, email
+    ), staff AS (
+      INSERT INTO operator_staff (user_id, operator_id, staff_role)
+      SELECT DISTINCT u.id, s.operator_id, 'manager'::staff_role
+      FROM created u JOIN candidates s USING (email)
+      RETURNING user_id
+    ), eligible AS (
+      SELECT u.id AS user_id, c.site_id FROM staff os
+      JOIN created u ON u.id=os.user_id JOIN candidates c USING (email)
+      UNION ALL
+      SELECT u.id, c.site_id FROM candidates c JOIN users u USING (email)
+      JOIN operator_staff os ON os.user_id=u.id AND os.operator_id=c.operator_id
+      WHERE u.role='operator_staff' AND u.account_status='active'
+    ), assigned AS (
+      UPDATE sites s SET operator_user_id=e.user_id,updated_at=now()
+      FROM eligible e WHERE s.id=e.site_id AND s.operator_user_id IS NULL
+      RETURNING s.id,s.operator_user_id
     )
-    INSERT INTO operator_staff (user_id, operator_id, staff_role, site_id)
-    SELECT u.id, s.operator_id, 'manager', s.site_id
-    FROM created u JOIN candidates s USING (email)
+    INSERT INTO site_assignment_events(site_id,operator_user_id,action)
+    SELECT id,operator_user_id,'assign' FROM assigned
   `,
     [passwordHash, STAFF_DEMO_EMAIL, STAFF_ONBOARD_DEMO_EMAIL],
   );
-  log(`đã tạo ${rowCount} tài khoản Operator theo trạm mẫu`);
+  log(`đã gán ${rowCount} trạm mẫu cho tài khoản Operator`);
   return rowCount;
 }
 
@@ -248,7 +265,8 @@ export async function seedStaff(client, staffPassword, log = () => {}, hash = un
              AND EXISTS (SELECT 1 FROM admins a WHERE a.user_id = u.id))
          OR (u.role = 'operator_staff' AND EXISTS (
                SELECT 1 FROM operator_staff os
-               LEFT JOIN sites s ON s.id = os.site_id
+               LEFT JOIN sites s ON s.operator_id=os.operator_id
+                 AND u.email='staff.' || lower(s.site_code) || '@powerme.test'
                JOIN operators o ON o.id = os.operator_id
                WHERE os.user_id = u.id AND (
                  u.email IN ($3, $4)
