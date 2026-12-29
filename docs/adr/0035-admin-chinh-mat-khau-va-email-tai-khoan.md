@@ -29,7 +29,7 @@ mật khẩu (ADR-0011), không có bảng refresh token (T125).
    viên Operator, không thấy Admin khác (danh sách lọc ở CSMS, xem theo id → 404). Cờ đọc từ DB mỗi request
    (RolesGuard); dashboard chỉ ẩn nút. Admin chính không bị khoá hay hạ quyền vì chỉ họ tác động được lên
    Admin và không ai tự khoá / tự đổi vai trò. Migration đặt Admin đang hoạt động có id nhỏ nhất; DB demo
-   mới (chưa có Admin lúc migrate) do `demo/seed.sql` đặt `admin.demo`. 
+   mới (chưa có Admin lúc migrate) do `demo/seed.sql` đặt `admin.demo`.
    **Bỏ chức vụ** (`staff_role` manager / technician, quyết định 28/12/2026): một vai trò Operator duy
    nhất. Chỉ QA-23 (sửa thông số trụ) từng phân quyền theo chức vụ; nay mọi nhân viên của đơn vị sửa được.
    API, token, dashboard không còn `staff_role`. Cột DB giữ (DEFAULT `manager`, migration 0060 đặt mọi dòng

@@ -139,6 +139,7 @@ import {
   matchPricingSimulatorRoute,
   runPricingSimulation,
 } from './admin-pricing-simulator.js';
+import { matchTariffVersionRoute, runTariffVersionRoute } from './admin-tariff-versions.js';
 import { listCompetitorPrices, matchPricingLabRoute, runPricingLab } from './admin-pricing-lab.js';
 import type { ChargeSettlementService } from '../sessions/charge-settlement.service.js';
 import { matchUsersRoute, searchUsers } from './admin-users.js';
@@ -226,7 +227,7 @@ export const OPERATOR_API_PATH = /^\/api\/(auth|operator|admin)\/v1(?:\/|\?|$)/;
 
 /** Paths that take a query string (contract §2.2a: RolesGuard runs first, then the parameters). */
 const QUERY_PATHS =
-  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|tariff-plans(?:\/current)?|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:competitor-prices|(?:revenue|transactions)(?:\.csv)?|faults(?:\/stats)?|users|audit-events|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events|pii-access-log)|operators|network\/charge-points|places\/(?:autocomplete|resolve|reverse)|billing\/(?:exceptions|refunds(?:\/all)?|top-ups|ledger)|credit-adjustments|sites|sessions|charge-point-models(?:\/import)?|vehicle-models(?:\/[1-9][0-9]{0,18}(?:\/(?:connector-types|compatible-sites|vehicles|stats|spec-events))?|\/import)?|operators\/[1-9][0-9]{0,18}\/(?:tariffs|tariff-plans(?:\/current)?|promotions)))$/;
+  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|tariff-plans(?:\/current)?|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:tariff-versions|competitor-prices|(?:revenue|transactions)(?:\.csv)?|faults(?:\/stats)?|users|audit-events|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events|pii-access-log)|operators|network\/charge-points|places\/(?:autocomplete|resolve|reverse)|billing\/(?:exceptions|refunds(?:\/all)?|top-ups|ledger)|credit-adjustments|sites|sessions|charge-point-models(?:\/import)?|vehicle-models(?:\/[1-9][0-9]{0,18}(?:\/(?:connector-types|compatible-sites|vehicles|stats|spec-events))?|\/import)?|operators\/[1-9][0-9]{0,18}\/(?:tariffs|tariff-plans(?:\/current)?|promotions)))$/;
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const BODY_LIMIT = 16 * 1024;
 /** T173: catalog imports carry up to 100 rows. */
@@ -924,6 +925,29 @@ export function createOperatorApiListener(
         body,
       );
       return send(res, result.status, result.body);
+    }
+    // T257: giá nháp của Admin, công bố thành phiên bản (admin-tariff-versions.ts).
+    const tariffVersions = surface === 'admin' ? matchTariffVersionRoute(rest ?? '') : null;
+    if (tariffVersions) {
+      if (!tariffVersions.methods.includes(req.method ?? '')) {
+        res.setHeader('Allow', `${tariffVersions.methods.join(', ')}, OPTIONS`);
+        throw new AuthError(405, 'method_not_allowed');
+      }
+      const body =
+        req.method === 'POST' || req.method === 'PUT' ? await readJsonObject(req, res) : undefined;
+      const reply = await runTariffVersionRoute(
+        db,
+        principal.userId,
+        tariffVersions,
+        req.method!,
+        url.searchParams,
+        body,
+      );
+      if (reply.status === 204) {
+        res.writeHead(204, { 'Cache-Control': 'no-store' });
+        return void res.end();
+      }
+      return send(res, reply.status, reply.body);
     }
     // T234: Price Simulator — danh mục bảng giá mẫu, giả lập giá (admin-pricing-simulator.ts).
     const simulatorPricing = surface === 'admin' ? matchPricingSimulatorRoute(rest ?? '') : null;

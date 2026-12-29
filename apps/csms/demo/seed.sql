@@ -247,7 +247,7 @@ BEGIN
                                  created_at, updated_at)
     SELECT g.operator_id, g.site_id, g.periods, g.effective_from,
       coalesce((SELECT max(v.version_no) FROM tariff_versions v WHERE v.operator_id = g.operator_id
-        AND v.site_id IS NOT DISTINCT FROM g.site_id), 0)
+        AND v.site_id IS NOT DISTINCT FROM g.site_id AND v.version_no > 0), 0)
         + row_number() OVER (PARTITION BY g.operator_id, g.site_id ORDER BY g.effective_from),
       g.created_at, g.created_at
     FROM g
