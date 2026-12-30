@@ -117,3 +117,53 @@ export function pricingError(err: unknown): string {
   }
   return errorMessage(err);
 }
+
+// ---- T257: weekdays of a band (TariffPeriod.days, ISO 1 = Monday … 7 = Sunday) -----------------
+
+export const ALL_DAYS = [1, 2, 3, 4, 5, 6, 7] as const;
+/** Short names in tables: T2 … T7, CN. */
+export const DAY_SHORT = ['', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] as const;
+/** Full names in messages. */
+export const DAY_LONG = [
+  '',
+  'Thứ Hai',
+  'Thứ Ba',
+  'Thứ Tư',
+  'Thứ Năm',
+  'Thứ Sáu',
+  'Thứ Bảy',
+  'Chủ nhật',
+] as const;
+
+/** Left out, or all seven days: the band applies every day. */
+export const everyDay = (days: readonly number[] | undefined) =>
+  !days || ALL_DAYS.every((d) => days.includes(d));
+
+/** "Cả tuần", "T2–T7", "CN", "T2, T4", "T7, CN": runs of three days or more are written a–b. */
+export function daysLabel(days: readonly number[] | undefined) {
+  if (everyDay(days)) return 'Cả tuần';
+  const sorted = [...new Set(days)].sort((a, b) => a - b);
+  const parts: string[] = [];
+  for (let i = 0; i < sorted.length;) {
+    let j = i;
+    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j]! + 1) j += 1;
+    if (j - i >= 2) parts.push(`${DAY_SHORT[sorted[i]!]}–${DAY_SHORT[sorted[j]!]}`);
+    else for (let k = i; k <= j; k += 1) parts.push(DAY_SHORT[sorted[k]!]!);
+    i = j + 1;
+  }
+  return parts.join(', ');
+}
+
+/**
+ * ISO weekday and minutes since midnight in Vietnam (UTC+7, no daylight saving) at `at`, whatever
+ * time zone the viewing machine is set to.
+ */
+export function vnClock(at: Date) {
+  const d = new Date(at.getTime() + 7 * 3_600_000);
+  return { weekday: d.getUTCDay() || 7, minutes: d.getUTCHours() * 60 + d.getUTCMinutes() };
+}
+
+/** YYYY-MM-DD in Vietnam, `offsetDays` from today (not the browser's calendar). */
+export function vnDate(offsetDays = 0, now = Date.now()) {
+  return new Date(now + 7 * 3_600_000 + offsetDays * 86_400_000).toISOString().slice(0, 10);
+}

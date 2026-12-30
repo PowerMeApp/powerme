@@ -12,7 +12,9 @@ import type { PrintJob } from '../../ui/print';
 import {
   BAND,
   dayLabel,
+  daysLabel,
   effectiveText,
+  everyDay,
   personName,
   PLAN_STATE,
   planCode,
@@ -28,6 +30,8 @@ export interface PrintItem {
 }
 
 const hasBands = (p: TariffPlan | TariffPlanDetail): p is TariffPlanDetail => 'periods' in p;
+/** T257: a "Thứ" column only when some band does not apply every day (API order kept). */
+const weekly = (p: TariffPlanDetail) => p.periods.some((x) => !everyDay(x.days));
 
 export function TariffPrintSheet({
   job,
@@ -78,16 +82,20 @@ export function TariffPrintSheet({
               <thead>
                 <tr>
                   <th scope="col">Khung giờ</th>
+                  {weekly(plan) && <th scope="col">Thứ</th>}
                   <th scope="col">Loại</th>
                   <th scope="col">Giá (₫/kWh)</th>
                 </tr>
               </thead>
               <tbody>
                 {plan.periods.map((p) => (
-                  <tr key={p.time_start}>
+                  <tr
+                    key={everyDay(p.days) ? p.time_start : `${p.time_start} ${daysLabel(p.days)}`}
+                  >
                     <td>
                       {p.time_start} – {p.time_end}
                     </td>
+                    {weekly(plan) && <td>{daysLabel(p.days)}</td>}
                     <td>{BAND[p.band][0]}</td>
                     <td>{vnd(p.price_per_kwh_vnd)}</td>
                   </tr>
