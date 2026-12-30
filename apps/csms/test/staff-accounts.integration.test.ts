@@ -8,6 +8,7 @@
 import { randomBytes } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { AccountEmailService } from '../src/accounts/account-email.service.js';
+import { issueToken } from '../src/accounts/account-tokens.js';
 import { MailUnavailableError, type MailMessage } from '../src/common/mailer.js';
 import { loadConfig, type CsmsConfig } from '../src/config.js';
 import { ConsoleCommands } from '../src/console/console.commands.js';
@@ -496,6 +497,40 @@ describeDb('ADR-0035 staff accounts: master admin, passwords, account emails', (
       refresh_token: ok.body.refresh_token,
     });
     expect(refreshed.status).toBe(200);
+  });
+
+  it('T272: đổi và đặt lại mật khẩu đồng thời chỉ ghi nhận một lần', async () => {
+    const email = `staff.race${D}`;
+    const hash = await hashChargePointPassword(PASSWORD);
+    const [{ id }] = await q(
+      `INSERT INTO users(email,full_name,role,password_hash)
+       VALUES($1,'Tài khoản kiểm thử','operator_staff',$2) RETURNING id::text AS id`,
+      [email, hash],
+    );
+    await q("INSERT INTO operator_staff(user_id,operator_id,staff_role) VALUES($1,$2,'manager')", [
+      id,
+      ids['operator'],
+    ]);
+    const accessToken = await token(email);
+    const reset = await chargeTransaction(db, (client) => issueToken(client, id, 'password_reset'));
+    const [changed, resetResult] = await Promise.all([
+      call('PUT', '/auth/v1/me/password', accessToken, {
+        current_password: PASSWORD,
+        new_password: BINH_NEXT,
+      }),
+      call('POST', '/auth/v1/password/reset', undefined, {
+        token: reset.token,
+        new_password: OWN_PW,
+      }),
+    ]);
+    if (changed.status === 200) {
+      expect([resetResult.status, resetResult.body.error]).toEqual([400, 'invalid_token']);
+    } else {
+      expect([401, 403]).toContain(changed.status);
+      expect(resetResult.status).toBe(200);
+    }
+    expect((await q('SELECT token_version FROM users WHERE id=$1', [id]))[0].token_version).toBe(1);
+    expect((await login(email, changed.status === 200 ? BINH_NEXT : OWN_PW)).status).toBe(200);
   });
 
   it('GET/PATCH /auth/v1/me: own profile, stations of an Operator, master flag of an Admin', async () => {

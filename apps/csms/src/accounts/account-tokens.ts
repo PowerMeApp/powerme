@@ -5,7 +5,7 @@
  *   Mã có 256 bit ngẫu nhiên nên băm nhanh là đủ (không như mật khẩu); tra theo hash là so khớp
  *   hằng thời gian ở mức ứng dụng vì không có chuỗi bí mật nào được so từng ký tự.
  * - Cấp mã mới thì mọi mã chưa dùng của người đó bị huỷ: chỉ link mới nhất dùng được.
- * - Dùng mã: khoá hàng trong transaction của bên gọi, kiểm chưa dùng, chưa huỷ, chưa hết hạn, rồi
+ * - Cấp và dùng mã đều khóa hàng người dùng trước hàng mã. Khi dùng, kiểm chưa dùng, chưa huỷ, chưa hết hạn rồi
  *   đánh dấu đã dùng. Đổi mật khẩu bằng bất kỳ cách nào cũng huỷ mọi mã còn lại (`voidTokens`).
  */
 import { createHash, randomBytes } from 'node:crypto';
@@ -26,6 +26,14 @@ export function hashToken(token: string): Buffer {
 
 type Client = Pick<PoolClient, 'query'>;
 
+// Cùng thứ tự khóa với UPDATE users khi đổi mật khẩu.
+async function lockTokenOwner(client: Client, userId: string | number): Promise<boolean> {
+  const result = await client.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [
+    userId,
+  ]);
+  return Boolean(result.rowCount);
+}
+
 /** Huỷ mọi mã chưa dùng của người dùng. */
 export async function voidTokens(client: Client, userId: string | number): Promise<void> {
   await client.query(
@@ -41,6 +49,7 @@ export async function issueToken(
   userId: string | number,
   purpose: TokenPurpose,
 ): Promise<{ token: string; expiresAt: Date }> {
+  if (!(await lockTokenOwner(client, userId))) throw new Error('Account token owner missing');
   await voidTokens(client, userId);
   const token = randomBytes(32).toString('base64url');
   const expiresAt = new Date(Date.now() + TOKEN_TTL_MS[purpose]);
@@ -60,15 +69,21 @@ export async function consumeToken(
   token: string,
 ): Promise<{ userId: string; purpose: TokenPurpose } | null> {
   if (!TOKEN_SHAPE.test(token)) return null;
-  const row = (
-    await client.query<{ id: string; user_id: string; purpose: TokenPurpose; usable: boolean }>(
-      `SELECT id::text AS id, user_id::text AS user_id, purpose,
-         (used_at IS NULL AND voided_at IS NULL AND expires_at > now()) AS usable
-       FROM account_tokens WHERE token_hash = $1 FOR UPDATE`,
-      [hashToken(token)],
+  const hash = hashToken(token);
+  const owner = (
+    await client.query<{ user_id: string }>(
+      'SELECT user_id::text AS user_id FROM account_tokens WHERE token_hash = $1',
+      [hash],
     )
   ).rows[0];
-  if (!row?.usable) return null;
-  await client.query('UPDATE account_tokens SET used_at = now() WHERE id = $1', [row.id]);
-  return { userId: row.user_id, purpose: row.purpose };
+  if (!owner || !(await lockTokenOwner(client, owner.user_id))) return null;
+  const result = await client.query<{ user_id: string; purpose: TokenPurpose }>(
+    `UPDATE account_tokens SET used_at = clock_timestamp()
+     WHERE token_hash = $1 AND user_id = $2 AND used_at IS NULL AND voided_at IS NULL
+       AND expires_at > clock_timestamp()
+     RETURNING user_id::text AS user_id, purpose`,
+    [hash, owner.user_id],
+  );
+  const used = result.rows[0];
+  return used ? { userId: used.user_id, purpose: used.purpose } : null;
 }
