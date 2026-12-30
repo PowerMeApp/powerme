@@ -120,7 +120,8 @@ const ADMIN_CUSTOMERS = /^\/admin\/(customers|rfid-cards|vehicle-models)(\/|$)/;
 const ADMIN_FINANCE = /^\/admin\/(revenue|payments|billing)(\/|$)/;
 const OPERATOR_STATIONS = /^\/operator\/(stations|charge-points|faults)(\/|$)/;
 /** T210c "Bảng giá & khuyến mãi": Biểu giá (and a plan's page), Khuyến mãi, Admin's Giả lập giá. */
-const PRICING = /^\/(admin|operator)\/(tariffs|promotions|price-simulator)(\/|$)/;
+const PRICING =
+  /^\/(admin|operator)\/(tariffs|promotions|price-simulator|pricing-lab|competitor-prices)(\/|$)/;
 
 function PricingGroup({
   base,
@@ -140,6 +141,14 @@ function PricingGroup({
           to={`${base}/price-simulator`}
           icon="revenue"
           label="Giả lập giá"
+          onNavigate={onNavigate}
+        />
+      )}
+      {simulator && (
+        <Item
+          to={`${base}/pricing-lab`}
+          icon="revenue"
+          label="Pricing Lab"
           onNavigate={onNavigate}
         />
       )}
