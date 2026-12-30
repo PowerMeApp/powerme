@@ -201,11 +201,18 @@ chỉ thêm hai truy vấn. Vòng quét vẫn chỉ xét phiên đã quyết to�
 không FCM), nên không có ai nhận sự kiện lúc nó xảy ra. Mốc tính lại từ dữ liệu OCPP đã lưu thì luôn
 khớp với số tiền (cùng `idleCountStart` / `resolveIdleWindow`), tự biến mất khi xe sạc lại, không cần
 migration, không cần job sinh sự kiện, và không có trạng thái thứ hai phải đồng bộ. App chống báo trùng
-theo `key`. Khi có push, bảng sự kiện (hoặc outbox) có thể được sinh từ chính các mốc này.
+theo `key`. **Cập nhật 28/12/2026 (T271-B, [ADR-0033](0033-thong-bao-push-fcm-va-email.md) phần B):** push
+và email đã có. Hàng đợi `session_notifications` được sinh từ chính các mốc này bằng một vòng quét
+(`notifications/session-notice-scan.service.ts`), không có bảng sự kiện chiếm chỗ: mốc vẫn tính lại từ dữ
+liệu OCPP, mỗi mốc thêm `episode_at` (lần `Charging` cuối trước lúc ngừng; `target_soc_reached` = lúc bắt
+đầu phiên) làm khoá chống trùng. Phần này thêm hai hàm dùng chung: `connectorReleased` (súng có
+`Available` / `Reserved` sau lần `Charging` cuối, hoặc đã có phiên kế tiếp) và `idleFeeStartRate`. Quy
+tắc 30 phút đã chốt.
 
 **Giới hạn đã biết (phần D):**
 
-- **App đang tắt hoặc chạy nền thì không nhận được mốc mới**, vì chưa có push. Phí vẫn tính theo quy
+- ~~App đang tắt hoặc chạy nền thì không nhận được mốc mới, vì chưa có push.~~ Từ T271-B máy chủ gửi
+  push / email cho bốn mốc (trừ `vehicle_paused`). Thông báo vẫn có thể không tới; phí vẫn tính theo quy
   tắc. Ân chốt 26/12/2026: phí vẫn thu dù tài xế không nhận được thông báo, không có nhánh miễn phí
   khi gửi thông báo lỗi. Quy tắc nằm gọn trong `idleCountStart`.
 - Xe tạm ngừng vì pin nóng (hoặc lý do khác) quá 30 phút rồi rút súng thì vẫn bị tính: `SuspendedEV`

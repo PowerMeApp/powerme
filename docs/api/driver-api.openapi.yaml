@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Driver API
-  version: 0.40.0
+  version: 0.41.0
   summary: Hợp đồng REST cho app tài xế (T77, phiếu v1.3 §3.2g)
   description: |
     Hợp đồng giữa CSMS (WP2) và app tài xế Flutter (WP3) cho trạng thái súng sạc, thời gian còn lại,
@@ -3997,7 +3997,8 @@ components:
         notices:
           description: >-
             T253 phần D (0.40.0, T254, BR-P68) — mốc thông báo đã tới, theo thời gian; luôn có (có thể rỗng,
-            kể cả khi idle null). App chống báo trùng theo key.
+            kể cả khi idle null). 0.41.0 (T271-B): mỗi phần tử có episode_at. App chống báo trùng bốn loại
+            máy chủ cũng gửi push theo (session_id, kind, episode_at); vehicle_paused theo key.
           type: array
           items: { $ref: '#/components/schemas/IdleNotice' }
         charge_point:
@@ -4041,14 +4042,21 @@ components:
       type: object
       description: >-
         T253 phần D (0.40.0). key = kind + '@' + at (ISO), cùng khoá khi gọi lại. Chỉ mốc có at ≤ server_time
-        và không muộn hơn lúc dừng đếm.
-      required: [key, kind, at]
+        và không muộn hơn lúc dừng đếm. 0.41.0: episode_at = lần ngừng sạc mà mốc thuộc về, trùng
+        data.episode_at của push (ADR-0033 phần B).
+      required: [key, kind, at, episode_at]
       properties:
         key: { type: string, example: 'charging_ended@2026-12-10T02:30:00.000Z' }
         kind:
           type: string
           enum: [target_soc_reached, vehicle_paused, charging_ended, idle_grace_ending, idle_fee_started]
         at: { $ref: '#/components/schemas/Timestamp' }
+        episode_at:
+          description: >-
+            T271-B (0.41.0). target_soc_reached = lúc bắt đầu phiên; loại khác = lần Charging cuối trước lúc
+            ngừng. Giữ nguyên khi at dời (đầy pin, 30 phút SuspendedEV, dừng phiên); đổi khi xe sạc lại.
+            vehicle_paused có thể lặp trong cùng episode_at nên chống trùng theo key.
+          allOf: [{ $ref: '#/components/schemas/Timestamp' }]
         rate_vnd_per_minute: { type: integer, minimum: 0, description: Chỉ idle_fee_started }
         idle_fee_applies:
           type: boolean

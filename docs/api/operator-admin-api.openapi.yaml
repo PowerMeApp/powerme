@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.50.0
+  version: 0.52.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -8670,6 +8670,40 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /admin/v1/sessions/{sessionId}/notifications:
+    get:
+      tags: [sessions]
+      operationId: adminSessionNotifications
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-session-notifications.ts'
+      x-owner: Khang
+      x-refs: [BR-P68, ADR-0033]
+      summary: T271-B — thông báo theo phiên đã gửi / đang chờ / đã huỷ (0.52.0)
+      description: |
+        Mọi dòng `session_notifications` của phiên (một dòng cho mỗi kênh × thiết bị), cũ trước theo
+        `created_at, id`. Không phân trang: mỗi phiên tối đa vài chục dòng (4 loại × số lần ngừng sạc ×
+        số thiết bị + email). Không trả email, mã đăng ký Firebase hay `provider_message_id`; `platform`
+        lấy từ thiết bị (null với email). Không nhận query (400). Mọi phiên; không có → 404. Chỉ Admin,
+        không có route Operator.
+      parameters:
+        - $ref: '#/components/parameters/sessionId'
+      responses:
+        '200':
+          description: Thông báo của phiên
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/SessionNotificationItem' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+
   /admin/v1/sessions/{sessionId}/status-history:
     get:
       tags: [sessions]
@@ -13974,6 +14008,27 @@ components:
     PowerLimitReason:
       type: [string, 'null']
       enum: [battery_nearly_full, station_limiting_power, station_sharing_power, null]
+    SessionNotificationItem:
+      type: object
+      description: 'T271-B (0.52.0): một dòng hàng đợi `session_notifications` (ADR-0033). `title` / `body` là nội dung đã gửi, hoặc sẽ gửi (soạn lại ngay trước mỗi lần gửi).'
+      required: [id, kind, channel, title, body, notice_at, episode_at, status, status_reason, attempt_count, sent_at, created_at, device_id, platform]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        kind: { type: string, enum: [target_soc_reached, charging_ended, idle_grace_ending, idle_fee_started] }
+        channel: { type: string, enum: [push, email] }
+        title: { type: string, maxLength: 120 }
+        body: { type: string, maxLength: 500 }
+        notice_at: { $ref: '#/components/schemas/Timestamp' }
+        episode_at: { description: 'Lần ngừng sạc mà thông báo thuộc về (target_soc_reached: lúc bắt đầu phiên). Cùng (kind, episode_at) = cùng một thông báo.', allOf: [{ $ref: '#/components/schemas/Timestamp' }] }
+        status: { type: string, enum: [pending, sent, failed, cancelled, expired, skipped] }
+        status_reason:
+          type: [string, 'null']
+          description: 'Mã ngắn `^[a-z0-9_]{1,40}$`, vd. `connector_released`, `charging_resumed`, `idle_window_closed`, `session_stopped`, `offline_stop`, `notice_deferred`, `fcm_rate_limited`, `mail_unavailable`, `device_revoked`, `email_disabled`, `lease_exhausted`. Danh sách mở.'
+        attempt_count: { type: integer, minimum: 0 }
+        sent_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        device_id: { type: [string, 'null'], description: 'Thiết bị push (null với email)' }
+        platform: { type: [string, 'null'], enum: [android, null] }
     SessionOcppFrame:
       type: object
       required: [id, direction, message_type, unique_id, action, cp_timestamp, received_at, replayed, validation_error]

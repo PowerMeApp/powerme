@@ -47,6 +47,9 @@ trong sổ ví, phải cài bản mới trước khi deploy.**
 **T253 phần D (26/12/2026, OpenAPI 0.40.0, WP5 — Khang):** `GET /sessions/{id}/progress` thêm `idle`
 (trạng thái chiếm chỗ, đếm ngược) và `notices` (mốc thông báo); xe ngừng nhận điện liên tục 30 phút thì
 coi như sạc xong — xem §12c. Trường cũ giữ nguyên, app bản cũ bỏ qua hai trường mới.
+**T271-B (28/12/2026, OpenAPI 0.41.0, WP5 — Khang):** máy chủ tự gửi push / email cho bốn mốc của
+`progress`; mỗi phần tử `notices` và push `data` thêm `episode_at` — xem §12c và mục T271 cuối file.
+App bản cũ bỏ qua trường mới.
 
 **T148 sync main (25/11/2026, chuẩn bị PR; chưa staging):** quyết toán RFID online có chủ và
 `csms_billed` dùng chung ledger/loyalty sau đối soát; không cần intent/xe mặc định.
@@ -537,15 +540,17 @@ Phí được chốt bằng vòng quét nền (khoảng 10 giây) sau khi quyế
 kê có thể còn `pending` vài giây sau lúc rút súng. App hiển thị dòng `idle_fee` là "Phí chiếm chỗ"; loại
 dòng chưa biết về sau hiển thị "Giao dịch khác" thay vì báo lỗi.
 
-### 12c. T253 phần D — chiếm chỗ và mốc thông báo trong `progress` (OpenAPI 0.40.0)
+### 12c. T253 phần D — chiếm chỗ và mốc thông báo trong `progress` (OpenAPI 0.40.0, `episode_at` 0.41.0)
 
 Phần C đếm phí chiếm chỗ từ lúc dừng sạc (hoặc từ lúc xe báo đầy pin ≥ 99 %). Phần D thêm quy tắc: xe
 báo `SuspendedEV` (tự ngừng nhận điện, ví dụ đã tới giới hạn 80 % đặt trên xe) **liên tục 30 phút** thì
 coi như sạc xong; mốc bắt đầu đếm (D) = lúc ngừng + 30 phút, rồi mới tới phút miễn phí của biểu phí
 (ADR-0029 phần D). Xe sạc lại trong 30 phút thì không có gì xảy ra.
 
-`progress` thêm hai trường, **chỉ đọc**, tính lại mỗi lần gọi từ dữ liệu OCPP đã lưu (không có push,
-SSE hay FCM trong bản này; app hỏi `progress` 5 giây một lần như hiện nay).
+`progress` thêm hai trường, **chỉ đọc**, tính lại mỗi lần gọi từ dữ liệu OCPP đã lưu; app hỏi
+`progress` 5 giây một lần như hiện nay. Từ T271-B máy chủ cũng tự gửi push / email cho bốn mốc
+`target_soc_reached`, `charging_ended`, `idle_grace_ending`, `idle_fee_started` (cùng hàm tính, xem mục
+T271 cuối file); `vehicle_paused` chỉ có ở `progress`.
 
 **`idle`** — `null` khi phiên không có phiên bản giá (không thu). Còn lại:
 
@@ -564,7 +569,10 @@ SSE hay FCM trong bản này; app hỏi `progress` 5 giây một lần như hi�
 | `ended_at`, `end_reason` | có giá trị ở `closed` / `final`; lý do như `idle_fee.end_reason` của bảng kê |
 
 **`notices`** — luôn có (có thể rỗng, kể cả khi `idle` null), xếp theo thời gian. Mỗi phần tử
-`{key, kind, at}`:
+`{key, kind, at, episode_at}`. `episode_at` (0.41.0) là lần ngừng sạc mà mốc thuộc về:
+`target_soc_reached` = lúc bắt đầu phiên; loại khác = lần `Charging` cuối trước lúc ngừng. `at` có thể dời
+(xe báo đầy pin, đủ 30 phút `SuspendedEV`, phiên dừng) nhưng `episode_at` giữ nguyên; xe sạc lại thì có
+`episode_at` mới.
 
 | `kind` | `at` | Thêm | Câu gợi ý |
 |---|---|---|---|
@@ -588,13 +596,16 @@ hai mốc phí). Xe sạc lại thì các mốc của lần ngừng cũ biến m
 },
 "notices": [
   { "key": "vehicle_paused@2026-12-10T02:00:00.000Z", "kind": "vehicle_paused",
-    "at": "2026-12-10T02:00:00.000Z", "idle_fee_applies": true },
+    "at": "2026-12-10T02:00:00.000Z", "episode_at": "2026-12-10T01:10:00.000Z",
+    "idle_fee_applies": true },
   { "key": "charging_ended@2026-12-10T02:30:00.000Z", "kind": "charging_ended",
-    "at": "2026-12-10T02:30:00.000Z", "idle_fee_applies": true },
+    "at": "2026-12-10T02:30:00.000Z", "episode_at": "2026-12-10T01:10:00.000Z",
+    "idle_fee_applies": true },
   { "key": "idle_grace_ending@2026-12-10T02:38:00.000Z", "kind": "idle_grace_ending",
-    "at": "2026-12-10T02:38:00.000Z" },
+    "at": "2026-12-10T02:38:00.000Z", "episode_at": "2026-12-10T01:10:00.000Z" },
   { "key": "idle_fee_started@2026-12-10T02:40:00.000Z", "kind": "idle_fee_started",
-    "at": "2026-12-10T02:40:00.000Z", "rate_vnd_per_minute": 1000 }
+    "at": "2026-12-10T02:40:00.000Z", "episode_at": "2026-12-10T01:10:00.000Z",
+    "rate_vnd_per_minute": 1000 }
 ]
 ```
 
@@ -603,7 +614,9 @@ hai mốc phí). Xe sạc lại thì các mốc của lần ngừng cũ biến m
 - Đếm ngược: thời gian còn lại = `fee_starts_at − server_time` (hoặc `counts_from − server_time` ở
   `waiting`), trừ đi thời gian đã trôi trên máy kể từ lúc nhận phản hồi. Không dùng đồng hồ máy làm mốc. `{n}` của MSG45 =
   `fee_starts_at − counts_from` (phút).
-- Chống báo trùng theo `key` (lưu các khoá đã báo theo phiên). Gọi lại nhiều lần ra cùng khoá.
+- Chống báo trùng (0.41.0): bốn loại máy chủ cũng gửi push theo `(session_id, kind, episode_at)`, chung
+  cho push, `notices` và thông báo cục bộ; `vehicle_paused` (có thể lặp trong cùng `episode_at`) theo
+  `key`. Phản hồi cũ không có `episode_at` thì dùng `key`. Gọi lại nhiều lần ra cùng khoá.
 - App mở muộn có thể nhận nhiều mốc cũ cùng lúc. Chỉ báo mốc mới nhất chưa báo; các mốc cũ hơn đánh
   dấu đã xử lý theo `key`, không hiện. Không hiện `idle_grace_ending` khi `server_time` đã qua
   `fee_starts_at`.
@@ -615,7 +628,8 @@ hai mốc phí). Xe sạc lại thì các mốc của lần ngừng cũ biến m
 - Được đặt trước thông báo trên máy theo `fee_starts_at` (và `fee_starts_at − 2 phút`), nhưng phải huỷ
   khi `state` về `none`, `closed` hoặc `final`.
 - Người dùng tắt thông báo hệ thống thì vẫn hiện banner trong app.
-- **App tắt hoặc chạy nền thì không nhận được mốc mới** (chưa có push); phí vẫn tính theo quy tắc.
+- App tắt hoặc chạy nền vẫn nhận bốn mốc qua push (T271-B), nếu máy đã đăng ký `/me/push-device`;
+  `vehicle_paused` thì không. Phí vẫn tính theo quy tắc dù thông báo không tới.
 - Heartbeat mặc định của trụ là 300 giây. Trụ không gửi MeterValues lúc xe tạm ngừng thì `waiting` có
   thể chuyển sang `grace` muộn tới khoảng 5 phút sau mốc 30 phút; `counts_from` vẫn là giờ đúng.
 - `GET /sessions/{id}/statement` không đổi; số cuối cùng vẫn đọc ở `idle_fee` của bảng kê.
@@ -1430,12 +1444,12 @@ không gọi Vietmap; sort=smart không SoC vẫn theo đường bộ Vietmap hi
 
 Trên form đăng ký, gửi hoặc gửi lại mã qua `POST /auth/registration-otp` với `email`. CSMS trả `expires_in: 300`, `resend_after: 60` (giây). Gọi `POST /auth/register` với trường `otp` gồm sáu chữ số cùng email. Mã dùng một lần, hết hạn hoặc sai trả `400 otp_invalid_or_expired`. Giới hạn 5 lần nhập, 5 lượt gửi/email/giờ và 30 lượt/IP/giờ. Quá giới hạn gửi trả 429. Gửi mail lỗi trả 503. CSMS một instance giữ thử thách trong RAM; sau khi CSMS khởi động lại, người dùng cần xin mã mới. Với Gmail, đặt `REGISTRATION_EMAIL_PROVIDER=gmail`, `REGISTRATION_GMAIL_USER` và `REGISTRATION_GMAIL_APP_PASSWORD` trên CSMS; Gmail đã xác thực là địa chỉ gửi. Với Resend (mặc định), cấu hình `RESEND_API_KEY` và địa chỉ gửi đã xác minh `REGISTRATION_EMAIL_FROM` trên CSMS.
 
-## T271 — thông báo push và email từ máy chủ (OpenAPI 0.38.0)
+## T271 — thông báo push và email từ máy chủ (OpenAPI 0.38.0, phần B 0.41.0)
 
 Từ T271, CSMS tự gửi push (Firebase Cloud Messaging HTTP v1) và email, kể cả khi app đã đóng. Phần A
-(PR này) dựng nền: đăng ký thiết bị, hàng đợi, bộ gửi, thử lại, nhật ký. Phần A **chưa tự gửi thông
-báo nào** từ phiên sạc; phần B (sau T253-D) quét phiên và đưa thông báo vào hàng đợi. Quyết định:
-[ADR-0033](../adr/0033-thong-bao-push-fcm-va-email.md).
+dựng nền: đăng ký thiết bị, hàng đợi, bộ gửi, thử lại, nhật ký. Phần B (T271-B) quét phiên và tự đưa bốn
+mốc của `progress` vào hàng đợi, huỷ khi khách đã rút súng hoặc xe sạc lại. Quyết định:
+[ADR-0033](../adr/0033-thong-bao-push-fcm-va-email.md) phần A và B.
 
 | Method | Đường dẫn | Kết quả |
 |---|---|---|
@@ -1465,21 +1479,42 @@ báo nào** từ phiên sạc; phần B (sau T253-D) quét phiên và đưa thô
   CSMS đặt đúng trường (`message.fid` / `message.token`).
 - **Kênh Android `charging_alerts_v1`:** app phải tự tạo kênh này lúc khởi động, mức quan trọng cao
   (`Importance.high`). Thiếu kênh thì Android 8+ dùng kênh mặc định, có thể không kêu.
-- **Thân tin:** `notification {title, body}` để hệ thống tự hiện khi app đóng; `data` có ba khoá, đều là
+- **Thân tin:** `notification {title, body}` để hệ thống tự hiện khi app đóng; `data` có bốn khoá, đều là
   chuỗi:
 
   | Khoá | Ví dụ | Ý nghĩa |
   |---|---|---|
   | `kind` | `charging_ended` | `target_soc_reached`, `charging_ended`, `idle_grace_ending`, `idle_fee_started` |
   | `session_id` | `"1234"` | phiên sạc |
-  | `notice_key` | `charging_ended@2026-12-10T02:30:00.000Z` | `<kind>@<ISO notice_at>`, **trùng khoá `key` của `progress`** (T253-D) |
+  | `notice_key` | `charging_ended@2026-12-10T02:30:00.000Z` | `<kind>@<ISO notice_at>`, **trùng khoá `key` của `progress`** (T253-D) lúc gửi |
+  | `episode_at` | `2026-12-10T01:10:00.000Z` | 0.41.0: lần ngừng sạc, trùng `episode_at` của `notices` |
 
 - **Bấm thông báo** mở đúng màn phiên `session_id`.
-- **Không báo trùng:** push và `progress` dùng cùng khoá; app chống báo trùng theo cặp
-  `(session_id, notice_key)`, kể cả với thông báo cục bộ của #433. Android `tag` = `session-<id>`: cùng
+- **Không báo trùng (0.41.0):** app chống báo trùng theo `(session_id, kind, episode_at)`, chung cho push,
+  `progress.notices` và thông báo cục bộ của #433. Không dùng `notice_key` để chống trùng nữa: máy chủ có
+  thể dời `notice_at` (ví dụ xe báo đầy pin sau đó, mốc D lùi lại) nên `notice_key` của push và `key` của
+  một lần gọi `progress` trước đó có thể khác nhau. Push cũ không có `episode_at` thì dùng `notice_key`. Android `tag` = `session-<id>`: cùng
   phiên thì thông báo mới thay thông báo cũ trên khay.
 - **"Buộc dừng"** app trong Cài đặt Android thì máy không nhận push cho tới khi người dùng mở lại app
   (hành vi của Android, không sửa được ở máy chủ).
 - Thử trên máy thật: lấy `id` dòng `driver_push_devices` rồi chạy
   `node apps/csms/scripts/send-test-push.mjs <id>` (cần `npm run build -w @powerme/csms`,
   `DATABASE_URL`, `FCM_SERVICE_ACCOUNT_BASE64`).
+
+### Phần B — máy chủ tự gửi gì, khi nào (T271-B, 0.41.0)
+
+| `kind` | Khi nào | Email | Tiêu đề |
+|---|---|---|---|
+| `target_soc_reached` | xe báo SoC ≥ mức đặt trước, phiên chưa dừng; một lần mỗi phiên | không | Pin đã đạt mức đặt trước |
+| `charging_ended` | tại D (cùng `at` của `notices`); phiên chưa dừng thì chỉ khi xe đã ngừng ≥ 60 giây | có | Xe đã ngừng sạc |
+| `idle_grace_ending` | `fee_starts_at − 2 phút`; hết hạn đúng lúc bắt đầu tính phí | không | Sắp tính phí chiếm chỗ |
+| `idle_fee_started` | `fee_starts_at`; mức phí trong câu là mức **lúc gửi** | có | Đang tính phí chiếm chỗ |
+
+- Ba loại sau: mỗi loại một lần cho mỗi lần ngừng sạc (`episode_at`), trên mỗi máy đang đăng nhập.
+- **Không gửi** khi: khách đã rút súng hoặc đã có phiên kế tiếp trên súng; xe sạc lại; phiên dừng khi trụ
+  mất mạng (bản tin phát lại); quá 30 phút sau mốc (CSMS tắt lâu). Phiên không thu phí chiếm chỗ vẫn có
+  `charging_ended` với câu "Vui lòng rút súng khi thuận tiện", không có hai loại về phí.
+- Ngay trước mỗi lần gửi, máy chủ kiểm lại; dòng đã chờ mà khách rút súng thì huỷ. Nội dung soạn lại lúc
+  gửi (gửi muộn sau giờ tính phí thì câu là "Phí chiếm chỗ đã tính từ {giờ}…").
+- Máy đăng nhập **sau** mốc không nhận thông báo của mốc đó.
+- Khách vẫn có thể nhận thông báo nếu rút súng đúng trong lúc đang gửi (vài trăm ms).
