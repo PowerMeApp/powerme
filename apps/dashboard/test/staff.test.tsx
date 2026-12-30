@@ -3,6 +3,7 @@
  * cases moved from users.test.tsx; drivers are on the Customers screen (customers.test.tsx).
  */
 import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { AdminSite, PlatformOperatorPage, UserAccount } from '@powerme/shared';
 import { ADMIN, currentPath, fakeCsms, renderApp, session, STAFF } from './render';
 
@@ -80,10 +81,21 @@ const routes = (extra = {}) => ({
   [SITES]: { status: 200, body: SITE_LIST },
   ...extra,
 });
-const buttons = (email: string) =>
-  within(screen.getByRole('row', { name: `Tài khoản ${email}` }))
-    .queryAllByRole('button')
-    .map((b) => b.textContent);
+type User = ReturnType<typeof userEvent.setup>;
+/** Opens a row's "…" menu (column "Thao tác") and picks one action. */
+async function pick(u: User, email: string, action: string) {
+  await u.click(screen.getByRole('button', { name: `Thao tác cho ${email}` }));
+  await u.click(await screen.findByRole('menuitem', { name: action }));
+}
+/** The actions in a row's "…" menu; the menu is closed again afterwards. */
+async function actions(email: string) {
+  const u = userEvent.setup();
+  await u.click(screen.getByRole('button', { name: `Thao tác cho ${email}` }));
+  const items = (await screen.findAllByRole('menuitem')).map((i) => i.textContent);
+  await u.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('menuitem')).toBeNull());
+  return items;
+}
 /** The red message linked to an input (aria-describedby), right beneath it. */
 const errorUnder = (input: HTMLElement) =>
   document.getElementById(input.getAttribute('aria-describedby') ?? '');
@@ -96,12 +108,12 @@ describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
     expect(staff.getByText('Nhân viên vận hành')).toBeInTheDocument();
     expect(staff.queryByText(/An Phát EV/)).toBeNull();
     expect(staff.getByText('Đang hoạt động')).toBeInTheDocument();
-    expect(buttons('user5@powerme.test')).toEqual([
+    expect(await actions('user5@powerme.test')).toEqual([
       'Sửa',
       'Đổi vai trò',
       'Bỏ gán trạm',
-      'Khoá',
       'Gửi link đặt lại mật khẩu',
+      'Khoá',
     ]);
     expect(staff.getByRole('link', { name: 'HCM-Q1-01' })).toHaveAttribute(
       'href',
@@ -109,15 +121,21 @@ describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
     );
     const unassigned = within(screen.getByRole('row', { name: 'Tài khoản user6@powerme.test' }));
     expect(unassigned.getByText('Chưa gán trạm')).toBeInTheDocument();
-    expect(buttons('user6@powerme.test')).toEqual(['Sửa', 'Đổi vai trò', 'Mở khoá']);
+    expect(await actions('user6@powerme.test')).toEqual(['Sửa', 'Đổi vai trò', 'Mở khoá']);
     // Another admin: the master Admin manages it; there is no "grant master" (one fixed master).
-    expect(buttons('user7@powerme.test')).toEqual([
+    expect(await actions('user7@powerme.test')).toEqual([
       'Sửa',
       'Đổi vai trò',
-      'Khoá',
       'Gửi link đặt lại mật khẩu',
+      'Khoá',
     ]);
-    expect(buttons('admin@powerme.test')).toEqual(['Sửa']); // yourself
+    expect(await actions('admin@powerme.test')).toEqual(['Sửa']); // yourself
+    // Every action sits in one "…" menu, so the row holds a single button.
+    expect(
+      within(screen.getByRole('row', { name: 'Tài khoản user5@powerme.test' })).getAllByRole(
+        'button',
+      ),
+    ).toHaveLength(1);
     // T228: the CSMS filters staff + admins (`staff_all`); no driver ever reaches this screen.
     expect(seen.find((r) => r.path === '/api/admin/v1/users')!.search).toBe(
       '?role=staff_all&page=1&page_size=10',
@@ -148,15 +166,15 @@ describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
     );
     const { user: u } = renderApp('/admin/staff', session(ADMIN));
     await screen.findByRole('row', { name: 'Tài khoản user5@powerme.test' });
-    await waitFor(() =>
-      expect(buttons('user5@powerme.test')).toEqual([
+    await waitFor(async () =>
+      expect(await actions('user5@powerme.test')).toEqual([
         'Sửa',
         'Bỏ gán trạm',
-        'Khoá',
         'Gửi link đặt lại mật khẩu',
+        'Khoá',
       ]),
     );
-    expect(buttons('admin@powerme.test')).toEqual(['Sửa']); // own row stays editable
+    expect(await actions('admin@powerme.test')).toEqual(['Sửa']); // own row stays editable
     const fresh = within(screen.getByRole('row', { name: 'Tài khoản moi@powerme.test' }));
     expect(fresh.getByText('Chờ kích hoạt')).toBeInTheDocument();
     expect(
@@ -344,8 +362,8 @@ describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
       }),
     );
     const { user: u } = renderApp('/admin/users', session(ADMIN));
-    const row = within(await screen.findByRole('row', { name: 'Tài khoản user5@powerme.test' }));
-    await u.click(row.getByRole('button', { name: 'Sửa' }));
+    await screen.findByRole('row', { name: 'Tài khoản user5@powerme.test' });
+    await pick(u, 'user5@powerme.test', 'Sửa');
     const edit = within(screen.getByRole('dialog', { name: 'Sửa tài khoản user5@powerme.test' }));
     const siteOf = () => edit.getByLabelText('Trạm phụ trách');
     // Own site 7 stays selectable next to the free site 8.
@@ -360,7 +378,7 @@ describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
     await u.selectOptions(siteOf(), '8');
     await u.click(edit.getByRole('button', { name: 'Lưu' }));
     expect(await screen.findByText('Đã cập nhật tài khoản user5@powerme.test')).toBeInTheDocument();
-    await u.click(row.getByRole('button', { name: 'Bỏ gán trạm' }));
+    await pick(u, 'user5@powerme.test', 'Bỏ gán trạm');
     const off = within(screen.getByRole('dialog', { name: 'Bỏ gán trạm của user5@powerme.test' }));
     await u.click(off.getByRole('button', { name: 'Bỏ gán trạm' }));
     expect(
@@ -414,8 +432,8 @@ describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
       }),
     );
     const { user: u } = renderApp('/admin/staff', session(ADMIN));
-    const row = within(await screen.findByRole('row', { name: 'Tài khoản user5@powerme.test' }));
-    await u.click(row.getByRole('button', { name: 'Khoá' }));
+    await screen.findByRole('row', { name: 'Tài khoản user5@powerme.test' });
+    await pick(u, 'user5@powerme.test', 'Khoá');
     const lock = within(screen.getByRole('dialog', { name: 'Khoá tài khoản user5@powerme.test' }));
     await u.click(lock.getByRole('button', { name: 'Khoá' }));
     const noteField = lock.getByLabelText('Ghi chú (bắt buộc)');
@@ -423,7 +441,7 @@ describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
     await u.type(noteField, 'Nghỉ việc');
     await u.click(lock.getByRole('button', { name: 'Khoá' }));
     expect(await screen.findByText('Đã khoá tài khoản user5@powerme.test')).toBeInTheDocument();
-    await u.click(row.getByRole('button', { name: 'Đổi vai trò' }));
+    await pick(u, 'user5@powerme.test', 'Đổi vai trò');
     const role = within(screen.getByRole('dialog', { name: 'Đổi vai trò user5@powerme.test' }));
     await u.selectOptions(role.getByLabelText('Vai trò'), 'admin');
     await u.type(role.getByLabelText('Mật khẩu của bạn (xác nhận)'), 'mat-khau-cua-toi');

@@ -3,16 +3,25 @@
  * operator staff and admins (GET /api/admin/v1/users?role=staff_all — the CSMS filters, drivers are
  * on the Customers screen), with role and status; filters by role, status and a search (name / email
  * contains, or phone). One operating company: new staff join it, no Operator picker or filter.
- * "Tạo tài khoản" creates operator staff or an admin. Per row: Sửa, Đổi vai trò, Khoá / Mở khoá with
- * a note. The signed-in Admin cannot change their own role or lock themselves. No delete.
+ * "Tạo tài khoản" creates operator staff or an admin. Per row, in one "…" menu (column "Thao tác"):
+ * Sửa, Đổi vai trò, Bỏ gán trạm, Gửi link đặt lại mật khẩu (T272), Khoá / Mở khoá with a note. The signed-in Admin cannot change their own role or lock themselves. No delete.
  * T210 (BR-P58): operator staff can be assigned or unassigned from their one site.
  * ADR-0035: one fixed master Admin. Only the master sees and manages other Admins, creates Admins,
  * changes roles and sees the account audit log; a plain Admin's list has Operator staff and their
  * own row (the CSMS filters; buttons are hidden here, the CSMS refuses the rest). Accounts that have
  * not logged in yet show "Chờ kích hoạt".
  */
-import { Button, Group, Loader, Table } from '@mantine/core';
-import { IconPlus } from '@tabler/icons-react';
+import { ActionIcon, Button, Loader, Menu, Table } from '@mantine/core';
+import {
+  IconDots,
+  IconLock,
+  IconLockOpen,
+  IconMailForward,
+  IconMapPinOff,
+  IconPencil,
+  IconPlus,
+  IconUserCog,
+} from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import type { UserAccount } from '@powerme/shared';
@@ -115,52 +124,59 @@ function Row({
       </Table.Td>
       <Table.Td className="nowrap">{day(u.created_at)}</Table.Td>
       <Table.Td>
-        <Group gap={6} wrap="nowrap">
-          <Button type="button" size="compact-sm" variant="light" onClick={() => onAction('edit')}>
-            Sửa
-          </Button>
-          {master && !self && (
-            <Button
-              type="button"
-              size="compact-sm"
-              variant="default"
-              onClick={() => onAction('role')}
-            >
-              Đổi vai trò
-            </Button>
-          )}
-          {u.role === 'operator_staff' && u.site_id && (
-            <Button
-              type="button"
-              size="compact-sm"
-              variant="default"
-              onClick={() => onAction('unassign')}
-            >
-              Bỏ gán trạm
-            </Button>
-          )}
-          {!self && u.account_status !== 'closed' && (
-            <Button
-              type="button"
-              size="compact-sm"
-              variant="default"
-              onClick={() => onAction('lock')}
-            >
-              {u.account_status === 'active' ? 'Khoá' : 'Mở khoá'}
-            </Button>
-          )}
-          {/* T272: Operator staff by any Admin, an Admin by the master only; never oneself. */}
-          {!self && u.account_status === 'active' && (u.role !== 'admin' || master) && (
-            <Button
-              type="button"
-              size="compact-sm"
-              variant="default"
-              onClick={() => onAction('reset_link')}
-            >
-              Gửi link đặt lại mật khẩu
-            </Button>
-          )}
-        </Group>
+        {/* One "…" menu per row so the actions never widen the table. */}
+        <Menu position="bottom-end" withinPortal shadow="md">
+          <Menu.Target>
+            <ActionIcon variant="subtle" color="slate" aria-label={`Thao tác cho ${u.email}`}>
+              <IconDots size={18} aria-hidden="true" />
+            </ActionIcon>
+          </Menu.Target>
+          <Menu.Dropdown>
+            <Menu.Item leftSection={<IconPencil size={16} />} onClick={() => onAction('edit')}>
+              Sửa
+            </Menu.Item>
+            {master && !self && (
+              <Menu.Item leftSection={<IconUserCog size={16} />} onClick={() => onAction('role')}>
+                Đổi vai trò
+              </Menu.Item>
+            )}
+            {u.role === 'operator_staff' && u.site_id && (
+              <Menu.Item
+                leftSection={<IconMapPinOff size={16} />}
+                onClick={() => onAction('unassign')}
+              >
+                Bỏ gán trạm
+              </Menu.Item>
+            )}
+            {/* T272: Operator staff by any Admin, an Admin by the master only; never oneself. */}
+            {!self && u.account_status === 'active' && (u.role !== 'admin' || master) && (
+              <Menu.Item
+                leftSection={<IconMailForward size={16} />}
+                onClick={() => onAction('reset_link')}
+              >
+                Gửi link đặt lại mật khẩu
+              </Menu.Item>
+            )}
+            {!self && u.account_status !== 'closed' && (
+              <>
+                <Menu.Divider />
+                <Menu.Item
+                  color={u.account_status === 'active' ? 'danger' : undefined}
+                  leftSection={
+                    u.account_status === 'active' ? (
+                      <IconLock size={16} />
+                    ) : (
+                      <IconLockOpen size={16} />
+                    )
+                  }
+                  onClick={() => onAction('lock')}
+                >
+                  {u.account_status === 'active' ? 'Khoá' : 'Mở khoá'}
+                </Menu.Item>
+              </>
+            )}
+          </Menu.Dropdown>
+        </Menu>
       </Table.Td>
     </Table.Tr>
   );

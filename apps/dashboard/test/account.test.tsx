@@ -76,7 +76,8 @@ describe('Quên mật khẩu → nhờ Admin (T272)', () => {
     });
     const { user } = renderApp('/admin/staff', session(ADMIN));
     const row = within(await screen.findByRole('row', { name: 'Tài khoản user5@powerme.test' }));
-    await user.click(row.getByRole('button', { name: 'Gửi link đặt lại mật khẩu' }));
+    await user.click(row.getByRole('button', { name: 'Thao tác cho user5@powerme.test' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Gửi link đặt lại mật khẩu' }));
     const dialog = within(
       screen.getByRole('dialog', { name: 'Gửi link đặt lại mật khẩu cho user5@powerme.test' }),
     );
