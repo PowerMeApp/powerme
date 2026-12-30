@@ -46,9 +46,11 @@ class SelectedChargeSessionController extends Notifier<OwnedSessionSelection?> {
         (automatic &&
             (state != null ||
                 ref.read(chargeStartProvider) != null ||
+                ref.read(noticeChargeSessionProvider) != null ||
                 wasDismissed(target.id)))) {
       return false;
     }
+    ref.read(noticeChargeSessionProvider.notifier).clear();
     state = (target: target, summary: summary);
     return true;
   }
@@ -65,7 +67,51 @@ class SelectedChargeSessionController extends Notifier<OwnedSessionSelection?> {
   }
 
   void clear() {
+    ref.read(noticeChargeSessionProvider.notifier).clear();
     if (state != null) _dismissed.add(state!.target.id);
+    state = null;
+  }
+}
+
+final noticeChargeSessionProvider =
+    NotifierProvider<NoticeChargeSessionController, ChargeSessionTarget?>(
+      NoticeChargeSessionController.new,
+    );
+
+// Only the notification coordinator calls select after a protected owned-progress read.
+class NoticeChargeSessionController extends Notifier<ChargeSessionTarget?> {
+  @override
+  ChargeSessionTarget? build() {
+    ref.watch(authScopeProvider);
+    return null;
+  }
+
+  bool select(ChargeSessionTarget target) {
+    final own = ref.read(chargeStartProvider);
+    final selected = ref.read(selectedChargeSessionProvider);
+    if ((own != null &&
+            own.sessionTarget != target &&
+            !own.sessionEnded &&
+            (own.sessionTarget != null || own.busy || own.recoverable)) ||
+        (selected != null &&
+            selected.target != target &&
+            selected.summary.stoppedAt == null &&
+            isStoppableStatus(selected.summary.status))) {
+      return false;
+    }
+    if (ref.read(authScopeProvider) != target.scope ||
+        target.scope == signedOutScope ||
+        !ref
+            .read(selectedChargeSessionProvider.notifier)
+            .canSelectAnotherSession(target)) {
+      return false;
+    }
+    ref.read(selectedChargeSessionProvider.notifier).clear();
+    state = target;
+    return true;
+  }
+
+  void clear() {
     state = null;
   }
 }
@@ -74,7 +120,7 @@ final confirmedChargeSessionProvider = Provider<ChargeSessionTarget?>((ref) {
   final scope = ref.watch(authScopeProvider);
   final selected = ref.watch(selectedChargeSessionProvider)?.target;
   final own = ref.watch(chargeStartProvider)?.sessionTarget;
-  final target = selected ?? own;
+  final target = selected ?? ref.watch(noticeChargeSessionProvider) ?? own;
   return scope != signedOutScope && target?.scope == scope ? target : null;
 });
 
@@ -291,7 +337,8 @@ class ChargeSessionController extends ChangeNotifier {
     if (completionOnly ||
         (_progress?.origin == null && startContext == null) ||
         _progress?.statementEligible != true ||
-        _statement != null) {
+        (_statement != null &&
+            _statement!.details?.idleFee?.refreshable != true)) {
       return;
     }
     unawaited(
@@ -312,7 +359,10 @@ class ChargeSessionController extends ChangeNotifier {
     if (_canPoll) {
       refreshProgress();
     } else {
-      if (_statementIssue == null) retryStatement();
+      if (_statementIssue == null ||
+          _statement?.details?.idleFee?.refreshable == true) {
+        retryStatement();
+      }
       // T148: resume must re-enable manual refresh even after automatic reads expire.
       notifyListeners();
     }

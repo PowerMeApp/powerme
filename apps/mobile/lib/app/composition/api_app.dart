@@ -1,3 +1,8 @@
+import '../../features/charging/application/push_notifications_controller.dart';
+import '../../features/charging/data/firebase_push_messaging.dart';
+import '../../features/charging/data/api_push_device_repository.dart';
+import '../../features/charging/domain/push_notifications.dart';
+import '../../features/charging/domain/session_notice.dart';
 import '../../features/charging/domain/completion_alerts.dart';
 import '../../features/charging/data/local_completion_alerts.dart';
 import '../../features/charging/application/session_completion_controller.dart';
@@ -64,6 +69,8 @@ class ApiApp extends StatelessWidget {
     required this.config,
     this.httpAdapter,
     this.completionAlerts,
+    this.pushMessaging,
+    this.noticeLedger,
     this.telemetryRepository,
     this.vietmapConfig,
     this.locationRepository,
@@ -72,6 +79,8 @@ class ApiApp extends StatelessWidget {
   final ApiConfig config;
   final HttpClientAdapter? httpAdapter;
   final CompletionAlerts? completionAlerts;
+  final PushMessaging? pushMessaging;
+  final SessionNoticeLedger? noticeLedger;
   final SessionTelemetryRepository? telemetryRepository;
   final VietmapConfig? vietmapConfig;
   final MapLocationRepository? locationRepository;
@@ -80,8 +89,27 @@ class ApiApp extends StatelessWidget {
   Widget build(BuildContext context) => ProviderScope(
     overrides: [
       apiRouterProvider.overrideWithValue(true),
+      pushMessagingProvider.overrideWith(
+        (ref) => pushMessaging ?? nativePushMessaging(),
+      ),
+      sessionNoticeLedgerProvider.overrideWith(
+        (ref) =>
+            noticeLedger ??
+            NativeSessionNoticeLedger(
+              memory: ref.watch(sessionNoticeMemoryProvider),
+            ),
+      ),
+      pushDeviceRepositoryProvider.overrideWith(
+        (ref) => ApiPushDeviceRepository(ref.watch(_apiSessionProvider)),
+      ),
       completionAlertsProvider.overrideWith(
-        (ref) => completionAlerts ?? nativeCompletionAlerts(),
+        (ref) =>
+            completionAlerts ??
+            nativeCompletionAlerts(
+              memory: ref.watch(sessionNoticeMemoryProvider),
+              onPermissionChanged: () =>
+                  ref.read(pushNotificationsProvider)?.refreshRegistration(),
+            ),
       ),
       registrationOptionsProvider.overrideWithValue((
         enabled: config.consentVersion != null,

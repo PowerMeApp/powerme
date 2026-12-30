@@ -978,3 +978,46 @@ Views 6/7 and app shell → FR-05/08, UC-CHG-03/04, BR-P08/19/32/39/45, NFR-SEC-
 ## T244 Android Crashlytics
 
 Android release initialization in main delegates to core/crash_reporting.dart. Firebase fails open for app startup and only receives filtered Dart frames. Native SDK limits, Android build gates and dependencies are recorded in [T244](t244-crashlytics.md).
+
+## T254 phase 1 — statement idle fee extension
+
+Existing PKG-3 Charging layers and `ChargeSessionRepository.statement(target)`
+remain. Pure Dart `StatementIdleFee` holds pending/finalized/notCharged/unknown,
+nullable safe integer amount/minutes; `StatementDetails` adds optional idleFee
+and totalVnd. `decodeStatementDetails` distinguishes absent (old server), explicit
+null (not charged), final zero, positive and invalid/future state. Optional
+extensions never replace the authoritative energy debit/earned points. Pending
+ignores any premature amount. Total is decoded independently and never computed.
+Minutes include free time per §12b and are not presented as paid minutes.
+
+`ChargeStatementCard` renders bilingual itemization; pending uses posted-total
+copy, an explicit unresolved-fee explanation and refresh callback. History and
+payments reuse their existing auth-scoped provider invalidation callbacks.
+`ChargeSessionController.retryStatement()` now permits pending/unknown rereads;
+resume includes a pending statement even after a previous refresh failed. Existing
+visibility/generation/cancel/ownership guards remain; a final response ends these
+rereads. Tariff breakdown still refers only to the original energy debit, and
+adjustments remain separate. No sums, ledger work, points or backend changes.
+Source: Driver API §12b/OpenAPI 0.39.0 at `9f47355c` (#444). Existing parser,
+controller and Material widget patterns were reused without external copying or
+new phase 1 dependencies. Checks/limits: README T254 phase 1.
+
+## T254 phase 2 — Android push coordination
+
+Existing PKG-3 Charging layers are extended by pure Dart `SessionNotice`,
+`SessionNoticeKind`, `SessionNoticeLedger`, `PushMessaging` and
+`PushDeviceRepository`. `ApiApp` composes the Android-only Firebase adapter,
+protected device repository, shared memory and native ledger. The application
+controller owns registration, lifecycle/auth generations, ownership reads and
+notification routing; widgets render bilingual banners, settings and warnings.
+`NoticeChargeSessionController` integrates notification selection with the
+existing start/stop, automatic adoption, Back and auth guards. Server progress,
+statement and money remain authoritative.
+
+Native `claimNotice` persists account/session primary keys, notice aliases and
+completion bridging in private preferences. The Dart ledger always calls native,
+including memory-suppressed claims, then ANDs both results. This preserves the
+next distinct stopping episode after local #433 completion. Android FID/channel,
+Firebase provider and independent Crashlytics gates are detailed with source,
+license, checks and limits in [T254](t254-idle-fee-and-fcm.md). Historical CD-1,
+PKG-3 and SD-1a/b are extended by these bounded adapters; no backend change.

@@ -624,6 +624,41 @@ class DriverApiSession {
     );
   }
 
+  Future<void> updatePushDevice(
+    String principalId,
+    String? fid,
+    CancelToken cancel,
+  ) async {
+    if (fid != null && !RegExp(r'^[A-Za-z0-9_:.-]{10,1024}$').hasMatch(fid)) {
+      throw _malformed;
+    }
+    final session = _ownedSession(principalId);
+    session.reads.add(cancel);
+    try {
+      await _withProtectedSession(
+        session,
+        (token) => _send(
+          session,
+          'me/push-device',
+          method: fid == null ? 'DELETE' : 'PUT',
+          expectedStatus: 204,
+          accessToken: token,
+          cancel: cancel,
+          body: fid == null
+              ? null
+              : {
+                  'registration_kind': 'fid',
+                  'registration_id': fid,
+                  'platform': 'android',
+                },
+        ),
+        cancel: cancel,
+      );
+    } finally {
+      session.reads.remove(cancel);
+    }
+  }
+
   Future<Map<String, dynamic>> readChargeProgress(
     String principalId,
     String sessionId,
