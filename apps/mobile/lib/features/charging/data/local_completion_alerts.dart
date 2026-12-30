@@ -1,3 +1,4 @@
+import '../domain/session_notice.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -5,16 +6,27 @@ import '../domain/completion_alerts.dart';
 import 'completion_support_stub.dart'
     if (dart.library.io) 'completion_support_io.dart';
 
-CompletionAlerts? nativeCompletionAlerts() =>
-    completionSupported ? LocalCompletionAlerts() : null;
+CompletionAlerts? nativeCompletionAlerts({
+  void Function()? onPermissionChanged,
+  SessionNoticeMemory? memory,
+}) => completionSupported
+    ? LocalCompletionAlerts(
+        onPermissionChanged: onPermissionChanged,
+        memory: memory,
+      )
+    : null;
 
 class LocalCompletionAlerts implements CompletionAlerts {
   LocalCompletionAlerts({
     FlutterLocalNotificationsPlugin? plugin,
+    this.onPermissionChanged,
+    this.memory,
     this.storage = const MethodChannel('powerme/session_completion'),
   }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
   final FlutterLocalNotificationsPlugin _plugin;
   final MethodChannel storage;
+  final void Function()? onPermissionChanged;
+  final SessionNoticeMemory? memory;
   Future<void>? _initializing;
   static const channelId = 'charging_session_end_v1';
   Future<void> _initialize() =>
@@ -51,6 +63,12 @@ class LocalCompletionAlerts implements CompletionAlerts {
   Future<void> prepare(bool Function() isCurrent) async {
     await _initialize();
     if (!isCurrent()) return;
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      final settings = await storage.invokeMapMethod<String, dynamic>(
+        'pushSettings',
+      );
+      if (settings?['enabled'] == false || !isCurrent()) return;
+    }
     final first = await storage.invokeMethod<bool>('permissionOnce');
     if (first != true || !isCurrent()) return;
     if (defaultTargetPlatform == TargetPlatform.android) {
@@ -68,11 +86,18 @@ class LocalCompletionAlerts implements CompletionAlerts {
           >()
           ?.requestPermissions(alert: true, sound: true);
     }
+    if (isCurrent()) onPermissionChanged?.call();
   }
 
   @override
-  Future<int?> claim(String accountId, String sessionId) => storage
-      .invokeMethod<int>('claim', {'account': accountId, 'session': sessionId});
+  Future<int?> claim(String accountId, String sessionId) async {
+    if (memory?.claimLocal(accountId, sessionId) == false) return null;
+    return storage.invokeMethod<int>('claim', {
+      'account': accountId,
+      'session': sessionId,
+    });
+  }
+
   @override
   Future<bool> show(
     int id,
@@ -84,6 +109,10 @@ class LocalCompletionAlerts implements CompletionAlerts {
       await _initialize();
       if (!isCurrent()) return false;
       if (defaultTargetPlatform == TargetPlatform.android) {
+        final settings = await storage.invokeMapMethod<String, dynamic>(
+          'pushSettings',
+        );
+        if (settings?['enabled'] == false || !isCurrent()) return false;
         final android = _plugin
             .resolvePlatformSpecificImplementation<
               AndroidFlutterLocalNotificationsPlugin

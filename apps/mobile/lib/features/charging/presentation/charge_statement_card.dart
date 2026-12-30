@@ -41,6 +41,11 @@ class ChargeStatementCard extends StatelessWidget {
   Widget _content(BuildContext context) {
     final posted = statement;
     final type = Theme.of(context).textTheme;
+    final details = posted?.details;
+    final fee = details?.idleFee;
+    final itemized = fee != null || details?.totalVnd != null;
+    final pendingFee = fee?.state == StatementIdleFeeState.pending;
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -71,7 +76,9 @@ class ChargeStatementCard extends StatelessWidget {
           Align(
             alignment: Alignment.centerLeft,
             child: Text(
-              copy.text('Đã quyết toán', 'Settled'),
+              itemized
+                  ? copy.text('Tiền điện đã quyết toán', 'Energy settled')
+                  : copy.text('Đã quyết toán', 'Settled'),
               style: type.labelLarge?.copyWith(color: PowerMeColors.teal),
             ),
           ),
@@ -81,16 +88,76 @@ class ChargeStatementCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  copy.text('Tín dụng đã trừ', 'Credit debited'),
+                  itemized
+                      ? pendingFee
+                            ? copy.text('Tổng đã ghi nhận', 'Posted total')
+                            : copy.text('Tổng cộng', 'Total')
+                      : copy.text('Tín dụng đã trừ', 'Credit debited'),
                   style: type.labelLarge,
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  vnd(-posted.amountVnd, copy: copy),
+                  itemized && details?.totalVnd == null
+                      ? '—'
+                      : vnd(
+                          -(itemized ? details!.totalVnd! : posted.amountVnd),
+                          copy: copy,
+                        ),
                   style: type.headlineLarge?.copyWith(
                     color: PowerMeColors.gold,
                   ),
                 ),
+                if (itemized) ...[
+                  const Divider(height: 24),
+                  ValueLine(
+                    copy.text('Tiền điện đã trừ', 'Energy debited'),
+                    vnd(-posted.amountVnd, copy: copy),
+                  ),
+                  if (fee != null)
+                    ValueLine(
+                      copy.text('Phí chiếm chỗ', 'Idle fee'),
+                      switch (fee.state) {
+                        StatementIdleFeeState.pending => copy.text(
+                          'Chưa chốt',
+                          'Pending',
+                        ),
+                        StatementIdleFeeState.notCharged => copy.text(
+                          'Không thu',
+                          'Not charged',
+                        ),
+                        StatementIdleFeeState.finalized => vnd(
+                          -fee.amountVnd!,
+                          copy: copy,
+                        ),
+                        StatementIdleFeeState.unknown => copy.text(
+                          'Chưa có thông tin',
+                          'Unavailable',
+                        ),
+                      },
+                    ),
+                  if (pendingFee)
+                    Text(
+                      copy.text(
+                        'Phí chiếm chỗ chưa chốt. Tổng có thể thay đổi. Rút súng khi sạc xong rồi cập nhật bảng kê.',
+                        'Idle fee pending. The total may change. Unplug when charging ends, then refresh the statement.',
+                      ),
+                    ),
+                  if (issue != null)
+                    FailureNotice(
+                      copy.text(
+                        'Chưa cập nhật được bảng kê. Số tiền hiển thị là lần tải gần nhất.',
+                        'The statement could not be refreshed. Amounts shown are from the last read.',
+                      ),
+                    ),
+                  if (fee?.refreshable == true)
+                    OutlinedButton(
+                      key: const Key('refresh-idle-fee'),
+                      onPressed: retry,
+                      child: Text(
+                        copy.text('Cập nhật bảng kê', 'Refresh statement'),
+                      ),
+                    ),
+                ],
                 const Divider(height: 24),
                 ValueLine(
                   copy.text('Điểm nhận được', 'Points earned'),

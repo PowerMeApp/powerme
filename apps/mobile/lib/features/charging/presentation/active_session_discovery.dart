@@ -66,6 +66,7 @@ class _DiscoveryViewState extends ConsumerState<_DiscoveryView>
     ref.read(chargeStartProvider),
     ref.read(connectorLookupProvider),
     ref.read(selectedChargeSessionProvider),
+    ref.read(noticeChargeSessionProvider),
   );
   bool get _visible =>
       _foreground &&
@@ -81,6 +82,7 @@ class _DiscoveryViewState extends ConsumerState<_DiscoveryView>
         lookup.connector == null &&
         lookup.failure == null &&
         ref.read(selectedChargeSessionProvider) == null &&
+        ref.read(noticeChargeSessionProvider) == null &&
         widget.canAdopt();
   }
 
@@ -162,6 +164,7 @@ class _DiscoveryViewState extends ConsumerState<_DiscoveryView>
   Widget build(BuildContext context) {
     final copy = AppCopy(ref.watch(profileControllerProvider).profile.language);
     ref.watch(selectedChargeSessionProvider);
+    ref.watch(noticeChargeSessionProvider);
     final start = ref.watch(chargeStartProvider);
     final lookup = ref.watch(connectorLookupProvider);
     return ListenableBuilder(

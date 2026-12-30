@@ -4,6 +4,8 @@ import '../domain/statement_details.dart';
 // Optional extensions degrade independently; settled totals keep their authority.
 StatementDetails decodeStatementDetails(Map<String, dynamic> json) {
   return StatementDetails(
+    idleFee: json.containsKey('idle_fee') ? _idleFee(json['idle_fee']) : null,
+    totalVnd: _int(json['total_vnd']),
     startedAt: driverApiTimestamp(json['started_at']),
     stoppedAt: driverApiTimestamp(json['stopped_at']),
     siteName: _childText(json['site'], 'name'),
@@ -82,3 +84,23 @@ int? _int(Object? value, {int minimum = 0}) =>
 String? _text(Object? value) => value is String ? value : null;
 String? _childText(Object? value, String key) =>
     value is Map<String, dynamic> ? _text(value[key]) : null;
+
+StatementIdleFee _idleFee(Object? value) {
+  if (value == null) {
+    return const StatementIdleFee(state: StatementIdleFeeState.notCharged);
+  }
+  if (value is Map<String, dynamic>) {
+    if (value['state'] == 'pending') {
+      return const StatementIdleFee(state: StatementIdleFeeState.pending);
+    }
+    final amount = _int(value['amount_vnd']);
+    if (value['state'] == 'final' && amount != null) {
+      return StatementIdleFee(
+        state: StatementIdleFeeState.finalized,
+        amountVnd: amount,
+        minutes: _int(value['minutes']),
+      );
+    }
+  }
+  return const StatementIdleFee(state: StatementIdleFeeState.unknown);
+}

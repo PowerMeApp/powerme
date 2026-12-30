@@ -1,3 +1,4 @@
+import '../../charging/presentation/push_notifications_observer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -238,6 +239,8 @@ class ProfileScreen extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 24),
+          const PushNotificationSettings(),
+          const SizedBox(height: 12),
           const _LanguageSelector(),
           const SizedBox(height: 20),
           _SignOutButton(copy: copy),
