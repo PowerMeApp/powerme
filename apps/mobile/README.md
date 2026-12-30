@@ -1086,3 +1086,76 @@ Views 6/7, FR-05/08, UC-CHG-03/04, BR-P08/19/32/39/45, NFR-RES-02/SEC-01/US-01/0
 ## T254a — confirmed completion alerts
 
 Views 6/7 and app shell → FR-05/08, UC-CHG-03/04, BR-P08/19/32/39/45, NFR-SEC-01/RES-02/US-01/02 → existing PKG-3 Charging and CD-1/SD-1a/b. Existing discovery/start/REST progress signals feed the account monitor; only tracked off-screen sessions poll. REST confirmsEnd remains authoritative. Native local notifications use contextual permission, account/session dedup and localized fallback. No new backend/push/fees/SoC work. Pin flutter_local_notifications21.0.0 with required native setup; no unrelated upgrades. Local63/63 tests, clean analysis and Android debug build; iOS/device/staging pending. [Evidence](docs/t254a-completion-notifications.md).
+
+## T254 phase 1 — itemized idle fee and server total
+
+Based on `origin/main` `9f47355c` (#444), Driver API §12b / OpenAPI 0.39.0.
+Statements show energy debit separately from the idle fee and display `total_vnd`
+exactly as returned by CSMS. No client sum, ledger write, point change or tariff
+calculation. Legacy responses keep their previous display. Explicit null means
+not charged; final zero remains zero; pending/invalid amounts remain unresolved.
+Pending totals are labelled posted totals and may change. Refresh is available
+from charging, owned-history and credit statement entry points; the charging
+controller also refreshes pending on resume and retains the last read on error.
+Minutes are decoded but not displayed (the API includes the grace period).
+
+Local verification: 7 new `idle_fee_statement_test.dart` cases passed, plus 49
+existing cases in `t230_statement_test.dart`, `statement_without_energy_chart_test.dart`,
+`driver_charge_session_widget_test.dart` and `t146_owned_sessions_test.dart`.
+New cases cover VI/EN at 390px/100% and 320px/200%, null/zero/positive/pending,
+malformed/future fields, a server total deliberately different from a local sum,
+refresh failure/resume, cancellation and late result rejection. Scoped Dart
+analysis passed. Existing app parser/controller/Material patterns were extended;
+no external code copied and no dependency added for phase 1. Device/staging/live
+financial effects remain untested. Phase 2 FCM is recorded separately.
+
+## T254 phase 2 — Android FCM and final local verification
+
+The Android integration pins `firebase_messaging` 17.2.0 and uses its FID
+registration callback with the protected Driver API. Four notice kinds use
+owned-session reads, guarded foreground/cold/warm navigation and shared
+local/push episode dedup. Profile controls and charging warnings retain the
+business rule that fees still apply when alerts are disabled or undelivered.
+Remote episode/notice aliases always reach native storage, even when memory
+suppresses delivery; delivery requires both memory and native claims.
+[Architecture, official source/license, behavior and limits](docs/t254-idle-fee-and-fcm.md).
+
+Verification results:
+
+- Earlier full regression: **954/954** passed (9m04s), before the final
+  native-ledger test file was added. The final patch did not receive another
+  full-suite run.
+- Current patch: the five T254 test files below passed **40/40** (6s), including
+  five native-ledger MethodChannel cases. Coverage includes local-first → same
+  episode/alias → next episode, all memory/native claim combinations, and
+  API/controller/widget/statement cases.
+- `flutter analyze --no-pub`: no issues (14.4s).
+- CI `dart format --output=none --set-exit-if-changed .`: 346 files, zero changes.
+- Android `:app:assembleDebug`: no-config **passed** (38s), configured **passed**
+  (13s), with invocation-only non-incremental/in-process Kotlin flags.
+- No-config merged manifest: Firebase provider disabled. Configured debug:
+  Firebase provider enabled, Crashlytics collection disabled, FID mode enabled,
+  FCM auto-init disabled. Firebase JSON project/package and ignore status were
+  checked; the configuration remains ignored. Mapping upload remains disabled.
+- `git diff --check`: passed.
+
+Current-patch targeted command from `apps/mobile`:
+
+```sh
+flutter test --no-pub test/native_session_notice_ledger_test.dart test/push_notifications_test.dart test/push_notifications_widget_test.dart test/push_device_api_test.dart test/idle_fee_statement_test.dart
+```
+
+For Android, configure `JAVA_HOME` to a compatible JDK/JBR and use writable
+process-local `TMP`/`TEMP`. From `apps/mobile` in PowerShell:
+
+```powershell
+./android/gradlew.bat -p android '-Pkotlin.incremental=false' '-Pkotlin.compiler.execution.strategy=in-process' :app:assembleDebug
+```
+
+[`scripts/send-test-push.mjs`](../csms/scripts/send-test-push.mjs) in CSMS sends
+`kind: test` with `session_id: 0`. It checks notification-tray transport only;
+that payload does not exercise session routing.
+
+Device permissions, process-restart persistence, background/terminated delivery,
+real FID/backend integration, iOS and end-to-end charging/financial effects remain
+unverified. No real authentication, CSMS or push flow was exercised.

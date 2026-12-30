@@ -788,3 +788,34 @@ Views 6/7 and app shell → FR-05/08, UC-CHG-03/04, BR-P08/19/32/39/45, NFR-SEC-
 ## T244 Android Crashlytics
 
 WF-01 spans discovery, QR start, charging progress and settlement. No screen or API change. See [T244](t244-crashlytics.md) for the privacy tests and pending three-device checklist.
+
+## T254 phase 1 — itemized idle occupancy statement
+
+Views 7–9 → FR-08 / UC-PAY-02, BR-P34/P45/P67, NFR-SEC-01/US-01/02 → existing
+PKG-3 Charging/History/Payments, CD-1 and SD-1a/b. Driver API §12b (#444) extends
+the historical diagram statement fields. Energy/points stay unchanged; optional
+idle state and server total are separate. Pending is not final or free; zero,
+positive, null and unavailable remain distinct. Charging/history/credit share
+`ChargeStatementCard` refresh intent; pending charging statements refresh on
+resume. No fee-minute UI or local money calculation. Local 7 new + 49 existing
+cases passed across bounded runs; scoped analysis clean. VI/EN narrow/large text
+covered by widgets; device/staging integration and FR/NFR acceptance pending.
+See README T254 phase 1 and the architecture extension.
+
+## T254 phase 2 — Android session notices
+
+Views 6/7, history entry and View 10/profile plus app shell → FR-05/08,
+UC-CHG-03/04 and UC-PAY-02, BR-P08/19/32/39/45/67, NFR-SEC-01/RES-02/US-01/02
+→ existing PKG-3 Charging/Profile/Shared UI, CD-1/SD-1a/b with the Driver API T271
+extension. Four server notice kinds use owned-session reads, bilingual foreground
+banners and guarded cold/warm session opening. Profile adds contextual notification
+controls; charging explains fees still apply when alerts are disabled/blocked.
+Local #433 and push dedup persist episode/notice aliases even after memory
+suppression, allowing a later distinct episode. Start/stop, account and Back
+guards retain authority. No notification establishes settlement or a fee amount.
+
+Local implementation with API/controller/widget and MethodChannel regression
+coverage, including VI/EN at 390px/100% and 320px/200%. Both Android debug build
+variants pass; native/device/backend delivery acceptance remains pending.
+[Source, license, behavior and limits](t254-idle-fee-and-fcm.md); final check
+results and evidence paths are in README.

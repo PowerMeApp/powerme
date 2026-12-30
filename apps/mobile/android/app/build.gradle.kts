@@ -32,6 +32,7 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         manifestPlaceholders["crashReporting"] = "false"
+        manifestPlaceholders["firebaseConfigured"] = firebaseConfigured.toString()
     }
 
     buildTypes {
