@@ -162,6 +162,7 @@ import type {
   TariffVersionPage,
   TariffVersionQuery,
   TariffVersionUpdate,
+  TariffVersionPublish,
   RemoteStartDriver,
   SessionDetailView,
   SessionOcppFramePage,
@@ -1043,7 +1044,7 @@ export const api = createApi({
       query: (id) => ({ url: `admin/v1/tariff-versions/${id}`, method: 'DELETE' }),
       invalidatesTags: ['TariffVersion'],
     }),
-    publishTariffVersion: b.mutation<TariffPlanDetail, { id: string; effective_from: string }>({
+    publishTariffVersion: b.mutation<TariffPlanDetail, TariffVersionPublish & { id: string }>({
       query: ({ id, ...body }) => ({
         url: `admin/v1/tariff-versions/${id}/publish`,
         method: 'POST',

@@ -399,7 +399,13 @@ describe('Pricing Lab (Admin)', () => {
       periods,
       assumptions: { voltage: 'low', efficiency_percent: 95 },
     });
-    expect(body(PUBLISH)).toEqual({ effective_from: vnDate(1) });
+    expect(body(PUBLISH)).toEqual({
+      effective_from: vnDate(1),
+      expected_draft: {
+        effective_from: vnDate(1),
+        periods: periods.map((p) => ({ ...p, days: p.days ?? [1, 2, 3, 4, 5, 6, 7] })),
+      },
+    });
   });
 
   it('results: totals, both tables, "—" for null, the basis, 100 km, competitor position', async () => {
@@ -694,6 +700,20 @@ describe('Pricing Lab (Admin)', () => {
     await user.click(dialog.getByRole('button', { name: 'Công bố' }));
     expect(await dialog.findByText(text)).toBeVisible();
     expect(dialog.getByLabelText('Áp dụng từ ngày')).toHaveAttribute('aria-invalid', 'true');
+    expect(currentPath()).toBe('/admin/pricing-lab');
+  });
+
+  it('publish conflict after the last read closes the dialog and requires another simulation', async () => {
+    server({ [PUBLISH]: { status: 409, body: { error: 'tariff_draft_changed', detail: 'x' } } });
+    const { user } = await evnDraft();
+    await saveAndRun(user);
+    await user.click(publishBtn());
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Công bố' }),
+    );
+    expect(await screen.findByText(/Hãy mô phỏng lại trước khi công bố/)).toBeVisible();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(publishBtn()).toBeDisabled();
     expect(currentPath()).toBe('/admin/pricing-lab');
   });
 

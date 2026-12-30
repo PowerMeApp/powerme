@@ -457,14 +457,26 @@ export function PricingLabPage() {
       focusNote();
       return;
     }
-    const r = await publish({ id: fresh.id, effective_from: dialog.date });
+    const r = await publish({
+      id: fresh.id,
+      effective_from: dialog.date,
+      expected_draft: { effective_from: fresh.effective_from, periods: fresh.periods },
+    });
     if ('error' in r) {
       const c = code(r.error);
       if (c === 'effective_from_in_past' || c === 'schedule_in_use')
         return setDialog({ ...dialog, dateError: pricingError(r.error) });
       setDialog(null);
       focusNote();
-      if (c === 'tariff_version_immutable') {
+      if (c === 'tariff_draft_changed') {
+        setKept(null);
+        const latest = await reread();
+        if (latest) {
+          load(latest);
+          setNote({ tone: 'warn', text: 'Nháp đã thay đổi. Hãy mô phỏng lại trước khi công bố.' });
+          void drafts.refetch();
+        }
+      } else if (c === 'tariff_version_immutable') {
         setNote({
           tone: 'error',
           text: 'Nháp này đã được người khác công bố. Danh sách nháp đã được tải lại.',
