@@ -5,7 +5,7 @@
 CSV — T108) · **sửa 20/11/2026** (T108a: 4 route doanh thu đã chạy, `unsettled`, K2 / K3 / K6, §4)
 **Task:** T98 — hợp đồng API Operator/Admin, cần có trước T97 (Nghĩa nối dashboard) và T108 (màn hình doanh thu)
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2) — hợp đồng; route theo cột "Người làm" ở §3
-**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.49.0 — 28/12/2026)
+**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.51.0 — 28/12/2026)
 **Mẫu theo:** [`DRIVER-API-HOP-DONG.md`](DRIVER-API-HOP-DONG.md) và [`driver-api.openapi.yaml`](driver-api.openapi.yaml)
 — cùng quy ước JSON, lỗi, id chuỗi, phân trang.
 **Trạng thái trên `main` 9c90f34:** đăng nhập và RolesGuard **đã chạy** (FE-01a #118,
@@ -325,9 +325,9 @@ tiền tố `/api`.
 |---|---|---|---|---|
 | `POST /auth/v1/login` | công khai | F-13, UC-ACC-04/05, BR-P16, ADR-0018, T125 | **implemented** (900 s + refresh, T125) · Nghĩa (#118, T125) | một endpoint cho nhân viên và Admin; mã lỗi ở §2.2; trả kèm `refresh_token`, `refresh_expires_in` (§2.2b) |
 | `POST /auth/v1/refresh` | công khai | F-13, UC-ACC-04/05, BR-P16, T125 (theo BE-21) | **implemented** · Nghĩa (T125) | đổi refresh token lấy access 900 s; không xoay vòng; kiểm lại DB mỗi lần (§2.2b) |
-| `GET /auth/v1/me`, `PATCH /auth/v1/me` | operator_staff, admin | F-13, ADR-0035 | **implemented** 0.49.0 · Nghĩa · `account-routes.ts` | hồ sơ của mình; sửa họ tên, SĐT (mục "Tài khoản dashboard") |
-| `PUT /auth/v1/me/password` | operator_staff, admin | F-13, NFR-SEC-01, ADR-0035, T272 | **implemented** 0.49.0 · Nghĩa | đổi mật khẩu; mọi phiên khác đăng xuất; trả cặp token mới. T272: cũng là bước bắt buộc của lần đăng nhập đầu |
-| `POST /auth/v1/password/reset` | công khai | F-13, ADR-0035, T272 | **implemented** 0.49.0 · Nghĩa | đặt lại mật khẩu bằng mã trong link Admin cho gửi (`POST /admin/v1/users/{id}/password-reset`). T272: không có route tự xin link (`/password/forgot` đã bỏ) |
+| `GET /auth/v1/me`, `PATCH /auth/v1/me` | operator_staff, admin | F-13, ADR-0035 | **implemented** 0.51.0 · Nghĩa · `account-routes.ts` | hồ sơ của mình; sửa họ tên, SĐT (mục "Tài khoản dashboard") |
+| `PUT /auth/v1/me/password` | operator_staff, admin | F-13, NFR-SEC-01, ADR-0035, T272 | **implemented** 0.51.0 · Nghĩa | đổi mật khẩu; mọi phiên khác đăng xuất; trả cặp token mới. T272: cũng là bước bắt buộc của lần đăng nhập đầu |
+| `POST /auth/v1/password/reset` | công khai | F-13, ADR-0035, T272 | **implemented** 0.51.0 · Nghĩa | đặt lại mật khẩu bằng mã trong link Admin cho gửi (`POST /admin/v1/users/{id}/password-reset`). T272: không có route tự xin link (`/password/forgot` đã bỏ) |
 | `GET /operator/v1/me` | operator_staff | BR-P16, Table 5 #17 | **đã chạy** (FE-01a #118) · Nghĩa | `DashboardUser` phẳng có `operator_id`, `operator_name` |
 | `GET /admin/v1/me` | admin | Table 5 #27 | **đã chạy** (FE-01a #118) · Nghĩa | `DashboardUser` không có ba trường Operator |
 
@@ -488,7 +488,7 @@ gọi); đơn vị không có → 404 `operator_not_found`. Cách tính giá kh�
 | `GET /admin/v1/tariff-versions/{id}` | admin | FR-24, BR-P65 | **implemented** T257 · Khang | phiên bản ở mọi trạng thái; `version_no: null` khi còn nháp |
 | `PUT /admin/v1/tariff-versions/{id}` | admin | FR-24, BR-P65 | **implemented** T257 · Khang | `{effective_from, periods}` (thay cả hai); không còn là nháp → 409 `tariff_version_immutable` (trước khi kiểm body) |
 | `DELETE /admin/v1/tariff-versions/{id}` | admin | FR-24, BR-P65 | **implemented** T257 · Khang | 204; không còn là nháp → 409 `tariff_version_immutable` |
-| `POST /admin/v1/tariff-versions/{id}/publish` | admin | FR-24, BR-P65, BR-P69 | **implemented** T257 · Khang | `{}` hoặc `{effective_from}` → 200 `TariffPlanDetail`; cùng quy tắc với `POST …/tariff-plans` (xem mục T257-C cuối file) |
+| `POST /admin/v1/tariff-versions/{id}/publish` | admin | FR-24, BR-P65, BR-P69 | **implemented** T257 · Khang | `effective_from` và `expected_draft` là tùy chọn. Pricing Lab gửi `expected_draft` gồm ngày nháp và các khung giá đã mô phỏng. Nháp đã đổi → 409 `tariff_draft_changed`; cùng quy tắc với `POST …/tariff-plans` (xem mục T257-C cuối file) |
 
 GET `/operator/v1/tariffs` và cả hai route tariffs của Admin nhận `site_id` tùy chọn; PUT của Operator bắt buộc `site_id` bằng trạm của tài khoản (T209). Trạm khác (khác đơn vị, hoặc với Operator là trạm khác trạm mình) trả 404. Giá riêng chỉ bắt đầu từ ngày mai (giờ Việt Nam). Khi chọn trạm, `source` cho biết giá đang dùng là giá của trạm hay giá chung.
 
@@ -517,8 +517,8 @@ thuộc Platform Administration; Operator xem doanh thu trạm mình qua `/opera
 | `PUT /admin/v1/users/{id}/role` | admin | UC-ADM-02, BR-P16 | **implemented** FE-19 · Nghĩa | một role mỗi user; tài xế không đổi role được (409) |
 | `POST /admin/v1/users/{id}/lock` | admin | UC-ADM-01, F-13 | **implemented** FE-19 · Nghĩa | `active → suspended`, có hiệu lực ở request kế tiếp |
 | `POST /admin/v1/users/{id}/unlock` | admin | UC-ADM-01, F-13 | **implemented** FE-19 · Nghĩa | `closed` không mở lại |
-| `POST /admin/v1/users/{id}/password-reset` | admin | F-13, ADR-0035, T272 | **implemented** 0.49.0 · Nghĩa · `admin-user-actions.ts` | gửi link đặt lại mật khẩu tới email chính chủ; nhân viên Operator: Admin bất kỳ, Admin: chỉ Admin chính; 202 (mục "Tài khoản dashboard") |
-| `GET /admin/v1/audit-events` | admin (Admin chính) | NFR-SEC-01, ADR-0035 | **implemented** 0.49.0 · Nghĩa · `accounts/admin-audit.ts` | nhật ký thay đổi tài khoản |
+| `POST /admin/v1/users/{id}/password-reset` | admin | F-13, ADR-0035, T272 | **implemented** 0.51.0 · Nghĩa · `admin-user-actions.ts` | gửi link đặt lại mật khẩu tới email chính chủ; nhân viên Operator: Admin bất kỳ, Admin: chỉ Admin chính; 202 (mục "Tài khoản dashboard") |
+| `GET /admin/v1/audit-events` | admin (Admin chính) | NFR-SEC-01, ADR-0035 | **implemented** 0.51.0 · Nghĩa · `accounts/admin-audit.ts` | nhật ký thay đổi tài khoản |
 | `POST /admin/v1/users/{id}/close` | admin | UC-ADM-01, F-13, WF-02 D6 | **implemented** T228 · Khang · `admin-user-actions.ts` → `billing/admin-account-closure.ts` | tài xế `suspended → closed`, body `{note}`; xem §3.8f |
 | `GET /admin/v1/users/{id}/status-events` | admin | UC-ADM-01, F-13 | **implemented** T228 · Khang · `admin-customers.ts` | lịch sử khoá / mở khoá / đóng, mọi role; §3.8f |
 | `GET /admin/v1/users/{id}/credit-transactions` | admin | UC-ADM-01 | **implemented** T228 · Khang · `admin-customers.ts` | trang khách hàng, chỉ tài xế; §3.8f; lọc `transaction_type`, `from`, `to` (T233b, §3.9f) |
@@ -1628,12 +1628,12 @@ sửa test.
 | 106 | `GET /api/admin/v1/competitor-prices` | 401 | 403 | 403 | ✓ | implemented (T257, 0.42.0) |
 | 107 | `GET /api/operator/v1/home-summary` | 401 | 403 | ✓ | 403 | implemented (0.47.0) |
 | 108 | `GET /api/admin/v1/home-summary` | 401 | 403 | 403 | ✓ | implemented (0.47.0) |
-| 109 | `GET /api/auth/v1/me` | 401 | 403 | ✓ | ✓ | implemented (0.49.0) |
-| 110 | `PATCH /api/auth/v1/me` | 401 | 403 | ✓ | ✓ | implemented (0.49.0) |
-| 111 | `PUT /api/auth/v1/me/password` | 401 | 403 | ✓ | ✓ | implemented (0.49.0) |
-| 112 | `POST /api/admin/v1/users/{userId}/password-reset` | 401 | 403 | 403 | ✓ (Admin đích: Admin chính) | implemented (0.49.0, T272) |
-| 113 | `POST /api/auth/v1/password/reset` | công khai | — | — | — | implemented (0.49.0) |
-| 114 | `GET /api/admin/v1/audit-events` | 401 | 403 | 403 | ✓ (Admin chính) | implemented (0.49.0) |
+| 109 | `GET /api/auth/v1/me` | 401 | 403 | ✓ | ✓ | implemented (0.51.0) |
+| 110 | `PATCH /api/auth/v1/me` | 401 | 403 | ✓ | ✓ | implemented (0.51.0) |
+| 111 | `PUT /api/auth/v1/me/password` | 401 | 403 | ✓ | ✓ | implemented (0.51.0) |
+| 112 | `POST /api/admin/v1/users/{userId}/password-reset` | 401 | 403 | 403 | ✓ (Admin đích: Admin chính) | implemented (0.51.0, T272) |
+| 113 | `POST /api/auth/v1/password/reset` | công khai | — | — | — | implemented (0.51.0) |
+| 114 | `GET /api/admin/v1/audit-events` | 401 | 403 | 403 | ✓ (Admin chính) | implemented (0.51.0) |
 | 115–120 | `GET/POST /api/admin/v1/tariff-versions`, `GET/PUT/DELETE …/{id}`, `POST …/{id}/publish` | 401 | 403 | 403 | ✓ | implemented (T257, 0.47.0) |
 
 T209 (BR-P58): ✓ ở cột `operator_staff` nghĩa là tài khoản **đã được giao trạm**; tài khoản chưa giao
@@ -2238,7 +2238,7 @@ Migration 0061, [ADR-0029 phần C](../adr/0029-bang-gia-co-phien-ban-va-phi-chi
 - Đóng tài khoản (tài xế và Admin) bị chặn bởi `connector_not_released` khi còn phiên đã tất toán mà phí
   chiếm chỗ chưa chốt.
 
-## Tài khoản dashboard — Admin chính, hồ sơ, mật khẩu, email tài khoản (API 0.49.0, ADR-0035, T272)
+## Tài khoản dashboard — Admin chính, hồ sơ, mật khẩu, email tài khoản (API 0.51.0, ADR-0035, T272)
 
 **Admin chính** (`admins.is_master`, migration 0060): **đúng một, cố định** (index duy nhất
 `admins_single_master_key`; không có route cấp / gỡ). Migration đặt Admin đang hoạt động có id nhỏ nhất; DB

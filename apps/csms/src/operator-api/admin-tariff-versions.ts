@@ -251,13 +251,27 @@ async function deleteDraft(db: Db, id: string) {
 async function publishDraft(db: Db, userId: string, id: string, body: Record<string, unknown>) {
   return chargeTransaction(db, async (client) => {
     const draft = await lockDraft(client, id);
-    if (Object.keys(body).some((k) => k !== 'effective_from')) invalid();
+    if (Object.keys(body).some((k) => k !== 'effective_from' && k !== 'expected_draft')) invalid();
+    const periods = parsePeriods(draft.periods);
+    const expected = body['expected_draft'];
+    if (expected !== undefined) {
+      if (!expected || typeof expected !== 'object' || Array.isArray(expected)) invalid();
+      const snapshot = expected as Record<string, unknown>;
+      if (Object.keys(snapshot).length !== 2) invalid();
+      const expectedDate = draftDate(snapshot['effective_from']);
+      const expectedPeriods = draftPeriods(snapshot['periods']);
+      // So sánh dữ liệu nháp đã mô phỏng khi đang giữ khóa, trước mọi thay đổi biểu giá.
+      if (
+        expectedDate !== draft.effectiveFrom ||
+        JSON.stringify(expectedPeriods) !== JSON.stringify(periods)
+      )
+        throw new AuthError(409, 'tariff_draft_changed');
+    }
     const from =
       body['effective_from'] === undefined
         ? draft.effectiveFrom
         : draftDate(body['effective_from']);
     await adoptIn(client, draft.operatorId);
-    const periods = parsePeriods(draft.periods);
     await placeVersion(
       client,
       draft.operatorId,
