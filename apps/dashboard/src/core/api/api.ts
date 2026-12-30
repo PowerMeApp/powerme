@@ -153,6 +153,16 @@ import type {
   PricingTemplatesResponse,
   SimulatePricingRequest,
   SimulatePricingResponse,
+  CompetitorPriceList,
+  PricingLabSimulation,
+  PricingLabSimulationRequest,
+  TariffPlan,
+  TariffVersion,
+  TariffVersionCreate,
+  TariffVersionPage,
+  TariffVersionQuery,
+  TariffVersionUpdate,
+  TariffVersionPublish,
   RemoteStartDriver,
   SessionDetailView,
   SessionOcppFramePage,
@@ -436,6 +446,8 @@ export const api = createApi({
     // T226
     'ChargePointHistory',
     'ConnectorHistory',
+    // T257
+    'TariffVersion',
   ],
   endpoints: (b) => ({
     login: b.mutation<LoginResponse, LoginRequest>({
@@ -1008,6 +1020,61 @@ export const api = createApi({
     }),
     simulatePricing: b.mutation<SimulatePricingResponse, SimulatePricingRequest>({
       query: (body) => ({ url: 'admin/v1/pricing/simulate', method: 'POST', body }),
+    }),
+    // T257 Pricing Lab (Admin): draft prices, simulation over past sessions, competitor prices.
+    // Saving, deleting or publishing a draft refreshes the draft list; publishing also the prices.
+    tariffVersions: b.query<TariffVersionPage, TariffVersionQuery>({
+      query: (q) => ({ url: 'admin/v1/tariff-versions', params: definedParams({ ...q }) }),
+      providesTags: ['TariffVersion'],
+    }),
+    // Read again just before publishing (lazy, never from cache); no tag, so saving or publishing
+    // does not refetch it on its own.
+    tariffVersion: b.query<TariffVersion, string>({
+      query: (id) => `admin/v1/tariff-versions/${id}`,
+    }),
+    createTariffVersion: b.mutation<TariffVersion, TariffVersionCreate>({
+      query: (body) => ({ url: 'admin/v1/tariff-versions', method: 'POST', body }),
+      invalidatesTags: ['TariffVersion'],
+    }),
+    updateTariffVersion: b.mutation<TariffVersion, TariffVersionUpdate & { id: string }>({
+      query: ({ id, ...body }) => ({ url: `admin/v1/tariff-versions/${id}`, method: 'PUT', body }),
+      invalidatesTags: ['TariffVersion'],
+    }),
+    deleteTariffVersion: b.mutation<void, string>({
+      query: (id) => ({ url: `admin/v1/tariff-versions/${id}`, method: 'DELETE' }),
+      invalidatesTags: ['TariffVersion'],
+    }),
+    publishTariffVersion: b.mutation<TariffPlanDetail, TariffVersionPublish & { id: string }>({
+      query: ({ id, ...body }) => ({
+        url: `admin/v1/tariff-versions/${id}/publish`,
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['TariffVersion', 'Tariff'],
+    }),
+    simulatePricingLab: b.mutation<PricingLabSimulation, PricingLabSimulationRequest>({
+      query: (body) => ({ url: 'admin/v1/pricing-lab/simulations', method: 'POST', body }),
+    }),
+    competitorPrices: b.query<CompetitorPriceList, void>({
+      query: () => 'admin/v1/competitor-prices',
+    }),
+    // Sites with their own price in force today (a default price does not reach them): every page
+    // of 100 of …/tariff-plans?scope=site&state=in_use.
+    siteTariffsInUse: b.query<TariffPlan[], string>({
+      async queryFn(operatorId, _api, _options, baseQuery) {
+        const items: TariffPlan[] = [];
+        for (let page = 1; page <= 50; page++) {
+          const r = await baseQuery(
+            `admin/v1/operators/${operatorId}/tariff-plans?scope=site&state=in_use&page=${page}&page_size=100`,
+          );
+          if (r.error) return { error: r.error };
+          const data = r.data as TariffPlanPage;
+          items.push(...data.items);
+          if (!data.items.length || items.length >= data.total) break;
+        }
+        return { data: items };
+      },
+      providesTags: ['Tariff'],
     }),
     // T234 (Giả lập giá) picks a settled session from the plain Admin search list.
     settledSessions: b.query<AdminSessionPage, { q: string; page: number }>({
@@ -1618,6 +1685,15 @@ export const {
   useListAdminSitesQuery,
   useGetPricingTemplatesQuery,
   useSimulatePricingMutation,
+  useTariffVersionsQuery,
+  useLazyTariffVersionQuery,
+  useCreateTariffVersionMutation,
+  useUpdateTariffVersionMutation,
+  useDeleteTariffVersionMutation,
+  usePublishTariffVersionMutation,
+  useSimulatePricingLabMutation,
+  useCompetitorPricesQuery,
+  useSiteTariffsInUseQuery,
   useCreateAdminSiteMutation,
   usePlaceSuggestionsQuery,
   useReversePlaceQuery,

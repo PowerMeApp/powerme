@@ -14,6 +14,8 @@ import { RfidCardPage } from '../pages/admin/RfidCardPage';
 import { AdminFaultsPage } from '../pages/admin/AdminFaultsPage';
 import { AdminHomePage } from '../pages/admin/AdminHomePage';
 import { AdminPriceSimulatorPage } from '../pages/admin/AdminPriceSimulatorPage';
+import { PricingLabPage } from '../pages/admin/PricingLabPage';
+import { CompetitorPricesPage } from '../pages/admin/CompetitorPricesPage';
 import { AdminRevenuePage } from '../pages/admin/AdminRevenuePage';
 import { AdminSiteCreatePage } from '../pages/admin/AdminSiteCreatePage';
 import { AdminSitePage } from '../pages/admin/AdminSitePage';
@@ -137,6 +139,8 @@ export const routes: RouteObject[] = [
       { path: 'sessions', element: <AdminSessionsPage /> }, // T151 → T223 Phiên sạc
       { path: 'sessions/:id', element: <SessionDetailPage scope="admin" /> }, // T223, sửa số tiền phiên
       { path: 'price-simulator', element: <AdminPriceSimulatorPage /> }, // T234 Giả lập giá
+      { path: 'pricing-lab', element: <PricingLabPage /> }, // T257 Pricing Lab (UI-46)
+      { path: 'competitor-prices', element: <CompetitorPricesPage /> }, // T257 Giá đối thủ (UI-47)
       { path: 'rfid-cards', element: <RfidCardsPage /> }, // 30
       { path: 'rfid-cards/:id', element: <RfidCardPage /> },
       { path: 'vehicle-models/:id', element: <VehicleModelDetailPage /> },

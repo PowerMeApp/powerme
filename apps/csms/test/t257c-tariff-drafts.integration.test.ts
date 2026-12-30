@@ -602,6 +602,35 @@ describeDb('T257c — giá nháp, công bố thành phiên bản', () => {
     });
   });
 
+  it('từ chối công bố phiên bản nháp cũ sau khi ngày hoặc giá bị sửa', async () => {
+    const { op } = await newOp();
+    const snapshot = (v: { effective_from: string; periods: Band[] }) => ({
+      effective_from: v.effective_from,
+      periods: v.periods,
+    });
+    const d = await draft(op, null, day['d2']!, flat(1000));
+    const changed = await call('PUT', `${V}/${d.id}`, admin, {
+      effective_from: day['d3']!,
+      periods: flat(1700),
+    });
+    expect(changed.status).toBe(200);
+    for (const expected of [
+      { ...snapshot(d), effective_from: changed.body.effective_from },
+      { ...snapshot(d), periods: changed.body.periods },
+    ]) {
+      const r = await publish(d.id, { expected_draft: expected, effective_from: day['d4'] });
+      expect([r.status, r.body.error]).toEqual([409, 'tariff_draft_changed']);
+    }
+    expect((await rawVersion(d.id)).status).toBe('draft');
+    expect(await periodsOf(op)).toEqual([]);
+    const published = await publish(d.id, {
+      expected_draft: snapshot(changed.body),
+      effective_from: day['d4'],
+    });
+    expect(published.status).toBe(200);
+    expect(await periodsOf(op)).toEqual([expect.objectContaining({ ef: day['d4'], price: 1700 })]);
+  });
+
   describe('ngày hiệu lực lúc công bố', () => {
     it('nháp có ngày đã qua: lưu được, công bố → 400 effective_from_in_past, vẫn là nháp; gửi ngày mới → được', async () => {
       const { op } = await newOp();
