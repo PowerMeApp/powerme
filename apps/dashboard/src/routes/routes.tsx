@@ -1,4 +1,4 @@
-import { ForgotPasswordPage, ResetPasswordPage } from '../pages/PasswordPages';
+import { FirstPasswordPage, ResetPasswordPage } from '../pages/PasswordPages';
 import { ProfilePage } from '../pages/ProfilePage';
 import { VehicleModelDetailPage } from '../pages/admin/VehicleModelDetailPage';
 import { ReservationsPage } from '../features/reservations/ReservationsPage';
@@ -78,9 +78,10 @@ export const routes: RouteObject[] = [
   { path: '/', element: <RootRedirect /> },
   { path: '/operator/login', element: <LoginPage role="operator_staff" /> }, // 16
   { path: '/admin/login', element: <LoginPage role="admin" /> }, // 26
-  // ADR-0035: forgot password (per area, like login) and the emailed set / reset link.
-  { path: '/operator/forgot-password', element: <ForgotPasswordPage role="operator_staff" /> },
-  { path: '/admin/forgot-password', element: <ForgotPasswordPage role="admin" /> },
+  // T272: forced change of the Admin-set password (per area, like login) and the emailed reset link.
+  // No self-service "forgot password": an Admin sends the link (Staff page).
+  { path: '/operator/first-password', element: <FirstPasswordPage role="operator_staff" /> },
+  { path: '/admin/first-password', element: <FirstPasswordPage role="admin" /> },
   { path: '/reset-password', element: <ResetPasswordPage /> },
   {
     path: '/operator',

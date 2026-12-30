@@ -177,6 +177,8 @@ Thứ tự:
    - user không còn → 401; `users.role` khác bề mặt → 403 `forbidden`;
    - `account_status` ≠ `active` → **403 `account_locked`** (khoá tài khoản có hiệu lực ở request kế
      tiếp, không chờ token hết hạn — TC-F13-03);
+   - T272: `users.password_change_required` → **403 `password_change_required`** trừ `GET …/me` và
+     `PUT /auth/v1/me/password` (đổi mật khẩu lần đầu, mục "Tài khoản dashboard");
    - Admin thiếu dòng `admins` → 403 `forbidden`;
    - nhân viên không còn dòng `operator_staff`, hoặc `operator_id` trong DB khác claim (bị chuyển
      Operator) → **401** (đăng nhập lại); Operator ≠ `active` → **403 `operator_inactive`**;
@@ -324,9 +326,8 @@ tiền tố `/api`.
 | `POST /auth/v1/login` | công khai | F-13, UC-ACC-04/05, BR-P16, ADR-0018, T125 | **implemented** (900 s + refresh, T125) · Nghĩa (#118, T125) | một endpoint cho nhân viên và Admin; mã lỗi ở §2.2; trả kèm `refresh_token`, `refresh_expires_in` (§2.2b) |
 | `POST /auth/v1/refresh` | công khai | F-13, UC-ACC-04/05, BR-P16, T125 (theo BE-21) | **implemented** · Nghĩa (T125) | đổi refresh token lấy access 900 s; không xoay vòng; kiểm lại DB mỗi lần (§2.2b) |
 | `GET /auth/v1/me`, `PATCH /auth/v1/me` | operator_staff, admin | F-13, ADR-0035 | **implemented** 0.49.0 · Nghĩa · `account-routes.ts` | hồ sơ của mình; sửa họ tên, SĐT (mục "Tài khoản dashboard") |
-| `PUT /auth/v1/me/password` | operator_staff, admin | F-13, NFR-SEC-01, ADR-0035 | **implemented** 0.49.0 · Nghĩa | đổi mật khẩu; mọi phiên khác đăng xuất; trả cặp token mới |
-| `POST /auth/v1/password/forgot` | công khai | F-13, ADR-0035 | **implemented** 0.49.0 · Nghĩa | luôn 202, không lộ email; email link 30 phút |
-| `POST /auth/v1/password/reset` | công khai | F-13, ADR-0035 | **implemented** 0.49.0 · Nghĩa | đặt lại mật khẩu bằng mã trong email quên mật khẩu |
+| `PUT /auth/v1/me/password` | operator_staff, admin | F-13, NFR-SEC-01, ADR-0035, T272 | **implemented** 0.49.0 · Nghĩa | đổi mật khẩu; mọi phiên khác đăng xuất; trả cặp token mới. T272: cũng là bước bắt buộc của lần đăng nhập đầu |
+| `POST /auth/v1/password/reset` | công khai | F-13, ADR-0035, T272 | **implemented** 0.49.0 · Nghĩa | đặt lại mật khẩu bằng mã trong link Admin cho gửi (`POST /admin/v1/users/{id}/password-reset`). T272: không có route tự xin link (`/password/forgot` đã bỏ) |
 | `GET /operator/v1/me` | operator_staff | BR-P16, Table 5 #17 | **đã chạy** (FE-01a #118) · Nghĩa | `DashboardUser` phẳng có `operator_id`, `operator_name` |
 | `GET /admin/v1/me` | admin | Table 5 #27 | **đã chạy** (FE-01a #118) · Nghĩa | `DashboardUser` không có ba trường Operator |
 
@@ -516,6 +517,7 @@ thuộc Platform Administration; Operator xem doanh thu trạm mình qua `/opera
 | `PUT /admin/v1/users/{id}/role` | admin | UC-ADM-02, BR-P16 | **implemented** FE-19 · Nghĩa | một role mỗi user; tài xế không đổi role được (409) |
 | `POST /admin/v1/users/{id}/lock` | admin | UC-ADM-01, F-13 | **implemented** FE-19 · Nghĩa | `active → suspended`, có hiệu lực ở request kế tiếp |
 | `POST /admin/v1/users/{id}/unlock` | admin | UC-ADM-01, F-13 | **implemented** FE-19 · Nghĩa | `closed` không mở lại |
+| `POST /admin/v1/users/{id}/password-reset` | admin | F-13, ADR-0035, T272 | **implemented** 0.49.0 · Nghĩa · `admin-user-actions.ts` | gửi link đặt lại mật khẩu tới email chính chủ; nhân viên Operator: Admin bất kỳ, Admin: chỉ Admin chính; 202 (mục "Tài khoản dashboard") |
 | `GET /admin/v1/audit-events` | admin (Admin chính) | NFR-SEC-01, ADR-0035 | **implemented** 0.49.0 · Nghĩa · `accounts/admin-audit.ts` | nhật ký thay đổi tài khoản |
 | `POST /admin/v1/users/{id}/close` | admin | UC-ADM-01, F-13, WF-02 D6 | **implemented** T228 · Khang · `admin-user-actions.ts` → `billing/admin-account-closure.ts` | tài xế `suspended → closed`, body `{note}`; xem §3.8f |
 | `GET /admin/v1/users/{id}/status-events` | admin | UC-ADM-01, F-13 | **implemented** T228 · Khang · `admin-customers.ts` | lịch sử khoá / mở khoá / đóng, mọi role; §3.8f |
@@ -1629,7 +1631,7 @@ sửa test.
 | 109 | `GET /api/auth/v1/me` | 401 | 403 | ✓ | ✓ | implemented (0.49.0) |
 | 110 | `PATCH /api/auth/v1/me` | 401 | 403 | ✓ | ✓ | implemented (0.49.0) |
 | 111 | `PUT /api/auth/v1/me/password` | 401 | 403 | ✓ | ✓ | implemented (0.49.0) |
-| 112 | `POST /api/auth/v1/password/forgot` | công khai | — | — | — | implemented (0.49.0) |
+| 112 | `POST /api/admin/v1/users/{userId}/password-reset` | 401 | 403 | 403 | ✓ (Admin đích: Admin chính) | implemented (0.49.0, T272) |
 | 113 | `POST /api/auth/v1/password/reset` | công khai | — | — | — | implemented (0.49.0) |
 | 114 | `GET /api/admin/v1/audit-events` | 401 | 403 | 403 | ✓ (Admin chính) | implemented (0.49.0) |
 | 115–120 | `GET/POST /api/admin/v1/tariff-versions`, `GET/PUT/DELETE …/{id}`, `POST …/{id}/publish` | 401 | 403 | 403 | ✓ | implemented (T257, 0.47.0) |
@@ -2236,7 +2238,7 @@ Migration 0061, [ADR-0029 phần C](../adr/0029-bang-gia-co-phien-ban-va-phi-chi
 - Đóng tài khoản (tài xế và Admin) bị chặn bởi `connector_not_released` khi còn phiên đã tất toán mà phí
   chiếm chỗ chưa chốt.
 
-## Tài khoản dashboard — Admin chính, hồ sơ, mật khẩu, email tài khoản (API 0.49.0, ADR-0035)
+## Tài khoản dashboard — Admin chính, hồ sơ, mật khẩu, email tài khoản (API 0.49.0, ADR-0035, T272)
 
 **Admin chính** (`admins.is_master`, migration 0060): **đúng một, cố định** (index duy nhất
 `admins_single_master_key`; không có route cấp / gỡ). Migration đặt Admin đang hoạt động có id nhỏ nhất; DB
@@ -2254,16 +2256,33 @@ không ai tự khoá mình (`cannot_lock_self`) hay tự đổi vai trò (`canno
 đăng nhập, mật khẩu đó và link trang đăng nhập (`<DASHBOARD_PUBLIC_URL>/operator/login` hoặc `/admin/login`).
 Trong hàng đợi mật khẩu chỉ ở dạng mã hoá (AES-256-GCM, khoá dẫn xuất từ `DASHBOARD_JWT_SECRET_BASE64`) và
 bị xoá khỏi dòng khi email kết thúc; không bao giờ vào log. Tài khoản `activated: false` ("chờ kích hoạt")
-tới lần đăng nhập thành công đầu tiên (`users.activated_at`, nhật ký `account_activated`). Không buộc đổi
-mật khẩu, mật khẩu không hết hạn. Trạm của Operator đã ngừng (`status ≠ active`) → 409 `operator_inactive`, cả khi
+tới lần đăng nhập thành công đầu tiên (`users.activated_at`, nhật ký `account_activated`). Mật khẩu không
+hết hạn. Trạm của Operator đã ngừng (`status ≠ active`) → 409 `operator_inactive`, cả khi
 tạo lẫn khi chuyển trạm (`PATCH`), vì nhân viên đó không đăng nhập được; dashboard không đưa các trạm này vào
 danh sách chọn. `UserAccount` thêm `is_master`, `activated`.
 
+**Đổi mật khẩu bắt buộc ở lần đăng nhập đầu (T272).** Tài khoản do Admin tạo có
+`users.password_change_required = true`. `POST /auth/v1/login` trả `user.password_change_required`
+(`GET /auth/v1/me`, `GET /operator/v1/me`, `GET /admin/v1/me` cũng có). Khi cờ còn true, RolesGuard trả 403
+`password_change_required` cho **mọi** route cần đăng nhập, trừ `GET /auth/v1/me`, `GET
+/{operator,admin}/v1/me` và `PUT /auth/v1/me/password`; token mới từ `/auth/v1/refresh` cũng vậy (cờ đọc
+từ DB). `PUT /me/password` thành công (mật khẩu mới phải khác mật khẩu Admin đặt) hoặc `POST
+/password/reset` thành công đặt cờ về false, một lần duy nhất. Tài khoản có trước (seed, tài khoản cũ):
+false. Dashboard: gặp cờ hoặc mã lỗi này thì chỉ mở màn `/{operator,admin}/first-password`.
+
+**Quên mật khẩu → nhờ Admin (T272).** Không có route công khai xin link (`POST /auth/v1/password/forgot`
+đã bỏ → 404; trang đăng nhập chỉ ghi "liên hệ quản trị viên"). `POST /admin/v1/users/{id}/password-reset`,
+body `{}` (khoá khác → 400 `invalid_input`) → 202 `{status: "accepted"}`: hàng đợi email đặt lại tới email
+của chính chủ (mã một lần, 30 phút, tạo lúc gửi), nhật ký `password_reset_requested` với Admin đã bấm.
+Nhân viên Operator: Admin bất kỳ. Admin: chỉ Admin chính (403 `master_admin_required`). Chính mình → 409
+`cannot_reset_self`; tài xế → 403 `driver_password_self_only`; tài khoản không hoạt động → 409
+`account_not_active`; id không có → 404. Không hỏi lại mật khẩu (link chỉ đến hộp thư chính chủ). Mật
+khẩu cũ vẫn dùng được tới khi chủ tài khoản đặt mật khẩu mới; link mới huỷ link cũ.
+
 **Của mình** (cả hai vai trò, `/api/auth/v1`): `GET|PATCH /me` (họ tên, SĐT; nhân viên thấy đơn vị,
-các trạm), `PUT /me/password` (mật khẩu hiện tại + mới; trả cặp token mới), `POST /password/forgot` (luôn
-202 `accepted` sau ≥ 400 ms, kể cả email không có, là tài xế, bị khoá hay quá giới hạn), `POST
-/password/reset` (`{token, new_password}`; mọi lỗi của mã là 400 `invalid_token`; mật khẩu không đạt luật
-thì mã vẫn dùng được).
+các trạm, `password_change_required`), `PUT /me/password` (mật khẩu hiện tại + mới; trả cặp token mới),
+`POST /password/reset` (công khai, `{token, new_password}`; mọi lỗi của mã là 400 `invalid_token`; mật khẩu
+không đạt luật thì mã vẫn dùng được).
 
 **Luật mật khẩu:** 10–128 ký tự; không phổ biến (`password_too_common`); không chứa email / họ tên
 (`password_contains_identity`); khác mật khẩu cũ khi đổi (`password_unchanged`). Băm scrypt (ADR-0011).
@@ -2282,7 +2301,7 @@ mã. Biến mới: `ACCOUNT_EMAIL_ENABLED` (mặc định false), `DASHBOARD_PUB
 http), `ACCOUNT_EMAIL_LOG_LINKS` (chỉ demo cục bộ: ghi link vào log khi không gửi được).
 
 **Giới hạn tần suất** (`rate-limit.ts`, chạy trước RolesGuard và trước khi đọc body; 429
-`too_many_attempts` + `Retry-After`): quên mật khẩu 10 / giờ / IP và 3 / 15 phút / email (im lặng); đặt lại
+`too_many_attempts` + `Retry-After`): link đặt lại do Admin gửi 3 / 15 phút / tài khoản nhận; đặt lại bằng mã
 10 / 15 phút / IP; đổi mật khẩu 5 lần sai / 15 phút / người; sửa hồ sơ 20 / phút; hành động tài khoản của Admin 30 / phút / Admin; mật khẩu xác nhận (`current_password`) sai 5
 lần / 15 phút / Admin. Đăng nhập giữ bộ đếm riêng (§2.2).
 
@@ -2290,4 +2309,6 @@ lần / 15 phút / Admin. Đăng nhập giữ bộ đếm riêng (§2.2).
 khẩu hay mã.
 
 Migration 0060 (`docs/NHAT-KY-MIGRATION-0060.md`). Không đổi route cũ ngoài các trường thêm vào `UserAccount`
-và `CreateStaffUserRequest.initial_password` tối thiểu 10 ký tự (luật mật khẩu).
+và `CreateStaffUserRequest.initial_password` tối thiểu 10 ký tự (luật mật khẩu); T272 thêm
+`DashboardUser.password_change_required`, mã lỗi 403 `password_change_required` và route
+`POST /admin/v1/users/{id}/password-reset`, bỏ `POST /auth/v1/password/forgot`.

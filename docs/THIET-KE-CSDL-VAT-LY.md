@@ -685,12 +685,12 @@ sau khởi động lại; partial index `(next_attempt_at) WHERE status = 'pendi
 ### ADR-0035 · Admin chính, mã một lần, email và nhật ký tài khoản (0060)
 
 `admins.is_master`: Admin chính duy nhất, cố định (partial unique index `admins_single_master_key`), quản lý Admin khác.
-`account_tokens` (FK `user_id`): mã đặt lại mật khẩu, chỉ lưu SHA-256 32 byte
+`account_tokens` (FK `user_id`): mã đặt lại mật khẩu (link Admin cho gửi, T272), chỉ lưu SHA-256 32 byte
 (`token_hash` UNIQUE), dùng một lần (`used_at`), huỷ khi có mã mới hoặc đổi mật khẩu (`voided_at`).
 `account_emails` (FK `user_id`): hàng đợi email tài khoản kiêm nhật ký, cùng cột giữ chỗ có hạn với
 `session_notifications` (`next_attempt_at`, `unfinished_claims`, partial index `WHERE status = 'pending'`);
 không chứa mã (tạo lúc gửi); mật khẩu ban đầu của email chào mừng chỉ ở dạng mã hoá, xoá khi xong.
-`users.activated_at`: NULL = tài khoản nhân viên / Admin chờ kích hoạt (chưa đăng nhập lần nào). `admin_audit_events` (FK `actor_user_id`, `target_user_id`): nhật ký chỉ thêm
+`users.activated_at`: NULL = tài khoản nhân viên / Admin chờ kích hoạt (chưa đăng nhập lần nào). `users.password_change_required` (T272): true = mật khẩu do Admin đặt, phải đổi trước khi dùng API khác. `admin_audit_events` (FK `actor_user_id`, `target_user_id`): nhật ký chỉ thêm
 (trigger) của thay đổi tài khoản nhạy cảm. Nhật ký: `docs/NHAT-KY-MIGRATION-0060.md`, ADR-0035.
 
 ### T257 · Giá đối thủ tham khảo (0062)

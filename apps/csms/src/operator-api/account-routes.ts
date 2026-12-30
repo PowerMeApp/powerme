@@ -4,9 +4,12 @@
  *   GET   /me                hồ sơ của mình (Admin hoặc nhân sự): vai trò, Admin chính, đơn vị, trạm
  *   PATCH /me                {full_name?, phone_number?}; email không đổi ở đây
  *   PUT   /me/password       {current_password, new_password} → cặp token mới (mọi phiên khác đăng xuất)
- *   POST  /password/forgot   {email} → luôn 202, cùng câu, cùng thời gian tối thiểu (không lộ email)
- *   POST  /password/reset    {token, new_password} → đặt mật khẩu mới bằng mã trong email quên mật
- *                            khẩu; mã dùng một lần
+ *   POST  /password/reset    {token, new_password} → đặt mật khẩu mới bằng mã trong link Admin cho
+ *                            gửi (`POST /admin/v1/users/{id}/password-reset`); mã dùng một lần
+ *
+ * T272: không có trang tự đặt lại (quên mật khẩu thì nhờ Admin). Tài khoản do Admin tạo phải đổi mật khẩu
+ * ở lần đăng nhập đầu (`users.password_change_required`, RolesGuard chặn mọi route khác); đổi mật khẩu
+ * hoặc đặt lại bằng link xoá cờ này.
  *
  * Bảo vệ: giới hạn tần suất ở `rate-limit.ts` (router gọi trước), luật mật khẩu
  * (`password-policy.ts`), đổi / đặt lại mật khẩu tăng `token_version` và huỷ mọi mã còn lại, nhật ký
@@ -30,10 +33,6 @@ import { AuthError, type DashboardAuthConfig, type StaffAccounts } from '../user
 import { rolesGuard, type Principal } from '../users/roles-guard.js';
 import type { RatePolicy, RequestRateLimits } from './rate-limit.js';
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-/** Quên mật khẩu trả lời sau ít nhất ngần này, dù email có tồn tại hay không. */
-const FORGOT_MIN_MS = 400;
-
 export interface AccountRouteDeps {
   db: Db;
   config: DashboardAuthConfig;
@@ -44,12 +43,11 @@ export interface AccountRouteDeps {
   kick?: () => void;
 }
 
-export type AccountRoute = 'me' | 'me_password' | 'forgot' | 'reset';
+export type AccountRoute = 'me' | 'me_password' | 'reset';
 
 export function matchAccountRoute(rest: string): AccountRoute | null {
   if (rest === '/me') return 'me';
   if (rest === '/me/password') return 'me_password';
-  if (rest === '/password/forgot') return 'forgot';
   if (rest === '/password/reset') return 'reset';
   return null;
 }
@@ -57,7 +55,6 @@ export function matchAccountRoute(rest: string): AccountRoute | null {
 export const ACCOUNT_ROUTE_METHODS: Record<AccountRoute, readonly string[]> = {
   me: ['GET', 'PATCH'],
   me_password: ['PUT'],
-  forgot: ['POST'],
   reset: ['POST'],
 };
 
@@ -113,8 +110,6 @@ export async function runAccountRoute(
         body: await changePassword(d, principal, await readBody(), ip, policy),
       };
     }
-    case 'forgot':
-      return { status: 202, body: await forgotPassword(d, await readBody(), ip, policy) };
     case 'reset':
       return { status: 200, body: await resetPassword(d, await readBody(), ip) };
   }
@@ -132,8 +127,9 @@ export async function profile(db: Db, p: Principal) {
       created_at: Date;
       is_master: boolean | null;
       operator_name: string | null;
+      password_change_required: boolean;
     }>(
-      `SELECT u.email, u.full_name, u.phone_number, u.role::text AS role,
+      `SELECT u.email, u.full_name, u.phone_number, u.role::text AS role, u.password_change_required,
          u.account_status::text AS account_status, u.created_at, a.is_master,
          o.legal_name AS operator_name
        FROM users u LEFT JOIN admins a ON a.user_id = u.id
@@ -160,6 +156,7 @@ export async function profile(db: Db, p: Principal) {
     account_status: u.account_status,
     created_at: u.created_at.toISOString(),
     is_master: u.role === 'admin' && u.is_master === true,
+    password_change_required: u.password_change_required,
     ...(p.operatorId
       ? {
           operator: { id: p.operatorId, legal_name: u.operator_name },
@@ -257,7 +254,8 @@ async function changePassword(
   const hash = await hashChargePointPassword(next);
   await chargeTransaction(d.db, async (client) => {
     await client.query(
-      `UPDATE users SET password_hash = $2, token_version = token_version + 1, updated_at = now()
+      `UPDATE users SET password_hash = $2, token_version = token_version + 1,
+         password_change_required = false, updated_at = now()
        WHERE id = $1`,
       [p.userId, hash],
     );
@@ -272,51 +270,6 @@ async function changePassword(
   });
   d.kick?.();
   return d.accounts.issueTokens(p.userId);
-}
-
-/**
- * Luôn 202 cùng một câu, sau ít nhất `FORGOT_MIN_MS`: email không tồn tại, là tài xế, bị khoá hay bị
- * giới hạn tần suất đều trả giống email hợp lệ. Chỉ tài khoản nhân sự / Admin đang hoạt động nhận email.
- */
-async function forgotPassword(
-  d: AccountRouteDeps,
-  body: Record<string, unknown>,
-  ip: string,
-  policy: RatePolicy | null,
-) {
-  const started = Date.now();
-  onlyKeys(body, ['email']);
-  if (typeof body['email'] !== 'string') invalid();
-  const email = body['email'].trim().toLowerCase();
-  if (email.length > 254 || !EMAIL_RE.test(email)) invalid();
-  const limited = policy ? d.limits.hit(policy, email, ip) !== null : false;
-  if (!limited) {
-    const queued = await chargeTransaction(d.db, async (client) => {
-      const user = (
-        await client.query<{ id: string }>(
-          `SELECT u.id::text AS id FROM users u
-           LEFT JOIN admins a ON a.user_id = u.id LEFT JOIN operator_staff s ON s.user_id = u.id
-           WHERE lower(u.email) = $1 AND u.account_status = 'active'
-             AND ((u.role = 'admin' AND a.user_id IS NOT NULL)
-               OR (u.role = 'operator_staff' AND s.user_id IS NOT NULL))`,
-          [email],
-        )
-      ).rows[0];
-      if (!user) return false;
-      await enqueueAccountEmail(client, user.id, 'password_reset');
-      await audit(client, {
-        actorUserId: null,
-        targetUserId: user.id,
-        action: 'password_reset_requested',
-        ip,
-      });
-      return true;
-    });
-    if (queued) d.kick?.();
-  }
-  const wait = FORGOT_MIN_MS - (Date.now() - started);
-  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
-  return { status: 'accepted' };
 }
 
 /**
@@ -350,7 +303,8 @@ async function resetPassword(d: AccountRouteDeps, body: Record<string, unknown>,
     const problem = passwordProblem(next, { email: user.email, fullName: user.full_name });
     if (problem) throw new AuthError(400, problem);
     await client.query(
-      `UPDATE users SET password_hash = $2, token_version = token_version + 1, updated_at = now()
+      `UPDATE users SET password_hash = $2, token_version = token_version + 1,
+         password_change_required = false, updated_at = now()
        WHERE id = $1`,
       [used.userId, hash],
     );

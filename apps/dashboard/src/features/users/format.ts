@@ -87,7 +87,13 @@ export function accountError(err: unknown): string {
     case 'account_not_active':
       return 'Tài khoản không ở trạng thái hoạt động';
     case 'invalid_token':
-      return 'Link không còn dùng được (đã dùng, đã hết hạn hoặc đã có link mới hơn). Hãy yêu cầu link mới.';
+      return 'Link không còn dùng được (đã dùng, đã hết hạn hoặc đã có link mới hơn). Hãy nhờ quản trị viên gửi link mới.';
+    case 'cannot_reset_self':
+      return 'Không gửi link cho chính mình: đổi mật khẩu ở "Hồ sơ của tôi"';
+    case 'driver_password_self_only':
+      return 'Tài xế đặt lại mật khẩu trong app';
+    case 'password_change_required':
+      return 'Bạn cần đổi mật khẩu trước khi tiếp tục';
     case 'too_many_attempts':
       return 'Thử quá nhiều lần, vui lòng đợi một lúc rồi thử lại';
   }

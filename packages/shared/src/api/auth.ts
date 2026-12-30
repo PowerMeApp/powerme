@@ -16,6 +16,11 @@ export interface DashboardUser {
   email: string;
   full_name: string;
   role: DashboardRole;
+  /**
+   * T272: first login with the password an Admin set → change it first; the API refuses every other
+   * call (403 `password_change_required`). Absent in sessions saved before T272.
+   */
+  password_change_required?: boolean;
   operator_id?: string;
   operator_name?: string;
   /** Region membership is returned by GET /me for Operator accounts. */

@@ -314,39 +314,6 @@ paths:
         '415': { $ref: '#/components/responses/UnsupportedMediaType' }
         '429': { $ref: '#/components/responses/TooManyAttempts' }
 
-  /auth/v1/password/forgot:
-    post:
-      tags: [auth]
-      operationId: forgotPassword
-      x-roles: [public]
-      x-status: implemented
-      x-source: 'operator-api/account-routes.ts (ADR-0035)'
-      x-owner: Nghĩa
-      x-refs: [F-13, NFR-SEC-01, ADR-0035]
-      summary: Gửi email đặt lại mật khẩu (luôn 202, không lộ email có tồn tại)
-      description: |
-        Luôn **202** `{status: accepted}` sau ít nhất 400 ms, kể cả khi email không tồn tại, là tài
-        xế, tài khoản bị khoá hay đã quá giới hạn theo email (3 lần / 15 phút; im lặng bỏ qua).
-        Chỉ tài khoản Admin / nhân viên đang hoạt động nhận email: link
-        `<DASHBOARD_PUBLIC_URL>/reset-password#token=…`, dùng một lần, hết hạn 30 phút; yêu cầu mới
-        huỷ link cũ. Theo IP: 10 lần / giờ → 429. Email sai định dạng → 400.
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/ForgotPasswordRequest' }
-      responses:
-        '202':
-          description: Đã nhận (cùng câu cho mọi email)
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/AcceptedResponse' }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '405': { $ref: '#/components/responses/MethodNotAllowed' }
-        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
-        '429': { $ref: '#/components/responses/TooManyAttempts' }
-
   /auth/v1/password/reset:
     post:
       tags: [auth]
@@ -356,8 +323,11 @@ paths:
       x-source: 'operator-api/account-routes.ts (ADR-0035)'
       x-owner: Nghĩa
       x-refs: [F-13, NFR-SEC-01, ADR-0035]
-      summary: Đặt lại mật khẩu bằng mã trong email quên mật khẩu
+      summary: Đặt lại mật khẩu bằng mã trong link Admin cho gửi (T272)
       description: |
+        T272: link đến từ `POST /admin/v1/users/{userId}/password-reset` (Admin bấm nút); không có route
+        công khai xin link (`/auth/v1/password/forgot` đã bỏ). Thành công cũng xoá cờ
+        `password_change_required` (không phải đổi mật khẩu lần nữa).
         Mã sai, đã dùng, đã huỷ, hết hạn hoặc tài khoản không còn hoạt động: cùng 400
         `invalid_token`. Mật khẩu không đạt luật → 400 với mã như đổi mật khẩu, và mã **vẫn dùng
         được** (transaction rollback). Thành công: mật khẩu mới, tăng `token_version`, huỷ mọi mã
@@ -5761,6 +5731,48 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/InvalidTransition' }
 
+  /admin/v1/users/{userId}/password-reset:
+    post:
+      tags: [accounts]
+      operationId: sendPasswordResetLink
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-user-actions.ts (T272)'
+      x-owner: Nghĩa
+      x-refs: [F-13, NFR-SEC-01, ADR-0035, T272]
+      summary: Gửi link đặt lại mật khẩu tới email của chủ tài khoản (quên mật khẩu → nhờ Admin)
+      description: |
+        Hàng đợi email đặt lại (mã dùng một lần, 30 phút, tạo lúc gửi; link mới huỷ link cũ) tới email của
+        chính chủ; Admin không thấy mã hay mật khẩu. Mật khẩu cũ vẫn dùng được tới khi chủ tài khoản đặt
+        mật khẩu mới (`POST /auth/v1/password/reset`). Nhật ký `password_reset_requested`.
+        Nhân viên Operator: Admin bất kỳ. Admin: chỉ Admin chính (403 `master_admin_required`).
+        Chính mình → 409 `cannot_reset_self` (đổi ở hồ sơ); tài xế → 403 `driver_password_self_only`;
+        tài khoản không hoạt động → 409 `account_not_active`. Không hỏi lại mật khẩu.
+        Giới hạn: 30 hành động tài khoản / phút / Admin và 3 link / 15 phút / tài khoản nhận → 429.
+      parameters:
+        - $ref: '#/components/parameters/userId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmptyRequest' }
+      responses:
+        '202':
+          description: Đã đưa email vào hàng đợi
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AcceptedResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`cannot_reset_self` hoặc `account_not_active`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/TooManyAttempts' }
+
   /admin/v1/users/{userId}/close:
     post:
       tags: [accounts]
@@ -9244,7 +9256,9 @@ components:
         `forbidden` — token hợp lệ của vai trò khác, kể cả token tài xế (F-13), hoặc Admin không
         còn dòng `admins`; `account_locked` — tài khoản không còn `active` (có hiệu lực ở request
         kế tiếp, không chờ token hết hạn); `operator_inactive` — Operator của nhân viên không còn
-        `active`; `forbidden_origin` — header Origin không phải localhost
+        `active`; `password_change_required` — T272: tài khoản phải đổi mật khẩu Admin đặt trước (chỉ
+        `GET …/me` và `PUT /auth/v1/me/password` được); `forbidden_origin` — header Origin không phải
+        localhost
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -9496,12 +9510,17 @@ components:
         object `operator`. Với `role = operator_staff` luôn có đủ `operator_id`, `operator_name`
         (Operator đã được guard kiểm tồn tại); với `role = admin` hai khoá này **vắng mặt**, không
         phải `null`. ADR-0035: không còn `staff_role` (một vai trò Operator).
-      required: [user_id, email, full_name, role]
+      required: [user_id, email, full_name, role, password_change_required]
       properties:
         user_id: { $ref: '#/components/schemas/Id' }
         email: { type: string, description: 'Như lưu trong `users.email`' }
         full_name: { type: string }
         role: { type: string, enum: [operator_staff, admin] }
+        password_change_required:
+          type: boolean
+          description: |
+            T272: true = lần đăng nhập đầu với mật khẩu Admin đặt; phải `PUT /auth/v1/me/password` trước,
+            mọi route khác trả 403 `password_change_required`.
         operator_id: { $ref: '#/components/schemas/Id' }
         operator_name: { type: string, description: '`operators.legal_name`' }
         site_id:
@@ -11691,7 +11710,8 @@ components:
         status: { type: string, const: accepted }
     MyProfile:
       type: object
-      required: [user_id, email, full_name, phone_number, role, account_status, created_at, is_master]
+      required:
+        [user_id, email, full_name, phone_number, role, account_status, created_at, is_master, password_change_required]
       properties:
         user_id: { $ref: '#/components/schemas/Id' }
         email: { type: string, format: email }
@@ -11701,6 +11721,7 @@ components:
         account_status: { $ref: '#/components/schemas/AccountStatus' }
         created_at: { $ref: '#/components/schemas/Timestamp' }
         is_master: { type: boolean }
+        password_change_required: { type: boolean, description: 'T272, như `DashboardUser`' }
         operator:
           description: Chỉ nhân viên
           type: object
@@ -11733,12 +11754,11 @@ components:
       properties:
         current_password: { type: string, maxLength: 128, writeOnly: true }
         new_password: { type: string, minLength: 10, maxLength: 128, writeOnly: true }
-    ForgotPasswordRequest:
+    EmptyRequest:
       type: object
       additionalProperties: false
-      required: [email]
-      properties:
-        email: { type: string, format: email, maxLength: 254 }
+      maxProperties: 0
+      description: Body JSON rỗng `{}`
     ResetPasswordRequest:
       type: object
       additionalProperties: false

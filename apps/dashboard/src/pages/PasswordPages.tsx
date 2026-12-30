@@ -1,18 +1,19 @@
 /**
- * ADR-0035: "Quên mật khẩu" and "Đặt lại mật khẩu" (link from the forgot-password email).
+ * ADR-0035 / T272: "Đổi mật khẩu lần đầu" and "Đặt lại mật khẩu" (link an Admin had emailed).
+ * There is no self-service "Quên mật khẩu": a user who forgot asks an Admin to send a link.
  *
- * - Forgot: one email field; the CSMS always answers the same (it never says whether the email
- *   exists), so the page always shows the same "check your inbox" text.
+ * - First password: forced after the first login with the password an Admin set.
  * - Reset: the token is in the URL fragment (`#token=…`), so it never reaches a server log or a
  *   Referer header; the page reads it once and removes it from the address bar at once. The new
  *   password is typed twice; the CSMS checks the rules and answers with a specific code.
  */
-import { Anchor, Button, Paper, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Anchor, Button, Paper, PasswordInput, Stack, Text, Title } from '@mantine/core';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { DashboardRole } from '@powerme/shared';
-import { Link, useLocation, useNavigate } from 'react-router';
-import { useForgotPasswordMutation, useResetPasswordMutation } from '../core/api/api';
-import { loginPath } from '../core/auth/authSlice';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router';
+import { useChangeMyPasswordMutation, useResetPasswordMutation } from '../core/api/api';
+import { homePath, loggedOut, loginPath } from '../core/auth/authSlice';
+import { useAppDispatch, useAppSelector } from '../core/store/store';
 import { accountError, PASSWORD_MIN } from '../features/users/format';
 import { Notice } from '../ui/Notice';
 
@@ -45,54 +46,76 @@ function AuthFrame({ title, children }: { title: string; children: ReactNode }) 
   );
 }
 
-export function ForgotPasswordPage({ role }: { role: DashboardRole }) {
-  const [forgot, { isLoading }] = useForgotPasswordMutation();
-  const [email, setEmail] = useState('');
-  const [sent, setSent] = useState(false);
+/**
+ * T272: first login with the password an Admin set. The only screen this account can open until the
+ * password is changed (the CSMS refuses every other call with 403 `password_change_required`, so this
+ * is not just hiding menus). Once changed, the CSMS returns new tokens and the area opens.
+ */
+export function FirstPasswordPage({ role }: { role: DashboardRole }) {
+  const user = useAppSelector((s) => s.auth.user);
+  const dispatch = useAppDispatch();
+  const [change, { isLoading }] = useChangeMyPasswordMutation();
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [again, setAgain] = useState('');
   const [error, setError] = useState<string | null>(null);
+
+  if (!user) return <Navigate to={loginPath(role)} replace />;
+  if (user.role !== role || !user.password_change_required)
+    return <Navigate to={homePath(user.role)} replace />;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
-    const res = await forgot({ email: email.trim() });
+    if ([...next].length < PASSWORD_MIN)
+      return setError(`Mật khẩu mới cần ít nhất ${PASSWORD_MIN} ký tự`);
+    if (next !== again) return setError('Hai lần nhập mật khẩu mới không khớp');
+    const res = await change({ current_password: current, new_password: next });
     if ('error' in res) return setError(accountError(res.error));
-    setSent(true);
+    // The mutation stored the new tokens and cleared the flag; the guard now lets the area open.
   };
 
   return (
-    <AuthFrame title="Quên mật khẩu">
-      {sent ? (
-        <>
-          <Notice tone="ok">
-            Nếu {email.trim()} là tài khoản PowerMe đang hoạt động, email có link đặt lại mật khẩu
-            sẽ đến trong vài phút. Link dùng được một lần trong 30 phút.
-          </Notice>
-          <Text size="sm" c="dimmed">
-            Không thấy email? Kiểm tra thư rác, hoặc hỏi quản trị viên của bạn.
+    <AuthFrame title="Đổi mật khẩu lần đầu">
+      <form onSubmit={submit} aria-label="Đổi mật khẩu lần đầu">
+        <Stack gap="md">
+          <Text size="sm">
+            Mật khẩu hiện tại do quản trị viên đặt. Hãy đặt mật khẩu của riêng bạn để tiếp tục; việc
+            này chỉ làm một lần.
           </Text>
-        </>
-      ) : (
-        <form onSubmit={submit} aria-label="Quên mật khẩu">
-          <Stack gap="md">
-            <Text size="sm">Nhập email đăng nhập. Chúng tôi gửi link để bạn đặt mật khẩu mới.</Text>
-            <TextInput
-              label="Email"
-              type="email"
-              autoComplete="username"
-              value={email}
-              onChange={(e) => setEmail(e.currentTarget.value)}
-              required
-              withAsterisk={false}
-            />
-            {error && <Notice tone="error">{error}</Notice>}
-            <Button type="submit" fullWidth disabled={isLoading}>
-              {isLoading ? 'Đang gửi…' : 'Gửi link đặt lại mật khẩu'}
-            </Button>
-          </Stack>
-        </form>
-      )}
-      <Anchor component={Link} to={loginPath(role)} size="sm">
-        Quay lại đăng nhập
+          <PasswordInput
+            label="Mật khẩu hiện tại (trong email chào mừng)"
+            autoComplete="current-password"
+            value={current}
+            onChange={(e) => setCurrent(e.currentTarget.value)}
+            required
+            withAsterisk={false}
+          />
+          <PasswordInput
+            label="Mật khẩu mới"
+            autoComplete="new-password"
+            description={`Ít nhất ${PASSWORD_MIN} ký tự, không chứa email hay họ tên, khác mật khẩu hiện tại.`}
+            value={next}
+            onChange={(e) => setNext(e.currentTarget.value)}
+            required
+            withAsterisk={false}
+          />
+          <PasswordInput
+            label="Nhập lại mật khẩu mới"
+            autoComplete="new-password"
+            value={again}
+            onChange={(e) => setAgain(e.currentTarget.value)}
+            required
+            withAsterisk={false}
+          />
+          {error && <Notice tone="error">{error}</Notice>}
+          <Button type="submit" fullWidth disabled={isLoading}>
+            {isLoading ? 'Đang đổi…' : 'Đổi mật khẩu và tiếp tục'}
+          </Button>
+        </Stack>
+      </form>
+      <Anchor component="button" type="button" size="sm" onClick={() => dispatch(loggedOut())}>
+        Đăng xuất
       </Anchor>
     </AuthFrame>
   );
@@ -155,8 +178,8 @@ export function ResetPasswordPage() {
     return (
       <AuthFrame title="Link không hợp lệ">
         <Notice tone="error">
-          Link thiếu mã hoặc đã bị cắt. Mở lại link trong email, hoặc yêu cầu link mới ở trang đăng
-          nhập (“Quên mật khẩu?”).
+          Link thiếu mã hoặc đã bị cắt. Mở lại link trong email, hoặc nhờ quản trị viên gửi link
+          mới.
         </Notice>
         {logins}
       </AuthFrame>

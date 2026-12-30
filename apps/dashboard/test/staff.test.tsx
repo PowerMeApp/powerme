@@ -96,7 +96,13 @@ describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
     expect(staff.getByText('Nhân viên vận hành')).toBeInTheDocument();
     expect(staff.queryByText(/An Phát EV/)).toBeNull();
     expect(staff.getByText('Đang hoạt động')).toBeInTheDocument();
-    expect(buttons('user5@powerme.test')).toEqual(['Sửa', 'Đổi vai trò', 'Bỏ gán trạm', 'Khoá']);
+    expect(buttons('user5@powerme.test')).toEqual([
+      'Sửa',
+      'Đổi vai trò',
+      'Bỏ gán trạm',
+      'Khoá',
+      'Gửi link đặt lại mật khẩu',
+    ]);
     expect(staff.getByRole('link', { name: 'HCM-Q1-01' })).toHaveAttribute(
       'href',
       '/admin/sites/7',
@@ -105,7 +111,12 @@ describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
     expect(unassigned.getByText('Chưa gán trạm')).toBeInTheDocument();
     expect(buttons('user6@powerme.test')).toEqual(['Sửa', 'Đổi vai trò', 'Mở khoá']);
     // Another admin: the master Admin manages it; there is no "grant master" (one fixed master).
-    expect(buttons('user7@powerme.test')).toEqual(['Sửa', 'Đổi vai trò', 'Khoá']);
+    expect(buttons('user7@powerme.test')).toEqual([
+      'Sửa',
+      'Đổi vai trò',
+      'Khoá',
+      'Gửi link đặt lại mật khẩu',
+    ]);
     expect(buttons('admin@powerme.test')).toEqual(['Sửa']); // yourself
     // T228: the CSMS filters staff + admins (`staff_all`); no driver ever reaches this screen.
     expect(seen.find((r) => r.path === '/api/admin/v1/users')!.search).toBe(
@@ -138,7 +149,12 @@ describe('Tài khoản nhân sự (T228, trước là màn 28)', () => {
     const { user: u } = renderApp('/admin/staff', session(ADMIN));
     await screen.findByRole('row', { name: 'Tài khoản user5@powerme.test' });
     await waitFor(() =>
-      expect(buttons('user5@powerme.test')).toEqual(['Sửa', 'Bỏ gán trạm', 'Khoá']),
+      expect(buttons('user5@powerme.test')).toEqual([
+        'Sửa',
+        'Bỏ gán trạm',
+        'Khoá',
+        'Gửi link đặt lại mật khẩu',
+      ]),
     );
     expect(buttons('admin@powerme.test')).toEqual(['Sửa']); // own row stays editable
     const fresh = within(screen.getByRole('row', { name: 'Tài khoản moi@powerme.test' }));

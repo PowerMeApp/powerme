@@ -1,5 +1,5 @@
 -- =============================================================================
--- PowerMe CSMS — migration 0060_staff-accounts (Admin chính, quên / đổi mật khẩu, email tài khoản)
+-- PowerMe CSMS — migration 0060_staff-accounts (Admin chính, đặt lại / đổi mật khẩu, email tài khoản)
 --
 -- Migration VIẾT TAY (ADR-0008), áp LÊN DB đã có 0000 … 0059. Số 0056, 0057 (T253) và 0058 (T270) do
 -- PR khác giữ chỗ; migrate.mjs áp theo tên file và bỏ qua file đã áp, nên thứ tự merge không quan
@@ -20,6 +20,9 @@
 -- 6. operator_staff.staff_role: bỏ chức vụ (một vai trò Operator duy nhất). Ứng dụng không đọc / ghi cột
 --    này nữa; giữ cột (DEFAULT 'manager', mọi dòng thành 'manager') để seed và test cũ vẫn chèn được.
 --    Xoá cột + kiểu enum ở migration sau khi hết khoá merge.
+-- 7. users.password_change_required (T272): tài khoản do Admin tạo phải đổi mật khẩu ở lần đăng nhập đầu,
+--    một lần duy nhất; khi còn true, RolesGuard từ chối mọi API trừ xem hồ sơ và đổi mật khẩu. Đổi mật
+--    khẩu hoặc đặt lại bằng link thì về false. Backfill: false (tài khoản đã có tự chọn mật khẩu rồi).
 -- 4. admin_audit_events: nhật ký chỉ thêm của mọi thay đổi tài khoản nhạy cảm (ai, với ai, làm gì,
 --    lúc nào, IP). Trigger chặn UPDATE / DELETE như các bảng lịch sử khác.
 --
@@ -123,5 +126,10 @@ ALTER TABLE operator_staff ALTER COLUMN staff_role SET DEFAULT 'manager';
 UPDATE operator_staff SET staff_role = 'manager' WHERE staff_role <> 'manager';
 COMMENT ON COLUMN operator_staff.staff_role IS
   'KHÔNG DÙNG từ ADR-0035 (một vai trò Operator). Luôn manager; xoá ở migration sau.';
+
+-- 7. Đổi mật khẩu bắt buộc ở lần đăng nhập đầu (T272).
+ALTER TABLE users ADD COLUMN password_change_required boolean NOT NULL DEFAULT false;
+COMMENT ON COLUMN users.password_change_required IS
+  'T272: true = mật khẩu do Admin đặt, phải đổi trước khi dùng API khác. Về false khi đổi / đặt lại.';
 
 COMMIT;

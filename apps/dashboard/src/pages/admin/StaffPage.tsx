@@ -26,6 +26,7 @@ import {
   CreateUserDialog,
   EditUserDialog,
   LockDialog,
+  ResetLinkDialog,
   RoleDialog,
   UnassignSiteDialog,
 } from '../../features/users/UserDialogs';
@@ -43,7 +44,7 @@ const SORT_COLUMNS = ['full_name', 'email', 'role', 'site_code', 'account_status
 type StaffRole = Exclude<UserAccount['role'], 'driver'>;
 const STAFF_ROLES: StaffRole[] = ['operator_staff', 'admin'];
 
-type Action = 'edit' | 'role' | 'lock' | 'unassign';
+type Action = 'edit' | 'role' | 'lock' | 'unassign' | 'reset_link';
 type Dialog = { kind: 'create' } | { kind: Action; user: UserAccount };
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('vi-VN');
@@ -146,6 +147,17 @@ function Row({
               onClick={() => onAction('lock')}
             >
               {u.account_status === 'active' ? 'Khoá' : 'Mở khoá'}
+            </Button>
+          )}
+          {/* T272: Operator staff by any Admin, an Admin by the master only; never oneself. */}
+          {!self && u.account_status === 'active' && (u.role !== 'admin' || master) && (
+            <Button
+              type="button"
+              size="compact-sm"
+              variant="default"
+              onClick={() => onAction('reset_link')}
+            >
+              Gửi link đặt lại mật khẩu
             </Button>
           )}
         </Group>
@@ -330,6 +342,9 @@ export function StaffPage() {
           onCancel={() => setDialog(null)}
           onStale={() => void refetch()}
         />
+      )}
+      {dialog?.kind === 'reset_link' && (
+        <ResetLinkDialog user={dialog.user} onDone={done} onCancel={() => setDialog(null)} />
       )}
       {master && <AuditLog />}
     </>

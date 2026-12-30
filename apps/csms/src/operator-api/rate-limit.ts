@@ -9,12 +9,13 @@
  *    theo khoá + IP và theo IP riêng (như giới hạn đăng nhập), nên người lạ ở IP khác không khoá được
  *    tài khoản thật.
  *
- * Hai cách đếm: `every` (mọi yêu cầu: quên mật khẩu, đặt lại, hành động Admin) và
+ * Hai cách đếm: `every` (mọi yêu cầu: đặt lại bằng mã, hành động Admin) và
  * `failures` (chỉ lần sai: mật khẩu hiện tại sai khi đổi mật khẩu). Đăng nhập giữ bộ giới hạn riêng
  * của `StaffAccounts` (cùng số: 5 / phút / email + IP, 20 / phút / IP, khoá 15 phút).
  *
- * Trả 429 `too_many_attempts` kèm `Retry-After`, cùng dạng với đăng nhập và Driver API. Quên mật khẩu
- * bị giới hạn theo email vẫn trả 202 (bên gọi tự xử) để không lộ email có tồn tại.
+ * Trả 429 `too_many_attempts` kèm `Retry-After`, cùng dạng với đăng nhập và Driver API. T272 bỏ route
+ * quên mật khẩu tự phục vụ; Admin gửi link đặt lại thì bị giới hạn thêm theo tài khoản nhận
+ * (`RESET_LINK_POLICY`) để không dội email vào hộp thư của một người.
  *
  * Trạng thái nằm trong RAM của một tiến trình CSMS (ADR-0002, như ChargePointLoginLimiter): khởi động
  * lại thì mất, đủ cho một instance. Dọn định kỳ để Map không lớn mãi.
@@ -47,14 +48,6 @@ const MIN = 60_000;
 /** Bảng luật: mọi route tài khoản bị giới hạn nằm ở đây (test kiểm từng dòng). */
 export const RATE_POLICIES: readonly RatePolicy[] = [
   {
-    name: 'password_forgot',
-    method: 'POST',
-    path: /^\/api\/auth\/v1\/password\/forgot$/,
-    mode: 'every',
-    ip: { max: 10, windowMs: 60 * MIN, lockMs: 60 * MIN },
-    key: { max: 3, windowMs: 15 * MIN, lockMs: 15 * MIN },
-  },
-  {
     name: 'password_reset',
     method: 'POST',
     path: /^\/api\/auth\/v1\/password\/reset$/,
@@ -80,7 +73,7 @@ export const RATE_POLICIES: readonly RatePolicy[] = [
   {
     name: 'admin_account_action',
     method: '*',
-    path: /^\/api\/admin\/v1\/users(?:\/[1-9][0-9]{0,18}(?:\/(?:role|lock|unlock))?)?$/,
+    path: /^\/api\/admin\/v1\/users(?:\/[1-9][0-9]{0,18}(?:\/(?:role|lock|unlock|password-reset))?)?$/,
     mode: 'every',
     ip: { max: 60, windowMs: MIN, lockMs: MIN },
     key: { max: 30, windowMs: MIN, lockMs: MIN },
@@ -99,6 +92,19 @@ export const REAUTH_POLICY: RatePolicy = {
   mode: 'failures',
   ip: { max: 20, windowMs: 15 * MIN, lockMs: 15 * MIN },
   key: { max: 5, windowMs: 15 * MIN, lockMs: 15 * MIN },
+};
+
+/**
+ * T272: link đặt lại mật khẩu do Admin cho gửi, 3 lần / 15 phút / tài khoản nhận (+ IP), ngoài giới hạn
+ * 30 / phút / Admin của `admin_account_action`. Router gọi `hit` với khoá `target:<id>`.
+ */
+export const RESET_LINK_POLICY: RatePolicy = {
+  name: 'admin_reset_link',
+  method: 'NONE',
+  path: /(?!)/,
+  mode: 'every',
+  ip: { max: 60, windowMs: 15 * MIN, lockMs: 15 * MIN },
+  key: { max: 3, windowMs: 15 * MIN, lockMs: 15 * MIN },
 };
 
 interface Bucket {
@@ -152,7 +158,7 @@ export class RequestRateLimits {
 
   /**
    * Bước 2, mode `every`: đếm một lần theo khoá. Trả số giây phải chờ nếu khoá đang bị khoá (bên gọi
-   * ném 429 hoặc, với quên mật khẩu, im lặng trả 202), `null` nếu được đi tiếp.
+   * ném 429), `null` nếu được đi tiếp.
    */
   hit(policy: RatePolicy, key: string, ip: string): number | null {
     if (!policy.key) return null;
@@ -212,7 +218,10 @@ export class RequestRateLimits {
 
   private sweep(t: number): void {
     const longest = Math.max(
-      ...[...this.policies, REAUTH_POLICY].flatMap((p) => [p.ip.windowMs, p.key?.windowMs ?? 0]),
+      ...[...this.policies, REAUTH_POLICY, RESET_LINK_POLICY].flatMap((p) => [
+        p.ip.windowMs,
+        p.key?.windowMs ?? 0,
+      ]),
     );
     for (const [k, b] of this.buckets)
       if (b.lockedUntil <= t && b.hits.every((at) => at <= t - longest)) this.buckets.delete(k);

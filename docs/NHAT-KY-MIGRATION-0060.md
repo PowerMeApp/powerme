@@ -27,16 +27,21 @@ quan trọng. Nếu một PR khác lấy 0060 trước thì đổi số file nà
 6. `operator_staff.staff_role`: bỏ chức vụ (ADR-0035, một vai trò Operator). Cột giữ lại, `DEFAULT 'manager'`,
    mọi dòng `technician` thành `manager`, có COMMENT "không dùng". Ứng dụng không đọc / ghi nữa; xoá cột và
    enum `staff_role` ở migration sau.
+7. `users.password_change_required boolean NOT NULL DEFAULT false` (T272): true khi Admin tạo tài khoản (mật
+   khẩu do Admin đặt). RolesGuard trả 403 `password_change_required` cho mọi route trừ xem hồ sơ (`GET …/me`) và
+   đổi mật khẩu; đổi mật khẩu hoặc đặt lại bằng link đặt về false, không bật lại. Backfill: false (tài khoản
+   đã có đã tự chọn mật khẩu; seed demo không bị chặn).
 
 Một transaction. Bảng có sẵn chỉ đổi: cột mới của `admins` và `users`, mặc định + dữ liệu `operator_staff.staff_role`.
 
-Drizzle: `src/db/schema/accounts.ts` (ba bảng mới), `src/db/schema/users.ts` (`admins.isMaster`, `users.activatedAt`, `operatorStaff.staffRole` có mặc định). Thiết kế
+Drizzle: `src/db/schema/accounts.ts` (ba bảng mới), `src/db/schema/users.ts` (`admins.isMaster`, `users.activatedAt`, `users.passwordChangeRequired`, `operatorStaff.staffRole` có mặc định). Thiết kế
 vật lý: `docs/THIET-KE-CSDL-VAT-LY.md` (mục ADR-0035).
 
 ## Vì sao
 
 ADR-0035: chỉ Admin chính quản lý Admin khác; Admin đặt mật khẩu ban đầu, email chào mừng gửi kèm, tài khoản
-kích hoạt ở lần đăng nhập đầu; người dùng tự đặt lại (link email dùng một lần) / đổi mật khẩu; mọi thay đổi nhạy cảm có nhật ký và email báo chủ tài khoản.
+kích hoạt ở lần đăng nhập đầu và phải đổi mật khẩu ở lần đó (T272); quên mật khẩu thì Admin gửi link email
+dùng một lần (T272, không có trang tự đặt lại); người dùng đổi mật khẩu ở hồ sơ; mọi thay đổi nhạy cảm có nhật ký và email báo chủ tài khoản.
 
 ## Kiểm
 

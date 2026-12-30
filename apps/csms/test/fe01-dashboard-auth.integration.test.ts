@@ -169,6 +169,7 @@ describeDb('FE-01a dashboard login and RolesGuard (F-13, ADR-0018)', () => {
       email: 'staff@fe01.test',
       full_name: 'User staff',
       role: 'operator_staff',
+      password_change_required: false, // T272
       operator_id: ids['opA'],
       operator_name: 'Operator A',
     });
@@ -191,6 +192,7 @@ describeDb('FE-01a dashboard login and RolesGuard (F-13, ADR-0018)', () => {
       email: 'admin@fe01.test',
       full_name: 'User admin',
       role: 'admin',
+      password_change_required: false, // T272
     });
   });
 

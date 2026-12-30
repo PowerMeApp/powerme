@@ -44,6 +44,8 @@ export const users = pgTable(
     tokenVersion: integer('token_version').notNull().default(0),
     /** ADR-0035 (0060): lần đăng nhập dashboard đầu tiên; NULL = nhân sự / Admin chờ kích hoạt. */
     activatedAt: timestamp('activated_at', { withTimezone: true }).defaultNow(),
+    /** T272 (0060): mật khẩu do Admin đặt, phải đổi trước khi dùng API khác (RolesGuard chặn). */
+    passwordChangeRequired: boolean('password_change_required').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

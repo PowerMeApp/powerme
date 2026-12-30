@@ -6,6 +6,7 @@
  * account, so "Tạo tài khoản" needs a site and "Sửa" can move or clear it; the site list offers
  * only sites with no account yet, plus the account's own.
  */
+import { useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import type { AdminSite, PlatformOperator, UserAccount } from '@powerme/shared';
@@ -17,11 +18,12 @@ import {
   useAdminOperatorsQuery,
   useListAdminSitesQuery,
   useOperatorAccountsQuery,
+  useSendResetLinkMutation,
   useSetUserLockMutation,
   useSetUserRoleMutation,
   useUpdateUserMutation,
 } from '../../core/api/api';
-import { ROLE, userError, userErrorField } from './format';
+import { accountError, ROLE, userError, userErrorField } from './format';
 import {
   createUserSchema,
   editUserSchema,
@@ -573,6 +575,48 @@ export function LockDialog({
         <ReauthField register={register as never} error={errors.current_password?.message} />
       )}
       <FieldError message={errors.root?.server?.message} />
+    </ConfirmDialog>
+  );
+}
+
+/**
+ * T272: forgotten password → the Admin sends the owner a one-time link (30 minutes) by email. The
+ * Admin never sees the link or a password; the old password works until the owner sets a new one.
+ * Operator staff: any Admin; an Admin: the master only (the CSMS checks, the page only hides).
+ */
+export function ResetLinkDialog({
+  user,
+  onDone,
+  onCancel,
+}: {
+  user: UserAccount;
+  onDone: Done;
+  onCancel: () => void;
+}) {
+  const [send, { isLoading }] = useSendResetLinkMutation();
+  const [error, setError] = useState<string | null>(null);
+
+  async function confirm() {
+    setError(null);
+    const res = await send({ id: user.id });
+    if ('error' in res) return setError(accountError(res.error));
+    onDone(`Đã gửi link đặt lại mật khẩu tới ${user.email}`);
+  }
+
+  return (
+    <ConfirmDialog
+      title={`Gửi link đặt lại mật khẩu cho ${user.email}`}
+      confirmLabel="Gửi link"
+      busy={isLoading}
+      onCancel={onCancel}
+      onConfirm={() => void confirm()}
+    >
+      <p>
+        Hệ thống gửi tới {user.email} một link đặt mật khẩu mới, dùng được một lần trong 30 phút.
+        Bạn không thấy link hay mật khẩu. Mật khẩu hiện tại vẫn dùng được cho tới khi chủ tài khoản
+        đặt mật khẩu mới.
+      </p>
+      <FieldError message={error ?? undefined} />
     </ConfirmDialog>
   );
 }

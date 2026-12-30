@@ -116,6 +116,8 @@ export interface DashboardUser {
   user_id: string;
   email: string;
   full_name: string;
+  /** T272: must change the password an Admin set before any other API call. */
+  password_change_required: boolean;
   role: DashboardRole;
   operator_id?: string;
   operator_name?: string;
@@ -142,10 +144,11 @@ interface AccountRow {
   operator_name: string | null;
   operator_status: string | null;
   token_version: number;
+  password_change_required: boolean;
 }
 
 const ACCOUNT_SQL = `SELECT u.id::text AS id,u.email,u.full_name,u.role,u.account_status,u.password_hash,
-   u.token_version,
+   u.token_version,u.password_change_required,
    (a.user_id IS NOT NULL) AS is_admin,s.operator_id::text AS operator_id,
    o.legal_name AS operator_name,o.status AS operator_status
  FROM users u LEFT JOIN admins a ON a.user_id=u.id
@@ -212,6 +215,8 @@ export class StaffAccounts {
         email: row.email,
         full_name: row.full_name,
         role: row.role as DashboardRole,
+        // T272: true → the dashboard opens the change-password screen; RolesGuard refuses the rest.
+        password_change_required: row.password_change_required,
         ...(staff
           ? {
               operator_id: row.operator_id!,

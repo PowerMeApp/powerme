@@ -97,6 +97,8 @@ export interface MyProfile {
   account_status: UserAccountStatus;
   created_at: string;
   is_master: boolean;
+  /** T272: the password an Admin set must be changed before any other call. */
+  password_change_required: boolean;
   operator?: { id: string; legal_name: string | null };
   /** Stations this Operator staff may work on. */
   sites?: { id: string; site_code: string; site_name: string }[];
@@ -130,6 +132,14 @@ export interface ResetPasswordRequest {
 export interface ResetPasswordResponse {
   status: 'password_set';
   email: string;
+}
+
+/**
+ * POST /api/admin/v1/users/{id}/password-reset (T272): email the owner a one-time reset link.
+ * Operator staff: any Admin; an Admin: the master only. Body `{}`.
+ */
+export interface SendResetLinkResponse {
+  status: 'accepted';
 }
 
 /** GET /api/admin/v1/audit-events (ADR-0035, master Admin only). */

@@ -34,6 +34,7 @@ const BINH_NEXT = 'Mot-mat-khau-moi-99';
 const BINH_WEAK = 'TranThiBinh-1';
 const NOT_MINE = 'not-my-password';
 const FIRST_PW = 'Tram-sac-dem-mua-7';
+const OWN_PW = 'Tu-chon-mat-khau-88';
 
 describeDb('ADR-0035 staff accounts: master admin, passwords, account emails', () => {
   let db: Db;
@@ -275,6 +276,59 @@ describeDb('ADR-0035 staff accounts: master admin, passwords, account emails', (
     expect(shown.body.activated).toBe(true);
   });
 
+  it('T272: first login must change the Admin-set password, enforced by the API, once', async () => {
+    const first = await login(`new.staff${D}`, FIRST_PW);
+    expect(first.body.user.password_change_required).toBe(true);
+    const t = first.body.access_token as string;
+    // Everything but reading one's profile and changing the password is refused by the API.
+    for (const [method, path, body] of [
+      ['GET', '/operator/v1/sites', undefined],
+      ['GET', '/operator/v1/charge-points', undefined],
+      ['PATCH', '/auth/v1/me', { full_name: 'Bỏ qua màn hình' }],
+    ] as const) {
+      const r = await call(method, path, t, body);
+      expect([path, r.status, r.body.error]).toEqual([path, 403, 'password_change_required']);
+    }
+    const me = await call('GET', '/auth/v1/me', t);
+    expect([me.status, me.body.password_change_required]).toEqual([200, true]);
+    const surfaceMe = await call('GET', '/operator/v1/me', t);
+    expect([surfaceMe.status, surfaceMe.body.password_change_required]).toEqual([200, true]);
+    // A refreshed token is still blocked: the flag lives in the DB, not in the token.
+    const refreshed = await call('POST', '/auth/v1/refresh', undefined, {
+      refresh_token: first.body.refresh_token,
+    });
+    expect((await call('GET', '/operator/v1/sites', refreshed.body.access_token)).body.error).toBe(
+      'password_change_required',
+    );
+    // An Admin account created by the master is held the same way on the Admin API.
+    const admin = await login(`new.admin${D}`, FIRST_PW);
+    expect(admin.body.user.password_change_required).toBe(true);
+    const adminList = await call('GET', '/admin/v1/users', admin.body.access_token);
+    expect([adminList.status, adminList.body.error]).toEqual([403, 'password_change_required']);
+    // The same password again is not a change.
+    const same = await call('PUT', '/auth/v1/me/password', t, {
+      current_password: FIRST_PW,
+      new_password: FIRST_PW,
+    });
+    expect([same.status, same.body.error]).toEqual([400, 'password_unchanged']);
+    const ok = await call('PUT', '/auth/v1/me/password', t, {
+      current_password: FIRST_PW,
+      new_password: OWN_PW,
+    });
+    expect(ok.status).toBe(200);
+    expect((await call('GET', '/operator/v1/sites', ok.body.access_token)).status).toBe(200);
+    // Once only: the next login is not asked again.
+    const next = await login(`new.staff${D}`, OWN_PW);
+    expect(next.body.user.password_change_required).toBe(false);
+    expect(await audits('password_changed', ids['newStaff']!)).toBe(1);
+    // Accounts that chose their own password (seed, older accounts) are never held.
+    expect((await login(`staff${D}`)).body.user.password_change_required).toBe(false);
+    // The owner is told, like any password change.
+    expect((await deliver()).map((m) => [m.to, m.subject])).toEqual([
+      [`new.staff${D}`, 'Mật khẩu PowerMe của bạn vừa được đổi'],
+    ]);
+  });
+
   it('a station of a suspended Operator cannot get an account (its staff could not log in)', async () => {
     const op = (
       await q(
@@ -340,28 +394,51 @@ describeDb('ADR-0035 staff accounts: master admin, passwords, account emails', (
     ]);
   });
 
-  it('forgot password answers the same for unknown, driver and real accounts', async () => {
-    const answers = [];
-    for (const email of [`nobody${D}`, `driver${D}`, `staff${D}`]) {
-      const started = Date.now();
-      const r = await call('POST', '/auth/v1/password/forgot', undefined, { email });
-      answers.push([r.status, r.body, Date.now() - started >= 380]);
-    }
-    expect(answers).toEqual([
-      [202, { status: 'accepted' }, true],
-      [202, { status: 'accepted' }, true],
-      [202, { status: 'accepted' }, true],
+  it('T272: no self-service forgot; an Admin sends the reset link, Admin accounts only by the master', async () => {
+    const forgot = await call('POST', '/auth/v1/password/forgot', undefined, {
+      email: `staff${D}`,
+    });
+    expect(forgot.status).toBe(404);
+    const plain = await token(`admin${D}`);
+    const master = await token(`master${D}`);
+    const send = (id: string, t: string, body: unknown = {}) =>
+      call('POST', `/admin/v1/users/${id}/password-reset`, t, body);
+    const refused = [
+      await send(ids['newAdmin']!, plain),
+      await send(ids['admin']!, plain),
+      await send(ids['driver']!, plain),
+      await send('999999', plain),
+      await send(ids['newStaff']!, plain, { email: `x${D}` }),
+    ].map((r) => [r.status, r.body.error]);
+    expect(refused).toEqual([
+      [403, 'master_admin_required'],
+      [409, 'cannot_reset_self'],
+      [403, 'driver_password_self_only'],
+      [404, 'not_found'],
+      [400, 'invalid_input'],
     ]);
+    const byPlain = await send(ids['staff']!, plain);
+    expect([byPlain.status, byPlain.body]).toEqual([202, { status: 'accepted' }]);
+    const byMaster = await send(ids['newAdmin']!, master);
+    expect(byMaster.status).toBe(202);
     const rows = await q(
-      "SELECT user_id::text AS u FROM account_emails WHERE kind='password_reset'",
+      "SELECT user_id::text AS u FROM account_emails WHERE kind='password_reset' ORDER BY id",
     );
-    expect(rows.map((r: any) => r.u)).toEqual([ids['staff']]);
+    expect(rows.map((r: any) => r.u)).toEqual([ids['staff'], ids['newAdmin']]);
+    const who = await q(
+      "SELECT actor_user_id::text AS a FROM admin_audit_events WHERE action='password_reset_requested' ORDER BY id",
+    );
+    expect(who.map((r: any) => r.a)).toEqual([ids['admin'], ids['master']]);
+    // The old password keeps working until the owner sets a new one.
+    expect((await login(`staff${D}`)).status).toBe(200);
   });
 
   it('reset with the emailed link signs out every old session and refresh token', async () => {
     const before = await login(`staff${D}`);
-    const msg = (await deliver()).find((m) => m.to === `staff${D}`)!;
+    const out = await deliver();
+    const msg = out.find((m) => m.to === `staff${D}`)!;
     expect(msg.subject).toBe('Đặt lại mật khẩu PowerMe');
+    expect(msg.text).toContain('Quản trị viên PowerMe đã gửi cho bạn link đặt lại mật khẩu');
     const r = await call('POST', '/auth/v1/password/reset', undefined, {
       token: linkToken(msg),
       new_password: BINH_RESET,
@@ -378,6 +455,14 @@ describeDb('ADR-0035 staff accounts: master admin, passwords, account emails', (
     const notice = (await deliver()).find((m) => m.to === `staff${D}`)!;
     expect(notice.subject).toBe('Mật khẩu PowerMe của bạn vừa được đổi');
     expect(await audits('password_reset', ids['staff']!)).toBe(1);
+    // A new account that sets its password through the link is not asked to change it again.
+    const adminMsg = out.find((m) => m.to === `new.admin${D}`)!;
+    const viaLink = await call('POST', '/auth/v1/password/reset', undefined, {
+      token: linkToken(adminMsg),
+      new_password: OWN_PW,
+    });
+    expect(viaLink.status).toBe(200);
+    expect((await login(`new.admin${D}`, OWN_PW)).body.user.password_change_required).toBe(false);
   });
 
   it('change own password: wrong current, weak or unchanged new are refused; success returns new tokens', async () => {
@@ -530,18 +615,18 @@ describeDb('ADR-0035 staff accounts: master admin, passwords, account emails', (
     ).toEqual({ status: 'skipped', status_reason: 'reserved_domain' });
   });
 
-  it('rate limits: forgot is silent per email; reset is 429 with Retry-After per IP', async () => {
-    await q("DELETE FROM account_emails WHERE kind='password_reset'");
-    // 1 earlier forgot for staff in this file; 2 more pass, the next ones are silently dropped.
-    for (let i = 0; i < 4; i++) {
-      const r = await call('POST', '/auth/v1/password/forgot', undefined, { email: `staff${D}` });
-      expect(r.status).toBe(202);
-    }
+  it('rate limits: reset links per account; reset is 429 with Retry-After per IP', async () => {
+    // 1 earlier link for staff in this file; 2 more pass, then 429 for that account only.
+    const plain = await token(`admin${D}`);
+    const links = [];
+    for (let i = 0; i < 3; i++)
+      links.push(
+        (await call('POST', `/admin/v1/users/${ids['staff']}/password-reset`, plain, {})).status,
+      );
+    expect(links).toEqual([202, 202, 429]);
     expect(
-      Number(
-        (await q("SELECT count(*)::int AS n FROM account_emails WHERE kind='password_reset'"))[0].n,
-      ),
-    ).toBe(2);
+      (await call('POST', `/admin/v1/users/${ids['newStaff']}/password-reset`, plain, {})).status,
+    ).toBe(202);
     let last = { status: 0, retryAfter: null as string | null, body: null as any };
     for (let i = 0; i < 12; i++)
       last = await call('POST', '/auth/v1/password/reset', undefined, {

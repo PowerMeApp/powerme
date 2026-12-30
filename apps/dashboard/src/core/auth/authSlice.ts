@@ -109,12 +109,32 @@ const authSlice = createSlice({
       },
       prepare: (response: TokenPair) => ({ payload: { ...response, at: Date.now() } }),
     },
+    /**
+     * T272: the CSMS refused a call with 403 `password_change_required` (first login with the
+     * password an Admin set). The route guard then shows only the change-password screen.
+     */
+    passwordChangeRequired: (state) => {
+      if (state.user) state.user.password_change_required = true;
+    },
+    /** T272: the password was changed; the rest of the dashboard opens. */
+    passwordChanged: (state) => {
+      if (state.user) state.user.password_change_required = false;
+    },
     loggedOut: () => signedOut,
   },
 });
 
-export const { loggedIn, loggedOut, tokenRefreshed, tokensReplaced } = authSlice.actions;
+export const {
+  loggedIn,
+  loggedOut,
+  tokenRefreshed,
+  tokensReplaced,
+  passwordChangeRequired,
+  passwordChanged,
+} = authSlice.actions;
 export const authReducer = authSlice.reducer;
 
 export const homePath = (role: DashboardRole) => (role === 'admin' ? '/admin' : '/operator');
 export const loginPath = (role: DashboardRole) => `${homePath(role)}/login`;
+/** T272: the only screen of an account that must change its first password. */
+export const firstPasswordPath = (role: DashboardRole) => `${homePath(role)}/first-password`;

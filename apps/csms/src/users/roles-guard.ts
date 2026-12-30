@@ -6,6 +6,9 @@
  * T270: direct site assignments are read from the DB on each operator request.
  * ADR-0035: the token's `ver` must equal `users.token_version` (a password change or reset bumps it),
  * and the Admin's master flag is read here too, so a demotion applies on the next request.
+ * T272: while `users.password_change_required` is set (first login with the password an Admin chose),
+ * every route is refused with 403 `password_change_required` except reading one's own profile and
+ * changing the password (`PASSWORD_CHANGE_ALLOWED`), so skipping the dashboard screen does not help.
  */
 import { operatorSiteScope } from './site-scope.js';
 import type { IncomingMessage } from 'node:http';
@@ -37,6 +40,17 @@ export function requireSite(p: Principal): string {
   if (!p.siteId)
     throw p.siteIds ? new AuthError(404, 'not_found') : new AuthError(403, 'site_not_assigned');
   return p.siteId;
+}
+
+/** T272: what an account that still has to change its first password may call. */
+const PASSWORD_CHANGE_ALLOWED: readonly { method: string; path: RegExp }[] = [
+  { method: 'GET', path: /^\/api\/(?:auth|operator|admin)\/v1\/me$/ },
+  { method: 'PUT', path: /^\/api\/auth\/v1\/me\/password$/ },
+];
+
+function allowedBeforePasswordChange(req: IncomingMessage): boolean {
+  const path = new URL(req.url ?? '', 'http://operator-api.local').pathname;
+  return PASSWORD_CHANGE_ALLOWED.some((r) => r.method === req.method && r.path.test(path));
 }
 
 const BEARER = /^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/i;
@@ -101,8 +115,10 @@ export async function rolesGuard(
       site_id: string | null;
       token_version: number;
       is_master: boolean | null;
+      password_change_required: boolean;
     }>(
       `SELECT u.role,u.account_status,(a.user_id IS NOT NULL) AS is_admin,u.token_version,a.is_master,
+         u.password_change_required,
          s.operator_id::text AS operator_id,o.status AS operator_status,
          s.site_id::text AS site_id
        FROM users u LEFT JOIN admins a ON a.user_id=u.id
@@ -116,6 +132,8 @@ export async function rolesGuard(
   // ADR-0035: mật khẩu đã đổi / đặt lại sau khi cấp token → token cũ hết hiệu lực ngay.
   if (claims['ver'] !== Number(row.token_version)) throw new AuthError(401, 'unauthorized');
   if (row.account_status !== 'active') throw new AuthError(403, 'account_locked');
+  if (row.password_change_required && !allowedBeforePasswordChange(req))
+    throw new AuthError(403, 'password_change_required');
   if (surface === 'admin') {
     if (!row.is_admin) throw new AuthError(403, 'forbidden');
     return { userId: claims.sub, role: 'admin', isMaster: row.is_master === true };

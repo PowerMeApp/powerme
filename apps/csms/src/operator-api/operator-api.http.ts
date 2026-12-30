@@ -25,7 +25,7 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  * IOperatorAPI (Report 4 component 02 `operator-api`, ADR-0018) on the console port:
  *   POST /api/auth/v1/login   public, staff and admins (screens 16, 26)
  *   POST /api/auth/v1/refresh public, refresh token → new 900 s access token (T125)
- *   GET|PATCH /api/auth/v1/me, PUT …/me/password, POST …/password/forgot|reset  self service
+ *   GET|PATCH /api/auth/v1/me, PUT …/me/password, POST …/password/reset  self service
  *        (ADR-0035, account-routes.ts); rate limits for these and for account actions run first
  *        (rate-limit.ts)
  *   GET /api/admin/v1/audit-events
@@ -60,7 +60,7 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  *   GET  /api/admin/v1/me     admin
  *   GET  /api/admin/v1/summary  admin  (FE-14, screen 27, admin-platform.ts)
  *   GET  /api/admin/v1/users?role=driver&q=  admin  (T161 driver search for screen 30, admin-users.ts)
- *   POST /api/admin/v1/users, GET|PATCH …/users/{id}, PUT …/users/{id}/role, POST …/lock|unlock
+ *   POST /api/admin/v1/users, GET|PATCH …/users/{id}, PUT …/users/{id}/role, POST …/lock|unlock|password-reset
  *        admin  (FE-19, screen 28, admin-user-actions.ts); POST …/users/{id}/close (T228)
  *   GET  /api/admin/v1/users/{id}/credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|
  *        status-events  admin  (T228 customer page, admin-customers.ts)
@@ -153,7 +153,7 @@ import {
 import { assertEditableProfile, matchUserAction, runUserAction } from './admin-user-actions.js';
 import { auditQuery, listAuditEvents } from '../accounts/admin-audit.js';
 import { ACCOUNT_ROUTE_METHODS, matchAccountRoute, runAccountRoute } from './account-routes.js';
-import { REAUTH_POLICY, RequestRateLimits } from './rate-limit.js';
+import { REAUTH_POLICY, RESET_LINK_POLICY, RequestRateLimits } from './rate-limit.js';
 import { matchCustomerRoute, runCustomerRoute } from './admin-customers.js';
 import {
   creditAdjustmentKey,
@@ -1106,6 +1106,11 @@ export function createOperatorApiListener(
         const wait = limits.hit(ratePolicy, principal.userId, ip);
         if (wait) throw new AuthError(429, 'too_many_attempts', wait);
       }
+      // T272: reset links per receiving account too, so one inbox is not flooded.
+      if (userAction.kind === 'password_reset' && req.method === 'POST') {
+        const wait = limits.hit(RESET_LINK_POLICY, `target:${userAction.id}`, ip);
+        if (wait) throw new AuthError(429, 'too_many_attempts', wait);
+      }
       const body = req.method === 'GET' ? undefined : await readJsonObject(req, res);
       // ADR-0035: wrong confirmation passwords have their own strict counter per Admin.
       const reauth = body?.['current_password'] !== undefined;
@@ -1185,8 +1190,10 @@ export function createOperatorApiListener(
         operator_name: string | null;
         site_code: string | null;
         site_name: string | null;
+        password_change_required: boolean;
       }>(
-        `SELECT u.email,u.full_name,o.legal_name AS operator_name,st.site_code,st.site_name
+        `SELECT u.email,u.full_name,u.password_change_required,o.legal_name AS operator_name,
+           st.site_code,st.site_name
          FROM users u LEFT JOIN operators o ON o.id=$2 LEFT JOIN sites st ON st.id=$3
          WHERE u.id=$1`,
         [p.userId, p.operatorId ?? null, p.siteId ?? null],
@@ -1197,6 +1204,7 @@ export function createOperatorApiListener(
       email: row.email,
       full_name: row.full_name,
       role: p.role,
+      password_change_required: row.password_change_required,
       ...(p.operatorId
         ? {
             operator_id: p.operatorId,

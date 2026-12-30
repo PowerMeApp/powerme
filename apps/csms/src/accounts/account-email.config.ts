@@ -7,7 +7,7 @@
  *   trừ localhost / 127.0.0.1 khi chạy cục bộ. Thiếu → email đặt lại mật khẩu bị `skipped`;
  *   email chào mừng vẫn gửi nhưng không có link trang đăng nhập.
  * - `ACCOUNT_EMAIL_LOG_LINKS` (mặc định false, CHỈ dùng cho demo cục bộ): ghi link vào log CSMS khi
- *   không gửi được (tắt, chưa cấu hình, tên miền demo) để thử quên mật khẩu không cần hộp thư thật.
+ *   không gửi được (tắt, chưa cấu hình, tên miền demo) để thử link đặt lại mật khẩu không cần hộp thư thật.
  *   Không bao giờ bật trên staging: link trong log là chìa khoá vào tài khoản.
  */
 export const ACCOUNT_EMAIL_CONFIG = Symbol('ACCOUNT_EMAIL_CONFIG');

@@ -7,6 +7,8 @@
  *   PUT  /api/admin/v1/users/{id}/role       → one role per user (BR-P16); master Admin only
  *   POST /api/admin/v1/users/{id}/lock       → active → suspended (F-13)
  *   POST /api/admin/v1/users/{id}/unlock     → suspended → active
+ *   POST /api/admin/v1/users/{id}/password-reset → 202; email the owner a one-time reset link (T272):
+ *                                              Operator staff by any Admin, an Admin by the master only
  *   POST /api/admin/v1/users/{id}/close      → suspended → closed, drivers only (T228,
  *                                              billing/admin-account-closure.ts)
  * Drivers sign up themselves (consent, BR-P05), so the Admin never creates one and cannot change a
@@ -56,7 +58,8 @@ export type UserAction =
   | { kind: 'create'; methods: readonly string[] }
   | { kind: 'user'; id: string; methods: readonly string[] }
   | { kind: 'role'; id: string; methods: readonly string[] }
-  | { kind: 'lock' | 'unlock' | 'close'; id: string; methods: readonly string[] };
+  | { kind: 'lock' | 'unlock' | 'close'; id: string; methods: readonly string[] }
+  | { kind: 'password_reset'; id: string; methods: readonly string[] };
 
 /**
  * `rest` = path after /api/admin/v1. `GET /users` is the list (admin-users.ts), so it is not
@@ -65,12 +68,13 @@ export type UserAction =
 export function matchUserAction(rest: string, method: string | undefined): UserAction | null {
   if (rest === '/users')
     return method === 'GET' ? null : { kind: 'create', methods: ['GET', 'POST'] };
-  const m = /^\/users\/([^/]+)(?:\/(role|lock|unlock|close))?$/.exec(rest);
+  const m = /^\/users\/([^/]+)(?:\/(role|lock|unlock|close|password-reset))?$/.exec(rest);
   if (!m) return null;
   if (!isDatabaseId(m[1])) throw new AuthError(404, 'not_found');
   const id = m[1]!;
   if (!m[2]) return { kind: 'user', id, methods: ['GET', 'PATCH'] };
   if (m[2] === 'role') return { kind: 'role', id, methods: ['PUT'] };
+  if (m[2] === 'password-reset') return { kind: 'password_reset', id, methods: ['POST'] };
   return { kind: m[2] as 'lock' | 'unlock' | 'close', id, methods: ['POST'] };
 }
 
@@ -286,9 +290,53 @@ export async function runUserAction(
       return { status: 200, body: after(await setRole(db, actor, action.id, body!)) };
     case 'close':
       return closeUser(db, adminId, action.id, body!);
+    case 'password_reset':
+      return { status: 202, body: after(await sendResetLink(db, actor, action.id, body!)) };
     default:
       return { status: 200, body: after(await setLock(db, actor, action.id, action.kind, body!)) };
   }
+}
+
+/**
+ * T272: quên mật khẩu thì nhờ Admin. Admin bấm nút, hệ thống gửi link đặt lại (mã dùng một lần, 30 phút,
+ * tạo lúc gửi) tới email của chính chủ tài khoản; Admin không thấy mã hay mật khẩu. Nhân viên Operator:
+ * Admin bất kỳ; Admin: chỉ Admin chính (403 `master_admin_required`). Không gửi cho chính mình (đổi mật
+ * khẩu ở hồ sơ), cho tài xế (app có quên mật khẩu riêng) hay tài khoản không hoạt động. Mật khẩu cũ vẫn
+ * dùng được tới khi chủ tài khoản đặt mật khẩu mới.
+ */
+async function sendResetLink(
+  db: Db,
+  actor: AccountActor,
+  id: string,
+  body: Record<string, unknown>,
+): Promise<{ status: 'accepted' }> {
+  onlyKeys(body, []);
+  if (id === actor.userId) throw new AuthError(409, 'cannot_reset_self');
+  return chargeTransaction(db, async (client) => {
+    const target = (
+      await client.query<{ role: string; account_status: string; extension: boolean }>(
+        `SELECT u.role::text AS role, u.account_status::text AS account_status,
+           (a.user_id IS NOT NULL OR s.user_id IS NOT NULL) AS extension
+         FROM users u LEFT JOIN admins a ON a.user_id = u.id
+         LEFT JOIN operator_staff s ON s.user_id = u.id
+         WHERE u.id = $1 FOR UPDATE OF u`,
+        [id],
+      )
+    ).rows[0];
+    if (!target) throw new AuthError(404, 'not_found');
+    if (target.role === 'driver') throw new AuthError(403, 'driver_password_self_only');
+    if (target.role === 'admin') assertMaster(actor);
+    if (target.account_status !== 'active' || !target.extension)
+      throw new AuthError(409, 'account_not_active');
+    await enqueueAccountEmail(client, id, 'password_reset');
+    await audit(client, {
+      actorUserId: actor.userId,
+      targetUserId: id,
+      action: 'password_reset_requested',
+      ip: actor.ip,
+    });
+    return { status: 'accepted' as const };
+  });
 }
 
 /** Mật khẩu không đạt luật → 400 với mã cụ thể (dashboard hiện đúng câu). */
@@ -386,8 +434,10 @@ async function createUser(db: Db, actor: AccountActor, body: Record<string, unkn
       if (taken.rowCount) throw new AuthError(409, 'email_taken');
       const id = (
         await client.query<{ id: string }>(
-          `INSERT INTO users(email,full_name,phone_number,role,password_hash,activated_at)
-           VALUES($1,$2,$3,$4,$5,NULL) RETURNING id::text AS id`,
+          // T272: the Admin chose this password → the owner must change it at first login.
+          `INSERT INTO users(email,full_name,phone_number,role,password_hash,activated_at,
+             password_change_required)
+           VALUES($1,$2,$3,$4,$5,NULL,true) RETURNING id::text AS id`,
           [email, fullName, phoneNumber, f.role, hash],
         )
       ).rows[0]!.id;

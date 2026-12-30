@@ -110,12 +110,18 @@ describeDb('T270: gán trạm trực tiếp và lịch sử', () => {
       await request('/sites/' + id + '/operator', { operator_user_id: created.body.id });
     const login = await consoleApi.call('POST', '/auth/v1/login', undefined, { email, password });
     expect(login.status).toBe(200);
+    // T272: the first login changes the Admin-set password before any other call.
+    const changed = await consoleApi.call('PUT', '/auth/v1/me/password', login.body.access_token, {
+      current_password: password,
+      new_password: randomUUID(),
+    });
+    expect(changed.status).toBe(200);
     // Reuse the same token while the Admin changes assignments.
     const get = (path: string, id?: string) =>
       consoleApi.call(
         'GET',
         '/operator/v1' + path,
-        login.body.access_token,
+        changed.body.access_token,
         undefined,
         id ? { 'X-Site-Id': id } : {},
       );

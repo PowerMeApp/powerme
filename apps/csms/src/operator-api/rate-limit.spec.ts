@@ -3,7 +3,13 @@
  * hai cách đếm, Retry-After, dọn bộ nhớ).
  */
 import { AuthError } from '../users/auth.js';
-import { keyFingerprint, RATE_POLICIES, REAUTH_POLICY, RequestRateLimits } from './rate-limit.js';
+import {
+  keyFingerprint,
+  RATE_POLICIES,
+  REAUTH_POLICY,
+  RESET_LINK_POLICY,
+  RequestRateLimits,
+} from './rate-limit.js';
 
 function limiter() {
   let t = 1_000_000;
@@ -29,7 +35,9 @@ describe('RATE_POLICIES', () => {
   it('maps every account route and leaves reads alone', () => {
     const { l } = limiter();
     const name = (m: string, p: string) => l.policyFor(m, p)?.name ?? null;
-    expect(name('POST', '/api/auth/v1/password/forgot')).toBe('password_forgot');
+    // T272: no self-service forgot route any more.
+    expect(name('POST', '/api/auth/v1/password/forgot')).toBeNull();
+    expect(name('POST', '/api/admin/v1/users/7/password-reset')).toBe('admin_account_action');
     expect(name('POST', '/api/auth/v1/password/reset')).toBe('password_reset');
     expect(name('PUT', '/api/auth/v1/me/password')).toBe('password_change');
     expect(name('PATCH', '/api/auth/v1/me')).toBe('profile_update');
@@ -65,14 +73,14 @@ describe('RequestRateLimits', () => {
     expect(status(() => l.before('POST', '/api/auth/v1/password/reset', '1.1.1.1'))).toBeNull();
   });
 
-  it('per email: 3 forgot requests pass, the 4th is limited, other emails still pass', () => {
+  it('T272 reset links: 3 per receiving account pass, the 4th is limited, others still pass', () => {
     const { l } = limiter();
-    const p = l.policyFor('POST', '/api/auth/v1/password/forgot')!;
-    for (let i = 0; i < 3; i++) expect(l.hit(p, 'a@x.vn', '1.1.1.1')).toBeNull();
-    expect(l.hit(p, 'A@X.VN', '1.1.1.1')).toBe(900);
-    expect(l.hit(p, 'b@x.vn', '1.1.1.1')).toBeNull();
-    // Key + IP: a stranger at another IP does not lock the owner out.
-    expect(l.hit(p, 'a@x.vn', '9.9.9.9')).toBeNull();
+    const p = RESET_LINK_POLICY;
+    for (let i = 0; i < 3; i++) expect(l.hit(p, 'target:7', '1.1.1.1')).toBeNull();
+    expect(l.hit(p, 'target:7', '1.1.1.1')).toBe(900);
+    expect(l.hit(p, 'target:8', '1.1.1.1')).toBeNull();
+    // Never matched by a route: the router calls it with the target id.
+    expect(l.policyFor('POST', '/api/admin/v1/users/7/password-reset')?.name).not.toBe(p.name);
   });
 
   it('failures mode: only wrong passwords count, and a success clears the key counter', () => {
@@ -104,14 +112,13 @@ describe('RequestRateLimits', () => {
 
   it('never logs the raw key', () => {
     const { l, locks } = limiter();
-    const p = l.policyFor('POST', '/api/auth/v1/password/forgot')!;
-    for (let i = 0; i < 4; i++) l.hit(p, 'secret@x.vn', '1.1.1.1');
+    for (let i = 0; i < 4; i++) l.hit(RESET_LINK_POLICY, 'secret@x.vn', '1.1.1.1');
     expect(locks.join()).not.toContain('secret');
   });
 
   it('forgets idle keys once the map grows', () => {
     const { l, advance } = limiter();
-    const p = l.policyFor('POST', '/api/auth/v1/password/forgot')!;
+    const p = RESET_LINK_POLICY;
     for (let i = 0; i < 10_001; i++) l.hit(p, `u${i}@x.vn`, '1.1.1.1');
     advance(2 * 3600_000);
     l.hit(p, 'late@x.vn', '1.1.1.1');

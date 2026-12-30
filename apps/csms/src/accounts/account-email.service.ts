@@ -129,8 +129,9 @@ export function accountEmailText(
           `Email đăng nhập: ${login?.email ?? ''}\n` +
           `Mật khẩu: ${login?.password ?? ''}\n\n` +
           (link ? `Đăng nhập tại: ${link}\n\n` : '') +
-          'Tài khoản được kích hoạt khi bạn đăng nhập thành công lần đầu. Bạn có thể đổi mật khẩu ở ' +
-          '"Hồ sơ của tôi" sau khi đăng nhập. Không chuyển tiếp email này cho người khác.' +
+          'Tài khoản được kích hoạt khi bạn đăng nhập thành công lần đầu. Ở lần đăng nhập đó, bạn ' +
+          'phải đổi mật khẩu trên trước khi dùng các chức năng khác. Không chuyển tiếp email này ' +
+          'cho người khác.' +
           sign,
       };
     case 'password_reset':
@@ -138,9 +139,10 @@ export function accountEmailText(
         subject: 'Đặt lại mật khẩu PowerMe',
         text:
           hi +
-          'Có yêu cầu đặt lại mật khẩu cho tài khoản PowerMe của bạn.\n' +
+          'Quản trị viên PowerMe đã gửi cho bạn link đặt lại mật khẩu.\n' +
           `Đặt mật khẩu mới tại link dưới đây (dùng được một lần, hết hạn sau 30 phút):\n\n${link}\n\n` +
-          'Nếu bạn không yêu cầu, hãy bỏ qua email này; mật khẩu hiện tại vẫn giữ nguyên.' +
+          'Nếu bạn không nhờ đặt lại mật khẩu, hãy bỏ qua email này (mật khẩu hiện tại vẫn giữ ' +
+          'nguyên) và báo cho quản trị viên.' +
           sign,
       };
     case 'password_changed':
