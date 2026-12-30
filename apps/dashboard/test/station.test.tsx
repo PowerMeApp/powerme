@@ -220,8 +220,14 @@ describe('Trang trạm sạc', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Không tìm thấy trạm sạc này trong phạm vi tài khoản của bạn',
     );
+    // T246: only the account's station list is read to know the station is not assigned.
     expect(
-      seen.some((r) => r.path !== '/api/operator/v1/me' && r.path !== '/api/operator/v1/summary'),
+      seen.some(
+        (r) =>
+          r.path !== '/api/operator/v1/me' &&
+          r.path !== '/api/operator/v1/summary' &&
+          r.path !== '/api/operator/v1/sites',
+      ),
     ).toBe(false);
     expect(screen.getByRole('link', { name: 'Về trạm được giao' })).toHaveAttribute(
       'href',
@@ -246,7 +252,11 @@ describe('Trang trạm sạc', () => {
 
 describe('Trạm được giao', () => {
   it('opens the assigned station directly and preserves report filters', async () => {
-    const seen = fakeCsms({ [CPS]: page([]), [SITES]: SITE_LIST, [REV]: { body: revenue } });
+    const one = {
+      ...SITE_LIST,
+      body: { ...SITE_LIST.body, items: [SITE_LIST.body.items[0]!], total: 1 },
+    };
+    const seen = fakeCsms({ [CPS]: page([]), [SITES]: one, [REV]: { body: revenue } });
     renderApp('/operator/stations?from=2026-11-01&to=2026-11-05&tab=revenue', session(STAFF));
     expect(await screen.findByRole('heading', { level: 1, name: 'Trạm Q1' })).toBeVisible();
     await waitFor(() =>
@@ -262,6 +272,85 @@ describe('Trạm được giao', () => {
     expect(screen.getByRole('link', { name: 'Trụ sạc' })).toHaveAttribute(
       'href',
       '/operator/charge-points',
+    );
+  });
+});
+
+describe('T246: nhiều trạm được giao', () => {
+  // The CSMS answers /me with the station picked in X-Site-Id, else the preferred one (5).
+  const me = (_q: URLSearchParams, h: Headers) => ({
+    body:
+      h.get('X-Site-Id') === '6'
+        ? { ...STAFF, site_id: '6', site_code: 'HCM-Q7', site_name: 'Trạm Q7' }
+        : STAFF,
+  });
+
+  it('"Trạm sạc" lists every assigned station, the current one marked', async () => {
+    fakeCsms({ [SITES]: SITE_LIST, 'GET /api/operator/v1/me': me });
+    renderApp('/operator/stations', session(STAFF));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Trạm được giao' })).toBeVisible();
+    const q1 = screen.getByRole('row', { name: /HCM-Q1/ });
+    expect(within(q1).getByText('Đang làm việc')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'HCM-Q7 · Trạm Q7' })).toHaveAttribute(
+      'href',
+      '/operator/stations/6',
+    );
+  });
+
+  it('the header picker switches station: every later request sends X-Site-Id', async () => {
+    const seen = fakeCsms({
+      [CPS]: page([]),
+      [SITES]: SITE_LIST,
+      [REV]: { body: revenue },
+      'GET /api/operator/v1/me': me,
+    });
+    const { user } = renderApp('/operator/stations/5', session(STAFF));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Trạm Q1' })).toBeVisible();
+    expect(seen.some((r) => r.siteId)).toBe(false);
+    await user.click(await screen.findByRole('combobox', { name: 'Trạm đang làm việc' }));
+    await user.click(await screen.findByRole('option', { name: 'HCM-Q7 · Trạm Q7' }));
+    await waitFor(() =>
+      expect(seen).toContainEqual(
+        expect.objectContaining({ path: '/api/operator/v1/me', siteId: '6' }),
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Trạm đang làm việc' })).toHaveValue(
+        'HCM-Q7 · Trạm Q7',
+      ),
+    );
+    expect(sessionStorage.getItem('powerme.dashboard.session')).toContain('"siteId":"6"');
+  });
+
+  it('opening another assigned station makes it the current one', async () => {
+    const seen = fakeCsms({
+      [CPS]: page([]),
+      [SITES]: SITE_LIST,
+      [REV]: { body: revenue },
+      'GET /api/operator/v1/me': me,
+    });
+    renderApp('/operator/stations/6?tab=charge-points', session(STAFF));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Trạm Q7' })).toBeVisible();
+    expect(seen).toContainEqual(
+      expect.objectContaining({ path: '/api/operator/v1/charge-points', siteId: '6' }),
+    );
+  });
+
+  it('a picked station unassigned meanwhile (404) falls back to the default one', async () => {
+    fakeCsms({
+      [CPS]: page([]),
+      [SITES]: SITE_LIST,
+      'GET /api/operator/v1/me': (_q, h) =>
+        h.get('X-Site-Id') === '6'
+          ? { status: 404, body: { error: 'not_found' } }
+          : { body: STAFF },
+    });
+    renderApp('/operator', { ...session(STAFF), siteId: '6' });
+    expect(
+      await screen.findByText(/Trạm bạn đang chọn không còn được giao cho tài khoản này/),
+    ).toBeInTheDocument();
+    expect(await screen.findByRole('combobox', { name: 'Trạm đang làm việc' })).toHaveValue(
+      'HCM-Q1 · Trạm Q1',
     );
   });
 });

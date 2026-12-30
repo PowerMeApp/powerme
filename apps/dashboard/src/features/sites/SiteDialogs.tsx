@@ -5,7 +5,7 @@
  * Operator activates each on screen 19 ("Kích hoạt trụ"), which issues both.
  * "Tạo trạm" is its own page (pages/admin/AdminSiteCreatePage.tsx); it reuses LocationFields
  * and OrderList from here.
- * T210: "Tạo trạm" also attaches the site's one Operator account (OperatorAccount.tsx) after the
+ * T210 → T246: "Tạo trạm" also assigns the station's Operator account (OperatorAccount.tsx) after the
  * site is created; if that fails the site and its charge points still show, with a warning.
  */
 import { Button, Group, Modal, Stack, Table } from '@mantine/core';
@@ -338,7 +338,7 @@ export function ProvisionResultDialog({
         </p>
         {account?.ok && (
           <p>
-            Tài khoản Operator: <b>{account.email}</b>
+            Operator phụ trách: <b>{account.email}</b>
             {account.created && (
               <span className="muted small">
                 {' '}
@@ -349,8 +349,8 @@ export function ProvisionResultDialog({
         )}
         {account && !account.ok && (
           <Notice tone="warn">
-            Trạm đã tạo nhưng chưa gắn được tài khoản Operator: {account.reason}. Gắn lại ở trang
-            trạm.
+            Trạm đã tạo nhưng chưa gán được Operator: {account.reason}. Gán lại ở trang trạm hoặc
+            màn Gán trạm.
           </Notice>
         )}
         {cps.length > 0 && (

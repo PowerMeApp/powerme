@@ -1,29 +1,31 @@
 /**
- * T210 (BR-P58, T209): each site has exactly one Operator account (`operator_staff.site_id`). The
- * Admin attaches it when creating a site ("Tạo trạm"), or later on the station page ("Gắn", "Đổi").
- * POST /admin/v1/sites takes no account, so attaching is a second call: POST /admin/v1/users (new
- * account for the site) or PATCH /admin/v1/users/{id} { site_id } (an account with no site yet).
- * The CSMS PATCH moves an account off its old site without an error, so the account is re-read
- * just before and only attached if it still has no site.
+ * T246 (T270, BR-P61–P64): one Operator account runs any number of stations of its Operator company;
+ * a station has at most one account (`sites.operator_user_id`, shown as `AdminSite.operator_user`).
+ * "Tạo trạm" step 2 ("Operator phụ trách"): a new account, an existing active account of the
+ * station's company, or none for now. The station page shows the account with Gán / Đổi / Bỏ gán and
+ * the assignment history. Assigning = PUT /admin/v1/sites/{id}/operator; changing = unassign, then
+ * assign (a direct assign over another account is 409 `site_has_operator`). Many stations at once:
+ * the Gán trạm screen (UI-43).
  */
 import { Button, Group, Stack } from '@mantine/core';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import type { AdminSite, UserAccount } from '@powerme/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Field, FieldError } from '../../components/Field';
 import {
+  useAssignSiteOperatorMutation,
   useCreateUserMutation,
-  useLazyAdminUserQuery,
   useOperatorAccountsQuery,
-  useUpdateUserMutation,
 } from '../../core/api/api';
+import { HistorySheet } from '../../pages/admin/SiteAssignmentsPage';
 import { SearchSelect } from '../../ui/SearchSelect';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { STATUS, userError, userErrorField } from '../users/format';
 import { operatorAccountSchema } from '../users/schema';
 
 export interface AccountValue {
-  /** 'none': the site starts without an account (attach it later on the station page). */
+  /** 'none': the site starts without an account (assign it later on the station page or UI-43). */
   mode: 'none' | 'new' | 'existing';
   email: string;
   full_name: string;
@@ -47,11 +49,14 @@ export const EMPTY_ACCOUNT: AccountValue = {
   user_id: '',
 };
 
-const TAKEN = 'Tài khoản này vừa được giao trạm khác';
-
-export const accountOfSite = (list: UserAccount[] | undefined, siteId: string) =>
-  list?.find((a) => a.site_id === siteId);
-const unassigned = (list: UserAccount[] | undefined) => (list ?? []).filter((a) => !a.site_id);
+/**
+ * Accounts that can take a station of `operatorId`: active Operator accounts of that company, any
+ * number of stations each (T270). `except` = the station's current account.
+ */
+const eligible = (list: UserAccount[] | undefined, operatorId: string, except?: string) =>
+  (list ?? []).filter(
+    (a) => a.account_status === 'active' && a.operator?.id === operatorId && a.id !== except,
+  );
 
 /** Errors by field, with the rules of the Users screen (features/users/schema.ts). */
 export function validateAccount(v: AccountValue): AccountErrors {
@@ -67,16 +72,16 @@ export function validateAccount(v: AccountValue): AccountErrors {
   return e;
 }
 
-/** Step 2: create the site's account, or attach an account that still has no site. */
+/** Step 2: create the station's account (assigned in the same call), or assign an existing one. */
 export function useLinkAccount() {
   const [createUser] = useCreateUserMutation();
-  const [updateUser] = useUpdateUserMutation();
-  const [readUser] = useLazyAdminUserQuery();
+  const [assign] = useAssignSiteOperatorMutation();
+  const accounts = useOperatorAccountsQuery();
   return async (
     site: { site_id: string; operator_id: string },
     v: AccountValue,
   ): Promise<
-    { ok: true; account: UserAccount } | { ok: false; error: unknown; reason: string }
+    { ok: true; account: { email: string } } | { ok: false; error: unknown; reason: string }
   > => {
     if (v.mode === 'new') {
       const res = await createUser({
@@ -93,14 +98,11 @@ export function useLinkAccount() {
         ? { ok: false, error: res.error, reason: userError(res.error) }
         : { ok: true, account: res.data };
     }
-    const fresh = await readUser(v.user_id);
-    if (fresh.error || !fresh.data)
-      return { ok: false, error: fresh.error, reason: userError(fresh.error) };
-    if (fresh.data.site_id) return { ok: false, error: null, reason: TAKEN };
-    const res = await updateUser({ id: v.user_id, site_id: site.site_id });
+    const res = await assign({ siteId: site.site_id, operator_user_id: v.user_id });
+    const email = accounts.data?.find((a) => a.id === v.user_id)?.email ?? `#${v.user_id}`;
     return 'error' in res
       ? { ok: false, error: res.error, reason: userError(res.error) }
-      : { ok: true, account: res.data };
+      : { ok: true, account: { email } };
   };
 }
 
@@ -123,35 +125,36 @@ function AccountSelect({
       options={free.map((a) => ({
         value: a.id,
         label: a.email,
-        detail: [a.full_name, a.account_status === 'suspended' && 'đang bị khoá']
-          .filter(Boolean)
-          .join(' · '),
+        detail: `${a.full_name} · ${(a.sites ?? []).length} trạm`,
         search: [a.full_name, a.phone_number],
       }))}
       placeholder="Gõ email hoặc họ tên"
-      nothingFound="Không có tài khoản chưa giao trạm nào khớp"
+      nothingFound="Không có tài khoản Operator đang hoạt động nào khớp"
       error={error}
     />
   );
 }
 
 /**
- * "Tài khoản Operator của trạm": new account (default), one with no site yet, or none for now.
- * `allowNone` = "Tạo trạm" only (attaching on the station page always needs an account).
+ * "Operator phụ trách": new account (default), an existing active account of the station's company
+ * (it keeps its other stations), or none for now. `allowNone` = "Tạo trạm" only.
  */
 export function AccountFields({
   value: v,
   errors,
   onChange,
+  operatorId,
   allowNone = false,
 }: {
   value: AccountValue;
   errors: AccountErrors;
   onChange: (patch: Partial<AccountValue>) => void;
+  /** The station's Operator company; null while unknown (no account can be picked yet). */
+  operatorId: string | null;
   allowNone?: boolean;
 }) {
   const accounts = useOperatorAccountsQuery();
-  const free = unassigned(accounts.data);
+  const free = operatorId ? eligible(accounts.data, operatorId) : [];
   const input = (k: 'email' | 'full_name' | 'phone_number' | 'initial_password', name: string) => (
     <Field label={name} error={errors[k]}>
       {(a11y) => (
@@ -170,8 +173,8 @@ export function AccountFields({
     </Field>
   );
   return (
-    <fieldset className="connectors" aria-label="Tài khoản Operator của trạm">
-      <legend>Tài khoản Operator của trạm</legend>
+    <fieldset className="connectors" aria-label="Operator phụ trách">
+      <legend>Operator phụ trách</legend>
       <label className="radio-row">
         <input type="radio" checked={v.mode === 'new'} onChange={() => onChange({ mode: 'new' })} />
         <span>Tạo tài khoản mới</span>
@@ -192,16 +195,15 @@ export function AccountFields({
             checked={v.mode === 'none'}
             onChange={() => onChange({ mode: 'none' })}
           />
-          <span>Chưa gắn tài khoản</span>
+          <span>Chưa gán Operator</span>
         </label>
       )}
       {accounts.data && !free.length && (
-        <p className="muted small">Chưa có tài khoản Operator nào chưa giao trạm.</p>
+        <p className="muted small">Chưa có tài khoản Operator đang hoạt động nào.</p>
       )}
       {v.mode === 'none' ? (
         <p className="muted small">
-          Trạm được tạo chưa có tài khoản Operator. Gắn tài khoản sau ở trang trạm (mục &quot;Tài
-          khoản Operator&quot;).
+          Trạm được tạo chưa có Operator phụ trách. Gán sau ở trang trạm hoặc màn Gán trạm.
         </p>
       ) : v.mode === 'new' ? (
         <>
@@ -214,18 +216,21 @@ export function AccountFields({
           </p>
         </>
       ) : (
-        <AccountSelect
-          free={free}
-          value={v.user_id}
-          error={errors.user_id}
-          onChange={(user_id) => onChange({ user_id })}
-        />
+        <>
+          <AccountSelect
+            free={free}
+            value={v.user_id}
+            error={errors.user_id}
+            onChange={(user_id) => onChange({ user_id })}
+          />
+          <p className="muted small">Tài khoản vẫn giữ các trạm đang phụ trách.</p>
+        </>
       )}
     </fieldset>
   );
 }
 
-/** Station page: attach an account to a site that has none (step 2 only). */
+/** Station page: assign an account to a station that has none. */
 function AttachAccountDialog({ site, onClose }: { site: AdminSite; onClose: () => void }) {
   const link = useLinkAccount();
   const [v, setV] = useState(EMPTY_ACCOUNT);
@@ -249,32 +254,36 @@ function AttachAccountDialog({ site, onClose }: { site: AdminSite; onClose: () =
 
   return (
     <ConfirmDialog
-      title={`Gắn tài khoản Operator cho ${site.site_code}`}
-      confirmLabel="Gắn tài khoản"
+      title={`Gán Operator cho ${site.site_code}`}
+      confirmLabel="Gán Operator"
       size={640}
       busy={busy}
       onCancel={onClose}
       onConfirm={() => void submit()}
     >
-      <AccountFields value={v} errors={errors} onChange={(p) => setV((x) => ({ ...x, ...p }))} />
+      <AccountFields
+        value={v}
+        errors={errors}
+        operatorId={site.operator_id}
+        onChange={(p) => setV((x) => ({ ...x, ...p }))}
+      />
       <FieldError message={server} />
     </ConfirmDialog>
   );
 }
 
-/** Station page: move the site to another account with no site; the old one is cleared first. */
+/** Station page: move the station to another account of its company (unassign, then assign). */
 function ChangeAccountDialog({
   site,
   current,
   onClose,
 }: {
   site: AdminSite;
-  current: UserAccount;
+  current: { id: string; email: string };
   onClose: () => void;
 }) {
-  const free = unassigned(useOperatorAccountsQuery().data);
-  const [updateUser] = useUpdateUserMutation();
-  const [readUser] = useLazyAdminUserQuery();
+  const free = eligible(useOperatorAccountsQuery().data, site.operator_id, current.id);
+  const [assign] = useAssignSiteOperatorMutation();
   const [id, setId] = useState('');
   const [error, setError] = useState<string>();
   const [server, setServer] = useState<string>();
@@ -286,15 +295,12 @@ function ChangeAccountDialog({
     if (!id) return;
     setBusy(true);
     try {
-      const fresh = await readUser(id);
-      if (fresh.error || !fresh.data) return setServer(userError(fresh.error));
-      if (fresh.data.site_id) return setServer(TAKEN);
-      const off = await updateUser({ id: current.id, site_id: null });
+      const off = await assign({ siteId: site.site_id, operator_user_id: null });
       if ('error' in off) return setServer(userError(off.error));
-      const on = await updateUser({ id, site_id: site.site_id });
+      const on = await assign({ siteId: site.site_id, operator_user_id: id });
       if ('error' in on)
         return setServer(
-          `Đã gỡ tài khoản cũ nhưng chưa gắn được tài khoản mới: ${userError(on.error)}`,
+          `Đã bỏ gán tài khoản cũ nhưng chưa gán được tài khoản mới: ${userError(on.error)} Trạm đang chưa có Operator.`,
         );
       onClose();
     } finally {
@@ -304,72 +310,75 @@ function ChangeAccountDialog({
 
   return (
     <ConfirmDialog
-      title={`Đổi tài khoản Operator của ${site.site_code}`}
-      confirmLabel="Đổi tài khoản"
+      title={`Đổi Operator phụ trách ${site.site_code}`}
+      confirmLabel="Đổi Operator"
       size={640}
       busy={busy}
       onCancel={onClose}
       onConfirm={() => void submit()}
     >
       <p>
-        Tài khoản hiện tại: <b>{current.email}</b>
+        Đang phụ trách: <b>{current.email}</b>
       </p>
       {free.length ? (
         <AccountSelect free={free} value={id} error={error} onChange={setId} />
       ) : (
-        <p className="muted small">Chưa có tài khoản Operator nào chưa giao trạm.</p>
+        <p className="muted small">
+          Đơn vị của trạm chưa có tài khoản Operator đang hoạt động nào khác.
+        </p>
       )}
-      <p className="muted small">Tài khoản cũ sẽ không dùng được tới khi được giao trạm khác.</p>
+      <p className="muted small">
+        Tài khoản cũ thôi phụ trách trạm này, vẫn giữ các trạm khác. Cả hai bước đều ghi vào lịch sử
+        gán.
+      </p>
       <FieldError message={server} />
     </ConfirmDialog>
   );
 }
 
-/** Station page: "Gỡ tài khoản" — the site goes back to having no account. */
+/** Station page: "Bỏ gán" — the station goes back to having no Operator account. */
 function DetachAccountDialog({
   site,
   current,
   onClose,
 }: {
   site: AdminSite;
-  current: UserAccount;
+  current: { email: string };
   onClose: () => void;
 }) {
-  const [updateUser, { isLoading }] = useUpdateUserMutation();
+  const [assign, { isLoading }] = useAssignSiteOperatorMutation();
   const [server, setServer] = useState<string>();
   async function submit() {
     setServer(undefined);
-    const res = await updateUser({ id: current.id, site_id: null });
+    const res = await assign({ siteId: site.site_id, operator_user_id: null });
     if ('error' in res) return setServer(userError(res.error));
     onClose();
   }
   return (
     <ConfirmDialog
-      title={`Gỡ tài khoản Operator khỏi ${site.site_code}?`}
-      confirmLabel="Gỡ tài khoản"
+      title={`Bỏ gán Operator khỏi ${site.site_code}?`}
+      confirmLabel="Bỏ gán"
       danger
       busy={isLoading}
       onCancel={onClose}
       onConfirm={() => void submit()}
     >
       <p>
-        Tài khoản <b>{current.email}</b> sẽ không quản lý trạm này nữa và không dùng được tới khi
-        được giao trạm khác. Trạm vẫn hoạt động bình thường.
+        Tài khoản <b>{current.email}</b> thôi phụ trách trạm này (vẫn giữ các trạm khác). Trạm vẫn
+        hoạt động bình thường.
       </p>
       <FieldError message={server} />
     </ConfirmDialog>
   );
 }
 
-/** Site list cell: the account's email, or a warning when the site has none. */
-export function SiteAccountCell({ siteId }: { siteId: string }) {
-  const { data } = useOperatorAccountsQuery();
-  if (!data) return <span className="muted">—</span>;
-  const a = accountOfSite(data, siteId);
+/** Site list cell: the Operator account running the station, or a warning when none does. */
+export function SiteAccountCell({ site }: { site: AdminSite }) {
+  const a = site.operator_user;
   return a ? (
     <>
-      {a.email}
-      <div className="muted small">{a.full_name}</div>
+      <Link to={`/admin/staff/${a.id}`}>{a.full_name}</Link>
+      <div className="muted small">{a.email}</div>
     </>
   ) : (
     <StatusBadge tone="major" size="sm">
@@ -378,22 +387,29 @@ export function SiteAccountCell({ siteId }: { siteId: string }) {
   );
 }
 
-/** Station page row "Tài khoản Operator", with "Gắn tài khoản Operator" or "Đổi tài khoản". */
+/** Station page row "Operator phụ trách", with Gán / Đổi / Bỏ gán and the assignment history. */
 export function SiteAccountInfo({ site }: { site: AdminSite }) {
   const { data } = useOperatorAccountsQuery();
-  const [open, setOpen] = useState<'link' | 'detach' | null>(null);
-  if (!data) return <span className="muted">—</span>;
-  const a = accountOfSite(data, site.site_id);
+  const [open, setOpen] = useState<'link' | 'detach' | 'history' | null>(null);
+  const a = site.operator_user ?? null;
+  const full = a ? data?.find((x) => x.id === a.id) : undefined;
   const close = () => setOpen(null);
-  const [status, tone] = a ? STATUS[a.account_status] : ['', ''];
+  const [status, tone] = full ? STATUS[full.account_status] : ['', ''];
   return (
     <Stack gap={4} align="flex-start">
       {a ? (
         <span>
-          {a.email} · {a.full_name} ·{' '}
-          <StatusBadge tone={tone} size="sm">
-            {status}
-          </StatusBadge>
+          <Link to={`/admin/staff/${a.id}`}>{a.full_name}</Link> · {a.email}
+          {full && (
+            <>
+              {' '}
+              ·{' '}
+              <StatusBadge tone={tone} size="sm">
+                {status}
+              </StatusBadge>{' '}
+              <span className="muted small">· {(full.sites ?? []).length} trạm</span>
+            </>
+          )}
         </span>
       ) : (
         <StatusBadge tone="major" size="sm">
@@ -402,11 +418,14 @@ export function SiteAccountInfo({ site }: { site: AdminSite }) {
       )}
       <Group gap="xs">
         <Button size="compact-sm" variant="default" onClick={() => setOpen('link')}>
-          {a ? 'Đổi tài khoản' : 'Gắn tài khoản Operator'}
+          {a ? 'Đổi Operator' : 'Gán Operator'}
+        </Button>
+        <Button size="compact-sm" variant="subtle" onClick={() => setOpen('history')}>
+          Lịch sử gán
         </Button>
         {a && (
           <Button size="compact-sm" variant="subtle" color="red" onClick={() => setOpen('detach')}>
-            Gỡ tài khoản
+            Bỏ gán
           </Button>
         )}
       </Group>
@@ -417,6 +436,7 @@ export function SiteAccountInfo({ site }: { site: AdminSite }) {
           <AttachAccountDialog site={site} onClose={close} />
         ))}
       {open === 'detach' && a && <DetachAccountDialog site={site} current={a} onClose={close} />}
+      {open === 'history' && <HistorySheet site={site} onClose={close} />}
     </Stack>
   );
 }

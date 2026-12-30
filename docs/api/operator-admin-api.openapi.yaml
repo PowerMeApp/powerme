@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.49.0
+  version: 0.50.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -1817,8 +1817,8 @@ paths:
                 type: object
                 required: [operators, unassigned_sites]
                 properties:
-                  operators: { type: array, items: { type: object } }
-                  unassigned_sites: { type: array, items: { type: object } }
+                  operators: { type: array, items: { $ref: '#/components/schemas/SiteAssignmentOperator' } }
+                  unassigned_sites: { type: array, items: { $ref: '#/components/schemas/SiteAssignmentSite' } }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
@@ -1859,7 +1859,14 @@ paths:
         - { name: siteId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
       responses:
         '200':
-          description: 'Danh sách items, mới nhất trước, gồm id, site_id, operator_user_id, actor_id, action, created_at'
+          description: 'Danh sách items, mới nhất trước (T246 0.50.0: thêm tên và email để hiển thị)'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/SiteAssignmentEvent' } }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -10095,7 +10102,7 @@ components:
         charge_points: { type: array, maxItems: 8, items: { $ref: '#/components/schemas/ProvisionItem' }, description: 'Mỗi model một dòng; tổng 0–20 trụ' }
     AdminSite:
       type: object
-      required: [site_id, site_code, site_name, operator_id, operator_name, address, latitude, longitude, status, has_operator, charge_points, in_service, awaiting_connection, models, created_at]
+      required: [site_id, site_code, site_name, operator_id, operator_name, address, latitude, longitude, status, has_operator, operator_user, charge_points, in_service, awaiting_connection, models, created_at]
       properties:
         site_id: { $ref: '#/components/schemas/Id' }
         site_code: { type: string }
@@ -10107,6 +10114,16 @@ components:
         longitude: { type: [number, 'null'] }
         status: { $ref: '#/components/schemas/SiteStatus' }
         has_operator: { type: boolean, description: 'T224: trạm đã có tài khoản Operator (BR-P58)' }
+        operator_user:
+          description: 'T246 (0.50.0): tài khoản Operator phụ trách trạm (`sites.operator_user_id`); null = chưa gán'
+          oneOf:
+            - type: object
+              required: [id, full_name, email]
+              properties:
+                id: { $ref: '#/components/schemas/Id' }
+                full_name: { type: string }
+                email: { type: string, format: email }
+            - type: 'null'
         charge_points: { type: integer, minimum: 0, description: 'Không tính trụ decommissioned' }
         in_service: { type: integer, minimum: 0 }
         awaiting_connection: { type: integer, minimum: 0 }
@@ -11671,7 +11688,7 @@ components:
         page_size: { type: integer }
     UserAccount:
       type: object
-      required: [id, email, full_name, role, account_status, operator, site_id, site_code, created_at]
+      required: [id, email, full_name, role, account_status, operator, site_id, site_code, sites, created_at]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         email: { type: string, format: email }
@@ -11685,11 +11702,58 @@ components:
             - type: 'null'
         site_id:
           oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }]
-          description: T209 — trạm của tài khoản operator_staff; null = chưa giao / không phải staff
+          description: T209 → T270 — trạm ưu tiên (mặc định khi chưa gửi X-Site-Id); null = chưa có / không phải staff
         site_code: { type: [string, 'null'] }
+        sites:
+          type: array
+          description: T246 (0.50.0) — mọi trạm tài khoản phụ trách, theo mã trạm; [] với Admin, tài xế, Operator chưa có trạm
+          items: { $ref: '#/components/schemas/AssignedSite' }
         created_at: { $ref: '#/components/schemas/Timestamp' }
         is_master: { type: boolean, description: 'ADR-0035 — Admin chính (luôn false nếu không phải Admin)' }
         activated: { type: boolean, description: 'ADR-0035 — false = chờ kích hoạt (chưa đăng nhập thành công lần nào); tài xế luôn true' }
+    AssignedSite:
+      type: object
+      description: T246 — một trạm tài khoản Operator đang phụ trách
+      required: [site_id, site_code, site_name]
+      properties:
+        site_id: { $ref: '#/components/schemas/Id' }
+        site_code: { type: string }
+        site_name: { type: string }
+    SiteAssignmentSite:
+      description: T270 / T246 — một trạm trong màn Gán trạm, kèm đơn vị vận hành
+      allOf:
+        - $ref: '#/components/schemas/AssignedSite'
+        - type: object
+          required: [operator_id, operator_name]
+          properties:
+            operator_id: { $ref: '#/components/schemas/Id' }
+            operator_name: { type: string, description: T246 — tên đơn vị }
+    SiteAssignmentOperator:
+      type: object
+      description: T270 / T246 — một tài khoản Operator và các trạm đang phụ trách
+      required: [operator_user_id, operator_id, operator_name, full_name, email, account_status, operator_status, sites]
+      properties:
+        operator_user_id: { $ref: '#/components/schemas/Id' }
+        operator_id: { $ref: '#/components/schemas/Id' }
+        operator_name: { type: string, description: T246 — tên đơn vị }
+        full_name: { type: string }
+        email: { type: string, format: email, description: T246 }
+        account_status: { $ref: '#/components/schemas/AccountStatus' }
+        operator_status: { type: string }
+        sites: { type: array, items: { $ref: '#/components/schemas/SiteAssignmentSite' } }
+    SiteAssignmentEvent:
+      type: object
+      required: [id, site_id, operator_user_id, operator_name, operator_email, actor_id, actor_name, action, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        site_id: { $ref: '#/components/schemas/Id' }
+        operator_user_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
+        operator_name: { type: [string, 'null'], description: T246 }
+        operator_email: { type: [string, 'null'], description: T246 }
+        actor_id: { $ref: '#/components/schemas/Id' }
+        actor_name: { type: [string, 'null'], description: T246 — Admin thực hiện }
+        action: { type: string, enum: [assign, unassign] }
+        created_at: { type: string, format: date-time }
     AccountLockRequest:
       type: object
       additionalProperties: false
@@ -11829,10 +11893,10 @@ components:
         role: { type: string, enum: [operator_staff, admin] }
         operator_id:
           allOf: [{ $ref: '#/components/schemas/Id' }]
-          description: Không bắt buộc (T209); nếu gửi thì phải là Operator của `site_id`
+          description: Bắt buộc khi role = operator_staff mà không gửi `site_id` (T246); nếu gửi cùng `site_id` thì phải là Operator của trạm. Đơn vị không active → 409 operator_inactive
         site_id:
           allOf: [{ $ref: '#/components/schemas/Id' }]
-          description: T209 (BR-P58) — bắt buộc khi role = operator_staff; trạm chưa có tài khoản
+          description: T246 (0.50.0) — không bắt buộc; có thì gán trạm (chưa có tài khoản) trong cùng transaction, ghi lịch sử gán
         initial_password: { type: string, minLength: 10, maxLength: 128, writeOnly: true, description: 'Phải đạt luật mật khẩu (ADR-0035); gửi cho người dùng qua email chào mừng' }
         current_password: { type: string, maxLength: 128, writeOnly: true, description: 'Bắt buộc khi role = admin (hỏi lại mật khẩu)' }
     UpdateUserRequest:

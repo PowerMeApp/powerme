@@ -133,6 +133,9 @@ import type {
   SitePage,
   UpdateUserRequest,
   UserAccount,
+  SiteAssignmentEvent,
+  SiteAssignmentList,
+  SiteAssignmentResult,
   AuditEventPage,
   ChangePasswordRequest,
   MyProfile,
@@ -351,8 +354,10 @@ const SESSION_ENDED = new Set(['account_locked', 'operator_inactive', 'forbidden
 const raw = fetchBaseQuery({
   baseUrl: `${window.location.origin}${env.apiBase}`,
   prepareHeaders: (headers, { getState }) => {
-    const token = (getState() as { auth: AuthState }).auth.token;
-    if (token) headers.set('Authorization', `Bearer ${token}`);
+    const auth = (getState() as { auth: AuthState }).auth;
+    if (auth.token) headers.set('Authorization', `Bearer ${auth.token}`);
+    // T246 (T270): an Operator with several stations works on the one it picked.
+    if (auth.siteId && auth.user?.role === 'operator_staff') headers.set('X-Site-Id', auth.siteId);
     return headers;
   },
 });
@@ -1185,6 +1190,27 @@ export const api = createApi({
       query: (id) => `admin/v1/users/${id}`,
       providesTags: ['User'],
     }),
+    // T246 (T270, BR-P61–P64): the Gán trạm screen (UI-43). One account runs many sites, a site has
+    // at most one account; moving a site = unassign, then assign (409 `site_has_operator` otherwise).
+    siteAssignments: b.query<SiteAssignmentList, void>({
+      query: () => 'admin/v1/site-assignments',
+      providesTags: ['User', 'AdminSite'],
+    }),
+    siteAssignmentEvents: b.query<{ items: SiteAssignmentEvent[] }, string>({
+      query: (siteId) => `admin/v1/sites/${siteId}/assignment-events`,
+      providesTags: ['User', 'AdminSite'],
+    }),
+    assignSiteOperator: b.mutation<
+      SiteAssignmentResult,
+      { siteId: string; operator_user_id: string | null }
+    >({
+      query: ({ siteId, operator_user_id }) => ({
+        url: `admin/v1/sites/${siteId}/operator`,
+        method: 'PUT',
+        body: { operator_user_id },
+      }),
+      invalidatesTags: ['User', 'AdminSite', 'AdminSummary'],
+    }),
     createUser: b.mutation<UserAccount, CreateStaffUserRequest>({
       query: (body) => ({ url: 'admin/v1/users', method: 'POST', body }),
       invalidatesTags: ['User', 'AdminSummary'],
@@ -1584,6 +1610,9 @@ export const {
   useRemoteStartDriversQuery,
   useOperatorMetricsQuery,
   useOperatorSitesQuery,
+  useSiteAssignmentsQuery,
+  useSiteAssignmentEventsQuery,
+  useAssignSiteOperatorMutation,
   useActivateChargePointMutation,
   usePendingActivationQuery,
   useReissueCredentialMutation,

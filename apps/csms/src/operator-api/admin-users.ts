@@ -50,9 +50,11 @@ export interface UserRow {
   account_status: string;
   operator_id: string | null;
   legal_name: string | null;
-  /** T209 (BR-P58): the site of an operator_staff account; null = not assigned / not staff. */
+  /** T209 → T270: trạm ưu tiên (mặc định khi chưa chọn `X-Site-Id`); null = chưa có / không phải nhân sự. Danh sách đầy đủ ở `sites`. */
   site_id: string | null;
   site_code: string | null;
+  /** T246: mọi trạm tài khoản đang phụ trách (`sites.operator_user_id`), theo mã trạm. */
+  sites: { site_id: string; site_code: string; site_name: string }[];
   created_at: Date;
   /** ADR-0035: Admin chính (null khi không phải Admin). */
   is_master: boolean | null;
@@ -153,6 +155,9 @@ export async function searchUsers(db: Db, s: UserSearch, viewer: UserViewer) {
 export const USER_COLUMNS = `SELECT u.id::text AS id,u.email,u.full_name,u.phone_number,u.role::text AS role,
   u.account_status::text AS account_status,o.id::text AS operator_id,o.legal_name,
   os.site_id::text AS site_id,st.site_code,u.created_at,
+  coalesce((SELECT json_agg(json_build_object('site_id',a.id::text,'site_code',a.site_code,
+    'site_name',a.site_name) ORDER BY a.site_code) FROM sites a WHERE a.operator_user_id=u.id),
+    '[]'::json) AS sites,
   adm.is_master,(u.activated_at IS NOT NULL) AS activated`;
 export const USER_FROM = ` FROM users u
   LEFT JOIN operator_staff os ON os.user_id=u.id LEFT JOIN operators o ON o.id=os.operator_id
@@ -171,6 +176,7 @@ export function presentUser(r: UserRow) {
     operator: r.operator_id ? { id: r.operator_id, legal_name: r.legal_name } : null,
     site_id: r.site_id,
     site_code: r.site_code,
+    sites: driver ? [] : r.sites,
     created_at: r.created_at.toISOString(),
     // ADR-0035: chỉ tài khoản nhân sự / Admin có hai trường này ý nghĩa; tài xế luôn false.
     is_master: r.role === 'admin' && r.is_master === true,

@@ -1574,3 +1574,34 @@ textarea.input {
     break-inside: avoid;
   }
 }
+
+/* T246 Gán trạm (UI-43): the Operator account list on the left. */
+.assign-accounts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+.assign-account {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.assign-account:hover {
+  background: var(--graphite-2);
+}
+.assign-account[data-active] {
+  border-color: var(--teal);
+  background: var(--teal-indicator);
+}
+.assign-account-name {
+  display: block;
+  font-weight: 600;
+}
+.assign-account-email {
+  display: block;
+  overflow-wrap: anywhere;
+}

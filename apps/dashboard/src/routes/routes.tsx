@@ -29,6 +29,8 @@ import { CustomersPage } from '../pages/admin/CustomersPage';
 import { ChargePointModelsPage } from '../pages/admin/ChargePointModelsPage';
 import { AdminChargePointsPage } from '../pages/admin/AdminChargePointsPage';
 import { RfidCardsPage } from '../pages/admin/RfidCardsPage';
+import { SiteAssignmentsPage } from '../pages/admin/SiteAssignmentsPage';
+import { StaffDetailPage } from '../pages/admin/StaffDetailPage';
 import { StaffPage } from '../pages/admin/StaffPage';
 import { VehicleModelsPage } from '../pages/admin/VehicleModelsPage';
 import { LoginPage } from '../pages/LoginPage';
@@ -131,6 +133,8 @@ export const routes: RouteObject[] = [
       { path: 'customers', element: <CustomersPage /> },
       { path: 'customers/:id', element: <CustomerDetailPage /> },
       { path: 'staff', element: <StaffPage /> },
+      { path: 'staff/:id', element: <StaffDetailPage /> }, // T246 (để lại từ T269)
+      { path: 'site-assignments', element: <SiteAssignmentsPage /> }, // T246 UI-43 Gán trạm
       { path: 'profile', element: <ProfilePage /> }, // ADR-0035
       { path: 'users', element: <Navigate to="/admin/staff" replace /> }, // 28 (old path)
       { path: 'charge-points', element: <AdminChargePointsPage /> }, // 29 + 31 (tabs)

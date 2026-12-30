@@ -2,22 +2,19 @@
  * Screen 28 dialogs (FE-19, UC-ADM-01/02): create, edit, change role, lock / unlock. React Hook
  * Form + Zod (D43): each error in red under its field; a server refusal about one field (email or
  * phone taken, unknown Operator, site taken) goes under that field, others above the buttons.
- * T210 (BR-P58): an operator staff account works for exactly one site and a site has at most one
- * account, so "Tạo tài khoản" needs a site and "Sửa" can move or clear it; the site list offers
- * only sites with no account yet, plus the account's own.
+ * T246 (T270, BR-P61–P64): an Operator account can run several stations and a station has at most
+ * one account. Stations are assigned on the Gán trạm screen (UI-43), not in these forms; "Bỏ gán
+ * trạm" takes one station away.
  */
 import { useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
-import type { AdminSite, PlatformOperator, UserAccount } from '@powerme/shared';
+import type { PlatformOperator, UserAccount } from '@powerme/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Field, FieldError } from '../../components/Field';
 import {
+  useAssignSiteOperatorMutation,
   useCreateUserMutation,
-  SITE_PICKER_SIZE,
-  useAdminOperatorsQuery,
-  useListAdminSitesQuery,
-  useOperatorAccountsQuery,
   useSendResetLinkMutation,
   useSetUserLockMutation,
   useSetUserRoleMutation,
@@ -37,7 +34,8 @@ import {
   type RoleValues,
 } from './schema';
 
-type Done = (text: string) => void;
+/** `createdId`: T246, a new Operator account, so the page can offer "Gán trạm ngay". */
+type Done = (text: string, createdId?: string) => void;
 
 /**
  * ADR-0035: the signed-in master Admin's own password, asked again for actions on Admins. The
@@ -70,67 +68,6 @@ const reauthCode = (err: unknown) => {
   const code = (err as { code?: string } | undefined)?.code;
   return code === 'invalid_current_password' || code === 'reauth_required';
 };
-
-/**
- * Sites an account may take: those with no Operator account yet, plus `own` (its current one).
- * Sites of a suspended or closed Operator are left out: its staff cannot log in (the CSMS also
- * refuses them, 409 `operator_inactive`).
- */
-function useFreeSites(own: string | null | undefined) {
-  const sites = useListAdminSitesQuery({ page_size: SITE_PICKER_SIZE });
-  const accounts = useOperatorAccountsQuery();
-  const operators = useAdminOperatorsQuery();
-  const taken = new Set(
-    (accounts.data ?? []).map((a) => a.site_id).filter((id): id is string => !!id && id !== own),
-  );
-  const active = new Set(
-    (operators.data?.items ?? []).filter((o) => o.status === 'active').map((o) => o.id),
-  );
-  return {
-    sites: (sites.data?.items ?? []).filter(
-      (s) => !taken.has(s.site_id) && (active.has(s.operator_id) || s.site_id === own),
-    ),
-    loading: sites.isLoading || accounts.isLoading || operators.isLoading,
-  };
-}
-
-const siteLabel = (s: AdminSite) => `${s.site_code} · ${s.site_name}`;
-
-function SiteField({
-  sites,
-  loading,
-  register,
-  error,
-  noneLabel,
-}: {
-  sites: AdminSite[];
-  loading: boolean;
-  register: (name: 'site_id') => object;
-  error: string | undefined;
-  noneLabel: string;
-}) {
-  return (
-    <Field label="Trạm phụ trách" error={error}>
-      {(a11y) => (
-        // Remounted once the sites arrive, so the form puts back the current site.
-        <select
-          key={loading ? 'loading' : 'ready'}
-          {...a11y}
-          {...register('site_id')}
-          className="input"
-          disabled={loading}
-        >
-          <option value="">{loading ? 'Đang tải danh sách trạm…' : noneLabel}</option>
-          {sites.map((s) => (
-            <option key={s.site_id} value={s.site_id}>
-              {siteLabel(s)}
-            </option>
-          ))}
-        </select>
-      )}
-    </Field>
-  );
-}
 
 function OperatorFields({
   operators,
@@ -194,16 +131,12 @@ export function CreateUserDialog({
       initial_password: '',
       role: 'operator_staff',
       operator_id: operators[0]?.id ?? '',
-      site_id: '',
       current_password: '',
     },
   });
   const staff = watch('role') === 'operator_staff';
-  const free = useFreeSites(null);
 
   async function onValid(v: CreateUserValues) {
-    // The account belongs to its site's Operator (T209), so that Operator is sent.
-    const site = free.sites.find((s) => s.site_id === v.site_id);
     const base = {
       email: v.email,
       full_name: v.full_name,
@@ -214,19 +147,18 @@ export function CreateUserDialog({
     const res = await create(
       v.role === 'admin'
         ? { ...base, role: 'admin', current_password: v.current_password }
-        : {
-            ...base,
-            role: 'operator_staff',
-            operator_id: site?.operator_id ?? v.operator_id,
-            site_id: v.site_id,
-          },
+        : // T246: no station here; the Admin assigns stations on the Gán trạm screen (UI-43).
+          { ...base, role: 'operator_staff', operator_id: v.operator_id },
     );
     if ('error' in res)
       return setError(
         reauthCode(res.error) ? 'current_password' : (userErrorField(res.error) ?? 'root.server'),
         { type: 'server', message: userError(res.error) },
       );
-    onDone(`Đã tạo tài khoản ${v.email} và gửi email thông tin đăng nhập`);
+    onDone(
+      `Đã tạo tài khoản ${v.email} và gửi email thông tin đăng nhập`,
+      v.role === 'operator_staff' ? res.data.id : undefined,
+    );
   }
 
   return (
@@ -252,19 +184,10 @@ export function CreateUserDialog({
             register={register as never}
             error={errors.operator_id?.message}
           />
-          <SiteField
-            sites={free.sites}
-            loading={free.loading}
-            register={register as never}
-            error={errors.site_id?.message}
-            noneLabel="— Chọn trạm (chỉ trạm chưa có tài khoản) —"
-          />
-          {!free.loading && free.sites.length === 0 && (
-            <p className="muted small">
-              Mọi trạm đều đã có nhân viên vận hành. Tạo trạm mới hoặc bỏ gán trạm của tài khoản cũ
-              trước.
-            </p>
-          )}
+          <p className="muted small">
+            Gán trạm cho tài khoản ở màn Gán trạm sau khi tạo. Một tài khoản có thể phụ trách nhiều
+            trạm.
+          </p>
         </>
       )}
       <Field label="Email" error={errors.email?.message}>
@@ -328,23 +251,18 @@ export function EditUserDialog({
     defaultValues: {
       full_name: user.full_name,
       phone_number: user.phone_number ?? '',
-      site_id: user.site_id ?? '',
     },
   });
-  const staff = user.role === 'operator_staff';
-  const free = useFreeSites(user.site_id);
 
   async function onValid(v: EditUserForm) {
-    const site = v.site_id || null;
     const res = await update({
       id: user.id,
       full_name: v.full_name.trim(),
       phone_number: v.phone_number.trim() || null,
-      ...(staff && site !== (user.site_id ?? null) ? { site_id: site } : {}),
     });
     if ('error' in res) {
       const field = userErrorField(res.error);
-      return setError(field === 'phone_number' || field === 'site_id' ? field : 'root.server', {
+      return setError(field === 'phone_number' ? field : 'root.server', {
         type: 'server',
         message: userError(res.error),
       });
@@ -368,27 +286,15 @@ export function EditUserDialog({
           <input {...a11y} {...register('phone_number')} className="input" inputMode="tel" />
         )}
       </Field>
-      {staff && (
-        <>
-          <SiteField
-            sites={free.sites}
-            loading={free.loading}
-            register={register as never}
-            error={errors.site_id?.message}
-            noneLabel="Chưa gán trạm"
-          />
-          <p className="muted small">
-            Mỗi trạm chỉ có một nhân viên vận hành. Tài khoản chưa gán trạm không dùng được màn vận
-            hành cho tới khi được gán.
-          </p>
-        </>
-      )}
       <FieldError message={errors.root?.server?.message} />
     </ConfirmDialog>
   );
 }
 
-/** T210: clear the site of an operator staff account (PATCH { site_id: null }). */
+/**
+ * T246 (T270): take one station away from an Operator account (PUT /sites/{id}/operator null). With
+ * several stations the Admin picks which; the station then has no Operator until assigned again.
+ */
 export function UnassignSiteDialog({
   user,
   onDone,
@@ -398,10 +304,14 @@ export function UnassignSiteDialog({
   onDone: Done;
   onCancel: () => void;
 }) {
-  const [update, { isLoading, error }] = useUpdateUserMutation();
+  const sites = user.sites ?? [];
+  const [siteId, setSiteId] = useState(sites[0]?.site_id ?? '');
+  const [assign, { isLoading, error }] = useAssignSiteOperatorMutation();
+  const site = sites.find((s) => s.site_id === siteId);
   async function confirm() {
-    const res = await update({ id: user.id, site_id: null });
-    if (!('error' in res)) onDone(`Đã bỏ gán trạm ${user.site_code ?? ''} khỏi ${user.email}`);
+    if (!site) return;
+    const res = await assign({ siteId: site.site_id, operator_user_id: null });
+    if (!('error' in res)) onDone(`Đã bỏ gán trạm ${site.site_code} khỏi ${user.email}`);
   }
   return (
     <ConfirmDialog
@@ -412,9 +322,29 @@ export function UnassignSiteDialog({
       onCancel={onCancel}
       onConfirm={() => void confirm()}
     >
+      {sites.length > 1 && (
+        <Field label="Trạm">
+          {(a11y) => (
+            <select
+              {...a11y}
+              className="input"
+              value={siteId}
+              onChange={(e) => setSiteId(e.target.value)}
+            >
+              {sites.map((s) => (
+                <option key={s.site_id} value={s.site_id}>
+                  {s.site_code} · {s.site_name}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+      )}
       <p>
-        Tài khoản thôi phụ trách trạm {user.site_code}. Trạm sẽ chưa có nhân viên vận hành, tài
-        khoản này không dùng được màn vận hành cho tới khi được gán trạm khác.
+        Tài khoản thôi phụ trách trạm {site?.site_code}. Trạm sẽ chưa có nhân viên vận hành
+        {sites.length > 1
+          ? '; tài khoản vẫn làm việc ở các trạm còn lại.'
+          : ', tài khoản này không dùng được màn vận hành cho tới khi được gán trạm khác.'}
       </p>
       <FieldError message={error ? userError(error) : undefined} />
     </ConfirmDialog>

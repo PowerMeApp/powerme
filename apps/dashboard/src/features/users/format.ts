@@ -14,21 +14,15 @@ export const STATUS: Record<UserAccount['account_status'], [string, string]> = {
 };
 
 /** The form field a server refusal is about (shown under it); null = form-level. */
-export function userErrorField(
-  err: unknown,
-): 'email' | 'phone_number' | 'operator_id' | 'site_id' | null {
+export function userErrorField(err: unknown): 'email' | 'phone_number' | 'operator_id' | null {
   switch ((err as Partial<ApiError> | undefined)?.code) {
     case 'email_taken':
       return 'email';
     case 'phone_taken':
       return 'phone_number';
     case 'operator_not_found':
-      return 'operator_id';
-    case 'site_has_operator':
-    case 'site_not_found':
-    case 'site_of_other_operator':
     case 'operator_inactive':
-      return 'site_id';
+      return 'operator_id';
   }
   return null;
 }
@@ -42,11 +36,14 @@ export function userError(err: unknown): string {
     case 'operator_not_found':
       return 'Không tìm thấy đơn vị vận hành này';
     case 'site_has_operator':
-      return 'Trạm này đã có tài khoản Operator';
+      // T246 (UI-43): the tracker's wording.
+      return 'Trạm này đã có Operator phụ trách.';
+    case 'operator_staff_not_found':
+      return 'Tài khoản Operator không còn hoạt động hoặc không thuộc đơn vị của trạm';
     case 'site_of_other_operator':
       return 'Trạm thuộc đơn vị vận hành khác';
     case 'operator_inactive':
-      return 'Đơn vị vận hành của trạm này đã ngừng hoạt động, nhân viên không đăng nhập được';
+      return 'Đơn vị vận hành đã ngừng hoạt động, nhân viên không đăng nhập được';
     case 'site_not_found':
       return 'Không tìm thấy trạm này';
     case 'role_change_not_allowed':

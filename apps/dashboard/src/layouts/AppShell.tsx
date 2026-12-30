@@ -19,13 +19,14 @@ import {
   UnstyledButton,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink as RouterNavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { CountBadge } from '../components/CountBadge';
 import { Icon } from '../components/Icon';
 import { api, errorMessage, useOperatorMeQuery, useOperatorSummaryQuery } from '../core/api/api';
 import { homePath, loggedOut, loginPath } from '../core/auth/authSlice';
 import { useAppDispatch, useAppSelector } from '../core/store/store';
+import { SiteSwitcher, useSwitchSite } from '../features/sites/SiteSwitcher';
 import { ROLE } from '../features/users/format';
 
 import { Notice } from '../ui/Notice';
@@ -115,7 +116,8 @@ function NavGroup({
   );
 }
 
-const ADMIN_STATIONS = /^\/admin\/(sites|charge-points|charge-point-models|network|faults)(\/|$)/;
+const ADMIN_STATIONS =
+  /^\/admin\/(sites|site-assignments|charge-points|charge-point-models|network|faults)(\/|$)/;
 const ADMIN_CUSTOMERS = /^\/admin\/(customers|rfid-cards|vehicle-models)(\/|$)/;
 const ADMIN_FINANCE = /^\/admin\/(revenue|payments|billing)(\/|$)/;
 const OPERATOR_STATIONS = /^\/operator\/(stations|charge-points|faults)(\/|$)/;
@@ -149,6 +151,9 @@ function PricingGroup({
 
 export function AppShell() {
   const user = useAppSelector((s) => s.auth.user);
+  const pickedSite = useAppSelector((s) => s.auth.siteId);
+  const switchSite = useSwitchSite();
+  const [siteLost, setSiteLost] = useState(false);
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const [opened, { toggle, close }] = useDisclosure(false);
@@ -159,6 +164,15 @@ export function AppShell() {
     refetchOnMountOrArgChange: true,
   });
   const assigned = Boolean(me.data?.site_id);
+  // T246: the picked station was unassigned meanwhile (404) → back to the CSMS default station.
+  const stalePick = Boolean(
+    pickedSite && me.isError && me.error && 'status' in me.error && me.error.status === 404,
+  );
+  useEffect(() => {
+    if (!stalePick) return;
+    setSiteLost(true);
+    switchSite(null);
+  }, [stalePick, switchSite]);
   // Pending work on the menu: same summary as the home page, refreshed every 10 s.
   const {
     data: summary,
@@ -218,6 +232,7 @@ export function AppShell() {
             </span>
           </UnstyledButton>
           <div className="spacer" />
+          {!admin && me.data?.site_id && <SiteSwitcher current={me.data.site_id} />}
           <div className="who">
             {user.full_name}
             <small>
@@ -272,6 +287,12 @@ export function AppShell() {
               <>
                 <NavGroup label="Trạm & trụ" icon="station" match={ADMIN_STATIONS}>
                   <Item to="/admin/sites" icon="site" label="Trạm sạc" onNavigate={close} />
+                  <Item
+                    to="/admin/site-assignments"
+                    icon="users"
+                    label="Gán trạm"
+                    onNavigate={close}
+                  />
                   <Item to="/admin/charge-points" icon="plug" label="Trụ sạc" onNavigate={close} />
                   <Item
                     to="/admin/charge-point-models"
@@ -329,6 +350,11 @@ export function AppShell() {
       </Shell.Navbar>
       <Shell.Main className="main">
         <div className="content">
+          {siteLost && !admin && (
+            <Notice tone="warn" role="status" onClose={() => setSiteLost(false)}>
+              Trạm bạn đang chọn không còn được giao cho tài khoản này. Đã chuyển về trạm mặc định.
+            </Notice>
+          )}
           {/* ADR-0035: an Operator with no station can still open their own profile. */}
           {admin || isProfile || (assigned && !me.isError && !unassigned) ? (
             <Outlet />

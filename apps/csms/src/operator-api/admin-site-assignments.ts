@@ -15,7 +15,8 @@ export function matchSiteAssignmentRoute(path: string) {
 }
 
 type Route = NonNullable<ReturnType<typeof matchSiteAssignmentRoute>>;
-const siteColumns = 's.id::text AS site_id, s.site_code, s.site_name, s.operator_id::text';
+const siteColumns = `s.id::text AS site_id, s.site_code, s.site_name, s.operator_id::text,
+  (SELECT legal_name FROM operators WHERE id=s.operator_id) AS operator_name`;
 
 export async function runSiteAssignmentRoute(
   db: Db,
@@ -30,6 +31,7 @@ export async function runSiteAssignmentRoute(
       `SELECT
         coalesce((SELECT json_agg(staff ORDER BY staff.operator_user_id) FROM (
           SELECT os.user_id::text AS operator_user_id, os.operator_id::text, u.full_name,
+            u.email, o.legal_name AS operator_name,
             u.account_status, o.status AS operator_status, coalesce((
               SELECT json_agg(assigned ORDER BY assigned.site_code) FROM (
                 SELECT ${siteColumns} FROM sites s WHERE s.operator_user_id=os.user_id
@@ -51,9 +53,11 @@ export async function runSiteAssignmentRoute(
     } = await db.$client.query(
       `SELECT coalesce((
         SELECT json_agg(json_build_object('id',e.id::text,'site_id',e.site_id::text,
-          'operator_user_id',e.operator_user_id::text,'actor_id',e.actor_id::text,
+          'operator_user_id',e.operator_user_id::text,'operator_name',ou.full_name,
+          'operator_email',ou.email,'actor_id',e.actor_id::text,'actor_name',au.full_name,
           'action',e.action,'created_at',e.created_at) ORDER BY e.id DESC)
-        FROM site_assignment_events e WHERE e.site_id=s.id
+        FROM site_assignment_events e LEFT JOIN users ou ON ou.id=e.operator_user_id
+        LEFT JOIN users au ON au.id=e.actor_id WHERE e.site_id=s.id
       ), '[]') AS items FROM sites s WHERE s.id=$1`,
       [route.siteId],
     );

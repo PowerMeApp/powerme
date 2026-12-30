@@ -81,7 +81,7 @@ export function AdminSitePage() {
             `${site.in_service} hoạt động · ${site.awaiting_connection} chờ kết nối`,
           ],
           ['Model', site.models.length ? modelsSummary(site.models) : '—'],
-          ['Tài khoản Operator', <SiteAccountInfo key="account" site={site} />],
+          ['Operator phụ trách', <SiteAccountInfo key="account" site={site} />],
         ]}
         emptyText="Trạm chưa có trụ đang vận hành. Trụ mới đăng ký hiện ở đây sau khi được kích hoạt."
       />

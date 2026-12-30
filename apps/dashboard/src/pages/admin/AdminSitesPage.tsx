@@ -4,10 +4,10 @@
  * screen has no Operator filter. "Tạo trạm" opens its own page (/admin/sites/new,
  * AdminSiteCreatePage); "Thêm trụ" adds charge points by catalog model (registered, activated by
  * the Operator). T224: search by code, name or address (marks ignored), filters
- * "Trạng thái" and "Tài khoản Operator", "Xóa lọc", and paging (10 a page) all run on the CSMS
+ * "Trạng thái" and "Operator phụ trách", "Xóa lọc", and paging (10 a page) all run on the CSMS
  * (GET /api/admin/v1/sites?q=&status=&has_operator=&page=&page_size=).
  * "Sửa" (T207) edits name, address and coordinates; the site code stays.
- * T210: column "Tài khoản Operator" (the site's one account, joined by site_id in the browser).
+ * T246: column "Operator phụ trách" (`operator_user`, the account running the station, T270).
  */
 import { Button, Group, Loader, Table, VisuallyHidden } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
@@ -74,7 +74,7 @@ function SiteRow({
       </Table.Td>
       <Table.Td>{site.address ?? dash}</Table.Td>
       <Table.Td>
-        <SiteAccountCell siteId={site.site_id} />
+        <SiteAccountCell site={site} />
       </Table.Td>
       <Table.Td className="nowrap">
         <span title="Đang hoạt động / chờ kết nối / tổng">
@@ -163,7 +163,7 @@ export function AdminSitesPage() {
           }}
         />
         <SelectFilter
-          label="Tài khoản Operator"
+          label="Operator phụ trách"
           value={hasOperator}
           options={OPERATOR_OPTIONS}
           onChange={(v) => {
@@ -213,7 +213,7 @@ export function AdminSitesPage() {
                 Trạng thái
               </SortTh>
               <Table.Th scope="col">Địa chỉ</Table.Th>
-              <Table.Th scope="col">Tài khoản Operator</Table.Th>
+              <Table.Th scope="col">Operator phụ trách</Table.Th>
               <SortTh by={sort} column="charge_points" first="desc">
                 Số trụ (hoạt động / chờ kết nối / tổng)
               </SortTh>

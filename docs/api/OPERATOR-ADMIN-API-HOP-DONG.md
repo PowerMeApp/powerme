@@ -5,7 +5,7 @@
 CSV — T108) · **sửa 20/11/2026** (T108a: 4 route doanh thu đã chạy, `unsettled`, K2 / K3 / K6, §4)
 **Task:** T98 — hợp đồng API Operator/Admin, cần có trước T97 (Nghĩa nối dashboard) và T108 (màn hình doanh thu)
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2) — hợp đồng; route theo cột "Người làm" ở §3
-**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.49.0 — 28/12/2026)
+**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.50.0 — 30/12/2026)
 **Mẫu theo:** [`DRIVER-API-HOP-DONG.md`](DRIVER-API-HOP-DONG.md) và [`driver-api.openapi.yaml`](driver-api.openapi.yaml)
 — cùng quy ước JSON, lỗi, id chuỗi, phân trang.
 **Trạng thái trên `main` 9c90f34:** đăng nhập và RolesGuard **đã chạy** (FE-01a #118,
@@ -375,7 +375,7 @@ súng theo danh mục model (QA-17) và mật khẩu Basic Auth (hiện **một 
 
 | Endpoint | Role | Trạng thái | Ghi chú |
 |---|---|---|---|
-| `GET /admin/v1/sites` | admin | **done** QA-25, T224 · `admin-sites.ts` | `{items: AdminSite[], total, page, page_size}`, mới nhất trước. Mỗi trạm có số trụ (tổng, `in_service`, `awaiting_connection`), `models` (`[{model_code, count}]`; trụ `decommissioned` không tính), `status` (`active` / `suspended`) và `has_operator`. T224: lọc ở server bằng `q` (chuỗi con của mã / tên / địa chỉ, bỏ dấu, ≤ 100 ký tự), `status`, `has_operator=true|false`, `operator_id`, `page`, `page_size` (1–500, mặc định 50 — ô chọn trạm tải một lần 500); key khác (kể cả `vinfast_only`), lặp hoặc sai dạng → 400 |
+| `GET /admin/v1/sites` | admin | **done** QA-25, T224 · `admin-sites.ts` | `{items: AdminSite[], total, page, page_size}`, mới nhất trước. Mỗi trạm có số trụ (tổng, `in_service`, `awaiting_connection`), `models` (`[{model_code, count}]`; trụ `decommissioned` không tính), `status` (`active` / `suspended`) và `has_operator`. **0.50.0 T246:** `operator_user` (`{id, full_name, email}` của tài khoản phụ trách, `null` = chưa gán). T224: lọc ở server bằng `q` (chuỗi con của mã / tên / địa chỉ, bỏ dấu, ≤ 100 ký tự), `status`, `has_operator=true|false`, `operator_id`, `page`, `page_size` (1–500, mặc định 50 — ô chọn trạm tải một lần 500); key khác (kể cả `vinfast_only`), lặp hoặc sai dạng → 400 |
 | `GET /admin/v1/sites/{id}` | admin | **done** T224 · `getAdminSite` | một `AdminSite` (trang trạm); không có → 404 `site_not_found`; có query → 400 |
 | `POST /admin/v1/sites` | admin | **done** QA-25 · `ChargePointOnboardingService.provisionSite` | tạo trạm cho đơn vị, có thể kèm trụ. 201 `ProvisionSiteResult` |
 | `PATCH /admin/v1/sites/{id}` | admin | **done** T207 · `admin-sites.ts` `updateAdminSite` | UC-ADM-11, BR-P53. Sửa `site_name`, `address`, `latitude` + `longitude` (đi cùng nhau, null = xoá); gửi tập con bất kỳ, ít nhất một trường. `site_code` → 400 `invalid_input` ("site_code cannot be changed"); thân rỗng, trường lạ (kể cả `operator_id`) hoặc có query → 400; trạm không có → 404 `site_not_found`. 200 = `AdminSite` như GET. Chỉ sửa dòng `sites` + `updated_at`, không đụng trụ / mã in. Log `site updated: <site_code> by admin <id>`. Test TC-F14-09 |
@@ -511,7 +511,7 @@ thuộc Platform Administration; Operator xem doanh thu trạm mình qua `/opera
 | Endpoint | Role | UC / FR / BR | Trạng thái · người làm | Ghi chú |
 |---|---|---|---|---|
 | `GET /admin/v1/users` | admin | UC-ADM-01, FR-14, BR-P05 | **implemented** T161 · Nghĩa · `admin-users.ts` | lọc `role`, `account_status`, `operator_id`, `q`; xem §3.8b. T228: `role=staff_all` = `operator_staff` hoặc `admin` (màn Tài khoản nhân sự) |
-| `POST /admin/v1/users` | admin | UC-ADM-01/02, BR-P16, BR-P58 | **implemented** FE-19 · Nghĩa · `admin-user-actions.ts` | chỉ `operator_staff`/`admin`; tài xế tự đăng ký (consent BR-P05). T209: `operator_staff` bắt buộc `site_id` (trạm đã có tài khoản → 409 `site_has_operator`, không có → 404 `site_not_found`); đơn vị lấy theo trạm |
+| `POST /admin/v1/users` | admin | UC-ADM-01/02, BR-P16, BR-P58 | **implemented** FE-19 · Nghĩa · `admin-user-actions.ts` | chỉ `operator_staff`/`admin`; tài xế tự đăng ký (consent BR-P05). T209: `operator_staff` bắt buộc `site_id` (trạm đã có tài khoản → 409 `site_has_operator`, không có → 404 `site_not_found`); đơn vị lấy theo trạm. **0.50.0 T246:** `site_id` không bắt buộc; không có thì phải có `operator_id` (đơn vị ngừng hoạt động → 409 `operator_inactive`), gán trạm sau ở `PUT /admin/v1/sites/{id}/operator` |
 | `GET /admin/v1/users/{id}` | admin | UC-ADM-01 | **implemented** FE-19 · Nghĩa | |
 | `PATCH /admin/v1/users/{id}` | admin | UC-ADM-01, BR-P58 | **implemented** FE-19 · Nghĩa | họ tên, điện thoại (chuẩn hoá BE-30, `null` xoá; trùng → 409 `phone_taken`). T209: `site_id` giao / đổi / bỏ (`null`) trạm của tài khoản Operator, 409 `site_has_operator`. T228: tài khoản tài xế → 403 `driver_profile_self_only` (kiểm trước body) |
 | `PUT /admin/v1/users/{id}/role` | admin | UC-ADM-02, BR-P16 | **implemented** FE-19 · Nghĩa | một role mỗi user; tài xế không đổi role được (409) |
@@ -1691,8 +1691,9 @@ chưa giao trạm → 403 `site_not_assigned` trên mọi route `/api/operator/v
 | `GET /promotions`, `POST …/reject` báo cáo chờ | khuyến mãi theo đơn vị, chỉ xem; từ chối báo cáo tài xế chỉ trên trụ của trạm mình (QA-29) |
 | `POST /charge-points/{id}/disable`, `…/enable` (T177) | trụ của trạm mình, khác → 404 |
 
-Admin: `POST /admin/v1/users` với `role = operator_staff` bắt buộc `site_id`; `PATCH /admin/v1/users/{id}`
-đổi hoặc bỏ trạm; `GET /admin/v1/users` trả `site_id`, `site_code`. Một trạm đã có tài khoản → 409
+Admin: `POST /admin/v1/users` với `role = operator_staff` bắt buộc `site_id` (T246 0.50.0: không còn bắt
+buộc); `PATCH /admin/v1/users/{id}` đổi hoặc bỏ trạm; `GET /admin/v1/users` trả `site_id`, `site_code`
+(T270: trạm ưu tiên; T246: đủ danh sách ở `sites`). Một trạm đã có tài khoản → 409
 `site_has_operator`. Test: `apps/csms/test/t209-operator-per-site.integration.test.ts` (TC-BRP58-01…06).
 
 ### T225 — Quản lý vòng đời trụ (Operator/Admin API 0.19.0)
@@ -2080,6 +2081,31 @@ Operator (trạm đang chọn, `X-Site-Id`) và Admin (mọi phiên). Mẫu mớ
   trả `409 site_has_operator`; yêu cầu lặp lại không ghi thêm lịch sử.
 - `GET /admin/v1/sites/{siteId}/assignment-events` trả `items` gồm `id`, `site_id`,
   `operator_user_id`, `actor_id`, `action` và `created_at`, mới nhất trước.
+
+## T246 · Màn Gán trạm và tài khoản nhiều trạm (API 0.50.0)
+
+Màn Gán trạm (UI-43, UC-ADM-15, BR-P61–P64) và các màn tài khoản, trạm dùng thêm các trường sau. Không
+có route mới, không có migration.
+
+- `GET /admin/v1/site-assignments`: mỗi Operator thêm `email` và `operator_name` (tên đơn vị); mỗi
+  trạm thêm `operator_name`.
+- `GET /admin/v1/sites/{siteId}/assignment-events`: mỗi dòng thêm `operator_name`, `operator_email`
+  (tài khoản được gán / bỏ gán) và `actor_name` (Admin thực hiện); `null` nếu tài khoản không còn.
+- `UserAccount` (`GET /admin/v1/users`, `GET|PATCH /admin/v1/users/{id}`, `POST /admin/v1/users`)
+  thêm `sites`: `[{site_id, site_code, site_name}]`, mọi trạm có `sites.operator_user_id` là tài khoản,
+  theo mã trạm; `[]` với Admin, tài xế và Operator chưa có trạm. `site_id` / `site_code` giữ nguyên,
+  nghĩa là trạm ưu tiên (mặc định khi chưa gửi `X-Site-Id`).
+- `AdminSite` (`GET /admin/v1/sites`, `GET /admin/v1/sites/{id}`) thêm `operator_user`:
+  `{id, full_name, email}` hoặc `null`.
+- `POST /admin/v1/users` với `role = operator_staff`: `site_id` không bắt buộc. Không có `site_id`
+  thì phải có `operator_id` (thiếu cả hai → 400); đơn vị không `active` → 409 `operator_inactive` (như
+  khi gán trạm của đơn vị đó). Có `site_id` thì vẫn gán trong cùng transaction, khoá hàng trạm và ghi
+  `site_assignment_events` như `PUT …/operator`.
+- Dashboard: Operator chọn trạm ở thanh trên (gửi `X-Site-Id`); đổi trạm làm mới mọi dữ liệu. Trạm
+  đã chọn bị bỏ gán (404) thì về trạm mặc định. Chuyển trạm sang tài khoản khác = bỏ gán rồi gán.
+- Test: `apps/csms/test/t246-site-assignment-screens.integration.test.ts`; dashboard
+  `test/siteAssignments.test.tsx`, `test/station.test.tsx` (T246), `test/staff.test.tsx`,
+  `test/adminSites.test.tsx`.
 
 ## T253 — bảng giá có phiên bản, khung giờ theo thứ (API 0.39.0)
 

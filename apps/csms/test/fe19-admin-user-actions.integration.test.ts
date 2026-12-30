@@ -139,6 +139,8 @@ describeDb('FE-19 admin user actions (screen 28, UC-ADM-01/02)', () => {
       operator: { id: operatorId, legal_name: 'FE19 Operator' },
       site_id: siteId,
       site_code: 'FE19-1',
+      // T246: every station the account runs.
+      sites: [{ site_id: siteId, site_code: 'FE19-1', site_name: 'A' }],
       created_at: expect.any(String),
       is_master: false,
       activated: false,
@@ -189,7 +191,12 @@ describeDb('FE-19 admin user actions (screen 28, UC-ADM-01/02)', () => {
         404,
         'site_not_found',
       ],
-      [staffBody({ email: 'x9@fe19.test', site_id: undefined }), 400, 'invalid_input'],
+      // T246: a station is optional, but then the Operator must be named.
+      [
+        staffBody({ email: 'x9@fe19.test', site_id: undefined, operator_id: undefined }),
+        400,
+        'invalid_input',
+      ],
       [staffBody({ email: 'x3@fe19.test', role: 'driver' }), 400, 'invalid_input'],
       // ADR-0035: Chức vụ is gone; sending it is an unknown key.
       [staffBody({ email: 'x4@fe19.test', staff_role: 'manager' }), 400, 'invalid_input'],

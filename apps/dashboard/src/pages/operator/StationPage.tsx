@@ -8,7 +8,8 @@
  * search is in the revenue filters below (Nghĩa 20/11); the charge point list always shows all.
  * T224: the shared tabs; the Operator suspends / resumes its own station and sees its account.
  */
-import { Anchor, Loader } from '@mantine/core';
+import { Anchor, Badge, Loader, Table } from '@mantine/core';
+import { useEffect } from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router';
 import { Breadcrumbs } from '../../components/Breadcrumbs';
 import {
@@ -18,32 +19,85 @@ import {
   useOperatorSitesQuery,
 } from '../../core/api/api';
 import { usePage } from '../../features/payments/PaymentTabs';
+import { useSwitchSite } from '../../features/sites/SiteSwitcher';
 import { StationView } from '../../features/sites/StationView';
+import { PageHeader } from '../../ui/PageHeader';
 import { Notice } from '../../ui/Notice';
 import { LIST_POLL_MS } from './ChargePointListPage';
 
 const CRUMBS = [{ label: 'Trạm & trụ' }];
 
+/**
+ * T246: "Trạm sạc" of the menu. One station → its page (as before); several → the list of the
+ * stations assigned to the account, the current one marked, each name opening its page.
+ */
 export function AssignedStationRedirect() {
   const { data } = useOperatorMeQuery();
+  const sites = useOperatorSitesQuery(undefined, { skip: !data?.site_id });
   const { search } = useLocation();
   if (!data?.site_id) return <Navigate to="/operator" replace />;
-  return <Navigate to={{ pathname: `/operator/stations/${data.site_id}`, search }} replace />;
+  if (sites.isLoading) return <Loader size="sm" aria-label="Đang tải…" />;
+  const items = sites.data?.items ?? [];
+  if (items.length < 2)
+    return <Navigate to={{ pathname: `/operator/stations/${data.site_id}`, search }} replace />;
+  return (
+    <>
+      <Breadcrumbs items={[...CRUMBS, { label: 'Trạm sạc' }]} />
+      <PageHeader
+        title="Trạm được giao"
+        subtitle={`${items.length} trạm. Chọn tên trạm để mở; trạm đang làm việc đổi theo trạm bạn mở.`}
+      />
+      <Table className="data-table" striped>
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th>Trạm</Table.Th>
+            <Table.Th>Địa chỉ</Table.Th>
+            <Table.Th>Trạng thái</Table.Th>
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {items.map((s) => (
+            <Table.Tr key={s.id}>
+              <Table.Td>
+                <Link className="cell-title" to={`/operator/stations/${s.id}`}>
+                  {s.site_code} · {s.site_name}
+                </Link>
+                {s.id === data.site_id && (
+                  <Badge ml="xs" size="sm" variant="light">
+                    Đang làm việc
+                  </Badge>
+                )}
+              </Table.Td>
+              <Table.Td>{s.address ?? <span className="muted">—</span>}</Table.Td>
+              <Table.Td>{s.status === 'suspended' ? 'Tạm ngưng' : 'Hoạt động'}</Table.Td>
+            </Table.Tr>
+          ))}
+        </Table.Tbody>
+      </Table>
+    </>
+  );
 }
 
 export function StationPage() {
   const { id = '' } = useParams();
   const { data: me } = useOperatorMeQuery();
+  // T173: the station comes from the Operator's station list, so one without charge points opens too.
+  const sites = useOperatorSitesQuery();
+  const site = sites.data?.items.find((s) => s.id === id);
   const ownSite = me?.site_id === id;
+  // T246: opening another assigned station makes it the current one (links from lists, revenue…).
+  const switchSite = useSwitchSite();
+  const other = Boolean(site && me?.site_id && !ownSite);
+  useEffect(() => {
+    if (other) switchSite(id);
+  }, [other, id, switchSite]);
   const [page, setPage] = usePage({ id });
   const { data, error, isLoading } = useOperatorChargePointsQuery(
     { page, siteId: id },
     { skip: !ownSite, pollingInterval: LIST_POLL_MS, skipPollingIfUnfocused: true },
   );
-  // T173: the station comes from the Operator's station list, so one without charge points opens too.
-  const sites = useOperatorSitesQuery(undefined, { skip: !ownSite });
-  const site = sites.data?.items.find((s) => s.id === id);
 
+  if (other) return <Loader size="sm" aria-label="Đang chuyển trạm…" />;
   if (isLoading || sites.isLoading) return <Loader size="sm" aria-label="Đang tải…" />;
   if (error && !data) return <Notice tone="error">{errorMessage(error)}</Notice>;
   if (sites.error && !sites.data) return <Notice tone="error">{errorMessage(sites.error)}</Notice>;
