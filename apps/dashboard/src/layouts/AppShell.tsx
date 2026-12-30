@@ -152,6 +152,14 @@ function PricingGroup({
           onNavigate={onNavigate}
         />
       )}
+      {simulator && (
+        <Item
+          to={`${base}/competitor-prices`}
+          icon="tag"
+          label="Giá đối thủ"
+          onNavigate={onNavigate}
+        />
+      )}
     </NavGroup>
   );
 }

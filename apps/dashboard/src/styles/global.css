@@ -1701,6 +1701,16 @@ textarea.input {
 .lab-position > .notice {
   align-self: stretch;
 }
+/* T257 Giá đối thủ: the column widths set on the headers are kept. */
+.competitor-table table {
+  table-layout: fixed;
+}
+.competitor-table td,
+.competitor-table th {
+  padding-inline: 10px;
+  /* Only a word longer than its column (a long host name) is broken. */
+  overflow-wrap: break-word;
+}
 @media (max-width: 40em) {
   .lab-draft-head,
   .tariff-row.lab-row {
