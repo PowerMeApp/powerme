@@ -338,7 +338,7 @@ export function ProvisionResultDialog({
         </p>
         {account?.ok && (
           <p>
-            Operator phụ trách: <b>{account.email}</b>
+            Nhân viên phụ trách: <b>{account.email}</b>
             {account.created && (
               <span className="muted small">
                 {' '}
@@ -349,8 +349,8 @@ export function ProvisionResultDialog({
         )}
         {account && !account.ok && (
           <Notice tone="warn">
-            Trạm đã tạo nhưng chưa gán được Operator: {account.reason}. Gán lại ở trang trạm hoặc
-            màn Gán trạm.
+            Trạm đã tạo nhưng chưa gán được nhân viên vận hành: {account.reason}. Gán lại ở trang
+            trạm hoặc màn Gán trạm.
           </Notice>
         )}
         {cps.length > 0 && (

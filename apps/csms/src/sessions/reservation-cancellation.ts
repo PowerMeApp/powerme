@@ -20,7 +20,8 @@ interface CancellationInput {
   reason?: string;
   key?: string;
   operatorId?: string;
-  siteId?: string;
+  /** T246: the stations the Operator request covers; the booking's station must be one of them. */
+  siteIds?: string[];
 }
 
 export async function requestCancellation(
@@ -71,7 +72,7 @@ export async function requestCancellation(
       if (
         actor.operator_id !== input.operatorId ||
         actor.assigned_user !== input.actor ||
-        input.siteId !== actor.booking_site ||
+        !input.siteIds?.includes(String(actor.booking_site)) ||
         actor.operator_id !== actor.booking_operator
       )
         throw new AuthError(404, 'reservation_not_found');

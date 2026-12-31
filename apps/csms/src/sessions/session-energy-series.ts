@@ -1,5 +1,5 @@
 import type { Db } from '../db/db.module.js';
-import { requireSite, type Principal } from '../users/roles-guard.js';
+import { scopeSites, type Principal } from '../users/roles-guard.js';
 import { AuthError } from '../users/auth.js';
 
 /**
@@ -51,7 +51,7 @@ export function buildEnergySeries(rows: readonly MeterRow[], startWh: number) {
   };
 }
 
-/** Phiên ngoài trạm đang chọn (`X-Site-Id`, T245) hoặc không có → 404, không phân biệt. */
+/** Phiên ngoài các trạm được giao (T246) hoặc không có → 404, không phân biệt. */
 export async function sessionEnergySeries(db: Db, id: string, scope: Scope) {
   if (!/^[1-9][0-9]{0,18}$/.test(id) || BigInt(id) > 9223372036854775807n)
     throw new AuthError(400, 'invalid_input');
@@ -59,8 +59,8 @@ export async function sessionEnergySeries(db: Db, id: string, scope: Scope) {
   let owner = 'TRUE';
   if ('principal' in scope) {
     // T270: chưa được gán trạm → 403 `site_not_assigned` (BR-P63), không phải 404.
-    params.push(scope.principal.operatorId, requireSite(scope.principal));
-    owner = 'st.operator_id=$2 AND st.id=$3';
+    params.push(scope.principal.operatorId, scopeSites(scope.principal));
+    owner = 'st.operator_id=$2 AND st.id=ANY($3::bigint[])';
   }
   const session = await db.$client.query<{ meter_start_wh: string | number }>(
     `SELECT s.meter_start_wh FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id

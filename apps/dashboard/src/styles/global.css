@@ -716,6 +716,10 @@ textarea.input {
   font-weight: 600;
   color: var(--nav-text);
 }
+/* Each gun row: the delete button lines up with the inputs, under the labels. */
+.gun-row .gun-remove {
+  margin-top: 30px;
+}
 /* T173: searchable dropdown (SearchSelect) on the dark surfaces of the dialogs. */
 .search-select-dropdown {
   background: var(--graphite);

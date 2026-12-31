@@ -20,7 +20,7 @@ it('scopes reset to the operator/site and uses the OCPP call timeout option', as
     'reset',
     { request_id: 'be4de186-adb1-4a57-9ca2-cd43074579a3' },
   );
-  expect(query.mock.calls[0][1]).toEqual(['4', '3', '2']);
+  expect(query.mock.calls[0][1]).toEqual(['4', ['3'], '2']);
   expect(call).toHaveBeenCalledWith('Reset', { type: 'Soft' }, { callTimeoutMs: 15000 });
   expect(result).toEqual({ command_id: '1', status: 'accepted' });
 });

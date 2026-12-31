@@ -96,6 +96,11 @@ describe('Model trụ: lọc và trang chi tiết', () => {
     expect(currentPath()).toBe('/admin/charge-point-models/1');
     expect(await screen.findByRole('heading', { name: 'Model RHDC120K-D1' })).toBeInTheDocument();
     expect(screen.getByText('IP55')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /^Súng/ }));
+    const guns = within(await screen.findByRole('table', { name: 'Súng của model' }));
+    const gunA = within(guns.getByRole('row', { name: 'Súng A' }));
+    expect(gunA.getByText('CCS2')).toBeInTheDocument();
+    expect(gunA.getByText('200')).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: /Trụ đang dùng/ }));
     const row = within(await screen.findByRole('row', { name: 'Trụ SN-5' }));
     expect(row.getByRole('link', { name: 'SN-5' })).toHaveAttribute(

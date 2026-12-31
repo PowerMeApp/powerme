@@ -20,6 +20,23 @@ export const STAFF: DashboardUser = {
   site_code: 'HCM-Q1',
   site_name: 'Trạm Q1',
 };
+/** T246: the station list an Operator test gets unless it mocks one (STAFF's one station). */
+export const DEFAULT_SITES = {
+  items: [
+    {
+      id: '5',
+      site_code: 'HCM-Q1',
+      site_name: 'Trạm Q1',
+      address: null,
+      status: 'active',
+      latitude: null,
+      longitude: null,
+    },
+  ],
+  total: 1,
+  page: 1,
+  page_size: 100,
+};
 export const ADMIN: DashboardUser = {
   user_id: '1',
   email: 'admin@powerme.test',
@@ -72,7 +89,9 @@ export function fakeCsms(
         (typeof route === 'function' ? route(url.searchParams, input.headers) : route) ??
         (input.method === 'GET' && url.pathname === '/api/operator/v1/me'
           ? { status: 200, body: STAFF }
-          : undefined);
+          : input.method === 'GET' && url.pathname === '/api/operator/v1/sites'
+            ? { status: 200, body: DEFAULT_SITES }
+            : undefined);
       if (r === 'network') throw new TypeError('Failed to fetch');
       const {
         status = r ? 200 : 404,

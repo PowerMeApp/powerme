@@ -7,6 +7,7 @@ import { StationPricingCard } from '../pricing/StationPricingCard';
  *                      rows also show open faults)
  *   Phiên sạc · Sự cố · Bảng giá · Doanh thu (RevenueReportView, this station only)
  *   Lịch sử trạng thái
+ *   (Admin adds "Lịch sử gán" through `extraTabs`)
  * Permissions differ only by `scope` (which API prefix). The pages fetch the site and charge points.
  */
 import { SimpleGrid, Table } from '@mantine/core';
@@ -21,7 +22,7 @@ import { LIFECYCLE, useNow } from '../chargePoints/format';
 
 import { RevenueReportView } from '../revenue/RevenueReportView';
 import { DataTable, EmptyState } from '../../ui/DataTable';
-import { DetailTabs } from '../../ui/DetailTabs';
+import { DetailTabs, type DetailTab } from '../../ui/DetailTabs';
 import { PageHeader } from '../../ui/PageHeader';
 import { Pager } from '../../ui/Pager';
 import { serverPage } from '../payments/format';
@@ -46,6 +47,8 @@ export function StationView({
   chargePointHref,
   pricingHref,
   emptyText,
+  statusControl = true,
+  extraTabs = [],
 }: {
   scope: RevenueScope;
   siteId: string;
@@ -73,6 +76,10 @@ export function StationView({
   /** The Pricing screen, linked from the "Bảng giá" tab. */
   pricingHref?: string | undefined;
   emptyText: string;
+  /** "Tạm ngừng" / "Hoạt động lại" beside the status; false when the header has it (Admin). */
+  statusControl?: boolean;
+  /** Tabs after the shared ones (Admin: "Lịch sử gán"). */
+  extraTabs?: DetailTab[];
 }) {
   const now = useNow();
   const chargePoints = list?.items ?? [];
@@ -188,13 +195,17 @@ export function StationView({
                   extra={[
                     [
                       'Trạng thái',
-                      <SiteStatusControl
-                        key="status"
-                        scope={scope}
-                        siteId={siteId}
-                        siteName={site.site_name}
-                        status={site.status}
-                      />,
+                      statusControl ? (
+                        <SiteStatusControl
+                          key="status"
+                          scope={scope}
+                          siteId={siteId}
+                          siteName={site.site_name}
+                          status={site.status}
+                        />
+                      ) : (
+                        <SiteStatusBadge key="status" status={site.status} />
+                      ),
                     ],
                     ['Trụ sạc', `${online} đang kết nối · ${total} tổng`],
                     ...infoRows,
@@ -244,6 +255,7 @@ export function StationView({
             label: 'Lịch sử trạng thái',
             content: <SiteHistoryTab scope={scope} siteId={siteId} />,
           },
+          ...extraTabs,
         ]}
       />
     </>

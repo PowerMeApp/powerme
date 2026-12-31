@@ -6,14 +6,24 @@
  * from the catalog and the site; the charge point stays `registered` with no password until the
  * operator activates it on screen 19. The printed code is issued at activation.
  * "Chờ kích hoạt" shows only charge points not activated yet.
- * T196 (UC-ADM-05): the "Sạc miễn phí" column has one button per onboarded charge point (not
- * registered, not decommissioned): "Đặt mã" when no free-vend idTag is set, "Sửa mã" when one is.
- * The code itself is never shown in the table, only in the dialog the button opens.
+ * T196 (UC-ADM-05): the "Sạc miễn phí" column says whether a free-vend idTag is set ("Đang bật" /
+ * "Tắt"); it is set on the charge point page ("Đặt mã" / "Sửa mã"). The code is never in the table.
+ * The first column is the charge point like on the Operator list: the serial (link) with the
+ * printed code, the model and the firmware beneath; then "Trạm". Row actions in a "…" menu
+ * ("Thao tác": Đổi trạm and Hủy đăng ký before activation, Tạm ngừng / Hoạt động lại after, each
+ * with a reason, T225); the charge point page has every one of them too.
  * T226: each serial links to the Admin charge point page; filter by station; "Xóa lọc"; "Hủy
  * đăng ký" (with a reason) on charge points never activated (T225: registered → decommissioned).
  */
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Button, Loader, Table } from '@mantine/core';
+import { ActionIcon, Loader, Menu, Table } from '@mantine/core';
+import {
+  IconDots,
+  IconMapPin,
+  IconPlayerPause,
+  IconPlayerPlay,
+  IconTrash,
+} from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { Controller, useForm } from 'react-hook-form';
@@ -24,16 +34,16 @@ import { Field, FieldError } from '../../components/Field';
 import {
   REGISTRY_PAGE_SIZE,
   useAdminRegistryQuery,
-  useChangeChargePointSiteMutation,
   useRegisterDeviceMutation,
-  useSetFreeVendTagMutation,
   type ApiError,
 } from '../../core/api/api';
 import { LIFECYCLE } from '../../features/chargePoints/format';
 import { LifecycleDialog } from '../../features/chargePoints/LifecycleDialog';
-import { FREE_VEND_TAG, freeVendError, registryError } from '../../features/registry/format';
-import { ModelPicker } from '../../features/chargePointModels/ModelPicker';
+import { ChangeSiteDialog } from '../../features/registry/ChangeSiteDialog';
 import { SitePicker } from '../../features/sites/SitePicker';
+import { canFreeVend } from '../../features/registry/FreeVendDialog';
+import { registryError } from '../../features/registry/format';
+import { ModelPicker } from '../../features/chargePointModels/ModelPicker';
 import {
   registerSchema,
   type RegisterForm,
@@ -164,142 +174,40 @@ function RegisterDialog({
   );
 }
 
-function ChangeSiteDialog({
-  cp,
-  onCancel,
-  onDone,
-}: {
-  cp: RegistryChargePoint;
-  onCancel: () => void;
-  onDone: () => void;
-}) {
-  const [site, setSite] = useState(cp.site?.id ?? '');
-  const [change, { isLoading }] = useChangeChargePointSiteMutation();
-  const [error, setError] = useState('');
-  async function submit() {
-    if (!site) return setError('Chọn trạm được giao.');
-    const result = await change({ id: cp.id, body: { site_id: Number(site) } });
-    if ('error' in result)
-      return setError(
-        (result.error as ApiError).code === 'not_registered'
-          ? 'Chỉ đổi được site trước khi trụ được kích hoạt.'
-          : registryError(result.error),
-      );
-    onDone();
-  }
-  return (
-    <ConfirmDialog
-      title={`Đổi site · ${cp.serial_number}`}
-      confirmLabel="Lưu"
-      busy={isLoading}
-      onCancel={onCancel}
-      onConfirm={() => void submit()}
-    >
-      <SitePicker value={site} onChange={setSite} error={error || undefined} />
-    </ConfirmDialog>
-  );
-}
-
-/** Lifecycles where the charge point has been onboarded, so a free-vend tag can be set (T196). */
-const canFreeVend = (cp: RegistryChargePoint) =>
-  cp.lifecycle !== 'registered' && cp.lifecycle !== 'decommissioned';
-
-/** UC-ADM-05: set the idTag the charge point sends for a free-vend session; empty turns it off. */
-function FreeVendDialog({
-  cp,
-  onCancel,
-  onDone,
-}: {
-  cp: RegistryChargePoint;
-  onCancel: () => void;
-  onDone: (text: string) => void;
-}) {
-  const [tag, setTag] = useState(cp.free_vend_tag ?? '');
-  const [error, setError] = useState('');
-  const [save, { isLoading }] = useSetFreeVendTagMutation();
-  async function submit() {
-    const value = tag.trim();
-    if (value && !FREE_VEND_TAG.test(value))
-      return setError('Mã 1–20 ký tự không dấu, không có khoảng trắng ở đầu hoặc cuối');
-    const result = await save({ id: cp.id, body: { free_vend_tag: value || null } });
-    if ('error' in result) return setError(freeVendError(result.error));
-    onDone(
-      value
-        ? `Trụ ${cp.serial_number}: phiên bắt đầu bằng mã ${value} từ giờ là sạc miễn phí.`
-        : `Đã tắt sạc miễn phí trên trụ ${cp.serial_number}.`,
-    );
-  }
-  return (
-    <ConfirmDialog
-      title={`Sạc miễn phí · ${cp.serial_number}`}
-      confirmLabel="Lưu"
-      busy={isLoading}
-      onCancel={onCancel}
-      onConfirm={() => void submit()}
-    >
-      <p className="muted small">
-        Mã (idTag) trụ gửi khi sạc miễn phí, ví dụ HMI-FREEVEND. Phiên dùng mã này không tính tiền
-        (BR-P08). Chỉ áp cho phiên bắt đầu sau khi lưu. Để trống để tắt.
-      </p>
-      <Field label="Mã sạc miễn phí" error={error}>
-        {(a11y) => (
-          <input
-            {...a11y}
-            className="input"
-            maxLength={20}
-            value={tag}
-            placeholder="Để trống = tắt"
-            onChange={(e) => {
-              setTag(e.target.value);
-              setError('');
-            }}
-          />
-        )}
-      </Field>
-    </ConfirmDialog>
-  );
-}
-
 function RegistryRow({
   cp,
   onChange,
-  onFreeVend,
   onUnregister,
+  onToggle,
 }: {
   cp: RegistryChargePoint;
   onChange: () => void;
-  onFreeVend: () => void;
   onUnregister: () => void;
+  /** Tạm ngừng (in service) / Hoạt động lại (suspended), with a reason (T225). */
+  onToggle: (action: 'disable' | 'enable') => void;
 }) {
+  const toggle =
+    cp.lifecycle === 'in_service' ? 'disable' : cp.lifecycle === 'disabled' ? 'enable' : null;
   return (
     <Table.Tr aria-label={`Trụ ${cp.serial_number}`}>
       <Table.Td>
         <Link className="cell-title" to={`/admin/charge-points/${cp.id}`}>
           {cp.serial_number}
         </Link>
-      </Table.Td>
-      <Table.Td>
-        {cp.display_code ??
-          (cp.lifecycle === 'registered' ? (
-            <span className="muted small">Cấp khi kích hoạt</span>
-          ) : (
-            dash
-          ))}
-      </Table.Td>
-      <Table.Td>
-        {cp.model && cp.model_id ? (
-          <Link to={`/admin/charge-point-models/${cp.model_id}`}>{cp.model}</Link>
-        ) : (
-          (cp.model ?? dash)
-        )}
+        <div className="muted small">
+          {cp.display_code ?? (cp.lifecycle === 'registered' ? 'Mã cấp khi kích hoạt' : '—')}
+          {cp.model && (
+            <>
+              {' · '}
+              {cp.model_id ? (
+                <Link to={`/admin/charge-point-models/${cp.model_id}`}>{cp.model}</Link>
+              ) : (
+                cp.model
+              )}
+            </>
+          )}
+        </div>
         {cp.firmware_version && <div className="muted small">Phần mềm {cp.firmware_version}</div>}
-      </Table.Td>
-      <Table.Td>{cp.rated_power_kw ?? dash}</Table.Td>
-      <Table.Td className="nowrap">
-        {cp.warranty_until ? cp.warranty_until.split('-').reverse().join('/') : dash}
-      </Table.Td>
-      <Table.Td>
-        <StatusBadge tone={LIFECYCLE_TONE[cp.lifecycle]}>{LIFECYCLE[cp.lifecycle]}</StatusBadge>
       </Table.Td>
       <Table.Td>
         {cp.site ? (
@@ -311,37 +219,70 @@ function RegistryRow({
           dash
         )}
       </Table.Td>
+      <Table.Td>{cp.rated_power_kw ?? dash}</Table.Td>
+      <Table.Td className="nowrap">
+        {cp.warranty_until ? cp.warranty_until.split('-').reverse().join('/') : dash}
+      </Table.Td>
+      <Table.Td>
+        <StatusBadge tone={LIFECYCLE_TONE[cp.lifecycle]}>{LIFECYCLE[cp.lifecycle]}</StatusBadge>
+      </Table.Td>
       <Table.Td className="nowrap">
         {canFreeVend(cp) ? (
-          <Button
-            variant="subtle"
-            size="compact-sm"
-            aria-label={`Sạc miễn phí trụ ${cp.serial_number}`}
-            onClick={onFreeVend}
-          >
-            {cp.free_vend_tag ? 'Sửa mã' : 'Đặt mã'}
-          </Button>
+          cp.free_vend_tag ? (
+            'Đang bật'
+          ) : (
+            <span className="muted">Tắt</span>
+          )
         ) : (
           dash
         )}
       </Table.Td>
-      <Table.Td className="nowrap">
-        {day(cp.created_at)}{' '}
-        {cp.lifecycle === 'registered' && (
-          <>
-            <Button variant="subtle" onClick={onChange}>
-              Đổi site
-            </Button>
-            <Button
-              variant="subtle"
-              color="danger"
-              aria-label={`Hủy đăng ký trụ ${cp.serial_number}`}
-              onClick={onUnregister}
-            >
-              Hủy đăng ký
-            </Button>
-          </>
-        )}
+      <Table.Td className="nowrap">{day(cp.created_at)}</Table.Td>
+      <Table.Td>
+        {cp.lifecycle === 'registered' || toggle ? (
+          <Menu position="bottom-end" withinPortal shadow="md">
+            <Menu.Target>
+              <ActionIcon
+                variant="subtle"
+                color="slate"
+                aria-label={`Thao tác cho trụ ${cp.serial_number}`}
+              >
+                <IconDots size={18} aria-hidden="true" />
+              </ActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown>
+              {cp.lifecycle === 'registered' && (
+                <>
+                  <Menu.Item leftSection={<IconMapPin size={16} />} onClick={onChange}>
+                    Đổi trạm
+                  </Menu.Item>
+                  <Menu.Item
+                    color="red"
+                    leftSection={<IconTrash size={16} />}
+                    onClick={onUnregister}
+                  >
+                    Hủy đăng ký
+                  </Menu.Item>
+                </>
+              )}
+              {toggle && (
+                <Menu.Item
+                  color={toggle === 'disable' ? 'red' : undefined}
+                  leftSection={
+                    toggle === 'disable' ? (
+                      <IconPlayerPause size={16} />
+                    ) : (
+                      <IconPlayerPlay size={16} />
+                    )
+                  }
+                  onClick={() => onToggle(toggle)}
+                >
+                  {toggle === 'disable' ? 'Tạm ngừng' : 'Hoạt động lại'}
+                </Menu.Item>
+              )}
+            </Menu.Dropdown>
+          </Menu>
+        ) : null}
       </Table.Td>
     </Table.Tr>
   );
@@ -364,8 +305,11 @@ export function DeviceRegistryView({
   const [page, setPage] = useState(1);
   const sort = useSort(SORT_COLUMNS, () => setPage(1));
   const [moving, setMoving] = useState<RegistryChargePoint | null>(null);
-  const [freeVend, setFreeVend] = useState<RegistryChargePoint | null>(null);
   const [unregistering, setUnregistering] = useState<RegistryChargePoint | null>(null);
+  const [toggling, setToggling] = useState<{
+    cp: RegistryChargePoint;
+    action: 'disable' | 'enable';
+  } | null>(null);
   const [siteId, setSiteId] = useState('');
   const [note, setNote] = useState<Note>(null);
   const shown = view === 'pending' ? 'registered' : lifecycle;
@@ -461,7 +405,7 @@ export function DeviceRegistryView({
         </EmptyState>
       ) : (
         <DataTable
-          minWidth={1160}
+          minWidth={1000}
           footer={
             <Pager
               first={first}
@@ -476,13 +420,10 @@ export function DeviceRegistryView({
           <Table.Thead>
             <Table.Tr>
               <SortTh by={sort} column="serial_number">
-                Số seri
+                Trụ sạc
               </SortTh>
-              <SortTh by={sort} column="display_code">
-                Mã hiển thị
-              </SortTh>
-              <SortTh by={sort} column="model">
-                Dòng máy / phần mềm
+              <SortTh by={sort} column="site_name">
+                Trạm
               </SortTh>
               <SortTh by={sort} column="rated_power_kw" first="desc">
                 Công suất (kW)
@@ -493,13 +434,11 @@ export function DeviceRegistryView({
               <SortTh by={sort} column="lifecycle">
                 Vòng đời
               </SortTh>
-              <SortTh by={sort} column="site_name">
-                Trạm
-              </SortTh>
               <Table.Th scope="col">Sạc miễn phí</Table.Th>
               <SortTh by={sort} column="created_at" first="desc">
                 Ngày đăng ký
               </SortTh>
+              <Table.Th scope="col">Thao tác</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -508,13 +447,13 @@ export function DeviceRegistryView({
                 key={cp.id}
                 cp={cp}
                 onChange={() => setMoving(cp)}
-                onFreeVend={() => {
-                  setNote(null);
-                  setFreeVend(cp);
-                }}
                 onUnregister={() => {
                   setNote(null);
                   setUnregistering(cp);
+                }}
+                onToggle={(action) => {
+                  setNote(null);
+                  setToggling({ cp, action });
                 }}
               />
             ))}
@@ -542,14 +481,15 @@ export function DeviceRegistryView({
           onDone={setNote}
         />
       )}
-      {freeVend && (
-        <FreeVendDialog
-          cp={freeVend}
-          onCancel={() => setFreeVend(null)}
-          onDone={(text) => {
-            setFreeVend(null);
-            setNote({ tone: 'ok', text });
-          }}
+      {toggling && (
+        <LifecycleDialog
+          chargePointId={toggling.cp.id}
+          label={toggling.cp.display_code ?? toggling.cp.serial_number}
+          action={toggling.action}
+          scope="admin"
+          offline={!toggling.cp.is_online}
+          onClose={() => setToggling(null)}
+          onDone={setNote}
         />
       )}
       {registering && (

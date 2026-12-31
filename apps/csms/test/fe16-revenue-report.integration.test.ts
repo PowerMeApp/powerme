@@ -56,7 +56,7 @@ describeDb('T108a revenue report (BR-P46, K2, K3, K6, K11)', () => {
     // 01/12/2026 12:00 giờ VN: hôm nay = 01/12, tháng trước = cả tháng 11.
     const now = Date.parse('2026-12-01T05:00:00Z');
     for (const operatorId of [null, ids['opA']!]) {
-      const s = await homeSummary(db, { operatorId, siteId: null }, now);
+      const s = await homeSummary(db, { operatorId, siteIds: null }, now);
       const totals = async (from: string, to: string) =>
         (await report({ from, to, operatorId, groupBy: 'day' })).totals;
       const byKey = Object.fromEntries(s.periods.map((p) => [p.key, p]));

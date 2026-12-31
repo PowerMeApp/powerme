@@ -3,7 +3,7 @@
  * tài xế. Không khoá, không ghi.
  */
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { and, desc, eq, ne, SQL, sql, SQLWrapper } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, SQL, sql, SQLWrapper } from 'drizzle-orm';
 import type { DbExecutor } from '../../db/db.module.js';
 import {
   chargePoints,
@@ -73,8 +73,8 @@ export async function listFaults(
   chargePointId?: number,
   /** Screen 21 "Mức độ" filter: the same severity the row shows (ErrorCodeGuide). */
   severity?: FaultSeverity,
-  /** T209 (BR-P58): only this site's charge points (the Operator account's one site). */
-  siteId?: number,
+  /** T246: only these stations' charge points (the Operator request's scope). */
+  siteIds?: number[],
   /** Fault detail: only this FaultEvent (same row shape as the list). */
   faultId?: number,
   extra: FaultListExtra = {},
@@ -108,7 +108,7 @@ export async function listFaults(
     .leftJoin(sites, eq(sites.id, chargePoints.siteId))
     .leftJoin(connectors, eq(connectors.id, faultEvents.connectorId))
     .leftJoin(remoteCommands, eq(remoteCommands.id, faultEvents.resetCommandId))
-    .where(listWhere(filter, operatorId, chargePointId, severity, siteId, faultId, extra))
+    .where(listWhere(filter, operatorId, chargePointId, severity, siteIds, faultId, extra))
     .orderBy(
       ...(extra.sort ? [sql.raw(extra.sort)] : []),
       sql`(${faultEvents.status} = 'resolved')`,
@@ -137,7 +137,7 @@ export async function countFaults(
   operatorId?: number,
   chargePointId?: number,
   severity?: FaultSeverity,
-  siteId?: number,
+  siteIds?: number[],
   extra: FaultListExtra = {},
 ): Promise<number> {
   const [row] = await db
@@ -145,7 +145,7 @@ export async function countFaults(
     .from(faultEvents)
     .innerJoin(chargePoints, eq(chargePoints.id, faultEvents.chargePointId))
     .leftJoin(sites, eq(sites.id, chargePoints.siteId))
-    .where(listWhere(filter, operatorId, chargePointId, severity, siteId, undefined, extra));
+    .where(listWhere(filter, operatorId, chargePointId, severity, siteIds, undefined, extra));
   return row?.n ?? 0;
 }
 
@@ -154,7 +154,7 @@ export function listWhere(
   operatorId?: number,
   chargePointId?: number,
   severity?: FaultSeverity,
-  siteId?: number,
+  siteIds?: number[],
   faultId?: number,
   extra: FaultListExtra = {},
 ) {
@@ -171,7 +171,7 @@ export function listWhere(
         ? undefined
         : eq(faultEvents.status, filter),
     operatorId === undefined ? undefined : eq(sites.operatorId, operatorId),
-    siteId === undefined ? undefined : eq(sites.id, siteId),
+    siteIds === undefined ? undefined : inArray(sites.id, siteIds),
     chargePointId === undefined ? undefined : eq(faultEvents.chargePointId, chargePointId),
     severity === undefined
       ? undefined
@@ -187,8 +187,8 @@ export async function getFault(
   db: DbExecutor,
   faultId: number,
   operatorId?: number,
-  /** T209: and only this site (another site's fault is 404 as well). */
-  siteId?: number,
+  /** T246: and only these stations (another station's fault is 404 as well). */
+  siteIds?: number[],
 ) {
   const [row] = await db
     .select({
@@ -204,7 +204,7 @@ export async function getFault(
       and(
         eq(faultEvents.id, faultId),
         operatorId === undefined ? undefined : eq(sites.operatorId, operatorId),
-        siteId === undefined ? undefined : eq(sites.id, siteId),
+        siteIds === undefined ? undefined : inArray(sites.id, siteIds),
       ),
     );
   if (!row) throw new FaultNotFoundError(faultId);
@@ -255,8 +255,8 @@ export async function listWaitingReports(
   offset: number,
   windowMs: number,
   at: Date = new Date(),
-  /** T209: only this site's charge points; undefined = every site of the Operator. */
-  siteId?: number,
+  /** T246: only these stations' charge points; undefined = every station of the Operator. */
+  siteIds?: number[],
 ): Promise<{ items: WaitingReportGroup[]; total: number }> {
   const scope = sql`FROM fault_reports r
     JOIN connectors c ON c.id = r.connector_id
@@ -265,7 +265,7 @@ export async function listWaitingReports(
     WHERE r.fault_event_id IS NULL AND r.cleared_at IS NULL
       AND r.reported_at > ${at}::timestamptz - (${windowMs}::bigint * interval '1 millisecond')
       AND st.operator_id = ${operatorId}
-      AND (${siteId ?? null}::bigint IS NULL OR st.id = ${siteId ?? null}::bigint)`;
+      AND (${pgIds(siteIds)}::bigint[] IS NULL OR st.id = ANY(${pgIds(siteIds)}::bigint[]))`;
   const [rows, count] = await Promise.all([
     db.execute<{
       connector_id: string;
@@ -312,4 +312,9 @@ export async function listWaitingReports(
       latestReportId: r.latest_report_id,
     })),
   };
+}
+
+/** A Postgres array literal for numeric ids (drizzle would expand a JS array into a list). */
+function pgIds(ids: number[] | undefined): string | null {
+  return ids === undefined ? null : `{${ids.map((id) => String(Math.trunc(id))).join(',')}}`;
 }

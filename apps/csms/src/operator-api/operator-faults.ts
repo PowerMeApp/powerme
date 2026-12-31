@@ -25,7 +25,7 @@ import type {
   FaultListItem,
   ResetType,
 } from '../stations/faults/fault.service.js';
-import type { Principal } from '../users/roles-guard.js';
+import { scopeSites, type Principal } from '../users/roles-guard.js';
 
 /** Wire types mirrored in packages/shared/src/api/faults.ts (D14: the CSMS does not import it). */
 type FaultAction = 'acknowledge' | 'reset' | 'close';
@@ -152,8 +152,8 @@ export async function runFaultRoute(
       : {
           userId: Number(principal.userId),
           operatorId: Number(principal.operatorId),
-          // T209 (BR-P58): the caller's one site.
-          siteId: Number(principal.siteId),
+          // T246: every assigned station, or the one the request names.
+          siteIds: scopeSites(principal).map(Number),
         };
   if (route.kind === 'list') {
     const [rows, total] = await Promise.all([
@@ -305,7 +305,7 @@ export async function runFaultReportRoute(
     (route.page - 1) * route.pageSize,
     REPORT_WINDOW_MS,
     at,
-    Number(principal.siteId),
+    scopeSites(principal).map(Number),
   );
   return {
     items: items.map((g) => ({
@@ -338,7 +338,8 @@ export async function rejectWaitingFaultReport(db: Db, principal: Principal, id:
       SELECT r.connector_id::text FROM fault_reports r
       JOIN connectors c ON c.id=r.connector_id
       JOIN charge_points cp ON cp.id=c.charge_point_id JOIN sites st ON st.id=cp.site_id
-      WHERE r.id=${id} AND st.operator_id=${principal.operatorId} AND st.id=${principal.siteId}
+      WHERE r.id=${id} AND st.operator_id=${principal.operatorId}
+        AND st.id::text = ANY(${`{${scopeSites(principal).join(',')}}`}::text[])
       FOR NO KEY UPDATE OF c
     `)
     ).rows[0];

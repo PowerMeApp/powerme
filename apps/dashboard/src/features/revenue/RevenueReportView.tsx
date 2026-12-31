@@ -27,9 +27,11 @@ import {
   errorMessage,
   useRevenueCsvMutation,
   useRevenueQuery,
+  useOperatorSitesQuery,
   type RevenueScope,
 } from '../../core/api/api';
 import { MAX_SEARCH, useDebounced } from '../../core/search/search';
+import { OperatorSiteFilter } from '../filters/RemoteFilters';
 import {
   defaultPeriod,
   formatCount,
@@ -189,13 +191,20 @@ export function RevenueReportView({
   const groupParam = params.get('group_by') as RevenueGroupBy | null;
   const groupBy = groupParam && groups.includes(groupParam) ? groupParam : groups[0]!;
   const valid = periodDays(from, to) !== null;
-  const fields = searchFields(groupBy, scope === 'operator' || Boolean(siteId));
+  // T246: an Operator's report spans its assigned stations; `site` (URL) narrows it to one.
+  const pickedSite = scope === 'operator' && !siteId ? (params.get('site') ?? '') : '';
+  const oneSite = siteId ?? (pickedSite || undefined);
+  const ownSites = useOperatorSitesQuery(undefined, { skip: scope !== 'operator' });
+  const fields = searchFields(
+    groupBy,
+    Boolean(oneSite) || (scope === 'operator' && (ownSites.data?.items.length ?? 0) < 2),
+  );
   const searching = fields.some((f) => (params.get(f.param) ?? '').trim());
   const query: RevenueQuery = {
     from,
     to,
     group_by: groupBy,
-    ...(siteId ? { site_id: siteId } : {}),
+    ...(oneSite ? { site_id: oneSite } : {}),
   };
   // Typed text settles before it is sent. Kept by URL parameter: another grouping never sends the
   // text of the previous one under its own API parameter.
@@ -280,6 +289,9 @@ export function RevenueReportView({
             min={from}
             onChange={(e) => update({ to: e.currentTarget.value })}
           />
+          {scope === 'operator' && !siteId && (
+            <OperatorSiteFilter value={pickedSite} onChange={(v) => update({ site: v })} />
+          )}
           <NativeSelect
             className="select-field"
             label="Nhóm theo"

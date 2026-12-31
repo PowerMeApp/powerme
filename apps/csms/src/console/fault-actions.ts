@@ -33,8 +33,8 @@ import type { FaultStatus, FaultTrigger } from '../stations/faults/fault-state-m
 export interface FaultActor {
   userId: number;
   operatorId: number;
-  /** T209 (BR-P58): the staff's one site; FaultEvents of other sites are not found. */
-  siteId?: number;
+  /** T246: the stations in the request's scope; FaultEvents of other stations are not found. */
+  siteIds?: number[];
 }
 
 export class FaultActionError extends Error {
@@ -109,7 +109,7 @@ export class FaultActions {
       offset,
       chargePointId,
       severity,
-      actor?.siteId,
+      actor?.siteIds,
       extra,
     );
   }
@@ -127,7 +127,7 @@ export class FaultActions {
       actor?.operatorId,
       chargePointId,
       severity,
-      actor?.siteId,
+      actor?.siteIds,
       extra,
     );
   }
@@ -152,7 +152,7 @@ export class FaultActions {
 
   /** 404 when the FaultEvent is not on the actor's Operator's charge points (D37). */
   private async ownFault(faults: FaultService, id: number, actor: FaultActor | null) {
-    if (actor) await faults.get(id, actor.operatorId, actor.siteId);
+    if (actor) await faults.get(id, actor.operatorId, actor.siteIds);
   }
 
   /**
@@ -172,7 +172,9 @@ export class FaultActions {
     actor: FaultActor | null,
   ): Promise<ResetResult> {
     const faults = this.requireFaults();
-    const fault = await this.mapFaultErrors(() => faults.get(id, actor?.operatorId, actor?.siteId));
+    const fault = await this.mapFaultErrors(() =>
+      faults.get(id, actor?.operatorId, actor?.siteIds),
+    );
     if (!faults.canApply(fault.status, 'RESET_SENT')) {
       throw new FaultActionError(
         409,

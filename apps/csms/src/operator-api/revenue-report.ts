@@ -311,6 +311,8 @@ export interface RevenueParams {
   /** null = every Operator (admin without filter). */
   operatorId: string | null;
   siteId: string | null;
+  /** T246: Operator route — only these stations (`scopeSites`); omitted / null = no limit. */
+  siteIds?: string[] | null;
 }
 
 /**
@@ -347,6 +349,7 @@ export async function revenueReport(db: Db, p: RevenueParams): Promise<RevenueRe
        WHERE ${STOPPED_SQL}
          AND ($3::bigint IS NULL OR st.operator_id=$3)
          AND ($4::bigint IS NULL OR st.id=$4)
+         AND ($5::bigint[] IS NULL OR st.id=ANY($5::bigint[]))
          AND ${periodBoundsSql('$1', '$2')}
      )
      SELECT GROUPING(${first}) AS is_total,${select},
@@ -365,7 +368,7 @@ export async function revenueReport(db: Db, p: RevenueParams): Promise<RevenueRe
      GROUP BY GROUPING SETS ((${g.cols.join(',')}),())
      HAVING GROUPING(${first})=1 OR count(*) FILTER (WHERE kind IN ('csms_billed','unattributed'))>0
      ORDER BY GROUPING(${first}),${g.order}`,
-    [p.from, p.to, p.operatorId, p.siteId],
+    [p.from, p.to, p.operatorId, p.siteId, p.siteIds ?? null],
   );
   // The empty grouping set always yields the total row, even with no session in the period.
   const total = rows.pop()!;

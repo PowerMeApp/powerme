@@ -12,7 +12,7 @@ import {
 } from '../stations/charge-point-onboarding.service.js';
 import { AuthError, type DashboardRole } from '../users/auth.js';
 import { announcePendingToSimulator, simulatorHmiUrl } from './charge-point-simulator.js';
-import type { Principal } from '../users/roles-guard.js';
+import { scopeSites, type Principal } from '../users/roles-guard.js';
 import { DEFAULT_PAGE_SIZE, intParam, MAX_PAGE, MAX_PAGE_SIZE } from './operator-faults.js';
 
 const LIFECYCLES: readonly string[] = [
@@ -156,17 +156,21 @@ export async function runOnboardingRoute(
   if (route.kind === 'unassigned')
     return {
       status: 200,
-      // T209 (BR-P58): only the caller's one site.
-      body: await listRegistry(db, query, 'registered', principal.operatorId!, principal.siteId!),
+      // T246: every assigned station, or the one `site_id` names (checked by RolesGuard).
+      body: await listRegistry(
+        db,
+        query,
+        'registered',
+        principal.operatorId!,
+        scopeSites(principal),
+      ),
     };
   if (route.kind !== 'lifecycle-events' && route.kind !== 'connections' && [...query.keys()].length)
     throw new AuthError(400, 'invalid_input');
   if (route.kind === 'lifecycle-events' || route.kind === 'connections') {
-    if (route.role === 'operator_staff' && !principal.siteId)
-      throw new AuthError(403, 'site_not_assigned');
-    const parameters = [route.chargePointId, route.role === 'admin' ? null : principal.siteId];
+    const parameters = [route.chargePointId, route.role === 'admin' ? null : scopeSites(principal)];
     const cp = await db.$client.query(
-      'SELECT 1 FROM charge_points WHERE id=$1 AND ($2::bigint IS NULL OR site_id=$2)',
+      'SELECT 1 FROM charge_points WHERE id=$1 AND ($2::bigint[] IS NULL OR site_id=ANY($2::bigint[]))',
       parameters,
     );
     if (!cp.rowCount) throw new AuthError(404, 'not_found');
@@ -323,12 +327,12 @@ async function listRegistry(
   search: URLSearchParams,
   fixed?: 'registered',
   operatorId?: string,
-  siteId?: string,
+  siteIds?: string[],
 ) {
   const { rest: query, sort } = takeSort(search, REGISTRY_SORT);
   const keys = [...query.keys()];
   const allowed = fixed
-    ? ['q', 'page', 'page_size']
+    ? ['q', 'page', 'page_size', 'site_id']
     : ['lifecycle', 'q', 'page', 'page_size', 'site_id', 'model_id'];
   if (keys.some((k) => !allowed.includes(k)) || new Set(keys).size !== keys.length)
     throw new AuthError(400, 'invalid_input');
@@ -337,7 +341,8 @@ async function listRegistry(
   if (selectedSite !== null) {
     if (!/^[1-9][0-9]{0,18}$/.test(selectedSite) || BigInt(selectedSite) > 9223372036854775807n)
       throw new AuthError(400, 'invalid_input');
-    siteId = selectedSite;
+    // Operator: RolesGuard already narrowed `siteIds` to this assigned station.
+    if (!fixed) siteIds = [selectedSite];
   }
   const modelId = query.get('model_id');
   if (modelId !== null && !/^[1-9][0-9]{0,17}$/.test(modelId))
@@ -351,12 +356,12 @@ async function listRegistry(
     !(pageSize >= 1 && pageSize <= MAX_PAGE_SIZE)
   )
     throw new AuthError(400, 'invalid_input');
-  const filter = { lifecycle, q, operatorId, siteId, modelId };
+  const filter = { lifecycle, q, operatorId, siteIds, modelId };
   const total = Number(
     (
       await db.$client.query<{ n: string }>(
         `SELECT count(*)::text AS n FROM charge_points cp LEFT JOIN sites s ON s.id=cp.site_id WHERE ${REGISTRY_WHERE}`,
-        [null, lifecycle, q, operatorId ?? null, siteId ?? null, modelId],
+        [null, lifecycle, q, operatorId ?? null, siteIds ?? null, modelId],
       )
     ).rows[0]!.n,
   );
@@ -386,14 +391,15 @@ interface RegistryRow {
 
 /**
  * $1 id, $2 lifecycle, $3 serial / display code / model prefix pattern, $4 operator owning the
- * assigned site, $6 catalogue model, $5 the assigned site itself (T209: the Operator account's one site).
+ * assigned site, $6 catalogue model, $5 the stations allowed (T246: an Operator request's stations;
+ * the Admin's `site_id` filter as a one-item list).
  */
 const REGISTRY_WHERE = `($1::bigint IS NULL OR cp.id=$1)
   AND cp.lifecycle<>'decommissioned'
   AND ($2::charge_point_lifecycle IS NULL OR cp.lifecycle=$2)
   AND ($3::text IS NULL OR cp.serial_number ILIKE $3 OR cp.display_code ILIKE $3 OR cp.model ILIKE $3)
   AND ($4::bigint IS NULL OR s.operator_id=$4)
-  AND ($5::bigint IS NULL OR s.id=$5)
+  AND ($5::bigint[] IS NULL OR s.id=ANY($5::bigint[]))
   AND ($6::bigint IS NULL OR cp.model_id=$6)`;
 
 /** RegistryChargePoint rows, newest first; `id` picks one row (after register, free-vend tag). */
@@ -404,7 +410,7 @@ export async function registryRows(
     lifecycle?: string | null;
     q?: string | null;
     operatorId?: string;
-    siteId?: string;
+    siteIds?: string[];
     modelId?: string | null;
   },
   limit: number,
@@ -427,7 +433,7 @@ export async function registryRows(
         filter.lifecycle ?? null,
         filter.q ?? null,
         filter.operatorId ?? null,
-        filter.siteId ?? null,
+        filter.siteIds ?? null,
         filter.modelId ?? null,
         limit,
         offset,

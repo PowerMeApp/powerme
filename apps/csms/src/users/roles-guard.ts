@@ -4,6 +4,9 @@
  * on every request, so locking a user or Operator, or moving staff, stops a live token at once.
  * The Operator a request is scoped to comes from the DB, never from the request.
  * T270: direct site assignments are read from the DB on each operator request.
+ * T246 (no station picker, 31/12/2026): an Operator request covers every assigned station, or the
+ * one it names (`?site_id=`, the station path, or the older `X-Site-Id` header); another station
+ * is 404 and an account without stations is 403 `site_not_assigned`. Queries use `scopeSites`.
  * ADR-0035: the token's `ver` must equal `users.token_version` (a password change or reset bumps it),
  * and the Admin's master flag is read here too, so a demotion applies on the next request.
  * T272: while `users.password_change_required` is set (first login with the password an Admin chose),
@@ -27,19 +30,38 @@ export interface Principal {
   userId: string;
   role: DashboardRole;
   operatorId?: string;
-  /** Site selected within the authorized sites, or null. */
+  /** T246: the one station the request names (checked to be assigned), or null = all assigned. */
   siteId?: string | null;
+  /** Every station assigned to the Operator account (T270). */
   siteIds?: string[];
+  /**
+   * T246: what `/me` shows as the account's station — the named one, else the preferred one
+   * (`operator_staff.site_id`) if still assigned, else the first. Never a query scope.
+   */
+  defaultSiteId?: string | null;
   /** ADR-0035: Admin chính (đọc từ DB mỗi request); chỉ có với Admin. */
   isMaster?: boolean;
 }
 
-/** Requires an accessible site; a requested site must first pass the DB site scope. */
-export function requireSite(p: Principal): string {
-  if (p.siteIds?.length === 0) throw new AuthError(403, 'site_not_assigned');
-  if (!p.siteId)
-    throw p.siteIds ? new AuthError(404, 'not_found') : new AuthError(403, 'site_not_assigned');
-  return p.siteId;
+/**
+ * T246: the stations an Operator request covers: the one it names, else every assigned station.
+ * No station assigned → 403 `site_not_assigned`. Use with `st.id = ANY($n::bigint[])`.
+ */
+export function scopeSites(p: Principal): string[] {
+  // A principal built without `siteIds` (jobs, tests) is scoped to its `siteId` alone.
+  const assigned = p.siteIds ?? (p.siteId ? [p.siteId] : []);
+  if (!assigned.length) throw new AuthError(403, 'site_not_assigned');
+  return p.siteId ? [p.siteId] : assigned;
+}
+
+/** Fails like `scopeSites` when the account has no station; for routes that only need the check. */
+export function requireSite(p: Principal): void {
+  scopeSites(p);
+}
+
+/** T246: the station belongs to the request's scope (`scopeSites`). */
+export function inScope(p: Principal, siteId: string | null | undefined): boolean {
+  return !!siteId && scopeSites(p).includes(String(siteId));
 }
 
 /** T272: what an account that still has to change its first password may call. */
@@ -145,6 +167,10 @@ export async function rolesGuard(
   const headerSite = req.headers['x-site-id'];
   if (Array.isArray(headerSite)) throw new AuthError(400, 'invalid_input');
   const url = new URL(req.url ?? '', 'http://operator-api.local');
+  // T246: `?site_id=` narrows any Operator request to one assigned station.
+  const querySites = url.searchParams.getAll('site_id');
+  if (querySites.length > 1) throw new AuthError(400, 'invalid_input');
+  const querySite = querySites[0];
   const pathSite = /^\/api\/operator\/v1\/sites\/([1-9][0-9]{0,17})(?:\/|$)/.exec(
     url.pathname,
   )?.[1];
@@ -152,17 +178,18 @@ export async function rolesGuard(
     db,
     claims.sub,
     row.operator_id,
-    row.site_id,
-    headerSite ?? pathSite,
+    querySite ?? headerSite ?? pathSite,
   ).catch((error: unknown) => {
-    if (pathSite && !headerSite && error instanceof AuthError && error.status === 404)
+    if (pathSite && !headerSite && !querySite && error instanceof AuthError && error.status === 404)
       throw new AuthError(404, 'site_not_found');
     throw error;
   });
+  const preferred = row.site_id && scope.siteIds.includes(row.site_id) ? row.site_id : null;
   return {
     userId: claims.sub,
     role: 'operator_staff',
     operatorId: row.operator_id,
     ...scope,
+    defaultSiteId: scope.siteId ?? preferred ?? scope.siteIds[0] ?? null,
   };
 }

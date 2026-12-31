@@ -85,6 +85,9 @@ export async function runSiteAssignmentRoute(
     if (operator === previous) return result;
     if (operator !== null) {
       if (previous !== null) throw new AuthError(409, 'site_has_operator');
+      // Any active Operator account. PowerMe has one client company (BR-P11, BR-P16), so the
+      // operator_id match is an integrity guard, not a rule of its own: Operator queries still
+      // filter by operator_id, and a mismatch only comes from wrong data (ADR-0034, 31/12).
       const eligible = await client.query(
         `SELECT 1 FROM operator_staff os JOIN users u ON u.id=os.user_id
          JOIN operators o ON o.id=os.operator_id

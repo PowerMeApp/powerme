@@ -11,7 +11,7 @@ export function AdminFaultsPage() {
       <PageHeader
         crumbs={[{ label: 'Trạm & trụ' }, { label: 'Cảnh báo sự cố' }]}
         title="Cảnh báo sự cố"
-        subtitle="Sự cố của mọi trạm; Operator của trạm là người xử lý"
+        subtitle="Sự cố của mọi trạm; nhân viên vận hành của trạm là người xử lý"
       />
       <FaultTable scope="admin" />
     </>

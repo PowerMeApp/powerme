@@ -134,4 +134,68 @@ describeDb('T246: dữ liệu cho màn Gán trạm và tài khoản nhiều tr�
     // Unassigned station of the list: no account.
     expect((await admin('GET', '/sites/' + free)).body.operator_user).toBeNull();
   });
+
+  it('ADR-0036: an Operator request covers every assigned station; site_id narrows to one', async () => {
+    const [a, b, other] = [
+      await site('T246-ALL-A'),
+      await site('T246-ALL-B'),
+      await site('T246-ALL-X'),
+    ];
+    for (const [serial, at] of [
+      ['T246-CP-A', a],
+      ['T246-CP-B', b],
+      ['T246-CP-X', other],
+    ] as const)
+      await db.$client.query(
+        `INSERT INTO charge_points(serial_number,display_code,site_id,lifecycle)
+         VALUES($1,$1,$2,'in_service')`,
+        [serial, at],
+      );
+    const email = 't246-all@example.test';
+    const password = randomUUID();
+    const created = await createStaff(email, { site_id: a, initial_password: password });
+    expect(created.status).toBe(201);
+    await admin('PUT', `/sites/${b}/operator`, { operator_user_id: created.body.id });
+    const login = await consoleApi.call('POST', '/auth/v1/login', undefined, { email, password });
+    const token = (
+      await consoleApi.call('PUT', '/auth/v1/me/password', login.body.access_token, {
+        current_password: password,
+        new_password: randomUUID(),
+      })
+    ).body.access_token as string;
+    const get = (path: string) => consoleApi.call('GET', '/operator/v1' + path, token);
+    const serials = async (path: string) =>
+      ((await get(path)).body.items as { serial_number: string }[])
+        .map((cp) => cp.serial_number)
+        .sort();
+
+    // No station picked: both assigned stations, never the third one.
+    expect(await serials('/charge-points')).toEqual(['T246-CP-A', 'T246-CP-B']);
+    expect((await get('/summary')).body.charge_points.total).toBe(2);
+    // `site_id` narrows to one; a station not assigned to the account is 404.
+    expect(await serials('/charge-points?site_id=' + b)).toEqual(['T246-CP-B']);
+    expect((await get('/summary?site_id=' + a)).body.charge_points.total).toBe(1);
+    expect((await get('/home-summary?site_id=' + a)).status).toBe(200);
+    expect((await get('/charge-points?site_id=' + other)).status).toBe(404);
+    expect((await get('/summary?site_id=' + other)).status).toBe(404);
+    // One charge point of each assigned station opens; another station's is 404.
+    const ids = (
+      await db.$client.query<{ id: string; serial_number: string }>(
+        `SELECT id::text, serial_number FROM charge_points WHERE serial_number LIKE 'T246-CP-%'`,
+      )
+    ).rows;
+    const byId = (serial: string) => ids.find((r) => r.serial_number === serial)!.id;
+    expect((await get('/charge-points/' + byId('T246-CP-A') + '/metrics')).status).toBe(200);
+    expect((await get('/charge-points/' + byId('T246-CP-B') + '/metrics')).status).toBe(200);
+    expect((await get('/charge-points/' + byId('T246-CP-X') + '/metrics')).status).toBe(404);
+    // Writing a station price needs the station when the account has several.
+    const schedule = {
+      effective_from: '2099-01-01',
+      periods: [{ start: '00:00', end: '24:00', price_per_kwh_vnd: 3500 }],
+    };
+    expect(await consoleApi.call('PUT', '/operator/v1/tariffs', token, schedule)).toMatchObject({
+      status: 400,
+      body: { error: 'site_id_required' },
+    });
+  });
 });

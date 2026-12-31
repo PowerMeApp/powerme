@@ -1,7 +1,7 @@
 import { pauseCauseEnum, reconciliationRecordTypeEnum } from '../db/schema/enums.js';
 import { reconciliationKind } from '../console/console.mappers.js';
 import type { Db } from '../db/db.module.js';
-import type { Principal } from '../users/roles-guard.js';
+import { scopeSites, type Principal } from '../users/roles-guard.js';
 import { AuthError } from '../users/auth.js';
 import { collectionPage, SESSION_STATUSES } from './session-query.js';
 
@@ -54,8 +54,8 @@ export async function sessionCollection(
     owner = 's.driver_id=$2';
   }
   if ('principal' in scope) {
-    params.push(scope.principal.operatorId, scope.principal.siteId);
-    owner = 'st.operator_id=$2 AND st.id=$3';
+    params.push(scope.principal.operatorId, scopeSites(scope.principal));
+    owner = 'st.operator_id=$2 AND st.id=ANY($3::bigint[])';
   }
   const exists = await db.$client.query(
     `SELECT 1 FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id LEFT JOIN sites st ON st.id=cp.site_id WHERE s.id=$1 AND ${owner}`,

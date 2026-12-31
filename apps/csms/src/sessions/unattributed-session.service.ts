@@ -312,12 +312,12 @@ export class UnattributedSessionService {
    * Hàng đợi: phiên unattributed đã đóng, chưa có quyết định (mới nhất trước). Console (chưa đăng
    * nhập) gọi không có `operatorId` → mọi operator, mỗi dòng mang `operator_id`. FE-12 (màn 23,
    * operator API có đăng nhập) truyền `operatorId` của token → chỉ phiên trên trụ của operator đó.
-   * Quyền GHI vẫn kiểm ở assign/close. T209 (BR-P58): `siteId` = the Operator account's one site.
+   * Quyền GHI vẫn kiểm ở assign/close. T246: `siteIds` = the stations the Operator request covers.
    */
   async listPending(
     limit: number,
     operatorId?: number,
-    siteId?: number,
+    siteIds?: number[],
   ): Promise<UnattributedQueueItem[]> {
     if (
       !Number.isSafeInteger(limit) ||
@@ -358,9 +358,9 @@ export class UnattributedSessionService {
          AND NOT EXISTS (SELECT 1 FROM session_status_history h
            WHERE h.session_id=s.id AND h.event = ANY($3::text[]))
          AND ($4::bigint IS NULL OR st.operator_id=$4)
-         AND ($5::bigint IS NULL OR st.id=$5)
+         AND ($5::bigint[] IS NULL OR st.id=ANY($5::bigint[]))
        ORDER BY s.received_stopped_at DESC,s.id DESC LIMIT $1`,
-      [limit, STOPPED_STATUSES, DECISION_EVENTS, operatorId ?? null, siteId ?? null],
+      [limit, STOPPED_STATUSES, DECISION_EVENTS, operatorId ?? null, siteIds ?? null],
     );
     return rows.map((r) => ({
       session_id: Number(r.id),

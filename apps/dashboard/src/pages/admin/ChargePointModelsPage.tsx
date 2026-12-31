@@ -4,7 +4,8 @@
  * and "Sửa" open one dialog; "Nhập từ file" takes pasted Excel cells, .csv or .xlsx; "Xuất danh sách"
  * downloads the catalog in the same layout. There is no delete: hiding keeps the charge points that
  * already use a model. The CSMS searches,
- * filters, sorts and pages; the export asks for every model that matches. A code opens the model page.
+ * filters, sorts and pages; the export asks for every model that matches. A code opens the model page,
+ * whose "Súng" tab lists the guns (the list has no gun column).
  */
 import { Button, Group, Loader, Table } from '@mantine/core';
 import { IconDownload, IconPlus, IconUpload } from '@tabler/icons-react';
@@ -19,7 +20,7 @@ import {
 import { MAX_SEARCH, useDebounced } from '../../core/search/search';
 import { saveFile } from '../../core/download/saveFile';
 import { toCsv } from '../../core/import/table';
-import { gunsLong, modelError } from '../../features/chargePointModels/format';
+import { modelError } from '../../features/chargePointModels/format';
 import {
   MODEL_COLUMNS,
   MODEL_IMPORT,
@@ -61,7 +62,6 @@ function ModelRow({ m, onEdit }: { m: AdminChargePointModel; onEdit: () => void 
           {m.vendor} · {m.series} · mã in PM-{m.display_prefix}
         </div>
       </Table.Td>
-      <Table.Td>{gunsLong(m.connectors)}</Table.Td>
       <Table.Td>{m.rated_power_kw}</Table.Td>
       <Table.Td className="nowrap">
         {m.min_voltage_v}–{m.max_voltage_v}
@@ -218,7 +218,6 @@ export function ChargePointModelsPage() {
               <SortTh by={sort} column="code">
                 Model
               </SortTh>
-              <Table.Th scope="col">Súng</Table.Th>
               <SortTh by={sort} column="rated_power_kw" first="desc">
                 Công suất (kW)
               </SortTh>

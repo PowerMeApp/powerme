@@ -74,8 +74,8 @@ describe('Sổ đăng ký trụ', () => {
     const seen = fakeCsms({ [LIST]: { status: 200, body: ROWS } });
     renderApp('/admin/charge-points', session(ADMIN));
     const full = within(await screen.findByRole('row', { name: 'Trụ SIM-0001' }));
-    expect(full.getByText('HCM-0001')).toBeInTheDocument();
-    expect(full.getByText('D1-120')).toBeInTheDocument();
+    // Beneath the serial: the printed code and the model (link), then the firmware.
+    expect(full.getByText('HCM-0001 · D1-120', { selector: 'div' })).toBeInTheDocument();
     expect(full.getByText('Phần mềm 1.4.2')).toBeInTheDocument();
     expect(full.getByText('120')).toBeInTheDocument();
     expect(full.getByText('31/03/2028')).toBeInTheDocument();
@@ -87,8 +87,8 @@ describe('Sổ đăng ký trụ', () => {
     expect(full.getByText('20/11/2026')).toBeInTheDocument();
     const bare = within(screen.getByRole('row', { name: 'Trụ SIM-0002' }));
     expect(bare.getByText('Đã đăng ký')).toBeInTheDocument();
-    expect(bare.getByText('Cấp khi kích hoạt')).toBeInTheDocument();
-    expect(bare.getAllByText('—')).toHaveLength(5);
+    expect(bare.getByText(/^Mã cấp khi kích hoạt/)).toBeInTheDocument();
+    expect(bare.getAllByText('—')).toHaveLength(4);
     expect(seen.find((r) => r.path === '/api/admin/v1/charge-points')).toMatchObject({
       search: '?page=1&page_size=10',
     });
@@ -330,29 +330,68 @@ describe('Sổ đăng ký trụ', () => {
   });
 
   describe('sạc miễn phí (T196, UC-ADM-05)', () => {
+    // The tag is set on the Admin charge point page; the list only says whether it is on.
     const TAG = 'PUT /api/admin/v1/charge-points/1/free-vend-tag';
+    const DETAIL = 'GET /api/admin/v1/charge-points/1/detail';
+    const detail = (free_vend_tag: string | null) => ({
+      status: 200,
+      body: {
+        ...ROWS.items[1],
+        connected: true,
+        is_online: true,
+        last_message_at: new Date().toISOString(),
+        site: { ...ROWS.items[1]!.site, latitude: null, longitude: null },
+        connectors: [],
+        reports_soc: false,
+        supports_reservation: false,
+        offline_card_risk: false,
+        offline_card_risk_reason: null,
+        offline_auth_check: null,
+        open_faults: [],
+        recent_commands: [],
+        free_vend_tag,
+      },
+    });
+    const open = async (seenRoutes: Parameters<typeof fakeCsms>[0]) => {
+      const seen = fakeCsms({
+        'GET /api/admin/v1/sessions': {
+          status: 200,
+          body: { items: [], total: 0, page: 1, page_size: 20 },
+        },
+        ...seenRoutes,
+      });
+      const r = renderApp('/admin/charge-points/1', session(ADMIN));
+      return { seen, ...r };
+    };
 
-    it('one button only: "Đặt mã" when unset; a registered charge point has none', async () => {
-      fakeCsms({ [LIST]: { status: 200, body: ROWS } });
+    it('the list says "Đang bật" / "Tắt" with no button and never the code', async () => {
+      const tagged = page(
+        ROWS.items.map((r) =>
+          r.serial_number === 'SIM-0001' ? { ...r, free_vend_tag: 'HMI-FREEVEND' } : r,
+        ),
+      );
+      fakeCsms({ [LIST]: { status: 200, body: tagged } });
       renderApp('/admin/charge-points', session(ADMIN));
       const live = within(await screen.findByRole('row', { name: 'Trụ SIM-0001' }));
-      expect(live.queryByText('Tắt')).not.toBeInTheDocument();
-      expect(live.getByRole('button', { name: 'Sạc miễn phí trụ SIM-0001' })).toHaveTextContent(
-        'Đặt mã',
-      );
-      const registered = within(screen.getByRole('row', { name: 'Trụ SIM-0002' }));
-      expect(registered.queryByRole('button', { name: /Sạc miễn phí/ })).not.toBeInTheDocument();
+      expect(live.getByText('Đang bật')).toBeInTheDocument();
+      expect(live.queryByText('HMI-FREEVEND')).toBeNull();
+      expect(screen.queryByRole('button', { name: /Đặt mã|Sửa mã|Sạc miễn phí/ })).toBeNull();
+      // Like the Operator list: the serial with the printed code and the model beneath, then
+      // "Trạm"; row actions in "Thao tác" at the far right.
+      const headers = screen.getAllByRole('columnheader').map((h) => h.textContent);
+      expect(headers.slice(0, 2)).toEqual(['Trụ sạc', 'Trạm']);
+      expect(headers).not.toContain('Mã hiển thị');
+      expect(headers).not.toContain('Dòng máy / phần mềm');
+      expect(headers.at(-1)).toBe('Thao tác');
     });
 
-    it('sets a tag: checks the format first, then PUTs the trimmed value', async () => {
-      const seen = fakeCsms({
-        [LIST]: { status: 200, body: ROWS },
+    it('detail page: "Đặt mã" checks the format first, then PUTs the trimmed value', async () => {
+      const { seen, user } = await open({
+        [DETAIL]: detail(null),
         [TAG]: { status: 200, body: { ...ROWS.items[1], free_vend_tag: 'HMI-FREEVEND' } },
       });
-      const { user } = renderApp('/admin/charge-points', session(ADMIN));
-      const row = within(await screen.findByRole('row', { name: 'Trụ SIM-0001' }));
-      await user.click(row.getByRole('button', { name: 'Sạc miễn phí trụ SIM-0001' }));
-      const dialog = within(screen.getByRole('dialog', { name: 'Sạc miễn phí · SIM-0001' }));
+      await user.click(await screen.findByRole('button', { name: 'Đặt mã sạc miễn phí' }));
+      const dialog = within(screen.getByRole('dialog', { name: /Sạc miễn phí · / }));
       const field = dialog.getByLabelText('Mã sạc miễn phí');
       await user.type(field, 'mã có dấu');
       await user.click(dialog.getByRole('button', { name: 'Lưu' }));
@@ -367,37 +406,29 @@ describe('Sổ đăng ký trụ', () => {
       });
     });
 
-    it('"Sửa mã" hides the code in the table, shows it in the dialog; empty turns it off', async () => {
-      const tagged = page([cp('1', { ...ROWS.items[1], free_vend_tag: 'HMI-FREEVEND' })]);
-      const seen = fakeCsms({
-        [LIST]: { status: 200, body: tagged },
-        [TAG]: { status: 200, body: { ...tagged.items[0], free_vend_tag: null } },
+    it('detail page: "Sửa mã" shows the code in the dialog; empty turns it off', async () => {
+      const { seen, user } = await open({
+        [DETAIL]: detail('HMI-FREEVEND'),
+        [TAG]: { status: 200, body: { ...ROWS.items[1], free_vend_tag: null } },
       });
-      const { user } = renderApp('/admin/charge-points', session(ADMIN));
-      const row = within(await screen.findByRole('row', { name: 'Trụ SIM-0001' }));
-      expect(row.queryByText('HMI-FREEVEND')).not.toBeInTheDocument();
-      const button = row.getByRole('button', { name: 'Sạc miễn phí trụ SIM-0001' });
-      expect(button).toHaveTextContent('Sửa mã');
-      await user.click(button);
+      await user.click(await screen.findByRole('button', { name: 'Sửa mã sạc miễn phí' }));
       const dialog = within(screen.getByRole('dialog'));
       expect(dialog.getByLabelText('Mã sạc miễn phí')).toHaveValue('HMI-FREEVEND');
       await user.clear(dialog.getByLabelText('Mã sạc miễn phí'));
       await user.click(dialog.getByRole('button', { name: 'Lưu' }));
-      expect(await screen.findByText(/Đã tắt sạc miễn phí trên trụ SIM-0001/)).toBeInTheDocument();
+      expect(await screen.findByText(/Đã tắt sạc miễn phí trên trụ/)).toBeInTheDocument();
       expect(seen.find((r) => r.method === 'PUT')!.body).toEqual({ free_vend_tag: null });
     });
 
-    it('409 tag_conflicts_with_card is a plain sentence under the field', async () => {
-      fakeCsms({
-        [LIST]: { status: 200, body: ROWS },
+    it('detail page: 409 tag_conflicts_with_card is a plain sentence under the field', async () => {
+      const { user } = await open({
+        [DETAIL]: detail(null),
         [TAG]: {
           status: 409,
           body: { error: 'tag_conflicts_with_card', detail: 'tag_conflicts_with_card' },
         },
       });
-      const { user } = renderApp('/admin/charge-points', session(ADMIN));
-      const row = within(await screen.findByRole('row', { name: 'Trụ SIM-0001' }));
-      await user.click(row.getByRole('button', { name: 'Sạc miễn phí trụ SIM-0001' }));
+      await user.click(await screen.findByRole('button', { name: 'Đặt mã sạc miễn phí' }));
       const dialog = within(screen.getByRole('dialog'));
       const field = dialog.getByLabelText('Mã sạc miễn phí');
       await user.type(field, 'CARD-1');
@@ -405,6 +436,19 @@ describe('Sổ đăng ký trụ', () => {
       await waitFor(() =>
         expect(errorUnder(field)).toHaveTextContent('trùng mã một thẻ RFID đã đăng ký'),
       );
+    });
+
+    it('a registered charge point has no free-vend button on its page', async () => {
+      fakeCsms({
+        'GET /api/admin/v1/sessions': {
+          status: 200,
+          body: { items: [], total: 0, page: 1, page_size: 20 },
+        },
+        [DETAIL]: { status: 200, body: { ...detail(null).body, lifecycle: 'registered' } },
+      });
+      renderApp('/admin/charge-points/1', session(ADMIN));
+      expect(await screen.findByRole('button', { name: 'Hủy đăng ký' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /mã sạc miễn phí/ })).toBeNull();
     });
   });
 });

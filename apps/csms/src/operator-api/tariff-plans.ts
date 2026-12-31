@@ -64,10 +64,10 @@ const DEFAULT_SCOPE: PlanScope = { siteId: null };
 /** SQL: rows of one scope, `$s` the site parameter. */
 const sameScope = (s: string) => `site_id IS NOT DISTINCT FROM ${s}::bigint`;
 
-/** Who calls: the Operator account's own site, or null for the Admin. */
+/** Who calls: the Operator account's stations in scope (T246: `scopeSites`), or null for the Admin. */
 export interface PlanCaller {
   operatorId: string;
-  ownSite: string | null;
+  ownSites: string[] | null;
   userId: string | null;
 }
 
@@ -182,18 +182,24 @@ export async function requireSiteOf(client: Querier, operatorId: string, siteId:
 }
 
 /**
- * The scope a write goes to. An Operator account writes its own site only (`site_id` left out or
- * equal to it); the default is the Admin's (403). Another site → 404.
+ * The scope a write goes to. An Operator account writes one of its stations only (`site_id`; may be
+ * left out when it has exactly one); the default is the Admin's (403). Another station → 404.
+ * Several stations and no `site_id` → 400 `site_id_required` (T246).
  */
 async function writeScope(
   client: Querier,
   caller: PlanCaller,
   siteId: unknown,
 ): Promise<PlanScope> {
-  if (caller.ownSite !== null) {
+  if (caller.ownSites !== null) {
     if (siteId === null) throw new AuthError(403, 'forbidden');
-    if (siteId !== undefined && siteId !== caller.ownSite) throw new AuthError(404, 'not_found');
-    return { siteId: caller.ownSite };
+    if (siteId === undefined) {
+      if (caller.ownSites.length !== 1) throw new AuthError(400, 'site_id_required');
+      return { siteId: caller.ownSites[0]! };
+    }
+    if (typeof siteId !== 'string' || !caller.ownSites.includes(siteId))
+      throw new AuthError(404, 'not_found');
+    return { siteId };
   }
   if (siteId === undefined || siteId === null) return DEFAULT_SCOPE;
   if (typeof siteId !== 'string') invalid();
@@ -551,7 +557,7 @@ const PLANS_SQL = `SELECT * FROM (
  * `$n` NULL (Admin) = all.
  */
 const visibleTo = (n: string) =>
-  `(${n}::bigint IS NULL OR v.scope='default' OR v.site_id::bigint=${n})`;
+  `(${n}::bigint[] IS NULL OR v.scope='default' OR v.site_id::bigint=ANY(${n}::bigint[]))`;
 
 function summary(r: PlanRow) {
   const prices = r.periods.map((p) => p.price_per_kwh_vnd);
@@ -579,7 +585,7 @@ export async function detail(client: Querier, caller: PlanCaller, id: string) {
   const row = (
     await client.query<PlanRow>(
       `${PLANS_SQL} WHERE v.id=$1 AND v.operator_id=$2 AND ${visibleTo('$3')}`,
-      [id, caller.operatorId, caller.ownSite],
+      [id, caller.operatorId, caller.ownSites],
     )
   ).rows[0];
   // An Operator account sees its own site's prices and the default ones (QA-29), nothing else.
@@ -621,7 +627,7 @@ async function listPlans(db: Db, caller: PlanCaller, query: URLSearchParams) {
     !(pageSize >= 1 && pageSize <= MAX_PAGE_SIZE)
   )
     invalid();
-  if (caller.ownSite !== null && siteId !== null && siteId !== caller.ownSite)
+  if (caller.ownSites !== null && siteId !== null && !caller.ownSites.includes(siteId))
     throw new AuthError(404, 'not_found');
   // `from` / `to`: the price was (or will be) in force on a day of the range; a replaced price
   // counts on its start day only.
@@ -632,7 +638,7 @@ async function listPlans(db: Db, caller: PlanCaller, query: URLSearchParams) {
     AND ($5::text IS NULL OR v.state=$5)
     AND ($7::date IS NULL OR v.start_day <= $7::date)
     AND ($6::date IS NULL OR v.last_day IS NULL OR v.last_day >= $6::date)`;
-  const params = [caller.operatorId, caller.ownSite, scope, siteId, state, from, to];
+  const params = [caller.operatorId, caller.ownSites, scope, siteId, state, from, to];
   const [count, rows] = await Promise.all([
     db.$client.query<{ n: string }>(
       `SELECT count(*)::text AS n FROM (${PLANS_SQL}${where}) c`,
@@ -701,9 +707,10 @@ async function board(client: Querier, caller: PlanCaller, siteId: string | null)
 function readSiteParam(caller: PlanCaller, query: URLSearchParams) {
   onlyKeys(query, ['site_id']);
   const siteId = query.get('site_id');
-  if (caller.ownSite !== null) {
-    if (siteId !== null && siteId !== caller.ownSite) throw new AuthError(404, 'not_found');
-    return caller.ownSite;
+  if (caller.ownSites !== null) {
+    if (siteId !== null && !caller.ownSites.includes(siteId)) throw new AuthError(404, 'not_found');
+    // T246: no station named → the account's only station, or the default board.
+    return siteId ?? (caller.ownSites.length === 1 ? caller.ownSites[0]! : null);
   }
   return siteId;
 }
@@ -714,7 +721,7 @@ async function createPlan(db: Db, caller: PlanCaller, body: Record<string, unkno
   const keys = ['site_id', 'effective_from', 'periods', 'idle_fee'];
   if (Object.keys(body).some((k) => !keys.includes(k))) invalid();
   // T253: the idle fee is the Admin's.
-  if (caller.ownSite !== null && 'idle_fee' in body) throw new AuthError(403, 'forbidden');
+  if (caller.ownSites !== null && 'idle_fee' in body) throw new AuthError(403, 'forbidden');
   const from = body['effective_from'];
   if (typeof from !== 'string' || !validDate(from)) invalid();
   const periods = parsePeriods(body['periods']);
@@ -746,7 +753,7 @@ async function useDefault(db: Db, caller: PlanCaller, body: Record<string, unkno
   if (Object.keys(body).some((k) => k !== 'site_id' && k !== 'effective_from')) invalid();
   const from = body['effective_from'];
   if (typeof from !== 'string' || !validDate(from)) invalid();
-  if (caller.ownSite === null && body['site_id'] == null) invalid();
+  if (caller.ownSites === null && body['site_id'] == null) invalid();
   return chargeTransaction(db, async (client) => {
     const scope = await writeScope(client, caller, body['site_id']);
     await client.query('SELECT id FROM operators WHERE id=$1 FOR UPDATE', [caller.operatorId]);
@@ -798,7 +805,7 @@ export async function runPlanRoute(
   }
   if (route.kind === 'plan-board') {
     const siteId = readSiteParam(caller, query);
-    if (siteId !== null && caller.ownSite === null)
+    if (siteId !== null && caller.ownSites === null)
       await requireSiteOf(db.$client, caller.operatorId, siteId);
     return { status: 200, body: await board(db.$client, caller, siteId) };
   }

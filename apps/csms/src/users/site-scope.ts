@@ -1,11 +1,14 @@
 import type { Db } from '../db/db.module.js';
 import { AuthError } from './auth.js';
 
+/**
+ * T270 / T246: the account's assigned stations, and the one the request names (checked), or null
+ * when it names none (the request then covers every assigned station).
+ */
 export async function operatorSiteScope(
   db: Db,
   userId: string,
   operatorId: string,
-  preferred: string | null,
   requested?: string,
 ) {
   if (requested !== undefined && !/^[1-9][0-9]{0,17}$/.test(requested))
@@ -19,7 +22,5 @@ export async function operatorSiteScope(
     if (!siteIds.length) throw new AuthError(403, 'site_not_assigned');
     if (!siteIds.includes(requested)) throw new AuthError(404, 'not_found');
   }
-  const siteId =
-    requested ?? (preferred && siteIds.includes(preferred) ? preferred : (siteIds[0] ?? null));
-  return { siteIds, siteId };
+  return { siteIds, siteId: requested ?? null };
 }

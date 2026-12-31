@@ -20,7 +20,7 @@ import { MAX_CONNECTORS_PER_CP, isConnectorNo } from '../stations/connector-poli
 import type { Db } from '../db/db.module.js';
 import { verifyChargePointPassword } from '../stations/charge-point-credential.js';
 import { AuthError } from '../users/auth.js';
-import type { Principal } from '../users/roles-guard.js';
+import { inScope, type Principal } from '../users/roles-guard.js';
 
 const ROUTE = /^\/api\/operator\/v1\/charge-points\/([1-9][0-9]{0,18})\/simulator$/;
 const TIMEOUT_MS = 5000;
@@ -139,12 +139,12 @@ export async function runSimulatorRoute(
       [chargePointId],
     )
   ).rows[0];
-  // Trụ của Operator khác (T209: hay trạm khác) hay không tồn tại: cùng 404 (không lộ trụ người khác).
+  // Trụ của Operator khác (T246: hay trạm không được gán) hay không tồn tại: cùng 404 (không lộ trụ người khác).
   if (
     !row ||
     !principal.operatorId ||
     row.operator_id !== principal.operatorId ||
-    row.site_id !== principal.siteId
+    !inScope(principal, row.site_id)
   )
     throw new AuthError(404, 'not_found');
   if (!['awaiting_connection', 'in_service'].includes(row.lifecycle))

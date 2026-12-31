@@ -33,7 +33,7 @@ import {
   type FaultSeverity,
 } from '../stations/faults/error-code-guide.js';
 import { AuthError } from '../users/auth.js';
-import type { Principal } from '../users/roles-guard.js';
+import { scopeSites, type Principal } from '../users/roles-guard.js';
 import { toDto } from './operator-faults.js';
 
 export interface MonitoringThresholds {
@@ -63,6 +63,8 @@ export type MonitoringRoute =
       /** ORDER BY đã kiểm (list-sort.ts); null = trụ cần chú ý trước. */
       sort: string | null;
       siteId: string | null;
+      /** T246: Operator — the request's stations (`scopeSites`); null = no limit. */
+      siteIds?: string[] | null;
       lifecycle: Lifecycle | null;
       online: boolean | null;
       /** Normalised search texts (see `searchText`); null = no search. */
@@ -81,7 +83,9 @@ export type MonitoringRoute =
 export function matchMonitoringRoute(rest: string, query: URLSearchParams): MonitoringRoute | null {
   const keys = [...query.keys()];
   if (rest === '/summary') {
-    if (keys.length) throw new AuthError(400, 'invalid_input');
+    // T246: only `site_id` (one assigned station; RolesGuard checked it).
+    if (keys.some((k) => k !== 'site_id') || keys.length > 1)
+      throw new AuthError(400, 'invalid_input');
     return { kind: 'summary' };
   }
   const metrics = /^\/charge-points\/([1-9][0-9]{0,17})\/metrics$/.exec(rest);
@@ -191,8 +195,8 @@ export const OFFLINE_SQL = `(NOT cp.is_online OR cp.last_message_at IS NULL
 /**
  * The Operator's charge points after the list filters ($1 operator — null = every Operator but the
  * lab one (FE-18, Admin only), $2 offline ms, $3 lifecycle,
- * $4 site, $5 online, $6 one charge point id, $7 charge point search, $8 station search; both
- * normalised). Retired charge points are exposed through history endpoints. An Operator's list
+ * $4 site, $5 online, $6 one charge point id, $7 charge point search, $8 station search (both
+ * normalised), $9 the Operator request's stations (T246). Retired charge points are exposed through history endpoints. An Operator's list
  * leaves out `registered` charge points unless that lifecycle is asked for: they are not activated
  * yet and sit under "Chờ kích hoạt" (screen 19, WF-05 option A). Each search matches a
  * substring of the code / serial (charge point) or code /
@@ -214,6 +218,7 @@ const FILTERED_CTE = `WITH cps AS (
     AND ($1::bigint IS NULL OR $3::text IS NOT NULL OR $6::bigint IS NOT NULL
       OR cp.lifecycle<>'registered')
     AND ($4::bigint IS NULL OR st.id=$4)
+    AND ($9::bigint[] IS NULL OR st.id=ANY($9::bigint[]))
     AND ($6::bigint IS NULL OR cp.id=$6)
     AND ($7::text IS NULL OR cp.id::text=$7
       OR strpos(powerme_search_text(concat_ws(' ',cp.serial_number,cp.display_code)),$7)>0)
@@ -232,16 +237,21 @@ export async function runMonitoringRoute(
   faults?: FaultActions,
 ): Promise<unknown> {
   const operatorId = principal.operatorId!;
-  // T209 (BR-P58): the caller's one site; a `site_id` filter naming another site is 404.
-  const siteId = principal.siteId!;
-  if (route.kind === 'summary') return summary(db, siteId, thresholds);
+  // T246: every assigned station, or the one `site_id` names (another station: 404 in RolesGuard).
+  const siteIds = scopeSites(principal);
+  if (route.kind === 'summary') return summary(db, siteIds, thresholds);
   if (route.kind === 'charge-points') {
-    if (route.siteId !== null && route.siteId !== siteId) throw new AuthError(404, 'not_found');
-    const page = await chargePoints(db, operatorId, { ...route, siteId }, thresholds, registry);
+    const page = await chargePoints(
+      db,
+      operatorId,
+      { ...route, siteId: null, siteIds },
+      thresholds,
+      registry,
+    );
     return { ...page, items: page.items.map(({ extra: _extra, admin: _admin, ...cp }) => cp) };
   }
   if (route.kind === 'metrics')
-    return operatorMetrics(db, siteId, route.id, thresholds.offlineAfterMs);
+    return operatorMetrics(db, siteIds, route.id, thresholds.offlineAfterMs);
   return chargePointDetail(db, principal, route.id, thresholds, registry, faults);
 }
 
@@ -266,11 +276,11 @@ export async function chargePointDetail(
   faults?: FaultActions,
 ) {
   const operatorId = principal.operatorId ?? null;
-  const siteId = principal.siteId ?? null;
+  const siteIds = operatorId === null ? null : scopeSites(principal);
   const page = await chargePoints(
     db,
     operatorId,
-    { kind: 'charge-points', ...DETAIL_PAGE, siteId },
+    { kind: 'charge-points', ...DETAIL_PAGE, siteIds },
     thresholds,
     registry,
     id,
@@ -284,7 +294,7 @@ export async function chargePointDetail(
       : {
           userId: Number(principal.userId),
           operatorId: Number(operatorId),
-          siteId: Number(siteId),
+          siteIds: siteIds!.map(Number),
         };
   const [open, commands] = await Promise.all([
     faults.list('open', 50, actor, 0, Number(id)),
@@ -305,13 +315,25 @@ export async function chargePointDetail(
   ]);
   const protection = await rfidProtectionOverview(
     db,
-    's.charge_point_id=$1 AND ($2::bigint IS NULL OR st.id=$2)',
-    [id, siteId],
+    's.charge_point_id=$1 AND ($2::bigint[] IS NULL OR st.id=ANY($2::bigint[]))',
+    [id, siteIds],
   );
+  // T246 follow-up: "Sạc miễn phí" (T196) moved from the registry list to the Admin detail page, so
+  // the Admin body carries the current tag. The Operator body never shows it.
+  const freeVend =
+    operatorId === null
+      ? ((
+          await db.$client.query<{ free_vend_tag: string | null }>(
+            'SELECT free_vend_tag FROM charge_points WHERE id=$1',
+            [id],
+          )
+        ).rows[0]?.free_vend_tag ?? null)
+      : undefined;
   const { extra, admin: _admin, ...base } = cp;
   return {
     ...base,
     ...extra,
+    ...(freeVend === undefined ? {} : { free_vend_tag: freeVend }),
     rfid_credit_protection: protection,
     open_faults: open.map((f) => toDto(f, faults)),
     recent_commands: commands.rows.map((c) => ({
@@ -350,6 +372,7 @@ export async function chargePoints(
     chargePointId,
     route.chargePointQ,
     route.siteQ,
+    route.siteIds ?? null,
   ];
   const { rows } = await db.$client.query<{
     total: number;
@@ -405,7 +428,7 @@ export async function chargePoints(
          'max_power_kw',c.max_power_kw::float8,'status',c.status,'status_updated_at',c.status_changed_at,
          'status_quality',CASE WHEN f.offline THEN 'offline'
            WHEN c.status_changed_at IS NULL OR f.last_message_at>now() OR c.status_changed_at>now()
-             OR f.last_message_at < now()-($9::bigint*interval '1 millisecond')
+             OR f.last_message_at < now()-($10::bigint*interval '1 millisecond')
              OR c.status_changed_at < f.online_changed_at THEN 'stale' ELSE 'fresh' END,
          'error_code',CASE WHEN c.status='Faulted' THEN (SELECT e.error_code FROM connector_status_events e
            WHERE e.connector_id=c.id ORDER BY e.id DESC LIMIT 1) END,
@@ -422,7 +445,7 @@ export async function chargePoints(
          WHERE fe.charge_point_id=f.id AND fe.status<>'resolved') DESC,
        EXISTS(SELECT 1 FROM connectors c WHERE c.charge_point_id=f.id AND c.status='Faulted') DESC,
        f.offline DESC,f.site_code,f.serial_number,f.id
-     LIMIT $10 OFFSET $11`,
+     LIMIT $11 OFFSET $12`,
     [...filters, staleAfterMs, route.pageSize, (route.page - 1) * route.pageSize],
   );
   // A page past the end has no rows to carry count(*) OVER(), so count separately only then.
@@ -506,11 +529,11 @@ export async function chargePoints(
 }
 
 /**
- * Home page counters of the caller's site (T209: `siteId`, was the whole Operator). `total` and
+ * Home page counters of the request's stations (T246: `siteIds`, every assigned one or one). `total` and
  * `offline` leave out `registered` charge points (not activated yet, never meant to be online);
  * `by_lifecycle` still counts them.
  */
-async function summary(db: Db, siteId: string, { offlineAfterMs }: MonitoringThresholds) {
+async function summary(db: Db, siteIds: string[], { offlineAfterMs }: MonitoringThresholds) {
   const [cp] = (
     await db.$client.query<{
       total: number;
@@ -525,7 +548,7 @@ async function summary(db: Db, siteId: string, { offlineAfterMs }: MonitoringThr
       `WITH cps AS (
          SELECT cp.id,cp.lifecycle,${OFFLINE_SQL} AS offline
          FROM charge_points cp JOIN sites st ON st.id=cp.site_id
-         WHERE st.id=$1 AND cp.lifecycle<>'decommissioned'
+         WHERE st.id=ANY($1::bigint[]) AND cp.lifecycle<>'decommissioned'
        ), lc AS (SELECT lifecycle,count(*)::int AS n FROM cps GROUP BY lifecycle),
        grouped AS (
          SELECT CASE WHEN cps.offline THEN 'offline' WHEN c.status='Available' THEN 'available'
@@ -542,14 +565,14 @@ async function summary(db: Db, siteId: string, { offlineAfterMs }: MonitoringThr
          count(*) FILTER (WHERE g='unavailable')::int AS unavailable,
          count(*) FILTER (WHERE g='offline')::int AS conn_offline
        FROM grouped`,
-      [siteId, offlineAfterMs],
+      [siteIds, offlineAfterMs],
     )
   ).rows;
   const faults = (
     await db.$client.query<{ error_code: string | null }>(
       `SELECT f.error_code FROM fault_events f JOIN charge_points cp ON cp.id=f.charge_point_id
-       JOIN sites st ON st.id=cp.site_id WHERE st.id=$1 AND f.status<>'resolved'`,
-      [siteId],
+       JOIN sites st ON st.id=cp.site_id WHERE st.id=ANY($1::bigint[]) AND f.status<>'resolved'`,
+      [siteIds],
     )
   ).rows;
   const open_faults = { total: faults.length, critical: 0, major: 0, minor: 0, none: 0 };
@@ -559,20 +582,20 @@ async function summary(db: Db, siteId: string, { offlineAfterMs }: MonitoringThr
       `SELECT
          (SELECT count(*)::int FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id
             JOIN sites st ON st.id=cp.site_id
-          WHERE st.id=$1 AND s.status='review') AS review,
+          WHERE st.id=ANY($1::bigint[]) AND s.status='review') AS review,
          -- Same queue as UnattributedSessionService.listPending (BE-24): stopped, not yet decided.
          (SELECT count(*)::int FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id
             JOIN sites st ON st.id=cp.site_id
-          WHERE st.id=$1 AND s.payment_mode='unattributed' AND s.received_stopped_at IS NOT NULL
+          WHERE st.id=ANY($1::bigint[]) AND s.payment_mode='unattributed' AND s.received_stopped_at IS NOT NULL
             AND s.status IN ('closed','review','reconciled')
             AND NOT EXISTS (SELECT 1 FROM session_status_history h WHERE h.session_id=s.id
               AND h.event IN ('UNATTRIBUTED_ASSIGNED','UNATTRIBUTED_CLOSED'))) AS unattributed,
          -- T72: a driver start whose outcome is unknown and is not yet settled by the Operator.
          (SELECT count(*)::int FROM driver_charge_intents i JOIN connectors c ON c.id=i.connector_id
             JOIN charge_points cp ON cp.id=c.charge_point_id JOIN sites st ON st.id=cp.site_id
-          WHERE st.id=$1 AND i.state='unknown' AND i.session_id IS NULL
+          WHERE st.id=ANY($1::bigint[]) AND i.state='unknown' AND i.session_id IS NULL
             AND i.connector_released_at IS NULL) AS uncertain`,
-      [siteId],
+      [siteIds],
     )
   ).rows;
   return {

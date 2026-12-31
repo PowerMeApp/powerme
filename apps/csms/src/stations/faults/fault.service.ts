@@ -442,7 +442,7 @@ export class FaultService implements OnApplicationBootstrap, OnApplicationShutdo
     offset = 0,
     chargePointId?: number,
     severity?: FaultSeverity,
-    siteId?: number,
+    siteIds?: number[],
     extra: FaultListExtra = {},
   ): Promise<FaultListItem[]> {
     return listFaults(
@@ -453,7 +453,7 @@ export class FaultService implements OnApplicationBootstrap, OnApplicationShutdo
       offset,
       chargePointId,
       severity,
-      siteId,
+      siteIds,
       undefined,
       extra,
     );
@@ -464,14 +464,14 @@ export class FaultService implements OnApplicationBootstrap, OnApplicationShutdo
     operatorId?: number,
     chargePointId?: number,
     severity?: FaultSeverity,
-    siteId?: number,
+    siteIds?: number[],
     extra: FaultListExtra = {},
   ): Promise<number> {
-    return countFaults(this.db, filter, operatorId, chargePointId, severity, siteId, extra);
+    return countFaults(this.db, filter, operatorId, chargePointId, severity, siteIds, extra);
   }
 
-  async get(faultId: number, operatorId?: number, siteId?: number) {
-    return getFault(this.db, faultId, operatorId, siteId);
+  async get(faultId: number, operatorId?: number, siteIds?: number[]) {
+    return getFault(this.db, faultId, operatorId, siteIds);
   }
 
   canApply(status: FaultStatus, trigger: FaultTrigger): boolean {

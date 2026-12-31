@@ -25,11 +25,6 @@ export interface AuthState {
   refreshToken?: string | null;
   /** Epoch ms when the refresh token expires: the session ends there. */
   refreshExpiresAt?: number | null;
-  /**
-   * T246: the station an Operator account works on (sent as `X-Site-Id`); absent = the CSMS picks
-   * the account's preferred or first assigned station. Admin: always absent.
-   */
-  siteId?: string | null;
 }
 
 /** When the session ends for good: the refresh token's expiry, else the access token's. */
@@ -48,10 +43,6 @@ export function loadSession(now = Date.now()): AuthState {
         ? { refreshToken: s.refreshToken, refreshExpiresAt: s.refreshExpiresAt }
         : {};
     const ends = refresh.refreshExpiresAt ?? s.expiresAt;
-    const site =
-      typeof s.siteId === 'string' && /^[1-9][0-9]{0,17}$/.test(s.siteId)
-        ? { siteId: s.siteId }
-        : {};
     if (
       typeof s.token === 'string' &&
       typeof s.expiresAt === 'number' &&
@@ -59,7 +50,7 @@ export function loadSession(now = Date.now()): AuthState {
       ends > now &&
       (s.user?.role === 'operator_staff' || s.user?.role === 'admin')
     )
-      return { token: s.token, user: s.user, expiresAt: s.expiresAt, ...refresh, ...site };
+      return { token: s.token, user: s.user, expiresAt: s.expiresAt, ...refresh };
   } catch {
     /* unreadable or blocked storage: start signed out */
   }
@@ -129,12 +120,6 @@ const authSlice = createSlice({
     passwordChanged: (state) => {
       if (state.user) state.user.password_change_required = false;
     },
-    /** T246: the Operator picked another of its stations (null = back to the CSMS default). */
-    siteSelected: (state, action: PayloadAction<string | null>) => {
-      if (state.user?.role !== 'operator_staff') return;
-      if (action.payload === null) delete state.siteId;
-      else state.siteId = action.payload;
-    },
     loggedOut: () => signedOut,
   },
 });
@@ -146,7 +131,6 @@ export const {
   tokensReplaced,
   passwordChangeRequired,
   passwordChanged,
-  siteSelected,
 } = authSlice.actions;
 export const authReducer = authSlice.reducer;
 

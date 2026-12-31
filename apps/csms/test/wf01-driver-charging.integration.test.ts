@@ -506,7 +506,7 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
   });
   async function observedStart(
     key = 'start',
-    staff?: { userId: string; operatorId: string; siteId: string; chargePointId: string },
+    staff?: { userId: string; operatorId: string; siteIds: string[]; chargePointId: string },
   ) {
     await service.start(driver, key, input, staff);
     startTimestamp = new Date().toISOString();
@@ -880,7 +880,7 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
         ? {
             userId: staffUser,
             operatorId: row.operator_id,
-            siteId: row.site_id,
+            siteIds: [row.site_id],
             chargePointId: row.id,
           }
         : undefined;
@@ -4875,7 +4875,7 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
       reason: 'maintenance',
       key: 'current',
       operatorId: h.op.operatorId,
-      siteId: h.op.siteId,
+      siteIds: [h.op.siteId],
     };
     try {
       await q("UPDATE users SET account_status='suspended' WHERE id=$1", [h.op.userId]);

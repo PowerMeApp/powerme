@@ -50,7 +50,7 @@ export interface UserRow {
   account_status: string;
   operator_id: string | null;
   legal_name: string | null;
-  /** T209 → T270: trạm ưu tiên (mặc định khi chưa chọn `X-Site-Id`); null = chưa có / không phải nhân sự. Danh sách đầy đủ ở `sites`. */
+  /** T209 → T270: trạm ưu tiên (trạm mặc định ở `/me`, T246); null = chưa có / không phải nhân sự. Danh sách đầy đủ ở `sites`. */
   site_id: string | null;
   site_code: string | null;
   /** T246: mọi trạm tài khoản đang phụ trách (`sites.operator_user_id`), theo mã trạm. */

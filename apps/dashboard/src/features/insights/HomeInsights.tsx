@@ -70,20 +70,29 @@ const axis = {
   textColor: 'var(--muted)',
 } as const;
 
-export function HomeInsights({ scope }: { scope: RevenueScope }) {
+export function HomeInsights({
+  scope,
+  siteId,
+}: {
+  scope: RevenueScope;
+  /** T246: Operator — one assigned station; absent = every assigned station. */
+  siteId?: string;
+}) {
   const p = insightPeriods();
-  const summary = useHomeSummaryQuery(scope, POLL);
+  const one = siteId ? { siteId } : {};
+  const summary = useHomeSummaryQuery({ scope, ...one }, POLL);
   const topGroup = scope === 'operator' ? 'site' : 'operator';
   const top = useRevenueQuery(
     {
       scope,
       ...p.month,
+      ...(siteId ? { site_id: siteId } : {}),
       group_by: topGroup,
       view: { page: 1, page_size: 5, sort: 'csms_billed_revenue_vnd', order: 'desc' },
     },
     POLL,
   );
-  const faults = useFaultStatsQuery({ scope, ...p.trend }, POLL);
+  const faults = useFaultStatsQuery({ scope, ...p.trend, ...one }, POLL);
   const s = summary.data;
   // The server's 30 days (its "today" may differ from the browser's around midnight).
   const trend: Span | undefined = s?.days[0] ? { from: s.days[0].day, to: s.today } : undefined;

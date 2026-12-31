@@ -87,13 +87,13 @@ export function matchPricingRoute(rest: string): PricingRoute | null {
 }
 
 /**
- * `ownSite`: the caller's site for an Operator account (T209), null for the Admin, who writes the
- * Operator default and any site of that Operator.
+ * `ownSites`: the stations an Operator request covers (T246: `scopeSites`), null for the Admin,
+ * who writes the Operator default and any site of that Operator.
  */
 export async function runPricingRoute(
   db: Db,
   operatorId: string,
-  ownSite: string | null,
+  ownSites: string[] | null,
   route: PricingRoute,
   method: string,
   query: URLSearchParams,
@@ -107,14 +107,14 @@ export async function runPricingRoute(
     route.kind === 'use-default' ||
     route.kind === 'plan'
   )
-    return runPlanRoute(db, { operatorId, ownSite, userId }, route, method, query, body);
+    return runPlanRoute(db, { operatorId, ownSites, userId }, route, method, query, body);
   if (route.kind === 'tariffs') {
     onlyKeys(query, method === 'GET' ? ['at', 'site_id'] : ['site_id']);
     const siteId = query.get('site_id');
-    if (ownSite !== null) {
-      // T209: an Operator account works on its one site. It reads the Operator default (no site_id)
-      // and its own site's schedule (QA-29); it writes only its own site. Another site -> 404.
-      if (siteId !== null && siteId !== ownSite) throw new AuthError(404, 'not_found');
+    if (ownSites !== null) {
+      // T246: an Operator account reads the Operator default (no site_id) and its stations'
+      // schedules (QA-29); it writes only its own stations. Another station -> 404.
+      if (siteId !== null && !ownSites.includes(siteId)) throw new AuthError(404, 'not_found');
       // Writing the Operator default is the Admin's: the account must name its own site.
       if (method !== 'GET' && siteId === null) throw new AuthError(400, 'site_id_required');
     }
@@ -134,7 +134,7 @@ export async function runPricingRoute(
     return { status: 200, body: await putSchedule(db, operatorId, body!, siteId, userId) };
   }
   // Promotions stay per Operator: an Operator account reads them, only the Admin writes (T209).
-  if (ownSite !== null && method !== 'GET') throw new AuthError(403, 'forbidden');
+  if (ownSites !== null && method !== 'GET') throw new AuthError(403, 'forbidden');
   if (route.kind === 'promotions') {
     if (method === 'GET') return { status: 200, body: await listPromotions(db, operatorId, query) };
     onlyKeys(query, []);

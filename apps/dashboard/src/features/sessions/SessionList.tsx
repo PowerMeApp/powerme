@@ -40,7 +40,12 @@ import {
 import { Notice, type Note } from '../../ui/Notice';
 import { Pager, pageCount } from '../../ui/Pager';
 import { StatusBadge } from '../../ui/StatusBadge';
-import { ChargePointFilter, SiteFilter, useChargePointById } from '../filters/RemoteFilters';
+import {
+  ChargePointFilter,
+  OperatorSiteFilter,
+  SiteFilter,
+  useChargePointById,
+} from '../filters/RemoteFilters';
 import { DecisionDialog, type Decision } from './DecisionDialog';
 import {
   kwh,
@@ -251,7 +256,7 @@ export function SessionList({
   const get = (k: Key) => params.get(k) ?? '';
   const status = get('status');
   const payment = get('payment_mode');
-  const site = fixed.site_id ?? (admin ? get('site_id') : '');
+  const site = fixed.site_id ?? get('site_id');
   const cp = fixed.charge_point_id ?? get('charge_point_id');
   const connector = fixed.connector_id ?? get('connector_id');
   const driver = admin ? get('driver_id') : '';
@@ -267,7 +272,7 @@ export function SessionList({
   const [search, setSearch] = useState(get('q'));
   const q = useDebounced(search).trim();
 
-  const showSite = admin && !fixed.site_id && !fixed.charge_point_id && !fixed.connector_id;
+  const showSite = !fixed.site_id && !fixed.charge_point_id && !fixed.connector_id;
   const showCp = !fixed.charge_point_id && !fixed.connector_id;
   const showConnector = !fixed.connector_id;
 
@@ -289,7 +294,8 @@ export function SessionList({
   const query: SessionListQuery = {
     ...(status ? { status: status as SessionListQuery['status'] } : {}),
     ...(payment ? { payment_mode: payment as SessionListQuery['payment_mode'] } : {}),
-    ...(admin && site ? { site_id: site } : {}),
+    // T246: an Operator narrows to one assigned station the same way (no current station).
+    ...(site ? { site_id: site } : {}),
     ...(cp ? { charge_point_id: cp } : {}),
     ...(connector ? { connector_id: connector } : {}),
     ...(driver ? { driver_id: driver } : {}),
@@ -399,12 +405,18 @@ export function SessionList({
           options={[['', 'Tất cả'], ...PAYMENT_FILTER]}
           onChange={(v) => update({ payment_mode: v })}
         />
-        {showSite && (
-          <SiteFilter
-            value={site}
-            onChange={(v) => update({ site_id: v, charge_point_id: null, connector_id: null })}
-          />
-        )}
+        {showSite &&
+          (admin ? (
+            <SiteFilter
+              value={site}
+              onChange={(v) => update({ site_id: v, charge_point_id: null, connector_id: null })}
+            />
+          ) : (
+            <OperatorSiteFilter
+              value={site}
+              onChange={(v) => update({ site_id: v, charge_point_id: null, connector_id: null })}
+            />
+          ))}
         {showCp && (
           <ChargePointFilter
             scope={scope}

@@ -5,7 +5,7 @@ import { reservationDetail } from '../sessions/reservation-detail.js';
 import { escapeLike, maskName } from '../users/pii-mask.js';
 import { orderBy, takeSort } from './list-sort.js';
 import { AuthError } from '../users/auth.js';
-import { requireSite, type Principal } from '../users/roles-guard.js';
+import { scopeSites, type Principal } from '../users/roles-guard.js';
 
 const bad = () => new AuthError(400, 'invalid_input');
 const missing = () => new AuthError(404, 'reservation_not_found');
@@ -27,11 +27,12 @@ const fields = `r.id::text,r.reservation_no,r.status,r.delivery_state,r.expiry_r
   coalesce((SELECT -sum(t.amount_vnd) FROM credit_transactions t JOIN credit_accounts ca ON ca.id=t.credit_account_id
     WHERE t.reservation_id=r.id AND ca.driver_id=r.driver_id),0)::integer AS fee_vnd,
   r.driver_id::text,(SELECT u.full_name FROM users u WHERE u.id=r.driver_id) AS driver_name,st.id::text AS site_id,cp.id::text AS charge_point_id,cp.display_code,x.connector_no`;
-function scope(p: Principal) {
+/** T246: [Operator, stations in scope]; the Admin sees every reservation. */
+function scope(p: Principal): [string | null, string[] | null] {
   if (p.role !== 'admin' && !p.operatorId) throw new AuthError(403, 'forbidden');
-  return p.role === 'admin' ? [null, null] : [p.operatorId!, requireSite(p)];
+  return p.role === 'admin' ? [null, null] : [p.operatorId!, scopeSites(p)];
 }
-const scoped = `($2::bigint IS NULL OR (st.operator_id=$2 AND st.id=$3))`;
+const scoped = `($2::bigint IS NULL OR (st.operator_id=$2 AND st.id=ANY($3::bigint[])))`;
 export async function scopedReservation(db: Db, p: Principal, number: string, c?: PoolClient) {
   if (!reservationNumber(number)) throw bad();
   const row = (
@@ -59,7 +60,7 @@ export async function listReservations(db: Db, p: Principal, search: URLSearchPa
   const keys = [...q.keys()];
   const [operator, site] = scope(p);
   // Check a foreign scope before other filter validation, just like a foreign detail path.
-  if (site && q.has('site_id') && q.get('site_id') !== site) throw missing();
+  if (site && q.has('site_id') && !site.includes(q.get('site_id')!)) throw missing();
   if (
     keys.some(
       (k) =>
@@ -109,7 +110,7 @@ export async function listReservations(db: Db, p: Principal, search: URLSearchPa
   const from = date('date_from'),
     to = date('date_to');
   if (from && to && from > to) throw bad();
-  const where = `WHERE ($1::bigint IS NULL OR (st.operator_id=$1 AND st.id=$2))
+  const where = `WHERE ($1::bigint IS NULL OR (st.operator_id=$1 AND st.id=ANY($2::bigint[])))
     AND ($3::text IS NULL OR r.status::text=$3) AND ($4::bigint IS NULL OR st.id=$4)
     AND ($5::bigint IS NULL OR r.driver_id=$5)
     AND ($6::date IS NULL OR r.created_at>=($6::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'))

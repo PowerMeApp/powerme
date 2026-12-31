@@ -162,7 +162,7 @@ Cột: `user_id` (PK, FK → `users`, `ON DELETE CASCADE`). Migration backfill t
 
 **`operator_staff`** — mở rộng của `users` khi `role = operator_staff`.
 Cột: `user_id` (PK, FK → `users`), `operator_id` (FK → `operators`), `staff_role` (`manager` · `technician`; **không dùng** từ 0060 / ADR-0035, mặc định `manager`), `site_id` (FK → `sites`, null được; 0041 / T209).
-UNIQUE `operator_staff_site_id_key (site_id)` (0041, BR-P58): một trạm tối đa một tài khoản Operator; NULL = chưa giao trạm (nhiều NULL được), tài khoản đó bị 403 `site_not_assigned` ở operator API. Trạm phải thuộc `operator_id` của tài khoản: Admin API giữ (giao trạm thì `operator_id` theo đơn vị của trạm), DB không có CHECK. Nhật ký: `docs/NHAT-KY-MIGRATION-0041.md`.
+UNIQUE `operator_staff_site_id_key (site_id)` (0041, BR-P58): một trạm tối đa một tài khoản Operator; NULL = chưa giao trạm (nhiều NULL được), tài khoản đó bị 403 `site_not_assigned` ở operator API. Trạm phải thuộc `operator_id` của tài khoản: Admin API giữ (giao trạm thì `operator_id` theo đơn vị của trạm), DB không có CHECK. Một công ty khách hàng (BR-P11, BR-P16): `operators` chỉ có một dòng, nên đây là ràng buộc toàn vẹn chứ không phải quy tắc gán (T246, 31/12/2026). Nhật ký: `docs/NHAT-KY-MIGRATION-0041.md`.
 Các FK "người xử lý" (`fault_events.acknowledged_by`, `fault_reports.cleared_by`, `maintenance_tickets.assigned_to`) trỏ vào đây.
 
 **`driver_refresh_revocations`** (0033 / BE-49) — refresh token bị thu hồi khi tài xế đăng xuất một thiết bị. Mỗi lần đăng nhập là một phiên thiết bị: `jti` của refresh token, chép vào claim `sid` của access token; Driver API từ chối token có `jti`/`sid` nằm ở bảng này.

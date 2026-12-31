@@ -37,9 +37,9 @@ export function userError(err: unknown): string {
       return 'Không tìm thấy đơn vị vận hành này';
     case 'site_has_operator':
       // T246 (UI-43): the tracker's wording.
-      return 'Trạm này đã có Operator phụ trách.';
+      return 'Trạm này đã có nhân viên phụ trách.';
     case 'operator_staff_not_found':
-      return 'Tài khoản Operator không còn hoạt động hoặc không thuộc đơn vị của trạm';
+      return 'Tài khoản nhân viên vận hành không còn hoạt động, tải lại danh sách rồi chọn lại';
     case 'site_of_other_operator':
       return 'Trạm thuộc đơn vị vận hành khác';
     case 'operator_inactive':

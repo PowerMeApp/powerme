@@ -1,11 +1,13 @@
 /**
  * Create or edit one charge point model (T173). React Hook Form + Zod (D43): errors in red under each
- * field. Guns are 1–8 rows of type + current. A model that charge points already use only changes
+ * field. Guns are 1–8 rows of type + current; each row has its own delete button (not on the last
+ * one left), "Thêm súng" sits under the list, and the labels A, B, C… follow the position. A model that charge points already use only changes
  * "Hiện khi đăng ký trụ" and the extras; the other fields are read-only, as the CSMS enforces.
  * Editing sends only the fields that changed; nothing changed = just close.
  */
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Button, Group, SimpleGrid } from '@mantine/core';
+import { ActionIcon, Button, Group, SimpleGrid } from '@mantine/core';
+import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import type { AdminChargePointModel } from '@powerme/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -160,56 +162,56 @@ export function ModelDialog({
       <fieldset className="gun-list" disabled={locked}>
         <legend>Súng sạc</legend>
         {guns.fields.map((g, i) => (
-          <SimpleGrid key={g.id} cols={{ base: 1, sm: 2 }} spacing="md">
-            <Field label={`Súng ${gunLabel(i + 1)}: loại đầu nối`}>
-              {(a11y) => (
-                <select {...a11y} {...register(`guns.${i}.type`)} className="input">
-                  {CONNECTOR_TYPES.map((t) => (
-                    <option key={t} value={t}>
-                      {CONNECTOR_LABEL[t]}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </Field>
-            <Field
-              label={`Súng ${gunLabel(i + 1)}: dòng tối đa (A)`}
-              error={errors.guns?.[i]?.max_current_a?.message}
-            >
-              {(a11y) => (
-                <input
-                  {...a11y}
-                  {...register(`guns.${i}.max_current_a`)}
-                  className="input"
-                  inputMode="numeric"
-                />
-              )}
-            </Field>
-          </SimpleGrid>
-        ))}
-        {!locked && (
-          <Group gap="sm">
-            {guns.fields.length < MAX_CONNECTORS_PER_CP && (
-              <Button
-                type="button"
-                size="compact-sm"
-                variant="default"
-                onClick={() => guns.append({ type: 'ccs2', max_current_a: '' })}
+          <Group key={g.id} align="flex-start" gap="sm" wrap="nowrap" className="gun-row">
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="md" style={{ flex: 1 }}>
+              <Field label={`Súng ${gunLabel(i + 1)}: loại đầu nối`}>
+                {(a11y) => (
+                  <select {...a11y} {...register(`guns.${i}.type`)} className="input">
+                    {CONNECTOR_TYPES.map((t) => (
+                      <option key={t} value={t}>
+                        {CONNECTOR_LABEL[t]}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+              <Field
+                label={`Súng ${gunLabel(i + 1)}: dòng tối đa (A)`}
+                error={errors.guns?.[i]?.max_current_a?.message}
               >
-                Thêm súng {gunLabel(guns.fields.length + 1)}
-              </Button>
-            )}
-            {guns.fields.length > 1 && (
-              <Button
-                type="button"
-                size="compact-sm"
-                variant="default"
-                onClick={() => guns.remove(guns.fields.length - 1)}
+                {(a11y) => (
+                  <input
+                    {...a11y}
+                    {...register(`guns.${i}.max_current_a`)}
+                    className="input"
+                    inputMode="numeric"
+                  />
+                )}
+              </Field>
+            </SimpleGrid>
+            {!locked && guns.fields.length > 1 && (
+              <ActionIcon
+                variant="subtle"
+                color="red"
+                className="gun-remove"
+                aria-label={`Xóa súng ${gunLabel(i + 1)}`}
+                onClick={() => guns.remove(i)}
               >
-                Bỏ súng {gunLabel(guns.fields.length)}
-              </Button>
+                <IconTrash size={18} aria-hidden="true" />
+              </ActionIcon>
             )}
           </Group>
+        ))}
+        {!locked && guns.fields.length < MAX_CONNECTORS_PER_CP && (
+          <Button
+            type="button"
+            size="compact-sm"
+            variant="default"
+            leftSection={<IconPlus size={14} aria-hidden="true" />}
+            onClick={() => guns.append({ type: 'ccs2', max_current_a: '' })}
+          >
+            Thêm súng
+          </Button>
         )}
         <FieldError message={errors.guns?.root?.message ?? errors.guns?.message} />
       </fieldset>

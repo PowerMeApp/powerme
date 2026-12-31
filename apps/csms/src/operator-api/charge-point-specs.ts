@@ -37,7 +37,7 @@ import {
 } from '../db/schema/stations.js';
 import { sessions } from '../db/schema/sessions.js';
 import { AuthError } from '../users/auth.js';
-import type { Principal } from '../users/roles-guard.js';
+import { scopeSites, type Principal } from '../users/roles-guard.js';
 import { connectorAdminReason } from './connector-operations.js';
 
 const ROUTE = /^\/api\/operator\/v1\/charge-points\/([1-9][0-9]{0,18})\/specs$/;
@@ -141,7 +141,7 @@ export async function runSpecsRoute(
       Number(chargePointId),
       Number(principal.operatorId),
       input,
-      Number(principal.siteId),
+      scopeSites(principal).map(Number),
       principal.userId,
     );
     logger.log(
@@ -160,8 +160,8 @@ async function updateSpecs(
   id: number,
   operatorId: number,
   input: SpecsInput,
-  /** T209 (BR-P58): the manager's one site. */
-  siteId: number,
+  /** T246: the stations the request covers. */
+  siteIds: number[],
   actorUserId: string,
 ) {
   return db.transaction(async (tx) => {
@@ -183,7 +183,7 @@ async function updateSpecs(
       .for('update', { of: chargePoints })
       .limit(1);
     // Trụ của Operator khác (T209: hay trạm khác) trông như trụ không tồn tại.
-    if (!cp || cp.operatorId !== operatorId || cp.siteId !== siteId)
+    if (!cp || cp.operatorId !== operatorId || !siteIds.includes(cp.siteId))
       throw new SpecsError(404, 'charge_point_not_found', `Không có trụ ${id}`);
     if (!EDITABLE_LIFECYCLES.includes(cp.lifecycle))
       throw new SpecsError(409, 'invalid_lifecycle', `Trụ đang ở trạng thái ${cp.lifecycle}`);

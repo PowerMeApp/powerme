@@ -19,8 +19,8 @@ export interface FaultStatsQuery {
   to: string;
   /** Operator route: from RolesGuard; admin route: the optional filter. */
   operatorId: string | null;
-  /** T209 (BR-P58): operator route = the caller's one site; admin route: null. */
-  siteId?: string | null;
+  /** T246: operator route = the request's stations (`scopeSites`); admin route: null. */
+  siteIds?: string[] | null;
   /** Admin route: lab stations are left out (an Operator always sees its own). */
   realOnly: boolean;
 }
@@ -35,7 +35,8 @@ export function matchFaultStatsRoute(
   query: URLSearchParams,
 ): { from: string; to: string; operatorId: string | null } | null {
   if (rest !== '/faults/stats') return null;
-  const allowed = surface === 'admin' ? ['from', 'to', 'operator_id'] : ['from', 'to'];
+  // T246: an Operator may narrow to one assigned station (`site_id`, checked by RolesGuard).
+  const allowed = surface === 'admin' ? ['from', 'to', 'operator_id'] : ['from', 'to', 'site_id'];
   const keys = [...query.keys()];
   if (keys.some((k) => !allowed.includes(k)) || new Set(keys).size !== keys.length)
     throw new AuthError(400, 'invalid_input');
@@ -62,9 +63,9 @@ export async function faultStats(db: Db, q: FaultStatsQuery) {
     params.push(q.operatorId);
     scope.push(`st.operator_id=$${params.length}::bigint`);
   }
-  if (q.siteId) {
-    params.push(q.siteId);
-    scope.push(`st.id=$${params.length}::bigint`);
+  if (q.siteIds) {
+    params.push(q.siteIds);
+    scope.push(`st.id=ANY($${params.length}::bigint[])`);
   }
   /** Faults raised in [from 00:00, to + 1 day 00:00) Vietnam time, of charge points in scope. */
   const from = `FROM fault_events f

@@ -8,7 +8,12 @@ import {
   simulatorSpec,
 } from './charge-point-simulator.js';
 
-const principal = { userId: '4', role: 'operator_staff' as const, operatorId: '1' };
+const principal = {
+  userId: '4',
+  role: 'operator_staff' as const,
+  operatorId: '1',
+  siteIds: ['7', '8'],
+};
 const PW = 'onboard-password-1';
 
 function fakeDb(row: Record<string, unknown> | undefined, connectors: unknown[]) {
@@ -26,6 +31,7 @@ async function cpRow(over: Record<string, unknown> = {}) {
     hash: await hashChargePointPassword(PW),
     rated_power_kw: '120.00',
     operator_id: '1',
+    site_id: '8',
     site_name: 'PowerMe Metro Lang Dai hoc',
     address: 'Ga Dai hoc Quoc gia',
     ...over,
@@ -129,6 +135,11 @@ describe('QA-13 runSimulatorRoute', () => {
     const other = fakeDb(await cpRow({ operator_id: '2' }), DC2);
     await expect(
       runSimulatorRoute('21', principal, other.db, { password: PW }, BASE, ok201()),
+    ).rejects.toMatchObject({ status: 404 });
+    // T246: a station of the same Operator that is not assigned to this account.
+    const unassigned = fakeDb(await cpRow({ site_id: '9' }), DC2);
+    await expect(
+      runSimulatorRoute('21', principal, unassigned.db, { password: PW }, BASE, ok201()),
     ).rejects.toMatchObject({ status: 404 });
     const none = fakeDb(undefined, []);
     await expect(
