@@ -37,6 +37,7 @@ import { ChargePointListPage } from '../pages/operator/ChargePointListPage';
 import { OnboardingPage } from '../pages/operator/OnboardingPage';
 import { FaultAlertsPage } from '../pages/operator/FaultAlertsPage';
 import { OperatorHomePage } from '../pages/operator/OperatorHomePage';
+import { OperatorPricingLabPage } from '../pages/operator/OperatorPricingLabPage';
 import { PromotionsPage } from '../pages/pricing/PromotionsPage';
 import { TariffPlanPage } from '../pages/pricing/TariffPlanPage';
 import { TariffsPage } from '../pages/pricing/TariffsPage';
@@ -100,6 +101,7 @@ export const routes: RouteObject[] = [
       { path: 'session-queue', element: <SessionQueueRedirect /> }, // 23 → Phiên sạc, Cần xử lý
       // 24 → T210c "Bảng giá & khuyến mãi": Biểu giá (list + plan page) and Khuyến mãi.
       { path: 'tariffs', element: <TariffsPage role="operator" /> },
+      { path: 'pricing-lab', element: <OperatorPricingLabPage /> }, // T257-E Pricing Lab (FR-24)
       { path: 'tariffs/:id', element: <TariffPlanPage role="operator" /> },
       { path: 'promotions', element: <PromotionsPage role="operator" /> },
       { path: 'pricing', element: <PricingRedirect base="/operator" /> },

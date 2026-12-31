@@ -5,9 +5,8 @@
  * What the screen knows:
  * - `saved` is the draft as the CSMS last returned it. The form has unsaved changes when its bands
  *   and date differ from `saved` by value (changing a price and back is no change).
- * - A simulation result is kept with the key of its whole input (bands, sites, dates,
- *   assumptions). It shows, and counts for publishing, only while that key matches the current
- *   input; otherwise it is hidden, not dropped. A late response for another input is ignored.
+ * - A simulation result shows, and counts for publishing, only while it was run on the current
+ *   input (`useLabSimulation`).
  * - "Công bố" needs a saved draft, no unsaved change, a shown result run on exactly the saved bands
  *   and, for a site's draft, run on that one site. Before the dialog opens and again on confirm the
  *   draft is read again; if someone else changed its bands or date, nothing is published.
@@ -23,8 +22,8 @@
  */
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button, Group, Loader, NativeSelect, Text } from '@mantine/core';
-import type { PricingLabSimulation, TariffVersion } from '@powerme/shared';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import type { TariffVersion } from '@powerme/shared';
+import { useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -50,14 +49,10 @@ import { DRAFT_PAGE_SIZE, DraftList } from '../../features/pricing-lab/DraftList
 import { LabResults } from '../../features/pricing-lab/LabResults';
 import {
   competitorRefs,
-  DEFAULT_DAYS,
   evnPreset,
   fromApiPeriods,
-  inputKey,
   MAX_SITES,
   periodsKey,
-  simInputProblem,
-  simRequest,
   toApiPeriods,
   type LabPeriodForm,
   type LabSimInput,
@@ -76,21 +71,19 @@ import {
   type LabDraftValues,
 } from '../../features/pricing-lab/schema';
 import { SimulationForm, type LabSite } from '../../features/pricing-lab/SimulationForm';
-import { ALL_DAYS, dayLabel, planScope, pricingError, vnDate } from '../../features/pricing/format';
+import {
+  blankPeriods,
+  initialSim,
+  labError,
+  useLabSimulation,
+  useUnsavedWarning,
+} from '../../features/pricing-lab/useLabSimulation';
+import { dayLabel, planScope, pricingError, vnDate } from '../../features/pricing/format';
 import { usePricingScope } from '../../features/pricing/usePricingScope';
 import { Notice, type Note } from '../../ui/Notice';
 import { PageHeader, Section } from '../../ui/PageHeader';
 
 const DEFAULT = 'default';
-const blankPeriods = (): LabPeriodForm[] => [
-  {
-    band: 'normal',
-    time_start: '00:00',
-    time_end: '24:00',
-    price_per_kwh_vnd: '',
-    days: [...ALL_DAYS],
-  },
-];
 const formOf = (v: TariffVersion): LabDraftForm => ({
   effective_from: v.effective_from,
   periods: fromApiPeriods(v.periods),
@@ -100,26 +93,6 @@ const keyOf = (f: { effective_from?: string; periods?: LabPeriodForm[] }) =>
 const code = (err: unknown) => (err as Partial<ApiError> | undefined)?.code;
 const status = (err: unknown) => (err as Partial<ApiError> | undefined)?.status;
 
-function labError(err: unknown) {
-  switch (code(err)) {
-    case 'simulation_busy':
-      return 'Có người đang chạy mô phỏng, thử lại sau vài giây.';
-    case 'simulation_timeout':
-      return 'Mô phỏng chạy quá lâu. Hãy thu hẹp khoảng ngày hoặc bớt số trạm rồi thử lại.';
-    case 'site_not_found':
-      return 'Có trạm đã chọn không còn tồn tại, hãy tải lại trang.';
-    case 'tariff_gap_or_overlap':
-      return 'Mỗi thứ trong tuần phải được các khung phủ kín 00:00–24:00, không chồng nhau.';
-  }
-  return pricingError(err);
-}
-
-interface Kept {
-  inputKey: string;
-  periodsKey: string;
-  siteIds: string[];
-  data: PricingLabSimulation;
-}
 interface Ask {
   title: string;
   text: string;
@@ -177,32 +150,16 @@ export function PricingLabPage() {
   const formKey = keyOf(values);
   const unsaved = formKey !== baseline;
 
-  const [sim, setSim] = useState<LabSimInput>(() => ({
-    siteIds: [],
-    from: vnDate(-(DEFAULT_DAYS - 1)),
-    to: vnDate(0),
-    voltage: 'low',
-    efficiency: '95',
-    vat: '',
-  }));
-  const [tried, setTried] = useState(false);
-  const [kept, setKept] = useState<Kept | null>(null);
-  const [failure, setFailure] = useState<{ inputKey: string; error: unknown } | null>(null);
+  const [sim, setSim] = useState<LabSimInput>(() => initialSim());
   const [km, setKm] = useState<Per100kmState>(EMPTY_100KM);
-  const currentKey = inputKey(simRequest(values.periods ?? [], sim));
-  const latestKey = useRef(currentKey);
-  useEffect(() => {
-    latestKey.current = currentKey;
-  }, [currentKey]);
-  const result = kept && kept.inputKey === currentKey ? kept : null;
-  const failed = failure && failure.inputKey === currentKey ? failure.error : null;
-
-  useEffect(() => {
-    if (!unsaved) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [unsaved]);
+  const lab = useLabSimulation({
+    periods: values.periods ?? [],
+    sim,
+    validate: () => form.trigger('periods'),
+    simulate,
+  });
+  const { result } = lab;
+  useUnsavedWarning(unsaved);
 
   // ---- sites: who has its own price (a default price does not reach it) ----
   const own = useMemo(
@@ -298,26 +255,6 @@ export function PricingLabPage() {
   });
 
   // ---- simulate ----
-  const simProblem = simInputProblem(sim);
-  async function run() {
-    setTried(true);
-    const ok = await form.trigger('periods');
-    if (!ok || simProblem) return;
-    const req = simRequest(form.getValues('periods'), sim);
-    const key = inputKey(req);
-    const r = await simulate(req);
-    // A response for an input the screen no longer shows: keep what is kept.
-    if (latestKey.current !== key) return;
-    if ('data' in r && r.data) {
-      setKept({
-        inputKey: key,
-        periodsKey: periodsKey(req.periods),
-        siteIds: (req.site_ids ?? []).map(String),
-        data: r.data,
-      });
-      setFailure(null);
-    } else if ('error' in r) setFailure({ inputKey: key, error: r.error });
-  }
   function defaultOnly() {
     const ids = allSites.map((s) => s.site_id).filter((id) => !own.has(id));
     setSim((s) => ({ ...s, siteIds: ids.slice(0, MAX_SITES) }));
@@ -469,7 +406,7 @@ export function PricingLabPage() {
       setDialog(null);
       focusNote();
       if (c === 'tariff_draft_changed') {
-        setKept(null);
+        lab.clear();
         const latest = await reread();
         if (latest) {
           load(latest);
@@ -678,11 +615,11 @@ export function PricingLabPage() {
               : null
           }
           running={simulation.isLoading}
-          problem={tried ? simProblem : null}
-          onRun={() => void run()}
+          problem={lab.problem}
+          onRun={() => void lab.run()}
         />
         <p className="muted small">Mô phỏng được cả khi chưa lưu nháp, theo các khung đang nhập.</p>
-        {failed !== null && <Notice tone="error">{labError(failed)}</Notice>}
+        {lab.failed !== null && <Notice tone="error">{labError(lab.failed)}</Notice>}
       </Section>
 
       {result && (

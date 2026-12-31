@@ -225,7 +225,8 @@ export function LabResults({
         </li>
         {t.credit_capped_vnd > 0 && (
           <li>
-            Doanh thu thực tế có {vnd(t.credit_capped_vnd)} bị kẹp theo số dư ví khi quyết toán.
+            Doanh thu thực tế có {vnd(t.credit_capped_vnd)} không thu được do vượt số tiền đã giữ
+            cho phiên hoặc tài xế thiếu số dư.
           </li>
         )}
         {data.notes.map((n) => (

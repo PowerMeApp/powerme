@@ -5,7 +5,8 @@
  * tomorrow, the default from today) and the bands with their weekdays (`PeriodsEditor`). React Hook
  * Form + Zod (D43): each problem shows under its own field; a gap or overlap on the row that causes
  * it. "Tạo biểu giá" asks to confirm, saying which upcoming price of the same scope and day it
- * replaces.
+ * replaces. T257: opened from Pricing Lab (`prefill`) it starts with the simulated bands and stays
+ * on the simulated site, even if the working site changes while it is open.
  */
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button, Group, NativeSelect, Text } from '@mantine/core';
@@ -24,7 +25,7 @@ import { toApiPeriods } from '../pricing-lab/model';
 import { PeriodsEditor } from '../pricing-lab/PeriodsEditor';
 import { Notice } from '../../ui/Notice';
 import { Sheet } from '../../ui/Sheet';
-import { ALL_DAYS, dayLabel, localDate, planCode, pricingError } from './format';
+import { ALL_DAYS, dayLabel, localDate, planCode, pricingError, vnDate } from './format';
 import { tariffPlanSchema, type TariffPlanForm, type TariffPlanValues } from './schema';
 import type { PricingScope } from './usePricingScope';
 
@@ -39,15 +40,23 @@ const EMPTY: TariffPlanForm['periods'] = [
   },
 ];
 
+/** Bands simulated in the Operator's Pricing Lab, and the one site they were simulated on. */
+export interface TariffPrefill {
+  site: { id: string; label: string };
+  periods: TariffPlanForm['periods'];
+}
+
 export function TariffPlanDialog({
   scope,
   siteId: initialSite,
+  prefill = null,
   onDone,
   onCancel,
 }: {
   scope: PricingScope;
   /** Admin: preselected scope (a site id, or null / undefined for the company default). */
   siteId?: string | null;
+  prefill?: TariffPrefill | null;
   onDone: (plan: TariffPlanDetail, text: string) => void;
   onCancel: () => void;
 }) {
@@ -59,10 +68,11 @@ export function TariffPlanDialog({
   );
   const [create, created] = useCreateTariffPlanMutation();
   const [siteId, setSiteId] = useState(admin ? (initialSite ?? DEFAULT) : DEFAULT);
-  const target = admin ? (siteId === DEFAULT ? null : siteId) : (scope.ownSite?.id ?? null);
+  const ownSite = prefill?.site ?? scope.ownSite;
+  const target = admin ? (siteId === DEFAULT ? null : siteId) : (ownSite?.id ?? null);
   // What already starts on the chosen day in this scope (to say it will be replaced).
   const board = useTariffBoardQuery({ ...op, ...(target ? { siteId: target } : {}) });
-  const min = localDate(target ? 1 : 0);
+  const min = prefill ? vnDate(1) : localDate(target ? 1 : 0);
   const [confirm, setConfirm] = useState<TariffPlanValues | null>(null);
   const submitRef = useRef<HTMLButtonElement>(null);
   /** The confirmation unmounts, so nothing else puts the focus back inside the form. */
@@ -74,8 +84,8 @@ export function TariffPlanDialog({
     resolver: zodResolver(tariffPlanSchema),
     mode: 'onTouched',
     defaultValues: {
-      effective_from: localDate(1),
-      periods: EMPTY,
+      effective_from: prefill ? vnDate(1) : localDate(1),
+      periods: prefill?.periods ?? EMPTY,
     },
   });
   const {
@@ -98,7 +108,7 @@ export function TariffPlanDialog({
               const s = sites.data?.items.find((x) => x.site_id === target);
               return s ? `${s.site_code} · ${s.site_name}` : '';
             })()
-          : (scope.ownSite?.label ?? '')
+          : (ownSite?.label ?? '')
       }`
     : 'Giá chung công ty';
 
@@ -118,7 +128,7 @@ export function TariffPlanDialog({
       ...op,
       effective_from: v.effective_from,
       periods: toApiPeriods(v.periods),
-      ...(admin ? { site_id: target } : {}),
+      ...(admin || prefill ? { site_id: target } : {}),
     });
     closeConfirm();
     if ('error' in res) {
@@ -127,7 +137,13 @@ export function TariffPlanDialog({
         code === 'effective_from_in_past' || code === 'schedule_in_use'
           ? 'effective_from'
           : 'root.server',
-        { type: 'server', message: pricingError(res.error) },
+        {
+          type: 'server',
+          message:
+            prefill && code === 'not_found'
+              ? `Trạm đang làm việc không còn là ${prefill.site.label} nên chưa tạo biểu giá. Hãy chuyển về trạm đó, hoặc mô phỏng lại cho trạm đang làm việc.`
+              : pricingError(res.error),
+        },
       );
     }
     onDone(
@@ -162,6 +178,7 @@ export function TariffPlanDialog({
           Phạm vi: <b>{scopeText}</b>
         </Text>
       )}
+      {prefill && <Notice tone="info">Lấy từ Pricing Lab, kiểm lại trước khi tạo.</Notice>}
       <Field
         label="Áp dụng từ ngày"
         error={errors.effective_from?.message}

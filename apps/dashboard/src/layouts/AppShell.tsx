@@ -144,14 +144,7 @@ function PricingGroup({
           onNavigate={onNavigate}
         />
       )}
-      {simulator && (
-        <Item
-          to={`${base}/pricing-lab`}
-          icon="revenue"
-          label="Pricing Lab"
-          onNavigate={onNavigate}
-        />
-      )}
+      <Item to={`${base}/pricing-lab`} icon="revenue" label="Pricing Lab" onNavigate={onNavigate} />
       {simulator && (
         <Item
           to={`${base}/competitor-prices`}
