@@ -3,24 +3,39 @@
  * operator staff and admins (GET /api/admin/v1/users?role=staff_all — the CSMS filters, drivers are
  * on the Customers screen), with role and status; filters by role, status and a search (name / email
  * contains, or phone). One operating company: new staff join it, no Operator picker or filter.
- * "Tạo tài khoản" creates operator staff or an admin. Per row: Sửa, Đổi vai trò, Khoá / Mở khoá with
- * a note. The signed-in Admin cannot change their own role or lock themselves. No delete.
+ * "Tạo tài khoản" creates operator staff or an admin. Per row, in one "…" menu (column "Thao tác"):
+ * Sửa, Đổi vai trò, Bỏ gán trạm, Gửi link đặt lại mật khẩu (T272), Khoá / Mở khoá with a note. The signed-in Admin cannot change their own role or lock themselves. No delete.
  * T210 (BR-P58): operator staff can be assigned or unassigned from their one site.
+ * ADR-0035: one fixed master Admin. Only the master sees and manages other Admins, creates Admins,
+ * changes roles and sees the account audit log; a plain Admin's list has Operator staff and their
+ * own row (the CSMS filters; buttons are hidden here, the CSMS refuses the rest). Accounts that have
+ * not logged in yet show "Chờ kích hoạt".
  */
-import { Button, Group, Loader, Table } from '@mantine/core';
-import { IconPlus } from '@tabler/icons-react';
+import { ActionIcon, Button, Loader, Menu, Table } from '@mantine/core';
+import {
+  IconDots,
+  IconLock,
+  IconLockOpen,
+  IconMailForward,
+  IconMapPinOff,
+  IconPencil,
+  IconPlus,
+  IconUserCog,
+} from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import type { UserAccount } from '@powerme/shared';
-import { useAdminUsersQuery, USER_PAGE_SIZE } from '../../core/api/api';
+import { useAdminUsersQuery, useMyProfileQuery, USER_PAGE_SIZE } from '../../core/api/api';
+import { AuditLog } from '../../features/users/AuditLog';
 import { useSoleOperator } from '../../features/operators/useSoleOperator';
 import { useAppSelector } from '../../core/store/store';
 import { useDebounced } from '../../core/search/search';
-import { ROLE, STAFF_ROLE, STATUS, userError } from '../../features/users/format';
+import { ROLE, STATUS, userError } from '../../features/users/format';
 import {
   CreateUserDialog,
   EditUserDialog,
   LockDialog,
+  ResetLinkDialog,
   RoleDialog,
   UnassignSiteDialog,
 } from '../../features/users/UserDialogs';
@@ -38,7 +53,7 @@ const SORT_COLUMNS = ['full_name', 'email', 'role', 'site_code', 'account_status
 type StaffRole = Exclude<UserAccount['role'], 'driver'>;
 const STAFF_ROLES: StaffRole[] = ['operator_staff', 'admin'];
 
-type Action = 'edit' | 'role' | 'lock' | 'unassign';
+type Action = 'edit' | 'role' | 'lock' | 'unassign' | 'reset_link';
 type Dialog = { kind: 'create' } | { kind: Action; user: UserAccount };
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('vi-VN');
@@ -46,10 +61,13 @@ const day = (iso: string) => new Date(iso).toLocaleDateString('vi-VN');
 function Row({
   u,
   self,
+  master,
   onAction,
 }: {
   u: UserAccount;
   self: boolean;
+  /** The signed-in Admin is a master Admin. */
+  master: boolean;
   onAction: (kind: Action) => void;
 }) {
   const [label, tone] = STATUS[u.account_status];
@@ -60,6 +78,22 @@ function Row({
     >
       <Table.Td>
         <span className="cell-title">{u.full_name}</span>
+        {u.is_master && (
+          <>
+            {' '}
+            <StatusBadge tone="ok" size="sm">
+              Quản trị viên chính
+            </StatusBadge>
+          </>
+        )}
+        {u.activated === false && (
+          <>
+            {' '}
+            <StatusBadge tone="major" size="sm">
+              Chờ kích hoạt
+            </StatusBadge>
+          </>
+        )}
         {self && (
           <>
             {' '}
@@ -73,12 +107,7 @@ function Row({
         {u.email}
         {u.phone_number && <div className="muted small">{u.phone_number}</div>}
       </Table.Td>
-      <Table.Td>
-        {ROLE[u.role]}
-        {u.role === 'operator_staff' && (
-          <div className="muted small">{u.staff_role ? STAFF_ROLE[u.staff_role] : ''}</div>
-        )}
-      </Table.Td>
+      <Table.Td>{ROLE[u.role]}</Table.Td>
       <Table.Td>
         {u.role !== 'operator_staff' ? (
           <span className="muted">—</span>
@@ -95,41 +124,59 @@ function Row({
       </Table.Td>
       <Table.Td className="nowrap">{day(u.created_at)}</Table.Td>
       <Table.Td>
-        <Group gap={6} wrap="nowrap">
-          <Button type="button" size="compact-sm" variant="light" onClick={() => onAction('edit')}>
-            Sửa
-          </Button>
-          {!self && (
-            <Button
-              type="button"
-              size="compact-sm"
-              variant="default"
-              onClick={() => onAction('role')}
-            >
-              Đổi vai trò
-            </Button>
-          )}
-          {u.role === 'operator_staff' && u.site_id && (
-            <Button
-              type="button"
-              size="compact-sm"
-              variant="default"
-              onClick={() => onAction('unassign')}
-            >
-              Bỏ gán trạm
-            </Button>
-          )}
-          {!self && u.account_status !== 'closed' && (
-            <Button
-              type="button"
-              size="compact-sm"
-              variant="default"
-              onClick={() => onAction('lock')}
-            >
-              {u.account_status === 'active' ? 'Khoá' : 'Mở khoá'}
-            </Button>
-          )}
-        </Group>
+        {/* One "…" menu per row so the actions never widen the table. */}
+        <Menu position="bottom-end" withinPortal shadow="md">
+          <Menu.Target>
+            <ActionIcon variant="subtle" color="slate" aria-label={`Thao tác cho ${u.email}`}>
+              <IconDots size={18} aria-hidden="true" />
+            </ActionIcon>
+          </Menu.Target>
+          <Menu.Dropdown>
+            <Menu.Item leftSection={<IconPencil size={16} />} onClick={() => onAction('edit')}>
+              Sửa
+            </Menu.Item>
+            {master && !self && (
+              <Menu.Item leftSection={<IconUserCog size={16} />} onClick={() => onAction('role')}>
+                Đổi vai trò
+              </Menu.Item>
+            )}
+            {u.role === 'operator_staff' && u.site_id && (
+              <Menu.Item
+                leftSection={<IconMapPinOff size={16} />}
+                onClick={() => onAction('unassign')}
+              >
+                Bỏ gán trạm
+              </Menu.Item>
+            )}
+            {/* T272: Operator staff by any Admin, an Admin by the master only; never oneself. */}
+            {!self && u.account_status === 'active' && (u.role !== 'admin' || master) && (
+              <Menu.Item
+                leftSection={<IconMailForward size={16} />}
+                onClick={() => onAction('reset_link')}
+              >
+                Gửi link đặt lại mật khẩu
+              </Menu.Item>
+            )}
+            {!self && u.account_status !== 'closed' && (
+              <>
+                <Menu.Divider />
+                <Menu.Item
+                  color={u.account_status === 'active' ? 'danger' : undefined}
+                  leftSection={
+                    u.account_status === 'active' ? (
+                      <IconLock size={16} />
+                    ) : (
+                      <IconLockOpen size={16} />
+                    )
+                  }
+                  onClick={() => onAction('lock')}
+                >
+                  {u.account_status === 'active' ? 'Khoá' : 'Mở khoá'}
+                </Menu.Item>
+              </>
+            )}
+          </Menu.Dropdown>
+        </Menu>
       </Table.Td>
     </Table.Tr>
   );
@@ -137,6 +184,8 @@ function Row({
 
 export function StaffPage() {
   const selfId = useAppSelector((s) => s.auth.user?.user_id);
+  // ADR-0035: the CSMS decides; this only hides what a plain Admin cannot do.
+  const master = useMyProfileQuery().data?.is_master === true;
   const [role, setRole] = useState<StaffRole | ''>('');
   const [status, setStatus] = useState<UserAccount['account_status'] | ''>('');
   const [search, setSearch] = useState('');
@@ -270,6 +319,7 @@ export function StaffPage() {
                 key={u.id}
                 u={u}
                 self={u.id === selfId}
+                master={master}
                 onAction={(kind) => {
                   setNote(null);
                   setDialog({ kind, user: u });
@@ -280,7 +330,12 @@ export function StaffPage() {
         </DataTable>
       )}
       {dialog?.kind === 'create' && (
-        <CreateUserDialog operators={operatorList} onDone={done} onCancel={() => setDialog(null)} />
+        <CreateUserDialog
+          operators={operatorList}
+          canCreateAdmin={master}
+          onDone={done}
+          onCancel={() => setDialog(null)}
+        />
       )}
       {dialog?.kind === 'edit' && (
         <EditUserDialog user={dialog.user} onDone={done} onCancel={() => setDialog(null)} />
@@ -304,6 +359,10 @@ export function StaffPage() {
           onStale={() => void refetch()}
         />
       )}
+      {dialog?.kind === 'reset_link' && (
+        <ResetLinkDialog user={dialog.user} onDone={done} onCancel={() => setDialog(null)} />
+      )}
+      {master && <AuditLog />}
     </>
   );
 }

@@ -26,7 +26,6 @@ import { Notice } from '../../ui/Notice';
 import type { MapFailure } from '../chargePoints/ChargePointMap';
 import { ModelPicker } from '../chargePointModels/ModelPicker';
 import { AddressAutocomplete } from './AddressAutocomplete';
-import { STAFF_ROLE } from '../users/format';
 import {
   MAX_ADDRESS,
   MAX_CHARGE_POINTS,
@@ -339,11 +338,11 @@ export function ProvisionResultDialog({
         </p>
         {account?.ok && (
           <p>
-            Tài khoản Operator: <b>{account.email}</b> ({STAFF_ROLE[account.staff_role]})
+            Tài khoản Operator: <b>{account.email}</b>
             {account.created && (
               <span className="muted small">
                 {' '}
-                · Giao mật khẩu ban đầu cho người dùng ngoài hệ thống
+                · Đã gửi email kèm họ tên, vai trò và mật khẩu ban đầu cho người dùng
               </span>
             )}
           </p>

@@ -86,10 +86,11 @@ describeDb('sắp xếp danh sách ở server', () => {
     lists['admin sessions'] = (s) => listAdminSessions(db, s);
     lists['operator sessions'] = (s) => listOperatorSessions(db, principal, s);
     lists['sites'] = (s) => listAdminSites(db, s);
-    lists['users'] = (s) => searchUsers(db, matchUsersRoute('/users', s)!);
+    const MASTER_VIEW = { userId: '0', isMaster: true };
+    lists['users'] = (s) => searchUsers(db, matchUsersRoute('/users', s)!, MASTER_VIEW);
     lists['staff'] = (s) => {
       s.set('role', 'staff_all');
-      return searchUsers(db, matchUsersRoute('/users', s)!);
+      return searchUsers(db, matchUsersRoute('/users', s)!, MASTER_VIEW);
     };
     lists['charge points'] = (s) =>
       runMonitoringRoute(

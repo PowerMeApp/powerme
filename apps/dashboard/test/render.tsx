@@ -16,7 +16,6 @@ export const STAFF: DashboardUser = {
   role: 'operator_staff',
   operator_id: '1',
   operator_name: 'SaiGon EV Partners',
-  staff_role: 'manager',
   site_id: '5',
   site_code: 'HCM-Q1',
   site_name: 'Trạm Q1',

@@ -292,10 +292,7 @@ describe('Tạm ngừng trụ từ danh sách operator', () => {
       [LIST_URL]: list,
       [disableUrl]: { status: 200, body: { charge_point_id: '1', lifecycle: 'disabled' } },
     });
-    const { user } = renderApp(
-      '/operator/charge-points',
-      session({ ...STAFF, staff_role: 'technician' }),
-    );
+    const { user } = renderApp('/operator/charge-points', session(STAFF));
     await user.click(await screen.findByRole('button', { name: 'Tạm ngừng PM-D1-HCM-0001' }));
     const dialog = within(screen.getByRole('dialog'));
     await user.click(dialog.getByRole('button', { name: 'Tạm ngừng' }));

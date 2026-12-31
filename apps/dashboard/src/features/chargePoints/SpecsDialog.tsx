@@ -23,8 +23,6 @@ import { CONNECTOR_LABEL, CONNECTOR_TYPES, connectorListSchema, optionalKw } fro
 export function specsError(err: unknown): string {
   const e = err as Partial<ApiError> | undefined;
   switch (e?.code) {
-    case 'manager_only':
-      return 'Chỉ quản lý của đơn vị được sửa thông số trụ';
     case 'session_in_progress':
       return 'Trụ đang có phiên sạc chưa kết thúc. Chờ phiên xong rồi sửa.';
     case 'model_mismatch':

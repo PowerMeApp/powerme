@@ -4,7 +4,6 @@
  * Source: apps/csms/src/users/auth.ts and src/operator-api/operator-api.http.ts.
  */
 export type DashboardRole = 'operator_staff' | 'admin';
-export type StaffRole = 'manager' | 'technician';
 
 /** POST /api/auth/v1/login */
 export interface LoginRequest {
@@ -17,9 +16,13 @@ export interface DashboardUser {
   email: string;
   full_name: string;
   role: DashboardRole;
+  /**
+   * T272: first login with the password an Admin set → change it first; the API refuses every other
+   * call (403 `password_change_required`). Absent in sessions saved before T272.
+   */
+  password_change_required?: boolean;
   operator_id?: string;
   operator_name?: string;
-  staff_role?: StaffRole;
   /** Region membership is returned by GET /me for Operator accounts. */
   /** Selected or default authorized site. */
   site_id?: string | null;

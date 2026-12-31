@@ -105,6 +105,10 @@ export function LoginPage({ role }: { role: DashboardRole }) {
               <Button type="submit" fullWidth disabled={isLoading}>
                 {isLoading ? 'Đang đăng nhập…' : 'Đăng nhập'}
               </Button>
+              {/* T272: no self-service reset; an Admin sends a one-time link by email. */}
+              <Text size="sm" c="dimmed">
+                Quên mật khẩu? Liên hệ quản trị viên để nhận link đặt lại qua email.
+              </Text>
               <Text size="sm" c="dimmed">
                 Tài khoản {other.account}?{' '}
                 <Anchor component={Link} to={loginPath(area.other)} size="sm">

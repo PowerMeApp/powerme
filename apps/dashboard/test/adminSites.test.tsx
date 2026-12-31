@@ -21,7 +21,6 @@ const account = (over: Partial<UserAccount> = {}): UserAccount => ({
   role: 'operator_staff',
   account_status: 'active',
   operator: { id: '1', legal_name: 'SaiGon EV Partners' },
-  staff_role: 'manager',
   site_id: '7',
   site_code: 'HCM-Q1-01',
   created_at: '2026-12-01T03:00:00.000Z',
@@ -125,7 +124,7 @@ type Scope = ReturnType<typeof within>;
 async function fillNewAccount(user: UserEvent, dialog: Scope) {
   await user.type(dialog.getByLabelText('Email'), 'td3@pm.vn');
   await user.type(dialog.getByLabelText('Họ tên'), 'Tú');
-  await user.type(dialog.getByLabelText('Mật khẩu ban đầu'), 'matkhau1');
+  await user.type(dialog.getByLabelText('Mật khẩu ban đầu'), 'matkhau-tram-1');
 }
 
 async function fillSite(user: UserEvent, dialog: Scope) {
@@ -275,7 +274,7 @@ describe('Trạm & trụ', () => {
     await user.click(dialog.getByRole('button', { name: 'Thêm dòng' }));
     await pick(user, dialog, 'Model dòng 2', 'YJ', 'RHDC60K-YJ-EU');
     expect(dialog.getByText('Tổng: 3 trụ (tối đa 20)')).toBeInTheDocument();
-    // T210: the site's Operator account, "Tạo tài khoản mới" by default (chức vụ Quản lý).
+    // T210: the site's Operator account, "Tạo tài khoản mới" by default .
     expect(dialog.getByLabelText('Tạo tài khoản mới')).toBeChecked();
     await fillNewAccount(user, dialog);
     await user.click(dialog.getByRole('button', { name: 'Tạo trạm' }));
@@ -297,15 +296,16 @@ describe('Trạm & trụ', () => {
     expect(writes(seen)[1]!.body).toEqual({
       role: 'operator_staff',
       operator_id: '1',
-      staff_role: 'manager',
       site_id: '8',
       email: 'td3@pm.vn',
       full_name: 'Tú',
-      initial_password: 'matkhau1',
+      initial_password: 'matkhau-tram-1',
     });
     expect(result.getByText('td3@pm.vn')).toBeInTheDocument();
-    expect(result.getByText(/Giao mật khẩu ban đầu cho người dùng/)).toBeInTheDocument();
-    expect(result.queryByText('matkhau1')).toBeNull();
+    expect(
+      result.getByText(/Đã gửi email kèm họ tên, vai trò và mật khẩu ban đầu/),
+    ).toBeInTheDocument();
+    expect(result.queryByText('matkhau-tram-1')).toBeNull();
     // WF-05 option A: only serials and models; no printed code, password or copy / download.
     const first = within(result.getByRole('row', { name: 'Trụ RH26110001' }));
     expect(first.getByText('RHDC120K-D1')).toBeInTheDocument();
@@ -597,7 +597,7 @@ describe('Trạm & trụ', () => {
     // Searchable: only accounts without a site (FREE), found by name too.
     await user.click(dialog.getByRole('combobox', { name: 'Tài khoản có sẵn' }));
     expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
-      'free@powerme.vnNguyễn Văn Q · Quản lý',
+      'free@powerme.vnNguyễn Văn Q',
     ]);
     await user.type(dialog.getByRole('combobox', { name: 'Tài khoản có sẵn' }), 'nguyen');
     await user.click(await screen.findByRole('option', { name: /^free@powerme.vn/ }));
@@ -639,7 +639,7 @@ describe('Trạm & trụ', () => {
     await user.click(dialog.getByRole('button', { name: 'Tạo trạm' }));
     expect(await dialog.findByText('Email không hợp lệ')).toBeInTheDocument();
     expect(dialog.getByText('Nhập họ tên')).toBeInTheDocument();
-    expect(dialog.getByText('Ít nhất 8 ký tự')).toBeInTheDocument();
+    expect(dialog.getByText('Ít nhất 10 ký tự')).toBeInTheDocument();
     await user.click(dialog.getByLabelText('Chọn tài khoản có sẵn'));
     await user.click(dialog.getByRole('button', { name: 'Tạo trạm' }));
     expect(
@@ -696,13 +696,12 @@ describe('Trạm & trụ', () => {
       await screen.findByRole('dialog', { name: 'Gắn tài khoản Operator cho HCM-Q1-01' }),
     );
     await fillNewAccount(user, dialog);
-    await pick(user, dialog, 'Chức vụ', 'Kỹ', 'Kỹ thuật viên');
     await user.click(dialog.getByRole('button', { name: 'Gắn tài khoản' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(writes(seen)).toEqual([
       expect.objectContaining({
         path: '/api/admin/v1/users',
-        body: expect.objectContaining({ site_id: '7', staff_role: 'technician', operator_id: '1' }),
+        body: expect.objectContaining({ site_id: '7', operator_id: '1' }),
       }),
     ]);
   });
@@ -717,7 +716,7 @@ describe('Trạm & trụ', () => {
     });
     const { user } = renderApp('/admin/sites/7', session(ADMIN));
     const info = within(await screen.findByRole('region', { name: 'Thông tin trạm sạc' }));
-    expect(await info.findByText(/q1@powerme.vn · Nguyễn Văn Q · Quản lý/)).toBeInTheDocument();
+    expect(await info.findByText(/q1@powerme.vn · Nguyễn Văn Q/)).toBeInTheDocument();
     await user.click(info.getByRole('button', { name: 'Đổi tài khoản' }));
     const dialog = within(
       await screen.findByRole('dialog', { name: 'Đổi tài khoản Operator của HCM-Q1-01' }),

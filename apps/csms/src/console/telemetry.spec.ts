@@ -20,8 +20,8 @@ it('streams persisted samples after the cursor and rejects an operator outside t
               account_status: 'active',
               operator_id: '2',
               operator_status: 'active',
-              staff_role: 'manager',
               site_id: site,
+              token_version: 0, // ADR-0035: compared with the token's `ver`
             },
           ],
         };
@@ -36,7 +36,7 @@ it('streams persisted samples after the cursor and rejects an operator outside t
   );
   const db = { $client: { query } } as unknown as Db;
   const config = { dashboardAuth: { secret, issuer: 'csms', audience: 'dashboard' } } as CsmsConfig;
-  const token = await new SignJWT({ role: 'operator_staff', operator_id: '2' })
+  const token = await new SignJWT({ role: 'operator_staff', operator_id: '2', ver: 0 })
     .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
     .setSubject('1')
     .setIssuer('csms')

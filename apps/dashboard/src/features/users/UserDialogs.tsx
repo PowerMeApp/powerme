@@ -6,6 +6,7 @@
  * account, so "Tạo tài khoản" needs a site and "Sửa" can move or clear it; the site list offers
  * only sites with no account yet, plus the account's own.
  */
+import { useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import type { AdminSite, PlatformOperator, UserAccount } from '@powerme/shared';
@@ -14,38 +15,82 @@ import { Field, FieldError } from '../../components/Field';
 import {
   useCreateUserMutation,
   SITE_PICKER_SIZE,
+  useAdminOperatorsQuery,
   useListAdminSitesQuery,
   useOperatorAccountsQuery,
+  useSendResetLinkMutation,
   useSetUserLockMutation,
   useSetUserRoleMutation,
   useUpdateUserMutation,
 } from '../../core/api/api';
-import { ROLE, STAFF_ROLE, userError, userErrorField } from './format';
+import { accountError, ROLE, userError, userErrorField } from './format';
 import {
   createUserSchema,
   editUserSchema,
-  noteSchema,
+  lockSchema,
   roleSchema,
   type CreateUserForm,
   type CreateUserValues,
   type EditUserForm,
-  type NoteForm,
+  type LockForm,
   type RoleForm,
   type RoleValues,
 } from './schema';
 
 type Done = (text: string) => void;
 
-/** Sites an account may take: those with no Operator account yet, plus `own` (its current one). */
+/**
+ * ADR-0035: the signed-in master Admin's own password, asked again for actions on Admins. The
+ * server checks it; a wrong one comes back as `invalid_current_password` under this field.
+ */
+function ReauthField({
+  register,
+  error,
+}: {
+  register: (name: 'current_password') => object;
+  error?: string;
+}) {
+  return (
+    <Field label="Mật khẩu của bạn (xác nhận)" error={error}>
+      {(a11y) => (
+        <input
+          {...a11y}
+          {...register('current_password')}
+          className="input"
+          type="password"
+          autoComplete="current-password"
+        />
+      )}
+    </Field>
+  );
+}
+
+/** A refusal about the confirmation password goes under that field. */
+const reauthCode = (err: unknown) => {
+  const code = (err as { code?: string } | undefined)?.code;
+  return code === 'invalid_current_password' || code === 'reauth_required';
+};
+
+/**
+ * Sites an account may take: those with no Operator account yet, plus `own` (its current one).
+ * Sites of a suspended or closed Operator are left out: its staff cannot log in (the CSMS also
+ * refuses them, 409 `operator_inactive`).
+ */
 function useFreeSites(own: string | null | undefined) {
   const sites = useListAdminSitesQuery({ page_size: SITE_PICKER_SIZE });
   const accounts = useOperatorAccountsQuery();
+  const operators = useAdminOperatorsQuery();
   const taken = new Set(
     (accounts.data ?? []).map((a) => a.site_id).filter((id): id is string => !!id && id !== own),
   );
+  const active = new Set(
+    (operators.data?.items ?? []).filter((o) => o.status === 'active').map((o) => o.id),
+  );
   return {
-    sites: (sites.data?.items ?? []).filter((s) => !taken.has(s.site_id)),
-    loading: sites.isLoading || accounts.isLoading,
+    sites: (sites.data?.items ?? []).filter(
+      (s) => !taken.has(s.site_id) && (active.has(s.operator_id) || s.site_id === own),
+    ),
+    loading: sites.isLoading || accounts.isLoading || operators.isLoading,
   };
 }
 
@@ -93,7 +138,7 @@ function OperatorFields({
   error,
 }: {
   operators: PlatformOperator[];
-  register: (name: 'operator_id' | 'staff_role') => object;
+  register: (name: 'operator_id') => object;
   error: string | undefined;
 }) {
   // One operating company (01/12/2026): the staff member joins it, no picker. The select only
@@ -116,27 +161,19 @@ function OperatorFields({
           )}
         </Field>
       )}
-      <Field label="Chức vụ">
-        {(a11y) => (
-          <select {...a11y} {...register('staff_role')} className="input">
-            {(Object.keys(STAFF_ROLE) as (keyof typeof STAFF_ROLE)[]).map((r) => (
-              <option key={r} value={r}>
-                {STAFF_ROLE[r]}
-              </option>
-            ))}
-          </select>
-        )}
-      </Field>
     </>
   );
 }
 
 export function CreateUserDialog({
   operators,
+  canCreateAdmin,
   onDone,
   onCancel,
 }: {
   operators: PlatformOperator[];
+  /** ADR-0035: only the master Admin creates Admins; a plain Admin creates Operator staff only. */
+  canCreateAdmin: boolean;
   onDone: Done;
   onCancel: () => void;
 }) {
@@ -157,8 +194,8 @@ export function CreateUserDialog({
       initial_password: '',
       role: 'operator_staff',
       operator_id: operators[0]?.id ?? '',
-      staff_role: 'technician',
       site_id: '',
+      current_password: '',
     },
   });
   const staff = watch('role') === 'operator_staff';
@@ -170,26 +207,26 @@ export function CreateUserDialog({
     const base = {
       email: v.email,
       full_name: v.full_name,
+      // ADR-0035: the CSMS emails this password to the person with their name and role.
       initial_password: v.initial_password,
       ...(v.phone_number ? { phone_number: v.phone_number } : {}),
     };
     const res = await create(
       v.role === 'admin'
-        ? { ...base, role: 'admin' }
+        ? { ...base, role: 'admin', current_password: v.current_password }
         : {
             ...base,
             role: 'operator_staff',
             operator_id: site?.operator_id ?? v.operator_id,
-            staff_role: v.staff_role,
             site_id: v.site_id,
           },
     );
     if ('error' in res)
-      return setError(userErrorField(res.error) ?? 'root.server', {
-        type: 'server',
-        message: userError(res.error),
-      });
-    onDone(`Đã tạo tài khoản ${v.email}`);
+      return setError(
+        reauthCode(res.error) ? 'current_password' : (userErrorField(res.error) ?? 'root.server'),
+        { type: 'server', message: userError(res.error) },
+      );
+    onDone(`Đã tạo tài khoản ${v.email} và gửi email thông tin đăng nhập`);
   }
 
   return (
@@ -204,7 +241,7 @@ export function CreateUserDialog({
         {(a11y) => (
           <select {...a11y} {...register('role')} className="input">
             <option value="operator_staff">{ROLE.operator_staff}</option>
-            <option value="admin">{ROLE.admin}</option>
+            {canCreateAdmin && <option value="admin">{ROLE.admin}</option>}
           </select>
         )}
       </Field>
@@ -252,7 +289,18 @@ export function CreateUserDialog({
           />
         )}
       </Field>
-      <p className="muted small">Mật khẩu ban đầu được giao cho người dùng ngoài hệ thống.</p>
+      <p className="muted small">
+        Ít nhất 10 ký tự. Hệ thống gửi email cho người dùng kèm họ tên, vai trò và mật khẩu này. Tài
+        khoản được kích hoạt khi họ đăng nhập thành công lần đầu.
+      </p>
+      {!staff && (
+        <>
+          <p className="muted small">
+            Chỉ Quản trị viên chính được tạo quản trị viên. Nhập mật khẩu của bạn để xác nhận.
+          </p>
+          <ReauthField register={register as never} error={errors.current_password?.message} />
+        </>
+      )}
       <p className="muted small">Tài xế tự đăng ký trên ứng dụng nên không tạo ở đây.</p>
       <FieldError message={errors.root?.server?.message} />
     </ConfirmDialog>
@@ -397,24 +445,35 @@ export function RoleDialog({
     defaultValues: {
       role: user.role === 'admin' ? 'admin' : 'operator_staff',
       operator_id: user.operator?.id ?? operators[0]?.id ?? '',
-      staff_role: user.staff_role ?? 'technician',
+      admin_before: user.role === 'admin',
+      current_password: '',
     },
   });
   const staff = watch('role') === 'operator_staff';
+  const adminInvolved = user.role === 'admin' || !staff;
 
   async function onValid(v: RoleValues) {
     const res = await setRole({
       id: user.id,
-      body:
-        v.role === 'admin'
-          ? { role: 'admin' }
-          : { role: 'operator_staff', operator_id: v.operator_id, staff_role: v.staff_role },
+      body: {
+        ...(v.role === 'admin'
+          ? { role: 'admin' as const }
+          : {
+              role: 'operator_staff' as const,
+              operator_id: v.operator_id,
+            }),
+        ...(adminInvolved ? { current_password: v.current_password } : {}),
+      },
     });
     if ('error' in res)
-      return setError(userErrorField(res.error) === 'operator_id' ? 'operator_id' : 'root.server', {
-        type: 'server',
-        message: userError(res.error),
-      });
+      return setError(
+        reauthCode(res.error)
+          ? 'current_password'
+          : userErrorField(res.error) === 'operator_id'
+            ? 'operator_id'
+            : 'root.server',
+        { type: 'server', message: userError(res.error) },
+      );
     onDone(`Đã đổi vai trò của ${user.email}`);
   }
 
@@ -444,6 +503,9 @@ export function RoleDialog({
           error={errors.operator_id?.message}
         />
       )}
+      {adminInvolved && (
+        <ReauthField register={register as never} error={errors.current_password?.message} />
+      )}
       <FieldError message={errors.root?.server?.message} />
     </ConfirmDialog>
   );
@@ -467,15 +529,23 @@ export function LockDialog({
     handleSubmit,
     setError,
     formState: { errors, isSubmitting },
-  } = useForm<NoteForm>({
-    resolver: zodResolver(noteSchema),
+  } = useForm<LockForm>({
+    resolver: zodResolver(lockSchema),
     mode: 'onTouched',
-    defaultValues: { note: '' },
+    defaultValues: { note: '', current_password: '', admin_target: user.role === 'admin' },
   });
+  const admin = user.role === 'admin';
 
-  async function onValid(v: NoteForm) {
-    const res = await setLock({ id: user.id, lock, note: v.note.trim() });
+  async function onValid(v: LockForm) {
+    const res = await setLock({
+      id: user.id,
+      lock,
+      note: v.note.trim(),
+      ...(admin ? { current_password: v.current_password } : {}),
+    });
     if ('error' in res) {
+      if (reauthCode(res.error))
+        return setError('current_password', { type: 'server', message: userError(res.error) });
       onStale();
       return setError('root.server', { type: 'server', message: userError(res.error) });
     }
@@ -501,7 +571,52 @@ export function LockDialog({
           <textarea {...a11y} {...register('note')} className="input" rows={3} maxLength={500} />
         )}
       </Field>
+      {admin && (
+        <ReauthField register={register as never} error={errors.current_password?.message} />
+      )}
       <FieldError message={errors.root?.server?.message} />
+    </ConfirmDialog>
+  );
+}
+
+/**
+ * T272: forgotten password → the Admin sends the owner a one-time link (30 minutes) by email. The
+ * Admin never sees the link or a password; the old password works until the owner sets a new one.
+ * Operator staff: any Admin; an Admin: the master only (the CSMS checks, the page only hides).
+ */
+export function ResetLinkDialog({
+  user,
+  onDone,
+  onCancel,
+}: {
+  user: UserAccount;
+  onDone: Done;
+  onCancel: () => void;
+}) {
+  const [send, { isLoading }] = useSendResetLinkMutation();
+  const [error, setError] = useState<string | null>(null);
+
+  async function confirm() {
+    setError(null);
+    const res = await send({ id: user.id });
+    if ('error' in res) return setError(accountError(res.error));
+    onDone(`Đã gửi link đặt lại mật khẩu tới ${user.email}`);
+  }
+
+  return (
+    <ConfirmDialog
+      title={`Gửi link đặt lại mật khẩu cho ${user.email}`}
+      confirmLabel="Gửi link"
+      busy={isLoading}
+      onCancel={onCancel}
+      onConfirm={() => void confirm()}
+    >
+      <p>
+        Hệ thống gửi tới {user.email} một link đặt mật khẩu mới, dùng được một lần trong 30 phút.
+        Bạn không thấy link hay mật khẩu. Mật khẩu hiện tại vẫn dùng được cho tới khi chủ tài khoản
+        đặt mật khẩu mới.
+      </p>
+      <FieldError message={error ?? undefined} />
     </ConfirmDialog>
   );
 }

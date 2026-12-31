@@ -139,6 +139,22 @@ SELECT u.id FROM users u
 WHERE u.email = 'admin.demo@powerme.test'
 ON CONFLICT (user_id) DO NOTHING;
 
+-- ADR-0035: admin.demo là Admin chính. Migration 0060 chạy TRƯỚC seed này trên DB mới (lúc đó chưa
+-- có Admin nào để chọn), nên seed tự gán. Chỉ khi chưa có Admin chính nào: chạy lại seed (mỗi lần
+-- khởi động demo) không giành lại quyền đã được chuyển cho người khác. Bỏ qua trên schema trước 0060
+-- (test nâng cấp nạp seed này lên DB cũ).
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_name = 'admins' AND column_name = 'is_master') THEN
+    EXECUTE $q$
+      UPDATE admins SET is_master = true
+      WHERE user_id = (SELECT id FROM users WHERE email = 'admin.demo@powerme.test')
+        AND NOT EXISTS (SELECT 1 FROM admins WHERE is_master)
+    $q$;
+  END IF;
+END $$;
+
 -- Staff of the demo operator, i.e. the operator of site HCM-DEMO-01.
 INSERT INTO operator_staff (user_id, operator_id, staff_role)
 SELECT u.id, o.id, 'manager'

@@ -16,7 +16,6 @@ const masked: UserAccount = {
   role: 'driver',
   account_status: 'active',
   operator: null,
-  staff_role: null,
   created_at: AT,
 };
 const page = <T,>(items: T[]) => ({ items, total: items.length, page: 1, page_size: 10 });
