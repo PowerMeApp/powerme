@@ -2110,7 +2110,7 @@ paths:
       x-source: 'operator-api/admin-places.ts'
       summary: Toạ độ của một gợi ý địa chỉ
       parameters:
-        - { name: ref_id, in: query, required: true, schema: { type: string, pattern: '^(auto|geocode):[A-Za-z0-9_-]{1,2048}$' } }
+        - { name: ref_id, in: query, required: true, schema: { type: string, pattern: '^(?:(?:auto|geocode):[A-Za-z0-9_-]{1,2048}|vm:[A-Z_]{1,32}:[A-Za-z0-9_-]{1,2048})$' } }
       responses:
         '200':
           description: Gợi ý kèm toạ độ

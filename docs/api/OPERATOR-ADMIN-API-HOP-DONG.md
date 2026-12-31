@@ -1999,7 +1999,7 @@ Hai route mới, chỉ `admin`, cho ô "Địa chỉ" của "Tạo trạm" (`/ad
   (`ref_id`, `display`, `name`, `address`; tối đa 10). `q` 2–120 ký tự, không ký tự điều khiển
   (sai: 400 `invalid_search`); toạ độ tuỳ chọn, phải có đủ cả hai (sai: 400 `invalid_input`).
 - `GET /admin/v1/places/resolve?ref_id=` → gợi ý kèm `latitude`, `longitude`. `ref_id` dạng
-  `auto:…` / `geocode:…` (sai: 400 `invalid_input`).
+  `auto:…` / `geocode:…` hoặc `vm:<LOẠI>:…` (autocomplete v4 hay trả loại này ở dòng đầu; sai: 400 `invalid_input`).
 - `GET /admin/v1/places/reverse?latitude=&longitude=` → `{ items: AddressSuggestion[] }`, địa chỉ tại
   điểm đó, gần nhất trước (Vietmap `reverse/v3`; `ref_id` dạng `vm:…`, không đưa vào `resolve`). Bắt
   buộc đủ hai toạ độ hợp lệ (sai: 400 `invalid_input`). Dashboard gọi khi Admin bấm bản đồ hoặc gõ

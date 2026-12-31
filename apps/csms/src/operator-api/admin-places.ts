@@ -9,7 +9,12 @@
  */
 import { DriverApiError } from '../driver/driver-auth.js';
 import { ProviderCache } from '../driver/provider-cache.js';
-import { ProviderUnavailable, VietmapAdapter, type Coordinate } from '../driver/vietmap.js';
+import {
+  PLACE_REF_ID as REF_ID,
+  ProviderUnavailable,
+  VietmapAdapter,
+  type Coordinate,
+} from '../driver/vietmap.js';
 
 export type PlacesRoute =
   | { kind: 'autocomplete'; text: string; focus?: Coordinate }
@@ -18,7 +23,6 @@ export type PlacesRoute =
 
 type Reply = { status: number; body: unknown };
 const bad = (error: string): Reply => ({ status: 400, body: { error, detail: error } });
-const REF_ID = /^(auto|geocode):[A-Za-z0-9_-]{1,2048}$/;
 
 /** `rest` = path after /api/admin/v1. Null if it is another route; a Reply for a bad query. */
 export function matchPlacesRoute(rest: string, q: URLSearchParams): PlacesRoute | Reply | null {

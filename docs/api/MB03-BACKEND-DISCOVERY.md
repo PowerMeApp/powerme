@@ -21,7 +21,7 @@ Base HTTP console + `/api/driver/v1` (mặc định `http://127.0.0.1:3000`). M�
 | `/stations?vehicle_id=...` | Tìm tên/địa chỉ/mã trụ, xe tương thích, trạng thái/freshness. Có SoC/vị trí mặc định smart theo brief. `sort=smart&location_consent=true` cho phép dùng Vietmap khi đủ điều kiện. |
 | `/connectors/by-code/{displayCode}/{connectorNo}?vehicle_id=...` | Cổng chuẩn DB, cùng chuẩn đầu cắm owned vehicle; số cổng 1/2. Không suy ID từ site và số cổng. |
 | `/places/autocomplete` | `vehicle_id`, `location_consent=true`, `q` 2–120; latitude/longitude tùy chọn cùng nhau. `{value:[address],computed_at,cached}`. |
-| `/places/resolve` | Owned vehicle, consent, ref `auto:`/`geocode:`; trả địa chỉ/tọa độ, không là ID trạm. |
+| `/places/resolve` | Owned vehicle, consent, ref `auto:`/`geocode:`/`vm:<LOẠI>:`; trả địa chỉ/tọa độ, không là ID trạm. |
 | `/stations/{site_id}/route` | Owned compatible vehicle, consent và tọa độ gốc; đích chỉ đọc DB. Trả mét, giây, GeoJSON `[longitude,latitude]`, thời điểm/cache. |
 
 `/stations/suggestions` đã loại khỏi implementation/OpenAPI; gọi trả 404. Gợi ý dùng `/stations`

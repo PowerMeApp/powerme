@@ -5,7 +5,7 @@ import { parseDelimited, toCsv, toRecords } from '../src/core/import/table';
 import { readXlsx } from '../src/core/import/xlsx';
 import { MODEL_COLUMNS, modelRowOf } from '../src/features/chargePointModels/importSpec';
 import { vehicleRowOf } from '../src/features/vehicleModels/importSpec';
-import { project, unproject } from '../src/features/sites/SiteLocationPicker';
+import { project, unproject, zoomAround } from '../src/features/sites/SiteLocationPicker';
 
 const HEAD = MODEL_COLUMNS.filter((h) => !/^gun[3-8]_/.test(h)).join('\t');
 const EUG =
@@ -132,5 +132,18 @@ describe('map picker maths (Web Mercator)', () => {
     const back = unproject(p.x, p.y, 15);
     expect(back.latitude).toBeCloseTo(10.776889, 6);
     expect(back.longitude).toBeCloseTo(106.700806, 6);
+  });
+
+  it('zooming around a point keeps that point under the cursor', () => {
+    const center = { latitude: 10.78, longitude: 106.7 };
+    const [w, h, px, py] = [600, 320, 450, 80];
+    const at = (c: typeof center, z: number) => {
+      const p = project(c.latitude, c.longitude, z);
+      return unproject(p.x - w / 2 + px, p.y - h / 2 + py, z);
+    };
+    const under = at(center, 12);
+    const next = zoomAround(center, 12, 13, px, py, w, h);
+    expect(at(next, 13).latitude).toBeCloseTo(under.latitude, 6);
+    expect(at(next, 13).longitude).toBeCloseTo(under.longitude, 6);
   });
 });

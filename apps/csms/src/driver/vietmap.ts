@@ -15,6 +15,13 @@ export class ProviderUnavailable extends Error {
   }
 }
 
+/**
+ * A Vietmap place id from autocomplete: `auto:…` / `geocode:…`, and since autocomplete v4 also
+ * `vm:<KIND>:…` (e.g. `vm:ADDRESS:MM03…`, often the first suggestion). place/v4 resolves all three.
+ */
+export const PLACE_REF_ID =
+  /^(?:(?:auto|geocode):[A-Za-z0-9_-]{1,2048}|vm:[A-Z_]{1,32}:[A-Za-z0-9_-]{1,2048})$/;
+
 export interface Coordinate {
   latitude: number;
   longitude: number;
@@ -88,8 +95,7 @@ export class VietmapAdapter {
   }
 
   async place(refId: string): Promise<Place> {
-    if (typeof refId !== 'string' || !/^(auto|geocode):[A-Za-z0-9_-]{1,2048}$/.test(refId))
-      throw new Error('invalid_input');
+    if (typeof refId !== 'string' || !PLACE_REF_ID.test(refId)) throw new Error('invalid_input');
     const data = object(await this.get('place/v4', [['refid', refId]]));
     const location = { latitude: data.lat, longitude: data.lng };
     try {

@@ -1,6 +1,6 @@
 /** "Trạm & trụ" (admin, QA-25) against a fake CSMS. */
-import { act, screen, waitFor, within } from '@testing-library/react';
-import { vi } from 'vitest';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, vi } from 'vitest';
 import type { UserEvent } from '@testing-library/user-event';
 import type { AdminSite, ProvisionSiteResult, UserAccount } from '@powerme/shared';
 import { ADMIN, currentPath, fakeCsms, renderApp, session } from './render';
@@ -275,6 +275,100 @@ describe('Trạm & trụ', () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  describe('map picker: draggable pin, address suggestions, pasted coordinates', () => {
+    const zoomOf = (map: HTMLElement) =>
+      Number(/\/api\/dm\/(\d+)\//.exec(map.querySelector('img')!.getAttribute('src')!)![1]);
+    const lat = (d: Scope) => d.getByLabelText('Vĩ độ (tuỳ chọn)');
+    const lng = (d: Scope) => d.getByLabelText('Kinh độ (tuỳ chọn)');
+    beforeEach(() => vi.stubEnv('VITE_VIETMAP_TILE_KEY', 'test-key'));
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('the pin can be dragged and moved with Shift + arrows; the fields follow', async () => {
+      fakeCsms(BASE);
+      const { user, dialog } = await openCreate();
+      const map = await dialog.findByRole('application', { name: /Bản đồ chọn vị trí trạm/ });
+      map.focus();
+      await user.keyboard('{Enter}');
+      expect(lng(dialog)).toHaveValue('106.7');
+      await user.keyboard('{Shift>}{ArrowRight}{/Shift}');
+      expect(Number((lng(dialog) as HTMLInputElement).value)).toBeGreaterThan(106.7);
+      expect(lat(dialog)).toHaveValue('10.78');
+      const before = Number((lng(dialog) as HTMLInputElement).value);
+      const pin = map.querySelector('.site-picker-pin')!;
+      fireEvent.pointerDown(pin, { clientX: 310, clientY: 160, pointerId: 1 });
+      fireEvent.pointerMove(map, { clientX: 360, clientY: 120, pointerId: 1 });
+      fireEvent.pointerUp(map, { clientX: 360, clientY: 120, pointerId: 1 });
+      expect(Number((lng(dialog) as HTMLInputElement).value)).toBeGreaterThan(before);
+      expect(Number((lat(dialog) as HTMLInputElement).value)).toBeGreaterThan(10.78);
+    });
+
+    it('a picked "Địa chỉ" suggestion (vm:ADDRESS id) fills the coordinates; the map zooms to the pin', async () => {
+      const seen = fakeCsms({
+        ...BASE,
+        'GET /api/admin/v1/places/autocomplete': {
+          status: 200,
+          body: {
+            items: [
+              {
+                ref_id: 'vm:ADDRESS:MM03541B',
+                display: 'Chợ Bến Thành, Phường Bến Thành, Thành phố Hồ Chí Minh',
+                name: 'Chợ Bến Thành',
+                address: 'Phường Bến Thành, Thành phố Hồ Chí Minh',
+              },
+            ],
+          },
+        },
+        'GET /api/admin/v1/places/resolve': {
+          status: 200,
+          body: {
+            ref_id: 'vm:ADDRESS:MM03541B',
+            display: 'Chợ Bến Thành, Phường Bến Thành, Thành phố Hồ Chí Minh',
+            name: 'Chợ Bến Thành',
+            address: 'Phường Bến Thành, Thành phố Hồ Chí Minh',
+            latitude: 10.7725168,
+            longitude: 106.6980208,
+          },
+        },
+      });
+      const { user, dialog } = await openCreate();
+      const map = await dialog.findByRole('application', { name: /Bản đồ chọn vị trí trạm/ });
+      expect(zoomOf(map)).toBe(12);
+      expect(map.querySelector('.site-picker-pin')).toBeNull();
+      await user.type(dialog.getByRole('combobox', { name: 'Địa chỉ (tuỳ chọn)' }), 'ben thanh');
+      await user.click(await screen.findByRole('option', { name: /^Chợ Bến Thành/ }));
+      await waitFor(() => expect(lat(dialog)).toHaveValue('10.772517'));
+      expect(lng(dialog)).toHaveValue('106.698021');
+      expect(seen.find((r) => r.path === '/api/admin/v1/places/resolve')!.search).toBe(
+        '?ref_id=vm%3AADDRESS%3AMM03541B',
+      );
+      // The view moves to the pin at street level: the pin is in the middle of the map.
+      expect(zoomOf(map)).toBe(16);
+      const pin = map.querySelector<HTMLElement>('.site-picker-pin')!;
+      expect(parseFloat(pin.style.left)).toBeCloseTo(300, 0);
+      expect(parseFloat(pin.style.top)).toBeCloseTo(160, 0);
+      expect(dialog.queryByRole('combobox', { name: 'Tìm vị trí trên bản đồ' })).toBeNull();
+    });
+
+    it('pasted "lat, lng" fills both coordinates; extra decimals are rounded on leaving', async () => {
+      fakeCsms(BASE);
+      const { user, dialog } = await openCreate();
+      const address = dialog.getByRole('combobox', { name: 'Địa chỉ (tuỳ chọn)' });
+      await user.click(address);
+      await user.paste('10.7768889, 106.7008061');
+      expect(lat(dialog)).toHaveValue('10.776889');
+      expect(lng(dialog)).toHaveValue('106.700806');
+      expect(address).toHaveValue('');
+      await user.clear(lat(dialog));
+      await user.paste('21.028511 105.804817');
+      expect(lat(dialog)).toHaveValue('21.028511');
+      expect(lng(dialog)).toHaveValue('105.804817');
+      await user.clear(lng(dialog));
+      await user.type(lng(dialog), '108.20221234');
+      await user.tab();
+      expect(lng(dialog)).toHaveValue('108.202212');
+    });
   });
 
   it('creates a site with two models; the charge points wait for the Operator to activate them', async () => {
@@ -1005,6 +1099,23 @@ describe('Trạm & trụ', () => {
     const dialog = within(await screen.findByRole('dialog', { name: 'Sửa trạm HCM-Q1-01' }));
     return { user, dialog };
   }
+
+  it('edit: the map shows at once (no "Chọn trên bản đồ" button), with the station\'s pin', async () => {
+    vi.stubEnv('VITE_VIETMAP_TILE_KEY', 'test-key');
+    try {
+      fakeCsms({
+        ...BASE,
+        [LIST]: page([site({ latitude: 10.7725, longitude: 106.698 })]),
+      });
+      const { dialog } = await openEdit();
+      expect(dialog.queryByRole('button', { name: 'Chọn trên bản đồ' })).toBeNull();
+      const map = await dialog.findByRole('application', { name: /Bản đồ chọn vị trí trạm/ });
+      expect(map.querySelector('.site-picker-pin')).not.toBeNull();
+      expect(map.querySelector('img')?.getAttribute('src')).toMatch(/\/api\/dm\/16\//);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   it('TC-F14-09 edit: prefilled, site code read-only, sends only the changed fields, reloads the list', async () => {
     const seen = fakeCsms({

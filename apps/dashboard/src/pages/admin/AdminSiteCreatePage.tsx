@@ -162,7 +162,7 @@ export function AdminSiteCreatePage() {
           </Field>
         </Section>
         <Section label="Vị trí">
-          <LocationFields value={v} errors={errors} onChange={set} mapOpen />
+          <LocationFields value={v} errors={errors} onChange={set} />
         </Section>
         <Section label="Trụ theo model (tuỳ chọn)">
           <OrderList order={order} error={errors.order} />

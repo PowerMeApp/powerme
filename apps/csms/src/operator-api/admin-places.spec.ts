@@ -43,6 +43,15 @@ describe('matchPlacesRoute', () => {
       refId: 'auto:abc_1',
     });
     expect(matchPlacesRoute('/places/resolve', q('ref_id=evil'))).toMatchObject({ status: 400 });
+    // Autocomplete v4 also returns `vm:<KIND>:…` ids, often first; they must resolve too.
+    expect(route('/places/resolve', 'ref_id=vm:ADDRESS:MM03541B_x-1')).toEqual({
+      kind: 'resolve',
+      refId: 'vm:ADDRESS:MM03541B_x-1',
+    });
+    for (const bad of ['vm:ADDRESS:', 'vm:address:X', 'vm::X', 'vm:ADDRESS:a/b'])
+      expect(
+        matchPlacesRoute('/places/resolve', q(`ref_id=${encodeURIComponent(bad)}`)),
+      ).toMatchObject({ status: 400 });
     expect(matchPlacesRoute('/places/resolve', q('ref_id=auto:a&q=x'))).toMatchObject({
       status: 400,
     });

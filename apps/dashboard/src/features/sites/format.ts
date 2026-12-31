@@ -60,6 +60,29 @@ const coord = (s: string, limit: number) => {
   return Math.abs(n) <= limit ? n : null;
 };
 
+/**
+ * "10.776889, 106.700806" (as copied from Google Maps or Vietmap) → both coordinates, 6 decimals;
+ * null for anything else. Decimals use ".", the two numbers are split by ",", ";" or spaces.
+ */
+export function parsePoint(text: string): { latitude: number; longitude: number } | null {
+  const m = /^\s*\(?\s*(-?\d{1,3}(?:\.\d+)?)\s*(?:[,;]\s*|\s+)(-?\d{1,3}(?:\.\d+)?)\s*\)?\s*$/.exec(
+    text,
+  );
+  if (!m) return null;
+  const latitude = Number(m[1]);
+  const longitude = Number(m[2]);
+  if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
+  const r = (n: number) => Math.round(n * 1e6) / 1e6;
+  return { latitude: r(latitude), longitude: r(longitude) };
+}
+
+/** A typed coordinate with more than 6 decimals → rounded text; anything else unchanged. */
+export function roundCoordText(text: string): string {
+  const t = text.trim().replace(',', '.');
+  if (!/^-?\d+\.\d{7,}$/.test(t)) return text;
+  return String(Math.round(Number(t) * 1e6) / 1e6);
+}
+
 /** Site fields → errors per field (empty when valid) and the parsed coordinates. */
 export function validateSite(v: SiteFormValues): {
   errors: SiteFormErrors;
