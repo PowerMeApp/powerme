@@ -167,7 +167,7 @@ export function TariffBoard({ scope, onNote }: { scope: PricingScope; onNote: (n
             </Notice>
           )}
           <Upcoming plans={site?.upcoming ?? []} base={scope.base} />
-          {(site?.current || site?.upcoming.length) && (
+          {(!!site?.current || !!site?.upcoming.length) && (
             <Group>
               <Button
                 type="button"
