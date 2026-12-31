@@ -2,7 +2,7 @@
  * T210c one price of the history (/admin/tariffs/:id, /operator/tariffs/:id): general information
  * (scope, state, dates, who created it and when) and its bands. Read-only — prices are never
  * edited, deleted or reused; a replaced one links to the price that replaced it. "Xuất PDF" prints
- * it on one A4 sheet (browser print dialog).
+ * it on one A4 sheet (browser print dialog). T257: its idle fee, read-only.
  */
 import { Button, Card, Loader, SimpleGrid, Title } from '@mantine/core';
 import { IconFileTypePdf } from '@tabler/icons-react';
@@ -20,6 +20,7 @@ import {
   priceRange,
   pricingError,
 } from '../../features/pricing/format';
+import { IdleFeeCard } from '../../features/pricing/IdleFeeCard';
 import { ScheduleTable } from '../../features/pricing/ScheduleTable';
 import { TariffPrintSheet } from '../../features/pricing/TariffPrintSheet';
 import { usePricingScope, type PricingRole } from '../../features/pricing/usePricingScope';
@@ -123,6 +124,7 @@ export function TariffPlanPage({ role }: { role: PricingRole }) {
             highlightNow={plan.state === 'in_use'}
           />
         </Section>
+        {plan.idle_fee && <IdleFeeCard fee={plan.idle_fee} />}
       </SimpleGrid>
       {pdf.job && (
         <TariffPrintSheet

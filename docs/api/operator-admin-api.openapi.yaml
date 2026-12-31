@@ -4420,7 +4420,8 @@ paths:
         `effective_from_in_past`), phí chiếm chỗ chép từ phiên bản đang áp cho phạm vi **lúc công
         bố**, bản cùng ngày bị thay (`retired`), bản đang mở kết thúc ngày trước, ghi dòng giá. Một
         transaction: lỗi ở bước nào thì nháp vẫn nguyên là nháp. Luôn gửi body JSON (tối thiểu
-        `{}`; không có Content-Type → 415).
+        `{}`; không có Content-Type → 415). Pricing Lab gửi `expected_draft` đã mô phỏng.
+        Backend đối chiếu ngày nháp và khung giá dưới khóa. Không khớp → `409 tariff_draft_changed`.
       parameters:
         - $ref: '#/components/parameters/tariffVersionId'
       requestBody:
@@ -4444,7 +4445,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '409':
-          description: '`tariff_version_immutable` (không còn là nháp, kể cả lần công bố thứ hai), `schedule_in_use` (bản cùng ngày đã có phiên dùng)'
+          description: '`tariff_version_immutable` (không còn là nháp, kể cả lần công bố thứ hai), `schedule_in_use` (bản cùng ngày đã có phiên dùng), `tariff_draft_changed` (nháp khác bản đã mô phỏng)'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -11354,6 +11355,7 @@ components:
       description: 'Gửi `{}` để công bố đúng ngày đã lưu; `effective_from` đổi ngày ngay lúc công bố'
       properties:
         effective_from: { type: string, format: date }
+        expected_draft: { $ref: '#/components/schemas/TariffVersionUpdate' }
     TariffPlanPage:
       allOf:
         - $ref: '#/components/schemas/PageMeta'

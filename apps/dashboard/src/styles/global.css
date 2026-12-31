@@ -1579,33 +1579,145 @@ textarea.input {
   }
 }
 
-/* T246 Gán trạm (UI-43): the Operator account list on the left. */
-.assign-accounts {
+/* ---- T257 Pricing Lab ---- */
+.pricing-lab .page-section + .page-section,
+.pricing-lab .lab-totals + .page-section {
+  margin-top: 20px;
+}
+.lab-draft-head {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.tariff-row.lab-row {
+  grid-template-columns: 1.2fr 0.8fr 0.8fr 1fr 1.4fr auto;
+}
+.lab-days {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lab-sites {
+  margin: 0 0 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-input);
+}
+.lab-compare {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+}
+.lab-compare > div {
+  display: contents;
+}
+.lab-compare dt {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.lab-compare dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+/* A loss is a word ("lỗ") and a badge, the colour only adds to it. */
+.lab-loss {
+  color: var(--mantine-color-danger-7, #b42318);
+  font-weight: 600;
+}
+.lab-chart {
+  margin: 16px 0 0;
+}
+.lab-basis {
+  margin: 0;
+  padding-left: 20px;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-height: 70vh;
-  overflow-y: auto;
 }
-.assign-account {
-  display: block;
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+.lab-publish-margin {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
-.assign-account:hover {
-  background: var(--graphite-2);
+.lab-note:not(:empty) {
+  margin-bottom: 16px;
 }
-.assign-account[data-active] {
-  border-color: var(--teal);
-  background: var(--teal-indicator);
+.lab-note:focus {
+  outline: none;
 }
-.assign-account-name {
-  display: block;
-  font-weight: 600;
+.pricing-lab .lab-totals {
+  margin-top: 16px;
 }
-.assign-account-email {
-  display: block;
-  overflow-wrap: anywhere;
+.lab-pair {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: start;
+  gap: 2px 8px;
+  margin: 0;
+}
+.lab-pair > div {
+  display: contents;
+}
+.lab-pair dt {
+  color: var(--muted);
+  font-size: var(--text-xs, 12px);
+}
+.lab-pair dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.lab-position-col {
+  min-width: 200px;
+}
+.lab-legend {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  margin: 8px 0 4px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+.lab-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.lab-legend-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.lab-100km .info-list {
+  margin-top: 16px;
+}
+.lab-position {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.lab-position > p {
+  margin: 0;
+}
+.lab-position > .notice {
+  align-self: stretch;
+}
+/* T257 Giá đối thủ: the column widths set on the headers are kept. */
+.competitor-table table {
+  table-layout: fixed;
+}
+.competitor-table td,
+.competitor-table th {
+  padding-inline: 10px;
+  /* Only a word longer than its column (a long host name) is broken. */
+  overflow-wrap: break-word;
+}
+@media (max-width: 40em) {
+  .lab-draft-head,
+  .tariff-row.lab-row {
+    grid-template-columns: 1fr;
+  }
 }

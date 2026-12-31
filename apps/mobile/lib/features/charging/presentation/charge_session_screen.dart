@@ -1,3 +1,4 @@
+import 'push_notifications_observer.dart';
 import '../application/session_completion_controller.dart';
 import '../application/session_telemetry_controller.dart';
 import 'session_telemetry_panel.dart';
@@ -388,6 +389,7 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
                 )
               : null,
           children: [
+            const ChargingNotificationWarning(),
             if (showAlreadyEnded)
               Semantics(
                 liveRegion: true,

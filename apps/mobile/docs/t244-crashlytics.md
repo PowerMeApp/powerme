@@ -1,6 +1,17 @@
 # T244 Android Crashlytics
 
-Android release builds with the approved Firebase project file enable native startup and collection. The ignored file goes in `android/app/google-services.json` and must match `com.example.driver_app`. Keep the file, generated resources, APKs and full logcat private. For a checkout without this file, the Google Services and Crashlytics app plugins are skipped and the provider and collection flags are false. The Dart initializer tolerates missing options, plugin failure and a three-second timeout. Debug, profile, web and other platforms skip the Dart hooks. The Android manifest disables the native provider and collection outside configured releases. There is no runtime collection override, new UI, authentication, Analytics or messaging integration.
+With T254 FCM, configured Android builds enable the native Firebase provider via
+`firebaseConfigured`, including debug/profile so messaging can initialize. Native
+Crashlytics collection remains gated by `crashReporting` to configured release
+builds only; Dart crash hooks still skip debug, profile, web and other platforms.
+The ignored `android/app/google-services.json` must match `com.example.driver_app`
+and the approved project. Keep that file, generated resources, APKs and full
+logcat private. Without the file, Google Services/Crashlytics app plugins and the
+native Firebase provider are disabled, and Dart startup tolerates missing options,
+plugin failure and its three-second timeout. Mapping upload stays disabled. No
+Analytics, new authentication or runtime Crashlytics collection override is added.
+FCM setup and its separate contextual permission/registration gates are documented
+in [T254](t254-idle-fee-and-fcm.md).
 
 ## Boundaries
 

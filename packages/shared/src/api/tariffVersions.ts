@@ -68,4 +68,6 @@ export interface TariffVersionUpdate {
  */
 export interface TariffVersionPublish {
   effective_from?: string;
+  /** Nháp đã kiểm tra trước khi công bố. Không khớp với DB dưới khóa → 409 tariff_draft_changed. */
+  expected_draft?: TariffVersionUpdate;
 }

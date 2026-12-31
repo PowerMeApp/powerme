@@ -7,8 +7,8 @@
 import { z } from 'zod';
 
 export const BANDS = ['off_peak', 'normal', 'peak'] as const;
-const START_RE = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
-const END_RE = /^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$/;
+export const START_RE = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+export const END_RE = /^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$/;
 export const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
 
 const price = (message: string) =>

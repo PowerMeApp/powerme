@@ -1,5 +1,10 @@
 package com.example.driver_app
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -15,6 +20,15 @@ class MainActivity : FlutterActivity() {
     private var invoicePdfChannel: MethodChannel? = null
     private var completionChannel: MethodChannel? = null
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel("charging_alerts_v1", "PowerMe · Sạc / Charging", NotificationManager.IMPORTANCE_HIGH),
+            )
+        }
+        super.onCreate(savedInstanceState)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         completionChannel = MethodChannel(
@@ -22,7 +36,62 @@ class MainActivity : FlutterActivity() {
         ).also { channel ->
             channel.setMethodCallHandler { call, result ->
                 val preferences = getSharedPreferences("powerme.session_completion", MODE_PRIVATE)
-                if (call.method == "permissionOnce") {
+                val manager = getSystemService(NotificationManager::class.java)
+                fun validId(value: String?) = value != null &&
+                    Regex("[1-9][0-9]{0,18}").matches(value) && value.toLongOrNull() != null
+                if (call.method == "pushSettings") {
+                    val channelEnabled = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        manager.getNotificationChannel("charging_alerts_v1")?.importance?.let {
+                            it != NotificationManager.IMPORTANCE_NONE
+                        } ?: false
+                    } else true
+                    result.success(mapOf("enabled" to preferences.getBoolean("notifications_enabled", true),
+                        "authorized" to (manager.areNotificationsEnabled() && channelEnabled)))
+                } else if (call.method == "setPushEnabled") {
+                    val enabled = call.arguments as? Boolean
+                    if (enabled == null) result.error("invalid_input", "Invalid notification setting", null)
+                    else if (preferences.edit().putBoolean("notifications_enabled", enabled).commit()) result.success(null)
+                    else result.error("storage_unavailable", "Notification preferences unavailable", null)
+                } else if (call.method == "openNotificationSettings") {
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                                .putExtra(Settings.EXTRA_CHANNEL_ID, "charging_alerts_v1"))
+                        } else {
+                            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                        }
+                        result.success(null)
+                    } catch (_: ActivityNotFoundException) { result.error("unavailable", "Settings unavailable", null) }
+                } else if (call.method == "claimNotice") {
+                    val args = call.arguments as? Map<*, *>
+                    val account = args?.get("account") as? String
+                    val session = args?.get("session") as? String
+                    val kind = args?.get("kind") as? String
+                    val key = args?.get("key") as? String
+                    val notice = args?.get("notice") as? String
+                    val kinds = setOf("target_soc_reached", "charging_ended", "idle_grace_ending", "idle_fee_started")
+                    fun validKey(value: String?) = value != null && value.length <= 100 &&
+                        value.startsWith("$kind@") && Regex("[a-z_]+@[0-9TZ:.-]+").matches(value)
+                    if (!validId(account) || !validId(session) || kind !in kinds || !validKey(key) || !validKey(notice)) {
+                        result.error("invalid_id", "Invalid notification identity", null)
+                    } else {
+                        val primary = "notice/$account/$session/$key"
+                        val alias = "notice/$account/$session/$notice"
+                        if (preferences.getBoolean(primary, false) || preferences.getBoolean(alias, false)) {
+                            if (preferences.edit().putBoolean(primary, true).putBoolean(alias, true).commit()) result.success(false)
+                            else result.error("storage_unavailable", "Notification preferences unavailable", null)
+                        } else {
+                            val done = "done/$account/$session"
+                            val remote = "push-completion/$account/$session"
+                            val deliver = kind != "charging_ended" || preferences.getBoolean(remote, false) || !preferences.getBoolean(done, false)
+                            val edit = preferences.edit().putBoolean(primary, true).putBoolean(alias, true)
+                            if (kind == "charging_ended") edit.putBoolean(done, true).putBoolean(remote, true)
+                            if (edit.commit()) result.success(deliver)
+                            else result.error("storage_unavailable", "Notification preferences unavailable", null)
+                        }
+                    }
+                } else if (call.method == "permissionOnce") {
                     if (preferences.getBoolean("permission_prompted", false)) result.success(false)
                     else if (preferences.edit().putBoolean("permission_prompted", true).commit()) result.success(true)
                     else result.error("storage_unavailable", "Notification preferences unavailable", null)
@@ -30,14 +99,15 @@ class MainActivity : FlutterActivity() {
                     val args = call.arguments as? Map<*, *>
                     val account = args?.get("account") as? String
                     val session = args?.get("session") as? String
-                    fun validId(value: String?) = value != null &&
-                        Regex("[1-9][0-9]{0,18}").matches(value) && value.toLongOrNull() != null
                     if (!validId(account) || !validId(session)) {
                         result.error("invalid_id", "Invalid notification identity", null)
                     } else {
                         val key = "done/$account/$session"
-                        if (preferences.getBoolean(key, false)) result.success(null)
-                        else {
+                        val pushOnTray = manager.activeNotifications.any { it.tag == "session-$session" }
+                        if (preferences.getBoolean(key, false) || pushOnTray) {
+                            if (pushOnTray) preferences.edit().putBoolean(key, true).commit()
+                            result.success(null)
+                        } else {
                             val previous = preferences.getInt("next_id", 254000)
                             val id = if (previous >= Int.MAX_VALUE - 1) 254000 else previous + 1
                             if (preferences.edit().putBoolean(key, true).putInt("next_id", id).commit()) result.success(id)
