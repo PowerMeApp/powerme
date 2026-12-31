@@ -4,9 +4,11 @@
  *   POST /api/admin/v1/users                 → 201 UserAccount (operator_staff or admin only)
  *   GET  /api/admin/v1/users/{id}            → UserAccount
  *   PATCH /api/admin/v1/users/{id}           → full name / phone
- *   PUT  /api/admin/v1/users/{id}/role       → one role per user (BR-P16)
+ *   PUT  /api/admin/v1/users/{id}/role       → one role per user (BR-P16); master Admin only
  *   POST /api/admin/v1/users/{id}/lock       → active → suspended (F-13)
  *   POST /api/admin/v1/users/{id}/unlock     → suspended → active
+ *   POST /api/admin/v1/users/{id}/password-reset → 202; email the owner a one-time reset link (T272):
+ *                                              Operator staff by any Admin, an Admin by the master only
  *   POST /api/admin/v1/users/{id}/close      → suspended → closed, drivers only (T228,
  *                                              billing/admin-account-closure.ts)
  * Drivers sign up themselves (consent, BR-P05), so the Admin never creates one and cannot change a
@@ -39,18 +41,25 @@ import {
   transitionAccount,
 } from '../users/account-state-machine.js';
 import { AuthError } from '../users/auth.js';
+import { audit } from '../accounts/admin-audit.js';
+import { enqueueAccountEmail } from '../accounts/account-email.service.js';
+import { sealSecret } from '../accounts/sealed-secret.js';
+import { assertMaster, reauthenticate, type AccountActor } from '../accounts/master-admin.js';
+import { passwordProblem } from '../accounts/password-policy.js';
 import { presentUser, USER_COLUMNS, USER_FROM, type UserRow } from './admin-users.js';
+
+export type { AccountActor } from '../accounts/master-admin.js';
 
 const logger = new Logger('AdminUsers');
 const ID_RE = /^[1-9][0-9]{0,18}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const STAFF_ROLES = ['manager', 'technician'];
 
 export type UserAction =
   | { kind: 'create'; methods: readonly string[] }
   | { kind: 'user'; id: string; methods: readonly string[] }
   | { kind: 'role'; id: string; methods: readonly string[] }
-  | { kind: 'lock' | 'unlock' | 'close'; id: string; methods: readonly string[] };
+  | { kind: 'lock' | 'unlock' | 'close'; id: string; methods: readonly string[] }
+  | { kind: 'password_reset'; id: string; methods: readonly string[] };
 
 /**
  * `rest` = path after /api/admin/v1. `GET /users` is the list (admin-users.ts), so it is not
@@ -59,12 +68,13 @@ export type UserAction =
 export function matchUserAction(rest: string, method: string | undefined): UserAction | null {
   if (rest === '/users')
     return method === 'GET' ? null : { kind: 'create', methods: ['GET', 'POST'] };
-  const m = /^\/users\/([^/]+)(?:\/(role|lock|unlock|close))?$/.exec(rest);
+  const m = /^\/users\/([^/]+)(?:\/(role|lock|unlock|close|password-reset))?$/.exec(rest);
   if (!m) return null;
   if (!isDatabaseId(m[1])) throw new AuthError(404, 'not_found');
   const id = m[1]!;
   if (!m[2]) return { kind: 'user', id, methods: ['GET', 'PATCH'] };
   if (m[2] === 'role') return { kind: 'role', id, methods: ['PUT'] };
+  if (m[2] === 'password-reset') return { kind: 'password_reset', id, methods: ['POST'] };
   return { kind: m[2] as 'lock' | 'unlock' | 'close', id, methods: ['POST'] };
 }
 
@@ -101,7 +111,6 @@ function siteIdField(v: unknown, nullable: boolean): string | null {
 interface RoleFields {
   role: 'admin' | 'operator_staff';
   operatorId: string | null;
-  staffRole: string | null;
   siteId: string | null;
 }
 
@@ -109,40 +118,43 @@ interface RoleFields {
 function roleFields(body: Record<string, unknown>, siteRequired: boolean): RoleFields {
   const role = body['role'];
   if (role === 'admin') {
-    if (
-      body['operator_id'] !== undefined ||
-      body['staff_role'] !== undefined ||
-      body['site_id'] !== undefined
-    )
-      invalid();
-    return { role, operatorId: null, staffRole: null, siteId: null };
+    if (body['operator_id'] !== undefined || body['site_id'] !== undefined) invalid();
+    return { role, operatorId: null, siteId: null };
   }
   if (role !== 'operator_staff') return invalid();
   const operatorId = body['operator_id'];
-  const staffRole = body['staff_role'];
   if (operatorId !== undefined && (typeof operatorId !== 'string' || !ID_RE.test(operatorId)))
     invalid();
-  if (typeof staffRole !== 'string' || !STAFF_ROLES.includes(staffRole)) invalid();
   let siteId: string | null = null;
   if (body['site_id'] !== undefined) siteId = siteIdField(body['site_id'], !siteRequired);
   else if (siteRequired) invalid();
   // Without a site the Operator must be named (role change to a not-yet-assigned account).
   if (siteId === null && operatorId === undefined) invalid();
-  return { role, operatorId: (operatorId as string | undefined) ?? null, staffRole, siteId };
+  return { role, operatorId: (operatorId as string | undefined) ?? null, siteId };
 }
 
 /**
  * T209: the site exists (404 `site_not_found`) and has no other Operator account (409
  * `site_has_operator`); returns its Operator. Locks the site row so it cannot move meanwhile.
+ * ADR-0035: the site's Operator must be active (409 `operator_inactive`): staff of a suspended or
+ * closed Operator cannot log in, so the welcome email would hand out credentials that do not work.
  */
 async function claimSite(client: PoolClient, siteId: string, userId: string | null) {
   const site = (
-    await client.query<{ operator_id: string; operator_user_id: string | null }>(
-      'SELECT operator_id::text,operator_user_id::text FROM sites WHERE id=$1 FOR UPDATE',
+    await client.query<{
+      operator_id: string;
+      operator_status: string;
+      operator_user_id: string | null;
+    }>(
+      `SELECT s.operator_id::text AS operator_id, o.status::text AS operator_status,
+              s.operator_user_id::text AS operator_user_id
+       FROM sites s JOIN operators o ON o.id = s.operator_id WHERE s.id=$1
+       FOR UPDATE OF s FOR KEY SHARE OF o`,
       [siteId],
     )
   ).rows[0];
   if (!site) throw new AuthError(404, 'site_not_found');
+  if (site.operator_status !== 'active') throw new AuthError(409, 'operator_inactive');
   if (site.operator_user_id !== null && site.operator_user_id !== userId)
     throw new AuthError(409, 'site_has_operator');
   return site.operator_id;
@@ -166,6 +178,14 @@ async function readUser(client: Pick<PoolClient, 'query'>, id: string) {
     .rows[0];
   if (!row) throw new AuthError(404, 'not_found');
   return presentUser(row);
+}
+
+/** ADR-0035: a plain Admin does not see another Admin's account (404, as if it did not exist). */
+async function readVisibleUser(db: Db, actor: AccountActor, id: string) {
+  const user = await readUser(db.$client, id);
+  if (user.role === 'admin' && !actor.isMaster && id !== actor.userId)
+    throw new AuthError(404, 'not_found');
+  return user;
 }
 
 /** Unique violations → the documented 409 codes. */
@@ -231,38 +251,110 @@ async function setRoleRows(client: PoolClient, userId: string, f: RoleFields) {
     await client.query('INSERT INTO admins(user_id) VALUES($1)', [userId]);
   } else
     await client.query(
-      `INSERT INTO operator_staff(user_id,operator_id,staff_role,site_id) VALUES($1,$2,$3,$4)
-       ON CONFLICT(user_id) DO UPDATE SET operator_id=excluded.operator_id,
-         staff_role=excluded.staff_role,site_id=excluded.site_id`,
-      [userId, f.operatorId, f.staffRole, f.siteId],
+      // ADR-0035: one Operator role; `staff_role` keeps its column default (unused).
+      `INSERT INTO operator_staff(user_id,operator_id,site_id) VALUES($1,$2,$3)
+       ON CONFLICT(user_id) DO UPDATE SET operator_id=excluded.operator_id,site_id=excluded.site_id`,
+      [userId, f.operatorId, f.siteId],
     );
 }
 
+/**
+ * ADR-0035: `actor` = Admin đang làm (cờ Admin chính đọc từ DB ở RolesGuard) và IP cho nhật ký.
+ * `kick` chạy việc gửi email sau COMMIT (không có = email chờ lượt quét kế).
+ */
 export async function runUserAction(
   db: Db,
-  adminId: string,
+  actor: AccountActor,
   action: UserAction,
   method: string,
   body?: Record<string, unknown>,
+  kick?: () => void,
 ): Promise<{ status: number; body: unknown }> {
+  const adminId = actor.userId;
+  const after = <T>(value: T) => {
+    kick?.();
+    return value;
+  };
   switch (action.kind) {
     case 'create':
-      return { status: 201, body: await createUser(db, adminId, body!) };
+      return { status: 201, body: after(await createUser(db, actor, body!)) };
     case 'user':
       return {
         status: 200,
         body:
           method === 'GET'
-            ? await readUser(db.$client, action.id)
-            : await patchUser(db, adminId, action.id, body!),
+            ? await readVisibleUser(db, actor, action.id)
+            : await patchUser(db, actor, action.id, body!),
       };
     case 'role':
-      return { status: 200, body: await setRole(db, adminId, action.id, body!) };
+      return { status: 200, body: after(await setRole(db, actor, action.id, body!)) };
     case 'close':
       return closeUser(db, adminId, action.id, body!);
+    case 'password_reset':
+      return { status: 202, body: after(await sendResetLink(db, actor, action.id, body!)) };
     default:
-      return { status: 200, body: await setLock(db, adminId, action.id, action.kind, body!) };
+      return { status: 200, body: after(await setLock(db, actor, action.id, action.kind, body!)) };
   }
+}
+
+/**
+ * T272: quên mật khẩu thì nhờ Admin. Admin bấm nút, hệ thống gửi link đặt lại (mã dùng một lần, 30 phút,
+ * tạo lúc gửi) tới email của chính chủ tài khoản; Admin không thấy mã hay mật khẩu. Nhân viên Operator:
+ * Admin bất kỳ; Admin: chỉ Admin chính (403 `master_admin_required`). Không gửi cho chính mình (đổi mật
+ * khẩu ở hồ sơ), cho tài xế (app có quên mật khẩu riêng) hay tài khoản không hoạt động. Mật khẩu cũ vẫn
+ * dùng được tới khi chủ tài khoản đặt mật khẩu mới.
+ */
+async function sendResetLink(
+  db: Db,
+  actor: AccountActor,
+  id: string,
+  body: Record<string, unknown>,
+): Promise<{ status: 'accepted' }> {
+  onlyKeys(body, []);
+  if (id === actor.userId) throw new AuthError(409, 'cannot_reset_self');
+  return chargeTransaction(db, async (client) => {
+    const target = (
+      await client.query<{ role: string; account_status: string; extension: boolean }>(
+        `SELECT u.role::text AS role, u.account_status::text AS account_status,
+           (a.user_id IS NOT NULL OR s.user_id IS NOT NULL) AS extension
+         FROM users u LEFT JOIN admins a ON a.user_id = u.id
+         LEFT JOIN operator_staff s ON s.user_id = u.id
+         WHERE u.id = $1 FOR UPDATE OF u`,
+        [id],
+      )
+    ).rows[0];
+    if (!target) throw new AuthError(404, 'not_found');
+    if (target.role === 'driver') throw new AuthError(403, 'driver_password_self_only');
+    if (target.role === 'admin') assertMaster(actor);
+    if (target.account_status !== 'active' || !target.extension)
+      throw new AuthError(409, 'account_not_active');
+    await enqueueAccountEmail(client, id, 'password_reset');
+    await audit(client, {
+      actorUserId: actor.userId,
+      targetUserId: id,
+      action: 'password_reset_requested',
+      ip: actor.ip,
+    });
+    return { status: 'accepted' as const };
+  });
+}
+
+/** Mật khẩu không đạt luật → 400 với mã cụ thể (dashboard hiện đúng câu). */
+function checkPassword(password: unknown, email: string, fullName: string): string {
+  if (typeof password !== 'string') return invalid();
+  const problem = passwordProblem(password, { email, fullName });
+  if (problem) throw new AuthError(400, problem);
+  return password;
+}
+
+/** Việc chạm tới một Admin (hoặc tạo / đưa lên Admin): Admin chính + hỏi lại mật khẩu. */
+async function guardAdminTarget(
+  client: PoolClient,
+  actor: AccountActor,
+  body: Record<string, unknown>,
+): Promise<void> {
+  assertMaster(actor);
+  await reauthenticate(client, actor, body);
 }
 
 /** State machine errors → the documented HTTP codes (409 keeps the old lock / unlock codes). */
@@ -307,27 +399,33 @@ async function closeUser(db: Db, adminId: string, id: string, body: Record<strin
   }
 }
 
-async function createUser(db: Db, adminId: string, body: Record<string, unknown>) {
+/**
+ * ADR-0035: Admin đặt `initial_password` (bắt buộc, đạt luật mật khẩu); hệ thống gửi email chào mừng
+ * kèm họ tên, vai trò, email đăng nhập và mật khẩu đó (mật khẩu chỉ nằm trong hàng đợi ở dạng mã hoá).
+ * Tài khoản "chờ kích hoạt" (`activated_at` NULL) tới lần đăng nhập thành công đầu tiên.
+ * Tạo Admin: chỉ Admin chính, hỏi lại mật khẩu.
+ */
+async function createUser(db: Db, actor: AccountActor, body: Record<string, unknown>) {
   onlyKeys(body, [
     'email',
     'full_name',
     'phone_number',
     'role',
     'operator_id',
-    'staff_role',
     'site_id',
     'initial_password',
+    'current_password',
   ]);
   const email = text(body['email'], 3, 254).toLowerCase();
   if (!EMAIL_RE.test(email)) invalid();
   const fullName = text(body['full_name'], 1, 100);
   const phoneNumber = body['phone_number'] === undefined ? null : phone(body['phone_number']);
   const fields = roleFields(body, true);
-  const password = body['initial_password'];
-  if (typeof password !== 'string' || password.length < 8 || password.length > 128) invalid();
+  const password = checkPassword(body['initial_password'], email, fullName);
   const hash = await hashChargePointPassword(password);
   try {
     return await chargeTransaction(db, async (client) => {
+      if (fields.role === 'admin') await guardAdminTarget(client, actor, body);
       const f = await staffOperator(client, fields, null);
       await requireOperator(client, f.operatorId);
       const taken = await client.query('SELECT 1 FROM users WHERE lower(email)=$1 LIMIT 1', [
@@ -336,13 +434,26 @@ async function createUser(db: Db, adminId: string, body: Record<string, unknown>
       if (taken.rowCount) throw new AuthError(409, 'email_taken');
       const id = (
         await client.query<{ id: string }>(
-          `INSERT INTO users(email,full_name,phone_number,role,password_hash)
-           VALUES($1,$2,$3,$4,$5) RETURNING id::text AS id`,
+          // T272: the Admin chose this password → the owner must change it at first login.
+          `INSERT INTO users(email,full_name,phone_number,role,password_hash,activated_at,
+             password_change_required)
+           VALUES($1,$2,$3,$4,$5,NULL,true) RETURNING id::text AS id`,
           [email, fullName, phoneNumber, f.role, hash],
         )
       ).rows[0]!.id;
       await setRoleRows(client, id, f);
-      await assignPreferredSite(client, id, adminId, f.siteId);
+      await audit(client, {
+        actorUserId: actor.userId,
+        targetUserId: id,
+        action: f.role === 'admin' ? 'admin_created' : 'staff_created',
+        detail: { role: f.role },
+        ip: actor.ip,
+      });
+      await enqueueAccountEmail(client, id, 'welcome', {
+        role: f.role,
+        sealed: sealSecret(password),
+      });
+      await assignPreferredSite(client, id, actor.userId, f.siteId);
       return readUser(client, id);
     });
   } catch (error) {
@@ -351,8 +462,8 @@ async function createUser(db: Db, adminId: string, body: Record<string, unknown>
   }
 }
 
-async function patchUser(db: Db, adminId: string, id: string, body: Record<string, unknown>) {
-  onlyKeys(body, ['full_name', 'phone_number', 'site_id'], true);
+async function patchUser(db: Db, actor: AccountActor, id: string, body: Record<string, unknown>) {
+  onlyKeys(body, ['full_name', 'phone_number', 'site_id', 'current_password'], true);
   // T209: change (an id) or clear (null) the site of an operator_staff account.
   const siteId = body['site_id'] === undefined ? undefined : siteIdField(body['site_id'], true);
   const fullName = body['full_name'] === undefined ? undefined : text(body['full_name'], 1, 100);
@@ -360,11 +471,13 @@ async function patchUser(db: Db, adminId: string, id: string, body: Record<strin
   try {
     return await chargeTransaction(db, async (client) => {
       const current = await readUser(client, id);
+      // ADR-0035: sửa hồ sơ của Admin khác chỉ Admin chính (tự sửa ở /auth/v1/me).
+      if (current.role === 'admin' && id !== actor.userId) assertMaster(actor);
       if (siteId !== undefined) {
         if (current.role !== 'operator_staff') invalid();
         // The account follows the site's Operator (staff moved to another Operator log in again).
         const operatorId = siteId === null ? null : await claimSite(client, siteId, id);
-        await changeStaffSites(client, id, adminId, siteId, {
+        await changeStaffSites(client, id, actor.userId, siteId, {
           all: operatorId !== null && operatorId !== current.operator?.id,
           previousSiteId: current.site_id,
         });
@@ -372,7 +485,7 @@ async function patchUser(db: Db, adminId: string, id: string, body: Record<strin
           'UPDATE operator_staff SET site_id=$2,operator_id=coalesce($3,operator_id) WHERE user_id=$1',
           [id, siteId, operatorId],
         );
-        await assignPreferredSite(client, id, adminId, siteId);
+        await assignPreferredSite(client, id, actor.userId, siteId);
       }
       await client.query(
         `UPDATE users SET full_name=coalesce($2,full_name),
@@ -380,6 +493,17 @@ async function patchUser(db: Db, adminId: string, id: string, body: Record<strin
          WHERE id=$1`,
         [id, fullName ?? null, phoneNumber !== undefined, phoneNumber ?? null],
       );
+      await audit(client, {
+        actorUserId: actor.userId,
+        targetUserId: id,
+        action: 'profile_updated',
+        detail: {
+          full_name: fullName !== undefined,
+          phone_number: phoneNumber !== undefined,
+          site_id: siteId !== undefined,
+        },
+        ip: actor.ip,
+      });
       return readUser(client, id);
     });
   } catch (error) {
@@ -388,13 +512,19 @@ async function patchUser(db: Db, adminId: string, id: string, body: Record<strin
   }
 }
 
-async function setRole(db: Db, adminId: string, id: string, body: Record<string, unknown>) {
-  onlyKeys(body, ['role', 'operator_id', 'staff_role', 'site_id']);
-  const fields = roleFields(body, false);
+async function setRole(db: Db, actor: AccountActor, id: string, body: Record<string, unknown>) {
+  const adminId = actor.userId;
+  onlyKeys(body, ['role', 'operator_id', 'site_id', 'current_password']);
+  const { current_password: _reauth, ...roleBody } = body;
+  const fields = roleFields(roleBody, false);
   return chargeTransaction(db, async (client) => {
     const current = await readUser(client, id);
+    // ADR-0035: chỉ Admin chính đổi vai trò; từ hoặc sang Admin thì hỏi lại mật khẩu.
+    assertMaster(actor);
     if (current.role === 'driver') throw new AuthError(409, 'role_change_not_allowed');
     if (id === adminId) throw new AuthError(409, 'cannot_change_own_role');
+    if (current.role === 'admin' || fields.role === 'admin')
+      await reauthenticate(client, actor, body);
     const f = await staffOperator(client, fields, id);
     await requireOperator(client, f.operatorId);
     if (current.role === 'operator_staff') {
@@ -407,27 +537,59 @@ async function setRole(db: Db, adminId: string, id: string, body: Record<string,
     await setRoleRows(client, id, f);
     await assignPreferredSite(client, id, adminId, f.siteId);
     logger.log(`role: user ${id} → ${f.role} by admin ${adminId}`);
+    await audit(client, {
+      actorUserId: adminId,
+      targetUserId: id,
+      action: 'role_changed',
+      detail: { from: current.role, to: f.role },
+      ip: actor.ip,
+    });
+    if (current.role !== f.role)
+      await enqueueAccountEmail(client, id, 'role_changed', { role: f.role });
     return readUser(client, id);
   });
 }
 
 async function setLock(
   db: Db,
-  adminId: string,
+  actor: AccountActor,
   id: string,
   kind: 'lock' | 'unlock',
   body: Record<string, unknown>,
 ) {
-  onlyKeys(body, ['note']);
+  onlyKeys(body, ['note', 'current_password']);
   const note = text(body['note'], 1, 500);
   return chargeTransaction(db, async (client) => {
+    const target = (
+      await client.query<{ role: string }>(
+        `SELECT u.role::text AS role FROM users u WHERE u.id=$1`,
+        [id],
+      )
+    ).rows[0];
+    // ADR-0035: khoá / mở khoá Admin khác → Admin chính + hỏi lại mật khẩu. Admin chính không bị
+    // khoá: chỉ chính họ tác động được lên Admin, và không ai tự khoá mình (`cannot_lock_self`).
+    if (target?.role === 'admin' && id !== actor.userId)
+      await guardAdminTarget(client, actor, body);
     // Only `users` is locked (FOR UPDATE in the state machine), as before T228.
     await transitionAccount(client, {
       userId: id,
       event: kind,
-      actorUserId: adminId,
+      actorUserId: actor.userId,
       reason: note,
     });
+    if (target && target.role !== 'driver') {
+      await audit(client, {
+        actorUserId: actor.userId,
+        targetUserId: id,
+        action: kind === 'lock' ? 'account_locked' : 'account_unlocked',
+        ip: actor.ip,
+      });
+      await enqueueAccountEmail(
+        client,
+        id,
+        kind === 'lock' ? 'account_locked' : 'account_unlocked',
+      );
+    }
     return readUser(client, id);
   }).catch(transitionError);
 }

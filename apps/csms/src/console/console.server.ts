@@ -31,6 +31,7 @@ import { SessionCorrectionService } from '../billing/session-correction.service.
 import { TopUpService } from '../billing/top-up.service.js';
 import { createVnpayListener, isVnpayPath } from '../billing/vnpay-ipn.http.js';
 import { createDriverListener } from '../driver/driver.http.js';
+import { AccountEmailService } from '../accounts/account-email.service.js';
 import { createOperatorApiListener, OPERATOR_API_PATH } from '../operator-api/operator-api.http.js';
 import { DB, Db } from '../db/db.module.js';
 import { loadChargePolicy } from '../sessions/charge-policy.config.js';
@@ -71,6 +72,8 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly settlement?: ChargeSettlementService,
     /** T233: Admin điều chỉnh credit thủ công (BillingModule). */
     @Optional() private readonly creditAdjustments?: CreditAdjustmentService,
+    /** ADR-0035 (AccountsModule): hàng đợi email tài khoản dashboard. */
+    @Optional() private readonly accountEmails?: AccountEmailService,
   ) {}
 
   /** WF-05 (T119): the onboarding service, or 503 when this server was built without it (tests). */
@@ -204,6 +207,8 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
                 creditAdjustments: this.creditAdjustments,
               }
             : undefined,
+          // ADR-0035: email tài khoản (chào mừng, đặt lại mật khẩu) gửi ngay sau COMMIT.
+          this.accountEmails,
         )
       : null;
     // T32 Phần 6: /billing/vnpay/{ipn,return} công khai (chỉ dựa chữ ký VNPay). Mọi URL /billing…

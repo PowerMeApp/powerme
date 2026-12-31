@@ -169,9 +169,9 @@ describeDb('FE-01a dashboard login and RolesGuard (F-13, ADR-0018)', () => {
       email: 'staff@fe01.test',
       full_name: 'User staff',
       role: 'operator_staff',
+      password_change_required: false, // T272
       operator_id: ids['opA'],
       operator_name: 'Operator A',
-      staff_role: 'manager',
     });
     const claims = JSON.parse(
       Buffer.from(staff.body.access_token.split('.')[1], 'base64url').toString(),
@@ -192,6 +192,7 @@ describeDb('FE-01a dashboard login and RolesGuard (F-13, ADR-0018)', () => {
       email: 'admin@fe01.test',
       full_name: 'User admin',
       role: 'admin',
+      password_change_required: false, // T272
     });
   });
 
@@ -375,7 +376,6 @@ describeDb('FE-01a dashboard login and RolesGuard (F-13, ADR-0018)', () => {
       expect(c).toMatchObject({
         role: 'operator_staff',
         operator_id: ids['opA'],
-        staff_role: 'technician',
       });
     });
 

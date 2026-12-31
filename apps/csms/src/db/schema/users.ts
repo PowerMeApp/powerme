@@ -8,6 +8,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  boolean,
   check,
   index,
   integer,
@@ -15,6 +16,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core';
@@ -40,6 +42,10 @@ export const users = pgTable(
     passwordHash: text('password_hash'),
     /** BE-49 (0033): tăng khi tài xế đăng xuất; token có claim `ver` khác số này bị từ chối. */
     tokenVersion: integer('token_version').notNull().default(0),
+    /** ADR-0035 (0060): lần đăng nhập dashboard đầu tiên; NULL = nhân sự / Admin chờ kích hoạt. */
+    activatedAt: timestamp('activated_at', { withTimezone: true }).defaultNow(),
+    /** T272 (0060): mật khẩu do Admin đặt, phải đổi trước khi dùng API khác (RolesGuard chặn). */
+    passwordChangeRequired: boolean('password_change_required').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -65,11 +71,21 @@ export const drivers = pgTable('drivers', {
  * Không có thuộc tính riêng: bảng tồn tại để các FK "chỉ Admin" (vd policy_templates.created_by,
  * B1 — Nghĩa) có đích thật thay vì trỏ users và dựa vào role.
  */
-export const admins = pgTable('admins', {
-  userId: bigint('user_id', { mode: 'number' })
-    .primaryKey()
-    .references(() => users.id, { onDelete: 'cascade' }),
-});
+export const admins = pgTable(
+  'admins',
+  {
+    userId: bigint('user_id', { mode: 'number' })
+      .primaryKey()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** Migration 0060: Admin chính duy nhất, cố định; quản lý các Admin khác (ADR-0035). */
+    isMaster: boolean('is_master').notNull().default(false),
+  },
+  (t) => [
+    uniqueIndex('admins_single_master_key')
+      .on(t.isMaster)
+      .where(sql`${t.isMaster}`),
+  ],
+);
 
 /** Bảng mở rộng của User với role = operator_staff. PK = FK tới users. */
 export const operatorStaff = pgTable(
@@ -81,7 +97,8 @@ export const operatorStaff = pgTable(
     operatorId: bigint('operator_id', { mode: 'number' })
       .notNull()
       .references(() => operators.id),
-    staffRole: staffRoleEnum('staff_role').notNull(),
+    /** KHÔNG DÙNG từ ADR-0035 (0060): một vai trò Operator; cột còn lại với mặc định `manager`. */
+    staffRole: staffRoleEnum('staff_role').notNull().default('manager'),
     /** Preferred site for legacy clients. Authorization comes from region assignments. */
     siteId: bigint('site_id', { mode: 'number' }).references(() => sites.id),
   },

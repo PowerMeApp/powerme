@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import {
   reservationCollection,
   type ReservationCollection,
@@ -24,6 +25,11 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  * IOperatorAPI (Report 4 component 02 `operator-api`, ADR-0018) on the console port:
  *   POST /api/auth/v1/login   public, staff and admins (screens 16, 26)
  *   POST /api/auth/v1/refresh public, refresh token → new 900 s access token (T125)
+ *   GET|PATCH /api/auth/v1/me, PUT …/me/password, POST …/password/reset  self service
+ *        (ADR-0035, account-routes.ts); rate limits for these and for account actions run first
+ *        (rate-limit.ts)
+ *   GET /api/admin/v1/audit-events
+ *        master Admin only (ADR-0035)
  *   GET  /api/operator/v1/me  operator_staff
  *   GET  /api/operator/v1/faults, POST …/faults/{id}/acknowledge|reset|close  (FE-04a, operator-faults.ts)
  *   GET  /api/operator/v1/fault-reports?status=waiting  (WF-04, screen 21 waiting driver reports)
@@ -54,7 +60,7 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  *   GET  /api/admin/v1/me     admin
  *   GET  /api/admin/v1/summary  admin  (FE-14, screen 27, admin-platform.ts)
  *   GET  /api/admin/v1/users?role=driver&q=  admin  (T161 driver search for screen 30, admin-users.ts)
- *   POST /api/admin/v1/users, GET|PATCH …/users/{id}, PUT …/users/{id}/role, POST …/lock|unlock
+ *   POST /api/admin/v1/users, GET|PATCH …/users/{id}, PUT …/users/{id}/role, POST …/lock|unlock|password-reset
  *        admin  (FE-19, screen 28, admin-user-actions.ts); POST …/users/{id}/close (T228)
  *   GET  /api/admin/v1/users/{id}/credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|
  *        status-events  admin  (T228 customer page, admin-customers.ts)
@@ -153,6 +159,9 @@ import {
   runChargePointModelsRoute,
 } from './admin-charge-point-models.js';
 import { assertEditableProfile, matchUserAction, runUserAction } from './admin-user-actions.js';
+import { auditQuery, listAuditEvents } from '../accounts/admin-audit.js';
+import { ACCOUNT_ROUTE_METHODS, matchAccountRoute, runAccountRoute } from './account-routes.js';
+import { REAUTH_POLICY, RESET_LINK_POLICY, RequestRateLimits } from './rate-limit.js';
 import { matchCustomerRoute, runCustomerRoute } from './admin-customers.js';
 import {
   creditAdjustmentKey,
@@ -219,12 +228,14 @@ const DEFAULT_THRESHOLDS: MonitoringThresholds = {
   offlineAfterMs: 900_000,
 };
 
+const rateLogger = new Logger('OperatorApiRateLimit');
+
 /** Paths `ConsoleServer` hands to this listener, before its own `/api/admin/*` routes. */
 export const OPERATOR_API_PATH = /^\/api\/(auth|operator|admin)\/v1(?:\/|\?|$)/;
 
 /** Paths that take a query string (contract §2.2a: RolesGuard runs first, then the parameters). */
 const QUERY_PATHS =
-  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|tariff-plans(?:\/current)?|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:tariff-versions|competitor-prices|(?:revenue|transactions)(?:\.csv)?|faults(?:\/stats)?|users|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events|pii-access-log)|operators|network\/charge-points|places\/(?:autocomplete|resolve|reverse)|billing\/(?:exceptions|refunds(?:\/all)?|top-ups|ledger)|credit-adjustments|sites|sessions|charge-point-models(?:\/import)?|vehicle-models(?:\/[1-9][0-9]{0,18}(?:\/(?:connector-types|compatible-sites|vehicles|stats|spec-events))?|\/import)?|operators\/[1-9][0-9]{0,18}\/(?:tariffs|tariff-plans(?:\/current)?|promotions)))$/;
+  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|tariff-plans(?:\/current)?|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:tariff-versions|competitor-prices|(?:revenue|transactions)(?:\.csv)?|faults(?:\/stats)?|users|audit-events|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events|pii-access-log)|operators|network\/charge-points|places\/(?:autocomplete|resolve|reverse)|billing\/(?:exceptions|refunds(?:\/all)?|top-ups|ledger)|credit-adjustments|sites|sessions|charge-point-models(?:\/import)?|vehicle-models(?:\/[1-9][0-9]{0,18}(?:\/(?:connector-types|compatible-sites|vehicles|stats|spec-events))?|\/import)?|operators\/[1-9][0-9]{0,18}\/(?:tariffs|tariff-plans(?:\/current)?|promotions)))$/;
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const BODY_LIMIT = 16 * 1024;
 /** T173: catalog imports carry up to 100 rows. */
@@ -242,8 +253,15 @@ export function createOperatorApiListener(
   sessions: SessionQueueDeps = {},
   /** T32 Phần 10a. Missing → billing routes answer 503 `billing_unavailable`. */
   billing?: AdminBillingDeps,
+  /** ADR-0035: chạy việc gửi email tài khoản sau COMMIT (thiếu = chờ lượt quét kế). */
+  accountEmails?: { kick(): void },
+  /** ADR-0035: giới hạn tần suất (test truyền bộ riêng để điều khiển đồng hồ). */
+  limits = new RequestRateLimits(undefined, Date.now, (policy, scope, fingerprint) =>
+    rateLogger.warn(JSON.stringify({ event: 'rate_limited', policy, scope, key: fingerprint })),
+  ),
 ): RequestListener {
   const billingExceptions = new BillingExceptionsQuery(db);
+  const kick = accountEmails ? () => accountEmails.kick() : undefined;
   const places = monitoring.places ?? new AdminPlaces(new VietmapAdapter(driverConfig?.searchKey));
   return (req, res) => {
     void handle(req, res).catch((error: unknown) => {
@@ -284,6 +302,9 @@ export function createOperatorApiListener(
       return;
     }
     const url = new URL(req.url ?? '', 'http://operator-api.local');
+    // ADR-0035: giới hạn tần suất theo IP chạy trước RolesGuard và trước khi đọc body.
+    const ip = driverClientIp(req, driverConfig ?? {});
+    const ratePolicy = limits.before(req.method ?? '', url.pathname, ip);
     const bookingRoute =
       /^\/api\/(operator|admin)\/v1\/reservations(?:\/([^/]+)(\/(?:cancel|events|actions|transactions|sessions|connectors))?)?$/.exec(
         url.pathname,
@@ -503,6 +524,23 @@ export function createOperatorApiListener(
       throw new AuthError(400, 'invalid_input');
     if (surface === 'auth') {
       if (url.search) throw new AuthError(400, 'invalid_input');
+      const accountRoute = matchAccountRoute(rest ?? '');
+      if (accountRoute) {
+        const methods = ACCOUNT_ROUTE_METHODS[accountRoute];
+        if (!methods.includes(req.method ?? '')) {
+          res.setHeader('Allow', `${methods.join(', ')}, OPTIONS`);
+          throw new AuthError(405, 'method_not_allowed');
+        }
+        const result = await runAccountRoute(
+          accountRoute,
+          req,
+          ip,
+          ratePolicy,
+          () => readJsonObject(req, res),
+          { db, config, driverConfig, accounts, limits, kick },
+        );
+        return send(res, result.status, result.body);
+      }
       if (rest !== '/login' && rest !== '/refresh') throw new AuthError(404, 'not_found');
       allow(req, res, 'POST');
       const body = await readJsonObject(req, res);
@@ -1087,14 +1125,54 @@ export function createOperatorApiListener(
       // T228 (A4): a driver's profile is the driver's own; refused before the body is read.
       if (userAction.kind === 'user' && req.method === 'PATCH')
         await assertEditableProfile(db, userAction.id);
+      // ADR-0035: giới hạn theo Admin đang làm.
+      if (ratePolicy && req.method !== 'GET') {
+        const wait = limits.hit(ratePolicy, principal.userId, ip);
+        if (wait) throw new AuthError(429, 'too_many_attempts', wait);
+      }
+      // T272: reset links per receiving account too, so one inbox is not flooded.
+      if (userAction.kind === 'password_reset' && req.method === 'POST') {
+        const wait = limits.hit(RESET_LINK_POLICY, `target:${userAction.id}`, ip);
+        if (wait) throw new AuthError(429, 'too_many_attempts', wait);
+      }
       const body = req.method === 'GET' ? undefined : await readJsonObject(req, res);
-      const result = await runUserAction(db, principal.userId, userAction, req.method!, body);
+      // ADR-0035: wrong confirmation passwords have their own strict counter per Admin.
+      const reauth = body?.['current_password'] !== undefined;
+      if (reauth) limits.assertOpen(REAUTH_POLICY, principal.userId, ip);
+      let result;
+      try {
+        result = await runUserAction(
+          db,
+          { userId: principal.userId, isMaster: principal.isMaster === true, ip },
+          userAction,
+          req.method!,
+          body,
+          kick,
+        );
+      } catch (error) {
+        if (error instanceof AuthError && error.code === 'invalid_current_password')
+          limits.fail(REAUTH_POLICY, principal.userId, ip);
+        throw error;
+      }
+      if (reauth) limits.succeed(REAUTH_POLICY, principal.userId, ip);
       return send(res, result.status, result.body);
+    }
+    if (surface === 'admin' && rest === '/audit-events') {
+      allow(req, res, 'GET');
+      if (!principal.isMaster) throw new AuthError(403, 'master_admin_required');
+      return send(res, 200, await listAuditEvents(db, auditQuery(url.searchParams)));
     }
     const usersRoute = surface === 'admin' ? matchUsersRoute(rest ?? '', url.searchParams) : null;
     if (usersRoute) {
       allow(req, res, 'GET');
-      return send(res, 200, await searchUsers(db, usersRoute));
+      return send(
+        res,
+        200,
+        await searchUsers(db, usersRoute, {
+          userId: principal.userId,
+          isMaster: principal.isMaster === true,
+        }),
+      );
     }
     const adminRoute = surface === 'admin' ? matchAdminRoute(rest ?? '') : null;
     if (adminRoute) {
@@ -1136,8 +1214,10 @@ export function createOperatorApiListener(
         operator_name: string | null;
         site_code: string | null;
         site_name: string | null;
+        password_change_required: boolean;
       }>(
-        `SELECT u.email,u.full_name,o.legal_name AS operator_name,st.site_code,st.site_name
+        `SELECT u.email,u.full_name,u.password_change_required,o.legal_name AS operator_name,
+           st.site_code,st.site_name
          FROM users u LEFT JOIN operators o ON o.id=$2 LEFT JOIN sites st ON st.id=$3
          WHERE u.id=$1`,
         [p.userId, p.operatorId ?? null, p.siteId ?? null],
@@ -1148,11 +1228,11 @@ export function createOperatorApiListener(
       email: row.email,
       full_name: row.full_name,
       role: p.role,
+      password_change_required: row.password_change_required,
       ...(p.operatorId
         ? {
             operator_id: p.operatorId,
             operator_name: row.operator_name,
-            staff_role: p.staffRole,
             // Station selected for this request (null when the account has no assignments).
             site_id: p.siteId ?? null,
             site_code: row.site_code,

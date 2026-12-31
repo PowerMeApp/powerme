@@ -133,6 +133,14 @@ import type {
   SitePage,
   UpdateUserRequest,
   UserAccount,
+  AuditEventPage,
+  ChangePasswordRequest,
+  MyProfile,
+  ResetPasswordRequest,
+  ResetPasswordResponse,
+  SendResetLinkResponse,
+  TokenPair,
+  UpdateMyProfileRequest,
   UserQuery,
   TariffBoard,
   TariffPlanCreate,
@@ -173,7 +181,14 @@ import type {
   SessionRowPage,
   SessionStatusHistory,
 } from '@powerme/shared';
-import { loggedOut, tokenRefreshed, type AuthState } from '../auth/authSlice';
+import {
+  loggedOut,
+  passwordChanged,
+  passwordChangeRequired,
+  tokenRefreshed,
+  tokensReplaced,
+  type AuthState,
+} from '../auth/authSlice';
 import { env } from '../config/env';
 import { sortQuery, type Sort } from '../search/sort';
 
@@ -195,6 +210,8 @@ export const MODEL_PAGE_SIZE = 20;
 export const RFID_PAGE_SIZE = 10;
 /** Rows per page on screen 28. */
 export const USER_PAGE_SIZE = 10;
+/** ADR-0035: rows per page of the master Admin's account audit log. */
+export const AUDIT_PAGE_SIZE = 20;
 /** T228: rows per page of each customer-page tab. */
 export const CUSTOMER_PAGE_SIZE = 10;
 
@@ -415,6 +432,9 @@ const baseQuery: BaseQueryFn<string | FetchArgs, unknown, ApiError> = async (arg
     (status === 401 || (status === 403 && SESSION_ENDED.has(error.code ?? '')))
   )
     api.dispatch(loggedOut());
+  // T272: the API holds every call until the first password is changed; the guard shows that screen.
+  if (status === 403 && error.code === 'password_change_required')
+    api.dispatch(passwordChangeRequired());
   return { error, meta: result.meta };
 };
 
@@ -434,6 +454,7 @@ export const api = createApi({
     'Tariff',
     'Promotion',
     'User',
+    'Me',
     'Billing',
     'PendingActivation',
     'AdminSite',
@@ -1255,12 +1276,47 @@ export const api = createApi({
       invalidatesTags: ['User', 'AdminSummary'],
     }),
     setUserLock: b.mutation<UserAccount, { id: string; lock: boolean } & NoteRequest>({
-      query: ({ id, lock, note }) => ({
+      query: ({ id, lock, note, current_password }) => ({
         url: `admin/v1/users/${id}/${lock ? 'lock' : 'unlock'}`,
         method: 'POST',
-        body: { note },
+        body: { note, ...(current_password ? { current_password } : {}) },
       }),
       invalidatesTags: ['User', 'AdminSummary', 'Customer'],
+    }),
+    // ADR-0035: master Admin, audit log (master only) and the signed-in user's own account.
+    auditEvents: b.query<AuditEventPage, { page: number; action?: string; user_id?: string }>({
+      query: ({ page, action, user_id }) =>
+        `admin/v1/audit-events?page=${page}&page_size=${AUDIT_PAGE_SIZE}` +
+        (action ? `&action=${encodeURIComponent(action)}` : '') +
+        (user_id ? `&user_id=${encodeURIComponent(user_id)}` : ''),
+      providesTags: ['User'],
+    }),
+    myProfile: b.query<MyProfile, void>({
+      query: () => 'auth/v1/me',
+      providesTags: ['Me'],
+    }),
+    updateMyProfile: b.mutation<MyProfile, UpdateMyProfileRequest>({
+      query: (body) => ({ url: 'auth/v1/me', method: 'PATCH', body }),
+      invalidatesTags: ['Me', 'User'],
+    }),
+    /** New token pair: every other session (and the old tokens of this one) stop working. */
+    changeMyPassword: b.mutation<TokenPair, ChangePasswordRequest>({
+      query: (body) => ({ url: 'auth/v1/me/password', method: 'PUT', body }),
+      async onQueryStarted(_, { dispatch, queryFulfilled }) {
+        try {
+          dispatch(tokensReplaced((await queryFulfilled).data));
+          dispatch(passwordChanged());
+        } catch {
+          // Refused (wrong current password…): the page shows the error; the tokens stay.
+        }
+      },
+    }),
+    resetPassword: b.mutation<ResetPasswordResponse, ResetPasswordRequest>({
+      query: (body) => ({ url: 'auth/v1/password/reset', method: 'POST', body }),
+    }),
+    // T272: forgotten password → an Admin sends the owner a one-time reset link by email.
+    sendResetLink: b.mutation<SendResetLinkResponse, { id: string }>({
+      query: ({ id }) => ({ url: `admin/v1/users/${id}/password-reset`, method: 'POST', body: {} }),
     }),
     // T228: Admin closes a suspended driver's account; a balance goes to Billing Exceptions.
     closeUser: b.mutation<CloseAccountResult, { id: string; note: string }>({
@@ -1674,6 +1730,12 @@ export const {
   useUpdateUserMutation,
   useSetUserRoleMutation,
   useSetUserLockMutation,
+  useAuditEventsQuery,
+  useMyProfileQuery,
+  useUpdateMyProfileMutation,
+  useChangeMyPasswordMutation,
+  useSendResetLinkMutation,
+  useResetPasswordMutation,
   useCloseUserMutation,
   useCustomerCreditTransactionsQuery,
   useCustomerTopUpsQuery,

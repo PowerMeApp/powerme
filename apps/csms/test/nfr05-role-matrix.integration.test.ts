@@ -138,7 +138,8 @@ describeDb('NFR-05 endpoint × role matrix (TC-NFR-05, NFR-SEC-01)', () => {
         )
       )[0].id;
     }
-    await q('INSERT INTO admins(user_id) VALUES($1)', [ids.admin]);
+    // ADR-0035: a master Admin, the widest admin role (as the manager is for staff).
+    await q('INSERT INTO admins(user_id,is_master) VALUES($1,true)', [ids.admin]);
     await q("INSERT INTO drivers(user_id,consent_version,consent_given_at) VALUES($1,'v1',now())", [
       ids.driver,
     ]);
@@ -202,15 +203,24 @@ describeDb('NFR-05 endpoint × role matrix (TC-NFR-05, NFR-SEC-01)', () => {
   it('reads every operation of the contract, each with x-roles', () => {
     // 99 operations on 01/12/2026 (2 auth + operator + admin). Fewer means the reader broke.
     expect(CONTRACT.length).toBeGreaterThanOrEqual(99);
+    const dashboard = ['operator_staff', 'admin'];
     const bad = OPERATIONS.filter(
-      (o) => o.roles.length !== 1 || !['public', 'operator_staff', 'admin'].includes(o.roles[0]!),
+      (o) =>
+        o.roles.length === 0 ||
+        (o.roles.includes('public') && o.roles.length !== 1) ||
+        o.roles.some((r) => !['public', ...dashboard].includes(r)),
     );
     expect(bad).toEqual([]);
-    // Role matches the surface (ADR-0018: the URL prefix decides the role).
+    // Role matches the surface (ADR-0018: the URL prefix decides the role). ADR-0035: `/auth/v1`
+    // also has the signed-in user's own routes, open to both dashboard roles.
     for (const o of OPERATIONS) {
       const surface = o.path.split('/')[1];
-      const expected = { auth: 'public', operator: 'operator_staff', admin: 'admin' }[surface!];
-      expect([o.method, o.path, o.roles[0]]).toEqual([o.method, o.path, expected]);
+      const ok =
+        surface === 'auth'
+          ? o.roles[0] === 'public' || o.roles.every((r) => dashboard.includes(r))
+          : o.roles.length === 1 &&
+            o.roles[0] === { operator: 'operator_staff', admin: 'admin' }[surface!];
+      expect([o.method, o.path, o.roles, ok]).toEqual([o.method, o.path, o.roles, true]);
     }
   });
 
@@ -218,6 +228,7 @@ describeDb('NFR-05 endpoint × role matrix (TC-NFR-05, NFR-SEC-01)', () => {
     'TC-NFR-05 %s',
     async (_name, op) => {
       const role = op.roles[0]!;
+      const allowed = op.roles;
       const seen: Record<string, number> = { none: await call(op) };
       for (const r of ROLES) seen[r] = await call(op, tokens[r]);
 
@@ -229,13 +240,12 @@ describeDb('NFR-05 endpoint × role matrix (TC-NFR-05, NFR-SEC-01)', () => {
       const expected: Record<string, string> = { none: '401' };
       const actual: Record<string, string> = { none: String(seen['none']) };
       for (const r of ROLES) {
-        expected[r] = r === role ? 'allowed' : '403';
-        actual[r] =
-          r === role
-            ? seen[r] === 401 || seen[r] === 403
-              ? String(seen[r])
-              : 'allowed'
-            : String(seen[r]);
+        expected[r] = allowed.includes(r) ? 'allowed' : '403';
+        actual[r] = allowed.includes(r)
+          ? seen[r] === 401 || seen[r] === 403
+            ? String(seen[r])
+            : 'allowed'
+          : String(seen[r]);
       }
       expect(actual).toEqual(expected);
     },

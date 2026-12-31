@@ -98,6 +98,10 @@ services:
       # T271 (ADR-0033): trống → push tắt; email thông báo mặc định tắt.
       FCM_SERVICE_ACCOUNT_BASE64: ${FCM_SERVICE_ACCOUNT_BASE64:-}
       NOTIFICATION_EMAIL_ENABLED: ${NOTIFICATION_EMAIL_ENABLED:-false}
+      # ADR-0035: email tài khoản dashboard; link luôn về đúng domain staging. Không truyền
+      # ACCOUNT_EMAIL_LOG_LINKS (chỉ cho demo cục bộ).
+      ACCOUNT_EMAIL_ENABLED: ${ACCOUNT_EMAIL_ENABLED:-false}
+      DASHBOARD_PUBLIC_URL: https://${DOMAIN}
       DRIVER_API_JWT_ISSUER: ${DRIVER_API_JWT_ISSUER:-}
       DRIVER_API_JWT_AUDIENCE: ${DRIVER_API_JWT_AUDIENCE:-}
       # Refresh token sống bao lâu (giây, 3600..7776000); mặc định 30 ngày như code.
