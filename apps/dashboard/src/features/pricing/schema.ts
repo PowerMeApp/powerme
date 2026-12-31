@@ -1,15 +1,12 @@
 /**
  * Screen 24 form rules (FE-06, D43: zod), the same as the CSMS (`tariff-plans.ts`).
- * Tariff plan: a name, 1–24 periods of band / HH:MM–HH:MM|24:00 / price ≥ 0 that cover the whole
- * day with no gap or overlap (BR-P02). Each coverage problem is reported on the row that causes it.
+ * Tariff plan: 1–24 periods of band / HH:MM–HH:MM|24:00 / price ≥ 0 / weekdays that on each weekday
+ * cover the whole day with no gap or overlap (BR-P02, BR-P66).
  * Promotion: code A–Z 0–9 _ - (3–20), percent 0–100 or fixed VND ≥ 0, end after start.
  */
 import { z } from 'zod';
-
-export const BANDS = ['off_peak', 'normal', 'peak'] as const;
-export const START_RE = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
-export const END_RE = /^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$/;
-export const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
+import { weekdayIssues, type LabPeriodForm } from '../pricing-lab/model';
+import { BANDS, END_RE, START_RE } from './bands';
 
 const price = (message: string) =>
   z
@@ -24,54 +21,31 @@ const periodsSchema = z
       time_start: z.string().trim().regex(START_RE, 'Giờ dạng HH:MM'),
       time_end: z.string().trim().regex(END_RE, 'Giờ dạng HH:MM hoặc 24:00'),
       price_per_kwh_vnd: price('Giá là số nguyên VND, không âm'),
+      days: z.array(z.number().int().min(1).max(7)).min(1, 'Chọn ít nhất một thứ'),
     }),
   )
   .min(1, 'Cần ít nhất một khung giờ')
   .max(24, 'Tối đa 24 khung giờ');
 
-type PeriodsValue = { periods: z.output<typeof periodsSchema> };
-
-/** BR-P02: the periods cover the whole day; each problem is reported on the row that causes it. */
-function checkCoverage(v: PeriodsValue, ctx: z.RefinementCtx) {
-  // Only check coverage once every time is well formed (format errors show first).
-  if (v.periods.some((p) => !START_RE.test(p.time_start) || !END_RE.test(p.time_end))) return;
-  const order = v.periods
-    .map((p, i) => ({ ...p, i }))
-    .sort((a, b) => minutes(a.time_start) - minutes(b.time_start));
-  let at = 0;
-  for (const p of order) {
-    const start = minutes(p.time_start);
-    const end = minutes(p.time_end);
-    if (start !== at) {
-      const prev = `${String(Math.floor(at / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}`;
-      ctx.addIssue({
-        code: 'custom',
-        path: ['periods', p.i, 'time_start'],
-        message:
-          at === 0
-            ? 'Khung đầu tiên phải bắt đầu lúc 00:00'
-            : start < at
-              ? `Chồng lên khung trước (kết thúc ${prev})`
-              : `Hở giờ: khung trước kết thúc ${prev}`,
-      });
-      return;
-    }
-    if (end <= start) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['periods', p.i, 'time_end'],
-        message: 'Giờ kết thúc phải sau giờ bắt đầu',
-      });
-      return;
-    }
-    at = end;
+/**
+ * BR-P66: on each weekday the bands cover the whole day. Each problem is reported on the row that
+ * causes it and names its weekday(s) when it is not on every day.
+ */
+export function checkWeekdays(
+  v: { periods: readonly Pick<LabPeriodForm, 'time_start' | 'time_end' | 'days'>[] },
+  ctx: z.RefinementCtx,
+) {
+  const byPath = new Map<string, { path: (string | number)[]; messages: string[] }>();
+  for (const issue of weekdayIssues(v.periods)) {
+    const path =
+      issue.index === null ? ['periods', 'root'] : ['periods', issue.index, issue.field!];
+    const key = path.join('.');
+    const hit = byPath.get(key);
+    if (hit) hit.messages.push(issue.message);
+    else byPath.set(key, { path, messages: [issue.message] });
   }
-  if (at !== 24 * 60)
-    ctx.addIssue({
-      code: 'custom',
-      path: ['periods', order.at(-1)!.i, 'time_end'],
-      message: 'Khung cuối cùng phải kết thúc lúc 24:00',
-    });
+  for (const { path, messages } of byPath.values())
+    ctx.addIssue({ code: 'custom', path, message: messages.join('; ') });
 }
 
 /**
@@ -84,7 +58,7 @@ export const tariffPlanSchema = z
     effective_from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Chọn ngày áp dụng'),
     periods: periodsSchema,
   })
-  .superRefine(checkCoverage);
+  .superRefine(checkWeekdays);
 
 export type TariffPlanForm = z.input<typeof tariffPlanSchema>;
 export type TariffPlanValues = z.output<typeof tariffPlanSchema>;
