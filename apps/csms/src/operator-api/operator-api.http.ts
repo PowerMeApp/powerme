@@ -69,6 +69,8 @@ import { chargingErrorStatus } from '../driver/charges.http.js';
  *        admin  (T151 sửa số tiền phiên bằng bút toán bù, admin-sessions.ts → SessionCorrectionService)
  *   POST /api/operator/v1/charge-points/{id}/activate, GET|POST /api/admin/v1/charge-points  (BE-44, WF-05,
  *        charge-point-onboarding.ts → ChargePointOnboardingService)
+ *   POST /api/operator/v1/pricing-lab/simulations, GET …/pricing-lab/competitor-prices|vehicle-models
+ *        (T257-E, admin-pricing-lab.ts, every site assigned to the caller)
  *   PUT  /api/admin/v1/charge-points/{id}/free-vend-tag  admin  (T196 UC-ADM-05, admin-free-vend-tag.ts)
  * RolesGuard runs before route matching, so an unknown path without a valid token is 401, not 404.
  * T209 (BR-P58): every /api/operator/v1 route except /me needs the caller's site (403
@@ -134,7 +136,13 @@ import {
   runPricingSimulation,
 } from './admin-pricing-simulator.js';
 import { matchTariffVersionRoute, runTariffVersionRoute } from './admin-tariff-versions.js';
-import { listCompetitorPrices, matchPricingLabRoute, runPricingLab } from './admin-pricing-lab.js';
+import {
+  listCompetitorPrices,
+  listLabVehicleModels,
+  matchOperatorPricingLabRoute,
+  matchPricingLabRoute,
+  runPricingLab,
+} from './admin-pricing-lab.js';
 import type { ChargeSettlementService } from '../sessions/charge-settlement.service.js';
 import { matchUsersRoute, searchUsers } from './admin-users.js';
 import { matchVehicleModelsRoute, runVehicleModelsRoute } from './admin-vehicle-models.js';
@@ -929,7 +937,23 @@ export function createOperatorApiListener(
       allow(req, res, pricingLab.methods[0]);
       if (pricingLab.kind === 'competitor-prices')
         return send(res, 200, await listCompetitorPrices(db, url.searchParams));
-      const reply = await runPricingLab(db, await readJsonObject(req, res));
+      const reply = await runPricingLab(db, { kind: 'all' }, await readJsonObject(req, res));
+      return send(res, reply.status, reply.body);
+    }
+    // T257-E: cùng cách tính cho Operator, trên mọi trạm được gán (RolesGuard đọc từ DB), không chỉ
+    // trạm đang chọn. Không route nào nhận query (không có trong QUERY_PATHS).
+    const operatorLab = surface === 'operator' ? matchOperatorPricingLabRoute(rest ?? '') : null;
+    if (operatorLab) {
+      allow(req, res, operatorLab.methods[0]);
+      if (operatorLab.kind === 'competitor-prices')
+        return send(res, 200, await listCompetitorPrices(db, new URLSearchParams()));
+      if (operatorLab.kind === 'vehicle-models')
+        return send(res, 200, await listLabVehicleModels(db));
+      const reply = await runPricingLab(
+        db,
+        { kind: 'sites', siteIds: principal.siteIds ?? [] },
+        await readJsonObject(req, res),
+      );
       return send(res, reply.status, reply.body);
     }
     // T151: Admin tra phiên, sửa số tiền phiên (admin-sessions.ts).

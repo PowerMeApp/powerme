@@ -263,8 +263,8 @@ describeDb('T257 Pricing Lab (HTTP + Postgres thật)', () => {
       expect.arrayContaining([
         expect.stringMatching(/không mô phỏng việc khách đổi thói quen/),
         expect.stringMatching(/giá EVN hiện hành/),
-        expect.stringMatching(/session_correction/),
-        expect.stringMatching(/không nằm trong totals/),
+        expect.stringMatching(/chưa trừ các khoản Admin trả lại/),
+        expect.stringMatching(/không nằm trong tổng/),
       ]),
     );
   });
@@ -506,10 +506,6 @@ describeDb('T257 Pricing Lab (HTTP + Postgres thật)', () => {
     expect((await call('POST', PATH, undefined, request())).status).toBe(401);
     expect((await simulate(request(), 'khong-phai-jwt')).status).toBe(401);
     expect((await simulate(request(), tokens['staff'])).status).toBe(403);
-    expect(
-      (await call('POST', '/api/operator/v1/pricing-lab/simulations', tokens['staff'], request()))
-        .status,
-    ).toBe(404);
     const missing = await simulate(request({ site_ids: [lab.sites.S1, 999_999] }));
     expect([missing.status, missing.body.error]).toEqual([404, 'site_not_found']);
     expect((await call('GET', PATH, tokens['admin'])).status).toBe(405);
@@ -579,7 +575,7 @@ describeDb('T257 Pricing Lab (HTTP + Postgres thật)', () => {
           },
         },
       } as unknown as Db;
-      const reply = await runPricingLab(fake, request({ to: '2026-12-23' }));
+      const reply = await runPricingLab(fake, { kind: 'all' }, request({ to: '2026-12-23' }));
       expect(reply.status).toBe(200);
       return { queries, priced: (reply.body as Body).sessions_priced as number };
     };

@@ -1,8 +1,11 @@
 /**
- * T257 — Pricing Lab (Admin): `POST /api/admin/v1/pricing-lab/simulations`,
- * `GET /api/admin/v1/competitor-prices`. Mọi số do CSMS tính; dashboard chỉ hiển thị. Giữ khớp
+ * T257 — Pricing Lab. Admin: `POST /api/admin/v1/pricing-lab/simulations`,
+ * `GET /api/admin/v1/competitor-prices`. Operator (các trạm được gán):
+ * `POST /api/operator/v1/pricing-lab/simulations`, `GET …/pricing-lab/competitor-prices`,
+ * `GET …/pricing-lab/vehicle-models`. Mọi số do CSMS tính; dashboard chỉ hiển thị. Giữ khớp
  * `apps/csms/src/operator-api/admin-pricing-lab.ts` và `sessions/pricing-lab.ts`.
  */
+import type { AdminVehicleModel } from './vehicleModels.js';
 
 export type PricingLabBand = 'off_peak' | 'normal' | 'peak';
 export type PricingLabVoltage = 'low' | 'medium';
@@ -21,7 +24,7 @@ export interface PricingLabPeriod {
 }
 
 export interface PricingLabSimulationRequest {
-  /** Bỏ, null hoặc rỗng = mọi trạm; tối đa 200. */
+  /** Bỏ, null hoặc rỗng = mọi trạm (Operator: mọi trạm được gán); tối đa 200. */
   site_ids?: number[] | null;
   /** "YYYY-MM-DD" giờ Việt Nam, tối đa 90 ngày tính cả hai đầu. */
   from: string;
@@ -90,6 +93,7 @@ export interface PricingLabSimulation {
   /** Chỉ các khung có trong nháp, thứ tự off_peak, normal, peak. */
   by_band: PricingLabBandBlock[];
   by_site: PricingLabSiteBlock[];
+  /** Câu hiện nguyên văn cho người dùng. */
   notes: string[];
 }
 
@@ -121,4 +125,19 @@ export interface CompetitorPrice {
 export interface CompetitorPriceList {
   as_of: string;
   items: CompetitorPrice[];
+}
+
+/** Mẫu xe cho phần chi phí 100 km (GET /api/operator/v1/pricing-lab/vehicle-models). */
+export type PricingLabVehicleModel = Pick<
+  AdminVehicleModel,
+  | 'vehicle_model_id'
+  | 'brand'
+  | 'model_name'
+  | 'battery_capacity_kwh'
+  | 'rated_range_km'
+  | 'spec_confidence'
+>;
+
+export interface PricingLabVehicleModelList {
+  items: PricingLabVehicleModel[];
 }

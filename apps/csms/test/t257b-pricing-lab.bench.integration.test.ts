@@ -316,7 +316,7 @@ run('T257 Pricing Lab — đo tốc độ 90 ngày', () => {
       const h = monitorEventLoopDelay({ resolution: 5 });
       h.enable();
       const t = performance.now();
-      const reply = await runPricingLab(db2, body);
+      const reply = await runPricingLab(db2, { kind: 'all' }, body);
       const ms = performance.now() - t;
       h.disable();
       expect(reply.status).toBe(200);

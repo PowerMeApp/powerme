@@ -1,9 +1,15 @@
 /**
- * T257 — Pricing Lab (chỉ Admin): chạy lại các phiên đã quyết toán theo một bộ giá nháp, so doanh thu
+ * T257 — Pricing Lab: chạy lại các phiên đã quyết toán theo một bộ giá nháp, so doanh thu
  * và lãi gộp với số đã thu.
  *
  *   POST /api/admin/v1/pricing-lab/simulations   { site_ids, from, to, periods, assumptions }
  *   GET  /api/admin/v1/competitor-prices          ?country=VN&item=energy (tuỳ chọn)
+ *   POST /api/operator/v1/pricing-lab/simulations        như route Admin, chỉ các trạm được gán
+ *   GET  /api/operator/v1/pricing-lab/competitor-prices  như route Admin, không nhận query
+ *   GET  /api/operator/v1/pricing-lab/vehicle-models     mẫu xe đang bật, để tính chi phí 100 km
+ *
+ * Trạm được phép đi vào bằng tham số `PricingLabScope` (từ `principal`, không từ body): Operator bỏ
+ * trống `site_ids` là mọi trạm ĐƯỢC GÁN, không phải mọi trạm của hệ thống.
  *
  * Nháp chỉ nằm trong body; route chạy trong transaction READ ONLY nên quyết toán, sổ cái và số tiền
  * hiện có không đổi. Cách tính ở `sessions/pricing-replay.ts` và `sessions/pricing-lab.ts`. Kiểm body
@@ -29,6 +35,7 @@ import {
   type IsoWeekday,
   type WeeklyBand,
 } from '../sessions/tariff-bands.js';
+import { SPEC_CONFIDENCE_SQL, type SpecConfidence } from '../sessions/vehicle-fit.js';
 import { AuthError } from '../users/auth.js';
 
 export type PricingLabRoute =
@@ -41,6 +48,21 @@ export function matchPricingLabRoute(rest: string): PricingLabRoute | null {
   if (rest === '/competitor-prices') return { kind: 'competitor-prices', methods: ['GET'] };
   return null;
 }
+
+export type OperatorPricingLabRoute =
+  PricingLabRoute | { kind: 'vehicle-models'; methods: readonly ['GET'] };
+
+/** `rest` = đường dẫn sau /api/operator/v1. */
+export function matchOperatorPricingLabRoute(rest: string): OperatorPricingLabRoute | null {
+  if (rest === '/pricing-lab/simulations') return { kind: 'simulations', methods: ['POST'] };
+  if (rest === '/pricing-lab/competitor-prices')
+    return { kind: 'competitor-prices', methods: ['GET'] };
+  if (rest === '/pricing-lab/vehicle-models') return { kind: 'vehicle-models', methods: ['GET'] };
+  return null;
+}
+
+/** Trạm người gọi được mô phỏng: Admin mọi trạm, Operator đúng các trạm được gán. */
+export type PricingLabScope = { kind: 'all' } | { kind: 'sites'; siteIds: readonly string[] };
 
 // Hình dạng JSON trả ra — giữ khớp `packages/shared/src/api/pricingLab.ts` (CSMS không import gói
 // shared: image Docker chỉ build `apps/csms/src`).
@@ -90,13 +112,14 @@ const HHMM = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 const BANDS: readonly Band[] = ['off_peak', 'normal', 'peak'];
 const ALL_DAYS: readonly IsoWeekday[] = [1, 2, 3, 4, 5, 6, 7];
 
+/** Màn hình hiện nguyên văn: viết cho người dùng, không dùng tên trường. */
 export const PRICING_LAB_NOTES: readonly string[] = [
   'Số phiên và giờ sạc giữ nguyên như thực tế; không mô phỏng việc khách đổi thói quen khi giá đổi.',
   'Giá vốn điện là giá EVN hiện hành cho trạm sạc, áp cho cả khoảng ngày được chọn.',
-  'Doanh thu thực tế là số tính lúc quyết toán, trước khi kẹp theo số dư (credit_capped_vnd), chưa trừ các khoản Admin trả lại sau đó (session_correction).',
-  'Phiên bị bỏ qua (skipped) không nằm trong totals, by_band, by_site.',
-  'Phiên tính theo giờ CSMS (đồng hồ trụ không tin được) lấy một khung giá nháp và một khung EVN lúc bắt đầu cho cả phiên.',
-  'energy_wh và revenue_vnd khớp tuyệt đối giữa totals, by_band, by_site; các số suy ra (trước VAT, giá vốn, lãi gộp, trung bình) làm tròn riêng từng khối nên có thể lệch vài đồng.',
+  'Doanh thu thực tế là số tính lúc quyết toán, gồm cả phần không thu được do vượt số tiền đã giữ cho phiên hoặc tài xế thiếu số dư, và chưa trừ các khoản Admin trả lại sau đó.',
+  'Phiên bị bỏ qua không nằm trong tổng, bảng theo khung giờ và bảng theo trạm.',
+  'Phiên có đồng hồ trụ không tin được thì tính theo giờ máy chủ: cả phiên lấy một khung giá lúc bắt đầu.',
+  'Điện năng và doanh thu khớp tuyệt đối giữa tổng và hai bảng; các số còn lại làm tròn riêng nên có thể lệch vài đồng.',
 ];
 
 const invalid = (): never => {
@@ -241,14 +264,32 @@ const withCounts = (acc: LabAccumulator, a: LabAssumptions) => ({
   credit_capped_vnd: Number(acc.creditCappedVnd),
 });
 
-async function simulate(c: PoolClient, input: PricingLabInput): Promise<PricingLabReply> {
+const siteNotFound = (): PricingLabReply => ({
+  status: 404,
+  body: { error: 'site_not_found', detail: 'Không có trạm này' },
+});
+
+/** Trạm cần chạy lại của Operator: luôn là danh sách; undefined = có trạm ngoài phạm vi. */
+function assignedSites(
+  siteIds: readonly string[],
+  requested: readonly string[] | null,
+): string[] | undefined {
+  if (requested === null) return [...siteIds];
+  return requested.every((id) => siteIds.includes(id)) ? [...requested] : undefined;
+}
+
+/** `siteIds`: null = mọi trạm của hệ thống, chỉ khi phạm vi là `all`. */
+async function simulate(
+  c: PoolClient,
+  input: PricingLabInput,
+  siteIds: string[] | null,
+): Promise<PricingLabReply> {
   const { rows: siteRows } = await c.query<{ id: string; site_name: string }>(
     `SELECT id::text AS id, site_name FROM sites
      WHERE $1::bigint[] IS NULL OR id = ANY($1::bigint[]) ORDER BY id`,
-    [input.siteIds],
+    [siteIds],
   );
-  if (input.siteIds && siteRows.length !== input.siteIds.length)
-    return { status: 404, body: { error: 'site_not_found', detail: 'Không có trạm này' } };
+  if (siteIds && siteRows.length !== siteIds.length) return siteNotFound();
   const { rows: rangeRows } = await c.query<{ starts_at: Date; ends_at: Date }>(
     `SELECT ($1::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh') AS starts_at,
        (($2::date + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh') AS ends_at`,
@@ -256,7 +297,7 @@ async function simulate(c: PoolClient, input: PricingLabInput): Promise<PricingL
   );
   const replay = await replaySessions(
     c,
-    { siteIds: input.siteIds, from: input.from, to: input.to },
+    { siteIds, from: input.from, to: input.to },
     input.periods,
     input.assumptions.voltage,
   );
@@ -303,9 +344,13 @@ async function simulate(c: PoolClient, input: PricingLabInput): Promise<PricingL
 /** POST /pricing-lab/simulations. Đang chạy một lần khác → 409 `simulation_busy`. */
 export async function runPricingLab(
   db: Db,
+  scope: PricingLabScope,
   body: Record<string, unknown>,
 ): Promise<PricingLabReply> {
   const input = parsePricingLabBody(body);
+  const siteIds =
+    scope.kind === 'all' ? input.siteIds : assignedSites(scope.siteIds, input.siteIds);
+  if (siteIds === undefined) return siteNotFound();
   const release = tryAcquirePricingLab();
   if (!release)
     return {
@@ -318,7 +363,7 @@ export async function runPricingLab(
       // Một ảnh chụp nhất quán, và bảo đảm cứng là route không ghi gì.
       await c.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
       await c.query("SET LOCAL statement_timeout = '20s'");
-      return await simulate(c, input);
+      return await simulate(c, input, siteIds);
     } catch (error) {
       if (error && typeof error === 'object' && 'code' in error && error.code === '57014')
         throw new AuthError(503, 'simulation_timeout');
@@ -400,4 +445,25 @@ export async function listCompetitorPrices(
       price_vnd: Number(r.price_vnd),
     })),
   };
+}
+
+/** Một mẫu xe cho phần chi phí 100 km: chỉ thông số, không số xe, số khách hay người sửa. */
+export interface LabVehicleModel {
+  vehicle_model_id: string;
+  brand: string;
+  model_name: string;
+  battery_capacity_kwh: number | null;
+  rated_range_km: number | null;
+  spec_confidence: SpecConfidence;
+}
+
+/** GET /pricing-lab/vehicle-models (Operator): mọi mẫu xe đang bật. */
+export async function listLabVehicleModels(db: Db): Promise<{ items: LabVehicleModel[] }> {
+  const { rows } = await db.$client.query<LabVehicleModel>(
+    `SELECT m.id::text AS vehicle_model_id, m.brand, m.model_name,
+       m.battery_capacity_kwh::float8 AS battery_capacity_kwh, m.rated_range_km,
+       ${SPEC_CONFIDENCE_SQL} AS spec_confidence
+     FROM vehicle_models m WHERE m.is_active ORDER BY m.brand, m.model_name, m.id`,
+  );
+  return { items: rows };
 }

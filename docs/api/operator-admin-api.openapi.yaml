@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.50.0
+  version: 0.53.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -87,7 +87,7 @@ tags:
   - name: price-simulator
     description: T234 — giả lập giá một phiên dưới bảng giá trạm và bảng giá mẫu (chỉ Admin)
   - name: pricing-lab
-    description: T257 — Pricing Lab, chạy lại phiên đã quyết toán theo giá nháp và bảng giá đối thủ (chỉ Admin)
+    description: T257 — Pricing Lab, chạy lại phiên đã quyết toán theo giá nháp và bảng giá đối thủ (Admin mọi trạm, Operator các trạm được gán)
 
 security:
   - bearerAuth: []
@@ -8324,6 +8324,115 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '405': { $ref: '#/components/responses/MethodNotAllowed' }
 
+  /operator/v1/pricing-lab/simulations:
+    post:
+      tags: [pricing-lab]
+      operationId: runOperatorPricingLabSimulation
+      x-roles: [operator_staff]
+      x-status: implemented
+      x-source: 'operator-api/admin-pricing-lab.ts → sessions/pricing-replay.ts, sessions/pricing-lab.ts (T257)'
+      x-owner: Khang
+      x-refs: [T257, F-19, BR-P59, BR-P69, BR-P77, TC-F19-02]
+      summary: Chạy lại phiên đã quyết toán của các trạm được gán theo một bộ giá nháp
+      description: |
+        Cùng body, cách tính, kết quả và lỗi với `POST /admin/v1/pricing-lab/simulations`; khác ở
+        phạm vi trạm, lấy từ DB theo tài khoản:
+
+        - `site_ids` bỏ / `null` / rỗng = mọi trạm **được gán**, không chỉ trạm ở `X-Site-Id`.
+        - Có một trạm ngoài các trạm được gán → 404 `site_not_found`, cùng nội dung với trạm không
+          tồn tại, không chạy mô phỏng.
+        - Chưa được gán trạm → 403 `site_not_assigned`.
+
+        Mỗi lúc chỉ chạy một mô phỏng, tính chung với Admin. Không lưu nháp, không công bố.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PricingLabSimulationRequest' }
+      responses:
+        '200':
+          description: Kết quả
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PricingLabSimulation' }
+        '400':
+          description: '`invalid_input` · `tariff_gap_or_overlap`, như route Admin'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`site_not_found` — một trong `site_ids` không có hoặc không được gán'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '409':
+          description: '`simulation_busy` — đang chạy một mô phỏng khác (kể cả của Admin)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '503':
+          description: '`simulation_timeout` — truy vấn vượt 20 s'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /operator/v1/pricing-lab/competitor-prices:
+    get:
+      tags: [pricing-lab]
+      operationId: listOperatorCompetitorPrices
+      x-roles: [operator_staff]
+      x-status: implemented
+      x-source: 'operator-api/admin-pricing-lab.ts ← bảng competitor_price_refs (migration 0062, T257)'
+      x-owner: Khang
+      x-refs: [T257, F-19, TC-F19-02]
+      summary: Bảng giá đối thủ để tham khảo (chỉ đọc)
+      description: Như `GET /admin/v1/competitor-prices`, nhưng không nhận query.
+      responses:
+        '200':
+          description: Danh sách
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CompetitorPriceList' }
+        '400':
+          description: '`invalid_input` — có query'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+
+  /operator/v1/pricing-lab/vehicle-models:
+    get:
+      tags: [pricing-lab]
+      operationId: listPricingLabVehicleModels
+      x-roles: [operator_staff]
+      x-status: implemented
+      x-source: 'operator-api/admin-pricing-lab.ts ← bảng vehicle_models (T257)'
+      x-owner: Khang
+      x-refs: [T257, F-19, TC-F19-02]
+      summary: Mẫu xe đang bật, để tính chi phí 100 km
+      description: Chỉ thông số xe; không có số xe, số khách hay người sửa. Xếp theo hãng, tên.
+      responses:
+        '200':
+          description: Danh sách
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PricingLabVehicleModelList' }
+        '400':
+          description: '`invalid_input` — có query'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+
   /operator/v1/sessions/{sessionId}/status-history:
     get:
       tags: [sessions]
@@ -13821,7 +13930,7 @@ components:
               required: [sessions, credit_capped_vnd]
               properties:
                 sessions: { type: integer }
-                credit_capped_vnd: { type: integer, description: Phần tiền bị kẹp theo số dư }
+                credit_capped_vnd: { type: integer, description: Phần không thu được do vượt số tiền đã giữ cho phiên hoặc thiếu số dư }
         by_band:
           type: array
           description: Chỉ các khung có trong nháp, thứ tự off_peak, normal, peak
@@ -13848,7 +13957,29 @@ components:
         notes:
           type: array
           items: { type: string }
-          description: Giả định của mô phỏng, hiển thị nguyên văn
+          description: Giả định của mô phỏng, câu hiện nguyên văn cho người dùng (không chứa tên trường)
+    PricingLabVehicleModelList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [vehicle_model_id, brand, model_name, battery_capacity_kwh, rated_range_km, spec_confidence]
+            properties:
+              vehicle_model_id: { $ref: '#/components/schemas/Id' }
+              brand: { type: string }
+              model_name: { type: string }
+              battery_capacity_kwh: { type: [number, 'null'] }
+              rated_range_km: { type: [integer, 'null'] }
+              spec_confidence:
+                type: object
+                required: [level, reasons]
+                properties:
+                  level: { type: string, enum: [high, medium, low] }
+                  reasons: { type: array, items: { type: string } }
     CompetitorPrice:
       type: object
       required:
