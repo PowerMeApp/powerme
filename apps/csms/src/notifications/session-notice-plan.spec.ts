@@ -2,8 +2,8 @@
  * T271-B — quy tắc chọn mốc (`evaluateNotice`, `planSessionNotices`) trên kết quả của
  * `buildIdleProgress` (phần thuần của `loadIdleProgress`, cùng đường với `progress`).
  *
- * Ca gốc như `idle-live.spec.ts`: Charging 08:00, SuspendedEV 09:00, SoC 80, biểu phí mặc định →
- * D = 09:30 (quy tắc 30 phút), bắt đầu tính phí 09:40, báo trước 09:38.
+ * Ca gốc như `idle-live.spec.ts`: Charging 08:00, SuspendedEV 09:20, SoC 80, biểu phí mặc định →
+ * D = 09:30 (quy tắc 10 phút), bắt đầu tính phí 09:40, báo trước 09:38.
  */
 import { buildIdleProgress } from '../sessions/idle-evidence.js';
 import { DEFAULT_IDLE_FEE, type IdleFeeSchedule } from '../sessions/idle-fee.js';
@@ -24,7 +24,7 @@ const ev = (time: string, status: string, connectorNo = 1): IdleStatusEvent => (
   receivedAt: at(time),
 });
 const STARTED = at('07:58');
-const base = [ev('07:59', 'Preparing'), ev('08:00', 'Charging'), ev('09:00', 'SuspendedEV')];
+const base = [ev('07:59', 'Preparing'), ev('08:00', 'Charging'), ev('09:20', 'SuspendedEV')];
 
 function input(now: string, over: Partial<IdleLiveInput> = {}): IdleLiveInput {
   return {
@@ -74,8 +74,13 @@ function stopped(now: string, stop: string, extra: IdleStatusEvent[] = [], over 
 const stoppedSession = (stop: string) => session({ receivedStoppedAt: at(stop) });
 
 describe('planSessionNotices — ca gốc theo now', () => {
-  it('09:20 đang chờ đủ 30 phút: chưa có gì, hẹn 09:30', () => {
-    expect(plan(input('09:20'))).toEqual({ due: [], wakeAt: at('09:30') });
+  it('09:25 đang chờ đủ 10 phút: chưa có gì, hẹn 09:30', () => {
+    expect(plan(input('09:25'))).toEqual({ due: [], wakeAt: at('09:30') });
+  });
+
+  it('biên: xe ngừng 9 phút 59 giây chưa báo; đủ 10 phút thì báo ngừng sạc', () => {
+    expect(dueKinds(input('09:29:59'))).toEqual([]);
+    expect(dueKinds(input('09:30:00'))).toEqual(['charging_ended']);
   });
 
   it('09:35: ngừng sạc (có email, hạn 10:00), hẹn 09:38', () => {
@@ -112,12 +117,12 @@ describe('planSessionNotices — ca gốc theo now', () => {
 });
 
 describe('episode_at', () => {
-  it('giữ nguyên khi D đổi (SoC 99 kéo D về 09:00) và khi phiên dừng sau đó', () => {
+  it('giữ nguyên khi D đổi (SoC 99 kéo D về 09:20) và khi phiên dừng sau đó', () => {
     const a = prog(input('09:35'));
     const b = prog(input('09:35', { lastSoc: 99 }));
-    const c = prog(stopped('10:05', '10:00', [ev('09:00', 'SuspendedEV')]));
+    const c = prog(stopped('10:05', '10:00', [ev('09:20', 'SuspendedEV')]));
     expect(a.start.at).toEqual(at('09:30'));
-    expect(b.start.at).toEqual(at('09:00'));
+    expect(b.start.at).toEqual(at('09:20'));
     expect([a.episodeAt, b.episodeAt, c.episodeAt]).toEqual([
       at('08:00'),
       at('08:00'),
@@ -248,34 +253,34 @@ describe('súng đã rút (connectorReleased, không chỉ end_reason)', () => {
 describe('cổng 60 giây (phiên chưa dừng)', () => {
   const full = { lastSoc: 99 };
 
-  it('tính từ lúc xe bắt đầu ngừng: D = 09:00 (pin đầy), báo từ 09:01', () => {
-    expect(plan(input('09:00:30', full))).toEqual({ due: [], wakeAt: at('09:01') });
-    expect(dueKinds(input('09:01:00', full))).toEqual(['charging_ended']);
+  it('tính từ lúc xe bắt đầu ngừng: D = 09:20 (pin đầy), báo từ 09:21', () => {
+    expect(plan(input('09:20:30', full))).toEqual({ due: [], wakeAt: at('09:21') });
+    expect(dueKinds(input('09:21:00', full))).toEqual(['charging_ended']);
   });
 
-  it('quy tắc 30 phút đã đủ 60 giây từ trước: không chờ thêm', () => {
+  it('quy tắc 10 phút đã đủ 60 giây từ trước: không chờ thêm', () => {
     expect(dueKinds(input('09:30:01'))).toEqual(['charging_ended']);
   });
 
   it('xe đầy pin đổi trạng thái liên tục trong 60 giây: không có lần ngừng nào được báo', () => {
     const flap = [
       ...base,
-      ev('09:00:20', 'Charging'),
-      ev('09:00:30', 'SuspendedEV'),
-      ev('09:00:45', 'Charging'),
-      ev('09:00:50', 'SuspendedEV'),
+      ev('09:20:20', 'Charging'),
+      ev('09:20:30', 'SuspendedEV'),
+      ev('09:20:45', 'Charging'),
+      ev('09:20:50', 'SuspendedEV'),
     ];
-    for (const now of ['09:00:10', '09:00:40', '09:00:55', '09:01:40'])
+    for (const now of ['09:20:10', '09:20:40', '09:20:55', '09:21:40'])
       expect(
         dueKinds(input(now, { ...full, statuses: flap.filter((e) => e.receivedAt <= at(now)) })),
       ).toEqual([]);
-    expect(dueKinds(input('09:01:50', { ...full, statuses: flap }))).toEqual(['charging_ended']);
+    expect(dueKinds(input('09:21:50', { ...full, statuses: flap }))).toEqual(['charging_ended']);
   });
 });
 
 describe('hoãn thay vì huỷ (cùng episode_at)', () => {
   it('tạm chưa có D: chờ, không huỷ', () => {
-    const i = input('09:20');
+    const i = input('09:25');
     expect(evaluateNotice('charging_ended', at('08:00'), session(), prog(i), i.now)).toEqual({
       state: 'wait',
       at: null,

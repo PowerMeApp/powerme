@@ -5,7 +5,7 @@
 | Trạng thái | Chấp nhận |
 | Ngày | 22/12/2026 |
 | Người quyết định | WP5 |
-| Liên quan | T253 (A: #431, B: migration 0056, C: migration 0061, tính phí chiếm chỗ, D: quy tắc 30 phút, đếm ngược và mốc thông báo cho T250 / T254), T257, T259, ADR-0013, ADR-0026 |
+| Liên quan | T253 (A: #431, B: migration 0056, C: migration 0061, tính phí chiếm chỗ, D: quy tắc 10 phút (trước 31/12/2026 là 30), đếm ngược và mốc thông báo cho T250 / T254), T257, T259, ADR-0013, ADR-0026 |
 
 ## Bối cảnh
 
@@ -152,8 +152,8 @@ nào giữ cách cũ.
 **Giới hạn đã biết:**
 
 - ~~Xe đặt giới hạn sạc dưới 99 % (ví dụ 80 %) tự ngừng nhận điện mà tài xế không dừng phiên → D là lúc
-  nhận StopTransaction~~ — **đã xử lý ở phần D**: `SuspendedEV` liên tục 30 phút thì D = lúc ngừng +
-  30 phút (rồi mới tới phút miễn phí), kèm mốc thông báo trong `progress`.
+  nhận StopTransaction~~ — **đã xử lý ở phần D**: `SuspendedEV` liên tục 10 phút thì D = lúc ngừng +
+  10 phút (rồi mới tới phút miễn phí), kèm mốc thông báo trong `progress`.
 - Trụ không báo `Available` sau khi rút súng → đếm tới trần (hoặc 24 giờ); Admin trả lại bằng điều
   chỉnh credit thủ công (T233). Sửa số tiền phiên (T151) chỉ sửa `session_debit`, không đụng phí chiếm
   chỗ.
@@ -162,31 +162,36 @@ nào giữ cách cũ.
 - App bản cũ chưa biết loại dòng `idle_fee` sẽ lỗi khi mở sổ ví; bản mới hiện "Phí chiếm chỗ", loại
   lạ về sau hiện "Giao dịch khác".
 
-## Phần D — xe ngừng nhận điện 30 phút, đếm ngược và mốc thông báo (không migration)
+## Phần D — xe ngừng nhận điện 10 phút, đếm ngược và mốc thông báo (không migration)
 
 Bổ sung 26/12/2026. Phần C chỉ lùi D khi pin đầy (SoC ≥ 99); xe đặt giới hạn sạc 80 % rồi đỗ lại không
 bị tính. Phần D thêm một quy tắc chọn D và đưa trạng thái chiếm chỗ lên app.
 
+**Cập nhật 31/12/2026:** xe tự ngừng nhận điện liên tục **10 phút** thì coi như sạc xong
+(Ân chốt 31/12/2026, trước là 30 phút), sau đó tới phút miễn phí của biểu phí (mặc định 10) rồi mới tính
+phí: phí bắt đầu ở phút thứ 20 kể từ lúc xe ngừng nhận điện. Pin từ 99 % hoặc phiên đã dừng thì vẫn đếm
+ngay như cũ.
+
 **Chọn D** (`sessions/idle-window.ts`, mọi quy tắc nằm trong `idleCountStart` để dễ đổi):
 
 1. SoC cuối ≥ 99 và có `SuspendedEV` sau lần `Charging` cuối → lúc nhận `SuspendedEV` đó (giữ phần C).
-2. **Mới:** có một đoạn `SuspendedEV` liên tục `IDLE_SUSPENDED_MIN = 30` phút → D = đầu đoạn + 30 phút,
+2. **Mới:** có một đoạn `SuspendedEV` liên tục `IDLE_SUSPENDED_MIN = 10` phút → D = đầu đoạn + 10 phút,
    chỉ khi sớm hơn lúc nhận StopTransaction (phiên chưa dừng: không muộn hơn `now`). Đoạn hợp lệ:
    - nằm sau lần `Charging` cuối, và phiên có ít nhất một `Charging` (xe hẹn giờ sạc, cắm mà chưa nhận
      điện lần nào thì không áp dụng);
    - bắt đầu ở `SuspendedEV` đầu tiên của đoạn; `SuspendedEV` lặp lại không đặt lại mốc;
    - bị cắt khi súng báo trạng thái khác (`SuspendedEVSE`, `Faulted`, …) hoặc cả trụ báo
-     `Faulted` / `Unavailable` trước mốc 30 phút; sau đó phải có `SuspendedEV` mới mới đếm lại;
-   - trọn 30 phút trong **một kết nối (epoch)**: mất kết nối giữa chừng cũng cắt đoạn. Epoch chưa ghi
+     `Faulted` / `Unavailable` trước mốc 10 phút; sau đó phải có `SuspendedEV` mới mới đếm lại;
+   - trọn 10 phút trong **một kết nối (epoch)**: mất kết nối giữa chừng cũng cắt đoạn. Epoch chưa ghi
      `closed_at` mà đã có epoch mới → mất kết nối lúc bản tin cuối (như phần C); epoch mới nhất chưa
-     đóng → phải có bản tin ở hoặc sau mốc 30 phút. Trụ không có dòng kết nối nào thì không áp dụng;
+     đóng → phải có bản tin ở hoặc sau mốc 10 phút. Trụ không có dòng kết nối nào thì không áp dụng;
    - nhiều đoạn đủ điều kiện → đoạn đầu tiên. Chỉ dùng giờ CSMS nhận.
 3. Còn lại: D = lúc nhận StopTransaction (phiên chưa dừng: chưa có D).
 
 Các bước "không thu" và "dừng đếm" của phần C giữ nguyên, chỉ thay D. Ví dụ: ngừng nhận điện 9:00 ở
-80 %, rút súng 11:00 → D = 9:30, 90 phút, 110.000 đ (biểu phí mặc định).
+80 %, rút súng 11:00 → D = 9:10, 110 phút, 150.000 đ (biểu phí mặc định).
 
-**Hệ quả:** xe sạc lại sau hơn 30 phút (đã có `Charging` mới) thì thời gian đỗ trước đó không bị tính —
+**Hệ quả:** xe sạc lại sau hơn 10 phút (đã có `Charging` mới) thì thời gian đỗ trước đó không bị tính —
 thà thu thiếu còn hơn thu sai.
 
 **`progress` của app** (`GET /sessions/{id}/progress`, Driver API 0.40.0): thêm `idle` (trạng thái
@@ -207,7 +212,7 @@ và email đã có. Hàng đợi `session_notifications` được sinh từ chí
 liệu OCPP, mỗi mốc thêm `episode_at` (lần `Charging` cuối trước lúc ngừng; `target_soc_reached` = lúc bắt
 đầu phiên) làm khoá chống trùng. Phần này thêm hai hàm dùng chung: `connectorReleased` (súng có
 `Available` / `Reserved` sau lần `Charging` cuối, hoặc đã có phiên kế tiếp) và `idleFeeStartRate`. Quy
-tắc 30 phút đã chốt.
+tắc `SuspendedEV` là 10 phút từ 31/12/2026.
 
 **Giới hạn đã biết (phần D):**
 
@@ -215,10 +220,10 @@ tắc 30 phút đã chốt.
   push / email cho bốn mốc (trừ `vehicle_paused`). Thông báo vẫn có thể không tới; phí vẫn tính theo quy
   tắc. Ân chốt 26/12/2026: phí vẫn thu dù tài xế không nhận được thông báo, không có nhánh miễn phí
   khi gửi thông báo lỗi. Quy tắc nằm gọn trong `idleCountStart`.
-- Xe tạm ngừng vì pin nóng (hoặc lý do khác) quá 30 phút rồi rút súng thì vẫn bị tính: `SuspendedEV`
-  không nói lý do.
+- Xe tạm ngừng 10 phút vì pin nóng (hoặc lý do khác) rồi không sạc tiếp thì vẫn bị tính: `SuspendedEV`
+  không nói lý do. Mốc 10 phút làm trường hợp này dễ bị tính phí hơn trước (mốc cũ 30 phút).
 - Mất kết nối sau D thì chốt tại đó, nối lại không đếm tiếp (giữ quy tắc phần C).
-- Heartbeat mặc định 300 giây: trụ không gửi MeterValues lúc xe tạm ngừng thì mốc 30 phút có thể hiện
+- Heartbeat mặc định 300 giây: trụ không gửi MeterValues lúc xe tạm ngừng thì mốc 10 phút có thể hiện
   trên app muộn tới khoảng 5 phút (phải nghe trụ sau mốc mới xác nhận đoạn còn liên tục); giờ D vẫn đúng.
 - Phiên đã dừng trước khi deploy phần D mà phí chưa chốt (súng chưa rút / quyết toán còn treo) sẽ tính
   theo quy tắc mới. Không thêm cấu hình chặn; trước khi deploy đếm thô (có thể dư) bằng:
@@ -229,7 +234,7 @@ tắc 30 phút đã chốt.
     AND EXISTS (SELECT 1 FROM connector_status_events e
       WHERE e.charge_point_id = s.charge_point_id AND e.connector_no = s.connector_no
         AND e.status = 'SuspendedEV' AND e.received_at >= s.received_started_at
-        AND e.received_at < s.received_stopped_at - interval '30 minutes');
+        AND e.received_at < s.received_stopped_at - interval '10 minutes');
   ```
 
 ## Các phương án đã cân nhắc và loại bỏ
@@ -244,4 +249,4 @@ tắc 30 phút đã chốt.
 | Bước lùi phạm vi xét cả thứ | Trạm có giá riêng mà thiếu một thứ sẽ "rơi" về giá chung ngày đó; mỗi phiên bản đã bắt buộc phủ đủ 7 thứ |
 | Lịch ngày lễ riêng | Chưa có yêu cầu; ngày lễ tính theo thứ của nó |
 | Phần D: bảng sự kiện chiếm chỗ (ghi lúc nhận StatusNotification) | Chưa có push nên không ai nhận lúc ghi; phải migration và job; dễ lệch với số tiền tính lại từ dữ liệu OCPP; xe sạc lại phải xoá / huỷ sự kiện |
-| Phần D: đếm phí ngay từ lúc `SuspendedEV` (không chờ 30 phút) | Xe tạm ngừng ngắn (cân bằng pin, nhiệt) sẽ bị tính oan |
+| Phần D: đếm phí ngay từ lúc `SuspendedEV` (không chờ 10 phút) | Xe tạm ngừng ngắn (cân bằng pin, nhiệt) sẽ bị tính oan |

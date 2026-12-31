@@ -175,7 +175,7 @@ describeDb('T271-A: FCM và SMTP lỗi hoàn toàn, phiên vẫn dừng và quy�
       };
       const sessions = app.get(SessionsService);
       // T271-B: thông báo được kiểm lại trước khi gửi, nên dòng phải ứng với một lần ngừng sạc có
-      // thật: Charging ngay sau khi bắt đầu, SuspendedEV liên tục từ 45 phút trước → D = 15 phút trước.
+      // thật: Charging ngay sau khi bắt đầu, SuspendedEV liên tục từ 25 phút trước → D = 15 phút trước.
       const startAt = new Date(Date.now() - 50 * 60_000);
       const start = {
         connectorId: 1,
@@ -204,7 +204,7 @@ describeDb('T271-A: FCM và SMTP lỗi hoàn toàn, phiên vẫn dừng và quy�
       };
       const chargingAt = new Date(startAt.getTime() + 30_000);
       await status(chargingAt, 'Charging');
-      await status(new Date(Date.now() - 45 * 60_000), 'SuspendedEV');
+      await status(new Date(Date.now() - 25 * 60_000), 'SuspendedEV');
       await ctx(new Date(Date.now() - 2 * 60_000), 'Heartbeat', {});
 
       const c = await db.$client.connect();

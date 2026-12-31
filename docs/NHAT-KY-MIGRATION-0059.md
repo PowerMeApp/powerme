@@ -41,7 +41,7 @@ thu hồi thì xoá mã Firebase nhưng giữ dòng để lịch sử gửi còn
 Vừa là hàng đợi (giữ chỗ có hạn qua `billing/due-rows.ts`) vừa là nhật ký.
 
 - `kind`: `target_soc_reached`, `charging_ended`, `idle_grace_ending`, `idle_fee_started`.
-- `episode_at`: lần ngừng sạc mà thông báo thuộc về. Xe có thể ngừng 30 phút rồi sạc lại và ngừng
+- `episode_at`: lần ngừng sạc mà thông báo thuộc về. Xe có thể ngừng 10 phút rồi sạc lại và ngừng
   thật; chặn trùng theo phiên thì lần sau khách bị tính phí mà không được nhắc. `target_soc_reached`
   dùng lúc bắt đầu phiên nên chỉ gửi một lần. `notice_at`: mốc thật của sự kiện.
 - `channel` `push` | `email`; `device_id` có ⇔ `push`.

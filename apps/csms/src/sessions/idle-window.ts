@@ -8,7 +8,7 @@
  *   1. pin đã đầy (SoC cuối ≥ 99) và có `SuspendedEV` sau lần `Charging` cuối → lúc nhận `SuspendedEV`
  *      đó (phần C);
  *   2. phần D: một đoạn `SuspendedEV` liên tục `IDLE_SUSPENDED_MIN` phút sau lần `Charging` cuối, trọn
- *      trong một kết nối → đầu đoạn + 30 phút, nếu sớm hơn lúc dừng;
+ *      trong một kết nối → đầu đoạn + 10 phút, nếu sớm hơn lúc dừng;
  *   3. lúc nhận StopTransaction; phiên chưa dừng thì chưa có D.
  * - Không thu (0 phút): trần 0 / trụ AC không thu, StopTransaction phát lại, phiên dừng do lỗi trụ,
  *   súng đã trống, hoặc trụ đã mất kết nối ngay tại D.
@@ -82,8 +82,8 @@ export type IdleWindow =
 
 /** Mốc SoC coi là pin đầy (lựa chọn của nhóm, ADR-0029). */
 export const IDLE_FULL_SOC = 99;
-/** Phần D: `SuspendedEV` liên tục ngần này phút thì coi như sạc xong (lựa chọn của nhóm, ADR-0029). */
-export const IDLE_SUSPENDED_MIN = 30;
+/** Phần D: `SuspendedEV` liên tục ngần này phút thì coi như sạc xong (Ân chốt 31/12/2026, ADR-0029). */
+export const IDLE_SUSPENDED_MIN = 10;
 /** Không phiên nào đếm quá 24 giờ (lựa chọn của nhóm, ADR-0029). */
 export const IDLE_TIMEOUT_MIN = 24 * 60;
 
@@ -205,8 +205,8 @@ export function connectorReleased(
 }
 
 /**
- * Lúc bắt đầu đếm (D) và các mốc phụ cho `progress`. Mọi quy tắc chọn D nằm ở đây. Quy tắc 30 phút
- * `SuspendedEV` đã chốt cùng push của T271 (ADR-0029 phần D, ADR-0033).
+ * Lúc bắt đầu đếm (D) và các mốc phụ cho `progress`. Mọi quy tắc chọn D nằm ở đây. Quy tắc 10 phút
+ * `SuspendedEV`: Ân chốt 31/12/2026, trước là 30 phút (ADR-0029 phần D, ADR-0033).
  */
 export function idleCountStart(input: CountInput): IdleCountStart {
   const stop = input.receivedStoppedAt;
@@ -235,7 +235,7 @@ export function idleCountStart(input: CountInput): IdleCountStart {
       : fallback();
   }
 
-  // 2. Phần D: SuspendedEV liên tục 30 phút, sau ít nhất một Charging, trong một kết nối.
+  // 2. Phần D: SuspendedEV liên tục 10 phút, sau ít nhất một Charging, trong một kết nối.
   if (lastCharging < 0 || input.connections.length === 0) return fallback();
   const connections = [...input.connections].sort((a, b) => ms(a.openedAt) - ms(b.openedAt));
   const since = ms(own[lastCharging]!.receivedAt);

@@ -14,7 +14,7 @@
  *   ngừng sạc và phí. Phiên phát lại sau mất mạng (`offline_stop`) → không gửi. Lỗi trụ → vẫn báo ngừng
  *   sạc, không nhắc phí.
  * - Phiên chưa dừng: chỉ báo khi xe đã ngừng liên tục ≥ 60 s tính từ lúc bắt đầu ngừng (`suspendedAt`);
- *   quy tắc 30 phút đã đủ từ trước. Chỉ là độ trễ thông báo, không đổi D hay tiền.
+ *   quy tắc 10 phút đã đủ từ trước. Chỉ là độ trễ thông báo, không đổi D hay tiền.
  */
 import type { NotificationKind } from './notification.service.js';
 import type { IdleProgressResult } from '../sessions/idle-evidence.js';
@@ -137,7 +137,7 @@ export function evaluateNotice(
 
   const d = countStart(p);
   if (!d) {
-    // Cùng lần ngừng, tạm chưa có D (đang chờ đủ 30 phút, hoặc dữ liệu chưa tới): chờ, không huỷ.
+    // Cùng lần ngừng, tạm chưa có D (đang chờ đủ 10 phút, hoặc dữ liệu chưa tới): chờ, không huỷ.
     const wake = p.start.expectedAt ?? new Date(ms(now) + NO_START_RECHECK_MS);
     return { state: 'wait', at: null, expiresAt: null, wakeAt: wake };
   }

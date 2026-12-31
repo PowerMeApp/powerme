@@ -544,11 +544,11 @@ describeDb('T271-B: thông báo theo phiên sạc', () => {
     expect(sentTo(c.sid)).toHaveLength(1);
   });
 
-  it('ngừng 30 phút, được báo, sạc lại, rồi ngừng thật → hai bộ thông báo', async () => {
+  it('ngừng 10 phút, được báo, sạc lại, rồi ngừng thật → hai bộ thông báo', async () => {
     const d = await newDriver({ devices: 1 });
     const c = await begin(d);
-    // Lần 1: SuspendedEV −35, nghe trụ −4 → D = −5 (quy tắc 30 phút).
-    await status(c.cp, t(-35), 'SuspendedEV');
+    // Lần 1: SuspendedEV −15, nghe trụ −4 → D = −5 (quy tắc 10 phút).
+    await status(c.cp, t(-15), 'SuspendedEV');
     await heartbeat(c.cp, t(-4.5));
     await tick(-4);
     expect(await summary(c.sid)).toEqual(['charging_ended/push/sent', 'charging_ended/email/sent']);

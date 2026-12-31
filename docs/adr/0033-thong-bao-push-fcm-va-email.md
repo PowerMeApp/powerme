@@ -39,7 +39,7 @@ Ràng buộc có sẵn: một tiến trình CSMS, hẹn giờ trong RAM, việc 
    song song để một dòng chậm (timeout 8 s) không giữ các dòng khác. Không gắn vào
    `ChargeRecoveryService.tick()`, nên dừng sạc và quyết toán không chờ, không thấy lỗi của bên gửi.
 4. **Chống trùng bằng `UNIQUE NULLS NOT DISTINCT (session_id, kind, episode_at, channel, device_id)`.**
-   `episode_at` là lần ngừng sạc mà thông báo thuộc về: xe có thể ngừng 30 phút, được báo, rồi sạc lại
+   `episode_at` là lần ngừng sạc mà thông báo thuộc về: xe có thể ngừng 10 phút, được báo, rồi sạc lại
    và ngừng thật; chặn theo phiên thì lần sau khách bị tính phí mà không được nhắc. `target_soc_reached`
    dùng lúc bắt đầu phiên nên chỉ gửi một lần. `data.notice_key` = `<kind>@<ISO notice_at>`, trùng khoá
    `key` của `progress` (T253-D), để app chống báo trùng theo `(session_id, notice_key)`.
@@ -95,9 +95,10 @@ chép quy tắc. Không có migration.
 9. **Quy tắc từng loại** (`notifications/session-notice-plan.ts`, hàm thuần):
    - `target_soc_reached`: phiên chưa dừng, xe đạt mức pin đặt trước. `episode_at` = lúc bắt đầu phiên.
    - Ba loại còn lại: `episode_at` = lần `Charging` cuối trước lúc ngừng. Mốc này giữ nguyên khi D đổi quy
-     tắc (đầy pin 99 %, 30 phút `SuspendedEV`, dừng phiên) và chỉ đổi khi xe sạc lại.
-   - Phiên chưa dừng chỉ báo khi xe đã ngừng ít nhất **60 giây** (tính từ lúc bắt đầu ngừng); quy tắc 30
-     phút đã đủ 60 giây nên không chờ thêm. Xe đổi trạng thái liên tục không sinh nhiều lần báo.
+     tắc (đầy pin 99 %, 10 phút `SuspendedEV`, dừng phiên) và chỉ đổi khi xe sạc lại.
+   - Phiên chưa dừng chỉ báo khi xe đã ngừng ít nhất **60 giây** (tính từ lúc bắt đầu ngừng); quy tắc 10
+     phút `SuspendedEV` (ADR-0029 phần D; Ân chốt 31/12/2026, trước là 30 phút) đã đủ 60 giây
+     nên không chờ thêm. Xe đổi trạng thái liên tục không sinh nhiều lần báo.
    - **Súng đã rút** (`connectorReleased`, dùng chung cho vòng quét và kiểm lại): có trạng thái
      `Available` / `Reserved` của chính súng sau lần `Charging` cuối, hoặc đã có phiên kế tiếp. Không chỉ
      dựa vào `end_reason`, vì cửa sổ đóng ngay tại D (`not_charged`, `fault`, `disconnected`) giữ lý do đó
@@ -154,6 +155,6 @@ chép quy tắc. Không có migration.
 | Gửi ngay trong transaction dừng sạc | Vi phạm quy tắc 4: FCM chậm hay lỗi làm chậm / rollback dừng sạc |
 | Chống trùng theo `(session_id, kind)` | Lần ngừng sạc thứ hai trong cùng phiên không được nhắc mà vẫn bị tính phí |
 | Lưu email vào hàng đợi | Thêm một nơi giữ dữ liệu cá nhân; đổi email thì gửi sai địa chỉ |
-| B: đưa thông báo vào hàng đợi ngay trong bản tin OCPP | Mốc phụ thuộc thời gian (30 phút ngừng, giờ tính phí) không có bản tin nào đi kèm; thêm việc vào đường OCPP tuần tự theo trụ |
+| B: đưa thông báo vào hàng đợi ngay trong bản tin OCPP | Mốc phụ thuộc thời gian (10 phút ngừng, giờ tính phí) không có bản tin nào đi kèm; thêm việc vào đường OCPP tuần tự theo trụ |
 | B: huỷ khi mốc dời sang sau | Dòng huỷ giữ khoá chống trùng, lần ngừng đó không bao giờ được báo mà vẫn bị tính phí |
 | B: "đã rút súng" chỉ theo `end_reason` | Cửa sổ đóng tại D vì `not_charged` / `fault` giữ lý do đó dù khách đã rút, vẫn gửi "vui lòng rút súng" |

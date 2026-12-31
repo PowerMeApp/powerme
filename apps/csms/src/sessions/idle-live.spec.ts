@@ -1,20 +1,20 @@
 /**
  * T253 phần D — `idleLive` (bảng `idle-live.spec.ts` §6 của đề T253-D). Ca gốc: Charging 08:00,
- * SuspendedEV 09:00, SoC 80, phiên chưa dừng, một kết nối nghe trụ tới `now`, biểu phí mặc định.
+ * SuspendedEV 09:20 (D = 09:30), SoC 80, phiên chưa dừng, một kết nối nghe trụ tới `now`, biểu phí mặc định.
  * Ngày cố định, giờ có múi `+07:00`: không phụ thuộc giờ / múi giờ máy chạy test.
  */
 import { DEFAULT_IDLE_FEE, type IdleFeeSchedule } from './idle-fee.js';
 import { idleLive, type IdleLiveInput } from './idle-live.js';
 import type { IdleStatusEvent } from './idle-window.js';
 
-const at = (hhmm: string) => new Date(`2026-03-10T${hhmm}:00+07:00`);
+const at = (t: string) => new Date(`2026-03-10T${t.length === 5 ? `${t}:00` : t}+07:00`);
 const iso = (hhmm: string) => at(hhmm).toISOString();
 const ev = (time: string, status: string, connectorNo = 1): IdleStatusEvent => ({
   connectorNo,
   status,
   receivedAt: at(time),
 });
-const base = [ev('07:59', 'Preparing'), ev('08:00', 'Charging'), ev('09:00', 'SuspendedEV')];
+const base = [ev('07:59', 'Preparing'), ev('08:00', 'Charging'), ev('09:20', 'SuspendedEV')];
 
 function live(now: string, over: Partial<IdleLiveInput> = {}): IdleLiveInput {
   return {
@@ -40,14 +40,14 @@ const withSchedule = (schedule: IdleFeeSchedule) => ({ fee: { schedule, onAc: tr
 describe('idleLive — bảng §6, ca gốc theo now', () => {
   const cases: [string, string, number, number, number, string[]][] = [
     ['08:30', 'none', 0, 0, 0, []],
-    ['09:20', 'waiting', 0, 0, 0, [`vehicle_paused@${iso('09:00')}`]],
+    ['09:25', 'waiting', 0, 0, 0, [`vehicle_paused@${iso('09:20')}`]],
     [
       '09:35',
       'grace',
       5,
       0,
       0,
-      [`vehicle_paused@${iso('09:00')}`, `charging_ended@${iso('09:30')}`],
+      [`vehicle_paused@${iso('09:20')}`, `charging_ended@${iso('09:30')}`],
     ],
     [
       '09:39',
@@ -56,7 +56,7 @@ describe('idleLive — bảng §6, ca gốc theo now', () => {
       0,
       0,
       [
-        `vehicle_paused@${iso('09:00')}`,
+        `vehicle_paused@${iso('09:20')}`,
         `charging_ended@${iso('09:30')}`,
         `idle_grace_ending@${iso('09:38')}`,
       ],
@@ -68,7 +68,7 @@ describe('idleLive — bảng §6, ca gốc theo now', () => {
       10_000,
       1_000,
       [
-        `vehicle_paused@${iso('09:00')}`,
+        `vehicle_paused@${iso('09:20')}`,
         `charging_ended@${iso('09:30')}`,
         `idle_grace_ending@${iso('09:38')}`,
         `idle_fee_started@${iso('09:40')}`,
@@ -81,7 +81,7 @@ describe('idleLive — bảng §6, ca gốc theo now', () => {
       52_000,
       2_000,
       [
-        `vehicle_paused@${iso('09:00')}`,
+        `vehicle_paused@${iso('09:20')}`,
         `charging_ended@${iso('09:30')}`,
         `idle_grace_ending@${iso('09:38')}`,
         `idle_fee_started@${iso('09:40')}`,
@@ -103,7 +103,7 @@ describe('idleLive — bảng §6, ca gốc theo now', () => {
       state: 'accruing',
       server_time: iso('09:50'),
       provisional: true,
-      suspended_at: iso('09:00'),
+      suspended_at: iso('09:20'),
       counts_from: iso('09:30'),
       fee_starts_at: iso('09:40'),
       minutes: 20,
@@ -127,13 +127,35 @@ describe('idleLive — bảng §6, ca gốc theo now', () => {
     });
   });
 
-  it('lúc 9:20 (waiting): counts_from là D dự kiến 9:30, fee_starts_at 9:40', () => {
-    expect(idleLive(live('09:20')).idle).toMatchObject({
+  it('lúc 9:25 (waiting): counts_from là D dự kiến 9:30, fee_starts_at 9:40', () => {
+    expect(idleLive(live('09:25')).idle).toMatchObject({
       counts_from: iso('09:30'),
       fee_starts_at: iso('09:40'),
-      suspended_at: iso('09:00'),
+      suspended_at: iso('09:20'),
     });
   });
+
+  it.each([
+    ['09:29:59', 'waiting', 0, 0],
+    ['09:30:00', 'grace', 0, 0],
+    ['09:39:59', 'grace', 9, 0],
+    ['09:40:00', 'accruing', 10, 0],
+    ['09:41:00', 'accruing', 11, 1_000],
+  ])(
+    'biên: xe ngừng 9:20, lúc %s → %s, %i phút, %i đ; phí bắt đầu phút thứ 20',
+    (now, state, minutes, amount) => {
+      const { idle, notices } = idleLive(live(now));
+      expect(idle).toMatchObject({
+        state,
+        minutes,
+        amount_vnd: amount,
+        suspended_at: iso('09:20'),
+        fee_starts_at: iso('09:40'),
+      });
+      const started = notices.find((n) => n.kind === 'idle_fee_started')?.at ?? null;
+      expect(started).toBe(state === 'accruing' ? iso('09:40') : null);
+    },
+  );
 
   it('gọi hai lần ra cùng key', () => {
     const a = idleLive(live('10:31')).notices.map((n) => n.key);
@@ -152,9 +174,9 @@ describe('idleLive — các ca khác', () => {
 
   it('xe ngừng lại lần nữa → khoá mới', () => {
     const i = live('10:30', {
-      statuses: [...base, ev('09:45', 'Charging'), ev('09:55', 'SuspendedEV')],
+      statuses: [...base, ev('09:45', 'Charging'), ev('10:15', 'SuspendedEV')],
     });
-    expect(kinds(i)).toEqual([`vehicle_paused@${iso('09:55')}`, `charging_ended@${iso('10:25')}`]);
+    expect(kinds(i)).toEqual([`vehicle_paused@${iso('10:15')}`, `charging_ended@${iso('10:25')}`]);
   });
 
   it('rút súng ở phút 5 (dừng 9:34, Available 9:35) → closed, không có mốc phí', () => {
@@ -170,7 +192,7 @@ describe('idleLive — các ca khác', () => {
       ended_at: iso('09:35'),
       end_reason: 'released',
     });
-    expect(kinds(i)).toEqual([`vehicle_paused@${iso('09:00')}`, `charging_ended@${iso('09:30')}`]);
+    expect(kinds(i)).toEqual([`vehicle_paused@${iso('09:20')}`, `charging_ended@${iso('09:30')}`]);
   });
 
   it('phiên chưa từng có Charging → không waiting, không vehicle_paused', () => {
@@ -235,9 +257,9 @@ describe('idleLive — các ca khác', () => {
       idle: null,
       notices: [
         {
-          key: `vehicle_paused@${iso('09:00')}`,
+          key: `vehicle_paused@${iso('09:20')}`,
           kind: 'vehicle_paused',
-          at: iso('09:00'),
+          at: iso('09:20'),
           idle_fee_applies: false,
         },
         {
@@ -311,7 +333,7 @@ describe('idleLive — các ca khác', () => {
       rate_vnd_per_minute: 0,
     });
     expect(kinds(i)).toEqual([
-      `vehicle_paused@${iso('09:00')}`,
+      `vehicle_paused@${iso('09:20')}`,
       `charging_ended@${iso('09:30')}`,
       `idle_grace_ending@${iso('09:38')}`,
       `idle_fee_started@${iso('09:40')}`,

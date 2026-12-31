@@ -4013,14 +4013,15 @@ components:
     IdleProgress:
       type: object
       description: >-
-        T253 phần D (0.40.0). Xe báo SuspendedEV liên tục 30 phút thì coi như sạc xong (D = lúc ngừng + 30
-        phút); số phút gồm phút miễn phí, làm tròn xuống, không vượt mốc trần. Đếm ngược theo server_time.
+        T253 phần D (0.40.0). Xe báo SuspendedEV liên tục 10 phút thì coi như sạc xong (D = lúc ngừng + 10
+        phút; Ân chốt 31/12/2026, trước là 30 phút); số phút gồm phút miễn phí, làm tròn xuống,
+        không vượt mốc trần. Đếm ngược theo server_time.
       required: [state, server_time, provisional, suspended_at, counts_from, fee_starts_at, minutes, amount_vnd, rate_vnd_per_minute, next_rate_at, next_rate_vnd_per_minute, cap_vnd, cap_at, ended_at, end_reason]
       properties:
         state:
           type: string
           enum: [none, waiting, grace, accruing, closed, final]
-          description: none = đang sạc / chưa có gì để đếm; waiting = SuspendedEV chưa đủ 30 phút; grace = đã qua D, còn miễn phí; accruing = đang tính phí; closed = đã dừng đếm, chưa ghi sổ; final = đã chốt (đọc từ snapshot)
+          description: none = đang sạc / chưa có gì để đếm; waiting = SuspendedEV chưa đủ 10 phút; grace = đã qua D, còn miễn phí; accruing = đang tính phí; closed = đã dừng đếm, chưa ghi sổ; final = đã chốt (đọc từ snapshot)
         server_time: { $ref: '#/components/schemas/Timestamp' }
         provisional: { type: boolean, description: 'true khi phiên chưa dừng: xe sạc lại thì số này bị huỷ' }
         suspended_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }], description: Đầu đoạn SuspendedEV hiện tại }
@@ -4054,7 +4055,7 @@ components:
         episode_at:
           description: >-
             T271-B (0.41.0). target_soc_reached = lúc bắt đầu phiên; loại khác = lần Charging cuối trước lúc
-            ngừng. Giữ nguyên khi at dời (đầy pin, 30 phút SuspendedEV, dừng phiên); đổi khi xe sạc lại.
+            ngừng. Giữ nguyên khi at dời (đầy pin, 10 phút SuspendedEV, dừng phiên); đổi khi xe sạc lại.
             vehicle_paused có thể lặp trong cùng episode_at nên chống trùng theo key.
           allOf: [{ $ref: '#/components/schemas/Timestamp' }]
         rate_vnd_per_minute: { type: integer, minimum: 0, description: Chỉ idle_fee_started }
