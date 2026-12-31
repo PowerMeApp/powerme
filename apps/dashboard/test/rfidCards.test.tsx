@@ -39,7 +39,6 @@ const DRIVERS: UserAccountPage = {
       role: 'driver',
       account_status: 'active',
       operator: null,
-      staff_role: null,
       created_at: ISSUED,
     },
   ],

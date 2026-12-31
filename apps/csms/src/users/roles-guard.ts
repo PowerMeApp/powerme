@@ -4,6 +4,11 @@
  * on every request, so locking a user or Operator, or moving staff, stops a live token at once.
  * The Operator a request is scoped to comes from the DB, never from the request.
  * T270: direct site assignments are read from the DB on each operator request.
+ * ADR-0035: the token's `ver` must equal `users.token_version` (a password change or reset bumps it),
+ * and the Admin's master flag is read here too, so a demotion applies on the next request.
+ * T272: while `users.password_change_required` is set (first login with the password an Admin chose),
+ * every route is refused with 403 `password_change_required` except reading one's own profile and
+ * changing the password (`PASSWORD_CHANGE_ALLOWED`), so skipping the dashboard screen does not help.
  */
 import { operatorSiteScope } from './site-scope.js';
 import type { IncomingMessage } from 'node:http';
@@ -16,17 +21,17 @@ import {
   DASHBOARD_TOKEN_TTL_S,
   type DashboardAuthConfig,
   type DashboardRole,
-  type StaffRole,
 } from './auth.js';
 
 export interface Principal {
   userId: string;
   role: DashboardRole;
   operatorId?: string;
-  staffRole?: StaffRole;
   /** Site selected within the authorized sites, or null. */
   siteId?: string | null;
   siteIds?: string[];
+  /** ADR-0035: Admin chính (đọc từ DB mỗi request); chỉ có với Admin. */
+  isMaster?: boolean;
 }
 
 /** Requires an accessible site; a requested site must first pass the DB site scope. */
@@ -35,6 +40,17 @@ export function requireSite(p: Principal): string {
   if (!p.siteId)
     throw p.siteIds ? new AuthError(404, 'not_found') : new AuthError(403, 'site_not_assigned');
   return p.siteId;
+}
+
+/** T272: what an account that still has to change its first password may call. */
+const PASSWORD_CHANGE_ALLOWED: readonly { method: string; path: RegExp }[] = [
+  { method: 'GET', path: /^\/api\/(?:auth|operator|admin)\/v1\/me$/ },
+  { method: 'PUT', path: /^\/api\/auth\/v1\/me\/password$/ },
+];
+
+function allowedBeforePasswordChange(req: IncomingMessage): boolean {
+  const path = new URL(req.url ?? '', 'http://operator-api.local').pathname;
+  return PASSWORD_CHANGE_ALLOWED.some((r) => r.method === req.method && r.path.test(path));
 }
 
 const BEARER = /^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/i;
@@ -96,11 +112,14 @@ export async function rolesGuard(
       is_admin: boolean;
       operator_id: string | null;
       operator_status: string | null;
-      staff_role: StaffRole | null;
       site_id: string | null;
+      token_version: number;
+      is_master: boolean | null;
+      password_change_required: boolean;
     }>(
-      `SELECT u.role,u.account_status,(a.user_id IS NOT NULL) AS is_admin,
-         s.operator_id::text AS operator_id,o.status AS operator_status,s.staff_role,
+      `SELECT u.role,u.account_status,(a.user_id IS NOT NULL) AS is_admin,u.token_version,a.is_master,
+         u.password_change_required,
+         s.operator_id::text AS operator_id,o.status AS operator_status,
          s.site_id::text AS site_id
        FROM users u LEFT JOIN admins a ON a.user_id=u.id
        LEFT JOIN operator_staff s ON s.user_id=u.id LEFT JOIN operators o ON o.id=s.operator_id
@@ -110,10 +129,14 @@ export async function rolesGuard(
   ).rows[0];
   if (!row) throw new AuthError(401, 'unauthorized');
   if (row.role !== surface) throw new AuthError(403, 'forbidden');
+  // ADR-0035: mật khẩu đã đổi / đặt lại sau khi cấp token → token cũ hết hiệu lực ngay.
+  if (claims['ver'] !== Number(row.token_version)) throw new AuthError(401, 'unauthorized');
   if (row.account_status !== 'active') throw new AuthError(403, 'account_locked');
+  if (row.password_change_required && !allowedBeforePasswordChange(req))
+    throw new AuthError(403, 'password_change_required');
   if (surface === 'admin') {
     if (!row.is_admin) throw new AuthError(403, 'forbidden');
-    return { userId: claims.sub, role: 'admin' };
+    return { userId: claims.sub, role: 'admin', isMaster: row.is_master === true };
   }
   // Staff moved to another Operator since login → log in again.
   if (row.operator_id === null || row.operator_id !== operatorClaim)
@@ -140,7 +163,6 @@ export async function rolesGuard(
     userId: claims.sub,
     role: 'operator_staff',
     operatorId: row.operator_id,
-    staffRole: row.staff_role!,
     ...scope,
   };
 }

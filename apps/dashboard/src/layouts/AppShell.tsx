@@ -24,9 +24,9 @@ import { NavLink as RouterNavLink, Outlet, useLocation, useNavigate } from 'reac
 import { CountBadge } from '../components/CountBadge';
 import { Icon } from '../components/Icon';
 import { api, errorMessage, useOperatorMeQuery, useOperatorSummaryQuery } from '../core/api/api';
-import { loggedOut, loginPath } from '../core/auth/authSlice';
+import { homePath, loggedOut, loginPath } from '../core/auth/authSlice';
 import { useAppDispatch, useAppSelector } from '../core/store/store';
-import { ROLE, STAFF_ROLE } from '../features/users/format';
+import { ROLE } from '../features/users/format';
 
 import { Notice } from '../ui/Notice';
 import { PageHeader } from '../ui/PageHeader';
@@ -170,6 +170,7 @@ export function AppShell() {
   const navigate = useNavigate();
   const [opened, { toggle, close }] = useDisclosure(false);
   const admin = user?.role === 'admin';
+  const isProfile = useLocation().pathname.endsWith('/profile');
   const me = useOperatorMeQuery(undefined, {
     skip: admin || !user,
     refetchOnMountOrArgChange: true,
@@ -239,7 +240,7 @@ export function AppShell() {
             <small>
               {admin
                 ? 'Quản trị viên · toàn nền tảng'
-                : `${user.staff_role ? STAFF_ROLE[user.staff_role] : ROLE.operator_staff} · ${user.operator_name ?? ''}`}
+                : `${ROLE.operator_staff} · ${user.operator_name ?? ''}`}
             </small>
           </div>
         </Group>
@@ -324,6 +325,12 @@ export function AppShell() {
           </nav>
         </Shell.Section>
         <Shell.Section className="rail-foot">
+          <Item
+            to={`${homePath(user.role)}/profile`}
+            icon="users"
+            label="Hồ sơ của tôi"
+            onNavigate={close}
+          />
           <NavLink
             component="button"
             type="button"
@@ -339,7 +346,8 @@ export function AppShell() {
       </Shell.Navbar>
       <Shell.Main className="main">
         <div className="content">
-          {admin || (assigned && !me.isError && !unassigned) ? (
+          {/* ADR-0035: an Operator with no station can still open their own profile. */}
+          {admin || isProfile || (assigned && !me.isError && !unassigned) ? (
             <Outlet />
           ) : me.isFetching ? (
             <Loader size="sm" aria-label="Đang kiểm tra trạm được giao" />

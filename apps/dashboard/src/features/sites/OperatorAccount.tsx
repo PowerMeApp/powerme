@@ -19,7 +19,7 @@ import {
 } from '../../core/api/api';
 import { SearchSelect } from '../../ui/SearchSelect';
 import { StatusBadge } from '../../ui/StatusBadge';
-import { STAFF_ROLE, STATUS, userError, userErrorField } from '../users/format';
+import { STATUS, userError, userErrorField } from '../users/format';
 import { operatorAccountSchema } from '../users/schema';
 
 export interface AccountValue {
@@ -29,7 +29,6 @@ export interface AccountValue {
   full_name: string;
   phone_number: string;
   initial_password: string;
-  staff_role: 'manager' | 'technician';
   user_id: string;
 }
 export type AccountErrors = Partial<
@@ -37,8 +36,7 @@ export type AccountErrors = Partial<
 >;
 /** What step 2 of "Tạo trạm" did, for the result dialog. */
 export type AccountOutcome =
-  | { ok: true; email: string; staff_role: keyof typeof STAFF_ROLE; created: boolean }
-  | { ok: false; reason: string };
+  { ok: true; email: string; created: boolean } | { ok: false; reason: string };
 
 export const EMPTY_ACCOUNT: AccountValue = {
   mode: 'new',
@@ -46,7 +44,6 @@ export const EMPTY_ACCOUNT: AccountValue = {
   full_name: '',
   phone_number: '',
   initial_password: '',
-  staff_role: 'manager',
   user_id: '',
 };
 
@@ -85,10 +82,10 @@ export function useLinkAccount() {
       const res = await createUser({
         role: 'operator_staff',
         operator_id: site.operator_id,
-        staff_role: v.staff_role,
         site_id: site.site_id,
         email: v.email.trim(),
         full_name: v.full_name.trim(),
+        // ADR-0035: the CSMS emails this password to the person with their name and role.
         initial_password: v.initial_password,
         ...(v.phone_number.trim() ? { phone_number: v.phone_number.trim() } : {}),
       });
@@ -126,11 +123,7 @@ function AccountSelect({
       options={free.map((a) => ({
         value: a.id,
         label: a.email,
-        detail: [
-          a.full_name,
-          a.staff_role && STAFF_ROLE[a.staff_role],
-          a.account_status === 'suspended' && 'đang bị khoá',
-        ]
+        detail: [a.full_name, a.account_status === 'suspended' && 'đang bị khoá']
           .filter(Boolean)
           .join(' · '),
         search: [a.full_name, a.phone_number],
@@ -216,17 +209,9 @@ export function AccountFields({
           {input('full_name', 'Họ tên')}
           {input('phone_number', 'Số điện thoại (tuỳ chọn)')}
           {input('initial_password', 'Mật khẩu ban đầu')}
-          <SearchSelect
-            label="Chức vụ"
-            value={v.staff_role}
-            onChange={(r) => r && onChange({ staff_role: r as AccountValue['staff_role'] })}
-            options={[
-              { value: 'manager', label: STAFF_ROLE.manager },
-              { value: 'technician', label: STAFF_ROLE.technician },
-            ]}
-            nothingFound="Không có chức vụ nào khớp"
-          />
-          <p className="muted small">Giao mật khẩu ban đầu cho người dùng ngoài hệ thống.</p>
+          <p className="muted small">
+            Ít nhất 10 ký tự. Người dùng nhận email kèm họ tên, vai trò và mật khẩu này.
+          </p>
         </>
       ) : (
         <AccountSelect
@@ -405,8 +390,7 @@ export function SiteAccountInfo({ site }: { site: AdminSite }) {
     <Stack gap={4} align="flex-start">
       {a ? (
         <span>
-          {a.email} · {a.full_name}
-          {a.staff_role && ` · ${STAFF_ROLE[a.staff_role]}`} ·{' '}
+          {a.email} · {a.full_name} ·{' '}
           <StatusBadge tone={tone} size="sm">
             {status}
           </StatusBadge>

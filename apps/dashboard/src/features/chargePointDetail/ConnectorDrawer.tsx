@@ -3,7 +3,7 @@
  * reload, its tab lives in `?gun_tab=`). Tabs: Thông tin (number, letter, type, kW, OCPP status,
  * operational status, QR) | Lịch sử trạng thái | Phiên sạc | Báo lỗi | Lịch sử vận hành.
  * "Tạm ngừng súng" / "Hoạt động lại" and "Sửa thông số" (with a reason) are Operator only (T227:
- * Admin gets 403); "Sửa thông số" also needs a manager, as on the charge point.
+ * Admin gets 403).
  */
 import { Button, Drawer, Group, Stack, Text } from '@mantine/core';
 import { IconAdjustments, IconPlayerPause, IconPlayerPlay } from '@tabler/icons-react';
@@ -156,7 +156,7 @@ export function ConnectorDrawer({
   connector: ConnectorLive;
   /** Operator of the site (T227): suspend / resume. */
   canOperate: boolean;
-  /** Operator manager: edit the connector's specs. */
+  /** Operator staff: edit the connector's specs. */
   canEditSpecs: boolean;
   onClose: () => void;
 }) {

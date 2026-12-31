@@ -88,7 +88,7 @@ xem §2.7 về proxy.
 
 **Token.** JWT HS256 `typ: JWT`, claim `sub` (users.id), `role` (`operator_staff` | `admin`, đúng
 enum `user_role` — "Operator" chỉ là nhãn UI), `iss`, `aud`, `iat`, `exp`, `jti`; nhân viên có thêm
-`operator_id`, `staff_role`. Thời hạn: `exp` = `iat` + **900 s**, làm mới bằng refresh token
+`operator_id` (ADR-0035: không còn `staff_role`). Thời hạn: `exp` = `iat` + **900 s**, làm mới bằng refresh token
 (§2.2b; ADR-0018 #3 đã sửa theo quyết định 12/11). Đăng xuất = xoá token ở trình duyệt; không thu hồi được từng token, bù bằng
 việc kiểm DB ở mỗi request (và ở mỗi lần refresh).
 
@@ -116,9 +116,8 @@ lồng object `operator`:
 | `role` | `operator_staff` \| `admin` | `operator_staff` | `admin` |
 | `operator_id` | chuỗi số | có, không null | **vắng mặt** |
 | `operator_name` | chuỗi (`operators.legal_name`) | có, không null | **vắng mặt** |
-| `staff_role` | `manager` \| `technician` | có, không null | **vắng mặt** |
 
-Với Admin ba khoá cuối không có trong JSON (không phải `null`) — TS shared khai báo là trường tuỳ chọn
+ADR-0035 bỏ `staff_role` (một vai trò Operator). Với Admin hai khoá cuối không có trong JSON (không phải `null`) — TS shared khai báo là trường tuỳ chọn
 (`operator_id?: string`…). Response đăng nhập dùng đúng type này (`LoginResponse.user`). Ở `/me`,
 `operator_id` lấy từ lần đọc DB của guard ở chính request đó, không từ token.
 
@@ -178,6 +177,8 @@ Thứ tự:
    - user không còn → 401; `users.role` khác bề mặt → 403 `forbidden`;
    - `account_status` ≠ `active` → **403 `account_locked`** (khoá tài khoản có hiệu lực ở request kế
      tiếp, không chờ token hết hạn — TC-F13-03);
+   - T272: `users.password_change_required` → **403 `password_change_required`** trừ `GET …/me` và
+     `PUT /auth/v1/me/password` (đổi mật khẩu lần đầu, mục "Tài khoản dashboard");
    - Admin thiếu dòng `admins` → 403 `forbidden`;
    - nhân viên không còn dòng `operator_staff`, hoặc `operator_id` trong DB khác claim (bị chuyển
      Operator) → **401** (đăng nhập lại); Operator ≠ `active` → **403 `operator_inactive`**;
@@ -324,7 +325,10 @@ tiền tố `/api`.
 |---|---|---|---|---|
 | `POST /auth/v1/login` | công khai | F-13, UC-ACC-04/05, BR-P16, ADR-0018, T125 | **implemented** (900 s + refresh, T125) · Nghĩa (#118, T125) | một endpoint cho nhân viên và Admin; mã lỗi ở §2.2; trả kèm `refresh_token`, `refresh_expires_in` (§2.2b) |
 | `POST /auth/v1/refresh` | công khai | F-13, UC-ACC-04/05, BR-P16, T125 (theo BE-21) | **implemented** · Nghĩa (T125) | đổi refresh token lấy access 900 s; không xoay vòng; kiểm lại DB mỗi lần (§2.2b) |
-| `GET /operator/v1/me` | operator_staff | BR-P16, Table 5 #17 | **đã chạy** (FE-01a #118) · Nghĩa | `DashboardUser` phẳng có `operator_id`, `operator_name`, `staff_role` |
+| `GET /auth/v1/me`, `PATCH /auth/v1/me` | operator_staff, admin | F-13, ADR-0035 | **implemented** 0.51.0 · Nghĩa · `account-routes.ts` | hồ sơ của mình; sửa họ tên, SĐT (mục "Tài khoản dashboard") |
+| `PUT /auth/v1/me/password` | operator_staff, admin | F-13, NFR-SEC-01, ADR-0035, T272 | **implemented** 0.51.0 · Nghĩa | đổi mật khẩu; mọi phiên khác đăng xuất; trả cặp token mới. T272: cũng là bước bắt buộc của lần đăng nhập đầu |
+| `POST /auth/v1/password/reset` | công khai | F-13, ADR-0035, T272 | **implemented** 0.51.0 · Nghĩa | đặt lại mật khẩu bằng mã trong link Admin cho gửi (`POST /admin/v1/users/{id}/password-reset`). T272: không có route tự xin link (`/password/forgot` đã bỏ) |
+| `GET /operator/v1/me` | operator_staff | BR-P16, Table 5 #17 | **đã chạy** (FE-01a #118) · Nghĩa | `DashboardUser` phẳng có `operator_id`, `operator_name` |
 | `GET /admin/v1/me` | admin | Table 5 #27 | **đã chạy** (FE-01a #118) · Nghĩa | `DashboardUser` không có ba trường Operator |
 
 Bản 10/11 có `POST /{operator,admin}/v1/auth/login` và `/auth/refresh` (6 route). Bản sửa đầu 12/11
@@ -342,7 +346,7 @@ tách theo bề mặt — refresh token không mang `role`, role đọc lại t�
 | `GET /operator/v1/charge-points/unassigned` | operator_staff | UC-OPS-01 | T172 | Danh sách trụ registered tại các site thuộc đơn vị trong token. Hỗ trợ q, page, page_size. |
 | `POST /operator/v1/charge-points/{id}/credential` | operator_staff | UC-OPS-01, BR-P49, TC-F09-13 | **done** · `charge-point-onboarding.ts` → `ChargePointOnboardingService.reissueCredential` | cấp **mật khẩu mới** cho trụ của operator trong token đang `awaiting_connection` (mật khẩu lúc onboard bị mất, hoặc kích hoạt lại cho demo); body rỗng / `{}`, query → 400; trụ không có hoặc của operator khác → 404 `charge_point_not_found`; lifecycle khác → 409 `not_awaiting_connection`; 200 `OnboardResult` (mật khẩu hiện **một lần**, `no-store`, không log; mật khẩu cũ hết hiệu lực) |
 | `POST /operator/v1/charge-points/{id}/simulator` | operator_staff | UC-OPS-01, QA-12 | **done** QA-13 · `charge-point-simulator.ts` · Trí | **chỉ staging**: có `SIMULATOR_HMI_URL` mới tồn tại (không có → 404 như route lạ). Body đúng `{password}` (mật khẩu vừa hiện khi onboard); kiểm với bản băm đã lưu → sai 403 `wrong_password`; trụ của operator khác / không có → 404; chưa onboard → 409 `invalid_lifecycle`. CSMS gửi identity + mật khẩu + cấu hình từ DB (`dc120:120/60`, `ac22:22`) sang simulator HMI `POST /api/stations` (QA-12), trả 200 `{identity, spec}`; simulator đã có trụ → 409 `already_in_simulator`; không gọi được (5 s) → 502 `simulator_unreachable`. Response onboard có thêm `simulator_available: true` khi bật, để màn 19 hiện nút "Nối bằng simulator". Không lưu/log mật khẩu. **QA-16 (OpenAPI 0.5.0):** onboard xong CSMS tự gọi simulator `POST /api/stations/pending` (identity + cấu hình + mã + tên + địa chỉ, **không có mật khẩu**, timeout 3 s) → simulator hiện trụ "Chờ kích hoạt"; người demo nhập mật khẩu ở trang trụ để nối. Response onboard thêm `simulator_pending` (true = simulator đã nhận; false = lỗi/không trả lời, onboard vẫn 201). Route này vẫn giữ: simulator coi nó là kích hoạt trụ đang chờ |
-| `PUT /operator/v1/charge-points/{id}/specs` | operator_staff, **chỉ `manager`** | UC-OPS-01, UC-ADM-03 (phần "update"), QA-23 | **done** QA-23 · `charge-point-specs.ts` · Trí | quản lý của đơn vị sửa thông số trụ của đơn vị mình **trong CSMS** (không gửi lệnh xuống trụ): body `{rated_power_kw?, connectors: [{connector_no, connector_type, max_power_kw}]}` liệt kê **đúng** các súng hiện có (không thêm / bớt súng); `rated_power_kw` bỏ = giữ nguyên, `null` = không rõ; `max_power_kw` `null` = không rõ, nếu có thì ≤ kW trụ. Kỹ thuật viên → 403 `manager_only`; trụ không có / của operator khác → 404 `charge_point_not_found`; lifecycle ngoài `awaiting_connection`/`in_service`/`disabled` → 409 `invalid_lifecycle`; trụ có phiên chưa kết thúc (pending/active/paused/stopping/orphaned) → 409 `session_in_progress`; trụ theo danh mục model (QA-17): kW trụ và loại đầu nối cố định → gửi khác 400 `model_mismatch`, chỉ hạ được kW từng súng; body sai / trường lạ (kể cả `operator_id`) → 400 `invalid_input`; query → 400. 200 `ChargePointSpecs`. Ghi log ai đổi gì (chưa có bảng audit). Chi tiết trụ (`GET …/charge-points/{id}`) có thêm `catalog_model_code` để màn 20 khoá ô theo model. Simulator giữ cấu hình lúc onboard cho tới khi thêm lại |
+| `PUT /operator/v1/charge-points/{id}/specs` | operator_staff (ADR-0035: mọi nhân viên, trước là chỉ `manager`) | UC-OPS-01, UC-ADM-03 (phần "update"), QA-23 | **done** QA-23 · `charge-point-specs.ts` · Trí | nhân viên của đơn vị sửa thông số trụ của đơn vị mình **trong CSMS** (không gửi lệnh xuống trụ): body `{rated_power_kw?, connectors: [{connector_no, connector_type, max_power_kw}]}` liệt kê **đúng** các súng hiện có (không thêm / bớt súng); `rated_power_kw` bỏ = giữ nguyên, `null` = không rõ; `max_power_kw` `null` = không rõ, nếu có thì ≤ kW trụ. Trụ không có / của operator khác → 404 `charge_point_not_found`; lifecycle ngoài `awaiting_connection`/`in_service`/`disabled` → 409 `invalid_lifecycle`; trụ có phiên chưa kết thúc (pending/active/paused/stopping/orphaned) → 409 `session_in_progress`; trụ theo danh mục model (QA-17): kW trụ và loại đầu nối cố định → gửi khác 400 `model_mismatch`, chỉ hạ được kW từng súng; body sai / trường lạ (kể cả `operator_id`) → 400 `invalid_input`; query → 400. 200 `ChargePointSpecs`. Ghi log ai đổi gì (chưa có bảng audit). Chi tiết trụ (`GET …/charge-points/{id}`) có thêm `catalog_model_code` để màn 20 khoá ô theo model. Simulator giữ cấu hình lúc onboard cho tới khi thêm lại |
 | `POST /operator/v1/charge-points/{id}/disable` | operator_staff | UC-OPS-02, STM-3 #4, ADR-0016 | **done** T177 · `charge-point-onboarding.ts` · Ân | `in_service → disabled` (lifecycle cũ `offline` tính như `in_service`). Body `{note?}` (1…500 ký tự, chỉ ghi log CSMS — chưa có bảng lịch sử lifecycle); trường lạ / note rỗng → 400 `invalid_input`. Trụ không có / trạm khác / Operator khác → 404 `charge_point_not_found`; sai trạng thái → 409 `invalid_transition`; trụ có phiên chưa kết thúc (pending/active/paused/stopping/orphaned) hoặc lệnh bắt đầu từ app/dashboard đang chờ (`driver_charge_intents` chưa nhả súng) → 409 `session_running`. Khoá các súng rồi khoá trụ (cùng thứ tự với lệnh bắt đầu). 200 `LifecycleResult`. Trụ `disabled` vẫn được nối OCPP (`mayConnect`) nhưng tài xế không thấy trong tìm trạm, không tra được mã in / QR, `POST /charges` và lệnh bắt đầu từ dashboard → 409 `connector_unavailable`; quẹt thẻ RFID (kể cả free vend) → OCPP `Authorize` trả `Invalid`. Không gửi `ChangeAvailability` xuống trụ (A2), nên trụ tự cho sạc bằng danh sách thẻ cục bộ / lúc mất mạng thì CSMS vẫn ghi nhận phiên (ADR-0012) |
 | `POST /operator/v1/charge-points/{id}/enable` | operator_staff | UC-OPS-02, STM-3 #5 | **done** T177 · `charge-point-onboarding.ts` · Ân | `disabled → in_service`; body, 400 / 404 / 409 `invalid_transition` như `disable`. 200 `LifecycleResult` |
 | `GET /admin/v1/network/charge-points` | admin | UC-ADM-07, BR-P38/P39, Table 5 #31 | **implemented** FE-18 · Nghĩa · `admin-network.ts` | màn 31: trụ của mọi operator (trừ dữ liệu lab), cùng trường trực tiếp như `GET /operator/v1/charge-points` (súng, Offline, `status_quality`) + `operator {id, legal_name}` + `open_faults {total, top_severity}`; lọc như màn 18 + `operator_id`; chưa có uptime / utilisation (BR-P43, chờ API metrics) |
@@ -513,6 +517,8 @@ thuộc Platform Administration; Operator xem doanh thu trạm mình qua `/opera
 | `PUT /admin/v1/users/{id}/role` | admin | UC-ADM-02, BR-P16 | **implemented** FE-19 · Nghĩa | một role mỗi user; tài xế không đổi role được (409) |
 | `POST /admin/v1/users/{id}/lock` | admin | UC-ADM-01, F-13 | **implemented** FE-19 · Nghĩa | `active → suspended`, có hiệu lực ở request kế tiếp |
 | `POST /admin/v1/users/{id}/unlock` | admin | UC-ADM-01, F-13 | **implemented** FE-19 · Nghĩa | `closed` không mở lại |
+| `POST /admin/v1/users/{id}/password-reset` | admin | F-13, ADR-0035, T272 | **implemented** 0.51.0 · Nghĩa · `admin-user-actions.ts` | gửi link đặt lại mật khẩu tới email chính chủ; nhân viên Operator: Admin bất kỳ, Admin: chỉ Admin chính; 202 (mục "Tài khoản dashboard") |
+| `GET /admin/v1/audit-events` | admin (Admin chính) | NFR-SEC-01, ADR-0035 | **implemented** 0.51.0 · Nghĩa · `accounts/admin-audit.ts` | nhật ký thay đổi tài khoản |
 | `POST /admin/v1/users/{id}/close` | admin | UC-ADM-01, F-13, WF-02 D6 | **implemented** T228 · Khang · `admin-user-actions.ts` → `billing/admin-account-closure.ts` | tài xế `suspended → closed`, body `{note}`; xem §3.8f |
 | `GET /admin/v1/users/{id}/status-events` | admin | UC-ADM-01, F-13 | **implemented** T228 · Khang · `admin-customers.ts` | lịch sử khoá / mở khoá / đóng, mọi role; §3.8f |
 | `GET /admin/v1/users/{id}/credit-transactions` | admin | UC-ADM-01 | **implemented** T228 · Khang · `admin-customers.ts` | trang khách hàng, chỉ tài xế; §3.8f; lọc `transaction_type`, `from`, `to` (T233b, §3.9f) |
@@ -601,7 +607,7 @@ Làm cho màn 28 (Users & Roles), đúng OpenAPI. Admin chỉ tạo `operator_st
 
 - `POST /users`: email hạ chữ thường, trùng (không phân biệt hoa thường) → 409 `email_taken`;
   `phone_number` chuẩn hoá BE-30, trùng → 409 `phone_taken`; `operator_id` không có → 404
-  `operator_not_found`; `initial_password` 8–128 ký tự, băm scrypt như mật khẩu đăng nhập; ghi
+  `operator_not_found`; `initial_password` bắt buộc (ADR-0035: luật mật khẩu, 10–128 ký tự), băm scrypt như mật khẩu đăng nhập, gửi cho người dùng trong email chào mừng; ghi
   `users` + `admins` hoặc `operator_staff` trong một transaction. 201 `UserAccount`.
 - `PUT /users/{id}/role`: đổi chính mình → 409 `cannot_change_own_role`; xoá dòng role cũ, thêm dòng
   role mới. Token cũ hết dùng được ở request kế tiếp (RolesGuard đọc lại DB; refresh trả 401).
@@ -679,7 +685,7 @@ Các route khác của §3.8 (tạo, sửa, đổi role, khoá / mở khoá) v�
 - `q` 2–100 ký tự (bỏ khoảng trắng đầu cuối): email hoặc họ tên **chứa** `q`, không phân biệt
   hoa thường; `%`, `_`, `\` là ký tự thường. Thêm cho T161: hoặc số điện thoại **bằng** `q` sau
   khi chuẩn hoá BE-30 (`0901…`, `84901…`, `+84 901…` cùng một số).
-- Trả `UserAccountPage` (OpenAPI): `operator` và `staff_role` chỉ có với `operator_staff`,
+- Trả `UserAccountPage` (OpenAPI): `operator` chỉ có với `operator_staff`,
   còn lại `null`. Thứ tự `id DESC`; total / items cùng snapshot REPEATABLE READ.
 - Không lọc dữ liệu lab (NFR-03 / RQ1) như `GET /admin/v1/summary`; tìm theo `q` nên ít gặp.
 - Test: `test/t161-admin-users.integration.test.ts` (8 ca HTTP / Postgres).
@@ -1166,7 +1172,7 @@ cho `…/users/{id}/credit-transactions` và `…/billing/ledger` (không thêm 
 Bảng dưới cộng 6 route vào nhóm "Biểu giá & khuyến mãi".
 
 28/12 (T271-B, OpenAPI 0.52.0): thêm 1 route Admin đã chạy (mục T271-B cuối file):
-`GET …/sessions/{id}/notifications`. Route này là dòng 121 của ma trận; dòng 115–120 để cho #446.
+`GET …/sessions/{id}/notifications`. Route này là dòng 121 của ma trận; dòng 115–120 là các route giá nháp, #446 đã đánh số lại.
 Bảng dưới chỉ cộng nhóm T271.
 
 **86 endpoint** (bản 02/12 trước QA-29: 85; trước T209: 83; bản 01/12 trước T189: 81; bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
@@ -1390,7 +1396,7 @@ trụ; hợp đồng trả id **chuỗi** và `charge_point_id` + `serial_number
 | 2a | Thời hạn token dashboard: ADR-0018 #3 ghi 8 giờ, không refresh; Ân chốt 12/11 access 900 s + refresh | Theo quyết định 12/11: 900 s + `/api/auth/v1/refresh` | **đóng** (T125, 16/11): code và ADR-0018 #3 đã theo quyết định 12/11 |
 | 3 | Biểu giá: SRS UC-OPS-06 ghi 4 khung Sharp / Peak / Shoulder / Off-peak "for their sites"; DB `tariff_band` có 3 giá trị (`off_peak`, `normal`, `peak`) và `tariff_periods` theo **operator**, không theo site | Theo DB: 3 band, biểu giá theo operator | đổi enum là migration — câu hỏi K2/N4; mock dashboard đang dùng 4 tên SRS |
 | 4 | UC-ADM-04 còn ghi loại thẻ thứ hai và Table 5 #30 cũng vậy | Chỉ `online`, `free_vend` | theo T110 |
-| 5 | Role: tác vụ nói "operator", DB là `operator_staff` + `staff_role` (`manager`, `technician`); SRS không phân quyền theo `staff_role` | JWT `role = operator_staff`; hai `staff_role` cùng quyền trong v0.1 | không bịa phân quyền SRS không có (N5) |
+| 5 | Role: tác vụ nói "operator", DB là `operator_staff` + `staff_role` (`manager`, `technician`); SRS không phân quyền theo `staff_role` | ADR-0035 (28/12/2026): bỏ `staff_role` khỏi API, token và dashboard — một vai trò Operator; QA-23 (sửa thông số trụ) mở cho mọi nhân viên. Cột DB còn lại, mặc định `manager`, không dùng | không bịa phân quyền SRS không có (N5) |
 | 6 | UC-ADM-01 "create … driver accounts" nhưng tài xế phải tự cho consent (BR-P05) | Admin chỉ tạo `operator_staff`/`admin`; xem, sửa, khoá được mọi role | consent không thể do người khác cho |
 | 7 | UC-OPS-04 "remotely starts" — không nói idTag nào, ai trả tiền | `remote_start` bắt buộc `id_tag`, đi Authorize + phân loại như mọi phiên (BR-P06, BR-P08) | không đẻ ra phương thức thanh toán mới (T1) |
 | 8 | FE-05 dashboard có "mở khoá súng" (UnlockConnector); SRS Table 7 #2 không có | Không đưa vào v0.1 | không có trong tập bản tin FR-16 (N2) |
@@ -1409,7 +1415,7 @@ trụ; hợp đồng trả id **chuỗi** và `charge_point_id` + `serial_number
 | N2 | UnlockConnector có bắt buộc cho demo không? Nếu có cần thêm vào SRS Table 7 #2 trước | Bỏ khỏi v0.1 |
 | N3 | Operator có cần trình xem bản tin OCPP (FE-08)? Table 6 không có màn hình này cho Operator | Giữ endpoint lọc theo operator, thêm dòng vào Table 5/6 |
 | N4 | Màn hình biểu giá theo 3 band DB hay 4 khung SRS? | 3 band đến khi có migration |
-| N5 | `technician` có bị cấm sửa biểu giá/khuyến mãi, xem doanh thu không? | Không cấm trong v0.1; nếu cần thì SRS ghi trước |
+| N5 | `technician` có bị cấm sửa biểu giá/khuyến mãi, xem doanh thu không? | Hết câu hỏi: ADR-0035 bỏ chức vụ |
 | N6 | Chu kỳ poll 5 s có đủ cho Review 3 hay cần SSE ngay? | Poll; SSE sau |
 | N7 | `summary` operator có đủ trường như `OperatorSummary` của mock (thêm `uncertain_starts`)? | Theo schema `OperatorSummary` trong YAML |
 | N8 | FE-01d qua Caddy cùng origin: trình duyệt gửi `Origin: https://$DOMAIN` với `POST /api/auth/v1/login` → hiện 403 `forbidden_origin`. Thêm danh sách origin từ biến môi trường? (§2.7 #3) | Có, biến môi trường, không `*` |
@@ -1627,7 +1633,13 @@ sửa test.
 | 106 | `GET /api/admin/v1/competitor-prices` | 401 | 403 | 403 | ✓ | implemented (T257, 0.42.0) |
 | 107 | `GET /api/operator/v1/home-summary` | 401 | 403 | ✓ | 403 | implemented (0.47.0) |
 | 108 | `GET /api/admin/v1/home-summary` | 401 | 403 | 403 | ✓ | implemented (0.47.0) |
-| 109–114 | `GET/POST /api/admin/v1/tariff-versions`, `GET/PUT/DELETE …/{id}`, `POST …/{id}/publish` | 401 | 403 | 403 | ✓ | implemented (T257, 0.47.0) |
+| 109 | `GET /api/auth/v1/me` | 401 | 403 | ✓ | ✓ | implemented (0.51.0) |
+| 110 | `PATCH /api/auth/v1/me` | 401 | 403 | ✓ | ✓ | implemented (0.51.0) |
+| 111 | `PUT /api/auth/v1/me/password` | 401 | 403 | ✓ | ✓ | implemented (0.51.0) |
+| 112 | `POST /api/admin/v1/users/{userId}/password-reset` | 401 | 403 | 403 | ✓ (Admin đích: Admin chính) | implemented (0.51.0, T272) |
+| 113 | `POST /api/auth/v1/password/reset` | công khai | — | — | — | implemented (0.51.0) |
+| 114 | `GET /api/admin/v1/audit-events` | 401 | 403 | 403 | ✓ (Admin chính) | implemented (0.51.0) |
+| 115–120 | `GET/POST /api/admin/v1/tariff-versions`, `GET/PUT/DELETE …/{id}`, `POST …/{id}/publish` | 401 | 403 | 403 | ✓ | implemented (T257, 0.47.0) |
 | 121 | `GET /api/admin/v1/sessions/{sessionId}/notifications` | 401 | 403 | 403 | ✓ | implemented (T271-B, 0.52.0) |
 
 T209 (BR-P58): ✓ ở cột `operator_staff` nghĩa là tài khoản **đã được giao trạm**; tài khoản chưa giao
@@ -2231,6 +2243,81 @@ Migration 0061, [ADR-0029 phần C](../adr/0029-bang-gia-co-phien-ban-va-phi-chi
   tiền điện; trả lại phí chiếm chỗ sai dùng điều chỉnh credit thủ công (T233).
 - Đóng tài khoản (tài xế và Admin) bị chặn bởi `connector_not_released` khi còn phiên đã tất toán mà phí
   chiếm chỗ chưa chốt.
+
+## Tài khoản dashboard — Admin chính, hồ sơ, mật khẩu, email tài khoản (API 0.51.0, ADR-0035, T272)
+
+**Admin chính** (`admins.is_master`, migration 0060): **đúng một, cố định** (index duy nhất
+`admins_single_master_key`; không có route cấp / gỡ). Migration đặt Admin đang hoạt động có id nhỏ nhất; DB
+demo mới thì `demo/seed.sql` đặt `admin.demo`. Admin chính: tạo Admin và nhân viên Operator, thấy và quản
+lý mọi tài khoản, là người **duy nhất đổi vai trò** (`PUT …/role`, kể cả đổi đơn vị / trạm qua route này),
+xem nhật ký (`GET /admin/v1/audit-events`). **Admin thường:** tạo và quản lý nhân viên Operator; danh sách
+`GET /admin/v1/users` không có Admin khác (chỉ chính mình), `GET /admin/v1/users/{id}` của Admin khác → 404;
+việc của Admin chính → 403 `master_admin_required`. Việc nhạy cảm (tạo / khoá / mở khoá Admin, đổi vai trò
+từ hoặc sang Admin) kèm `current_password` của người làm: thiếu → 403 `reauth_required`, sai → 403
+`invalid_current_password`. Admin chính không bị khoá hay đổi vai trò: chỉ họ tác động được lên Admin, và
+không ai tự khoá mình (`cannot_lock_self`) hay tự đổi vai trò (`cannot_change_own_role`).
+
+**Tạo tài khoản và kích hoạt.** `POST /admin/v1/users` (nhân viên Operator và Admin): Admin đặt
+`initial_password` (bắt buộc, phải đạt luật mật khẩu). Hệ thống gửi email chào mừng: họ tên, vai trò, email
+đăng nhập, mật khẩu đó và link trang đăng nhập (`<DASHBOARD_PUBLIC_URL>/operator/login` hoặc `/admin/login`).
+Trong hàng đợi mật khẩu chỉ ở dạng mã hoá (AES-256-GCM, khoá dẫn xuất từ `DASHBOARD_JWT_SECRET_BASE64`) và
+bị xoá khỏi dòng khi email kết thúc; không bao giờ vào log. Tài khoản `activated: false` ("chờ kích hoạt")
+tới lần đăng nhập thành công đầu tiên (`users.activated_at`, nhật ký `account_activated`). Mật khẩu không
+hết hạn. Trạm của Operator đã ngừng (`status ≠ active`) → 409 `operator_inactive`, cả khi
+tạo lẫn khi chuyển trạm (`PATCH`), vì nhân viên đó không đăng nhập được; dashboard không đưa các trạm này vào
+danh sách chọn. `UserAccount` thêm `is_master`, `activated`.
+
+**Đổi mật khẩu bắt buộc ở lần đăng nhập đầu (T272).** Tài khoản do Admin tạo có
+`users.password_change_required = true`. `POST /auth/v1/login` trả `user.password_change_required`
+(`GET /auth/v1/me`, `GET /operator/v1/me`, `GET /admin/v1/me` cũng có). Khi cờ còn true, RolesGuard trả 403
+`password_change_required` cho **mọi** route cần đăng nhập, trừ `GET /auth/v1/me`, `GET
+/{operator,admin}/v1/me` và `PUT /auth/v1/me/password`; token mới từ `/auth/v1/refresh` cũng vậy (cờ đọc
+từ DB). `PUT /me/password` thành công (mật khẩu mới phải khác mật khẩu Admin đặt) hoặc `POST
+/password/reset` thành công đặt cờ về false, một lần duy nhất. Tài khoản có trước (seed, tài khoản cũ):
+false. Dashboard: gặp cờ hoặc mã lỗi này thì chỉ mở màn `/{operator,admin}/first-password`.
+
+**Quên mật khẩu → nhờ Admin (T272).** Không có route công khai xin link (`POST /auth/v1/password/forgot`
+đã bỏ → 404; trang đăng nhập chỉ ghi "liên hệ quản trị viên"). `POST /admin/v1/users/{id}/password-reset`,
+body `{}` (khoá khác → 400 `invalid_input`) → 202 `{status: "accepted"}`: hàng đợi email đặt lại tới email
+của chính chủ (mã một lần, 30 phút, tạo lúc gửi), nhật ký `password_reset_requested` với Admin đã bấm.
+Nhân viên Operator: Admin bất kỳ. Admin: chỉ Admin chính (403 `master_admin_required`). Chính mình → 409
+`cannot_reset_self`; tài xế → 403 `driver_password_self_only`; tài khoản không hoạt động → 409
+`account_not_active`; id không có → 404. Không hỏi lại mật khẩu (link chỉ đến hộp thư chính chủ). Mật
+khẩu cũ vẫn dùng được tới khi chủ tài khoản đặt mật khẩu mới; link mới huỷ link cũ.
+
+**Của mình** (cả hai vai trò, `/api/auth/v1`): `GET|PATCH /me` (họ tên, SĐT; nhân viên thấy đơn vị,
+các trạm, `password_change_required`), `PUT /me/password` (mật khẩu hiện tại + mới; trả cặp token mới),
+`POST /password/reset` (công khai, `{token, new_password}`; mọi lỗi của mã là 400 `invalid_token`; mật khẩu
+không đạt luật thì mã vẫn dùng được).
+
+**Luật mật khẩu:** 10–128 ký tự; không phổ biến (`password_too_common`); không chứa email / họ tên
+(`password_contains_identity`); khác mật khẩu cũ khi đổi (`password_unchanged`). Băm scrypt (ADR-0011).
+
+**Phiên:** token dashboard thêm claim `ver` = `users.token_version`. Đổi hoặc đặt lại mật khẩu tăng số này,
+nên mọi access / refresh token cũ → 401 ngay ở request kế tiếp. Token phát trước bản này không có `ver` →
+đăng nhập lại một lần sau khi deploy.
+
+**Mã một lần:** 32 byte ngẫu nhiên; DB chỉ lưu SHA-256 (`account_tokens`); link
+`<DASHBOARD_PUBLIC_URL>/reset-password#token=…` (mã sau `#`, không vào log máy chủ hay Referer); đặt lại 30
+phút; cấp mã mới hoặc đổi mật khẩu huỷ mọi mã cũ.
+
+**Email tài khoản** (`account_emails`, việc nền `account-email-send`, cùng hộp thư với OTP và T271): chào mừng
+(kèm mật khẩu ban đầu), đặt lại mật khẩu, báo đổi mật khẩu, khoá / mở khoá, đổi vai trò. Tiêu đề không chứa
+mã. Biến mới: `ACCOUNT_EMAIL_ENABLED` (mặc định false), `DASHBOARD_PUBLIC_URL` (https, chỉ localhost được
+http), `ACCOUNT_EMAIL_LOG_LINKS` (chỉ demo cục bộ: ghi link vào log khi không gửi được).
+
+**Giới hạn tần suất** (`rate-limit.ts`, chạy trước RolesGuard và trước khi đọc body; 429
+`too_many_attempts` + `Retry-After`): link đặt lại do Admin gửi 3 / 15 phút / tài khoản nhận; đặt lại bằng mã
+10 / 15 phút / IP; đổi mật khẩu 5 lần sai / 15 phút / người; sửa hồ sơ 20 / phút; hành động tài khoản của Admin 30 / phút / Admin; mật khẩu xác nhận (`current_password`) sai 5
+lần / 15 phút / Admin. Đăng nhập giữ bộ đếm riêng (§2.2).
+
+**Nhật ký** (`admin_audit_events`, chỉ thêm): mọi thay đổi trên, kèm người làm, người bị đổi, IP; không có mật
+khẩu hay mã.
+
+Migration 0060 (`docs/NHAT-KY-MIGRATION-0060.md`). Không đổi route cũ ngoài các trường thêm vào `UserAccount`
+và `CreateStaffUserRequest.initial_password` tối thiểu 10 ký tự (luật mật khẩu); T272 thêm
+`DashboardUser.password_change_required`, mã lỗi 403 `password_change_required` và route
+`POST /admin/v1/users/{id}/password-reset`, bỏ `POST /auth/v1/password/forgot`.
 
 ## T271-B — thông báo theo phiên cho Admin (API 0.52.0)
 

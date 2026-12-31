@@ -260,7 +260,6 @@ describeDb('T209 one Operator account per site (BR-P58)', () => {
       email: 'second@t209.test',
       full_name: 'Second A1',
       role: 'operator_staff',
-      staff_role: 'technician',
       site_id: ids['siteA1'],
       initial_password: randomBytes(12).toString('hex'),
     };

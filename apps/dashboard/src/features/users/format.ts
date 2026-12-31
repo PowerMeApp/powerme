@@ -7,7 +7,6 @@ export const ROLE: Record<UserAccount['role'], string> = {
   operator_staff: 'Nhân viên vận hành',
   admin: 'Quản trị viên',
 };
-export const STAFF_ROLE = { manager: 'Quản lý', technician: 'Kỹ thuật viên' } as const;
 export const STATUS: Record<UserAccount['account_status'], [string, string]> = {
   active: ['Đang hoạt động', ''],
   suspended: ['Đang bị khoá', 'major'],
@@ -28,6 +27,7 @@ export function userErrorField(
     case 'site_has_operator':
     case 'site_not_found':
     case 'site_of_other_operator':
+    case 'operator_inactive':
       return 'site_id';
   }
   return null;
@@ -45,6 +45,8 @@ export function userError(err: unknown): string {
       return 'Trạm này đã có tài khoản Operator';
     case 'site_of_other_operator':
       return 'Trạm thuộc đơn vị vận hành khác';
+    case 'operator_inactive':
+      return 'Đơn vị vận hành của trạm này đã ngừng hoạt động, nhân viên không đăng nhập được';
     case 'site_not_found':
       return 'Không tìm thấy trạm này';
     case 'role_change_not_allowed':
@@ -60,5 +62,43 @@ export function userError(err: unknown): string {
     case 'invalid_input':
       return 'Dữ liệu không hợp lệ';
   }
+  return accountError(err);
+}
+
+/** ADR-0035: refusals of the account and password routes, in the words the user sees. */
+export function accountError(err: unknown): string {
+  switch ((err as Partial<ApiError> | undefined)?.code) {
+    case 'password_too_short':
+      return 'Mật khẩu cần ít nhất 10 ký tự';
+    case 'password_too_long':
+      return 'Mật khẩu tối đa 128 ký tự';
+    case 'password_too_common':
+      return 'Mật khẩu quá dễ đoán, hãy chọn mật khẩu khác';
+    case 'password_contains_identity':
+      return 'Mật khẩu không được chứa email hay họ tên của bạn';
+    case 'password_unchanged':
+      return 'Mật khẩu mới phải khác mật khẩu hiện tại';
+    case 'invalid_current_password':
+      return 'Mật khẩu hiện tại không đúng';
+    case 'reauth_required':
+      return 'Nhập mật khẩu của bạn để xác nhận';
+    case 'master_admin_required':
+      return 'Chỉ Quản trị viên chính được làm việc này';
+    case 'account_not_active':
+      return 'Tài khoản không ở trạng thái hoạt động';
+    case 'invalid_token':
+      return 'Link không còn dùng được (đã dùng, đã hết hạn hoặc đã có link mới hơn). Hãy nhờ quản trị viên gửi link mới.';
+    case 'cannot_reset_self':
+      return 'Không gửi link cho chính mình: đổi mật khẩu ở "Hồ sơ của tôi"';
+    case 'driver_password_self_only':
+      return 'Tài xế đặt lại mật khẩu trong app';
+    case 'password_change_required':
+      return 'Bạn cần đổi mật khẩu trước khi tiếp tục';
+    case 'too_many_attempts':
+      return 'Thử quá nhiều lần, vui lòng đợi một lúc rồi thử lại';
+  }
   return errorMessage(err);
 }
+
+/** Client-side hint, the same minimum as the CSMS (the CSMS checks the rest). */
+export const PASSWORD_MIN = 10;

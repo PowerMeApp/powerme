@@ -993,7 +993,7 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     // Admin locks through the real route function (state machine, same transaction as the HTTP route).
     await runUserAction(
       db,
-      String(admin),
+      { userId: String(admin), isMaster: false, ip: '127.0.0.1' },
       { kind: 'lock', id: String(driver), methods: ['POST'] },
       'POST',
       { note: 'Khoá giữa phiên sạc' },
@@ -4112,7 +4112,8 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
       siteId: assignment.site_id,
     };
     const tokens = async (id: number, role: string, operatorId?: string) =>
-      new SignJWT({ role, ...(operatorId ? { operator_id: operatorId } : {}) })
+      // ADR-0035: dashboard tokens carry `ver` = users.token_version (0 for these accounts).
+      new SignJWT({ role, ver: 0, ...(operatorId ? { operator_id: operatorId } : {}) })
         .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
         .setSubject(String(id))
         .setIssuedAt()
