@@ -151,6 +151,10 @@ import {
   runChargePointModelsRoute,
 } from './admin-charge-point-models.js';
 import { assertEditableProfile, matchUserAction, runUserAction } from './admin-user-actions.js';
+import {
+  matchSessionNotificationsRoute,
+  runSessionNotificationsRoute,
+} from './admin-session-notifications.js';
 import { auditQuery, listAuditEvents } from '../accounts/admin-audit.js';
 import { ACCOUNT_ROUTE_METHODS, matchAccountRoute, runAccountRoute } from './account-routes.js';
 import { REAUTH_POLICY, RESET_LINK_POLICY, RequestRateLimits } from './rate-limit.js';
@@ -969,6 +973,14 @@ export function createOperatorApiListener(
         return send(res, 200, await listCompetitorPrices(db, url.searchParams));
       const reply = await runPricingLab(db, await readJsonObject(req, res));
       return send(res, reply.status, reply.body);
+    }
+    // T271-B: Admin tra cứu thông báo đã gửi của một phiên (admin-session-notifications.ts).
+    const sessionNotices = surface === 'admin' ? matchSessionNotificationsRoute(rest ?? '') : null;
+    if (sessionNotices) {
+      allow(req, res, 'GET');
+      if (url.search) throw new AuthError(400, 'invalid_input');
+      const result = await runSessionNotificationsRoute(db, sessionNotices.sessionId);
+      return send(res, result.status, result.body);
     }
     // T151: Admin tra phiên, sửa số tiền phiên (admin-sessions.ts).
     const adminSessions = surface === 'admin' ? matchAdminSessionsRoute(rest ?? '') : null;

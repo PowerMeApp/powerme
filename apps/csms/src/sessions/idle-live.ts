@@ -93,6 +93,15 @@ function firstPaidMinute(s: IdleFeeSchedule): number | null {
   return null;
 }
 
+/**
+ * T271-B: giá mỗi phút của phút đầu tiên có thu (mức "từ {giờ}" trong thông báo); null = không bao giờ
+ * thu. Cùng `firstPaidMinute` / `rateAt` với `progress`.
+ */
+export function idleFeeStartRate(s: IdleFeeSchedule): number | null {
+  const m = firstPaidMinute(s);
+  return m === null ? null : rateAt(m, s);
+}
+
 /** Lần đổi giá kế tiếp sau phút `m` (trước trần); null = không còn. */
 function nextRate(m: number, s: IdleFeeSchedule, capMin: number | null) {
   const points = [s.graceMin + 1, ...s.steps.flatMap((x) => [x.fromMinute, (x.toMinute ?? -2) + 1])]
