@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.51.0
+  version: 0.54.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -238,7 +238,7 @@ paths:
         Một route cho hai vai trò: RolesGuard kiểm token như mọi route (chữ ký, `ver` = phiên bản
         token, khoá tài khoản). Admin: `is_master`. Nhân viên: đơn vị, các trạm được phép
         thao tác (`sites`). `current_site_id` = trạm mặc định (trạm request nêu, hoặc trạm ưu tiên
-        còn được gán, hoặc trạm đầu). Từ T246 (0.51.0) đây không còn là phạm vi: request Operator
+        còn được gán, hoặc trạm đầu). Từ T246 (0.54.0) đây không còn là phạm vi: request Operator
         bao phủ mọi trạm được giao.
       responses:
         '200':
@@ -1863,7 +1863,7 @@ paths:
         - { name: siteId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
       responses:
         '200':
-          description: 'Danh sách items, mới nhất trước (T246 0.50.0: thêm tên và email để hiển thị)'
+          description: 'Danh sách items, mới nhất trước (T246 0.54.0: thêm tên và email để hiển thị)'
           content:
             application/json:
               schema:
@@ -2620,7 +2620,7 @@ paths:
       x-owner: Nghĩa (FE-03)
       x-refs: [UC-OPS-02, UC-OPS-03, 'Table 5 #17']
       summary: Số trụ theo trạng thái và cảnh báo mở — màn hình đầu của Operator Dashboard
-      description: T246 (0.51.0) — mọi trạm được giao cho tài khoản, hoặc một trạm (`site_id`).
+      description: T246 (0.54.0) — mọi trạm được giao cho tài khoản, hoặc một trạm (`site_id`).
       parameters:
         - $ref: '#/components/parameters/operatorSiteId'
       responses:
@@ -4469,7 +4469,7 @@ paths:
         `mean_time_to_resolve_s` = trung bình `resolved_at − raised_at` của chúng (null khi chưa có).
         `days` chỉ có ngày có sự cố, theo thứ tự; giao diện tự điền ngày trống. Kỳ như `revenue`
         (thiếu / sai ngày → `invalid_input`, `from > to` hoặc quá 366 ngày → `invalid_period`).
-        T246 (0.51.0): các trạm được giao cho tài khoản, hoặc một trạm (`site_id`).
+        T246 (0.54.0): các trạm được giao cho tài khoản, hoặc một trạm (`site_id`).
       parameters:
         - $ref: '#/components/parameters/fromDate'
         - $ref: '#/components/parameters/toDate'
@@ -4495,7 +4495,7 @@ paths:
       x-refs: [UC-OPS-09, BR-P46, BR-P63, 'Table 5 #17']
       summary: Doanh thu trang tổng quan của các trạm được giao, tính ở server
       description: |
-        Chỉ nhận `site_id` (tham số khác → 400 `invalid_input`). T246 (0.51.0): mọi trạm được giao
+        Chỉ nhận `site_id` (tham số khác → 400 `invalid_input`). T246 (0.54.0): mọi trạm được giao
         cho tài khoản, hoặc trạm `site_id`; chưa được gán trạm → 403 `site_not_assigned`. Ngày theo
         giờ Việt Nam.
         `periods` luôn có bốn kỳ theo thứ tự: `today` (so với hôm qua), `week` (7 ngày đến hôm nay,
@@ -8900,6 +8900,40 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /admin/v1/sessions/{sessionId}/notifications:
+    get:
+      tags: [sessions]
+      operationId: adminSessionNotifications
+      x-roles: [admin]
+      x-status: implemented
+      x-source: 'operator-api/admin-session-notifications.ts'
+      x-owner: Khang
+      x-refs: [BR-P68, ADR-0033]
+      summary: T271-B — thông báo theo phiên đã gửi / đang chờ / đã huỷ (0.52.0)
+      description: |
+        Mọi dòng `session_notifications` của phiên (một dòng cho mỗi kênh × thiết bị), cũ trước theo
+        `created_at, id`. Không phân trang: mỗi phiên tối đa vài chục dòng (4 loại × số lần ngừng sạc ×
+        số thiết bị + email). Không trả email, mã đăng ký Firebase hay `provider_message_id`; `platform`
+        lấy từ thiết bị (null với email). Không nhận query (400). Mọi phiên; không có → 404. Chỉ Admin,
+        không có route Operator.
+      parameters:
+        - $ref: '#/components/parameters/sessionId'
+      responses:
+        '200':
+          description: Thông báo của phiên
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/SessionNotificationItem' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+
   /admin/v1/sessions/{sessionId}/status-history:
     get:
       tags: [sessions]
@@ -9138,7 +9172,7 @@ components:
       in: query
       required: false
       description: |
-        T246 (API 0.51.0): thu hẹp về một trạm được giao cho tài khoản. Bỏ trống = mọi trạm được
+        T246 (API 0.54.0): thu hẹp về một trạm được giao cho tài khoản. Bỏ trống = mọi trạm được
         giao. Trạm không được giao → 404 `not_found` (RolesGuard kiểm trước route). Dùng được trên mọi
         route `/operator/v1/…`; `X-Site-Id` cũ vẫn được nhận như cùng bộ lọc.
       schema: { $ref: '#/components/schemas/Id' }
@@ -10140,7 +10174,7 @@ components:
         status: { $ref: '#/components/schemas/SiteStatus' }
         has_operator: { type: boolean, description: 'T224: trạm đã có tài khoản Operator (BR-P58)' }
         operator_user:
-          description: 'T246 (0.50.0): tài khoản Operator phụ trách trạm (`sites.operator_user_id`); null = chưa gán'
+          description: 'T246 (0.54.0): tài khoản Operator phụ trách trạm (`sites.operator_user_id`); null = chưa gán'
           oneOf:
             - type: object
               required: [id, full_name, email]
@@ -11728,11 +11762,11 @@ components:
             - type: 'null'
         site_id:
           oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }]
-          description: T209 → T270 — trạm mặc định (trạm ưu tiên còn được gán, hoặc trạm đầu); null = chưa có / không phải staff. Từ T246 (0.51.0) không còn là phạm vi
+          description: T209 → T270 — trạm mặc định (trạm ưu tiên còn được gán, hoặc trạm đầu); null = chưa có / không phải staff. Từ T246 (0.54.0) không còn là phạm vi
         site_code: { type: [string, 'null'] }
         sites:
           type: array
-          description: T246 (0.50.0) — mọi trạm tài khoản phụ trách, theo mã trạm; [] với Admin, tài xế, Operator chưa có trạm
+          description: T246 (0.54.0) — mọi trạm tài khoản phụ trách, theo mã trạm; [] với Admin, tài xế, Operator chưa có trạm
           items: { $ref: '#/components/schemas/AssignedSite' }
         created_at: { $ref: '#/components/schemas/Timestamp' }
         is_master: { type: boolean, description: 'ADR-0035 — Admin chính (luôn false nếu không phải Admin)' }
@@ -11922,7 +11956,7 @@ components:
           description: Bắt buộc khi role = operator_staff mà không gửi `site_id` (T246); nếu gửi cùng `site_id` thì phải là Operator của trạm. Đơn vị không active → 409 operator_inactive
         site_id:
           allOf: [{ $ref: '#/components/schemas/Id' }]
-          description: T246 (0.50.0) — không bắt buộc; có thì gán trạm (chưa có tài khoản) trong cùng transaction, ghi lịch sử gán
+          description: T246 (0.54.0) — không bắt buộc; có thì gán trạm (chưa có tài khoản) trong cùng transaction, ghi lịch sử gán
         initial_password: { type: string, minLength: 10, maxLength: 128, writeOnly: true, description: 'Phải đạt luật mật khẩu (ADR-0035); gửi cho người dùng qua email chào mừng' }
         current_password: { type: string, maxLength: 128, writeOnly: true, description: 'Bắt buộc khi role = admin (hỏi lại mật khẩu)' }
     UpdateUserRequest:
@@ -14400,6 +14434,27 @@ components:
     PowerLimitReason:
       type: [string, 'null']
       enum: [battery_nearly_full, station_limiting_power, station_sharing_power, null]
+    SessionNotificationItem:
+      type: object
+      description: 'T271-B (0.52.0): một dòng hàng đợi `session_notifications` (ADR-0033). `title` / `body` là nội dung đã gửi, hoặc sẽ gửi (soạn lại ngay trước mỗi lần gửi).'
+      required: [id, kind, channel, title, body, notice_at, episode_at, status, status_reason, attempt_count, sent_at, created_at, device_id, platform]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        kind: { type: string, enum: [target_soc_reached, charging_ended, idle_grace_ending, idle_fee_started] }
+        channel: { type: string, enum: [push, email] }
+        title: { type: string, maxLength: 120 }
+        body: { type: string, maxLength: 500 }
+        notice_at: { $ref: '#/components/schemas/Timestamp' }
+        episode_at: { description: 'Lần ngừng sạc mà thông báo thuộc về (target_soc_reached: lúc bắt đầu phiên). Cùng (kind, episode_at) = cùng một thông báo.', allOf: [{ $ref: '#/components/schemas/Timestamp' }] }
+        status: { type: string, enum: [pending, sent, failed, cancelled, expired, skipped] }
+        status_reason:
+          type: [string, 'null']
+          description: 'Mã ngắn `^[a-z0-9_]{1,40}$`, vd. `connector_released`, `charging_resumed`, `idle_window_closed`, `session_stopped`, `offline_stop`, `notice_deferred`, `fcm_rate_limited`, `mail_unavailable`, `device_revoked`, `email_disabled`, `lease_exhausted`. Danh sách mở.'
+        attempt_count: { type: integer, minimum: 0 }
+        sent_at: { oneOf: [{ $ref: '#/components/schemas/Timestamp' }, { type: 'null' }] }
+        created_at: { $ref: '#/components/schemas/Timestamp' }
+        device_id: { type: [string, 'null'], description: 'Thiết bị push (null với email)' }
+        platform: { type: [string, 'null'], enum: [android, null] }
     SessionOcppFrame:
       type: object
       required: [id, direction, message_type, unique_id, action, cp_timestamp, received_at, replayed, validation_error]

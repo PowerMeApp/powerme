@@ -3,7 +3,7 @@
  * khớp số bị trừ.
  *
  * Phiên qua luồng OCPP thật (StartTransaction → StatusNotification → MeterValues → StopTransaction →
- * quyết toán), ngày cố định 10/12/2026 (giờ VN): Charging 08:00, SuspendedEV 09:00, SoC 80 → D = 9:30.
+ * quyết toán), ngày cố định 10/12/2026 (giờ VN): Charging 08:00, SuspendedEV 09:20, SoC 80 → D = 9:30.
  * `progress` gọi qua `DriverChargingService.progress(…, now)` cho các mốc giờ, qua HTTP cho quyền và
  * trạng thái `final`. Mỗi ca một trụ riêng. Helper chép từ `t253c-idle-fee.integration.test.ts`.
  * Cần DATABASE_URL (DB test riêng — test DROP SCHEMA public); thiếu thì describe bị skip.
@@ -236,7 +236,7 @@ describeDb('T253d — progress: trạng thái chiếm chỗ và mốc thông bá
     await ocppFrame(cp, at(t), 'Heartbeat', {});
   }
 
-  /** Phiên đang chạy: Charging 08:00, SoC 80 lúc 08:30, `SuspendedEV` 09:00 (trừ khi `paused` false). */
+  /** Phiên đang chạy: Charging 08:00, SoC 80 lúc 08:30, `SuspendedEV` 09:20 (trừ khi `paused` false). */
   async function begin(idTag: string, site: string, paused = true): Promise<Charge> {
     const st = await station(site);
     const req = { connectorId: 1, idTag, meterStart: 0, timestamp: iso('08:00') };
@@ -268,7 +268,7 @@ describeDb('T253d — progress: trạng thái chiếm chỗ và mốc thông bá
       sample as never,
       await ocppFrame(st.cp, at('08:30'), 'MeterValues', sample),
     );
-    if (paused) await status(st.cp, at('09:00'), 'SuspendedEV');
+    if (paused) await status(st.cp, at('09:20'), 'SuspendedEV');
     const sid = Number(
       (await q('SELECT id FROM sessions WHERE transaction_no=$1', [r.transactionId]))[0]!.id,
     );
@@ -400,8 +400,8 @@ describeDb('T253d — progress: trạng thái chiếm chỗ và mốc thông bá
     const d = await newDriver();
     const c = await begin(d.card, ids['S_MAIN']!);
     const walletBefore = await wallet(d);
-    await heartbeat(c.cp, '09:20');
-    expect((await progress(d, c, at('09:20'))).idle).toMatchObject({
+    await heartbeat(c.cp, '09:25');
+    expect((await progress(d, c, at('09:25'))).idle).toMatchObject({
       state: 'waiting',
       counts_from: iso('09:30'),
       provisional: true,
@@ -411,7 +411,7 @@ describeDb('T253d — progress: trạng thái chiếm chỗ và mốc thông bá
     expect(live.idle).toMatchObject({
       state: 'accruing',
       provisional: true,
-      suspended_at: iso('09:00'),
+      suspended_at: iso('09:20'),
       counts_from: iso('09:30'),
       fee_starts_at: iso('09:40'),
       minutes: 20,
@@ -508,16 +508,18 @@ describeDb('T253d — progress: trạng thái chiếm chỗ và mốc thông bá
     expect(r.body.idle).toBeNull();
     expect(r.body.notices).toEqual([
       {
-        key: `vehicle_paused@${iso('09:00')}`,
+        key: `vehicle_paused@${iso('09:20')}`,
         kind: 'vehicle_paused',
-        at: iso('09:00'),
+        at: iso('09:20'),
         idle_fee_applies: false,
+        episode_at: iso('08:00:30'),
       },
       {
         key: `charging_ended@${iso('09:30')}`,
         kind: 'charging_ended',
         at: iso('09:30'),
         idle_fee_applies: false,
+        episode_at: iso('08:00:30'),
       },
     ]);
   });

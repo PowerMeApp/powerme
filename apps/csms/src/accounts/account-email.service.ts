@@ -286,6 +286,13 @@ export class AccountEmailService implements BackgroundWork, OnModuleInit {
     const c = await this.db.$client.connect();
     try {
       await c.query('BEGIN');
+      // Admin thay yêu cầu đặt lại theo thứ tự users → account_emails.
+      // Giữ cùng thứ tự trước khi chuẩn bị email và cấp mã.
+      await c.query(
+        `SELECT u.id FROM users u JOIN account_emails e ON e.user_id = u.id
+         WHERE e.id = $1 AND e.kind = 'password_reset' FOR NO KEY UPDATE OF u`,
+        [row.id],
+      );
       const r = (
         await c.query<Checked>(
           `SELECT e.id::text AS id, e.user_id::text AS user_id, e.kind, e.detail,

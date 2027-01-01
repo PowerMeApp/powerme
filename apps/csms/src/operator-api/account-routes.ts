@@ -253,12 +253,14 @@ async function changePassword(
     throw new AuthError(400, 'password_unchanged');
   const hash = await hashChargePointPassword(next);
   await chargeTransaction(d.db, async (client) => {
-    await client.query(
+    // Mật khẩu có thể đã đổi sau bước kiểm tra bên ngoài transaction.
+    const changed = await client.query(
       `UPDATE users SET password_hash = $2, token_version = token_version + 1,
          password_change_required = false, updated_at = now()
-       WHERE id = $1`,
-      [p.userId, hash],
+       WHERE id = $1 AND password_hash = $3 AND account_status = 'active' AND role = $4`,
+      [p.userId, hash, user.password_hash, p.role],
     );
+    if (!changed.rowCount) throw new AuthError(403, 'invalid_current_password');
     await voidTokens(client, p.userId);
     await audit(client, {
       actorUserId: p.userId,
@@ -294,7 +296,7 @@ async function resetPassword(d: AccountRouteDeps, body: Record<string, unknown>,
         account_status: string;
       }>(
         `SELECT email, full_name, role::text AS role, account_status::text AS account_status
-         FROM users WHERE id = $1 FOR UPDATE`,
+         FROM users WHERE id = $1`,
         [used.userId],
       )
     ).rows[0];

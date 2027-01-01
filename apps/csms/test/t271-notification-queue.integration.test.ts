@@ -298,6 +298,7 @@ describeDb('T271-A: hàng đợi thông báo', () => {
             kind: 'charging_ended',
             session_id: String(s.session),
             notice_key: 'charging_ended@2026-12-10T02:30:00.000Z',
+            episode_at: '2026-12-10T02:00:00.000Z',
           },
           tag: `session-${s.session}`,
         }),
