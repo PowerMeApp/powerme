@@ -3,7 +3,7 @@ import { render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { DashboardUser } from '@powerme/shared';
 import type { ReactNode } from 'react';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, useLocation, type InitialEntry } from 'react-router';
 import { vi } from 'vitest';
 import { AppRoutes, Providers } from '../src/App';
 import type { AuthState } from '../src/core/auth/authSlice';
@@ -103,7 +103,8 @@ export const currentUrl = () =>
   currentPath() +
   (document.querySelector('[data-testid="location"]')?.getAttribute('data-search') ?? '');
 
-export function renderApp(path: string, auth?: AuthState, controls?: ReactNode) {
+/** `path` may be a whole location (with history state), as a browser keeps it over a reload. */
+export function renderApp(path: InitialEntry, auth?: AuthState, controls?: ReactNode) {
   const store = createStore(auth ?? { token: null, user: null, expiresAt: null });
   const utils = render(
     <Providers store={store}>

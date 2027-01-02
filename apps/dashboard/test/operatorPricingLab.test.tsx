@@ -2,17 +2,25 @@
  * T257-E Pricing Lab for an Operator account against a fake CSMS: TC-F19-02 (EVN bands, simulate,
  * results, no way to publish, no Admin route called), when "Dùng giá này" is off, the whole way to
  * a created price (bands, weekdays, site, start date), the handed-over bands read once, for the
- * right site only, and the site kept when the working site changes while the form is open.
+ * right site only, `?site=` kept when they are cleared, and the site kept when the working site changes while the form is open.
  */
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { DashboardUser, PricingLabSimulation } from '@powerme/shared';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate, type Location } from 'react-router';
 import { vi } from 'vitest';
 import { api } from '../src/core/api/api';
 import { vnDate } from '../src/features/pricing/format';
 import { readHandoff } from '../src/features/pricing/labHandoff';
 import { COMPETITORS_0062 } from './competitorFixture';
-import { currentPath, fakeCsms, renderApp, session, STAFF, type FakeResponse } from './render';
+import {
+  currentPath,
+  currentUrl,
+  fakeCsms,
+  renderApp,
+  session,
+  STAFF,
+  type FakeResponse,
+} from './render';
 
 vi.setConfig({ testTimeout: 15_000 });
 
@@ -298,7 +306,7 @@ describe('Pricing Lab (Operator)', () => {
     await evnBands(user);
     await simulate(user);
     await user.click(useBtn());
-    expect(currentPath()).toBe('/operator/tariffs');
+    expect(currentUrl()).toBe('/operator/tariffs?site=5');
     const dialog = within(await formDialog());
     expect(dialog.getByText('Lấy từ Pricing Lab, kiểm lại trước khi tạo.')).toBeVisible();
     expect(dialog.getByText(`Giá riêng · ${Q1}`)).toBeVisible();
@@ -442,6 +450,30 @@ describe('Bands handed over to "Tạo biểu giá"', () => {
     expect(await screen.findByRole('button', { name: 'Tạo biểu giá' })).toBeVisible();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(seen.some((r) => r.method === 'POST')).toBe(false);
+  });
+
+  it('are cleared with ?site= kept, and a reload does not open the form again', async () => {
+    server();
+    const visited: Location[] = [];
+    function Spy() {
+      visited.push(useLocation());
+      return null;
+    }
+    const first = renderApp(
+      { pathname: '/operator/tariffs', search: '?site=5', state: { labPrices: LAB_PRICES } },
+      session(STAFF),
+      <Spy />,
+    );
+    await formDialog();
+    await waitFor(() => expect(visited.at(-1)?.state).toBeNull());
+    expect(visited[0]?.state).toEqual({ labPrices: LAB_PRICES });
+    expect(currentUrl()).toBe('/operator/tariffs?site=5');
+    // Reload: a new app on the history entry the browser kept.
+    first.unmount();
+    renderApp(visited.at(-1)!, session(STAFF));
+    expect(await screen.findByRole('button', { name: 'Tạo biểu giá' })).toBeVisible();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(currentUrl()).toBe('/operator/tariffs?site=5');
   });
 
   it('for another site: no form, and the screen says why', async () => {

@@ -124,7 +124,7 @@ function Lab({ ownSite }: { ownSite: { id: string; label: string } }) {
         : null;
   const margin = result?.data.totals.draft.gross_margin_vnd ?? 0;
   const use = () =>
-    void navigate('/operator/tariffs', {
+    void navigate(`/operator/tariffs?site=${ownSite.id}`, {
       state: handoffState({ siteId: ownSite.id, periods }),
     });
 
