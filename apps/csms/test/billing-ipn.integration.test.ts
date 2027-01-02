@@ -1281,17 +1281,17 @@ describeDb('billing: IPN VNPay — TopUpService.applyPaymentResult (T32 Phần 6
       );
     const issueKicks = () => kick.mock.calls.filter((c) => c[0] === 'e-invoice-issue').length;
 
-    it('IPN credited → đúng một dòng requested: amount_vnd = amount_paid_vnd, vat_rate 8, VAT tách đúng, đến hạn ngay; kick sau commit; gửi lại (02) → vẫn một dòng', async () => {
+    it('IPN credited → đúng một dòng requested: amount_vnd = amount_paid_vnd, vat_rate 10 (thu tiền từ 01/01/2027), VAT tách đúng, đến hạn ngay; kick sau commit; gửi lại (02) → vẫn một dòng', async () => {
       const t = await pendingTopUp(200_000);
       const p = ipn(t);
       expect((await service.applyPaymentResult(p)).RspCode).toBe('00');
-      expect(splitVat(200_000, 8)).toBe(14_815);
+      expect(splitVat(200_000, 10)).toBe(18_182);
       expect(await invoices(t.topUpId)).toEqual([
         {
           status: 'requested',
           amount_vnd: '200000',
-          vat_rate: 8,
-          vat_amount_vnd: '14815',
+          vat_rate: 10,
+          vat_amount_vnd: '18182',
           attempt_count: 0,
           invoice_no: null,
           due: true,
@@ -1310,7 +1310,7 @@ describeDb('billing: IPN VNPay — TopUpService.applyPaymentResult (T32 Phần 6
       expect(t.amountPaidVnd).toBe(94_000);
       expect((await service.applyPaymentResult(ipn(t))).RspCode).toBe('00');
       expect(await invoices(t.topUpId)).toEqual([
-        expect.objectContaining({ amount_vnd: '94000', vat_rate: 8, vat_amount_vnd: '6963' }),
+        expect.objectContaining({ amount_vnd: '94000', vat_rate: 10, vat_amount_vnd: '8545' }),
       ]);
     });
 
