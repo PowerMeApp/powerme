@@ -6,6 +6,9 @@
 `Report5_Test Report - PowerMe.xlsx` trên Drive, **bản 10/11/2026**.
 Thêm 03/12/2026 (T213): 6 ca `TC-F14-14` … `TC-F14-19` chép từ
 `Report5_Test Cases - PowerMe v2.xlsx` (bản 01/12/2026).
+Thêm 02/01/2027 (T263): 48 ca Defense 2 `TC-F17-01` … `TC-F24-03` theo
+`SEP490_Report5_Test_Cases_PowerMe.xlsx` (bản 14/12/2026), 33 ca `CI` và 15 ca `Stg`; tên ca viết ngắn
+theo nội dung đã build (F17 là gán trạm cho Operator). Tổng hiện tại: **173** ca, trong đó 149 ca `CI`.
 
 | Cột | Ý nghĩa |
 |---|---|
@@ -15,7 +18,7 @@ Thêm 03/12/2026 (T213): 6 ca `TC-F14-14` … `TC-F14-19` chép từ
 | `run` | `CI`: test tự động; `Man`: chạy tay; `Stg`: chạy trên staging |
 | `title` | Tên ca trong Report 5 |
 
-Cam kết: **73** ca `CI` có test tự động (trong 110 ca `CI`, 119 ca tổng).
+Cam kết: **73** ca `CI` có test tự động (chốt khi danh sách có 110 ca `CI`, 119 ca tổng).
 
 ## Đếm số ca
 

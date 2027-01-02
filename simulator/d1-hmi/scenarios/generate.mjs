@@ -21,6 +21,7 @@ import {
 } from '../power-model.mjs';
 import { CARDS, parseSpec } from '../model.mjs';
 import { renderDoc } from './render-doc.mjs';
+import { idleExpectation } from './idle-expect.mjs';
 
 const HERE = new URL('./', import.meta.url);
 export const PATHS = {
@@ -392,7 +393,43 @@ const REF = {
   nearlyFull: 'apps/csms/src/console/telemetry.ts:92',
   limiting: 'apps/csms/src/console/telemetry.ts:95',
   sharing: 'apps/csms/src/console/telemetry.ts:102',
+  idle: 'apps/csms/src/sessions/idle-window.ts',
 };
+
+const vn = (x) => String(r1(x)).replace('.', ',');
+const dong = (x) => `${String(x).replace(/\B(?=(\d{3})+$)/g, '.')} đ`;
+
+/**
+ * Kỳ vọng phí chiếm chỗ: `runner` = chạy bằng runner ở ×hmiSpeed; `realTime` = để súng cắm idleMin phút
+ * giờ thật. Ca mất mạng qua lúc kết thúc không có `realTime`: chờ giờ thật thì trụ đã nối lại trước khi rút.
+ */
+function idleFeeExpect(P, row, { ch, end, lastSoc, drop }) {
+  const common = { gunType: ch.gunType, soc: lastSoc, stopReason: end.reason };
+  const real = (simMin) => simMin / P.hmiSpeed;
+  const through = !!drop?.throughEnd;
+  const offline = (from) =>
+    through ? { from, to: from + (drop.seconds + P.retrySec) / 60 } : null;
+  if (row.ending === 'suspend-idle')
+    return {
+      runner: idleExpectation({
+        ...common,
+        stopMin: real(P.idleMin),
+        offline: offline(real(P.drop.throughIdleAfterMin)),
+      }),
+      ...(through ? {} : { realTime: idleExpectation({ ...common, stopMin: P.idleMin }) }),
+    };
+  if (row.ending === 'fault')
+    return {
+      runner: idleExpectation({
+        ...common,
+        stopMin: 0,
+        suspended: false,
+        after: 'Faulted',
+        offline: offline(-1),
+      }),
+    };
+  return null;
+}
 
 /** Thời gian sạc tới mục tiêu theo simulateCharge (bước mặc định 1 s), không sự kiện. */
 const exactMinutes = (b) =>
@@ -597,13 +634,23 @@ export function buildCase(tree, factors, { row, seededBy }, index) {
   csms.push(
     `Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — ${REF.settle}; đúng một session_debit — ${REF.debit}`,
   );
-  if (row.ending === 'suspend-idle')
+  const idleFee = idleFeeExpect(P, row, { ch, end, lastSoc: dc ? endSoc : null, drop });
+  if (row.ending === 'suspend-idle') {
+    const { runner, realTime } = idleFee;
+    const why = drop?.throughEnd
+      ? 'StopTransaction gửi bù sau khi nối lại'
+      : `${P.idleMin} phút mô phỏng chỉ là ${vn(P.idleMin / P.hmiSpeed)} phút giờ thật; CSMS đếm theo giờ nhận bản tin, không theo giờ mô phỏng`;
     csms.push(
-      `Phí chiếm chỗ ${P.idleMin} phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng${drop ? '; mất kết nối thì ngừng đếm' : ''} — chưa áp dụng — chờ T253`,
+      `Phí chiếm chỗ, chạy bằng runner ở ×${P.hmiSpeed}: ${dong(runner.vnd)}, lý do ${runner.reason} (${why}) — ${REF.idle}`,
     );
+    if (realTime)
+      csms.push(
+        `Phí chiếm chỗ, để súng cắm ${P.idleMin} phút giờ thật sau SuspendedEV rồi mới rút: ${dong(realTime.vnd)} (tính ${realTime.minutes} phút, đếm từ ${realTime.minutes === P.idleMin ? 'lúc nhận SuspendedEV vì SoC cuối ≥ 99' : 'SuspendedEV + 10 phút vì SoC cuối < 99 hoặc trụ không gửi SoC'}), dòng sổ cái idle_fee riêng — ${REF.idle}`,
+      );
+  }
   if (row.ending === 'fault')
     csms.push(
-      'Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253',
+      `Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; phí chiếm chỗ ${dong(idleFee.runner.vnd)}, lý do ${idleFee.runner.reason} — ${REF.idle}`,
     );
   if (row.ending === 'remote')
     csms.push(
@@ -648,7 +695,7 @@ export function buildCase(tree, factors, { row, seededBy }, index) {
     },
     steps,
     cleanup,
-    expect: { station, csms },
+    expect: { station, csms, ...(idleFee ? { idleFee } : {}) },
     tc: tcs,
   };
 }

@@ -29,6 +29,7 @@ import {
   DriverChargingService,
   EnergyStartInput,
 } from '../src/sessions/driver-charging.service.js';
+import { freshConnectorStatus } from '../src/sessions/availability.js';
 import { SessionStateMachine } from '../src/sessions/session-state-machine.js';
 import { SessionReviewService } from '../src/sessions/session-review.service.js';
 import { SessionsService } from '../src/sessions/sessions.service.js';
@@ -327,6 +328,34 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     await db?.$client.end();
   });
 
+  /**
+   * After `createStation().start()`: wait until the gun is bookable on the NEW connection (the rule
+   * of DriverReservations, current epoch) and the connection has gone quiet. `connectors.status` is
+   * already 'Available' from the earlier client, so it proves nothing. After connecting, CSMS also
+   * sends TriggerMessage for connector 0, then 1; a StatusNotification answer received after the
+   * booking transaction began has last_message_at > now() there and gives `connector_unavailable`.
+   * The simulator has two guns: boot reports 0, 1, 2; trigger 0 reports 1, 2; trigger 1 reports 1.
+   */
+  async function simulatorSettled() {
+    const statusFrames = 6;
+    await until(async () => {
+      const epoch = registry.get('T31-CP')?.epoch;
+      if (epoch === undefined) return false;
+      return (
+        (
+          await q(
+            `SELECT 1 FROM connectors c JOIN charge_points cp ON cp.id=c.charge_point_id
+             WHERE c.id=$1 AND c.status='Available' AND cp.is_online AND cp.current_epoch=$2
+               AND ${freshConnectorStatus('$3')}
+               AND (SELECT count(*) FROM ocpp_message_log m WHERE m.charge_point_id=cp.id
+                 AND m.epoch=$2 AND m.direction='in' AND m.action='StatusNotification')>=$4`,
+            [connector, epoch, policy.stationStaleAfterMs, statusFrames],
+          )
+        ).length === 1
+      );
+    });
+  }
+
   it('reservation offline PIN before expiry releases 20000 after reconnect without a fee', async () => {
     const { DriverReservations } = await import('../src/sessions/driver-reservations.js');
     const simModule = '../../../simulator/d1-hmi/station.mjs';
@@ -342,12 +371,7 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     const bookings = new DriverReservations(db, registry, policy.stationStaleAfterMs, 2);
     try {
       await station.start();
-      await until(
-        async () =>
-          !!registry.get('T31-CP') &&
-          (await q('SELECT status FROM connectors WHERE id=$1', [connector]))[0].status ===
-            'Available',
-      );
+      await simulatorSettled();
       const booking = await bookings.create(
         String(driver),
         String(connector),
@@ -531,7 +555,7 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
       ],
     });
   }
-  it('T249 / TC-F21-03 streams OCPP samples and power limit codes, resumes, and enforces ownership', async () => {
+  it('T249 / TC-F21-03 TC-F21-06 streams OCPP samples and power limit codes, resumes, and enforces ownership', async () => {
     const { createServer } = await import('node:http');
     const { SignJWT } = await import('jose');
     const { default: WebSocket } = await import('ws');
@@ -671,6 +695,12 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
 
   it('T72 AuthorizeRemoteTxRequests accepts a reserved P3 intent before RemoteStart replies and starts once', async () => {
     await q('UPDATE credit_accounts SET balance_vnd=50000 WHERE driver_id=$1', [driver]);
+    // Three nested OCPP calls run before the RemoteStart reply; this is not a timeout case, so the
+    // 150 ms limit for silent stations does not apply.
+    service = new DriverChargingService(db, registry, settlement, {
+      ...policy,
+      commandTimeoutMs: 5000,
+    });
     authorizeRemoteStart = true;
     startBeforeReply = true;
     const result = await service.start(driver, 'authorize-before-reply', input);
@@ -5025,12 +5055,7 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
     const h = await managementHttp();
     try {
       await station.start();
-      await until(
-        async () =>
-          !!registry.get('T31-CP') &&
-          (await q('SELECT status FROM connectors WHERE id=$1', [connector]))[0].status ===
-            'Available',
-      );
+      await simulatorSettled();
       const site = String((await q('SELECT site_id FROM charge_points LIMIT 1'))[0].site_id);
       const booking = await service.reservations.create(
         String(driver),

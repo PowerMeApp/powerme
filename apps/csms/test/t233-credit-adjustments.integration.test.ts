@@ -92,7 +92,7 @@ describeDb('T233 điều chỉnh credit thủ công: /admin/v1/…credit-adjustm
     await db?.$client.end();
   });
 
-  it('T233-01 đúng ngưỡng 500.000 → 201 ghi ngay: một dòng adjustment manual, số dư đổi', async () => {
+  it('TC-F23-02 T233-01 đúng ngưỡng 500.000 → 201 ghi ngay: một dòng adjustment manual, số dư đổi', async () => {
     const d = await driverWith(100_000);
     const r = await create(d.id, { amount_vnd: 500_000, reason_code: 'compensation', note: NOTE });
     expect(r.status).toBe(201);
@@ -120,7 +120,7 @@ describeDb('T233 điều chỉnh credit thủ công: /admin/v1/…credit-adjustm
     expect((await account(d.id))!.balance).toBe(600_000);
   });
 
-  it('T233-02 500.001 và -500.001 → 202 chờ duyệt, sổ không đổi', async () => {
+  it('TC-F23-02 T233-02 500.001 và -500.001 → 202 chờ duyệt, sổ không đổi', async () => {
     const d = await driverWith(1_000_000);
     for (const amount of [500_001, -500_001]) {
       const r = await create(d.id, { amount_vnd: amount, reason_code: 'correction', note: NOTE });
@@ -151,7 +151,7 @@ describeDb('T233 điều chỉnh credit thủ công: /admin/v1/…credit-adjustm
     ]);
   });
 
-  it('T233-04 người tạo tự duyệt → 409 self_approval_forbidden, không ghi', async () => {
+  it('TC-F23-03 T233-04 người tạo tự duyệt → 409 self_approval_forbidden, không ghi', async () => {
     const d = await driverWith(0);
     const c = await create(d.id, { amount_vnd: 600_000, reason_code: 'other', note: NOTE });
     const r = await approve(c.body.id, h.adminToken);
