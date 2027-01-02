@@ -1,5 +1,21 @@
 # Coding reference 1 — màn hình và chức năng WP3
 
+## T250 — live idle progress and notices
+
+Views 6/7 → FR-05/08, UC-CHG-03/04, BR-P08/19/32/39/45/67,
+NFR-SEC-01/RES-02/US-01/02 → existing PKG-3 Charging/Shared UI, CD-1/SD-1a/b,
+extended by Driver API §12c/#447. The live screen renders server idle state,
+receipt-anchored countdown, amount/rates/cap, provisional and final distinctions,
+plus latest-only REST notices sharing T254/FCM/#433 deduplication. Progress reads
+continue after Stop while live idle remains, with a bounded closed-state budget.
+Unknown/null/stale, late opening, no-fee correction, opt-out and narrow/large text
+are fixture acceptance cases. Local implementation; real API/native/staging
+acceptance pending. [Behavior, sources and checks](t250-live-idle.md).
+
+Local verification: 170/170 focused cases, 14/14 capture cases (16 VI PNGs), full
+analysis and changed-file format/diff checks passed. Review applied 12px between
+notice and fee cards plus the “Số tiền” label. Backend/native acceptance remains pending.
+
 ## Driver web staging — 05/12/2026
 
 Existing Views 1–15/PKG-3 keep their current behavior and acceptance. Hosting now builds the same

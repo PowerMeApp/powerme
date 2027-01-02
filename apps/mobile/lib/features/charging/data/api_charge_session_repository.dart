@@ -1,4 +1,5 @@
 import 'statement_details_json.dart';
+import 'idle_progress_json.dart';
 import '../../../core/api/charging_capability_json.dart';
 import '../../../core/api/charging_estimate_json.dart';
 import 'package:dio/dio.dart';
@@ -170,6 +171,8 @@ class ApiChargeSessionRepository implements ChargeSessionRepository {
       energyWh: _integerOrNull(json['energy_wh']),
       estimatedCostVnd: _integerOrNull(json['estimated_cost_vnd']),
       billingReviewRequired: json['billing_review_required'] == true,
+      idle: decodeIdleProgress(json['idle']),
+      notices: decodeLiveChargeNotices(json['notices']),
     );
   });
 

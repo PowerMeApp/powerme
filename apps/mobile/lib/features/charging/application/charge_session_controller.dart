@@ -259,9 +259,15 @@ class ChargeSessionController extends ChangeNotifier {
   final StartRequest? startContext;
   Timer? _poll;
   Timer? _settlementBudget;
+  Timer? _idleClosedBudget;
+  bool _idleClosedBudgetExpired = false;
   bool _settlementBudgetExpired = false;
   void Function()? _cancel;
   bool _visible = false;
+  bool _idleFresh = false;
+  final _idleAge = Stopwatch();
+  bool get idleFresh => _visible && _idleFresh && _progressIssue == null;
+  Duration get idleElapsed => _idleAge.elapsed;
   bool _refreshOnIdle = false;
   bool _progressRefreshOnIdle = false;
   int _visibilityGeneration = 0;
@@ -276,21 +282,32 @@ class ChargeSessionController extends ChangeNotifier {
   ChargeSessionIssue? get statementIssue => _statementIssue;
   bool get reading => _cancel != null && _visible && !_refreshOnIdle;
 
+  bool get _idleRequiresReads =>
+      _progress?.idle?.needsPolling == true ||
+      (_progress?.idle?.awaitingFinalization == true &&
+          !_idleClosedBudgetExpired);
+
   bool get _canPoll => completionOnly
       ? _progress?.confirmsEnd != true
       : _progressIssue != ChargeSessionIssue.unavailable &&
-            !(startContext == null &&
+            !(!_idleRequiresReads &&
+                startContext == null &&
                 _progress?.origin == null &&
                 _progress?.confirmsEnd == true) &&
-            !(_settlementBudgetExpired &&
+            !(!_idleRequiresReads &&
+                _settlementBudgetExpired &&
                 _progress?.awaitingRfidSettlement == true) &&
-            (_progress?.keepPolling ?? true);
+            ((_idleRequiresReads &&
+                    _progress?.inReview != true &&
+                    _progress?.status != SessionState.failed) ||
+                (_progress?.keepPolling ?? true));
 
   void setVisible(bool visible) {
     if (_visible == visible) return;
     _visible = visible;
     _visibilityGeneration++;
     if (!visible) {
+      _idleFresh = false;
       _refreshOnIdle = false;
       _progressRefreshOnIdle = false;
       _poll?.cancel();
@@ -383,13 +400,41 @@ class ChargeSessionController extends ChangeNotifier {
   Future<void> _readProgress() => _read(
     () => _repository.progress(_target),
     apply: (next) {
+      final previousTime = _progress?.idle?.serverTime;
+      final nextTime = next.idle?.serverTime;
+      if (previousTime != null &&
+          nextTime != null &&
+          nextTime.isBefore(previousTime)) {
+        _progressIssue = ChargeSessionIssue.retry;
+        return;
+      }
       // Meter samples can change without a session timestamp change.
       if (!recordProgress(_target, next)) {
         _progressIssue = ChargeSessionIssue.retry;
         return;
       }
       _progress = next.withStartContext(startContext);
+      if (previousTime == null ||
+          nextTime == null ||
+          nextTime.isAfter(previousTime)) {
+        _idleAge
+          ..reset()
+          ..start();
+      }
+      _idleFresh = true;
       _progressIssue = null;
+      if (_progress!.idle?.awaitingFinalization == true) {
+        // Reuse the foreground settlement budget; manual refresh remains available.
+        _idleClosedBudget ??= Timer(const Duration(minutes: 2), () {
+          _idleClosedBudgetExpired = true;
+          _syncPolling();
+          if (_visible) notifyListeners();
+        });
+      } else if (_progress!.idle?.needsPolling == true) {
+        _idleClosedBudget?.cancel();
+        _idleClosedBudget = null;
+        _idleClosedBudgetExpired = false;
+      }
       if (_progress!.awaitingRfidSettlement) {
         // T148: this bounds foreground reads, never the server's financial settlement.
         _settlementBudget ??= Timer(const Duration(minutes: 2), () {
@@ -453,6 +498,7 @@ class ChargeSessionController extends ChangeNotifier {
   @override
   void dispose() {
     _settlementBudget?.cancel();
+    _idleClosedBudget?.cancel();
     setVisible(false);
     super.dispose();
   }

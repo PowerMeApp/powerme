@@ -120,15 +120,21 @@ class NativeSessionNoticeLedger implements SessionNoticeLedger {
   Future<bool> claim(String account, SessionNotice notice) async {
     // Persist suppressed claims too, so native episode and alias state stays current.
     final memoryClaimed = memory?.claimRemote(account, notice) ?? true;
-    final nativeClaimed =
-        await storage.invokeMethod<bool>('claimNotice', {
-          'account': account,
-          'session': notice.sessionId,
-          'kind': notice.kind.wire,
-          'key': notice.key,
-          'notice': notice.noticeKey,
-        }) ==
-        true;
+    bool nativeClaimed;
+    try {
+      nativeClaimed =
+          await storage.invokeMethod<bool>('claimNotice', {
+            'account': account,
+            'session': notice.sessionId,
+            'kind': notice.kind.wire,
+            'key': notice.key,
+            'notice': notice.noticeKey,
+          }) ==
+          true;
+    } on MissingPluginException {
+      // Platforms without the native ledger share the same process-level memory.
+      return memoryClaimed;
+    }
     return memoryClaimed && nativeClaimed;
   }
 }
