@@ -11,6 +11,7 @@ export const TRANSACTION_TYPES = [
   'adjustment',
   'reservation_fee',
   'idle_fee',
+  'subscription_fee',
 ] as const;
 export type TransactionType = (typeof TRANSACTION_TYPES)[number];
 

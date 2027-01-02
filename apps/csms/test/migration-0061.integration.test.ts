@@ -239,11 +239,12 @@ describeDb('migration 0061 — DB trống', () => {
     await db?.$client.end();
   });
 
-  it('áp đủ mọi migration, enum có idle_fee ở cuối', async () => {
+  it('áp đủ mọi migration, enum có idle_fee ngay sau reservation_fee', async () => {
     const { rows } = await db.$client.query(
       `SELECT enumlabel FROM pg_enum WHERE enumtypid='credit_transaction_type'::regtype
-       ORDER BY enumsortorder DESC LIMIT 1`,
+       ORDER BY enumsortorder`,
     );
-    expect(rows).toEqual([{ enumlabel: 'idle_fee' }]);
+    const labels = rows.map((r) => String(r.enumlabel));
+    expect(labels.indexOf('idle_fee')).toBe(labels.indexOf('reservation_fee') + 1);
   });
 });

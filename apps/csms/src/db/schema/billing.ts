@@ -281,6 +281,11 @@ export const creditTransactions = pgTable(
       'credit_transactions_idle_fee_check',
       sql`${t.transactionType} <> 'idle_fee' OR ${t.sessionId} IS NOT NULL`,
     ),
+    // T259 (0063): phí gói thành viên — số âm, không tham chiếu top-up / phiên / đặt chỗ.
+    check(
+      'credit_transactions_subscription_fee_check',
+      sql`${t.transactionType} <> 'subscription_fee' OR (${t.amountVnd} < 0 AND ${t.topUpId} IS NULL AND ${t.sessionId} IS NULL AND ${t.reservationId} IS NULL)`,
+    ),
     check(
       'credit_transactions_session_debit_check',
       sql`${t.transactionType} <> 'session_debit' OR ${t.sessionId} IS NOT NULL`,

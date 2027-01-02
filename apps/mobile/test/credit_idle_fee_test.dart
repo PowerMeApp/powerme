@@ -49,6 +49,37 @@ void main() {
     );
   });
 
+  testWidgets(
+    'subscription_fee hiện "Phí gói thành viên", nằm trong "đã trừ"',
+    (tester) async {
+      final fixture = ledger.filterFixture(
+        pages: {
+          1: [
+            ledger.filterEntry(2, 'subscription_fee', -99000),
+            ledger.filterEntry(1, 'top_up', 500000),
+          ],
+        },
+        total: 2,
+      );
+      await ledger.openFilterCredit(tester, fixture);
+      final rows = phase
+          .container(tester)
+          .read(creditTransactionsControllerProvider)
+          .items;
+      expect(rows.first.kind, LedgerKind.subscriptionFee);
+      final fee = find.byKey(const ValueKey('credit-transaction-2'));
+      await ledger.revealFilterTarget(tester, fee);
+      expect(
+        find.descendant(of: fee, matching: find.text('Phí gói thành viên')),
+        findsOneWidget,
+      );
+      await ledger.selectFilter(tester, CreditLedgerFilter.debits);
+      await ledger.expectProjectedRows(tester, CreditLedgerFilter.debits, [
+        '2',
+      ]);
+    },
+  );
+
   testWidgets('lọc "đã trừ" gồm phí chiếm chỗ', (tester) async {
     final fixture = ledger.filterFixture(pages: {1: idleRows()}, total: 3);
     await ledger.openFilterCredit(tester, fixture);

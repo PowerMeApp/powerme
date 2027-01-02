@@ -96,7 +96,9 @@ export type CreditTransactionType =
   | 'adjustment'
   | 'reservation_fee'
   /** T253: idle fee after charging (BR-P67), one per session. */
-  | 'idle_fee';
+  | 'idle_fee'
+  /** T259: membership plan fee (negative, no session / top-up / reservation). */
+  | 'subscription_fee';
 
 export interface PaymentLedgerQuery extends PaymentPageQuery {
   /** T233b: one driver (none → empty page). */

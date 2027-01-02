@@ -9,6 +9,7 @@ export const CREDIT_TX: Record<string, string> = {
   adjustment: 'Điều chỉnh',
   reservation_fee: 'Phí giữ chỗ',
   idle_fee: 'Phí chiếm chỗ',
+  subscription_fee: 'Phí gói thành viên',
 };
 
 export const ADJUSTMENT_REASON: Record<string, string> = {

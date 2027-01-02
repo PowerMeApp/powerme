@@ -5,6 +5,8 @@
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2)
 **Nguồn:** mô hình logic T10 (Ân, 20/10/2026) · state machine T12/T13 · ADR-0005, 0007, 0008, 0009, 0010, 0011, 0012 · `docs/PACKAGE-DIAGRAM-CSMS.md` (bảng → module chủ) · `apps/csms/lab/README.md` (định dạng trace)
 **Sản phẩm:** `apps/csms/src/db/schema/*.ts` (Drizzle) · `apps/csms/drizzle/0000_init.sql` + `apps/csms/drizzle/0001_quyet-dinh-be-11.sql` + `apps/csms/drizzle/0002_tach-ket-noi-khoi-lifecycle.sql` + `apps/csms/drizzle/0003_billing-wf02.sql` + `apps/csms/drizzle/0015_billing-refunds-wf02.sql` (migration viết tay; các file khác xem từng dòng Cập nhật) · tài liệu này
+**Cập nhật 02/01/2027 (0063, T259 phần A — WP5, gói thành viên, BR-P72, BR-P73):** enum `credit_transaction_type` thêm `subscription_fee` (CHECK `credit_transactions_subscription_fee_check`: số âm, không kèm top-up / phiên / đặt chỗ); bốn bảng mới `subscription_plans`, `plan_benefits`, `driver_subscriptions`, `subscription_periods`; trigger `subscription_plan_immutable`, `plan_benefits_immutable` chặn sửa gói đã mở bán. Không seed, không đổi dữ liệu cũ. Mô tả: mục "T259 · Gói thành viên" ở cuối. Chi tiết: `docs/NHAT-KY-MIGRATION-0063.md`.
+
 **Cập nhật 22/12/2026 (0061, T253 phần C — WP5, phí chiếm chỗ trừ vào ví, BR-P67):** enum `credit_transaction_type` thêm `idle_fee` (unique index một phần `credit_transactions_one_idle_fee_per_session`, CHECK `credit_transactions_idle_fee_check` bắt buộc `session_id`); `session_tariff_snapshots` thêm `delivery_ended_at`, `idle_ended_at`, `idle_end_reason`, `idle_debit_id` (FK `credit_transactions`, UNIQUE) cùng ba CHECK và index quét; phiên đã dừng trước 0061 chốt `before_rollout` 0 đồng. Chi tiết: `docs/NHAT-KY-MIGRATION-0061.md`.
 **Cập nhật 21/12/2026 (0053, T251-C — WP5, đường cong sạc theo mẫu xe, BR-P79):** cột mới `vehicle_models.voltage_class` (400/800 V); bảng mới `vehicle_charge_curves` — mỗi dòng một điểm [SoC %, kW DC tối đa] của một mẫu xe, có cờ giả định và nguồn. Dữ liệu sinh từ `simulator/d1-hmi/vehicle-profiles.json` vào `demo/seed-app.sql` (`scripts/gen-vehicle-curves.mjs`), migration không nạp. `charge_point_models` RHDC120K-D1 200 → 250 A theo manual D1 V1.1 mục 1.4 (chỉ khi còn số gốc). `audit_vehicle_model_specs` ghi thêm `voltage_class`. Mô tả: §3.3 và mục "Đường cong sạc theo mẫu xe" ở cuối. Nhật ký: `docs/NHAT-KY-MIGRATION-0053.md`.
 
@@ -696,3 +698,15 @@ không chứa mã (tạo lúc gửi); mật khẩu ban đầu của email chào 
 ### T257 · Giá đối thủ tham khảo (0062)
 
 `competitor_price_refs`: giá công bố của mạng sạc khác, chỉ để Admin tham khảo trong Pricing Lab. Không luồng tính tiền nào đọc bảng này. Cột `price` giữ số và đơn vị của nguồn. `price_vnd` là số quy đổi do người nhập ghi. `vat_included` NULL nghĩa là nguồn không ghi rõ. `source_date` là text vì có nguồn chỉ ghi năm-tháng. CHECK: `item` (`energy` | `idle`), `unit` (`per_kwh` | `per_minute` | `per_session`), `confidence` (`high` | `medium` | `low`), mã nước 2 chữ hoa, mã tiền 3 chữ hoa, ngày nguồn `YYYY-MM[-DD]`, URL https, giá ≥ 0. UNIQUE `(operator, country, tier, charger_type, item, time_band)`. Migration nạp 24 dòng T258 và chạy lại không nhân đôi. Nhật ký: `docs/NHAT-KY-MIGRATION-0062.md`.
+
+### T259 · Gói thành viên (0063)
+
+`subscription_plans`: phiên bản gói, áp toàn mạng. UNIQUE `(plan_code, version_no)`; mỗi mã tối đa một bản `published` và một bản `draft` (unique một phần). `billing_period` (`monthly` | `annual`), `price_vnd` 1.000–5.000.000. `status` `draft` → `published` → `retired`, khớp `published_at` / `retired_at`. Trigger `subscription_plan_immutable`: bản khác nháp chỉ đổi được `status`, `retired_at`, `updated_at`, không quay lại nháp, không xoá.
+
+`plan_benefits` (FK `plan_id`): `energy_discount_pct` theo `band` (1–50 %) và `extra_grace_min` không có `band` (1–120 phút). Thiếu dòng = 0. UNIQUE NULLS NOT DISTINCT `(plan_id, kind, band)`. Trigger `plan_benefits_immutable` chặn thêm, sửa, xoá khi gói không còn nháp.
+
+`driver_subscriptions` (FK `driver_id` → `drivers`, `plan_id`): gói của tài xế, tối đa một dòng chưa `expired` mỗi tài xế. `status` `active` | `cancel_scheduled` | `expired`; `expired` ⇔ có `ended_at` và `end_reason` ⇔ `next_attempt_at` NULL. `anchor_at` + `anchor_period_no` là mốc tính kỳ theo lịch giờ VN. UNIQUE `(driver_id, idempotency_key)`. Index một phần `(next_attempt_at)` cho vòng quét.
+
+`subscription_periods` (FK `subscription_id`, `credit_transaction_id` UNIQUE): mỗi lần thu phí một dòng, là biên nhận và nguồn số liệu theo ngày. `created_at` là lúc thu do ứng dụng ghi, không DEFAULT; không đọc ngày từ `credit_transactions.created_at`.
+
+Nhật ký: `docs/NHAT-KY-MIGRATION-0063.md`, ADR-0037.

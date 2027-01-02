@@ -34,7 +34,9 @@ export type CreditTransactionType =
   | 'adjustment'
   | 'reservation_fee'
   // T253 phần C (BR-P67): phí chiếm chỗ, ghi bởi `IdleFeeService` sau khi chốt lúc dừng đếm.
-  | 'idle_fee';
+  | 'idle_fee'
+  // T259 (BR-P72): phí gói thành viên, ghi bởi module `subscriptions`; nối qua `subscription_periods`.
+  | 'subscription_fee';
 
 export type CreditAccountStatus = 'active' | 'in_shortfall' | 'closed';
 
@@ -97,6 +99,7 @@ const SIGN_OK: Record<CreditTransactionType, (amount: number) => boolean> = {
   refund: (a) => a < 0,
   reservation_fee: (a) => a < 0,
   idle_fee: (a) => a < 0,
+  subscription_fee: (a) => a < 0,
   adjustment: (a) => a !== 0,
 };
 
@@ -162,6 +165,10 @@ export class CreditLedgerService {
       (ref.correction !== undefined && !isId(ref.sessionId))
     ) {
       throw new LedgerPostRejected('missing_reference');
+    }
+    // T259: phí gói không gắn top-up, phiên hay đặt chỗ (đặt chỗ đã chặn ở trên).
+    if (type === 'subscription_fee' && (isId(ref.topUpId) || isId(ref.sessionId))) {
+      throw new LedgerPostRejected('reference_mismatch');
     }
     // T151: lần sửa phiên là tiền trả lại cho tài xế → luôn dương.
     if (ref.correction !== undefined && amountVnd <= 0) {
