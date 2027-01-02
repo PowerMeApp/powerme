@@ -237,7 +237,7 @@ export interface SessionReconciliationRecord {
 
 /** GET /api/operator/v1/sessions/{id} and GET /api/admin/v1/sessions/{id}. */
 /**
- * T221 fields (`segments`, `gross_vnd`, `rounding_vnd`, `credit_capped_vnd`) come from
+ * T221 / T259 fields (`segments`, `gross_vnd`, `rounding_vnd`, `discounts`, `credit_capped_vnd`) come from
  * `SessionBreakdownFields`; optional so the screen still opens against an older CSMS.
  */
 export interface SessionDetailView extends SessionRow, Partial<SessionBreakdownFields> {

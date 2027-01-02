@@ -24,6 +24,7 @@ import {
 import { ChargePolicy, validateChargePolicy } from './charge-start-policy.js';
 import { availableCreditSql } from './credit-availability.js';
 import { chargeTransaction } from './charge-sql.js';
+import { loadSessionDiscounts } from './session-discounts.js';
 import { ENERGY_REGISTER_FILTER, ENERGY_WH_SQL } from './meter-energy-sql.js';
 import {
   allocateAmounts,
@@ -58,7 +59,6 @@ interface BillableSession {
   received_stopped_at: Date | null;
   cp_started_at: Date;
   cp_stopped_at: Date | null;
-  promotion_id: string | null;
   operator_id: string;
   site_id: string;
 }
@@ -232,6 +232,7 @@ export class ChargeSettlementService {
   }
 
   // WP3/T72: stop evidence already owns a durable job; a billing failure must not reject its ACK.
+  // T259: phiên gán tay không có ưu đãi nào (ADR-0038) nên số xem trước là tiền trước giảm.
   async previewUnattributedAmount(c: PoolClient, sessionId: number): Promise<number | null> {
     const session = (
       await c.query<BillableSession>(
@@ -247,7 +248,6 @@ export class ChargeSettlementService {
       !session.received_stopped_at ||
       session.meter_stop_wh === null ||
       session.energy_wh === null ||
-      session.promotion_id ||
       !this.policy
     )
       return null;
@@ -458,15 +458,10 @@ export class ChargeSettlementService {
         session.status !== 'reconciled' ||
         session.meter_stop_wh === null ||
         session.energy_wh === null ||
-        !session.received_stopped_at ||
-        session.promotion_id
+        !session.received_stopped_at
       )
         return pending(
-          session.status !== 'reconciled'
-            ? 'awaiting_reconciliation'
-            : session.promotion_id
-              ? 'promotion_unsupported'
-              : 'missing_meter',
+          session.status !== 'reconciled' ? 'awaiting_reconciliation' : 'missing_meter',
         );
       if (
         (
@@ -509,6 +504,14 @@ export class ChargeSettlementService {
         ).rowCount
       )
         return pending('ledger_inconsistent');
+      // T259 (BR-P74, ADR-0038): gói thành viên rồi một khuyến mãi. Đọc sau khi đã khoá ví: mọi lần mua,
+      // đổi, huỷ gói đều khoá ví trước. Không có ưu đãi thì `due` = `gross`.
+      const { subscriptionId, discounts } = await loadSessionDiscounts(
+        c,
+        { ...session, received_stopped_at: session.received_stopped_at },
+        segments,
+      );
+      const { due } = discounts;
       // The credit account is locked above. Protect other sessions' reservations as well.
       const cap = (
         await c.query<{ payable: string }>(
@@ -519,7 +522,7 @@ export class ChargeSettlementService {
           [sessionId, session.driver_id],
         )
       ).rows[0];
-      const amount = cap && BigInt(cap.payable) < gross ? BigInt(cap.payable) : gross;
+      const amount = cap && BigInt(cap.payable) < due ? BigInt(cap.payable) : due;
       const points = amount / 1000n;
       let debit;
       try {
@@ -538,11 +541,15 @@ export class ChargeSettlementService {
         sessionId,
         Number(points),
       );
-      const parts = allocateAmounts(segments, amount);
+      const parts = allocateAmounts(
+        discounts.parts.map((p) => ({ numerator: p.net })),
+        amount,
+      );
       for (const [i, segment] of segments.entries()) {
         await c.query(
           `INSERT INTO session_tariff_segments(session_id,tariff_period_id,segment_start,
-          segment_end,energy_wh,amount_vnd,exact_amount_milli_vnd) VALUES($1,$2,$3,$4,$5,$6,$7)`,
+          segment_end,energy_wh,amount_vnd,exact_amount_milli_vnd,plan_discount_milli_vnd,
+          promo_discount_milli_vnd) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
           [
             sessionId,
             segment.tariffId,
@@ -551,13 +558,21 @@ export class ChargeSettlementService {
             segment.energy.toString(),
             parts[i]!.toString(),
             segment.numerator.toString(),
+            discounts.parts[i]!.plan.toString(),
+            discounts.parts[i]!.promo.toString(),
           ],
         );
       }
       await c.query(
-        `UPDATE sessions SET total_cost_vnd=$2,priced_clock=$3,priced_ended_at=$4,updated_at=now()
-         WHERE id=$1`,
-        [sessionId, amount.toString(), timeline.clock, timeline.end],
+        `UPDATE sessions SET total_cost_vnd=$2,priced_clock=$3,priced_ended_at=$4,promotion_id=$5,
+           updated_at=now() WHERE id=$1`,
+        [
+          sessionId,
+          amount.toString(),
+          timeline.clock,
+          timeline.end,
+          discounts.promotionId?.toString() ?? null,
+        ],
       );
       // Mỗi lần chỉnh đồng hồ để lại đúng một bản ghi cho operator (BR-P02), kể cả khi tắt đối soát.
       if (timeline.clock !== 'cp') {
@@ -586,8 +601,9 @@ export class ChargeSettlementService {
         );
       }
       await c.query(
-        `INSERT INTO charging_statements(session_id,driver_id,energy_wh,amount_vnd,earned_points,debit_id,loyalty_entry_id)
-        VALUES($1,$2,$3,$4,$5,$6,$7)`,
+        `INSERT INTO charging_statements(session_id,driver_id,energy_wh,amount_vnd,earned_points,debit_id,
+          loyalty_entry_id,driver_subscription_id,plan_discount_vnd,promo_discount_vnd)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
         [
           sessionId,
           session.driver_id,
@@ -596,6 +612,9 @@ export class ChargeSettlementService {
           points.toString(),
           debit.id,
           earn.id,
+          subscriptionId,
+          discounts.planDiscountVnd.toString(),
+          discounts.promoDiscountVnd.toString(),
         ],
       );
       await c.query(

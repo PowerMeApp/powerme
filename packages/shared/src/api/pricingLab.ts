@@ -49,7 +49,7 @@ export interface PricingLabBranch {
 
 export interface PricingLabBlock {
   energy_wh: number;
-  /** Số lúc quyết toán, trước khi kẹp theo số dư. */
+  /** Số lúc quyết toán, trước ưu đãi và trước khi kẹp theo số dư. */
   actual: PricingLabBranch;
   draft: PricingLabBranch;
   diff_revenue_vnd: number;
@@ -59,6 +59,8 @@ export interface PricingLabBlock {
 export interface PricingLabTotals extends PricingLabBlock {
   sessions: number;
   credit_capped_vnd: number;
+  /** T259: ưu đãi gói + khuyến mãi; doanh thu và lãi gộp hai bên đều chưa trừ. */
+  discounts_vnd: number;
 }
 
 export interface PricingLabBandBlock extends PricingLabBlock {

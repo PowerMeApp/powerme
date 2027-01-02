@@ -102,6 +102,7 @@ function session(
     meter_stop_wh: String(1000 + energy),
     energy_wh: String(energy),
     charged_vnd: '0',
+    discounts_vnd: '0',
     ...over,
   };
 }

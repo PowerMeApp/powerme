@@ -74,17 +74,26 @@ export interface SessionTariffSegment {
   amount_vnd: number;
 }
 
+/** T259 (BR-P74) — what settlement took off; a part that took nothing off is null. */
+export interface SessionDiscounts {
+  plan: { plan_name: string; amount_vnd: number } | null;
+  promotion: { promotion_code: string; amount_vnd: number } | null;
+}
+
 /**
- * T221 — tariff-window breakdown. Not settled yet → `segments: []` and three nulls.
- * Invariant: Σ segments[].amount_vnd + rounding_vnd − credit_capped_vnd = debit_vnd.
+ * T221 — tariff-window breakdown. Not settled yet → `segments: []` and nulls.
+ * Invariant: Σ segments[].amount_vnd + rounding_vnd − discounts.plan − discounts.promotion
+ * − credit_capped_vnd = debit_vnd.
  */
 export interface SessionBreakdownFields {
   segments: SessionTariffSegment[];
-  /** Whole session rounded once (BR-P45), before the credit cap. */
+  /** Whole session rounded once (BR-P45), before discounts and the credit cap. */
   gross_vnd: number | null;
   /** gross_vnd − Σ segments[].amount_vnd; may be negative. */
   rounding_vnd: number | null;
-  /** gross_vnd − debited amount; 0 unless credit was short at settlement. */
+  /** T259: null until settled. */
+  discounts: SessionDiscounts | null;
+  /** gross_vnd − discounts − debited amount; 0 unless credit was short at settlement. */
   credit_capped_vnd: number | null;
 }
 

@@ -59,6 +59,8 @@ export interface SettledSessionRow {
   meter_stop_wh: string | null;
   energy_wh: string | null;
   charged_vnd: string;
+  /** T259: ưu đãi gói + khuyến mãi đã trừ (VND). */
+  discounts_vnd: string;
 }
 
 export interface SettledSegmentRow {
@@ -428,6 +430,7 @@ export function priceSession(
     actualGrossVnd: actualGross,
     draftGrossVnd: draftGross,
     chargedVnd: BigInt(plan.row.charged_vnd),
+    discountsVnd: BigInt(plan.row.discounts_vnd),
     pieces: pieces.map((p, i) => ({ ...p, actualVnd: actual[i]!, draftVnd: draftParts[i]! })),
   };
 }
@@ -497,7 +500,8 @@ export async function replaySessions(
          ${ms('s.cp_stopped_at')} AS cp_stopped_at, ${ms('s.received_started_at')} AS received_started_at,
          ${ms('s.received_stopped_at')} AS received_stopped_at,
          s.meter_start_wh::text AS meter_start_wh, s.meter_stop_wh::text AS meter_stop_wh,
-         s.energy_wh::text AS energy_wh, cs.amount_vnd::text AS charged_vnd
+         s.energy_wh::text AS energy_wh, cs.amount_vnd::text AS charged_vnd,
+         (cs.plan_discount_vnd+cs.promo_discount_vnd)::text AS discounts_vnd
        ${SESSION_FILTER}
        ORDER BY s.id`,
       params,

@@ -18,7 +18,8 @@
  * because settlement needs exactly one period at every instant. Rows of a schedule that has started
  * are never edited or deleted (`session_tariff_segments` points at them): a new schedule closes the
  * previous one (`effective_to` = day before) and replaces any schedule that has not started yet.
- * Promotions are stored only: settlement does not apply them yet (decision K6).
+ * Settlement applies the best promotion running when the session started (T259, BR-P74, ADR-0038); each
+ * item carries `applied_sessions` and `discount_total_vnd`, counting only sessions it took money off.
  * `Idempotency-Key` on PUT is accepted and not stored; the same PUT twice gives the same schedule.
  */
 import type { PoolClient } from 'pg';
@@ -284,7 +285,27 @@ const PROMOTION_SQL = `SELECT id::text AS id,promotion_code,discount_type::text 
     ${person('created_by')},${person('updated_by')},${person('ended_by')}
   FROM promotions`;
 
-function present(r: PromotionRow) {
+interface PromotionUsage {
+  sessions: number;
+  discount: number;
+}
+
+/** T259: sessions each promotion took money off, one grouped query for the whole page. */
+async function promotionUsage(client: Querier, ids: string[]) {
+  const { rows } = await client.query<{ id: string; sessions: string; discount: string }>(
+    `SELECT s.promotion_id::text AS id,count(*)::text AS sessions,
+       sum(cs.promo_discount_vnd)::text AS discount
+     FROM sessions s JOIN charging_statements cs ON cs.session_id=s.id
+     WHERE s.promotion_id = ANY($1::bigint[]) AND cs.promo_discount_vnd > 0
+     GROUP BY s.promotion_id`,
+    [ids],
+  );
+  return new Map<string, PromotionUsage>(
+    rows.map((r) => [r.id, { sessions: Number(r.sessions), discount: Number(r.discount) }]),
+  );
+}
+
+function present(r: PromotionRow, usage: Map<string, PromotionUsage>) {
   return {
     id: r.id,
     promotion_code: r.promotion_code,
@@ -296,6 +317,8 @@ function present(r: PromotionRow) {
     created_by: r.created_by,
     updated_by: r.updated_by,
     ended_by: r.ended_by,
+    applied_sessions: usage.get(r.id)?.sessions ?? 0,
+    discount_total_vnd: usage.get(r.id)?.discount ?? 0,
   };
 }
 
@@ -355,8 +378,12 @@ async function listPromotions(db: Db, operatorId: string, query: URLSearchParams
       [...params, pageSize, (page - 1) * pageSize],
     ),
   ]);
+  const usage = await promotionUsage(
+    db.$client,
+    rows.rows.map((r) => r.id),
+  );
   return {
-    items: rows.rows.map(present),
+    items: rows.rows.map((r) => present(r, usage)),
     total: Number(count.rows[0]!.n),
     page,
     page_size: pageSize,
@@ -412,7 +439,7 @@ async function readPromotion(client: Querier, operatorId: string, id: string) {
     ])
   ).rows[0];
   if (!row) throw new AuthError(404, 'not_found');
-  return present(row);
+  return present(row, await promotionUsage(client, [row.id]));
 }
 
 /** A promotion of this Operator, locked; 404 otherwise, 409 when it has already ended. */

@@ -56,6 +56,9 @@ export interface Promotion {
   created_by?: PersonRef;
   updated_by?: PersonRef;
   ended_by?: PersonRef;
+  /** T259: settled sessions this code took money off, and how much in all. */
+  applied_sessions: number;
+  discount_total_vnd: number;
 }
 
 /** T210c: a staff or Admin account named on a record. */

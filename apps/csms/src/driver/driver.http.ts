@@ -54,6 +54,7 @@ import {
   isAccountClosurePath,
 } from './account-closure.http.js';
 import { handlePushDeviceRoute, PUSH_DEVICE_ALLOW, PUSH_DEVICE_PATH } from './push-device.http.js';
+import { PROMOTIONS_PATH, runningPromotions } from './promotions.http.js';
 import {
   handleSubscriptionRoute,
   isSubscriptionPath,
@@ -453,6 +454,15 @@ export function createDriverListener(
           setAllow: (methods) => res.setHeader('Allow', methods),
         });
         send(res, result.status, result.body);
+        return;
+      }
+      if (path === PROMOTIONS_PATH) {
+        if (req.method !== 'GET') {
+          res.setHeader('Allow', 'GET, OPTIONS');
+          throw new DriverApiError(405, 'method_not_allowed');
+        }
+        if (url.search) throw new DriverApiError(400, 'invalid_input');
+        send(res, 200, await runningPromotions(db));
         return;
       }
       if (isSubscriptionPath(path)) {

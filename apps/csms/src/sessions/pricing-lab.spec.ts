@@ -83,6 +83,7 @@ describe('T257 pricing-lab', () => {
         actualGrossVnd: 9000n,
         draftGrossVnd: 12_000n,
         chargedVnd: 8000n,
+        discountsVnd: 0n,
         pieces: [piece('normal', 1000n, 3000n, 3000n), piece('peak', 2000n, 6000n, 9000n)],
       },
       {
@@ -92,6 +93,7 @@ describe('T257 pricing-lab', () => {
         actualGrossVnd: 1500n,
         draftGrossVnd: 1500n,
         chargedVnd: 1500n,
+        discountsVnd: 0n,
         pieces: [piece('normal', 500n, 1500n, 1500n)],
       },
     ];

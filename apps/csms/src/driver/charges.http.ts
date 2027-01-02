@@ -219,6 +219,8 @@ function statementJson(row: Record<string, any>) {
     segments: row['breakdown']?.segments ?? [],
     gross_vnd: row['breakdown']?.gross_vnd ?? null,
     rounding_vnd: row['breakdown']?.rounding_vnd ?? null,
+    // T259: ưu đãi gói và khuyến mãi đã trừ; phần không có là null.
+    discounts: row['breakdown']?.discounts ?? { plan: null, promotion: null },
     credit_capped_vnd: row['breakdown']?.credit_capped_vnd ?? null,
     adjustments: row['adjustments'] ?? [],
     pricing_note: row['pricing_note'] ?? null,

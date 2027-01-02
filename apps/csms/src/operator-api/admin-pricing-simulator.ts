@@ -58,6 +58,7 @@ interface SimulatedTariffResult {
   actual_billed_vnd?: number;
   diff_vnd?: number;
   credit_capped_vnd?: number;
+  discounts_vnd?: number;
 }
 type SimulatedSourceInfo =
   | {
@@ -279,7 +280,8 @@ async function simulate(
   const results: SimulatedTariffResult[] = [];
   let info: SimulatedSourceInfo;
   if (source.kind === 'session') {
-    // Số đã trừ và phần bị kẹp credit, đúng định nghĩa T221 (session-breakdown.ts).
+    // Số đã trừ, phần bị kẹp credit và ưu đãi, đúng định nghĩa của session-breakdown.ts. Giá giả lập chưa
+    // trừ ưu đãi, nên phiên có ưu đãi lệch cả với giá của chính trạm.
     const breakdown = (await loadSessionBreakdown(c, source.sessionId))!;
     let timeline: { clock: 'cp' | 'cp_offset' | 'csms'; start: Date; end: Date } | null = null;
     let energyWh = 0n;
@@ -302,6 +304,7 @@ async function simulate(
         actual_billed_vnd: breakdown.charged_vnd,
         diff_vnd: result.total_vnd - breakdown.charged_vnd,
         credit_capped_vnd: breakdown.credit_capped_vnd,
+        discounts_vnd: breakdown.discounts_vnd,
       });
     }
     info = {

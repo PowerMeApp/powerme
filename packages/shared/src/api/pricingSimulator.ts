@@ -84,6 +84,8 @@ export interface SimulatedTariffResult {
   diff_vnd?: number;
   /** Phiên bị kẹp vì hết credit: diff ≠ 0 kể cả với bảng giá thật của trạm. */
   credit_capped_vnd?: number;
+  /** T259: ưu đãi gói + khuyến mãi đã trừ của phiên; các mức giá giả lập chưa trừ ưu đãi. */
+  discounts_vnd?: number;
 }
 
 export type SimulatedSourceInfo =

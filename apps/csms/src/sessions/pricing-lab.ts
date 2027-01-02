@@ -54,6 +54,8 @@ export interface LabAccumulator {
   actualVnd: bigint;
   draftVnd: bigint;
   creditCappedVnd: bigint;
+  /** T259: ưu đãi gói + khuyến mãi; `actualVnd` và `draftVnd` đều CHƯA trừ. */
+  discountsVnd: bigint;
 }
 
 export const emptyAccumulator = (): LabAccumulator => ({
@@ -63,6 +65,7 @@ export const emptyAccumulator = (): LabAccumulator => ({
   actualVnd: 0n,
   draftVnd: 0n,
   creditCappedVnd: 0n,
+  discountsVnd: 0n,
 });
 
 export interface LabBranch {
@@ -136,6 +139,7 @@ export interface ReplaySessionResult {
   actualGrossVnd: bigint;
   draftGrossVnd: bigint;
   chargedVnd: bigint;
+  discountsVnd: bigint;
   pieces: ReplayPiece[];
 }
 
@@ -152,12 +156,13 @@ export function aggregateReplay(
   );
   const bySite = new Map<string, LabAccumulator>();
   for (const s of sessions) {
-    const capped = s.actualGrossVnd - s.chargedVnd;
+    const capped = s.actualGrossVnd - s.discountsVnd - s.chargedVnd;
     let site = bySite.get(s.siteId);
     if (!site) bySite.set(s.siteId, (site = emptyAccumulator()));
     for (const acc of [totals, site]) {
       acc.sessions += 1;
       acc.creditCappedVnd += capped;
+      acc.discountsVnd += s.discountsVnd;
     }
     for (const p of s.pieces) {
       for (const acc of [totals, site, byBand.get(p.draftBand)!]) {

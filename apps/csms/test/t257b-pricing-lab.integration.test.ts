@@ -220,6 +220,7 @@ describeDb('T257 Pricing Lab (HTTP + Postgres thật)', () => {
       energy_wh: 5500,
       sessions: 1,
       credit_capped_vnd: 0,
+      discounts_vnd: 0,
       actual: {
         revenue_vnd: 31_000,
         revenue_ex_vat_vnd: 28_704,

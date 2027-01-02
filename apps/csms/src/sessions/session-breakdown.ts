@@ -6,8 +6,11 @@
  *   segments[].amount_vnd = round_half_up(exact_amount_milli_vnd / 1000)  — làm tròn riêng từng dòng
  *   gross_vnd             = grossOf(exact đã lưu)                          — làm tròn một lần (BR-P45)
  *   rounding_vnd          = gross_vnd − Σ segments[].amount_vnd            — có thể âm, |·| ≤ số dòng
- *   credit_capped_vnd     = gross_vnd − charging_statements.amount_vnd     — 0 khi đủ credit
- * Bất biến: Σ segments[].amount_vnd + rounding_vnd − credit_capped_vnd = số đã trừ.
+ *   discounts             = ưu đãi gói, rồi khuyến mãi (T259, BR-P74)      — null khi không giảm đồng nào
+ *   credit_capped_vnd     = gross_vnd − ưu đãi − charging_statements.amount_vnd — 0 khi đủ credit
+ * `segments[]` và `gross_vnd` là tiền TRƯỚC ưu đãi.
+ * Bất biến: Σ segments[].amount_vnd + rounding_vnd − discounts.plan − discounts.promotion
+ *   − credit_capped_vnd = số đã trừ.
  * `session_tariff_segments.amount_vnd` (đã phân bổ theo tổng luỹ kế) chỉ dùng cho dòng cũ chưa có
  * `exact_amount_milli_vnd`.
  */
@@ -32,21 +35,31 @@ export interface SessionTariffSegmentLine {
   amount_vnd: number;
 }
 
+/** Ưu đãi đã trừ (T259); phần không giảm đồng nào là null. */
+export interface SessionDiscountLines {
+  plan: { plan_name: string; amount_vnd: number } | null;
+  promotion: { promotion_code: string; amount_vnd: number } | null;
+}
+
 export interface SessionBreakdown {
   segments: SessionTariffSegmentLine[];
   gross_vnd: number;
   rounding_vnd: number;
+  discounts: SessionDiscountLines;
+  /** Tổng hai khoản trong `discounts`. */
+  discounts_vnd: number;
   credit_capped_vnd: number;
   /** charging_statements.amount_vnd — số đã trừ. */
   charged_vnd: number;
 }
 
-/** Bốn trường dùng chung cho admin / operator; phiên chưa quyết toán → `[]` và null. */
+/** Năm trường dùng chung cho admin / operator; phiên chưa quyết toán → `[]` và null. */
 export function breakdownFields(b: SessionBreakdown | null) {
   return {
     segments: b?.segments ?? [],
     gross_vnd: b?.gross_vnd ?? null,
     rounding_vnd: b?.rounding_vnd ?? null,
+    discounts: b?.discounts ?? null,
     credit_capped_vnd: b?.credit_capped_vnd ?? null,
   };
 }
@@ -57,8 +70,20 @@ export async function loadSessionBreakdown(
   sessionId: number,
 ): Promise<SessionBreakdown | null> {
   const statement = (
-    await c.query<{ amount_vnd: string }>(
-      'SELECT amount_vnd FROM charging_statements WHERE session_id=$1',
+    await c.query<{
+      amount_vnd: string;
+      plan_discount: string;
+      promo_discount: string;
+      plan_name: string | null;
+      promotion_code: string | null;
+    }>(
+      `SELECT cs.amount_vnd,cs.plan_discount_vnd AS plan_discount,cs.promo_discount_vnd AS promo_discount,
+         pl.name AS plan_name,pr.promotion_code
+       FROM charging_statements cs JOIN sessions s ON s.id=cs.session_id
+       LEFT JOIN driver_subscriptions ds ON ds.id=cs.driver_subscription_id
+       LEFT JOIN subscription_plans pl ON pl.id=ds.plan_id
+       LEFT JOIN promotions pr ON pr.id=s.promotion_id
+       WHERE cs.session_id=$1`,
       [sessionId],
     )
   ).rows[0];
@@ -92,11 +117,19 @@ export async function loadSessionBreakdown(
   const gross = grossOf(milli.map((numerator) => ({ numerator })));
   const lines = segments.reduce((sum, s) => sum + BigInt(s.amount_vnd), 0n);
   const charged = BigInt(statement.amount_vnd);
+  const plan = Number(statement.plan_discount);
+  const promo = Number(statement.promo_discount);
   return {
     segments,
     gross_vnd: Number(gross),
     rounding_vnd: Number(gross - lines),
-    credit_capped_vnd: Number(gross - charged),
+    discounts: {
+      plan: plan > 0 ? { plan_name: statement.plan_name ?? '', amount_vnd: plan } : null,
+      promotion:
+        promo > 0 ? { promotion_code: statement.promotion_code ?? '', amount_vnd: promo } : null,
+    },
+    discounts_vnd: plan + promo,
+    credit_capped_vnd: Number(gross - charged) - plan - promo,
     charged_vnd: Number(charged),
   };
 }

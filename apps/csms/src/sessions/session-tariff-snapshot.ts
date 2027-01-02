@@ -10,6 +10,7 @@
  */
 import { type SQL, sql } from 'drizzle-orm';
 import type { PoolClient } from 'pg';
+import { sessionPlan } from '../subscriptions/session-plan.js';
 import type { IdleFeeSchedule } from './idle-fee.js';
 import { tariffScope } from './tariff-scope.js';
 
@@ -75,17 +76,26 @@ export async function loadVersionIdleFee(c: Querier, versionId: string): Promise
   return (await idleFeeWhere(c, 'tariff_versions v', 'v.id=$1', versionId))!;
 }
 
-/** Biểu phí chiếm chỗ của phiên (theo snapshot); null = phiên không có snapshot (không thu). */
+/**
+ * Biểu phí chiếm chỗ của phiên (theo snapshot); null = phiên không có snapshot (không thu). Phiên có gói
+ * thành viên được cộng phút miễn phí của gói (T259, BR-P74). Quyết toán phí, `progress` và thông báo đều
+ * đi qua hàm này nên cùng một số phút.
+ */
 export async function loadSessionIdleSchedule(
   c: Querier,
   sessionId: number,
 ): Promise<VersionIdleFee | null> {
-  return idleFeeWhere(
+  const fee = await idleFeeWhere(
     c,
     'session_tariff_snapshots n JOIN tariff_versions v ON v.id=n.tariff_version_id',
     'n.session_id=$1',
     sessionId,
   );
+  if (!fee) return null;
+  const plan = await sessionPlan(c, sessionId);
+  if (!plan) return fee;
+  const graceMin = fee.schedule.graceMin + plan.benefits.extra_grace_min;
+  return { ...fee, schedule: { ...fee.schedule, graceMin } };
 }
 
 /** Phí chiếm chỗ của phiên trên bảng kê tài xế (T253 phần C). */

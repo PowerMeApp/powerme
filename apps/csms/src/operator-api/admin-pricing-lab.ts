@@ -49,6 +49,7 @@ interface SiteBlock extends LabBlock {
   site_name: string;
   sessions: number;
   credit_capped_vnd: number;
+  discounts_vnd: number;
 }
 interface BandBlock extends LabBlock {
   band: Band;
@@ -69,7 +70,7 @@ export interface PricingLabSimulation {
   };
   sessions_priced: number;
   skipped: { total: number; by_reason: Record<SkipReason, number> };
-  totals: LabBlock & { sessions: number; credit_capped_vnd: number };
+  totals: LabBlock & { sessions: number; credit_capped_vnd: number; discounts_vnd: number };
   by_band: BandBlock[];
   by_site: SiteBlock[];
   notes: string[];
@@ -94,6 +95,7 @@ export const PRICING_LAB_NOTES: readonly string[] = [
   'Số phiên và giờ sạc giữ nguyên như thực tế; không mô phỏng việc khách đổi thói quen khi giá đổi.',
   'Giá vốn điện là giá EVN hiện hành cho trạm sạc, áp cho cả khoảng ngày được chọn.',
   'Doanh thu thực tế là số tính lúc quyết toán, trước khi kẹp theo số dư (credit_capped_vnd), chưa trừ các khoản Admin trả lại sau đó (session_correction).',
+  'Doanh thu và lãi gộp của cả hai bên chưa trừ ưu đãi gói thành viên và khuyến mãi (discounts_vnd).',
   'Phiên bị bỏ qua (skipped) không nằm trong totals, by_band, by_site.',
   'Phiên tính theo giờ CSMS (đồng hồ trụ không tin được) lấy một khung giá nháp và một khung EVN lúc bắt đầu cho cả phiên.',
   'energy_wh và revenue_vnd khớp tuyệt đối giữa totals, by_band, by_site; các số suy ra (trước VAT, giá vốn, lãi gộp, trung bình) làm tròn riêng từng khối nên có thể lệch vài đồng.',
@@ -239,6 +241,7 @@ const withCounts = (acc: LabAccumulator, a: LabAssumptions) => ({
   ...labBlock(acc, a),
   sessions: acc.sessions,
   credit_capped_vnd: Number(acc.creditCappedVnd),
+  discounts_vnd: Number(acc.discountsVnd),
 });
 
 async function simulate(c: PoolClient, input: PricingLabInput): Promise<PricingLabReply> {

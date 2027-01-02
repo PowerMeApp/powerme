@@ -9,7 +9,7 @@
  *   - `csms_billed`: csms_billed + reconciled + has its `session_debit` (one per session, unique
  *     index) → revenue = Σ |amount_vnd|. `adjustment` is not added (K2, T108 v1).
  *   - `unsettled`: csms_billed + reconciled without a debit (RFID card not billed yet — T115, held
- *     settlement job, promotion — K6). Not revenue; counted by settlement job reason.
+ *     settlement job). Not revenue; counted by settlement job reason.
  *   - `pending_reconciliation`: csms_billed, `closed` / `review`.
  *   - `unattributed`: no payer, free vend included (origin = free_vend); sessions and Wh only.
  *   Running, `orphaned` and `failed` sessions are in no bucket (K11).
