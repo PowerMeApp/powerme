@@ -14,11 +14,19 @@ import { StationsModule } from '../stations/stations.module.js';
 import { ConsoleCommands } from './console.commands.js';
 import { ConsoleQueries } from './console.queries.js';
 import { AccountsModule } from '../accounts/accounts.module.js';
+import { SubscriptionsModule } from '../subscriptions/subscriptions.module.js';
 import { ConsoleServer } from './console.server.js';
 
 @Module({
   // BillingModule (T32 Phần 5): TopUpService cho route top-up của tài xế.
-  imports: [DbModule, OcppGatewayModule, StationsModule, BillingModule, AccountsModule],
+  imports: [
+    DbModule,
+    OcppGatewayModule,
+    StationsModule,
+    BillingModule,
+    AccountsModule,
+    SubscriptionsModule,
+  ],
   providers: [ConsoleQueries, ConsoleCommands, ConsoleServer],
 })
 export class ConsoleModule {}

@@ -607,6 +607,7 @@ describeDb('đóng tài khoản tài xế (T162, D6)', () => {
         waivedVnd: 100_000,
         pointsForfeited: 500,
         blockers: [],
+        subscription: null,
       });
       const { result } = await close(d);
       expect(result).toMatchObject({

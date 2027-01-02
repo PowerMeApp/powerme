@@ -3,7 +3,8 @@
  * THẬT với đủ dịch vụ billing như production (`topUps`, `eInvoices`, `refunds`, `loyalty` →
  * `ConsoleServer` → `createOperatorApiListener`), một Admin, một tài khoản Operator (có trạm) và
  * đăng ký tài xế qua Driver API (token có claim `ver`, như app). T233: thêm `CreditAdjustmentService`
- * (ngưỡng duyệt qua `options`) và hai Admin nữa để kiểm duyệt 4 mắt.
+ * (ngưỡng duyệt qua `options`) và hai Admin nữa để kiểm duyệt 4 mắt. T259: thêm
+ * `SubscriptionService` và `AccountClosureService` (tài xế tự đóng tài khoản).
  */
 import { registrationInbox } from './registration-inbox.js';
 import { randomBytes } from 'node:crypto';
@@ -14,6 +15,7 @@ import { DEFAULT_APPROVAL_THRESHOLD_VND } from '../../src/billing/credit-adjustm
 import { CreditLedgerService } from '../../src/billing/credit-ledger.service.js';
 import type { EInvoiceProviderAdapter } from '../../src/billing/e-invoice-provider.js';
 import { EInvoiceService } from '../../src/billing/e-invoice.service.js';
+import { AccountClosureService } from '../../src/billing/account-closure.service.js';
 import { LoyaltyService } from '../../src/billing/loyalty.service.js';
 import { RefundService } from '../../src/billing/refund.service.js';
 import { TopUpService } from '../../src/billing/top-up.service.js';
@@ -28,6 +30,7 @@ import { ChargeSettlementService } from '../../src/sessions/charge-settlement.se
 import { loadChargePolicy } from '../../src/sessions/charge-policy.config.js';
 import { DriverChargingService } from '../../src/sessions/driver-charging.service.js';
 import { hashChargePointPassword } from '../../src/stations/charge-point-credential.js';
+import { SubscriptionService } from '../../src/subscriptions/subscription.service.js';
 
 const PASSWORD = 'mat-khau-dashboard-228';
 const WORK: BackgroundWorkConfig = {
@@ -45,6 +48,8 @@ export interface Reply {
 export interface AdminConsole {
   server: ConsoleServer;
   ledger: CreditLedgerService;
+  /** T259: gói thành viên, để test truyền `now`. */
+  subscriptions: SubscriptionService;
   adminId: string;
   adminToken: string;
   staffId: string;
@@ -168,6 +173,7 @@ export async function startAdminConsole(
   const creditAdjustments = new CreditAdjustmentService(db, ledger, {
     approvalThresholdVnd: options.creditAdjustmentThresholdVnd ?? DEFAULT_APPROVAL_THRESHOLD_VND,
   });
+  const subscriptions = new SubscriptionService(db, ledger);
   const registry = new ConnectionRegistry(db);
   const policy = loadChargePolicy({});
   // Driver API (đăng ký, token tài xế) cần DriverChargingService, như production.
@@ -190,10 +196,12 @@ export async function startAdminConsole(
     loyalty,
     eInvoices,
     refunds,
-    undefined, // accountClosure
+    new AccountClosureService(db, ledger, loyalty, refunds),
     undefined, // sessionCorrections
     undefined, // settlement
     creditAdjustments,
+    undefined, // accountEmails
+    subscriptions,
   );
   const mail = registrationInbox(db, config.driverApi!);
   await server.start(mail.accounts);
@@ -226,6 +234,7 @@ export async function startAdminConsole(
   return {
     server,
     ledger,
+    subscriptions,
     adminId,
     adminToken: await login(`admin@${tag}.test`),
     staffId,

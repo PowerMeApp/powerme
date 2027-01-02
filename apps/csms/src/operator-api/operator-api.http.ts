@@ -140,6 +140,10 @@ import {
   runPricingSimulation,
 } from './admin-pricing-simulator.js';
 import { matchTariffVersionRoute, runTariffVersionRoute } from './admin-tariff-versions.js';
+import {
+  matchSubscriptionPlanRoute,
+  runSubscriptionPlanRoute,
+} from './admin-subscription-plans.js';
 import { listCompetitorPrices, matchPricingLabRoute, runPricingLab } from './admin-pricing-lab.js';
 import type { ChargeSettlementService } from '../sessions/charge-settlement.service.js';
 import { matchUsersRoute, searchUsers } from './admin-users.js';
@@ -231,7 +235,7 @@ export const OPERATOR_API_PATH = /^\/api\/(auth|operator|admin)\/v1(?:\/|\?|$)/;
 
 /** Paths that take a query string (contract §2.2a: RolesGuard runs first, then the parameters). */
 const QUERY_PATHS =
-  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|tariff-plans(?:\/current)?|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:tariff-versions|competitor-prices|(?:revenue|transactions)(?:\.csv)?|faults(?:\/stats)?|users|audit-events|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events|pii-access-log)|operators|network\/charge-points|places\/(?:autocomplete|resolve|reverse)|billing\/(?:exceptions|refunds(?:\/all)?|top-ups|ledger)|credit-adjustments|sites|sessions|charge-point-models(?:\/import)?|vehicle-models(?:\/[1-9][0-9]{0,18}(?:\/(?:connector-types|compatible-sites|vehicles|stats|spec-events))?|\/import)?|operators\/[1-9][0-9]{0,18}\/(?:tariffs|tariff-plans(?:\/current)?|promotions)))$/;
+  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|tariff-plans(?:\/current)?|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:tariff-versions|subscription-plans|subscription-stats|competitor-prices|(?:revenue|transactions)(?:\.csv)?|faults(?:\/stats)?|users|audit-events|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events|pii-access-log)|operators|network\/charge-points|places\/(?:autocomplete|resolve|reverse)|billing\/(?:exceptions|refunds(?:\/all)?|top-ups|ledger)|credit-adjustments|sites|sessions|charge-point-models(?:\/import)?|vehicle-models(?:\/[1-9][0-9]{0,18}(?:\/(?:connector-types|compatible-sites|vehicles|stats|spec-events))?|\/import)?|operators\/[1-9][0-9]{0,18}\/(?:tariffs|tariff-plans(?:\/current)?|promotions)))$/;
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const BODY_LIMIT = 16 * 1024;
 /** T173: catalog imports carry up to 100 rows. */
@@ -946,6 +950,27 @@ export function createOperatorApiListener(
         req.method!,
         url.searchParams,
         body,
+      );
+      if (reply.status === 204) {
+        res.writeHead(204, { 'Cache-Control': 'no-store' });
+        return void res.end();
+      }
+      return send(res, reply.status, reply.body);
+    }
+    // T259: gói thành viên và số liệu (admin-subscription-plans.ts).
+    const memberPlans = surface === 'admin' ? matchSubscriptionPlanRoute(rest ?? '') : null;
+    if (memberPlans) {
+      if (!memberPlans.methods.includes(req.method ?? '')) {
+        res.setHeader('Allow', `${memberPlans.methods.join(', ')}, OPTIONS`);
+        throw new AuthError(405, 'method_not_allowed');
+      }
+      const reply = await runSubscriptionPlanRoute(
+        db,
+        principal.userId,
+        memberPlans,
+        req.method!,
+        url.searchParams,
+        () => readJsonObject(req, res),
       );
       if (reply.status === 204) {
         res.writeHead(204, { 'Cache-Control': 'no-store' });

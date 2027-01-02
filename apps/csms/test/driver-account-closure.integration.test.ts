@@ -193,6 +193,7 @@ describeDb('route đóng tài khoản tài xế (T162)', () => {
       waived_vnd: 100_000,
       points_forfeited: 0,
       blockers: [],
+      subscription: null,
     });
     const closed = await call('POST', '/me/account/close', t.access);
     expect(closed.status).toBe(200);

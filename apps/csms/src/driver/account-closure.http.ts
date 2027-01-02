@@ -53,6 +53,10 @@ const previewJson = (p: ClosurePreview) => ({
   waived_vnd: p.waivedVnd,
   points_forfeited: p.pointsForfeited,
   blockers: p.blockers.map(blockerJson),
+  subscription: p.subscription && {
+    plan_name: p.subscription.planName,
+    current_period_end: p.subscription.currentPeriodEnd.toISOString(),
+  },
 });
 
 const resultJson = (r: ClosureResult) => ({
@@ -66,7 +70,9 @@ const resultJson = (r: ClosureResult) => ({
 });
 
 /** Body tuỳ chọn: không có Content-Type thì phải rỗng (= `{}`), có thì theo `readJson`. */
-async function closeBody(ctx: AccountClosureRouteContext): Promise<Record<string, unknown>> {
+export async function optionalJsonBody(
+  ctx: Pick<AccountClosureRouteContext, 'req' | 'res' | 'readJson'>,
+): Promise<Record<string, unknown>> {
   if (ctx.req.headers['content-type'] === undefined) {
     let size = 0;
     for await (const chunk of ctx.req as AsyncIterable<Buffer>) {
@@ -97,7 +103,7 @@ export async function handleAccountClosureRoute(
     if (preview) {
       return { status: 200, body: previewJson(await ctx.closure.previewClosure(ctx.driverId)) };
     }
-    const body = await closeBody(ctx);
+    const body = await optionalJsonBody(ctx);
     if (Object.keys(body).some((k) => !CLOSE_FIELDS.includes(k)))
       throw new DriverApiError(400, 'invalid_input');
     const waive = body['waive_balance'];

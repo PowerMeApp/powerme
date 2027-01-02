@@ -15,6 +15,8 @@
  *     trạm huỷ (không phí); hết hạn thì phí không đến vẫn ghi vào ví
  *     của tài khoản đang khoá, đúng luật đặt chỗ hiện có. (Nhân viên vận hành của trạm vẫn huỷ được
  *     qua `/operator/v1/reservations/{n}/cancel`, không phí.)
+ *  3b. T259: gói thành viên kết thúc ngay (`account_closed`, không hoàn phí). Ví vẫn mở nên thiếu bước
+ *     này thì vòng quét gia hạn sẽ trừ tiền người đã đóng tài khoản.
  *  4. Thẻ `active` → `blocked` (D-AF); `admin_close` suspended → closed, `token_version + 1`, lịch sử.
  *  5. Số dư ≠ 0 → một dòng `account_closure_reviews` (Billing Exceptions `closed_account_balances`).
  *
@@ -35,6 +37,7 @@ import {
   assertTransition,
   transitionAccount,
 } from '../users/account-state-machine.js';
+import { endSubscriptionForClosure } from '../subscriptions/subscription-closure.js';
 import { blockActiveCards, blockerJson, computeBlockers } from './account-closure.js';
 
 /** Lý do chặn khi Admin đóng (tập con của T162). */
@@ -103,6 +106,9 @@ export async function adminCloseDriver(
           blockers: blockers.map(blockerJson),
         },
       };
+
+    // 3b. Gói thành viên (ví → gói).
+    await endSubscriptionForClosure(c, driverId);
 
     // 4. Thẻ, rồi users (sau ví, như T162).
     const cardsBlocked = await blockActiveCards(c, driverId);
