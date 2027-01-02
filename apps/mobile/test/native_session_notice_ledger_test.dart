@@ -12,6 +12,24 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
+  test(
+    'platform without native ledger uses shared memory without duplicate delivery',
+    () async {
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => throw MissingPluginException(),
+      );
+      final memory = SessionNoticeMemory();
+      final ledger = NativeSessionNoticeLedger(
+        memory: memory,
+        storage: channel,
+      );
+      expect(await ledger.claim('7', notice()), isTrue);
+      expect(await ledger.claim('7', notice()), isFalse);
+      expect(memory.claimLocal('7', '78'), isFalse);
+    },
+  );
+
   test('local-first completion persists remote episodes and aliases', () async {
     final calls = <MethodCall>[];
     final nativeResults = [false, false, false, false, true];

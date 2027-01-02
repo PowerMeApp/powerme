@@ -1,4 +1,5 @@
 import 'statement_details.dart';
+import 'idle_progress.dart';
 export 'statement_details.dart';
 import '../../../core/domain/charging_capability.dart';
 import '../../../core/domain/charging_estimate.dart';
@@ -51,6 +52,8 @@ class ChargeProgress {
     this.costEstimateVnd,
     this.costQuality = ChargeCostQuality.unknown,
     this.costClock,
+    this.idle,
+    this.notices = const [],
     required this.consumedWh,
     required this.meterStopWh,
     required this.energyWh,
@@ -77,6 +80,19 @@ class ChargeProgress {
   final int? costEstimateVnd;
   final ChargeCostQuality costQuality;
   final ChargeCostClock? costClock;
+  final IdleProgress? idle;
+  final List<LiveChargeNotice> notices;
+  bool? get idleFeeApplies {
+    for (final notice in notices.reversed) {
+      if ((notice.kind == 'charging_ended' ||
+              notice.kind == 'vehicle_paused') &&
+          notice.idleFeeApplies != null) {
+        return notice.idleFeeApplies;
+      }
+    }
+    return null;
+  }
+
   final int? consumedWh;
   final int? meterStopWh;
   final int? energyWh;
@@ -108,6 +124,8 @@ class ChargeProgress {
       costEstimateVnd: costEstimateVnd,
       costQuality: costQuality,
       costClock: costClock,
+      idle: idle,
+      notices: notices,
       consumedWh: consumedWh,
       meterStopWh: meterStopWh,
       energyWh: energyWh,
@@ -157,15 +175,18 @@ class ChargeProgress {
       settlement == SettlementState.pending &&
       !inReview;
   bool get keepPolling =>
+      (idle?.needsPolling == true &&
+          !inReview &&
+          status != SessionState.failed) ||
       (awaitingRfidSettlement ||
-          !(origin != null &&
-              origin != SessionOrigin.appQr &&
-              meterStopWh != null)) &&
-      !inReview &&
-      status != SessionState.failed &&
-      !(closed &&
-          (settlement == SettlementState.posted ||
-              settlement == SettlementState.notApplicable));
+              !(origin != null &&
+                  origin != SessionOrigin.appQr &&
+                  meterStopWh != null)) &&
+          !inReview &&
+          status != SessionState.failed &&
+          !(closed &&
+              (settlement == SettlementState.posted ||
+                  settlement == SettlementState.notApplicable));
 }
 
 enum ChargeCostQuality { exact, interpolated, unknown }

@@ -1,5 +1,21 @@
 # Coding reference 2 — class, package và ranh giới WP3
 
+## T250 — live idle progress and notices
+
+`ChargeProgress` adds optional `IdleProgress` and `List<LiveChargeNotice>` retained
+by `withStartContext`; `ApiChargeSessionRepository` decodes the additive Driver API
+§12c fields through `idle_progress_json.dart`. Existing repository signatures stay.
+`ChargeSessionController` anchors monotonic elapsed at receipt, rejects older idle
+server timestamps and bounds closed-idle reads to two minutes without resume reset.
+Waiting/grace/accruing retain the current five-second progress loop after Stop;
+none/final/unknown add no exception. `LiveIdleNoticesController` uses existing
+SessionNoticeLedger/Memory for episode/alias/#433 deduplication before completion
+observation. The screen owns visibility/disposal and renders `LiveIdlePanel`;
+widgets format server amounts/rates without tariff math. No PKG-3 dependency,
+Stop/auth/statement signature, transport, native setup or business-rule changes.
+Historical diagram fields are extended by §12c; local fixture evidence does not
+establish backend/native integration. [Sources, tests and limits](t250-live-idle.md).
+
 ## Driver web staging — 05/12/2026
 
 Packaging only: `tool/configure_web.mjs` supplies the existing `ApiConfig` and `VietmapConfig`

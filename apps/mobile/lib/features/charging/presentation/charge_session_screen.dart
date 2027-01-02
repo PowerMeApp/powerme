@@ -1,4 +1,8 @@
 import 'push_notifications_observer.dart';
+import 'dart:async';
+import '../application/live_idle_notices_controller.dart';
+import '../application/push_notifications_controller.dart';
+import 'live_idle_panel.dart';
 import '../application/session_completion_controller.dart';
 import '../application/session_telemetry_controller.dart';
 import 'session_telemetry_panel.dart';
@@ -70,6 +74,7 @@ class _ChargeSessionView extends ConsumerStatefulWidget {
 class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
     with WidgetsBindingObserver {
   late final ChargeSessionController _controller;
+  late final LiveIdleNoticesController _idleNotices;
   SessionCompletionController? _completion;
   late final SessionTelemetryController _telemetry;
   late bool _foreground;
@@ -87,6 +92,12 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
         binding.lifecycleState == null ||
         binding.lifecycleState == AppLifecycleState.resumed;
     _completion = ref.read(sessionCompletionProvider);
+    _idleNotices = LiveIdleNoticesController(
+      widget.target,
+      ref.read(sessionNoticeLedgerProvider),
+      ref.read(sessionNoticeMemoryProvider),
+      isCurrent: () => mounted && _visible,
+    )..addListener(_telemetryChanged);
     _controller = ChargeSessionController(
       ref.read(chargeSessionRepositoryProvider),
       widget.target,
@@ -101,7 +112,13 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
                 .read(chargeStartProvider.notifier)
                 .recordProgress(target, progress);
         if (accepted) {
-          _completion?.observeProgress(target, progress);
+          unawaited(
+            _idleNotices.observe(progress).then((_) {
+              if (mounted && _visible) {
+                _completion?.observeProgress(target, progress);
+              }
+            }),
+          );
           ref
               .read(chargeStopProvider.notifier)
               .recordProgress(target, progress);
@@ -201,6 +218,8 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
     _controller.removeListener(_syncTelemetry);
     _telemetry.removeListener(_telemetryChanged);
     _telemetry.dispose();
+    _idleNotices.removeListener(_telemetryChanged);
+    _idleNotices.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -389,7 +408,18 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
                 )
               : null,
           children: [
-            const ChargingNotificationWarning(),
+            if (progress?.idleFeeApplies != false)
+              const ChargingNotificationWarning(),
+            if (progress != null)
+              LiveIdlePanel(
+                idle: progress.idle,
+                feeApplies: progress.idleFeeApplies,
+                notice: _idleNotices.banner,
+                fresh: _controller.idleFresh,
+                elapsed: () => _controller.idleElapsed,
+                copy: copy,
+                dismiss: _idleNotices.dismiss,
+              ),
             if (showAlreadyEnded)
               Semantics(
                 liveRegion: true,
@@ -496,6 +526,7 @@ class _ChargeSessionViewState extends ConsumerState<_ChargeSessionView>
                 ),
             ],
             if (showAlreadyEnded ||
+                progress?.idle != null ||
                 progress?.awaitingRfidSettlement == true ||
                 issue != null ||
                 progress?.inReview == true ||

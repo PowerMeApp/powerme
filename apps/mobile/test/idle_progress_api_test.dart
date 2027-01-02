@@ -1,5 +1,4 @@
-// T253 phần D (Driver API 0.40.0): `progress` có thêm `idle` và `notices`. App hiện tại chưa đọc hai
-// trường này (màn hình là T250 / T254), nhưng phải đọc được phần còn lại của phản hồi như cũ.
+// T250 reads the optional live idle fields without changing existing progress values.
 import 'package:driver_app/features/auth/domain/auth_scope.dart';
 import 'package:driver_app/features/charging/data/api_charge_session_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -59,5 +58,8 @@ void main() {
     ).progress((scope: scope, id: '78')).result;
     expect(progress.canStop, true);
     expect(progress.consumedWh, 1200);
+    expect(progress.idle!.amountVnd, 10000);
+    expect(progress.idle!.nextRateVndPerMinute, 2000);
+    expect(progress.notices.last.kind, 'idle_fee_started');
   });
 }

@@ -77,6 +77,8 @@ class SessionNoticeMemory {
       _remoteCompletion = <String>{};
   bool claimLocal(String account, String session) =>
       _legacy.add('$account/$session');
+  bool claimProgressKey(String account, String session, String key) =>
+      _seen.add('$account/$session/$key');
   bool claimRemote(String account, SessionNotice notice) {
     final session = '$account/${notice.sessionId}';
     final primary = '$session/${notice.key}',

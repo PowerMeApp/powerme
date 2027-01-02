@@ -1,5 +1,34 @@
 # @powerme/mobile — App tài xế PowerMe (WP3)
 
+## T250 — live idle progress and notices
+
+The existing live Flutter screen now reads Driver API §12c `idle/notices`:
+receipt-anchored countdown, server fee/rates/cap, provisional/final states and
+latest-only in-app notices sharing T254 FCM/#433 deduplication. No-fee corrections
+remove fee warnings; system notification opt-out retains REST banners. Active idle
+states continue progress reads after Stop; closed gets a two-minute finalization
+budget with manual refresh. Unknown/null/stale retain safe presentation. No new
+dependency or staging action. [Contract/source/architecture/test record](docs/t250-live-idle.md).
+
+Final local verification: **170/170 focused tests** across 16 files passed
+(1m22s), **14/14 capture tests** passed (8s), producing **16 PNGs** after the
+12px banner/card gap and “Số tiền” label review. Full `flutter analyze --no-pub`
+reported no issues; changed Dart files passed format checking and `git diff --check`.
+Logs: `.dart_tool/t250-focused-tests.log`, `.dart_tool/t250-captures.log`,
+`.dart_tool/t250-analyze.log`. Initial stale package config was resolved with
+`flutter pub get --offline --enforce-lockfile`; manifests/lockfile remain unchanged,
+and only this invocation's generated desktop registrant changes were removed.
+Representative normal/narrow grace, rate-details, stale and final/no-fee frames
+were opened and inspected. No full-suite, native build or device run was performed.
+
+PNG fixture evidence: `docs/evidence/t250/`.
+The capture tool `tool/capture_t250_idle_test.dart` produces 16 Vietnamese PNGs
+(waiting/grace/accruing/closed/final/no-fee/stale plus expanded rate details at
+390px/100% and 320px/200%). SDK Roboto/MaterialIcons, real ApiApp/live widgets and
+fixture HTTP/telemetry/notice storage; not device or staging evidence. Native
+persistence/FCM background delivery and real charging/financial effects remain
+unverified. Git publication is tracked by the PR; deployment remains outside this change.
+
 ## Driver App web trên staging
 
 Giao diện web build từ cùng commit với CSMS tại `https://<DOMAIN>/driver/`, không cần Flutter trên
