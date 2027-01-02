@@ -1174,6 +1174,10 @@ cho `…/users/{id}/credit-transactions` và `…/billing/ledger` (không thêm 
 `GET/POST …/tariff-versions`, `GET/PUT/DELETE …/tariff-versions/{id}`, `POST …/tariff-versions/{id}/publish`.
 Bảng dưới cộng 6 route vào nhóm "Biểu giá & khuyến mãi".
 
+28/12 (T271-B, OpenAPI 0.52.0): thêm 1 route Admin đã chạy (mục T271-B cuối file):
+`GET …/sessions/{id}/notifications`. Route này là dòng 121 của ma trận; dòng 115–120 là các route giá nháp, #446 đã đánh số lại.
+Bảng dưới chỉ cộng nhóm T271.
+
 31/12 (T257-E, OpenAPI 0.53.0): thêm 3 route Operator đã chạy (mục T257-E cuối file):
 `POST …/pricing-lab/simulations`, `GET …/pricing-lab/competitor-prices`, `GET …/pricing-lab/vehicle-models`.
 
@@ -1198,7 +1202,8 @@ với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 | Điều chỉnh credit & giao dịch thanh toán (T233) | 8 | 8 | 0 | 0 | 0 | 0 |
 | Xem đầy đủ PII tài xế (T236) | 2 | 2 | 0 | 0 | 0 | 0 |
 | Pricing Lab (T257) | 5 | 5 | 0 | 0 | 0 | 0 |
-| **Cộng** | **119** | **79** | **14** | **9** | **2** | **15** |
+| Thông báo theo phiên (T271) | 1 | 1 | 0 | 0 | 0 | 0 |
+| **Cộng** | **120** | **80** | **14** | **9** | **2** | **15** |
 
 ## 4. Doanh thu theo BR-P46
 
@@ -1641,6 +1646,7 @@ sửa test.
 | 113 | `POST /api/auth/v1/password/reset` | công khai | — | — | — | implemented (0.51.0) |
 | 114 | `GET /api/admin/v1/audit-events` | 401 | 403 | 403 | ✓ (Admin chính) | implemented (0.51.0) |
 | 115–120 | `GET/POST /api/admin/v1/tariff-versions`, `GET/PUT/DELETE …/{id}`, `POST …/{id}/publish` | 401 | 403 | 403 | ✓ | implemented (T257, 0.47.0) |
+| 121 | `GET /api/admin/v1/sessions/{sessionId}/notifications` | 401 | 403 | 403 | ✓ | implemented (T271-B, 0.52.0) |
 | 122 | `POST /api/operator/v1/pricing-lab/simulations` | 401 | 403 | ✓ | 403 | implemented (T257, 0.53.0; trạm không được gán → 404) |
 | 123 | `GET /api/operator/v1/pricing-lab/competitor-prices` | 401 | 403 | ✓ | 403 | implemented (T257, 0.53.0) |
 | 124 | `GET /api/operator/v1/pricing-lab/vehicle-models` | 401 | 403 | ✓ | 403 | implemented (T257, 0.53.0) |
@@ -2322,6 +2328,23 @@ Migration 0060 (`docs/NHAT-KY-MIGRATION-0060.md`). Không đổi route cũ ngoà
 và `CreateStaffUserRequest.initial_password` tối thiểu 10 ký tự (luật mật khẩu); T272 thêm
 `DashboardUser.password_change_required`, mã lỗi 403 `password_change_required` và route
 `POST /admin/v1/users/{id}/password-reset`, bỏ `POST /auth/v1/password/forgot`.
+
+## T271-B — thông báo theo phiên cho Admin (API 0.52.0)
+
+[ADR-0033 phần B](../adr/0033-thong-bao-push-fcm-va-email.md). Không có migration (bảng `session_notifications`
+của 0059).
+
+- **`GET /api/admin/v1/sessions/{id}/notifications`**: mọi dòng thông báo của phiên, cũ trước theo
+  `created_at, id`; mỗi kênh × thiết bị một dòng. Các trường: `id`, `kind`, `channel`, `title`, `body`,
+  `notice_at`, `episode_at`, `status`, `status_reason`, `attempt_count`, `sent_at`, `created_at`,
+  `device_id`, `platform`.
+- Không trả email, mã đăng ký Firebase hay `provider_message_id` (BR-P68, ADR-0033 phần A).
+- Chỉ Admin (Operator 403). Phiên không có → 404, có query → 400, phương thức khác → 405 kèm `Allow`.
+  Không phân trang: mỗi phiên chỉ vài chục dòng.
+- Cách đọc `status`: `pending` (chờ gửi, có thể đang hoãn với `notice_deferred` khi mốc dời sang sau),
+  `sent`, `failed` (hết lượt thử hoặc lỗi không thử lại), `cancelled` (vd. `connector_released`,
+  `charging_resumed`, `idle_window_closed`), `expired` (quá 30 phút sau mốc), `skipped` (không có kênh,
+  vd. email tắt).
 
 ## T257-E — Pricing Lab cho Operator (API 0.53.0)
 

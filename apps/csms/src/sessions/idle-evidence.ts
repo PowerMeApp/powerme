@@ -8,9 +8,21 @@
  * phiên chưa dừng → `now`.
  */
 import type { PoolClient } from 'pg';
-import { idleLive, type IdleNotice, type IdleProgress } from './idle-live.js';
-import { IDLE_TIMEOUT_MIN, type IdleConnection, type IdleStatusEvent } from './idle-window.js';
-import { loadIdleFeeStatement, loadSessionIdleSchedule } from './session-tariff-snapshot.js';
+import { idleLive, type IdleLiveInput, type IdleNotice, type IdleProgress } from './idle-live.js';
+import {
+  connectorReleased,
+  IDLE_TIMEOUT_MIN,
+  idleCountStart,
+  lastChargingAt,
+  type IdleConnection,
+  type IdleCountStart,
+  type IdleStatusEvent,
+} from './idle-window.js';
+import {
+  loadIdleFeeStatement,
+  loadSessionIdleSchedule,
+  type VersionIdleFee,
+} from './session-tariff-snapshot.js';
 
 type Querier = Pick<PoolClient, 'query'>;
 
@@ -124,16 +136,34 @@ export interface IdleProgressRef extends IdleSessionRef {
   connectorType: string;
 }
 
+/** Mốc thông báo của `progress` kèm lần ngừng sạc mà nó thuộc về (T271-B). */
+export type SessionNotice = IdleNotice & { episode_at: string };
+
+export interface IdleProgressResult {
+  idle: IdleProgress | null;
+  notices: SessionNotice[];
+  // T271-B: các trường dưới chỉ dùng trong máy chủ (vòng quét thông báo, kiểm lại trước khi gửi).
+  /** `episode_at` của ba loại ngừng sạc / phí: `Charging` cuối, chưa có thì lúc bắt đầu phiên. */
+  episodeAt: Date;
+  /** D và các mốc phụ, cùng lần tính với `idle`. */
+  start: IdleCountStart;
+  /** Súng đã rút / đã có phiên kế tiếp (`connectorReleased`). */
+  released: boolean;
+  /** Biểu phí của snapshot; null = không có snapshot. */
+  fee: VersionIdleFee | null;
+}
+
 /**
  * T253 phần D — `idle` và `notices` cho `GET /sessions/{id}/progress`. Chỉ đọc. Phiên chưa dừng mà
  * đang sạc bình thường (không có `SuspendedEV` sau `Charging` cuối) thì không đọc thêm SoC / kết nối.
+ * T271-B dùng lại đúng hàm này cho vòng quét thông báo và lần kiểm lại trước khi gửi.
  */
 export async function loadIdleProgress(
   c: Querier,
   s: IdleProgressRef,
   now: Date,
   fullSoc: number | null,
-): Promise<{ idle: IdleProgress | null; notices: IdleNotice[] }> {
+): Promise<IdleProgressResult> {
   const fee = await loadSessionIdleSchedule(c, s.sessionId);
   const statuses = await loadIdleStatuses(c, s, now);
   const target =
@@ -157,21 +187,45 @@ export async function loadIdleProgress(
     fee,
     targetSocReachedAt: target,
   };
-  if (!s.receivedStoppedAt && !pausedAfterLastCharging(statuses, s.connectorNo, now))
-    return idleLive({
+  let input: IdleLiveInput;
+  if (!s.receivedStoppedAt && !pausedAfterLastCharging(statuses, s.connectorNo, now)) {
+    input = {
       ...common,
       statuses,
       lastSoc: null,
       connections: [],
       nextSessionStartedAt: null,
       final: null,
-    });
-  const statement = s.receivedStoppedAt ? await loadIdleFeeStatement(c, s.sessionId) : null;
-  return idleLive({
-    ...common,
-    ...(await loadIdleEvidence(c, s, now, statuses)),
-    final: statement?.state === 'final' ? statement : null,
-  });
+    };
+  } else {
+    const statement = s.receivedStoppedAt ? await loadIdleFeeStatement(c, s.sessionId) : null;
+    input = {
+      ...common,
+      ...(await loadIdleEvidence(c, s, now, statuses)),
+      final: statement?.state === 'final' ? statement : null,
+    };
+  }
+  return buildIdleProgress(input, s.receivedStartedAt);
+}
+
+/** Phần thuần của `loadIdleProgress`: từ dữ liệu đã đọc ra kết quả (test dựng thẳng được). */
+export function buildIdleProgress(
+  input: IdleLiveInput,
+  receivedStartedAt: Date,
+): IdleProgressResult {
+  const { idle, notices } = idleLive(input);
+  const episodeAt = lastChargingAt(input) ?? receivedStartedAt;
+  return {
+    idle,
+    notices: notices.map((n) => ({
+      ...n,
+      episode_at: (n.kind === 'target_soc_reached' ? receivedStartedAt : episodeAt).toISOString(),
+    })),
+    episodeAt,
+    start: idleCountStart(input),
+    released: connectorReleased(input),
+    fee: input.fee,
+  };
 }
 
 /** Súng có `SuspendedEV` sau lần `Charging` cuối (hoặc từ đầu phiên nếu chưa có `Charging`). */

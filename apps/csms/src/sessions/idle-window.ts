@@ -8,7 +8,7 @@
  *   1. pin đã đầy (SoC cuối ≥ 99) và có `SuspendedEV` sau lần `Charging` cuối → lúc nhận `SuspendedEV`
  *      đó (phần C);
  *   2. phần D: một đoạn `SuspendedEV` liên tục `IDLE_SUSPENDED_MIN` phút sau lần `Charging` cuối, trọn
- *      trong một kết nối → đầu đoạn + 30 phút, nếu sớm hơn lúc dừng;
+ *      trong một kết nối → đầu đoạn + 10 phút, nếu sớm hơn lúc dừng;
  *   3. lúc nhận StopTransaction; phiên chưa dừng thì chưa có D.
  * - Không thu (0 phút): trần 0 / trụ AC không thu, StopTransaction phát lại, phiên dừng do lỗi trụ,
  *   súng đã trống, hoặc trụ đã mất kết nối ngay tại D.
@@ -82,8 +82,8 @@ export type IdleWindow =
 
 /** Mốc SoC coi là pin đầy (lựa chọn của nhóm, ADR-0029). */
 export const IDLE_FULL_SOC = 99;
-/** Phần D: `SuspendedEV` liên tục ngần này phút thì coi như sạc xong (lựa chọn của nhóm, ADR-0029). */
-export const IDLE_SUSPENDED_MIN = 30;
+/** Phần D: `SuspendedEV` liên tục ngần này phút thì coi như sạc xong (Ân chốt 31/12/2026, ADR-0029). */
+export const IDLE_SUSPENDED_MIN = 10;
 /** Không phiên nào đếm quá 24 giờ (lựa chọn của nhóm, ADR-0029). */
 export const IDLE_TIMEOUT_MIN = 24 * 60;
 
@@ -112,7 +112,7 @@ const END_ORDER: readonly IdleEndReason[] = [
 const ms = (d: Date) => d.getTime();
 const addMinutes = (d: Date, m: number) => new Date(ms(d) + m * 60_000);
 
-type CountInput = Pick<
+export type CountInput = Pick<
   IdleWindowInput,
   'now' | 'receivedStoppedAt' | 'statuses' | 'lastSoc' | 'connectorNo' | 'connections'
 >;
@@ -154,14 +154,16 @@ function epochAt(connections: readonly IdleConnection[], t: Date) {
   return { epoch, lostAt };
 }
 
-/**
- * Lúc bắt đầu đếm (D) và các mốc phụ cho `progress`. Mọi quy tắc chọn D nằm ở đây (phần D: nhóm còn
- * cân nhắc quy tắc 30 phút khi app chưa có push, ADR-0029).
- */
-export function idleCountStart(input: CountInput): IdleCountStart {
+/** Bản tin trước lúc dừng (phiên đã dừng) hoặc tới `now` (phiên chưa dừng): phần dùng để chọn D. */
+function seenBy(input: Pick<CountInput, 'now' | 'receivedStoppedAt'>) {
   const stop = input.receivedStoppedAt;
-  const seen = (s: IdleStatusEvent) =>
+  return (s: IdleStatusEvent) =>
     stop ? ms(s.receivedAt) < ms(stop) : ms(s.receivedAt) <= ms(input.now);
+}
+
+/** Trạng thái của súng (không gồm cả trụ) đã thấy, theo thời gian, và vị trí `Charging` cuối. */
+function ownStatuses(input: CountInput) {
+  const seen = seenBy(input);
   const own = input.statuses
     .filter((s) => s.connectorNo === input.connectorNo && seen(s))
     .sort((a, b) => ms(a.receivedAt) - ms(b.receivedAt));
@@ -169,6 +171,47 @@ export function idleCountStart(input: CountInput): IdleCountStart {
   own.forEach((s, i) => {
     if (s.status === 'Charging') lastCharging = i;
   });
+  return { own, lastCharging };
+}
+
+/**
+ * T271-B: lúc nhận `Charging` cuối của súng (trước lúc dừng / tới `now`); null = chưa có. Đây là
+ * `episode_at` của thông báo về ngừng sạc và phí: D đổi quy tắc (SoC 99, phiên dừng sau đó) không đổi
+ * mốc này; xe sạc lại thì đổi.
+ */
+export function lastChargingAt(input: CountInput): Date | null {
+  const { own, lastCharging } = ownStatuses(input);
+  return lastCharging < 0 ? null : own[lastCharging]!.receivedAt;
+}
+
+/**
+ * T271-B: súng đã được rút sau lần `Charging` cuối (hoặc từ đầu phiên nếu chưa có `Charging`): đã có
+ * `Available` / `Reserved` của súng tới `now`, hoặc đã có phiên kế tiếp trên súng. Khác `end_reason`
+ * của cửa sổ: cửa sổ chốt ngay tại D (`not_charged`, `fault`, `disconnected`) vẫn giữ lý do đó dù sau
+ * đấy khách đã rút súng. Xét mọi bản tin tới `now`, kể cả sau lúc dừng.
+ */
+export function connectorReleased(
+  input: CountInput & { nextSessionStartedAt: Date | null },
+): boolean {
+  if (input.nextSessionStartedAt && ms(input.nextSessionStartedAt) <= ms(input.now)) return true;
+  const since = lastChargingAt(input);
+  return input.statuses.some(
+    (s) =>
+      s.connectorNo === input.connectorNo &&
+      RELEASED.has(s.status) &&
+      ms(s.receivedAt) <= ms(input.now) &&
+      (since === null || ms(s.receivedAt) > ms(since)),
+  );
+}
+
+/**
+ * Lúc bắt đầu đếm (D) và các mốc phụ cho `progress`. Mọi quy tắc chọn D nằm ở đây. Quy tắc 10 phút
+ * `SuspendedEV`: Ân chốt 31/12/2026, trước là 30 phút (ADR-0029 phần D, ADR-0033).
+ */
+export function idleCountStart(input: CountInput): IdleCountStart {
+  const stop = input.receivedStoppedAt;
+  const seen = seenBy(input);
+  const { own, lastCharging } = ownStatuses(input);
   const fallback = (extra: Partial<IdleCountStart> = {}): IdleCountStart => ({
     at: stop,
     rule: stop ? 'stop' : null,
@@ -192,7 +235,7 @@ export function idleCountStart(input: CountInput): IdleCountStart {
       : fallback();
   }
 
-  // 2. Phần D: SuspendedEV liên tục 30 phút, sau ít nhất một Charging, trong một kết nối.
+  // 2. Phần D: SuspendedEV liên tục 10 phút, sau ít nhất một Charging, trong một kết nối.
   if (lastCharging < 0 || input.connections.length === 0) return fallback();
   const connections = [...input.connections].sort((a, b) => ms(a.openedAt) - ms(b.openedAt));
   const since = ms(own[lastCharging]!.receivedAt);
