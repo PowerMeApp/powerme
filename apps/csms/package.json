@@ -15,10 +15,10 @@
     "demo:db": "node demo/db-embedded.mjs"
   },
   "dependencies": {
-    "@nestjs/common": "12.6.3",
-    "@nestjs/core": "12.6.3",
+    "@nestjs/common": "12.7.6",
+    "@nestjs/core": "12.7.6",
     "drizzle-orm": "0.45.4",
-    "jose": "6.2.18",
+    "jose": "6.3.1",
     "nodemailer": "10.6.3",
     "ocpp-rpc": "2.2.1",
     "pg": "8.23.1",
