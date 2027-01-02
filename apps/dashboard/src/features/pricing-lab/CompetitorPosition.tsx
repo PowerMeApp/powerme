@@ -25,7 +25,8 @@ export function CompetitorPosition({
   /** Average draft price per kWh, VAT included (from the API); null = no energy. */
   price: number | null;
   refs: readonly CompetitorPrice[];
-  link?: string;
+  /** Null: no link (an Operator account has no competitor-price screen). */
+  link?: string | null;
 }) {
   const p = competitorPosition(price, refs);
   return (
@@ -57,9 +58,11 @@ export function CompetitorPosition({
           )}
         </>
       )}
-      <Anchor component={Link} to={link} size="sm">
-        Xem bảng giá đối thủ
-      </Anchor>
+      {link && (
+        <Anchor component={Link} to={link} size="sm">
+          Xem bảng giá đối thủ
+        </Anchor>
+      )}
     </div>
   );
 }

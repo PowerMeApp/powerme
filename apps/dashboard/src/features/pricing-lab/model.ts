@@ -14,7 +14,7 @@ import type {
   TariffPeriod,
 } from '@powerme/shared';
 import { ALL_DAYS, DAY_LONG, daysLabel, everyDay } from '../pricing/format';
-import { END_RE, minutes, START_RE } from '../pricing/schema';
+import { END_RE, minutes, START_RE } from '../pricing/bands';
 
 /** One band row of the draft form (price as typed). */
 export interface LabPeriodForm {

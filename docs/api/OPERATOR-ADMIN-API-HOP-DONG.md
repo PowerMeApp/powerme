@@ -5,7 +5,7 @@
 CSV — T108) · **sửa 20/11/2026** (T108a: 4 route doanh thu đã chạy, `unsettled`, K2 / K3 / K6, §4)
 **Task:** T98 — hợp đồng API Operator/Admin, cần có trước T97 (Nghĩa nối dashboard) và T108 (màn hình doanh thu)
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2) — hợp đồng; route theo cột "Người làm" ở §3
-**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.52.0 — 31/12/2026)
+**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.53.0 — 31/12/2026)
 **Mẫu theo:** [`DRIVER-API-HOP-DONG.md`](DRIVER-API-HOP-DONG.md) và [`driver-api.openapi.yaml`](driver-api.openapi.yaml)
 — cùng quy ước JSON, lỗi, id chuỗi, phân trang.
 **Trạng thái trên `main` 9c90f34:** đăng nhập và RolesGuard **đã chạy** (FE-01a #118,
@@ -489,6 +489,9 @@ gọi); đơn vị không có → 404 `operator_not_found`. Cách tính giá kh�
 | `PUT /admin/v1/tariff-versions/{id}` | admin | FR-24, BR-P65 | **implemented** T257 · Khang | `{effective_from, periods}` (thay cả hai); không còn là nháp → 409 `tariff_version_immutable` (trước khi kiểm body) |
 | `DELETE /admin/v1/tariff-versions/{id}` | admin | FR-24, BR-P65 | **implemented** T257 · Khang | 204; không còn là nháp → 409 `tariff_version_immutable` |
 | `POST /admin/v1/tariff-versions/{id}/publish` | admin | FR-24, BR-P65, BR-P69 | **implemented** T257 · Khang | `effective_from` và `expected_draft` là tùy chọn. Pricing Lab gửi `expected_draft` gồm ngày nháp và các khung giá đã mô phỏng. Nháp đã đổi → 409 `tariff_draft_changed`; cùng quy tắc với `POST …/tariff-plans` (xem mục T257-C cuối file) |
+| `POST /operator/v1/pricing-lab/simulations` | operator_staff | FR-24, BR-P59, BR-P77 | **implemented** T257 · Khang · `admin-pricing-lab.ts` | như route Admin, trên các trạm **được gán**; bỏ / `null` / rỗng `site_ids` = mọi trạm được gán; trạm ngoài phạm vi → 404 `site_not_found` (mục T257-E cuối file) |
+| `GET /operator/v1/pricing-lab/competitor-prices` | operator_staff | FR-24 | **implemented** T257 · Khang | như `GET /admin/v1/competitor-prices`, không nhận query |
+| `GET /operator/v1/pricing-lab/vehicle-models` | operator_staff | FR-24 | **implemented** T257 · Khang | mẫu xe đang bật: id, hãng, tên, pin, quãng đường, mức tin cậy |
 
 GET `/operator/v1/tariffs` và cả hai route tariffs của Admin nhận `site_id` tùy chọn; PUT của Operator bắt buộc `site_id` bằng trạm của tài khoản (T209). Trạm khác (khác đơn vị, hoặc với Operator là trạm khác trạm mình) trả 404. Giá riêng chỉ bắt đầu từ ngày mai (giờ Việt Nam). Khi chọn trạm, `source` cho biết giá đang dùng là giá của trạm hay giá chung.
 
@@ -1175,6 +1178,9 @@ Bảng dưới cộng 6 route vào nhóm "Biểu giá & khuyến mãi".
 `GET …/sessions/{id}/notifications`. Route này là dòng 121 của ma trận; dòng 115–120 là các route giá nháp, #446 đã đánh số lại.
 Bảng dưới chỉ cộng nhóm T271.
 
+31/12 (T257-E, OpenAPI 0.53.0): thêm 3 route Operator đã chạy (mục T257-E cuối file):
+`POST …/pricing-lab/simulations`, `GET …/pricing-lab/competitor-prices`, `GET …/pricing-lab/vehicle-models`.
+
 **86 endpoint** (bản 02/12 trước QA-29: 85; trước T209: 83; bản 01/12 trước T189: 81; bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
 công khai — hai route công khai duy nhất), 41 dưới `/api/operator/v1`, 40 dưới `/api/admin/v1`. So
 với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
@@ -1195,9 +1201,9 @@ với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 | Giả lập giá (T234) | 2 | 2 | 0 | 0 | 0 | 0 |
 | Điều chỉnh credit & giao dịch thanh toán (T233) | 8 | 8 | 0 | 0 | 0 | 0 |
 | Xem đầy đủ PII tài xế (T236) | 2 | 2 | 0 | 0 | 0 | 0 |
-| Pricing Lab (T257) | 2 | 2 | 0 | 0 | 0 | 0 |
+| Pricing Lab (T257) | 5 | 5 | 0 | 0 | 0 | 0 |
 | Thông báo theo phiên (T271) | 1 | 1 | 0 | 0 | 0 | 0 |
-| **Cộng** | **117** | **77** | **14** | **9** | **2** | **15** |
+| **Cộng** | **120** | **80** | **14** | **9** | **2** | **15** |
 
 ## 4. Doanh thu theo BR-P46
 
@@ -1641,6 +1647,9 @@ sửa test.
 | 114 | `GET /api/admin/v1/audit-events` | 401 | 403 | 403 | ✓ (Admin chính) | implemented (0.51.0) |
 | 115–120 | `GET/POST /api/admin/v1/tariff-versions`, `GET/PUT/DELETE …/{id}`, `POST …/{id}/publish` | 401 | 403 | 403 | ✓ | implemented (T257, 0.47.0) |
 | 121 | `GET /api/admin/v1/sessions/{sessionId}/notifications` | 401 | 403 | 403 | ✓ | implemented (T271-B, 0.52.0) |
+| 122 | `POST /api/operator/v1/pricing-lab/simulations` | 401 | 403 | ✓ | 403 | implemented (T257, 0.53.0; trạm không được gán → 404) |
+| 123 | `GET /api/operator/v1/pricing-lab/competitor-prices` | 401 | 403 | ✓ | 403 | implemented (T257, 0.53.0) |
+| 124 | `GET /api/operator/v1/pricing-lab/vehicle-models` | 401 | 403 | ✓ | 403 | implemented (T257, 0.53.0) |
 
 T209 (BR-P58): ✓ ở cột `operator_staff` nghĩa là tài khoản **đã được giao trạm**; tài khoản chưa giao
 trạm nhận 403 `site_not_assigned` ở mọi dòng `operator_staff` trừ `/me`. Test NFR-05 vì vậy giao cho
@@ -2109,7 +2118,7 @@ trước: giá riêng của trạm → giá chung.
 
 ## T257-B — Pricing Lab (API 0.42.0)
 
-Hai route chỉ Admin (Operator → 403) cho màn Pricing Lab (F-19, BR-P77): thử một bộ giá nháp trên
+Hai route Admin (Operator có route riêng, mục T257-E) cho màn Pricing Lab (F-19, BR-P77): thử một bộ giá nháp trên
 các phiên **đã quyết toán** thật rồi so doanh thu và lãi gộp với số đã thu, kèm bảng giá đối thủ để
 tham khảo. Nháp chỉ nằm trong body: không lưu, không công bố, không đụng quyết toán (transaction
 `READ ONLY`). Mã nguồn: `operator-api/admin-pricing-lab.ts`, `sessions/pricing-replay.ts`,
@@ -2138,8 +2147,8 @@ tham khảo. Nháp chỉ nằm trong body: không lưu, không công bố, khôn
 giá vốn điện, lãi gộp, lãi gộp / kWh, giá bình quân / kWh), `diff_revenue_vnd`, `diff_margin_vnd`;
 `totals` và `by_site` có thêm `sessions`, `credit_capped_vnd`.
 
-- `actual` là số tính lúc quyết toán, **trước** khi kẹp theo số dư (phần bị kẹp ở
-  `credit_capped_vnd`), chưa trừ khoản Admin trả lại sau đó (`session_correction`).
+- `actual` là số tính lúc quyết toán, gồm cả phần không thu được do vượt số tiền đã giữ cho
+  phiên hoặc thiếu số dư (ở `credit_capped_vnd`), chưa trừ khoản Admin trả lại sau đó (`session_correction`).
 - `draft` giữ nguyên số phiên, giờ sạc và điện năng; chỉ đổi giá. Lãi gộp = doanh thu trước VAT −
   điện năng × giá EVN ÷ hiệu suất; hai nhánh cùng VAT, cùng giá vốn.
 - `energy_wh` và `revenue_vnd` khớp tuyệt đối giữa `totals`, tổng `by_band`, tổng `by_site`. Các số
@@ -2148,7 +2157,8 @@ giá vốn điện, lãi gộp, lãi gộp / kWh, giá bình quân / kWh), `diff
 - Số trung bình / kWh là `null` khi `energy_wh` = 0 (hiện "—"). Không có phiên nào → mọi khối bằng 0,
   `by_band` vẫn đủ khung của nháp, `by_site` rỗng.
 - `skipped.by_reason` (`missing_timeline`, `segments_inconsistent`, `not_priceable`): phiên không dựng
-  lại được, **không** nằm trong các khối trên. `notes` là các giả định, hiển thị nguyên văn.
+  lại được, **không** nằm trong các khối trên. `notes` là câu hiện nguyên văn cho người
+  dùng: viết bằng lời thường, không chứa tên trường.
 
 ## T257-C — giá nháp, công bố thành phiên bản (API 0.47.0)
 
@@ -2335,3 +2345,20 @@ của 0059).
   `sent`, `failed` (hết lượt thử hoặc lỗi không thử lại), `cancelled` (vd. `connector_released`,
   `charging_resumed`, `idle_window_closed`), `expired` (quá 30 phút sau mốc), `skipped` (không có kênh,
   vd. email tắt).
+
+## T257-E — Pricing Lab cho Operator (API 0.53.0)
+
+Ba route dưới `/operator/v1/pricing-lab/`, không có migration. Operator thử một bộ giá trên phiên cũ của
+các trạm mình rồi tạo giá riêng bằng `POST /operator/v1/tariff-plans` có sẵn (BR-P59). Không route nào
+lưu nháp hay công bố (BR-P69).
+
+- **`POST …/simulations`**: cùng body, cách tính và kết quả với route Admin (mục T257-B).
+  - Phạm vi là **mọi trạm được gán** cho tài khoản, đọc từ DB mỗi lần gọi, không chỉ trạm ở `X-Site-Id`.
+    Bỏ `site_ids`, gửi `null` hoặc `[]` đều là phạm vi đó.
+  - Có một trạm ngoài phạm vi → 404 `site_not_found`, cùng nội dung với trạm không tồn tại, và không chạy.
+  - Khoá "một mô phỏng mỗi lúc" dùng chung với Admin → 409 `simulation_busy`.
+- **`GET …/competitor-prices`**: như `GET /admin/v1/competitor-prices`; có query → 400.
+- **`GET …/vehicle-models`**: `{items}`, mẫu xe đang bật, chỉ `vehicle_model_id`, `brand`, `model_name`,
+  `battery_capacity_kwh`, `rated_range_km`, `spec_confidence`.
+
+`notes` đổi câu chữ ở cả hai route mô phỏng; số liệu không đổi.

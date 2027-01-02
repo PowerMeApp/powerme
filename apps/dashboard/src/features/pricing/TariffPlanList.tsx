@@ -5,7 +5,8 @@
  * created at); the #id link (or a click on the row) opens its page with the bands. Scope, state and
  * date filters live in the URL and run on the server, with server paging, newest first. Shared by
  * the Admin (company default + every site) and an Operator account (its site, and the default
- * read-only). "Tạo biểu giá" creates a new price from a date.
+ * read-only). "Tạo biểu giá" creates a new price from a date. T257: bands from Pricing Lab open that
+ * form filled in, only when they were simulated on the site being worked on (checked once, here).
  */
 import { Button, Loader, Stack, Table, Text } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
@@ -31,7 +32,8 @@ import {
   priceRange,
   pricingError,
 } from './format';
-import { TariffPlanDialog } from './TariffPlanDialog';
+import type { LabPrices } from './labHandoff';
+import { TariffPlanDialog, type TariffPrefill } from './TariffPlanDialog';
 import type { PricingScope } from './usePricingScope';
 
 export const PLAN_PAGE_SIZE = 20;
@@ -62,9 +64,12 @@ function scopeQuery(scope: PricingScope, raw: string | null) {
 export function TariffPlanList({
   scope,
   onNote,
+  labPrices = null,
 }: {
   scope: PricingScope;
   onNote: (n: Note) => void;
+  /** Bands from the Operator's Pricing Lab, read once when the page opened. */
+  labPrices?: LabPrices | null;
 }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
@@ -89,7 +94,17 @@ export function TariffPlanList({
     page,
     page_size: PLAN_PAGE_SIZE,
   });
-  const [creating, setCreating] = useState(false);
+  const [prefill, setPrefill] = useState<TariffPrefill | null>(() =>
+    labPrices && scope.ownSite && labPrices.siteId === scope.ownSite.id
+      ? { site: scope.ownSite, periods: labPrices.periods }
+      : null,
+  );
+  const [otherSite, setOtherSite] = useState(!!labPrices && !prefill);
+  const [creating, setCreating] = useState(!!prefill);
+  const close = () => {
+    setCreating(false);
+    setPrefill(null);
+  };
 
   /** Sets (or, when empty, removes) URL parameters; a filter change goes back to page 1. */
   const set = (values: Record<string, string | null>, keepPage = false) =>
@@ -127,6 +142,12 @@ export function TariffPlanList({
 
   return (
     <Stack gap="md">
+      {otherSite && (
+        <Notice tone="warn" onClose={() => setOtherSite(false)}>
+          Bộ giá này được mô phỏng cho trạm khác, nên chưa mở form tạo biểu giá. Hãy mô phỏng lại
+          cho trạm đang làm việc.
+        </Notice>
+      )}
       <FilterBar>
         <SelectFilter
           label="Phạm vi"
@@ -155,6 +176,7 @@ export function TariffPlanList({
           leftSection={<IconPlus size={16} aria-hidden="true" />}
           onClick={() => {
             onNote(null);
+            setOtherSite(false);
             setCreating(true);
           }}
         >
@@ -240,9 +262,10 @@ export function TariffPlanList({
         <TariffPlanDialog
           scope={scope}
           siteId={createSite}
-          onCancel={() => setCreating(false)}
+          prefill={prefill}
+          onCancel={close}
           onDone={(_plan, text) => {
-            setCreating(false);
+            close();
             onNote({ tone: 'ok', text });
           }}
         />

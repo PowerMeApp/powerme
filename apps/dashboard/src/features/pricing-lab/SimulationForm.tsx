@@ -1,7 +1,7 @@
 /**
  * T257 inputs of one Pricing Lab simulation: sites (none ticked = every site), date range (30 days
  * by default, at most 90), voltage level, efficiency and VAT (empty = the rate in force, not sent).
- * Only props: the page owns the values and the run (part E can reuse it on an Operator route).
+ * Only props: the page owns the values and the run (Admin and Operator screens).
  */
 import {
   Button,
@@ -40,6 +40,7 @@ export function SimulationForm({
   showDefaultOnly,
   onDefaultOnly,
   defaultOnlyBlocked = null,
+  allSitesLabel = 'Mọi trạm',
   running,
   problem,
   onRun,
@@ -52,6 +53,8 @@ export function SimulationForm({
   onDefaultOnly: () => void;
   /** Why "Chỉ trạm dùng giá chung" cannot be used yet (sites or own prices not loaded), or null. */
   defaultOnlyBlocked?: string | null;
+  /** What no site ticked means (an Operator account: only its assigned sites). */
+  allSitesLabel?: string;
   running: boolean;
   /** Why the simulation cannot run yet (inputs), or null. */
   problem: string | null;
@@ -68,7 +71,7 @@ export function SimulationForm({
         <p className="small" aria-live="polite">
           {value.siteIds.length
             ? `Đang chọn ${value.siteIds.length} trạm`
-            : `Mọi trạm (${sites.length} trạm) — không tích trạm nào là tính mọi trạm`}
+            : `${allSitesLabel} (${sites.length} trạm) — không tích trạm nào là tính ${allSitesLabel.toLowerCase()}`}
         </p>
         <Group gap="xs" mb="xs">
           <TextInput
@@ -85,7 +88,7 @@ export function SimulationForm({
             disabled={!value.siteIds.length}
             onClick={() => set({ siteIds: [] })}
           >
-            Mọi trạm
+            {allSitesLabel}
           </Button>
           {showDefaultOnly && (
             <Button

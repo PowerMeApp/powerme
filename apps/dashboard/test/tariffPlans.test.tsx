@@ -368,6 +368,8 @@ describe('Bảng giá & khuyến mãi > Biểu giá (Operator)', () => {
     const site = within(await screen.findByRole('region', { name: 'Giá đang áp dụng tại trạm' }));
     expect(site.getByText(/đang dùng giá chung/)).toBeVisible();
     expect(site.queryByRole('button', { name: 'Dùng giá chung cho trạm' })).toBeNull();
+    // An empty list's length must not show as text.
+    expect(site.queryByText('0')).toBeNull();
   });
 
   it('creates its site price from a date without a scope choice', async () => {

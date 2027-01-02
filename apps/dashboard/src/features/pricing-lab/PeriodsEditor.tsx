@@ -1,8 +1,7 @@
 /**
- * T257 the band rows of a Pricing Lab draft: band, from, to, price and the weekdays it applies on
- * (every day, Mon–Sat, Sunday, or picked one by one). Errors show on the row that causes them; a
- * coverage problem names the day. Only props, no API call: the Operator simulation (part E) can use
- * it with the same form type.
+ * T257 the band rows of a price (Pricing Lab, "Tạo biểu giá"): band, from, to, price and the
+ * weekdays it applies on (every day, Mon–Sat, Sunday, or picked one by one). Errors show on the row
+ * that causes them; a coverage problem names the day. Only props, no API call.
  */
 import { Button, Checkbox, Group } from '@mantine/core';
 import { useState } from 'react';
@@ -10,7 +9,7 @@ import { Controller, useFieldArray, type UseFormReturn } from 'react-hook-form';
 import type { TariffBand } from '@powerme/shared';
 import { Field, FieldError } from '../../components/Field';
 import { ALL_DAYS, BAND, DAY_SHORT, everyDay } from '../pricing/format';
-import { BANDS } from '../pricing/schema';
+import { BANDS } from '../pricing/bands';
 import type { LabDraftForm, LabDraftValues } from './schema';
 
 type Preset = 'all' | 'mon_sat' | 'sun' | 'custom';

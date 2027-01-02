@@ -5,7 +5,7 @@
  * Only props.
  */
 import { NativeSelect, SimpleGrid, TextInput } from '@mantine/core';
-import type { AdminVehicleModel } from '@powerme/shared';
+import type { PricingLabVehicleModel } from '@powerme/shared';
 import { vnd } from '../pricing/format';
 import { cost100km, kwhPer100km, petrolCost100km } from './model';
 
@@ -29,7 +29,7 @@ const num = (v: string) => {
 };
 
 /** kWh per 100 km in use: the typed one, else the chosen model's. */
-export function chosenKwh(s: Per100kmState, models: readonly AdminVehicleModel[]) {
+export function chosenKwh(s: Per100kmState, models: readonly PricingLabVehicleModel[]) {
   const typed = num(s.manual);
   if (typed !== null) return typed;
   const m = models.find((x) => x.vehicle_model_id === s.modelId);
@@ -47,7 +47,7 @@ export function Per100kmPanel({
 }: {
   value: Per100kmState;
   onChange: (v: Per100kmState) => void;
-  models: readonly AdminVehicleModel[];
+  models: readonly PricingLabVehicleModel[];
   /** Average draft price per kWh (VAT included) of the whole simulation; null = no energy. */
   avgPrice: number | null;
 }) {
@@ -122,8 +122,8 @@ export function Per100kmPanel({
         )}
       </dl>
       <p className="muted small">
-        Tính theo quãng đường hãng công bố, thực tế thường tốn điện hơn. Chỉ gồm tiền điện, chưa gồm
-        phí chiếm chỗ.
+        Tính trên quãng đường theo nhà sản xuất, thực tế thường tốn điện hơn. Chỉ gồm tiền điện,
+        chưa gồm phí chiếm chỗ.
       </p>
     </div>
   );

@@ -164,6 +164,7 @@ import type {
   CompetitorPriceList,
   PricingLabSimulation,
   PricingLabSimulationRequest,
+  PricingLabVehicleModelList,
   TariffPlan,
   TariffVersion,
   TariffVersionCreate,
@@ -1076,6 +1077,16 @@ export const api = createApi({
     simulatePricingLab: b.mutation<PricingLabSimulation, PricingLabSimulationRequest>({
       query: (body) => ({ url: 'admin/v1/pricing-lab/simulations', method: 'POST', body }),
     }),
+    // T257-E: the same for an Operator account, on its assigned sites only.
+    simulateOperatorPricingLab: b.mutation<PricingLabSimulation, PricingLabSimulationRequest>({
+      query: (body) => ({ url: 'operator/v1/pricing-lab/simulations', method: 'POST', body }),
+    }),
+    operatorCompetitorPrices: b.query<CompetitorPriceList, void>({
+      query: () => 'operator/v1/pricing-lab/competitor-prices',
+    }),
+    operatorLabVehicleModels: b.query<PricingLabVehicleModelList, void>({
+      query: () => 'operator/v1/pricing-lab/vehicle-models',
+    }),
     competitorPrices: b.query<CompetitorPriceList, void>({
       query: () => 'admin/v1/competitor-prices',
     }),
@@ -1754,6 +1765,9 @@ export const {
   useDeleteTariffVersionMutation,
   usePublishTariffVersionMutation,
   useSimulatePricingLabMutation,
+  useSimulateOperatorPricingLabMutation,
+  useOperatorCompetitorPricesQuery,
+  useOperatorLabVehicleModelsQuery,
   useCompetitorPricesQuery,
   useSiteTariffsInUseQuery,
   useCreateAdminSiteMutation,

@@ -5,7 +5,7 @@
  * against the draft's, the lists a default draft's checks need (loading, failed, "Tải lại"), the
  * price in force of a newly chosen scope, the simulated sites across drafts, API errors, a late
  * response, an empty result, a loss, skipped sessions, questions before losing unsaved changes,
- * and the Operator kept out.
+ * and the Operator kept out of the Admin screen (its own: `operatorPricingLab.test.tsx`).
  */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type {
@@ -1138,7 +1138,7 @@ describe('Pricing Lab (Admin)', () => {
     });
   });
 
-  it('the menu has Pricing Lab for the Admin; the Operator neither sees nor opens it', async () => {
+  it('the menu has Pricing Lab for the Admin; the Operator goes to its own, not the Admin one', async () => {
     server();
     const { unmount } = renderApp('/admin/pricing-lab', session(ADMIN));
     expect(await screen.findByRole('link', { name: 'Pricing Lab' })).toHaveAttribute(
@@ -1147,8 +1147,14 @@ describe('Pricing Lab (Admin)', () => {
     );
     unmount();
     fakeCsms({});
-    renderApp('/admin/pricing-lab', session(STAFF));
+    const { user } = renderApp('/admin/pricing-lab', session(STAFF));
     await waitFor(() => expect(currentPath()).toBe('/operator'));
-    expect(screen.queryByRole('link', { name: 'Pricing Lab' })).toBeNull();
+    await user.click(screen.getByText('Bảng giá & khuyến mãi'));
+    expect(await screen.findByRole('link', { name: 'Pricing Lab' })).toHaveAttribute(
+      'href',
+      '/operator/pricing-lab',
+    );
+    for (const name of ['Giả lập giá', 'Giá đối thủ'])
+      expect(screen.queryByRole('link', { name })).toBeNull();
   });
 });

@@ -2,15 +2,17 @@
  * T210c "Tạo biểu giá": a new price from a date, applied at once (prices are never edited, deleted
  * or reused; the list is their history). Fields: the scope (Admin: the company default or a site;
  * an Operator account: always its own site), the start date (00:00 Vietnam time; a site from
- * tomorrow, the default from today) and the bands. React Hook Form + Zod (D43): each problem shows
- * under its own field; a gap or overlap on the row that causes it. "Tạo biểu giá" asks to confirm,
- * saying which upcoming price of the same scope and day it replaces.
+ * tomorrow, the default from today) and the bands with their weekdays (`PeriodsEditor`). React Hook
+ * Form + Zod (D43): each problem shows under its own field; a gap or overlap on the row that causes
+ * it. "Tạo biểu giá" asks to confirm, saying which upcoming price of the same scope and day it
+ * replaces. T257: opened from Pricing Lab (`prefill`) it starts with the simulated bands and stays
+ * on the simulated site, even if the working site changes while it is open.
  */
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button, Group, NativeSelect, Text } from '@mantine/core';
-import { useState } from 'react';
-import { useFieldArray, useForm, useWatch } from 'react-hook-form';
-import type { TariffBand, TariffPeriod, TariffPlanDetail } from '@powerme/shared';
+import { useRef, useState } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
+import type { TariffPlanDetail } from '@powerme/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Field, FieldError } from '../../components/Field';
 import {
@@ -19,32 +21,42 @@ import {
   useTariffBoardQuery,
   type ApiError,
 } from '../../core/api/api';
+import { toApiPeriods } from '../pricing-lab/model';
+import { PeriodsEditor } from '../pricing-lab/PeriodsEditor';
 import { Notice } from '../../ui/Notice';
 import { Sheet } from '../../ui/Sheet';
-import { BAND, dayLabel, localDate, planCode, pricingError } from './format';
-import {
-  BANDS,
-  minutes,
-  tariffPlanSchema,
-  type TariffPlanForm,
-  type TariffPlanValues,
-} from './schema';
+import { ALL_DAYS, dayLabel, localDate, planCode, pricingError, vnDate } from './format';
+import { tariffPlanSchema, type TariffPlanForm, type TariffPlanValues } from './schema';
 import type { PricingScope } from './usePricingScope';
 
 const DEFAULT = 'default';
-const EMPTY: TariffPeriod[] = [
-  { band: 'normal', time_start: '00:00', time_end: '24:00', price_per_kwh_vnd: 0 },
+const EMPTY: TariffPlanForm['periods'] = [
+  {
+    band: 'normal',
+    time_start: '00:00',
+    time_end: '24:00',
+    price_per_kwh_vnd: '0',
+    days: [...ALL_DAYS],
+  },
 ];
+
+/** Bands simulated in the Operator's Pricing Lab, and the one site they were simulated on. */
+export interface TariffPrefill {
+  site: { id: string; label: string };
+  periods: TariffPlanForm['periods'];
+}
 
 export function TariffPlanDialog({
   scope,
   siteId: initialSite,
+  prefill = null,
   onDone,
   onCancel,
 }: {
   scope: PricingScope;
   /** Admin: preselected scope (a site id, or null / undefined for the company default). */
   siteId?: string | null;
+  prefill?: TariffPrefill | null;
   onDone: (plan: TariffPlanDetail, text: string) => void;
   onCancel: () => void;
 }) {
@@ -56,26 +68,33 @@ export function TariffPlanDialog({
   );
   const [create, created] = useCreateTariffPlanMutation();
   const [siteId, setSiteId] = useState(admin ? (initialSite ?? DEFAULT) : DEFAULT);
-  const target = admin ? (siteId === DEFAULT ? null : siteId) : (scope.ownSite?.id ?? null);
+  const ownSite = prefill?.site ?? scope.ownSite;
+  const target = admin ? (siteId === DEFAULT ? null : siteId) : (ownSite?.id ?? null);
   // What already starts on the chosen day in this scope (to say it will be replaced).
   const board = useTariffBoardQuery({ ...op, ...(target ? { siteId: target } : {}) });
-  const min = localDate(target ? 1 : 0);
+  const min = prefill ? vnDate(1) : localDate(target ? 1 : 0);
   const [confirm, setConfirm] = useState<TariffPlanValues | null>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
+  /** The confirmation unmounts, so nothing else puts the focus back inside the form. */
+  const closeConfirm = () => {
+    setConfirm(null);
+    setTimeout(() => submitRef.current?.focus(), 0);
+  };
+  const form = useForm<TariffPlanForm, unknown, TariffPlanValues>({
+    resolver: zodResolver(tariffPlanSchema),
+    mode: 'onTouched',
+    defaultValues: {
+      effective_from: prefill ? vnDate(1) : localDate(1),
+      periods: prefill?.periods ?? EMPTY,
+    },
+  });
   const {
     register,
     control,
     handleSubmit,
     setError,
     formState: { errors },
-  } = useForm<TariffPlanForm, unknown, TariffPlanValues>({
-    resolver: zodResolver(tariffPlanSchema),
-    mode: 'onTouched',
-    defaultValues: {
-      effective_from: localDate(1),
-      periods: EMPTY.map((p) => ({ ...p, price_per_kwh_vnd: String(p.price_per_kwh_vnd) })),
-    },
-  });
-  const { fields, append, remove } = useFieldArray({ control, name: 'periods' });
+  } = form;
   const day = useWatch({ control, name: 'effective_from' });
   const upcoming = (target ? board.data?.site?.upcoming : board.data?.default.upcoming) ?? [];
   const current = target ? board.data?.site?.current : board.data?.default.current;
@@ -89,7 +108,7 @@ export function TariffPlanDialog({
               const s = sites.data?.items.find((x) => x.site_id === target);
               return s ? `${s.site_code} · ${s.site_name}` : '';
             })()
-          : (scope.ownSite?.label ?? '')
+          : (ownSite?.label ?? '')
       }`
     : 'Giá chung công ty';
 
@@ -105,23 +124,26 @@ export function TariffPlanDialog({
   }
 
   async function save(v: TariffPlanValues) {
-    const periods = [...v.periods]
-      .sort((a, b) => minutes(a.time_start) - minutes(b.time_start))
-      .map((p) => ({ ...p, price_per_kwh_vnd: Number(p.price_per_kwh_vnd) }));
     const res = await create({
       ...op,
       effective_from: v.effective_from,
-      periods,
-      ...(admin ? { site_id: target } : {}),
+      periods: toApiPeriods(v.periods),
+      ...(admin || prefill ? { site_id: target } : {}),
     });
-    setConfirm(null);
+    closeConfirm();
     if ('error' in res) {
       const code = (res.error as ApiError).code;
       return setError(
         code === 'effective_from_in_past' || code === 'schedule_in_use'
           ? 'effective_from'
           : 'root.server',
-        { type: 'server', message: pricingError(res.error) },
+        {
+          type: 'server',
+          message:
+            prefill && code === 'not_found'
+              ? `Trạm đang làm việc không còn là ${prefill.site.label} nên chưa tạo biểu giá. Hãy chuyển về trạm đó, hoặc mô phỏng lại cho trạm đang làm việc.`
+              : pricingError(res.error),
+        },
       );
     }
     onDone(
@@ -131,7 +153,13 @@ export function TariffPlanDialog({
   }
 
   return (
-    <Sheet title="Tạo biểu giá" onClose={onCancel} closeOnEscape={!created.isLoading} size={860}>
+    <Sheet
+      title="Tạo biểu giá"
+      onClose={onCancel}
+      // Escape on the confirmation closes only the confirmation, not the filled-in form.
+      closeOnEscape={!created.isLoading && !confirm}
+      size={860}
+    >
       {admin ? (
         <NativeSelect
           label="Phạm vi"
@@ -150,6 +178,7 @@ export function TariffPlanDialog({
           Phạm vi: <b>{scopeText}</b>
         </Text>
       )}
+      {prefill && <Notice tone="info">Lấy từ Pricing Lab, kiểm lại trước khi tạo.</Notice>}
       <Field
         label="Áp dụng từ ngày"
         error={errors.effective_from?.message}
@@ -173,84 +202,11 @@ export function TariffPlanDialog({
         </Notice>
       )}
       <p className="muted small">
-        Các khung phải phủ kín 00:00–24:00, không chồng nhau. Một loại khung có thể lặp lại trong
-        ngày (ví dụ hai khung cao điểm). Biểu giá đã tạo không sửa, không xoá được.
+        Mỗi thứ trong tuần phải được các khung phủ kín 00:00–24:00, không chồng nhau. Một loại khung
+        có thể lặp lại trong ngày (ví dụ hai khung cao điểm). Biểu giá đã tạo không sửa, không xoá
+        được.
       </p>
-      <fieldset className="tariff-rows">
-        <legend>Khung giờ</legend>
-        {fields.map((f, i) => {
-          const e = errors.periods?.[i];
-          return (
-            <div key={f.id} className="tariff-row">
-              <Field label={`Loại khung ${i + 1}`}>
-                {(a11y) => (
-                  <select {...a11y} {...register(`periods.${i}.band`)} className="input">
-                    {BANDS.map((b: TariffBand) => (
-                      <option key={b} value={b}>
-                        {BAND[b][0]}
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </Field>
-              <Field label={`Từ (khung ${i + 1})`} error={e?.time_start?.message}>
-                {(a11y) => (
-                  <input
-                    {...a11y}
-                    {...register(`periods.${i}.time_start`)}
-                    className="input"
-                    placeholder="HH:MM"
-                    maxLength={5}
-                  />
-                )}
-              </Field>
-              <Field label={`Đến (khung ${i + 1})`} error={e?.time_end?.message}>
-                {(a11y) => (
-                  <input
-                    {...a11y}
-                    {...register(`periods.${i}.time_end`)}
-                    className="input"
-                    placeholder="HH:MM"
-                    maxLength={5}
-                  />
-                )}
-              </Field>
-              <Field label={`Giá khung ${i + 1} (₫/kWh)`} error={e?.price_per_kwh_vnd?.message}>
-                {(a11y) => (
-                  <input
-                    {...a11y}
-                    {...register(`periods.${i}.price_per_kwh_vnd`)}
-                    className="input"
-                    inputMode="numeric"
-                  />
-                )}
-              </Field>
-              <Button
-                type="button"
-                size="compact-sm"
-                variant="default"
-                aria-label={`Xoá khung ${i + 1}`}
-                disabled={fields.length === 1}
-                onClick={() => remove(i)}
-              >
-                Xoá
-              </Button>
-            </div>
-          );
-        })}
-        <Button
-          type="button"
-          size="compact-sm"
-          variant="default"
-          disabled={fields.length >= 24}
-          onClick={() =>
-            append({ band: 'normal', time_start: '', time_end: '', price_per_kwh_vnd: '' })
-          }
-        >
-          Thêm khung
-        </Button>
-        <FieldError message={errors.periods?.root?.message ?? errors.periods?.message} />
-      </fieldset>
+      <PeriodsEditor form={form} disabled={created.isLoading} />
       <FieldError message={errors.root?.server?.message} />
       <Group justify="flex-end" gap="sm">
         <Button
@@ -263,6 +219,7 @@ export function TariffPlanDialog({
           Huỷ
         </Button>
         <Button
+          ref={submitRef}
           type="button"
           disabled={created.isLoading}
           onClick={() => void handleSubmit(check)()}
@@ -276,7 +233,7 @@ export function TariffPlanDialog({
           confirmLabel="Tạo và áp dụng"
           busy={created.isLoading}
           zIndex={300}
-          onCancel={() => setConfirm(null)}
+          onCancel={closeConfirm}
           onConfirm={() => void save(confirm)}
         >
           <Text size="sm">
