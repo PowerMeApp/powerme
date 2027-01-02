@@ -5,6 +5,8 @@
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2)
 **Nguồn:** mô hình logic T10 (Ân, 20/10/2026) · state machine T12/T13 · ADR-0005, 0007, 0008, 0009, 0010, 0011, 0012 · `docs/PACKAGE-DIAGRAM-CSMS.md` (bảng → module chủ) · `apps/csms/lab/README.md` (định dạng trace)
 **Sản phẩm:** `apps/csms/src/db/schema/*.ts` (Drizzle) · `apps/csms/drizzle/0000_init.sql` + `apps/csms/drizzle/0001_quyet-dinh-be-11.sql` + `apps/csms/drizzle/0002_tach-ket-noi-khoi-lifecycle.sql` + `apps/csms/drizzle/0003_billing-wf02.sql` + `apps/csms/drizzle/0015_billing-refunds-wf02.sql` (migration viết tay; các file khác xem từng dòng Cập nhật) · tài liệu này
+**Cập nhật 02/01/2027 (0064, T259 phần K + B — WP5, ưu đãi phiên sạc, BR-P74):** `session_tariff_segments` thêm `plan_discount_milli_vnd`, `promo_discount_milli_vnd`; `charging_statements` thêm `driver_subscription_id` (FK, index), `plan_discount_vnd`, `promo_discount_vnd`; mặc định 0 / NULL, không backfill. Chi tiết: `docs/NHAT-KY-MIGRATION-0064.md`.
+
 **Cập nhật 02/01/2027 (0063, T259 phần A — WP5, gói thành viên, BR-P72, BR-P73):** enum `credit_transaction_type` thêm `subscription_fee` (CHECK `credit_transactions_subscription_fee_check`: số âm, không kèm top-up / phiên / đặt chỗ); bốn bảng mới `subscription_plans`, `plan_benefits`, `driver_subscriptions`, `subscription_periods`; trigger `subscription_plan_immutable`, `plan_benefits_immutable` chặn sửa gói đã mở bán. Không seed, không đổi dữ liệu cũ. Mô tả: mục "T259 · Gói thành viên" ở cuối. Chi tiết: `docs/NHAT-KY-MIGRATION-0063.md`.
 
 **Cập nhật 22/12/2026 (0061, T253 phần C — WP5, phí chiếm chỗ trừ vào ví, BR-P67):** enum `credit_transaction_type` thêm `idle_fee` (unique index một phần `credit_transactions_one_idle_fee_per_session`, CHECK `credit_transactions_idle_fee_check` bắt buộc `session_id`); `session_tariff_snapshots` thêm `delivery_ended_at`, `idle_ended_at`, `idle_end_reason`, `idle_debit_id` (FK `credit_transactions`, UNIQUE) cùng ba CHECK và index quét; phiên đã dừng trước 0061 chốt `before_rollout` 0 đồng. Chi tiết: `docs/NHAT-KY-MIGRATION-0061.md`.
@@ -267,9 +269,9 @@ Partition: `meter_values_2026_10` … `_2027_01` + `meter_values_default`. Job B
 
 **`session_tariff_snapshots`** (0056) — phiên bản giá áp cho phiên, ghi trong transaction StartTransaction (ngày VN lúc nhận; bản tin phát lại: giờ trụ): PK/FK `session_id` RESTRICT → `sessions`, `tariff_version_id` NOT NULL (FK, index), `idle_minutes`, `idle_fee_vnd` (NULL = chưa chốt), `created_at`, `updated_at`. Không có dòng = không thu phí chiếm chỗ. Từ 0061 (phần C): `delivery_ended_at` (lúc ngừng cấp điện), `idle_ended_at` (lúc dừng đếm), `idle_end_reason` (CHECK: `not_charged` · `offline_stop` · `fault` · `released` · `disconnected` · `next_session` · `cap` · `timeout` · `account_closed` · `before_rollout`), `idle_debit_id` (FK NO ACTION → `credit_transactions`, UNIQUE). CHECK `…_idle_result_check`: năm cột kết quả cùng NULL hoặc cùng có giá trị; CHECK `…_idle_debit_check`: `idle_fee_vnd > 0` ⇔ có `idle_debit_id`. Index một phần `session_tariff_snapshots_idle_pending_idx (session_id) WHERE idle_fee_vnd IS NULL` cho vòng quét `IdleFeeService`.
 
-**`promotions`** — `promotion_code` (BK), `operator_id`, `discount_type` (`percent` · `fixed_vnd`), `discount_value` (CHECK: percent ≤ 100), `valid_from`/`valid_to`. Từ 0052 có `created_by` / `updated_by` / `ended_by` FK `users` (NULL = trước 0052 hoặc chưa kết thúc sớm), mỗi cột một index.
+**`promotions`** — `promotion_code` (BK), `operator_id`, `discount_type` (`percent` · `fixed_vnd`), `discount_value` (CHECK: percent ≤ 100), `valid_from`/`valid_to`. Từ 0052 có `created_by` / `updated_by` / `ended_by` FK `users` (NULL = trước 0052 hoặc chưa kết thúc sớm), mỗi cột một index. Quyết toán tự áp một mã lợi nhất còn hạn lúc bắt đầu sạc và ghi vào `sessions.promotion_id` (T259, ADR-0038).
 
-**`session_tariff_segments`** — phiên cắt theo khung giá. PK `(session_id, tariff_period_id)` theo ERD; `segment_start`/`segment_end`, `energy_wh`, `amount_vnd`. Tổng `amount_vnd` = `sessions.total_cost_vnd` trước khuyến mãi.
+**`session_tariff_segments`** — phiên cắt theo khung giá. PK `(session_id, tariff_period_id)` theo ERD; `segment_start`/`segment_end`, `energy_wh`, `amount_vnd`. Tổng `amount_vnd` = `sessions.total_cost_vnd` = số đã trừ (sau ưu đãi). `exact_amount_milli_vnd` là milli-VND **trước** ưu đãi; từ 0064 phần đã giảm của khung ở `plan_discount_milli_vnd` và `promo_discount_milli_vnd` (CHECK ≥ 0). Bảng kê `charging_statements` (0004) từ 0064 có `driver_subscription_id` (gói của phiên, kể cả khi giảm 0 đồng), `plan_discount_vnd`, `promo_discount_vnd` (CHECK ≥ 0; giảm theo gói thì phải có gói).
 
 ### 3.5. Module `reconciliation`
 
@@ -434,7 +436,7 @@ Function kiểm `NEW.received_stopped_at IS NOT NULL`, không chỉ chuyển NUL
 **Điều kiện và thử lại (T148):** cần policy, `csms_billed`, Driver và một nhánh:
 app_qr có intent khớp; RFID có chủ captured trong sessions; hoặc origin khác free_vend
 có history `UNATTRIBUTED_ASSIGNED` (BE-24). Cần reconciled, meter cuối/energy khớp,
-không promotion và đủ giá. T134 giữ clock CP/offset/CSMS và nội suy biên; BR-P45
+đủ giá; từ T259 trừ ưu đãi gói rồi một khuyến mãi trước khi giới hạn theo credit. T134 giữ clock CP/offset/CSMS và nội suy biên; BR-P45
 round tổng một lần. D9 dùng `CreditLedgerService.post` rồi
 `LoyaltyService.earnForSession` trên cùng PoolClient, khóa session → credit → loyalty.
 Không tra lại card owner/status lúc stop. Free vend/unattributed không thu.

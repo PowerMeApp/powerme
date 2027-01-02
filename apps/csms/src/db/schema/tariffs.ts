@@ -226,7 +226,15 @@ export const sessionTariffSegments = pgTable(
     segmentEnd: timestamp('segment_end', { withTimezone: true }).notNull(),
     energyWh: bigint('energy_wh', { mode: 'number' }).notNull(),
     amountVnd: bigint('amount_vnd', { mode: 'number' }).notNull(),
+    /** Trước ưu đãi. */
     exactAmountMilliVnd: numeric('exact_amount_milli_vnd', { precision: 40, scale: 0 }),
+    /** T259 (0064): phần đã giảm của khung, theo gói thành viên và theo khuyến mãi. */
+    planDiscountMilliVnd: numeric('plan_discount_milli_vnd', { precision: 40, scale: 0 })
+      .notNull()
+      .default('0'),
+    promoDiscountMilliVnd: numeric('promo_discount_milli_vnd', { precision: 40, scale: 0 })
+      .notNull()
+      .default('0'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -237,6 +245,10 @@ export const sessionTariffSegments = pgTable(
     index('session_tariff_segments_tariff_period_id_idx').on(t.tariffPeriodId),
     check('session_tariff_segments_range_check', sql`${t.segmentEnd} >= ${t.segmentStart}`),
     check('session_tariff_segments_nonneg_check', sql`${t.energyWh} >= 0 AND ${t.amountVnd} >= 0`),
+    check(
+      'session_tariff_segments_discount_check',
+      sql`${t.planDiscountMilliVnd} >= 0 AND ${t.promoDiscountMilliVnd} >= 0`,
+    ),
   ],
 );
 
