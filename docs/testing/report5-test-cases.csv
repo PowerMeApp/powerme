@@ -53,6 +53,54 @@ TC-F15-03,Features,Trí,CI,"Stale meterStop conflict → review, billing held"
 TC-F16-01,Features,Khang,CI,Revenue total = sum of reconciled sessions
 TC-F16-02,Features,Khang,CI,Operator sees only own stations; Admin sees all Operators
 TC-F16-03,Features,Khang,Man,CSV export matches the screen
+TC-F17-01,Features,Trí,Stg,"Gán trạm, Operator thấy đủ trạm"
+TC-F17-02,Features,Trí,Stg,Chuyển trạm sang Operator khác
+TC-F17-03,Features,Trí,CI,Operator phụ trách 5 trạm
+TC-F17-04,Features,Trí,CI,Operator phụ trách đúng 1 trạm
+TC-F17-05,Features,Trí,CI,Chưa gán trạm → 403 site_not_assigned
+TC-F17-06,Features,Trí,CI,Trạm ngoài phạm vi → 404
+TC-F17-07,Features,Trí,CI,Trạm đã có Operator → 409
+TC-F18-01,Features,Nghĩa,Stg,Admin xem analytics 90 ngày
+TC-F18-02,Features,Nghĩa,Stg,Operator chỉ thấy trạm của mình
+TC-F18-03,Features,Nghĩa,CI,"Tỷ lệ sử dụng = 0,15"
+TC-F18-04,Features,Nghĩa,CI,Giờ khả dụng = 0
+TC-F18-05,Features,Nghĩa,CI,Trạm dưới 90 ngày là new
+TC-F18-06,Features,Nghĩa,CI,Operator gọi API Admin → 403
+TC-F18-07,Features,Nghĩa,CI,Khoảng quá 366 ngày → 400
+TC-F19-01,Features,Khang,Stg,Mô phỏng và công bố giá
+TC-F19-02,Features,Khang,Stg,Operator không công bố được giá
+TC-F19-03,Features,Khang,CI,Lãi gộp/kWh = 4.399 đ
+TC-F19-04,Features,Khang,CI,Thứ Bảy qua 17:30 tách hai khung
+TC-F19-05,Features,Khang,CI,Tối Chủ nhật không có cao điểm
+TC-F19-06,Features,Khang,CI,Operator gọi publish → 403
+TC-F19-07,Features,Khang,CI,Sửa bản giá đã công bố → 409
+TC-F20-01,Features,Khang,Stg,Rút trễ 25 phút → 15.000 đ
+TC-F20-02,Features,Khang,Stg,Rút sau 8 phút → 0 đ
+TC-F20-03,Features,Khang,CI,75 phút → 80.000 đ
+TC-F20-04,Features,Khang,CI,Phút 10 → 0 đ và phút 11 → 1.000 đ
+TC-F20-05,Features,Khang,CI,Chạm trần 1.000.000 đ
+TC-F20-06,Features,Khang,CI,Lỗi trụ → 0 đ
+TC-F20-07,Features,Khang,CI,Đọc bảng kê người khác → 404
+TC-F21-01,Features,Trí,Stg,Số liệu phiên sạc trực tiếp
+TC-F21-02,Features,Trí,Stg,Xe thứ hai làm giảm công suất
+TC-F21-03,Features,Trí,CI,Pin gần đầy làm giảm công suất
+TC-F21-04,Features,Trí,CI,Không có mẫu trong 30 giây
+TC-F21-05,Features,Trí,CI,Trụ AC không có SoC
+TC-F21-06,Features,Trí,CI,Xem phiên người khác bị từ chối
+TC-F21-07,Features,Trí,Stg,Độ trễ p95 ≤ 5 giây
+TC-F22-01,Features,Khang,Stg,Mua gói tháng
+TC-F22-02,Features,Khang,Stg,"Huỷ gói, dùng tới cuối kỳ"
+TC-F22-03,Features,Khang,CI,"Áp gói, rồi mã lợi nhất, rồi điểm"
+TC-F22-04,Features,Khang,CI,Số dư đúng bằng giá gói
+TC-F22-05,Features,Khang,CI,Gia hạn thiếu tiền → hết hạn
+TC-F22-06,Features,Khang,CI,Mua gói thiếu tiền → 422
+TC-F22-07,Features,Khang,CI,Đổi gói năm sang tháng → 409
+TC-F23-01,Features,Khang,Stg,Admin thứ hai duyệt điều chỉnh
+TC-F23-02,Features,Khang,CI,"500.000 đ áp ngay, 500.001 đ chờ duyệt"
+TC-F23-03,Features,Khang,CI,Người tạo không tự duyệt được
+TC-F24-01,Features,Nghĩa,Stg,Tạm ngừng rồi mở lại trạm
+TC-F24-02,Features,Nghĩa,CI,Trạm có phiên đang chạy → 409
+TC-F24-03,Features,Nghĩa,CI,Admin tạm ngừng súng qua route Operator → 403
 TC-WF01,Workflows,Sơn,CI,WF-01 find and charge end to end
 TC-WF02,Workflows,Khang,Man,WF-02 top up with points on the VNPay sandbox
 TC-WF03,Workflows,Trí,CI,WF-03 disconnect and reconnect

@@ -179,7 +179,7 @@ describeDb('T224 site status: suspend / resume, history, faults, admin site list
       await call('POST', admin(ids['siteA2'], 'resume'), tokens['admin'], { reason: 'Mở lại' });
     });
 
-    it('409 site_has_running_session while a session runs; suspended once it stops', async () => {
+    it('TC-F24-02 409 site_has_running_session while a session runs; suspended once it stops', async () => {
       const before = await eventCount();
       const r = await call('POST', admin(ids['siteA1'], 'suspend'), tokens['admin'], {
         reason: 'Bảo trì',
@@ -191,8 +191,8 @@ describeDb('T224 site status: suspend / resume, history, faults, admin site list
       ]);
       expect(await statusOf(ids['siteA1'])).toBe('active');
       expect(await eventCount()).toBe(before);
-      // Every running status is refused: pending, paused, stopping too.
-      for (const status of ['pending', 'paused', 'stopping', 'orphaned']) {
+      // Every running status is refused on the Operator route: active, pending, paused, stopping too.
+      for (const status of ['active', 'pending', 'paused', 'stopping', 'orphaned']) {
         await q('UPDATE sessions SET status=$2,updated_at=now() WHERE id=$1', [
           ids['A.active'],
           status,
@@ -206,6 +206,8 @@ describeDb('T224 site status: suspend / resume, history, faults, admin site list
           'site_has_running_session',
         ]);
       }
+      expect(await statusOf(ids['siteA1'])).toBe('active');
+      expect(await eventCount()).toBe(before);
       await q(
         "UPDATE sessions SET status='closed',received_stopped_at=now(),cp_stopped_at=now(),updated_at=now() WHERE id=$1",
         [ids['A.active']],

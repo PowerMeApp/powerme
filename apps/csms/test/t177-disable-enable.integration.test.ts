@@ -349,6 +349,28 @@ describeDb('T177 disable / enable a charge point (STM-3 #4 / #5)', () => {
     expect(await lifecycle(ids['cp']!)).toBe('in_service');
   });
 
+  it('TC-F24-03 Admin token on the Operator suspend route → 403, the gun is unchanged', async () => {
+    const gun = ids['cp.conn']!;
+    const read = async () =>
+      (
+        await q(
+          `SELECT status::text,operational_status,status_changed_at,updated_at,
+             (SELECT count(*)::int FROM connector_admin_events WHERE connector_id=$1) AS events,
+             (SELECT count(*)::int FROM remote_commands WHERE charge_point_id=$2) AS commands
+           FROM connectors WHERE id=$1`,
+          [gun, ids['cp']],
+        )
+      )[0];
+    const before = await read();
+    expect(before).toMatchObject({ operational_status: 'operative', events: 0 });
+    const r = await call('POST', `/api/operator/v1/connectors/${gun}/suspend`, {
+      token: tokens['admin'],
+      body: { reason: 'Inspection' },
+    });
+    expect([r.status, r.body.error]).toEqual([403, 'forbidden']);
+    expect(await read()).toEqual(before);
+  });
+
   it('T227 denies writes outside the site, on a disabled point, or during charging or a pending start', async () => {
     const suspend = (connector: string, token?: string) =>
       call('POST', `/api/operator/v1/connectors/${connector}/suspend`, {

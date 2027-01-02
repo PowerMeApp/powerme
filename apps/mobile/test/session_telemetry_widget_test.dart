@@ -109,6 +109,60 @@ void main() {
     });
   }
 
+  testWidgets(
+    'TC-F21-04 no sample for 30 s: last values stay with their measurement time, nothing extrapolated',
+    (tester) async {
+      await journey.viewport(tester, true);
+      final measured = DateTime.utc(2026, 12, 22, 9);
+      var now = measured;
+      final source = TestTelemetry();
+      final c = SessionTelemetryController(source, target, now: () => now);
+      c.setVisible(true);
+      await tester.pump();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: powerMeTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ListenableBuilder(
+                listenable: c,
+                builder: (_, _) => SessionTelemetryPanel(
+                  controller: c,
+                  copy: const AppCopy(AppLanguage.vietnamese),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      source.connections.single.events.add(
+        batch([
+          sample('1'),
+          sample('2', measure: 'SoC', value: '35', unit: 'Percent'),
+        ]),
+      );
+      void expectLastSample() {
+        expect(find.text('50 kW'), findsOneWidget);
+        expect(find.text('35 %'), findsOneWidget);
+        // The age is shown as the time of the last sample (09:00 UTC).
+        expect(find.text('Số đo gần nhất: 16:00:00 (ICT)'), findsOneWidget);
+        expect(c.points, hasLength(1));
+        expect(c.current!.receivedAt, measured);
+        expect((c.current!.powerKw, c.current!.soc), (50, 35));
+      }
+
+      await tester.pump();
+      expectLastSample();
+      for (var second = 5; second <= 30; second += 5) {
+        now = measured.add(Duration(seconds: second));
+        await tester.pump(const Duration(seconds: 5));
+      }
+      expectLastSample();
+      c.dispose();
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   for (final (mode, origin, limit) in [
     ('full', 'app_qr', null),
     ('timed', 'app_qr', 30),

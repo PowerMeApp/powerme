@@ -555,7 +555,7 @@ describeDb('WP3/T31 WF-01 service journey with real OCPP + Postgres', () => {
       ],
     });
   }
-  it('T249 / TC-F21-03 streams OCPP samples and power limit codes, resumes, and enforces ownership', async () => {
+  it('T249 / TC-F21-03 TC-F21-06 streams OCPP samples and power limit codes, resumes, and enforces ownership', async () => {
     const { createServer } = await import('node:http');
     const { SignJWT } = await import('jose');
     const { default: WebSocket } = await import('ws');
