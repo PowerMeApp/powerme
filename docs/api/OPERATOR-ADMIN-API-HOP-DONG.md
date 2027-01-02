@@ -5,7 +5,7 @@
 CSV — T108) · **sửa 20/11/2026** (T108a: 4 route doanh thu đã chạy, `unsettled`, K2 / K3 / K6, §4)
 **Task:** T98 — hợp đồng API Operator/Admin, cần có trước T97 (Nghĩa nối dashboard) và T108 (màn hình doanh thu)
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2) — hợp đồng; route theo cột "Người làm" ở §3
-**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.52.0 — 31/12/2026)
+**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.55.0 — 02/01/2027)
 **Mẫu theo:** [`DRIVER-API-HOP-DONG.md`](DRIVER-API-HOP-DONG.md) và [`driver-api.openapi.yaml`](driver-api.openapi.yaml)
 — cùng quy ước JSON, lỗi, id chuỗi, phân trang.
 **Trạng thái trên `main` 9c90f34:** đăng nhập và RolesGuard **đã chạy** (FE-01a #118,
@@ -1175,6 +1175,9 @@ Bảng dưới cộng 6 route vào nhóm "Biểu giá & khuyến mãi".
 `GET …/sessions/{id}/notifications`. Route này là dòng 121 của ma trận; dòng 115–120 là các route giá nháp, #446 đã đánh số lại.
 Bảng dưới chỉ cộng nhóm T271.
 
+02/01/2027 (T259, OpenAPI 0.55.0): thêm 8 route Admin đã chạy cho gói thành viên (mục T259 cuối file), dòng
+125–132 của ma trận. Bảng dưới chỉ cộng nhóm T259. Số 0.53.0, 0.54.0 và dòng 122–124 dành cho #454, #455.
+
 **86 endpoint** (bản 02/12 trước QA-29: 85; trước T209: 83; bản 01/12 trước T189: 81; bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
 công khai — hai route công khai duy nhất), 41 dưới `/api/operator/v1`, 40 dưới `/api/admin/v1`. So
 với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
@@ -1197,7 +1200,8 @@ với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
 | Xem đầy đủ PII tài xế (T236) | 2 | 2 | 0 | 0 | 0 | 0 |
 | Pricing Lab (T257) | 2 | 2 | 0 | 0 | 0 | 0 |
 | Thông báo theo phiên (T271) | 1 | 1 | 0 | 0 | 0 | 0 |
-| **Cộng** | **117** | **77** | **14** | **9** | **2** | **15** |
+| Gói thành viên (T259) | 8 | 8 | 0 | 0 | 0 | 0 |
+| **Cộng** | **125** | **85** | **14** | **9** | **2** | **15** |
 
 ## 4. Doanh thu theo BR-P46
 
@@ -1641,6 +1645,10 @@ sửa test.
 | 114 | `GET /api/admin/v1/audit-events` | 401 | 403 | 403 | ✓ (Admin chính) | implemented (0.51.0) |
 | 115–120 | `GET/POST /api/admin/v1/tariff-versions`, `GET/PUT/DELETE …/{id}`, `POST …/{id}/publish` | 401 | 403 | 403 | ✓ | implemented (T257, 0.47.0) |
 | 121 | `GET /api/admin/v1/sessions/{sessionId}/notifications` | 401 | 403 | 403 | ✓ | implemented (T271-B, 0.52.0) |
+| 125–126 | `GET/POST /api/admin/v1/subscription-plans` | 401 | 403 | 403 | ✓ | implemented (T259, 0.55.0) |
+| 127–129 | `GET/PUT/DELETE /api/admin/v1/subscription-plans/{id}` | 401 | 403 | 403 | ✓ | implemented (T259, 0.55.0) |
+| 130–131 | `POST /api/admin/v1/subscription-plans/{id}/publish`, `…/retire` | 401 | 403 | 403 | ✓ | implemented (T259, 0.55.0) |
+| 132 | `GET /api/admin/v1/subscription-stats` | 401 | 403 | 403 | ✓ | implemented (T259, 0.55.0) |
 
 T209 (BR-P58): ✓ ở cột `operator_staff` nghĩa là tài khoản **đã được giao trạm**; tài khoản chưa giao
 trạm nhận 403 `site_not_assigned` ở mọi dòng `operator_staff` trừ `/me`. Test NFR-05 vì vậy giao cho
@@ -2335,3 +2343,34 @@ của 0059).
   `sent`, `failed` (hết lượt thử hoặc lỗi không thử lại), `cancelled` (vd. `connector_released`,
   `charging_resumed`, `idle_window_closed`), `expired` (quá 30 phút sau mốc), `skipped` (không có kênh,
   vd. email tắt).
+
+## T259 — gói thành viên (API 0.55.0, cho Nghĩa, T261)
+
+[ADR-0037](../adr/0037-goi-thanh-vien-tru-vi.md), migration 0063. Chỉ Admin (Operator 403). Gói áp toàn mạng.
+
+**Chưa mở bán gói trên staging trước khi PR áp quyền lợi (K + B) vào main: quyền lợi chưa được áp vào tiền
+phiên.**
+
+| Route | Việc |
+|---|---|
+| `GET /admin/v1/subscription-plans?status=&plan_code=&page=&page_size=` | mọi phiên bản, mới sửa trước |
+| `POST /admin/v1/subscription-plans` | → 201 nháp; mã mới → bản 1, mã đã có → bản nháp kế tiếp |
+| `GET /admin/v1/subscription-plans/{id}` | chi tiết |
+| `PUT /admin/v1/subscription-plans/{id}` | sửa nháp, gửi đủ mọi trường; không có `plan_code`, `billing_period` |
+| `DELETE /admin/v1/subscription-plans/{id}` | → 204, xoá nháp |
+| `POST /admin/v1/subscription-plans/{id}/publish` | mở bán; bản cùng mã đang bán tự ngưng |
+| `POST /admin/v1/subscription-plans/{id}/retire` | ngưng bán; người đang dùng không bị ảnh hưởng |
+| `GET /admin/v1/subscription-stats?from=&to=` | số liệu theo ngày VN, tối đa 366 ngày |
+
+- **Luật dữ liệu:** `plan_code` 3–30 ký tự `A-Z 0-9 -`; `name` 1–80, `description` 1–300 ký tự hoặc `null`
+  (bỏ khoảng trắng hai đầu trước khi đếm); `price_vnd` 1.000–5.000.000; `energy_discount_pct` đủ ba khung, số
+  nguyên 0–50; `extra_grace_min` 0–120; ít nhất một quyền lợi lớn hơn 0. Sai hoặc trường lạ → 400 `invalid_input`.
+- **409:** `subscription_plan_immutable` (sửa, xoá, mở bán bản không còn là nháp), `plan_not_published`,
+  `plan_draft_exists`, `plan_period_mismatch` (bản mới khác `billing_period`).
+- **Giữ giá:** người đang dùng bản 1 giữ giá và quyền lợi bản 1, kể cả khi gia hạn sau lúc bản 2 mở bán.
+- **`active_subscribers`** = mọi gói chưa hết hạn của phiên bản, gồm đã hẹn huỷ.
+- **Số liệu:** `now` không theo kỳ. `period.expired` theo lý do; đổi sang năm chỉ tính ở `switches`. `plans[]`
+  gồm phiên bản còn người dùng hoặc có doanh thu trong kỳ; `plans[].active` chỉ đếm `active`. Ngày sai, ngược
+  hoặc quá dài → 400 `invalid_input`. Doanh thu gói **không** cộng vào báo cáo doanh thu sạc.
+- Sổ cái có loại dòng **`subscription_fee`** (âm, không tham chiếu phiên / top-up / đặt chỗ); bộ lọc của
+  `GET …/billing/ledger` và `…/users/{id}/credit-transactions` nhận thêm giá trị này. Nhãn "Phí gói thành viên".

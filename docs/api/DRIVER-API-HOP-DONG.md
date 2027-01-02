@@ -51,6 +51,9 @@ cũ bỏ qua hai trường mới.
 **T271-B (28/12/2026, OpenAPI 0.41.0, WP5 — Khang):** máy chủ tự gửi push / email cho bốn mốc của
 `progress`; mỗi phần tử `notices` và push `data` thêm `episode_at` — xem §12c và mục T271 cuối file.
 App bản cũ bỏ qua trường mới.
+**T259 phần A (02/01/2027, OpenAPI 0.42.0, WP5 — Khang):** gói thành viên (FR-27, ADR-0037): sáu route
+`/subscription-plans`, `/subscriptions…`; sổ ví có loại dòng `subscription_fee`; `close-preview` thêm
+`subscription` — xem mục T259 cuối file. **Quyền lợi chưa áp vào tiền phiên sạc.**
 
 **T148 sync main (25/11/2026, chuẩn bị PR; chưa staging):** quyết toán RFID online có chủ và
 `csms_billed` dùng chung ledger/loyalty sau đối soát; không cần intent/xe mặc định.
@@ -95,6 +98,8 @@ Tình huống chuỗi phải chạy được ở Review 3: HMI trụ đổi sún
 | `GET /billing/top-ups/{id}` | `TopUpService.get` (billing) | UC-PAY-01 | có (T32 Phần 5), dùng được cho app từ T32 Phần 8 (§14); `refund_status` tuỳ chọn từ T32 Phần 10a, `invoice` từ T32 Phần 14, chỉ ở route này |
 | `POST /billing/top-ups/{id}/invoice-link` | `EInvoiceService.invoiceForDriverTopUp` (billing) | UC-PAY-02; WF-02 D5 | có (T32 Phần 14), §14 bước 7 |
 | `GET /billing/e-invoices/file?t=…` | `EInvoiceService.downloadForDriver` (billing; `driver/e-invoice-file.http.ts`) | UC-PAY-02; WF-02 D5 | có (T32 Phần 14), **không JWT** (token trong link), §14 bước 7 |
+| `GET /subscription-plans`, `GET /subscriptions/current`, `GET /subscriptions/receipts` | `SubscriptionService` (`plans`, `current`, `receipts`) | FR-27; BR-P72 | có (T259), mục T259 cuối file |
+| `POST /subscriptions`, `POST /subscriptions/current/switch`, `POST /subscriptions/current/cancel` | `SubscriptionService` (`purchase`, `switchToAnnual`, `cancel`) | FR-27; BR-P72; STM-12 | có (T259), mục T259 cuối file |
 | `POST /connectors/{id}/fault-reports` | `FaultService.reportFromDriver` | UC-CHG-05; BR-P42 | có (FE-17) — xem §15 |
 
 Route tài xế nằm **cùng tiến trình/cổng HTTP** với console `/api/admin/*` (mặc định 3000),
@@ -302,6 +307,8 @@ id dạng chuỗi.
      `non_refundable_vnd` là phần dư không hoàn được (vd. phần giảm giá bằng điểm, BR-P21);
    - phương án từ bỏ (`waive_balance: true`): `waived_vnd` = toàn bộ số dư, không hoàn;
    - `points_forfeited`: điểm bị huỷ (BR-P36);
+   - `subscription` (0.42.0, T259): `null` hoặc `{plan_name, current_period_end}`. Không chặn đóng; app báo
+     trước: đóng tài khoản thì gói kết thúc ngay, không hoàn phí;
    - `blockers` rỗng = đóng được. Không rỗng → hiện MSG23 và liệt kê từng mục (bảng dưới), tắt nút
      xác nhận.
 2. **Đóng — `POST /api/driver/v1/me/account/close`**, body tuỳ chọn `{"waive_balance": false}` (không body
@@ -347,6 +354,7 @@ Khi đóng, thẻ RFID đang dùng của tài xế bị khoá (D-AF), điểm b�
 | 404 / 409 / 503 (`invoice-link`, §14 bước 7) | `not_found` (top-up không có / không của bạn / chưa có hoá đơn), `invoice_file_unavailable` (nhà cung cấp không cho tải file); `invoice_not_issued` (+ `status`); `invoice_unavailable`, `auth_unavailable` |
 | 401 / 404 / 405 / 410 / 502 / 503 (route file, §14 bước 7) | **`text/plain`, không phải JSON** (trình duyệt hiển thị): `invalid_invoice_link`; `not_found`, `invoice_file_unavailable`; `method_not_allowed`; `invoice_link_expired`; `provider_error`; `invoice_unavailable` — mã ở dòng hai của nội dung |
 | 500 / 503 (điểm thưởng, §14a) | `internal_error` (sổ điểm sai dạng, CSMS log error, không trả số đoán); `loyalty_unavailable` (server không kèm billing) |
+| 400 / 403 / 404 / 409 / 422 / 503 (gói thành viên, mục T259) | `invalid_idempotency_key` (8–64 ký tự), `invalid_input`; `account_locked`; `plan_not_available`, `subscription_not_found`; `subscription_exists`, `annual_term_active`, `switch_not_allowed`, `idempotency_conflict`, `account_closed`; `insufficient_credit` (+ `missing_vnd`); `subscriptions_unavailable` |
 | 409 (đóng tài khoản, §6) | `account_closure_blocked` + `blockers[]` cùng cấp với `error`, `detail` |
 | 400 / 405 / 413 / 415 / 503 (đóng tài khoản, §6) | `invalid_input` (query, trường lạ, `waive_balance` không phải boolean); `method_not_allowed` (+ `Allow`); `payload_too_large`; `unsupported_media_type` (body không phải JSON, hoặc có body mà không `Content-Type`); `account_closure_unavailable` (server không kèm billing) |
 
@@ -439,7 +447,8 @@ không trả cho app.
 ⊕ T233b (04/12, OpenAPI 0.33.0): `GET /credit/transactions` nhận thêm ba tham số **tuỳ chọn**, mỗi tham số tối
 đa một lần:
 - `transaction_type` = `top_up` | `session_debit` | `refund` | `adjustment` | `reservation_fee` | `idle_fee`
-  (0.39.0, T253: phí chiếm chỗ, âm, có `session_id`);
+  (0.39.0, T253: phí chiếm chỗ, âm, có `session_id`) | `subscription_fee` (0.42.0, T259: phí gói thành viên, âm,
+  không có tham chiếu; nhãn **"Phí gói thành viên"**);
 - `from`, `to` = ngày giờ Việt Nam `YYYY-MM-DD` (from từ 00:00, to hết ngày), from ≤ to, tối đa 366 ngày —
   cùng luật với `GET /admin/v1/billing/ledger`;
 - giá trị sai / lặp → 400 `invalid_input`; from > to hoặc quá 366 ngày → 400 `invalid_period`;
@@ -1520,3 +1529,36 @@ mốc của `progress` vào hàng đợi, huỷ khi khách đã rút súng hoặ
   gửi (gửi muộn sau giờ tính phí thì câu là "Phí chiếm chỗ đã tính từ {giờ}…").
 - Máy đăng nhập **sau** mốc không nhận thông báo của mốc đó.
 - Khách vẫn có thể nhận thông báo nếu rút súng đúng trong lúc đang gửi (vài trăm ms).
+
+## T259 — gói thành viên (OpenAPI 0.42.0, cho Sơn, T260)
+
+[ADR-0037](../adr/0037-goi-thanh-vien-tru-vi.md). Gói dùng ở mọi trạm; mỗi tài xế tối đa một gói chưa hết
+hạn. Trả bằng ví, **không có hoá đơn VAT** và không tích điểm. Gói tháng tự gia hạn, gói năm thì không.
+
+**Phần A mới có mua, gia hạn, huỷ: quyền lợi chưa được áp vào tiền phiên sạc.** Không mở bán gói trên staging
+trước khi PR áp quyền lợi (K + B) vào main.
+
+| Route | Việc |
+|---|---|
+| `GET /subscription-plans` | `{items: [Plan]}`, gói đang bán, giá thấp trước, không phân trang |
+| `GET /subscriptions/current` | `{subscription: null}` hoặc gói của tôi |
+| `POST /subscriptions` | `{plan_id}` + `Idempotency-Key` → 201, body như `current` |
+| `POST /subscriptions/current/switch` | như trên; gói tháng → gói năm |
+| `POST /subscriptions/current/cancel` | không body → 200; hiệu lực cuối kỳ, không hoàn tiền |
+| `GET /subscriptions/receipts` | biên nhận, mới nhất trước, `page`, `page_size` (mặc định 20) |
+
+- **Gửi lại cùng key, cùng nội dung → 200**, không trừ tiền lần hai. Body là gói **hiện tại**, kể cả khi gói
+  đó đã ngưng bán. Cùng key khác nội dung hoặc khác route → 409 `idempotency_conflict`.
+- **`status`**: `active` | `cancel_scheduled`. Hết hạn thì `subscription: null`.
+- **`renewal`** là `null` khi gói không tự gia hạn (gói năm, hoặc đã huỷ). `reminder_due` = còn từ 3 ngày trở
+  xuống (MSG51); `missing_vnd` = số còn thiếu **lúc này**.
+- **Tới hạn mà tiền đang bị giữ** (phiên sạc, đặt chỗ, phiên RFID chưa quyết toán): máy chủ thử lại 5 phút một
+  lần, tối đa 24 giờ. Trong lúc đó `status` vẫn `active`, `current_period_end` đã qua; mua gói mới → 409
+  `subscription_exists`, nhưng huỷ và đổi sang năm được.
+- **Đổi sang năm** trừ đủ giá gói năm, kỳ mới bắt đầu ngay, **không trừ lại phần tháng còn dư**: app nói rõ
+  trước khi xác nhận. Gói tháng đã hẹn huỷ vẫn đổi được (`can_switch_to_annual = true` khi có gói năm đang bán).
+- **422 `insufficient_credit`**: `missing_vnd` tính trên số dư khả dụng nên có thể thiếu dù số dư hiển thị đủ.
+  Còn phiên RFID chưa quyết toán thì `missing_vnd` có thể là 0: hiện `detail`, không hiện MSG50.
+- **Điểm hoà vốn** do app tự tính: `price_vnd ÷ (giá khung bình thường × % giảm khung bình thường)` ra số kWh,
+  ghi rõ là ước tính.
+- Chưa có "bỏ huỷ", push hay email nhắc gia hạn.
