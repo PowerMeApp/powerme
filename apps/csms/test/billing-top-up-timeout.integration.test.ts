@@ -1326,7 +1326,7 @@ describeDb('billing: quét top-up quá hạn + querydr (T32 Phần 8, SD-2d)', (
       expect(await run()).toBe(1);
       expect((await topUpRow(t.topUpId))['status']).toBe('credited');
       expect(await invoices(t.topUpId)).toEqual([
-        { status: 'requested', amount_vnd: '100000', vat_rate: 8, vat_amount_vnd: '7407' },
+        { status: 'requested', amount_vnd: '100000', vat_rate: 10, vat_amount_vnd: '9091' },
       ]);
     });
 
@@ -1337,7 +1337,7 @@ describeDb('billing: quét top-up quá hạn + querydr (T32 Phần 8, SD-2d)', (
       script.set(t.ref, PAID);
       expect(await run()).toBe(1);
       expect(await invoices(t.topUpId)).toEqual([
-        expect.objectContaining({ amount_vnd: '94000', vat_amount_vnd: '6963' }),
+        expect.objectContaining({ amount_vnd: '94000', vat_amount_vnd: '8545' }),
       ]);
     });
 
