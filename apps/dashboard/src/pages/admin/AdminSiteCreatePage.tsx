@@ -5,9 +5,9 @@
  *      and the map, open from the start, to place the pin exactly.
  *   3. Trụ theo model (optional, 0–20): rows of a searchable model + count. WF-05 option A: the
  *      charge points are only registered; the Operator activates each one.
- *   4. Tài khoản Operator: new account, an account with no site yet, or none for now (attach it
- *      later on the station page).
- * POST /admin/v1/sites, then (unless "Chưa gắn tài khoản") the account call. The result dialog
+ *   4. Nhân viên phụ trách (T246): a new account, an existing active account of the company (it keeps
+ *      its other stations), or none for now (assign later on the station page or Gán trạm).
+ * POST /admin/v1/sites, then (unless "Chưa gán nhân viên") the account call. The result dialog
  * closes onto the new station page.
  */
 import { Button, Group } from '@mantine/core';
@@ -120,7 +120,7 @@ export function AdminSiteCreatePage() {
           { label: 'Tạo trạm' },
         ]}
         title="Tạo trạm"
-        subtitle="Trạm mới, vị trí, trụ theo model và tài khoản Operator"
+        subtitle="Trạm mới, vị trí, trụ theo model và tài khoản nhân viên vận hành"
       />
       {missing && (
         <Notice tone="error">
@@ -162,15 +162,16 @@ export function AdminSiteCreatePage() {
           </Field>
         </Section>
         <Section label="Vị trí">
-          <LocationFields value={v} errors={errors} onChange={set} mapOpen />
+          <LocationFields value={v} errors={errors} onChange={set} />
         </Section>
         <Section label="Trụ theo model (tuỳ chọn)">
           <OrderList order={order} error={errors.order} />
         </Section>
-        <Section label="Tài khoản Operator">
+        <Section label="Nhân viên phụ trách">
           <AccountFields
             value={account}
             errors={accountErrors}
+            operatorId={operator?.id ?? null}
             allowNone
             onChange={(p) => setAccount((x) => ({ ...x, ...p }))}
           />

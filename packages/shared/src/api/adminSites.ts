@@ -17,8 +17,10 @@ export interface AdminSite {
   longitude: number | null;
   /** T224: Hoạt động / Tạm ngừng. */
   status: SiteStatus;
-  /** At least one Operator in the site organization has its region assigned. */
+  /** T270: an Operator account runs the site (`sites.operator_user_id`). */
   has_operator: boolean;
+  /** T246: that account; null = not assigned. */
+  operator_user?: { id: string; full_name: string; email: string } | null;
   charge_points: number;
   in_service: number;
   awaiting_connection: number;

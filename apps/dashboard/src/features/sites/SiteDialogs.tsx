@@ -5,7 +5,7 @@
  * Operator activates each on screen 19 ("Kích hoạt trụ"), which issues both.
  * "Tạo trạm" is its own page (pages/admin/AdminSiteCreatePage.tsx); it reuses LocationFields
  * and OrderList from here.
- * T210: "Tạo trạm" also attaches the site's one Operator account (OperatorAccount.tsx) after the
+ * T210 → T246: "Tạo trạm" also assigns the station's Operator account (OperatorAccount.tsx) after the
  * site is created; if that fails the site and its charge points still show, with a warning.
  */
 import { Button, Group, Modal, Stack, Table } from '@mantine/core';
@@ -32,6 +32,8 @@ import {
   MAX_SITE_NAME,
   orderTotal,
   parseOrder,
+  parsePoint,
+  roundCoordText,
   siteError,
   validateSite,
   type OrderRow,
@@ -51,7 +53,9 @@ export function typedPoint(v: SiteFormValues): { latitude: number; longitude: nu
   return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { latitude: lat, longitude: lng } : null;
 }
 
-/** "Chọn trên bản đồ": the map picker under the coordinate fields, or why there is no map. */
+type Place = { address: string; latitude: number; longitude: number };
+
+/** The map picker under the coordinate fields, or why there is no map. */
 function MapPicker({
   value,
   onPick,
@@ -74,7 +78,8 @@ function MapPicker({
     <Suspense fallback={<p className="muted small">Đang tải bản đồ…</p>}>
       <SiteLocationPicker tileKey={tileKey} value={value} onPick={onPick} onError={setFailed} />
       <p className="muted small">
-        Bấm vào bản đồ để đặt ghim, kéo để di chuyển, nút + / − để phóng to thu nhỏ.
+        Bấm vào bản đồ hoặc kéo ghim để đặt vị trí; kéo bản đồ để di chuyển; nút + / − để phóng to
+        thu nhỏ.
       </p>
     </Suspense>
   );
@@ -88,15 +93,11 @@ export function LocationFields({
   value: v,
   errors,
   onChange: set,
-  mapOpen = false,
 }: {
   value: SiteFormValues;
   errors: SiteFormErrors;
   onChange: (patch: Partial<SiteFormValues>) => void;
-  /** The map shows from the start ("Tạo trạm" page) instead of behind "Chọn trên bản đồ". */
-  mapOpen?: boolean;
 }) {
-  const [showMap, setShowMap] = useState(mapOpen);
   // The address follows the pin only after the user moves it (typed or map); not on open, and not
   // when the pin came from a picked suggestion (that already has its address).
   const [follow, setFollow] = useState(false);
@@ -121,6 +122,32 @@ export function LocationFields({
     setFollow(true);
     set(patch);
   };
+  /** A picked suggestion: address and both coordinates; the address is the place's own. */
+  const applyPlace = (p: Place) => {
+    setFollow(false);
+    set({
+      address: p.address.slice(0, MAX_ADDRESS),
+      latitude: String(p.latitude),
+      longitude: String(p.longitude),
+    });
+  };
+  /** Pasted "lat, lng" in any of the fields fills both coordinates (the address follows the pin). */
+  const pastedPoint = (text: string) => {
+    const p = parsePoint(text);
+    if (p) moveTo({ latitude: String(p.latitude), longitude: String(p.longitude) });
+    return !!p;
+  };
+  const coordProps = (field: 'latitude' | 'longitude') => ({
+    value: v[field],
+    onChange: (e: { currentTarget: HTMLInputElement }) => {
+      const text = e.currentTarget.value;
+      if (!pastedPoint(text)) moveTo({ [field]: text });
+    },
+    onBlur: () => {
+      const rounded = roundCoordText(v[field]);
+      if (rounded !== v[field]) moveTo({ [field]: rounded });
+    },
+  });
   return (
     <>
       <AddressAutocomplete
@@ -137,17 +164,11 @@ export function LocationFields({
               : undefined
         }
         onChange={(address) => {
+          if (pastedPoint(address)) return set({ address: '' });
           setFollow(false);
           set({ address });
         }}
-        onResolved={(p) => {
-          setFollow(false);
-          set({
-            address: p.address.slice(0, MAX_ADDRESS),
-            latitude: String(p.latitude),
-            longitude: String(p.longitude),
-          });
-        }}
+        onResolved={applyPlace}
       />
       <div className="order-coords">
         <Field label="Vĩ độ (tuỳ chọn)" error={errors.latitude}>
@@ -157,8 +178,7 @@ export function LocationFields({
               className="input"
               inputMode="decimal"
               placeholder="10.7769"
-              value={v.latitude}
-              onChange={(e) => moveTo({ latitude: e.currentTarget.value })}
+              {...coordProps('latitude')}
             />
           )}
         </Field>
@@ -169,33 +189,18 @@ export function LocationFields({
               className="input"
               inputMode="decimal"
               placeholder="106.7009"
-              value={v.longitude}
-              onChange={(e) => moveTo({ longitude: e.currentTarget.value })}
+              {...coordProps('longitude')}
             />
           )}
         </Field>
       </div>
-      {!mapOpen && (
-        <div>
-          <Button
-            type="button"
-            size="compact-sm"
-            variant="default"
-            aria-expanded={showMap}
-            onClick={() => setShowMap((x) => !x)}
-          >
-            {showMap ? 'Ẩn bản đồ' : 'Chọn trên bản đồ'}
-          </Button>
-        </div>
-      )}
-      {showMap && (
-        <MapPicker
-          value={typedPoint(v)}
-          onPick={(latitude, longitude) =>
-            moveTo({ latitude: String(latitude), longitude: String(longitude) })
-          }
-        />
-      )}
+      {/* The map always shows, on "Tạo trạm" and in "Sửa trạm" (Nghĩa 31/12). */}
+      <MapPicker
+        value={typedPoint(v)}
+        onPick={(latitude, longitude) =>
+          moveTo({ latitude: String(latitude), longitude: String(longitude) })
+        }
+      />
     </>
   );
 }
@@ -338,7 +343,7 @@ export function ProvisionResultDialog({
         </p>
         {account?.ok && (
           <p>
-            Tài khoản Operator: <b>{account.email}</b>
+            Nhân viên phụ trách: <b>{account.email}</b>
             {account.created && (
               <span className="muted small">
                 {' '}
@@ -349,8 +354,8 @@ export function ProvisionResultDialog({
         )}
         {account && !account.ok && (
           <Notice tone="warn">
-            Trạm đã tạo nhưng chưa gắn được tài khoản Operator: {account.reason}. Gắn lại ở trang
-            trạm.
+            Trạm đã tạo nhưng chưa gán được nhân viên vận hành: {account.reason}. Gán lại ở trang
+            trạm hoặc màn Gán trạm.
           </Notice>
         )}
         {cps.length > 0 && (

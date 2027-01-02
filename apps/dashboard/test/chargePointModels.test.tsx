@@ -57,11 +57,12 @@ describe('Model trụ', () => {
     fakeCsms({ [LIST]: list(model(), EUG) });
     renderApp(PAGE, session(ADMIN));
     const d1 = within(await screen.findByRole('row', { name: 'Model RHDC120K-D1' }));
-    expect(d1.getByText('CCS2 200 A + CCS2 200 A')).toBeInTheDocument();
+    // T246: the guns are on the model page ("Súng" tab), not in the list.
+    expect(screen.queryByRole('columnheader', { name: 'Súng' })).toBeNull();
+    expect(d1.queryByText('CCS2 200 A + CCS2 200 A')).toBeNull();
     expect(d1.getByText('Ruihua · D1 · mã in PM-D1')).toBeInTheDocument();
     expect(d1.getByText('3')).toBeInTheDocument();
     const eug = within(screen.getByRole('row', { name: 'Model RHDC200K-YJ-EUG' }));
-    expect(eug.getByText('CCS2 200 A + GB/T 250 A')).toBeInTheDocument();
     expect(eug.getByText('Cấp bảo vệ: IP55')).toBeInTheDocument();
     expect(eug.getByText('Đã ẩn')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Model trụ' })).toHaveAttribute('href', PAGE);
@@ -84,7 +85,7 @@ describe('Model trụ', () => {
     await user.type(dialog.getByLabelText('Điện áp thấp nhất (V)'), '200');
     await user.type(dialog.getByLabelText('Điện áp cao nhất (V)'), '1000');
     await user.type(dialog.getByLabelText('Súng A: dòng tối đa (A)'), '200');
-    await user.click(dialog.getByRole('button', { name: 'Thêm súng B' }));
+    await user.click(dialog.getByRole('button', { name: 'Thêm súng' }));
     await user.selectOptions(dialog.getByLabelText('Súng B: loại đầu nối'), 'gbt');
     await user.type(dialog.getByLabelText('Súng B: dòng tối đa (A)'), '250');
     await user.type(dialog.getByLabelText('Thông số thêm (tuỳ chọn)'), 'Cấp bảo vệ: IP55');
@@ -143,7 +144,7 @@ describe('Model trụ', () => {
     expect(dialog.getByText(/3 trụ đang dùng model này/)).toBeInTheDocument();
     expect(dialog.getByLabelText('Công suất (kW)')).toHaveAttribute('readonly');
     expect(dialog.getByLabelText('Súng A: loại đầu nối')).toBeDisabled();
-    expect(dialog.queryByRole('button', { name: 'Thêm súng B' })).toBeNull();
+    expect(dialog.queryByRole('button', { name: 'Thêm súng' })).toBeNull();
     await user.click(dialog.getByLabelText('Hiện khi đăng ký trụ'));
     await user.click(dialog.getByRole('button', { name: 'Lưu' }));
     expect(await screen.findByText('Đã cập nhật model RHDC120K-D1')).toBeInTheDocument();
@@ -371,7 +372,7 @@ function result2(): ImportResult {
 }
 
 describe('T235 model guns', () => {
-  it('adds through H, removes only the last row, and saves eight guns without a ninth', async () => {
+  it('adds through H, deletes a row by its own button, and saves eight guns without a ninth', async () => {
     const editable = model({ in_use: 0 });
     const seen = fakeCsms({
       [LIST]: list(editable),
@@ -382,15 +383,15 @@ describe('T235 model guns', () => {
     await user.click(row.getByRole('button', { name: 'Sửa' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Sửa model RHDC120K-D1' }));
     for (const label of ['C', 'D', 'E', 'F', 'G', 'H']) {
-      await user.click(dialog.getByRole('button', { name: `Thêm súng ${label}` }));
+      await user.click(dialog.getByRole('button', { name: 'Thêm súng' }));
       await user.type(dialog.getByLabelText(`Súng ${label}: dòng tối đa (A)`), '250');
     }
     expect(dialog.queryByRole('button', { name: /Thêm súng/ })).toBeNull();
     expect(dialog.queryByLabelText('Súng I: loại đầu nối')).toBeNull();
-    await user.click(dialog.getByRole('button', { name: 'Bỏ súng H' }));
+    await user.click(dialog.getByRole('button', { name: 'Xóa súng H' }));
     expect(dialog.queryByLabelText('Súng H: dòng tối đa (A)')).toBeNull();
     expect(dialog.getByLabelText('Súng G: dòng tối đa (A)')).toHaveValue('250');
-    await user.click(dialog.getByRole('button', { name: 'Thêm súng H' }));
+    await user.click(dialog.getByRole('button', { name: 'Thêm súng' }));
     await user.type(dialog.getByLabelText('Súng H: dòng tối đa (A)'), '300');
     await user.selectOptions(dialog.getByLabelText('Súng H: loại đầu nối'), 'gbt');
     await user.click(dialog.getByRole('button', { name: 'Lưu' }));
@@ -401,6 +402,33 @@ describe('T235 model guns', () => {
         ...Array.from({ length: 5 }, () => ({ type: 'ccs2', max_current_a: 250 })),
         { type: 'gbt', max_current_a: 300 },
       ],
+    });
+  });
+
+  it('each gun row has its own delete button; the rows below move up and are relabelled', async () => {
+    const editable = model({ in_use: 0 });
+    const seen = fakeCsms({
+      [LIST]: list(editable),
+      'PATCH /api/admin/v1/charge-point-models/1': { status: 200, body: editable },
+    });
+    const { user } = renderApp(PAGE, session(ADMIN));
+    const row = within(await screen.findByRole('row', { name: 'Model RHDC120K-D1' }));
+    await user.click(row.getByRole('button', { name: 'Sửa' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Sửa model RHDC120K-D1' }));
+    await user.click(dialog.getByRole('button', { name: 'Thêm súng' }));
+    await user.selectOptions(dialog.getByLabelText('Súng C: loại đầu nối'), 'gbt');
+    await user.type(dialog.getByLabelText('Súng C: dòng tối đa (A)'), '300');
+    await user.click(dialog.getByRole('button', { name: 'Xóa súng B' }));
+    expect(dialog.queryByLabelText('Súng C: loại đầu nối')).toBeNull();
+    expect(dialog.getByLabelText('Súng B: loại đầu nối')).toHaveValue('gbt');
+    expect(dialog.getByLabelText('Súng B: dòng tối đa (A)')).toHaveValue('300');
+    await user.click(dialog.getByRole('button', { name: 'Xóa súng A' }));
+    // One gun left: no delete button.
+    expect(dialog.queryByRole('button', { name: /Xóa súng/ })).toBeNull();
+    await user.click(dialog.getByRole('button', { name: 'Lưu' }));
+    await screen.findByText('Đã cập nhật model RHDC120K-D1');
+    expect(seen.find((r) => r.method === 'PATCH')?.body).toEqual({
+      connectors: [{ type: 'gbt', max_current_a: 300 }],
     });
   });
 

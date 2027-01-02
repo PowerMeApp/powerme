@@ -968,7 +968,10 @@ describeDb('WF-05 through the console HTTP routes (T119, DS-09 / DS-10)', () => 
       });
     expect((await get('/detail')).status).toBe(401);
     expect((await get('/detail', tokens['staff'])).status).toBe(403);
-    expect((await get('/detail', tokens['admin'])).status).toBe(200);
+    const detail = await get('/detail', tokens['admin']);
+    expect(detail.status).toBe(200);
+    // T196 moved to the Admin detail page: the body carries the free-vend tag (null = off).
+    expect(await detail.json()).toHaveProperty('free_vend_tag', null);
     expect((await get('/connections', tokens['admin'])).status).toBe(200);
     expect((await get('/connections?page=0', tokens['admin'])).status).toBe(400);
     const list = await fetch(base + '/api/admin/v1/charge-points?site_id=' + siteAId, {

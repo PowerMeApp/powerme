@@ -3,8 +3,9 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import type { ReservationQuery, ReservationScope, ReservationRow } from '@powerme/shared';
 import { useAppSelector } from '../../core/store/store';
-import { errorMessage } from '../../core/api/api';
+import { errorMessage, useOperatorSitesQuery } from '../../core/api/api';
 import { AdminEntityFilter } from '../filters/AdminEntityFilter';
+import { OperatorSiteFilter } from '../filters/RemoteFilters';
 import { useDebounced } from '../../core/search/search';
 import { when } from '../../core/format/time';
 import { DataTable, EmptyState } from '../../ui/DataTable';
@@ -99,7 +100,9 @@ function BookingList({
   siteName?: string;
   back?: string;
 }) {
-  const assignedSiteName = useAppSelector((s) => s.auth.user?.site_name);
+  // T246: an Operator's rows span its assigned stations; name each from that list.
+  const ownSites = useOperatorSitesQuery(undefined, { skip: scope !== 'operator' });
+  const siteNameOf = (id: string) => ownSites.data?.items.find((s) => s.id === id)?.site_name;
   function chargePointLabel(row: ReservationRow) {
     return row.charge_point_id ? (
       <Link to={'/' + scope + '/charge-points/' + row.charge_point_id}>
@@ -152,7 +155,7 @@ function BookingList({
         }
         subtitle={
           scope === 'operator'
-            ? 'Đặt chỗ tại trạm được phân công · ngày theo giờ Việt Nam'
+            ? 'Đặt chỗ tại các trạm được phân công · ngày theo giờ Việt Nam'
             : 'Quản lý đặt chỗ toàn nền tảng · ngày theo giờ Việt Nam'
         }
         actions={
@@ -172,6 +175,9 @@ function BookingList({
           options={[['', 'Tất cả'], ...Object.entries(BOOKING_STATUS)] as [string, string][]}
           onChange={(v) => change('status', v)}
         />
+        {scope === 'operator' && (
+          <OperatorSiteFilter value={query.site_id ?? ''} onChange={(v) => change('site_id', v)} />
+        )}
         {scope === 'admin' ? (
           <AdminEntityFilter
             kind="driver"
@@ -291,7 +297,7 @@ function BookingList({
                       )}
                     </Table.Td>
                     <Table.Td>
-                      {siteName ?? assignedSiteName ?? 'Trạm được phân công'} ·{' '}
+                      {siteName ?? siteNameOf(r.site_id) ?? 'Trạm được phân công'} ·{' '}
                       {chargePointLabel(r)} · Súng {r.connector_no}
                     </Table.Td>
                     <Table.Td>{when(r.created_at)}</Table.Td>

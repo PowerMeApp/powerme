@@ -1,8 +1,7 @@
 /**
  * Số liệu doanh thu của trang chủ (màn 17 Operator, màn 27 Admin), tính ở server:
- *   GET /api/operator/v1/home-summary   (trạm đang chọn: `X-Site-Id`, T245)
- *   GET /api/admin/v1/home-summary      (cả nền tảng)
- * Không nhận tham số. Ngày là ngày Việt Nam (Asia/Ho_Chi_Minh), như báo cáo doanh thu.
+ *   GET /api/operator/v1/home-summary[?site_id=]   (T246: mọi trạm được gán, hoặc một trạm)
+ *   GET /api/admin/v1/home-summary                 (cả nền tảng; không nhận tham số) Ngày là ngày Việt Nam (Asia/Ho_Chi_Minh), như báo cáo doanh thu.
  *
  * Bốn thẻ: hôm nay (so với hôm qua), 7 ngày qua (so với 7 ngày trước đó), tháng này (so với cùng
  * kỳ tháng trước), tháng trước (không so sánh); và 30 ngày gần nhất theo ngày cho hai biểu đồ.
@@ -103,20 +102,25 @@ export function changePct(cur: number, prev: number): number | null {
   return prev === 0 ? null : Math.round(((cur - prev) / prev) * 100);
 }
 
-/** Không nhận tham số nào; có tham số → 400 `invalid_input`. false nếu là route khác. */
+/**
+ * Chỉ nhận `site_id` (T246: Operator thu hẹp về một trạm được gán; RolesGuard đã kiểm); tham số
+ * khác → 400 `invalid_input`. false nếu là route khác.
+ */
 export function matchHomeSummaryRoute(rest: string, query: URLSearchParams): boolean {
   if (rest !== '/home-summary') return false;
-  if ([...query.keys()].length > 0) throw new AuthError(400, 'invalid_input');
+  const keys = [...query.keys()];
+  if (keys.some((k) => k !== 'site_id') || keys.length > 1)
+    throw new AuthError(400, 'invalid_input');
   return true;
 }
 
 export async function homeSummary(
   db: Db,
-  scope: { operatorId: string | null; siteId: string | null },
+  scope: { operatorId: string | null; siteIds: string[] | null },
   now = Date.now(),
 ): Promise<HomeSummary> {
   const p = homePeriods(now);
-  const report = await revenueReport(db, { ...p.query, groupBy: 'day', ...scope });
+  const report = await revenueReport(db, { ...p.query, groupBy: 'day', ...scope, siteId: null });
   const rows = report.rows;
   const periods = p.cards.map(([key, span, prev]): HomePeriod => {
     const cur = sumSpan(rows, span);

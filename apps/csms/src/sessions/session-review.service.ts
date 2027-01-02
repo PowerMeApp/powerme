@@ -120,12 +120,12 @@ export class SessionReviewService {
    * BE-24: hàng đợi phiên `review` (mới nhất trước), kèm các bản ghi kết luận chưa duyệt. Console
    * (chưa đăng nhập) gọi không có `operatorId` → mọi operator, mỗi dòng mang `operator_id`. FE-12
    * (màn 23, operator API có đăng nhập) truyền `operatorId` của token. Quyền GHI vẫn kiểm ở
-   * resolveReview. T209 (BR-P58): `siteId` = the Operator account's one site.
+   * resolveReview. T246: `siteIds` = the stations the Operator request covers.
    */
   async listInReview(
     limit: number,
     operatorId?: number,
-    siteId?: number,
+    siteIds?: number[],
   ): Promise<ReviewQueueItem[]> {
     if (
       !Number.isSafeInteger(limit) ||
@@ -143,9 +143,9 @@ export class SessionReviewService {
              AND r.record_type = ANY($2::reconciliation_record_type[])),'{}') AS open_records
        FROM sessions s JOIN charge_points cp ON cp.id=s.charge_point_id JOIN sites st ON st.id=cp.site_id
        WHERE s.status='review' AND ($3::bigint IS NULL OR st.operator_id=$3)
-         AND ($4::bigint IS NULL OR st.id=$4)
+         AND ($4::bigint[] IS NULL OR st.id=ANY($4::bigint[]))
        ORDER BY s.updated_at DESC,s.id DESC LIMIT $1`,
-      [limit, VERDICT_TYPES, operatorId ?? null, siteId ?? null],
+      [limit, VERDICT_TYPES, operatorId ?? null, siteIds ?? null],
     );
     return rows.map((r) => ({
       session_id: Number(r.id),

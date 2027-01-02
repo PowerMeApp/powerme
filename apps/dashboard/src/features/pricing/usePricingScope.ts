@@ -1,9 +1,11 @@
 /**
  * T210c: who is looking at "Bảng giá & khuyến mãi". The Admin works on the platform's Operator
  * (`useSoleOperator`) through admin/v1/operators/{id}/…: the company default and every site. An
- * Operator account works through operator/v1/…: its own site (from `/me`), and reads the default.
+ * Operator account works through operator/v1/…: one of its assigned stations at a time (T246: the
+ * `site` URL parameter, else the first one), and reads the default.
  */
-import { useOperatorMeQuery } from '../../core/api/api';
+import { useSearchParams } from 'react-router';
+import { useOperatorSitesQuery } from '../../core/api/api';
 import { useSoleOperator } from '../operators/useSoleOperator';
 
 export type PricingRole = 'admin' | 'operator';
@@ -14,8 +16,10 @@ export interface PricingScope {
   base: '/admin' | '/operator';
   /** Admin: the Operator in the API path. Operator account: undefined (its own route). */
   operatorId?: string;
-  /** Operator account: its site. */
+  /** Operator account: the station shown (the `site` URL parameter, else the first assigned). */
   ownSite?: { id: string; label: string };
+  /** Operator account: every assigned station, to pick from. */
+  ownSites?: { id: string; label: string }[];
   loading: boolean;
   /** Nothing to work on: no active Operator (Admin) or no site assigned (Operator). */
   missing: string | null;
@@ -23,7 +27,8 @@ export interface PricingScope {
 
 export function usePricingScope(role: PricingRole): PricingScope {
   const sole = useSoleOperator({ skip: role !== 'admin' });
-  const me = useOperatorMeQuery(undefined, { skip: role === 'admin' });
+  const sites = useOperatorSitesQuery(undefined, { skip: role === 'admin' });
+  const [params] = useSearchParams();
   if (role === 'admin')
     return {
       role,
@@ -35,18 +40,20 @@ export function usePricingScope(role: PricingRole): PricingScope {
           ? 'Chưa có đơn vị vận hành đang hoạt động để đặt giá.'
           : null,
     };
-  const site = me.data?.site_id
-    ? {
-        id: me.data.site_id,
-        label: `${me.data.site_code ?? ''} · ${me.data.site_name ?? ''}`,
-      }
-    : undefined;
+  const own = (sites.data?.items ?? []).map((s) => ({
+    id: s.id,
+    label: `${s.site_code} · ${s.site_name}`,
+  }));
+  const site = own.find((s) => s.id === params.get('site')) ?? own[0];
   return {
     role,
     base: '/operator',
     ...(site ? { ownSite: site } : {}),
-    loading: me.isLoading,
+    ownSites: own,
+    loading: sites.isLoading,
     missing:
-      !me.isLoading && !site ? 'Tài khoản chưa được giao trạm nên chưa xem được bảng giá.' : null,
+      !sites.isLoading && !site
+        ? 'Tài khoản chưa được giao trạm nên chưa xem được bảng giá.'
+        : null,
   };
 }

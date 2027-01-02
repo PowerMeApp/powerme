@@ -116,7 +116,7 @@ const fault: SiteFault = {
 const posts = (seen: ReturnType<typeof fakeCsms>) => seen.filter((r) => r.method === 'POST');
 
 describe('T224 trang trạm: trạng thái và các tab', () => {
-  it('shows the seven tabs, "Thông tin" first with the status and the action', async () => {
+  it('shows the tabs ("Lịch sử gán" last, Admin only), "Thông tin" first with the status', async () => {
     fakeCsms(ADMIN_BASE);
     renderApp('/admin/sites/7', session(ADMIN));
     await screen.findByRole('heading', { level: 1, name: 'Trạm Quận 1' });
@@ -132,10 +132,13 @@ describe('T224 trang trạm: trạng thái và các tab', () => {
       'Bảng giá',
       'Doanh thu',
       'Lịch sử trạng thái',
+      'Lịch sử gán',
     ]);
     const info = within(screen.getByRole('region', { name: 'Thông tin trạm sạc' }));
     expect(info.getByText('Hoạt động')).toBeInTheDocument();
-    expect(info.getByRole('button', { name: 'Tạm ngừng' })).toBeInTheDocument();
+    // T246 (Admin): "Tạm ngừng" is in the header with the other station actions.
+    expect(info.queryByRole('button', { name: 'Tạm ngừng' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Tạm ngừng' })).toBeInTheDocument();
   });
 
   it('Admin suspends with a required reason: empty is refused before calling the CSMS', async () => {
@@ -147,8 +150,7 @@ describe('T224 trang trạm: trạng thái và các tab', () => {
       },
     });
     const { user } = renderApp('/admin/sites/7', session(ADMIN));
-    const info = within(await screen.findByRole('region', { name: 'Thông tin trạm sạc' }));
-    await user.click(info.getByRole('button', { name: 'Tạm ngừng' }));
+    await user.click(await screen.findByRole('button', { name: 'Tạm ngừng' }));
     const dialog = within(
       await screen.findByRole('dialog', { name: 'Tạm ngừng trạm Trạm Quận 1' }),
     );
@@ -179,8 +181,7 @@ describe('T224 trang trạm: trạng thái và các tab', () => {
       },
     });
     const { user } = renderApp('/admin/sites/7', session(ADMIN));
-    const info = within(await screen.findByRole('region', { name: 'Thông tin trạm sạc' }));
-    await user.click(info.getByRole('button', { name: 'Tạm ngừng' }));
+    await user.click(await screen.findByRole('button', { name: 'Tạm ngừng' }));
     const dialog = within(await screen.findByRole('dialog'));
     await user.type(dialog.getByLabelText(/Lý do/), 'Bảo trì');
     await user.click(dialog.getByRole('button', { name: 'Tạm ngừng' }));
@@ -199,8 +200,7 @@ describe('T224 trang trạm: trạng thái và các tab', () => {
       },
     });
     const { user } = renderApp('/admin/sites/7', session(ADMIN));
-    const info = within(await screen.findByRole('region', { name: 'Thông tin trạm sạc' }));
-    await user.click(info.getByRole('button', { name: 'Tạm ngừng' }));
+    await user.click(await screen.findByRole('button', { name: 'Tạm ngừng' }));
     const dialog = within(await screen.findByRole('dialog'));
     await user.type(dialog.getByLabelText(/Lý do/), 'x');
     await user.click(dialog.getByRole('button', { name: 'Tạm ngừng' }));
@@ -250,7 +250,7 @@ describe('T224 trang trạm: trạng thái và các tab', () => {
     expect(screen.queryByRole('link', { name: 'Xem các phiên sạc của trạm' })).toBeNull();
   });
 
-  it('"Phiên sạc" (Operator): the session table of its own station (the CSMS scopes it)', async () => {
+  it('"Phiên sạc" (Operator): the session table of this station (T246: site_id)', async () => {
     const seen = fakeCsms({
       ...OPERATOR_BASE,
       'GET /api/operator/v1/sessions': sessionPage(sessionRow('42')),
@@ -258,7 +258,7 @@ describe('T224 trang trạm: trạng thái và các tab', () => {
     renderApp('/operator/stations/5?tab=sessions', session(STAFF));
     expect(await screen.findByRole('row', { name: 'Phiên 42' })).toBeInTheDocument();
     const search = seen.filter((r) => r.path === '/api/operator/v1/sessions').at(-1)!.search;
-    expect(new URLSearchParams(search).has('site_id')).toBe(false);
+    expect(new URLSearchParams(search).get('site_id')).toBe('5');
   });
 
   it('"Sự cố": the site faults, status filter in the query string, "Xóa lọc"', async () => {
@@ -335,7 +335,7 @@ describe('T224 trang trạm: trạng thái và các tab', () => {
     expect(screen.queryByRole('button', { name: 'Lập biểu giá mới' })).toBeNull();
     expect(
       screen.getByRole('link', { name: 'Mở màn Giá & khuyến mãi để sửa biểu giá' }),
-    ).toHaveAttribute('href', '/operator/pricing');
+    ).toHaveAttribute('href', '/operator/tariffs?site=5');
     expect(seen.find((r) => r.path === '/api/operator/v1/tariffs')!.search).toBe('?site_id=5');
   });
 

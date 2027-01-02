@@ -20,6 +20,23 @@ export const STAFF: DashboardUser = {
   site_code: 'HCM-Q1',
   site_name: 'Trạm Q1',
 };
+/** T246: the station list an Operator test gets unless it mocks one (STAFF's one station). */
+export const DEFAULT_SITES = {
+  items: [
+    {
+      id: '5',
+      site_code: 'HCM-Q1',
+      site_name: 'Trạm Q1',
+      address: null,
+      status: 'active',
+      latitude: null,
+      longitude: null,
+    },
+  ],
+  total: 1,
+  page: 1,
+  page_size: 100,
+};
 export const ADMIN: DashboardUser = {
   user_id: '1',
   email: 'admin@powerme.test',
@@ -39,13 +56,18 @@ export interface Seen {
   authorization: string | null;
   /** T151: header of POST …/credit-corrections. */
   idempotencyKey: string | null;
+  /** T246: the Operator's picked station; only present when sent. */
+  siteId?: string;
   body: unknown;
 }
 
 /** Stubs `fetch`. `routes` maps "METHOD /path" to a response (or a thrown network error). */
 /** A route may be a function of the query, for a list the CSMS searches, sorts or pages. */
 export function fakeCsms(
-  routes: Record<string, FakeResponse | 'network' | ((query: URLSearchParams) => FakeResponse)>,
+  routes: Record<
+    string,
+    FakeResponse | 'network' | ((query: URLSearchParams, headers: Headers) => FakeResponse)
+  >,
 ) {
   const seen: Seen[] = [];
   vi.stubGlobal(
@@ -59,14 +81,17 @@ export function fakeCsms(
         search: url.search,
         authorization: input.headers.get('Authorization'),
         idempotencyKey: input.headers.get('Idempotency-Key'),
+        ...(input.headers.get('X-Site-Id') ? { siteId: input.headers.get('X-Site-Id')! } : {}),
         body: text ? JSON.parse(text) : null,
       });
       const route = routes[`${input.method} ${url.pathname}`];
       const r =
-        (typeof route === 'function' ? route(url.searchParams) : route) ??
+        (typeof route === 'function' ? route(url.searchParams, input.headers) : route) ??
         (input.method === 'GET' && url.pathname === '/api/operator/v1/me'
           ? { status: 200, body: STAFF }
-          : undefined);
+          : input.method === 'GET' && url.pathname === '/api/operator/v1/sites'
+            ? { status: 200, body: DEFAULT_SITES }
+            : undefined);
       if (r === 'network') throw new TypeError('Failed to fetch');
       const {
         status = r ? 200 : 404,

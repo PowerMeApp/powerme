@@ -19,7 +19,7 @@ import { FaultActionError, type FaultActions } from '../console/fault-actions.js
 import type { Db } from '../db/db.module.js';
 import { OFFLINE_ERROR_CODE } from '../stations/faults/error-code-guide.js';
 import { listFaults } from '../stations/faults/fault-queries.js';
-import type { Principal } from '../users/roles-guard.js';
+import { scopeSites, type Principal } from '../users/roles-guard.js';
 import { toDto } from './operator-faults.js';
 
 const DETAIL_PATH = /^\/faults\/([1-9][0-9]{0,14})$/;
@@ -81,7 +81,7 @@ export async function faultDetail(
     0,
     undefined,
     undefined,
-    admin ? undefined : Number(principal.siteId),
+    admin ? undefined : scopeSites(principal).map(Number),
     faultId,
   );
   if (!fault) throw new FaultActionError(404, 'fault_not_found', `fault ${faultId} not found`);

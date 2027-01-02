@@ -1,5 +1,6 @@
 import { databaseId, DriverApiError } from './driver-auth.js';
 import { RoadDiscovery } from './road-discovery.js';
+import { PLACE_REF_ID } from './vietmap.js';
 
 const ROOT = '/api/driver/v1';
 export function isRoadPath(path: string) {
@@ -33,8 +34,7 @@ export async function handleRoad(
     throw new DriverApiError(400, 'location_consent_required');
   if (kind === 'place') {
     const ref = q.get('ref_id') ?? '';
-    if (!/^(auto|geocode):[A-Za-z0-9_-]{1,2048}$/.test(ref))
-      throw new DriverApiError(400, 'invalid_input');
+    if (!PLACE_REF_ID.test(ref)) throw new DriverApiError(400, 'invalid_input');
     return await road.place(driver, vehicle, ref);
   }
   const latitude = number(q, 'latitude', -90, 90);

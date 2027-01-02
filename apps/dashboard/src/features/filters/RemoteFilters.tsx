@@ -13,10 +13,11 @@ import {
   useListAdminSitesQuery,
   useOperatorChargePointQuery,
   useOperatorChargePointsQuery,
+  useOperatorSitesQuery,
   useSearchOperatorsQuery,
   type DetailScope,
 } from '../../core/api/api';
-import { useDebounced } from '../../core/search/search';
+import { matchesSearch, useDebounced } from '../../core/search/search';
 import { RemoteSelect, type RemoteOption } from '../../ui/RemoteSelect';
 
 const PAGE = 20;
@@ -99,6 +100,49 @@ export function SiteFilter({
   );
 }
 
+/**
+ * T246: Operator — one of the account's assigned stations (the list is small and already loaded,
+ * so it is searched here: code, name or address, accents ignored). Empty = every assigned station.
+ * Hidden when the account has a single station.
+ */
+export function OperatorSiteFilter({
+  value,
+  onChange,
+  label = 'Trạm',
+}: {
+  value: string;
+  onChange: (siteId: string) => void;
+  label?: string;
+}) {
+  const [text, setText] = useState('');
+  const sites = useOperatorSitesQuery();
+  const all = sites.data?.items ?? [];
+  if (all.length < 2 && !value) return null;
+  const option = (x: (typeof all)[number]): RemoteOption => ({
+    value: x.id,
+    label: siteLabel(x),
+    ...(x.address ? { detail: x.address } : {}),
+  });
+  const found = all.filter((x) => matchesSearch(text, [x.site_code, x.site_name, x.address]));
+  const current = all.find((x) => x.id === value);
+  return (
+    <RemoteSelect
+      label={label}
+      placeholder="Tất cả trạm"
+      selected={value ? (current ? option(current) : { value, label: `Trạm #${value}` }) : null}
+      onChange={(o) => onChange(o?.value ?? '')}
+      options={sites.isLoading ? undefined : found.map(option)}
+      total={found.length}
+      query={text}
+      onQuery={setText}
+      onOpen={() => {}}
+      loading={sites.isLoading}
+      error={sites.error ? errorMessage(sites.error) : undefined}
+      maxLength={48}
+    />
+  );
+}
+
 /** Admin: any Operator of the platform (searched by legal name or tax code). */
 export function OperatorFilter({
   value,
@@ -167,7 +211,12 @@ export function ChargePointFilter({
   const admin = scope === 'admin';
   const s = useRemoteSearch(value);
   const operatorList = useOperatorChargePointsQuery(
-    { page: 1, pageSize: PAGE, ...(s.q ? { chargePointQ: s.q } : {}) },
+    {
+      page: 1,
+      pageSize: PAGE,
+      ...(s.q ? { chargePointQ: s.q } : {}),
+      ...(siteId ? { siteId } : {}),
+    },
     { skip: admin || !s.opened },
   );
   const adminList = useAdminNetworkQuery(

@@ -132,7 +132,9 @@ export function StationPricingCard({
           </Text>
         </div>
         <Group gap="md">
-          <Link to={`${base}/tariffs${role === 'admin' ? `?scope=site:${siteId}` : ''}`}>
+          <Link
+            to={`${base}/tariffs${role === 'admin' ? `?scope=site:${siteId}` : `?site=${siteId}`}`}
+          >
             Quản lý biểu giá
           </Link>
           <Link to={`${base}/promotions`}>Xem tất cả khuyến mãi</Link>

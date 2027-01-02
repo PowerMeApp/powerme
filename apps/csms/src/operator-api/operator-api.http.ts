@@ -87,7 +87,7 @@ import { driverClientIp, type DriverApiConfig } from '../driver/driver-auth.js';
 import { FaultActionError, type FaultActions } from '../console/fault-actions.js';
 import { AuthError, StaffAccounts, type DashboardAuthConfig } from '../users/auth.js';
 import { matchSiteAssignmentRoute, runSiteAssignmentRoute } from './admin-site-assignments.js';
-import { requireSite, rolesGuard, type Principal } from '../users/roles-guard.js';
+import { requireSite, rolesGuard, scopeSites, type Principal } from '../users/roles-guard.js';
 import type { ConnectionRegistry } from '../ocpp-gateway/connection-registry.js';
 import { matchAdminRoute, runAdminSummary } from './admin-platform.js';
 import type { ChargePointOnboardingService } from '../stations/charge-point-onboarding.service.js';
@@ -231,7 +231,7 @@ export const OPERATOR_API_PATH = /^\/api\/(auth|operator|admin)\/v1(?:\/|\?|$)/;
 
 /** Paths that take a query string (contract §2.2a: RolesGuard runs first, then the parameters). */
 const QUERY_PATHS =
-  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|sessions|sites|tariffs|tariff-plans(?:\/current)?|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:tariff-versions|competitor-prices|(?:revenue|transactions)(?:\.csv)?|faults(?:\/stats)?|users|audit-events|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events|pii-access-log)|operators|network\/charge-points|places\/(?:autocomplete|resolve|reverse)|billing\/(?:exceptions|refunds(?:\/all)?|top-ups|ledger)|credit-adjustments|sites|sessions|charge-point-models(?:\/import)?|vehicle-models(?:\/[1-9][0-9]{0,18}(?:\/(?:connector-types|compatible-sites|vehicles|stats|spec-events))?|\/import)?|operators\/[1-9][0-9]{0,18}\/(?:tariffs|tariff-plans(?:\/current)?|promotions)))$/;
+  /^\/api\/(?:operator\/v1\/(?:faults(?:\/stats)?|fault-reports|charge-points|summary|home-summary|sessions|sites|tariffs|tariff-plans(?:\/current)?|promotions|revenue(?:\.csv)?)|admin\/v1\/(?:tariff-versions|competitor-prices|(?:revenue|transactions)(?:\.csv)?|faults(?:\/stats)?|users|audit-events|users\/[1-9][0-9]{0,18}\/(?:credit-transactions|top-ups|refunds|loyalty|rfid-cards|vehicles|status-events|pii-access-log)|operators|network\/charge-points|places\/(?:autocomplete|resolve|reverse)|billing\/(?:exceptions|refunds(?:\/all)?|top-ups|ledger)|credit-adjustments|sites|sessions|charge-point-models(?:\/import)?|vehicle-models(?:\/[1-9][0-9]{0,18}(?:\/(?:connector-types|compatible-sites|vehicles|stats|spec-events))?|\/import)?|operators\/[1-9][0-9]{0,18}\/(?:tariffs|tariff-plans(?:\/current)?|promotions)))$/;
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
 const BODY_LIMIT = 16 * 1024;
 /** T173: catalog imports carry up to 100 rows. */
@@ -350,7 +350,7 @@ export function createOperatorApiListener(
             cause: 'operator',
             actor: principal.userId,
             operatorId: principal.operatorId,
-            siteId: principal.siteId!,
+            siteIds: scopeSites(principal),
             number,
             reason: body.reason.trim(),
             key,
@@ -616,7 +616,7 @@ export function createOperatorApiListener(
         {
           userId: principal.userId,
           operatorId: principal.operatorId!,
-          siteId: principal.siteId!,
+          siteIds: scopeSites(principal),
           chargePointId: startPath[1]!,
         },
       );
@@ -633,22 +633,23 @@ export function createOperatorApiListener(
         await faultStats(db, {
           ...faultStatsRoute,
           operatorId: surface === 'operator' ? principal.operatorId! : faultStatsRoute.operatorId,
-          siteId: surface === 'operator' ? principal.siteId! : null,
+          siteIds: surface === 'operator' ? scopeSites(principal) : null,
           realOnly: surface === 'admin',
         }),
       );
     }
     if (matchHomeSummaryRoute(rest ?? '', url.searchParams)) {
       allow(req, res, 'GET');
-      // Operator: trạm đang chọn (`X-Site-Id`, T245); chưa được gán trạm → 403 (BR-P63).
+      if (surface === 'admin' && url.search) throw new AuthError(400, 'invalid_input');
+      // T246: Operator — mọi trạm được gán, hoặc trạm `site_id`; chưa được gán trạm → 403 (BR-P63).
       return send(
         res,
         200,
         await homeSummary(
           db,
           surface === 'operator'
-            ? { operatorId: principal.operatorId!, siteId: requireSite(principal) }
-            : { operatorId: null, siteId: null },
+            ? { operatorId: principal.operatorId!, siteIds: scopeSites(principal) }
+            : { operatorId: null, siteIds: null },
         ),
       );
     }
@@ -794,7 +795,7 @@ export function createOperatorApiListener(
       const result = await runPricingRoute(
         db,
         operatorId,
-        surface === 'operator' ? String(principal.siteId!) : null,
+        surface === 'operator' ? scopeSites(principal) : null,
         pricingRoute,
         req.method!,
         url.searchParams,
@@ -838,13 +839,11 @@ export function createOperatorApiListener(
     if (revenueRoute) {
       allow(req, res, 'GET');
       // Operator scope from RolesGuard's DB read, never from the request (BR-P16, contract §2.2a).
-      // T209: an Operator sees its own site only; a site_id of another site is 404.
-      if (surface === 'operator' && revenueRoute.siteId && revenueRoute.siteId !== principal.siteId)
-        throw new AuthError(404, 'not_found');
+      // T246: an Operator sees its assigned stations; a site_id of another station is 404 (RolesGuard).
       const report = await revenueReport(db, {
         ...revenueRoute,
         operatorId: surface === 'operator' ? principal.operatorId! : revenueRoute.operatorId,
-        siteId: surface === 'operator' ? principal.siteId! : revenueRoute.siteId,
+        siteIds: surface === 'operator' ? scopeSites(principal) : null,
       });
       if (revenueRoute.format === 'json')
         return send(res, 200, revenueRoute.view ? revenuePage(report, revenueRoute.view) : report);
@@ -1208,7 +1207,7 @@ export function createOperatorApiListener(
            st.site_code,st.site_name
          FROM users u LEFT JOIN operators o ON o.id=$2 LEFT JOIN sites st ON st.id=$3
          WHERE u.id=$1`,
-        [p.userId, p.operatorId ?? null, p.siteId ?? null],
+        [p.userId, p.operatorId ?? null, p.defaultSiteId ?? p.siteId ?? null],
       )
     ).rows[0]!;
     return {
@@ -1221,8 +1220,9 @@ export function createOperatorApiListener(
         ? {
             operator_id: p.operatorId,
             operator_name: row.operator_name,
-            // Station selected for this request (null when the account has no assignments).
-            site_id: p.siteId ?? null,
+            // T246: the account's default station (the named one, else preferred / first); null
+            // when it has none. Not a scope: Operator requests cover every assigned station.
+            site_id: p.defaultSiteId ?? p.siteId ?? null,
             site_code: row.site_code,
             site_name: row.site_name,
           }

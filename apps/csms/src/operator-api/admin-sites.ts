@@ -259,6 +259,8 @@ interface SiteRow {
   longitude: string | null;
   status: 'active' | 'suspended';
   has_operator: boolean;
+  /** T246: tài khoản Operator phụ trách trạm (`sites.operator_user_id`); null = chưa gán. */
+  operator_user: { id: string; full_name: string; email: string } | null;
   charge_points: number;
   in_service: number;
   awaiting_connection: number;
@@ -358,6 +360,8 @@ async function selectSites(db: Db, f: AdminSiteFilter) {
          o.legal_name AS operator_name,s.address,s.latitude::text AS latitude,s.longitude::text AS longitude,
          s.status,
          (s.operator_user_id IS NOT NULL) AS has_operator,
+         CASE WHEN ou.id IS NULL THEN NULL ELSE json_build_object('id',ou.id::text,
+           'full_name',ou.full_name,'email',ou.email) END AS operator_user,
          count(cp.id)::int AS charge_points,
          count(cp.id) FILTER (WHERE cp.lifecycle='in_service')::int AS in_service,
          count(cp.id) FILTER (WHERE cp.lifecycle='awaiting_connection')::int AS awaiting_connection,
@@ -366,9 +370,10 @@ async function selectSites(db: Db, f: AdminSiteFilter) {
                     WHERE c2.site_id=s.id AND c2.lifecycle<>'decommissioned' GROUP BY 1) x),'[]'::jsonb) AS models,
          s.created_at
        FROM sites s JOIN operators o ON o.id=s.operator_id
+       LEFT JOIN users ou ON ou.id=s.operator_user_id
        LEFT JOIN charge_points cp ON cp.site_id=s.id AND cp.lifecycle<>'decommissioned'
        ${SITE_WHERE}
-       GROUP BY s.id,o.legal_name
+       GROUP BY s.id,o.legal_name,ou.id
        ORDER BY ${orderBy(f.sort, 's.id DESC')} LIMIT $6 OFFSET $7`,
       [...siteParams(f), f.pageSize, (f.page - 1) * f.pageSize],
     )

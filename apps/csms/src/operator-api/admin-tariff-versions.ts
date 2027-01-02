@@ -292,7 +292,7 @@ async function publishDraft(db: Db, userId: string, id: string, body: Record<str
           )
         ).rows[0]!.id,
     );
-    return detail(client, { operatorId: draft.operatorId, ownSite: null, userId }, id);
+    return detail(client, { operatorId: draft.operatorId, ownSites: null, userId }, id);
   });
 }
 

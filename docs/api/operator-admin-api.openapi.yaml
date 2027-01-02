@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.52.0
+  version: 0.54.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -237,7 +237,9 @@ paths:
       description: |
         Một route cho hai vai trò: RolesGuard kiểm token như mọi route (chữ ký, `ver` = phiên bản
         token, khoá tài khoản). Admin: `is_master`. Nhân viên: đơn vị, các trạm được phép
-        thao tác (`sites`) và trạm đang chọn (`current_site_id`, theo `X-Site-Id`).
+        thao tác (`sites`). `current_site_id` = trạm mặc định (trạm request nêu, hoặc trạm ưu tiên
+        còn được gán, hoặc trạm đầu). Từ T246 (0.54.0) đây không còn là phạm vi: request Operator
+        bao phủ mọi trạm được giao.
       responses:
         '200':
           description: Hồ sơ
@@ -700,8 +702,9 @@ paths:
       x-refs: [UC-OPS-01]
       summary: Số seri đã đăng ký nhưng chưa đưa vào vận hành
       description: |
-        Chỉ trả trụ registered tại các site thuộc đơn vị của nhân viên.
+        Chỉ trả trụ registered tại các trạm được giao cho tài khoản (T246: mọi trạm, hoặc `site_id`).
       parameters:
+        - $ref: '#/components/parameters/operatorSiteId'
         - name: q
           in: query
           description: Tiền tố serial, display_code hoặc model, không phân biệt hoa thường
@@ -1817,8 +1820,8 @@ paths:
                 type: object
                 required: [operators, unassigned_sites]
                 properties:
-                  operators: { type: array, items: { type: object } }
-                  unassigned_sites: { type: array, items: { type: object } }
+                  operators: { type: array, items: { $ref: '#/components/schemas/SiteAssignmentOperator' } }
+                  unassigned_sites: { type: array, items: { $ref: '#/components/schemas/SiteAssignmentSite' } }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
@@ -1846,7 +1849,8 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
+        '404':
+          description: 'site_not_found, hoặc operator_staff_not_found (tài khoản không phải Operator đang hoạt động, hoặc lệch operator_id với trạm: dữ liệu sai, một công ty BR-P11 / BR-P16)'
         '409': { description: site_has_operator }
 
   /admin/v1/sites/{siteId}/assignment-events:
@@ -1859,7 +1863,14 @@ paths:
         - { name: siteId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
       responses:
         '200':
-          description: 'Danh sách items, mới nhất trước, gồm id, site_id, operator_user_id, actor_id, action, created_at'
+          description: 'Danh sách items, mới nhất trước (T246 0.54.0: thêm tên và email để hiển thị)'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/SiteAssignmentEvent' } }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -2099,7 +2110,7 @@ paths:
       x-source: 'operator-api/admin-places.ts'
       summary: Toạ độ của một gợi ý địa chỉ
       parameters:
-        - { name: ref_id, in: query, required: true, schema: { type: string, pattern: '^(auto|geocode):[A-Za-z0-9_-]{1,2048}$' } }
+        - { name: ref_id, in: query, required: true, schema: { type: string, pattern: '^(?:(?:auto|geocode):[A-Za-z0-9_-]{1,2048}|vm:[A-Z_]{1,32}:[A-Za-z0-9_-]{1,2048})$' } }
       responses:
         '200':
           description: Gợi ý kèm toạ độ
@@ -2609,6 +2620,9 @@ paths:
       x-owner: Nghĩa (FE-03)
       x-refs: [UC-OPS-02, UC-OPS-03, 'Table 5 #17']
       summary: Số trụ theo trạng thái và cảnh báo mở — màn hình đầu của Operator Dashboard
+      description: T246 (0.54.0) — mọi trạm được giao cho tài khoản, hoặc một trạm (`site_id`).
+      parameters:
+        - $ref: '#/components/parameters/operatorSiteId'
       responses:
         '200':
           description: Tóm tắt của operator người gọi
@@ -4455,9 +4469,11 @@ paths:
         `mean_time_to_resolve_s` = trung bình `resolved_at − raised_at` của chúng (null khi chưa có).
         `days` chỉ có ngày có sự cố, theo thứ tự; giao diện tự điền ngày trống. Kỳ như `revenue`
         (thiếu / sai ngày → `invalid_input`, `from > to` hoặc quá 366 ngày → `invalid_period`).
+        T246 (0.54.0): các trạm được giao cho tài khoản, hoặc một trạm (`site_id`).
       parameters:
         - $ref: '#/components/parameters/fromDate'
         - $ref: '#/components/parameters/toDate'
+        - $ref: '#/components/parameters/operatorSiteId'
       responses:
         '200':
           description: Thống kê
@@ -4477,16 +4493,19 @@ paths:
       x-source: 'operator-api/home-summary.ts'
       x-owner: Nghĩa
       x-refs: [UC-OPS-09, BR-P46, BR-P63, 'Table 5 #17']
-      summary: Doanh thu trang tổng quan của trạm đang chọn, tính ở server
+      summary: Doanh thu trang tổng quan của các trạm được giao, tính ở server
       description: |
-        Không nhận tham số (có query → 400 `invalid_input`). Trạm là trạm đang chọn (`X-Site-Id`,
-        T245); chưa được gán trạm → 403 `site_not_assigned`. Ngày theo giờ Việt Nam.
+        Chỉ nhận `site_id` (tham số khác → 400 `invalid_input`). T246 (0.54.0): mọi trạm được giao
+        cho tài khoản, hoặc trạm `site_id`; chưa được gán trạm → 403 `site_not_assigned`. Ngày theo
+        giờ Việt Nam.
         `periods` luôn có bốn kỳ theo thứ tự: `today` (so với hôm qua), `week` (7 ngày đến hôm nay,
         so với 7 ngày trước đó), `month` (đầu tháng đến hôm nay, so với cùng số ngày của tháng
         trước, cắt ở cuối tháng), `last_month` (cả tháng trước, `previous = null`). `change_pct`
         là phần trăm thay đổi doanh thu, làm tròn; null khi kỳ trước bằng 0. `days` là 30 ngày gần
         nhất, hôm nay là ngày cuối, ngày không có phiên là 0. Cách xếp phiên vào nhóm như `revenue`,
         nên số khớp báo cáo doanh thu của cùng khoảng ngày.
+      parameters:
+        - $ref: '#/components/parameters/operatorSiteId'
       responses:
         '200':
           description: Số liệu trang tổng quan
@@ -8636,7 +8655,7 @@ paths:
         Cũ nhất trước (đồng hồ trụ). `kwh` tính từ công tơ đầu phiên, đã đổi Wh/kWh và W/kW; bỏ mẫu theo
         pha. Mỗi đường tối đa 500 điểm cách đều (giữ điểm đầu và cuối); `*_total` là số mẫu thật. Khác
         `meter_values` trong chi tiết phiên (100 mẫu mới nhất). Không nhận query (400); phiên ngoài phạm
-        vi hoặc không có → 404. Trạm đang chọn lấy theo `X-Site-Id` (T270); Operator chưa được gán trạm → 403 `site_not_assigned`.
+        vi hoặc không có → 404. Trạm: mọi trạm được giao, hoặc `site_id` (T246); Operator chưa được gán trạm → 403 `site_not_assigned`.
       parameters:
         - $ref: '#/components/parameters/sessionId'
       responses:
@@ -8694,7 +8713,7 @@ paths:
         theo đơn vị hiển thị (kWh tính từ công tơ đầu phiên, kW, A, V, %, °C), tối đa 500 điểm cách đều
         mỗi đường; `total` là số mẫu thật. `frame_id` = `ocpp_message_log.id` của bản tin MeterValues
         (null với mẫu cũ trước 0054). `reasons`: chỉ những lần lý do giảm công suất (BR-P76) đổi, cùng
-        luật và thứ tự với socket. Không nhận query (400). Trạm đang chọn theo `X-Site-Id` (T270); Operator chưa được gán trạm → 403
+        luật và thứ tự với socket. Không nhận query (400). Trạm: mọi trạm được giao, hoặc `site_id` (T246); Operator chưa được gán trạm → 403
         `site_not_assigned`; phiên ở trạm khác hoặc không có → 404.
       parameters:
         - $ref: '#/components/parameters/sessionId'
@@ -8726,7 +8745,7 @@ paths:
         là sự kiện theo súng. RemoteStartTransaction chỉ có mã súng nên không đủ căn cứ gắn phiên.
         Bản tin cặp có cùng message id và epoch, chiều ngược lại. `action` lấy theo CALL.
         Không có `raw`: mở từng bản tin để xem.
-        `actions` = các action có trong phiên, cho ô lọc. Tham số lạ, lặp hoặc sai → 400. Trạm đang chọn theo `X-Site-Id` (T270); Operator chưa được gán trạm → 403
+        `actions` = các action có trong phiên, cho ô lọc. Tham số lạ, lặp hoặc sai → 400. Trạm: mọi trạm được giao, hoặc `site_id` (T246); Operator chưa được gán trạm → 403
         `site_not_assigned`; phiên ở trạm khác hoặc không có → 404.
       parameters:
         - $ref: '#/components/parameters/sessionId'
@@ -8757,7 +8776,7 @@ paths:
       description: |
         `raw` là frame OCPP-J nguyên văn, trừ `idTag` / `parentIdTag` được che (T236, `***` + 4 ký tự
         cuối) ở mọi độ sâu. `pair` = CALLRESULT / CALLERROR của một CALL, hoặc CALL của một trả lời;
-        null nếu chưa có bản tin cặp trong cùng epoch. Bản tin không thuộc phiên → 404. Không nhận query (400). Trạm đang chọn theo `X-Site-Id` (T270); Operator chưa được gán trạm → 403
+        null nếu chưa có bản tin cặp trong cùng epoch. Bản tin không thuộc phiên → 404. Không nhận query (400). Trạm: mọi trạm được giao, hoặc `site_id` (T246); Operator chưa được gán trạm → 403
         `site_not_assigned`; phiên ở trạm khác hoặc không có → 404.
       parameters:
         - $ref: '#/components/parameters/sessionId'
@@ -9148,6 +9167,15 @@ components:
       in: query
       description: Thời điểm kết thúc (không bao gồm)
       schema: { $ref: '#/components/schemas/Timestamp' }
+    operatorSiteId:
+      name: site_id
+      in: query
+      required: false
+      description: |
+        T246 (API 0.54.0): thu hẹp về một trạm được giao cho tài khoản. Bỏ trống = mọi trạm được
+        giao. Trạm không được giao → 404 `not_found` (RolesGuard kiểm trước route). Dùng được trên mọi
+        route `/operator/v1/…`; `X-Site-Id` cũ vẫn được nhận như cùng bộ lọc.
+      schema: { $ref: '#/components/schemas/Id' }
     fromDate:
       name: from
       in: query
@@ -9723,6 +9751,9 @@ components:
               type: array
               maxItems: 20
               items: { $ref: '#/components/schemas/RemoteCommand' }
+            free_vend_tag:
+              type: [string, 'null']
+              description: 'T196 — mã sạc miễn phí của trụ; chỉ có trên GET /admin/v1/charge-points/{id}/detail (null = tắt), route Operator không trả'
     VehicleModelInput:
       type: object
       additionalProperties: false
@@ -10130,7 +10161,7 @@ components:
         charge_points: { type: array, maxItems: 8, items: { $ref: '#/components/schemas/ProvisionItem' }, description: 'Mỗi model một dòng; tổng 0–20 trụ' }
     AdminSite:
       type: object
-      required: [site_id, site_code, site_name, operator_id, operator_name, address, latitude, longitude, status, has_operator, charge_points, in_service, awaiting_connection, models, created_at]
+      required: [site_id, site_code, site_name, operator_id, operator_name, address, latitude, longitude, status, has_operator, operator_user, charge_points, in_service, awaiting_connection, models, created_at]
       properties:
         site_id: { $ref: '#/components/schemas/Id' }
         site_code: { type: string }
@@ -10142,6 +10173,16 @@ components:
         longitude: { type: [number, 'null'] }
         status: { $ref: '#/components/schemas/SiteStatus' }
         has_operator: { type: boolean, description: 'T224: trạm đã có tài khoản Operator (BR-P58)' }
+        operator_user:
+          description: 'T246 (0.54.0): tài khoản Operator phụ trách trạm (`sites.operator_user_id`); null = chưa gán'
+          oneOf:
+            - type: object
+              required: [id, full_name, email]
+              properties:
+                id: { $ref: '#/components/schemas/Id' }
+                full_name: { type: string }
+                email: { type: string, format: email }
+            - type: 'null'
         charge_points: { type: integer, minimum: 0, description: 'Không tính trụ decommissioned' }
         in_service: { type: integer, minimum: 0 }
         awaiting_connection: { type: integer, minimum: 0 }
@@ -11707,7 +11748,7 @@ components:
         page_size: { type: integer }
     UserAccount:
       type: object
-      required: [id, email, full_name, role, account_status, operator, site_id, site_code, created_at]
+      required: [id, email, full_name, role, account_status, operator, site_id, site_code, sites, created_at]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         email: { type: string, format: email }
@@ -11721,11 +11762,58 @@ components:
             - type: 'null'
         site_id:
           oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }]
-          description: T209 — trạm của tài khoản operator_staff; null = chưa giao / không phải staff
+          description: T209 → T270 — trạm mặc định (trạm ưu tiên còn được gán, hoặc trạm đầu); null = chưa có / không phải staff. Từ T246 (0.54.0) không còn là phạm vi
         site_code: { type: [string, 'null'] }
+        sites:
+          type: array
+          description: T246 (0.54.0) — mọi trạm tài khoản phụ trách, theo mã trạm; [] với Admin, tài xế, Operator chưa có trạm
+          items: { $ref: '#/components/schemas/AssignedSite' }
         created_at: { $ref: '#/components/schemas/Timestamp' }
         is_master: { type: boolean, description: 'ADR-0035 — Admin chính (luôn false nếu không phải Admin)' }
         activated: { type: boolean, description: 'ADR-0035 — false = chờ kích hoạt (chưa đăng nhập thành công lần nào); tài xế luôn true' }
+    AssignedSite:
+      type: object
+      description: T246 — một trạm tài khoản Operator đang phụ trách
+      required: [site_id, site_code, site_name]
+      properties:
+        site_id: { $ref: '#/components/schemas/Id' }
+        site_code: { type: string }
+        site_name: { type: string }
+    SiteAssignmentSite:
+      description: T270 / T246 — một trạm trong màn Gán trạm, kèm đơn vị vận hành
+      allOf:
+        - $ref: '#/components/schemas/AssignedSite'
+        - type: object
+          required: [operator_id, operator_name]
+          properties:
+            operator_id: { $ref: '#/components/schemas/Id' }
+            operator_name: { type: string, description: T246 — tên đơn vị }
+    SiteAssignmentOperator:
+      type: object
+      description: T270 / T246 — một tài khoản Operator và các trạm đang phụ trách
+      required: [operator_user_id, operator_id, operator_name, full_name, email, account_status, operator_status, sites]
+      properties:
+        operator_user_id: { $ref: '#/components/schemas/Id' }
+        operator_id: { $ref: '#/components/schemas/Id' }
+        operator_name: { type: string, description: T246 — tên đơn vị }
+        full_name: { type: string }
+        email: { type: string, format: email, description: T246 }
+        account_status: { $ref: '#/components/schemas/AccountStatus' }
+        operator_status: { type: string }
+        sites: { type: array, items: { $ref: '#/components/schemas/SiteAssignmentSite' } }
+    SiteAssignmentEvent:
+      type: object
+      required: [id, site_id, operator_user_id, operator_name, operator_email, actor_id, actor_name, action, created_at]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        site_id: { $ref: '#/components/schemas/Id' }
+        operator_user_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
+        operator_name: { type: [string, 'null'], description: T246 }
+        operator_email: { type: [string, 'null'], description: T246 }
+        actor_id: { $ref: '#/components/schemas/Id' }
+        actor_name: { type: [string, 'null'], description: T246 — Admin thực hiện }
+        action: { type: string, enum: [assign, unassign] }
+        created_at: { type: string, format: date-time }
     AccountLockRequest:
       type: object
       additionalProperties: false
@@ -11865,10 +11953,10 @@ components:
         role: { type: string, enum: [operator_staff, admin] }
         operator_id:
           allOf: [{ $ref: '#/components/schemas/Id' }]
-          description: Không bắt buộc (T209); nếu gửi thì phải là Operator của `site_id`
+          description: Bắt buộc khi role = operator_staff mà không gửi `site_id` (T246); nếu gửi cùng `site_id` thì phải là Operator của trạm. Đơn vị không active → 409 operator_inactive
         site_id:
           allOf: [{ $ref: '#/components/schemas/Id' }]
-          description: T209 (BR-P58) — bắt buộc khi role = operator_staff; trạm chưa có tài khoản
+          description: T246 (0.54.0) — không bắt buộc; có thì gán trạm (chưa có tài khoản) trong cùng transaction, ghi lịch sử gán
         initial_password: { type: string, minLength: 10, maxLength: 128, writeOnly: true, description: 'Phải đạt luật mật khẩu (ADR-0035); gửi cho người dùng qua email chào mừng' }
         current_password: { type: string, maxLength: 128, writeOnly: true, description: 'Bắt buộc khi role = admin (hỏi lại mật khẩu)' }
     UpdateUserRequest:

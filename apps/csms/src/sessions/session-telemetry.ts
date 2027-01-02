@@ -1,5 +1,5 @@
 import type { Db } from '../db/db.module.js';
-import { requireSite, type Principal } from '../users/roles-guard.js';
+import { scopeSites, type Principal } from '../users/roles-guard.js';
 import { AuthError } from '../users/auth.js';
 import { maskTag } from '../users/pii-mask.js';
 import { MAX_POINTS, thin } from './session-energy-series.js';
@@ -38,16 +38,16 @@ interface SessionWindow {
 /**
  * The session if the caller may see it, with the time window of its frames: a minute before the
  * StartTransaction arrived (Authorize, status changes) to a minute after it stopped (late replies);
- * a running session up to now. Operator: the station being worked on (`X-Site-Id`, T270); no
- * site → 403 `site_not_assigned`; another station → 404.
+ * a running session up to now. Operator: a station assigned to the account (T246: every one, or
+ * `site_id`); no station → 403 `site_not_assigned`; another station → 404.
  */
 async function sessionWindow(db: Db, id: string, scope: Scope): Promise<SessionWindow> {
   if (!validId(id)) throw new AuthError(400, 'invalid_input');
   const params: unknown[] = [id];
   let owner = 'TRUE';
   if ('principal' in scope) {
-    params.push(scope.principal.operatorId, requireSite(scope.principal));
-    owner = 'st.operator_id=$2 AND st.id=$3';
+    params.push(scope.principal.operatorId, scopeSites(scope.principal));
+    owner = 'st.operator_id=$2 AND st.id=ANY($3::bigint[])';
   }
   const { rows } = await db.$client.query<SessionWindow>(
     `SELECT s.id::text, s.charge_point_id::text, s.connector_no, s.transaction_no,

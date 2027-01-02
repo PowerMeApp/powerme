@@ -24,7 +24,7 @@ describe('management booking charge-point navigation', () => {
     expect(query.mock.calls[0][0]).toContain('cp.id::text AS charge_point_id');
     expect(query.mock.calls[0][1]).toEqual([
       principal.operatorId ?? null,
-      principal.siteId ?? null,
+      principal.siteId ? [principal.siteId] : null,
       null,
       '5',
       null,
@@ -69,7 +69,7 @@ describe('reservation driver name filter', () => {
     expect(result.items[0].driver_name).toBe('N*** V*** A***');
     expect(query.mock.calls[0][1]).toEqual([
       '1',
-      '5',
+      ['5'],
       null,
       null,
       null,
@@ -79,7 +79,7 @@ describe('reservation driver name filter', () => {
       50,
       0,
     ]);
-    expect(query.mock.calls[0][0]).toContain('st.operator_id=$1 AND st.id=$2');
+    expect(query.mock.calls[0][0]).toContain('st.operator_id=$1 AND st.id=ANY($2::bigint[])');
     expect(query.mock.calls[0][0]).not.toContain('account_status');
     expect(query.mock.calls[1][1]).toEqual(query.mock.calls[0][1].slice(0, 8));
   });

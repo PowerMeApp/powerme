@@ -34,7 +34,7 @@ import {
   UnattributedSessionError,
   type UnattributedSessionService,
 } from '../sessions/unattributed-session.service.js';
-import { requireSite, type Principal } from '../users/roles-guard.js';
+import { scopeSites, type Principal } from '../users/roles-guard.js';
 import { maskDriver, maskTag } from '../users/pii-mask.js';
 
 export interface SessionQueueDeps {
@@ -126,11 +126,10 @@ function intParam(raw: string | null, fallback: number): number {
  */
 export async function getOperatorSession(db: Db, sessionId: number, principal: Principal) {
   const row = (
-    await db.$client.query(`${ITEM_SQL} WHERE s.id = $1 AND st.operator_id = $2 AND st.id = $3`, [
-      sessionId,
-      principal.operatorId,
-      principal.siteId,
-    ])
+    await db.$client.query(
+      `${ITEM_SQL} WHERE s.id = $1 AND st.operator_id = $2 AND st.id = ANY($3::bigint[])`,
+      [sessionId, principal.operatorId, scopeSites(principal)],
+    )
   ).rows[0] as Row | undefined;
   if (!row) throw new FaultActionError(404, 'not_found', 'Không có phiên này');
   const { driver: _driver, ...item } = toItem(row);
@@ -206,12 +205,14 @@ export async function listOperatorSessions(db: Db, principal: Principal, query: 
   const order = orderBy(sorted.sort, 'started_at DESC,id::bigint DESC');
   const { needsAction, rest } = takeNeedsAction(sorted.rest);
   const { q, rest: general } = takeQ(rest);
-  const { page, pageSize, filters } = collectionPage(general, GENERAL_KEYS);
+  // T246: `site_id` narrows to one assigned station; RolesGuard checked it and `scopeSites` applies it.
+  const unscoped = new URLSearchParams([...general].filter(([k]) => k !== 'site_id'));
+  const { page, pageSize, filters } = collectionPage(unscoped, GENERAL_KEYS);
   const params: unknown[] = [
     STOPPED_STATUSES,
     DECISION_EVENTS,
     principal.operatorId,
-    principal.siteId,
+    scopeSites(principal),
   ];
   const where = filterSql(filters, params);
   if (q !== null) {
@@ -225,7 +226,7 @@ export async function listOperatorSessions(db: Db, principal: Principal, query: 
   if (needsAction) where.push(`(${ASSIGN_SQL} OR ${RESOLVE_SQL})`);
   params.push(pageSize, (page - 1) * pageSize);
   const { rows } = await db.$client.query(
-    `WITH filtered AS (${ITEM_SQL} WHERE st.operator_id=$3 AND st.id=$4
+    `WITH filtered AS (${ITEM_SQL} WHERE st.operator_id=$3 AND st.id=ANY($4::bigint[])
       ${where.length ? 'AND ' + where.join(' AND ') : ''})
      SELECT totals.total,p.* FROM (SELECT count(*)::text AS total FROM filtered) totals
      LEFT JOIN LATERAL (
@@ -268,22 +269,24 @@ export async function runSessionRoute(
   body?: Record<string, unknown>,
 ): Promise<unknown> {
   const operatorId = Number(principal.operatorId);
-  // Mutations recheck the selected site inside the transaction.
-  const siteId = requireSite(principal);
+  // T246: lists cover the request's stations; mutations recheck inside the transaction that the
+  // session is on a station assigned to the caller (and on the named one, if any).
+  const sites = scopeSites(principal).map(Number);
+  const siteId = principal.siteId ?? undefined;
   const staffId = Number(principal.userId);
   return mapDecisionErrors(async () => {
     if (route.kind === 'list') {
       const rows =
         route.queue === 'unattributed'
-          ? (
-              await requireUnattributed(deps).listPending(QUEUE_CAP, operatorId, Number(siteId))
-            ).map(({ operator_id: _op, station, ...r }) => ({
-              ...r,
-              id_tag: maskTag(r.id_tag)!, // T236
-              session_id: String(r.session_id),
-              charge_point_serial: station,
-            }))
-          : (await requireReview(deps).listInReview(QUEUE_CAP, operatorId, Number(siteId))).map(
+          ? (await requireUnattributed(deps).listPending(QUEUE_CAP, operatorId, sites)).map(
+              ({ operator_id: _op, station, ...r }) => ({
+                ...r,
+                id_tag: maskTag(r.id_tag)!, // T236
+                session_id: String(r.session_id),
+                charge_point_serial: station,
+              }),
+            )
+          : (await requireReview(deps).listInReview(QUEUE_CAP, operatorId, sites)).map(
               ({ operator_id: _op, station, ...r }) => ({
                 ...r,
                 id_tag: maskTag(r.id_tag)!, // T236

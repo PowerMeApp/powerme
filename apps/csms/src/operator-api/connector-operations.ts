@@ -4,7 +4,7 @@ import { connectorStatusEnum } from '../db/schema/enums.js';
 import type { ConnectionRegistry } from '../ocpp-gateway/connection-registry.js';
 import { collectionPage } from '../sessions/session-query.js';
 import { AuthError } from '../users/auth.js';
-import { requireSite, type Principal } from '../users/roles-guard.js';
+import { scopeSites, type Principal } from '../users/roles-guard.js';
 
 const transitions = {
   suspend: { from: 'operative', to: 'suspended' },
@@ -12,7 +12,8 @@ const transitions = {
 } as const;
 const historyScope = `FROM connectors c JOIN charge_points cp ON cp.id=c.charge_point_id
   LEFT JOIN sites st ON st.id=cp.site_id`;
-const historyFilter = `WHERE c.id=$1 AND ($2::bigint IS NULL OR (st.id=$2 AND st.operator_id=$3))`;
+const historyFilter = `WHERE c.id=$1
+  AND ($2::bigint[] IS NULL OR (st.id=ANY($2::bigint[]) AND st.operator_id=$3))`;
 // T226: history is paged and filtered on the server (page, page_size 1–100, default 50), newest
 // first. `total` counts the filtered rows. status-history takes previous_status (LAG) and
 // unexpected_total over the WHOLE history of the connector, before any filter or page, so the
@@ -97,7 +98,9 @@ export async function runConnectorOperation(
 ) {
   const { id, action } = route;
   if (BigInt(id) > 9223372036854775807n) throw new AuthError(400, 'invalid_input');
-  const site = principal.role === 'operator_staff' ? requireSite(principal) : null;
+  // T246: the stations the request covers (null = Admin, every station).
+  const site = principal.role === 'operator_staff' ? scopeSites(principal) : null;
+  const siteList = `{${(site ?? []).join(',')}}`;
   if (action !== 'suspend' && action !== 'resume') {
     const visible = await db.$client.query(`SELECT 1 ${historyScope} ${historyFilter}`, [
       id,
@@ -169,14 +172,14 @@ export async function runConnectorOperation(
         operational_status: string;
       }>(sql`SELECT c.charge_point_id::text,c.connector_no,c.operational_status
       FROM connectors c JOIN charge_points cp ON cp.id=c.charge_point_id
-      WHERE c.id=${id} AND cp.site_id=${site} FOR UPDATE OF c`)
+      WHERE c.id=${id} AND cp.site_id = ANY(${siteList}::bigint[]) FOR UPDATE OF c`)
     ).rows;
     if (!gun) throw new AuthError(404, 'not_found');
     const [cp] = (
       await tx.execute<{ serial_number: string; lifecycle: string }>(sql`
       SELECT cp.serial_number,cp.lifecycle FROM charge_points cp
       JOIN sites st ON st.id=cp.site_id
-      WHERE cp.id=${gun.charge_point_id} AND cp.site_id=${site}
+      WHERE cp.id=${gun.charge_point_id} AND cp.site_id = ANY(${siteList}::bigint[])
         AND st.operator_id=${principal.operatorId} FOR UPDATE OF cp`)
     ).rows;
     if (!cp) throw new AuthError(404, 'not_found');

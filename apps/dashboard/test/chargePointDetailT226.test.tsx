@@ -330,6 +330,39 @@ describe('T226 trang chi tiết trụ — Admin', () => {
     expect(screen.queryByRole('button', { name: 'Tạm ngừng' })).toBeNull();
   });
 
+  it('Admin, trụ chưa kích hoạt: "Đổi trạm" như trong danh sách, PATCH trạm mới', async () => {
+    const seen = fakeCsms({
+      [ADMIN_DETAIL]: ok({ ...DETAIL, lifecycle: 'registered' }),
+      'GET /api/admin/v1/sites': ok({
+        items: [
+          { site_id: '1', site_code: 'HCM-Q1', site_name: 'Trạm sạc demo Quận 1', address: null },
+          { site_id: '9', site_code: 'HCM-TD', site_name: 'Trạm Thủ Đức', address: null },
+        ],
+        total: 2,
+        page: 1,
+        page_size: 100,
+      }),
+      'PATCH /api/admin/v1/charge-points/5': ok({}),
+    });
+    const { user } = renderApp('/admin/charge-points/5', session(ADMIN));
+    await user.click(await screen.findByRole('button', { name: 'Đổi trạm' }));
+    const dialog = within(screen.getByRole('dialog', { name: /Đổi trạm · / }));
+    const input = dialog.getByRole('combobox', { name: 'Trạm được giao' });
+    await user.clear(input);
+    await user.type(input, 'thu duc');
+    await user.click((await screen.findAllByRole('option', { name: /^HCM-TD/ }))[0]!);
+    await user.click(dialog.getByRole('button', { name: 'Lưu' }));
+    expect(await screen.findByText('Đã cập nhật trạm được giao.')).toBeInTheDocument();
+    expect(seen.find((r) => r.method === 'PATCH')?.body).toEqual({ site_id: 9 });
+  });
+
+  it('Admin, trụ đã kích hoạt: không có "Đổi trạm"', async () => {
+    fakeCsms({ [ADMIN_DETAIL]: ok(DETAIL) });
+    renderApp('/admin/charge-points/5', session(ADMIN));
+    expect(await screen.findByRole('button', { name: 'Tạm ngừng' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Đổi trạm' })).toBeNull();
+  });
+
   it('Admin, trụ chưa gán trạm (site null): mở được, "Chưa gán trạm", có Hủy đăng ký', async () => {
     fakeCsms({
       [ADMIN_DETAIL]: ok({ ...DETAIL, lifecycle: 'registered', site: null, connectors: [] }),
@@ -824,13 +857,19 @@ describe('T226 liên kết và sổ đăng ký', () => {
     });
     const { user } = renderApp('/admin/charge-points', session(ADMIN));
     const active = within(await screen.findByRole('row', { name: 'Trụ SIM-0001' }));
-    expect(active.queryByRole('button', { name: /Hủy đăng ký/ })).toBeNull();
     expect(active.getByRole('link', { name: 'SIM-0001' })).toHaveAttribute(
       'href',
       '/admin/charge-points/1',
     );
+    // Đổi trạm / Hủy đăng ký only before activation; a running charge point has "Tạm ngừng".
+    await user.click(active.getByRole('button', { name: 'Thao tác cho trụ SIM-0001' }));
+    expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual([
+      'Tạm ngừng',
+    ]);
+    await user.keyboard('{Escape}');
     const pending = within(screen.getByRole('row', { name: 'Trụ SIM-0002' }));
-    await user.click(pending.getByRole('button', { name: 'Hủy đăng ký trụ SIM-0002' }));
+    await user.click(pending.getByRole('button', { name: 'Thao tác cho trụ SIM-0002' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Hủy đăng ký' }));
     const dialog = within(screen.getByRole('dialog'));
     await user.type(dialog.getByLabelText(/Lý do/), 'Đăng ký nhầm serial');
     await user.click(dialog.getByRole('button', { name: 'Hủy đăng ký' }));
@@ -838,6 +877,49 @@ describe('T226 liên kết và sổ đăng ký', () => {
     expect(seen.find((r) => r.method === 'POST')?.body).toEqual({
       reason: 'Đăng ký nhầm serial',
     });
+  });
+
+  it('"…" → Tạm ngừng trên danh sách: cần lý do, gửi disable của Admin', async () => {
+    const seen = fakeCsms({
+      'GET /api/admin/v1/charge-points': ok(LIST),
+      'GET /api/admin/v1/sites': ok(SITES),
+      'POST /api/admin/v1/charge-points/1/disable': ok({
+        charge_point_id: '1',
+        lifecycle: 'disabled',
+      }),
+    });
+    const { user } = renderApp('/admin/charge-points', session(ADMIN));
+    const row = within(await screen.findByRole('row', { name: 'Trụ SIM-0001' }));
+    await user.click(row.getByRole('button', { name: 'Thao tác cho trụ SIM-0001' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Tạm ngừng' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'Tạm ngừng' }));
+    expect(await dialog.findByText('Nhập lý do')).toBeInTheDocument();
+    expect(seen.some((r) => r.method === 'POST')).toBe(false);
+    await user.type(dialog.getByLabelText(/Lý do/), 'Bảo trì');
+    await user.click(dialog.getByRole('button', { name: 'Tạm ngừng' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(seen.find((r) => r.method === 'POST')).toMatchObject({
+      path: '/api/admin/v1/charge-points/1/disable',
+      body: { reason: 'Bảo trì' },
+    });
+  });
+
+  it('"…" của trụ tạm ngừng có "Hoạt động lại"', async () => {
+    fakeCsms({
+      'GET /api/admin/v1/charge-points': ok({
+        ...LIST,
+        items: [reg('1', { lifecycle: 'disabled', display_code: 'HCM-0001' })],
+        total: 1,
+      }),
+      'GET /api/admin/v1/sites': ok(SITES),
+    });
+    const { user } = renderApp('/admin/charge-points', session(ADMIN));
+    const row = within(await screen.findByRole('row', { name: 'Trụ SIM-0001' }));
+    await user.click(row.getByRole('button', { name: 'Thao tác cho trụ SIM-0001' }));
+    expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual([
+      'Hoạt động lại',
+    ]);
   });
 
   it('lọc theo trạm gửi site_id; Xóa lọc bỏ hết', async () => {

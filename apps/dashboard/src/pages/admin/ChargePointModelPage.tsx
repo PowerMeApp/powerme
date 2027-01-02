@@ -1,10 +1,13 @@
 /**
  * One charge point model (`/admin/charge-point-models/:id`, Admin): its specs and the charge points
- * that use it (GET /admin/v1/charge-points?model_id=, paged and sorted by the CSMS).
+ * that use it (GET /admin/v1/charge-points?model_id=, paged and sorted by the CSMS). Tabs like the
+ * charge point page: Thông số | Súng (each gun in order: letter, connector type, max current) |
+ * Trụ đang dùng.
  */
 import { Button, Loader, Table } from '@mantine/core';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
+import type { CatalogConnector } from '@powerme/shared';
 import { Breadcrumbs } from '../../components/Breadcrumbs';
 import {
   errorMessage,
@@ -13,9 +16,11 @@ import {
   type ApiError,
 } from '../../core/api/api';
 import { when } from '../../core/format/time';
-import { gunsLong, modelError } from '../../features/chargePointModels/format';
+import { gunsShort, modelError } from '../../features/chargePointModels/format';
 import { ModelDialog } from '../../features/chargePointModels/ModelDialog';
+import { gunLabel } from '../../features/chargePoints/connectorPolicy';
 import { LIFECYCLE } from '../../features/chargePoints/format';
+import { CONNECTOR_LABEL } from '../../features/vehicleModels/format';
 import { InfoList } from '../../features/payments/detail';
 import { serverPage } from '../../features/payments/format';
 import { usePage } from '../../features/payments/PaymentTabs';
@@ -79,7 +84,7 @@ export function ChargePointModelPage() {
                   ['Hãng', m.vendor],
                   ['Dòng sản phẩm', m.series],
                   ['Mã in trên trụ', `PM-${m.display_prefix}`],
-                  ['Súng', gunsLong(m.connectors)],
+                  ['Súng', gunsShort(m.connectors)],
                   ['Công suất', `${m.rated_power_kw} kW`],
                   ['Điện áp', `${m.min_voltage_v}–${m.max_voltage_v} V`],
                   ...Object.entries(m.specs),
@@ -87,6 +92,12 @@ export function ChargePointModelPage() {
                 ]}
               />
             ),
+          },
+          {
+            value: 'guns',
+            label: 'Súng',
+            count: m.connectors.length,
+            content: <ModelGuns guns={m.connectors} />,
           },
           {
             value: 'charge-points',
@@ -108,6 +119,30 @@ export function ChargePointModelPage() {
         />
       )}
     </>
+  );
+}
+
+/** One row per gun, in activation order (gun 1 → A). */
+function ModelGuns({ guns }: { guns: CatalogConnector[] }) {
+  return (
+    <DataTable label="Súng của model" minWidth={520}>
+      <Table.Thead>
+        <Table.Tr>
+          <Table.Th scope="col">Súng</Table.Th>
+          <Table.Th scope="col">Loại đầu nối</Table.Th>
+          <Table.Th scope="col">Dòng tối đa (A)</Table.Th>
+        </Table.Tr>
+      </Table.Thead>
+      <Table.Tbody>
+        {guns.map((g) => (
+          <Table.Tr key={g.no} aria-label={`Súng ${gunLabel(g.no)}`}>
+            <Table.Td className="cell-title">Súng {gunLabel(g.no)}</Table.Td>
+            <Table.Td>{CONNECTOR_LABEL[g.type] ?? g.type}</Table.Td>
+            <Table.Td>{g.max_current_a}</Table.Td>
+          </Table.Tr>
+        ))}
+      </Table.Tbody>
+    </DataTable>
   );
 }
 

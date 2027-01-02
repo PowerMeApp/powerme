@@ -1,29 +1,44 @@
 /**
- * "Trạm sạc" (admin, QA-25; under "Trạm & trụ" in the navigation): every station with its charge
- * point counts by model. PowerMe runs one operating company, so stations belong to it and the
+ * "Trạm sạc" (admin, QA-25; under "Trạm & trụ" in the navigation): every station with its number of
+ * charge points (the station page splits them by model and state). PowerMe runs one operating company, so stations belong to it and the
  * screen has no Operator filter. "Tạo trạm" opens its own page (/admin/sites/new,
  * AdminSiteCreatePage); "Thêm trụ" adds charge points by catalog model (registered, activated by
  * the Operator). T224: search by code, name or address (marks ignored), filters
- * "Trạng thái" and "Tài khoản Operator", "Xóa lọc", and paging (10 a page) all run on the CSMS
+ * "Trạng thái" and "Nhân viên phụ trách", "Xóa lọc", and paging (10 a page) all run on the CSMS
  * (GET /api/admin/v1/sites?q=&status=&has_operator=&page=&page_size=).
  * "Sửa" (T207) edits name, address and coordinates; the site code stays.
- * T210: column "Tài khoản Operator" (the site's one account, joined by site_id in the browser).
+ * T246: column "Nhân viên phụ trách" (`operator_user`, the account running the station, T270). The
+ * row actions sit in one "…" menu (Sửa, Thêm trụ, Gán / Đổi nhân viên with a name / email search,
+ * Bỏ gán nhân viên, Tạm ngừng / Hoạt động lại); UI-43 "Gán trạm" lives here now. "Lịch sử gán"
+ * is a tab of the station page, whose header has every action of the menu too.
  */
-import { Button, Group, Loader, Table, VisuallyHidden } from '@mantine/core';
-import { IconPlus } from '@tabler/icons-react';
+import { ActionIcon, Button, Loader, Menu, Table } from '@mantine/core';
+import {
+  IconDots,
+  IconPencil,
+  IconPlayerPause,
+  IconPlayerPlay,
+  IconPlus,
+  IconUserMinus,
+  IconUserPlus,
+} from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import type { AdminSite, ProvisionSiteResult, SiteStatus } from '@powerme/shared';
 import { ADMIN_SITE_PAGE_SIZE, useListAdminSitesQuery } from '../../core/api/api';
 import { useDebounced } from '../../core/search/search';
-import { modelsSummary, siteError } from '../../features/sites/format';
+import { siteError } from '../../features/sites/format';
 import {
   AddChargePointsDialog,
   EditSiteDialog,
   ProvisionResultDialog,
 } from '../../features/sites/SiteDialogs';
-import { SiteAccountCell } from '../../features/sites/OperatorAccount';
-import { SiteStatusControl } from '../../features/sites/SiteStatus';
+import {
+  AssignOperatorDialog,
+  DetachAccountDialog,
+  SiteAccountCell,
+} from '../../features/sites/OperatorAccount';
+import { SiteStatusBadge, SiteStatusDialog } from '../../features/sites/SiteStatus';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { ClearFiltersButton, FilterBar, SearchInput, SelectFilter } from '../../ui/FilterBar';
 import { Notice } from '../../ui/Notice';
@@ -43,19 +58,14 @@ const STATUS_OPTIONS: readonly (readonly ['' | SiteStatus, string])[] = [
 ];
 const OPERATOR_OPTIONS: readonly (readonly ['' | 'true' | 'false', string])[] = [
   ['', 'Tất cả'],
-  ['true', 'Đã có Operator'],
-  ['false', 'Chưa có Operator'],
+  ['true', 'Đã có nhân viên phụ trách'],
+  ['false', 'Chưa có nhân viên phụ trách'],
 ];
 
-function SiteRow({
-  site,
-  onAdd,
-  onEdit,
-}: {
-  site: AdminSite;
-  onAdd: () => void;
-  onEdit: () => void;
-}) {
+type RowAction = 'edit' | 'add' | 'assign' | 'detach' | 'status';
+
+function SiteRow({ site, onAction }: { site: AdminSite; onAction: (kind: RowAction) => void }) {
+  const suspend = site.status === 'active';
   return (
     <Table.Tr aria-label={`Trạm ${site.site_code}`}>
       <Table.Td className="nowrap">
@@ -65,38 +75,59 @@ function SiteRow({
       </Table.Td>
       <Table.Td>{site.site_name}</Table.Td>
       <Table.Td>
-        <SiteStatusControl
-          scope="admin"
-          siteId={site.site_id}
-          siteName={site.site_name}
-          status={site.status}
-        />
+        <SiteStatusBadge status={site.status} />
       </Table.Td>
       <Table.Td>{site.address ?? dash}</Table.Td>
       <Table.Td>
-        <SiteAccountCell siteId={site.site_id} />
+        <SiteAccountCell site={site} />
       </Table.Td>
-      <Table.Td className="nowrap">
-        <span title="Đang hoạt động / chờ kết nối / tổng">
-          {site.in_service} / {site.awaiting_connection} / {site.charge_points}
-        </span>
-      </Table.Td>
-      <Table.Td>{site.models.length ? modelsSummary(site.models) : dash}</Table.Td>
+      <Table.Td className="nowrap">{site.charge_points}</Table.Td>
       <Table.Td>
-        <Group gap="xs" wrap="nowrap">
-          <Button size="compact-sm" variant="default" onClick={onEdit}>
-            Sửa
-          </Button>
-          <Button size="compact-sm" variant="default" onClick={onAdd}>
-            Thêm trụ
-          </Button>
-        </Group>
+        {/* One "…" menu per row so the actions never widen the table. */}
+        <Menu position="bottom-end" withinPortal shadow="md">
+          <Menu.Target>
+            <ActionIcon
+              variant="subtle"
+              color="slate"
+              aria-label={`Thao tác cho trạm ${site.site_code}`}
+            >
+              <IconDots size={18} aria-hidden="true" />
+            </ActionIcon>
+          </Menu.Target>
+          <Menu.Dropdown>
+            <Menu.Item leftSection={<IconPencil size={16} />} onClick={() => onAction('edit')}>
+              Sửa
+            </Menu.Item>
+            <Menu.Item leftSection={<IconPlus size={16} />} onClick={() => onAction('add')}>
+              Thêm trụ
+            </Menu.Item>
+            <Menu.Item leftSection={<IconUserPlus size={16} />} onClick={() => onAction('assign')}>
+              {site.operator_user ? 'Đổi nhân viên' : 'Gán nhân viên'}
+            </Menu.Item>
+            {site.operator_user && (
+              <Menu.Item
+                leftSection={<IconUserMinus size={16} />}
+                onClick={() => onAction('detach')}
+              >
+                Bỏ gán nhân viên
+              </Menu.Item>
+            )}
+            <Menu.Divider />
+            <Menu.Item
+              color={suspend ? 'red' : undefined}
+              leftSection={suspend ? <IconPlayerPause size={16} /> : <IconPlayerPlay size={16} />}
+              onClick={() => onAction('status')}
+            >
+              {suspend ? 'Tạm ngừng' : 'Hoạt động lại'}
+            </Menu.Item>
+          </Menu.Dropdown>
+        </Menu>
       </Table.Td>
     </Table.Tr>
   );
 }
 
-type Dialog = { kind: 'add'; site: AdminSite } | { kind: 'edit'; site: AdminSite } | null;
+type Dialog = { kind: RowAction; site: AdminSite } | null;
 
 export function AdminSitesPage() {
   const [search, setSearch] = useState('');
@@ -163,7 +194,7 @@ export function AdminSitesPage() {
           }}
         />
         <SelectFilter
-          label="Tài khoản Operator"
+          label="Nhân viên phụ trách"
           value={hasOperator}
           options={OPERATOR_OPTIONS}
           onChange={(v) => {
@@ -189,7 +220,7 @@ export function AdminSitesPage() {
         <EmptyState>{filtered ? 'Không có trạm nào khớp bộ lọc.' : 'Chưa có trạm nào.'}</EmptyState>
       ) : (
         <DataTable
-          minWidth={1200}
+          minWidth={1040}
           footer={
             <Pager
               first={first + 1}
@@ -213,24 +244,16 @@ export function AdminSitesPage() {
                 Trạng thái
               </SortTh>
               <Table.Th scope="col">Địa chỉ</Table.Th>
-              <Table.Th scope="col">Tài khoản Operator</Table.Th>
+              <Table.Th scope="col">Nhân viên phụ trách</Table.Th>
               <SortTh by={sort} column="charge_points" first="desc">
-                Số trụ (hoạt động / chờ kết nối / tổng)
+                Số trụ
               </SortTh>
-              <Table.Th scope="col">Model</Table.Th>
-              <Table.Th scope="col">
-                <VisuallyHidden>Thao tác</VisuallyHidden>
-              </Table.Th>
+              <Table.Th scope="col">Thao tác</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
             {rows.map((s) => (
-              <SiteRow
-                key={s.site_id}
-                site={s}
-                onAdd={() => setDialog({ kind: 'add', site: s })}
-                onEdit={() => setDialog({ kind: 'edit', site: s })}
-              />
+              <SiteRow key={s.site_id} site={s} onAction={(kind) => setDialog({ kind, site: s })} />
             ))}
           </Table.Tbody>
         </DataTable>
@@ -243,6 +266,25 @@ export function AdminSitesPage() {
           site={dialog.site}
           onDone={() => setDialog(null)}
           onCancel={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === 'assign' && (
+        <AssignOperatorDialog site={dialog.site} onClose={() => setDialog(null)} />
+      )}
+      {dialog?.kind === 'detach' && dialog.site.operator_user && (
+        <DetachAccountDialog
+          site={dialog.site}
+          current={dialog.site.operator_user}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === 'status' && (
+        <SiteStatusDialog
+          scope="admin"
+          siteId={dialog.site.site_id}
+          siteName={dialog.site.site_name}
+          status={dialog.site.status}
+          onClose={() => setDialog(null)}
         />
       )}
       {result && <ProvisionResultDialog result={result} onClose={() => setResult(null)} />}

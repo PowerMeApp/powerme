@@ -20,7 +20,7 @@ import { dayRange, NO_RANGE, type DayRange } from '../../core/format/time';
 import { ClearFiltersButton, DateRangeFilter, FilterBar, SelectFilter } from '../../ui/FilterBar';
 import { Notice } from '../../ui/Notice';
 import { Pager, pageCount } from '../../ui/Pager';
-import { ChargePointFilter, SiteFilter } from '../filters/RemoteFilters';
+import { ChargePointFilter, OperatorSiteFilter, SiteFilter } from '../filters/RemoteFilters';
 import { FaultRow } from './FaultRow';
 import { SortTh, useSort } from '../../ui/sort';
 
@@ -120,16 +120,26 @@ export function FaultTable({
             setPage(1);
           }}
         />
-        {admin && !chargePointId && (
-          <SiteFilter
-            value={site}
-            onChange={(v) => {
-              setSite(v);
-              setPicked('');
-              setPage(1);
-            }}
-          />
-        )}
+        {!chargePointId &&
+          (admin ? (
+            <SiteFilter
+              value={site}
+              onChange={(v) => {
+                setSite(v);
+                setPicked('');
+                setPage(1);
+              }}
+            />
+          ) : (
+            <OperatorSiteFilter
+              value={site}
+              onChange={(v) => {
+                setSite(v);
+                setPicked('');
+                setPage(1);
+              }}
+            />
+          ))}
         {!chargePointId && (
           <ChargePointFilter
             {...(site ? { siteId: site } : {})}

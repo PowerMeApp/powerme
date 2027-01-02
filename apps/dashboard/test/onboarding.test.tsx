@@ -136,7 +136,8 @@ describe('Kích hoạt trụ (màn 19)', () => {
       const { user } = renderApp(PAGE, session(STAFF));
       const row = within(await screen.findByRole('row', { name: 'Trụ chờ kích hoạt SIM-0005' }));
       expect(row.getByText(`T235-${count}`)).toBeInTheDocument();
-      expect(screen.queryByRole('combobox')).toBeNull();
+      // No site picker on the page (T246: the header's station picker is not part of it).
+      expect(within(screen.getByRole('main')).queryByRole('combobox')).toBeNull();
       await user.click(row.getByRole('button', { name: 'Kích hoạt SIM-0005' }));
       const dialog = within(screen.getByRole('dialog', { name: 'Trụ đã lắp đặt xong tại trạm?' }));
       expect(dialog.getByText(/Hệ thống tạo súng theo model/)).toBeInTheDocument();

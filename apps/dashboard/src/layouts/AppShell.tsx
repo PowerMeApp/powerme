@@ -23,7 +23,13 @@ import { useState, type ReactNode } from 'react';
 import { NavLink as RouterNavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { CountBadge } from '../components/CountBadge';
 import { Icon } from '../components/Icon';
-import { api, errorMessage, useOperatorMeQuery, useOperatorSummaryQuery } from '../core/api/api';
+import {
+  api,
+  errorMessage,
+  useOperatorMeQuery,
+  useOperatorSitesQuery,
+  useOperatorSummaryQuery,
+} from '../core/api/api';
 import { homePath, loggedOut, loginPath } from '../core/auth/authSlice';
 import { useAppDispatch, useAppSelector } from '../core/store/store';
 import { ROLE } from '../features/users/format';
@@ -175,13 +181,14 @@ export function AppShell() {
     skip: admin || !user,
     refetchOnMountOrArgChange: true,
   });
-  const assigned = Boolean(me.data?.site_id);
+  // T246: Operator screens cover every assigned station (no station picker); none → 403.
+  const sites = useOperatorSitesQuery(undefined, {
+    skip: admin || !user,
+    refetchOnMountOrArgChange: true,
+  });
+  const assigned = (sites.data?.items.length ?? 0) > 0;
   // Pending work on the menu: same summary as the home page, refreshed every 10 s.
-  const {
-    data: summary,
-    error: summaryError,
-    refetch: refetchSummary,
-  } = useOperatorSummaryQuery(undefined, {
+  const { data: summary, error: summaryError } = useOperatorSummaryQuery(undefined, {
     skip: !assigned || admin,
     refetchOnMountOrArgChange: true,
     pollingInterval: 10_000,
@@ -190,9 +197,10 @@ export function AppShell() {
   if (!user) return null;
   const pendingSessions =
     (summary?.sessions_to_review ?? 0) + (summary?.unattributed_sessions ?? 0);
+  const siteError = me.error ?? sites.error;
   const unassigned =
-    me.data?.site_id === null ||
-    (me.isError && me.error && 'code' in me.error && me.error.code === 'site_not_assigned') ||
+    sites.data?.items.length === 0 ||
+    (siteError && 'code' in siteError && siteError.code === 'site_not_assigned') ||
     (summaryError && 'code' in summaryError && summaryError.code === 'site_not_assigned');
   const home = admin ? '/admin' : '/operator';
   const area = admin ? 'Quản trị nền tảng' : 'Vận hành';
@@ -349,7 +357,7 @@ export function AppShell() {
           {/* ADR-0035: an Operator with no station can still open their own profile. */}
           {admin || isProfile || (assigned && !me.isError && !unassigned) ? (
             <Outlet />
-          ) : me.isFetching ? (
+          ) : me.isFetching || sites.isFetching ? (
             <Loader size="sm" aria-label="Đang kiểm tra trạm được giao" />
           ) : (
             <Stack align="start">
@@ -359,21 +367,17 @@ export function AppShell() {
               <Notice tone={unassigned ? 'warn' : 'error'} role="alert">
                 {unassigned
                   ? 'Liên hệ quản trị viên để được giao trạm sạc. Sau khi được giao, chọn Kiểm tra lại để tiếp tục.'
-                  : me.error
-                    ? errorMessage(me.error)
+                  : siteError
+                    ? errorMessage(siteError)
                     : 'Không xác định được trạm của tài khoản này.'}
               </Notice>
               <Button
                 variant="default"
                 onClick={async () => {
-                  const result = await me.refetch();
-                  if (!result.data?.site_id) return;
-                  if (me.data?.site_id !== result.data.site_id) {
-                    // Queries without a site parameter must reload for the new assignment.
-                    dispatch(api.util.resetApiState());
-                  } else {
-                    void refetchSummary();
-                  }
+                  const [result] = await Promise.all([sites.refetch(), me.refetch()]);
+                  if (!result.data?.items.length) return;
+                  // Newly assigned: reload every Operator query for the new stations.
+                  dispatch(api.util.resetApiState());
                 }}
               >
                 Kiểm tra lại

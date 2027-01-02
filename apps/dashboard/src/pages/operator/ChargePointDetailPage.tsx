@@ -8,8 +8,9 @@ import { RfidProtection } from '../../components/RfidProtection';
  * Sự cố | Lệnh | Kết nối | Lịch sử trạng thái | Hiệu suất. Clicking a gun card opens the connector
  * drawer (?gun=); T239: the Súng tab filters guns by connector type and operational status
  * (?gun_type=, ?gun_op=). Operator keeps every action it had (Sửa thông số, Cấp lại mật khẩu, Tạm ngừng /
- * Hoạt động lại, remote commands); Admin gets Tạm ngừng / Hoạt động lại / Gỡ trụ (or Hủy đăng ký
- * for a charge point never activated). Every lifecycle action needs a reason (T225).
+ * Hoạt động lại, remote commands); Admin gets Tạm ngừng / Hoạt động lại / Gỡ trụ (or Đổi trạm and
+ * Hủy đăng ký for a charge point never activated, as in the Trụ sạc list) and "Đặt mã" / "Sửa mã" of free vend (T196, moved here from
+ * the registry list). Every lifecycle action needs a reason (T225).
  * A `registered` charge point (WF-05 phương án A, not activated yet) opens like any other; the
  * Operator gets "Kích hoạt trụ" (ActivateFlow, as on screen 19) and no editing or remote commands
  * until it is activated.
@@ -18,8 +19,10 @@ import { Anchor, Button, Card, Group, Loader, SimpleGrid, Stack, Title } from '@
 import {
   IconAdjustments,
   IconBolt,
+  IconGift,
   IconInfoCircle,
   IconKey,
+  IconMapPin,
   IconPlayerPause,
   IconPlayerPlay,
   IconTrash,
@@ -39,6 +42,8 @@ import { ActivateDialog } from '../../features/chargePoints/ActivateDialog';
 import { ActivateFlow } from '../../features/chargePoints/ActivateFlow';
 import { LifecycleDialog, type LifecycleAction } from '../../features/chargePoints/LifecycleDialog';
 import { SpecsDialog } from '../../features/chargePoints/SpecsDialog';
+import { ChangeSiteDialog } from '../../features/registry/ChangeSiteDialog';
+import { canFreeVend, FreeVendDialog } from '../../features/registry/FreeVendDialog';
 import { ago, LIFECYCLE, OFFLINE_CARD_RISK, useNow } from '../../features/chargePoints/format';
 import {
   ConnectionHistory,
@@ -70,6 +75,8 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
   const [activating, setActivating] = useState(false);
   const [onboarding, setOnboarding] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [freeVend, setFreeVend] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [lifecycle, setLifecycle] = useState<LifecycleAction | null>(null);
   const [note, setNote] = useState<Note>(null);
   // QA-23: nhân viên vận hành sửa thông số trụ (ADR-0035: không còn chức vụ, ai cũng sửa được).
@@ -113,6 +120,10 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
   // T225 (STM-3 #6): Admin only; disabled → decommissioned, or registered (never activated).
   const canDecommission =
     admin && (data.lifecycle === 'disabled' || data.lifecycle === 'registered');
+  // T196: free vend is the Admin's, on onboarded charge points (not registered or decommissioned).
+  const canSetFreeVend = admin && canFreeVend(data);
+  // "Đổi trạm" of the Trụ sạc list: Admin, before activation.
+  const canMove = admin && registered;
   const offline = !data.is_online || data.connectors.some((c) => c.status_quality === 'offline');
   const [onlineLabel, onlineTone] = onlineBadge(offline);
   const gunId = params.get('gun');
@@ -141,6 +152,8 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
     canEdit ||
     toggle ||
     canDecommission ||
+    canSetFreeVend ||
+    canMove ||
     (!admin && data.lifecycle === 'awaiting_connection');
 
   return (
@@ -203,6 +216,30 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
                   Cấp lại mật khẩu
                 </Button>
               )}
+              {canMove && (
+                <Button
+                  variant="default"
+                  leftSection={<IconMapPin size={16} aria-hidden="true" />}
+                  onClick={() => {
+                    setNote(null);
+                    setMoving(true);
+                  }}
+                >
+                  Đổi trạm
+                </Button>
+              )}
+              {canSetFreeVend && (
+                <Button
+                  variant="default"
+                  leftSection={<IconGift size={16} aria-hidden="true" />}
+                  onClick={() => {
+                    setNote(null);
+                    setFreeVend(true);
+                  }}
+                >
+                  {data.free_vend_tag ? 'Sửa mã sạc miễn phí' : 'Đặt mã sạc miễn phí'}
+                </Button>
+              )}
               {toggle && (
                 <Button
                   variant={toggle === 'disable' ? 'default' : 'filled'}
@@ -240,6 +277,26 @@ export function ChargePointDetailPage({ scope = 'operator' }: { scope?: DetailSc
         }
       />
       {editing && <SpecsDialog cp={data} onClose={() => setEditing(false)} />}
+      {moving && (
+        <ChangeSiteDialog
+          cp={data}
+          onCancel={() => setMoving(false)}
+          onDone={() => {
+            setMoving(false);
+            setNote({ tone: 'ok', text: 'Đã cập nhật trạm được giao.' });
+          }}
+        />
+      )}
+      {freeVend && (
+        <FreeVendDialog
+          cp={data}
+          onCancel={() => setFreeVend(false)}
+          onDone={(text) => {
+            setFreeVend(false);
+            setNote({ tone: 'ok', text });
+          }}
+        />
+      )}
       {lifecycle && (
         <LifecycleDialog
           chargePointId={data.id}

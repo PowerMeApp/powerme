@@ -15,14 +15,68 @@ export interface UserAccount {
   role: 'driver' | 'operator_staff' | 'admin';
   account_status: UserAccountStatus;
   operator: { id: string; legal_name: string } | null;
-  /** T209 (BR-P58): site of an operator_staff account; null = not assigned / not staff. */
+  /** T209 → T270: preferred site (the default `X-Site-Id`); null = none / not staff. */
   site_id?: string | null;
   site_code?: string | null;
+  /** T246: every site the account runs (`sites.operator_user_id`), by site code; [] = none. */
+  sites?: AssignedSite[];
   created_at: string;
   /** ADR-0035: master Admin (manages the other Admins). Always false for non-Admins. */
   is_master?: boolean;
   /** ADR-0035: false = waiting for the first successful login (chờ kích hoạt). */
   activated?: boolean;
+}
+
+/** T246: one site an Operator account runs. */
+export interface AssignedSite {
+  site_id: string;
+  site_code: string;
+  site_name: string;
+}
+
+/** T246: a site in GET /api/admin/v1/site-assignments, with its Operator company. */
+export interface AssignmentSite extends AssignedSite {
+  operator_id: string;
+  operator_name: string;
+}
+
+/** T246: an Operator account in GET /api/admin/v1/site-assignments with the sites it runs. */
+export interface AssignmentOperator {
+  operator_user_id: string;
+  operator_id: string;
+  operator_name: string;
+  full_name: string;
+  email: string;
+  account_status: UserAccountStatus;
+  operator_status: string;
+  sites: AssignmentSite[];
+}
+
+/** T270 → T246: GET /api/admin/v1/site-assignments (UI-43). */
+export interface SiteAssignmentList {
+  operators: AssignmentOperator[];
+  unassigned_sites: AssignmentSite[];
+}
+
+/** T270: PUT /api/admin/v1/sites/{id}/operator — `null` unassigns. */
+export interface SiteAssignmentResult {
+  site_id: string;
+  operator_user_id: string | null;
+}
+
+/** T270: one row of GET /api/admin/v1/sites/{id}/assignment-events, newest first. */
+export interface SiteAssignmentEvent {
+  id: string;
+  site_id: string;
+  operator_user_id: string | null;
+  /** T246: the account's name and email (null if it no longer exists). */
+  operator_name: string | null;
+  operator_email: string | null;
+  actor_id: string;
+  /** T246: the Admin who did it. */
+  actor_name: string | null;
+  action: 'assign' | 'unassign';
+  created_at: string;
 }
 
 /** GET /api/admin/v1/users (OpenAPI `UserAccountPage`). */
@@ -57,9 +111,10 @@ export type CreateStaffUserRequest = {
   | { role: 'admin' }
   | {
       role: 'operator_staff';
-      operator_id: string;
-      /** T209 (BR-P58): required for operator_staff (400 without it); the account is the site's. */
-      site_id: string;
+      /** Required without `site_id` (T246); with it, it must be the site's Operator. */
+      operator_id?: string;
+      /** T246: optional; sites are assigned on the Gán trạm screen (UI-43). */
+      site_id?: string;
     }
 );
 

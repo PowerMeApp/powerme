@@ -126,6 +126,8 @@ export interface OperatorChargePointDetail extends Omit<OperatorChargePoint, 'si
   open_faults: OperatorFault[];
   /** Newest first, at most 20. */
   recent_commands: RemoteCommandRow[];
+  /** T196 free-vend idTag; Admin detail only (null = off), absent on the Operator route. */
+  free_vend_tag?: string | null;
 }
 
 /** GET /api/operator/v1/charge-points query. */

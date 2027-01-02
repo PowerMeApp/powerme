@@ -1,9 +1,15 @@
 /** "Trạm & trụ" (admin, QA-25) against a fake CSMS. */
-import { act, screen, waitFor, within } from '@testing-library/react';
-import { vi } from 'vitest';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, vi } from 'vitest';
 import type { UserEvent } from '@testing-library/user-event';
 import type { AdminSite, ProvisionSiteResult, UserAccount } from '@powerme/shared';
 import { ADMIN, currentPath, fakeCsms, renderApp, session } from './render';
+
+/** T246 follow-up: row actions sit in the "…" menu ("Thao tác"). */
+async function rowAction(user: UserEvent, row: ReturnType<typeof within>, name: string) {
+  await user.click(row.getByRole('button', { name: /^Thao tác cho trạm/ }));
+  await user.click(await screen.findByRole('menuitem', { name }));
+}
 
 const LIST = 'GET /api/admin/v1/sites';
 const POST = 'POST /api/admin/v1/sites';
@@ -12,7 +18,7 @@ const OPERATORS = 'GET /api/admin/v1/operators';
 const USERS = 'GET /api/admin/v1/users';
 const POST_USER = 'POST /api/admin/v1/users';
 
-/** T210: an operator_staff account; `site_id` null = not assigned to a site yet. */
+/** T246: an operator_staff account; `sites` = every station it runs (T270). */
 const account = (over: Partial<UserAccount> = {}): UserAccount => ({
   id: '21',
   email: 'q1@powerme.vn',
@@ -23,10 +29,21 @@ const account = (over: Partial<UserAccount> = {}): UserAccount => ({
   operator: { id: '1', legal_name: 'SaiGon EV Partners' },
   site_id: '7',
   site_code: 'HCM-Q1-01',
+  sites: [{ site_id: '7', site_code: 'HCM-Q1-01', site_name: 'Trạm Quận 1' }],
   created_at: '2026-12-01T03:00:00.000Z',
   ...over,
 });
-const FREE = account({ id: '22', email: 'free@powerme.vn', site_id: null, site_code: null });
+const FREE = account({
+  id: '22',
+  email: 'free@powerme.vn',
+  site_id: null,
+  site_code: null,
+  sites: [],
+});
+/** T246: the station's account as the site list and station page get it. */
+const RUNS = { operator_user: { id: '21', full_name: 'Nguyễn Văn Q', email: 'q1@powerme.vn' } };
+const PUT_7 = 'PUT /api/admin/v1/sites/7/operator';
+const PUT_8 = 'PUT /api/admin/v1/sites/8/operator';
 const users = (items: UserAccount[]) => ({
   status: 200,
   body: { items, total: items.length, page: 1, page_size: 100 },
@@ -134,7 +151,7 @@ async function fillSite(user: UserEvent, dialog: Scope) {
 }
 
 const writes = <T extends { method: string }>(seen: T[]) =>
-  seen.filter((r) => r.method === 'POST' || r.method === 'PATCH');
+  seen.filter((r) => r.method === 'POST' || r.method === 'PATCH' || r.method === 'PUT');
 
 /** "Tạo trạm" is its own page (/admin/sites/new); `dialog` = its form. */
 async function openCreate() {
@@ -153,15 +170,19 @@ async function pick(user: UserEvent, scope: Scope, label: string, query: string,
 }
 
 describe('Trạm & trụ', () => {
-  it('lists sites with counts and a models summary; no Operator column', async () => {
+  it('lists sites with their number of charge points; no Model column', async () => {
     fakeCsms(BASE);
     renderApp('/admin/sites', session(ADMIN));
     const row = within(await screen.findByRole('row', { name: 'Trạm HCM-Q1-01' }));
     expect(row.getByText('Trạm Quận 1')).toBeInTheDocument();
     expect(row.queryByText('SaiGon EV Partners')).toBeNull();
     expect(row.getByText('1 Lê Lợi, Quận 1')).toBeInTheDocument();
-    expect(row.getByText('1 / 2 / 3')).toBeInTheDocument();
-    expect(row.getByText('2× RHDC120K-D1, 1× RHDC60K-YJ-EU')).toBeInTheDocument();
+    // "Số trụ" is the total only.
+    expect(row.getByRole('cell', { name: '3' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /^Số trụ/ })).toHaveTextContent(/^Số trụ$/);
+    // T246: the models are on the station page only.
+    expect(screen.queryByRole('columnheader', { name: 'Model' })).toBeNull();
+    expect(row.queryByText('2× RHDC120K-D1, 1× RHDC60K-YJ-EU')).toBeNull();
     // T173: the navigation groups Trạm sạc, Sổ đăng ký trụ and Model trụ under "Trạm & trụ".
     expect(screen.getByRole('link', { name: 'Trạm sạc' })).toHaveAttribute('href', '/admin/sites');
     expect(screen.getByRole('link', { name: 'Model trụ' })).toHaveAttribute(
@@ -190,7 +211,7 @@ describe('Trạm & trụ', () => {
     await user.type(screen.getByRole('searchbox', { name: 'Tìm trạm' }), 'thu duc');
     await waitFor(() => expect(lastSearch()).toBe('?q=thu+duc&page=1&page_size=10'));
     await user.selectOptions(screen.getByLabelText('Trạng thái'), 'suspended');
-    await user.selectOptions(screen.getByLabelText('Tài khoản Operator'), 'false');
+    await user.selectOptions(screen.getByLabelText('Nhân viên phụ trách'), 'false');
     await waitFor(() =>
       expect(lastSearch()).toBe(
         '?q=thu+duc&status=suspended&has_operator=false&page=1&page_size=10',
@@ -200,7 +221,7 @@ describe('Trạm & trụ', () => {
     await user.click(screen.getByRole('button', { name: 'Xóa lọc' }));
     expect(screen.getByRole('searchbox', { name: 'Tìm trạm' })).toHaveValue('');
     expect(screen.getByLabelText('Trạng thái')).toHaveValue('');
-    expect(screen.getByLabelText('Tài khoản Operator')).toHaveValue('');
+    expect(screen.getByLabelText('Nhân viên phụ trách')).toHaveValue('');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Xóa lọc' })).toBeDisabled());
     expect(await screen.findByText('Hiển thị 1–10 / 12')).toBeInTheDocument();
   });
@@ -254,6 +275,100 @@ describe('Trạm & trụ', () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  describe('map picker: draggable pin, address suggestions, pasted coordinates', () => {
+    const zoomOf = (map: HTMLElement) =>
+      Number(/\/api\/dm\/(\d+)\//.exec(map.querySelector('img')!.getAttribute('src')!)![1]);
+    const lat = (d: Scope) => d.getByLabelText('Vĩ độ (tuỳ chọn)');
+    const lng = (d: Scope) => d.getByLabelText('Kinh độ (tuỳ chọn)');
+    beforeEach(() => vi.stubEnv('VITE_VIETMAP_TILE_KEY', 'test-key'));
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('the pin can be dragged and moved with Shift + arrows; the fields follow', async () => {
+      fakeCsms(BASE);
+      const { user, dialog } = await openCreate();
+      const map = await dialog.findByRole('application', { name: /Bản đồ chọn vị trí trạm/ });
+      map.focus();
+      await user.keyboard('{Enter}');
+      expect(lng(dialog)).toHaveValue('106.7');
+      await user.keyboard('{Shift>}{ArrowRight}{/Shift}');
+      expect(Number((lng(dialog) as HTMLInputElement).value)).toBeGreaterThan(106.7);
+      expect(lat(dialog)).toHaveValue('10.78');
+      const before = Number((lng(dialog) as HTMLInputElement).value);
+      const pin = map.querySelector('.site-picker-pin')!;
+      fireEvent.pointerDown(pin, { clientX: 310, clientY: 160, pointerId: 1 });
+      fireEvent.pointerMove(map, { clientX: 360, clientY: 120, pointerId: 1 });
+      fireEvent.pointerUp(map, { clientX: 360, clientY: 120, pointerId: 1 });
+      expect(Number((lng(dialog) as HTMLInputElement).value)).toBeGreaterThan(before);
+      expect(Number((lat(dialog) as HTMLInputElement).value)).toBeGreaterThan(10.78);
+    });
+
+    it('a picked "Địa chỉ" suggestion (vm:ADDRESS id) fills the coordinates; the map zooms to the pin', async () => {
+      const seen = fakeCsms({
+        ...BASE,
+        'GET /api/admin/v1/places/autocomplete': {
+          status: 200,
+          body: {
+            items: [
+              {
+                ref_id: 'vm:ADDRESS:MM03541B',
+                display: 'Chợ Bến Thành, Phường Bến Thành, Thành phố Hồ Chí Minh',
+                name: 'Chợ Bến Thành',
+                address: 'Phường Bến Thành, Thành phố Hồ Chí Minh',
+              },
+            ],
+          },
+        },
+        'GET /api/admin/v1/places/resolve': {
+          status: 200,
+          body: {
+            ref_id: 'vm:ADDRESS:MM03541B',
+            display: 'Chợ Bến Thành, Phường Bến Thành, Thành phố Hồ Chí Minh',
+            name: 'Chợ Bến Thành',
+            address: 'Phường Bến Thành, Thành phố Hồ Chí Minh',
+            latitude: 10.7725168,
+            longitude: 106.6980208,
+          },
+        },
+      });
+      const { user, dialog } = await openCreate();
+      const map = await dialog.findByRole('application', { name: /Bản đồ chọn vị trí trạm/ });
+      expect(zoomOf(map)).toBe(12);
+      expect(map.querySelector('.site-picker-pin')).toBeNull();
+      await user.type(dialog.getByRole('combobox', { name: 'Địa chỉ (tuỳ chọn)' }), 'ben thanh');
+      await user.click(await screen.findByRole('option', { name: /^Chợ Bến Thành/ }));
+      await waitFor(() => expect(lat(dialog)).toHaveValue('10.772517'));
+      expect(lng(dialog)).toHaveValue('106.698021');
+      expect(seen.find((r) => r.path === '/api/admin/v1/places/resolve')!.search).toBe(
+        '?ref_id=vm%3AADDRESS%3AMM03541B',
+      );
+      // The view moves to the pin at street level: the pin is in the middle of the map.
+      expect(zoomOf(map)).toBe(16);
+      const pin = map.querySelector<HTMLElement>('.site-picker-pin')!;
+      expect(parseFloat(pin.style.left)).toBeCloseTo(300, 0);
+      expect(parseFloat(pin.style.top)).toBeCloseTo(160, 0);
+      expect(dialog.queryByRole('combobox', { name: 'Tìm vị trí trên bản đồ' })).toBeNull();
+    });
+
+    it('pasted "lat, lng" fills both coordinates; extra decimals are rounded on leaving', async () => {
+      fakeCsms(BASE);
+      const { user, dialog } = await openCreate();
+      const address = dialog.getByRole('combobox', { name: 'Địa chỉ (tuỳ chọn)' });
+      await user.click(address);
+      await user.paste('10.7768889, 106.7008061');
+      expect(lat(dialog)).toHaveValue('10.776889');
+      expect(lng(dialog)).toHaveValue('106.700806');
+      expect(address).toHaveValue('');
+      await user.clear(lat(dialog));
+      await user.paste('21.028511 105.804817');
+      expect(lat(dialog)).toHaveValue('21.028511');
+      expect(lng(dialog)).toHaveValue('105.804817');
+      await user.clear(lng(dialog));
+      await user.type(lng(dialog), '108.20221234');
+      await user.tab();
+      expect(lng(dialog)).toHaveValue('108.202212');
+    });
   });
 
   it('creates a site with two models; the charge points wait for the Operator to activate them', async () => {
@@ -354,7 +469,7 @@ describe('Trạm & trụ', () => {
     expect(screen.queryByRole('dialog', { name: /Đã tạo/ })).toBeNull();
   });
 
-  it('"Chưa gắn tài khoản": only the site is created, then the station page opens', async () => {
+  it('"Chưa gán nhân viên": only the site is created, then the station page opens', async () => {
     const seen = fakeCsms({
       ...BASE,
       [USERS]: users([FREE]),
@@ -363,12 +478,12 @@ describe('Trạm & trụ', () => {
     });
     const { user, dialog } = await openCreate();
     await fillSite(user, dialog);
-    await user.click(dialog.getByLabelText('Chưa gắn tài khoản'));
+    await user.click(dialog.getByLabelText('Chưa gán nhân viên'));
     expect(dialog.queryByLabelText('Email')).toBeNull();
-    expect(dialog.getByText(/Gắn tài khoản sau ở trang trạm/)).toBeInTheDocument();
+    expect(dialog.getByText(/Gán sau ở trang trạm hoặc danh sách Trạm sạc/)).toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: 'Tạo trạm' }));
     const result = within(await screen.findByRole('dialog', { name: 'Đã tạo trạm HCM-TD-03' }));
-    expect(result.queryByText(/Tài khoản Operator/)).toBeNull();
+    expect(result.queryByText(/Nhân viên phụ trách/)).toBeNull();
     expect(writes(seen).map((r) => r.path)).toEqual(['/api/admin/v1/sites']);
     await user.click(result.getByRole('button', { name: 'Đóng' }));
     await waitFor(() => expect(currentPath()).toBe('/admin/sites/8'));
@@ -583,40 +698,45 @@ describe('Trạm & trụ', () => {
   });
 
   // T210 (BR-P58): one Operator account per site, attached right after "Tạo trạm".
-  it('create with an existing account: only accounts without a site, re-read, then PATCH site_id', async () => {
+  it('T246 create with an existing account: any active account of the company, then PUT operator', async () => {
+    const locked = account({ id: '23', email: 'locked@powerme.vn', account_status: 'suspended' });
+    const other = account({
+      id: '24',
+      email: 'other@pm.vn',
+      operator: { id: '2', legal_name: 'Đơn vị đã ngưng' },
+    });
     const seen = fakeCsms({
       ...BASE,
-      [USERS]: users([account(), FREE]),
-      'GET /api/admin/v1/users/22': { status: 200, body: FREE },
+      [USERS]: users([account(), FREE, locked, other]),
       [POST]: { status: 201, body: { ...CREATED, charge_points: [] } },
-      'PATCH /api/admin/v1/users/22': { status: 200, body: { ...FREE, site_id: '8' } },
+      [PUT_8]: { status: 200, body: { site_id: '8', operator_user_id: '21' } },
     });
     const { user, dialog } = await openCreate();
     await fillSite(user, dialog);
     await user.click(await dialog.findByLabelText('Chọn tài khoản có sẵn'));
-    // Searchable: only accounts without a site (FREE), found by name too.
+    // Searchable: active accounts of the company, with or without stations (T270: many each).
     await user.click(dialog.getByRole('combobox', { name: 'Tài khoản có sẵn' }));
     expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
-      'free@powerme.vnNguyễn Văn Q',
+      'q1@powerme.vnNguyễn Văn Q · 1 trạm',
+      'free@powerme.vnNguyễn Văn Q · 0 trạm',
     ]);
-    await user.type(dialog.getByRole('combobox', { name: 'Tài khoản có sẵn' }), 'nguyen');
-    await user.click(await screen.findByRole('option', { name: /^free@powerme.vn/ }));
+    await user.click(await screen.findByRole('option', { name: /^q1@powerme.vn/ }));
+    expect(dialog.getByText('Tài khoản vẫn giữ các trạm đang phụ trách.')).toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: 'Tạo trạm' }));
     const result = within(await screen.findByRole('dialog', { name: 'Đã tạo trạm HCM-TD-03' }));
-    expect(result.getByText('free@powerme.vn')).toBeInTheDocument();
+    expect(result.getByText('q1@powerme.vn')).toBeInTheDocument();
     expect(writes(seen).map((r) => [r.method, r.path, r.body])).toEqual([
       ['POST', '/api/admin/v1/sites', expect.anything()],
-      ['PATCH', '/api/admin/v1/users/22', { site_id: '8' }],
+      ['PUT', '/api/admin/v1/sites/8/operator', { operator_user_id: '21' }],
     ]);
-    expect(seen.some((r) => r.method === 'GET' && r.path === '/api/admin/v1/users/22')).toBe(true);
   });
 
-  it('an existing account given a site meanwhile is not moved: no PATCH, warning', async () => {
-    const seen = fakeCsms({
+  it('T246 a station taken meanwhile (409 site_has_operator): the site stays, with a warning', async () => {
+    fakeCsms({
       ...BASE,
       [USERS]: users([FREE]),
-      'GET /api/admin/v1/users/22': { status: 200, body: { ...FREE, site_id: '9' } },
       [POST]: { status: 201, body: { ...CREATED, charge_points: [] } },
+      [PUT_8]: { status: 409, body: { error: 'site_has_operator', detail: 'taken' } },
     });
     const { user, dialog } = await openCreate();
     await fillSite(user, dialog);
@@ -625,9 +745,8 @@ describe('Trạm & trụ', () => {
     await user.click(dialog.getByRole('button', { name: 'Tạo trạm' }));
     const result = within(await screen.findByRole('dialog', { name: 'Đã tạo trạm HCM-TD-03' }));
     expect(
-      result.getByText(/chưa gắn được tài khoản Operator: Tài khoản này vừa được giao trạm khác/),
+      result.getByText(/chưa gán được nhân viên vận hành: Trạm này đã có nhân viên phụ trách\./),
     ).toBeInTheDocument();
-    expect(seen.some((r) => r.method === 'PATCH')).toBe(false);
   });
 
   it('account fields are checked with the site before any call', async () => {
@@ -664,7 +783,7 @@ describe('Trạm & trụ', () => {
     expect(result.getByRole('row', { name: 'Trụ RH26110001' })).toBeInTheDocument();
     expect(
       result.getByText(
-        /Trạm đã tạo nhưng chưa gắn được tài khoản Operator: Email đã được dùng cho tài khoản khác\. Gắn lại ở trang trạm/,
+        /Trạm đã tạo nhưng chưa gán được nhân viên vận hành: Email đã được dùng cho tài khoản khác\. Gán lại ở trang trạm/,
       ),
     ).toBeInTheDocument();
   });
@@ -672,17 +791,124 @@ describe('Trạm & trụ', () => {
   it('the list shows the Operator account of each site, or "Chưa có"', async () => {
     fakeCsms({
       ...BASE,
-      [LIST]: page([site(), site({ site_id: '8', site_code: 'HCM-TD-03' })]),
-      [USERS]: users([account(), FREE]),
+      [LIST]: page([
+        site(RUNS),
+        site({ site_id: '8', site_code: 'HCM-TD-03', has_operator: false, operator_user: null }),
+      ]),
     });
     renderApp('/admin/sites', session(ADMIN));
     const q1 = within(await screen.findByRole('row', { name: 'Trạm HCM-Q1-01' }));
-    expect(await q1.findByText('q1@powerme.vn')).toBeInTheDocument();
+    expect(q1.getByText('q1@powerme.vn')).toBeInTheDocument();
+    expect(q1.getByRole('link', { name: 'Nguyễn Văn Q' })).toHaveAttribute(
+      'href',
+      '/admin/staff/21',
+    );
     const td = within(screen.getByRole('row', { name: 'Trạm HCM-TD-03' }));
     expect(td.getByText('Chưa có')).toBeInTheDocument();
   });
 
-  it('station page without an account: "Gắn tài khoản Operator" creates one for the site', async () => {
+  it('list "…" menu: every station action in one place ("Lịch sử gán" is on the station page)', async () => {
+    fakeCsms({ ...BASE, [LIST]: page([site(RUNS)]) });
+    const { user } = renderApp('/admin/sites', session(ADMIN));
+    const row = within(await screen.findByRole('row', { name: 'Trạm HCM-Q1-01' }));
+    expect(row.queryByRole('button', { name: 'Sửa' })).toBeNull();
+    await user.click(row.getByRole('button', { name: 'Thao tác cho trạm HCM-Q1-01' }));
+    const items = (await screen.findAllByRole('menuitem')).map((i) => i.textContent);
+    expect(items).toEqual(['Sửa', 'Thêm trụ', 'Đổi nhân viên', 'Bỏ gán nhân viên', 'Tạm ngừng']);
+    expect(screen.queryByRole('link', { name: 'Gán trạm' })).toBeNull();
+  });
+
+  it('list: "Gán nhân viên" finds the account by typing its name, then PUT operator', async () => {
+    const seen = fakeCsms({
+      ...BASE,
+      [LIST]: page([site({ site_id: '8', site_code: 'HCM-TD-03', operator_user: null })]),
+      [USERS]: users([
+        account(),
+        FREE,
+        account({ id: '23', email: 'x@pm.vn', full_name: 'Khoá', account_status: 'suspended' }),
+      ]),
+      [PUT_8]: { status: 200, body: { site_id: '8', operator_user_id: '22' } },
+    });
+    const { user } = renderApp('/admin/sites', session(ADMIN));
+    const row = within(await screen.findByRole('row', { name: 'Trạm HCM-TD-03' }));
+    await rowAction(user, row, 'Gán nhân viên');
+    const dialog = within(
+      await screen.findByRole('dialog', { name: 'Gán nhân viên vận hành cho HCM-TD-03' }),
+    );
+    await user.click(dialog.getByRole('button', { name: 'Gán nhân viên' }));
+    expect(await dialog.findByText('Chọn tài khoản')).toBeInTheDocument();
+    const input = dialog.getByRole('combobox', { name: 'Tài khoản nhân viên vận hành' });
+    await user.type(input, 'khoa');
+    expect(
+      await screen.findByText(/Không có tài khoản nhân viên vận hành đang hoạt động nào khớp/),
+    ).toBeInTheDocument();
+    await pick(user, dialog, 'Tài khoản nhân viên vận hành', 'nguyen', 'Nguyễn Văn Q');
+    await user.click(dialog.getByRole('button', { name: 'Gán nhân viên' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(writes(seen).map((r) => [r.path, r.body])).toEqual([
+      ['/api/admin/v1/sites/8/operator', { operator_user_id: '21' }],
+    ]);
+  });
+
+  it('list: "Đổi nhân viên" unassigns, then assigns; a 409 shows the T246 text', async () => {
+    let puts = 0;
+    const seen = fakeCsms({
+      ...BASE,
+      [LIST]: page([site(RUNS)]),
+      [USERS]: users([account(), FREE]),
+      // First PUT (unassign) succeeds, the second (assign) loses a race: 409.
+      [PUT_7]: () =>
+        ++puts === 1
+          ? { status: 200, body: { site_id: '7', operator_user_id: null } }
+          : { status: 409, body: { error: 'site_has_operator', detail: 'taken' } },
+    });
+    const { user } = renderApp('/admin/sites', session(ADMIN));
+    const row = within(await screen.findByRole('row', { name: 'Trạm HCM-Q1-01' }));
+    await rowAction(user, row, 'Đổi nhân viên');
+    const dialog = within(
+      await screen.findByRole('dialog', { name: 'Đổi nhân viên phụ trách HCM-Q1-01' }),
+    );
+    await pick(user, dialog, 'Tài khoản nhân viên vận hành', 'free', 'Nguyễn Văn Q');
+    await user.click(dialog.getByRole('button', { name: 'Đổi nhân viên' }));
+    // Two PUTs in a row: allow more than the default second under a loaded full run.
+    expect(
+      await dialog.findByText(/Trạm này đã có nhân viên phụ trách/, undefined, { timeout: 4000 }),
+    ).toBeInTheDocument();
+    expect(writes(seen).map((r) => r.body)).toEqual([
+      { operator_user_id: null },
+      { operator_user_id: '22' },
+    ]);
+  });
+
+  it('station page header: every action of the list "…" menu', async () => {
+    fakeCsms({ ...BASE, 'GET /api/admin/v1/sites/7': { status: 200, body: site(RUNS) } });
+    const { user } = renderApp('/admin/sites/7', session(ADMIN));
+    await screen.findByRole('heading', { level: 1, name: 'Trạm Quận 1' });
+    for (const name of ['Sửa', 'Đổi nhân viên', 'Bỏ gán nhân viên', 'Tạm ngừng', 'Thêm trụ'])
+      expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Lịch sử gán|Thao tác khác/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Sửa' }));
+    expect(await screen.findByRole('dialog', { name: 'Sửa trạm HCM-Q1-01' })).toBeInTheDocument();
+  });
+
+  it('list: "Bỏ gán nhân viên" asks, then PUT null', async () => {
+    const seen = fakeCsms({
+      ...BASE,
+      [LIST]: page([site(RUNS)]),
+      [PUT_7]: { status: 200, body: { site_id: '7', operator_user_id: null } },
+    });
+    const { user } = renderApp('/admin/sites', session(ADMIN));
+    const row = within(await screen.findByRole('row', { name: 'Trạm HCM-Q1-01' }));
+    await rowAction(user, row, 'Bỏ gán nhân viên');
+    const dialog = within(
+      await screen.findByRole('dialog', { name: 'Bỏ gán nhân viên khỏi HCM-Q1-01?' }),
+    );
+    await user.click(dialog.getByRole('button', { name: 'Bỏ gán' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(writes(seen).map((r) => r.body)).toEqual([{ operator_user_id: null }]);
+  });
+
+  it('station page without an account: "Gán nhân viên" creates one for the site', async () => {
     const seen = fakeCsms({
       ...BASE,
       [USERS]: users([FREE]),
@@ -691,12 +917,14 @@ describe('Trạm & trụ', () => {
     const { user } = renderApp('/admin/sites/7', session(ADMIN));
     const info = within(await screen.findByRole('region', { name: 'Thông tin trạm sạc' }));
     expect(await info.findByText('Chưa có')).toBeInTheDocument();
-    await user.click(info.getByRole('button', { name: 'Gắn tài khoản Operator' }));
+    // T246: the actions are in the header, not in "Thông tin".
+    expect(info.queryByRole('button')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Gán nhân viên' }));
     const dialog = within(
-      await screen.findByRole('dialog', { name: 'Gắn tài khoản Operator cho HCM-Q1-01' }),
+      await screen.findByRole('dialog', { name: 'Gán nhân viên vận hành cho HCM-Q1-01' }),
     );
     await fillNewAccount(user, dialog);
-    await user.click(dialog.getByRole('button', { name: 'Gắn tài khoản' }));
+    await user.click(dialog.getByRole('button', { name: 'Gán nhân viên' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(writes(seen)).toEqual([
       expect.objectContaining({
@@ -706,49 +934,76 @@ describe('Trạm & trụ', () => {
     ]);
   });
 
-  it('station page: "Đổi tài khoản" clears the old account, then attaches the new one', async () => {
+  it('station page: "Đổi nhân viên" unassigns the old account, then assigns the new one', async () => {
     const seen = fakeCsms({
       ...BASE,
+      'GET /api/admin/v1/sites/7': { status: 200, body: site(RUNS) },
       [USERS]: users([account(), FREE]),
-      'GET /api/admin/v1/users/22': { status: 200, body: FREE },
-      'PATCH /api/admin/v1/users/21': { status: 200, body: account({ site_id: null }) },
-      'PATCH /api/admin/v1/users/22': { status: 200, body: { ...FREE, site_id: '7' } },
+      [PUT_7]: { status: 200, body: { site_id: '7', operator_user_id: null } },
     });
     const { user } = renderApp('/admin/sites/7', session(ADMIN));
     const info = within(await screen.findByRole('region', { name: 'Thông tin trạm sạc' }));
-    expect(await info.findByText(/q1@powerme.vn · Nguyễn Văn Q/)).toBeInTheDocument();
-    await user.click(info.getByRole('button', { name: 'Đổi tài khoản' }));
+    expect(await info.findByText(/1 trạm/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Đổi nhân viên' }));
     const dialog = within(
-      await screen.findByRole('dialog', { name: 'Đổi tài khoản Operator của HCM-Q1-01' }),
+      await screen.findByRole('dialog', { name: 'Đổi nhân viên phụ trách HCM-Q1-01' }),
     );
     expect(
-      dialog.getByText('Tài khoản cũ sẽ không dùng được tới khi được giao trạm khác.'),
+      dialog.getByText(/Tài khoản cũ thôi phụ trách trạm này, vẫn giữ các trạm khác/),
     ).toBeInTheDocument();
     await pick(user, dialog, 'Tài khoản có sẵn', 'free', 'free@powerme.vn');
-    await user.click(dialog.getByRole('button', { name: 'Đổi tài khoản' }));
+    await user.click(dialog.getByRole('button', { name: 'Đổi nhân viên' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(writes(seen).map((r) => [r.path, r.body])).toEqual([
-      ['/api/admin/v1/users/21', { site_id: null }],
-      ['/api/admin/v1/users/22', { site_id: '7' }],
+      ['/api/admin/v1/sites/7/operator', { operator_user_id: null }],
+      ['/api/admin/v1/sites/7/operator', { operator_user_id: '22' }],
     ]);
   });
 
-  it('station page: "Gỡ tài khoản" takes the account off the site', async () => {
+  it('station page: the "Lịch sử gán" tab lists the events; "Bỏ gán nhân viên" takes the account off', async () => {
     const seen = fakeCsms({
       ...BASE,
+      'GET /api/admin/v1/sites/7': { status: 200, body: site(RUNS) },
       [USERS]: users([account()]),
-      'PATCH /api/admin/v1/users/21': { status: 200, body: account({ site_id: null }) },
+      [PUT_7]: { status: 200, body: { site_id: '7', operator_user_id: null } },
+      'GET /api/admin/v1/sites/7/assignment-events': {
+        status: 200,
+        body: {
+          items: [
+            {
+              id: '2',
+              site_id: '7',
+              operator_user_id: '21',
+              operator_name: 'Nguyễn Văn Q',
+              operator_email: 'q1@powerme.vn',
+              actor_id: '1',
+              actor_name: 'Admin Demo',
+              action: 'assign',
+              created_at: '2026-12-20T03:00:00.000Z',
+            },
+          ],
+        },
+      },
     });
     const { user } = renderApp('/admin/sites/7', session(ADMIN));
-    const info = within(await screen.findByRole('region', { name: 'Thông tin trạm sạc' }));
-    await user.click(await info.findByRole('button', { name: 'Gỡ tài khoản' }));
-    const dialog = within(
-      await screen.findByRole('dialog', { name: 'Gỡ tài khoản Operator khỏi HCM-Q1-01?' }),
+    await screen.findByRole('heading', { level: 1, name: 'Trạm Quận 1' });
+    await user.click(screen.getByRole('tab', { name: 'Lịch sử gán' }));
+    const panel = within(await screen.findByRole('tabpanel'));
+    const table = within(await panel.findByRole('table', { name: 'Lịch sử gán trạm' }));
+    const row = within(table.getByRole('row', { name: /Admin Demo/ }));
+    expect(row.getByText('Gán')).toBeInTheDocument();
+    expect(row.getByRole('link', { name: 'Nguyễn Văn Q' })).toHaveAttribute(
+      'href',
+      '/admin/staff/21',
     );
-    await user.click(dialog.getByRole('button', { name: 'Gỡ tài khoản' }));
+    await user.click(screen.getByRole('button', { name: 'Bỏ gán nhân viên' }));
+    const dialog = within(
+      await screen.findByRole('dialog', { name: 'Bỏ gán nhân viên khỏi HCM-Q1-01?' }),
+    );
+    await user.click(dialog.getByRole('button', { name: 'Bỏ gán' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(writes(seen).map((r) => [r.path, r.body])).toEqual([
-      ['/api/admin/v1/users/21', { site_id: null }],
+      ['/api/admin/v1/sites/7/operator', { operator_user_id: null }],
     ]);
   });
 
@@ -762,7 +1017,7 @@ describe('Trạm & trụ', () => {
     });
     const { user } = renderApp('/admin/sites', session(ADMIN));
     const row = within(await screen.findByRole('row', { name: 'Trạm HCM-Q1-01' }));
-    await user.click(row.getByRole('button', { name: 'Thêm trụ' }));
+    await rowAction(user, row, 'Thêm trụ');
     const dialog = within(await screen.findByRole('dialog', { name: 'Thêm trụ vào HCM-Q1-01' }));
     // An empty order is refused before calling the CSMS.
     await user.click(dialog.getByRole('button', { name: 'Thêm trụ' }));
@@ -840,10 +1095,27 @@ describe('Trạm & trụ', () => {
   async function openEdit() {
     const { user } = renderApp('/admin/sites', session(ADMIN));
     const row = within(await screen.findByRole('row', { name: 'Trạm HCM-Q1-01' }));
-    await user.click(row.getByRole('button', { name: 'Sửa' }));
+    await rowAction(user, row, 'Sửa');
     const dialog = within(await screen.findByRole('dialog', { name: 'Sửa trạm HCM-Q1-01' }));
     return { user, dialog };
   }
+
+  it('edit: the map shows at once (no "Chọn trên bản đồ" button), with the station\'s pin', async () => {
+    vi.stubEnv('VITE_VIETMAP_TILE_KEY', 'test-key');
+    try {
+      fakeCsms({
+        ...BASE,
+        [LIST]: page([site({ latitude: 10.7725, longitude: 106.698 })]),
+      });
+      const { dialog } = await openEdit();
+      expect(dialog.queryByRole('button', { name: 'Chọn trên bản đồ' })).toBeNull();
+      const map = await dialog.findByRole('application', { name: /Bản đồ chọn vị trí trạm/ });
+      expect(map.querySelector('.site-picker-pin')).not.toBeNull();
+      expect(map.querySelector('img')?.getAttribute('src')).toMatch(/\/api\/dm\/16\//);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   it('TC-F14-09 edit: prefilled, site code read-only, sends only the changed fields, reloads the list', async () => {
     const seen = fakeCsms({
@@ -981,7 +1253,7 @@ describe('Admin đổi trạng thái ngay trong danh sách trạm', () => {
     });
     const { user } = renderApp('/admin/sites', session(ADMIN));
     const row = within(await screen.findByRole('row', { name: 'Trạm HCM-Q1-01' }));
-    await user.click(row.getByRole('button', { name: 'Tạm ngừng' }));
+    await rowAction(user, row, 'Tạm ngừng');
     const dialog = within(screen.getByRole('dialog'));
     await user.type(dialog.getByLabelText(/Lý do/), 'Bảo trì');
     await user.click(dialog.getByRole('button', { name: 'Tạm ngừng' }));
@@ -1005,7 +1277,7 @@ describe('Admin đổi trạng thái ngay trong danh sách trạm', () => {
     });
     const { user } = renderApp('/admin/sites', session(ADMIN));
     const row = within(await screen.findByRole('row', { name: 'Trạm HCM-Q1-01' }));
-    await user.click(row.getByRole('button', { name: 'Tạm ngừng' }));
+    await rowAction(user, row, 'Tạm ngừng');
     const dialog = within(screen.getByRole('dialog'));
     expect(dialog.getByRole('heading', { name: 'Tạm ngừng trạm Trạm Quận 1' })).toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: 'Tạm ngừng' }));
@@ -1019,11 +1291,9 @@ describe('Admin đổi trạng thái ngay trong danh sách trạm', () => {
       path: '/api/admin/v1/sites/7/suspend',
       body: { reason: 'Bảo trì trạm' },
     });
-    expect(await row.findByRole('button', { name: 'Hoạt động lại' })).toBeInTheDocument();
+    expect(await row.findByText('Tạm ngừng')).toBeInTheDocument();
     expect(
-      within(screen.getByRole('row', { name: 'Trạm HCM-Q2-01' })).getByRole('button', {
-        name: 'Tạm ngừng',
-      }),
+      within(screen.getByRole('row', { name: 'Trạm HCM-Q2-01' })).getByText('Hoạt động'),
     ).toBeInTheDocument();
   });
 
@@ -1039,7 +1309,7 @@ describe('Admin đổi trạng thái ngay trong danh sách trạm', () => {
     });
     const { user } = renderApp('/admin/sites', session(ADMIN));
     const row = within(await screen.findByRole('row', { name: 'Trạm HCM-Q1-01' }));
-    await user.click(row.getByRole('button', { name: 'Hoạt động lại' }));
+    await rowAction(user, row, 'Hoạt động lại');
     const dialog = within(screen.getByRole('dialog'));
     await user.type(dialog.getByLabelText(/Lý do/), 'Bảo trì hoàn tất');
     list.body.items[0] = site();
@@ -1048,7 +1318,7 @@ describe('Admin đổi trạng thái ngay trong danh sách trạm', () => {
     expect(seen.find((r) => r.path.endsWith('/resume'))?.body).toEqual({
       reason: 'Bảo trì hoàn tất',
     });
-    expect(await row.findByRole('button', { name: 'Tạm ngừng' })).toBeInTheDocument();
+    expect(await row.findByText('Hoạt động')).toBeInTheDocument();
   });
 
   it('shows the active-session refusal and keeps the row active', async () => {
@@ -1061,7 +1331,7 @@ describe('Admin đổi trạng thái ngay trong danh sách trạm', () => {
     });
     const { user } = renderApp('/admin/sites', session(ADMIN));
     const row = within(await screen.findByRole('row', { name: 'Trạm HCM-Q1-01' }));
-    await user.click(row.getByRole('button', { name: 'Tạm ngừng' }));
+    await rowAction(user, row, 'Tạm ngừng');
     const dialog = within(screen.getByRole('dialog'));
     await user.type(dialog.getByLabelText(/Lý do/), 'Bảo trì');
     await user.click(dialog.getByRole('button', { name: 'Tạm ngừng' }));

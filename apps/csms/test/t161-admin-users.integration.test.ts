@@ -128,6 +128,7 @@ describeDb('T161 GET /api/admin/v1/users (driver picker of screen 30)', () => {
     // T209: UserAccount carries the site of a staff account (null otherwise).
     site_id: null,
     site_code: null,
+    sites: [], // T246
     created_at: expect.any(String),
     // ADR-0035: master Admin flag and password state (a driver is never master, always "set").
     is_master: false,
@@ -170,6 +171,7 @@ describeDb('T161 GET /api/admin/v1/users (driver picker of screen 30)', () => {
         operator: { id: operatorId, legal_name: 'T161 Operator' },
         site_id: expect.any(String),
         site_code: expect.any(String),
+        sites: [expect.objectContaining({ site_id: expect.any(String) })], // T246
         created_at: expect.any(String),
         is_master: false,
         activated: true,

@@ -133,6 +133,9 @@ import type {
   SitePage,
   UpdateUserRequest,
   UserAccount,
+  SiteAssignmentEvent,
+  SiteAssignmentList,
+  SiteAssignmentResult,
   AuditEventPage,
   ChangePasswordRequest,
   MyProfile,
@@ -361,8 +364,8 @@ const SESSION_ENDED = new Set(['account_locked', 'operator_inactive', 'forbidden
 const raw = fetchBaseQuery({
   baseUrl: `${window.location.origin}${env.apiBase}`,
   prepareHeaders: (headers, { getState }) => {
-    const token = (getState() as { auth: AuthState }).auth.token;
-    if (token) headers.set('Authorization', `Bearer ${token}`);
+    const auth = (getState() as { auth: AuthState }).auth;
+    if (auth.token) headers.set('Authorization', `Bearer ${auth.token}`);
     return headers;
   },
 });
@@ -551,8 +554,9 @@ export const api = createApi({
       invalidatesTags: ['Fault', 'Summary'],
     }),
     // Screens 17 / 18 (FE-03, UC-OPS-02): the Operator's charge points and their live status.
-    operatorSummary: b.query<OperatorSummary, void>({
-      query: () => 'operator/v1/summary',
+    // T246: every assigned station, or one (`siteId`).
+    operatorSummary: b.query<OperatorSummary, { siteId?: string } | void>({
+      query: (arg) => `operator/v1/summary${arg?.siteId ? `?site_id=${arg.siteId}` : ''}`,
       providesTags: ['Summary'],
     }),
     operatorChargePoints: b.query<ChargePointPage, ChargePointFilter>({
@@ -801,14 +805,21 @@ export const api = createApi({
       providesTags: ['Revenue'],
     }),
     // Home pages (screens 17 / 27): revenue cards and the 30-day trend, summed on the server.
-    homeSummary: b.query<HomeSummary, RevenueScope>({
-      query: (scope) => `${scope}/v1/home-summary`,
+    homeSummary: b.query<HomeSummary, { scope: RevenueScope; siteId?: string }>({
+      query: ({ scope, siteId }) => `${scope}/v1/home-summary${siteId ? `?site_id=${siteId}` : ''}`,
       providesTags: ['Revenue'],
     }),
     // Home pages (screens 17 / 27): faults raised per day, by severity and kind, in a period.
-    faultStats: b.query<FaultStats, { scope: RevenueScope; from: string; to: string }>({
-      query: ({ scope, from, to }) =>
-        `${scope}/v1/faults/stats?${new URLSearchParams({ from, to }).toString()}`,
+    faultStats: b.query<
+      FaultStats,
+      { scope: RevenueScope; from: string; to: string; siteId?: string }
+    >({
+      query: ({ scope, from, to, siteId }) =>
+        `${scope}/v1/faults/stats?${new URLSearchParams({
+          from,
+          to,
+          ...(siteId ? { site_id: siteId } : {}),
+        }).toString()}`,
       providesTags: ['Fault'],
     }),
     // Same parameters and query as the JSON (contract: "CSV khớp màn hình"). A mutation so it goes
@@ -888,7 +899,7 @@ export const api = createApi({
       { id: string; body: ChangeChargePointSiteRequest }
     >({
       query: ({ id, body }) => ({ url: `admin/v1/charge-points/${id}`, method: 'PATCH', body }),
-      invalidatesTags: ['Registry', 'AdminSite', 'Network'],
+      invalidatesTags: ['Registry', 'AdminSite', 'Network', 'ChargePoint'],
     }),
     // T196 (UC-ADM-05): set or clear (null) the charge point's free-vend idTag.
     setFreeVendTag: b.mutation<RegistryChargePoint, { id: string; body: FreeVendTagRequest }>({
@@ -897,7 +908,7 @@ export const api = createApi({
         method: 'PUT',
         body,
       }),
-      invalidatesTags: ['Registry'],
+      invalidatesTags: ['Registry', 'ChargePoint'],
     }),
     registerDevice: b.mutation<RegistryChargePoint, RegisterDeviceRequest>({
       query: (body) => ({ url: 'admin/v1/charge-points', method: 'POST', body }),
@@ -1251,6 +1262,27 @@ export const api = createApi({
     adminUser: b.query<UserAccount, string>({
       query: (id) => `admin/v1/users/${id}`,
       providesTags: ['User'],
+    }),
+    // T246 (T270, BR-P61–P64): the Gán trạm screen (UI-43). One account runs many sites, a site has
+    // at most one account; moving a site = unassign, then assign (409 `site_has_operator` otherwise).
+    siteAssignments: b.query<SiteAssignmentList, void>({
+      query: () => 'admin/v1/site-assignments',
+      providesTags: ['User', 'AdminSite'],
+    }),
+    siteAssignmentEvents: b.query<{ items: SiteAssignmentEvent[] }, string>({
+      query: (siteId) => `admin/v1/sites/${siteId}/assignment-events`,
+      providesTags: ['User', 'AdminSite'],
+    }),
+    assignSiteOperator: b.mutation<
+      SiteAssignmentResult,
+      { siteId: string; operator_user_id: string | null }
+    >({
+      query: ({ siteId, operator_user_id }) => ({
+        url: `admin/v1/sites/${siteId}/operator`,
+        method: 'PUT',
+        body: { operator_user_id },
+      }),
+      invalidatesTags: ['User', 'AdminSite', 'AdminSummary'],
     }),
     createUser: b.mutation<UserAccount, CreateStaffUserRequest>({
       query: (body) => ({ url: 'admin/v1/users', method: 'POST', body }),
@@ -1651,6 +1683,9 @@ export const {
   useRemoteStartDriversQuery,
   useOperatorMetricsQuery,
   useOperatorSitesQuery,
+  useSiteAssignmentsQuery,
+  useSiteAssignmentEventsQuery,
+  useAssignSiteOperatorMutation,
   useActivateChargePointMutation,
   usePendingActivationQuery,
   useReissueCredentialMutation,

@@ -4,8 +4,12 @@
 
 Mỗi tài khoản Operator có thể phụ trách nhiều trạm. Mỗi trạm có tối đa một tài khoản phụ trách, hoặc
 để trống để Admin quản lý. `sites.operator_id` vẫn là mã đơn vị vận hành của trạm. Dùng
-`sites.operator_user_id` nullable, có FK và index, để lưu tài khoản được giao quyền. Chỉ gán nhân
-viên đang hoạt động thuộc đơn vị của trạm. Ví dụ, Admin gán Demo1 và Demo2 cho cùng một Operator.
+`sites.operator_user_id` nullable, có FK và index, để lưu tài khoản được giao quyền. Chỉ gán tài
+khoản Operator đang hoạt động. PowerMe phục vụ một công ty khách hàng (BR-P11, BR-P16; quyết định
+29/11 và 01/12/2026), nên mọi trạm và mọi tài khoản cùng trỏ tới dòng duy nhất của bảng
+`operators`. "Cùng đơn vị" không phải quy tắc gán riêng: CSMS chỉ giữ ràng buộc toàn vẹn
+`sites.operator_id = operator_staff.operator_id` (dữ liệu lệch thì 404 `operator_staff_not_found`)
+vì các truy vấn của Operator vẫn lọc theo `operator_id`. Ví dụ, Admin gán Demo1 và Demo2 cho cùng một Operator.
 Tài khoản này chuyển giữa hai trạm trong dashboard, còn truy cập trạm Demo3 trả 404.
 
 ## Hợp đồng cho T246
@@ -24,6 +28,10 @@ cùng transaction. Gửi lại cùng giá trị không phát sinh thêm sự ki�
 dùng chưa chọn. `GET /api/operator/v1/me` trả `site_id` đang chọn. Danh sách trạm trả tất cả trạm
 được gán trực tiếp và bỏ trường khu vực. Operator chưa có trạm nhận `403 site_not_assigned`. Khi đã có trạm và chọn trạm ngoài quyền,
 trả 404. Telemetry WebSocket kiểm lại danh sách trạm được gán trong mỗi lượt đọc.
+
+**Bổ sung 31/12/2026 (T246, ADR-0036):** bỏ "trạm đang chọn". Request Operator bao phủ mọi trạm được
+gán; `site_id` (query) thu hẹp về một trạm, trạm ngoài quyền vẫn 404. `X-Site-Id` vẫn được nhận như
+cùng bộ lọc; dashboard bỏ ô chọn trạm.
 
 ## Chuyển dữ liệu và triển khai
 

@@ -31,6 +31,7 @@ import { CustomersPage } from '../pages/admin/CustomersPage';
 import { ChargePointModelsPage } from '../pages/admin/ChargePointModelsPage';
 import { AdminChargePointsPage } from '../pages/admin/AdminChargePointsPage';
 import { RfidCardsPage } from '../pages/admin/RfidCardsPage';
+import { StaffDetailPage } from '../pages/admin/StaffDetailPage';
 import { StaffPage } from '../pages/admin/StaffPage';
 import { VehicleModelsPage } from '../pages/admin/VehicleModelsPage';
 import { LoginPage } from '../pages/LoginPage';
@@ -43,7 +44,7 @@ import { PromotionsPage } from '../pages/pricing/PromotionsPage';
 import { TariffPlanPage } from '../pages/pricing/TariffPlanPage';
 import { TariffsPage } from '../pages/pricing/TariffsPage';
 import { RevenuePage } from '../pages/operator/RevenuePage';
-import { AssignedStationRedirect, StationPage } from '../pages/operator/StationPage';
+import { AssignedStationsPage, StationPage } from '../pages/operator/StationPage';
 import { RequireRole } from './RequireRole';
 // T223 Phiên sạc (list + detail page, Operator and Admin)
 import { FaultDetailPage } from '../features/alerts/FaultDetailPage';
@@ -112,7 +113,7 @@ export const routes: RouteObject[] = [
       { path: 'pricing', element: <PricingRedirect base="/operator" /> },
       { path: 'revenue', element: <RevenuePage /> }, // 25
       // Station detail (FE-07): outside Table 5, reached from screens 18, 20 and 25.
-      { path: 'stations', element: <AssignedStationRedirect /> }, // T173 Trạm sạc (nhóm "Trạm & trụ")
+      { path: 'stations', element: <AssignedStationsPage /> }, // T173 Trạm sạc (nhóm "Trạm & trụ")
       { path: 'stations/:id', element: <StationPage /> },
       { path: 'profile', element: <ProfilePage /> }, // ADR-0035
       { path: '*', element: <Navigate to="/operator" replace /> },
@@ -133,6 +134,9 @@ export const routes: RouteObject[] = [
       { path: 'customers', element: <CustomersPage /> },
       { path: 'customers/:id', element: <CustomerDetailPage /> },
       { path: 'staff', element: <StaffPage /> },
+      { path: 'staff/:id', element: <StaffDetailPage /> }, // T246 (để lại từ T269)
+      // T246: UI-43 "Gán trạm" merged into "Trạm sạc" ("…" → Gán nhân viên) and the staff screens.
+      { path: 'site-assignments', element: <Navigate to="/admin/sites" replace /> },
       { path: 'profile', element: <ProfilePage /> }, // ADR-0035
       { path: 'users', element: <Navigate to="/admin/staff" replace /> }, // 28 (old path)
       { path: 'charge-points', element: <AdminChargePointsPage /> }, // 29 + 31 (tabs)

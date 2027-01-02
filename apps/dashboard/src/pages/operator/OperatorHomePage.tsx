@@ -11,10 +11,16 @@
  */
 import { Alert, Loader } from '@mantine/core';
 import { IconCircleCheck, IconPlug, IconBolt } from '@tabler/icons-react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import type { OperatorSummary } from '@powerme/shared';
 import { CountBadge } from '../../components/CountBadge';
-import { errorMessage, useOperatorMeQuery, useOperatorSummaryQuery } from '../../core/api/api';
+import {
+  errorMessage,
+  useOperatorMeQuery,
+  useOperatorSitesQuery,
+  useOperatorSummaryQuery,
+} from '../../core/api/api';
+import { OperatorSiteFilter } from '../../features/filters/RemoteFilters';
 import { HomeInsights } from '../../features/insights/HomeInsights';
 import { CountList } from '../../ui/CountList';
 import { Notice } from '../../ui/Notice';
@@ -41,7 +47,13 @@ const SEVERITIES = [
 
 export function OperatorHomePage() {
   const me = useOperatorMeQuery();
-  const summary = useOperatorSummaryQuery(undefined, {
+  // T246: every assigned station, or one picked here (`?site=`).
+  const [params, setParams] = useSearchParams();
+  const site = params.get('site') ?? '';
+  const sites = useOperatorSitesQuery();
+  const siteCount = sites.data?.items.length ?? 0;
+  const picked = sites.data?.items.find((x) => x.id === site);
+  const summary = useOperatorSummaryQuery(site ? { siteId: site } : undefined, {
     pollingInterval: SUMMARY_POLL_MS,
     skipPollingIfUnfocused: true,
   });
@@ -74,10 +86,33 @@ export function OperatorHomePage() {
             <span role="alert">{errorMessage(me.error)}</span>
           ) : me.data ? (
             <>
-              Xin chào {me.data.full_name}. Bạn đang xem dữ liệu của trạm{' '}
-              <b>{me.data.site_name ?? me.data.site_code ?? me.data.site_id}</b>.
+              Xin chào {me.data.full_name}.{' '}
+              {picked ? (
+                <>
+                  Bạn đang xem dữ liệu của trạm <b>{picked.site_name}</b>.
+                </>
+              ) : siteCount > 1 ? (
+                <>Bạn đang xem dữ liệu của cả {siteCount} trạm được giao.</>
+              ) : (
+                <>Bạn đang xem dữ liệu của trạm được giao.</>
+              )}
             </>
           ) : null
+        }
+        actions={
+          <OperatorSiteFilter
+            value={site}
+            onChange={(v) =>
+              setParams(
+                (p) => {
+                  if (v) p.set('site', v);
+                  else p.delete('site');
+                  return p;
+                },
+                { replace: true },
+              )
+            }
+          />
         }
       />
       {summary.isLoading && <Loader size="sm" aria-label="Đang tải số liệu" />}
@@ -146,7 +181,7 @@ export function OperatorHomePage() {
           )}
         </div>
       )}
-      {s && <HomeInsights scope="operator" />}
+      {s && <HomeInsights scope="operator" {...(site ? { siteId: site } : {})} />}
     </>
   );
 }

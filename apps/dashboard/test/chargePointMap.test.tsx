@@ -1,5 +1,5 @@
 /** Screen 18 map (FE-03c): list / map switch, pins per Charging Station, station panel. */
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import type { OperatorChargePoint } from '@powerme/shared';
 import { afterEach, vi } from 'vitest';
 import { groupBySite } from '../src/features/chargePoints/mapModel';
@@ -122,64 +122,19 @@ describe('mapModel.groupBySite', () => {
   });
 });
 
-describe('Bản đồ Charge Point (màn 18, FE-03c)', () => {
-  it('"Bản đồ" asks for up to 100 with the same filters; without a key the station list still works', async () => {
-    // Independent of a developer's apps/dashboard/.env.local, which Vitest also reads.
-    vi.stubEnv('VITE_VIETMAP_TILE_KEY', '');
-    const seen = fakeCsms({ [LIST_URL]: page([cp('1'), faulted]) });
-    const { user } = renderApp('/operator/charge-points', session(STAFF));
-    await screen.findByRole('row', { name: 'Trụ sạc PM-1' });
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Kết nối' }), 'Đang kết nối');
-    await user.click(screen.getByRole('button', { name: 'Bản đồ' }));
-    expect(screen.getByRole('button', { name: 'Bản đồ' })).toHaveAttribute('aria-pressed', 'true');
-    await waitFor(() =>
-      expect(seen.some((r) => r.search === '?online=true&page=1&page_size=100')).toBe(true),
-    );
-    expect(await screen.findByText(/Chưa cấu hình khoá bản đồ Vietmap/)).toBeInTheDocument();
+describe('Trụ sạc (màn 18): no map view; row actions on the far right', () => {
+  it('no "Bản đồ" switch, ?view=map shows the list; "Tạm ngừng" sits in "Thao tác"', async () => {
+    fakeCsms({ [LIST_URL]: page([cp('1'), faulted]) });
+    const { user } = renderApp('/operator/charge-points?view=map', session(STAFF));
+    const row = within(await screen.findByRole('row', { name: 'Trụ sạc PM-1' }));
+    expect(screen.queryByRole('button', { name: 'Bản đồ' })).toBeNull();
     expect(screen.queryByTestId('vietmap')).toBeNull();
-
-    const chosen = within(screen.getByRole('complementary', { name: 'Trạm sạc Trạm Quận 1' }));
-    expect(chosen.getByRole('link', { name: 'PM-2' })).toHaveAttribute(
-      'href',
-      '/operator/charge-points/2',
-    );
-    expect(chosen.getByText('Lỗi · GroundFailure')).toBeInTheDocument();
-    expect(chosen.queryByRole('button', { name: 'Tất cả trạm' })).toBeNull();
-
-    await user.click(screen.getByRole('button', { name: 'Danh sách' }));
-    await screen.findByRole('row', { name: 'Trụ sạc PM-1' });
-  });
-
-  it('with a key: Vietmap pins, a pin opens its station, more than 100 warns, a tile error shows', async () => {
-    vi.stubEnv('VITE_VIETMAP_TILE_KEY', 'test-tile-key');
-    fakeCsms({ [LIST_URL]: page([thuDuc, offline], 140) });
-    const { user } = renderApp('/operator/charge-points?view=map', session(STAFF));
-    const map = within(await screen.findByTestId('vietmap'));
-    expect(map.getByRole('button', { name: 'ghim Trạm Thủ Đức' })).toHaveClass('tone-offline');
-    expect(screen.getByText(/Bản đồ chỉ hiện 2 \/ 140 trụ sạc/)).toBeInTheDocument();
-    await user.click(map.getByRole('button', { name: 'ghim Trạm Thủ Đức' }));
-    const panel = screen.getByRole('complementary', { name: 'Trạm sạc Trạm Thủ Đức' });
-    expect(panel).toHaveFocus();
-    const chosen = within(panel);
-    expect(chosen.getAllByText('Mất kết nối').length).toBeGreaterThan(0);
-    expect(chosen.getByRole('link', { name: 'PM-3' })).toHaveAttribute(
-      'href',
-      '/operator/charge-points/3',
-    );
-    await user.click(map.getByRole('button', { name: 'lỗi tile' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/Không tải được bản đồ Vietmap/);
-  });
-
-  it('no WebGL (e.g. a VM): a clear message, the station panel still works', async () => {
-    vi.stubEnv('VITE_VIETMAP_TILE_KEY', 'test-tile-key');
-    fakeCsms({ [LIST_URL]: page([noCoords]) });
-    const { user } = renderApp('/operator/charge-points?view=map', session(STAFF));
-    await user.click(await screen.findByRole('button', { name: 'không có webgl' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/không bật được WebGL/);
-    expect(screen.getByText(/chưa có tọa độ/)).toBeVisible();
-    const panel = within(
-      screen.getByRole('complementary', { name: 'Trạm sạc Trạm chưa có toạ độ' }),
-    );
-    expect(panel.getByRole('link', { name: /PM-/ })).toBeVisible();
+    const headers = screen.getAllByRole('columnheader').map((h) => h.textContent);
+    expect(headers.at(-1)).toBe('Thao tác');
+    const cells = row.getAllByRole('cell');
+    const pause = row.getByRole('button', { name: 'Tạm ngừng PM-1' });
+    expect(cells.at(-1)).toContainElement(pause);
+    await user.click(pause);
+    expect(await screen.findByRole('dialog')).toBeVisible();
   });
 });

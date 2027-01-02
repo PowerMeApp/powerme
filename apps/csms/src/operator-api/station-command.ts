@@ -9,7 +9,7 @@ import {
   maskName,
   maskPlate,
 } from '../users/pii-mask.js';
-import type { Principal } from '../users/roles-guard.js';
+import { scopeSites, type Principal } from '../users/roles-guard.js';
 
 export async function stationCommand(
   db: Db,
@@ -21,10 +21,10 @@ export async function stationCommand(
 ) {
   const p = (
     await db.$client.query(
-      // T209 (BR-P58): only a charge point of the caller's site; another one is 404.
+      // T246: only a charge point of the request's stations; another one is 404.
       `SELECT p.serial_number FROM charge_points p JOIN sites st ON st.id=p.site_id
-       WHERE p.id=$1 AND p.site_id=$2 AND st.operator_id=$3`,
-      [id, actor.siteId, actor.operatorId],
+       WHERE p.id=$1 AND p.site_id=ANY($2::bigint[]) AND st.operator_id=$3`,
+      [id, scopeSites(actor), actor.operatorId],
     )
   ).rows[0];
   if (!p) throw new AuthError(404, 'not_found');

@@ -129,7 +129,7 @@ describeDb('sắp xếp danh sách ở server', () => {
         0,
         undefined,
         undefined,
-        901,
+        [901],
         undefined,
         r.extra,
       );

@@ -161,7 +161,7 @@ export async function profile(db: Db, p: Principal) {
       ? {
           operator: { id: p.operatorId, legal_name: u.operator_name },
           sites,
-          current_site_id: p.siteId ?? null,
+          current_site_id: p.defaultSiteId ?? p.siteId ?? null,
         }
       : {}),
   };

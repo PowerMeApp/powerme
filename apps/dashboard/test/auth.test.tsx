@@ -3,7 +3,7 @@ import { screen, waitFor } from '@testing-library/react';
 import type { LoginResponse } from '@powerme/shared';
 import { api } from '../src/core/api/api';
 import { SESSION_KEY } from '../src/core/auth/authSlice';
-import { ADMIN, currentPath, fakeCsms, renderApp, session, STAFF } from './render';
+import { ADMIN, currentPath, DEFAULT_SITES, fakeCsms, renderApp, session, STAFF } from './render';
 
 // BR-P69: no public price simulator, so the login pages carry no link to one.
 it.each(['/operator/login', '/admin/login'])(
@@ -145,23 +145,28 @@ describe('Đăng nhập (màn 16 / 26) và phân quyền', () => {
   });
 
   it('blocks a direct link until Admin assigns a site, then retries in place', async () => {
-    const profile = { body: { ...STAFF, site_id: null as string | null } };
+    // T246: no station assigned → GET /sites is 403 site_not_assigned.
+    const sites: { status: number; body: unknown } = fail(403, 'site_not_assigned');
     const seen = fakeCsms({
-      'GET /api/operator/v1/me': profile,
+      'GET /api/operator/v1/me': { body: { ...STAFF, site_id: null } },
+      'GET /api/operator/v1/sites': sites,
       'GET /api/operator/v1/promotions': { body: { items: [], total: 0 } },
     });
     const { user } = renderApp('/operator/promotions', session(STAFF));
     expect(await screen.findByRole('heading', { name: 'Chưa được giao trạm sạc' })).toBeVisible();
     expect(screen.getByRole('alert')).toHaveTextContent('Liên hệ quản trị viên');
     expect(screen.getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
-    expect(seen.map((r) => r.path)).toEqual(['/api/operator/v1/me']);
-    profile.body.site_id = '8';
+    expect(seen.map((r) => r.path).sort()).toEqual([
+      '/api/operator/v1/me',
+      '/api/operator/v1/sites',
+    ]);
+    Object.assign(sites, { status: 200, body: DEFAULT_SITES });
     await user.click(screen.getByRole('button', { name: 'Kiểm tra lại' }));
     expect(await screen.findByText('Chưa có khuyến mãi nào.')).toBeVisible();
     expect(currentPath()).toBe('/operator/promotions');
   });
 
-  it('retries a cached site_not_assigned summary and opens the newly assigned station', async () => {
+  it('retries a cached site_not_assigned summary, then the pages open again', async () => {
     const profile = { body: { ...STAFF } };
     const summary = fail(403, 'site_not_assigned');
     const seen = fakeCsms({
@@ -176,7 +181,9 @@ describe('Đăng nhập (màn 16 / 26) và phân quyền', () => {
     summary.status = 503;
     await user.click(screen.getByRole('button', { name: 'Kiểm tra lại' }));
     await user.click(await screen.findByRole('link', { name: 'Trạm sạc' }));
-    await waitFor(() => expect(currentPath()).toBe('/operator/stations/8'));
+    // "Trạm sạc" is the table of assigned stations, even with one station.
+    expect(await screen.findByRole('heading', { level: 1, name: 'Trạm được giao' })).toBeVisible();
+    expect(currentPath()).toBe('/operator/stations');
     expect(seen.filter((r) => r.path === '/api/operator/v1/summary')).toHaveLength(2);
   });
 
@@ -205,6 +212,7 @@ describe('Đăng nhập (màn 16 / 26) và phân quyền', () => {
         if (r.headers.get('Authorization') !== 'Bearer token-new')
           return json(401, { error: 'unauthorized', detail: 'unauthorized' });
         if (path === '/api/operator/v1/me') return json(200, STAFF);
+        if (path === '/api/operator/v1/sites') return json(200, DEFAULT_SITES);
         // Màn tổng quan (FE-03) cũng gọi /summary; test này không quan tâm số liệu của nó.
         if (path === '/api/operator/v1/summary')
           return json(404, { error: 'not_found', detail: 'not_found' });

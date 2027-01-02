@@ -4,41 +4,33 @@
  * on the Customers screen), with role and status; filters by role, status and a search (name / email
  * contains, or phone). One operating company: new staff join it, no Operator picker or filter.
  * "Tạo tài khoản" creates operator staff or an admin. Per row, in one "…" menu (column "Thao tác"):
- * Sửa, Đổi vai trò, Bỏ gán trạm, Gửi link đặt lại mật khẩu (T272), Khoá / Mở khoá with a note. The signed-in Admin cannot change their own role or lock themselves. No delete.
- * T210 (BR-P58): operator staff can be assigned or unassigned from their one site.
+ * Sửa, Đổi vai trò, Gán trạm, Bỏ gán trạm, Gửi link đặt lại mật khẩu (T272), Khoá / Mở khoá with a
+ * note (features/users/StaffActions; the account's page offers the same set). The signed-in Admin cannot change their own role or lock themselves. No delete.
+ * T246 (T270): an Operator account runs several stations; the "Trạm" column lists them, "Gán trạm"
+ * opens AssignStationsDialog (free stations), the name opens the account's page.
  * ADR-0035: one fixed master Admin. Only the master sees and manages other Admins, creates Admins,
  * changes roles and sees the account audit log; a plain Admin's list has Operator staff and their
  * own row (the CSMS filters; buttons are hidden here, the CSMS refuses the rest). Accounts that have
  * not logged in yet show "Chờ kích hoạt".
  */
-import { ActionIcon, Button, Loader, Menu, Table } from '@mantine/core';
-import {
-  IconDots,
-  IconLock,
-  IconLockOpen,
-  IconMailForward,
-  IconMapPinOff,
-  IconPencil,
-  IconPlus,
-  IconUserCog,
-} from '@tabler/icons-react';
-import { useState } from 'react';
+import { ActionIcon, Anchor, Button, Loader, Menu, Table } from '@mantine/core';
+import { IconDots, IconPlus } from '@tabler/icons-react';
+import { Fragment, useState } from 'react';
 import { Link } from 'react-router';
 import type { UserAccount } from '@powerme/shared';
 import { useAdminUsersQuery, useMyProfileQuery, USER_PAGE_SIZE } from '../../core/api/api';
+import { AssignStationsDialog } from '../../features/sites/AssignStationsDialog';
 import { AuditLog } from '../../features/users/AuditLog';
 import { useSoleOperator } from '../../features/operators/useSoleOperator';
 import { useAppSelector } from '../../core/store/store';
 import { useDebounced } from '../../core/search/search';
 import { ROLE, STATUS, userError } from '../../features/users/format';
+import { CreateUserDialog } from '../../features/users/UserDialogs';
 import {
-  CreateUserDialog,
-  EditUserDialog,
-  LockDialog,
-  ResetLinkDialog,
-  RoleDialog,
-  UnassignSiteDialog,
-} from '../../features/users/UserDialogs';
+  StaffActionDialog,
+  staffActions,
+  type StaffAction,
+} from '../../features/users/StaffActions';
 import { DataTable, EmptyState } from '../../ui/DataTable';
 import { FilterBar, SearchInput, SelectFilter } from '../../ui/FilterBar';
 import { Notice, type Note } from '../../ui/Notice';
@@ -48,13 +40,17 @@ import { StatusBadge } from '../../ui/StatusBadge';
 import { SortTh, useSort } from '../../ui/sort';
 
 /** Columns the API can sort by. */
-const SORT_COLUMNS = ['full_name', 'email', 'role', 'site_code', 'account_status', 'created_at'];
+const SORT_COLUMNS = ['full_name', 'email', 'role', 'account_status', 'created_at'];
 
 type StaffRole = Exclude<UserAccount['role'], 'driver'>;
 const STAFF_ROLES: StaffRole[] = ['operator_staff', 'admin'];
 
-type Action = 'edit' | 'role' | 'lock' | 'unassign' | 'reset_link';
-type Dialog = { kind: 'create' } | { kind: Action; user: UserAccount };
+/** T246: the "Trạm" cell shows this many stations, then "+n". */
+const SITES_SHOWN = 2;
+type Dialog =
+  | { kind: 'create' }
+  | { kind: StaffAction; user: UserAccount }
+  | { kind: 'assign_new'; userId: string };
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('vi-VN');
 
@@ -68,16 +64,23 @@ function Row({
   self: boolean;
   /** The signed-in Admin is a master Admin. */
   master: boolean;
-  onAction: (kind: Action) => void;
+  onAction: (kind: StaffAction) => void;
 }) {
   const [label, tone] = STATUS[u.account_status];
+  const sites = u.sites ?? [];
   return (
     <Table.Tr
       aria-label={`Tài khoản ${u.email}`}
       data-tone={u.account_status === 'suspended' ? 'major' : undefined}
     >
       <Table.Td>
-        <span className="cell-title">{u.full_name}</span>
+        {u.role === 'admin' && !master && !self ? (
+          <span className="cell-title">{u.full_name}</span>
+        ) : (
+          <Link className="cell-title" to={`/admin/staff/${u.id}`}>
+            {u.full_name}
+          </Link>
+        )}
         {u.is_master && (
           <>
             {' '}
@@ -111,8 +114,29 @@ function Row({
       <Table.Td>
         {u.role !== 'operator_staff' ? (
           <span className="muted">—</span>
-        ) : u.site_id ? (
-          <Link to={`/admin/sites/${u.site_id}`}>{u.site_code ?? u.site_id}</Link>
+        ) : sites.length ? (
+          <>
+            {sites.slice(0, SITES_SHOWN).map((st, i) => (
+              <span key={st.site_id}>
+                {i > 0 && ', '}
+                <Link to={`/admin/sites/${st.site_id}`} title={st.site_name}>
+                  {st.site_code}
+                </Link>
+              </span>
+            ))}
+            {sites.length > SITES_SHOWN && (
+              <>
+                {' '}
+                <Link
+                  className="muted small"
+                  to={`/admin/staff/${u.id}`}
+                  aria-label={`Xem cả ${sites.length} trạm của ${u.email}`}
+                >
+                  +{sites.length - SITES_SHOWN}
+                </Link>
+              </>
+            )}
+          </>
         ) : (
           <StatusBadge tone="major" size="sm">
             Chưa gán trạm
@@ -132,49 +156,19 @@ function Row({
             </ActionIcon>
           </Menu.Target>
           <Menu.Dropdown>
-            <Menu.Item leftSection={<IconPencil size={16} />} onClick={() => onAction('edit')}>
-              Sửa
-            </Menu.Item>
-            {master && !self && (
-              <Menu.Item leftSection={<IconUserCog size={16} />} onClick={() => onAction('role')}>
-                Đổi vai trò
-              </Menu.Item>
-            )}
-            {u.role === 'operator_staff' && u.site_id && (
-              <Menu.Item
-                leftSection={<IconMapPinOff size={16} />}
-                onClick={() => onAction('unassign')}
-              >
-                Bỏ gán trạm
-              </Menu.Item>
-            )}
-            {/* T272: Operator staff by any Admin, an Admin by the master only; never oneself. */}
-            {!self && u.account_status === 'active' && (u.role !== 'admin' || master) && (
-              <Menu.Item
-                leftSection={<IconMailForward size={16} />}
-                onClick={() => onAction('reset_link')}
-              >
-                Gửi link đặt lại mật khẩu
-              </Menu.Item>
-            )}
-            {!self && u.account_status !== 'closed' && (
-              <>
-                <Menu.Divider />
+            {staffActions(u, self, master).map(({ kind, label, icon: Icon, danger }) => (
+              <Fragment key={kind}>
+                {/* Khoá / Mở khoá sits apart at the bottom. */}
+                {kind === 'lock' && <Menu.Divider />}
                 <Menu.Item
-                  color={u.account_status === 'active' ? 'danger' : undefined}
-                  leftSection={
-                    u.account_status === 'active' ? (
-                      <IconLock size={16} />
-                    ) : (
-                      <IconLockOpen size={16} />
-                    )
-                  }
-                  onClick={() => onAction('lock')}
+                  color={danger ? 'danger' : undefined}
+                  leftSection={<Icon size={16} />}
+                  onClick={() => onAction(kind)}
                 >
-                  {u.account_status === 'active' ? 'Khoá' : 'Mở khoá'}
+                  {label}
                 </Menu.Item>
-              </>
-            )}
+              </Fragment>
+            ))}
           </Menu.Dropdown>
         </Menu>
       </Table.Td>
@@ -209,8 +203,10 @@ export function StaffPage() {
   const pages = pageCount(total, USER_PAGE_SIZE);
   if (data && page > pages) setPage(pages);
   const filtered = !!(role || status || query);
-  const done = (text: string) => {
+  const [created, setCreated] = useState<string | null>(null);
+  const done = (text: string, createdId?: string) => {
     setDialog(null);
+    setCreated(createdId ?? null);
     setNote({ tone: 'ok', text });
   };
 
@@ -226,6 +222,7 @@ export function StaffPage() {
             leftSection={<IconPlus size={16} aria-hidden="true" />}
             onClick={() => {
               setNote(null);
+              setCreated(null);
               setDialog({ kind: 'create' });
             }}
           >
@@ -267,7 +264,23 @@ export function StaffPage() {
           }}
         />
       </FilterBar>
-      {note && <Notice tone={note.tone}>{note.text}</Notice>}
+      {note && (
+        <Notice tone={note.tone}>
+          {note.text}
+          {created && (
+            <>
+              {'. '}
+              <Anchor
+                component="button"
+                type="button"
+                onClick={() => setDialog({ kind: 'assign_new', userId: created })}
+              >
+                Gán trạm ngay
+              </Anchor>
+            </>
+          )}
+        </Notice>
+      )}
       {isLoading ? (
         <Loader size="sm" aria-label="Đang tải…" />
       ) : error && !data ? (
@@ -301,9 +314,7 @@ export function StaffPage() {
               <SortTh by={sort} column="role">
                 Vai trò
               </SortTh>
-              <SortTh by={sort} column="site_code">
-                Trạm
-              </SortTh>
+              <Table.Th scope="col">Trạm</Table.Th>
               <SortTh by={sort} column="account_status">
                 Trạng thái
               </SortTh>
@@ -337,30 +348,21 @@ export function StaffPage() {
           onCancel={() => setDialog(null)}
         />
       )}
-      {dialog?.kind === 'edit' && (
-        <EditUserDialog user={dialog.user} onDone={done} onCancel={() => setDialog(null)} />
-      )}
-      {dialog?.kind === 'unassign' && (
-        <UnassignSiteDialog user={dialog.user} onDone={done} onCancel={() => setDialog(null)} />
-      )}
-      {dialog?.kind === 'role' && (
-        <RoleDialog
-          user={dialog.user}
-          operators={operatorList}
-          onDone={done}
-          onCancel={() => setDialog(null)}
+      {dialog?.kind === 'assign_new' && (
+        <AssignStationsDialog
+          userId={dialog.userId}
+          onDone={(text) => done(text)}
+          onClose={() => setDialog(null)}
         />
       )}
-      {dialog?.kind === 'lock' && (
-        <LockDialog
+      {dialog && dialog.kind !== 'create' && dialog.kind !== 'assign_new' && (
+        <StaffActionDialog
+          action={dialog.kind}
           user={dialog.user}
-          onDone={done}
+          onDone={(text) => done(text)}
           onCancel={() => setDialog(null)}
           onStale={() => void refetch()}
         />
-      )}
-      {dialog?.kind === 'reset_link' && (
-        <ResetLinkDialog user={dialog.user} onDone={done} onCancel={() => setDialog(null)} />
       )}
       {master && <AuditLog />}
     </>

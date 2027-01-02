@@ -241,6 +241,15 @@ it('separates addresses and place coordinates from station inventory', async () 
       reply({ ...record, lat: a.latitude, lng: a.longitude }),
     ).place(record.ref_id),
   ).toEqual({ ...record, ...a });
+  // Autocomplete v4's `vm:ADDRESS:…` ids resolve the same way.
+  const vm = { ...record, ref_id: 'vm:ADDRESS:MM03541B04545000031B5E' };
+  const lookup = reply({ ...vm, lat: 10.7725168, lng: 106.6980208 });
+  expect(await new VietmapAdapter('test-key', lookup).place(vm.ref_id)).toEqual({
+    ...vm,
+    latitude: 10.7725168,
+    longitude: 106.6980208,
+  });
+  expect((lookup.mock.calls[0]![0] as URL).searchParams.get('refid')).toBe(vm.ref_id);
 });
 
 it('keeps Route milliseconds and Matrix seconds explicit and preserves repeated points', async () => {

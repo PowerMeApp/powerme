@@ -20,7 +20,7 @@ import { MAX_CONNECTORS_PER_CP, isConnectorNo } from './connector-policy.js';
  *
  */
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, eq, like, sql } from 'drizzle-orm';
+import { and, eq, inArray, like, sql } from 'drizzle-orm';
 import { CONFIG, CsmsConfig } from '../config.js';
 import { DB, Db } from '../db/db.module.js';
 import {
@@ -352,7 +352,7 @@ export class ChargePointOnboardingService {
     chargePointId: number,
     selectedSite?: string,
   ): Promise<OnboardResult> {
-    const { operatorId, siteId } = await this.staffScope(staffUserId, selectedSite);
+    const { operatorId, siteIds } = await this.staffScope(staffUserId, selectedSite);
     const [cp] = await this.db
       .select({ serial: chargePoints.serialNumber, siteId: sites.id })
       .from(chargePoints)
@@ -361,7 +361,7 @@ export class ChargePointOnboardingService {
         and(
           eq(chargePoints.id, chargePointId),
           eq(sites.operatorId, operatorId),
-          eq(sites.id, siteId),
+          inArray(sites.id, siteIds),
         ),
       );
     if (!cp) throw new OnboardingError('charge_point_not_found', 'Unknown assigned charge point');
@@ -380,7 +380,7 @@ export class ChargePointOnboardingService {
     assignedId?: number,
     selectedSite?: string,
   ): Promise<OnboardResult> {
-    const { operatorId, siteId: ownSite } = await this.staffScope(staffUserId, selectedSite);
+    const { operatorId, siteIds: ownSites } = await this.staffScope(staffUserId, selectedSite);
     const serialNumber = input.serialNumber?.trim() ?? '';
     // QA-17: danh sách rỗng chỉ hợp lệ với trụ đăng ký theo model (kiểm trong transaction).
     if (!Array.isArray(input.connectors)) this.validateConnectors(input.connectors);
@@ -400,8 +400,8 @@ export class ChargePointOnboardingService {
       this.reject(staffUserId, serialNumber, 'site_not_found');
       throw new OnboardingError('site_not_found', `site ${input.siteId} does not exist`);
     }
-    // The target must match the selected assigned site.
-    if (site.operatorId !== operatorId || site.id !== ownSite) {
+    // T246: the target must be one of the staff's assigned stations (or the one selected).
+    if (site.operatorId !== operatorId || !ownSites.includes(site.id)) {
       this.reject(staffUserId, serialNumber, 'site_of_other_operator');
       throw new OnboardingError('site_of_other_operator', 'site belongs to another operator');
     }
@@ -518,7 +518,7 @@ export class ChargePointOnboardingService {
     chargePointId: number,
     selectedSite?: string,
   ): Promise<OnboardResult> {
-    const { operatorId, siteId } = await this.staffScope(staffUserId, selectedSite);
+    const { operatorId, siteIds } = await this.staffScope(staffUserId, selectedSite);
     const password = generateChargePointPassword();
     const passwordHash = await hashChargePointPassword(password);
     const cp = await this.db.transaction(async (tx) => {
@@ -537,7 +537,7 @@ export class ChargePointOnboardingService {
         .for('update', { of: chargePoints })
         .limit(1);
       // Another Operator's (T209: or another site's) charge point looks the same as a missing one.
-      if (!row || row.operatorId !== operatorId || (siteId !== null && row.siteId !== siteId))
+      if (!row || row.operatorId !== operatorId || !siteIds.includes(row.siteId))
         throw new OnboardingError(
           'charge_point_not_found',
           `charge point ${chargePointId} not found`,
@@ -610,7 +610,13 @@ export class ChargePointOnboardingService {
         .where(eq(chargePoints.id, chargePointId))
         .for('update', { of: chargePoints })
         .limit(1);
-      if (!row || (scope && (row.operatorId !== scope.operatorId || row.siteId !== scope.siteId)))
+      if (
+        !row ||
+        (scope &&
+          (row.operatorId !== scope.operatorId ||
+            row.siteId === null ||
+            !scope.siteIds.includes(row.siteId)))
+      )
         throw new OnboardingError(
           'charge_point_not_found',
           `charge point ${chargePointId} not found`,
@@ -943,11 +949,11 @@ export class ChargePointOnboardingService {
     }
   }
 
-  /** The staff’s Operator and selected assigned site. */
+  /** The staff’s Operator and the stations in scope: the one selected, else every assigned one (T246). */
   private async staffScope(
     staffUserId: number,
     selectedSite?: string,
-  ): Promise<{ operatorId: number; siteId: number }> {
+  ): Promise<{ operatorId: number; siteIds: number[] }> {
     const [row] = await this.db
       .select({ operatorId: operatorStaff.operatorId, siteId: operatorStaff.siteId })
       .from(operatorStaff)
@@ -972,12 +978,11 @@ export class ChargePointOnboardingService {
       this.db,
       String(staffUserId),
       String(row.operatorId),
-      row.siteId === null ? null : String(row.siteId),
       selectedSite,
     );
-    if (scope.siteId === null)
-      throw new OnboardingError('forbidden_role', 'The staff has no assigned site');
-    return { operatorId: row.operatorId, siteId: Number(scope.siteId) };
+    const ids = scope.siteId ? [scope.siteId] : scope.siteIds;
+    if (!ids.length) throw new OnboardingError('forbidden_role', 'The staff has no assigned site');
+    return { operatorId: row.operatorId, siteIds: ids.map(Number) };
   }
 
   private reject(userId: number, serial: string, code: OnboardingErrorCode): void {

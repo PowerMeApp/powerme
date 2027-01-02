@@ -198,10 +198,15 @@ function uniqueError(error: unknown): never {
   throw error;
 }
 
-async function requireOperator(client: PoolClient, operatorId: string | null) {
+async function requireOperator(client: PoolClient, operatorId: string | null, active = false) {
   if (operatorId === null) return;
-  const r = await client.query('SELECT 1 FROM operators WHERE id=$1 FOR KEY SHARE', [operatorId]);
+  const r = await client.query<{ status: string }>(
+    'SELECT status::text AS status FROM operators WHERE id=$1 FOR KEY SHARE',
+    [operatorId],
+  );
   if (!r.rowCount) throw new AuthError(404, 'operator_not_found');
+  // T246: tạo nhân sự chưa có trạm — email chào mừng chỉ gửi khi đơn vị còn hoạt động (như claimSite).
+  if (active && r.rows[0]!.status !== 'active') throw new AuthError(409, 'operator_inactive');
 }
 
 /** Applies a legacy preferred-site change without removing the account’s other sites. */
@@ -420,14 +425,15 @@ async function createUser(db: Db, actor: AccountActor, body: Record<string, unkn
   if (!EMAIL_RE.test(email)) invalid();
   const fullName = text(body['full_name'], 1, 100);
   const phoneNumber = body['phone_number'] === undefined ? null : phone(body['phone_number']);
-  const fields = roleFields(body, true);
+  // T246: trạm không bắt buộc; không có trạm thì phải có operator_id, gán trạm sau ở màn Gán trạm.
+  const fields = roleFields(body, false);
   const password = checkPassword(body['initial_password'], email, fullName);
   const hash = await hashChargePointPassword(password);
   try {
     return await chargeTransaction(db, async (client) => {
       if (fields.role === 'admin') await guardAdminTarget(client, actor, body);
       const f = await staffOperator(client, fields, null);
-      await requireOperator(client, f.operatorId);
+      await requireOperator(client, f.operatorId, true);
       const taken = await client.query('SELECT 1 FROM users WHERE lower(email)=$1 LIMIT 1', [
         email,
       ]);
