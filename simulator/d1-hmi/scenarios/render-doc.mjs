@@ -2,6 +2,7 @@
 
 const LABEL = {};
 const lab = (fid, id) => LABEL[fid]?.[id] ?? id;
+const dong = (x) => `${String(x).replace(/\B(?=(\d{3})+$)/g, '.')} đ`;
 const num = (x, d = 1) => x.toFixed(d).replace('.', ',');
 
 function stationShort(c) {
@@ -32,7 +33,12 @@ function csmsShort(c) {
       'replay',
     );
   out.push('1 session_debit');
-  if (c.levels.ending === 'suspend-idle') out.push('idle_fee 80.000 đ (chờ T253)');
+  if (c.levels.ending === 'suspend-idle') {
+    const { runner, realTime } = c.expect.idleFee;
+    out.push(
+      `phí chiếm chỗ: runner ${dong(runner.vnd)} (${runner.reason})${realTime ? `, 75 phút giờ thật ${dong(realTime.vnd)}` : ''}`,
+    );
+  }
   if (c.levels.ending === 'budget') out.push('rfid_stop_jobs credit_cutoff');
   if (c.levels.ending === 'remote') out.push('remote_commands RemoteStop');
   const codes = c.expect.csms
@@ -106,6 +112,7 @@ export function renderDoc(cat) {
     '- Ca "hết ngân sách": seed không có thẻ số dư thấp (hai thẻ demo đều 500.000 đ). Cần chuẩn bị trước tài xế số dư thấp gắn thẻ `DEMO-CARD-0001`; không chuẩn bị được thì ghi "cần kiểm ở T263".',
     '- Ca "profile": CSMS chưa có lệnh gửi SetChargingProfile theo yêu cầu; không có công cụ gửi thì ghi "cần kiểm ở T263" cho kỳ vọng profile.',
     '- Mất mạng: `drop` tính bằng **giây thật**, trụ thử nối lại mỗi 30 s thật. Ở ×20, rớt 60 s ≈ 20–30 phút mô phỏng offline; rớt 180 s ≈ 60–70 phút. Staging để `REPLAY_LOSS` mặc định 0,25: khi phát lại, trụ bỏ đúng ⌊n×0,25⌋ MeterValues (tất định, rải đều).',
+    '- Ca "SuspendedEV, rút súng sau 75 phút": CSMS đếm phí chiếm chỗ theo giờ nhận bản tin, không theo giờ mô phỏng. Chạy bằng runner ở ×20 thì 75 phút mô phỏng chưa tới 4 phút giờ thật → 0 đ. Muốn thấy phí thì tự cắm súng trên HMI và để đúng 75 phút giờ thật sau SuspendedEV.',
     '- Ca "trụ nóng" đổi nhiệt độ môi trường lên 45 °C và trả về 30 °C khi xong. Nhiệt độ trụ còn lại từ ca trước làm số đo khác dự kiến: chờ trụ nguội trước khi chạy.',
     '',
     '## Thống kê',

@@ -184,8 +184,13 @@
           "reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326",
           "MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263",
           "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
-          "Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng; mất kết nối thì ngừng đếm — chưa áp dụng — chờ T253"
-        ]
+          "Phí chiếm chỗ, chạy bằng runner ở ×20: 0 đ, lý do released (75 phút mô phỏng chỉ là 3,8 phút giờ thật; CSMS đếm theo giờ nhận bản tin, không theo giờ mô phỏng) — apps/csms/src/sessions/idle-window.ts",
+          "Phí chiếm chỗ, để súng cắm 75 phút giờ thật sau SuspendedEV rồi mới rút: 60.000 đ (tính 65 phút, đếm từ SuspendedEV + 10 phút vì SoC cuối < 99 hoặc trụ không gửi SoC), dòng sổ cái idle_fee riêng — apps/csms/src/sessions/idle-window.ts"
+        ],
+        "idleFee": {
+          "runner": { "minutes": 0, "vnd": 0, "reason": "released" },
+          "realTime": { "minutes": 65, "vnd": 60000, "reason": "released" }
+        }
       },
       "tc": ["TC-F20-03", "TC-F20-04", "TC-F20-05"]
     },
@@ -326,9 +331,10 @@
           "reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326",
           "MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263",
           "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
-          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253",
+          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; phí chiếm chỗ 0 đ, lý do fault — apps/csms/src/sessions/idle-window.ts",
           "power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
-        ]
+        ],
+        "idleFee": { "runner": { "minutes": 0, "vnd": 0, "reason": "fault" } }
       },
       "tc": []
     },
@@ -473,9 +479,10 @@
           "reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326",
           "MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263",
           "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
-          "Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng; mất kết nối thì ngừng đếm — chưa áp dụng — chờ T253",
+          "Phí chiếm chỗ, chạy bằng runner ở ×20: 0 đ, lý do offline_stop (StopTransaction gửi bù sau khi nối lại) — apps/csms/src/sessions/idle-window.ts",
           "power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
-        ]
+        ],
+        "idleFee": { "runner": { "minutes": 0, "vnd": 0, "reason": "offline_stop" } }
       },
       "tc": ["TC-F20-03", "TC-F20-04", "TC-F20-05"]
     },
@@ -616,8 +623,9 @@
           "reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326",
           "MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263",
           "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
-          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253"
-        ]
+          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; phí chiếm chỗ 0 đ, lý do offline_stop — apps/csms/src/sessions/idle-window.ts"
+        ],
+        "idleFee": { "runner": { "minutes": 0, "vnd": 0, "reason": "offline_stop" } }
       },
       "tc": []
     },
@@ -682,8 +690,13 @@
         "csms": [
           "Phiên: active (qua paused #5 khi SuspendedEV) → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
           "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
-          "Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng — chưa áp dụng — chờ T253"
-        ]
+          "Phí chiếm chỗ, chạy bằng runner ở ×20: 0 đ, lý do released (75 phút mô phỏng chỉ là 3,8 phút giờ thật; CSMS đếm theo giờ nhận bản tin, không theo giờ mô phỏng) — apps/csms/src/sessions/idle-window.ts",
+          "Phí chiếm chỗ, để súng cắm 75 phút giờ thật sau SuspendedEV rồi mới rút: 60.000 đ (tính 65 phút, đếm từ SuspendedEV + 10 phút vì SoC cuối < 99 hoặc trụ không gửi SoC), dòng sổ cái idle_fee riêng — apps/csms/src/sessions/idle-window.ts"
+        ],
+        "idleFee": {
+          "runner": { "minutes": 0, "vnd": 0, "reason": "released" },
+          "realTime": { "minutes": 65, "vnd": 60000, "reason": "released" }
+        }
       },
       "tc": ["TC-F20-03", "TC-F20-04", "TC-F20-05"]
     },
@@ -809,8 +822,9 @@
         "csms": [
           "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
           "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
-          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253"
-        ]
+          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; phí chiếm chỗ 0 đ, lý do fault — apps/csms/src/sessions/idle-window.ts"
+        ],
+        "idleFee": { "runner": { "minutes": 0, "vnd": 0, "reason": "fault" } }
       },
       "tc": []
     },
@@ -1616,9 +1630,10 @@
         "csms": [
           "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
           "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
-          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253",
+          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; phí chiếm chỗ 0 đ, lý do fault — apps/csms/src/sessions/idle-window.ts",
           "power_limit_reason dự kiến: station_sharing_power (apps/csms/src/console/telemetry.ts:102), battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
-        ]
+        ],
+        "idleFee": { "runner": { "minutes": 0, "vnd": 0, "reason": "fault" } }
       },
       "tc": ["TC-F21-02"]
     },
@@ -1989,8 +2004,9 @@
         "csms": [
           "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
           "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
-          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253"
-        ]
+          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; phí chiếm chỗ 0 đ, lý do fault — apps/csms/src/sessions/idle-window.ts"
+        ],
+        "idleFee": { "runner": { "minutes": 0, "vnd": 0, "reason": "fault" } }
       },
       "tc": []
     },
@@ -2062,9 +2078,14 @@
         "csms": [
           "Phiên: active (qua paused #5 khi SuspendedEV) → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
           "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
-          "Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng — chưa áp dụng — chờ T253",
+          "Phí chiếm chỗ, chạy bằng runner ở ×20: 0 đ, lý do released (75 phút mô phỏng chỉ là 3,8 phút giờ thật; CSMS đếm theo giờ nhận bản tin, không theo giờ mô phỏng) — apps/csms/src/sessions/idle-window.ts",
+          "Phí chiếm chỗ, để súng cắm 75 phút giờ thật sau SuspendedEV rồi mới rút: 80.000 đ (tính 75 phút, đếm từ lúc nhận SuspendedEV vì SoC cuối ≥ 99), dòng sổ cái idle_fee riêng — apps/csms/src/sessions/idle-window.ts",
           "power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
-        ]
+        ],
+        "idleFee": {
+          "runner": { "minutes": 3, "vnd": 0, "reason": "released" },
+          "realTime": { "minutes": 75, "vnd": 80000, "reason": "released" }
+        }
       },
       "tc": ["TC-F20-03", "TC-F20-04", "TC-F20-05"]
     },
@@ -2211,8 +2232,9 @@
           "reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326",
           "MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263",
           "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
-          "Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng; mất kết nối thì ngừng đếm — chưa áp dụng — chờ T253"
-        ]
+          "Phí chiếm chỗ, chạy bằng runner ở ×20: 0 đ, lý do offline_stop (StopTransaction gửi bù sau khi nối lại) — apps/csms/src/sessions/idle-window.ts"
+        ],
+        "idleFee": { "runner": { "minutes": 0, "vnd": 0, "reason": "offline_stop" } }
       },
       "tc": ["TC-F20-03", "TC-F20-04", "TC-F20-05"]
     },
@@ -2801,9 +2823,14 @@
         "csms": [
           "Phiên: active (qua paused #5 khi SuspendedEV) → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
           "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
-          "Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng — chưa áp dụng — chờ T253",
+          "Phí chiếm chỗ, chạy bằng runner ở ×20: 0 đ, lý do released (75 phút mô phỏng chỉ là 3,8 phút giờ thật; CSMS đếm theo giờ nhận bản tin, không theo giờ mô phỏng) — apps/csms/src/sessions/idle-window.ts",
+          "Phí chiếm chỗ, để súng cắm 75 phút giờ thật sau SuspendedEV rồi mới rút: 80.000 đ (tính 75 phút, đếm từ lúc nhận SuspendedEV vì SoC cuối ≥ 99), dòng sổ cái idle_fee riêng — apps/csms/src/sessions/idle-window.ts",
           "power_limit_reason dự kiến: station_sharing_power (apps/csms/src/console/telemetry.ts:102), battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
-        ]
+        ],
+        "idleFee": {
+          "runner": { "minutes": 3, "vnd": 0, "reason": "released" },
+          "realTime": { "minutes": 75, "vnd": 80000, "reason": "released" }
+        }
       },
       "tc": ["TC-F21-02", "TC-F20-03", "TC-F20-04", "TC-F20-05"]
     },
@@ -2875,8 +2902,9 @@
         "csms": [
           "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
           "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
-          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253"
-        ]
+          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; phí chiếm chỗ 0 đ, lý do fault — apps/csms/src/sessions/idle-window.ts"
+        ],
+        "idleFee": { "runner": { "minutes": 0, "vnd": 0, "reason": "fault" } }
       },
       "tc": []
     },
@@ -3039,9 +3067,10 @@
           "reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326",
           "MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263",
           "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
-          "Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng; mất kết nối thì ngừng đếm — chưa áp dụng — chờ T253",
+          "Phí chiếm chỗ, chạy bằng runner ở ×20: 0 đ, lý do offline_stop (StopTransaction gửi bù sau khi nối lại) — apps/csms/src/sessions/idle-window.ts",
           "power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
-        ]
+        ],
+        "idleFee": { "runner": { "minutes": 0, "vnd": 0, "reason": "offline_stop" } }
       },
       "tc": ["TC-F20-03", "TC-F20-04", "TC-F20-05"]
     },
@@ -3238,8 +3267,9 @@
         "csms": [
           "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
           "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
-          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253"
-        ]
+          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; phí chiếm chỗ 0 đ, lý do fault — apps/csms/src/sessions/idle-window.ts"
+        ],
+        "idleFee": { "runner": { "minutes": 0, "vnd": 0, "reason": "fault" } }
       },
       "tc": []
     },
@@ -3311,9 +3341,14 @@
         "csms": [
           "Phiên: active (qua paused #5 khi SuspendedEV) → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
           "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
-          "Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng — chưa áp dụng — chờ T253",
+          "Phí chiếm chỗ, chạy bằng runner ở ×20: 0 đ, lý do released (75 phút mô phỏng chỉ là 3,8 phút giờ thật; CSMS đếm theo giờ nhận bản tin, không theo giờ mô phỏng) — apps/csms/src/sessions/idle-window.ts",
+          "Phí chiếm chỗ, để súng cắm 75 phút giờ thật sau SuspendedEV rồi mới rút: 80.000 đ (tính 75 phút, đếm từ lúc nhận SuspendedEV vì SoC cuối ≥ 99), dòng sổ cái idle_fee riêng — apps/csms/src/sessions/idle-window.ts",
           "power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)"
-        ]
+        ],
+        "idleFee": {
+          "runner": { "minutes": 3, "vnd": 0, "reason": "released" },
+          "realTime": { "minutes": 75, "vnd": 80000, "reason": "released" }
+        }
       },
       "tc": ["TC-F20-03", "TC-F20-04", "TC-F20-05"]
     },
@@ -3608,8 +3643,9 @@
         "csms": [
           "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
           "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
-          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253"
-        ]
+          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; phí chiếm chỗ 0 đ, lý do fault — apps/csms/src/sessions/idle-window.ts"
+        ],
+        "idleFee": { "runner": { "minutes": 0, "vnd": 0, "reason": "fault" } }
       },
       "tc": []
     },
@@ -3967,8 +4003,9 @@
         "csms": [
           "Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96",
           "Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216",
-          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253"
-        ]
+          "Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; phí chiếm chỗ 0 đ, lý do fault — apps/csms/src/sessions/idle-window.ts"
+        ],
+        "idleFee": { "runner": { "minutes": 0, "vnd": 0, "reason": "fault" } }
       },
       "tc": []
     },

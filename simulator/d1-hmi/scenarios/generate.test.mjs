@@ -127,18 +127,13 @@ test('bước chạy: tên hành động có thật, profile sau khi có phiên,
   }
 });
 
-test('TC chỉ ghi mã đã biết; phí chiếm chỗ ghi chờ T253; không còn "chờ #427"', () => {
+test('TC chỉ ghi mã đã biết; không còn "chờ T253", "chờ #427"', () => {
   for (const c of catalog.cases) {
     const want = [
       ...(c.levels.event === 'gun2' ? ['TC-F21-02'] : []),
       ...(c.levels.ending === 'suspend-idle' ? ['TC-F20-03', 'TC-F20-04', 'TC-F20-05'] : []),
     ];
     assert.deepEqual(c.tc, want, c.id);
-    if (c.levels.ending === 'suspend-idle')
-      assert.ok(
-        c.expect.csms.some((l) => l.includes('80.000 đ') && l.includes('chờ T253')),
-        c.id,
-      );
     if (c.levels.event === 'gun2')
       assert.ok(
         c.expect.csms.some((l) => l.includes('station_sharing_power')),
@@ -146,6 +141,39 @@ test('TC chỉ ghi mã đã biết; phí chiếm chỗ ghi chờ T253; không c�
       );
   }
   assert.ok(!JSON.stringify(catalog).includes('#427'));
+  assert.ok(!JSON.stringify(catalog).includes('T253'));
+});
+
+test('phí chiếm chỗ 8 ca suspend-idle theo giờ nhận: runner 0 đ; 75 phút giờ thật 80.000 / 60.000 đ', () => {
+  const cases = catalog.cases.filter((c) => c.levels.ending === 'suspend-idle');
+  const got = Object.fromEntries(
+    cases.map((c) => [
+      c.id,
+      [c.expect.idleFee.runner.vnd, c.expect.idleFee.runner.reason, c.expect.idleFee.realTime?.vnd],
+    ]),
+  );
+  assert.deepEqual(got, {
+    'KB-01': [0, 'released', 60_000],
+    'KB-05': [0, 'offline_stop', undefined],
+    'KB-08': [0, 'released', 60_000],
+    'KB-27': [0, 'released', 80_000],
+    'KB-29': [0, 'offline_stop', undefined],
+    'KB-37': [0, 'released', 80_000],
+    'KB-40': [0, 'offline_stop', undefined],
+    'KB-44': [0, 'released', 80_000],
+  });
+  for (const c of cases) {
+    const fee = c.expect.csms.filter((l) => l.startsWith('Phí chiếm chỗ'));
+    assert.equal(fee.length, c.expect.idleFee.realTime ? 2 : 1, c.id);
+    assert.ok(fee[0].includes('runner ở ×20: 0 đ'), c.id);
+    if (fee[1])
+      assert.ok(
+        fee[1].includes(c.drop || c.levels.soc.endsWith('-80') ? '60.000 đ' : '80.000 đ'),
+        c.id,
+      );
+  }
+  for (const c of catalog.cases.filter((x) => x.levels.ending === 'fault'))
+    assert.equal(c.expect.idleFee.runner.vnd, 0, c.id);
 });
 
 test('--check thoát 1 khi catalog hoặc tài liệu bị sửa tay; CRLF vẫn khớp', async () => {

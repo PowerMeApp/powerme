@@ -161,7 +161,7 @@ Chỉ chuyển trạng thái khi súng đang `Charging` hoặc `SuspendedEV`, v�
   CI chạy toàn bộ catalog ở ×240 (lệch ~1 %, khoảng 3,6 phút), không ở ×480: biên 0,7 % so với mức 3 % dễ đỏ ngẫu nhiên trên runner GitHub. Ở máy mặc định vẫn ×480 (~2 phút). `--quick` (7 ca, đủ mỗi mức điểm 5 và 6) để chạy nhanh ở máy.
 - **Giới hạn**:
   - Chế độ `--hmi` cần người thao tác bước CSMS (dừng trên app; tài xế số dư thấp cho ca hết ngân sách — seed không có sẵn). CSMS chưa có lệnh gửi SetChargingProfile, nên kỳ vọng profile trên staging ghi "cần kiểm ở T263".
-  - Phí chiếm chỗ (80.000 đ cho 75 phút, dòng `idle_fee`) chưa áp dụng, chờ T253.
+  - Phí chiếm chỗ (`idle_fee`, ADR-0029) tính theo giờ CSMS nhận bản tin. Ở ×20, 75 phút mô phỏng chưa tới 4 phút giờ thật nên runner ra 0 đ; muốn thấy phí phải để súng cắm 75 phút giờ thật. Generator tính kỳ vọng bằng chính `resolveIdleWindow` và `idleFee` của CSMS (`scenarios/idle-expect.mjs`).
   - Kỳ vọng phía CSMS là chữ dẫn file:dòng, T263 kiểm trên staging; runner không đọc DB.
 
 ## Hệ quả

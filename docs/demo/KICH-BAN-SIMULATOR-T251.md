@@ -32,6 +32,7 @@ Chuẩn bị:
 - Ca "hết ngân sách": seed không có thẻ số dư thấp (hai thẻ demo đều 500.000 đ). Cần chuẩn bị trước tài xế số dư thấp gắn thẻ `DEMO-CARD-0001`; không chuẩn bị được thì ghi "cần kiểm ở T263".
 - Ca "profile": CSMS chưa có lệnh gửi SetChargingProfile theo yêu cầu; không có công cụ gửi thì ghi "cần kiểm ở T263" cho kỳ vọng profile.
 - Mất mạng: `drop` tính bằng **giây thật**, trụ thử nối lại mỗi 30 s thật. Ở ×20, rớt 60 s ≈ 20–30 phút mô phỏng offline; rớt 180 s ≈ 60–70 phút. Staging để `REPLAY_LOSS` mặc định 0,25: khi phát lại, trụ bỏ đúng ⌊n×0,25⌋ MeterValues (tất định, rải đều).
+- Ca "SuspendedEV, rút súng sau 75 phút": CSMS đếm phí chiếm chỗ theo giờ nhận bản tin, không theo giờ mô phỏng. Chạy bằng runner ở ×20 thì 75 phút mô phỏng chưa tới 4 phút giờ thật → 0 đ. Muốn thấy phí thì tự cắm súng trên HMI và để đúng 75 phút giờ thật sau SuspendedEV.
 - Ca "trụ nóng" đổi nhiệt độ môi trường lên 45 °C và trả về 30 °C khi xong. Nhiệt độ trụ còn lại từ ca trước làm số đo khác dự kiến: chờ trụ nguội trước khi chạy.
 
 ## Thống kê
@@ -66,14 +67,14 @@ Tổ hợp bị loại (đếm trên tích đầy đủ; một tổ hợp tính 
 
 | KB | Trụ | Xe | Pin | SoC | Sự kiện | Kết thúc | [tiền] | Kỳ vọng phía trụ | Kỳ vọng CSMS/tiền | TC | Kết quả T263 | Minh chứng |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| KB-01 | AC 22 kW (ac22:22) | VinFast VF 5 Plus | SoH 70 | 10→80 | mất mạng 60 s rồi nối lại | đạt mục tiêu → SuspendedEV, rút súng sau 75 phút | có | Stop EVDisconnected · limitedBy vehicle · 18,243 kWh · có SuspendedEV · phát lại: MeterValues thiếu ⌊n×0,25⌋ | orphaned → active → reconciled/review · replay · 1 session_debit · idle_fee 80.000 đ (chờ T253) | TC-F20-03, TC-F20-04, TC-F20-05 |  |  |
+| KB-01 | AC 22 kW (ac22:22) | VinFast VF 5 Plus | SoH 70 | 10→80 | mất mạng 60 s rồi nối lại | đạt mục tiêu → SuspendedEV, rút súng sau 75 phút | có | Stop EVDisconnected · limitedBy vehicle · 18,243 kWh · có SuspendedEV · phát lại: MeterValues thiếu ⌊n×0,25⌋ | orphaned → active → reconciled/review · replay · 1 session_debit · phí chiếm chỗ: runner 0 đ (released), 75 phút giờ thật 60.000 đ | TC-F20-03, TC-F20-04, TC-F20-05 |  |  |
 | KB-02 | RHDC120K-D1 (súng 250 A) | VinFast VF 6 Plus | SoH 85 | 50→80 | mất mạng 60 s rồi nối lại | rút súng giữa phiên | có | Stop EVDisconnected · limitedBy vehicle · phát lại: MeterValues thiếu ⌊n×0,25⌋ | orphaned → active → reconciled/review · replay · 1 session_debit |  |  |  |
 | KB-03 | RHDC60K-D1 | VinFast VF 8 Plus | lạnh 5 °C | 80→100 | mất mạng 60 s rồi nối lại | lỗi súng giữa phiên | có | Stop Other · limitedBy vehicle · phát lại: MeterValues thiếu ⌊n×0,25⌋ | orphaned → active → reconciled/review · replay · 1 session_debit · mã: battery_nearly_full |  |  |  |
 | KB-04 | RHDC120K-YJ-EU (súng 200 A) | Hyundai Ioniq 5 | mới 25 °C | 20→100 | mất mạng 60 s rồi nối lại | CSMS dừng vì hết ngân sách/ví | có | Stop Remote · limitedBy charger · phát lại: MeterValues thiếu ⌊n×0,25⌋ | orphaned → active → reconciled/review · replay · 1 session_debit · rfid_stop_jobs credit_cutoff |  |  |  |
-| KB-05 | RHDC120K-D1 (súng 250 A) | VinFast VF 3 | mới 25 °C | 80→100 | mất mạng qua lúc kết thúc | đạt mục tiêu → SuspendedEV, rút súng sau 75 phút | có | Stop EVDisconnected · limitedBy vehicle · 3,728 kWh · có SuspendedEV · phát lại: MeterValues thiếu ⌊n×0,25⌋, Stop gửi lúc offline | orphaned → reconciled/review · replay · 1 session_debit · idle_fee 80.000 đ (chờ T253) · mã: battery_nearly_full | TC-F20-03, TC-F20-04, TC-F20-05 |  |  |
+| KB-05 | RHDC120K-D1 (súng 250 A) | VinFast VF 3 | mới 25 °C | 80→100 | mất mạng qua lúc kết thúc | đạt mục tiêu → SuspendedEV, rút súng sau 75 phút | có | Stop EVDisconnected · limitedBy vehicle · 3,728 kWh · có SuspendedEV · phát lại: MeterValues thiếu ⌊n×0,25⌋, Stop gửi lúc offline | orphaned → reconciled/review · replay · 1 session_debit · phí chiếm chỗ: runner 0 đ (offline_stop) · mã: battery_nearly_full | TC-F20-03, TC-F20-04, TC-F20-05 |  |  |
 | KB-06 | RHDC60K-D1 | VinFast VF 5 Plus | nóng 47 °C | 20→100 | mất mạng qua lúc kết thúc | rút súng giữa phiên | có | Stop EVDisconnected · limitedBy vehicle · phát lại: MeterValues thiếu ⌊n×0,25⌋, Stop gửi lúc offline | orphaned → reconciled/review · replay · 1 session_debit |  |  |  |
 | KB-07 | RHDC160K-D1 | Hyundai Ioniq 5 | SoH 70 | 50→80 | mất mạng qua lúc kết thúc | lỗi súng giữa phiên | có | Stop Other · limitedBy vehicle · phát lại: MeterValues thiếu ⌊n×0,25⌋, Stop gửi lúc offline | orphaned → reconciled/review · replay · 1 session_debit |  |  |  |
-| KB-08 | RHDC120K-YJ-EU (súng 200 A) | BYD Atto 3 | lạnh 5 °C | 50→80 | không có | đạt mục tiêu → SuspendedEV, rút súng sau 75 phút | có | Stop EVDisconnected · limitedBy vehicle · 18,144 kWh · có SuspendedEV | reconciled · 1 session_debit · idle_fee 80.000 đ (chờ T253) | TC-F20-03, TC-F20-04, TC-F20-05 |  |  |
+| KB-08 | RHDC120K-YJ-EU (súng 200 A) | BYD Atto 3 | lạnh 5 °C | 50→80 | không có | đạt mục tiêu → SuspendedEV, rút súng sau 75 phút | có | Stop EVDisconnected · limitedBy vehicle · 18,144 kWh · có SuspendedEV | reconciled · 1 session_debit · phí chiếm chỗ: runner 0 đ (released), 75 phút giờ thật 60.000 đ | TC-F20-03, TC-F20-04, TC-F20-05 |  |  |
 | KB-09 | RHDC160K-D1 | Geely EX2 | mới 25 °C | 10→80 | không có | rút súng giữa phiên | có | Stop EVDisconnected · limitedBy vehicle | reconciled · 1 session_debit |  |  |  |
 | KB-10 | AC 22 kW (ac22:22) | BYD M6 | SoH 85 | 20→100 | không có | lỗi súng giữa phiên | có | Stop Other · limitedBy vehicle | reconciled · 1 session_debit |  |  |  |
 | KB-11 | RHDC120K-D1 (súng 250 A) | VinFast VF 8 Plus | nóng 47 °C | 10→80 | không có | CSMS dừng vì hết ngân sách/ví | có | Stop Remote · limitedBy vehicle | reconciled · 1 session_debit · rfid_stop_jobs credit_cutoff |  |  |  |
@@ -92,9 +93,9 @@ Tổ hợp bị loại (đếm trên tích đầy đủ; một tổ hợp tính 
 | KB-24 | AC 22 kW (ac22:22) | BYD Atto 3 | SoH 85 | 80→100 | trụ nóng (môi trường 45 °C) | CSMS dừng vì hết ngân sách/ví | có | Stop Remote · limitedBy vehicle · Temperature tăng (dự kiến max 51,2 °C, dưới 55 °C) | reconciled · 1 session_debit · rfid_stop_jobs credit_cutoff |  |  |  |
 | KB-25 | RHDC160K-D1 | BYD Atto 3 | nóng 47 °C | 10→80 | mất mạng 60 s rồi nối lại | dừng từ app | có | Stop Remote · limitedBy vehicle · phát lại: MeterValues thiếu ⌊n×0,25⌋ | orphaned → active → reconciled/review · replay · 1 session_debit · remote_commands RemoteStop |  |  |  |
 | KB-26 | RHDC120K-D1 (súng 250 A) | BYD M6 | mới 25 °C | 10→80 | CSMS gửi profile giới hạn | lỗi súng giữa phiên | có | Stop Other · limitedBy vehicle · Offered ≤ 43 kW | reconciled · 1 session_debit |  |  |  |
-| KB-27 | RHDC160K-D1 | VinFast VF 6 Plus | nóng 47 °C | 20→100 | trụ nóng (môi trường 45 °C) | đạt mục tiêu → SuspendedEV, rút súng sau 75 phút | có | Stop EVDisconnected · limitedBy vehicle · 47,680 kWh · có SuspendedEV · Temperature tăng (dự kiến max 50,4 °C, dưới 55 °C) | reconciled · 1 session_debit · idle_fee 80.000 đ (chờ T253) · mã: battery_nearly_full | TC-F20-03, TC-F20-04, TC-F20-05 |  |  |
+| KB-27 | RHDC160K-D1 | VinFast VF 6 Plus | nóng 47 °C | 20→100 | trụ nóng (môi trường 45 °C) | đạt mục tiêu → SuspendedEV, rút súng sau 75 phút | có | Stop EVDisconnected · limitedBy vehicle · 47,680 kWh · có SuspendedEV · Temperature tăng (dự kiến max 50,4 °C, dưới 55 °C) | reconciled · 1 session_debit · phí chiếm chỗ: runner 0 đ (released), 75 phút giờ thật 80.000 đ · mã: battery_nearly_full | TC-F20-03, TC-F20-04, TC-F20-05 |  |  |
 | KB-28 | RHDC120K-YJ-EU (súng 200 A) | VinFast VF 8 Plus | SoH 70 | 80→100 | CSMS gửi profile giới hạn | rút súng giữa phiên | có | Stop EVDisconnected · limitedBy vehicle · Offered ≤ 7 kW | reconciled · 1 session_debit · mã: battery_nearly_full |  |  |  |
-| KB-29 | RHDC120K-YJ-EU (súng 200 A) | Geely EX2 | SoH 85 | 10→80 | mất mạng qua lúc kết thúc | đạt mục tiêu → SuspendedEV, rút súng sau 75 phút | có | Stop EVDisconnected · limitedBy vehicle · 22,015 kWh · có SuspendedEV · phát lại: MeterValues thiếu ⌊n×0,25⌋, Stop gửi lúc offline | orphaned → reconciled/review · replay · 1 session_debit · idle_fee 80.000 đ (chờ T253) | TC-F20-03, TC-F20-04, TC-F20-05 |  |  |
+| KB-29 | RHDC120K-YJ-EU (súng 200 A) | Geely EX2 | SoH 85 | 10→80 | mất mạng qua lúc kết thúc | đạt mục tiêu → SuspendedEV, rút súng sau 75 phút | có | Stop EVDisconnected · limitedBy vehicle · 22,015 kWh · có SuspendedEV · phát lại: MeterValues thiếu ⌊n×0,25⌋, Stop gửi lúc offline | orphaned → reconciled/review · replay · 1 session_debit · phí chiếm chỗ: runner 0 đ (offline_stop) | TC-F20-03, TC-F20-04, TC-F20-05 |  |  |
 | KB-30 | RHDC120K-YJ-EU (súng 200 A) | VinFast VF 5 Plus | mới 25 °C | 50→80 | súng 2 cắm giữa phiên | dừng từ app |  | Stop Remote · limitedBy vehicle · Offered súng 1 giảm | reconciled · 1 session_debit · remote_commands RemoteStop · mã: station_sharing_power | TC-F21-02 |  |  |
 | KB-31 | RHDC60K-D1 | VinFast VF 6 Plus | SoH 70 | 80→100 | CSMS gửi profile giới hạn | CSMS dừng vì hết ngân sách/ví | có | Stop Remote · limitedBy vehicle · Offered ≤ 5 kW | reconciled · 1 session_debit · rfid_stop_jobs credit_cutoff · mã: battery_nearly_full |  |  |  |
 | KB-32 | AC 22 kW (ac22:22) | BYD Atto 3 | mới 25 °C | 50→80 | mất mạng qua lúc kết thúc | đầy → Stop | có | Stop Other · limitedBy vehicle · 18,144 kWh · phát lại: MeterValues thiếu ⌊n×0,25⌋, Stop gửi lúc offline | orphaned → reconciled/review · replay · 1 session_debit |  |  |  |
@@ -102,14 +103,14 @@ Tổ hợp bị loại (đếm trên tích đầy đủ; một tổ hợp tính 
 | KB-34 | RHDC120K-D1 (súng 250 A) | Geely EX2 | SoH 70 | 20→100 | mất mạng 60 s rồi nối lại | đầy → Stop | có | Stop Other · limitedBy vehicle · 20,720 kWh · phát lại: MeterValues thiếu ⌊n×0,25⌋ | orphaned → active → reconciled/review · replay · 1 session_debit · mã: battery_nearly_full |  |  |  |
 | KB-35 | AC 22 kW (ac22:22) | Hyundai Ioniq 5 | nóng 47 °C | 80→100 | không có | rút súng giữa phiên | có | Stop EVDisconnected · limitedBy vehicle | reconciled · 1 session_debit |  |  |  |
 | KB-36 | RHDC60K-D1 | Geely EX2 | lạnh 5 °C | 80→100 | trụ nóng (môi trường 45 °C) | rút súng giữa phiên | có | Stop EVDisconnected · limitedBy vehicle · Temperature tăng (dự kiến max 46,4 °C, dưới 55 °C) | reconciled · 1 session_debit · mã: battery_nearly_full |  |  |  |
-| KB-37 | RHDC160K-D1 | VinFast VF 8 Plus | SoH 85 | 20→100 | súng 2 cắm giữa phiên | đạt mục tiêu → SuspendedEV, rút súng sau 75 phút | có | Stop EVDisconnected · limitedBy vehicle · 59,636 kWh · có SuspendedEV · Offered súng 1 giảm | reconciled · 1 session_debit · idle_fee 80.000 đ (chờ T253) · mã: station_sharing_power, battery_nearly_full | TC-F21-02, TC-F20-03, TC-F20-04, TC-F20-05 |  |  |
+| KB-37 | RHDC160K-D1 | VinFast VF 8 Plus | SoH 85 | 20→100 | súng 2 cắm giữa phiên | đạt mục tiêu → SuspendedEV, rút súng sau 75 phút | có | Stop EVDisconnected · limitedBy vehicle · 59,636 kWh · có SuspendedEV · Offered súng 1 giảm | reconciled · 1 session_debit · phí chiếm chỗ: runner 0 đ (released), 75 phút giờ thật 80.000 đ · mã: station_sharing_power, battery_nearly_full | TC-F21-02, TC-F20-03, TC-F20-04, TC-F20-05 |  |  |
 | KB-38 | RHDC120K-D1 (súng 250 A) | VinFast VF 5 Plus | lạnh 5 °C | 10→80 | trụ nóng (môi trường 45 °C) | lỗi súng giữa phiên | có | Stop Other · limitedBy vehicle · Temperature tăng (dự kiến max 48,3 °C, dưới 55 °C) | reconciled · 1 session_debit |  |  |  |
 | KB-39 | RHDC120K-D1 (súng 250 A) | VinFast VF 3 | SoH 85 | 10→80 | súng 2 cắm giữa phiên | rút súng giữa phiên | có | Stop EVDisconnected · limitedBy vehicle · Offered súng 1 giảm | reconciled · 1 session_debit · mã: station_sharing_power | TC-F21-02 |  |  |
-| KB-40 | RHDC60K-D1 | BYD M6 | nóng 47 °C | 20→100 | mất mạng qua lúc kết thúc | đạt mục tiêu → SuspendedEV, rút súng sau 75 phút | có | Stop EVDisconnected · limitedBy charger · 44,320 kWh · có SuspendedEV · phát lại: MeterValues thiếu ⌊n×0,25⌋, Stop gửi lúc offline | orphaned → reconciled/review · replay · 1 session_debit · idle_fee 80.000 đ (chờ T253) · mã: battery_nearly_full | TC-F20-03, TC-F20-04, TC-F20-05 |  |  |
+| KB-40 | RHDC60K-D1 | BYD M6 | nóng 47 °C | 20→100 | mất mạng qua lúc kết thúc | đạt mục tiêu → SuspendedEV, rút súng sau 75 phút | có | Stop EVDisconnected · limitedBy charger · 44,320 kWh · có SuspendedEV · phát lại: MeterValues thiếu ⌊n×0,25⌋, Stop gửi lúc offline | orphaned → reconciled/review · replay · 1 session_debit · phí chiếm chỗ: runner 0 đ (offline_stop) · mã: battery_nearly_full | TC-F20-03, TC-F20-04, TC-F20-05 |  |  |
 | KB-41 | AC 22 kW (ac22:22) | VinFast VF 5 Plus | nóng 47 °C | 80→100 | không có | đầy → Stop |  | Stop Other · limitedBy vehicle · 7,446 kWh · 79,9 phút ±3 % | reconciled · 1 session_debit |  |  |  |
 | KB-42 | RHDC60K-D1 | VinFast VF 6 Plus | mới 25 °C | 20→100 | không có | đầy → Stop |  | Stop Other · limitedBy charger · 47,680 kWh · 96,9 phút ±3 % | reconciled · 1 session_debit · mã: battery_nearly_full |  |  |  |
 | KB-43 | RHDC60K-D1 | BYD Atto 3 | lạnh 5 °C | 50→80 | CSMS gửi profile giới hạn | lỗi súng giữa phiên | có | Stop Other · limitedBy vehicle · Offered ≤ 21 kW | reconciled · 1 session_debit |  |  |  |
-| KB-44 | RHDC60K-D1 | Hyundai Ioniq 5 | SoH 70 | 20→100 | CSMS gửi profile giới hạn | đạt mục tiêu → SuspendedEV, rút súng sau 75 phút | có | Stop EVDisconnected · limitedBy charger · 40,656 kWh · có SuspendedEV · Offered ≤ 30 kW | reconciled · 1 session_debit · idle_fee 80.000 đ (chờ T253) · mã: battery_nearly_full | TC-F20-03, TC-F20-04, TC-F20-05 |  |  |
+| KB-44 | RHDC60K-D1 | Hyundai Ioniq 5 | SoH 70 | 20→100 | CSMS gửi profile giới hạn | đạt mục tiêu → SuspendedEV, rút súng sau 75 phút | có | Stop EVDisconnected · limitedBy charger · 40,656 kWh · có SuspendedEV · Offered ≤ 30 kW | reconciled · 1 session_debit · phí chiếm chỗ: runner 0 đ (released), 75 phút giờ thật 80.000 đ · mã: battery_nearly_full | TC-F20-03, TC-F20-04, TC-F20-05 |  |  |
 | KB-45 | AC 22 kW (ac22:22) | VinFast VF 8 Plus | nóng 47 °C | 50→80 | mất mạng qua lúc kết thúc | đầy → Stop | có | Stop Other · limitedBy vehicle · 26,310 kWh · phát lại: MeterValues thiếu ⌊n×0,25⌋, Stop gửi lúc offline | orphaned → reconciled/review · replay · 1 session_debit |  |  |  |
 | KB-46 | RHDC120K-YJ-EU (súng 200 A) | BYD M6 | SoH 85 | 80→100 | mất mạng 60 s rồi nối lại | dừng từ app | có | Stop Remote · limitedBy vehicle · phát lại: MeterValues thiếu ⌊n×0,25⌋ | orphaned → active → reconciled/review · replay · 1 session_debit · remote_commands RemoteStop · mã: battery_nearly_full |  |  |  |
 | KB-47 | RHDC120K-YJ-EU (súng 200 A) | Geely EX2 | nóng 47 °C | 20→100 | súng 2 cắm giữa phiên | tài xế dừng trên trụ |  | Stop Local · limitedBy vehicle · Offered súng 1 giảm | reconciled · 1 session_debit · mã: station_sharing_power | TC-F21-02 |  |  |
@@ -147,7 +148,8 @@ Kỳ vọng phía CSMS/tiền:
 - reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326
 - MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263
 - Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216
-- Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng; mất kết nối thì ngừng đếm — chưa áp dụng — chờ T253
+- Phí chiếm chỗ, chạy bằng runner ở ×20: 0 đ, lý do released (75 phút mô phỏng chỉ là 3,8 phút giờ thật; CSMS đếm theo giờ nhận bản tin, không theo giờ mô phỏng) — apps/csms/src/sessions/idle-window.ts
+- Phí chiếm chỗ, để súng cắm 75 phút giờ thật sau SuspendedEV rồi mới rút: 60.000 đ (tính 65 phút, đếm từ SuspendedEV + 10 phút vì SoC cuối < 99 hoặc trụ không gửi SoC), dòng sổ cái idle_fee riêng — apps/csms/src/sessions/idle-window.ts
 
 ### KB-02
 
@@ -190,7 +192,7 @@ Kỳ vọng phía CSMS/tiền:
 - reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326
 - MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263
 - Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216
-- Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253
+- Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; phí chiếm chỗ 0 đ, lý do fault — apps/csms/src/sessions/idle-window.ts
 - power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)
 
 ### KB-04
@@ -235,7 +237,7 @@ Kỳ vọng phía CSMS/tiền:
 - reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326
 - MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263
 - Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216
-- Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng; mất kết nối thì ngừng đếm — chưa áp dụng — chờ T253
+- Phí chiếm chỗ, chạy bằng runner ở ×20: 0 đ, lý do offline_stop (StopTransaction gửi bù sau khi nối lại) — apps/csms/src/sessions/idle-window.ts
 - power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)
 
 ### KB-06
@@ -279,7 +281,7 @@ Kỳ vọng phía CSMS/tiền:
 - reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326
 - MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263
 - Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216
-- Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253
+- Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; phí chiếm chỗ 0 đ, lý do offline_stop — apps/csms/src/sessions/idle-window.ts
 
 ### KB-08
 
@@ -296,7 +298,8 @@ Kỳ vọng phía CSMS/tiền:
 
 - Phiên: active (qua paused #5 khi SuspendedEV) → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96
 - Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216
-- Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng — chưa áp dụng — chờ T253
+- Phí chiếm chỗ, chạy bằng runner ở ×20: 0 đ, lý do released (75 phút mô phỏng chỉ là 3,8 phút giờ thật; CSMS đếm theo giờ nhận bản tin, không theo giờ mô phỏng) — apps/csms/src/sessions/idle-window.ts
+- Phí chiếm chỗ, để súng cắm 75 phút giờ thật sau SuspendedEV rồi mới rút: 60.000 đ (tính 65 phút, đếm từ SuspendedEV + 10 phút vì SoC cuối < 99 hoặc trụ không gửi SoC), dòng sổ cái idle_fee riêng — apps/csms/src/sessions/idle-window.ts
 
 ### KB-09
 
@@ -329,7 +332,7 @@ Kỳ vọng phía CSMS/tiền:
 
 - Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96
 - Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216
-- Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253
+- Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; phí chiếm chỗ 0 đ, lý do fault — apps/csms/src/sessions/idle-window.ts
 
 ### KB-11
 
@@ -530,7 +533,7 @@ Kỳ vọng phía CSMS/tiền:
 
 - Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96
 - Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216
-- Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253
+- Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; phí chiếm chỗ 0 đ, lý do fault — apps/csms/src/sessions/idle-window.ts
 - power_limit_reason dự kiến: station_sharing_power (apps/csms/src/console/telemetry.ts:102), battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)
 
 ### KB-22
@@ -627,7 +630,7 @@ Kỳ vọng phía CSMS/tiền:
 
 - Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96
 - Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216
-- Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253
+- Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; phí chiếm chỗ 0 đ, lý do fault — apps/csms/src/sessions/idle-window.ts
 
 ### KB-27
 
@@ -645,7 +648,8 @@ Kỳ vọng phía CSMS/tiền:
 
 - Phiên: active (qua paused #5 khi SuspendedEV) → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96
 - Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216
-- Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng — chưa áp dụng — chờ T253
+- Phí chiếm chỗ, chạy bằng runner ở ×20: 0 đ, lý do released (75 phút mô phỏng chỉ là 3,8 phút giờ thật; CSMS đếm theo giờ nhận bản tin, không theo giờ mô phỏng) — apps/csms/src/sessions/idle-window.ts
+- Phí chiếm chỗ, để súng cắm 75 phút giờ thật sau SuspendedEV rồi mới rút: 80.000 đ (tính 75 phút, đếm từ lúc nhận SuspendedEV vì SoC cuối ≥ 99), dòng sổ cái idle_fee riêng — apps/csms/src/sessions/idle-window.ts
 - power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)
 
 ### KB-28
@@ -686,7 +690,7 @@ Kỳ vọng phía CSMS/tiền:
 - reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326
 - MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263
 - Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216
-- Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng; mất kết nối thì ngừng đếm — chưa áp dụng — chờ T253
+- Phí chiếm chỗ, chạy bằng runner ở ×20: 0 đ, lý do offline_stop (StopTransaction gửi bù sau khi nối lại) — apps/csms/src/sessions/idle-window.ts
 
 ### KB-30
 
@@ -840,7 +844,8 @@ Kỳ vọng phía CSMS/tiền:
 
 - Phiên: active (qua paused #5 khi SuspendedEV) → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96
 - Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216
-- Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng — chưa áp dụng — chờ T253
+- Phí chiếm chỗ, chạy bằng runner ở ×20: 0 đ, lý do released (75 phút mô phỏng chỉ là 3,8 phút giờ thật; CSMS đếm theo giờ nhận bản tin, không theo giờ mô phỏng) — apps/csms/src/sessions/idle-window.ts
+- Phí chiếm chỗ, để súng cắm 75 phút giờ thật sau SuspendedEV rồi mới rút: 80.000 đ (tính 75 phút, đếm từ lúc nhận SuspendedEV vì SoC cuối ≥ 99), dòng sổ cái idle_fee riêng — apps/csms/src/sessions/idle-window.ts
 - power_limit_reason dự kiến: station_sharing_power (apps/csms/src/console/telemetry.ts:102), battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)
 
 ### KB-38
@@ -859,7 +864,7 @@ Kỳ vọng phía CSMS/tiền:
 
 - Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96
 - Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216
-- Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253
+- Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; phí chiếm chỗ 0 đ, lý do fault — apps/csms/src/sessions/idle-window.ts
 
 ### KB-39
 
@@ -900,7 +905,7 @@ Kỳ vọng phía CSMS/tiền:
 - reconciliation_records: replay cho bản tin phát lại (timestamp trước lúc nối) — apps/csms/src/reconciliation/reconciliation.service.ts:326
 - MeterValues phát lại thiếu floor(n × 0.25) mẫu: có tạo meter_gap hay không — cần kiểm ở T263
 - Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216
-- Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng; mất kết nối thì ngừng đếm — chưa áp dụng — chờ T253
+- Phí chiếm chỗ, chạy bằng runner ở ×20: 0 đ, lý do offline_stop (StopTransaction gửi bù sau khi nối lại) — apps/csms/src/sessions/idle-window.ts
 - power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)
 
 ### KB-41
@@ -950,7 +955,7 @@ Kỳ vọng phía CSMS/tiền:
 
 - Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96
 - Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216
-- Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253
+- Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; phí chiếm chỗ 0 đ, lý do fault — apps/csms/src/sessions/idle-window.ts
 
 ### KB-44
 
@@ -968,7 +973,8 @@ Kỳ vọng phía CSMS/tiền:
 
 - Phiên: active (qua paused #5 khi SuspendedEV) → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96
 - Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216
-- Phí chiếm chỗ 75 phút → 80.000 đ (10 phút đầu miễn phí, phút 11–60 1.000 đ/phút, sau đó 2.000 đ/phút, trần 1.000.000 đ), dòng sổ cái idle_fee riêng — chưa áp dụng — chờ T253
+- Phí chiếm chỗ, chạy bằng runner ở ×20: 0 đ, lý do released (75 phút mô phỏng chỉ là 3,8 phút giờ thật; CSMS đếm theo giờ nhận bản tin, không theo giờ mô phỏng) — apps/csms/src/sessions/idle-window.ts
+- Phí chiếm chỗ, để súng cắm 75 phút giờ thật sau SuspendedEV rồi mới rút: 80.000 đ (tính 75 phút, đếm từ lúc nhận SuspendedEV vì SoC cuối ≥ 99), dòng sổ cái idle_fee riêng — apps/csms/src/sessions/idle-window.ts
 - power_limit_reason dự kiến: battery_nearly_full (apps/csms/src/console/telemetry.ts:92; SoC ≥ 80 và công suất nhận < 70 % công suất cấp)
 
 ### KB-45
@@ -1049,7 +1055,7 @@ Kỳ vọng phía CSMS/tiền:
 
 - Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96
 - Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216
-- Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253
+- Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; phí chiếm chỗ 0 đ, lý do fault — apps/csms/src/sessions/idle-window.ts
 
 ### KB-49
 
@@ -1138,7 +1144,7 @@ Kỳ vọng phía CSMS/tiền:
 
 - Phiên: active → closed (#10/#11) → reconciled (#12) nếu chuỗi đo khớp, review (#12a) nếu mâu thuẫn — apps/csms/src/sessions/session-state-machine.ts:75-96
 - Quyết toán: chỉ phiên reconciled; kWh tính tiền = meter_stop − meter_start — apps/csms/src/sessions/charge-settlement.service.ts:245-254; đúng một session_debit — apps/csms/src/billing/credit-ledger.service.ts:213-216
-- Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; lỗi trụ ngừng đếm phí chiếm chỗ — chưa áp dụng — chờ T253
+- Lỗi súng: StopTransaction reason Other rồi StatusNotification Faulted; phí chiếm chỗ 0 đ, lý do fault — apps/csms/src/sessions/idle-window.ts
 
 ### KB-54
 
