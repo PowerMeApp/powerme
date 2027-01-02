@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Driver API
-  version: 0.41.0
+  version: 0.42.0
   summary: Hợp đồng REST cho app tài xế (T77, phiếu v1.3 §3.2g)
   description: |
     Hợp đồng giữa CSMS (WP2) và app tài xế Flutter (WP3) cho trạng thái súng sạc, thời gian còn lại,
@@ -40,6 +40,8 @@ tags:
     description: UC-PAY-02 / màn hình 9 — số dư Charging Credit và lịch sử sổ cái của chính tài xế (BE-22)
   - name: loyalty
     description: UC-PAY-04 / màn hình 15 — điểm thưởng còn dùng được, sắp hết hạn trong 30 ngày và lịch sử điểm của chính tài xế (T149)
+  - name: subscriptions
+    description: FR-27, BR-P72 / màn My Plan — gói thành viên trả bằng ví (T259, ADR-0037)
   - name: top-ups
     description: |
       UC-PAY-01 nạp Charging Credit qua VNPay (WF-02 SD-2a, T32 Phần 5). Dùng được cho app từ
@@ -1955,7 +1957,7 @@ paths:
         - name: transaction_type
           in: query
           description: T233b, tuỳ chọn
-          schema: { type: string, enum: [top_up, session_debit, refund, adjustment, reservation_fee, idle_fee] }
+          schema: { type: string, enum: [top_up, session_debit, refund, adjustment, reservation_fee, idle_fee, subscription_fee] }
         - name: from
           in: query
           description: T233b, tuỳ chọn. Ngày giờ Việt Nam `YYYY-MM-DD` (từ 00:00)
@@ -2040,6 +2042,227 @@ paths:
         '405': { $ref: '#/components/responses/MethodNotAllowed' }
         '500': { $ref: '#/components/responses/InternalError' }
         '503': { $ref: '#/components/responses/LoyaltyUnavailable' }
+
+  /subscription-plans:
+    get:
+      tags: [subscriptions]
+      operationId: listSubscriptionPlans
+      x-status: implemented — T259 (0.42.0)
+      summary: Các gói đang bán, giá thấp trước
+      description: |
+        Không phân trang, không nhận query. Điểm hoà vốn do app tự tính và ghi rõ là ước tính.
+        **Quyền lợi chưa được áp vào tiền phiên sạc** ở phần A (T259).
+      responses:
+        '200':
+          description: Các gói đang bán, giá thấp trước
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SubscriptionPlanList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/SubscriptionsUnavailable' }
+
+  /subscriptions/current:
+    get:
+      tags: [subscriptions]
+      operationId: getCurrentSubscription
+      x-status: implemented — T259 (0.42.0)
+      summary: Gói của tôi
+      description: |
+        `subscription: null` khi không có gói, hoặc gói đã hết hạn. Gói tháng tới hạn mà máy chủ chưa
+        kịp gia hạn (tiền đang bị giữ, tối đa 24 giờ) vẫn trả `active`.
+      responses:
+        '200':
+          description: Gói của tôi
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrentSubscription' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/SubscriptionsUnavailable' }
+
+  /subscriptions:
+    post:
+      tags: [subscriptions]
+      operationId: purchaseSubscription
+      x-status: implemented — T259 (0.42.0)
+      summary: Mua gói bằng ví
+      description: |
+        Một transaction: trừ đủ giá gói, kỳ 1 bắt đầu ngay. Mỗi tài xế tối đa một gói chưa hết hạn.
+
+        Gửi lại cùng `Idempotency-Key` (8–64 ký tự) và cùng nội dung → **200**, không trừ tiền lần hai;
+        body là gói **hiện tại**, như `GET /subscriptions/current`. Không tích điểm, không có hoá đơn VAT.
+      parameters:
+        - $ref: '#/components/parameters/idempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SubscriptionPurchaseRequest' }
+      responses:
+        '201':
+          description: Đã trừ ví, gói có hiệu lực ngay
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrentSubscription' }
+        '200':
+          description: Gửi lại cùng key cùng nội dung
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrentSubscription' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: '`account_locked`; `forbidden`, `forbidden_origin`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: '`plan_not_available` (gói không có hoặc không còn bán)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '405': { $ref: '#/components/responses/PostOnly' }
+        '409':
+          description: '`subscription_exists`, `idempotency_conflict`, `account_closed`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '422':
+          description: |
+            `insufficient_credit`. `missing_vnd` tính trên số dư **khả dụng** (đã trừ tiền giữ cho phiên
+            đang sạc và đặt chỗ). Còn phiên thẻ RFID chưa quyết toán thì cũng 422, `missing_vnd` có thể
+            là 0: khi đó hiện `detail`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SubscriptionInsufficientCredit' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/SubscriptionsUnavailable' }
+
+  /subscriptions/current/switch:
+    post:
+      tags: [subscriptions]
+      operationId: switchSubscriptionToAnnual
+      x-status: implemented — T259 (0.42.0)
+      summary: Đổi gói tháng sang gói năm
+      description: |
+        Trừ đủ giá gói năm, kỳ mới bắt đầu ngay, **không trừ lại phần tháng còn dư**. Gói tháng đã hẹn
+        huỷ vẫn đổi được. Thiếu tiền thì gói tháng giữ nguyên.
+
+        Gửi lại cùng `Idempotency-Key` (8–64 ký tự) và cùng nội dung → **200**, không trừ tiền lần hai;
+        body là gói **hiện tại**, như `GET /subscriptions/current`. Không tích điểm, không có hoá đơn VAT.
+      parameters:
+        - $ref: '#/components/parameters/idempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SubscriptionPurchaseRequest' }
+      responses:
+        '201':
+          description: Đã trừ ví, gói có hiệu lực ngay
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrentSubscription' }
+        '200':
+          description: Gửi lại cùng key cùng nội dung
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrentSubscription' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403':
+          description: '`account_locked`; `forbidden`, `forbidden_origin`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: '`plan_not_available` (gói không có hoặc không còn bán); `subscription_not_found`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '405': { $ref: '#/components/responses/PostOnly' }
+        '409':
+          description: '`annual_term_active` (đang dùng gói năm), `switch_not_allowed` (đích không phải gói năm), `idempotency_conflict`, `account_closed`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '422':
+          description: |
+            `insufficient_credit`. `missing_vnd` tính trên số dư **khả dụng** (đã trừ tiền giữ cho phiên
+            đang sạc và đặt chỗ). Còn phiên thẻ RFID chưa quyết toán thì cũng 422, `missing_vnd` có thể
+            là 0: khi đó hiện `detail`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SubscriptionInsufficientCredit' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/SubscriptionsUnavailable' }
+
+  /subscriptions/current/cancel:
+    post:
+      tags: [subscriptions]
+      operationId: cancelSubscription
+      x-status: implemented — T259 (0.42.0)
+      summary: Huỷ gói, hiệu lực cuối kỳ, không hoàn tiền
+      description: |
+        Không có body (hoặc `{}`). Gọi lại vẫn 200, không đổi gì. Chưa có "bỏ huỷ".
+      responses:
+        '200':
+          description: 'Gói với `status: cancel_scheduled`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CurrentSubscription' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`subscription_not_found`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '405': { $ref: '#/components/responses/PostOnly' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/SubscriptionsUnavailable' }
+
+  /subscriptions/receipts:
+    get:
+      tags: [subscriptions]
+      operationId: listSubscriptionReceipts
+      x-status: implemented — T259 (0.42.0)
+      summary: Biên nhận phí gói, mới nhất trước
+      description: |
+        Mỗi lần thu phí một dòng. Đây là biên nhận, không phải hoá đơn VAT.
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100000, default: 1 }
+        - name: page_size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Biên nhận phí gói, mới nhất trước
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SubscriptionReceiptPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/SubscriptionsUnavailable' }
 
   /billing/top-ups/quote:
     get:
@@ -2472,6 +2695,7 @@ paths:
               - adjustment
               - reservation_fee
               - idle_fee
+              - subscription_fee
               - app_qr
               - rfid
               - hmi_password
@@ -2812,6 +3036,11 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
     LoyaltyUnavailable:
       description: '`loyalty_unavailable` — server chạy không kèm module billing (T149)'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    SubscriptionsUnavailable:
+      description: '`subscriptions_unavailable` — server chạy không kèm module gói thành viên (T259)'
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -3266,10 +3495,105 @@ components:
           description: 'refund_open: loại refund'
       examples:
         - { code: refund_open, refund_id: '41', kind: top_up }
+    SubscriptionPlan:
+      type: object
+      required: [plan_id, plan_code, version_no, name, description, billing_period, price_vnd, benefits]
+      properties:
+        plan_id: { $ref: '#/components/schemas/Id' }
+        plan_code: { type: string, pattern: '^[A-Z0-9-]{3,30}$' }
+        version_no: { type: integer, minimum: 1 }
+        name: { type: string, maxLength: 80 }
+        description: { type: [string, 'null'], maxLength: 300 }
+        billing_period: { type: string, enum: [monthly, annual] }
+        price_vnd: { type: integer, minimum: 1000, maximum: 5000000 }
+        benefits:
+          type: object
+          required: [energy_discount_pct, extra_grace_min]
+          properties:
+            energy_discount_pct:
+              type: object
+              description: '% giảm giá điện theo khung giờ; 0 = không giảm'
+              required: [off_peak, normal, peak]
+              properties:
+                off_peak: { type: integer, minimum: 0, maximum: 50 }
+                normal: { type: integer, minimum: 0, maximum: 50 }
+                peak: { type: integer, minimum: 0, maximum: 50 }
+            extra_grace_min: { type: integer, minimum: 0, maximum: 120, description: Phút miễn phí chiếm chỗ thêm }
+    SubscriptionPlanList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/SubscriptionPlan' } }
+    CurrentSubscription:
+      type: object
+      required: [subscription]
+      properties:
+        subscription:
+          oneOf:
+            - type: 'null'
+            - type: object
+              required:
+                [subscription_id, status, plan, started_at, current_period_start, current_period_end, auto_renew, renewal, can_switch_to_annual]
+              properties:
+                subscription_id: { $ref: '#/components/schemas/Id' }
+                status: { type: string, enum: [active, cancel_scheduled] }
+                plan: { $ref: '#/components/schemas/SubscriptionPlan' }
+                started_at: { $ref: '#/components/schemas/Timestamp' }
+                current_period_start: { $ref: '#/components/schemas/Timestamp' }
+                current_period_end: { $ref: '#/components/schemas/Timestamp' }
+                auto_renew: { type: boolean }
+                renewal:
+                  description: 'null khi gói không tự gia hạn (gói năm, hoặc đã huỷ)'
+                  oneOf:
+                    - type: 'null'
+                    - type: object
+                      required: [at, price_vnd, reminder_due, missing_vnd]
+                      properties:
+                        at: { $ref: '#/components/schemas/Timestamp' }
+                        price_vnd: { type: integer }
+                        reminder_due: { type: boolean, description: Còn từ 3 ngày trở xuống (MSG51) }
+                        missing_vnd: { type: integer, minimum: 0, description: Số tiền còn thiếu lúc này để gia hạn }
+                can_switch_to_annual: { type: boolean, description: 'Đang dùng gói tháng (kể cả đã hẹn huỷ) và có gói năm đang bán' }
+    SubscriptionPurchaseRequest:
+      type: object
+      additionalProperties: false
+      required: [plan_id]
+      properties:
+        plan_id: { $ref: '#/components/schemas/Id' }
+    SubscriptionInsufficientCredit:
+      type: object
+      required: [error, detail, missing_vnd]
+      properties:
+        error: { type: string, const: insufficient_credit }
+        detail: { type: string }
+        missing_vnd: { type: integer, minimum: 0 }
+    SubscriptionReceiptPage:
+      type: object
+      required: [items, total, page, page_size]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required:
+              [receipt_id, kind, plan_name, billing_period, period_start, period_end, amount_vnd, paid_at, transaction_id]
+            properties:
+              receipt_id: { $ref: '#/components/schemas/Id' }
+              kind: { type: string, enum: [purchase, renewal, switch] }
+              plan_name: { type: string }
+              billing_period: { type: string, enum: [monthly, annual] }
+              period_start: { $ref: '#/components/schemas/Timestamp' }
+              period_end: { $ref: '#/components/schemas/Timestamp' }
+              amount_vnd: { type: integer, minimum: 1 }
+              paid_at: { $ref: '#/components/schemas/Timestamp' }
+              transaction_id: { $ref: '#/components/schemas/Id' }
+        total: { type: integer, minimum: 0 }
+        page: { type: integer, minimum: 1 }
+        page_size: { type: integer, minimum: 1 }
     AccountClosurePreview:
       type: object
       required:
-        [balance_vnd, refundable_vnd, non_refundable_vnd, waived_vnd, points_forfeited, blockers]
+        [balance_vnd, refundable_vnd, non_refundable_vnd, waived_vnd, points_forfeited, blockers, subscription]
       properties:
         balance_vnd: { type: integer }
         refundable_vnd: { type: integer, description: 'Phương án hoàn: số hoàn về nguồn' }
@@ -3279,6 +3603,15 @@ components:
         blockers:
           type: array
           items: { $ref: '#/components/schemas/AccountClosureBlocker' }
+        subscription:
+          description: 'T259 (0.42.0): gói thành viên sẽ kết thúc ngay khi đóng, không hoàn phí. Không chặn đóng. null = không có gói'
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [plan_name, current_period_end]
+              properties:
+                plan_name: { type: string }
+                current_period_end: { $ref: '#/components/schemas/Timestamp' }
     AccountClosureResult:
       type: object
       required:
@@ -4187,7 +4520,7 @@ components:
         entry_no: { type: integer, minimum: 1 }
         transaction_type:
           type: string
-          enum: [top_up, session_debit, refund, adjustment, reservation_fee, idle_fee]
+          enum: [top_up, session_debit, refund, adjustment, reservation_fee, idle_fee, subscription_fee]
         amount_vnd: { type: integer, description: 'Dương = cộng ví, âm = trừ ví' }
         balance_after_vnd: { type: integer }
         session_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
@@ -4620,6 +4953,7 @@ components:
             - adjustment
             - reservation_fee
             - idle_fee
+            - subscription_fee
         amount_vnd:
           type: integer
         created_at:

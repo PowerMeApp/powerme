@@ -36,6 +36,9 @@ describe('ledger-filter (T233b)', () => {
         new URLSearchParams({ transaction_type: 'refund', from: '2026-11-01' }),
       ),
     ).toEqual({ ok: true, value: { transactionType: 'refund', from: '2026-11-01' } });
+    expect(
+      parseCreditTransactionFilter(new URLSearchParams({ transaction_type: 'subscription_fee' })),
+    ).toEqual({ ok: true, value: { transactionType: 'subscription_fee' } });
     expect(parseCreditTransactionFilter(new URLSearchParams({ page: '2' }))).toEqual({
       ok: true,
       value: {},

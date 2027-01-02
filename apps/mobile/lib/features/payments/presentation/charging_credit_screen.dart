@@ -732,6 +732,7 @@ class _TransactionCard extends StatelessWidget {
       LedgerKind.adjustment => Icons.tune,
       LedgerKind.reservationFee => Icons.event_outlined,
       LedgerKind.idleFee => Icons.timer_outlined,
+      LedgerKind.subscriptionFee => Icons.card_membership_outlined,
       LedgerKind.other => Icons.receipt_long_outlined,
     },
     onTap: onDetail,
@@ -849,6 +850,10 @@ String _ledgerLabel(
   LedgerKind.adjustment => copy.text('Điều chỉnh', 'Adjustment'),
   LedgerKind.reservationFee => copy.text('Phí giữ chỗ', 'Reservation fee'),
   LedgerKind.idleFee => copy.text('Phí chiếm chỗ', 'Idle fee'),
+  LedgerKind.subscriptionFee => copy.text(
+    'Phí gói thành viên',
+    'Membership fee',
+  ),
   LedgerKind.other => copy.text('Giao dịch khác', 'Other transaction'),
 };
 

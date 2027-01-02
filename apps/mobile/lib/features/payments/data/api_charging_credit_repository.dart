@@ -84,6 +84,7 @@ class ApiChargingCreditRepository implements ChargingCreditRepository {
         'adjustment' => LedgerKind.adjustment,
         'reservation_fee' => LedgerKind.reservationFee,
         'idle_fee' => LedgerKind.idleFee,
+        'subscription_fee' => LedgerKind.subscriptionFee,
         _ => LedgerKind.other,
       },
       amountVnd: _integer(raw['amount_vnd']),

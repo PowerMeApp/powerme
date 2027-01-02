@@ -160,6 +160,20 @@ describe('Giao dịch thanh toán (T233)', () => {
     );
   });
 
+  it('T259 Sổ cái: phí gói thành viên có nhãn và lọc được', async () => {
+    const fee = { ...entry, transaction_type: 'subscription_fee', adjustment_reason: null };
+    const seen = fakeCsms({ [LEDGER]: { status: 200, body: page([fee]) } });
+    const { user: u } = renderApp('/admin/payments?tab=ledger', session(ADMIN));
+    const row = within(await screen.findByRole('row', { name: 'Bút toán #900' }));
+    expect(row.getByText('Phí gói thành viên')).toBeInTheDocument();
+    await u.selectOptions(screen.getByLabelText('Loại bút toán'), 'Phí gói thành viên');
+    await waitFor(() =>
+      expect(lastSearch(seen, '/api/admin/v1/billing/ledger')).toContain(
+        'transaction_type=subscription_fee',
+      ),
+    );
+  });
+
   it('operator staff cannot open the screen', async () => {
     fakeCsms({});
     renderApp('/admin/payments', session(STAFF));

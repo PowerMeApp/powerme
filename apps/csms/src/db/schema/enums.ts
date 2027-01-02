@@ -118,6 +118,8 @@ export const creditTransactionTypeEnum = pgEnum('credit_transaction_type', [
   'reservation_fee',
   // Migration 0061 (T253 phần C, BR-P67): phí chiếm chỗ sau khi sạc xong, một dòng mỗi phiên.
   'idle_fee',
+  // Migration 0063 (T259, BR-P72): phí gói thành viên, nối qua subscription_periods.
+  'subscription_fee',
 ]);
 /**
  * Migration 0036 (T162): lý do của dòng credit `adjustment` (bắt buộc ⇔ adjustment).

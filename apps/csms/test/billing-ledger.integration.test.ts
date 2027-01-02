@@ -475,6 +475,34 @@ describeDb('billing: sổ cái credit và loyalty earn (T32 Phần 3)', () => {
       await expectInvariant(accountA);
     });
 
+    it('T259 subscription_fee: chỉ số âm, không kèm tham chiếu, ví closed từ chối', async () => {
+      await inTx((c) =>
+        ledger.post(c, accountA, 'adjustment', 99000, { adjustmentReason: 'manual' }),
+      );
+      const s = await newSession(driverA);
+      const t = await newTopUp(accountA);
+      for (const [amount, ref, reason] of [
+        [1000, {}, 'invalid_amount'],
+        [0, {}, 'invalid_amount'],
+        [-1000, { sessionId: s }, 'reference_mismatch'],
+        [-1000, { topUpId: t }, 'reference_mismatch'],
+        [-1000, { reservationId: 1 }, 'missing_reference'],
+      ] as const) {
+        const err = await rejection(
+          inTx((c) => ledger.post(c, accountA, 'subscription_fee', amount, ref)),
+        );
+        expect((err as LedgerPostRejected).reason).toBe(reason);
+      }
+      const row = await inTx((c) => ledger.post(c, accountA, 'subscription_fee', -99000));
+      expect(row).toMatchObject({ balanceAfterVnd: 0, status: 'active', sessionId: null });
+      await expectInvariant(accountA);
+      await closeAccount(accountA);
+      const closed = await rejection(
+        inTx((c) => ledger.post(c, accountA, 'subscription_fee', -1000)),
+      );
+      expect((closed as LedgerPostRejected).reason).toBe('account_closed');
+    });
+
     it('hai dòng refund top_up_id NULL được phép (guard bấm đúp ở AccountClosureService, D6)', async () => {
       await inTx((c) =>
         ledger.post(c, accountA, 'adjustment', 10000, { adjustmentReason: 'manual' }),

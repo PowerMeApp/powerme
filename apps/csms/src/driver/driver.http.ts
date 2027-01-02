@@ -54,6 +54,12 @@ import {
   isAccountClosurePath,
 } from './account-closure.http.js';
 import { handlePushDeviceRoute, PUSH_DEVICE_ALLOW, PUSH_DEVICE_PATH } from './push-device.http.js';
+import {
+  handleSubscriptionRoute,
+  isSubscriptionPath,
+  subscriptionRouteMethod,
+} from './subscriptions.http.js';
+import type { SubscriptionService } from '../subscriptions/subscription.service.js';
 import type { AccountClosureService } from '../billing/account-closure.service.js';
 import { RoadDiscovery } from './road-discovery.js';
 import { ProviderUnavailable, VietmapAdapter } from './vietmap.js';
@@ -87,6 +93,8 @@ export interface DriverServices {
   eInvoices?: EInvoiceService;
   /** T162: đóng tài khoản (`/me/account/close-preview`, `/me/account/close`); không có → 503. */
   accountClosure?: AccountClosureService;
+  /** T259: gói thành viên; không có → 503 subscriptions_unavailable. */
+  subscriptions?: SubscriptionService;
 }
 
 const FAULT_REPORT_PATH = /^\/api\/driver\/v1\/connectors\/([^/]+)\/fault-reports$/;
@@ -118,6 +126,7 @@ export function createDriverListener(
     loyalty,
     eInvoices,
     accountClosure,
+    subscriptions,
     navigation = new NavigationSessions(db, new VietmapNavigation(config.searchKey)),
   }: DriverServices = {},
 ): RequestListener {
@@ -155,6 +164,7 @@ export function createDriverListener(
         const write =
           chargeRouteMethod(preflightPath) === 'POST' ||
           topUpRouteMethod(preflightPath) === 'POST' ||
+          subscriptionRouteMethod(preflightPath) === 'POST' ||
           FAULT_REPORT_PATH.test(preflightPath) ||
           preflightPath === LOGOUT_ALL_PATH ||
           preflightPath.startsWith(BASE + '/reservations') ||
@@ -441,6 +451,19 @@ export function createDriverListener(
           db,
           loyalty,
           setAllow: (methods) => res.setHeader('Allow', methods),
+        });
+        send(res, result.status, result.body);
+        return;
+      }
+      if (isSubscriptionPath(path)) {
+        const result = await handleSubscriptionRoute({
+          req,
+          res,
+          path,
+          q,
+          driverId,
+          subscriptions,
+          readJson: () => readJsonObject(req, res),
         });
         send(res, result.status, result.body);
         return;

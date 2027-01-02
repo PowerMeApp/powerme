@@ -14,6 +14,7 @@ import { OcppGatewayModule } from './ocpp-gateway/ocpp-gateway.module.js';
 import { ReconciliationModule } from './reconciliation/reconciliation.module.js';
 import { SessionsModule } from './sessions/sessions.module.js';
 import { StationsModule } from './stations/stations.module.js';
+import { SubscriptionsModule } from './subscriptions/subscriptions.module.js';
 
 @Module({
   imports: [
@@ -23,6 +24,8 @@ import { StationsModule } from './stations/stations.module.js';
     SessionsModule,
     StationsModule,
     BillingModule,
+    // T259: gói thành viên (việc nền subscription-renew).
+    SubscriptionsModule,
     // T271-A: hàng đợi push / email (việc nền session-notification-send).
     NotificationsModule,
     OcppGatewayModule,

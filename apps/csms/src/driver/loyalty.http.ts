@@ -41,14 +41,14 @@ function matchRoute(path: string): Route {
   throw new DriverApiError(404, 'not_found');
 }
 
-function onlyQuery(q: URLSearchParams, allowed: string[]) {
+export function onlyQuery(q: URLSearchParams, allowed: string[]) {
   for (const key of q.keys())
     if (!allowed.includes(key) || q.getAll(key).length !== 1)
       throw new DriverApiError(400, 'invalid_input');
 }
 
 /** Cùng luật với `pageParam` của `/credit/transactions`. */
-function pageParam(q: URLSearchParams, name: string, fallback: number, max: number): number {
+export function pageParam(q: URLSearchParams, name: string, fallback: number, max: number): number {
   const raw = q.get(name);
   if (raw === null) return fallback;
   if (!/^[1-9][0-9]{0,5}$/.test(raw) || Number(raw) > max)

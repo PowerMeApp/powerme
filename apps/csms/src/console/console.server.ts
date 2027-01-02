@@ -31,6 +31,7 @@ import { SessionCorrectionService } from '../billing/session-correction.service.
 import { TopUpService } from '../billing/top-up.service.js';
 import { createVnpayListener, isVnpayPath } from '../billing/vnpay-ipn.http.js';
 import { createDriverListener } from '../driver/driver.http.js';
+import { SubscriptionService } from '../subscriptions/subscription.service.js';
 import { AccountEmailService } from '../accounts/account-email.service.js';
 import { createOperatorApiListener, OPERATOR_API_PATH } from '../operator-api/operator-api.http.js';
 import { DB, Db } from '../db/db.module.js';
@@ -74,6 +75,8 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly creditAdjustments?: CreditAdjustmentService,
     /** ADR-0035 (AccountsModule): hàng đợi email tài khoản dashboard. */
     @Optional() private readonly accountEmails?: AccountEmailService,
+    /** T259: gói thành viên của tài xế (SubscriptionsModule). */
+    @Optional() private readonly subscriptions?: SubscriptionService,
   ) {}
 
   /** WF-05 (T119): the onboarding service, or 503 when this server was built without it (tests). */
@@ -171,6 +174,7 @@ export class ConsoleServer implements OnModuleInit, OnModuleDestroy {
               loyalty: this.loyalty,
               eInvoices: this.eInvoices,
               accountClosure: this.accountClosure,
+              subscriptions: this.subscriptions,
             },
           )
         : null;

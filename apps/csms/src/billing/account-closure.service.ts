@@ -3,7 +3,7 @@
  * SRS UC-ACC-02, BR-P21, BR-P36, MSG22 / MSG23, D-AF, D-AG).
  *
  * `requestClosure` là **một** transaction. Thứ tự khoá: `credit_accounts` → `loyalty_accounts` →
- * (INSERT `refunds`) → `rfid_cards` → `users`. `top_ups`, `refunds`, phiên, intent, hold, stop job
+ * (INSERT `refunds`) → `rfid_cards` → `users`; T259: `driver_subscriptions` ngay sau ví. `top_ups`, `refunds`, phiên, intent, hold, stop job
  * chỉ đọc (xem `account-closure.ts`). Khoá ví **trước mọi kiểm tra**: `TopUpService.create`,
  * `DriverChargingService.start` và StartTransaction RFID cũng khoá dòng này nên tự xếp hàng.
  *
@@ -35,6 +35,11 @@ import { AccountAlreadyClosed, ClosureNotAllowed } from './billing-errors.js';
 import { CreditLedgerService, LedgerClient } from './credit-ledger.service.js';
 import { LoyaltyService } from './loyalty.service.js';
 import { RefundService } from './refund.service.js';
+import {
+  closureSubscription,
+  endSubscriptionForClosure,
+  type ClosureSubscription,
+} from '../subscriptions/subscription-closure.js';
 
 export interface ClosureResult {
   closed: true;
@@ -56,6 +61,8 @@ export interface ClosurePreview {
   /** = `points_balance` dưới cùng snapshot (đúng số POST sẽ huỷ). */
   pointsForfeited: number;
   blockers: ClosureBlocker[];
+  /** T259: gói thành viên sẽ kết thúc ngay khi đóng, không hoàn phí; không chặn đóng. */
+  subscription: ClosureSubscription | null;
 }
 
 /** `replayed = true`: tài khoản đã `closed` từ trước, kết quả dựng lại, không ghi gì. */
@@ -114,6 +121,9 @@ export class AccountClosureService {
         balanceVnd: balance,
       });
       if (blockers.length) throw new ClosureNotAllowed(blockers);
+
+      // T259: gói thành viên kết thúc ngay, không hoàn phí (ví → gói).
+      await endSubscriptionForClosure(c, driverId);
 
       // d–f. Chia, ghi sổ khi còn active, tạo refund.
       const refundIds: string[] = [];
@@ -249,6 +259,7 @@ export class AccountClosureService {
           waivedVnd: 0,
           pointsForfeited: Math.max(points, 0),
           blockers,
+          subscription: null,
         };
       }
       const balance = Number(acc.balance_vnd);
@@ -273,6 +284,7 @@ export class AccountClosureService {
         waivedVnd: Math.max(balance, 0),
         pointsForfeited: Math.max(points, 0),
         blockers,
+        subscription: await closureSubscription(c, driverId),
       };
     });
   }
