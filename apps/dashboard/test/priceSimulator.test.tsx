@@ -253,6 +253,32 @@ describe('T234 Giả lập giá (admin)', () => {
     expect(screen.getByText(/tính theo đồng hồ trụ/)).toBeInTheDocument();
   });
 
+  it('T259: phiên đã được trừ ưu đãi → nói rõ số tiền; không có ưu đãi thì không hiện', async () => {
+    const note = /các mức giá giả lập chưa trừ ưu đãi/;
+    const pick = async (user: ReturnType<typeof setup>['user']) => {
+      const row = await screen.findByRole('row', { name: 'Phiên 41' });
+      await user.click(within(row).getByRole('button', { name: 'Chọn' }));
+      await user.click(screen.getByRole('button', { name: 'Giả lập' }));
+      await screen.findByRole('row', { name: 'Kết quả Trạm Quận 1' });
+    };
+    const plain = setup();
+    await pick(plain.user);
+    expect(screen.queryByText(note)).toBeNull();
+    plain.unmount();
+    const { user } = setup({
+      [SIMULATE]: {
+        body: {
+          ...sessionResult,
+          results: sessionResult.results.map((r) => ({ ...r, discounts_vnd: 6_737 })),
+        },
+      },
+    });
+    await pick(user);
+    expect(screen.getByText(note)).toHaveTextContent(
+      'Phiên này đã được trừ 6.737 ₫ ưu đãi; các mức giá giả lập chưa trừ ưu đãi.',
+    );
+  });
+
   it('tab "Nhập tham số": tính Wh từ công suất trụ và thời lượng qua nửa đêm', async () => {
     const { seen, user } = setup();
     await user.click(await screen.findByRole('tab', { name: 'Nhập tham số' }));

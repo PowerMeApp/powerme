@@ -228,6 +228,12 @@ export function LabResults({
             Doanh thu thực tế có {vnd(t.credit_capped_vnd)} bị kẹp theo số dư ví khi quyết toán.
           </li>
         )}
+        {t.discounts_vnd > 0 && (
+          <li>
+            Các phiên này đã được trừ {vnd(t.discounts_vnd)} ưu đãi gói và khuyến mãi; doanh thu và
+            lãi gộp ở trên chưa trừ khoản này.
+          </li>
+        )}
         {data.notes.map((n) => (
           <li key={n} className="muted">
             {n}

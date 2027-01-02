@@ -96,6 +96,7 @@ export function SimulationResults({
   const { source, results } = result;
   const session = source.kind === 'session';
   const capped = results[0]?.credit_capped_vnd ?? 0;
+  const discounts = results[0]?.discounts_vnd ?? 0;
   const { data, labels } = chartData(results);
   return (
     <div className="sim-results">
@@ -108,6 +109,11 @@ export function SimulationResults({
         <Notice tone="warn">
           Phiên bị dừng vì hết credit: chỉ trừ được {vnd(results[0]!.actual_billed_vnd ?? 0)}, thiếu{' '}
           {vnd(capped)} so với giá đầy đủ. Vì vậy chênh lệch khác 0 kể cả với bảng giá của trạm.
+        </Notice>
+      )}
+      {session && discounts > 0 && (
+        <Notice tone="info">
+          Phiên này đã được trừ {vnd(discounts)} ưu đãi; các mức giá giả lập chưa trừ ưu đãi.
         </Notice>
       )}
       <StatCard label="So sánh" title="Tổng mỗi bảng giá" className="sim-compare">

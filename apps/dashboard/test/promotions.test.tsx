@@ -24,6 +24,8 @@ const promo = (id: string, over: Partial<Promotion> = {}): Promotion => ({
   created_by: admin,
   updated_by: admin,
   ended_by: null,
+  applied_sessions: 0,
+  discount_total_vnd: 0,
   ...over,
 });
 const PROMO_PAGE = {
@@ -75,6 +77,7 @@ describe('Bảng giá & khuyến mãi > Khuyến mãi (Admin)', () => {
     const { user } = renderApp('/admin/promotions', session(ADMIN));
     await user.click(await screen.findByRole('button', { name: 'Tạo khuyến mãi' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Tạo khuyến mãi' }));
+    expect(dialog.getByText(/không đưa giá xuống dưới giá vốn điện/)).toBeVisible();
     await user.type(dialog.getByLabelText('Mã khuyến mãi'), 'tet2027');
     await user.selectOptions(dialog.getByLabelText('Loại giảm giá'), 'fixed_vnd');
     await user.type(dialog.getByLabelText('Giá trị (₫)'), '20000');
@@ -202,10 +205,22 @@ describe('Bảng giá & khuyến mãi > Khuyến mãi (Admin)', () => {
     const sheet = within(await screen.findByRole('dialog', { name: 'Khuyến mãi CODE3' }));
     expect(sheet.getByText('Toàn công ty (mọi trạm)')).toBeVisible();
     expect(sheet.getByText('Người kết thúc sớm')).toBeVisible();
-    expect(sheet.getByText(/Chưa có lịch sử áp dụng/)).toBeVisible();
+    expect(sheet.getByText('Chưa có phiên nào được giảm theo mã này.')).toBeVisible();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(currentUrl()).toBe('/admin/promotions');
+  });
+
+  it('T259: shows how many sessions a code applied to and how much it took off', async () => {
+    const used = promo('1', { applied_sessions: 1204, discount_total_vnd: 4_567_000 });
+    fakeCsms({ ...BASE, [PROMOS]: { status: 200, body: { ...PROMO_PAGE, items: [used] } } });
+    renderApp('/admin/promotions?promo=1', session(ADMIN));
+    const sheet = within(await screen.findByRole('dialog', { name: 'Khuyến mãi CODE1' }));
+    expect(sheet.getByText('1.204')).toBeVisible();
+    expect(sheet.getByText('4.567.000 ₫')).toBeVisible();
+    const row = screen.getByRole('row', { name: 'Khuyến mãi CODE1', hidden: true });
+    expect(row).toHaveTextContent('1.204 phiên · 4.567.000 ₫');
+    expect(screen.queryByText(/chưa áp/i)).toBeNull();
   });
 
   it('a shared link with ?promo= opens that promotion', async () => {

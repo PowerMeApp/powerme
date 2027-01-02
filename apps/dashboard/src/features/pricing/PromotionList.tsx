@@ -33,6 +33,7 @@ import {
   PROMOTION_STATE,
   promotionEnded,
   promotionState,
+  vnd,
   type PromotionState,
 } from './format';
 import { PromotionDialog } from './PromotionDialog';
@@ -91,10 +92,16 @@ function PromotionDetail({ p, onClose }: { p: Promotion; onClose: () => void }) 
           <Text fw={600} mb="xs">
             Lịch sử áp dụng
           </Text>
-          <Notice tone="info">
-            Chưa có lịch sử áp dụng: CSMS chưa áp mã khuyến mãi khi tính tiền phiên sạc, nên chưa có
-            phiên nào dùng mã này.
-          </Notice>
+          {p.applied_sessions > 0 ? (
+            <dl className="info-list">
+              <dt>Số phiên đã giảm</dt>
+              <dd>{p.applied_sessions.toLocaleString('vi-VN')}</dd>
+              <dt>Tổng đã giảm</dt>
+              <dd>{vnd(p.discount_total_vnd)}</dd>
+            </dl>
+          ) : (
+            <Notice tone="info">Chưa có phiên nào được giảm theo mã này.</Notice>
+          )}
         </section>
         <Group justify="flex-end">
           <Button type="button" variant="subtle" color="slate" onClick={onClose}>
@@ -207,8 +214,9 @@ export function PromotionList({
     <Stack gap="md">
       <Text size="sm" c="dimmed">
         Khuyến mãi áp dụng cho toàn công ty (mọi trạm).{' '}
-        {admin ? 'Đơn vị vận hành chỉ xem.' : 'Quản trị viên tạo, sửa và ngừng khuyến mãi.'} Mã
-        khuyến mãi chưa được áp dụng khi tính tiền phiên sạc.
+        {admin ? 'Đơn vị vận hành chỉ xem.' : 'Quản trị viên tạo, sửa và ngừng khuyến mãi.'} Mỗi
+        phiên sạc tự được giảm theo một mã có lợi nhất cho tài xế, trong các mã đang chạy lúc bắt
+        đầu sạc.
       </Text>
       <FilterBar>
         <SearchInput
@@ -254,7 +262,7 @@ export function PromotionList({
       ) : (
         <DataTable
           label="Danh sách khuyến mãi"
-          minWidth={1040}
+          minWidth={1160}
           footer={
             total > PROMOTION_PAGE_SIZE ? (
               <Pager
@@ -275,6 +283,7 @@ export function PromotionList({
               <Table.Th scope="col">Giảm</Table.Th>
               <Table.Th scope="col">Thời gian</Table.Th>
               <Table.Th scope="col">Trạng thái</Table.Th>
+              <Table.Th scope="col">Đã áp dụng</Table.Th>
               <Table.Th scope="col">Người tạo</Table.Th>
               <Table.Th scope="col">Người kết thúc</Table.Th>
               {admin && <Table.Th scope="col">Thao tác</Table.Th>}
@@ -301,6 +310,11 @@ export function PromotionList({
                   </Table.Td>
                   <Table.Td>
                     <StatusBadge tone={tone}>{label}</StatusBadge>
+                  </Table.Td>
+                  <Table.Td className="nowrap">
+                    {p.applied_sessions > 0
+                      ? `${p.applied_sessions.toLocaleString('vi-VN')} phiên · ${vnd(p.discount_total_vnd)}`
+                      : '—'}
                   </Table.Td>
                   <Table.Td>{personName(p.created_by)}</Table.Td>
                   <Table.Td>{p.ended_by ? p.ended_by.full_name : '—'}</Table.Td>

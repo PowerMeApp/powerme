@@ -4,6 +4,7 @@
  * Admin only (T209/T210): written through admin/v1/operators/{operatorId}/promotions.
  */
 import { zodResolver } from '@hookform/resolvers/zod';
+import { Text } from '@mantine/core';
 import { useForm } from 'react-hook-form';
 import type { Promotion } from '@powerme/shared';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -127,6 +128,9 @@ export function PromotionDialog({
           <input {...a11y} {...register('valid_to')} className="input" type="datetime-local" />
         )}
       </Field>
+      <Text size="sm" c="dimmed">
+        Mức giảm không đưa giá xuống dưới giá vốn điện, nên tiền giảm thật có thể thấp hơn.
+      </Text>
       <FieldError message={errors.root?.server?.message} />
     </ConfirmDialog>
   );

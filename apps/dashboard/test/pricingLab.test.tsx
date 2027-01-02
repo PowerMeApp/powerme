@@ -133,6 +133,7 @@ const RESULT: PricingLabSimulation = {
     ...block(100_000, branch(385_800, 120_000, 1200, 3858), branch(550_000, 260_000, 2600, 5500)),
     sessions: 18,
     credit_capped_vnd: 0,
+    discounts_vnd: 0,
   },
   by_band: [
     {
@@ -154,6 +155,7 @@ const RESULT: PricingLabSimulation = {
       site_name: 'Trạm Q1',
       sessions: 10,
       credit_capped_vnd: 0,
+      discounts_vnd: 0,
       ...block(60_000, branch(231_480, 70_000, 1166, 3858), branch(330_000, 150_000, 2500, 5500)),
     },
     {
@@ -161,6 +163,7 @@ const RESULT: PricingLabSimulation = {
       site_name: 'Trạm Q3',
       sessions: 8,
       credit_capped_vnd: 0,
+      discounts_vnd: 0,
       ...block(40_000, branch(154_320, 50_000, 1250, 3858), branch(220_000, 110_000, 2750, 5500)),
     },
   ],
@@ -480,6 +483,20 @@ describe('Pricing Lab (Admin)', () => {
       'href',
       '/admin/competitor-prices',
     );
+  });
+
+  it('T259: says how much was taken off, only when there were discounts', async () => {
+    server({ [SIM]: sim({ totals: { ...RESULT.totals, discounts_vnd: 12_500 } }) });
+    const { user } = await evnDraft();
+    await saveAndRun(user);
+    expect(screen.getByText(/đã được trừ 12\.500 ₫ ưu đãi gói và khuyến mãi/)).toBeVisible();
+  });
+
+  it('T259: no discount → no discount note', async () => {
+    server();
+    const { user } = await evnDraft();
+    await saveAndRun(user);
+    expect(screen.queryByText(/ưu đãi gói và khuyến mãi/)).toBeNull();
   });
 
   it('a negative margin says "lỗ"; the publish dialog warns and still publishes', async () => {

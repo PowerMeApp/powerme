@@ -830,6 +830,33 @@ describe('T223 trang chi tiết phiên', () => {
     expect(cost.getByRole('row', { name: 'Tổng' })).toHaveTextContent('50.000 ₫');
   });
 
+  it('T259: plan and promotion lines, and the total after them', async () => {
+    fakeCsms({
+      'GET /api/operator/v1/sessions/41': {
+        status: 200,
+        body: detail({
+          gross_vnd: 80_000,
+          discounts: {
+            plan: { plan_name: 'Gói Tháng', amount_vnd: 8_000 },
+            promotion: { promotion_code: 'TET2027', amount_vnd: 7_200 },
+          },
+          credit_capped_vnd: 0,
+          debit_vnd: 64_800,
+        }),
+      },
+    });
+    renderApp('/operator/sessions/41?tab=cost', session(STAFF));
+    const cost = within(await screen.findByRole('table', { name: 'Chi phí theo khung giờ' }));
+    const plan = cost.getByRole('row', { name: 'Ưu đãi gói' });
+    expect(plan).toHaveTextContent('Ưu đãi gói Gói Tháng');
+    expect(plan).toHaveTextContent('−8.000 ₫');
+    const promotion = cost.getByRole('row', { name: 'Khuyến mãi' });
+    expect(promotion).toHaveTextContent('Khuyến mãi TET2027');
+    expect(promotion).toHaveTextContent('−7.200 ₫');
+    expect(cost.queryByRole('row', { name: 'Thiếu credit' })).toBeNull();
+    expect(cost.getByRole('row', { name: 'Tổng' })).toHaveTextContent('64.800 ₫');
+  });
+
   it('telemetry tab: a finished session without samples says so', async () => {
     fakeCsms({
       'GET /api/operator/v1/sessions/41': { status: 200, body: detail() },

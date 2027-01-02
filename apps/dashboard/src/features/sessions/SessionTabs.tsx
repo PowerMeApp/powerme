@@ -154,8 +154,12 @@ export function OverviewTab({ s, scope }: { s: S; scope: SessionScope }) {
 export function CostTab({ s }: { s: S }) {
   const segments = s.segments ?? [];
   const rounding = s.rounding_vnd ?? 0;
-  // T221: Σ segments + rounding − credit_capped = amount debited (credit ran short at settlement).
+  // T221 / T259: Σ segments + rounding − plan − promotion − credit_capped = amount debited (the last
+  // one when credit ran short at settlement).
   const capped = s.credit_capped_vnd ?? 0;
+  const plan = s.discounts?.plan ?? null;
+  const promotion = s.discounts?.promotion ?? null;
+  const discounts = (plan?.amount_vnd ?? 0) + (promotion?.amount_vnd ?? 0);
   const sum = segments.reduce((n, g) => n + g.amount_vnd, 0);
   return (
     <Stack gap="sm">
@@ -191,6 +195,18 @@ export function CostTab({ s }: { s: S }) {
               <Table.Td colSpan={5}>Làm tròn</Table.Td>
               <Table.Td className="nowrap">{vnd(rounding)}</Table.Td>
             </Table.Tr>
+            {plan && (
+              <Table.Tr aria-label="Ưu đãi gói">
+                <Table.Td colSpan={5}>Ưu đãi gói {plan.plan_name}</Table.Td>
+                <Table.Td className="nowrap">−{vnd(plan.amount_vnd)}</Table.Td>
+              </Table.Tr>
+            )}
+            {promotion && (
+              <Table.Tr aria-label="Khuyến mãi">
+                <Table.Td colSpan={5}>Khuyến mãi {promotion.promotion_code}</Table.Td>
+                <Table.Td className="nowrap">−{vnd(promotion.amount_vnd)}</Table.Td>
+              </Table.Tr>
+            )}
             {capped > 0 && (
               <Table.Tr aria-label="Thiếu credit">
                 <Table.Td colSpan={5}>Thiếu credit (chỉ trừ số credit còn lại)</Table.Td>
@@ -202,7 +218,7 @@ export function CostTab({ s }: { s: S }) {
                 <b>Tổng</b>
               </Table.Td>
               <Table.Td className="nowrap">
-                <b>{vnd(sum + rounding - capped)}</b>
+                <b>{vnd(sum + rounding - discounts - capped)}</b>
               </Table.Td>
             </Table.Tr>
           </Table.Tbody>
