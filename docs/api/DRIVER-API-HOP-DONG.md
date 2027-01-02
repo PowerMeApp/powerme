@@ -53,7 +53,10 @@ cũ bỏ qua hai trường mới.
 App bản cũ bỏ qua trường mới.
 **T259 phần A (02/01/2027, OpenAPI 0.42.0, WP5 — Khang):** gói thành viên (FR-27, ADR-0037): sáu route
 `/subscription-plans`, `/subscriptions…`; sổ ví có loại dòng `subscription_fee`; `close-preview` thêm
-`subscription` — xem mục T259 cuối file. **Quyền lợi chưa áp vào tiền phiên sạc.**
+`subscription` — xem mục T259 cuối file.
+**T259 phần K + B (02/01/2027, OpenAPI 0.43.0, WP5 — Khang):** ưu đãi gói và khuyến mãi áp thật vào tiền phiên
+lúc quyết toán (BR-P74, ADR-0038); bảng kê thêm `discounts`; route mới `GET /promotions`. App bản cũ bỏ qua
+trường mới, số đã trừ vẫn đúng.
 
 **T148 sync main (25/11/2026, chuẩn bị PR; chưa staging):** quyết toán RFID online có chủ và
 `csms_billed` dùng chung ledger/loyalty sau đối soát; không cần intent/xe mặc định.
@@ -100,6 +103,7 @@ Tình huống chuỗi phải chạy được ở Review 3: HMI trụ đổi sún
 | `GET /billing/e-invoices/file?t=…` | `EInvoiceService.downloadForDriver` (billing; `driver/e-invoice-file.http.ts`) | UC-PAY-02; WF-02 D5 | có (T32 Phần 14), **không JWT** (token trong link), §14 bước 7 |
 | `GET /subscription-plans`, `GET /subscriptions/current`, `GET /subscriptions/receipts` | `SubscriptionService` (`plans`, `current`, `receipts`) | FR-27; BR-P72 | có (T259), mục T259 cuối file |
 | `POST /subscriptions`, `POST /subscriptions/current/switch`, `POST /subscriptions/current/cancel` | `SubscriptionService` (`purchase`, `switchToAnnual`, `cancel`) | FR-27; BR-P72; STM-12 | có (T259), mục T259 cuối file |
+| `GET /promotions` | `runningPromotions` (`driver/promotions.http.ts`) | BR-P74 | có (T259 K + B), mục T259 cuối file |
 | `POST /connectors/{id}/fault-reports` | `FaultService.reportFromDriver` | UC-CHG-05; BR-P42 | có (FE-17) — xem §15 |
 
 Route tài xế nằm **cùng tiến trình/cổng HTTP** với console `/api/admin/*` (mặc định 3000),
@@ -479,9 +483,10 @@ xế khác → 404). Mọi số đọc từ dữ liệu đã chốt lúc quyết
 | `site {id, name}`, `charge_point_display_code`, `connector_no` | trạm, mã in trên trụ, số súng |
 | `vehicle {id, label}` | xe của phiên; `label` = biển số (cùng nguồn `vehicle_label` của `GET /sessions`); phiên không gắn xe (RFID) → `null` |
 | `segments[] {label, from, to, energy_wh, price_per_kwh_vnd, amount_vnd}` | một dòng mỗi phần phiên nằm trong một khung giá, sắp theo `from`; `label` = `off_peak` / `normal` / `peak` (app tự dịch); phiên qua nửa đêm có hai dòng cùng `label` |
-| `gross_vnd` | tiền cả phiên làm tròn **một lần** trên tổng (BR-P45), trước khi giới hạn theo credit |
+| `gross_vnd` | tiền cả phiên làm tròn **một lần** trên tổng (BR-P45), **trước ưu đãi** và trước khi giới hạn theo credit |
 | `rounding_vnd` | `gross_vnd − Σ segments[].amount_vnd`; có thể âm, độ lớn không quá số dòng |
-| `credit_capped_vnd` | `gross_vnd − amount_vnd`: phần không trừ vì khoản giữ / số dư khả dụng không đủ lúc quyết toán; phiên thường = 0 |
+| `discounts {plan, promotion}` | (0.43.0, T259) tiền đã giảm: `plan {plan_name, amount_vnd}`, `promotion {promotion_code, amount_vnd}`; phần không giảm đồng nào là `null`, `amount_vnd` luôn dương |
+| `credit_capped_vnd` | `gross_vnd − ưu đãi − amount_vnd`: phần không trừ vì khoản giữ / số dư khả dụng không đủ lúc quyết toán; phiên thường = 0 |
 | `adjustments[] {id, amount_vnd, created_at}` | các lần Admin sửa tiền phiên (T151, `session_correction`, số dương = trả lại); không đổi các số ở trên. Không có ghi chú của Admin (nội bộ, Admin xem ở chi tiết phiên; lịch sử credit cũng không trả) |
 | `pricing_note` | một câu cho tài xế khi cả phiên tính theo một khung vì đồng hồ trụ không tin được; còn lại `null` |
 | `meter_values[] {at, wh}` | số công tơ tích luỹ của phiên (Wh, số nguyên) theo giờ đã dùng để tính giá, tối đa 200 điểm lấy mẫu đều, giữ điểm đầu và cuối; chỉ để vẽ biểu đồ |
@@ -490,7 +495,9 @@ xế khác → 404). Mọi số đọc từ dữ liệu đã chốt lúc quyết
 (`round_half_up(exact_amount_milli_vnd / 1000)`). Dòng quyết toán trước khi có cột
 `exact_amount_milli_vnd` dùng `amount_vnd` đã lưu của dòng.
 
-Bất biến: `Σ segments[].amount_vnd + rounding_vnd − credit_capped_vnd = amount_vnd` (số đã trừ).
+Bất biến: `Σ segments[].amount_vnd + rounding_vnd − discounts.plan.amount_vnd −
+discounts.promotion.amount_vnd − credit_capped_vnd = amount_vnd` (số đã trừ; phần `null` tính là 0).
+`segments[].amount_vnd` là tiền **trước ưu đãi**.
 
 ```json
 {
@@ -508,7 +515,8 @@ Bất biến: `Σ segments[].amount_vnd + rounding_vnd − credit_capped_vnd = a
     { "label": "peak", "from": "2026-12-03T05:00:00.000Z", "to": "2026-12-03T05:30:00.000Z",
       "energy_wh": 1200, "price_per_kwh_vnd": 5000, "amount_vnd": 6000 }
   ],
-  "gross_vnd": 8400, "rounding_vnd": 0, "credit_capped_vnd": 0,
+  "gross_vnd": 8400, "rounding_vnd": 0,
+  "discounts": { "plan": null, "promotion": null }, "credit_capped_vnd": 0,
   "adjustments": [],
   "pricing_note": null,
   "meter_values": [
@@ -1006,7 +1014,7 @@ route mới; client cũ bỏ qua trường lạ nên không vỡ.
 - `tariff: null` = operator chưa có biểu giá → `POST /charges` sẽ trả `tariff_unavailable`; app tắt nút
   Start sớm và hiện câu chữ đã có cho mã đó.
 - Chỉ để hiển thị. Tiền thật do quyết toán tính theo khung giờ lúc sạc (đồng hồ trụ, dung sai 300 s,
-  `reconciliation/tariff-clock.ts`); khuyến mãi chưa áp vào quyết toán (K6) nên không hiện ở đây. Giá hiện
+  `reconciliation/tariff-clock.ts`); ưu đãi gói và khuyến mãi trừ lúc quyết toán (T259) nên không hiện ở đây. Giá hiện
   trên màn hình trụ (HMI) không có giá trị: OCPP 1.6 không gửi giá xuống trụ, CSMS là nguồn sự thật.
 - VAT: câu chữ "đã gồm VAT" chờ WP5 (Khang) chốt; trước đó app ghi "Giá do đơn vị vận hành niêm yết".
 
@@ -1535,8 +1543,7 @@ mốc của `progress` vào hàng đợi, huỷ khi khách đã rút súng hoặ
 [ADR-0037](../adr/0037-goi-thanh-vien-tru-vi.md). Gói dùng ở mọi trạm; mỗi tài xế tối đa một gói chưa hết
 hạn. Trả bằng ví, **không có hoá đơn VAT** và không tích điểm. Gói tháng tự gia hạn, gói năm thì không.
 
-**Phần A mới có mua, gia hạn, huỷ: quyền lợi chưa được áp vào tiền phiên sạc.** Không mở bán gói trên staging
-trước khi PR áp quyền lợi (K + B) vào main.
+Quyền lợi của gói áp vào tiền phiên sạc từ 0.43.0, xem "Ưu đãi áp vào tiền phiên" ở dưới.
 
 | Route | Việc |
 |---|---|
@@ -1562,3 +1569,38 @@ trước khi PR áp quyền lợi (K + B) vào main.
 - **Điểm hoà vốn** do app tự tính: `price_vnd ÷ (giá khung bình thường × % giảm khung bình thường)` ra số kWh,
   ghi rõ là ước tính.
 - Chưa có "bỏ huỷ", push hay email nhắc gia hạn.
+
+### Ưu đãi áp vào tiền phiên (T259 phần K + B, 0.43.0)
+
+[ADR-0038](../adr/0038-uu-dai-ap-luc-quyet-toan.md).
+
+- **Khuyến mãi tự áp**, tài xế không nhập mã. Mỗi phiên tối đa **một** mã: mã giảm nhiều tiền nhất trong các
+  mã còn hạn lúc bắt đầu sạc. Gói thành viên áp trước (gói đang dùng lúc bắt đầu sạc), khuyến mãi tính trên
+  phần còn lại.
+- **Giá sàn:** tổng giảm không đưa giá xuống dưới giá vốn điện, nên tiền giảm thật có thể nhỏ hơn % ghi trên
+  mã hoặc gói. App hiện số máy chủ trả ở `discounts`, **không tự tính lại từ %**.
+- Chi phí tạm tính lúc đang sạc và tiền giữ **chưa trừ ưu đãi**: app ghi "Ưu đãi được trừ khi kết thúc phiên".
+- Nhãn bảng kê: "Ưu đãi gói" / "Membership discount" (kèm tên gói), "Khuyến mãi" / "Promotion" (kèm mã), số âm.
+- Phí chiếm chỗ không được giảm bằng khuyến mãi. Phút miễn phí thêm của gói **không có trường mới**:
+  `progress.idle`, `notices` và `idle_fee` đã tính theo số phút của phiên.
+- Phiên nhân viên gán cho tài xế sau khi sạc (thẻ lạ) không có ưu đãi nào.
+
+**`GET /promotions`** — khuyến mãi đang chạy, sắp hết hạn trước; không phân trang, không nhận query.
+
+```json
+{
+  "items": [
+    {
+      "promotion_id": "7",
+      "promotion_code": "TET2027",
+      "discount_type": "percent",
+      "discount_value": 10,
+      "valid_from": "2027-01-04T17:00:00.000Z",
+      "valid_to": "2027-01-20T17:00:00.000Z"
+    }
+  ]
+}
+```
+
+`discount_type`: `percent` (`discount_value` là %) hoặc `fixed_vnd` (`discount_value` là VND mỗi phiên). Không có
+mã nào → `items: []`, app ẩn khu vực này.

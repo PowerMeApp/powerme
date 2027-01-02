@@ -13,7 +13,8 @@ Admin cần bán gói tháng / năm cho tài xế; gói giảm giá điện theo
 chỗ. R3 v2 có bước chờ thanh toán (`pending_payment`) cho gói. Ràng buộc đang có: tài xế đã có ví trả trước (ADR-0013), sổ cái chỉ thêm, hoá đơn VAT chỉ gắn với top-up, một tiến trình
 CSMS chạy việc nền quét DB (`BackgroundWorkRunner`), và tài khoản do Admin đóng vẫn giữ ví `active` (T228).
 
-Phần A chỉ gồm tạo, mua, gia hạn, huỷ. Quyền lợi chưa áp vào tiền phiên.
+Phần A chỉ gồm tạo, mua, gia hạn, huỷ. Quyền lợi áp vào tiền phiên ở phần
+K + B, xem [ADR-0038](0038-uu-dai-ap-luc-quyet-toan.md).
 
 ## Quyết định
 

@@ -5,7 +5,7 @@
 CSV — T108) · **sửa 20/11/2026** (T108a: 4 route doanh thu đã chạy, `unsettled`, K2 / K3 / K6, §4)
 **Task:** T98 — hợp đồng API Operator/Admin, cần có trước T97 (Nghĩa nối dashboard) và T108 (màn hình doanh thu)
 **Người chịu trách nhiệm:** Ngô Văn Minh Trí (WP2) — hợp đồng; route theo cột "Người làm" ở §3
-**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.55.0 — 02/01/2027)
+**File hợp đồng:** [`operator-admin-api.openapi.yaml`](operator-admin-api.openapi.yaml) (OpenAPI 3.1, v0.56.0 — 02/01/2027)
 **Mẫu theo:** [`DRIVER-API-HOP-DONG.md`](DRIVER-API-HOP-DONG.md) và [`driver-api.openapi.yaml`](driver-api.openapi.yaml)
 — cùng quy ước JSON, lỗi, id chuỗi, phân trang.
 **Trạng thái trên `main` 9c90f34:** đăng nhập và RolesGuard **đã chạy** (FE-01a #118,
@@ -894,21 +894,22 @@ Charging Credit với `adjustment_reason = session_correction` (`DRIVER-API-HOP-
 
 ### 3.9b T221 — phân rã khung giờ trong chi tiết phiên (03/12/2026, OpenAPI 0.17.0)
 
-`GET /admin/v1/sessions/{id}` và route mới `GET /operator/v1/sessions/{id}` cùng trả bốn trường (hàm
+`GET /admin/v1/sessions/{id}` và route mới `GET /operator/v1/sessions/{id}` cùng trả năm trường (hàm
 chung `sessions/session-breakdown.ts`; bảng kê của app tài xế dùng cùng hàm). Mọi số đọc từ dữ liệu đã
 chốt lúc quyết toán (`session_tariff_segments`, `charging_statements`), **không tính lại giá**.
 
 | Trường | Ý nghĩa |
 |---|---|
 | `segments[] {label, from, to, energy_wh, price_per_kwh_vnd, amount_vnd}` | một dòng mỗi phần phiên trong một khung giá, sắp theo `from`; `label` = `tariff_periods.band`; giá lấy qua `tariff_period_id` |
-| `gross_vnd` | tiền cả phiên làm tròn **một lần** trên tổng milli-VND (BR-P45), trước khi giới hạn theo credit |
+| `gross_vnd` | tiền cả phiên làm tròn **một lần** trên tổng milli-VND (BR-P45), **trước ưu đãi** và trước khi giới hạn theo credit |
 | `rounding_vnd` | `gross_vnd − Σ segments[].amount_vnd`; có thể âm, độ lớn không quá số dòng |
-| `credit_capped_vnd` | `gross_vnd − số đã trừ` (`charging_statements.amount_vnd`): phần không trừ vì khoản giữ / số dư không đủ lúc quyết toán; phiên thường = 0 |
+| `discounts {plan, promotion}` | (0.56.0, T259) ưu đãi đã trừ: `plan {plan_name, amount_vnd}`, `promotion {promotion_code, amount_vnd}`; phần không giảm đồng nào là `null` |
+| `credit_capped_vnd` | `gross_vnd − ưu đãi − số đã trừ` (`charging_statements.amount_vnd`): phần không trừ vì khoản giữ / số dư không đủ lúc quyết toán; phiên thường = 0 |
 
 `segments[].amount_vnd` = `round_half_up(exact_amount_milli_vnd / 1000)`, làm tròn riêng từng dòng
 (dòng cũ chưa có `exact_amount_milli_vnd` dùng `amount_vnd` đã lưu). Bất biến:
-`Σ segments[].amount_vnd + rounding_vnd − credit_capped_vnd = debit_vnd`. Phiên chưa quyết toán →
-`segments: []`, ba số `null`. Sửa tiền phiên (§3.9a) không đổi các số này.
+`Σ segments[].amount_vnd + rounding_vnd − ưu đãi gói − khuyến mãi − credit_capped_vnd = debit_vnd`. Phiên
+chưa quyết toán → `segments: []`, ba số và `discounts` là `null`. Sửa tiền phiên (§3.9a) không đổi các số này.
 
 **`GET /operator/v1/sessions/{id}`** (mới, chỉ đọc, role `operator_staff`, tài khoản đã giao trạm):
 - Chỉ phiên trên trạm của token (`st.operator_id` + `st.id` từ RolesGuard). Trạm khác hoặc không có
@@ -936,7 +937,8 @@ chốt lúc quyết toán (`session_tariff_segments`, `charging_statements`), **
     { "label": "peak", "from": "2026-12-03T05:00:00.000Z", "to": "2026-12-03T05:30:00.000Z",
       "energy_wh": 1200, "price_per_kwh_vnd": 5000, "amount_vnd": 6000 }
   ],
-  "gross_vnd": 8400, "rounding_vnd": 0, "credit_capped_vnd": 0
+  "gross_vnd": 8400, "rounding_vnd": 0,
+  "discounts": { "plan": null, "promotion": null }, "credit_capped_vnd": 0
 }
 ```
 
@@ -1089,7 +1091,8 @@ trục giờ (`pricingTimeline`, đồng hồ `cp` / `cp_offset` / `csms`), cùn
   `rounding_vnd`, `time_fee_vnd` (round(số phút thực × `per_minute_vnd`), tách khỏi tiền điện, 0 khi mẫu
   không có), `total_vnd`. Nguồn phiên thêm `actual_billed_vnd`, `diff_vnd` = `total_vnd −
   actual_billed_vnd`, `credit_capped_vnd` (như §3.9b): phiên bị kẹp credit có `diff_vnd ≠ 0` kể cả với
-  chính bảng giá trạm.
+  chính bảng giá trạm. 0.56.0 (T259): thêm `discounts_vnd` = ưu đãi gói + khuyến mãi đã trừ; các mức giá giả
+  lập **chưa trừ ưu đãi** nên phiên có ưu đãi cũng có `diff_vnd ≠ 0`.
 - Lỗi: 400 `invalid_input` (mọi body sai, trường lạ) · 401 / 403 (Operator 403) · 404
   `session_not_found` / `site_not_found` · 409 `session_not_settled` / `tariff_not_priceable` (bảng giá
   trạm hở hoặc chồng trên khoảng thời gian, kèm `tariff`) · 503 `simulator_unavailable`.
@@ -1178,6 +1181,9 @@ Bảng dưới chỉ cộng nhóm T271.
 02/01/2027 (T259, OpenAPI 0.55.0): thêm 8 route Admin đã chạy cho gói thành viên (mục T259 cuối file), dòng
 125–132 của ma trận. Bảng dưới chỉ cộng nhóm T259. Số 0.53.0, 0.54.0 và dòng 122–124 dành cho #454, #455.
 
+02/01/2027 (T259 phần K + B, OpenAPI 0.56.0): không thêm route Admin / Operator; thêm trường ở chi tiết phiên,
+danh sách khuyến mãi, Pricing Lab và giả lập giá (mục T259 cuối file).
+
 **86 endpoint** (bản 02/12 trước QA-29: 85; trước T209: 83; bản 01/12 trước T189: 81; bản 27/11 trước hoàn thủ công: 75; bản 10/11: 76; bản BE-31 12/11: 73): 2 dưới `/api/auth/v1` (đăng nhập và refresh,
 công khai — hai route công khai duy nhất), 41 dưới `/api/operator/v1`, 40 dưới `/api/admin/v1`. So
 với BE-31: +1 refresh (T125), +2 giao dịch Admin (T108).
@@ -1234,8 +1240,8 @@ vẫn ở `review`. Báo cáo: `csms_billed_session_count = 42`, doanh thu = Σ 
 đó ngày 03/12 → báo cáo **tháng 11** xem lại có 43 phiên (phiên rơi vào ngày sạc, không vào tháng 12), CSV
 đổi theo; màn hình ghi "tính đến lúc 03/12 09:15" để người xem biết vì sao số khác lần trước.
 
-Tình huống kiểm `unsettled` (T108): cùng tháng, thêm 1 phiên app có khuyến mãi (job `pending`
-`promotion_unsupported`, K6) và 1 phiên thẻ RFID chưa trừ tiền (job `ineligible`), cả hai đã
+Tình huống kiểm `unsettled` (T108): cùng tháng, thêm 1 phiên app treo (job `pending`
+`promotion_unsupported`, lý do chỉ còn ở dữ liệu trước T259 K + B) và 1 phiên thẻ RFID chưa trừ tiền (job `ineligible`), cả hai đã
 `reconciled`. Doanh thu và `csms_billed_session_count` không đổi;
 `unsettled = {session_count: 2, by_reason: {promotion_unsupported: 1, ineligible: 1}}`. Thêm một dòng
 `adjustment` gắn phiên, hay một top-up của cùng tài xế, cũng không đổi doanh thu (K2). Test:
@@ -1330,7 +1336,7 @@ như ghi chú).
 | 20 | `amount_vnd` | \|`credit_transactions.amount_vnd`\| của dòng `session_debit` (unique theo phiên) | VND nguyên; chỉ có khi `kind = csms_billed`, còn lại `null` (K12 đã chốt: `session_debit`, không `total_cost_vnd`) |
 | 21 | `unsettled_reason` | `UNSETTLED_REASON_SQL` (§4) | chỉ có khi `kind = unsettled`, còn lại `null` — T108b 20/11 |
 | 22 | `driver_id` | `sessions.driver_id` | null với unattributed; **không** xuất email / điện thoại (K8) |
-| 23 | `promotion_code` | `promotions.promotion_code` | null nếu không có (K6) |
+| 23 | `promotion_code` | `promotions.promotion_code` | khuyến mãi đã áp cho phiên; null nếu không có (T259) |
 | 24 | `delivered_offline` | `sessions.delivered_offline` | phiên trụ gửi bù sau khi nối lại — giải thích vì sao kỳ cũ đổi |
 | — | ~~`platform_fee`, `owner_share`~~ | — | **không có** (BR-P46, D6) |
 | — | ~~`adjustment_vnd`~~ | — | **không có** — K2: T108 v1 chưa cộng adjustment |
@@ -1445,7 +1451,7 @@ trụ; hợp đồng trả id **chuỗi** và `charge_point_id` + `serial_number
 | ~~K3~~ | ~~Xếp kỳ theo `ended_at` hay ngày reconciled?~~ | **Đã chốt** (Trí 12/11): `reconciled` theo đúng mốc giờ quyết toán dùng để tính giá (giờ trụ đã kiểm / giờ CSMS khi rơi về — ~~chờ #120 chốt cách lưu~~ → T108 20/11: đã lưu ở `priced_ended_at`, #120 / T134), dự phòng `COALESCE(cp_stopped_at, received_stopped_at)`; `closed` / `review` theo `received_stopped_at`; chia kỳ UTC+7; kỳ cũ có thể đổi → "tính đến lúc …". Chi tiết §4 |
 | K4 | Đường dẫn admin billing: `/api/admin/billing/…` (WF-02 D8) hay `/api/admin/v1/billing/…` (hợp đồng này)? | `/api/admin/v1/…` để một bề mặt có một tiền tố và một cơ chế JWT |
 | K5 | Phiên unattributed có cần giá ước tính (Table 7 #11 "reports separately") không? | Không có tiền trong v0.1; chỉ phiên + Wh |
-| K6 | Khuyến mãi áp vào giá lúc quyết toán chưa? Nếu chưa, `promotions` chỉ là CRUD | ~~Ghi rõ trong T108~~ → T108 20/11: **chưa** — quyết toán treo mọi phiên có `promotion_id` (job `pending` `promotion_unsupported`), nên phiên đó không vào doanh thu mà nằm ở `unsettled` (§4). T108 không sửa quyết toán |
+| K6 | Khuyến mãi áp vào giá lúc quyết toán chưa? Nếu chưa, `promotions` chỉ là CRUD | ~~Ghi rõ trong T108~~ → T108 20/11: **chưa** — quyết toán treo mọi phiên có `promotion_id` (job `pending` `promotion_unsupported`), nên phiên đó không vào doanh thu mà nằm ở `unsettled` (§4). T108 không sửa quyết toán. **Đóng 02/01/2027 (T259 phần K + B, ADR-0038):** quyết toán tự áp một khuyến mãi lợi nhất sau ưu đãi gói; phiên đang treo `promotion_unsupported` được tính ở lượt thử lại kế tiếp |
 | ~~K7~~ | ~~"Giao dịch" của UC-ADM-10 là **phiên sạc** (một dòng một phiên, lọc được theo Operator / trạm) hay **dòng sổ cái** (`credit_transactions`: top-up, trừ phiên, hoàn, adjustment)?~~ | **Đã chốt** (T108b 20/11): phiên sạc — top-up / hoàn / HĐĐT không thuộc Operator; sổ cái thuộc màn Billing Exceptions |
 | ~~K8~~ | ~~CSV có cần thông tin tài xế (email, điện thoại) không? Tệp gửi cho công ty khách hàng~~ | **Đã chốt** (T108b 20/11): chỉ `driver_id`; không xuất dữ liệu cá nhân (BR-P05) |
 | K9 | Định dạng CSV: UTF-8 có BOM? dấu phẩy hay chấm phẩy (Excel locale VN mặc định dùng `;`)? thời điểm UTC+7 có offset hay UTC? tiền số nguyên không dấu nghìn? | BOM + phẩy + UTC+7 có offset + số nguyên — cùng quy ước với `revenue.csv` (đổi thì đổi cả hai) |
@@ -2144,8 +2150,10 @@ tham khảo. Nháp chỉ nằm trong body: không lưu, không công bố, khôn
 **Đọc kết quả.** `totals`, `by_band` (chỉ khung có trong nháp, thứ tự `off_peak`, `normal`, `peak`) và
 `by_site` cùng một hình dạng: `energy_wh`, hai nhánh `actual` / `draft` (doanh thu gồm VAT, trước VAT,
 giá vốn điện, lãi gộp, lãi gộp / kWh, giá bình quân / kWh), `diff_revenue_vnd`, `diff_margin_vnd`;
-`totals` và `by_site` có thêm `sessions`, `credit_capped_vnd`.
+`totals` và `by_site` có thêm `sessions`, `credit_capped_vnd`, `discounts_vnd` (0.56.0, T259).
 
+- `actual` và `draft` đều là doanh thu **trước ưu đãi** gói và khuyến mãi, để so hai bộ giá công bằng; tiền
+  ưu đãi đã trừ nằm ở `discounts_vnd`.
 - `actual` là số tính lúc quyết toán, **trước** khi kẹp theo số dư (phần bị kẹp ở
   `credit_capped_vnd`), chưa trừ khoản Admin trả lại sau đó (`session_correction`).
 - `draft` giữ nguyên số phiên, giờ sạc và điện năng; chỉ đổi giá. Lãi gộp = doanh thu trước VAT −
@@ -2348,8 +2356,7 @@ của 0059).
 
 [ADR-0037](../adr/0037-goi-thanh-vien-tru-vi.md), migration 0063. Chỉ Admin (Operator 403). Gói áp toàn mạng.
 
-**Chưa mở bán gói trên staging trước khi PR áp quyền lợi (K + B) vào main: quyền lợi chưa được áp vào tiền
-phiên.**
+Quyền lợi áp vào tiền phiên từ 0.56.0, xem "Ưu đãi áp vào tiền phiên" ở dưới.
 
 | Route | Việc |
 |---|---|
@@ -2374,3 +2381,17 @@ phiên.**
   hoặc quá dài → 400 `invalid_input`. Doanh thu gói **không** cộng vào báo cáo doanh thu sạc.
 - Sổ cái có loại dòng **`subscription_fee`** (âm, không tham chiếu phiên / top-up / đặt chỗ); bộ lọc của
   `GET …/billing/ledger` và `…/users/{id}/credit-transactions` nhận thêm giá trị này. Nhãn "Phí gói thành viên".
+
+### Ưu đãi áp vào tiền phiên (T259 phần K + B, 0.56.0)
+
+[ADR-0038](../adr/0038-uu-dai-ap-luc-quyet-toan.md), migration 0064. Lúc quyết toán: trừ ưu đãi gói, rồi **một**
+khuyến mãi lợi nhất (BR-P74), không xuống dưới giá vốn điện.
+
+- **Chi tiết phiên** (Admin và Operator): thêm `discounts` (§3.9b); `null` khi chưa quyết toán. `credit_capped_vnd`
+  chỉ còn là phần thiếu credit, không gồm tiền giảm.
+- **Danh sách khuyến mãi** (Admin và Operator): mỗi dòng thêm `applied_sessions` (số phiên đã được giảm) và
+  `discount_total_vnd` (tổng tiền đã giảm). Chỉ tính phiên có số giảm lớn hơn 0.
+- **Pricing Lab:** `totals` và `by_site` thêm `discounts_vnd`. **Giả lập giá:** kết quả nguồn phiên thêm
+  `discounts_vnd`.
+- Sửa khuyến mãi giữa phiên thì phiên đó quyết toán theo giá trị mới; "Ngừng" vẫn áp cho phiên đã bắt đầu.
+- Doanh thu (§4) đọc `session_debit` nên là số **sau ưu đãi**.

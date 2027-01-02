@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Driver API
-  version: 0.42.0
+  version: 0.43.0
   summary: Hợp đồng REST cho app tài xế (T77, phiếu v1.3 §3.2g)
   description: |
     Hợp đồng giữa CSMS (WP2) và app tài xế Flutter (WP3) cho trạng thái súng sạc, thời gian còn lại,
@@ -1856,7 +1856,10 @@ paths:
 
         T221 (0.29.0): thêm phân rã khung giờ và thông tin phiên, giữ mọi trường cũ. Mọi số đọc từ
         dữ liệu đã chốt lúc quyết toán, không tính lại giá. Bất biến:
-        `Σ segments[].amount_vnd + rounding_vnd − credit_capped_vnd = amount_vnd`.
+        `Σ segments[].amount_vnd + rounding_vnd − ưu đãi gói − khuyến mãi − credit_capped_vnd = amount_vnd`.
+
+        T259 phần K + B (0.43.0): `discounts`. `segments[].amount_vnd` và `gross_vnd` là tiền trước ưu đãi;
+        `credit_capped_vnd` không gồm tiền giảm. Phiên cũ: cả hai phần là null.
 
         T253 phần C (0.39.0): `idle_fee` (phí chiếm chỗ, BR-P67) và `total_vnd`. `amount_vnd` vẫn
         chỉ là tiền điện; phí chiếm chỗ là một dòng sổ cái `idle_fee` riêng, không tích điểm.
@@ -1890,6 +1893,7 @@ paths:
                   - { label: peak, from: '2026-12-03T05:00:00.000Z', to: '2026-12-03T05:30:00.000Z', energy_wh: 1200, price_per_kwh_vnd: 5000, amount_vnd: 6000 }
                 gross_vnd: 8400
                 rounding_vnd: 0
+                discounts: { plan: null, promotion: null }
                 credit_capped_vnd: 0
                 adjustments: []
                 pricing_note: null
@@ -2043,6 +2047,27 @@ paths:
         '500': { $ref: '#/components/responses/InternalError' }
         '503': { $ref: '#/components/responses/LoyaltyUnavailable' }
 
+  /promotions:
+    get:
+      tags: [sessions]
+      operationId: listRunningPromotions
+      x-status: implemented — T259 (0.43.0)
+      summary: Khuyến mãi đang chạy, sắp hết hạn trước
+      description: |
+        Không phân trang, không nhận query. Máy chủ tự áp một mã lợi nhất lúc quyết toán (BR-P74), app
+        không nhập mã. Không có mã nào → `items: []`.
+      responses:
+        '200':
+          description: Các khuyến mãi đang chạy
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunningPromotionList' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '405': { $ref: '#/components/responses/MethodNotAllowed' }
+        '500': { $ref: '#/components/responses/InternalError' }
+
   /subscription-plans:
     get:
       tags: [subscriptions]
@@ -2051,7 +2076,7 @@ paths:
       summary: Các gói đang bán, giá thấp trước
       description: |
         Không phân trang, không nhận query. Điểm hoà vốn do app tự tính và ghi rõ là ước tính.
-        **Quyền lợi chưa được áp vào tiền phiên sạc** ở phần A (T259).
+        Quyền lợi áp vào tiền phiên sạc lúc quyết toán (0.43.0), xem `discounts` của bảng kê.
       responses:
         '200':
           description: Các gói đang bán, giá thấp trước
@@ -3495,6 +3520,23 @@ components:
           description: 'refund_open: loại refund'
       examples:
         - { code: refund_open, refund_id: '41', kind: top_up }
+    RunningPromotionList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/RunningPromotion' } }
+    RunningPromotion:
+      type: object
+      required: [promotion_id, promotion_code, discount_type, discount_value, valid_from, valid_to]
+      properties:
+        promotion_id: { $ref: '#/components/schemas/Id' }
+        promotion_code: { type: string }
+        discount_type: { type: string, enum: [percent, fixed_vnd] }
+        discount_value: { type: integer, minimum: 1, description: 'percent: %; fixed_vnd: VND mỗi phiên' }
+        valid_from: { $ref: '#/components/schemas/Timestamp' }
+        valid_to: { $ref: '#/components/schemas/Timestamp' }
+      examples:
+        - { promotion_id: '7', promotion_code: TET2027, discount_type: percent, discount_value: 10, valid_from: '2027-01-04T17:00:00.000Z', valid_to: '2027-01-20T17:00:00.000Z' }
     SubscriptionPlan:
       type: object
       required: [plan_id, plan_code, version_no, name, description, billing_period, price_vnd, benefits]
@@ -4399,7 +4441,7 @@ components:
     ChargingStatement:
       type: object
       description: Một dòng `charging_statements`; một phiên một bảng kê, một lần trừ (BR-P45)
-      required: [session_id, driver_id, energy_wh, amount_vnd, earned_points, debit_id, loyalty_entry_id, created_at, started_at, stopped_at, stop_reason, site, charge_point_display_code, connector_no, vehicle, segments, gross_vnd, rounding_vnd, credit_capped_vnd, adjustments, pricing_note, meter_values, idle_fee, total_vnd]
+      required: [session_id, driver_id, energy_wh, amount_vnd, earned_points, debit_id, loyalty_entry_id, created_at, started_at, stopped_at, stop_reason, site, charge_point_display_code, connector_no, vehicle, segments, gross_vnd, rounding_vnd, discounts, credit_capped_vnd, adjustments, pricing_note, meter_values, idle_fee, total_vnd]
       properties:
         session_id: { $ref: '#/components/schemas/Id' }
         driver_id: { $ref: '#/components/schemas/Id' }
@@ -4431,9 +4473,28 @@ components:
           type: array
           description: Một dòng mỗi phần phiên trong một khung giá, sắp theo from. Phiên qua nửa đêm có hai dòng cùng label
           items: { $ref: '#/components/schemas/StatementSegment' }
-        gross_vnd: { type: integer, minimum: 0, description: 'Tiền cả phiên làm tròn một lần trên tổng milli-VND (BR-P45), trước khi giới hạn theo credit' }
+        gross_vnd: { type: integer, minimum: 0, description: 'Tiền cả phiên làm tròn một lần trên tổng milli-VND (BR-P45), trước ưu đãi và trước khi giới hạn theo credit' }
         rounding_vnd: { type: integer, description: 'gross_vnd − Σ segments[].amount_vnd; có thể âm, độ lớn không quá số dòng' }
-        credit_capped_vnd: { type: integer, minimum: 0, description: 'gross_vnd − amount_vnd: phần không trừ vì khoản giữ / số dư không đủ lúc quyết toán; phiên thường = 0' }
+        discounts:
+          type: object
+          description: T259 (BR-P74). Tiền đã giảm lúc quyết toán, số dương
+          required: [plan, promotion]
+          properties:
+            plan:
+              type: [object, 'null']
+              description: Ưu đãi gói thành viên; null khi không giảm đồng nào
+              required: [plan_name, amount_vnd]
+              properties:
+                plan_name: { type: string }
+                amount_vnd: { type: integer, minimum: 1 }
+            promotion:
+              type: [object, 'null']
+              description: Khuyến mãi đã áp (tối đa một); null khi không giảm đồng nào
+              required: [promotion_code, amount_vnd]
+              properties:
+                promotion_code: { type: string }
+                amount_vnd: { type: integer, minimum: 1 }
+        credit_capped_vnd: { type: integer, minimum: 0, description: 'gross_vnd − ưu đãi − amount_vnd: phần không trừ vì khoản giữ / số dư không đủ lúc quyết toán; phiên thường = 0' }
         adjustments:
           type: array
           description: Các lần Admin sửa tiền phiên (T151); không đổi các số tiền ở trên

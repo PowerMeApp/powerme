@@ -54,4 +54,4 @@ Operator no longer fits either fact.
 | Keep one schedule per Operator | Does not fit sites in different areas (Ân 02/12) |
 | Only per-site schedules, no default | Every new site would need a schedule before it could charge |
 | Mix site and default bands on one day | Hard to explain to drivers; a day uses one schedule |
-| Per-site promotions now | Needs a migration and promotion rules that are not applied in money yet (K6); left out |
+| Per-site promotions now | Needs a migration and promotion rules that were not applied in money then (K6, closed by ADR-0038); left out |

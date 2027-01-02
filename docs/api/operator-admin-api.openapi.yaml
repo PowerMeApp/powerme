@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: PowerMe CSMS — Operator & Admin API
-  version: 0.55.0
+  version: 0.56.0
   summary: Hợp đồng REST cho Operator Dashboard và Admin Console (T98)
   description: |
     Hợp đồng giữa CSMS (WP2) và dashboard React (WP4) cho hai bề mặt:
@@ -4753,7 +4753,7 @@ paths:
         `credit_transactions_one_debit_per_session`), chỉ trụ của operator người gọi (lấy từ DB,
         không nhận `operator_id` — gửi lên là 400 `invalid_input`). Không cộng `adjustment` (K2,
         T108 v1). Phiên csms_billed `reconciled` chưa có debit (thẻ RFID chưa trừ tiền, quyết toán
-        treo — kể cả phiên có khuyến mãi, K6) không vào doanh thu, đếm ở `unsettled` theo lý do.
+        treo) không vào doanh thu, đếm ở `unsettled` theo lý do.
         Phiên `unattributed` (gồm cả free vend) là nhóm riêng, chỉ đếm phiên và Wh, không có tiền.
         Không tính phí nền tảng, không chia doanh thu (K1 đóng). Xếp kỳ (K3): phiên `reconciled`
         theo `COALESCE(priced_ended_at, cp_stopped_at, received_stopped_at)` — `priced_ended_at`
@@ -6691,7 +6691,7 @@ paths:
       summary: Chi tiết một phiên + các lần sửa số tiền (chỉ đọc; admin không giải quyết phiên của operator)
       description: |
         T221 (0.17.0): thêm `segments`, `gross_vnd`, `rounding_vnd`, `credit_capped_vnd`
-        (`SessionBreakdown`), đọc từ dữ liệu đã chốt lúc quyết toán.
+        (`SessionBreakdown`), đọc từ dữ liệu đã chốt lúc quyết toán. T259 (0.56.0): thêm `discounts`.
       parameters:
         - $ref: '#/components/parameters/sessionId'
       responses:
@@ -8687,6 +8687,7 @@ paths:
 
         - `actual` = số tiền điện lúc quyết toán, **trước** khi kẹp theo số dư; phần bị kẹp ở
           `credit_capped_vnd`. Chưa trừ các khoản Admin trả lại sau đó (`session_correction`).
+        - Cả `actual` và `draft` chưa trừ ưu đãi gói và khuyến mãi; số đã trừ ở `discounts_vnd` (T259).
         - `draft` = cùng điện năng dưới giá nháp, làm tròn một lần mỗi phiên (BR-P45).
         - Lãi gộp (BR-P77) = doanh thu trước VAT − điện năng × giá EVN ÷ hiệu suất. Hai nhánh dùng
           cùng VAT và cùng giá vốn nên `diff_margin_vnd` chỉ do giá bán.
@@ -11252,19 +11253,40 @@ components:
           - { label: peak, from: '2026-12-03T05:00:00.000Z', to: '2026-12-03T05:30:00.000Z', energy_wh: 1200, price_per_kwh_vnd: 5000, amount_vnd: 6000 }
         gross_vnd: 8400
         rounding_vnd: 0
+        discounts: { plan: null, promotion: null }
         credit_capped_vnd: 0
     SessionBreakdown:
       description: |
         T221 — phân rã tiền phiên theo khung giờ, đọc từ `session_tariff_segments` / `charging_statements`
-        đã chốt lúc quyết toán (không tính lại giá). Chưa quyết toán → `segments: []` và ba số `null`.
-        Bất biến: `Σ segments[].amount_vnd + rounding_vnd − credit_capped_vnd = debit_vnd` (số đã trừ).
+        đã chốt lúc quyết toán (không tính lại giá). Chưa quyết toán → `segments: []`, ba số
+        và `discounts` là `null`. `segments[]` và `gross_vnd` là tiền trước ưu đãi (T259). Bất biến:
+        `Σ segments[].amount_vnd + rounding_vnd − ưu đãi gói − khuyến mãi − credit_capped_vnd = debit_vnd`.
       type: object
-      required: [segments, gross_vnd, rounding_vnd, credit_capped_vnd]
+      required: [segments, gross_vnd, rounding_vnd, discounts, credit_capped_vnd]
       properties:
         segments: { type: array, items: { $ref: '#/components/schemas/SessionTariffSegment' } }
-        gross_vnd: { type: [integer, 'null'], description: 'Tiền cả phiên làm tròn một lần (BR-P45), trước khi giới hạn theo credit' }
+        gross_vnd: { type: [integer, 'null'], description: 'Tiền cả phiên làm tròn một lần (BR-P45), trước ưu đãi và trước khi giới hạn theo credit' }
         rounding_vnd: { type: [integer, 'null'], description: 'gross_vnd − Σ segments[].amount_vnd; có thể âm, độ lớn không quá số dòng' }
-        credit_capped_vnd: { type: [integer, 'null'], description: 'gross_vnd − số đã trừ: phần không trừ vì khoản giữ / số dư không đủ; phiên thường = 0' }
+        discounts:
+          type: [object, 'null']
+          description: T259 (BR-P74, 0.56.0). Ưu đãi đã trừ; null khi phiên chưa quyết toán
+          required: [plan, promotion]
+          properties:
+            plan:
+              type: [object, 'null']
+              description: Ưu đãi gói thành viên; null khi không giảm đồng nào
+              required: [plan_name, amount_vnd]
+              properties:
+                plan_name: { type: string }
+                amount_vnd: { type: integer, minimum: 1 }
+            promotion:
+              type: [object, 'null']
+              description: Khuyến mãi đã áp (tối đa một); null khi không giảm đồng nào
+              required: [promotion_code, amount_vnd]
+              properties:
+                promotion_code: { type: string }
+                amount_vnd: { type: integer, minimum: 1 }
+        credit_capped_vnd: { type: [integer, 'null'], description: 'gross_vnd − ưu đãi − số đã trừ: phần không trừ vì khoản giữ / số dư không đủ; phiên thường = 0' }
     SessionTariffSegment:
       type: object
       required: [label, from, to, energy_wh, price_per_kwh_vnd, amount_vnd]
@@ -11528,7 +11550,7 @@ components:
         upcoming: { type: array, items: { $ref: '#/components/schemas/TariffSchedule' } }
     Promotion:
       type: object
-      required: [id, promotion_code, discount_type, discount_value, valid_from, valid_to, active]
+      required: [id, promotion_code, discount_type, discount_value, valid_from, valid_to, active, applied_sessions, discount_total_vnd]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         promotion_code: { type: string, maxLength: 20 }
@@ -11540,6 +11562,8 @@ components:
         created_by: { $ref: '#/components/schemas/PersonRef' }
         updated_by: { $ref: '#/components/schemas/PersonRef' }
         ended_by: { $ref: '#/components/schemas/PersonRef' }
+        applied_sessions: { type: integer, minimum: 0, description: 'T259 (0.56.0). Số phiên đã được giảm (số giảm > 0) theo mã này' }
+        discount_total_vnd: { type: integer, minimum: 0, description: 'T259 (0.56.0). Tổng tiền đã giảm theo mã này' }
     PersonRef:
       description: T210c. Người tạo / sửa / kết thúc; null khi trước migration 0051 hoặc không có.
       oneOf:
@@ -11877,10 +11901,10 @@ components:
           type: object
           description: |
             T108 20/11: phiên csms_billed đã `reconciled` trong kỳ nhưng **chưa có** `session_debit`
-            (thẻ RFID chưa trừ tiền — T115, quyết toán treo, phiên có khuyến mãi — K6). Không vào
+            (thẻ RFID chưa trừ tiền — T115, quyết toán treo). Không vào
             doanh thu và không vào `csms_billed_session_count`. `by_reason`: lý do →
             số phiên; lý do = `charge_settlement_jobs.reason` khi job `pending` (vd
-            `promotion_unsupported`, `late_start_operator_review`, `missing_meter`,
+            `late_start_operator_review`, `missing_meter`; `promotion_unsupported` chỉ còn ở dữ liệu cũ,
             `invalid_energy`, `policy_unconfigured`), `ineligible` khi không có job hoặc job
             `ineligible` khác; riêng `ineligible/account_closed` giữ `account_closed` (T158,
             dừng tự thử lại, chưa thu nợ); `posted_without_debit` khi job `posted` mà không có debit (lệch sổ).
@@ -11949,7 +11973,7 @@ components:
           description: 'Chỉ có khi `kind = unsettled` (cùng lý do với `RevenueReport.unsettled.by_reason`), còn lại null'
           examples: [promotion_unsupported]
         driver_id: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }], description: '`sessions.driver_id`; null với unattributed. Không xuất email / điện thoại (K8)' }
-        promotion_code: { type: [string, 'null'], description: '`promotions.promotion_code` nếu phiên có khuyến mãi (K6)' }
+        promotion_code: { type: [string, 'null'], description: '`promotions.promotion_code` của khuyến mãi đã áp cho phiên (T259)' }
         delivered_offline: { type: boolean, description: '`sessions.delivered_offline` — phiên trụ gửi bù sau khi nối lại' }
     TransactionPage:
       allOf:
@@ -14401,7 +14425,10 @@ components:
         diff_vnd: { type: integer, description: 'Chỉ nguồn phiên: total_vnd − actual_billed_vnd' }
         credit_capped_vnd:
           type: integer
-          description: 'Chỉ nguồn phiên: gross đã chốt − số đã trừ (> 0 khi bị kẹp credit, như T221)'
+          description: 'Chỉ nguồn phiên: gross đã chốt − ưu đãi − số đã trừ (> 0 khi bị kẹp credit, như T221)'
+        discounts_vnd:
+          type: integer
+          description: 'T259 (0.56.0). Chỉ nguồn phiên: ưu đãi gói + khuyến mãi đã trừ. Các mức giá giả lập chưa trừ ưu đãi'
     SimulatePricingResponse:
       type: object
       required: [source, results]
@@ -14546,10 +14573,11 @@ components:
           allOf:
             - { $ref: '#/components/schemas/PricingLabBlock' }
             - type: object
-              required: [sessions, credit_capped_vnd]
+              required: [sessions, credit_capped_vnd, discounts_vnd]
               properties:
                 sessions: { type: integer }
                 credit_capped_vnd: { type: integer, description: Phần tiền bị kẹp theo số dư }
+                discounts_vnd: { type: integer, description: 'Ưu đãi gói + khuyến mãi đã trừ (T259); hai nhánh đều chưa trừ' }
         by_band:
           type: array
           description: Chỉ các khung có trong nháp, thứ tự off_peak, normal, peak
@@ -14567,12 +14595,13 @@ components:
             allOf:
               - { $ref: '#/components/schemas/PricingLabBlock' }
               - type: object
-                required: [site_id, site_name, sessions, credit_capped_vnd]
+                required: [site_id, site_name, sessions, credit_capped_vnd, discounts_vnd]
                 properties:
                   site_id: { $ref: '#/components/schemas/Id' }
                   site_name: { type: string }
                   sessions: { type: integer }
                   credit_capped_vnd: { type: integer }
+                  discounts_vnd: { type: integer }
         notes:
           type: array
           items: { type: string }
